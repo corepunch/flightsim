@@ -89,6 +89,7 @@ static NSString *DRoleForMaterial(NSString *name) {
     if ([name isEqualToString:@"Ochre"]) return @"industrial/ochre";
     if ([name isEqualToString:@"Trim"]) return @"industrial/zinc";
     if ([name isEqualToString:@"Pressure"]) return @"andromeda-floor/pressure";
+    if ([name isEqualToString:@"SignFace"]) return @"signs/exchange";
     return nil;
 }
 
@@ -233,10 +234,42 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
             [self tintCargo:node commodity:commodity];
             shown++;
         }
+        NSString *sign = JSONString(prop, @"sign");
+        if (sign.length) [self dressSign:node label:sign];
         [_props addChildNode:node];
     }
     _cargoRevision = _world.cargoRevision;
     [_parent addChildNode:_props];
+}
+
+- (NSString *)signFile:(NSString *)label {
+    NSString *slug = [[label lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
+    return [NSString stringWithFormat:@"signs_%@", slug];
+}
+
+- (void)dressSign:(SCNNode *)node label:(NSString *)label {
+    NSURL *url = FSURL(@"textures", [self signFile:label], @"jpg");
+    PlatformImage *image = DImage(url);
+    if (!image) return;
+    [node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
+        for (SCNMaterial *material in child.geometry.materials) {
+            NSString *name = material.name ?: @"";
+            if (name.length && ![name isEqualToString:@"SignFace"]) continue;
+            material.diffuse.contents = image;
+            material.emission.contents = image;
+            material.emission.intensity = 0.55;
+            material.lightingModelName = SCNLightingModelPhysicallyBased;
+        }
+    }];
+}
+
+- (SCNNode *)navLight:(SKColor *)color offset:(simd_float3)offset {
+    SCNNode *node = [SCNNode nodeWithGeometry:[SCNSphere sphereWithRadius:1.6]];
+    node.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+    node.geometry.firstMaterial.diffuse.contents = color;
+    node.geometry.firstMaterial.emission.contents = color;
+    node.simdPosition = offset;
+    return node;
 }
 
 - (void)tintCargo:(SCNNode *)node commodity:(NSString *)commodity {
@@ -372,6 +405,28 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         [node addChildNode:fallback];
     }
     node.name = body.identifier;
+    if (body.traffic) {
+        [node addChildNode:[self navLight:[SKColor colorWithRed:0.95 green:0.18 blue:0.16 alpha:1]
+                                   offset:simd_make_float3(-6, 1.2f, 0)]];
+        [node addChildNode:[self navLight:[SKColor colorWithRed:0.18 green:0.95 blue:0.32 alpha:1]
+                                   offset:simd_make_float3(6, 1.2f, 0)]];
+        [node addChildNode:[self navLight:[SKColor colorWithRed:0.35 green:0.85 blue:1 alpha:1]
+                                   offset:simd_make_float3(0, 0.4f, 10)]];
+    } else if (body.beacon) {
+        SCNNode *glow = [self navLight:[SKColor colorWithRed:0.25 green:0.95 blue:1 alpha:1]
+                                offset:simd_make_float3(0, 4, 0)];
+        glow.geometry = [SCNSphere sphereWithRadius:3.4];
+        glow.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+        glow.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:0.25 green:0.95 blue:1 alpha:1];
+        glow.geometry.firstMaterial.emission.contents = [SKColor colorWithRed:0.25 green:0.95 blue:1 alpha:1];
+        [node addChildNode:glow];
+        SCNNode *lamp = [SCNNode node];
+        lamp.light = [SCNLight light];
+        lamp.light.type = SCNLightTypeOmni;
+        lamp.light.intensity = 1400;
+        lamp.light.color = [SKColor colorWithRed:0.35 green:0.9 blue:1 alpha:1];
+        [node addChildNode:lamp];
+    }
     return node;
 }
 

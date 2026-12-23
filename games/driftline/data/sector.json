@@ -12,12 +12,93 @@
     {"id": "gate", "asset": "JumpGate", "style": "concord", "name": "{#driftline.landmark.gate}", "pos": [0, 0, -3600]}
   ],
   "asteroids": {"center": [-800, -40, -1600], "radius": 520, "count": 18, "seed": 9},
+  "corridors": [
+    {"station": "drift", "entry": [0, 10, -240], "gate": [0, 6, -58], "radius": 28},
+    {"station": "sluice", "entry": [1650, 52, -1920], "gate": [1650, 44, -2028], "radius": 22},
+    {"station": "cinder", "entry": [-1900, -68, -720], "gate": [-1900, -76, -828], "radius": 22},
+    {"station": "helix", "entry": [900, 132, -3020], "gate": [900, 124, -3128], "radius": 22},
+    {"station": "freeport", "entry": [-1400, 72, -2620], "gate": [-1400, 64, -2728], "radius": 22}
+  ],
   "traffic": [
-    {"id": "mira", "asset": "Freighter", "style": "civil", "name": "Mira", "path": [[-200, 30, -600], [900, 10, -1800], [400, 50, -2800]], "speed": 38},
-    {"id": "tobin", "asset": "ImperialFreighter", "style": "imperial-freighter", "name": "Tobin", "path": [[1400, -20, -400], [200, 40, -1500], [-600, 0, -400]], "speed": 32},
-    {"id": "sable", "asset": "Tanker", "style": "civil", "name": "Sable", "path": [[1600, 20, -2000], [200, 40, -400], [-1700, -40, -800]], "speed": 28},
-    {"id": "wren", "asset": "Liner", "style": "civil", "name": "Wren", "path": [[800, 90, -3000], [100, 40, -1200], [-200, 10, 80]], "speed": 34},
-    {"id": "pike", "asset": "Corvette", "style": "concord", "name": "Pike", "path": [[0, 40, -200], [500, 60, -1100], [-400, 20, -700], [0, 30, 120]], "speed": 46},
-    {"id": "rook", "asset": "CorsairCutter", "style": "corsair", "name": "Rook", "path": [[-1300, 40, -2600], [-600, 10, -1800], [-1500, 70, -900]], "speed": 42}
+    {
+      "id": "mira",
+      "asset": "Freighter",
+      "style": "civil",
+      "name": "Mira",
+      "callsign": "MIRA-3",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[40, 28, 150], [420, 36, -420], [1480, 48, -1980], [980, 90, -3020], [80, 40, -200]],
+      "speed": 36
+    },
+    {
+      "id": "tobin",
+      "asset": "ImperialFreighter",
+      "style": "imperial-freighter",
+      "name": "Tobin",
+      "callsign": "TOBIN-8",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[-1760, -40, -980], [-420, 10, -520], [60, 24, 160], [1520, 30, -2060], [-1680, -50, -860]],
+      "speed": 32
+    },
+    {
+      "id": "sable",
+      "asset": "Tanker",
+      "style": "civil",
+      "name": "Sable",
+      "callsign": "SABLE-1",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[1540, 20, -1980], [200, 30, -280], [-120, 18, 140], [-1780, -50, -980], [-1280, 40, -2660], [1480, 36, -2140]],
+      "speed": 28
+    },
+    {
+      "id": "wren",
+      "asset": "Liner",
+      "style": "civil",
+      "name": "Wren",
+      "callsign": "WREN-4",
+      "role": "{#driftline.traffic.shuttle}",
+      "path": [[860, 110, -3040], [120, 36, -180], [40, 22, 150], [-1260, 50, -2660], [820, 100, -3080]],
+      "speed": 40
+    },
+    {
+      "id": "kitehaul",
+      "asset": "Container",
+      "style": "civil",
+      "name": "Pallet",
+      "callsign": "PAL-12",
+      "role": "{#driftline.traffic.shuttle}",
+      "path": [[-80, 26, 170], [1500, 44, -2020], [980, 100, -3060], [-80, 30, 40]],
+      "speed": 34
+    },
+    {
+      "id": "pike",
+      "asset": "Corvette",
+      "style": "concord",
+      "name": "Pike",
+      "callsign": "PIKE-2",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[0, 36, -180], [520, 50, -900], [-360, 28, -640], [40, 24, 160], [0, 40, -220]],
+      "speed": 48
+    },
+    {
+      "id": "warden",
+      "asset": "Frigate",
+      "style": "concord",
+      "name": "Warden",
+      "callsign": "WRD-6",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[1580, 60, -1960], [980, 130, -3040], [-1280, 80, -2640], [-1760, -20, -820], [80, 40, 40]],
+      "speed": 44
+    },
+    {
+      "id": "rook",
+      "asset": "CorsairCutter",
+      "style": "corsair",
+      "name": "Rook",
+      "callsign": "ROOK-9",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[-1280, 50, -2660], [-620, 20, -1760], [-1680, -30, -980], [-1320, 70, -2680]],
+      "speed": 42
+    }
   ]
 }

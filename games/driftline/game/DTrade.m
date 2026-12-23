@@ -339,6 +339,10 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     return best;
 }
 
+- (NSDictionary *)spreadHintAt:(NSString *)station {
+    return [self bestRouteFrom:station];
+}
+
 - (BOOL)buyShip:(NSString *)ship error:(NSString **)error {
     DShipFit *fit = [self fitNamed:ship];
     if (!fit) return [self fail:error message:@"driftline.error.ship"];

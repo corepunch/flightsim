@@ -291,8 +291,15 @@ class DriftlineSandbox(unittest.TestCase):
         assets += ["AsteroidA", "AsteroidB", "AsteroidC"]
         self.assertGreaterEqual(len(sector["traffic"]), 5)
         self.assertEqual(len(stations), 5)
+        self.assertEqual({row["station"] for row in sector["corridors"]}, {row["id"] for row in stations})
+        roles = {row["role"] for row in sector["traffic"]}
+        self.assertTrue({"{#driftline.traffic.freighter}", "{#driftline.traffic.shuttle}", "{#driftline.traffic.patrol}"} <= roles)
+        for row in sector["traffic"]:
+            self.assertTrue(row.get("callsign"))
+            self.assertGreaterEqual(len(row["path"]), 3)
         for asset in assets:
             self.assertTrue((KESTREL / "data/capitals" / f"{asset}.json").is_file(), asset)
+        self.assertTrue((KESTREL / "data/capitals/NavBuoy.json").is_file())
 
     def test_hangar_textures_and_mesh(self):
         from PIL import Image
@@ -352,15 +359,17 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertTrue(spec["terminals"], name)
             self.assertTrue(spec["props"], name)
             meshes = {row["mesh"] for row in spec["props"]}
-            self.assertTrue(meshes <= {"TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console"}, name)
+            self.assertTrue(meshes <= {"TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"}, name)
             if name == "drift":
-                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "Airlock"} <= meshes)
+                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "Airlock", "Sign"} <= meshes)
+                labels = {row.get("sign") for row in spec["props"] if row.get("sign")}
+                self.assertTrue({"BAY 01", "BAY 06", "EXCHANGE", "CARGO", "LOUNGE", "DRIFT STATION"} <= labels)
             if name == "ship":
                 self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock"} <= meshes)
         layouts = {name: tuple(sorted(row["mesh"] + str(row["pos"]) for row in json.loads((maps / f"{name}.json").read_text())["props"]))
                    for name in ("sluice", "cinder", "helix", "freeport")}
         self.assertEqual(len(set(layouts.values())), 4)
-        for prop in ("TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console"):
+        for prop in ("TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"):
             obj = (GAME / "models/props" / f"{prop}.obj").read_text()
             self.assertIn(f"o {prop}", obj)
             self.assertGreater(obj.count("\nf "), 12, prop)
@@ -371,6 +380,89 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("sandbox", json.loads((GAME / "game.json").read_text())["packages"])
         header = (GAME / "cgame/Driftline.h").read_text()
         self.assertIn('#import "Input.h"', header)
+
+    def test_traffic_lane_stepping_and_station_clearance(self):
+        sector = json.loads((GAME / "data/sector.json").read_text())
+        stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+        mira = next(row for row in sector["traffic"] if row["id"] == "mira")
+        path = mira["path"]
+        pos = list(path[0])
+        target = path[1]
+        speed, dt = mira["speed"], 1.0
+        delta = [target[i] - pos[i] for i in range(3)]
+        dist = sum(v * v for v in delta) ** 0.5
+        self.assertGreater(dist, 20)
+        pos = [pos[i] + delta[i] / dist * speed * dt for i in range(3)]
+        self.assertLess(sum((target[i] - pos[i]) ** 2 for i in range(3)) ** 0.5, dist)
+
+        def step(position, index):
+            goal = path[index]
+            delta = [goal[i] - position[i] for i in range(3)]
+            dist = sum(v * v for v in delta) ** 0.5
+            if dist < 20:
+                index = (index + 1) % len(path)
+                goal = path[index]
+                delta = [goal[i] - position[i] for i in range(3)]
+                dist = sum(v * v for v in delta) ** 0.5
+            if dist > 0.01:
+                position = [position[i] + delta[i] / dist * speed * 0.5 for i in range(3)]
+            for station in stations:
+                keep = (90 if station.get("hangar") else 48) + 36
+                offset = [position[i] - station["pos"][i] for i in range(3)]
+                range_ = sum(v * v for v in offset) ** 0.5
+                if 0.01 < range_ < keep:
+                    position = [station["pos"][i] + offset[i] / range_ * keep for i in range(3)]
+            return position, index
+
+        near = [stations[0]["pos"][0] + 10, stations[0]["pos"][1], stations[0]["pos"][2]]
+        cleared, _ = step(near, 0)
+        away = sum((cleared[i] - stations[0]["pos"][i]) ** 2 for i in range(3)) ** 0.5
+        self.assertGreaterEqual(away, 90 + 36 - 0.01)
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DStepTraffic", source)
+        self.assertNotIn("@encode(simd_float3)", source)
+
+    def test_nav_target_cycling_covers_five_stations(self):
+        stations = [row["id"] for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"]]
+        self.assertEqual(stations, ["drift", "sluice", "cinder", "helix", "freeport"])
+        index = 0
+        seen = []
+        for _ in stations:
+            seen.append(stations[index])
+            index = (index + 1) % len(stations)
+        self.assertEqual(seen, stations)
+        self.assertEqual(index, 0)
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("navStations", source)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("spreadHintForStation:", hud)
+        self.assertIn("radarContacts", hud)
+        self.assertIn("zoneName", hud)
+
+    def test_docking_corridor_detection(self):
+        sector = json.loads((GAME / "data/sector.json").read_text())
+
+        def in_corridor(point, entry, gate, radius):
+            span = [gate[i] - entry[i] for i in range(3)]
+            length = sum(v * v for v in span) ** 0.5
+            if length < 0.01:
+                return sum((point[i] - gate[i]) ** 2 for i in range(3)) ** 0.5 <= radius
+            t = sum((point[i] - entry[i]) * span[i] for i in range(3)) / (length * length)
+            t = max(0, min(1, t))
+            closest = [entry[i] + span[i] * t for i in range(3)]
+            return sum((point[i] - closest[i]) ** 2 for i in range(3)) ** 0.5 <= radius
+
+        drift = next(row for row in sector["corridors"] if row["station"] == "drift")
+        mid = [(drift["entry"][i] + drift["gate"][i]) / 2 for i in range(3)]
+        self.assertTrue(in_corridor(mid, drift["entry"], drift["gate"], drift["radius"]))
+        self.assertTrue(in_corridor(drift["gate"], drift["entry"], drift["gate"], drift["radius"]))
+        off = [mid[0] + drift["radius"] + 8, mid[1], mid[2]]
+        self.assertFalse(in_corridor(off, drift["entry"], drift["gate"], drift["radius"]))
+        sluice = next(row for row in sector["corridors"] if row["station"] == "sluice")
+        self.assertTrue(in_corridor(sluice["entry"], sluice["entry"], sluice["gate"], sluice["radius"]))
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DInCorridor", source)
+        self.assertIn("corridorStation", source)
 
     def test_crew_packages_are_stored_and_aligned(self):
         people = GAME / "data/people"

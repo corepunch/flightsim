@@ -78,6 +78,14 @@ def faces_of(world):
     return faces
 
 
+def sign_texture(label):
+    slug = "signs_" + label.lower().replace(" ", "_") + ".jpg"
+    path = TEXTURES / slug
+    if path.is_file():
+        return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    return load_tex("Light")
+
+
 def load_obj(path: Path):
     verts, uvs, faces, material = [], [], [], "Trim"
     for line in path.read_text().splitlines():
@@ -136,7 +144,12 @@ def prop_faces(spec, cargo_fill=1.0, capacity=4):
         name = prop["mesh"]
         if name not in cache:
             cache[name] = load_obj(PROPS / f"{name}.obj")
-        faces.extend(place_prop(cache[name], prop["pos"], prop.get("yaw", 0)))
+        placed = place_prop(cache[name], prop["pos"], prop.get("yaw", 0))
+        if prop.get("sign"):
+            tex = sign_texture(prop["sign"])
+            placed = [(pts, uvs, tex if material == "SignFace" else old, material)
+                      for pts, uvs, old, material in placed]
+        faces.extend(placed)
     return faces
 
 
@@ -289,12 +302,63 @@ def floorplan(name, world, spec, size=(900, 900)):
     return img
 
 
+def sector_overview():
+    sector = json.loads((GAME / "data/sector.json").read_text())
+    stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+    img = Image.new("RGB", (1100, 780), (8, 10, 16))
+    draw = ImageDraw.Draw(img)
+    pts = [tuple(s["pos"]) for s in stations]
+    for row in sector["traffic"]:
+        pts.extend(tuple(p) for p in row["path"])
+    for row in sector["corridors"]:
+        pts.append(tuple(row["entry"]))
+        pts.append(tuple(row["gate"]))
+    xs = [p[0] for p in pts]
+    zs = [p[2] for p in pts]
+    pad = 180
+    minx, maxx = min(xs) - pad, max(xs) + pad
+    minz, maxz = min(zs) - pad, max(zs) + pad
+
+    def xy(p):
+        x = (p[0] - minx) / (maxx - minx) * 1020 + 40
+        y = (maxz - p[2]) / (maxz - minz) * 680 + 50
+        return x, y
+
+    colors = [(80, 200, 230), (230, 180, 70), (120, 210, 120), (220, 120, 180), (180, 160, 255), (240, 120, 90)]
+    for i, row in enumerate(sector["traffic"]):
+        line = [xy(p) for p in row["path"]]
+        if len(line) >= 2:
+            draw.line(line + [line[0]], fill=colors[i % len(colors)], width=2)
+        sx, sy = xy(row["path"][0])
+        draw.ellipse((sx - 4, sy - 4, sx + 4, sy + 4), fill=colors[i % len(colors)])
+        draw.text((sx + 6, sy - 8), row.get("callsign", row["id"]), fill=(220, 220, 220))
+    for row in sector["corridors"]:
+        a, b = xy(row["entry"]), xy(row["gate"])
+        draw.line((a, b), fill=(90, 240, 255), width=4)
+        draw.ellipse((a[0] - 5, a[1] - 5, a[0] + 5, a[1] + 5), outline=(90, 240, 255))
+        draw.ellipse((b[0] - 5, b[1] - 5, b[0] + 5, b[1] + 5), fill=(90, 240, 255))
+    for station in stations:
+        x, y = xy(station["pos"])
+        draw.ellipse((x - 9, y - 9, x + 9, y + 9), fill=(240, 210, 90))
+        draw.text((x + 12, y - 8), station["id"], fill=(250, 230, 160))
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 18)
+    except Exception:
+        font = ImageFont.load_default()
+    draw.text((24, 16), "Driftline sector  gold stations  cyan docking corridors  coloured traffic lanes", fill=(230, 230, 230), font=font)
+    return img
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    sector_overview().save(OUT / "driftline_sector_traffic_nav.png")
+    print("wrote sector_traffic_nav")
     views = {
         "drift": [
             ("drift_hangar", np.array([8, 2.7, 32], np.float32), np.array([-12, 1.8, 46], np.float32)),
+            ("drift_hangar_signs", np.array([-22, 2.8, -30], np.float32), np.array([-22, 4.2, -36.4], np.float32)),
             ("drift_concourse", np.array([0, 2.3, 70], np.float32), np.array([0, 1.5, 78], np.float32)),
+            ("drift_concourse_signs", np.array([0, 2.4, 70], np.float32), np.array([0, 3.4, 77.2], np.float32)),
             ("drift_cargo", np.array([-10, 2.6, 62], np.float32), np.array([-18, 2.2, 70], np.float32)),
             ("drift_lounge", np.array([23.5, 2.5, 63.5], np.float32), np.array([23.6, 1.7, 68.2], np.float32)),
         ],
@@ -305,6 +369,7 @@ def main():
         ],
         "sluice": [
             ("sluice_dock", np.array([0, 2.3, -4], np.float32), np.array([0, 1.5, 18], np.float32)),
+            ("sluice_dock_signs", np.array([0, 2.2, 14], np.float32), np.array([0, 3.2, 21.2], np.float32)),
         ],
         "cinder": [
             ("cinder_dock", np.array([0, 2.3, -4], np.float32), np.array([-4, 1.5, 16], np.float32)),
@@ -322,7 +387,8 @@ def main():
         floorplan(name, world, spec).save(OUT / f"driftline_{name}_floorplan.png")
         faces = faces_of(world) + prop_faces(spec, cargo_fill=1.0 if name == "ship" else 0.0)
         for label, eye, target in views.get(name, []):
-            render_view(faces, eye, target).save(OUT / f"driftline_{label}.jpg", quality=88)
+            suffix = "_v3" if "sign" in label else ""
+            render_view(faces, eye, target).save(OUT / f"driftline_{label}{suffix}.jpg", quality=88)
             print("wrote", label)
         if name == "ship":
             hold_eye = np.array([0, 2.5, 5.6], np.float32)

@@ -3,7 +3,9 @@
 
 @implementation DHUD {
     DWorld *_world;
-    SKLabelNode *_title, *_status, *_inspect, *_nav, *_prompt, *_toast, *_market;
+    SKLabelNode *_title, *_status, *_inspect, *_nav, *_prompt, *_toast, *_market, *_zone, *_radar;
+    SKShapeNode *_pip, *_radarRing, *_mini;
+    SKNode *_radarBlips, *_miniMarks;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world {
@@ -23,8 +25,30 @@
     _market.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _market.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
     _market.numberOfLines = 20;
-    for (SKLabelNode *label in @[_title, _status, _inspect, _nav, _prompt, _toast, _market])
-        [self addChild:label];
+    _zone = [self label:15];
+    _zone.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _radar = [self label:13];
+    _radar.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _radar.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
+    _radar.numberOfLines = 8;
+    _nav.numberOfLines = 5;
+    _pip = [SKShapeNode shapeNodeWithCircleOfRadius:9];
+    _pip.strokeColor = [SKColor colorWithRed:0.35 green:0.95 blue:1 alpha:1];
+    _pip.fillColor = [SKColor colorWithRed:0.2 green:0.7 blue:0.85 alpha:0.35];
+    _pip.lineWidth = 2;
+    _radarRing = [SKShapeNode shapeNodeWithCircleOfRadius:54];
+    _radarRing.strokeColor = [SKColor colorWithWhite:0.75 alpha:0.85];
+    _radarRing.fillColor = [SKColor colorWithWhite:0.05 alpha:0.45];
+    _radarRing.lineWidth = 1.5;
+    _radarBlips = [SKNode node];
+    [_radarRing addChild:_radarBlips];
+    _mini = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(132, 92) cornerRadius:4];
+    _mini.strokeColor = [SKColor colorWithWhite:0.8 alpha:0.9];
+    _mini.fillColor = [SKColor colorWithWhite:0.04 alpha:0.55];
+    _miniMarks = [SKNode node];
+    [_mini addChild:_miniMarks];
+    for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini])
+        [self addChild:node];
     return self;
 }
 
@@ -71,6 +95,11 @@
     _prompt.position = CGPointMake(size.width * 0.5, 36);
     _toast.position = CGPointMake(size.width * 0.5, 64);
     _market.position = CGPointMake(28, size.height - 118);
+    _zone.position = CGPointMake(28, size.height - 76);
+    _radar.position = CGPointMake(28, 168);
+    _radarRing.position = CGPointMake(size.width - 86, 92);
+    _mini.position = CGPointMake(size.width - 92, 86);
+    _pip.position = CGPointMake(size.width * 0.5, size.height * 0.5);
     DTrade *trade = _world.trade;
     NSString *stationId = _world.dockedStation ?: ((_world.activity == DOnFoot) ? @"drift" : nil);
     DStationDef *station = stationId ? [trade stationNamed:stationId] : nil;
@@ -84,6 +113,16 @@
                     station ? [self economyName:station.economy] : @""];
     _prompt.text = [self localized:_world.prompt];
     _toast.text = [self localized:_world.toast];
+
+    BOOL onFoot = _world.activity == DOnFoot;
+    _zone.hidden = !onFoot || _world.marketOpen || _world.shipyardOpen;
+    _zone.text = onFoot ? [self localized:_world.zoneName] : @"";
+    _mini.hidden = _zone.hidden;
+    _radarRing.hidden = onFoot;
+    _radar.hidden = onFoot;
+    _pip.hidden = onFoot;
+    if (onFoot) [self refreshMini];
+    else [self refreshRadar];
 
     DCraft *near = _world.activity == DOnFoot ? [_world nearestParkedShip] : nil;
     if (near) {
@@ -110,15 +149,39 @@
         float dist = simd_length(delta);
         simd_float3 forward = QuatForward(_world.shipOrientation);
         simd_float3 right = simd_cross(forward, simd_make_float3(0, 1, 0));
+        simd_float3 up = simd_make_float3(0, 1, 0);
         if (simd_length(right) > 0.01f) right = simd_normalize(right);
         float bearing = atan2f(simd_dot(delta, right), simd_dot(delta, forward)) * 180.0f / (float)M_PI;
-        _nav.text = [NSString stringWithFormat:@"%@  %@\n%.0f m   %+.0f°\n%@",
+        DStationDef *station = [trade stationNamed:nav.identifier];
+        NSDictionary *spread = station ? [_world spreadHintForStation:station.identifier] : nil;
+        NSString *hint = @"";
+        if (spread) {
+            DCommodity *good = [trade commodityNamed:spread[@"commodity"]];
+            DStationDef *dest = [trade stationNamed:spread[@"to"]];
+            hint = [NSString stringWithFormat:@"%@  %@ → %@  %+d",
+                    L10n(@"driftline.nav.spread"), L10nExpand(good.name), L10nExpand(dest.name),
+                    [spread[@"profit"] intValue]];
+        }
+        _nav.text = [NSString stringWithFormat:@"%@  %@\n%@\n%.0f m   %+.0f°\n%@\n%@",
                      L10n(@"driftline.nav.target"), L10nExpand(nav.name ?: nav.identifier),
-                     dist, bearing, L10n(@"driftline.nav.cycle")];
-        _nav.numberOfLines = 3;
+                     station ? [self economyName:station.economy] : @"",
+                     dist, bearing, hint, L10n(@"driftline.nav.cycle")];
+        _nav.numberOfLines = 5;
         _nav.hidden = NO;
+        float x = simd_dot(delta, right);
+        float y = simd_dot(delta, up);
+        float z = simd_dot(delta, forward);
+        float sx = size.width * 0.5f + clampf(x / MAX(40.f, fabsf(z) + 40.f) * 220.f, -size.width * 0.38f, size.width * 0.38f);
+        float sy = size.height * 0.5f + clampf(y / MAX(40.f, fabsf(z) + 40.f) * 160.f, -size.height * 0.32f, size.height * 0.32f);
+        if (z < 0) {
+            sx = size.width * 0.5f + (bearing >= 0 ? size.width * 0.38f : -size.width * 0.38f);
+            sy = size.height * 0.42f;
+        }
+        _pip.position = CGPointMake(sx, sy);
+        _pip.hidden = NO;
     } else {
         _nav.hidden = YES;
+        _pip.hidden = YES;
     }
 
     if (_world.marketOpen) {
@@ -187,6 +250,68 @@
         _market.hidden = NO;
     } else {
         _market.hidden = YES;
+    }
+}
+
+- (void)refreshRadar {
+    [_radarBlips removeAllChildren];
+    simd_float3 origin = _world.cameraFocus;
+    simd_float3 forward = QuatForward(_world.shipOrientation);
+    simd_float3 right = simd_cross(forward, simd_make_float3(0, 1, 0));
+    if (simd_length(right) > 0.01f) right = simd_normalize(right);
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@\n", L10n(@"driftline.nav.radar")];
+    int listed = 0;
+    for (DBody *body in [_world radarContacts]) {
+        simd_float3 delta = body.position - origin;
+        float dist = simd_length(delta);
+        float x = simd_dot(delta, right) / 900.f * 50.f;
+        float y = simd_dot(delta, forward) / 900.f * 50.f;
+        SKShapeNode *blip = [SKShapeNode shapeNodeWithCircleOfRadius:body.station ? 3.4 : 2.2];
+        blip.fillColor = body.station ? [SKColor colorWithRed:0.35 green:0.9 blue:1 alpha:1]
+            : body.traffic ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]
+            : [SKColor colorWithWhite:0.8 alpha:1];
+        blip.strokeColor = blip.fillColor;
+        blip.position = CGPointMake(clampf(x, -50, 50), clampf(y, -50, 50));
+        [_radarBlips addChild:blip];
+        if (listed < 5 && (body.station || body.traffic)) {
+            NSString *label = body.callsign.length ? body.callsign : L10nExpand(body.name ?: body.identifier);
+            NSString *role = body.role.length ? L10nExpand(body.role) : @"";
+            [text appendFormat:@"%@  %@  %.0fm\n", label, role, dist];
+            listed++;
+        }
+    }
+    _radar.text = text;
+}
+
+- (void)refreshMini {
+    [_miniMarks removeAllChildren];
+    simd_float3 p = _world.player.position;
+    BOOL ship = [_world.interior isEqualToString:@"ship"];
+    float minx = ship ? -5.2f : -36.f, maxx = ship ? 5.2f : 36.f;
+    float minz = ship ? -1.2f : -48.f, maxz = ship ? 30.4f : 86.f;
+    if (!ship && ![_world.interior isEqualToString:@"drift"]) {
+        minx = -24; maxx = 22; minz = -8; maxz = 26;
+    }
+    CGPoint (^map)(simd_float3) = ^CGPoint(simd_float3 v) {
+        float x = ((v.x - minx) / MAX(1.f, maxx - minx) - 0.5f) * 120.f;
+        float y = ((v.z - minz) / MAX(1.f, maxz - minz) - 0.5f) * 80.f;
+        return CGPointMake(x, y);
+    };
+    SKShapeNode *you = [SKShapeNode shapeNodeWithCircleOfRadius:3.2];
+    you.fillColor = [SKColor colorWithRed:0.4 green:0.95 blue:0.5 alpha:1];
+    you.strokeColor = you.fillColor;
+    you.position = map(p);
+    [_miniMarks addChild:you];
+    NSDictionary *mapJSON = FSJSON(FSURL(@"maps", _world.interior, @"json")) ?: @{};
+    for (NSDictionary *terminal in JSONArray(mapJSON, @"terminals")) {
+        NSString *kind = JSONString(terminal, @"kind");
+        SKShapeNode *mark = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(6, 6)];
+        if ([kind isEqualToString:@"market"]) mark.fillColor = [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1];
+        else if ([kind isEqualToString:@"shipyard"]) mark.fillColor = [SKColor colorWithRed:0.45 green:0.75 blue:1 alpha:1];
+        else mark.fillColor = [SKColor colorWithRed:0.95 green:0.4 blue:0.35 alpha:1];
+        mark.strokeColor = mark.fillColor;
+        mark.position = map(JSONVec3(terminal, @"pos", p));
+        [_miniMarks addChild:mark];
     }
 }
 

@@ -14,8 +14,10 @@
     "Pad": "andromeda-floor/lift",
     "Pressure": "andromeda-floor/pressure",
     "Trim": "industrial/zinc",
-    "Vent": "industrial/grate"
+    "Vent": "industrial/grate",
+    "SignFace": "signs/exchange"
   },
+  "signs/exchange": "signs_exchange.jpg",
   "industrial/ceramic": "walls_ubase6.jpg",
   "industrial/foundry": "floors_u_floor_trimmed2.jpg",
   "industrial/grate": "floors_u_floor_gr8_1b.jpg",

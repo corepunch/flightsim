@@ -16,7 +16,8 @@ interior: ramp, cargo hold, corridor and helm. The helm launches into
 the ramp disembarks beside the parked ship. The hangar rear airlock leads
 through a corridor to the trading concourse, cargo bay and raised observation
 deck. Other stations use their own dock interiors after a slow approach.
-T cycles nav targets in flight.
+T cycles the five station nav targets in flight. Docking corridors with
+glowing beacons lead into each hangar or outpost gate.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
 docked market. Walking uses [sandbox](../../plugins/sandbox/Sandbox.h) hull
@@ -25,7 +26,9 @@ on-foot framing into ship flight. [DPeople](cgame/DPeople.m) loads the
 recolored Harbor wardrobe rigs in [data/people](data/people) and poses them
 with the shared gait helper. [DRenderer](cgame/DRenderer.m) draws the
 BSP shell, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
-shows credits, cargo and the market list.
+shows credits, cargo, the market list, flight nav/radar and the on-foot
+zone plus floorplan markers. Ambient freighters, shuttles and patrols fly
+the trade lanes in [data/sector.json](data/sector.json).
 
 ## Trade
 

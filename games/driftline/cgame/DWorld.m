@@ -36,6 +36,48 @@ static NSDictionary *DSector(void) {
 @implementation DCraft @end
 @implementation DBody @end
 
+BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius) {
+    simd_float3 span = gate - entry;
+    float length = simd_length(span);
+    if (length < 0.01f) return simd_distance(point, gate) <= radius;
+    float t = clampf(simd_dot(point - entry, span) / (length * length), 0, 1);
+    simd_float3 closest = entry + span * t;
+    return simd_distance(point, closest) <= radius;
+}
+
+void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathIndex,
+                  NSArray *path, float speed, float dt,
+                  const simd_float3 *hazards, const float *radii, int hazardCount) {
+    if (!position || !velocity || !pathIndex || path.count < 2) return;
+    NSInteger index = *pathIndex;
+    if (index < 0 || index >= (NSInteger)path.count) index = 0;
+    simd_float3 target = Vec3(path[index]);
+    simd_float3 delta = target - *position;
+    float dist = simd_length(delta);
+    if (dist < 20) {
+        index = (index + 1) % (NSInteger)path.count;
+        target = Vec3(path[index]);
+        delta = target - *position;
+        dist = simd_length(delta);
+    }
+    if (dist > 0.01f) {
+        *velocity = delta / dist * speed;
+        *position += *velocity * dt;
+    } else {
+        *velocity = simd_make_float3(0, 0, 0);
+    }
+    for (int i = 0; i < hazardCount; i++) {
+        simd_float3 offset = *position - hazards[i];
+        float range = simd_length(offset);
+        float keep = radii[i];
+        if (range < keep && range > 0.01f) {
+            *position = hazards[i] + offset / range * keep;
+            *velocity *= 0.35f;
+        }
+    }
+    *pathIndex = index;
+}
+
 @interface DWorld ()
 @property (nonatomic, copy) NSString *interior;
 @property (nonatomic) BOOL aboard;
@@ -204,16 +246,30 @@ static NSDictionary *DSector(void) {
         DBody *body = [self addBody:JSONString(row, @"id") asset:JSONString(row, @"asset")
                               style:JSONString(row, @"style") ?: @"civil" name:JSONString(row, @"name")
                            position:simd_make_float3(0, 0, 0) radius:36 station:NO];
-        NSMutableArray *path = [NSMutableArray array];
-        for (NSArray *point in JSONArray(row, @"path")) {
-            simd_float3 p = Vec3(point);
-            [path addObject:[NSValue valueWithBytes:&p objCType:@encode(simd_float3)]];
-        }
-        body.path = path;
+        body.traffic = YES;
+        body.callsign = JSONString(row, @"callsign") ?: body.identifier;
+        body.role = JSONString(row, @"role") ?: @"";
+        body.path = JSONArray(row, @"path");
         body.speed = JSONFloat(row, @"speed", 30);
-        if (path.count) {
-            simd_float3 p; [path[0] getValue:&p size:sizeof p];
-            body.position = p;
+        if (body.path.count) body.position = Vec3(body.path[0]);
+    }
+    for (NSDictionary *row in JSONArray(DSector(), @"corridors")) {
+        NSString *station = JSONString(row, @"station") ?: @"dock";
+        simd_float3 entry = JSONVec3(row, @"entry", simd_make_float3(0, 0, 0));
+        simd_float3 gate = JSONVec3(row, @"gate", entry);
+        simd_float3 mid = (entry + gate) * 0.5f;
+        NSArray *points = @[
+            @[ @(entry.x), @(entry.y), @(entry.z) ],
+            @[ @(mid.x), @(mid.y), @(mid.z) ],
+            @[ @(gate.x), @(gate.y), @(gate.z) ],
+        ];
+        for (NSUInteger i = 0; i < points.count; i++) {
+            simd_float3 p = Vec3(points[i]);
+            DBody *buoy = [self addBody:[NSString stringWithFormat:@"%@-gate%lu", station, (unsigned long)i]
+                                 asset:@"NavBuoy" style:@"concord"
+                                  name:[NSString stringWithFormat:@"{#driftline.station.%@}", station]
+                              position:p radius:10 station:NO];
+            buoy.beacon = YES;
         }
     }
 }
@@ -255,9 +311,36 @@ static NSDictionary *DSector(void) {
     return best;
 }
 
+- (NSDictionary *)corridorRowForStation:(NSString *)station {
+    for (NSDictionary *row in JSONArray(DSector(), @"corridors")) {
+        if ([JSONString(row, @"station") isEqualToString:station]) return row;
+    }
+    return nil;
+}
+
+- (DStationDef *)corridorStation {
+    if (_activity != DFlying) return nil;
+    simd_float3 p = self.playerCraft.position;
+    for (DStationDef *station in _trade.stations) {
+        NSDictionary *row = [self corridorRowForStation:station.identifier];
+        if (!row) continue;
+        if (DInCorridor(p, JSONVec3(row, @"entry", p), JSONVec3(row, @"gate", p), JSONFloat(row, @"radius", 22)))
+            return station;
+    }
+    return nil;
+}
+
+- (NSDictionary *)corridorHint {
+    DStationDef *station = [self corridorStation];
+    if (!station) return nil;
+    return @{@"station": station.identifier, @"name": station.name ?: station.identifier};
+}
+
 - (DStationDef *)nearbyOutpost {
     if (_activity != DFlying) return nil;
     DCraft *ship = self.playerCraft;
+    DStationDef *lined = [self corridorStation];
+    if (lined && !lined.hangar && simd_length(ship.move.velocity) < 32) return lined;
     for (DStationDef *station in _trade.stations) {
         if (station.hangar) continue;
         if (simd_distance(ship.position, station.position) < 90 && simd_length(ship.move.velocity) < 28)
@@ -266,14 +349,17 @@ static NSDictionary *DSector(void) {
     return nil;
 }
 
-- (NSArray<DBody *> *)navBodies {
+- (NSArray<DBody *> *)navStations {
     NSMutableArray *list = [NSMutableArray array];
-    for (DBody *body in _bodies) {
-        if (body.station || [body.identifier isEqualToString:@"relay"] ||
-            [body.identifier isEqualToString:@"beacon"] || [body.identifier isEqualToString:@"gate"])
-            [list addObject:body];
+    for (DStationDef *station in _trade.stations) {
+        DBody *body = [self bodyNamed:station.identifier];
+        if (body) [list addObject:body];
     }
     return list;
+}
+
+- (NSArray<DBody *> *)navBodies {
+    return [self navStations];
 }
 
 - (DBody *)navTarget {
@@ -281,6 +367,43 @@ static NSDictionary *DSector(void) {
     if (!marks.count) return nil;
     if (_navIndex < 0 || _navIndex >= (NSInteger)marks.count) _navIndex = 0;
     return marks[_navIndex];
+}
+
+- (NSArray<DBody *> *)radarContacts {
+    simd_float3 origin = self.cameraFocus;
+    NSMutableArray *list = [NSMutableArray array];
+    for (DBody *body in _bodies) {
+        if (body.beacon) continue;
+        if ([body.identifier hasPrefix:@"rock"]) continue;
+        if (simd_distance(body.position, origin) > 900) continue;
+        [list addObject:body];
+    }
+    return list;
+}
+
+- (NSString *)zoneName {
+    if (_activity != DOnFoot) return @"driftline.zone.sector";
+    simd_float3 p = _player.position;
+    if ([_interior isEqualToString:@"ship"]) {
+        if (p.z < 4.2f) return @"driftline.zone.ramp";
+        if (p.z < 15.4f) return @"driftline.zone.hold";
+        if (p.z < 22.4f) return @"driftline.zone.corridor";
+        return @"driftline.zone.bridge";
+    }
+    for (NSDictionary *zone in JSONArray(_map, @"zones")) {
+        simd_float3 lo = JSONVec3(zone, @"min", simd_make_float3(-999, -999, -999));
+        simd_float3 hi = JSONVec3(zone, @"max", simd_make_float3(999, 999, 999));
+        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z)
+            NSString *name = JSONString(zone, @"name") ?: @"driftline.zone.hangar";
+            if ([name hasPrefix:@"{#"] && [name hasSuffix:@"}"])
+                name = [name substringWithRange:NSMakeRange(2, name.length - 3)];
+            return name;
+    }
+    return [_interior isEqualToString:@"drift"] ? @"driftline.zone.hangar" : @"driftline.zone.dock";
+}
+
+- (NSDictionary *)spreadHintForStation:(NSString *)station {
+    return [_trade spreadHintAt:station];
 }
 
 - (void)refreshPrompt {
@@ -312,8 +435,10 @@ static NSDictionary *DSector(void) {
         _prompt = @"driftline.prompt.docked";
     } else if (InsideHangar(self.playerCraft.position) && simd_length(self.playerCraft.move.velocity) < 22) {
         _prompt = @"driftline.prompt.land";
+    } else if ([self corridorStation] && [[self corridorStation].identifier isEqualToString:@"drift"]) {
+        _prompt = @"driftline.prompt.corridor";
     } else if ([self nearbyOutpost]) {
-        _prompt = @"driftline.prompt.outpost";
+        _prompt = [self corridorStation] ? @"driftline.prompt.corridor" : @"driftline.prompt.outpost";
     } else {
         _prompt = @"driftline.prompt.flight";
     }
@@ -484,16 +609,27 @@ static NSDictionary *DSector(void) {
 }
 
 - (void)stepTraffic:(float)dt {
+    simd_float3 hazards[8];
+    float radii[8];
+    int count = 0;
+    for (DStationDef *station in _trade.stations) {
+        if (count >= 8) break;
+        hazards[count] = station.position;
+        radii[count] = (station.hangar ? 90 : 48) + 36;
+        count++;
+    }
+    hazards[count] = simd_make_float3(0, 4, -10);
+    radii[count] = 70;
+    count++;
     for (DBody *body in _bodies) {
-        if (!body.path.count) continue;
-        simd_float3 target; [body.path[body.pathIndex] getValue:&target size:sizeof target];
-        simd_float3 delta = target - body.position;
-        float dist = simd_length(delta);
-        if (dist < 20) body.pathIndex = (body.pathIndex + 1) % body.path.count;
-        else {
-            body.velocity = delta / dist * body.speed;
-            body.position += body.velocity * dt;
-        }
+        if (!body.traffic || body.path.count < 2) continue;
+        simd_float3 position = body.position;
+        simd_float3 velocity = body.velocity;
+        NSInteger index = body.pathIndex;
+        DStepTraffic(&position, &velocity, &index, body.path, body.speed, dt, hazards, radii, count);
+        body.position = position;
+        body.velocity = velocity;
+        body.pathIndex = index;
     }
 }
 
@@ -544,7 +680,7 @@ static NSDictionary *DSector(void) {
 }
 
 - (void)cycleNav {
-    NSArray *marks = [self navBodies];
+    NSArray *marks = [self navStations];
     if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
 }
 

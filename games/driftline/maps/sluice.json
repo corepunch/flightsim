@@ -114,6 +114,46 @@
         15
       ],
       "yaw": -1.57
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        0,
+        1.1,
+        8.6
+      ],
+      "yaw": 3.1416,
+      "sign": "SLUICE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        0,
+        1.0,
+        21.2
+      ],
+      "yaw": 3.1416,
+      "sign": "EXCHANGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -10.6,
+        0.9,
+        18
+      ],
+      "yaw": 1.57,
+      "sign": "CARGO"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        20.6,
+        0.9,
+        15
+      ],
+      "yaw": -1.57,
+      "sign": "SHIPYARD"
     }
   ],
   "patrols": [
@@ -210,6 +250,60 @@
         18,
         0,
         15
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "name": "{#driftline.zone.dock}",
+      "min": [
+        -12,
+        0,
+        -8
+      ],
+      "max": [
+        12,
+        5.6,
+        10
+      ]
+    },
+    {
+      "name": "{#driftline.zone.exchange}",
+      "min": [
+        -10,
+        0,
+        10
+      ],
+      "max": [
+        10,
+        5.2,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.cargo}",
+      "min": [
+        -24,
+        0,
+        10
+      ],
+      "max": [
+        -8,
+        5.4,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.lounge}",
+      "min": [
+        8,
+        0,
+        10
+      ],
+      "max": [
+        22,
+        4.8,
+        26
       ]
     }
   ]

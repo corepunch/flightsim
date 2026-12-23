@@ -213,6 +213,116 @@
         58
       ],
       "yaw": -1.57
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -22,
+        1.8,
+        -36.4
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 01"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        22,
+        1.8,
+        -36.4
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 02"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -22,
+        1.8,
+        -12.4
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 03"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        22,
+        1.8,
+        -12.4
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 04"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -22,
+        1.8,
+        11.6
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 05"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        22,
+        1.8,
+        11.6
+      ],
+      "yaw": 0.0,
+      "sign": "BAY 06"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        0,
+        1.6,
+        46.6
+      ],
+      "yaw": 3.1416,
+      "sign": "DRIFT STATION"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        0,
+        1.5,
+        77.2
+      ],
+      "yaw": 3.1416,
+      "sign": "EXCHANGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -5.2,
+        1.2,
+        54.0
+      ],
+      "yaw": 1.57,
+      "sign": "CARGO"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        16.6,
+        1.6,
+        54.0
+      ],
+      "yaw": -1.57,
+      "sign": "LOUNGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        34.6,
+        1.4,
+        36.4
+      ],
+      "yaw": -1.57,
+      "sign": "SHIPYARD"
     }
   ],
   "patrols": [
@@ -375,6 +485,73 @@
         33.4,
         0,
         36.4
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "name": "{#driftline.zone.hangar}",
+      "min": [
+        -36,
+        0,
+        -48
+      ],
+      "max": [
+        36,
+        16,
+        48
+      ]
+    },
+    {
+      "name": "{#driftline.zone.corridor}",
+      "min": [
+        -4,
+        0,
+        48
+      ],
+      "max": [
+        4,
+        4.2,
+        60
+      ]
+    },
+    {
+      "name": "{#driftline.zone.cargo}",
+      "min": [
+        -28,
+        0,
+        50
+      ],
+      "max": [
+        -4,
+        5.6,
+        76
+      ]
+    },
+    {
+      "name": "{#driftline.zone.lounge}",
+      "min": [
+        16,
+        1.2,
+        50
+      ],
+      "max": [
+        32,
+        6.4,
+        76
+      ]
+    },
+    {
+      "name": "{#driftline.zone.exchange}",
+      "min": [
+        -18,
+        0,
+        60
+      ],
+      "max": [
+        18,
+        6.6,
+        86
       ]
     }
   ]

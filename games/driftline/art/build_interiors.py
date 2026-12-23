@@ -98,6 +98,7 @@ class World:
         self.props = []
         self.patrols = []
         self.terminals = []
+        self.zones = []
         self.spawns = {}
 
     def box(self, material, smin, smax, detail=True):
@@ -172,10 +173,12 @@ class World:
         self.wall_z(z1, x0, x1, y0, y1, wall, doors.get("north", ()))
         self.light(((x0 + x1) / 2, y1 - 0.4, (z0 + z1) / 2), radius=max(12, (x1 - x0 + z1 - z0) * 0.35))
 
-    def place(self, mesh, pos, yaw=0.0, cargo=False, clip=None):
+    def place(self, mesh, pos, yaw=0.0, cargo=False, clip=None, sign=None):
         row = {"mesh": mesh, "pos": list(pos), "yaw": yaw}
         if cargo:
             row["cargo"] = True
+        if sign:
+            row["sign"] = sign
         self.props.append(row)
         if clip:
             x, y, z = pos
@@ -201,6 +204,7 @@ class World:
             "props": self.props,
             "patrols": self.patrols,
             "terminals": self.terminals,
+            "zones": self.zones,
         }
 
 
@@ -270,6 +274,20 @@ def build_drift():
     w.place("Stanchion", (3.4, 0, 62), clip=(0.2, 1.2, 0.2))
     w.place("Console", (28, 1.2, 58), yaw=-1.57, clip=(0.8, 1.4, 0.45))
     w.terminals.append({"id": "shipyard", "kind": "shipyard", "pos": [33.4, 0, 36.4]})
+    w.zones = [
+        {"name": "{#driftline.zone.hangar}", "min": [-36, 0, -48], "max": [36, 16, 48]},
+        {"name": "{#driftline.zone.corridor}", "min": [-4, 0, 48], "max": [4, 4.2, 60]},
+        {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 76]},
+        {"name": "{#driftline.zone.lounge}", "min": [16, 1.2, 50], "max": [32, 6.4, 76]},
+        {"name": "{#driftline.zone.exchange}", "min": [-18, 0, 60], "max": [18, 6.6, 86]},
+    ]
+    for i, (x, z) in enumerate(((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)), start=1):
+        w.place("Sign", (x, 1.8, z - 8.4), yaw=0.0, sign=f"BAY 0{i}")
+    w.place("Sign", (0, 1.6, 46.6), yaw=3.1416, sign="DRIFT STATION")
+    w.place("Sign", (0, 1.5, 77.2), yaw=3.1416, sign="EXCHANGE")
+    w.place("Sign", (-5.2, 1.2, 54.0), yaw=1.57, sign="CARGO")
+    w.place("Sign", (16.6, 1.6, 54.0), yaw=-1.57, sign="LOUNGE")
+    w.place("Sign", (34.6, 1.4, 36.4), yaw=-1.57, sign="SHIPYARD")
     w.patrols = [
         [[-24, 0, 34], [-24, 0, -30], [-8, 0, -30], [-8, 0, 34]],
         [[-4, 0, 42], [4, 0, 42], [4, 0, 36], [-4, 0, 36]],
@@ -294,6 +312,8 @@ def outpost(name, floor, wall, spawn_z=2):
                doors={"west": ((18, 3.4, 3.0),)})
         market, crates, seats = (0, 0, 22), [(-18, 0, 16), (-16, 0, 20), (-19, 0, 22)], [(16, 0, 20), (18.4, 0, 20)]
         extra = [("Console", (18, 0, 15), -1.57)]
+        signs = [("SLUICE", (0, 1.1, 8.6), 3.1416), ("EXCHANGE", (0, 1.0, 21.2), 3.1416),
+                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 15), -1.57)]
     elif name == "cinder":
         w.room((-10, 0, -8), (10, 5.6, 8), floor, wall, wall,
                doors={"north": ((0, 4.4, 3.2),), "south": ((0, 4.4, 3.2),)})
@@ -305,6 +325,8 @@ def outpost(name, floor, wall, spawn_z=2):
                doors={"west": ((15, 3.2, 3.0),)})
         market, crates, seats = (0, 0, 18), [(-20, 0, 14), (-17, 0, 16), (-21, 0, 20), (-16, 0, 22)], [(13, 0, 18)]
         extra = [("Console", (15, 0, 13), -1.57), ("Crane", (-14, 0, 22), 0)]
+        signs = [("CINDER YARD", (0, 1.1, 6.6), 3.1416), ("EXCHANGE", (0, 1.0, 17.2), 3.1416),
+                 ("CARGO", (-8.6, 0.9, 15), 1.57), ("SHIPYARD", (16.6, 0.9, 13), -1.57)]
     elif name == "helix":
         w.room((-9, 0, -8), (9, 5.0, 10), floor, wall, wall,
                doors={"north": ((0, 4.2, 3.2),), "south": ((0, 4.2, 3.2),)})
@@ -316,6 +338,8 @@ def outpost(name, floor, wall, spawn_z=2):
                doors={"west": ((17, 3.2, 3.0),)})
         market, crates, seats = (0, 0, 20), [(-14, 0, 18)], [(14, 0, 18), (16.4, 0, 18), (14, 0, 21)]
         extra = [("Console", (17, 0, 15), -1.57), ("Console", (-15, 0, 15), 1.57)]
+        signs = [("HELIX LAB", (0, 1.0, 8.6), 3.1416), ("EXCHANGE", (0, 0.9, 19.2), 3.1416),
+                 ("CARGO", (-8.6, 0.8, 17), 1.57), ("SHIPYARD", (18.6, 0.8, 15), -1.57)]
     else:
         w.room((-11, 0, -8), (11, 5.2, 10), floor, wall, wall,
                doors={"north": ((0, 5.0, 3.2),), "south": ((0, 5.0, 3.2),)})
@@ -327,7 +351,15 @@ def outpost(name, floor, wall, spawn_z=2):
                doors={"west": ((17, 3.6, 3.0),)})
         market, crates, seats = (0, 0, 20), [(-18, 0, 16), (-15, 0, 18), (-19, 0, 21), (16, 0, 16)], [(14, 0, 20), (17, 0, 20)]
         extra = [("Console", (18, 0, 14), -1.57), ("Crane", (-16, 0, 21), 0.4)]
+        signs = [("FREE PORT", (0, 1.1, 8.6), 3.1416), ("EXCHANGE", (0, 1.0, 19.2), 3.1416),
+                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 14), -1.57)]
     w.spawns = {"start": [0, 0.05, spawn_z], "airlock": [0, 0.05, -6.2], "ship": [0, 0.05, -6.2]}
+    w.zones = [
+        {"name": "{#driftline.zone.dock}", "min": [-12, 0, -8], "max": [12, 5.6, 10]},
+        {"name": "{#driftline.zone.exchange}", "min": [-10, 0, 10], "max": [10, 5.2, 26]},
+        {"name": "{#driftline.zone.cargo}", "min": [-24, 0, 10], "max": [-8, 5.4, 26]},
+        {"name": "{#driftline.zone.lounge}", "min": [8, 0, 10], "max": [22, 4.8, 26]},
+    ]
     w.terminals = [
         {"id": "market", "kind": "market", "pos": list(market)},
         {"id": "airlock", "kind": "ship", "pos": [0, 0, -6.4]},
@@ -346,6 +378,8 @@ def outpost(name, floor, wall, spawn_z=2):
     for mesh, pos, yaw in extra:
         clip = (0.4, 4.8, 0.4) if mesh == "Crane" else (0.8, 1.4, 0.45)
         w.place(mesh, pos, yaw=yaw, clip=clip)
+    for label, pos, yaw in signs:
+        w.place("Sign", pos, yaw=yaw, sign=label)
     w.patrols = [
         [[-6, 0, 0], [6, 0, 0], [6, 0, 8], [-6, 0, 8]],
         [[-4, 0, 14], [4, 0, 14], [4, 0, 21], [-4, 0, 21]],
@@ -406,6 +440,7 @@ MTL_MAP = {
     "Ochre": "walls_ubase_xpanorange.jpg",
     "Trim": "trim_ubase_trim7.jpg",
     "Pressure": "floors_u_floor_pan1.jpg",
+    "SignFace": "signs_exchange.jpg",
 }
 
 
@@ -434,7 +469,10 @@ def write_prop(path: Path, mesh: PropMesh):
         bucket = groups.setdefault(material, [])
         for quad, (du, dv) in faces:
             ids = []
-            corners_uv = [(0, 0), (du / TILE, 0), (du / TILE, dv / TILE), (0, dv / TILE)]
+            if material == "SignFace":
+                corners_uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
+            else:
+                corners_uv = [(0, 0), (du / TILE, 0), (du / TILE, dv / TILE), (0, dv / TILE)]
             for p, uv in zip(quad, corners_uv):
                 verts.append(p)
                 uvs.append(uv)
@@ -457,6 +495,34 @@ def write_prop(path: Path, mesh: PropMesh):
     for material in used:
         mtl_lines += [f"newmtl {material}", "Kd 1 1 1", f"map_Kd ../../textures/{MTL_MAP[material]}", ""]
     mtl.write_text("\n".join(mtl_lines))
+
+
+SIGN_LABELS = [
+    "BAY 01", "BAY 02", "BAY 03", "BAY 04", "BAY 05", "BAY 06",
+    "EXCHANGE", "CARGO", "LOUNGE", "SHIPYARD",
+    "DRIFT STATION", "SLUICE", "CINDER YARD", "HELIX LAB", "FREE PORT",
+]
+
+
+def sign_filename(label):
+    return "signs_" + label.lower().replace(" ", "_") + ".jpg"
+
+
+def build_signs():
+    from PIL import Image, ImageDraw, ImageFont
+    TEXTURES.mkdir(parents=True, exist_ok=True)
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+    except Exception:
+        font = ImageFont.load_default()
+    for label in SIGN_LABELS:
+        img = Image.new("RGB", (512, 128), (18, 28, 36))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((4, 4, 507, 123), outline=(80, 210, 230), width=6)
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        draw.text(((512 - tw) / 2, (128 - th) / 2 - 4), label, fill=(230, 244, 248), font=font)
+        img.save(TEXTURES / sign_filename(label), quality=90)
 
 
 def build_props():
@@ -525,6 +591,13 @@ def build_props():
     console.box("LightAmber", 0, 1.35, -0.22, 1.15, 0.48, 0.06)
     specs["Console"] = console
 
+    sign = PropMesh()
+    sign.box("Trim", 0, 0.08, 0, 0.22, 0.16, 0.22)
+    sign.box("Trim", 0, 1.2, 0, 0.12, 2.2, 0.12)
+    sign.box("Bulkhead", 0, 2.55, 0.05, 3.6, 1.15, 0.1)
+    sign.box("SignFace", 0, 2.55, 0.11, 3.35, 0.95, 0.04)
+    specs["Sign"] = sign
+
     for name, mesh in specs.items():
         write_prop(PROPS / f"{name}.obj", mesh)
 
@@ -582,6 +655,7 @@ def main():
     parser.add_argument("--q3map2", type=Path)
     parser.add_argument("--skip-compile", action="store_true")
     args = parser.parse_args()
+    build_signs()
     build_props()
     worlds = [
         build_drift(),

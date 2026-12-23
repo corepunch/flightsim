@@ -89,6 +89,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (int)averagePrice:(NSString *)commodity;
 - (int)cargoSlotsForTonnage:(int)tonnage capacity:(int)capacity slots:(int)slots;
 - (NSDictionary *)bestRouteFrom:(NSString *)station;
+- (NSDictionary *)spreadHintAt:(NSString *)station;
 - (float)speedScaleForShip:(NSString *)ship;
 - (float)turnScaleForShip:(NSString *)ship;
 - (float)maxSpeedForShip:(NSString *)ship;

@@ -107,6 +107,15 @@
       "yaw": 0.0
     },
     {
+      "mesh": "Console",
+      "pos": [
+        15,
+        0,
+        13
+      ],
+      "yaw": -1.57
+    },
+    {
       "mesh": "Crane",
       "pos": [
         -14,
@@ -116,13 +125,44 @@
       "yaw": 0
     },
     {
-      "mesh": "Console",
+      "mesh": "Sign",
       "pos": [
-        15,
         0,
+        1.1,
+        6.6
+      ],
+      "yaw": 3.1416,
+      "sign": "CINDER YARD"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        0,
+        1.0,
+        17.2
+      ],
+      "yaw": 3.1416,
+      "sign": "EXCHANGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -8.6,
+        0.9,
+        15
+      ],
+      "yaw": 1.57,
+      "sign": "CARGO"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        16.6,
+        0.9,
         13
       ],
-      "yaw": -1.57
+      "yaw": -1.57,
+      "sign": "SHIPYARD"
     }
   ],
   "patrols": [
@@ -219,6 +259,60 @@
         15,
         0,
         13
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "name": "{#driftline.zone.dock}",
+      "min": [
+        -12,
+        0,
+        -8
+      ],
+      "max": [
+        12,
+        5.6,
+        10
+      ]
+    },
+    {
+      "name": "{#driftline.zone.exchange}",
+      "min": [
+        -10,
+        0,
+        10
+      ],
+      "max": [
+        10,
+        5.2,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.cargo}",
+      "min": [
+        -24,
+        0,
+        10
+      ],
+      "max": [
+        -8,
+        5.4,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.lounge}",
+      "min": [
+        8,
+        0,
+        10
+      ],
+      "max": [
+        22,
+        4.8,
+        26
       ]
     }
   ]

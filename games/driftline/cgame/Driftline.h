@@ -44,12 +44,12 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @end
 
 @interface DBody : NSObject
-@property (nonatomic, copy) NSString *identifier, *asset, *style, *name;
+@property (nonatomic, copy) NSString *identifier, *asset, *style, *name, *callsign, *role;
 @property (nonatomic) simd_float3 position, velocity;
 @property (nonatomic) float radius, speed;
-@property (nonatomic, copy) NSArray<NSValue *> *path;
+@property (nonatomic, copy) NSArray *path;
 @property (nonatomic) NSInteger pathIndex;
-@property (nonatomic) BOOL station;
+@property (nonatomic) BOOL station, beacon, traffic;
 @end
 
 // MARK: - World
@@ -83,9 +83,19 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 - (DBody *)bodyNamed:(NSString *)identifier;
 - (DCraft *)nearestParkedShip;
 - (DBody *)navTarget;
+- (NSArray<DBody *> *)navStations;
+- (NSArray<DBody *> *)radarContacts;
+- (NSString *)zoneName;
+- (NSDictionary *)corridorHint;
+- (NSDictionary *)spreadHintForStation:(NSString *)station;
 - (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired;
 - (void)save;
 @end
+
+FOUNDATION_EXPORT BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius);
+FOUNDATION_EXPORT void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathIndex,
+                                    NSArray *path, float speed, float dt,
+                                    const simd_float3 *hazards, const float *radii, int hazardCount);
 
 // MARK: - Presentation
 
