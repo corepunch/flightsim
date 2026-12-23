@@ -34,8 +34,14 @@ it fits. Saves write `Application Support/Driftline/save.json`.
 
 ## Art
 
-[generate_textures.py](art/generate_textures.py) writes the hangar maps.
-[build_hangar.py](art/build_hangar.py) writes `models/HangarBay.obj`.
+[generate_textures.py](art/generate_textures.py) stages Speedy's Andromeda
+maps from [resources/ts_andromeda](../../resources/ts_andromeda), using the
+same pack layout, flattened filenames, lamp blend maps and 64 texels-per-metre
+scale as Signal Breach. Colour and emission files are unmodified copies.
+Companion normal, roughness and metalness maps sit beside those copies for
+SceneKit PBR. [build_hangar.py](art/build_hangar.py) writes `models/HangarBay.obj`.
+[DRenderer](cgame/DRenderer.m) loads the staged [materials.json](textures/materials.json)
+bindings, clamps lamp and pad maps, and clamps hazard trim on T.
 [paint_crew.py](art/paint_crew.py) recolors Harbor District character atlases
 into flight suits and crew jumpsuits.
 

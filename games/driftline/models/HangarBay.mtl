@@ -1,43 +1,50 @@
-# Driftline hangar materials
+# Driftline hangar materials from Speedy's Andromeda pack
 newmtl Deck
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/deck_color.jpg
-map_Bump ../textures/deck_normal.png
+map_Kd ../textures/floors_u_floor_trimmed2.jpg
+map_Bump ../textures/floors_u_floor_trimmed2_normal.png
 
 newmtl Bulkhead
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/bulkhead_color.jpg
-map_Bump ../textures/bulkhead_normal.png
+map_Kd ../textures/walls_u_pan1_55.jpg
+map_Bump ../textures/walls_u_pan1_55_normal.png
 
 newmtl Hazard
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/hazard_color.jpg
-map_Bump ../textures/hazard_normal.png
+map_Kd ../textures/trim_u_trm16_1.jpg
+map_Bump ../textures/trim_u_trm16_1_normal.png
 
 newmtl Marking
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/marking_color.jpg
-map_Bump ../textures/marking_normal.png
+map_Kd ../textures/floors_u_floor_des_mark.jpg
+map_Bump ../textures/floors_u_floor_des_mark_normal.png
+
+newmtl Pad
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/floors_u_floor_pad1.jpg
+map_Bump ../textures/floors_u_floor_pad1_normal.png
 
 newmtl Vent
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/vent_color.jpg
-map_Bump ../textures/vent_normal.png
+map_Kd ../textures/floors_u_floor_gr8_1b.jpg
+map_Bump ../textures/floors_u_floor_gr8_1b_normal.png
 
 newmtl Light
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/lights_color.jpg
-map_Bump ../textures/lights_normal.png
-map_Ke ../textures/lights_emit.jpg
+map_Kd ../textures/lights_u_lamplong1_blue.jpg
+map_Bump ../textures/lights_u_lamplong1_blue_normal.png
+map_Ke ../textures/lights_u_lamplong1_blue_blend.jpg

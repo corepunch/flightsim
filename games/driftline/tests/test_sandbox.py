@@ -115,21 +115,47 @@ class DriftlineSandbox(unittest.TestCase):
 
     def test_hangar_textures_and_mesh(self):
         from PIL import Image
-        for name in ("bulkhead_color.jpg", "deck_color.jpg", "hazard_color.jpg", "lights_color.jpg"):
-            path = GAME / "textures" / name
-            self.assertTrue(path.is_file(), name)
-            self.assertGreater(path.stat().st_size, 1000)
-            with Image.open(path) as image:
-                self.assertEqual(image.size, (512, 512), name)
-        for name in ("bulkhead_normal.png", "deck_normal.png", "hazard_normal.png", "vent_normal.png",
-                     "marking_normal.png", "lights_normal.png", "lights_emit.jpg"):
-            path = GAME / "textures" / name
-            self.assertTrue(path.is_file(), name)
-            with Image.open(path) as image:
-                self.assertEqual(image.size, (512, 512), name)
+        pack = ROOT / "resources/ts_andromeda/textures"
+        manifest = json.loads((GAME / "textures/materials.json").read_text())
+        self.assertEqual(manifest["texelsPerMeter"], 64)
+        expected = {
+            "industrial/foundry": "floors/u_floor_trimmed2.jpg",
+            "industrial/oxide": "walls/u_pan1_55.jpg",
+            "industrial/grate": "floors/u_floor_gr8_1b.jpg",
+            "industrial/hazard": "trim/u_trm16_1.jpg",
+            "andromeda-floor/loading-lane": "floors/u_floor_des_mark.jpg",
+            "andromeda-floor/lift": "floors/u_floor_pad1.jpg",
+            "lights/strip-cyan": "lights/u_lamplong1_blue.jpg",
+            "lights/strip-cyan-emit": "lights/u_lamplong1_blue_blend.jpg",
+            "lights/strip-amber": "lights/u_lamplong1_or.jpg",
+            "lights/strip-amber-emit": "lights/u_lamplong1_or_blend.jpg",
+        }
+        for role, relative in expected.items():
+            staged = relative.replace("/", "_")
+            self.assertEqual(manifest[role], staged, role)
+            source = pack / ("andromeda_" + relative)
+            copy = GAME / "textures" / staged
+            self.assertEqual(copy.read_bytes(), source.read_bytes(), staged)
+            if staged.endswith("_blend.jpg"):
+                continue
+            with Image.open(source) as image:
+                size = image.size
+            stem = Path(staged).stem
+            for suffix in ("_normal.png", "_rough.png", "_metal.png"):
+                companion = GAME / "textures" / f"{stem}{suffix}"
+                self.assertTrue(companion.is_file(), companion.name)
+                with Image.open(companion) as image:
+                    self.assertEqual(image.size, size, companion.name)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn('@"industrial/foundry"', renderer)
+        self.assertIn('@"lights/strip-cyan"', renderer)
+        self.assertIn("maxAnisotropy = 4", renderer)
         obj = (GAME / "models/HangarBay.obj").read_text()
         self.assertIn("HangarBay", obj)
+        self.assertIn("usemtl Pad", obj)
         self.assertTrue((GAME / "models/HangarBay.mtl").is_file())
+        # 72 m deck at 64 texels/m and 256 px tiles is 18 repeats.
+        self.assertIn("vt 18.0000 0.0000", obj)
 
     def test_crew_packages_are_stored_and_aligned(self):
         people = GAME / "data/people"

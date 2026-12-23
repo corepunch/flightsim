@@ -152,11 +152,13 @@ They build on these published techniques:
 
 ## Driftline
 
-Hangar bulkhead, deck, hazard, vent, marking and light maps in
-`games/driftline/textures/` are original 512 px procedural PBR sets, generated
-by `games/driftline/art/generate_textures.py`. They are original artwork and
-do not include third-party texture files. The hangar bay mesh is original,
-built by `games/driftline/art/build_hangar.py`.
+Hangar and bay surfaces use Speedy's Andromeda texture pack
+(`resources/ts_andromeda`), by Speedy (speeds@bk.ru,
+www.planetquake.com/speedy). `games/driftline/art/generate_textures.py`
+copies the selected colour and lamp-blend files unmodified and derives
+companion normal, roughness and metalness maps for SceneKit. The pack
+licence is non-commercial; modified companions remain Speedy's property.
+The hangar bay mesh is original, built by `games/driftline/art/build_hangar.py`.
 
 On-foot player, hangar crew and NPC bodies reuse the Harbor District wardrobe
 rigs and locomotion clips. `games/driftline/art/paint_crew.py` recolors those

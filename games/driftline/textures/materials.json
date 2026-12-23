@@ -1,0 +1,23 @@
+{
+  "andromeda-floor/lift": "floors_u_floor_pad1.jpg",
+  "andromeda-floor/loading-lane": "floors_u_floor_des_mark.jpg",
+  "hangar": {
+    "Bulkhead": "industrial/oxide",
+    "Deck": "industrial/foundry",
+    "Hazard": "industrial/hazard",
+    "Light": "lights/strip-cyan",
+    "LightAmber": "lights/strip-amber",
+    "Marking": "andromeda-floor/loading-lane",
+    "Pad": "andromeda-floor/lift",
+    "Vent": "industrial/grate"
+  },
+  "industrial/foundry": "floors_u_floor_trimmed2.jpg",
+  "industrial/grate": "floors_u_floor_gr8_1b.jpg",
+  "industrial/hazard": "trim_u_trm16_1.jpg",
+  "industrial/oxide": "walls_u_pan1_55.jpg",
+  "lights/strip-amber": "lights_u_lamplong1_or.jpg",
+  "lights/strip-amber-emit": "lights_u_lamplong1_or_blend.jpg",
+  "lights/strip-cyan": "lights_u_lamplong1_blue.jpg",
+  "lights/strip-cyan-emit": "lights_u_lamplong1_blue_blend.jpg",
+  "texelsPerMeter": 64
+}
