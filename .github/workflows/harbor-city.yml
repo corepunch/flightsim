@@ -1,0 +1,76 @@
+name: Harbor city verification
+
+on:
+  push:
+    paths:
+      - '.github/workflows/harbor-city.yml'
+      - 'games/harbor-district/**'
+      - 'plugins/city/**'
+      - 'plugins/buildings/**'
+      - 'plugins/vehicle/**'
+      - 'plugins/vehicle-damage/**'
+      - 'plugins/locomotion/**'
+      - 'sources/**'
+      - 'tools/terrain-assets.py'
+      - 'tools/packages.py'
+      - 'Makefile'
+  pull_request:
+    paths:
+      - '.github/workflows/harbor-city.yml'
+      - 'games/harbor-district/**'
+      - 'plugins/city/**'
+      - 'plugins/buildings/**'
+      - 'plugins/vehicle/**'
+      - 'plugins/vehicle-damage/**'
+      - 'plugins/locomotion/**'
+      - 'sources/**'
+      - 'tools/terrain-assets.py'
+      - 'tools/packages.py'
+      - 'Makefile'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harbor-city-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cook-and-check:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook real city and verify source, layout and graph
+        run: |
+          make terrain-assets GAME=harbor-district
+          make -f games/harbor-district/tests/Checks.mk urban navigation assets
+      - name: Build native Harbor and run CPU checks
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic
+      - name: Native gameplay checks when Metal is available
+        run: |
+          checks=build/HarborChecks/checks
+          if "$checks" --check-metal; then
+            for group in district simulation playthrough player player-grade civilian-vehicles pedestrian-traffic-world; do
+              "$checks" "$group"
+            done
+          else
+            echo "::notice title=Metal unavailable::Native CPU/build and cooked map checks ran; physical gameplay and screenshot checks are not verified on this runner."
+          fi
+          # Runner outputs are ephemeral. Never upload unsigned apps, cooked
+          # maps, raw assets or temporary captures into Actions storage.
