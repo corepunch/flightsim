@@ -477,7 +477,7 @@ context-sized graffiti decal only on a solid wall or verified blind roof band,
 avoiding any occupied or independent garage/service elevation. `LCStreetArt`
 draws it over the original wall finish. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
 packs 16 original CC0 ambientCG tags with aspect-preserving 256 × 256 transparent
-cells in a 1024 × 1024 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+cells plus four original graphics in a 1024 × 1280 atlas; see [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core

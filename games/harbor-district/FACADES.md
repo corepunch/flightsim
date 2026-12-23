@@ -221,7 +221,7 @@ changing tile indices or opening widths.
 
 ## Street graffiti
 
-The 16 street-art decals come from [ambientCG GraffitiSet001](https://ambientcg.com/view?id=GraffitiSet001),
+The first 16 street-art decals come from [ambientCG GraffitiSet001](https://ambientcg.com/view?id=GraffitiSet001),
 licensed [CC0](https://docs.ambientcg.com/license/). The source is an atlas of
 graffiti colour and opacity artwork (ambientCG labels its creation method
 “Approximation”, not photography). It replaces the previous locally drawn
@@ -233,13 +233,25 @@ Keep the official `GraffitiSet001_1K-JPG.zip` (SHA-256
 outside the repository. The source-verified packer preserves the original
 colour and opacity, crops each tag to its actual alpha bounds, and centres
 it at its original aspect in one of 16 cells with 8-pixel clear mip gutters.
-Only `plugins/buildings/textures/street-art.png` ships (1024² RGBA,
-559,449 bytes).
+In the original Harbor artwork pass, four additional original generated graphics
+(hand tag, cream/red throw-up, teal wildstyle, fish/crown stencil) supplement
+these 16 cells on rough ground-level blind walls only. They are graphic decal
+art, not photographic building material or copied street art. The first 16
+packed cells are bit-identical to their prior runtime pixels. The selected
+original RGBA source SHA-256 is
+`8bed4ce0a8f71685285f2bb7b1bcd64c5894e6005b9d86b4924c4b848e18d115`;
+keep the authored source locally (build/HarborStreetArt/authored-source.png).
+The alternate candidate with broad spray haze was rejected. The selected
+ImageGen brief was a 2×2 transparent atlas of four original weathered
+painted marks, large clear gutters, no haze/shadow/canvas, fictional
+lettering, a black hand tag, cream/burnt-red throw-up, muted teal
+angular letters and black/ochre fish-and-crown stencil. Only
+`plugins/buildings/textures/street-art.png` ships (1024×1280 RGBA, 782,718 bytes).
 
 ```sh
 # From repository root, with the original official archive in a local cache.
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --check
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --check
 python3 -B plugins/city/tests/check-architecture.py
 ```
 

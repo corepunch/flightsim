@@ -554,17 +554,17 @@ static void HCheckMuralPolicies(void) {
     NSUInteger rough=0,modern=0,throwups=0,small=0;
     NSMutableIndexSet *tags=[NSMutableIndexSet indexSet];
     HWallPlanOptions blank={.blank=YES};
-    for (uint8_t seed=0;seed<64;++seed) {
+    for (uint16_t seed=0;seed<128;++seed) {
         LCBuildingMural art;
         LCRegionalBuilding *weathered=HConfiguredWallPlan(LCBuildingStyleFactory,LCBuildingUseEnclosed,3,seed,0,9,0,blank);
         if (LCBuildingWallMural(weathered.walls.firstObject,weathered,&art)) {
             ++rough;[tags addIndex:art.index];
-            HCheck(art.index>=0 && art.index<16 && art.left>=.28f && art.left+art.width<9);
+            HCheck(art.index>=0 && art.index<20 && art.left>=.28f && art.left+art.width<9);
             HCheck(art.bottom>weathered.street && art.bottom-weathered.street<=.98f && art.width==art.height);
             HCheck(art.width>=.72f && art.width<=4.2f);
             if (art.width>3.f) {
                 ++throwups;
-                HCheck(art.index==3 || art.index==4 || art.index==6 || art.index==9);
+                HCheck(art.index==3 || art.index==4 || art.index==6 || art.index==9 || art.index==17 || art.index==18);
             } else if (art.width<=2.45f) ++small;
             LCBuildingOutput *output=LCBuildingGenerateAtDetail(@[weathered],LCBuildingDetailClose);
             NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArt);
@@ -579,7 +579,8 @@ static void HCheckMuralPolicies(void) {
         LCRegionalBuilding *villa=HConfiguredWallPlan(LCBuildingStyleVilla,LCBuildingUseVilla,2,seed,0,9,0,blank);
         HCheck(!LCBuildingWallMural(villa.walls.firstObject,villa,&art));
     }
-    HCheck(rough>modern && modern>0 && tags.count>=12 && throwups>0 && small>throwups);
+    HCheck(rough>modern && modern>0 && tags.count>=16 && [tags containsIndex:16] && [tags containsIndex:17] &&
+           [tags containsIndex:18] && [tags containsIndex:19] && throwups>0 && small>throwups);
 }
 
 static void HCheckRoofFittings(void) {
