@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-cast-natural-ten]') && 55 || contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -853,3 +853,26 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Read-only genuine co-presence at four original and six preregistered held-out playable sites
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-natural-ten]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 3 -f games/harbor-district/tests/Checks.mk review=CastDiversityReview build/HarborChecks/Reviews/CastDiversityReview/review
+          export dest="$RUNNER_TEMP/actual-cast-census"
+          mkdir -p "$dest"
+          seq 0 9 | xargs -P 2 -I '{}' sh -c 'build/HarborChecks/Reviews/CastDiversityReview/review "$dest" "$1" > "$dest/$1.log" 2>&1 || { tail -25 "$dest/$1.log"; exit 1; }; grep -E "ACTUAL OBSERVER|CASTCOLD|CASTLIVE|CASTPAIR" "$dest/$1.log"' _ '{}'
+          python3 - "$dest" <<'PY'
+          from pathlib import Path
+          import sys
+          files=list(Path(sys.argv[1]).glob('*-pairs.csv'))
+          assert len(files)==10 and sum(p.stat().st_size for p in files)<2*1024*1024
+          PY
+      - name: Retain only compact measured pair counts for a day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-natural-ten]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-ten-native-co-presence
+          path: ${{ runner.temp }}/actual-cast-census/*-pairs.csv
+          if-no-files-found: error
+          retention-days: 1
