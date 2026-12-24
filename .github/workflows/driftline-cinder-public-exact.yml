@@ -1,0 +1,22 @@
+name: Driftline cinder exact public source and compiled data
+on:
+  push:
+    branches: [qa/driftline-cinder-public-exact]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+           "$py" -B games/driftline/tests/test_static_prop_bsp.py
