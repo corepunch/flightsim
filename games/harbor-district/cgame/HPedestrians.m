@@ -362,7 +362,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t stamp,uint32
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
-    NSDictionary<NSNumber *,NSArray<NSValue *> *> *_landingRooms; // actual dry-side local convex rooms
+    NSDictionary<NSNumber *,NSData *> *_landingRooms; // actual dry-side local convex rooms
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -556,7 +556,6 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t stamp,uint32
             }
             if(!signedGate){valid=NO;break;}
             HLandingRoom accepted[HLandingRoomsPerNode];NSUInteger count=0;BOOL wide=NO;
-            NSMutableArray *values=[NSMutableArray array];
             for(id disk in row[1]){
                 if(![disk isKindOfClass:NSArray.class]||[disk count]!=3||!HNumber(disk[0])||!HNumber(disk[1])||!HNumber(disk[2])){valid=NO;break;}
                 HLandingRoom room={(simd_float2){[disk[0] floatValue],[disk[1] floatValue]},[disk[2] floatValue]};
@@ -568,10 +567,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t stamp,uint32
                     connected|=simd_distance(room.center,accepted[k].center)<=room.radius+accepted[k].radius-.118f;
                 if(!connected){valid=NO;break;}
                 accepted[count++]=room;wide|=room.radius>=1.339f;
-                [values addObject:[NSValue valueWithBytes:&room objCType:@encode(HLandingRoom)]];
             }
             if(!valid||!wide){valid=NO;break;}
-            byNode[@(node)]=values.copy;prior=node;
+            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];prior=node;
         }
         if(valid)_landingRooms=byNode.copy;
     }
@@ -1289,8 +1287,12 @@ static float HLandingSegmentDistanceSquared(simd_float2 q,simd_float2 a,simd_flo
 // Native local search can cover a short connector by several actual
 // overlapping inscribed rooms. Compute its continuous parameter intervals,
 // not just a sparse test of the two ends of a possibly disconnected gap.
-static int HLandingRead(NSArray<NSValue *> *values,HLandingRoom *rooms,int cap) {
-    int count=0;for(NSValue *v in values){if(count>=cap)break;[v getValue:&rooms[count++] size:sizeof(HLandingRoom)];}
+static int HLandingRead(NSData *value,HLandingRoom *rooms,int cap) {
+    // SIMD fields lack a complete Objective-C type encoding on Apple
+    // platforms. This fixed native struct array is internal, immutable
+    // and copied into aligned local storage rather than boxed as NSValue.
+    int count=(int)MIN(value.length/sizeof(HLandingRoom),(NSUInteger)cap);
+    if(count)memcpy(rooms,value.bytes,count*sizeof(HLandingRoom));
     return count;
 }
 static BOOL HLandingContains(simd_float2 p,const HLandingRoom *rooms,int count){
@@ -1318,7 +1320,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
     }
     return NO;
 }
-- (NSArray<NSValue *> *)certifiedLandingFor:(HWalkAgenda *)a person:(HPerson *)p mouth:(HLandingApproach)mouth {
+- (NSData *)certifiedLandingFor:(HWalkAgenda *)a person:(HPerson *)p mouth:(HLandingApproach)mouth {
     if(!_landingRooms.count||!mouth.valid)return nil;
     HPatrol *path=p.patrol;simd_float2 origin=p.position;
     // Find the actual signed node, never an arbitrary nearby sidewalk.
@@ -1327,7 +1329,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
     if(a.lastNode>=0)[anchors addIndex:a.lastNode];
     for(NSNumber *k in a.nodesAt)if(k.integerValue>=path.next-1&&k.integerValue<mouth.gate)[anchors addIndex:[a.nodesAt[k] unsignedIntegerValue]];
     for(NSUInteger i=anchors.firstIndex;i!=NSNotFound;i=[anchors indexGreaterThanIndex:i]){
-        NSArray *values=_landingRooms[@(i)];if(!values.count)continue;
+        NSData *values=_landingRooms[@(i)];if(!values.length)continue;
         HLandingRoom rooms[HLandingRoomsPerNode];int count=HLandingRead(values,rooms,HLandingRoomsPerNode);
         if(!HLandingContains(origin,rooms,count)||simd_distance_squared(mouth.start,points[i])>.78f*.78f)continue;
         for(uint32_t j=off[i];j<off[i+1];++j){
@@ -1364,7 +1366,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
     // stable spatial resident priority rather than alternating every tick.
     if(mouth.distance<lead.distance-.025f||
        (fabsf(mouth.distance-lead.distance)<=.025f&&[self resident:a.seed orderedBefore:other.agenda.seed]))return NO;
-    NSArray *values=[self certifiedLandingFor:a person:p mouth:mouth];if(!values.count)return NO;
+    NSData *values=[self certifiedLandingFor:a person:p mouth:mouth];if(!values.length)return NO;
     HLandingRoom rooms[HLandingRoomsPerNode];int count=HLandingRead(values,rooms,HLandingRoomsPerNode);
     simd_float2 center=rooms[0].center,chosen=0;float best=INFINITY;
     // Same physical local-search grid as passBlockage. The straight

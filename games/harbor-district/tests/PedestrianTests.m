@@ -1439,9 +1439,12 @@ static void ValidateActualLandingRooms(HWalkNetwork *network,LCCityMap *city){
     NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
     NSUInteger examined=0,samples=0;
     for(NSArray *row in rows){
-        HCheck([decoded[row[0]] count]==[row[1] count]);
+        typedef struct {simd_float2 center;float radius;} HOracleLandingRoom;
+        NSData *bytes=decoded[row[0]];HCheck(bytes.length==[row[1] count]*sizeof(HOracleLandingRoom));NSUInteger index=0;
         for(NSArray *room in row[1]){
             simd_float2 center={[room[0] floatValue],[room[1] floatValue]};float radius=[room[2] floatValue];
+            HOracleLandingRoom native;memcpy(&native,(const uint8_t *)bytes.bytes+index++*sizeof(native),sizeof(native));
+            HCheck(simd_equal(native.center,center)&&native.radius==radius);
             for(NSInteger j=0;j<city.parkingCount;++j){
                 simd_float3 pose=[city parkingPose:j];HCarModel *m=byID[[city parkingModel:j]];HCheck(m);
                 float search=radius+simd_length(m.halfSize)+.38f;if(simd_distance_squared(center,pose.xy)>search*search)continue;
