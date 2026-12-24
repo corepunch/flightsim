@@ -1,0 +1,155 @@
+name: Driftline real Q3 static model lighting
+on:
+  push:
+    branches: [qa/driftline-props-native]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [official-source, compiled-geometry]
+    steps:
+      - name: Checkout exact candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Exact actual six-map public regression gates
+        env:
+          GATE: ${{ matrix.gate }}
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/driftline-checks"
+          py="$RUNNER_TEMP/driftline-checks/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          export OPENBLAS_NUM_THREADS=1
+          if [ "$GATE" = official-source ]; then
+            "$py" -B tools/art/test_industrial_profiles.py
+            # The official suite invokes test_station_prop_support.check(),
+            # including all receiving/galley/mess/clinical physical oracles.
+            # Run every assertion once, rather than duplicate costly checks.
+            "$py" -B games/driftline/tests/test_sandbox.py
+            "$py" -B games/driftline/tests/test_surface_charts.py
+            "$py" -B games/driftline/tests/test_station_props.py
+          else
+            "$py" -B games/driftline/tests/test_static_prop_bsp.py
+            "$py" -B games/driftline/tests/check_compiled_stations.py
+            "$py" -B games/driftline/tests/check_helix_gallery.py
+            "$py" -B games/driftline/tests/check_ship_lighting.py
+            base=993996799e1f39470869e1237bcceddd2d1016c2
+            git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$base"
+            old="$RUNNER_TEMP/before"
+            mkdir -p "$old"
+            git archive "$base" games/driftline/maps | tar -xf - -C "$old"
+            "$py" -B games/driftline/tests/test_static_prop_shadows.py --before "$old/games/driftline/maps"
+          fi
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout verified product candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Native actual current game and scoped packaging without private crew data
+        run: |
+          set -eux
+          python3 -B tools/test_package_selection.py ProductSelection.test_driftline_baked_station_bundle_prunes_authoring_model_sources
+          make -j3 -f games/driftline/tests/PropWitness.mk build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness
+          baker="$RUNNER_TEMP/BakeModels"
+          clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          python3 games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache "$RUNNER_TEMP/witness-model-cache"
+          zsh -euc 'source tools/flight-packs.sh; bundle_game_sources Driftline games/driftline "$@"' -- "$res/games/driftline"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$baker" --runtime-only
+          test "$(find "$res/games/driftline/models/props" -type f -name '*.scn' -exec basename {} \;)" = Crate.scn
+          test -z "$(find "$res/games/driftline/maps" -name '*.world.json' -print)"
+          python3 - "$res/games/driftline" after <<'PY'
+          import sys,json
+          from pathlib import Path
+          root=Path(sys.argv[1]);maps=list(root.glob('maps/*.bsp'));models=list(root.glob('models/props/*.scn'))
+          print('VERIFIED_RUNTIME_BYTES',sys.argv[2],json.dumps({'BSPs':len(maps),'BSPLogicalBytes':sum(p.stat().st_size for p in maps),'IndependentPropScenes':len(models),'PropSceneLogicalBytes':sum(p.stat().st_size for p in models),'AuthoringWorldJSON':len(list(root.glob('maps/*.world.json')))}))
+          PY
+          printf 'o legacy\nv 0 0 0 .1 .1 .1\nv 1 0 0 .1 .1 .1\nv 0 0 1 .1 .1 .1\nvt .125 .2\nvt .875 .4\nvt .25 .9\nusemtl Default\nf 1/1 2/2 3/3\n' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$res" "$RUNNER_TEMP/legacy-no-color.obj"
+          mkdir -p "$RUNNER_TEMP/drift-static-frames/after"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/drift-static-frames/after"
+      - name: Genuine previous-map same camera and current native gameplay gates
+        run: |
+          set -eux
+          base=993996799e1f39470869e1237bcceddd2d1016c2
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$base"
+          old="$RUNNER_TEMP/drift-before";mkdir -p "$old"
+          git archive "$base" games/driftline/models/props games/driftline/textures games/driftline/data/station-props.json resources/industrial-surfaces games/driftline/maps | tar -xf - -C "$old"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          # Both actual stale combinations must refuse to draw the station,
+          # not merely leave missing props. This touches disposable fixture
+          # resources only, and the original pair is restored between cases.
+          cp "$res/games/driftline/maps/drift.bsp" "$RUNNER_TEMP/after-drift.bsp"
+          cp "$res/games/driftline/maps/drift.json" "$RUNNER_TEMP/after-drift.json"
+          cp "$old/games/driftline/maps/drift.bsp" "$res/games/driftline/maps/drift.bsp"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/mismatch-old-bsp" --expect-mismatch
+          cp "$RUNNER_TEMP/after-drift.bsp" "$res/games/driftline/maps/drift.bsp"
+          cp "$old/games/driftline/maps/drift.json" "$res/games/driftline/maps/drift.json"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/mismatch-old-sidecar" --expect-mismatch
+          cp "$RUNNER_TEMP/after-drift.json" "$res/games/driftline/maps/drift.json"
+          mv "$res/games/driftline/models/props" "$RUNNER_TEMP/after-cooked-props"
+          cp "$old"/games/driftline/maps/{drift,sluice,cinder,helix,freeport,ship}.{bsp,json} "$res/games/driftline/maps/"
+          cp "$old/games/driftline/data/station-props.json" "$res/games/driftline/data/station-props.json"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$RUNNER_TEMP/BakeModels" "$old"
+          python3 - "$res/games/driftline" before <<'PY'
+          import sys,json
+          from pathlib import Path
+          root=Path(sys.argv[1]);maps=list(root.glob('maps/*.bsp'));models=list(root.glob('models/props/*.scn'))
+          print('VERIFIED_RUNTIME_BYTES',sys.argv[2],json.dumps({'BSPs':len(maps),'BSPLogicalBytes':sum(p.stat().st_size for p in maps),'IndependentPropScenes':len(models),'PropSceneLogicalBytes':sum(p.stat().st_size for p in models)}))
+          PY
+          mkdir -p "$RUNNER_TEMP/drift-static-frames/before"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/drift-static-frames/before" before
+          make -j3 -f games/driftline/tests/FootWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/CareerWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/PortalWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/HelixWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/OutpostWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+      - name: Compact exact native same-camera receipt for visual review
+        if: success()
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/visual-receipt"
+          "$RUNNER_TEMP/visual-receipt/bin/python" -m pip install 'Pillow==11.3.0'
+          cd "$RUNNER_TEMP/drift-static-frames"
+          "$RUNNER_TEMP/visual-receipt/bin/python" - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          from pathlib import Path
+          bg=(17,22,29);font=ImageFont.load_default(size=20);small=ImageFont.load_default(size=16)
+          rows=[('receiving-game','Receiving desk, same actual source charts'),('loader-game','Cargo loader and receiving deck; real baked cast shadows'),('bridge-game','Ship bridge, same real instrument panels')]
+          out=Image.new('RGB',(1536,64+len(rows)*(432+29)),bg);d=ImageDraw.Draw(out)
+          d.text((14,10),'DRIFT / SHIP · actual native gameplay · same cameras and original art',font=font,fill='white')
+          d.text((14,39),'BEFORE · separate runtime model, no real model cast shadows',font=small,fill=(229,189,143))
+          d.text((782,39),'AFTER · actual Q3 vertex RGB and model-cast room shadows',font=small,fill=(136,213,181))
+          for i,(name,caption) in enumerate(rows):
+              y=64+i*(432+29)
+              for k,side in enumerate(('before','after')):
+                  im=Image.open(Path(side)/(name+'.png')).convert('RGB');assert im.size==(1280,720)
+                  out.paste(im.resize((768,432),Image.Resampling.LANCZOS),(k*768,y))
+              d.text((14,y+435),caption,font=small,fill='white')
+          out.save('drift-ship-native-corrected.jpg',quality=83,optimize=True)
+          PY
+          shasum -a 256 drift-ship-native-corrected.jpg
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          data=base64.b64encode(Path('drift-ship-native-corrected.jpg').read_bytes()).decode()
+          for offset in range(0,len(data),2048):print('DRIFT_VISUAL_RECEIPT:'+data[offset:offset+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-q3-static-model-native-frames
+          path: ${{ runner.temp }}/drift-static-frames/
+          if-no-files-found: warn
+          retention-days: 7
