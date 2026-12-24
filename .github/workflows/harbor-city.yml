@@ -261,3 +261,192 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Capture opt-in working-class streets
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-courts]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B games/harbor-district/tests/court-drive-plan.py --paths "$RUNNER_TEMP/court-paths.json"
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CourtDriveReview build/HarborChecks/Reviews/CourtDriveReview/review
+          build/HarborChecks/Reviews/CourtDriveReview/review "$RUNNER_TEMP/court-paths.json" "$RUNNER_TEMP/court-poses.json"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B games/harbor-district/tests/court-drive-plan.py --paths "$RUNNER_TEMP/court-paths.json" --poses "$RUNNER_TEMP/court-poses.json"
+          mkdir -p "$RUNNER_TEMP/harbor-courts-raw" "$RUNNER_TEMP/harbor-courts-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-courts-raw" \
+            ash-junction -773 3.2 42 -855 1.5 60 \
+            ash-turn -950 2.6 59 -900 1.3 60 \
+            briar-junction -773 3.2 -98 -855 1.5 -84 \
+            briar-turn -954 2.7 -109 -893 1.4 -94 \
+            ash-turning-head -938 5.2 55 -965 1.2 60 \
+            briar-turning-head -934 5.2 -104 -960 1.2 -110
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-courts-raw').glob('*.png'))
+          assert len(files)==6
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-courts-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-courts-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact working-class street screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-courts]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-courts-review
+          path: ${{ runner.temp }}/harbor-courts-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Capture opt-in residential carports
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-carports]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/harbor-carports-raw" "$RUNNER_TEMP/harbor-carports-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-carports-raw" \
+            carport-beverly -459.138 13.297 -622.252 -452.302 12.780 -612.296 \
+            carport-willow 31.661 11.821 -514.226 34.718 10.973 -502.543 \
+            carport-ocean 657.076 1.800 -285.469 667.976 1.550 -280.269 \
+            carport-ridge -571.631 14.455 -686.803 -559.688 14.352 -688.597
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-carports-raw').glob('*.png'))
+          assert len(files)==4
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-carports-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-carports-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact carport screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-carports]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-carports-review
+          path: ${{ runner.temp }}/harbor-carports-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Capture opt-in working-yard storage comparison
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-yard-storage]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/yard-before" "$RUNNER_TEMP/yard-after" "$RUNNER_TEMP/yard-no-storage" "$RUNNER_TEMP/yard-evidence"
+          bash games/harbor-district/tools/capture-yard-perimeters.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/yard-after"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/yard-plan.json"
+          trap 'cp "$RUNNER_TEMP/yard-plan.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text());data['urbanDesign'].pop('industrialPerimeterStorage');p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/yard-no-storage/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/yard-no-storage"
+          cp "$RUNNER_TEMP/yard-plan.json" "$plan"
+          bash games/harbor-district/tools/capture-yard-perimeters.sh "$RUNNER_TEMP/yard-no-storage" "$RUNNER_TEMP/yard-before"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for folder in ('yard-before','yard-after'):
+              files=sorted((root/folder).glob('*.png'));assert len(files)==3
+              for file in files:
+                  with Image.open(file) as source:
+                      image=source.convert('RGB')
+                      assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                      image.save(root/'yard-evidence'/(file.stem+'-'+folder+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'yard-evidence').glob('*.jpg'))<3*1024*1024
+          PY
+      - name: Keep only compact yard comparison screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-yard-storage]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-yard-review
+          path: ${{ runner.temp }}/yard-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Capture opt-in residential road marking comparison
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-local-paint]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/paint-before" "$RUNNER_TEMP/paint-after" "$RUNNER_TEMP/paint-legacy" "$RUNNER_TEMP/paint-evidence"
+          views=(villa-lane -574.376 8.535 -500.976 -632.313 7.185 -485.377 yard-court -630.005 2.5 325.375 -588.242 1.4 315.107 working-lane -799.968 3.191 -145.797 -854.165 2.205 -153.426 avenue-control -790.0 7.3 -420.0 -790.0 5.0 -340.0)
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/paint-after" "${views[@]}"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/paint-plan.json"
+          trap 'cp "$RUNNER_TEMP/paint-plan.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text())
+          for row in [*data['profiles'].values(),*data['roads']]:row.pop('laneMarkings',None)
+          p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/paint-legacy/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/paint-legacy"
+          cp "$RUNNER_TEMP/paint-plan.json" "$plan"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$RUNNER_TEMP/paint-legacy" --view "$RUNNER_TEMP/paint-before" "${views[@]}"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for folder in ('paint-before','paint-after'):
+              files=sorted((root/folder).glob('*.png'));assert len(files)==4
+              for file in files:
+                  with Image.open(file) as source:
+                      image=source.convert('RGB')
+                      assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                      image.save(root/'paint-evidence'/(file.stem+'-'+folder+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'paint-evidence').glob('*.jpg'))<3*1024*1024
+          PY
+      - name: Keep only compact road marking screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-local-paint]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-local-paint-review
+          path: ${{ runner.temp }}/paint-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Observe opt-in native industrial work arrivals
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/work-visits-raw" "$RUNNER_TEMP/work-visits-evidence"
+          bash games/harbor-district/tools/capture-industrial-work.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/work-visits-raw"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'work-visits-raw').glob('*.png'))
+          assert len(files)==3
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1280,720) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'work-visits-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'work-visits-evidence').glob('*.jpg'))<1.5*1024*1024
+          PY
+      - name: Keep only compact actual industrial work screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-work-visits-review
+          path: ${{ runner.temp }}/work-visits-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

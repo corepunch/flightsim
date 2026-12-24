@@ -133,6 +133,21 @@ higher mixed downtown blocks, and the south uses freight sheds and yards.
 paved. Homes with sufficient front setback get real private driveway aprons
 and the same lowered curb geometry as business garages.
 
+Set `urbanDesign.homeCarports` to fit selected one-car shelters on these
+existing private aprons. The fitter retains the address, original curb
+ramp and full driveway width, and uses the actual passenger fleet's
+dimensions. It rejects shallow, steep or occupied frontage, protects
+all old doors, vegetation, curb parking, fixtures and pedestrian paths
+(including passing-lane clearance), and never makes a fake garage or
+changes the street routes. The shared open-roof architecture supplies
+the zinc-finish photo-backed roof and four textured supports; the
+overhead roof and the support footprints are real separate collision
+volumes. The existing city lighting cook includes the new roof in its
+ambient visibility. `layout.json` records fitted centers, posts, ingress and
+rejected-candidate totals as `carports` and `carportFit`; old maps without
+the flag remain unchanged. Review with the district checks and the
+focused `plugins/city/tests/check-carports.py` fixture.
+
 ### Waterfront
 
 `surfaces` describes simple authored polygons with `kind` of `sand`, `water`
@@ -364,3 +379,26 @@ selection, safe leaf geometry, physical public paving and ordinary paths to
 both actual headlands; the native pedestrian check also requires a real
 24–135m walk and timed gaze/dwell at each headland. A narrow two-metre fixture
 must remain unchanged, rather than inventing a place to stand.
+
+### Western working-class courts
+
+Ash Extension and Briar Extension take the opposite branch at the two
+existing West Belt court intersections. Their smaller one-storey houses,
+short approaches, driveable 10m turning heads and local street wear are
+ordinary authored road/district recipes. No old home, yard or collision
+packet is replaced. Both 19-home sites are evaluated against the actual
+packed typed pedestrian graph, not merely a nearest road coordinate.
+The two retained signalized crossings move their stop/head locations by
+at most half a metre for the wider cross-street envelope; remote signals
+and existing fitted flow point arrays remain unchanged.
+
+### Local streets and carriageway paint
+
+`laneMarkings` is an optional boolean on a surveyed street profile, overridden
+by the same field on an individual road. It controls longitudinal carriageway
+paint only; lane count, one/two-way topology, speed, crossing bars, signal
+heads, curb ramps and route fitting do not depend on the presence of paint.
+Port Fortune's mews, villa lanes and yard lanes omit center stripes, as do
+authored narrow residential turning-head roads. Main streets, business
+avenues, freight corridors and the signed expressway preserve their measured
+yellow/white dividers and arrows.

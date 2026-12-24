@@ -14,7 +14,7 @@ from city.traffic.routes import continuous
 PLACE_KINDS = ('home','shop','work','park','transit')
 HOME = {'apartments','villa','bungalow','cottage','shack','residential'}
 
-def pedestrian_network(square,walks,obstacles,controls,stations=()):
+def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walks=()):
     nodes,edges,keys = [],{},{}
     sidewalks = continuous(square.walk).buffer(-.38,quad_segs=2)
     geo.prepare(sidewalks)
@@ -393,7 +393,18 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
     wait_anchors=[(remap[i],PLACE_KINDS.index(k),*target) for (i,k),target in wait_targets.items()
                   if i in remap and degree[remap[i]]==1]
     print('Pedestrian off-through wait anchors',dict(Counter(PLACE_KINDS[k] for _,k,*_ in wait_anchors)),flush=True)
-    return dict(nodes=used_nodes,edges=used_edges,places=used_places,dwell=wait_anchors)
+    graph=dict(nodes=used_nodes,edges=used_edges,places=used_places,dwell=wait_anchors)
+    yards=getattr(square.survey,'industrial_work_gates',())
+    if yards:
+        from city.traffic.industrial_work import work_goals,annotate
+        visits,denied=work_goals(graph,walks,signalled,yards,square.walk,road,blockers,reserved_walks)
+        graph=annotate(graph,visits)
+        # QA layout metadata only, not a second runtime destination table.
+        graph['industrialWorkVisits']={r['yard']:dict(node=r['node'],point=r['point']) for r in visits}
+        for v in visits:print('Industrial work visit',v,flush=True)
+        for v in denied:print('Industrial work visit deferred',v,flush=True)
+        print('Industrial public work visits',len(visits),'of',len(yards),'without dwell or topology changes',flush=True)
+    return graph
 
 
 def pack_network(graph):

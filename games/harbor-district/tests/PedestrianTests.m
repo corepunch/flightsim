@@ -1472,6 +1472,88 @@ static void CheckActualDwellAnchors(void) {
     free(points);free(neighbor);free(degree);
 }
 
+static void CheckActualIndustrialWorkVisits(void) {
+    LCCityMap *city=HTestCity();
+    NSData *layoutData=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=layoutData?[NSJSONSerialization JSONObjectWithData:layoutData options:0 error:NULL]:nil;
+    NSDictionary *yards=layout[@"industrialYards"];
+    NSMutableArray<NSString *> *keys=[NSMutableArray array];
+    for(NSString *key in yards)if(yards[key][@"workVisit"])[keys addObject:key];
+    if(!keys.count)return; // old maps have no opt-in industrial work labels
+    [keys sortUsingSelector:@selector(compare:)];
+    NSDictionary *packed=city.pedestrianNetwork;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:packed city:city];HCheck(network);
+    NSData *encoded=[[NSData alloc]initWithBase64EncodedString:packed[@"packed"] options:0];
+    NSData *data=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(data.length>=16&&!memcmp(data.bytes,"PWN1",4));
+    const uint8_t *read=(const uint8_t *)data.bytes+4;
+    uint32_t n=ChoiceRead(&read),e=ChoiceRead(&read),p=ChoiceRead(&read);
+    HCheck(n&&data.length==16+8*(NSUInteger)n+13*(NSUInteger)e+5*(NSUInteger)p);
+    simd_float2 *points=calloc(n,sizeof(*points));uint32_t *degree=calloc(n,sizeof(*degree));
+    uint8_t *crossing=calloc(n,1),*work=calloc(n,1);HCheck(points&&degree&&crossing&&work);
+    for(uint32_t i=0;i<n;++i)for(int axis=0;axis<2;++axis) {
+        uint32_t v=ChoiceRead(&read);float f;memcpy(&f,&v,4);points[i][axis]=f;
+    }
+    for(uint32_t i=0;i<e;++i) {
+        int a=(int)ChoiceRead(&read),b=(int)ChoiceRead(&read),w=(int32_t)ChoiceRead(&read);read++;
+        degree[a]++;degree[b]++;if(w>=0)crossing[a]=crossing[b]=1;
+    }
+    for(uint32_t i=0;i<p;++i) {
+        uint32_t node=ChoiceRead(&read);if(*read++==HWalkWork)work[node]=1;
+    }
+    NSMutableSet *seen=[NSMutableSet set];
+    for(NSString *key in keys) @autoreleasepool {
+        NSDictionary *visit=yards[key][@"workVisit"];int node=[visit[@"node"] intValue];
+        NSArray *xy=visit[@"point"];simd_float2 target={[xy[0] floatValue],[xy[1] floatValue]};
+        HCheck(node>=0&&node<n&&work[node]&&degree[node]>=2&&!crossing[node]&&simd_distance(points[node],target)<.002f);
+        HCheck(![seen containsObject:@(node)]);[seen addObject:@(node)];
+        HCheck([network dwellForNode:node kind:HWalkWork seed:42 trips:1 facing:NULL]==0);
+        HCheck(![city blocks:target radius:.24f altitude:[city surface:target from:nil] travelHeight:nil]);
+        // Use the ordinary work chooser from a real through-footway origin.
+        // No made-up goal, private shortcut or artificial stationary worker.
+        NSInteger from=-1;uint32_t visitSeed=0;float distance=0;
+        NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+        NSArray *route=nil;
+        for(uint32_t origin=0;origin<n&&!route;++origin) {
+            float d=simd_distance(points[origin],target);
+            if(degree[origin]<2||crossing[origin]||d<24||d>95)continue;
+            uint32_t seed=0;for(;seed<128;++seed)if([network choose:HWalkWork from:origin seed:seed focus:NULL]==node)break;
+            if(seed==128)continue;
+            [gates removeAllObjects];[nodes removeAllObjects];
+            NSArray *candidate=[network path:(int)origin to:node gates:gates nodesAt:nodes];
+            if(candidate.count<2||gates.count)continue;
+            float length=0;for(NSUInteger i=1;i<candidate.count;++i)length+=simd_distance(HVec(candidate[i-1]),HVec(candidate[i]));
+            if(length<24||length>135)continue;
+            route=candidate;from=origin;visitSeed=seed;distance=length;
+        }
+        printf("Industrial work %s node %d choice origin %ld seed %u route %.1fm.\n",key.UTF8String,node,(long)from,visitSeed,distance);
+        HCheck(route&&from>=0);
+        HPerson *visitor=Person([NSString stringWithFormat:@"yard-work-%@",key],points[from],HBearing(HVec(route[1])-points[from]),@"local");
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];[agenda setValue:@(visitSeed) forKey:@"seed"];
+        [agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
+        [agenda setValue:@(-1) forKey:@"home"];[agenda setValue:@(-1) forKey:@"work"];
+        [agenda setValue:@(node) forKey:@"goal"];[agenda setValue:@(HWalkWork) forKey:@"destination"];
+        [agenda setValue:@(-1) forKey:@"retreat"];[agenda setValue:gates.copy forKey:@"gates"];[agenda setValue:nodes.copy forKey:@"nodesAt"];
+        visitor.agenda=agenda;
+        HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.5;visitor.patrol=path;
+        float arrival=0;
+        for(int i=1;i<=8000&&agenda.completedTrips==0;++i) {
+            arrival=i*dt;simd_float2 before=visitor.position;[visitor followObjective:dt time:arrival];
+            float rounding=2*FLT_EPSILON*fmaxf(1,simd_length(before));
+            HCheck(simd_distance(before,visitor.position)<=1.5f*dt+rounding);
+            HCheck(![city blocks:visitor.position radius:.24f altitude:[city surface:visitor.position from:nil] travelHeight:nil]);
+        }
+        HCheck(agenda.completedTrips==1&&simd_distance(visitor.position,target)<.04f);
+        // Through-footway label is an actual arrival, never an authorized
+        // stationary dwell. Runtime clears its zero-duration visit immediately.
+        HCheck(fabsf(agenda.dwellUntil-arrival)<.001f);
+        [visitor followObjective:dt time:arrival+dt];
+        HCheck(![[agenda valueForKey:@"visiting"] boolValue]);
+    }
+    printf("Actual industrial public work visits: %lu verified ordinary choices, collision-free arrivals, zero stationary dwell.\n",(unsigned long)keys.count);
+    free(points);free(degree);free(crossing);free(work);
+}
+
 @interface HDayChoiceCityFixture : NSObject
 @property(nonatomic) float hour;
 @end
@@ -2195,6 +2277,7 @@ void HCheckPedestrianTraffic(void) {
     CheckIndexedChoiceActual();
     CheckSearchActual();
     CheckActualDwellAnchors();
+    CheckActualIndustrialWorkVisits();
     CheckDaySchedule();
     CheckPedestrianTrafficBudget();
 }

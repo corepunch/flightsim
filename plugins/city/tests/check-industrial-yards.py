@@ -10,7 +10,7 @@ import shapely as geo
 TOOLS=Path(__file__).resolve().parents[1]/'tools'
 if TOOLS.is_dir():sys.path.insert(0,str(TOOLS))
 from city.survey import Survey
-from city.industrial_yards import prepare,furnish,attach_surfaces,ACCESS
+from city.industrial_yards import prepare,furnish,attach_surfaces,container_door_access,ACCESS
 from city.streets.driveways import driveway_ramps,service_lanes
 from city.decorations import prop_outline,catalog
 
@@ -54,6 +54,36 @@ class YardTests(unittest.TestCase):
                 self.assertEqual(len([v for v in a if 'deckLevel' not in v and v['point']==q['point'] and v['variant']==q['variant'] and v['yaw']==q['yaw']]),1)
         self.assertTrue(all(y.area.covers(q) and q.disjoint(y.clear) for q,k in paint))
         self.assertEqual((a,b,stats),tuple(x for i,x in enumerate(furnish(p,s,r,w,[],[],geo.Polygon(),c,ys)) if i!=2))
+
+    def test_perimeter_complete_storage_groups_preserve_old_layout(self):
+        p,s,r,w,c=self.fixture();ys=prepare(p,s,r,w,[],c);y=ys[0]
+        attach_surfaces(s,r,w,geo.Polygon(),ys)
+        a,b,paint,stats=furnish(p,s,r,w,[],[],geo.Polygon(),c,ys)
+        p['urbanDesign']={'industrialPerimeterStorage':True}
+        aa,bb,new_paint,after=furnish(p,s,r,w,[],[],geo.Polygon(),c,ys)
+        self.assertEqual(aa[:len(a)],a);self.assertEqual(bb[:len(b)],b)
+        self.assertEqual(new_paint,paint)
+        self.assertGreaterEqual(after[y.key]['perimeterGroups'],2)
+        new=aa[len(a):]+bb[len(b):]
+        self.assertEqual(len(new),3*after[y.key]['perimeterGroups'])
+        self.assertEqual(sum(after[y.key]['perimeterModels'].values()),len(new))
+        maneuver=y.clear.buffer(2.35).union(y.lane.buffer(ACCESS/2+2.35,cap_style='flat'))
+        old=[prop_outline(q,catalog()) for q in a+b if 'deckLevel' not in q]
+        access=[container_door_access(q) for q in a if q['kind']=='container' and 'deckLevel' not in q]
+        for q in new:
+            h=prop_outline(q,catalog());safe=h.buffer(.21,quad_segs=2)
+            self.assertTrue(y.area.covers(safe) and safe.disjoint(maneuver) and safe.disjoint(r) and safe.disjoint(w))
+            self.assertTrue(all(safe.disjoint(g) for g,_ in paint))
+            self.assertTrue(all(safe.disjoint(g) for g in access))
+            self.assertTrue(all(safe.disjoint(g) for g in old));old.append(h)
+        for q in new:
+            if q['kind']!='container':continue
+            from math import cos,sin
+            at=np.asarray(q['point']);yaw=q['yaw'];f=np.array([sin(yaw),cos(yaw)]);rr=np.array([cos(yaw),-sin(yaw)])
+            door=geo.Polygon([at+f*z+rr*x for x,z in ((-1.25,3.04),(1.25,3.04),(1.25,5.25),(-1.25,5.25))])
+            self.assertTrue(y.area.covers(door))
+            self.assertTrue(all(door.disjoint(prop_outline(other,catalog())) for other in aa+bb if other is not q))
+        self.assertEqual((aa,bb,new_paint,after),furnish(p,s,r,w,[],[],geo.Polygon(),c,ys))
 
     def test_invalid_access(self):
         p,s,r,w,c=self.fixture();p['industrialYards'][0]['access']=[[6,7],[6,19]]

@@ -40,3 +40,57 @@ root to check textures, existing map images and preparation caching.
 [Checks.mk](../../games/harbor-district/tests/Checks.mk) also selects the
 survey sources for simulation and quest tools. [City reviews](tests) use
 Harbor as their host. See [review commands](../../games/harbor-district/ARCHITECTURE.md#checks-and-previews).
+
+### Industrial compound perimeter storage
+
+`urbanDesign.industrialPerimeterStorage` enables a second, local placement
+pass over authored `industrialYards` only. It never relocates the primary
+storage, loading stands or fences. Each new complete material/waste/spares
+group uses the existing Scener-derived prop catalog; rear cargo units occupy
+only validated spare edge space with a clear 2.2m working gap at their actual
+mesh doors, without blocking the existing cargo door working zones. The old yard turning reservation and private
+driveway both gain 2.35m of clearance, and every new hull avoids paint, all
+previous hulls, surveyed roads/footways, protected geometry and unsuitable
+ground gradients. A group that cannot fit is skipped as a unit, not forced
+into a loading aisle. The tank and silo compounds retain their clear service
+aprons. No driving route, parked service vehicle, texture or mesh is added.
+
+For matched native art review, run
+
+`bash games/harbor-district/tools/capture-yard-perimeters.sh MAP OUTPUT`
+
+on the old and new cooked maps. The three fixed ground-height cameras are
+inside the clear working aprons; fixture positions and road/footway clearance
+are tested independently of the images.
+
+### Public industrial work visits
+
+`urbanDesign.industrialWorkVisits` uses each validated industrial yard gate
+to find a real ordinary node on the existing public sidewalk around its
+driveway. Preserve the final graph topology, prior place IDs, crossing
+controls, mission patrol reservations and every existing verified dwell
+anchor. The full 6.4m vehicle approach plus 2.35m extra clearance on each side
+and the pedestrian body must be free, as must the pavement, parked bodies
+and static collision shapes. A reachable typed local origin must pass the
+usual native route-cost and expansion bounds. Unsupported sites defer
+rather than invent a private work path or an address.
+
+Each accepted visit appends only a normal `work` place. It has **zero dwell**:
+a real pedestrian can complete a local work/errand arrival on public
+pavement, but will not idle in the passing strip or cross the private truck
+apron to enter an imaginary workplace. `layout.json` records the actual
+cooked node and point under the yard's `workVisit` QA entry. This is not a
+second destination table or a new resident spawn.
+
+The native pedestrian tests verify actual ordinary chooser selection,
+collision-free movement and zero stationary dwell. For a separate, honest
+ambient population review at configured work hours, run
+
+`bash games/harbor-district/tools/capture-industrial-work.sh MAP OUTPUT`
+
+on the current cooked map. Optionally add its layout path as the third
+argument while observing the preceding cooked map; packed node IDs are
+unchanged. The natural review relocates only the QA observer across the
+street and counts real work targeting and completed arrivals on every
+simulation tick. Zero visits are reported as zero, not replaced with
+staged actors.

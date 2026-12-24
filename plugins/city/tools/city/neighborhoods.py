@@ -25,6 +25,13 @@ class Site:
     parcel: object
 
 
+@dataclass(frozen=True)
+class HomeDriveway:
+    site: Site
+    lane: object
+    pad: object
+
+
 # Width, depth, setback beyond pavement, side garden, floors, storey and
 # roof families. Dimensions are local metres; setback and widths vary per lot.
 PROFILES = {
@@ -136,6 +143,7 @@ def home_driveways(survey,road,walk,bays,seed):
     """
     from city.buildings.compiler import building_seed
     driveways=[]
+    survey.home_parking=[]
     links=geo.STRtree(getattr(survey,'entrance_paths',[]))
     blocked=geo.STRtree([*survey.footprints.geometries,*[b.approach(road) for b in bays],
                          *[p for p,k in survey.cover if k!='grass']])
@@ -167,5 +175,6 @@ def home_driveways(survey,road,walk,bays,seed):
             if not walk.intersects(lane) or not survey.frame.covers(pad):continue
             survey.ways.append((None,lane,dict(highway='service',width='3.3',access='private')))
             driveways.append(pad)
+            survey.home_parking.append(HomeDriveway(site,lane,pad))
             break
     return driveways

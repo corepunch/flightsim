@@ -74,6 +74,12 @@ def streets(plan,survey):
         tags = dict(highway='residential',name=name,lanes=str(lanes),maxspeed=str(rule['speed']),
                     width=str(width),parking='lane' if rule.get('parking') else 'no',
                     sidewalks=rule['sidewalks'])
+        # Authored lane count, travel and speed remain independent of paint.
+        # Quiet residential courts/mews can be two-way without center stripes.
+        marked=row.get('laneMarkings',rule.get('laneMarkings'))
+        if marked is not None:
+            if type(marked) is not bool:raise ValueError(f'Invalid laneMarkings on {name}')
+            tags['lane_markings']='yes' if marked else 'no'
         names[name] = line,half,tags
         roads.append(line.buffer(half,cap_style='flat',join_style='mitre'))
         left,rt = rule['sidewalks']
@@ -630,6 +636,8 @@ def geometry(plan):
     survey.private_driveways=home_driveways(survey,road,walk,bays,plan['seed'])
     from city.industrial_yards import prepare as prepare_industrial_yards, attach_surfaces as attach_industrial_surfaces
     industrial_yards=prepare_industrial_yards(plan,survey,road,walk,bays,city,trees)
+    if plan.get('urbanDesign',{}).get('industrialWorkVisits'):
+        survey.industrial_work_gates=tuple(industrial_yards)
     ramps = driveway_ramps(road,walk,survey)
     road,walk = round_corners(road,walk,ramps)
     trails = trails.difference(road)
@@ -708,6 +716,11 @@ def cook(path,output):
     g = geometry(plan)
     play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
          path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
+    # Add only the newly fitted overhead structures after street activity
+    # has been cooked. The roof and its four actual columns are real
+    # collision volumes, but no original road, building or prop is moved.
+    g.survey.carport_catalog={c.roof.wkb:c for c in getattr(g.survey,'carports',[])}
+    g.volumes.extend(c.volume for c in g.survey.carport_catalog.values())
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)
