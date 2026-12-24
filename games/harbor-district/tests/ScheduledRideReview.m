@@ -4,7 +4,10 @@
 #import "Common.h"
 #import <Metal/Metal.h>
 #define Require(x) HCheck(x)
-@interface HWalkAgenda (ArrivalRead) @property(nonatomic,readonly) NSInteger goal,home,work,commutePurpose;
+@interface HWalkNetwork (ArrivalStreamRead)
+- (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
+@end
+@interface HWalkAgenda (ArrivalRead) @property(nonatomic,readonly) NSInteger current,lastNode,goal,home,work,commutePurpose;
 @property(nonatomic,readonly) NSNumber *commuteAddress;
 @property(nonatomic,readonly) HWalkTransitOffer *intendedTransitLeg;
 @end
@@ -136,7 +139,29 @@ int main(int argc,char **argv){@autoreleasepool{
             if(world.transitAlightedCount>previousAlights){
                 Require(r.agenda==agenda&&[r.appearance isEqual:appearance]&&!r.transitPilot&&!r.vehicleIdentifier&&r.activity==HActivityOnFoot&&travel>40&&simd_distance(prior,r.position)<.09f);
                 simd_float2 exit=r.position;BOOL walked=NO;
-                for(int j=0;j<18*30&&!walked;j++){simd_float2 was=r.position;step();Require(simd_distance(was,r.position)<.09f);walked=simd_distance(r.position,exit)>.75f;}
+                BOOL cold=NO; NSUInteger trips=agenda.completedTrips; NSInteger trueGoal=agenda.goal;
+                Require(agenda.current==destination.integerValue&&agenda.lastNode==destination.integerValue);
+                for(int j=0;j<18*30&&!walked;j++){
+                    if(![world.npcs containsObject:r]){cold=YES;break;}
+                    simd_float2 was=r.position;step();Require(simd_distance(was,r.position)<.09f);walked=simd_distance(r.position,exit)>.75f;
+                }
+                if(cold){
+                    // The coach can carry someone beyond the normal 154m streaming radius
+                    // of a stationary observer. Verify the same trip at the actual signed
+                    // exit; never expect a culled actor to keep traversing the visible scene.
+                    HWalkNetwork *net=[world valueForKey:@"walkNetwork"];
+                    HRemoteWalker state=[net state:@(agenda.seed) time:world.elapsed];
+                    Require(simd_distance(world.player.position,r.position)>154&&r.agenda==agenda&&[r.identifier isEqual:identity]);
+                    for(HPerson *other in world.npcs)Require(![other.identifier isEqual:identity]);
+                    Require(state.node==agenda.lastNode&&state.node==destination.integerValue&&state.home==agenda.home&&state.work==agenda.work&&state.trips==trips);
+                    if(agenda.commuteAddress){
+                        Require(state.commuteEgress&&state.commuteAddressPlusOne==agenda.commuteAddress.integerValue+1&&state.commutePurpose==agenda.commutePurpose&&!state.pending);
+                    } else {
+                        Require(r.patrol&&state.pending&&state.goal==trueGoal&&state.goal!=state.node&&state.kind==agenda.destination&&state.arrival>world.elapsed);
+                    }
+                    printf("ACTUAL complete cold handoff %s from %ld to real exit %ld true goal %ld home/work %ld/%ld logical node %d, original coach service %s; distant physical walk not claimed.\n",identity.UTF8String,(long)origin.integerValue,(long)destination.integerValue,(long)trueGoal,(long)agenda.home,(long)agenda.work,state.node,coach.bus.serviceNumber.UTF8String);
+                    return 5;
+                }
                 Require(walked&&r.patrol&&[world.npcs containsObject:r]&&r.agenda==agenda);
                 CaptureRealTransit(world,r,coach,@"resumed",evidence,&view,&renderer);
                 printf("ACTUAL complete actor=%s bus=%s service=%s from=%d/%ld to=%d/%ld distance=%.2f at=%.3f planned=%d curbPairSamples=%lu curbPassed=%d curbLowerBound=%.3f\n",identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,(long)originStop,destination.intValue,(long)exitStop,travel,world.elapsed,planned,(unsigned long)samples,passed,minGap);
