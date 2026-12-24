@@ -188,7 +188,10 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 @property(nonatomic,strong) NSNumber *origin,*destination;
 @property(nonatomic,strong,nullable) NSNumber *alternateOrigin; // individually certified for this original coach and leg
 - (BOOL)servesSameLegAs:(nullable HWalkTransitOffer *)other;
-@property(nonatomic) float arrival;
+@property(nonatomic) float arrival,rideSeconds;
+@property(nonatomic) NSInteger alightingIndex;
+@property(nonatomic) BOOL commuteOnly;
+- (instancetype)datedAt:(float)time;
 @end
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
@@ -205,6 +208,9 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 // Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
 // 3 = reached but not eligible (e.g. expired or blocked physical pose).
 - (void)publishTransitLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (void)publishCommuterLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable HWalkTransitOffer *)commuterLegFor:(HPerson *)person from:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable NSNumber *)commuteAddressFor:(HPerson *)person;
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
 - (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg;
 @property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
@@ -539,6 +545,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
 - (float)predictedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear time:(float)time;
+- (float)rideSecondsFrom:(NSInteger)a to:(NSInteger)b cruise:(float)speed;
 - (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end

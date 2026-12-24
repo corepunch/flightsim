@@ -4,7 +4,7 @@
 // not road centerlines. Whole zebra traversals own their signal controller.
 typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
-typedef struct { int32_t node,goal,home,work,kind; uint32_t trips; float arrival; BOOL pending,dwelling,visiting; } HRemoteWalker;
+typedef struct { int32_t node,goal,home,work,kind; uint32_t trips; float arrival; BOOL pending,dwelling,visiting; int32_t commuteAddressPlusOne,commutePurpose; BOOL commuteEgress; } HRemoteWalker;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
 static int HWalkPlaceCell(float value,float low,int limit) {
@@ -206,6 +206,11 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 @end
 
 @implementation HWalkTransitOffer
+- (instancetype)datedAt:(float)time {
+    HWalkTransitOffer *copy=[HWalkTransitOffer new]; copy.vehicle=self.vehicle;copy.serviceNumber=self.serviceNumber;
+    copy.origin=self.origin;copy.destination=self.destination;copy.alternateOrigin=self.alternateOrigin;
+    copy.alightingIndex=self.alightingIndex;copy.rideSeconds=self.rideSeconds;copy.commuteOnly=self.commuteOnly;copy.arrival=time;return copy;
+}
 - (BOOL)servesSameLegAs:(HWalkTransitOffer *)other {
     if(!other||!self.origin||!self.destination||![self.origin isEqual:other.origin]||
        ![self.destination isEqual:other.destination])return NO;
@@ -217,7 +222,12 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 }
 @end
 
+typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatform,HCommuteEgress };
 @interface HWalkAgenda ()
+@property(nonatomic) HCommutePhase commutePhase;
+@property(nonatomic,strong,nullable) NSNumber *commuteAddress; // final social goal, never a waiting place
+@property(nonatomic) HWalkPlace commutePurpose;
+@property(nonatomic) float commuteRetryAfter;
 @property(nonatomic,readwrite) NSUInteger completedTrips;
 @property(nonatomic,readwrite) HWalkPlace destination;
 @property(nonatomic,readwrite) float dwellUntil;
@@ -255,6 +265,9 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 - (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (BOOL)planCommute:(HWalkAgenda *)a person:(HPerson *)p address:(NSInteger)goal kind:(HWalkPlace)kind time:(float)t focus:(const simd_float2 *)focus;
+- (BOOL)advanceCommuteAtNode:(HWalkAgenda *)a person:(HPerson *)p time:(float)t;
+- (BOOL)commuteWalk:(HWalkAgenda *)a person:(HPerson *)p to:(NSInteger)node preferred:(NSArray *)preferred gates:(NSDictionary *)gates nodes:(NSDictionary *)nodes;
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (void)prepareVisit:(HWalkAgenda *)agenda;
 - (void)prepareScheduledVisit:(HWalkAgenda *)agenda time:(float)time;
@@ -271,6 +284,9 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
     NSArray<HWalkTransitOffer *> *_transitOffers,*_publishedTransitLegs;
     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
+    NSArray<HWalkTransitOffer *> *_commuterLines; // unique per physical itinerary, not per coach
+    NSDictionary<NSNumber *,NSData *> *_commuteAccess; // bounded sparse-map distances; centimetres, 65535=unreachable
+    NSDictionary<NSNumber *,NSArray<NSNumber *> *> *_jobsNearStop;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
@@ -515,6 +531,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     if(!a.hasVisitStart||a.destination!=HWalkTransit||time>=a.visitStartedAt+90.f)return nil;
     NSNumber *origin=_canonicalStopAtPad[@(a.goal)]?:@(a.goal);
     for(HWalkTransitOffer *offer in _transitOffers)if([offer.origin isEqual:origin]&&
+        (a.commuteAddress!=nil)==offer.commuteOnly&&
         (!a.transitOffer||[offer servesSameLegAs:a.transitOffer])&&
         (!a.intendedTransitLeg||[offer servesSameLegAs:a.intendedTransitLeg])&&
         offer.arrival>=time-.75f&&offer.arrival<=a.visitStartedAt+75.f)return offer;
@@ -529,6 +546,81 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
         c=[(a.serviceNumber?:@"") compare:b.serviceNumber?:@""];if(c)return c;
         return [a.vehicle compare:b.vehicle];
     }];
+}
+- (void)publishCommuterLegs:(NSArray<HWalkTransitOffer *> *)legs {
+    if(_commuterLines)return;
+    NSMutableDictionary *distinct=[NSMutableDictionary dictionary];
+    NSMutableSet *served=[NSMutableSet set];
+    for(HWalkTransitOffer *l in legs){
+        if(!l.commuteOnly||!l.serviceNumber.length||!l.origin||!l.destination||l.rideSeconds<=0||!isfinite(l.rideSeconds))continue;
+        NSString *k=[NSString stringWithFormat:@"%@/%@/%@",l.serviceNumber,l.origin,l.destination];HWalkTransitOffer *old=distinct[k];
+        if(!old||l.rideSeconds<old.rideSeconds||(l.rideSeconds==old.rideSeconds&&[l.vehicle compare:old.vehicle]==NSOrderedAscending))distinct[k]=l;
+        [served addObject:l.origin];[served addObject:l.destination];
+    }
+    NSMutableArray *ordered=[NSMutableArray array];
+    for(NSString *k in [distinct.allKeys sortedArrayUsingSelector:@selector(compare:)])[ordered addObject:distinct[k]];
+    _commuterLines=ordered.copy;
+    NSUInteger n=_ordinaryNodeCount;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    NSMutableDictionary *maps=[NSMutableDictionary dictionary],*jobs=[NSMutableDictionary dictionary];
+    NSMutableData *tmp=[NSMutableData dataWithLength:n*sizeof(float)],*heapStorage=[NSMutableData dataWithLength:256*sizeof(HWalkQueue)];
+    const HWalkStop *places=_places.bytes;
+    for(NSNumber *stop in served){
+        NSInteger origin=stop.integerValue;if(origin<0||(NSUInteger)origin>=n||off[origin+1]-off[origin]!=1||edges[off[origin]].crossing>=0||edges[off[origin]].cost>8.f)continue;
+        float *d=tmp.mutableBytes;for(NSUInteger i=0;i<n;++i)d[i]=INFINITY;d[origin]=0;
+        HWalkHeap heap={heapStorage.mutableBytes,0,heapStorage.length/sizeof(HWalkQueue)};Push(&heap,heapStorage,(HWalkQueue){(int)origin,0});
+        while(heap.count){HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
+            for(uint32_t j=off[q.node];j<off[q.node+1];++j){HWalkEdge e=edges[j];
+                if(e.to>=n)continue;float v=q.score+e.cost;
+                if(v>215||v>=d[e.to])continue;d[e.to]=v;Push(&heap,heapStorage,(HWalkQueue){(int)e.to,v});
+            }
+        }
+        NSMutableData *packed=[NSMutableData dataWithLength:n*sizeof(uint16_t)];uint16_t *cm=packed.mutableBytes;
+        for(NSUInteger i=0;i<n;++i)cm[i]=isfinite(d[i])?(uint16_t)ceilf(d[i]*100.f):UINT16_MAX;
+        NSMutableArray *entrances=[NSMutableArray array];
+        for(NSUInteger i=0;i<_places.length/sizeof(*places);++i){int u=places[i].node;
+            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&cm[u]!=UINT16_MAX)[entrances addObject:@(u)];
+        }
+        maps[stop]=packed;jobs[stop]=entrances.copy;
+    }
+    _commuteAccess=maps.copy;_jobsNearStop=jobs.copy;
+}
+- (float)accessCost:(NSInteger)node station:(NSNumber *)station {
+    NSData *m=_commuteAccess[station];if(!m||node<0||(NSUInteger)node>=m.length/sizeof(uint16_t))return INFINITY;
+    uint16_t c=((const uint16_t *)m.bytes)[node];return c==UINT16_MAX?INFINITY:(float)c*.01f;
+}
+- (NSInteger)newWorkFor:(HWalkAgenda *)a identity:(uint32_t)identity {
+    // Same location-derived resident and role as the ordinary agenda. Only a
+    // previously unassigned employed resident can acquire a different address.
+    uint32_t role=Mix(identity)%4;
+    if(_authoredDwell&&a.home>=0&&(role==0||role==3)&&Mix(identity^0x5de4a9u)%3==0&&
+       _dwellFacings[@((uint64_t)a.home*5+HWalkHome)]){
+        float best=INFINITY;NSInteger selected=-1;simd_float2 h=[self point:(int)a.home];
+        for(HWalkTransitOffer *out in _commuterLines){
+            float access=[self accessCost:a.home station:out.origin],from=[self accessCost:a.current station:out.origin];
+            if(access>215||from>215)continue;
+            float back=INFINITY;
+            for(HWalkTransitOffer *l in _commuterLines)if([l.origin isEqual:out.destination]&&[l.destination isEqual:out.origin])back=fminf(back,l.rideSeconds);
+            if(!isfinite(back))continue;
+            for(NSNumber *door in _jobsNearStop[out.destination]){
+                NSInteger job=door.integerValue;simd_float2 j=[self point:(int)job];float direct=simd_distance(h,j);
+                // Both directions must be worthwhile even against a straight
+                // walk at our fastest adult pace. Cost actual stop station
+                // metres, intervening dwells and both verified footway legs.
+                float ends=(access+[self accessCost:job station:out.destination])/1.5f;
+                if(direct<=215||simd_distance([self point:(int)a.current],j)<=215||
+                   ends+fmaxf(out.rideSeconds,back)+58.f>=direct/1.82f)continue;
+                float rank=ends*.5f+.25f*(out.rideSeconds+back)+55.f*(Mix(identity^SpatialRandom(j))%10000)/10000.f;
+                if(rank<best){best=rank;selected=job;}
+            }
+        }
+        if(selected>=0)return selected;
+    }
+    return [self choose:HWalkWork from:a.current seed:Mix(identity+41)];
+}
+- (NSNumber *)commuteAddressFor:(HPerson *)p {return p.agenda.commuteAddress;}
+- (HWalkTransitOffer *)commuterLegFor:(HPerson *)p from:(NSArray<HWalkTransitOffer *> *)legs {
+    HWalkAgenda *a=p.agenda;if(!a.commuteAddress||a.commutePhase!=HCommutePlatform||!a.intendedTransitLeg)return nil;
+    for(HWalkTransitOffer *l in legs)if([l servesSameLegAs:a.intendedTransitLeg])return l;return nil;
 }
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time {
     _transitOffers=offers.copy;
@@ -567,9 +659,18 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
        simd_distance(person.position,[self point:i])>.065f)return NO;
     // Same agenda, real graph node reached physically; no new resident,
     // no missed trip credit and no reset of seed/home/work/trip counter.
+    BOOL completedBus=a.commuteAddress&&[a.intendedTransitLeg.destination isEqual:node];
+    if(a.commuteAddress&&!completedBus){a.commutePhase=HCommuteNone;a.commuteAddress=nil;a.commuteRetryAfter=time+30.f;}
     a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.transitOffer=nil;a.intendedTransitLeg=nil;a.hasVisitStart=NO;
     a.blockedAge=0;a.yieldTo=nil;a.trafficHolding=NO;a.trafficYieldUntil=0;
     person.patrol=nil;
+    if(completedBus){
+        a.commutePhase=HCommuteEgress;a.destination=a.commutePurpose;
+        if(![self commuteWalk:a person:person to:a.commuteAddress.integerValue preferred:nil gates:nil nodes:nil]){
+            a.dwelling=YES;a.dwellUntil=time+1.f; // wait at the real signed leaf; never credit an unvisited entrance
+        }
+        return YES;
+    }
     [self route:a person:person time:time]; // failed route gets ordinary retry
     return YES;
 }
@@ -688,7 +789,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     memset(goals,0,_goalBits.length);
     for(HPerson *person in _activePeople) {
         HWalkAgenda *agenda=person.agenda;
-        if(!agenda||agenda==excluded)continue;
+        if(!agenda||agenda==excluded||agenda.commutePhase==HCommuteAccess)continue;
         NSInteger goal=agenda.goal;
         if(goal>=0&&(NSUInteger)goal<nodeCount)goals[goal>>3]|=(uint8_t)(1u<<(goal&7));
     }
@@ -1152,6 +1253,61 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     }
     return now-time;
 }
+- (BOOL)commuteWalk:(HWalkAgenda *)a person:(HPerson *)p to:(NSInteger)node preferred:(NSArray *)preferred gates:(NSDictionary *)gates nodes:(NSDictionary *)nodes {
+    if(node<0||a.current<0||a.current==node)return NO;
+    NSMutableDictionary *g=[NSMutableDictionary dictionary],*n=[NSMutableDictionary dictionary];
+    NSArray *route=preferred?:[self path:(int)a.current to:(int)node gates:g nodesAt:n];
+    if(route.count<2)return NO;if(preferred){[g addEntriesFromDictionary:gates];[n addEntriesFromDictionary:nodes];}
+    a.goal=node;a.gates=g.copy;a.nodesAt=n.copy;a.dwelling=NO;a.hasVisitStart=NO;a.visiting=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
+    HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
+    path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];p.patrol=path;return YES;
+}
+- (BOOL)planCommute:(HWalkAgenda *)a person:(HPerson *)p address:(NSInteger)address kind:(HWalkPlace)kind time:(float)time focus:(const simd_float2 *)focus {
+    if(a.commuteAddress||address<0||!_dwellFacings[@((uint64_t)address*5+kind)])return NO;
+    if(kind!=HWalkWork&&kind!=HWalkHome)return NO;
+    float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f,direct=simd_distance(p.position,[self point:(int)address])/speed;
+    HWalkTransitOffer *best=nil;float bestTime=direct-8.f;NSArray *bestRoute=nil;NSDictionary *bestG=nil,*bestN=nil;NSInteger stem=-1;
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    for(HWalkTransitOffer *l in _transitOffers){
+        if(!l.commuteOnly||!_commuteAccess[l.origin]||!_commuteAccess[l.destination])continue;
+        float first=[self accessCost:a.current station:l.origin],last=[self accessCost:address station:l.destination],eta=l.arrival-time;
+        if(first>215||last>215||eta<0||eta+l.rideSeconds+last/speed>=bestTime)continue;
+        NSInteger head=edges[off[l.origin.intValue]].to;
+        NSMutableDictionary *g=[NSMutableDictionary dictionary],*n=[NSMutableDictionary dictionary];
+        NSArray *r=head==a.current?nil:[self path:(int)a.current to:(int)head gates:g nodesAt:n];
+        if(head!=a.current&&(!r||(focus&&!NeighborhoodTrip(r,1,p.position,*focus))))continue;
+        if(head==a.current&&focus&&simd_distance(p.position,*focus)>60)continue;
+        float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+edges[off[l.origin.intValue]].cost/speed+2.f;
+        if(!isfinite(approach)||eta<approach||eta>approach+65.f)continue;
+        bestTime=eta+l.rideSeconds+last/speed;best=l;bestRoute=r;bestG=g;bestN=n;stem=head;
+    }
+    if(!best)return NO;
+    a.commuteAddress=@(address);a.commutePurpose=kind;a.commutePhase=HCommuteAccess;a.destination=kind;a.intendedTransitLeg=best;a.transitOffer=nil;
+    if(stem==a.current) {if([self advanceCommuteAtNode:a person:p time:time])return YES;}
+    else if([self commuteWalk:a person:p to:stem preferred:bestRoute gates:bestG nodes:bestN])return YES;
+    a.commuteAddress=nil;a.commutePhase=HCommuteNone;a.intendedTransitLeg=nil;return NO;
+}
+- (BOOL)advanceCommuteAtNode:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
+    HWalkTransitOffer *intent=a.intendedTransitLeg;float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
+    for(HWalkTransitOffer *now in _transitOffers){
+        if(!now.commuteOnly||![now servesSameLegAs:intent]||now.arrival<time||now.arrival>time+75.f)continue;
+        // Reserve only now, independently at each original physical pad. Both
+        // the access stem and the final boarder already fit in an 8m curb bay.
+        for(NSNumber *pad in now.alternateOrigin?@[now.origin,now.alternateOrigin]:@[now.origin]){
+            if(simd_distance([self point:pad.intValue],p.position)>8.f||[self goalOccupied:pad.integerValue except:a])continue;
+            NSMutableDictionary *g=[NSMutableDictionary dictionary],*n=[NSMutableDictionary dictionary];
+            NSArray *r=[self path:(int)a.current to:pad.intValue gates:g nodesAt:n];if(!r)continue;
+            float d=0;for(NSUInteger k=1;k<r.count;k++)d+=simd_distance(HVec(r[k-1]),HVec(r[k]));
+            if(d>10.f||TransitFootAccess(r,g,p,speed,time,75)>now.arrival-time+2.f)continue;
+            if(![self commuteWalk:a person:p to:pad.integerValue preferred:r gates:g nodes:n])continue;
+            a.commutePhase=HCommutePlatform;a.destination=HWalkTransit;a.intendedTransitLeg=now;a.transitOffer=now;++_scheduledTransitTrips;return YES;
+        }
+    }
+    // A missed bus or full physical place is not an arrival. Move on from the
+    // same actual node; don't park a body on a through walk or steal a pad.
+    a.commuteAddress=nil;a.commutePhase=HCommuteNone;a.intendedTransitLeg=nil;a.transitOffer=nil;a.commuteRetryAfter=time+30.f;
+    a.dwelling=NO;a.visiting=NO;p.patrol=nil;[self route:a person:p time:time];return YES;
+}
 - (BOOL)route:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
     return [self route:a person:person time:time focus:NULL];
 }
@@ -1171,6 +1327,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         // otherwise fall through to ordinary transit/other destination.
         if(kind==HWalkTransit&&!a.transient){
             for(HWalkTransitOffer *offer in _transitOffers) {
+                if(offer.commuteOnly)continue;
                 NSInteger candidate=offer.origin.integerValue,alight=offer.destination.integerValue;
                 NSUInteger count=_nodes.length/sizeof(simd_float2);
                 if(!offer.origin||!offer.destination||candidate<0||alight<0||(NSUInteger)candidate>=count||(NSUInteger)alight>=count||candidate==alight||candidate==a.current){continue;}
@@ -1233,6 +1390,12 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
             }
         }
         goal=kind==HWalkHome?a.home:kind==HWalkWork?a.work:-1;
+        if(!a.transient&&goal>=0&&simd_distance([self point:(int)goal],person.position)>215.f){
+            // Preserve a known long-distance destination. Do not silently use a
+            // different workplace as a vanilla noon-circuit fallback.
+            if(time>=a.commuteRetryAfter&&[self planCommute:a person:person address:goal kind:kind time:time focus:focus])return YES;
+            continue;
+        }
         float distance=goal>=0?simd_distance([self point:(int)goal],person.position):0;
         BOOL eligible=goal>=0&&distance>=24&&distance<=(focus?215:160)&&![self goalOccupied:goal except:a];
         // A known home/work remains its real address. If that particular trip
@@ -1363,6 +1526,11 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     }
     HRemoteWalker state={(int)a.lastNode,(int)a.goal,(int)a.home,(int)a.work,(int)a.destination,
          (uint32_t)a.completedTrips,pending?time+remaining/fmaxf(1,path.speed)+(path.waiting?8:0):fmaxf(time,a.dwellUntil),pending,a.dwelling,a.visiting};
+    if(a.commuteAddress){
+        state.commuteAddressPlusOne=(int)a.commuteAddress.integerValue+1;state.commutePurpose=(int)a.commutePurpose;
+        state.commuteEgress=a.commutePhase==HCommuteEgress;
+        state.node=(int)a.lastNode;state.goal=-1;state.pending=NO;state.dwelling=NO;state.visiting=NO;state.arrival=time;
+    }
     _remote[@(a.seed)]=[NSValue valueWithBytes:&state objCType:@encode(HRemoteWalker)];
 }
 - (HRemoteWalker)state:(NSNumber *)seed time:(float)time {
@@ -1380,7 +1548,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     return [self point:[self state:seed time:time].node];
 }
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda {
-    for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda&&person.agenda.goal==goal)return YES;
+    for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda&&person.agenda.commutePhase!=HCommuteAccess&&person.agenda.goal==goal)return YES;
     return NO;
 }
 static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
@@ -1618,12 +1786,23 @@ static int Sector(simd_float2 delta) {
         agenda.home=state.home;agenda.work=state.work;agenda.completedTrips=state.trips;
         if(initial){
             if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
-            if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(identity+41)];
+            if(agenda.work<0)agenda.work=[self newWorkFor:agenda identity:identity];
         }
         HPerson *person=[[HPerson alloc]initWithID:[NSString stringWithFormat:@"resident-%@",seed]
             position:here yaw:0 appearance:appearance];
         person.agenda=agenda;budget--;
         BOOL continued=NO;
+        if(state.commuteAddressPlusOne){
+            NSInteger target=state.commuteAddressPlusOne-1;
+            if(state.commuteEgress) {
+                agenda.commuteAddress=@(target);agenda.commutePhase=HCommuteEgress;agenda.commutePurpose=agenda.destination=state.commutePurpose;
+                continued=[self commuteWalk:agenda person:person to:target preferred:nil gates:nil nodes:nil];
+                if(continued&&!initial&&!NeighborhoodTrip(person.patrol.route,1,here,neighborhood))continued=NO;
+            }else{
+                continued=[self planCommute:agenda person:person address:target kind:state.commutePurpose time:time focus:inbound?&neighborhood:NULL];
+            }
+            if(!continued)continue; // keep the existing ticket/address when its resident is cold
+        }
         if(state.pending&&state.goal!=state.node&&![self goalOccupied:state.goal except:agenda]) {
             NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
             NSArray *route=[self path:state.node to:state.goal gates:gates nodesAt:nodes];
@@ -1649,7 +1828,7 @@ static int Sector(simd_float2 delta) {
             person.yaw=HBearing(HVec(person.patrol.route[1])-here);
         }
         if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
-        if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(identity+41)];
+        if(agenda.work<0)agenda.work=[self newWorkFor:agenda identity:identity];
         _appearances[seed]=appearance;
         [people addObject:person];[active addObject:seed];bands[selected/8]++;sectors[selected%8]++;
     }
@@ -1717,6 +1896,13 @@ static int Sector(simd_float2 delta) {
             }
             return;
         }
+        if(self.commuteAddress&&self.commutePhase==HCommuteEgress){
+            if(![self.network commuteWalk:self person:p to:self.commuteAddress.integerValue preferred:nil gates:nil nodes:nil])self.dwellUntil=time+1.f;
+            return;
+        }
+        if(self.commuteAddress){
+            self.commuteAddress=nil;self.commutePhase=HCommuteNone;self.intendedTransitLeg=nil;self.transitOffer=nil;self.commuteRetryAfter=time+30.f;
+        }
         [self.network route:self person:p time:time];return;
     }
     HPatrol *path=p.patrol;
@@ -1764,7 +1950,11 @@ static int Sector(simd_float2 delta) {
     if(remain<.035f) {
         NSNumber *node=self.nodesAt[@(path.next)];if(node)self.lastNode=node.integerValue;
         if(path.next+1>=(NSInteger)path.route.count) {
-            self.current=self.lastNode=self.goal;self.completedTrips++;self.dwelling=YES;
+            self.current=self.lastNode=self.goal;
+            if(self.commutePhase==HCommuteAccess&&[self.network advanceCommuteAtNode:self person:p time:time])return;
+            if(self.commutePhase!=HCommutePlatform)self.completedTrips++; // platform is not the resident's social destination
+            if(self.commutePhase==HCommuteEgress){self.commutePhase=HCommuteNone;self.commuteAddress=nil;}
+            self.dwelling=YES;
             self.visiting=YES;self.hasVisitStart=YES;self.visitStartedAt=time;[self.network prepareVisit:self];
             [self.network prepareScheduledVisit:self time:time];
             self.dwellUntil=time+self.visitDuration;

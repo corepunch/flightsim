@@ -119,6 +119,15 @@ static const float HBusDwellDuration = 5;
 
 // Estimate from actual immutable path station and current run state; no
 // physical speed, dwell or index is changed. Delays remain possible.
+// Lower-bound timetable only. Turn/signal and actual waiting are still priced
+// at departure. Never let a short chord stand in for the long way around a loop.
+- (float)rideSecondsFrom:(NSInteger)a to:(NSInteger)b cruise:(float)speed {
+    if(a<0||b<0||a>=(NSInteger)_stops.count||b>=(NSInteger)_stops.count||a==b||speed<=0)return INFINITY;
+    float metres=_stops[b].metres-_stops[a].metres;
+    if(metres<0)metres+=_stations.lastObject.floatValue;
+    NSInteger calls=(b-a+(NSInteger)_stops.count)%(NSInteger)_stops.count;
+    return metres/fminf(9.f,speed)+HBusDwellDuration*calls;
+}
 - (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear {
     if(stop<0||stop>=_stops.count||!path||path.route.count<3||!isfinite(path.speed)||path.speed<=0)return INFINITY;
     if(stop==_next&&_dwell>0)return 0;
