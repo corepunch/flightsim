@@ -1,0 +1,76 @@
+name: Harbor actual local ramp native yield A/B (QA only)
+on:
+  push:
+    branches: ['qa/harbor-127-local-ramp-yield-native-pair']
+permissions:
+  contents: read
+jobs:
+  native-yield:
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: ['stock','forward-contact']
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact same candidate source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook real exact unchanged V5 city under both native policies
+        run: |
+          mkdir -p "$RUNNER_TEMP/ramp-yield-proof"
+          git rev-parse HEAD > "$RUNNER_TEMP/ramp-yield-proof/source-revision.txt"
+          make terrain-assets GAME=harbor-district
+          python3 -B - <<'PY' | tee "$RUNNER_TEMP/ramp-yield-proof/map-receipt.txt"
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="5640758beaa9a76ef9900cbacec8fad4b3c847d91d9ce4c7a04638f12f1dcf3d",r
+          print(r)
+          PY
+      - name: Apply exact native witness and scoped controlled source change only
+        run: |
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = b24ee379d1eb1c19fd066d5116ba5077b427fcdc
+          git apply --check tools/qa-ramp-yield-native.patch && git apply tools/qa-ramp-yield-native.patch
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = f9a495ffe71021e893ebc7bdc364caa6d04225a6
+          test "$(git hash-object games/harbor-district/cgame/HTraffic.m)" = 3cee72e47aa93141871e64e7a50a336c408ea237
+          if [[ "${{ matrix.policy }}" == forward-contact ]]; then
+            git apply --check tools/qa-ramp-yield-candidate.patch && git apply tools/qa-ramp-yield-candidate.patch
+            test "$(git hash-object games/harbor-district/cgame/HTraffic.m)" = 804e012cd96933138dab9afe889f1ead041fbfb1
+          fi
+          git hash-object games/harbor-district/cgame/HTraffic.m > "$RUNNER_TEMP/ramp-yield-proof/actual-traffic-source.txt"
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
+      - name: Existing native ordinary traffic, actual grade and populated simulation gates
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
+          for group in pedestrian-traffic simulation player-grade civilian-vehicles checkpoint-world; do
+            build/HarborChecks/checks "$group" | tee -a "$RUNNER_TEMP/ramp-yield-proof/existing-native.log"
+          done
+      - name: Actual original zebra plus normal actual full-sight and late ramp arrivals
+        if: always() && !cancelled()
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          HARBOR_REQUIRE_RAMP_CROSSING=1 HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena" build/HarborChecks/checks pedestrian-traffic-world 2>&1 | tee "$RUNNER_TEMP/ramp-yield-proof/new-native.log"
+      - name: Keep compact actual native evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-local-ramp-native-${{ matrix.policy }}
+          path: ${{ runner.temp }}/ramp-yield-proof
+          retention-days: 1
+          if-no-files-found: warn

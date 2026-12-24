@@ -1,0 +1,21 @@
+--- a/games/harbor-district/cgame/HTraffic.m
++++ b/games/harbor-district/cgame/HTraffic.m
+@@ -374,7 +374,17 @@
+     if (!traffic.driver && (!traffic.gradeCity || fabsf(traffic.playerLevel-ExpectedLevel(traffic.gradeCity,self,player))<=2.25f))
+         yieldTo(player, 2, front + 1.6f, front + 0.3f);
+     for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
+-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
++        // The permitted travel and braking distance are longitudinal.
++        // Euclidean range overestimates clearance to a lateral walker at
++        // the front corner: the car can stop with its nose inside the
++        // walker's .38m collision envelope, leaving both unable to move.
++        // Preserve the established side gate, brake and contact margins,
++        // but measure against the actual forward support plane.
++        simd_float2 offset=traffic.walkers[i]-position;
++        float ahead=simd_dot(offset,nose);
++        if(ahead<=0||fabsf(simd_dot(offset,right))>=half.x+.65f)continue;
++        goal=fminf(goal,sqrtf(2*brake*fmaxf(0,ahead-front-1.4f)));
++        clearance=fminf(clearance,fmaxf(0,ahead-front-.4f));
+     }
+     for (NSUInteger i = 0; i < traffic.carCount; ++i) {
+         const HCarObstacle *other = &traffic.cars[i];
