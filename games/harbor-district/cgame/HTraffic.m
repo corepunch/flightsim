@@ -390,9 +390,27 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
             if(room>0){goal=fminf(goal,fminf(.75f,sqrtf(2*brake*room)));
                 clearance=fminf(clearance,room);continue;}
         }
-        // The driven car's contact impulse handles late cut-ins.
+        // Preserve the established parallel/centre-lane controller. Ordinary
+        // AI also has the route-conflict approach solver; the driven car
+        // has no authored upcoming route, so its body is the only witness.
         yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
                 other->car == traffic.driver ? INFINITY : contact);
+        if(traffic.driver && other->car==traffic.driver){
+            float along=simd_dot(to,nose),side=fabsf(simd_dot(to,right));
+            // The old lateral cone uses vehicle WIDTH even for a car
+            // emerging broadside from a real driveway. If that cone misses
+            // the center, test the actual oriented body's transverse extent
+            // against our physical lane, not a larger fixed player bubble.
+            simd_float2 otherNose=HForward(other->car.yaw),otherRight={-otherNose.y,otherNose.x};
+            float transverse=fabsf(simd_dot(otherNose,right))*other->halfSize.y+
+                             fabsf(simd_dot(otherRight,right))*other->halfSize.x;
+            if(along>0&&side>=lane+other->halfSize.x&&side<half.x+transverse){
+                float ahead=fabsf(simd_dot(otherNose,nose))*other->halfSize.y+
+                            fabsf(simd_dot(otherRight,nose))*other->halfSize.x;
+                float gap=along-half.y-ahead;
+                goal=fminf(goal,sqrtf(2*brake*fmaxf(0,gap-.9f)));
+            }
+        }
     }
     float effort = HClamp((goal - self.speed) / dt, -7.5f, 2.6f);
     return (HCarControls){self.steering, fmaxf(0, effort), fmaxf(0, -effort), clearance};
