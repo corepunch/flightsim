@@ -161,8 +161,19 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
                 simd_float2 p;if (!RoutePoint(sign,limit,&p) || [places containsObject:HBox(p)]) { LCCityCorrupt(error);return nil; }
                 [places addObject:HBox(p)];
             }
+            // Rows are [actual stop ordinal, fitted shelter back-centre x/z].
+            // Older packs have no pairing; never guess one from a nearby street.
+            NSArray *canopies=row[@"stopShelters"] ?: @[];NSMutableIndexSet *paired=[NSMutableIndexSet indexSet];
+            if (![canopies isKindOfClass:NSArray.class]||canopies.count>[stops count]) {LCCityCorrupt(error);return nil;}
+            for(id entry in canopies) {
+                if(![entry isKindOfClass:NSArray.class]||[entry count]!=3){LCCityCorrupt(error);return nil;}
+                NSInteger k=JSONIndex(entry[0]);simd_float2 p,q;
+                if(k<0||k>=(NSInteger)[stops count]||[paired containsIndex:k]||!RoutePoint(@[entry[1],entry[2]],limit,&p)||
+                   !RoutePoint(stops[k],limit,&q)||simd_distance(p,q)>4.1f){LCCityCorrupt(error);return nil;}
+                [paired addIndex:k];
+            }
             [identities addObject:identifier];vehicles+=[models count];
-            [metadata addObject:@{@"id":identifier,@"name":name,@"models":models,@"starts":starts,@"stops":stops,@"flow":@(_flowData.count+metadata.count)}];
+            [metadata addObject:@{@"id":identifier,@"name":name,@"models":models,@"starts":starts,@"stops":stops,@"stopShelters":canopies,@"flow":@(_flowData.count+metadata.count)}];
         }
         if (vehicles>6) { LCCityCorrupt(error);return nil; }
         _busServices=[metadata copy];_flowData=[_flowData arrayByAddingObjectsFromArray:services];

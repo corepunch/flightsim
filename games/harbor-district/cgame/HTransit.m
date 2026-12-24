@@ -78,9 +78,7 @@ static const float HBusDwellDuration = 5;
 // end boxes and actual next street on the side. The sign's curb position
 // may be outside the road mask; use the existing fitted door lane point.
 - (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city {
-    _serviceNumber=number.copy;_serviceName=name.copy;
-    if(number.length==1 && [number rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
-        _serviceNumber=[@"0" stringByAppendingString:number];
+    _serviceNumber=[LCCityServiceNumber(number) copy];_serviceName=name.copy;
     _frontSignText=_serviceNumber.length&&_serviceName.length?[NSString stringWithFormat:@"%@ %@",_serviceNumber,_serviceName.uppercaseString]:nil;
     NSMutableArray *labels=[NSMutableArray arrayWithCapacity:_stops.count];
     for(HBusStop *stop in _stops){

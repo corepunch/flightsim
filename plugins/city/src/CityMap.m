@@ -3,7 +3,7 @@
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
 @property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
-@property(nonatomic, copy, nullable) NSString *decorationName;
+@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
 @property(nonatomic) BOOL backrest;
 @property(nonatomic) simd_float3 position;
 @property(nonatomic) simd_float2 canopy;
@@ -331,6 +331,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
     if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
+    if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
     _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
@@ -683,6 +684,40 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return YES;
 }
 
+// Routes and world fixtures store coordinates to a millimetre. Key by that
+// exact authoring precision, never by distance to a possibly opposite curb.
+static NSString *TransitSite(float x,float z) {
+    return [NSString stringWithFormat:@"%ld:%ld",lroundf(x*1000),lroundf(z*1000)];
+}
+- (BOOL)bindTransitFixtures {
+    if(!_routes.busServices.count)return YES;
+    NSMutableDictionary *poles=[NSMutableDictionary dictionary],*canopies=[NSMutableDictionary dictionary];
+    for(LCFixture *f in _allFixtures) {
+        NSMutableDictionary *index=f.kind==LCFixtureStop?poles:f.kind==LCFixtureShelter?canopies:nil;
+        if(!index)continue;
+        NSString *k=TransitSite(f.position.x,f.position.z);
+        if(index[k])return NO;
+        index[k]=f;
+    }
+    NSMapTable<LCFixture *,NSMutableSet<NSString *> *> *labels=[NSMapTable strongToStrongObjectsMapTable];
+    for(NSDictionary *line in _routes.busServices) {
+        NSString *number=LCCityServiceNumber(line[@"id"]);
+        for(NSArray *p in line[@"stops"]) {
+            LCFixture *f=poles[TransitSite([p[0] floatValue],[p[1] floatValue])];if(!f)return NO;
+            NSMutableSet *s=[labels objectForKey:f];if(!s){s=[NSMutableSet set];[labels setObject:s forKey:f];}[s addObject:number];
+        }
+        for(NSArray *pair in line[@"stopShelters"]){
+            NSArray *p=line[@"stops"][[pair[0] unsignedIntegerValue]];
+            LCFixture *pole=poles[TransitSite([p[0] floatValue],[p[1] floatValue])];
+            LCFixture *f=canopies[TransitSite([pair[1] floatValue],[pair[2] floatValue])];
+            if(!f||!pole||fabsf(pole.position.y-f.position.y)>.65f||cosf(f.yaw-pole.yaw)<.75f)return NO;
+            NSMutableSet *s=[labels objectForKey:f];if(!s){s=[NSMutableSet set];[labels setObject:s forKey:f];}[s addObject:number];
+        }
+    }
+    for(LCFixture *f in labels.keyEnumerator)
+        f.transitLabel=[[[[labels objectForKey:f] allObjects] sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"/"];
+    return YES;
+}
 - (BOOL)readFixture:(LCCityReader *)r surveyed:(BOOL)surveyed variants:(BOOL)variants {
     uint32_t kind = LCCityWord(r);
     float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);

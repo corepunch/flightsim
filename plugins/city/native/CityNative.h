@@ -12,6 +12,13 @@ HCityClock HCityClockForRoots(NSArray<NSURL *> *roots);
 float HCityClockHour(HCityClock clock,double simulationSeconds);
 float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
 
+// The same public designation goes on the original coach and its fitted stop board.
+NS_INLINE NSString *LCCityServiceNumber(NSString *identifier) {
+    if(identifier.length==1 && [identifier rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
+        return [@"0" stringByAppendingString:identifier];
+    return identifier;
+}
+
 // MARK: - Traffic conflicts
 
 typedef struct {

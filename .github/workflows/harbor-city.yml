@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]') || contains(github.event.head_commit.message, '[harbor-street-transit-boards]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -857,3 +857,22 @@ jobs:
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civic-service]')
         run: |
           bash games/harbor-district/tools/review-service-response.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/civic-service"
+
+      - name: Review original public service stops and paired shelter boards
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-street-transit-boards]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-bus-services.py --map "$map"
+          make -j4 -f "$game/tests/Checks.mk" review=TransitStreetBoardReview build/HarborChecks/Reviews/TransitStreetBoardReview/review
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/TransitStreetBoardReview/review "$map" "$RUNNER_TEMP/transit-street-boards"
+      - name: Keep four compact native curb photographs for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-street-transit-boards]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-street-transit-boards
+          path: ${{ runner.temp }}/transit-street-boards/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

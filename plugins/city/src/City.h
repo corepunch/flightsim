@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
 @property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
 @property(nonatomic, readonly, nullable) NSString *decorationName;
+@property(nonatomic, readonly, nullable) NSString *transitLabel; // real service IDs only; nil on ordinary/unserved fixtures
 @property(nonatomic, readonly) simd_float3 position;
 @property(nonatomic, readonly) simd_float2 canopy;
 @property(nonatomic, readonly) float yaw, scale;
