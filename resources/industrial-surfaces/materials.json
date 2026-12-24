@@ -1,0 +1,264 @@
+{
+  "andromeda-floor/bridge": "deck-bridge.jpg",
+  "andromeda-floor/intake": "deck-intake.jpg",
+  "andromeda-floor/lift": "deck-lift.jpg",
+  "andromeda-floor/loading-lane": "deck-loading-lane.jpg",
+  "andromeda-floor/pressure": "deck-pressure.jpg",
+  "andromeda-floor/reactor": "deck-reactor.jpg",
+  "andromeda-floor/recovery": "deck-recovery.jpg",
+  "andromeda-floor/service-lane": "deck-service-lane.jpg",
+  "andromeda-floor/warm-bypass": "deck-warm-bypass.jpg",
+  "andromeda-floor/work-pad": "deck-work-pad.jpg",
+  "andromeda-lamp/amber": "fixture-amber.jpg",
+  "andromeda-lamp/amber-emit": "fixture-amber-emit.png",
+  "andromeda-lamp/blue": "fixture-blue.jpg",
+  "andromeda-lamp/blue-emit": "fixture-blue-emit.png",
+  "andromeda-lamp/exit": "fixture-exit.jpg",
+  "andromeda-lamp/exit-emit": "fixture-exit-emit.png",
+  "andromeda-lamp/gate": "fixture-gate.jpg",
+  "andromeda-lamp/gate-emit": "fixture-gate-emit.png",
+  "andromeda-lamp/guide-amber": "fixture-guide-amber.jpg",
+  "andromeda-lamp/guide-amber-emit": "fixture-guide-amber-emit.png",
+  "andromeda-lamp/guide-blue": "fixture-guide-blue.jpg",
+  "andromeda-lamp/guide-blue-emit": "fixture-guide-blue-emit.png",
+  "andromeda-lamp/work": "fixture-work.jpg",
+  "andromeda-lamp/work-emit": "fixture-work-emit.png",
+  "andromeda-trim/cargo": "rail-cargo.jpg",
+  "andromeda-trim/edge": "rail-edge.jpg",
+  "andromeda-trim/joint": "rail-joint.jpg",
+  "andromeda-trim/rust": "rail-rust.jpg",
+  "andromeda-trim/sill": "rail-sill.jpg",
+  "andromeda-trim/trench": "rail-trench.jpg",
+  "hangar": {
+    "Bulkhead": "industrial/oxide",
+    "Ceramic": "industrial/ceramic",
+    "Deck": "industrial/foundry",
+    "Hazard": "industrial/hazard",
+    "Light": "lights/strip-cyan",
+    "LightAmber": "lights/strip-amber",
+    "Marking": "andromeda-floor/loading-lane",
+    "Ochre": "industrial/ochre",
+    "Pad": "andromeda-floor/lift",
+    "Pressure": "andromeda-floor/pressure",
+    "Trim": "industrial/zinc",
+    "Vent": "industrial/grate"
+  },
+  "industrial/ceramic": "bay-ceramic.jpg",
+  "industrial/foundry": "bay-foundry.jpg",
+  "industrial/grate": "bay-grate.jpg",
+  "industrial/hazard": "bay-hazard.jpg",
+  "industrial/ochre": "bay-ochre.jpg",
+  "industrial/oxide": "bay-oxide.jpg",
+  "industrial/prop-detail": "prop-detail.png",
+  "industrial/service-panels": "service-panels.png",
+  "industrial/skirting": "bay-skirting.jpg",
+  "industrial/zinc": "bay-zinc.jpg",
+  "lights/panel-cyan": "fixture-panel-cyan.jpg",
+  "lights/panel-cyan-emit": "fixture-panel-cyan-emit.png",
+  "lights/strip-amber": "fixture-strip-amber.jpg",
+  "lights/strip-amber-emit": "fixture-strip-amber-emit.png",
+  "lights/strip-cyan": "fixture-strip-cyan.jpg",
+  "lights/strip-cyan-emit": "fixture-strip-cyan-emit.png",
+  "lights/strip-magenta": "fixture-strip-magenta.jpg",
+  "lights/strip-magenta-emit": "fixture-strip-magenta-emit.png",
+  "masonry/basalt": "bay-basalt.jpg",
+  "samplers": {
+    "andromeda-floor/bridge": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/intake": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/lift": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/loading-lane": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/pressure": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/reactor": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/recovery": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/service-lane": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/warm-bypass": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-floor/work-pad": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-lamp/amber": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/amber-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/blue": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/blue-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/exit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/exit-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/gate": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/gate-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/guide-amber": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/guide-amber-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/guide-blue": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/guide-blue-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/work": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/work-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-trim/cargo": [
+      "repeat",
+      "clamp"
+    ],
+    "andromeda-trim/edge": [
+      "repeat",
+      "clamp"
+    ],
+    "andromeda-trim/joint": [
+      "repeat",
+      "clamp"
+    ],
+    "andromeda-trim/rust": [
+      "repeat",
+      "clamp"
+    ],
+    "andromeda-trim/sill": [
+      "repeat",
+      "clamp"
+    ],
+    "andromeda-trim/trench": [
+      "repeat",
+      "clamp"
+    ],
+    "industrial/ceramic": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/foundry": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/grate": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/hazard": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/ochre": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/oxide": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/prop-detail": [
+      "clamp",
+      "clamp"
+    ],
+    "industrial/service-panels": [
+      "clamp",
+      "clamp"
+    ],
+    "industrial/skirting": [
+      "repeat",
+      "repeat"
+    ],
+    "industrial/zinc": [
+      "repeat",
+      "repeat"
+    ],
+    "lights/panel-cyan": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/panel-cyan-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-amber": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-amber-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-cyan": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-cyan-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-magenta": [
+      "clamp",
+      "clamp"
+    ],
+    "lights/strip-magenta-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "masonry/basalt": [
+      "repeat",
+      "repeat"
+    ]
+  },
+  "texelsPerMeter": 64
+}
