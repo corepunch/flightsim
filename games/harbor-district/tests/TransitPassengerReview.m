@@ -5,6 +5,54 @@
 #define Require(a) NSCAssert((a),@"TransitPassengerReview: %s",#a)
 // Captures only actual natural transit events. This changes neither logical
 // player position nor world state: presentation consumes a street-height camera.
+@interface HWalkAgenda (RealTransitBlockerReview)
+@property(nonatomic,readonly) NSInteger goal;
+@property(nonatomic,readonly) HWalkNetwork *network;
+@property(nonatomic,readonly) BOOL visiting,dwelling,trafficHolding;
+@property(nonatomic,readonly) NSInteger current,lastNode,retreat,home,work;
+@property(nonatomic,readonly) NSDictionary<NSNumber *,NSNumber *> *nodesAt;
+@property(nonatomic,readonly) NSDictionary *gates;
+@property(nonatomic,readonly) float blockedAge,trafficSince,trafficYieldUntil;
+@property(nonatomic,readonly,weak) HPerson *yieldTo;
+@end
+@interface HWalkNetwork (ActualPassengerBlockerReview)
+- (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
+@end
+
+static void TraceBlockers(NSString *site,HPerson *person,float time) {
+    NSMutableSet *seen=[NSMutableSet set];
+    for(int depth=0;depth<6&&person.agenda&&person.patrol;++depth){
+        HWalkAgenda *a=person.agenda;HPatrol *path=person.patrol;
+        NSInteger index=a.retreat>=0?a.retreat:path.next;
+        if(index<0||index>=(NSInteger)path.route.count)break;
+        simd_float2 delta=HVec(path.route[index])-person.position;float remain=simd_length(delta);
+        if(remain<.001f)break;
+        simd_float2 next=person.position+delta/remain*fminf(remain,(a.retreat>=0?.85f:path.speed)/30.f);
+        HPerson *other=[a.network blocker:person at:next];
+        if(!other)break;
+        HWalkAgenda *b=other.agenda;HPatrol *otherPath=other.patrol;
+        simd_float2 otherNext=other.position;
+        if(otherPath&&otherPath.next>=0&&otherPath.next<(NSInteger)otherPath.route.count)
+            otherNext=HVec(otherPath.route[otherPath.next]);
+        printf("REALTARGET BLOCK %s t=%.3f chain=%d %s pos=(%.3f,%.3f) yaw=%.3f try=(%.3f,%.3f) retreat=%ld -> %s pos=(%.3f,%.3f) yaw=%.3f gap=%.3f speed=%.3f goal=%ld dest=%ld next=%ld/%lu nextPos=(%.3f,%.3f) retreat=%ld blockedAge=%.3f dwelling=%d visiting=%d waiting=%d gate=%d traffic=%d\n",
+            site.UTF8String,time,depth,person.identifier.UTF8String,person.position.x,person.position.y,person.yaw,next.x,next.y,(long)a.retreat,
+            other.identifier.UTF8String,other.position.x,other.position.y,other.yaw,simd_distance(person.position,other.position),other.speed,
+            (long)b.goal,(long)b.destination,(long)otherPath.next,(unsigned long)otherPath.route.count,otherNext.x,otherNext.y,
+            (long)b.retreat,b.blockedAge,b.dwelling,b.visiting,otherPath.waiting,otherPath.crossing!=nil,b.trafficHolding);
+        if (depth<3 && ((int)lroundf(time)%20)==0){
+            for(HPerson *walker in @[person,other]) {
+                HPatrol *rp=walker.patrol;HWalkAgenda *wa=walker.agenda;
+                for(NSInteger j=MAX(0,rp.next-2);j<MIN((NSInteger)rp.route.count,rp.next+5);j++) {
+                    simd_float2 q=HVec(rp.route[j]);
+                    printf("REALTARGET EDGE %s %.1fs %s anchor%ld j%ld/%ld p%.2f,%.2f node%ld gate%d\n",site.UTF8String,time,walker.identifier.UTF8String,(long)wa.lastNode,(long)j,(long)rp.next,q.x,q.y,(long)(wa.nodesAt[@(j)]?wa.nodesAt[@(j)].integerValue:-1),(wa.gates[@(j)]!=nil));
+                }
+            }
+        }
+        if([seen containsObject:other.identifier])break;
+        [seen addObject:person.identifier];person=other;
+    }
+    fflush(stdout);
+}
 static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
@@ -82,6 +130,20 @@ int main(int argc,char **argv){@autoreleasepool {
             printf("LEGAL service %s stop %lu -> %lu/%lu, anchors %ld -> %ld, chord %.1fm\n",[leg[@"bus"] UTF8String],(unsigned long)i,(unsigned long)to,(unsigned long)n,(long)[leg[@"origin"] integerValue],(long)[leg[@"destination"] integerValue],[leg[@"chord"] floatValue]);
         }
         Require(legs.count>4&&coaches.count>=4&&wrap>0&&longer>0);
+        NSUInteger companion=0,different=0;
+        for(NSDictionary *a in legs)for(NSDictionary *b in legs){
+            if([a[@"bus"] isEqual:b[@"bus"]])continue;
+            HWalkTransitOffer *one=[HWalkTransitOffer new],*two=[HWalkTransitOffer new];
+            one.vehicle=a[@"bus"];one.serviceNumber=a[@"service"];one.origin=a[@"origin"];one.destination=a[@"destination"];
+            two.vehicle=b[@"bus"];two.serviceNumber=b[@"service"];two.origin=b[@"origin"];two.destination=b[@"destination"];
+            Require(one.serviceNumber.length&&two.serviceNumber.length);
+            BOOL compatible=[a[@"service"] isEqual:b[@"service"]]&&[a[@"origin"] isEqual:b[@"origin"]]&&[a[@"destination"] isEqual:b[@"destination"]];
+            Require([one servesSameLegAs:two]==compatible);
+            if(compatible){companion++;id prior=two.origin;two.origin=two.destination;two.destination=prior;Require(![one servesSameLegAs:two]);}
+            else different++;
+        }
+        Require(companion==legs.count&&different>0);
+        printf("PASS physical service tickets: %lu alternative original coach assignments accepted only for identical directed legs; %lu wrong-service/stop coach pairs rejected. No passenger motion claimed.\n",(unsigned long)companion,(unsigned long)different);
         printf("PASS physical service topology: %lu supported native coach/stop combinations, %lu circular seam, %lu genuine longer-than-280m, no dwell/route/actor changes\n",(unsigned long)legs.count,(unsigned long)wrap,(unsigned long)longer);
         return 0;
     }
@@ -137,7 +199,15 @@ int main(int argc,char **argv){@autoreleasepool {
         }
         // A 0.1s native trace captures the brief actual door-open window;
         // print transitions only, plus 15s checkpoints for persistent goals.
-        if(!survey&&tick%3==0){
+        if(survey&&tick%600==0){
+            for(HPerson *person in world.npcs) {
+                HWalkAgenda *a=person.agenda;
+                if(!a||person.activity!=HActivityOnFoot||a.destination!=HWalkTransit||(a.blockedAge<4.f&&a.retreat<0))continue;
+                printf("REALTARGET OBS %.1fs %s goal%ld planned%d blocked%.1f retreat%ld next%ld current%ld last%ld beneficiary%s\n",world.elapsed,person.identifier.UTF8String,(long)a.goal,a.plannedTransit,a.blockedAge,(long)a.retreat,(long)person.patrol.next,(long)a.current,(long)a.lastNode,a.yieldTo.identifier.UTF8String?:"-");
+                TraceBlockers(@"bus",person,world.elapsed);
+            }
+        }
+        if(tick%3==0){
             NSMutableSet *present=[NSMutableSet set];
             for(NSDictionary *row in world.transitTrace){
                 BOOL resident=[row[@"kind"] isEqual:@"resident"];

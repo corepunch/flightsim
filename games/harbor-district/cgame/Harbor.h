@@ -171,7 +171,9 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 // or reservation of physical traffic. Valid only for one real adjacent stop pair.
 @interface HWalkTransitOffer : NSObject
 @property(nonatomic,copy) NSString *vehicle;
+@property(nonatomic,copy,nullable) NSString *serviceNumber;
 @property(nonatomic,strong) NSNumber *origin,*destination;
+- (BOOL)servesSameLegAs:(nullable HWalkTransitOffer *)other;
 @property(nonatomic) float arrival;
 @end
 @interface HWalkNetwork : NSObject
@@ -190,7 +192,7 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 - (NSInteger)transitStateForPerson:(HPerson *)person anchor:(NSNumber *)node time:(float)time;
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
 - (NSDictionary *)transitTraceForPerson:(HPerson *)person; // opt-in review only
-- (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle;
+- (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg;
 @property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
 @property(nonatomic,readonly) NSDictionary *scheduledTransitDiagnostics;
 - (simd_float2)transitAnchorPosition:(NSNumber *)node;

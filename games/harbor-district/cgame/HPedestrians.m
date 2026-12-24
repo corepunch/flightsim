@@ -181,6 +181,15 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 }
 
 @implementation HWalkTransitOffer
+- (BOOL)servesSameLegAs:(HWalkTransitOffer *)other {
+    if(!other||!self.origin||!self.destination||![self.origin isEqual:other.origin]||
+       ![self.destination isEqual:other.destination])return NO;
+    // A public service ticket is for this directed authored leg, not a
+    // chassis. Never equate two missing service labels from unknown lines.
+    if(self.serviceNumber.length||other.serviceNumber.length)
+        return self.serviceNumber.length&&[self.serviceNumber isEqualToString:other.serviceNumber];
+    return self.vehicle.length&&[self.vehicle isEqualToString:other.vehicle];
+}
 @end
 
 @interface HWalkAgenda ()
@@ -457,7 +466,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (HWalkTransitOffer *)transitOfferForVisit:(HWalkAgenda *)a time:(float)time {
     if(!a.hasVisitStart||a.destination!=HWalkTransit||time>=a.visitStartedAt+90.f)return nil;
     for(HWalkTransitOffer *offer in _transitOffers)if(offer.origin.integerValue==a.goal&&
-        (!a.transitOffer||([offer.vehicle isEqual:a.transitOffer.vehicle]&&[offer.destination isEqual:a.transitOffer.destination]))&&
+        (!a.transitOffer||[offer servesSameLegAs:a.transitOffer])&&
         offer.arrival>=time-.75f&&offer.arrival<=a.visitStartedAt+75.f)return offer;
     return nil;
 }
@@ -481,8 +490,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 }
 - (NSUInteger)scheduledTransitTrips { return _scheduledTransitTrips; }
 - (NSUInteger)scheduledTransitArrivals { return _scheduledTransitArrivals; }
-- (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle {
-    return !person.agenda.transitOffer || [person.agenda.transitOffer.vehicle isEqual:vehicle];
+- (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg {
+    return !person.agenda.transitOffer || [person.agenda.transitOffer servesSameLegAs:leg];
 }
 - (simd_float2)transitAnchorPosition:(NSNumber *)node {
     return [self point:node.intValue];

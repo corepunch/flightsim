@@ -27,6 +27,35 @@ def main(game,exe,geometry,out):
         ls=(region/'run.log').read_text(errors='replace').splitlines()
         for l in ls:
             if l.startswith(('NORMAL WORLD','Stage ','Real resident','PASS: same resident','UNAVAILABLE','FAULT','ACTUAL street witness','No known clear')) or 'failed' in l.lower() and 'assert' in l.lower():print('BOARD '+str(node)+' '+l,flush=True)
+        # Match actual interval times by the same anchor, never compare citywide counts.
+        windows={};seen={};completed=[]
+        for l in ls:
+            if not l.startswith('TRACE t='):continue
+            ts,body=l[8:].split(' ',1);t=float(ts)
+            if body.startswith('ended='):
+                key=body[6:];new=None
+            else:
+                r=json.loads(body);human=r['kind']=='resident';key=r['resident'] if human else f"{r['vehicle']}/{r['stop']}"
+                new=(r['anchor'],'resident' if human else 'coach',(r['plannedVehicle'] or '-') if human else r['vehicle']) if ((human and r['state']==2) or (not human and r['open'])) else None
+            if key in seen and seen[key][0]!=new:
+                prev,start=seen.pop(key);completed.append((prev,start,t,key))
+            if new is not None and key not in seen:seen[key]=(new,t)
+        for key,(item,t0) in seen.items():completed.append((item,t0,t,key))
+        for (anchor,kind,who),start,stop,key in completed:
+            windows.setdefault(anchor,[]).append((kind,start,stop,key,who))
+        for anchor,intervals in sorted(windows.items()):
+            w=[i for i in intervals if i[0]=='resident'];b=[i for i in intervals if i[0]=='coach']
+            for waiter in w:
+                closest=min(b,key=lambda i:max(0,waiter[1]-i[2],i[1]-waiter[2]),default=None)
+                diff=None if closest is None else round(max(0,waiter[1]-closest[2],closest[1]-waiter[2]),2)
+                print('TRUE WINDOW',node,'active anchor',anchor,'wait',waiter,'nearest true open',closest,'disjoint interval gap',diff,flush=True)
+            if b and not w:print('TRUE WINDOW',node,'active anchor',anchor,'genuine open intervals',[(round(i[1],1),round(i[2],1),i[3]) for i in b][:9],'no actual wait',flush=True)
+        profiles=[l for l in ls if l.startswith('REALTARGET OBS') and 'planned1 ' in l]
+        for l in profiles[:2]+profiles[-3:]:print('PLANNED',node,l,flush=True)
+        if profiles:
+            key=profiles[-1].split()[3]
+            chain=[l for l in ls if l.startswith('REALTARGET BLOCK') and (key in l)]
+            for l in chain[-2:]:print('PHYSICAL',node,l,flush=True)
         for l in reversed(ls):
             if l.startswith('Final diagnostic '):
                 d=json.loads(l.split('Final diagnostic ',1)[1]);print('BOARD final',node,'official coaches',origins[node],'scheduled trips/arrived/boarded',d['scheduledTrips'],d['scheduledArrivals'],d['scheduledBoarded'],'open windows',d['qualifiedEarlyBoardWindowSamples'],'waiting target samples',d['qualifyingWaitSamples'],flush=True);break

@@ -1761,7 +1761,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
             if(open)for(HPerson *person in _people){
                 NSNumber *origin=[_walkNetwork waitingTransitPerson:person sign:run.stops[i].sign time:_elapsed];
                 if(!origin||![origin isEqual:pair.origin])continue;++waiters;
-                if([_walkNetwork transitPerson:person acceptsVehicle:bus.identifier])++accepted;
+                if([_walkNetwork transitPerson:person acceptsLeg:pair])++accepted;
             }
             [trace addObject:@{@"kind":@"bus",@"vehicle":bus.identifier,@"anchor":pair.origin,@"stop":@(i),@"next":@(run.next),@"eta":@(eta),@"unadjustedEta":(isfinite(nominal)?@(nominal):NSNull.null),@"speed":@(bus.speed),
                 @"position":@[@(bus.position.x),@(bus.position.y)],@"playerDistance":@(simd_distance(bus.position,_player.position)),@"dwell":@(at?run.dwell:0),@"open":@(open),
@@ -1784,7 +1784,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         NSUInteger nextIndex=(i+1)%bus.bus.stops.count;
         HBusStop *next=bus.bus.stops[nextIndex];NSNumber *destination=[_walkNetwork transitAnchorAtSign:next.sign];
         if(!destination||[destination isEqual:origin]||![self transitFutureStop:stop anchor:origin model:bus.model]||![self transitFutureStop:next anchor:destination model:bus.model])continue;
-        HWalkTransitOffer *pair=[HWalkTransitOffer new];pair.vehicle=bus.identifier;pair.origin=origin;pair.destination=destination;
+        HWalkTransitOffer *pair=[HWalkTransitOffer new];pair.vehicle=bus.identifier;pair.serviceNumber=bus.bus.serviceNumber;pair.origin=origin;pair.destination=destination;
         _transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]]=pair;
         _transitStudyAnchors[origin][@"qualifying"]=@YES;
     }
@@ -1794,7 +1794,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
     for(HCar *bus in _fleet)if(bus.bus)for(NSUInteger i=0;i<bus.bus.stops.count;i++){
         HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
         NSUInteger next=(i+1)%bus.bus.stops.count;HBusStop *a=bus.bus.stops[i],*b=bus.bus.stops[next];
-        [arcs addObject:@{@"bus":bus.identifier,@"fromStop":@(i),@"nextStop":@(next),@"stopCount":@(bus.bus.stops.count),
+        [arcs addObject:@{@"bus":bus.identifier,@"service":pair.serviceNumber?:@"",@"fromStop":@(i),@"nextStop":@(next),@"stopCount":@(bus.bus.stops.count),
             @"origin":pair.origin,@"destination":pair.destination,@"chord":@(simd_distance(a.sign,b.sign))}];
     }return arcs;
 }
@@ -1830,7 +1830,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         for(NSUInteger i=0;i<run.stops.count;++i){
             HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
             float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
-            HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
+            HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.serviceNumber=pair.serviceNumber;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
         }
     }
     _transitStudyOpenVisits=openNow;
@@ -1854,7 +1854,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         NSArray<NSValue *> *door=[self transitDoorPath:bus sign:stop.sign];
         for(HPerson *p in _people) {
             if([_missionActors containsObject:p.identifier]||![p.identifier hasPrefix:@"resident-"])continue;
-            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin||![_walkNetwork transitPerson:p acceptsVehicle:bus.identifier])continue;
+            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin||![_walkNetwork transitPerson:p acceptsLeg:leg])continue;
             ++_transitMatchedWaits;if(!door){++_transitRejectedGeometry;continue;}
             simd_float3 point=[self transitPersonPoint:p];
             // No dwell extension/forced stop. Admit only if the entire
