@@ -1,8 +1,9 @@
 #import "CityRender.h"
+#import "../src/City.h"
 #import "../../buildings/src/LCBuilding.h"
 
 typedef struct { simd_float2 center; simd_float3 along,across; float height; } StationFrame;
-static const float Mezzanine = 4.66f;
+#define Mezzanine LCRailMezzanine
 
 static simd_float3 StationPoint(StationFrame f,float x,float y,float z) {
     return LCAtHeight(f.center,y)+f.across*x+f.along*z;
@@ -46,6 +47,7 @@ static void StationPlatform(StationFrame f,NSDictionary *deck,NSDictionary *acce
     StationBox(steel,point(x-side*(width/2-.02f),y-.23f,middle),f.along,
                (simd_float3){.055f,.34f,end-start},LCRailCream,(simd_int3){1,1,18},NO);
     float gapStart=[access[@"upperEnd"] floatValue],gapEnd=[access[@"landingEnd"] floatValue];
+    if ([access[@"direction"] integerValue]<0) { float old=gapStart; gapStart=-gapEnd; gapEnd=-old; }
     if(access){
         // Keep the actual outer guardrail continuous except at the fitted
         // new landing opening, terminating on real posts on both sides.
@@ -134,9 +136,9 @@ static void StationFlight(NSDictionary *stair,LCRailSteelwork *steel,LCMeshBatch
     float run = simd_length(delta), width = [stair[@"width"] floatValue];
     simd_float2 u = delta/run;
     simd_float3 forward = LCAtHeight(u,0), side = {u.y,0,-u.x};
-    simd_float3 origin = LCAtHeight(low,.13f);
+    simd_float3 origin = LCAtHeight(low,LCRailStreetBase);
     float rise = Mezzanine-origin.y;
-    const int steps = 24;
+    const int steps = LCRailStreetSteps;
     simd_float3 (^step)(float,float,float) = ^simd_float3(float x,float t,float clearance) {
         return origin+forward*(run*t)+side*x+(simd_float3){0,rise*t+clearance,0};
     };
@@ -172,30 +174,6 @@ static void StationFlight(NSDictionary *stair,LCRailSteelwork *steel,LCMeshBatch
     StationPlate(steel,signs,step(0,0,2.91f-plateWidth/8)-forward*.14f,-side,plateWidth,1,(simd_float3){0});
 }
 
-// Only the explicitly cooked, portal-fitted side landings use this geometry.
-// This does not register player navigation, collision decks or new rail stops.
-static NSDictionary *StationAccess(NSDictionary *station,float height) {
-    id data=station[@"sideAccess"];
-    if(![data isKindOfClass:NSDictionary.class])return nil;
-    NSDictionary *a=data;
-    for(NSString *key in @[@"outerInner",@"outerEdge",@"lowerStart",@"lowerEnd",@"innerEdge",@"entry",
-        @"upperStart",@"upperEnd",@"landingEnd",@"stairCenter",@"stairWidth",@"rises"])
-        if(![a[key] isKindOfClass:NSNumber.class]||!isfinite([a[key] floatValue]))return nil;
-    float outerInner=[a[@"outerInner"] floatValue],outerEdge=[a[@"outerEdge"] floatValue],
-          low=[a[@"lowerStart"] floatValue],high=[a[@"lowerEnd"] floatValue],
-          edge=[a[@"innerEdge"] floatValue],entry=[a[@"entry"] floatValue],start=[a[@"upperStart"] floatValue],
-          end=[a[@"upperEnd"] floatValue],land=[a[@"landingEnd"] floatValue],
-          center=[a[@"stairCenter"] floatValue],width=[a[@"stairWidth"] floatValue],
-          rise=height+1.02f-Mezzanine;
-    int count=[a[@"rises"] intValue];
-    if(!(width>=1.5f&&width<=1.8f&&outerEdge-outerInner>=1.9f&&
-         center-width/2>=edge+.15f&&center+width/2<=outerInner-.15f&&
-         low<entry&&entry<start&&start<=high-.5f&&start-entry>=1.2f&&
-         end>start&&land-end>=1.75f&&count>=13&&count<=22&&[a[@"rises"] floatValue]==count&&
-         rise/count>=.15f&&rise/count<=.19f&&(end-start)/count>=.30f&&(end-start)/count<=.42f))return nil;
-    return a;
-}
-
 // Sloped or level guardrail with fixed physical 90mm rail/post dimensions.
 // Avoid duplicate end posts at joined sections; continuous members meet
 // at real landings, not model-space positions that stop in midair.
@@ -216,6 +194,7 @@ static void AccessGuard(LCRailSteelwork *steel,simd_float3 a,simd_float3 b,float
     }
 }
 static void StationSideAccess(StationFrame f,NSDictionary *deck,NSDictionary *a,LCRailSteelwork *steel) {
+    if([a[@"direction"] integerValue]<0) f.along=-f.along;
     float side=[deck[@"offset"] floatValue]>0?1:-1;
     float platform=fabsf([deck[@"offset"] floatValue])+[deck[@"width"] floatValue]/2;
     float outer=[a[@"outerEdge"] floatValue],corridor=[a[@"outerInner"] floatValue],
@@ -287,7 +266,7 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
         high = simd_max(high,landing);
         width = fmaxf(width,[stair[@"width"] floatValue]);
     }
-    NSDictionary *access=StationAccess(station,height);
+    NSDictionary *access=LCRailStationAccess(station,height);
     if(access){
         for(NSDictionary *deck in station[@"platforms"])StationSideAccess(f,deck,access,steel);
     }else{

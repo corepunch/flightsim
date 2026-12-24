@@ -100,6 +100,10 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+// Ground and existing road decks are unchanged. Only a foot actor can
+// enter a station, one physical riser at a time; NAN is a blocked step.
+- (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)to height:(float)height radius:(float)radius;
+- (float)pedestrianSurface:(simd_float2)point from:(nullable NSNumber *)height;
 - (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.

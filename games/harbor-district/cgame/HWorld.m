@@ -51,7 +51,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     HWalkNetwork *_walkNetwork;
     float _nextPedestrians;
     NSMutableData *_carObstacles, *_walkerPositions;
-    BOOL _gradeTraffic;
+    BOOL _gradeTraffic, _pedestrianContact;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMapTable<NSDictionary *,NSNumber *> *_questLevels; // exact authored option identity → validated surface
     NSMutableDictionary<NSString *,NSNumber *> *_damage;
@@ -81,6 +81,8 @@ static const float StreamExit = 480, StreamCatchment = 84;
     if (!content) content = [survey missions:error];
     if (!content) return nil;
     _city = survey.city; _credit = survey.credit; _gates = survey.gates;
+    _pedestrianContact=[_city respondsToSelector:@selector(pedestrianStepFrom:to:height:radius:)] &&
+                       [_city respondsToSelector:@selector(pedestrianSurface:from:)];
     _gradeTraffic=[_city respondsToSelector:@selector(hasGradeTraffic)] && _city.hasGradeTraffic &&
                   [_city respondsToSelector:@selector(trafficGround:)];
     if (![_city contains:survey.spawn margin:.38f]) { HInvalid(error, @"Start outside city bounds"); return nil; }
@@ -155,7 +157,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
 }
 - (NSArray *)npcs { return _people; }
 - (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; self.ambientPopulationEnabled=NO; }
-- (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
+- (float)playerBase {
+    if(_pedestrianContact&&_player.activity==HActivityOnFoot)
+        return [_city pedestrianSurface:_player.position from:_travelHeight];
+    return [_city surface:_player.position from:_travelHeight];
+}
 - (NSString *)occupiedCar { return _player.activity == HActivityDriving ? _player.vehicleIdentifier : nil; }
 - (HCar *)carNamed:(NSString *)name {
     if (name) for (HCar *car in _fleet) if ([car.identifier isEqual:name]) return car;
@@ -1095,7 +1101,12 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     return [self unobstructed:p radius:radius] && [_city surface:p from:_travelHeight] >= 0;
 }
 - (BOOL)walkStepFrom:(simd_float2)from to:(simd_float2)point level:(float)level {
-    if (![self clear:point radius:.38f]) return NO;
+    float next=level;
+    if(_pedestrianContact){
+        next=[_city pedestrianStepFrom:from to:point height:level radius:.38f];
+        if(!isfinite(next))return NO;
+        for(HGarageGate *gate in _gates)if(fabsf(gate.floor-next)<=2.25f&&[gate blocks:point radius:.38f])return NO;
+    }else if (![self clear:point radius:.38f]) return NO;
     for (HCar *car in _fleet) {
         float reach=simd_length(car.model.halfSize)+.38f;
         if (simd_distance_squared(point,car.position)>reach*reach) continue;
@@ -1106,13 +1117,14 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         if (_gradeTraffic && fabsf([_city surface:car.position from:car.travelHeight]-level)>2.25f) continue;
         return NO;
     }
+    if(_pedestrianContact)_travelHeight=@(next);
     return YES;
 }
 
 - (simd_float2)slide:(simd_float2)p delta:(simd_float2)d {
-    float level=_gradeTraffic ? self.playerBase : 0;
+    float level=(_gradeTraffic||_pedestrianContact)?self.playerBase:0;
     simd_float2 q = {p.x+d.x,p.y};
-    if ([self walkStepFrom:p to:q level:level]) p=q;
+    if ([self walkStepFrom:p to:q level:level]) { p=q; if(_pedestrianContact)level=_travelHeight.floatValue; }
     q = (simd_float2){p.x,p.y+d.y};
     return [self walkStepFrom:p to:q level:level] ? q : p;
 }
@@ -1688,7 +1700,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if (_carTransition) { _walkSpeed=0; [self finishTransition]; }
     else if (car) { _walkSpeed=0; [self followCar:car dt:dt]; }
     else [self walk:input dt:dt];
-    if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
+    if (_player.activity == HActivityOnFoot) _travelHeight = @(self.playerBase);
     else if (!self.currentCar) _travelHeight = nil;
     if (self.ambientPopulationEnabled && _walkNetwork && _elapsed>=_nextPedestrians) {
         [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;

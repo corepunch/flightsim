@@ -36,6 +36,19 @@ float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float fron
 - (BOOL)blocks:(simd_float2)point radius:(float)radius;
 @end
 
+// The renderer and the walking contact use the same station fits and rise.
+#define LCRailMezzanine 4.66f
+#define LCRailStreetBase .13f
+enum { LCRailStreetSteps = 24 };
+NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height);
+@interface LCRailWalkway : NSObject
+@property(nonatomic,readonly) simd_float2 low,high;
+- (nullable instancetype)initWithStation:(NSDictionary *)station height:(float)height;
+// NAN means no supported contact. Ground-level transit can pass under
+// high landings, but cannot select them without walking a connected step.
+- (float)floorAt:(simd_float2)point ground:(float)ground reference:(float)reference radius:(float)radius;
+@end
+
 @class LCTrafficRules;
 @interface LCCityMap : NSObject <HCity>
 @property(nonatomic, readonly) NSURL *directory;
