@@ -85,14 +85,40 @@ static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString 
     printf("ACTUAL street witness %s, person (%.3f, %.3f) vehicle (%.3f, %.3f), native time %.3fs\n",filename.UTF8String,person.position.x,person.position.y,bus.position.x,bus.position.y,world.elapsed);
 }
 
+// Read-only physical inputs on a real stalled coach. Distances are diagnostic
+// candidate separations, not a declaration that the nearest actor is at fault.
+static void ObserveCoachQueue(HWorld *world,NSSet<NSString *> *watch){
+    NSMutableDictionary *stops=[NSMutableDictionary dictionary];
+    for(HCar *c in world.cars)if(c.flow&&c.patrol.next>0&&c.patrol.next<c.patrol.route.count&&world.city.hasSignals)
+        stops[c.identifier]=[c signalLimitIn:world.city time:world.elapsed];
+    NSDictionary *limits=[HCar approachLimits:world.cars signals:stops gradeCity:world.city];
+    for(HCar *c in world.cars){
+        if(!c.bus||![watch containsObject:c.identifier])continue;
+        simd_float2 front=HForward(c.yaw),right={-front.y,front.x};float bestCar=999,bestWalk=999;
+        NSString *carID=@"-",*walkerID=@"-";simd_float2 carPt={0},walkerPt={0};
+        for(HCar *other in world.cars)if(other!=c){simd_float2 d=other.position-c.position;
+            if(simd_dot(d,front)<=0||fabsf(simd_dot(d,right))>=c.model.halfSize.x+.2f+other.model.halfSize.x)continue;
+            float clear=simd_length(d)-c.model.halfSize.y-other.model.halfSize.y;
+            if(clear<bestCar){bestCar=clear;carID=other.identifier;carPt=other.position;}}
+        for(HPerson *person in world.npcs)if(person.activity==HActivityOnFoot){for(int k=0;k<2;k++){
+            simd_float2 p=person.position+HForward(person.yaw)*(person.speed*1.1f*k),d=p-c.position;
+            if(simd_dot(d,front)<=0||fabsf(simd_dot(d,right))>=c.model.halfSize.x+.65f)continue;
+            float clear=simd_length(d)-c.model.halfSize.y;
+            if(clear<bestWalk){bestWalk=clear;walkerID=person.identifier;walkerPt=p;}}}
+        simd_float2 player=world.player.position-c.position;
+        printf("PHYSICALCOACH t=%.1f %s flow%ld next%ld path%ld loc%.2f,%.2f yaw%.3f speed%.3f signal%.2f approach%.2f forwardCar=%s gap%.2f at%.1f,%.1f forwardWalker=%s gap%.2f at%.1f,%.1f observerFR=%.1f,%.1f dwell%.2f\n",world.elapsed,c.identifier.UTF8String,(long)c.flow.integerValue,(long)c.bus.next,(long)c.patrol.next,c.position.x,c.position.y,c.yaw,c.speed,stops[c.identifier]?[stops[c.identifier] floatValue]:INFINITY,limits[c.identifier]?[limits[c.identifier] floatValue]:INFINITY,carID.UTF8String,bestCar,carPt.x,carPt.y,walkerID.UTF8String,bestWalk,walkerPt.x,walkerPt.y,simd_dot(player,front),simd_dot(player,right),c.bus.dwell);
+    }
+}
+
 int main(int argc,char **argv){@autoreleasepool {
     if(argc<2||argc>5||!MTLCreateSystemDefaultDevice())return 2;
     NSInteger seconds=500;BOOL schedule=NO,bends=NO,geometryOnly=NO,survey=NO;
-    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=360;survey=YES;}
+    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=211;survey=YES;}
         else if(!strcmp(argv[i],"--bends"))bends=YES;else if(!strcmp(argv[i],"--geometry"))geometryOnly=YES;else return 2;}
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HWorld *world=[[HWorld alloc]initWithDirectory:url content:(survey?nil:[@"[]" dataUsingEncoding:NSUTF8StringEncoding]) error:&err];Require(world);
     NSURL *evidence=nil;HRenderer *captureView=nil;SCNRenderer *captureRenderer=nil;
+    NSSet *watch=[NSSet setWithArray:[NSProcessInfo.processInfo.environment[@"HARBOR_BOARD_WATCH"] componentsSeparatedByString:@","]?:@[]];
     if(survey){NSDictionary *env=NSProcessInfo.processInfo.environment;NSArray *choices=[NSJSONSerialization JSONObjectWithData:[env[@"HARBOR_BOARD_CANDIDATES"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         Require(choices.count&&world.ambientPopulationEnabled);simd_float2 stance={0};BOOL valid=NO;
         for(NSArray *pair in choices){simd_float2 q;Require(HPoint(pair,&q));NSNumber *base=[world.city groundSurfaceAt:q];
@@ -200,6 +226,7 @@ int main(int argc,char **argv){@autoreleasepool {
         }
         // A 0.1s native trace captures the brief actual door-open window;
         // print transitions only, plus 15s checkpoints for persistent goals.
+        if(survey&&watch.count&&tick%450==0)ObserveCoachQueue(world,watch);
         if(survey&&tick%600==0){
             for(HPerson *person in world.npcs) {
                 HWalkAgenda *a=person.agenda;
