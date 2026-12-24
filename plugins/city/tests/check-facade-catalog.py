@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check urban photographs, runtime facade finishes and shared atlases."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -171,7 +172,14 @@ for row in individual.values():
         assert row['source']==parent['source'] and not parent.get('variantOf') and entry['tradeOnly'],row['name']
         for field in ('sourceURL','sourceSHA256','sourceQuadPixels','photoAuthor','license','bounds','outer','opening'):
             assert row[field]==parent[field],row['name']
-    check_sheet(row['source'],1,1,[entry],tuple(entry['size']),[row])
+    if survey:=row.get('packedSurvey'):
+        path=architecture/(row['name']+'.jpg')
+        assert entry['source']==path.name and hashlib.sha256(path.read_bytes()).hexdigest()==survey['sha256']
+        assert {'door','window'}<={m['kind'] for m in entry['features']} and row['bounds']==[0,0,*entry['size']]
+        l,t,r,b=survey['crop'];w,h=survey['originalSize']
+        assert 0<=l<r<=w and 0<=t<b<=h and row['sourceQuadPixels']==[[l,t],[r,t],[r,b],[l,b]]
+    else:
+        check_sheet(row['source'],1,1,[entry],tuple(entry['size']),[row])
     assert len([m for m in entry['features'] if m['kind']=='marquee'])<=1,row['name']
     trades.update(entry['trades']);bays.append(row)
 assert {'pharmacy','books','video','fast food','diner'}<=trades

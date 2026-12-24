@@ -49,7 +49,11 @@ void HAuditFacadeIdentity(NSString *label,LCCityMap *city,SCNRenderer *r,NSURL *
                     NSData *tiles=LCStreetTiles(p,w);const LCStreetTile *t=tiles.bytes;
                     for(NSUInteger i=0;i<tiles.length/sizeof(*t);i++){
                         NSInteger n=t[i].slot-LCMeshBayStart();
-                        if(n<0||n>=(NSInteger)bays.count||t[i].marquee.depth<=0)continue;
+                        if(n<0||n>=(NSInteger)bays.count)continue;
+                        NSString *name=bays[n][@"name"];
+                        if([name hasPrefix:@"cc0-hotel-"])
+                            record(t[i].area,@"hotel-entry",name,NO,LCStreetProjection(p,w));
+                        if(t[i].marquee.depth<=0)continue;
                         record(t[i].marquee.rect,@"sign",bays[n][@"name"],simd_length_squared(t[i].marquee.miter)>.00001f,LCStreetProjection(p,w)+t[i].marquee.depth);
                     }
                 }
