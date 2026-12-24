@@ -173,6 +173,7 @@ static NSInteger AllowedWear(NSInteger wear, NSInteger livery) {
 }
 
 HVehicleFinish HVehicleFinishForCar(HCar *car) {
+    if (car.cityServiceRole && [car.model.identifier isEqualToString:@"regent"]) return (HVehicleFinish){LiveryPaint[4],6,4,0};
     if (car.bus) return (HVehicleFinish){car.style == 1 ? 0x008C94 : 0xD54D2C,6,-1,0};
     // Stable version-one finish seed: identity and style persist in a story
     // checkpoint; process entropy would repaint the same car on cold launch.

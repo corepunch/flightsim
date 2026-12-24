@@ -261,3 +261,21 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Observe opt-in fictional service response using ordinary native traffic
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-service-response]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ServiceResponseReview build/HarborChecks/Reviews/ServiceResponseReview/review
+          # Test both ordinary spawn and a genuine surveyed parked approach.
+          # A deferred result remains non-success and is never shipped as a pass.
+          review=build/HarborChecks/Reviews/ServiceResponseReview/review
+          set +e
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena "$review"
+          a=$?
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena "$review" park409
+          b=$?
+          set -e
+          echo "Service response native stock=$a surveyed=$b"
+          if { [ "$a" -ne 0 ] && [ "$a" -ne 2 ]; } || { [ "$b" -ne 0 ] && [ "$b" -ne 2 ]; }; then exit 1; fi
+          if [ "$a" -ne 0 ] && [ "$b" -ne 0 ]; then exit 2; fi
