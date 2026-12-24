@@ -292,6 +292,11 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             for row in footing['layeredCrossings']:
                 row['markingIndex']=len(authored['markings'])
                 authored['markings'].append(dict(vertices=row.pop('vertices')))
+                # The actual deck-edge lowered kerbs share the ordinary
+                # terrain/render/fixture ramp profile, before terrain cook.
+                for slope in row['curbRamps']:
+                    ramp=tuple(slope)
+                    if ramp not in ramps:ramps.append(ramp)
                 crossings.append(dict(row))
             authored['crossings']=crossings
             survey.transport_wayfinding=authored

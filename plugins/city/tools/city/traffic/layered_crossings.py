@@ -11,11 +11,38 @@ import shapely as geo
 from city.transport import CUT
 from city.wayfinding import RoadProfile,triangles
 from city.streets.markings import zebra
+from city.terrain.mesh import RAMP_LENGTH
 
 WALK_MARGIN=.38
 PAINT_HALF_WIDTH=1.20
 MAX_JOIN_DISTANCE=28.
 MAX_DECK_RISE=.18
+
+def _curb_ramps(profile,line,walk,road,solids):
+    """Fit the existing native pedestrian curb profile at actual DECK edges.
+
+    This is exactly the same 1.56m run and 1.56m opening as ordinary
+    mapped lowered kerbs. The deck is a separate physical mesh, so its
+    boundary (not the older ground-street curb) is the ramp origin.
+    The full walking body centre strip must fit the actual existing walk;
+    flare contours are clipped by the actual sidewalk material as usual.
+    """
+    deck=line.intersection(profile.cover)
+    if deck.geom_type!='LineString' or deck.length<.85*profile.way['width']:return None
+    ends=np.asarray([line.coords[0],line.coords[-1]],float)
+    edges=np.asarray([deck.coords[0],deck.coords[-1]],float)
+    if np.linalg.norm(edges[0]-ends[0])>np.linalg.norm(edges[1]-ends[0]):edges=edges[::-1]
+    result=[]
+    for edge,end in zip(edges,ends):
+        delta=end-edge;distance=float(np.linalg.norm(delta))
+        if not .38<distance<=4.05:return None
+        outward=delta/distance
+        path=geo.LineString([edge+outward*.025,edge+outward*RAMP_LENGTH])
+        body=path.buffer(WALK_MARGIN,cap_style='flat')
+        if not walk.buffer(.003).covers(body) or road.intersection(body).area>.005 or solids.query(body,predicate='intersects').size:return None
+        result.append([*map(float,edge),*map(float,outward),RAMP_LENGTH/2])
+    return result
+
 
 def _approaches(line,right,transport,flow_index,flows,solids):
     """Check actual same-level vehicle routes and visible braking approaches."""
@@ -108,6 +135,8 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                     not walk.buffer(.003).covers(outside) or road.intersection(outside).area>.005 or
                     solids.query(corridor,predicate='intersects').size):
                     rejected['curb_or_road_conflict']+=1;continue
+                curbs=_curb_ramps(profile,line,walk,road,solids)
+                if curbs is None:rejected['actual_lowered_curb']+=1;continue
                 approaches=_approaches(line,right,transport,flow_index,flows,solids)
                 if approaches is None:rejected['actual_vehicle_approach']+=1;continue
                 # A perpendicular full-width visible zebra in the real deck.
@@ -122,7 +151,7 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                 if not paint or len(paint)>1536:rejected['paint_geometry']+=1;continue
                 yield dict(way=way['name'],join=join['street'],station=round(s,3),
                            endpoints=endpoint,width=float(half*2),maxDeckRise=round(max(map(abs,grade)),4),
-                           sightline=round(float(approach),3),center=c.round(3).tolist(),actualApproaches=approaches,vertices=paint)
+                           sightline=round(float(approach),3),center=c.round(3).tolist(),actualApproaches=approaches,curbRamps=curbs,vertices=paint)
     # This generator intentionally does not create fallback crossings on
     # other transport modes when the physical local curb constraints fail.
 

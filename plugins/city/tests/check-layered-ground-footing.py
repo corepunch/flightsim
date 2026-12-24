@@ -73,7 +73,26 @@ class LocalCrossing(unittest.TestCase):
         self.assertIn([c['curbNodes'][0],c['curbNodes'][1],0,0],g['edges'])
         self.assertGreater(len(c['vertices']),0);self.assertGreater(c['actualApproaches'][0]['brakingSight'],10)
         self.assertTrue(all(abs(p[1]-.021)<1e-6 for p in c['vertices']))
+        from city.terrain.mesh import RAMP_LENGTH,ramp_rise
+        import numpy as np
+        self.assertEqual(len(c['curbRamps']),2)
+        for slope in c['curbRamps']:
+            edge=np.asarray(slope[:2]);outward=np.asarray(slope[2:4])
+            self.assertAlmostEqual(slope[-1],RAMP_LENGTH/2);self.assertAlmostEqual(float(np.linalg.norm(outward)),1.)
+            self.assertAlmostEqual(ramp_rise(edge,slope),0.)
+            self.assertAlmostEqual(ramp_rise(edge+outward*RAMP_LENGTH,slope),1.)
         self.assertEqual(patrols[0][0],g['nodes'][c['curbNodes'][0]])
+    def test_lowered_curb_needs_full_real_walk_run(self):
+        from types import SimpleNamespace
+        from city.traffic.layered_crossings import _curb_ramps
+        profile=SimpleNamespace(cover=geo.box(-2.9,-20,2.9,20),way={'width':5.8})
+        line=geo.LineString([[-3.5,0],[3.5,0]])
+        good=geo.union_all([geo.box(-6,-2,-2.9,2),geo.box(2.9,-2,6,2)])
+        thin=geo.union_all([geo.box(-3.9,-2,-2.9,2),geo.box(2.9,-2,3.9,2)])
+        self.assertEqual(len(_curb_ramps(profile,line,good,geo.Polygon(),geo.STRtree([]))),2)
+        self.assertIsNone(_curb_ramps(profile,line,thin,geo.Polygon(),geo.STRtree([])))
+        self.assertIsNone(_curb_ramps(profile,line,good,geo.box(3.8,-1,5,1),geo.STRtree([])))
+        self.assertIsNone(_curb_ramps(profile,line,good,geo.Polygon(),geo.STRtree([geo.box(3.9,-.3,4.2,.3)])))
     def test_never_cross_faster_or_multilane_transport(self):
         for kw in (dict(speed=18),dict(lanes=2),dict(level=1),dict(actual_speed=18)):
             with self.subTest(kw=kw),self.assertRaisesRegex(ValueError,'requires physical continuation'):

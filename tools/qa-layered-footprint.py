@@ -103,6 +103,16 @@ def main():
         assert line.intersection(profile.cover).length>=way['width']*.85 and line.intersects(occupation)
         corridor=line.buffer(.38,cap_style='flat');outside=corridor.difference(profile.cover.buffer(.012))
         assert g.walk.buffer(.003).covers(outside) and g.road.intersection(outside).area<=.005
+        from city.terrain.mesh import RAMP_LENGTH,ramp_rise
+        slopes=row['curbRamps'];assert len(slopes)==2
+        deck_line=line.intersection(profile.cover);assert deck_line.geom_type=='LineString'
+        actual_edges=np.array([deck_line.coords[0],deck_line.coords[-1]])
+        for slope in slopes:
+            q=np.asarray(slope[:2]);v=np.asarray(slope[2:4])
+            assert min(np.linalg.norm(actual_edges-q,axis=1))<.003 and abs(np.linalg.norm(v)-1)<1e-6
+            assert abs(slope[4]-RAMP_LENGTH/2)<1e-6 and ramp_rise(q,slope)<.001
+            approach=geo.LineString([q+v*.025,q+v*RAMP_LENGTH]).buffer(.38,cap_style='flat')
+            assert g.walk.buffer(.003).covers(approach) and g.road.intersection(approach).area<=.005
         vertices=np.array(wayfinding['markings'][i]['vertices'],float);assert len(vertices)%3==0 and len(vertices)>0
         # Independently recompute height from actual deck triangles for each
         # native-rendered vertex, not the declared crossing grade.
@@ -117,7 +127,7 @@ def main():
             assert valid,(w,(x,y,z))
         assert max(abs((vertices[:,1]-.021)-g.city.elevation(vertices[:,[0,2]])))<=.20
         assert row['actualApproaches'] and all(a['speed']<=10.05 and a['brakingSight']>=a['speed']**2/(2*2.25)+2.99 for a in row['actualApproaches'])
-        certified[w]=dict(walk=w,way=row['way'],join=row['join'],curbNodes=row['curbNodes'],actualApproaches=row['actualApproaches'],paintTriangles=len(vertices)//3)
+        certified[w]=dict(walk=w,way=row['way'],join=row['join'],curbNodes=row['curbNodes'],actualApproaches=row['actualApproaches'],curbRamps=row['curbRamps'],paintTriangles=len(vertices)//3)
     approved=np.isin(e[:,2],list(certified))
     reserved=set(data['pedestrians']['reservedWalks'])
     unsafe_walk=[]
