@@ -630,3 +630,39 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Measure matched actual city streaming and renderer on the hosted Mac
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-host-profile]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CityProfile build/HarborChecks/Reviews/CityProfile/review
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" b5a301ac61cd9620a4beee6562e681c30c76432c
+          git worktree add --detach "$RUNNER_TEMP/preceding-profile-source" FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/preceding-profile-map"
+          prev="$RUNNER_TEMP/preceding-profile-source"
+          cp "$prev/games/harbor-district/data/maps/smena/missions.json" "$RUNNER_TEMP/preceding-profile-map/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B "$prev/plugins/city/tools/cook.py" "$prev/games/harbor-district/maps/Smena.json" "$RUNNER_TEMP/preceding-profile-map"
+          review=build/HarborChecks/Reviews/CityProfile/review
+          for phase in old expanded; do
+            if [ "$phase" = old ]; then map="$RUNNER_TEMP/preceding-profile-map"; else map=games/harbor-district/data/maps/smena; fi
+            HARBOR_FIXED_HOUR=12 "$review" --map "$map" --frames 60 --resolution 960x540 --routes all | tee "$RUNNER_TEMP/profile-$phase.log"
+          done
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          r=Path(os.environ['RUNNER_TEMP'])
+          rows={}
+          for phase in ('old','expanded'):
+              s=(r/f'profile-{phase}.log').read_text()
+              assert 'map_width_m=2000 resolution=960x540 warmup=30 frames=60' in s,s
+              found=re.findall(r'route=([\w-]+) update_ms p50=([\d.]+) p95=([\d.]+) render_ms p50=([\d.]+) p95=([\d.]+) resident_MiB start=([\d.]+) peak=([\d.]+) end=([\d.]+) sim_ms p50=([\d.]+) p95=([\d.]+)',s)
+              assert len(found)==8,found
+              rows[phase]={q[0]:list(map(float,q[1:])) for q in found}
+          assert rows['old'].keys()==rows['expanded'].keys()
+          for n,a in rows['old'].items():
+              b=rows['expanded'][n]
+              print(f'HOST PROFILE {n}: simulation p95 {a[8]:.3f}->{b[8]:.3f}ms; scene-update p95 {a[1]:.3f}->{b[1]:.3f}ms; synchronous render p95 {a[3]:.3f}->{b[3]:.3f}ms; resident peak {a[5]:.1f}->{b[5]:.1f}MiB')
+          print('Hosted virtual-Metal offscreen profile only; not iPhone/Apple TV FPS or residency.')
+          PY
