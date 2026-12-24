@@ -1,0 +1,195 @@
+#import "Review.h"
+
+// Physical visual geometry audit only. Do not authorize player navigation
+// on these stairs yet: the world collision and PWN graph remain unchanged.
+static const float AccessMezz=4.66f;
+
+typedef struct {
+    simd_float2 center,along,across;
+} AccessFrame;
+
+static simd_float3 AccessLocal(AccessFrame f,simd_float3 p) {
+    simd_float2 v=p.xz-f.center;
+    return (simd_float3){simd_dot(v,f.across),p.y,simd_dot(v,f.along)};
+}
+
+static simd_float2 AccessWorld(AccessFrame f,simd_float2 p) {
+    return f.center+f.across*p.x+f.along*p.y;
+}
+
+static NSData *AccessTriangles(SCNNode *root,AccessFrame f) {
+    NSMutableData *out=[NSMutableData data];
+    [root enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop){
+        SCNGeometry *geometry=node.geometry;
+        if(!geometry)return;
+        SCNGeometrySource *source=[geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        if(!source)return;
+        ReviewRequire(source.floatComponents&&source.bytesPerComponent==sizeof(float)&&source.componentsPerVector==3,
+                      @"Unexpected steel vertex source");
+        NSMutableData *points=[NSMutableData dataWithLength:source.vectorCount*sizeof(simd_float3)];
+        simd_float3 *v=points.mutableBytes;
+        for(NSInteger j=0;j<source.vectorCount;j++){
+            const uint8_t *raw=source.data.bytes;
+            float p[3];memcpy(p,raw+source.dataOffset+j*source.dataStride,sizeof(p));
+            v[j]=AccessLocal(f,[node simdConvertPosition:(simd_float3){p[0],p[1],p[2]} toNode:nil]);
+        }
+        for(SCNGeometryElement *element in geometry.geometryElements){
+            ReviewRequire(element.primitiveType==SCNGeometryPrimitiveTypeTriangles&&
+               (element.bytesPerIndex==2||element.bytesPerIndex==4),@"Unexpected steel indices");
+            const uint8_t *indices=element.data.bytes;
+            for(NSInteger j=0;j<element.primitiveCount;j++){
+                uint32_t ix[3]={0};
+                for(int k=0;k<3;k++)memcpy(ix+k,indices+(j*3+k)*element.bytesPerIndex,element.bytesPerIndex);
+                LCCityTriangle q={v[ix[0]],v[ix[1]],v[ix[2]]};
+                simd_float3 lo=simd_min(q.a,simd_min(q.b,q.c)),hi=simd_max(q.a,simd_max(q.b,q.c));
+                if(hi.x< -12||lo.x>12||hi.z< -15||lo.z>15||hi.y<0||lo.y>11)continue;
+                [out appendBytes:&q length:sizeof(q)];
+            }
+        }
+    }];
+    return out;
+}
+
+static BOOL AccessSurface(NSData *data,simd_float2 p,float y) {
+    const LCCityTriangle *faces=data.bytes;
+    for(NSUInteger i=0;i<data.length/sizeof(*faces);i++){
+        LCCityTriangle t=faces[i];
+        if(fabsf(t.a.y-y)>.025f||fabsf(t.b.y-y)>.025f||fabsf(t.c.y-y)>.025f)continue;
+        float actual=LCTriangleHeight(t,p);
+        if(isfinite(actual)&&fabsf(actual-y)<.025f)return YES;
+    }
+    return NO;
+}
+
+static float AccessFirstHit(NSData *data,simd_float3 a,simd_float3 b) {
+    const LCCityTriangle *faces=data.bytes;simd_float3 d=b-a;float best=INFINITY;
+    // Exact segment-triangle intersection against the generated mesh, not
+    // an analytic footprint assertion masquerading as a render fit.
+    for(NSUInteger i=0;i<data.length/sizeof(*faces);i++){
+        LCCityTriangle t=faces[i];simd_float3 u=t.b-t.a,v=t.c-t.a,p=simd_cross(d,v);
+        float det=simd_dot(u,p);if(fabsf(det)<1e-7f)continue;
+        simd_float3 s=a-t.a;float x=simd_dot(s,p)/det;
+        if(x<-.00001f||x>1.00001f)continue;
+        simd_float3 q=simd_cross(s,u);float y=simd_dot(d,q)/det;
+        if(y<-.00001f||x+y>1.00001f)continue;
+        float time=simd_dot(v,q)/det;
+        if(time>.0001f&&time<.9999f)best=fminf(best,time);
+    }
+    return best;
+}
+
+static void AccessHeadroom(NSData *mesh,float x,float y,float z) {
+    // Character-sized 0.76m corridor, swept center and lateral samples.
+    for(int side=-1;side<=1;side++){
+        float p=x+.34f*side;
+        ReviewRequire(!isfinite(AccessFirstHit(mesh,(simd_float3){p,y+.03f,z},
+                                                  (simd_float3){p,y+2.10f,z})),@"Station walk envelope lacks 2.10m headroom");
+    }
+}
+
+static NSInteger CountTriangles(SCNNode *node) {
+    __block NSInteger count=0;
+    [node enumerateChildNodesUsingBlock:^(SCNNode *part,BOOL *stop){count+=ReviewTriangles(part.geometry);}];
+    return count;
+}
+
+int main(int argc,const char *argv[]) {
+    @autoreleasepool {
+        ReviewRequire(argc==2&&MTLCreateSystemDefaultDevice(),@"Expected cooked map and native Metal");
+        HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
+        LCCityMap *city=(LCCityMap *)world.city;
+        NSDictionary *rail=city.elevatedRail;
+        NSArray *stations=rail[@"stations"];
+        NSDictionary *station=stations.firstObject,*a=station[@"sideAccess"];
+        ReviewRequire([station[@"name"] isEqual:@"Market"]&&a&&stations.count==3,@"Missing Market pilot");
+        for(NSUInteger i=1;i<stations.count;i++)ReviewRequire(!stations[i][@"sideAccess"],@"Changed unrelated station");
+        NSError *error=nil;
+        LCRailCoach *coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&error];
+        ReviewRequire(coach!=nil,error.localizedDescription);
+        NSArray *palette=ReviewPalette(city),*steelPalette=LCRailPalette(city.roots,palette);
+        LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach];
+        SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];
+        ReviewRequire(steel!=nil,@"Cannot inspect actual generated portal, tracks and station geometry");
+        simd_float2 along=LCJSONRenderPoint(station[@"along"]);
+        AccessFrame f={LCJSONRenderPoint(station[@"center"]),along,{along.y,-along.x}};
+        NSData *mesh=AccessTriangles(steel,f);
+        ReviewRequire(mesh.length>0,@"No local actual steel triangles");
+        float top=[rail[@"height"] floatValue]+1.02f,x=[a[@"stairCenter"] floatValue],width=[a[@"stairWidth"] floatValue],
+              start=[a[@"upperStart"] floatValue],end=[a[@"upperEnd"] floatValue],finish=[a[@"landingEnd"] floatValue],
+              entry=[a[@"entry"] floatValue],outer=([a[@"outerInner"] floatValue]+[a[@"outerEdge"] floatValue])/2;
+        int n=[a[@"rises"] intValue];float rise=(top-AccessMezz)/n,tread=(end-start)/n;
+        ReviewRequire(n==17&&fabsf(rise-.18f)<.001f&&tread>=.30f&&tread<=.42f,@"Wrong upper human-scale tread pitch");
+        for(int sign=-1;sign<=1;sign+=2){
+            float sx=sign*x;
+            // Real connected outer landing across the portal, no low
+            // under-track shortcut. The actual portal beam is included.
+            for(float z=-2.6f;z<=2.6f;z+=.2f){
+                ReviewRequire(AccessSurface(mesh,(simd_float2){sign*outer,z},AccessMezz),@"Broken lower outer landing");
+                AccessHeadroom(mesh,sign*outer,AccessMezz,z);
+            }
+            float approach=(entry+start)/2;
+            for(float lateral=x;lateral<=outer;lateral+=.15f){
+                ReviewRequire(AccessSurface(mesh,(simd_float2){sign*lateral,approach},AccessMezz),@"Broken real turning landing");
+                // Turn radius; sample the longitudinal body width too.
+                for(int dz=-1;dz<=1;dz++)
+                    AccessHeadroom(mesh,sign*lateral,AccessMezz,approach+.34f*dz);
+            }
+            // The old mezzanine's unsafe center crossing has been removed.
+            ReviewRequire(!AccessSurface(mesh,(simd_float2){0,0},AccessMezz),@"Fake track-underpass still present");
+            for(int i=0;i<n;i++){
+                float t=(i+.5f)/n,z=start+(i+.5f)*tread,y=AccessMezz+(i+1)*rise;
+                for(int sample=-1;sample<=1;sample++){
+                    ReviewRequire(AccessSurface(mesh,(simd_float2){sx+.45f*sample,z},y),@"Missing actual horizontal tread");
+                }
+                AccessHeadroom(mesh,sx,y,z);
+                float hand=AccessMezz+(top-AccessMezz)*t+1.04f+.10f*t;
+                for(int edge=-1;edge<=1;edge+=2){
+                    simd_float3 p={sx,hand,z},q={sx+edge*(width/2+.20f),hand,z};
+                    float hit=AccessFirstHit(mesh,p,q);
+                    ReviewRequire(isfinite(hit)&&fabsf((width/2+.20f)*hit-width/2)<.09f,@"Upper flight handrail discontinuity");
+                }
+            }
+            float z=(end+finish)/2;
+            for(float lateral=5.f;lateral<=x;lateral+=.12f){
+                ReviewRequire(AccessSurface(mesh,(simd_float2){sign*lateral,z},top),@"Upper landing does not join real platform");
+                for(int dz=-1;dz<=1;dz++)
+                    AccessHeadroom(mesh,sign*lateral,top,z+.34f*dz);
+            }
+            for(int k=0;k<3;k++){
+                float h=k==0?.23f:k==1?.55f:1.14f;
+                ReviewRequire(!isfinite(AccessFirstHit(mesh,(simd_float3){sign*x,top+h,z},
+                         (simd_float3){sign*5.f,top+h,z})),@"Canopy column or retained guard blocks platform opening");
+            }
+            // Adjacent original platform railing is still intact.
+            ReviewRequire(isfinite(AccessFirstHit(mesh,(simd_float3){sign*7.0f,top+1.14f,end-.35f},
+                       (simd_float3){sign*5.f,top+1.14f,end-.35f})),@"Platform guard was removed outside the intended opening");
+            // Baseline gameplay: no fabricated walkable upper deck or
+            // modified ground-car collision from this geometry-only pilot.
+            simd_float2 upper=AccessWorld(f,(simd_float2){sx,z});
+            ReviewRequire(![city deckSurfaceAt:upper elevation:top tolerance:.25f],@"Visual art unexpectedly changed gameplay decks");
+        }
+        simd_float2 road=AccessWorld(f,(simd_float2){0,0});
+        ReviewRequire([city groundSurfaceAt:road]&&![city blocks:road radius:.38f altitude:-INFINITY travelHeight:@0],
+                      @"Pilot changed original ground road collision");
+        // Compare actual standalone station art and identical nameplate mesh
+        // before/after. Other stations have no pilot recipe and keep old art.
+        NSMutableDictionary *old=[station mutableCopy];[old removeObjectForKey:@"sideAccess"];
+        LCRailSteelwork *before=[LCRailSteelwork new],*after=[LCRailSteelwork new];
+        LCMeshBatch *oldSigns=[LCMeshBatch new],*newSigns=[LCMeshBatch new];
+        LCRailStationBuild(old,[rail[@"height"] floatValue],before,oldSigns);
+        LCRailStationBuild(station,[rail[@"height"] floatValue],after,newSigns);
+        SCNNode *beforeNode=[before nodeWithPalette:steelPalette],*afterNode=[after nodeWithPalette:steelPalette];
+        NSInteger b=CountTriangles(beforeNode),c=CountTriangles(afterNode);
+        NSData *pilot=AccessTriangles(afterNode,f);
+        // Actual station-only new geometry never hangs below a 4.30m
+        // road envelope. Existing portals/tracks retain their old geometry.
+        for(float xroad=-7.8f;xroad<=7.8f;xroad+=.6f)for(float zr=-3.1f;zr<=finish;zr+=.4f)
+            ReviewRequire(!isfinite(AccessFirstHit(pilot,(simd_float3){xroad,0,zr},
+                                                        (simd_float3){xroad,4.30f,zr})),@"New station geometry obstructs the road");
+        ReviewRequire([oldSigns.mesh.vertices isEqualToData:newSigns.mesh.vertices]&&c>b&&c-b<=2000,
+                      @"Station changed accurate sign art or excessive triangle cost");
+        printf("PASS: Market pilot real steel geometry; 34 upper treads, %.3fm riser, %.3fm tread, 2.10m sampled headroom, continuous handrails, correct platform openings; %ld to %ld triangles, +%ld. Visual only, no gameplay deck.\n",
+               rise,tread,(long)b,(long)c,(long)(c-b));
+    }
+    return 0;
+}
