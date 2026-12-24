@@ -148,3 +148,17 @@ at startup. Supply the compiled district, map images, `missions.json` and
 See the [city guide](CITY_GUIDE.md), [facade workflow](FACADE_WORKFLOW.md)
 and [photo sources](FACADES.md). The [vehicle asset pipeline](VEHICLES.md)
 documents the sedan, paint variants and detail checks.
+
+## Native city regression checkpoint (2026-12-24)
+
+The industrial facade, villa, promenade and mission refinements are verified on
+actual macOS Metal gameplay, not stand-in previews. The matched native route
+profile uses the same cooked map and three repeats per implementation: 1,154
+calls, 45 completed trips, 17,176.508 m travelled and identical digest
+`ae4b55f552cfc93f`. Median run statistics improved from 2.0332 to 0.9086 ms
+mean, 4.2041 to 2.0678 ms p95, 6.6764 to 4.3540 ms p99 and 13.1495 to
+7.5728 ms maximum. The native regression, CPU/cooked-map audits, and unsigned
+Harbor iPhone/Apple TV and Crosswind iPhone builds pass in
+[run 51486048326](https://github.com/corepunch/flightsim/actions/runs/51486048326).
+Only source and required compact runtime assets are tracked; optional review
+captures have one-day retention and standard CI publishes no artifacts.
