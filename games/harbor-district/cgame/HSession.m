@@ -62,7 +62,7 @@
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
-    _deviceReview=[HDeviceRoute open:_game];
+    _deviceReview=[HDeviceRoute open:_game];_deviceReview.renderView=_renderer;
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
     return self;
 }

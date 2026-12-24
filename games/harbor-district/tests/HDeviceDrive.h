@@ -2,6 +2,7 @@
 // A real game HSession and real display callbacks: never teleport after initial setup.
 #import <mach/mach.h>
 #import <QuartzCore/QuartzCore.h>
+#import <os/signpost.h>
 #import <Metal/Metal.h>
 #if TARGET_OS_IOS || TARGET_OS_TV
 #import <UIKit/UIKit.h>
@@ -13,9 +14,13 @@ static double HPMem(void) {
     task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
     return task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS ? vm.phys_footprint/1048576.: -1;
 }
+@interface HRenderer (HPDeviceDiagnostic)
+- (NSDictionary *)hpSelectedLODCounts;
+@end
 @interface HDeviceRoute:NSObject
 + (instancetype)open:(HWorld *)world;
 - (BOOL)configure:(HWorld *)world;
+@property(nonatomic,weak) HRenderer *renderView;
 @property(nonatomic,readonly) NSInteger checkpointCount;
 @property(nonatomic,readonly) BOOL arrived;
 - (HarborInput)controls;
@@ -26,7 +31,7 @@ static double HPMem(void) {
     NSTimeInterval _previous,_start,_lastSample,_lastMove;
     double _driven;simd_float2 _last;NSMutableData *_all,*_window;
     NSInteger _markers[4];int _reached;BOOL _done;
-    NSURL *_log;id<MTLDevice> _gpu;
+    NSURL *_log;id<MTLDevice> _gpu;os_log_t _points;
 }
 - (void)write:(NSDictionary *)record {
     NSData *line=[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
@@ -41,7 +46,7 @@ static double HPMem(void) {
     HDeviceRoute *self=[self new];return [self configure:world] ? self : nil;
 }
 - (BOOL)configure:(HWorld *)w {
-    _world=w;_gpu=MTLCreateSystemDefaultDevice();
+    _world=w;_gpu=MTLCreateSystemDefaultDevice();_points=os_log_create("com.corepunch.harbor.perfcheck",OS_LOG_CATEGORY_POINTS_OF_INTEREST);
     NSString *hour=NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_HOUR"];
     if(![@[@"12",@"22"] containsObject:hour])return NO;
     // Select only forward stretches of actual through/journey trajectories. Anchor and seam
@@ -96,7 +101,8 @@ static double HPMem(void) {
 #if TARGET_OS_IOS
     UIDevice.currentDevice.batteryMonitoringEnabled=YES;
 #endif
-    [self write:@{@"event":@"start",@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
+    os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Drive start","hour=%ld",(long)hour.integerValue);
+    [self write:@{@"event":@"start", @"wallEpochSec":@(NSDate.date.timeIntervalSince1970),@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
       @"route":@"Union-East Local-North Ridge Expressway-Atlantic Crossing-Ocean Drive-port",
       @"hour":hour,@"gpu":_gpu.name?:@"unknown",@"os":NSProcessInfo.processInfo.operatingSystemVersionString,
       @"fleetAtStart":@(w.cars.count),@"pedsAtStart":@(w.npcs.count),@"samples":@(route.count)}];
@@ -123,7 +129,9 @@ static double HPMem(void) {
     double now=CACurrentMediaTime();if(_previous){double ms=(now-_previous)*1000;[_all appendBytes:&ms length:sizeof(ms)];[_window appendBytes:&ms length:sizeof(ms)];}
     _previous=now;float delta=simd_distance(_last,_car.position);_driven+=delta;_last=_car.position;
     if(_car.speed>1)_lastMove=now;
-    while(_reached<4 && _route.next>=_markers[_reached])++_reached;
+    while(_reached<4 && _route.next>=_markers[_reached]){
+        ++_reached;os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Route checkpoint","index=%d",_reached);
+    }
     BOOL end=_reached==4 && simd_distance(_car.position,HVec(_route.route.lastObject))<4 && fabsf(_car.speed)<4;
     NSString *status=(_world.currentCar!=_car)?@"lost-driver":(delta>10?@"discontinuity":(now-_lastMove>30?@"stalled":(now-_start>900?@"timeout":(end?@"arrived":nil))));
     if(now-_lastSample<5&&!status)return;
@@ -137,7 +145,8 @@ static double HPMem(void) {
 #if TARGET_OS_IOS
     d[@"batteryLevel"]=@(UIDevice.currentDevice.batteryLevel);d[@"batteryState"]=@(UIDevice.currentDevice.batteryState);
 #endif
-    if(status){d[@"all"]=[self stats:_all];_done=YES;NSLog(@"Harbor physical drive %@ after %.1f m, see %@",status,_driven,_log.lastPathComponent);}
+    d[@"selectedLOD"]=[_renderView hpSelectedLODCounts]?:@{};
+    if(status){os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Drive stopped","checkpoint=%d",_reached);d[@"all"]=[self stats:_all];_done=YES;NSLog(@"Harbor physical drive %@ after %.1f m, see %@",status,_driven,_log.lastPathComponent);}
     [self write:d];_window.length=0;_lastSample=now;
 }
 @end
