@@ -34,10 +34,10 @@ class BreachEffectLights(unittest.TestCase):
     def test_overhead_keys_and_emissive_guides(self):
         self.assertIn("(simd_float3){-M_PI_2,0,0}",DEPOT)
         self.assertIn('hasPrefix:@"andromeda-lamp/guide-"',DEPOT)
-        self.assertIn('corepunch.bsp', DEPOT)
+        self.assertIn('FSGameProviderIdentifier(@"world")', DEPOT)
         self.assertIn('material.multiply.mappingChannel=1', (NATIVE.parents[2]/'plugins/bsp/render/BSPGeometry.m').read_text())
         self.assertIn('BreachBakedSurfaceShader(grille,range)',DEPOT)
-        self.assertIn('for (SCNMaterial *m in n.geometry.materials)',DEPOT)
+        self.assertIn('SCNMaterial *m=n.geometry.firstMaterial',DEPOT)
         self.assertIn('DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects)',DEPOT)
 
     def test_no_extra_light_when_no_effect_is_in_range(self):

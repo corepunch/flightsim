@@ -16,25 +16,26 @@ import andromeda_wip as kit
 class AndromedaWIP(unittest.TestCase):
     def test_cold_return_is_the_only_deck(self):
         manifest=json.loads((GAME/"game.json").read_text())
-        self.assertNotIn("bsp",manifest["packages"])
-        self.assertNotIn("world",manifest.get("providers",{}))
+        self.assertIn("bsp",manifest["packages"])
+        self.assertEqual(manifest["providers"]["world"],"corepunch.bsp")
         mode=(GAME/"cgame/BreachTacticsMode.m").read_text()
         self.assertIn("initWithColdReturnMap:&_map storage:&_storage",mode)
         self.assertNotIn("WorldLoaderV1",mode)
         depot=(GAME/"cgame/BreachDepot.m").read_text()
-        self.assertIn('indexOfObject:@"--breach-study"',depot)
-        self.assertIn('@"SignalBreach/Private/Andromeda-v1"',depot)
-        self.assertNotIn('@"textures"',depot)
+        self.assertIn('FSGameProviderIdentifier(@"world")',depot)
+        self.assertIn('FSURL(@"environment/cold-return",@"cold-return",@"bsp")',depot)
+        self.assertIn('DepotJSON(@"environment/cold-return",@"battlefield")',depot)
+        self.assertNotIn("RelayStation",depot)
 
     def test_private_materials_stay_outside_the_app(self):
         source=(GAME/"cgame/BreachDepot.m").read_text()
-        self.assertIn('NSURLIsExcludedFromBackupKey',source)
-        self.assertIn('appStoreReceiptURL',source)
-        self.assertIn('NSLibraryDirectory',source)
-        self.assertIn('objectForInfoDictionaryKey:@"ColdReturnDevelopment"',source)
-        self.assertIn('embedded" withExtension:@"mobileprovision"',source)
-        self.assertIn('if (!study)',source)
-        self.assertIn('NSApplicationSupportDirectory',source)
+        # Shipping and development use the same bundle. No legacy private
+        # directory, receipt check or launch argument can substitute its art.
+        self.assertIn('DepotJSON(@"industrial-surfaces",@"materials")',source)
+        self.assertIn('FSURL(@"industrial-surfaces",file.stringByDeletingPathExtension,file.pathExtension)',source)
+        for marker in ("--breach-study","ColdReturnDevelopment","Private/Andromeda","ts_andromeda",
+                       "NSApplicationSupportDirectory","appStoreReceiptURL","mobileprovision"):
+            self.assertNotIn(marker,source)
         self.assertIn("discard_fragment()",(GAME/"cgame/BreachEffectLight.m").read_text())
         bundler=(ROOT/"tools/bundle-resources.sh").read_text()
         helper=(ROOT/"tools/flight-packs.sh").read_text()
@@ -62,8 +63,8 @@ class AndromedaWIP(unittest.TestCase):
         source=(GAME/"cgame/BreachDepot.m").read_text()
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
-        self.assertIn('[role hasPrefix:@"andromeda-lamp/"]',source)
-        self.assertIn('material.multiply.mappingChannel=1;',source)
+        self.assertIn('registry[emission]',source)
+        self.assertIn("multiply.mappingChannel=1;",(ROOT/"plugins/bsp/render/BSPGeometry.m").read_text())
         self.assertIn('material.lightingModelName=SCNLightingModelConstant;',source)
         self.assertEqual(kit.WALL_LAMPS, {
             "andromeda-lamp/blue":("u_lamp3_blue","u_lamp3_blue_blend"),
