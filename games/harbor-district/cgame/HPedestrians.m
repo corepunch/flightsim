@@ -179,7 +179,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 @property(nonatomic) NSInteger current,goal,home,work,lastNode;
 @property(nonatomic) BOOL dwelling, transient, visiting;
 @property(nonatomic) float visitDuration,visitFacing;
-@property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt;
+@property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt, leafRetryAt;
 @property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
 @property(nonatomic) BOOL trafficHolding;
 @property(nonatomic) simd_float2 trafficPoint;
@@ -194,6 +194,9 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (void)snapshotGoalsExcept:(HWalkAgenda *)excluded;
 - (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
                          focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded;
+- (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
+                         focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded
+                 excludingGoal:(NSInteger)excludedGoal throughOnly:(BOOL)throughOnly;
 - (simd_float2)point:(int)i;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus;
@@ -518,6 +521,13 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 // and applies the same population/typed-visit policy.
 - (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
                          focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded {
+    return [self chooseStreetFrom:current position:position seed:seed focus:focus except:excluded excludingGoal:-1 throughOnly:NO];
+}
+- (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
+                         focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded
+                 excludingGoal:(NSInteger)excludedGoal throughOnly:(BOOL)throughOnly {
+    const uint32_t *graphOffsets=_offsets.bytes;
+
     const simd_float2 *points=_nodes.bytes;const int *roots=_components.bytes;
     NSUInteger count=_nodes.length/sizeof(*points);
     if(current<0||(NSUInteger)current>=count||!isfinite(position.x)||!isfinite(position.y)||
@@ -542,6 +552,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         NSUInteger begin=off?off[cell]:0,end=off?off[cell+1]:count;
         for(NSUInteger j=begin;j<end;++j) {
             NSUInteger i=indices?indices[j]:j;
+            if((NSInteger)i==excludedGoal||(throughOnly&&graphOffsets[i+1]-graphOffsets[i]<2))continue;
             if(roots[i]!=roots[current])continue;
             simd_float2 target=points[i];
             float d=simd_distance(target,position);if(d<30||d>125)continue;
@@ -937,7 +948,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     float hour=[_city respondsToSelector:@selector(hourAtSimulationTime:)] ? [_city hourAtSimulationTime:time] : 12;
     uint32_t seed=Mix((uint32_t)a.seed+a.completedTrips*7919+(uint32_t)(time/90));
     HWalkPlan plan=HWalkPlanKinds((uint32_t)a.seed,(uint32_t)a.completedTrips,seed,hour,focus!=NULL);
-    NSInteger goal=-1;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
+    NSInteger goal=-1;HWalkPlace selectedKind=a.destination;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
     for(int attempt=0;attempt<plan.count&&!route;attempt++){
         HWalkPlace kind=plan.kinds[attempt];
         goal=kind==HWalkHome?a.home:kind==HWalkWork?a.work:-1;
@@ -955,7 +966,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         if(goal<0)continue;
         [gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];
         if(route&&focus&&!NeighborhoodTrip(route,1,person.position,*focus))route=nil;
-        if(route){a.destination=kind;if(kind==HWalkHome&&a.home<0)a.home=goal;if(kind==HWalkWork&&a.work<0)a.work=goal;}
+        if(route)selectedKind=kind;
     }
     // Quiet blocks may lack commercial addresses. Choose a distant real
     // footway node instead, never a fabricated shop or repeated short patrol.
@@ -966,10 +977,37 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     if(!route) {
         NSInteger street=[self chooseStreetFrom:a.current position:person.position seed:seed focus:focus except:a];
-        if(street>=0){goal=street;[gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];a.destination=HWalkStreet;}
+        if(street>=0){goal=street;[gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];}
         if(focus&&(!route||!NeighborhoodTrip(route,1,person.position,*focus)))return NO;
+        // A genuine completed zero-dwell place at a dead-end can be
+        // stranded by a single infeasible ordinary target. Retry one
+        // different *through* destination, at most once per 6s, only
+        // during an active resident's failed renewal. No new trip is
+        // counted and no movement occurs unless normal A*/collision
+        // verification accepts that real route. Never alter promotion.
+        const uint32_t *off=_offsets.bytes;
+        NSUInteger n=_nodes.length/sizeof(simd_float2);
+        if(!route&&!focus&&street>=0&&a.dwelling&&a.completedTrips&&a.current==a.goal&&
+           a.current>=0&&(NSUInteger)a.current<n&&off[a.current+1]-off[a.current]==1&&
+           a.destination>=HWalkHome&&a.destination<HWalkStreet&&time>=a.leafRetryAt&&
+           [self dwellForNode:a.current kind:a.destination seed:a.seed trips:a.completedTrips facing:NULL]==0){
+            a.leafRetryAt=time+6.f;
+            NSInteger alternate=[self chooseStreetFrom:a.current position:person.position seed:seed focus:NULL except:a
+                                           excludingGoal:street throughOnly:YES];
+            if(alternate>=0){
+                [gates removeAllObjects];[nodesAt removeAllObjects];
+                route=[self path:(int)a.current to:(int)alternate gates:gates nodesAt:nodesAt];
+                if(route)goal=alternate;
+            }
+        }
+        if(route)selectedKind=HWalkStreet;
     }
     if(!route){a.dwelling=YES;a.visiting=NO;a.dwellUntil=time+.7f+(seed%9)*.1f;person.speed=0;return NO;}
+    // Commit the new agenda only after every route/focus proof succeeds.
+    // Failed renewal keeps the real previous place, address and patrol.
+    a.destination=selectedKind;
+    if(selectedKind==HWalkHome&&a.home<0)a.home=goal;
+    if(selectedKind==HWalkWork&&a.work<0)a.work=goal;
     a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
     HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix((uint32_t)a.seed)%7)*.09f;
     path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];person.patrol=path;

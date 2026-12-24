@@ -1781,6 +1781,68 @@ static HPerson *DaySchedulePerson(HWalkNetwork *network,NSInteger seed,NSUIntege
     [agenda setValue:@(-1) forKey:@"home"];[agenda setValue:@(-1) forKey:@"work"];[agenda setValue:@(-1) forKey:@"retreat"];
     person.agenda=agenda;return person;
 }
+@interface HLeafRenewalCity : HChoiceCityFixture
+@property(nonatomic) BOOL blockNorth;
+@end
+@implementation HLeafRenewalCity
+- (float)surface:(simd_float2)p from:(NSNumber *)h { (void)p;(void)h;return 0; }
+- (BOOL)blocks:(simd_float2)p radius:(float)r altitude:(float)y travelHeight:(NSNumber *)h {
+    (void)r;(void)y;(void)h;
+    return (p.x>15&&p.x<25&&fabsf(p.y)<1)||(self.blockNorth&&p.y>15&&p.y<25&&fabsf(p.x-10)<1);
+}
+@end
+static void CheckZeroDwellRenewal(void) {
+    // Genuine completed work leaf, connected to a through graph. Its
+    // preferred street goal has a blocked surveyed edge; a different
+    // ordinary through objective remains possible when north is open.
+    HLeafRenewalCity *city=[HLeafRenewalCity new];city.blockNorth=YES;
+    simd_float2 points[]={LC2(0,0),LC2(10,0),LC2(20,0),LC2(40,0),LC2(65,0),
+                          LC2(10,20),LC2(10,40),LC2(10,64),LC2(10,84)};
+    const int edges[][2]={{0,1},{1,2},{2,3},{3,4},{1,5},{5,6},{6,7},{7,8}};
+    NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];DetourWord(data,9);DetourWord(data,8);DetourWord(data,1);
+    for(int i=0;i<9;++i)for(int axis=0;axis<2;++axis){float f=points[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(data,bits);}
+    uint8_t zero=0,work=HWalkWork;
+    for(int i=0;i<8;++i){DetourWord(data,edges[i][0]);DetourWord(data,edges[i][1]);DetourWord(data,UINT32_MAX);[data appendBytes:&zero length:1];}
+    DetourWord(data,0);[data appendBytes:&work length:1];
+    NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0],@"dwell":@{@"version":@1,@"anchors":@[]}}
+                                                        city:(id<HCity>)city];HCheck(network);
+    HPerson *owner=Person(@"renewal-occupied",LC2(-20,-20),0,@"local");
+    HWalkAgenda *occupied=[HWalkAgenda new];[occupied setValue:@3 forKey:@"goal"];owner.agenda=occupied;
+    NSMutableArray *people=[NSMutableArray arrayWithObject:owner];[network setValue:people forKey:@"activePeople"];
+    uint32_t seed=0;
+    for(;seed<1024;++seed)
+        if([network chooseStreetFrom:0 position:points[0] seed:ChoiceMix(seed+7919) focus:NULL except:nil]==4)break;
+    HCheck(seed<1024);
+    HPerson *visitor=Person(@"completed-work-leaf",points[0],M_PI_2,@"local");
+    HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:network forKey:@"network"];
+    [agenda setValue:@(seed) forKey:@"seed"];[agenda setValue:@0 forKey:@"current"];[agenda setValue:@0 forKey:@"lastNode"];
+    [agenda setValue:@0 forKey:@"goal"];[agenda setValue:@0 forKey:@"work"];[agenda setValue:@(-1) forKey:@"home"];
+    [agenda setValue:@(HWalkWork) forKey:@"destination"];[agenda setValue:@1 forKey:@"completedTrips"];
+    [agenda setValue:@YES forKey:@"dwelling"];[agenda setValue:@YES forKey:@"visiting"];[agenda setValue:@(-1) forKey:@"retreat"];
+    HPatrol *old=Patrol(@[HBox(points[1]),HBox(points[0])],1.5f,1);
+    visitor.agenda=agenda;visitor.patrol=old;[people addObject:visitor];
+    HCheck(![network route:agenda person:visitor time:0]);
+    HCheck(agenda.destination==HWalkWork&&agenda.completedTrips==1&&[[agenda valueForKey:@"goal"] integerValue]==0&&
+           visitor.patrol==old&&simd_equal(visitor.position,points[0]));
+    HCheck([[agenda valueForKey:@"leafRetryAt"] floatValue]>=6);
+    // Opening the other actual edge still cannot reroll the primary goal
+    // at t=1: additional failed-leaf retries have their own bounded rate.
+    city.blockNorth=NO;
+    HCheck(![network route:agenda person:visitor time:1]);
+    HCheck(agenda.destination==HWalkWork&&visitor.patrol==old&&agenda.completedTrips==1);
+    HCheck([network route:agenda person:visitor time:7]);
+    NSInteger goal=[[agenda valueForKey:@"goal"] integerValue];HCheck(goal==6||goal==7);
+    HCheck(agenda.destination==HWalkStreet&&agenda.completedTrips==1&&visitor.patrol!=old&&simd_equal(visitor.position,points[0]));
+    for(int i=1;i<=3600&&agenda.completedTrips==1;++i){
+        simd_float2 before=visitor.position;[visitor followObjective:dt time:7+i*dt];
+        HCheck(simd_distance(before,visitor.position)<.031f&&
+               ![city blocks:visitor.position radius:.24f altitude:0 travelHeight:nil]);
+    }
+    HCheck(agenda.completedTrips==2&&simd_distance(visitor.position,points[goal])<.04f);
+    puts("PASS: failed work renewal remains atomic, bounded alternate through-goal leads to a real unchanged-graph trip.");
+}
+
 static void CheckDaySchedule(void) {
     // Shared clock arithmetic is the existing presentation clock, now
     // available to headless simulation. Fixed review overrides wrap too.
@@ -2455,6 +2517,7 @@ void HCheckPedestrianTraffic(void) {
     CheckSearchActual();
     CheckActualDwellAnchors();
     CheckActualIndustrialWorkVisits();
+    CheckZeroDwellRenewal();
     CheckDaySchedule();
     CheckPedestrianTrafficBudget();
 }
