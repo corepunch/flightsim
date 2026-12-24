@@ -1,4 +1,5 @@
 #import "Review.h"
+#include <float.h>
 
 static uint64_t Digest(uint64_t h,const void *bytes,NSUInteger length) {
     const uint8_t *p=bytes;for(NSUInteger i=0;i<length;++i){h^=p[i];h*=1099511628211ULL;}return h;
@@ -8,9 +9,16 @@ static NSDictionary *MeshAudit(LCRegionalBuilding *p,LCBuildingDetail level) {
     LCBuildingOutput *o=LCBuildingGenerateAtDetail(@[p],level);
     LCMesh *parts[]={o.shell,o.upper,o.street,o.balconies};NSUInteger tri=0,groups=0;uint64_t digest=14695981039346656037ULL;
     NSMutableDictionary *slots=[NSMutableDictionary dictionary];
+    vector_float3 low=LC3(FLT_MAX,FLT_MAX,FLT_MAX),high=LC3(-FLT_MAX,-FLT_MAX,-FLT_MAX);
     for(int i=0;i<4;i++) {
         LCMesh *m=parts[i];digest=Digest(digest,&i,sizeof(i));if(!m)continue;
         digest=Digest(digest,m.vertices.bytes,m.vertices.length);digest=Digest(digest,m.colors.bytes,m.colors.length);
+        ReviewRequire(!(m.vertices.length%LCMeshStride),@"Invalid vertex stride");
+        const uint8_t *v=m.vertices.bytes;
+        for(NSUInteger j=0;j<m.vertices.length;j+=LCMeshStride){
+            float p[3];memcpy(p,v+j,sizeof(p));vector_float3 q=LC3(p[0],p[1],p[2]);
+            low=simd_min(low,q);high=simd_max(high,q);
+        }
         for(LCMeshGroup *g in m.groups){
             NSInteger slot=g.slot;NSUInteger n=g.indices.length/12;tri+=n;groups++;
             ReviewRequire(g.indices.length%12==0,@"Unexpected triangle packet");
@@ -19,7 +27,8 @@ static NSDictionary *MeshAudit(LCRegionalBuilding *p,LCBuildingDetail level) {
         }
     }
     ReviewRequire(tri&&groups,@"Missing native building shell");
-    return @{@"triangles":@(tri),@"groups":@(groups),@"digest":Hex(digest),@"slots":slots};
+    return @{@"triangles":@(tri),@"groups":@(groups),@"digest":Hex(digest),@"slots":slots,
+             @"bounds":@[@(low.x),@(low.y),@(low.z),@(high.x),@(high.y),@(high.z)]};
 }
 
 static NSDictionary *AccessAudit(LCRegionalBuilding *p) {
@@ -64,7 +73,7 @@ int main(int argc,const char *argv[]) {
             [audit addObject:row];
         }
     }
-    ReviewRequire(villas==126&&shelters==29&&controls>=500,@"Incomplete real villa/carpport/control survey");
+    ReviewRequire(villas==126&&shelters==29&&controls>=500,@"Incomplete real villa/carport/control survey");
     NSDictionary *result=@{@"villas":@(villas),@"shelters":@(shelters),@"controls":@(controls),@"plans":audit};
     NSData *bytes=[NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:NULL];
     ReviewRequire([bytes writeToFile:@(argv[2]) atomically:YES],@"Cannot save villa art audit");

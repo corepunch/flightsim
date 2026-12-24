@@ -65,5 +65,18 @@ result=[]
 for row in selected:
  for view in ('street','survey'):
   result.append({k:v for k,v in row.items() if k not in ('street','survey')}|{'view':view,'camera':[round(x,4) for x in row[view]]})
+# Previously native-reviewed actual four carport approach positions. Reuse
+# these locked physical street/driveway cameras, each attached to the adjacent
+# real authored villa, for a close roof-support and soffit comparison.
+carport_views=[
+ (971959282,626557749,'Beverly Ridge',[-459.138,13.297,-622.252,-452.302,12.780,-612.296]),
+ (1574116427,104631831,'Willow Gardens',[31.661,11.821,-514.226,34.718,10.973,-502.543]),
+ (1088029955,139806631,'Ocean Heights',[657.076,1.800,-285.469,667.976,1.550,-280.269]),
+ (380900143,1717814025,'Ridge Mews',[-571.631,14.455,-686.803,-559.688,14.352,-688.597]),
+]
+by_seed={q[0]:q for q in rows}
+for shelter,seed,label,camera in carport_views:
+    _,use,floors,art,_,_=by_seed[seed];assert use==9 and by_seed[shelter][1]==2
+    result.append(dict(name=label,seed=seed,carportSeed=shelter,family=('Mediterranean','Traditional','Modern')[family(seed,art)],floors=floors,view='carport',camera=camera))
 out.write_text(json.dumps(result,indent=2)+'\n')
 for r in result:print(r['name'],r['seed'],r['family'],r['floors'],r['view'],r['camera'])

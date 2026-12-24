@@ -23,12 +23,18 @@ vector_float2 LCHouseRoofUV(LCRegionalBuilding *plan,vector_float3 p,vector_floa
 static void Deck(LCMeshBatch *batch, LCRegionalBuilding *plan, float y, NSInteger slot, vector_float4 color, BOOL under) {
     uint32_t start = batch.vertexCount;
     vector_float3 normal = {0,under ? -1.f : 1.f,0};
+    vector_float2 axis=LC2(1,0);float width=0;
+    if(under&&plan.use==LCBuildingUseShelter) for(LCBuildingWall *w in plan.walls) if(w.width>width){width=w.width;axis=w.along;}
+    vector_float2 cross=LC2(-axis.y,axis.x);
     const vector_float2 *points = plan.outline.bytes;
     for (NSUInteger i=0; i<plan.outline.length/sizeof(*points); i++) {
         vector_float2 p = points[i];
         vector_float3 v=LC3(p.x,y,p.y);
-        [batch vertex:v normal:normal uv:(!under&&LCDetachedUse(plan.use)?
-                       LCHouseRoofUV(plan,v,normal):p) color:color];
+        vector_float2 uv=!under&&LCDetachedUse(plan.use)?LCHouseRoofUV(plan,v,normal):p;
+        // True wood grain follows the longest structural canopy member,
+        // rather than being world-axis rotated on an angled residential lot.
+        if(under&&plan.use==LCBuildingUseShelter)uv=LC2(simd_dot(p,axis),simd_dot(p,cross));
+        [batch vertex:v normal:normal uv:uv color:color];
     }
     if (!under) {
         [batch appendTriangles:plan.roof slot:slot offset:start];
@@ -241,7 +247,7 @@ void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDeta
         for (int i=0; i<plan.floors; i++) Deck(batch,plan,LCParkingCeiling(plan,i),7,concrete,NO);
     }
     if (plan.open || plan.use == LCBuildingUseSkybridge)
-        Deck(batch,plan,plan.bottom,7,(vector_float4){.64f,.64f,.64f,1},YES);
+        Deck(batch,plan,plan.bottom,plan.use==LCBuildingUseShelter?LCMeshWoodWalk:7,(vector_float4){.64f,.64f,.64f,1},YES);
     LCRoofEquipmentDraw(batch,plan,detail);
 }
 

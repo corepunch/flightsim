@@ -52,15 +52,21 @@ for key in aa:
  assert all(left[field]==right[field] for field in ('district','use','floors','access'))
  if left['use']==9:assert left['family']==right['family']
  if left['use'] not in (2,9):assert left==right, f'Non-target home changed {key}'
-print('PASS: identical physical packet; all real door and sampled window hits, all other detached house meshes match exactly')
+ if left['use']==2:
+  for lod in ('skyline','flat','close'):assert left[lod]['bounds']==right[lod]['bounds'], f'Carport extent changed {key} {lod}'
+print('PASS: identical physical packet; all carport mesh bounds, real door and sampled window hits, all other detached house meshes match exactly')
 for use in (9,2):
  for lod in ('skyline','flat','close'):
   old=[p[lod]['triangles'] for p in aa.values() if p['use']==use];new=[p[lod]['triangles'] for p in bb.values() if p['use']==use]
-  print('Native budget',use,lod,'sum',sum(old),'->',sum(new),'max',max(old),'->',max(new),'delta',round(100*(sum(new)/sum(old)-1),2))
+  old_groups=sum(p[lod]['groups'] for p in aa.values() if p['use']==use);new_groups=sum(p[lod]['groups'] for p in bb.values() if p['use']==use)
+  print('Native budget',use,lod,'sum',sum(old),'->',sum(new),'max',max(old),'->',max(new),'delta',round(100*(sum(new)/sum(old)-1),2),'groups',old_groups,'->',new_groups)
+  if use==9:assert new_groups<=old_groups*1.16
+  if use==2:assert sum(new)<=sum(old)*3 and new_groups<=old_groups*2
   # The trim group only sits on the facade. Preserve old absolute native
   # villa LOD limits and prevent a disproportionate triangle expansion.
   if use==9:assert max(new) < {'skyline':1000,'flat':2500,'close':5000}[lod] and sum(new)<=sum(old)*1.24
 rows=json.loads((root/'cameras.json').read_text())
+assert len([r for r in rows if r.get('carportSeed')])==4
 assert {(aa[r['seed']]['family'],r['floors']) for r in rows}=={(f,n) for f in range(3) for n in (1,2)}
 for page in range((len(rows)+3)//4):
  selected=list(range(page*4,min((page+1)*4,len(rows))))
