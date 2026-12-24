@@ -869,6 +869,16 @@ typedef struct {
     float projection;
 } LCElevation;
 
+// Shared geometry of an exposed opaque industrial service wall, in local metres.
+typedef struct {
+    float footing, top, ventBottom, pitch, rib;
+    NSInteger count;
+} LCIndustrialServiceLayout;
+BOOL LCIndustrialServiceWallLayout(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout * _Nullable out);
+BOOL LCIndustrialServiceWallEligible(LCRegionalBuilding *plan, LCBuildingWall *wall);
+BOOL LCIndustrialServiceWallDraw(LCElevation e);
+BOOL LCIndustrialBlindWallDraw(LCElevation e);
+
 static inline BOOL LCClose(LCElevation e) { return e.detail == LCBuildingDetailClose; }
 static inline float LCClamp(float x, float a, float b) { return fminf(b, fmaxf(a, x)); }
 vector_float3 LCWorld(LCElevation e, vector_float3 p);

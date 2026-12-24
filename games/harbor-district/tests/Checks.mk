@@ -59,6 +59,7 @@ urban:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-park-landscape.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-pedestrian-network.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-industrial-yards.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-service-facades.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-industrial-landmarks.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-private-gardens.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-public-spaces.py
@@ -101,6 +102,14 @@ roof-equipment: $(build)/roof-equipment
 	@$< $(if $(map),$(map),$(game)/data/maps/smena)/buildings.plan
 
 $(build)/roof-equipment: $(build)/$(buildings)/tests/RoofEquipmentReview.o $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+
+# Actual cooked warehouse materials and physically opaque service-bay geometry.
+.PHONY: industrial-facades
+industrial-facades: $(build)/industrial-facades
+	@$< $(if $(map),$(map),$(game)/data/maps/smena)/buildings.plan
+
+$(build)/industrial-facades: $(build)/$(buildings)/tests/IndustrialFacadeReview.o $(build)/libLibertyBuildings.a
 	@clang $(frameworks) $^ -o $@
 
 # The quest validator uses the production survey and world directly.
