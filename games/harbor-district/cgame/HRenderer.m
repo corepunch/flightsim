@@ -18,6 +18,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @interface HPersonView : NSObject
 @property(nonatomic, readonly) SCNNode *root;
+@property(nonatomic, readonly) int footContacts;
 - (instancetype)initWithActor:(HPerson *)actor;
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
@@ -66,6 +67,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     [_skinned apply:nil driverTake:take progress:driver.progress dt:dt];
 }
 
+- (int)footContacts {return _skinned.footContacts;}
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
     _root.hidden = point == NULL;
     if (point) {
@@ -190,6 +192,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     return self;
 }
 
+- (int)playerFootContacts {return _player.footContacts;}
+- (float)soundNight {return _district.nightLighting;}
 - (void)addPerson:(HPerson *)actor {
     HPersonView *model = [[HPersonView alloc] initWithActor:actor];
     _people[actor.identifier] = model;
@@ -465,3 +469,4 @@ static int HSeatCompare(const void *a,const void *b) {
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
 }
 @end
+

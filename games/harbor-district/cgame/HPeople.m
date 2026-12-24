@@ -154,6 +154,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 }
 
 - (void)apply:(HPerson *)person driverTake:(NSString *)take progress:(float)progress dt:(float)dt {
+    _footContacts=0;
     float rate;
     BOOL player = [person.appearance isEqualToString:@"player"];
     NSString *ground = [_motions slotForGait:person.gait speed:person.speed scale:_node.simdScale.x rate:&rate];
@@ -184,6 +185,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         frame.elapsed = person.jumpProgress * clip.duration;
     } else if (movement && !_player.paused) {
         double advance = LocomotionPhaseAdvance(rate, movement.strides, dt, clip.duration);
+        if(player)_footContacts=HSoundFootContacts(_phase,_phase+advance);
         _phase += advance;
         phase += advance;
         frame.elapsed = [movement offsetForPhase:phase duration:clip.duration];
@@ -219,3 +221,4 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     _player.paused = !visible;
 }
 @end
+

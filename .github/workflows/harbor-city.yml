@@ -62,7 +62,7 @@ jobs:
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades audio-policy
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
@@ -81,6 +81,21 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Review actual Harbor audio graph, source integrity and paused output
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-audio-review]')
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk audio-graph-review
+          mkdir -p "$RUNNER_TEMP/harbor-audio-evidence"
+          afconvert build/HarborChecks/AudioReview/harbor-game-mix.caf "$RUNNER_TEMP/harbor-audio-evidence/harbor-game-mix.m4a" -f m4af -d aac -b 96000
+      - name: Keep compact actual audio review for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-audio-review]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-native-audio-review
+          path: ${{ runner.temp }}/harbor-audio-evidence/*.m4a
+          if-no-files-found: error
+          retention-days: 1
       - name: Capture explicitly requested native visual evidence
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-capture]')
         run: |
