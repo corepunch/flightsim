@@ -868,6 +868,7 @@ jobs:
           files=list(Path(sys.argv[1]).glob('*-pairs.csv'))
           assert len(files)==10 and sum(p.stat().st_size for p in files)<2*1024*1024
           PY
+          python3 -B games/harbor-district/tests/observe-walk-surface-looks.py games/harbor-district/data/maps/smena/routes.json "$dest"
       - name: Retain only compact measured pair counts for a day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-natural-ten]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
