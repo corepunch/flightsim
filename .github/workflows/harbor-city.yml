@@ -38,7 +38,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-board-census]') && 55 || 30 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -349,6 +349,27 @@ jobs:
           echo "Natural ride review: Central exit=$c East exit=$e"
           if [ "$c" = 1 ] || [ "$e" = 1 ]; then exit 1; fi
           if [ "$c" != 0 ] && [ "$e" != 0 ]; then exit 2; fi
+      - name: Observe every supported native bus origin during the original campaign
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-board-census]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          check=games/harbor-district/tests/Checks.mk
+          make -j 4 -f "$check" review=TransitForecastReview build/HarborChecks/Reviews/TransitForecastReview/review
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/TransitForecastReview/review
+          make -j 4 -f "$check" review=TransitPassengerReview build/HarborChecks/Reviews/TransitPassengerReview/review
+          exe=build/HarborChecks/Reviews/TransitPassengerReview/review
+          game=games/harbor-district/data/maps/smena
+          "$exe" "$game" --bends --geometry | tee "$RUNNER_TEMP/real-boardable-stops.log"
+          python3 -B games/harbor-district/tests/observe-boardable-stops.py "$game" "$exe" "$RUNNER_TEMP/real-boardable-stops.log" "$RUNNER_TEMP/true-transit"
+      - name: Preserve only compact genuine boarding/ride evidence when any occurred
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-board-census]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-authentic-passengers
+          path: ${{ runner.temp }}/true-transit/compact/*.jpg
+          if-no-files-found: ignore
+          retention-days: 1
+          compression-level: 0
       - name: Observe opt-in native industrial work arrivals
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         run: |

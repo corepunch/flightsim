@@ -1799,7 +1799,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
     }return arcs;
 }
 - (void)sampleTransitStudy {
-    if(!self.transitPassengerPilotEnabled||!_walkNetwork||_missions.mission||_elapsed<_nextTransitStudy)return;
+    if(!self.transitPassengerPilotEnabled||!_walkNetwork||_elapsed<_nextTransitStudy)return;
     _nextTransitStudy=_elapsed+.25f;[self prepareTransitStudy];++_transitStudySamples;
     // Observe real resident agenda state independently of any current bus,
     // door alignment, boarding geometry or time gate.
@@ -1839,7 +1839,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
     [_walkNetwork updateTransitOffers:offers time:_elapsed]; // empty in diagnostic-only mode
 }
 - (void)beginTransitPassenger {
-    if(!self.transitPassengerPilotEnabled||_transitPilotFault||_missions.mission||!_walkNetwork||_transitPassenger)return;
+    if(!self.transitPassengerPilotEnabled||_transitPilotFault||!_walkNetwork||_transitPassenger)return;
     // One resident at a time, actual bus dwell and matched original anchor.
     // A long wait never creates a passenger or moves the bus/actor.
     for(HCar *bus in _fleet) {
@@ -1912,10 +1912,10 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         // vestibule. World logical pose follows actual native vehicle.
         p.position=[bus worldPoint:(simd_float2){0,bus.model.hinge.y+.5f}];p.yaw=bus.yaw;
         p.transitHeight=@([_city surface:bus.position from:bus.travelHeight]+.61f);p.speed=0;
-        if(run.next==s.boardingStop||run.dwell<3.4f||run.opening<.96f)return;
-        // If a real later stop is obstructed, remain on the actual coach;
-        // no fake arrival. Try the next scheduled exact anchor next time.
-        NSNumber *anchor=[_walkNetwork transitAnchorAtSign:run.stops[run.next].sign];if(!anchor||[anchor isEqual:s.origin])return;
+        if(run.next!=s.alightingStop||run.dwell<3.4f||run.opening<.96f)return;
+        // The ticket retains the actual contracted stop. When obstructed,
+        // remain aboard the real coach and try this stop on a later circuit.
+        NSNumber *anchor=[_walkNetwork transitAnchorAtSign:run.stops[run.next].sign];if(!anchor||![anchor isEqual:s.destination]||[anchor isEqual:s.origin])return;
         NSArray *door=[self transitDoorPath:bus sign:run.stops[run.next].sign];if(!door)return;
         NSArray *exit=[[[door subarrayWithRange:NSMakeRange(0,door.count-1)] reverseObjectEnumerator] allObjects];
         simd_float3 point=[self transitPersonPoint:p];simd_float2 goal=[_walkNetwork transitAnchorPosition:anchor];

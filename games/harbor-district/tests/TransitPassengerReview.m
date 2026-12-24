@@ -1,15 +1,59 @@
 // Actual native review only; never inject a rider, change an actor agenda,
 // teleport a bus, force dwell, override speed or replay a manufactured case.
-#import "../cgame/Harbor.h"
+#import "Checks.h"
 #import <Metal/Metal.h>
 #define Require(a) NSCAssert((a),@"TransitPassengerReview: %s",#a)
+// Captures only actual natural transit events. This changes neither logical
+// player position nor world state: presentation consumes a street-height camera.
+static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
+                               HRenderer **viewRef,SCNRenderer **rendererRef) {
+    if(!dir||!bus||!person)return;
+    simd_float2 forward=HForward(bus.yaw),right={-forward.y,forward.x};
+    simd_float2 door=[bus worldPoint:(simd_float2){bus.model.halfSize.x,bus.model.hinge.y+.5f}];
+    if([phase isEqual:@"resumed"]){door=person.position;forward=HForward(person.yaw);right=(simd_float2){-forward.y,forward.x};}
+    simd_float3 target={door.x,[world.city bed:door]+1.13f,door.y},eye={0};BOOL found=NO;
+    for(int along=0;along<5&&!found;along++)for(int depth=0;depth<4&&!found;depth++){
+        const float sideDist[]={3.8f,5.3f,7.f,8.5f},foreDist[]={2.4f,-1.7f,4.2f,-4.f,.2f};
+        simd_float2 p=door+sideDist[depth]*right+foreDist[along]*forward;
+        NSNumber *ground=[world.city groundSurfaceAt:p];if(!ground||fabsf(ground.floatValue-(target.y-1.13f))>.65f||[world.city blocks:p radius:.24f altitude:ground.floatValue+1.6f travelHeight:ground])continue;
+        if(simd_distance(p,world.player.position)<2.2f)continue;
+        simd_float3 candidate=(simd_float3){p.x,ground.floatValue+1.66f,p.y};BOOL clear=YES;
+        for(int k=0;k<18&&clear;k++){simd_float3 q=simd_mix(candidate,target,(float)k/18);NSNumber *base=[world.city groundSurfaceAt:q.xz];
+            if(!base||[world.city blocks:q.xz radius:.13f altitude:q.y travelHeight:base]||simd_distance(q.xz,world.player.position)<.70f)clear=NO;
+            for(HPerson *b in world.npcs)if(b!=person&&b.activity==HActivityOnFoot&&simd_distance(q.xz,b.position)<.53f){clear=NO;break;}
+            for(HCar *c in world.cars)if((c!=bus||[phase isEqual:@"resumed"])&&[c bodyDistanceTo:q.xz]<.15f){clear=NO;break;}
+        }if(!clear)continue;eye=candidate;found=YES;
+    }
+    if(!found){printf("No known clear street eye for true %s at %.2fs\n",phase.UTF8String,world.elapsed);return;}
+    HRenderer *view=*viewRef;SCNRenderer *renderer=*rendererRef;
+    if(!view){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(view&&renderer);
+        renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;*viewRef=view;*rendererRef=renderer;}
+    SCNNode *orientation=SCNNode.node;orientation.simdPosition=eye;[orientation simdLookAt:target up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+    simd_float4x4 pose=orientation.simdTransform;CGSize size=CGSizeMake(960,540);
+    [view updateWorld:world dt:1.f/30 viewport:size cameraPose:&pose];[SCNTransaction flush];
+    NSImage *img=[renderer snapshotAtTime:world.elapsed withSize:size antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:img.TIFFRepresentation];NSData *jpg=[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.80}];
+    NSString *filename=[NSString stringWithFormat:@"%@-%@-%@-%.1fs.jpg",phase,bus.identifier,person.identifier,world.elapsed];Require(jpg&&[jpg writeToURL:[dir URLByAppendingPathComponent:filename] atomically:YES]);
+    printf("ACTUAL street witness %s, person (%.3f, %.3f) vehicle (%.3f, %.3f), native time %.3fs\n",filename.UTF8String,person.position.x,person.position.y,bus.position.x,bus.position.y,world.elapsed);
+}
+
 int main(int argc,char **argv){@autoreleasepool {
     if(argc<2||argc>5||!MTLCreateSystemDefaultDevice())return 2;
-    NSInteger seconds=500;BOOL schedule=NO,bends=NO,geometryOnly=NO;
-    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;
+    NSInteger seconds=500;BOOL schedule=NO,bends=NO,geometryOnly=NO,survey=NO;
+    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=210;survey=YES;}
         else if(!strcmp(argv[i],"--bends"))bends=YES;else if(!strcmp(argv[i],"--geometry"))geometryOnly=YES;else return 2;}
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
-    HWorld *world=[[HWorld alloc]initWithDirectory:url content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:&err];Require(world);
+    HWorld *world=[[HWorld alloc]initWithDirectory:url content:(survey?nil:[@"[]" dataUsingEncoding:NSUTF8StringEncoding]) error:&err];Require(world);
+    NSURL *evidence=nil;HRenderer *captureView=nil;SCNRenderer *captureRenderer=nil;
+    if(survey){NSDictionary *env=NSProcessInfo.processInfo.environment;NSArray *choices=[NSJSONSerialization JSONObjectWithData:[env[@"HARBOR_BOARD_CANDIDATES"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+        Require(choices.count&&world.ambientPopulationEnabled);simd_float2 stance={0};BOOL valid=NO;
+        for(NSArray *pair in choices){simd_float2 q;Require(HPoint(pair,&q));NSNumber *base=[world.city groundSurfaceAt:q];
+            if(base&&![world.city blocks:q radius:.38f altitude:base.floatValue travelHeight:nil]){valid=YES;stance=q;break;}}
+        Require(valid);
+        [world.player enter:HActivityOnFoot vehicle:nil at:stance];world.checkpointingEnabled=NO;
+        evidence=[NSURL fileURLWithPath:env[@"HARBOR_BOARD_SHOTS"] isDirectory:YES];Require([NSFileManager.defaultManager createDirectoryAtURL:evidence withIntermediateDirectories:YES attributes:nil error:NULL]);
+        printf("NORMAL WORLD observer %.3f,%.3f; actual city missions/roster/vehicles, no changes to any resident, route reservation or dwell.\n",stance.x,stance.y);
+    }
     world.transitPassengerPilotEnabled=YES;world.transitSchedulePilotEnabled=schedule;
     if(bends){
         NSArray *original=world.transitConnectorReview;
@@ -46,7 +90,7 @@ int main(int argc,char **argv){@autoreleasepool {
     for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}
     Require(originalBuses==6);
     HPerson *person=nil;HWalkAgenda *agenda=nil;NSString *identity=nil,*appearance=nil,*vehicle=nil;
-    NSInteger seed=0;NSUInteger trips=0;BOOL planned=NO;float distance=0;simd_float2 previous={0};BOOL previousFoot=NO;
+    NSInteger seed=0;NSUInteger trips=0;BOOL planned=NO;float distance=0;simd_float2 previous={0};BOOL previousFoot=NO;HCar *observedCoach=nil;
     NSUInteger lastPhase=0,previousBoarded=0;
     NSMutableDictionary *signatures=[NSMutableDictionary dictionary];
     for(int tick=0;tick<seconds*30;++tick) @autoreleasepool {
@@ -62,6 +106,8 @@ int main(int argc,char **argv){@autoreleasepool {
                 seed=agenda.seed;trips=agenda.completedTrips;planned=agenda.plannedTransit;vehicle=world.transitPilotBus.copy;previous=person.position;previousFoot=YES;
                 Require([identity hasPrefix:@"resident-"]&&agenda.destination==HWalkTransit);
             }
+            if(!observedCoach)for(HCar *b in world.cars)if([b.identifier isEqual:vehicle]){observedCoach=b;break;}Require(observedCoach);
+            if(survey&&seconds==210)seconds=900; // follow a genuine physical transfer, never extend the bus's dwell
             Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
                 agenda.completedTrips==trips&&[vehicle isEqual:world.transitPilotBus]);
             float moved=simd_distance(previous,person.position);
@@ -70,7 +116,7 @@ int main(int argc,char **argv){@autoreleasepool {
             distance+=moved;previous=person.position;previousFoot=person.activity==HActivityOnFoot;
             if(world.transitBoardedCount>previousBoarded){Require(person.activity==HActivityRiding&&[person.vehicleIdentifier isEqual:vehicle]);
                 previousBoarded=world.transitBoardedCount;printf("Real resident %s boarded %s at t=%.1f planned=%d\n",identity.UTF8String,vehicle.UTF8String,world.elapsed,planned);}
-            if(lastPhase!=(NSUInteger)world.transitPilotPhase){lastPhase=world.transitPilotPhase;printf("Stage %lu xz %.2f %.2f at %.1f\n",(unsigned long)lastPhase,person.position.x,person.position.y,world.elapsed);fflush(stdout);}
+            if(lastPhase!=(NSUInteger)world.transitPilotPhase){lastPhase=world.transitPilotPhase;if(evidence)CaptureRealTransit(world,person,observedCoach,[NSString stringWithFormat:@"stage-%lu",(unsigned long)lastPhase],evidence,&captureView,&captureRenderer);printf("Stage %lu xz %.2f %.2f at %.1f\n",(unsigned long)lastPhase,person.position.x,person.position.y,world.elapsed);fflush(stdout);}
         } else if(person) {
             if(world.transitAlightedCount){Require(person.activity==HActivityOnFoot&&!person.transitPilot&&!person.vehicleIdentifier&&person.agenda==agenda&&agenda.seed==seed);
                 Require(simd_distance(previous,person.position)<.09f&&distance>40);
@@ -78,15 +124,20 @@ int main(int argc,char **argv){@autoreleasepool {
                 // selection can briefly retry, but must actually walk again.
                 BOOL resumed=person.patrol!=nil;
                 for(int j=0;j<90&&!resumed;++j){[world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];resumed=person.patrol!=nil;}
+                if(survey){simd_float2 left=person.position;BOOL walked=NO;
+                    for(int j=0;j<30*18&&!walked;j++){simd_float2 old=person.position;[world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];Require(simd_distance(old,person.position)<.09f);walked=simd_distance(person.position,left)>.75f;}
+                    Require(walked&&[world.npcs containsObject:person]&&person.agenda==agenda&&[person.appearance isEqual:appearance]);
+                    CaptureRealTransit(world,person,observedCoach,@"resumed",evidence,&captureView,&captureRenderer);
+                }
                 Require(resumed);printf("PASS: same resident %s completed actual ride %.1fm, alighted, rejoined real graph; planned=%d\n",identity.UTF8String,distance,planned);if(world.transitSchedulePilotEnabled&&!planned){fprintf(stderr,"Natural ride passed, scheduled preference not yet proven\n");return 3;}return 0;
             }
             // Cancelled pre-door approach: same resident physically returned
             // to its anchor. Another actual waiter may later qualify.
-            person=nil;agenda=nil;identity=nil;appearance=nil;vehicle=nil;distance=0;lastPhase=0;
+            person=nil;agenda=nil;identity=nil;appearance=nil;vehicle=nil;observedCoach=nil;distance=0;lastPhase=0;
         }
         // A 0.1s native trace captures the brief actual door-open window;
         // print transitions only, plus 15s checkpoints for persistent goals.
-        if(tick%3==0){
+        if(!survey&&tick%3==0){
             NSMutableSet *present=[NSMutableSet set];
             for(NSDictionary *row in world.transitTrace){
                 BOOL resident=[row[@"kind"] isEqual:@"resident"];
