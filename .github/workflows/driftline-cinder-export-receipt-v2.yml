@@ -1,0 +1,27 @@
+name: Retrieve verified original Cinder Scener export
+on:
+  push:
+    branches: [qa/driftline-cinder-export-receipt-v2]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-scener-exports
+          run-id: 51639181789
+          repository: corepunch/flightsim
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-scener
+      - run: |
+          set -eux
+          cd "$RUNNER_TEMP/exact-scener"
+          sha256sum -c SHA256SUMS
+          python3 -c 'import json,glob; assert all(d["errors"]==d["warnings"]==0 for d in [json.load(open(p)) for p in glob.glob("*.check.json")]); assert len(glob.glob("*.check.json"))==2'
+          tar -czf "$RUNNER_TEMP/receipt.tgz" SHA256SUMS *.check.json *.obj *.mtl
+          sha256sum "$RUNNER_TEMP/receipt.tgz"
+          base64 -w 1024 "$RUNNER_TEMP/receipt.tgz" | sed 's/^/SCENER_V2_BASE64:/'
