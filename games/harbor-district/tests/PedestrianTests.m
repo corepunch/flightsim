@@ -871,6 +871,69 @@ static void CheckRetreatBlockAge(void) {
 - (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
 @end
 
+@interface HDetourLandingCity : HDetourCityFixture
+@property(nonatomic,strong) HCheckCrossing *signal;
+@end
+@implementation HDetourLandingCity
+- (instancetype)init {if((self=[super init])){_signal=[HCheckCrossing new];_signal.cycle=(LCSignalCycle){2,0,10};}return self;}
+- (NSInteger)walkCount {return 1;}
+- (NSArray<NSValue *> *)walkPoints:(NSInteger)index {HCheck(index==0);return @[HBox(LC2(0,0)),HBox(LC2(8,0)),HBox(LC2(0,0))];}
+- (id<HSignal>)crossing:(NSInteger)index {HCheck(index==0);return _signal;}
+@end
+@interface HWalkNetwork (LandingFixture)
+- (BOOL)yieldAtCertifiedLanding:(HWalkAgenda *)agenda person:(HPerson *)person dt:(float)dt;
+@end
+static NSDictionary *LandingFixtureGraph(int mode){
+    NSMutableData *raw=[NSMutableData dataWithBytes:"PWN1" length:4];DetourWord(raw,4);DetourWord(raw,3);DetourWord(raw,0);
+    simd_float2 points[]={LC2(0,0),LC2(8,0),LC2(-6,0),LC2(14,0)};
+    for(int i=0;i<4;i++)for(int j=0;j<2;j++){float f=points[i][j];uint32_t bits;memcpy(&bits,&f,4);DetourWord(raw,bits);}
+    const int edges[][3]={{2,0,-1},{0,1,0},{1,3,-1}};
+    for(int i=0;i<3;i++){DetourWord(raw,edges[i][0]);DetourWord(raw,edges[i][1]);DetourWord(raw,(uint32_t)edges[i][2]);uint8_t flags=i==1?3:0;[raw appendBytes:&flags length:1];}
+    uint32_t stamp=2166136261u;const uint8_t *bytes=raw.bytes;
+    for(NSUInteger i=0;i<raw.length;i++)stamp=(stamp^bytes[i])*16777619u;
+    NSData *encoded=[raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(encoded);
+    NSMutableDictionary *d=[@{@"packed":[encoded base64EncodedStringWithOptions:0]} mutableCopy];
+    if(mode){
+        NSArray *rooms=mode==3?@[@[@(.4f),@0,@(.52f)],@[@(-.68f),@0,@1.5]]:@[@[@0,@0,@(.52f)],@[@(-.68f),@0,@1.5]];
+        d[@"landingRooms"]=@{@"version":@1,@"sourceStamp":@(stamp+(mode==2?1:0)),@"rows":@[@[@(mode==5?2:0),rooms]]};
+        if(mode==4)d[@"reservedWalks"]=@[@0];
+    }
+    return d;
+}
+static HPerson *LandingWalker(HWalkNetwork *net,HDetourLandingCity *city,NSString *name,simd_float2 p,NSInteger seed){
+    HPerson *person=Person(name,p,M_PI_2,@"local");
+    HWalkAgenda *a=[HWalkAgenda new];
+    [a setValue:net forKey:@"network"];[a setValue:@2 forKey:@"current"];[a setValue:@0 forKey:@"lastNode"];
+    [a setValue:@3 forKey:@"goal"];[a setValue:@(seed) forKey:@"seed"];[a setValue:@(HWalkShop) forKey:@"destination"];
+    [a setValue:@(-1) forKey:@"retreat"];[a setValue:@(1.f) forKey:@"blockedAge"];
+    [a setValue:@{@1:@0,@2:@1,@3:@3} forKey:@"nodesAt"];[a setValue:@{@2:city.signal} forKey:@"gates"];
+    person.agenda=a;person.patrol=Patrol(@[HBox(LC2(-6,0)),HBox(LC2(0,.68f)),HBox(LC2(8,.68f)),HBox(LC2(14,0))],1.5f,1);
+    return person;
+}
+static void CheckLandingRoomPermissions(void){
+    for(int mode=0;mode<6;++mode){
+        HDetourLandingCity *city=[HDetourLandingCity new];HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:LandingFixtureGraph(mode) city:(id<HCity>)city];HCheck(net);
+        NSDictionary *rooms=[net valueForKey:@"landingRooms"];
+        HCheck(rooms.count==(mode==1?1:0));
+        HPerson *p=LandingWalker(net,city,@"incoming",LC2(-.014f,.097f),2);
+        HPerson *lead=LandingWalker(net,city,@"nearer",LC2(-.310f,.672f),3),*rear=Person(@"following-body",LC2(.034f,-.564f),M_PI_2,@"local");
+        NSMutableArray *people=[NSMutableArray arrayWithObjects:p,lead,rear,nil];[net setValue:people forKey:@"activePeople"];
+        HPatrol *old=p.patrol;simd_float2 original=p.position;
+        // A genuine waiting signed gate is a separate state: no local room
+        // ever turns a red signal into permission to enter the crossing.
+        old.waiting=YES;old.crossing=city.signal;HCheck(![net yieldAtCertifiedLanding:p.agenda person:p dt:dt]);old.waiting=NO;old.crossing=nil;
+        BOOL ok=[net yieldAtCertifiedLanding:p.agenda person:p dt:dt];
+        HCheck(simd_equal(p.position,original)&&[[p.agenda valueForKey:@"goal"] intValue]==3&&p.agenda.completedTrips==0);
+        if(mode==1){
+            HCheck(ok&&p.patrol!=old&&[[p.agenda valueForKey:@"retreat"] intValue]==0&&[p.agenda valueForKey:@"yieldTo"]==lead);
+            HCheck(simd_distance(HVec(p.patrol.route[0]),original)>=.659f&&simd_equal(HVec(p.patrol.route[1]),original));
+            HCheck([[p.patrol.route subarrayWithRange:NSMakeRange(2,old.route.count-1)] isEqualToArray:[old.route subarrayWithRange:NSMakeRange(1,old.route.count-1)]]);
+            HCheck([[p.agenda valueForKey:@"gates"] count]==1&&[(NSDictionary *)[p.agenda valueForKey:@"gates"] objectForKey:@3]==city.signal);
+        }else HCheck(!ok&&p.patrol==old);
+    }
+    puts("PASS: real reciprocal signed-landing body conflict takes a certified off-center shoulder only; original gate/goal and red wait remain, stale/malformed/reserved rooms rejected.");
+}
+
 static NSDictionary *DwellGraph(id dwell) {
     NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
     DetourWord(data,4);DetourWord(data,3);DetourWord(data,2);
@@ -1368,10 +1431,43 @@ static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     }
     HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every original and supplementary directed mask verified against the actual cooked record.\n",(unsigned long)compact,e);
 }
+static void ValidateActualLandingRooms(HWalkNetwork *network,LCCityMap *city){
+    NSDictionary *packet=city.pedestrianNetwork[@"landingRooms"];if(!packet)return;
+    NSDictionary *decoded=[network valueForKey:@"landingRooms"];NSArray *rows=packet[@"rows"];
+    HCheck(rows.count&&decoded.count==rows.count);
+    NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];HCheck(models.count);
+    NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
+    NSUInteger examined=0,samples=0;
+    for(NSArray *row in rows){
+        HCheck([decoded[row[0]] count]==[row[1] count]);
+        for(NSArray *room in row[1]){
+            simd_float2 center={[room[0] floatValue],[room[1] floatValue]};float radius=[room[2] floatValue];
+            for(NSInteger j=0;j<city.parkingCount;++j){
+                simd_float3 pose=[city parkingPose:j];HCarModel *m=byID[[city parkingModel:j]];HCheck(m);
+                float search=radius+simd_length(m.halfSize)+.38f;if(simd_distance_squared(center,pose.xy)>search*search)continue;
+                simd_float2 u=HForward(pose.z),v={-u.y,u.x},d=center-pose.xy;
+                simd_float2 q=simd_abs((simd_float2){simd_dot(d,v),simd_dot(d,u)})-m.halfSize;
+                float clearance=simd_length(simd_max(q,(simd_float2){0,0}))+fminf(fmaxf(q.x,q.y),0);
+                HCheck(clearance>=radius+.37f); // native actual body, original .38m cooker margin (1cm float/quantization)
+            }
+            int rings=MAX(1,(int)ceilf(radius/.22f));
+            for(int j=0;j<=rings;++j){
+                float r=radius*j/rings;int steps=MAX(1,(int)ceilf(2*M_PI*r/.22f));
+                for(int k=0;k<steps;++k){
+                    float angle=2*M_PI*k/steps;simd_float2 p=center+r*(simd_float2){cosf(angle),sinf(angle)};
+                    NSNumber *ground=[city groundSurfaceAt:p];HCheck(ground&&![city blocks:p radius:.24f altitude:[city surface:p from:nil] travelHeight:nil]);samples++;
+                }
+            }
+            examined++;
+        }
+    }
+    printf("PASS: %lu actual signed landing rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
+}
 static void CheckSearchActual(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
     ValidateActualCompactWalkEdges(network,city.pedestrianNetwork);
+    ValidateActualLandingRooms(network,city);
     NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
     HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
     NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=[reference valueForKey:@"edges"],
@@ -2531,6 +2627,7 @@ void HCheckPedestrianTraffic(void) {
     CheckPersistentPedestrianDetour();
     CheckCrowdPassing();
     CheckRetreatBlockAge();
+    CheckLandingRoomPermissions();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();

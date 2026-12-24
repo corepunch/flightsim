@@ -437,4 +437,7 @@ def pack_network(graph):
         from city.traffic.compact_walks import encode
         sidecar=encode(graph['compactWalks'],payload)
         if sidecar:packet['compactWalks']=sidecar
+    if graph.get('landingRooms'):
+        from city.traffic.compact_walks import stamp
+        packet['landingRooms']=dict(version=1,sourceStamp=stamp(payload),rows=graph['landingRooms'])
     return packet
