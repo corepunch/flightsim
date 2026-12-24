@@ -197,6 +197,7 @@ int main(int argc,char **argv){@autoreleasepool {
             }
             if(!observedCoach)for(HCar *b in world.cars)if([b.identifier isEqual:vehicle]){observedCoach=b;break;}Require(observedCoach);
             if(survey&&seconds<1500)seconds=1500; // follow a genuine physical transfer, never extend the bus's dwell
+            /* A rider remains the very same HPerson across the loop boundary. */
             Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
                 agenda.completedTrips==trips&&[vehicle isEqual:world.transitPilotBus]);
             float moved=simd_distance(previous,person.position);
