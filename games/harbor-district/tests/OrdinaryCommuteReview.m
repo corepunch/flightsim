@@ -7,6 +7,9 @@
 @property(nonatomic,readonly) HWalkTransitOffer *intendedTransitLeg;
 @end
 #import <Metal/Metal.h>
+@interface HWalkNetwork (ObserverWalk)
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt;
+@end
 static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
@@ -74,8 +77,26 @@ int main(int argc,char **argv){@autoreleasepool{
  NSString *dirString=NSProcessInfo.processInfo.environment[@"HARBOR_BOARD_SHOTS"]; NSURL *shots=dirString?[NSURL fileURLWithPath:dirString isDirectory:YES]:nil; if(shots)HCheck([NSFileManager.defaultManager createDirectoryAtURL:shots withIntermediateDirectories:YES attributes:nil error:NULL]);
  HRenderer *view=nil;SCNRenderer *renderer=nil;HWalkAgenda *sameAgenda=nil;HPerson *rider=nil,*landed=nil;HCar *coach=nil;NSString *look=nil;NSNumber *origin=nil,*target=nil;NSUInteger wasPhase=0,steps=0;float odo=0,maxFloorStep=0,maxRideStep=0;simd_float2 prev={0},busPrev={0},atLand={0};BOOL wasFoot=NO,reported=NO;float lastStop=-1,landedTime=0;const char *limit=getenv("HARBOR_SECONDS");int seconds=limit?atoi(limit):720;
  if(getenv("HARBOR_NO_INTERACTION")) w.transitPassengerPilotEnabled=NO; 
+ NSArray *voyage=nil;NSMutableDictionary *signals=[NSMutableDictionary dictionary];NSUInteger cursor=0;BOOL attempted=NO,againstSignal=NO;float pedestrianDistance=0;NSString *subject=nil;NSNumber *originalAddress=nil;HWalkAgenda *originalAgenda=nil;NSUInteger originalTrips=0;
  for(int i=1;i<=seconds*60;++i)@autoreleasepool{
-   [w tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];HCheck(!w.transitPilotFault);
+   HarborInput cmd={0};simd_float2 was=w.player.position;
+   if(cursor<voyage.count){simd_float2 dest=HVec(voyage[cursor]);float distance=simd_distance(was,dest);
+       if(distance<.27f){cursor++;againstSignal=NO;}else{
+           id<HSignal> gate=signals[@(cursor)];
+           if(againstSignal||!gate||[gate allowsWalkingAt:w.elapsed]){
+               if(gate)againstSignal=YES;
+               simd_float2 delta=(dest-was)/distance;simd_float2 f=HForward(w.cameraYaw),r={-f.y,f.x};
+               float stick=fminf(.86f,fmaxf(.17f,distance/1.1f));
+               cmd.move=(simd_float2){simd_dot(delta,r)*stick,simd_dot(delta,f)*stick};
+           }}}
+   [w tick:cmd dt:1.f/60 aspect:16.f/9];HCheck(!w.transitPilotFault);
+   float moved=simd_distance(w.player.position,was);HCheck(moved<.12f);pedestrianDistance+=moved;
+   if(subject&&i%1800==0)printf("OBSERVER %.3f position%.2f,%.2f physically-walked%.2fm waypoints%lu/%lu\n",w.elapsed,w.player.position.x,w.player.position.y,pedestrianDistance,(unsigned long)cursor,(unsigned long)voyage.count);
+   if(subject&&i%15==0){for(HPerson *person in w.npcs)if([person.identifier isEqual:subject]){HWalkAgenda *a=person.agenda;HCheck(a==originalAgenda||(a.home==originalAgenda.home));if(a.work!=originalAddress.integerValue)HCheck(NO);
+       if(a.dwelling&&a.visiting&&a.current==originalAddress.integerValue&&a.destination==HWalkWork&&a.completedTrips>originalTrips){
+          printf("ACTUAL ORIGINAL WORKPLACE %.3f %s home%ld original-work%ld now-node%ld trips%lu original%lu player(%.2f,%.2f) worker(%.2f,%.2f) observerTravel%.2fm\n",w.elapsed,subject.UTF8String,(long)a.home,(long)originalAddress.integerValue,(long)a.current,(unsigned long)a.completedTrips,(unsigned long)originalTrips,w.player.position.x,w.player.position.y,person.position.x,person.position.y,pedestrianDistance);
+          HCar *originalCoach=nil;for(HCar *c in w.cars)if([c.identifier isEqual:@"bus-1-0"]){originalCoach=c;break;}if(shots)CaptureRealTransit(w,person,originalCoach,@"resumed",shots,&view,&renderer);return 0;
+       }}}
 if(w.transitPilotResident && !rider){id trip=[w valueForKey:@"transitPassenger"];rider=[trip valueForKey:@"person"];coach=[trip valueForKey:@"car"];origin=[trip valueForKey:@"origin"];target=[trip valueForKey:@"destination"];HCheck(rider&&coach&&origin&&target);sameAgenda=rider.agenda;look=rider.appearance;prev=rider.position;busPrev=coach.position;wasFoot=rider.activity==HActivityOnFoot;steps=0;odo=maxFloorStep=maxRideStep=0;
      printf("TICKET %.3f %s %s route%s from%ld to%ld expect-goal%ld planned%d dwellLeft%.2f\n",w.elapsed,rider.identifier.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,(long)origin.integerValue,(long)target.integerValue,(long)(sameAgenda.commuteAddress?sameAgenda.commuteAddress.integerValue:-1),sameAgenda.plannedTransit,coach.bus.dwell);}
    if(rider){HCheck(rider.agenda==sameAgenda&&[rider.appearance isEqual:look]);BOOL foot=rider.activity==HActivityOnFoot;float move=simd_distance(prev,rider.position);if(foot||wasFoot){maxFloorStep=fmaxf(maxFloorStep,move);HCheck(move<.091f);}else{maxRideStep=fmaxf(maxRideStep,move);HCheck(move<1.10f);}if(!foot)HCheck([rider.vehicleIdentifier isEqual:coach.identifier]);odo+=simd_distance(busPrev,coach.position);busPrev=coach.position;prev=rider.position;wasFoot=foot;++steps;
@@ -85,7 +106,16 @@ if(w.transitPilotResident && !rider){id trip=[w valueForKey:@"transitPassenger"]
      if(!w.transitPilotResident){if(w.transitAlightedCount>land){HCheck(rider.activity==HActivityOnFoot&&!rider.vehicleIdentifier&&rider.agenda==sameAgenda&&sameAgenda.current==target.integerValue);printf("VERIFIED %.3f %s %s true origin%ld arrival%ld odo%.2fm steps%lu maxFoot%.4f maxRide%.4f resumedGoal%ld kind%ld workplace%ld home%ld intended%ld\n",w.elapsed,rider.identifier.UTF8String,coach.identifier.UTF8String,(long)origin.integerValue,(long)sameAgenda.current,odo,(unsigned long)steps,maxFloorStep,maxRideStep,(long)sameAgenda.goal,(long)sameAgenda.destination,(long)sameAgenda.work,(long)sameAgenda.home,sameAgenda.commuteAddress?(long)sameAgenda.commuteAddress.integerValue:-1L);landed=rider;atLand=landed.position;landedTime=w.elapsed;reported=NO;if(shots)CaptureRealTransit(w,rider,coach,@"resumed",shots,&view,&renderer);}rider=nil;sameAgenda=nil;coach=nil;wasPhase=0;}}
    if(landed&&!reported&&simd_distance(landed.position,atLand)>.76f){reported=YES;printf("WALKED %.3f %s %.2fm from actual curb after %.2fs visits%lu nowGoal%ld active%d\n",w.elapsed,landed.identifier.UTF8String,simd_distance(landed.position,atLand),w.elapsed-landedTime,(unsigned long)landed.agenda.completedTrips,(long)landed.agenda.goal,[w.npcs containsObject:landed]);}
    if(getenv("HARBOR_NO_INTERACTION")&&i%1800==0)ObserveCoachQueue(w,[NSSet setWithObject:@"bus-1-0"]);
-   if(i%15&&w.transitBoardedCount==board&&w.transitAlightedCount==land)continue;
+   if(!attempted&&rider&&rider.activity==HActivityRiding&&rider.agenda.commuteAddress.integerValue==49568){attempted=YES;subject=rider.identifier;originalAgenda=rider.agenda;originalAddress=originalAgenda.commuteAddress;originalTrips=originalAgenda.completedTrips;
+        // An observer runs on the real original city footways; do not move the
+        // commuter, the coach or the camera stream position. The final waypoint is
+        // a public sidewalk 21.6m away from the office, not the actual entrance.
+        const int anchors[]={29527,2416,2456,2489,2521,2554,2594,3614,34160,13106,13150,42922,43007,13927,13975};
+        NSMutableArray *steps=[NSMutableArray array];BOOL valid=YES;
+        for(int n=1;n<15;n++){NSMutableDictionary *cross=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];NSArray *leg=[net path:anchors[n-1] to:anchors[n] gates:cross nodesAt:nodes];if(leg.count<2){printf("No verified public observer path %d->%d\n",anchors[n-1],anchors[n]);valid=NO;break;}for(NSUInteger q=0;q<leg.count;q++){if(steps.count&&q==0)continue;[steps addObject:leg[q]];if(cross[@(q)])signals[@(steps.count-1)]=cross[@(q)];}}
+        if(valid){voyage=steps.copy;cursor=0;}printf("Observer tracking existing chosen commuter through normal move input only: %s to %ld, %lu safe points\n",subject.UTF8String,(long)originalAddress.integerValue,(unsigned long)voyage.count);
+    }
+    if(i%15&&w.transitBoardedCount==board&&w.transitAlightedCount==land)continue;
    for(HPerson *p in w.npcs) {
     HWalkAgenda *a=p.agenda;if(!a||![p.identifier hasPrefix:@"resident-"])continue;NSString *key=p.identifier;
     if(a.home>=0&&a.work>=0){NSString *v=[NSString stringWithFormat:@"%ld/%ld",(long)a.home,(long)a.work];if(addresses[key])HCheck([addresses[key]isEqual:v]);else addresses[key]=v;
