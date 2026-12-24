@@ -342,6 +342,14 @@ static int HSeatCompare(const void *a,const void *b) {
     }
 }
 
+- (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+    // Publish visual changes at the end of this frame, before the next physics step.
+    [SCNTransaction begin];
+    SCNTransaction.disableActions = YES;
+    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
+    [SCNTransaction commit];
+}
+
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
     [self updateWorld:world dt:dt viewport:viewport cameraPose:NULL];
 }
