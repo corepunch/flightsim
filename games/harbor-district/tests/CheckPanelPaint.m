@@ -121,6 +121,7 @@ static void CheckBudget(HVehicleArt *art, HVehicleMounted *car, SCNNode *root) {
         printf("Closed %ld %s %ld %ld\n", (long)car.finish.livery, far ? "true" : "false",
                (long)(cost.body + cost.wheels), (long)cost.sections);
         HCheck(cost.wheels == (far ? 160 : 720));
+        fprintf(stderr,"EXACT PANEL BUDGET far%d body%ld trim%ld wheels%ld sections%ld bound%d\n",far,(long)cost.body,(long)cost.trim,(long)cost.wheels,(long)cost.sections,far?800:1500);
         HCheck(cost.body - cost.trim <= (far ? 800 : 1500));
         HCheck(cost.trim == (far ? 0 : 32) + (car.finish.livery == 4 ? 30 : 0));
         HCheck(cost.sections <= HSectionLimit);
@@ -281,6 +282,7 @@ static void CheckVehicleAmbient(SCNMaterial *material) {
 }
 
 int main(int argc, const char *argv[]) {
+    setvbuf(stdout,NULL,_IONBF,0);
     @autoreleasepool {
         HVehicleArtLibrary *fleet = [HVehicleArtLibrary new];
         HCarModel *profile = HCarModel.sedan;
