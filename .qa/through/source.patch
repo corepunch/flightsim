@@ -1,0 +1,317 @@
+--- a/plugins/city/native/CityNative.h
++++ b/plugins/city/native/CityNative.h
+@@ -27,6 +27,14 @@
+ BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float * _Nullable ay, NSUInteger aCount,
+                                   const simd_float2 *b, const float * _Nullable by, NSUInteger bCount,
+                                   float distance, float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
++
++// Supplemental right-of-way only when the predicted opposing crossing is on the
++// surveyed lane. Existing on-ramps retain their unconditional yield semantics.
++typedef struct {
++    NSUInteger start, end;
++    simd_float2 point, direction;
++    float along, across;
++} LCYieldScope;
+ 
+ // MARK: - Road guidance
+ 
+@@ -114,6 +122,7 @@
+ // Expanded, validated optional posted speed zones (native float m/s per point).
+ - (nullable NSData *)flowSpeedProfile:(NSInteger)flow;
+ - (nullable NSIndexSet *)flowYieldSegments:(NSInteger)flow;
++- (nullable NSData *)flowYieldScopes:(NSInteger)flow; // packed LCYieldScope array
+ - (nullable NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level;
+ // Cheap surveyed heightfield, not contact mesh generation. Only traffic
+ // separation uses this approximation; player contact still uses surface:.
+--- a/plugins/city/src/City.h
++++ b/plugins/city/src/City.h
+@@ -161,6 +161,7 @@
+ - (nullable NSData *)heights:(NSInteger)flow;
+ - (nullable NSData *)speedProfile:(NSInteger)flow;
+ - (nullable NSIndexSet *)yieldSegments:(NSInteger)flow;
++- (nullable NSData *)yieldScopes:(NSInteger)flow; // packed LCYieldScope array
+ - (nullable id<HSignal>)crossing:(NSInteger)walk;
+ - (LCSignalCycle)cycle:(NSInteger)signal;
+ - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
+--- a/plugins/city/src/CityMap.m
++++ b/plugins/city/src/CityMap.m
+@@ -946,6 +946,7 @@
+ - (BOOL)hasGradeTraffic { return _routes.hasGradeTraffic; }
+ - (NSData *)flowHeights:(NSInteger)index { return [_routes heights:index]; }
+ - (NSData *)flowSpeedProfile:(NSInteger)index { return [_routes speedProfile:index]; }
++- (NSData *)flowYieldScopes:(NSInteger)index { return [_routes yieldScopes:index]; }
+ - (NSIndexSet *)flowYieldSegments:(NSInteger)index { return [_routes yieldSegments:index]; }
+ - (NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level {
+     LCTrafficSample sample;
+--- a/plugins/city/src/CityRoutes.m
++++ b/plugins/city/src/CityRoutes.m
+@@ -70,7 +70,7 @@
+ @implementation LCCityRoutes {
+     NSArray<NSDictionary *> *_flowData;
+     NSArray<NSData *> *_stations, *_gates;
+-    NSArray *_heights, *_speedProfiles, *_yieldSegments;
++    NSArray *_heights, *_speedProfiles, *_yieldSegments, *_yieldScopes;
+     NSDictionary<NSNumber *, LCWalkSignal *> *_crossings;
+     NSData *_cycles;
+ }
+@@ -171,6 +171,7 @@
+     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
+     NSMutableArray *heights=[NSMutableArray arrayWithCapacity:_flowData.count];
+     NSMutableArray *speedProfiles=[NSMutableArray arrayWithCapacity:_flowData.count];
++    NSMutableArray *scopesPerFlow=[NSMutableArray arrayWithCapacity:_flowData.count];
+     NSMutableArray *yieldProfiles=[NSMutableArray arrayWithCapacity:_flowData.count];
+     NSUInteger totalSpawns=0,withSpawns=0;
+     for (NSDictionary *flow in _flowData) {
+@@ -214,18 +215,29 @@
+             for (NSInteger k=previous;k<path.count;++k)values[k]=previousSpeed;
+             [speedProfiles addObject:profile];
+         } else [speedProfiles addObject:NSNull.null];
++        NSMutableData *scopes=[NSMutableData data];
+         id yield=flow[@"yieldZones"];
+         if (yield) {
+             if (![yield isKindOfClass:NSArray.class] || ![yield count] || [yield count]>32) { LCCityCorrupt(error);return nil; }
+             NSMutableIndexSet *segments=[NSMutableIndexSet indexSet];NSInteger last=0;
+             for (id z in yield) {
+-                if (![z isKindOfClass:NSArray.class] || [z count]!=2) { LCCityCorrupt(error);return nil; }
++                if (![z isKindOfClass:NSArray.class] || ([z count]!=2 && [z count]!=3)) { LCCityCorrupt(error);return nil; }
+                 NSInteger a=JSONIndex(z[0]),b=JSONIndex(z[1]);
+                 if (a<last || b<=a || b>=path.count) { LCCityCorrupt(error);return nil; }
++                if ([z count]==3) {
++                    id s=z[2]; LCYieldScope rule={.start=a,.end=b};
++                    if(![s isKindOfClass:NSDictionary.class] || [s count]!=4 ||
++                       !RoutePoint(s[@"point"],limit,&rule.point) || !LCJSONPoint(s[@"direction"],&rule.direction) ||
++                       fabsf(simd_length(rule.direction)-1.f)>.002f) { LCCityCorrupt(error);return nil; }
++                    rule.along=JSONFloat(s[@"along"]);rule.across=JSONFloat(s[@"across"]);
++                    if(!(rule.along>0 && rule.along<=25 && rule.across>0 && rule.across<=8)) { LCCityCorrupt(error);return nil; }
++                    [scopes appendBytes:&rule length:sizeof(rule)];
++                }
+                 [segments addIndexesInRange:NSMakeRange(a,b-a)];last=b;
+             }
+             [yieldProfiles addObject:segments];
+         } else [yieldProfiles addObject:NSNull.null];
++        [scopesPerFlow addObject:scopes.length ? scopes.copy : NSNull.null];
+         id spawn=flow[@"spawns"];
+         if (spawn) {
+             if (flows.count>=_throughCount || ![spawn isKindOfClass:NSArray.class] || [spawn count]>300) { LCCityCorrupt(error); return nil; }
+@@ -266,6 +278,7 @@
+     _heights = [heights copy];
+     _speedProfiles=[speedProfiles copy];
+     _yieldSegments=[yieldProfiles copy];
++    _yieldScopes=[scopesPerFlow copy];
+ 
+     NSMutableDictionary *crossings = [NSMutableDictionary dictionary];
+     NSMutableData *cycles = [NSMutableData data];
+@@ -325,6 +338,7 @@
+ - (NSArray<NSNumber *> *)spawns:(NSInteger)flow { return _flowData[flow][@"spawns"]; }
+ - (NSData *)heights:(NSInteger)flow { id result=_heights[flow];return result==NSNull.null ? nil : result; }
+ - (NSData *)speedProfile:(NSInteger)flow { id result=_speedProfiles[flow];return result==NSNull.null ? nil : result; }
++- (NSData *)yieldScopes:(NSInteger)flow { id result=_yieldScopes[flow];return result==NSNull.null ? nil : result; }
+ - (NSIndexSet *)yieldSegments:(NSInteger)flow { id result=_yieldSegments[flow];return result==NSNull.null ? nil : result; }
+ - (id<HSignal>)crossing:(NSInteger)walk { return _crossings[@(walk)]; }
+ - (LCSignalCycle)cycle:(NSInteger)signal { return ((const LCSignalCycle *)_cycles.bytes)[signal]; }
+--- a/games/harbor-district/cgame/HWorld.m
++++ b/games/harbor-district/cgame/HWorld.m
+@@ -337,6 +337,7 @@
+     path.flow=@(flow);
+     if (_gradeTraffic) path.heights=[_city flowHeights:flow];
+     if ([_city respondsToSelector:@selector(flowSpeedProfile:)]) path.speedProfile=[_city flowSpeedProfile:flow];
++    if ([_city respondsToSelector:@selector(flowYieldScopes:)]) path.yieldScopes=[_city flowYieldScopes:flow];
+     if ([_city respondsToSelector:@selector(flowYieldSegments:)]) path.yieldSegments=[_city flowYieldSegments:flow];
+     return path;
+ }
+--- a/games/harbor-district/cgame/HTypes.m
++++ b/games/harbor-district/cgame/HTypes.m
+@@ -53,7 +53,7 @@
+ - (id)copyWithZone:(NSZone *)zone {
+     HPatrol *path = [HPatrol new];
+     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
+-    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
++    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;path.yieldScopes=_yieldScopes;
+     path.crossing = _crossing; path.waiting = _waiting;
+     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
+     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
+@@ -94,6 +94,18 @@
+     return fminf(maximum,total);
+ }
+ - (BOOL)yielding { return _next>0 && [_yieldSegments containsIndex:_next-1]; }
++- (BOOL)yieldsAt:(simd_float2)point toHeading:(simd_float2)heading {
++    if(!self.yielding)return NO;
++    NSUInteger segment=(NSUInteger)_next-1, n=_yieldScopes.length/sizeof(LCYieldScope);
++    const LCYieldScope *rules=_yieldScopes.bytes;
++    for(NSUInteger i=0;i<n;++i){
++        LCYieldScope gate=rules[i];if(segment<gate.start||segment>=gate.end)continue;
++        simd_float2 d=point-gate.point,cross=(simd_float2){-gate.direction.y,gate.direction.x};
++        return simd_dot(heading,gate.direction)>.7071f && fabsf(simd_dot(d,gate.direction))<=gate.along &&
++               fabsf(simd_dot(d,cross))<=gate.across;
++    }
++    return YES; // Unscoped two-index yield remains compatible with every previous map.
++}
+ - (float)postedSpeed {
+     if (!_speedProfile || _speedProfile.length!=_route.count*sizeof(float) || _next<=0 || _next>=_route.count) return _speed;
+     const float *v=_speedProfile.bytes;
+--- a/games/harbor-district/cgame/HTraffic.m
++++ b/games/harbor-district/cgame/HTraffic.m
+@@ -127,6 +127,11 @@
+     float levels[1 + HTrafficLookAhead / HTrafficSampleStep];
+ } HTrafficLane;
+ 
++static simd_float2 ConflictHeading(const HTrafficLane *lane,NSUInteger sample,HCar *car){
++    NSUInteger a=sample?sample-1:0,b=MIN(sample+1,lane->count-1);
++    simd_float2 d=lane->points[b]-lane->points[a];
++    return simd_length_squared(d)>.0001f ? simd_normalize(d) : HForward(car.yaw);
++}
+ static void FillLaneLevels(HTrafficLane *lane,HCar *car,id<HCity> city) {
+     if (lane->levelsReady) return;
+     for (NSUInteger i=0;i<lane->count;++i)
+@@ -226,7 +231,11 @@
+                                                   separation,0.4f,order==NSOrderedAscending,&conflict)) continue;
+             }
+             NSUInteger first = conflict.first, second = conflict.second;
+-            BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
++            BOOL aYields=firstCar.patrol.yielding,bYields=secondCar.patrol.yielding;
++            if(aYields && firstCar.patrol.yieldScopes)
++                aYields=[firstCar.patrol yieldsAt:b->points[second] toHeading:ConflictHeading(b,second,secondCar)];
++            if(bYields && secondCar.patrol.yieldScopes)
++                bYields=[secondCar.patrol yieldsAt:a->points[first] toHeading:ConflictHeading(a,first,firstCar)];
+             // A signed entry ramp must defer to the established main lane.
+             // Its yielding zone ends where the car actually joins that lane.
+             NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
+--- a/games/harbor-district/cgame/Harbor.h
++++ b/games/harbor-district/cgame/Harbor.h
+@@ -70,6 +70,8 @@
+ @property(nonatomic,readonly) float postedSpeed;
+ @property(nonatomic,copy,nullable) NSIndexSet *yieldSegments;
+ @property(nonatomic,readonly) BOOL yielding;
++@property(nonatomic,copy,nullable) NSData *yieldScopes; // LCYieldScope; applies only at surveyed yields
++- (BOOL)yieldsAt:(simd_float2)point toHeading:(simd_float2)heading;
+ - (float)remainingTripTimeFrom:(simd_float2)point; // NAN for legacy uniform speed
+ - (float)routeHeightNear:(simd_float2)point; // NAN for ordinary ground routes
+ @property(nonatomic) float speed;
+--- a/games/harbor-district/tests/TrafficTests.m
++++ b/games/harbor-district/tests/TrafficTests.m
+@@ -235,6 +235,18 @@
+             HCheck([[routes yieldSegments:0] containsIndex:0] && ![[routes yieldSegments:0] containsIndex:1]);
+         }
+     }
++    NSDictionary *scope=@{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@3};
++    NSArray *cases=@[scope,@{@"point":@[@8,@0],@"direction":@[@4,@0],@"along":@6,@"across":@3},
++                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@0,@"across":@3},
++                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@YES}];
++    for(NSDictionary *candidate in cases){
++        NSDictionary *flow=@{@"points":points,@"speed":@10,@"spacing":@30,@"yieldZones":@[@[@0,@1,candidate]]};
++        NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[flow],@"walks":@[points],@"signals":@[]} options:0 error:NULL];
++        HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
++        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:NULL];
++        HCheck((routes!=nil)==(candidate==scope));
++        if(routes)HCheck([routes yieldScopes:0].length==sizeof(LCYieldScope) && [[routes yieldSegments:0] containsIndex:0]);
++    }
+     HCheck([fm removeItemAtURL:directory error:NULL]);
+ }
+ 
+@@ -271,6 +283,23 @@
+     ramp.patrol.yieldSegments=[NSIndexSet indexSetWithIndex:0];HCheck(ramp.patrol.yielding);
+     priority=[HCar approachLimits:@[main,ramp] signals:@{}];
+     HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil && [priority[@"ramp"] floatValue]==0);
++    // A turn yields to the surveyed direction inside the actual crossing, not
++    // the same-direction physical queue at its back, nor a different junction.
++    LCYieldScope scope={.start=0,.end=1,.point={0,0},.direction={1,0},.along=7,.across=3};
++    ramp.patrol.yieldScopes=[NSData dataWithBytes:&scope length:sizeof(scope)];
++    HCheck([ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
++    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){-1,0}]);
++    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){0,1}]);
++    HCheck(![ramp.patrol yieldsAt:(simd_float2){8,0} toHeading:(simd_float2){1,0}]);
++    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,4} toHeading:(simd_float2){1,0}]);
++    HCheck([ramp.patrol.copy yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
++    priority=[HCar approachLimits:@[main,ramp] signals:@{}];
++    HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil);
++    HCar *behind=TrafficCar(@"following",(simd_float2){0,-12},M_PI,0,[HCarModel sedan]);
++    behind.patrol=TrafficPatrol(@[HBox(behind.position),HBox((simd_float2){0,0}),HBox((simd_float2){0,30})],10);
++    behind.patrol.flow=@2; // deliberately a different trip that uses the same physical lane
++    priority=[HCar approachLimits:@[ramp,behind] signals:@{}];
++    HCheck(priority[@"ramp"]==nil && priority[@"following"]!=nil);
+     ramp.patrol.next=2;HCheck(!ramp.patrol.yielding);
+ 
+     // Two named roads at identical x/z have different legal limits.
+--- a/plugins/city/tools/city/traffic/left_yields.py
++++ b/plugins/city/tools/city/traffic/left_yields.py
+@@ -1,7 +1,8 @@
+ """Cook existing yield-zone semantics up to the commitment point of a real left turn.
+ 
+ A crossing is selected by surveyed directed coordinates, not actor/flow IDs.
+-No priority, collision, signal, or route-following code changes at runtime.
++Only the specified physical opposing crossing is given approach priority.
++Existing signals, car contacts, unrestricted on-ramp yields and steering are unchanged.
+ """
+ import numpy as np
+ import shapely as geo
+@@ -37,7 +38,19 @@
+                 stop=i;break
+         if stop is None or stop<=start or not 15<=geo.LineString(p[start:stop+1]).length<=45:
+             raise ValueError('Cannot find safe left-turn yield approach')
+-        zones=sorted([*flows[idx].get('yieldZones',[]),[start,stop]])
++        # A directional yield is **not** to one's own following queue, whose
++        # projected path also overlaps. Only a participant actually traversing
++        # the finite opposing crossing takes precedence; route IDs are irrelevant.
++        step=2.0  # native HTrafficSampleStep, sampled metres between projected poses
++        # Use the actual opposing segment at the centre, not the chord between
++        # distant survey anchors (the opposing lane is slightly curved here).
++        segment=min(range(q0,q1), key=lambda k: geo.LineString(q[k:k+2]).distance(cross))
++        oq=_tangent(q[segment],q[segment+1])
++        scope={'point':[round(float(t),4) for t in (cross.x,cross.y)],
++               'direction':[round(float(t),6) for t in oq],
++               'along':round(max(b[1][1] for b in bodies)+2*step,4),
++               'across':round(opposing_half+step,4)}
++        zones=sorted([*flows[idx].get('yieldZones',[]),[start,stop,scope]])
+         if any(a[1]>b[0] for a,b in zip(zones,zones[1:])):
+             raise ValueError('Overlapping yield zones')
+         flows[idx]['yieldZones']=zones
+--- /dev/null
++++ b/plugins/city/tests/check-through-left-yields.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/env python3
++"""Verify authored unprotected turns in the real cooked map, plus reject unsafe edits."""
++from pathlib import Path
++import copy, json, sys
++import numpy as np
++import shapely as geo
++root=Path(__file__).resolve().parents[3]
++sys.path.insert(0,str(root/'plugins/city/tools'))
++from city.traffic.left_yields import fit_left_yields
++from city.traffic.turn_fits import _match, _fleet, _tangent, _rectangle
++
++def run(mapdir):
++    base=root/'games/harbor-district'
++    config=json.loads((base/'maps/Smena.json').read_text())['urbanDesign']
++    fleet=json.loads((base/'data/vehicles/lineup/fleet.json').read_text())
++    cooked=json.loads((mapdir/'routes.json').read_text())
++    for recipe in config['unprotectedLeftTurns']:
++        rows=copy.deepcopy(cooked['flows'])
++        f,p,(a,b)=_match(rows,np.array([recipe['approach'],recipe['departure']]))
++        opp,q,(u,v)=_match(rows,np.array(recipe['crossedLane']))
++        zones=rows[f].pop('yieldZones');assert len(zones)==1
++        pristine=copy.deepcopy(rows)
++        fit_left_yields(rows,[recipe],fleet,cooked['signals'])
++        assert rows==cooked['flows'] and rows[f]['yieldZones']==zones
++        lo,hi,scope=zones[0];assert a==lo<hi<b
++        assert np.isclose(np.linalg.norm(scope['direction']),1,atol=.00001)
++        assert np.linalg.norm(np.asarray(scope['point'])-np.asarray(p[a]))>10
++        # Independently inspect each node: every yield segment starts on the
++        # safe side; the first occupied body footprint is NOT a waiting segment.
++        lane=geo.LineString(q[u:v+1]);bodies=_fleet(fleet);maxw=max(body[1][0] for body in bodies)
++        for k in range(lo,hi+1):
++            d=_tangent(p[k-1],p[k+1]);g=min(_rectangle(p[k]+rear*d,d,half).distance(lane) for _,half,rear,_ in bodies)
++            assert (k<hi)==(g>=maxw)
++        def rejects(r=recipe, controls=cooked['signals']):
++            new=copy.deepcopy(pristine)
++            try: fit_left_yields(new,[r],fleet,controls)
++            except ValueError: pass
++            else: raise AssertionError('unsafe left-turn yield accepted')
++            assert new==pristine
++        rev=dict(recipe,crossedLane=recipe['crossedLane'][::-1])
++        rejects(rev)   # same road but wrong travel direction
++        rejects(dict(recipe,crossedLane=recipe['crossedLane'][:1]*2))  # repeated reference
++        stop=geo.LineString(p).project(geo.Point(p[lo]))
++        rejects(controls=[*cooked['signals'],{'stops':[{'flow':f,'at':stop+2}]}])
++        rejects(dict(recipe,approach=[float(p[lo][0]+1),float(p[lo][1])])) # no unique surveyed lane
++        print(f'PASS: observed ground left {f} yields to opposing {opp} on [{lo},{hi}), no route or signal changes')
++if __name__=='__main__': run(Path(sys.argv[1]) if len(sys.argv)>1 else root/'games/harbor-district/data/maps/smena')

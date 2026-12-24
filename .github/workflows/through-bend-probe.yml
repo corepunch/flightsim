@@ -20,17 +20,21 @@ jobs:
           echo "$RUNNER_TEMP/boot/bin" >> "$GITHUB_PATH"
       - name: Cook stock production city, build and run native playthrough
         run: |
+          git apply --check .qa/through/source.patch
+          git apply .qa/through/source.patch
           make terrain-assets GAME=harbor-district
           jobs=$(getconf _NPROCESSORS_ONLN)
           make -j "$jobs" all GAME=harbor-district
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks review=ThroughBendProbe build/HarborChecks/Reviews/ThroughBendProbe/review
           build/HarborChecks/checks --check-metal
           build/HarborChecks/checks playthrough
+          build/HarborChecks/checks district
       - name: Observe all flagged sites for 1200 seconds of actual gameplay
         run: |
           game=games/harbor-district
           map="$game/data/maps/smena"
           uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-bend-sites.py "$map" "$game/data/vehicles/lineup/fleet.json" "$RUNNER_TEMP/sites.json"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-left-yields.py "$map"
           build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$game/tests/OriginalThroughBends.json" "$RUNNER_TEMP/turns.csv"
           gzip -9 "$RUNNER_TEMP/turns.csv"
           wc -c "$RUNNER_TEMP/turns.csv.gz"
