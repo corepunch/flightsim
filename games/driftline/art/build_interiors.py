@@ -523,6 +523,8 @@ def build_drift():
     ]
     exchange_loop(w)
     program.customs(w)
+    from station_freight import dress_receiving
+    dress_receiving(w)
     lighting.doorway(w,0,60.0,0.,3.2,3.6)
     bulkhead(w,0,58.4,2.8,3.5)
     return w

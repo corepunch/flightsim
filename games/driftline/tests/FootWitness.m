@@ -14,6 +14,16 @@ int main(void){@autoreleasepool {
     CHECK(w && [w.interior isEqualToString:@"drift"]);
     const simd_float3 lounge[]={{0,0,45},{0,0,54},{9,0,54},{17,1.15,54},{24,1.15,54},{24,1.15,64},{24,1.15,54},{17,1.15,54},{9,0,54},{0,0,54},{0,0,45}};
     Walk(w,lounge,sizeof(lounge)/sizeof(*lounge));
+    // Reach the receiving operator and the north freight link through the
+    // authored aisle, then return to the occupied hangar by the same doors.
+    const simd_float3 receiving[]={{0,0,54},{-12.5,0,54},{-15,0,54.8},
+        {-15,0,53.42},{-15,0,54.8},{-23,0,54.8},{-24.8,0,57.2},
+        {-24.8,0,61},{-24.8,0,66.8}};
+    Walk(w,receiving,sizeof(receiving)/sizeof(*receiving));
+    CHECK([[w zoneName] isEqualToString:@"driftline.zone.cargo"]);
+    const simd_float3 returnFreight[]={{-24.8,0,61},{-24.8,0,57.2},{-23,0,54.8},
+        {-12.5,0,54.8},{-12.5,0,54},{0,0,54},{0,0,45}};
+    Walk(w,returnFreight,sizeof(returnFreight)/sizeof(*returnFreight));
     // Board via a real interaction from the hangar after the walk. This one
     // setup places us beside the parked vessel, not on/through a stair.
     DCraft *ship=[w craftNamed:w.trade.ledger.ship];CHECK(ship);
