@@ -371,3 +371,22 @@ photographic elevation (no new entrance/tenant/door, window-only at street
 level), with its existing floor grid, photo UVs and measured reveal. The
 lot outlines, wall boundaries, roof, street frontage, garage and collision
 records remain the source geometry.
+
+### CC0 upper elevations
+
+Scouser's [CC0 urban textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts)
+supply nine distinct upper-storey photographs. Each opening was traced against its
+own photograph. Their recess depths are authored, not surveyed from real buildings.
+The redistributable runtime files are small JPEG crops; the source archive does not
+belong in this repository. `plugins/buildings/art/elevation-sources.json` records
+the archive, per-donor hashes, original pixel bounds, encoded images and opening measurements.
+To rebuild, extract the archive locally, then run
+`python3 plugins/city/tools/textures/photo_elevations.py <directory-with-donor-PNGs> <output>`.
+PIL/libjpeg version changes can change JPEG bytes; inspect the crop before updating a hash.
+
+Choose appearance once per building: near neighbours with similar style within a
+streamed cell prefer different phases, and storey count plus photographic aspect
+determine the fit. Alternate crops of one original have only one family vote.
+Returns, partially exposed faces and lower LODs reuse that building's family;
+photo UVs and measured apertures still determine its relief. Ground-floor
+leases and independent building seeds are unaffected.

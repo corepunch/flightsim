@@ -724,6 +724,8 @@ typedef struct {
 @property(nonatomic, readonly, nullable) LCBuildingFacade *facade;
 @property(nonatomic, readonly) float bottom, top, street, streetHeight, storey, parapetHeight;
 @property(nonatomic, readonly) NSInteger seed, floors, wear, stripe;
+/// Appearance only; the stable building seed still owns geometry, doors and simulation.
+@property(nonatomic, readonly) uint32_t facadeVariation;
 @property(nonatomic, readonly) LCBuildingStyle style;
 @property(nonatomic, readonly) LCBuildingUse use;
 @property(nonatomic, readonly) BOOL open, usesHistoricBrick;

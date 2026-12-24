@@ -491,6 +491,19 @@ static void HCheckPhotoElevations(void) {
     for (NSArray<LCPhotoSource *> *family in series.allValues) {
         for (LCPhotoSource *source in LCPhotoRhythm(family)) [expected addObject:@(source.slot)];
     }
+    // Reach each actual family with its own floor/width eligibility. Do not
+    // mistake an arbitrary four seed examples for material coverage.
+    for(NSInteger seed=0;seed<256 && ![slots isEqualToSet:expected];seed++) {
+        for(NSNumber *kind in @[@(LCBuildingStyleHistoric),@(LCBuildingStyleOffice)]) {
+            for(NSNumber *h in @[@4,@6,@13]) {
+                LCRegionalBuilding *plan=HWallPlan(kind.intValue,LCBuildingUseEnclosed,h.intValue,(uint8_t)seed,0,h.intValue>8?12:55,0);
+                LCBuildingRun *run=plan.walls.firstObject.runs.firstObject;
+                NSArray *almost=LCPhotoElevationChoices(plan,run,NSMakeRange(1,h.intValue-1));
+                HCheck([almost isEqual:LCPhotoElevationChoices(plan,run,NSMakeRange(1,1))]);
+                for(LCPhotoSource *source in almost)[slots addObject:@(source.slot)];
+            }
+        }
+    }
     HCheck([slots isEqualToSet:expected]);
     for (NSNumber *use in @[@(LCBuildingUseEnclosed),@(LCBuildingUseHotel)]) {
         LCRegionalBuilding *plan = HConfiguredWallPlan(LCBuildingStyleModern, use.intValue, 5, 1, 0, 12, 0,

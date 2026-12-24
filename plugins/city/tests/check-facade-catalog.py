@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check urban photographs, runtime facade finishes and shared atlases."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -197,7 +198,25 @@ for record in measured:
 full = [row for row in authoring['facades'] if 'family' not in row]
 fronts = [entry for entry in catalog['facades'] if 'family' not in entry]
 assert len({entry['name'] for entry in catalog['facades']})==len(catalog['facades'])
-assert [row['file'] for row in full]==[entry['name']+'.jpg' for entry in fronts]
+# These nine CC0 originals are reconstructed from surveyed window openings;
+# don't conflate different horizontal crops of a single original with donors.
+survey=run_path(str(tools/'photo_elevations.py'))
+recipe=json.loads(survey['MANIFEST'].read_text())
+new_fronts=list(survey['elevation_records']())
+assert fronts==fronts[:len(full)]+new_fronts
+assert [row['file'] for row in full]==[entry['name']+'.jpg' for entry in fronts[:len(full)]]
+assert len(set(e['sourceSHA256'] for e in recipe['images']))==len(recipe['images'])
+assert recipe['license']=='CC0-1.0' and len(recipe['archiveSHA256'])==64
+for art,front in zip(recipe['images'],new_fronts):
+    path=architecture/art['file']
+    assert hashlib.sha256(path.read_bytes()).hexdigest()==art['sha256']
+    with Image.open(path) as image:
+        assert list(image.size)==front['size'] and max(image.size)<=512
+        assert min(ImageStat.Stat(image.convert('RGB')).stddev)>10
+    assert len(front['features'])>=8
+    for mark in front['features']:
+        assert 0<=mark['u0']<mark['u1']<=1 and 0<=mark['v0']<mark['v1']<=1
+        assert mark['kind']=='window' and 0<mark['depth']<=.5
 for row,entry in zip(full,fronts):
     with Image.open(architecture/row['file']) as image:
         row = dict(row,features=packer['mapped_features'](image,row))

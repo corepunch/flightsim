@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import math
+from runpy import run_path
 from pathlib import Path
 from PIL import Image, ImageFont, ImageStat
 
@@ -252,6 +253,7 @@ def pack(output, source=None, catalog_only=False, standalone_only=False):
         raise ValueError('Choose either catalog-only or standalone-only')
     target = None if catalog_only or standalone_only else output
     facades = list(upper_floors(target))
+    facades.extend(run_path(str(tools/"photo_elevations.py"))["elevation_records"]())
     panels = list(wall_panels(output,None if catalog_only or standalone_only else source))
     bays = []
     for name,(cols,rows) in street_grids.items():
