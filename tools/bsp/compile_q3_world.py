@@ -55,6 +55,20 @@ def side(points, shader, detail=False, face=None):
 
 def write_map(world, path):
     lines = ['{', '"classname" "worldspawn"']
+    ambient = world.get('ambient')
+    if ambient is not None:
+        if not math.isfinite(ambient) or ambient < 0:
+            raise ValueError('World ambient must be a non-negative finite number')
+        # q3map2 treats small ambient values as 0-1 fractions and larger ones as 0-255.
+        scale = 255.0 if ambient <= 1 else 1.0
+        lines.append(f'"_ambient" "{ambient * scale:g}"')
+        lines.append(f'"ambient" "{ambient * scale:g}"')
+    minlight = world.get('minlight', ambient)
+    if minlight is not None:
+        if not math.isfinite(minlight) or minlight < 0:
+            raise ValueError('World minlight must be a non-negative finite number')
+        scale = 255.0 if minlight <= 1 else 1.0
+        lines.append(f'"_minlight" "{minlight * scale:g}"')
     lo, hi = bounds(v[:3] for solid in world['solids'] for face in solid['faces'] for v in face)
     if extra := world.get('extraBounds'):
         # Imported detail meshes and light target entities must also be inside
@@ -115,9 +129,21 @@ def write_map(world, path):
             lines.append('( ' + ' '.join('( %.5f %.5f %.5f %.8g %.8g )' % (p[0]*UNITS, p[1]*UNITS, p[2]*UNITS, p[3], p[4]) for p in column) + ' )')
         lines.extend([')', '}', '}'])
     lines.extend(['}', '{', '"classname" "info_player_start"', '"origin" "%g %g %g"' % tuple(v*UNITS for v in world['start']), '}'])
-    for x, y, z, radius, r, g, b in world['lights']:
+    for item in world['lights']:
+        if isinstance(item, dict):
+            x, y, z = item['origin']
+            radius = item.get('radius', 18)
+            r, g, b = item.get('color', (1, 1, 1))
+            intensity = item.get('intensity', radius * UNITS)
+        else:
+            if len(item) not in (7, 8):
+                raise ValueError('Point lights need [x, y, z, radius, r, g, b] and optional intensity')
+            x, y, z, radius, r, g, b = item[:7]
+            intensity = item[7] if len(item) == 8 else radius * UNITS
+        if not all(math.isfinite(v) for v in (x, y, z, radius, r, g, b, intensity)) or intensity <= 0:
+            raise ValueError('Point lights require a finite origin, colour and positive intensity')
         lines.extend(['{', '"classname" "light"', f'"origin" "{x*UNITS:g} {y*UNITS:g} {z*UNITS:g}"',
-                      f'"light" "{radius*UNITS:g}"', f'"_color" "{r:g} {g:g} {b:g}"', '}'])
+                      f'"light" "{intensity:g}"', f'"_color" "{r:g} {g:g} {b:g}"', '}'])
     for index, spot in enumerate(world.get('spotlights', [])):
         origin, target = spot['origin'], spot['target']
         cone = spot['cone']
@@ -207,13 +233,21 @@ def stage_game(world, textures, game):
         (scripts/(name + '.shader')).write_text('\n'.join(entries))
 
 
-def compile_world(world, q3map2, textures, folder, lightmap_density=1.0):
+def compile_world(world, q3map2, textures, folder, lightmap_density=1.0, bounce=8):
     game = folder/'baseq3'
     path = game/'maps'/'world.map'
     write_map(world, path)
     stage_game(world, textures, game)
     common = [str(q3map2.resolve()), '-game', 'quake3', '-fs_basepath', str(folder.resolve())]
-    for mode, options in [('bsp', ['-meta'] if world.get('modelEntity') else []), ('vis', []), ('light', ['-samplesize', str(8 / lightmap_density), '-bounce', '8'])]:
+    if not isinstance(bounce, int) or bounce < 0:
+        raise ValueError('Radiosity bounce count must be a non-negative integer')
+    light = ['-samplesize', str(8 / lightmap_density), '-bounce', str(bounce)]
+    brightness = world.get('brightness')
+    if brightness is not None:
+        if not math.isfinite(brightness) or brightness <= 0:
+            raise ValueError('World brightness must be a positive finite number')
+        light.extend(['-brightness', f'{brightness:g}'])
+    for mode, options in [('bsp', ['-meta'] if world.get('modelEntity') else []), ('vis', []), ('light', light)]:
         start = time.monotonic()
         subprocess.run([*common, '-' + mode, *options, str(path)], check=True)
         print(f'q3map2 {mode} {time.monotonic()-start:.2f}s', flush=True)

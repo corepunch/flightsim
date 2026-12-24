@@ -6,14 +6,16 @@ typedef struct { int v, t, n; } Corner;
 // Reads up to n floats starting at p. strtof stops at the first character
 // that isn't part of a number, so it never scans past the line (sscanf would
 // strlen the whole rest of the file on every call: quadratic on big OBJs).
-static void ReadFloats(const char *p, const char *eol, float *out, int n) {
-    for (int i = 0; i < n && p < eol; i++) {
+static int ReadFloats(const char *p, const char *eol, float *out, int n) {
+    int i = 0;
+    for (; i < n && p < eol; i++) {
         char *next;
         float v = strtof(p, &next);
         if (next == p || next > eol) break;
         out[i] = v;
         p = next;
     }
+    return i;
 }
 
 @implementation ObjLoader
@@ -22,13 +24,14 @@ static void ReadFloats(const char *p, const char *eol, float *out, int n) {
 // own vertex (no dedupe: fast and simple), which also lets each triangle
 // carry its own tangent for normal mapping.
 static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSMutableData *> *tris,
-                          const simd_float3 *pos, const simd_float2 *uv, const simd_float3 *nrm) {
+                          const simd_float3 *pos, const simd_float2 *uv, const simd_float3 *nrm, const simd_float3 *colors) {
     NSUInteger total = 0;
     for (NSMutableData *d in tris) total += d.length / sizeof(Corner);
     if (!total) return nil;
     NSMutableData *vp = [NSMutableData dataWithLength:total * 12], *vt = [NSMutableData dataWithLength:total * 8];
     NSMutableData *vn = [NSMutableData dataWithLength:total * 12], *vg = [NSMutableData dataWithLength:total * 16];
-    float *P = vp.mutableBytes, *T = vt.mutableBytes, *N = vn.mutableBytes, *G = vg.mutableBytes;
+    NSMutableData *vc = colors ? [NSMutableData dataWithLength:total * 16] : nil;
+    float *P = vp.mutableBytes, *T = vt.mutableBytes, *N = vn.mutableBytes, *G = vg.mutableBytes, *C = vc.mutableBytes;
     NSMutableArray<SCNGeometryElement *> *elements = [NSMutableArray array];
     NSMutableArray<SCNMaterial *> *materials = [NSMutableArray array];
     uint32_t count = 0;
@@ -50,6 +53,10 @@ static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSM
                 P[v * 3] = p[k].x; P[v * 3 + 1] = p[k].y; P[v * 3 + 2] = p[k].z;
                 T[v * 2] = t[k].x; T[v * 2 + 1] = 1.0f - t[k].y;
                 N[v * 3] = nn.x; N[v * 3 + 1] = nn.y; N[v * 3 + 2] = nn.z;
+                if (C) {
+                    simd_float3 rgb=colors[c.v];
+                    C[v*4]=rgb.x; C[v*4+1]=rgb.y; C[v*4+2]=rgb.z; C[v*4+3]=1.0f;
+                }
                 ip[i + k] = v;
             }
             // Tangent along +U (texture right), with handedness in w.
@@ -84,7 +91,10 @@ static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSM
                                                       floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12];
     SCNGeometrySource *sg = [SCNGeometrySource geometrySourceWithData:vg semantic:SCNGeometrySourceSemanticTangent vectorCount:count
                                                       floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
-    SCNGeometry *g = [SCNGeometry geometryWithSources:@[sp, st, sn, sg] elements:elements];
+    NSMutableArray *sources=[NSMutableArray arrayWithArray:@[sp, st, sn, sg]];
+    if (vc) [sources addObject:[SCNGeometrySource geometrySourceWithData:vc semantic:SCNGeometrySourceSemanticColor
+                vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16]];
+    SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:elements];
     g.materials = materials;
     SCNNode *node = [SCNNode nodeWithGeometry:g];
     node.name = name;
@@ -95,7 +105,9 @@ static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSM
     NSMutableData *data = url ? [NSMutableData dataWithContentsOfURL:url] : nil;
     if (!data) return @[];
     [data appendBytes:"" length:1];   // NUL guard so number parsing stops at the end
-    NSMutableData *pos = [NSMutableData data], *uv = [NSMutableData data], *nrm = [NSMutableData data];
+    NSMutableData *pos = [NSMutableData data], *uv = [NSMutableData data], *nrm = [NSMutableData data], *colors=[NSMutableData data];
+    __block BOOL hasColors=NO;
+    BOOL linearVertexRGB=NO;
     NSMutableArray<SCNNode *> *nodes = [NSMutableArray array];
     __block NSString *object = @"Object";
     NSMutableArray<NSString *> *mats = [NSMutableArray array];
@@ -103,7 +115,7 @@ static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSM
     __block NSInteger current = -1;
 
     void (^flush)(void) = ^{
-        SCNNode *n = BuildNode(object, mats, tris, pos.bytes, uv.bytes, nrm.bytes);
+        SCNNode *n = BuildNode(object, mats, tris, pos.bytes, uv.bytes, nrm.bytes, hasColors ? colors.bytes : NULL);
         if (n) [nodes addObject:n];
         [mats removeAllObjects];
         [tris removeAllObjects];
@@ -116,8 +128,20 @@ static SCNNode *BuildNode(NSString *name, NSArray<NSString *> *mats, NSArray<NSM
         const char *eol = memchr(p, '\n', end - p) ?: end;
         size_t len = (size_t)(eol - p);
         if (len >= 2) {
-            if (p[0] == 'v' && p[1] == ' ') {
-                float f[3] = { 0 }; ReadFloats(p + 2, eol, f, 3);
+            // Generic opt-in OBJ extension. Legacy XYZ, XYZW, or other
+            // six-number vertex dialects retain their exact prior meaning.
+            if (len>=26 && !strncmp(p,"# vertex-colors linear-rgb",26)) {
+                linearVertexRGB=YES;
+            } else if (p[0] == 'v' && p[1] == ' ') {
+                // Six-component OBJ vertex convention: XYZ followed by
+                // linear RGB. Ordinary XYZ and homogeneous XYZW remain
+                // exactly as before; no color semantic for legacy assets.
+                float f[6] = {0,0,0,1,1,1};
+                int components=ReadFloats(p + 2,eol,f,6);
+                BOOL rgb=linearVertexRGB&&components==6;
+                simd_float3 shade=rgb?simd_make_float3(f[3],f[4],f[5]):simd_make_float3(1,1,1);
+                hasColors|=rgb;
+                [colors appendBytes:&shade length:sizeof shade];
                 simd_float3 v = simd_make_float3(f[0], f[1], f[2]);
                 [pos appendBytes:&v length:sizeof v];
             } else if (p[0] == 'v' && p[1] == 't') {

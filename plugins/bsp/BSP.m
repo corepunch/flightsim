@@ -1,8 +1,9 @@
 #import "BSP.h"
+#import "render/BSPGridLight.h"
 #import "Shared.h"
 #import <math.h>
 
-@interface BSPAsset : NSObject <WorldAssetV1, WorldCollisionV1>
+@interface BSPAsset : NSObject <WorldAssetV1, WorldCollisionV1, WorldIlluminationV1>
 - (instancetype)initWithFile:(NSData *)file scale:(float)scale;
 @end
 
@@ -10,6 +11,7 @@
     NSData *_file;
     float _scale;
     BSPQuake3Collision *_brushes;
+    BSPGridLight *_lightGrid;
 }
 
 - (instancetype)initWithFile:(NSData *)file scale:(float)scale {
@@ -18,10 +20,15 @@
     if (!_brushes) return nil;
     _file = file;
     _scale = scale;
+    _lightGrid=[[BSPGridLight alloc] initWithFile:file scale:scale];
     return self;
 }
 
 - (id<WorldCollisionV1>)collision { return self; }
+
+- (BOOL)sampleLightAt:(simd_float3)point result:(WorldLightSample *)result {
+    return [_lightGrid sampleLightAt:point result:result];
+}
 
 - (id<WorldRenderer>)rendererWithMaterials:(WorldMaterialResolver)materials error:(NSError **)error {
     return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials error:error];

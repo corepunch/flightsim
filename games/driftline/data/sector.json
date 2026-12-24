@@ -1,0 +1,114 @@
+{
+  "hangar": {
+    "min": [-36, 0, -48],
+    "max": [36, 16, 48],
+    "aperture": {"z": -48, "halfWidth": 14, "height": 12},
+    "player": [0, 0, 38],
+    "market": [0, 0, 42]
+  },
+  "landmarks": [
+    {"id": "relay", "asset": "CommRelay", "style": "concord", "name": "{#driftline.landmark.relay}", "pos": [420, 80, -980]},
+    {"id": "beacon", "asset": "NavBuoy", "style": "concord", "name": "{#driftline.landmark.beacon}", "pos": [180, 20, -420]},
+    {"id": "gate", "asset": "JumpGate", "style": "concord", "name": "{#driftline.landmark.gate}", "pos": [0, 0, -3600]},
+    {"id": "belt", "asset": "AsteroidB", "style": "rock", "name": "{#driftline.landmark.belt}", "pos": [-1650, -10, -1850]},
+    {"id": "wreck", "asset": "Freighter", "style": "civil", "name": "{#driftline.landmark.wreck}", "pos": [-1580, 8, -1920]}
+  ],
+  "asteroids": {"center": [-1650, -10, -1850], "radius": 280, "count": 22, "seed": 19},
+  "salvage": {
+    "wreck": "wreck",
+    "canisters": [
+      {"commodity": "alloys", "tonnes": 2, "offset": [18, 6, -12]},
+      {"commodity": "computers", "tonnes": 1, "offset": [-14, -4, 16]},
+      {"commodity": "narcotics", "tonnes": 1, "offset": [8, 10, 22]}
+    ]
+  },
+  "corridors": [
+    {"station": "drift", "entry": [0, 10, -240], "gate": [0, 6, -58], "radius": 28},
+    {"station": "sluice", "entry": [1650.0, 40.0, -1884.5], "gate": [1650.0, 40.0, -1992.5], "radius": 12, "frame": {"asset": "FuelDepot", "offset": [0.0, -6.0, 63.5], "yaw": 180, "sockets": [[-3.0, -2.0, 70.0], [-3.0, 2.0, 70.0], [3.0, -2.0, 70.0], [3.0, 2.0, 70.0]], "hub": [0.0, 0.0, 70.0]}},
+    {"station": "cinder", "entry": [-1900.0, -80.0, -684.5], "gate": [-1900.0, -80.0, -792.5], "radius": 12, "frame": {"asset": "FuelDepot", "offset": [0.0, -6.0, 63.5], "yaw": 180, "sockets": [[-3.0, -2.0, 70.0], [-3.0, 2.0, 70.0], [3.0, -2.0, 70.0], [3.0, 2.0, 70.0]], "hub": [0.0, 0.0, 70.0]}},
+    {"station": "helix", "entry": [1066.1, 124.0, -3208.0], "gate": [958.1, 124.0, -3208.0], "radius": 12, "frame": {"asset": "ResearchVessel", "offset": [14.1, -2.0, -8.0], "yaw": 270, "sockets": [[19.15, 1.0, 0.0], [20.5209, 7.0, 0.0], [19.15, 1.0, -16.0], [20.4579, 7.0, -16.0]], "hub": [20.0, 4.0, -8.0]}},
+    {"station": "freeport", "entry": [-1400.0, 64.0, -3193.5], "gate": [-1400.0, 64.0, -3085.5], "radius": 12, "frame": {"asset": "CorsairBase", "offset": [0.0, -2.0, -241.5], "yaw": 0, "sockets": [[8.0, 1.0, -248.0], [8.0, 7.0, -248.0], [-8.0, 1.0, -248.0], [-8.0, 7.0, -248.0]], "hub": [0.0, 4.0, -248.0]}}
+  ],
+  "traffic": [
+    {
+      "id": "mira",
+      "asset": "Freighter",
+      "style": "civil",
+      "name": "Mira",
+      "callsign": "MIRA-3",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[40, 28, 150], [420, 36, -420], [1480, 48, -1980], [980, 90, -3020], [80, 40, -200]],
+      "speed": 36
+    },
+    {
+      "id": "tobin",
+      "asset": "ImperialFreighter",
+      "style": "imperial-freighter",
+      "name": "Tobin",
+      "callsign": "TOBIN-8",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[-1760, -40, -980], [-420, 10, -520], [60, 24, 160], [1520, 30, -2060], [-1680, -50, -860]],
+      "speed": 32
+    },
+    {
+      "id": "sable",
+      "asset": "Tanker",
+      "style": "civil",
+      "name": "Sable",
+      "callsign": "SABLE-1",
+      "role": "{#driftline.traffic.freighter}",
+      "path": [[1540, 20, -1980], [200, 30, -280], [-120, 18, 140], [-1780, -50, -980], [-1280, 40, -2660], [1480, 36, -2140]],
+      "speed": 28
+    },
+    {
+      "id": "wren",
+      "asset": "Liner",
+      "style": "civil",
+      "name": "Wren",
+      "callsign": "WREN-4",
+      "role": "{#driftline.traffic.shuttle}",
+      "path": [[860, 110, -3040], [120, 36, -180], [40, 22, 150], [-1260, 50, -2660], [820, 100, -3080]],
+      "speed": 40
+    },
+    {
+      "id": "kitehaul",
+      "asset": "Container",
+      "style": "civil",
+      "name": "Pallet",
+      "callsign": "PAL-12",
+      "role": "{#driftline.traffic.shuttle}",
+      "path": [[-80, 26, 170], [1500, 44, -2020], [980, 100, -3060], [-80, 30, 40]],
+      "speed": 34
+    },
+    {
+      "id": "pike",
+      "asset": "Corvette",
+      "style": "concord",
+      "name": "Pike",
+      "callsign": "PIKE-2",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[0, 36, -180], [520, 50, -900], [-360, 28, -640], [40, 24, 160], [0, 40, -220]],
+      "speed": 48
+    },
+    {
+      "id": "warden",
+      "asset": "Frigate",
+      "style": "concord",
+      "name": "Warden",
+      "callsign": "WRD-6",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[1580, 60, -1960], [980, 130, -3040], [-1280, 80, -2640], [-1760, -20, -820], [80, 40, 40]],
+      "speed": 44
+    },
+    {
+      "id": "rook",
+      "asset": "CorsairCutter",
+      "style": "corsair",
+      "name": "Rook",
+      "callsign": "ROOK-9",
+      "role": "{#driftline.traffic.patrol}",
+      "path": [[-1280, 50, -2660], [-620, 20, -1760], [-1680, -30, -980], [-1320, 70, -2680]],
+      "speed": 42
+    }
+  ]
+}

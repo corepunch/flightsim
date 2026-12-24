@@ -1,0 +1,74 @@
+{
+  "economies": {
+    "refinery": {
+      "food": {"price": 0.56, "stock": 1.9},
+      "textiles": {"price": 0.84, "stock": 1.15},
+      "liquor": {"price": 0.48, "stock": 2.2},
+      "luxuries": {"price": 1.36, "stock": 0.38},
+      "medicine": {"price": 1.18, "stock": 0.55},
+      "minerals": {"price": 1.46, "stock": 0.38},
+      "alloys": {"price": 0.7, "stock": 1.65},
+      "machinery": {"price": 1.4, "stock": 0.4},
+      "computers": {"price": 1.46, "stock": 0.34},
+      "radioactives": {"price": 0.78, "stock": 1.35},
+      "firearms": {"price": 1.16, "stock": 0.5},
+      "narcotics": {"price": 1.08, "stock": 0.42}
+    },
+    "industrial": {
+      "food": {"price": 1.38, "stock": 0.45},
+      "textiles": {"price": 1.12, "stock": 0.8},
+      "liquor": {"price": 1.18, "stock": 0.7},
+      "luxuries": {"price": 1.22, "stock": 0.6},
+      "medicine": {"price": 1.1, "stock": 0.8},
+      "minerals": {"price": 0.78, "stock": 1.3},
+      "alloys": {"price": 0.58, "stock": 1.9},
+      "machinery": {"price": 0.55, "stock": 2.0},
+      "computers": {"price": 0.92, "stock": 1.05},
+      "radioactives": {"price": 0.9, "stock": 1.05},
+      "firearms": {"price": 0.82, "stock": 1.25},
+      "narcotics": {"price": 1.28, "stock": 0.35}
+    },
+    "mining": {
+      "food": {"price": 1.52, "stock": 0.35},
+      "textiles": {"price": 1.32, "stock": 0.45},
+      "liquor": {"price": 1.12, "stock": 0.8},
+      "luxuries": {"price": 1.42, "stock": 0.32},
+      "medicine": {"price": 1.34, "stock": 0.42},
+      "minerals": {"price": 0.42, "stock": 2.4},
+      "alloys": {"price": 0.68, "stock": 1.7},
+      "machinery": {"price": 1.28, "stock": 0.5},
+      "computers": {"price": 1.42, "stock": 0.35},
+      "radioactives": {"price": 0.58, "stock": 1.9},
+      "firearms": {"price": 1.08, "stock": 0.7},
+      "narcotics": {"price": 1.12, "stock": 0.55}
+    },
+    "highTech": {
+      "food": {"price": 1.42, "stock": 0.4},
+      "textiles": {"price": 1.22, "stock": 0.55},
+      "liquor": {"price": 1.28, "stock": 0.55},
+      "luxuries": {"price": 0.72, "stock": 1.5},
+      "medicine": {"price": 0.58, "stock": 1.8},
+      "minerals": {"price": 1.4, "stock": 0.4},
+      "alloys": {"price": 1.18, "stock": 0.65},
+      "machinery": {"price": 0.88, "stock": 1.1},
+      "computers": {"price": 0.46, "stock": 2.2},
+      "radioactives": {"price": 1.12, "stock": 0.65},
+      "firearms": {"price": 1.32, "stock": 0.35},
+      "narcotics": {"price": 1.48, "stock": 0.2}
+    },
+    "anarchy": {
+      "food": {"price": 1.18, "stock": 0.6},
+      "textiles": {"price": 1.05, "stock": 0.75},
+      "liquor": {"price": 0.62, "stock": 1.7},
+      "luxuries": {"price": 0.78, "stock": 1.3},
+      "medicine": {"price": 1.55, "stock": 0.28},
+      "minerals": {"price": 0.98, "stock": 0.95},
+      "alloys": {"price": 1.12, "stock": 0.7},
+      "machinery": {"price": 1.32, "stock": 0.45},
+      "computers": {"price": 1.38, "stock": 0.38},
+      "radioactives": {"price": 0.74, "stock": 1.4},
+      "firearms": {"price": 0.48, "stock": 2.1},
+      "narcotics": {"price": 0.42, "stock": 2.4}
+    }
+  }
+}

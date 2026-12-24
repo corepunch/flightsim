@@ -1,0 +1,32 @@
+newmtl PropRubber
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/proprubber.jpg
+
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl PropTeal
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propteal.jpg
+
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl PropSilver
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsilver.jpg
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl PropOchre
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propochre.jpg
+
+newmtl PropIvory
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propivory.jpg
+
