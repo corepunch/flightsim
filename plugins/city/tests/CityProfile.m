@@ -92,7 +92,7 @@ int main(int argc, const char *argv[]) {
         printf("device=%s map_width_m=%.0f resolution=%dx%d warmup=%d frames=%d\n",device.name.UTF8String,
                world.city.high.x-world.city.low.x,width,height,Warmup,frames);
         if(census)PrintMemoryCensus("boot",0,world,view,scenery,device);
-        for(int pass=1;pass<=passes;pass++) for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
+        for(int tour=1;tour<=passes;tour++) for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
             const Route *route = &routes[r];
             BOOL regional=fmaxf(fabsf(route->points[0].eye.x),fabsf(route->points[0].eye.z))>500;
             if ((regional && (!regionalMap || [selection isEqual:@"core"])) ||
@@ -134,7 +134,7 @@ int main(int argc, const char *argv[]) {
             printf("route=%s update_ms p50=%.3f p95=%.3f render_ms p50=%.3f p95=%.3f resident_MiB start=%.1f peak=%.1f end=%.1f sim_ms p50=%.3f p95=%.3f\n",
                    route->name,update[p50],update[p95],draw[p50],draw[p95],start,peak,ResidentMiB(),simulation[p50],simulation[p95]);
             fflush(stdout);
-            if(census)PrintMemoryCensus(route->name,pass,world,view,scenery,device);
+            if(census)PrintMemoryCensus(route->name,tour,world,view,scenery,device);
         }
     }
 }
