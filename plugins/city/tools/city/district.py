@@ -772,6 +772,9 @@ def cook(path,output):
     if plan.get('yardDelivery'):
         from city.traffic.delivery import bake_delivery
         bake_delivery(output,plan,fleet,obstacles,pedestrians)
+    if plan.get('urbanDesign',{}).get('livingPeople'):
+        from city.public_seating import fit as fit_public_seating
+        fit_public_seating(output,fleet,g.city.elevation)
 
 
 def building_compiler(g,cls=DistrictBuildings):

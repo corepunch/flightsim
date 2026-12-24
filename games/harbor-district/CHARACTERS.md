@@ -194,3 +194,8 @@ that identity; the renderer must not use process entropy to repaint it.
 `VehicleFinishReview` exercises the real model lineup in separate processes;
 its finish rows must match byte for byte while retaining palette variety.
 A cosmetic fleet livery is not an authoritative public-service role.
+
+## Public seating
+
+[Real public bench visits](BENCH_SEATING.md) use the separately licensed HOLD chair capture
+retargeted onto this existing cast and fitted to the actual physical city furniture.

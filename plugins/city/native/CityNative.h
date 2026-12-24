@@ -137,6 +137,10 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)trafficGround:(simd_float2)point;
 // Opt in only when blocks:/surface: for walking never change with gameplay.
 - (BOOL)staticWalkCollision;
+// Exact generic HPR5 public bench. Contact may exclude only its own tested
+// fixture; no building, rail or unrelated obstacle is ignored.
+- (BOOL)hasPublicBench:(NSUInteger)index at:(simd_float3)center yaw:(float)yaw;
+- (BOOL)publicBench:(NSUInteger)index clearAt:(simd_float2)p radius:(float)radius floor:(float)floor;
 @required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);
