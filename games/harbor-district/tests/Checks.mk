@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HDelivery.m HDeliveryRun.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -35,6 +35,19 @@ architecture:
 	@python3 -B $(city)/tests/check-night-marquees.py
 facades:
 	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
+
+# Explicit private service test; the real cooked map must have yardService.
+.PHONY: delivery-kernel delivery-world
+$(root)/delivery-kernel: $(game)/cgame/HDeliveryRun.m $(game)/cgame/HDeliveryRun.h $(tests)/DeliveryRunTest.c
+	@mkdir -p $(@D)
+	@clang -x c -std=c11 -O2 -Wall -Wextra -Werror -I$(game)/cgame $(game)/cgame/HDeliveryRun.m $(tests)/DeliveryRunTest.c -lm -o $@
+delivery-kernel: $(root)/delivery-kernel
+	@$<
+delivery-world: | metal
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=DeliveryWorldReview $(root)/Reviews/DeliveryWorldReview/review
+	@mkdir -p $(root)/DeliveryWorld
+	@python3 $(tests)/delivery-fixture.py "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json
+	@$(root)/Reviews/DeliveryWorldReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json $(root)/DeliveryWorld/poses.csv $(root)/DeliveryWorld/parser
 
 .PHONY: player player-grade pedestrian-traffic pedestrian-traffic-world civilian-vehicles
 civilian-vehicles: $(build)/checks | metal

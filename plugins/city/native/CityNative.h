@@ -110,6 +110,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 // Optional scheduled, finite closed service circuits, indexed after trips.
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+// Unseeded finite private service, appended after buses.
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
 - (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
 // Optional absolute drivable surface elevations, one native float per route point.

@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -314,6 +314,37 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Verify real private freight geometry and observe normal fleet
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-natural-freight]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          game=games/harbor-district
+          checks=$game/tests/Checks.mk
+          make -j "$jobs" -f "$checks" delivery-kernel
+          make -j "$jobs" -f "$checks" review=DeliveryNaturalReview build/HarborChecks/Reviews/DeliveryNaturalReview/review
+          # Keep both observations even when controlled release or an ordinary
+          # driver misses. A failed gate must never be reported as a trip.
+          controlled=0; natural=0
+          make -j "$jobs" -f "$checks" delivery-world || controlled=$?
+          HARBOR_FREIGHT_EVIDENCE="$RUNNER_TEMP/real-freight" build/HarborChecks/Reviews/DeliveryNaturalReview/review "$game/data/maps/smena" || natural=$?
+          # The pack contains only up to four genuine street camera events.
+          python3 - "$RUNNER_TEMP/real-freight" <<'PY'
+          import sys
+          from pathlib import Path
+          shots=list(Path(sys.argv[1]).glob('*.jpg'))
+          assert len(shots)<=4 and sum(p.stat().st_size for p in shots)<2*1024*1024
+          PY
+          test "$controlled" = 0 && test "$natural" = 0
+      - name: Keep actual public-fleet service photographs, including a partial trip
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-natural-freight]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-ordinary-freight
+          path: ${{ runner.temp }}/real-freight/*.jpg
+          if-no-files-found: warn
+          retention-days: 1
+          compression-level: 0
       - name: Observe opt-in native industrial work arrivals
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         run: |
@@ -322,6 +353,17 @@ jobs:
           bash games/harbor-district/tools/capture-industrial-work.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/work-visits-raw"
           python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/work-visits-evidence" --size 1280 720 --max-mib 1.5 \
             --group "$RUNNER_TEMP/work-visits-raw" 3
+      - name: Read-only census across all other authored industrial gates
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-census]')
+        run: |
+          python3 -B games/harbor-district/tests/observe-all-gates.py games/harbor-district/data/maps/smena build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/work-gates"
+          python3 - "$RUNNER_TEMP/work-gates" "$RUNNER_TEMP/work-visits-evidence" <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import sys
+          for p in Path(sys.argv[1]).glob('*.png'):
+              with Image.open(p) as im: im.convert('RGB').save(Path(sys.argv[2])/(p.stem+'-actual-arrival.jpg'),quality=75,optimize=True)
+          PY
       - name: Keep only compact actual industrial work screenshots for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -853,3 +895,4 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+

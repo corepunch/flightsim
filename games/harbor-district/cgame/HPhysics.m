@@ -332,7 +332,7 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     NSMutableSet<NSString *> *ids = [NSMutableSet set];
     for (HCar *car in cars) {
         HChassis *active = _chassis[car.identifier];
-        if (![car.identifier isEqualToString:street.driving] && active.settling <= 0) continue;
+        if (![car.identifier isEqualToString:street.driving] && ![car.identifier isEqualToString:street.serviceVehicle] && active.settling <= 0) continue;
         [ids addObject:car.identifier];
         BOOL moving = fabsf(car.speed) > 0.05f || active.moving;
         for (HCar *other in cars) {
