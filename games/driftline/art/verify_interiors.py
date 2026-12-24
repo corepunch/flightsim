@@ -182,14 +182,6 @@ def walk_camera(player, yaw, pitch, interior):
     return focus, desired, look
 
 
-def sign_texture(label):
-    slug = "signs_" + label.lower().replace(" ", "_") + ".jpg"
-    path = GAME / "textures" / slug
-    if path.is_file():
-        return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
-    return load_tex("Light")
-
-
 def load_obj(path: Path):
     verts, uvs, faces, material = [], [], [], "Trim"
     for line in path.read_text().splitlines():
@@ -246,13 +238,14 @@ def prop_faces(spec, cargo_fill=1.0, capacity=4):
                 continue
             shown += 1
         name = prop["mesh"]
+        if name=="WallInk":
+            # The geometry-only CPU diagnostic has no PVS-node ink projector.
+            # Do not represent real wall paint as a fake OBJ sign. Review
+            # lettering with the production renderer, not this offline preview.
+            continue
         if name not in cache:
             cache[name] = load_obj(PROPS / f"{name}.obj")
         placed = place_prop(cache[name], prop["pos"], prop.get("yaw", 0))
-        if prop.get("sign"):
-            tex = sign_texture(prop["sign"])
-            placed = [(pts, uvs, tex if material == "SignFace" else old, material)
-                      for pts, uvs, old, material in placed]
         faces.extend(placed)
     return faces
 

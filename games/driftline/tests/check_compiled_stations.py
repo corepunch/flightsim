@@ -108,23 +108,8 @@ class Bsp:
         return dict(reachableFootSamples=len(xyz),interactionDistances=terminals)
 def test(id,prelight=False):
     bsp=Bsp(MAP/(id+'.bsp'),prelight=prelight);g=json.loads((MAP/(id+'.json')).read_text());diag=bsp.nav(g)
-    for prop in g['props']:
-        typ=prop.get('mesh')
-        if typ not in ('Sign','WallSign'): continue
-        x,y,z=prop['pos'];yaw=prop['yaw']
-        if typ=='Sign':
-            # The post's local base is y=0, not the height of its face.
-            frac=bsp.sweep((x,y+.16,z),(x,y-.15,z),(.002,.002,.002))
-            assert abs(.16-frac*.31-.002)<.05,(id,prop['sign'],'floating post')
-        else:
-            # The shallow .18m frame bears against a solid wall or bulkhead
-            # across its face, rather than hanging across an open doorway.
-            from math import sin,cos
-            for u in (-1.20,0.,1.20):
-                for v in (-.22,.22):
-                    p=(x+u*cos(yaw),y+v,z-u*sin(yaw));q=(p[0]-.21*sin(yaw),p[1],p[2]-.21*cos(yaw))
-                    hit=.21*bsp.sweep(p,q,(.002,.002,.002))
-                    assert abs(hit-.088)<.032,(id,prop['sign'],'unsupported plaque',hit)
+    from check_wall_ink import check
+    diag.update(check(MAP/(id+'.bsp'),g,prelight=prelight))
     if id!='ship':
         p=g['dockingPortal'];q=(0,6,p['center'][2]+2);r=(p['max'][0]+.4,6,p['center'][2]+2)
         for span in ((3.8,1.7,6.35),(5.94,1.15,6.33)):

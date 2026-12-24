@@ -63,9 +63,14 @@ Use masked albedo/emission pairs for light sources and four q3map2 bounces.
 Darken the broad sources and keep the actual indicator lens bright, rather
 than dialing down the camera exposure or scaling a final screenshot.
 station_lighting.py owns non-Helix power budgets; station_helix.py keeps its
-separate clinical/readiness lighting. station_signage.py draws original,
-platform-independent pressure-deck lettering; it does not depend on an
-installed font or the tiny bitmap fallback in Pillow.
+separate clinical/readiness lighting. station_signage.py uses the bundled, unmodified SIL OFL Russo One font for
+room navigation only. Terminal and HUD typography are unchanged. Mounts are
+explicit station-local wall centres, outward cardinal directions and ink
+heights in metres. Wayfinders are diffuse paint, not lamps, signs or solid
+props. The renderer clips glyph masks to the existing wall triangles, sharing
+their baked lightmap UVs and visibility. Thus both clean and private-material
+worlds use their own actual irradiance, without any extra BSP brushes.
+Run `python3 games/driftline/tests/check_wall_ink.py` to validate all mounts.
 
 Review real gameplay with the same camera and HUD at the same pose for each
 change. Compare a masked-material region, a floor patch, and an actual lamp

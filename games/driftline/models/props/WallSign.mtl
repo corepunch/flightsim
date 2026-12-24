@@ -1,7 +1,0 @@
-newmtl Trim
-Kd 1 1 1
-map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
-
-newmtl SignFace
-Kd 1 1 1
-map_Kd ../../textures/signs_exchange.jpg

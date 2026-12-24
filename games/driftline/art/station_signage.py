@@ -1,62 +1,97 @@
-"""Original pressure-deck lettering. Fixed outlines: no OS font substitution."""
-from PIL import Image,ImageDraw
-# Pen coordinates use a 4x7 grid. Hyphens separate strokes; diagonal terminal
-# cuts, counters and crossbars remain clear on a three-metre in-world plaque.
-STROKES={
- 'A':'07 02 20 42 47-04 44','B':'07 00 30 41 43 34 04-34 45 46 37 07',
- 'C':'41 30 10 01 06 17 37 46','D':'00 30 42 45 27 07 00',
- 'E':'40 00 07 47-04 34','F':'07 00 40-04 34','G':'41 30 10 01 06 17 37 46 44 24',
- 'H':'00 07-40 47-04 44','I':'00 40-20 27-07 47','J':'10 40 46 37 17 06',
- 'K':'00 07-40 04-13 47','L':'00 07 47','M':'07 00 23 40 47',
- 'N':'07 00 47 40','O':'10 30 41 46 37 17 06 01 10','P':'07 00 30 41 43 34 04',
- 'Q':'10 30 41 46 37 17 06 01 10-24 47','R':'07 00 30 41 43 34 04-24 47',
- 'S':'41 30 10 01 03 14 34 45 46 37 17 06','T':'00 40-20 27',
- 'U':'00 06 17 37 46 40','V':'00 04 27 44 40','W':'00 07 24 47 40',
- 'X':'00 47-40 07','Y':'00 24 40-24 27','Z':'00 40 07 47',
- '0':'10 30 41 46 37 17 06 01 10-12 35','1':'02 20 27-07 47',
- '2':'01 10 30 41 43 04 07 47','3':'00 30 41 43 34 14-34 45 46 37 07',
- '4':'30 03 04 44-30 37','5':'40 00 03 33 44 46 37 07',
- '6':'30 10 01 06 17 37 46 44 33 03','7':'00 40 17','8':'10 30 41 42 33 13 02 01 10-13 04 06 17 37 46 44 33',
- '9':'40 10 01 03 14 44-40 46 37 17'}
+"""Driftline wayfinding: painted registration on an authored physical wall.
+Coordinates are in local station metres, at the underlying surface (not the paint).
+The renderer clips ink to actual wall triangles and reuses their lightmap UVs.
+"""
+from pathlib import Path
+from math import pi
+from functools import lru_cache
+from PIL import Image, ImageDraw, ImageFont
+FONT = Path(__file__).parent / "type/russo-one/RussoOne-Regular.ttf"
+WRAPS = {"FLIGHT DECK": ("FLIGHT", "DECK")}
+
+@lru_cache(maxsize=64)
 def sign(label):
- S=3;w,h=512,128
- im=Image.new('RGB',(w*S,h*S),(16,27,34));d=ImageDraw.Draw(im)
- def rect(x0,y0,x1,y1,color):d.rectangle((x0*S,y0*S,x1*S,y1*S),fill=color)
- rect(0,0,511,2,(93,113,113));rect(0,124,511,127,(5,9,12))
- rect(8,12,17,115,(217,158,78));rect(21,12,24,115,(67,88,89))
- # An average long label still occupies 54+ source pixels vertically at master
- # resolution. Shorter labels share the same x-height, rather than tiny marks.
- advance=5.8;span=sum(3.2 if c==' ' else advance for c in label)-1.8
- scale=min(11.25,441/(span+.90));weight=.69*scale*S
- x=(35+(464-span*scale)/2)*S; top=(h-7*scale)/2*S
- for c in label:
-  if c==' ':x+=3.2*scale*S;continue
-  for seg in STROKES[c].split('-'):
-   pts=[(round(x+int(p[0])*scale*S),round(top+int(p[1])*scale*S)) for p in seg.split()]
-   d.line(pts,fill=(227,239,231),width=round(weight),joint='curve')
-  x+=advance*scale*S
- return im.resize((w,h),Image.Resampling.LANCZOS)
+    """Off-white two-coat stencil ink, no backplate or glow. Cap height 96 texels."""
+    lines=WRAPS.get(label,(label,))
+    font=ImageFont.truetype(str(FONT),130)
+    boxes=[font.getbbox(line) for line in lines]
+    widths=[b[2]-b[0] for b in boxes]
+    height=max(b[3]-b[1] for b in boxes)  # round glyphs overshoot the nominal cap
+    leading=round(height*1.12)
+    alpha=Image.new("L",(max(widths)+6,height+leading*(len(lines)-1)+6))
+    draw=ImageDraw.Draw(alpha)
+    for i,(line,b) in enumerate(zip(lines,boxes)):
+        draw.text((3-b[0],3+i*leading-b[1]),line,font=font,fill=255)
+    ink=Image.new("RGBA",alpha.size,(234,223,195,255))
+    ink.putalpha(alpha)
+    return ink
 
-
-# Placements, not geometry: the legacy Sign has a 2.55 m pole; its origin is
-# the foot of the support. WallSign instead has a 9 cm half-depth backplate.
-# Mount the main wayfinders to real pressure bulkheads outside the clear gates.
-WALL_MARKERS = {
-    'freeport': {'CREW MESS':(-5.7,3.8,23.71,3.141593), 'GALLEY':(5.7,3.8,23.71,3.141593), 'FREE PORT':(0,3.83,9.71,3.141593)},
-    'helix': {'HELIX LAB':(0,3.95,9.71,3.141593)},
-    'sluice': {'FILTER DECK':(0,2.4,25.71,3.141593), 'SLUICE':(0,3.83,9.71,3.141593)},
-    'cinder': {'FURNACE FLOOR':(-18,3.96,25.71,3.141593), 'CINDER YARD':(0,3.83,7.71,3.141593)},
-    'drift': {'DRIFT STATION':(0,4.52,47.71,3.141593), 'CUSTOMS':(-9.3,2.65,60.29,0)},
-    'ship': {'FLIGHT DECK':(-3.10,2.20,14.91,3.141593)},
+# label, X/Y/Z, outward cardinal quarter turn, height of the whole ink stamp.
+# Two CONTAINMENT stencils correspond to the two distinct lab pressure doors.
+MOUNTS = {
+    'cinder': (
+        ('CINDER YARD', 0, 4.35, 7.8008, 2, 0.7),
+        ('EXCHANGE', -2.25, 2.55, 21.8008, 2, 0.38),
+        ('CARGO', -8.1992, 3.55, 15, 3, 0.38),
+        ('SHIPYARD', 17.8008, 2.55, 13, 3, 0.38),
+        ('CONTRACTS', 7.8008, 3.55, 14.4, 3, 0.38),
+        ('SECURITY', -7.8008, 3.55, 14.4, 1, 0.38),
+        ('FURNACE FLOOR', -23.8008, 3.96, 22.41, 1, 0.56),
+    ),
+    'drift': (
+        ('BAY 01', -22, 2.55, -47.8008, 0, 0.84),
+        ('BAY 02', 22, 2.55, -47.8008, 0, 0.84),
+        ('BAY 03', -35.8008, 2.55, -12.4, 1, 0.84),
+        ('BAY 04', 35.8008, 2.55, -12.4, 3, 0.84),
+        ('BAY 05', -35.8008, 2.55, 11.6, 1, 0.84),
+        ('BAY 06', 35.8008, 2.55, 11.6, 3, 0.84),
+        ('DRIFT STATION', 0, 4.8, 47.8008, 2, 0.7),
+        ('EXCHANGE', -2.25, 2.55, 85.8008, 2, 0.38),
+        ('CONTRACTS', 17.8008, 2.55, 72.4, 3, 0.38),
+        ('SECURITY', -17.8008, 3.55, 72.4, 1, 0.38),
+        ('CARGO', -4.1992, 3.55, 54, 3, 0.38),
+        ('LOUNGE', 16.1992, 4.75, 54, 1, 0.38),
+        ('SHIPYARD', 35.8008, 2.55, 36.4, 3, 0.38),
+        ('CUSTOMS', -9.3, 2.65, 60.1992, 0, 0.56),
+    ),
+    'freeport': (
+        ('FREE PORT', 0, 4.35, 9.8008, 2, 0.7),
+        ('EXCHANGE', -1.3, 2.55, 23.8008, 2, 0.38),
+        ('CARGO', -10.1992, 3.55, 18, 3, 0.38),
+        ('SHIPYARD', 21.8008, 2.55, 14.95, 3, 0.38),
+        ('CONTRACTS', 9.8008, 3.55, 16.2, 3, 0.38),
+        ('SECURITY', -9.8008, 3.55, 16.2, 1, 0.38),
+        ('CREW MESS', -5.7, 3.8, 23.8008, 2, 0.56),
+        ('GALLEY', 5.7, 3.8, 23.8008, 2, 0.56),
+    ),
+    'helix': (
+        ('HELIX LAB', 0, 4.47, 9.8008, 2, 0.7),
+        ('EXCHANGE', 0, 2.53, 23.8008, 2, 0.38),
+        ('CARGO', -8.1992, 3.55, 17, 3, 0.38),
+        ('SHIPYARD', 19.8008, 2.55, 15, 3, 0.38),
+        ('CONTRACTS', 7.8008, 3.55, 16, 3, 0.38),
+        ('SECURITY', -7.8008, 3.55, 16, 1, 0.38),
+        ('CONTAINMENT', -4.6, 4.04, 23.8008, 2, 0.43),
+        ('CONTAINMENT', 4.6, 4.04, 23.8008, 2, 0.43),
+        ('INFIRMARY', -17.8008, 3.68, 19, 1, 0.56),
+    ),
+    'ship': (
+        ('FLIGHT DECK', -2.98, 2.52, 15, 2, 1.06),
+    ),
+    'sluice': (
+        ('SLUICE', 0, 4.35, 9.8008, 2, 0.7),
+        ('EXCHANGE', -1.3, 2.55, 25.8008, 2, 0.38),
+        ('CARGO', -10.1992, 3.55, 18, 3, 0.38),
+        ('SHIPYARD', 21.8008, 2.55, 15, 3, 0.38),
+        ('CONTRACTS', 9.8008, 3.55, 16.2, 3, 0.38),
+        ('SECURITY', -9.8008, 3.55, 16.2, 1, 0.38),
+        ('FILTER DECK', 0, 3.9, 25.8008, 2, 0.56),
+    ),
 }
-
-def mount(world, label, intended, yaw):
-    plaque=WALL_MARKERS.get(world,{}).get(label)
-    if plaque:
-        return 'WallSign',list(plaque[:3]),plaque[3]
-    x,_,z=intended
-    # The market sign used to originate inside the terminal's 1.8 m volume.
-    # Put the freestanding post next to the till, not inside it.
-    if label=='EXCHANGE': x-=2.25
-    floor=1.2 if world=='drift' and label=='LOUNGE' else 0.
-    return 'Sign',[x,floor,z],yaw
+def mount(world,label,intended):
+    options=[row for row in MOUNTS[world] if row[0]==label]
+    if not options: raise ValueError(f"{world}: no wall for {label}")
+    row=min(options,key=lambda r:sum((r[k+1]-intended[k])**2 for k in range(3)))
+    image=sign(label)
+    return {"mesh":"WallInk","sign":label,"pos":list(row[1:4]),"yaw":round(row[4]*pi/2,7),
+            "inkSize":[round(row[5]*image.width/image.height,4),row[5]]}

@@ -176,14 +176,18 @@
       "cargo": true
     },
     {
-      "mesh": "WallSign",
+      "mesh": "WallInk",
+      "sign": "FLIGHT DECK",
       "pos": [
-        -3.1,
-        2.2,
-        14.91
+        -2.98,
+        2.52,
+        15
       ],
-      "yaw": 3.141593,
-      "sign": "FLIGHT DECK"
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.5534,
+        1.06
+      ]
     }
   ],
   "patrols": [

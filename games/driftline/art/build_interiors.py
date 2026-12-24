@@ -345,14 +345,15 @@ class World:
                        radius=max(12,(x1-x0+z1-z0)*.35),intensity=1200)
 
     def place(self, mesh, pos, yaw=0.0, cargo=False, clip=None, sign=None):
-        if mesh=='Sign' and sign:
+        if sign:
             from station_signage import mount
-            mesh,pos,yaw=mount(self.name,sign,pos,yaw)
+            if mesh not in ('Sign','WallSign') or cargo or clip:
+                raise ValueError('Wall lettering must not add collision or inventory')
+            self.props.append(mount(self.name,sign,pos))
+            return
         row = {"mesh": mesh, "pos": list(pos), "yaw": yaw}
         if cargo:
             row["cargo"] = True
-        if sign:
-            row["sign"] = sign
         self.props.append(row)
         if clip:
             x, y, z = pos
@@ -725,10 +726,7 @@ def write_prop(path: Path, mesh: PropMesh):
         bucket = groups.setdefault(material, [])
         for quad, (du, dv) in faces:
             ids = []
-            if material == "SignFace":
-                corners_uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
-            else:
-                corners_uv = [(0, 0), (du / TILE, 0), (du / TILE, dv / TILE), (0, dv / TILE)]
+            corners_uv = [(0, 0), (du / TILE, 0), (du / TILE, dv / TILE), (0, dv / TILE)]
             for p, uv in zip(quad, corners_uv):
                 verts.append(p)
                 uvs.append(uv)
@@ -749,7 +747,7 @@ def write_prop(path: Path, mesh: PropMesh):
     path.write_text("\n".join(lines) + "\n")
     mtl_lines = []
     for material in used:
-        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", ('map_Kd ../../textures/signs_exchange.jpg' if material=='SignFace' else f"map_Kd ../../../../resources/industrial-surfaces/{material_file(material)}"), ""]
+        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", f"map_Kd ../../../../resources/industrial-surfaces/{material_file(material)}", ""]
     mtl.write_text("\n".join(mtl_lines))
 
 
@@ -762,14 +760,14 @@ SIGN_LABELS = [
 
 
 def sign_filename(label):
-    return "signs_" + label.lower().replace(" ", "_") + ".jpg"
+    return "signs_" + label.lower().replace(" ", "_") + ".png"
 
 
 def build_signs():
     from station_signage import sign
     (GAME / "textures").mkdir(parents=True,exist_ok=True)
     for label in SIGN_LABELS:
-        sign(label).save(GAME/"textures"/sign_filename(label),quality=90)
+        sign(label).save(GAME/"textures"/sign_filename(label),optimize=True)
 
 
 def build_props():
@@ -887,17 +885,6 @@ def build_props():
         bar.box("Trim", x, 0.28, 0.72, 0.12, 0.56, 0.12)
         bar.box("Ceramic", x, 0.6, 0.72, 0.42, 0.1, 0.42)
     specs["BarCounter"] = bar
-
-    sign = PropMesh()
-    sign.box("Trim", 0, 0.08, 0, 0.22, 0.16, 0.22)
-    sign.box("Trim", 0, 1.2, 0, 0.12, 2.2, 0.12)
-    sign.box("Bulkhead", 0, 2.55, 0.05, 3.6, 1.15, 0.1)
-    sign.box("SignFace", 0, 2.55, 0.11, 3.35, 0.95, 0.04)
-    specs["Sign"] = sign
-    wall_sign = PropMesh()
-    wall_sign.box("Trim", 0, 0, 0, 3.0, .64, .18)
-    wall_sign.box("SignFace", 0, 0, .095, 2.85, .55, .025)
-    specs["WallSign"] = wall_sign
 
     for name, mesh in specs.items():
         write_prop(PROPS / f"{name}.obj", mesh)

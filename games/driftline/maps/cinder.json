@@ -179,74 +179,102 @@
       "yaw": 0
     },
     {
-      "mesh": "WallSign",
+      "mesh": "WallInk",
+      "sign": "CINDER YARD",
       "pos": [
         0,
-        3.83,
-        7.71
+        4.35,
+        7.8008
       ],
-      "yaw": 3.141593,
-      "sign": "CINDER YARD"
+      "yaw": 3.1415927,
+      "inkSize": [
+        6.4626,
+        0.7
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "EXCHANGE",
       "pos": [
         -2.25,
-        0.0,
-        17.2
+        2.55,
+        21.8008
       ],
-      "yaw": 3.1416,
-      "sign": "EXCHANGE"
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.7329,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "CARGO",
       "pos": [
-        -8.6,
-        0.0,
+        -8.1992,
+        3.55,
         15
       ],
-      "yaw": 1.57,
-      "sign": "CARGO"
+      "yaw": 4.712389,
+      "inkSize": [
+        1.7269,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "SHIPYARD",
       "pos": [
-        16.6,
-        0.0,
+        17.8008,
+        2.55,
         13
       ],
-      "yaw": -1.57,
-      "sign": "SHIPYARD"
+      "yaw": 4.712389,
+      "inkSize": [
+        2.6945,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "CONTRACTS",
       "pos": [
-        6.2,
-        0.0,
+        7.8008,
+        3.55,
         14.4
       ],
-      "yaw": -1.57,
-      "sign": "CONTRACTS"
+      "yaw": 4.712389,
+      "inkSize": [
+        2.9836,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "SECURITY",
       "pos": [
-        -6.2,
-        0.0,
+        -7.8008,
+        3.55,
         14.4
       ],
-      "yaw": 1.57,
-      "sign": "SECURITY"
+      "yaw": 1.5707963,
+      "inkSize": [
+        2.5909,
+        0.38
+      ]
     },
     {
-      "mesh": "WallSign",
+      "mesh": "WallInk",
+      "sign": "FURNACE FLOOR",
       "pos": [
-        -18,
+        -23.8008,
         3.96,
-        25.71
+        22.41
       ],
-      "yaw": 3.141593,
-      "sign": "FURNACE FLOOR"
+      "yaw": 1.5707963,
+      "inkSize": [
+        6.1766,
+        0.56
+      ]
     }
   ],
   "patrols": [

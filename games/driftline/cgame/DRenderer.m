@@ -1,4 +1,5 @@
 #import "Driftline.h"
+#import "DWallInk.h"
 #import "App.h"
 #import "Render.h"
 #import "Common.h"
@@ -95,7 +96,6 @@ static NSString *DRoleForMaterial(NSString *name) {
     if ([name isEqualToString:@"Ochre"]) return @"industrial/ochre";
     if ([name isEqualToString:@"Trim"]) return @"industrial/zinc";
     if ([name isEqualToString:@"Pressure"]) return @"andromeda-floor/pressure";
-    if ([name isEqualToString:@"SignFace"]) return @"signs/exchange";
     return nil;
 }
 
@@ -386,6 +386,17 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     for (NSDictionary *prop in JSONArray(map, @"props")) {
         BOOL holdCrate = JSONBool(prop, @"cargo", false);
         if (holdCrate && shown >= visible) { shown++; continue; }
+        NSString *sign=JSONString(prop, @"sign");
+        if(sign.length) {
+            NSArray *size=JSONArray(prop, @"inkSize");
+            if(size.count==2) {
+                NSString *slug=[[sign lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
+                PlatformImage *ink=DImage(FSURL(@"textures", [@"signs_" stringByAppendingString:slug], @"png"));
+                DPaintWall(_worldScene.renderer.node,ink,sign,JSONVec3(prop,@"pos",(simd_float3){0}),
+                           JSONFloat(prop,@"yaw",0),(simd_float2){[size[0] floatValue],[size[1] floatValue]});
+            }
+            continue;
+        }
         SCNNode *node = [self propNamed:JSONString(prop, @"mesh")];
         simd_float3 pos = JSONVec3(prop, @"pos", simd_make_float3(0, 0, 0));
         node.simdPosition = pos;
@@ -395,34 +406,11 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             [self tintCargo:node commodity:commodity];
             shown++;
         }
-        NSString *sign = JSONString(prop, @"sign");
-        if (sign.length) [self dressSign:node label:sign];
         node.name = JSONString(prop, @"mesh");
         [_props addChildNode:node];
     }
     _cargoRevision = _world.cargoRevision;
     [_parent addChildNode:_props];
-}
-
-- (NSString *)signFile:(NSString *)label {
-    NSString *slug = [[label lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
-    return [NSString stringWithFormat:@"signs_%@", slug];
-}
-
-- (void)dressSign:(SCNNode *)node label:(NSString *)label {
-    NSURL *url = FSURL(@"textures", [self signFile:label], @"jpg");
-    PlatformImage *image = DImage(url);
-    if (!image) return;
-    [node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
-        for (SCNMaterial *material in child.geometry.materials) {
-            NSString *name = material.name ?: @"";
-            if (name.length && ![name isEqualToString:@"SignFace"]) continue;
-            material.diffuse.contents = image;
-            material.emission.contents = image;
-            material.emission.intensity = 0.55;
-            material.lightingModelName = SCNLightingModelPhysicallyBased;
-        }
-    }];
 }
 
 - (SCNNode *)navLight:(SKColor *)color offset:(simd_float3)offset {

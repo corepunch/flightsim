@@ -366,6 +366,24 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertEqual(deck.size, (256, 256))
         self.assertIn("vt 18.0000 0.0000", obj)
 
+    def test_navigation_paint_is_alpha_only(self):
+        from PIL import Image
+        decals=list((GAME/"textures").glob("signs_*.png"))
+        self.assertEqual(len(decals),25)
+        self.assertFalse(list((GAME/"textures").glob("signs_*.jpg")))
+        for file in decals:
+            with Image.open(file) as im:
+                self.assertEqual(im.mode,"RGBA",file)
+                alpha=im.getchannel("A")
+                self.assertEqual(alpha.getextrema(),(0,255),file)
+                pad=(alpha.getbbox() or (0,0,0,0))
+                self.assertTrue(pad[0]>0 and pad[1]>0 and pad[2]<im.width and pad[3]<im.height,file)
+                pixels=alpha.histogram()
+                self.assertGreater(pixels[0],sum(pixels)*.20,file)  # no rectangular background
+                self.assertGreater(pixels[255],sum(pixels)*.10,file)
+        for legacy in ("Sign","WallSign"):
+            self.assertFalse((GAME/"models/props"/(legacy+".obj")).exists())
+
     def test_bsp_interiors_and_props(self):
         maps = GAME / "maps"
         for name in ("drift", "sluice", "cinder", "helix", "freeport", "ship"):
@@ -380,23 +398,23 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertTrue(spec["terminals"], name)
             self.assertTrue(spec["props"], name)
             meshes = {row["mesh"] for row in spec["props"]}
-            self.assertTrue(meshes <= {"TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign", "WallSign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"}, name)
+            self.assertTrue(meshes <= {"TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "WallInk", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"}, name)
             if name == "drift":
-                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "ContractTerminal", "Airlock", "Sign", "WallSign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"} <= meshes)
+                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "ContractTerminal", "Airlock", "WallInk", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"} <= meshes)
                 labels = {row.get("sign") for row in spec["props"] if row.get("sign")}
                 self.assertTrue({"BAY 01", "BAY 06", "EXCHANGE", "CARGO", "LOUNGE", "DRIFT STATION", "CONTRACTS", "SECURITY"} <= labels)
             if name in {"sluice", "cinder", "helix", "freeport"}:
-                self.assertTrue({"ScannerArch", "HoloTable", "CargoLoader", "BarCounter", "WallSign"} <= meshes, name)
+                self.assertTrue({"ScannerArch", "HoloTable", "CargoLoader", "BarCounter", "WallInk"} <= meshes, name)
             if name == "ship":
-                self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock", "WallSign"} <= meshes)
+                self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock", "WallInk"} <= meshes)
             for row in spec["props"]:
                 if row.get("sign"):
                     slug = row["sign"].lower().replace(" ", "_")
-                    self.assertTrue((GAME / "textures" / f"signs_{slug}.jpg").is_file(), (name, slug))
+                    self.assertTrue((GAME / "textures" / f"signs_{slug}.png").is_file(), (name, slug))
         layouts = {name: tuple(sorted(row["mesh"] + str(row["pos"]) for row in json.loads((maps / f"{name}.json").read_text())["props"]))
                    for name in ("sluice", "cinder", "helix", "freeport")}
         self.assertEqual(len(set(layouts.values())), 4)
-        for prop in ("TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign", "WallSign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"):
+        for prop in ("TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"):
             obj = (GAME / "models/props" / f"{prop}.obj").read_text()
             self.assertIn(f"o {prop}", obj)
             self.assertGreater(obj.count("\nf "), 12, prop)

@@ -278,144 +278,200 @@
       "yaw": -1.57
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 01",
       "pos": [
         -22,
-        0.0,
-        -36.4
+        2.55,
+        -47.8008
       ],
       "yaw": 0.0,
-      "sign": "BAY 01"
+      "inkSize": [
+        3.7925,
+        0.84
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 02",
       "pos": [
         22,
-        0.0,
-        -36.4
+        2.55,
+        -47.8008
       ],
       "yaw": 0.0,
-      "sign": "BAY 02"
+      "inkSize": [
+        3.9921,
+        0.84
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 03",
       "pos": [
-        -22,
-        0.0,
+        -35.8008,
+        2.55,
         -12.4
       ],
-      "yaw": 0.0,
-      "sign": "BAY 03"
+      "yaw": 1.5707963,
+      "inkSize": [
+        4.0087,
+        0.84
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 04",
       "pos": [
-        22,
-        0.0,
+        35.8008,
+        2.55,
         -12.4
       ],
-      "yaw": 0.0,
-      "sign": "BAY 04"
+      "yaw": 4.712389,
+      "inkSize": [
+        4.0586,
+        0.84
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 05",
       "pos": [
-        -22,
-        0.0,
+        -35.8008,
+        2.55,
         11.6
       ],
-      "yaw": 0.0,
-      "sign": "BAY 05"
+      "yaw": 1.5707963,
+      "inkSize": [
+        4.0004,
+        0.84
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "BAY 06",
       "pos": [
-        22,
-        0.0,
+        35.8008,
+        2.55,
         11.6
       ],
-      "yaw": 0.0,
-      "sign": "BAY 06"
+      "yaw": 4.712389,
+      "inkSize": [
+        4.0337,
+        0.84
+      ]
     },
     {
-      "mesh": "WallSign",
+      "mesh": "WallInk",
+      "sign": "DRIFT STATION",
       "pos": [
         0,
-        4.52,
-        47.71
+        4.8,
+        47.8008
       ],
-      "yaw": 3.141593,
-      "sign": "DRIFT STATION"
+      "yaw": 3.1415927,
+      "inkSize": [
+        7.1802,
+        0.7
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "EXCHANGE",
       "pos": [
         -2.25,
-        0.0,
-        77.2
+        2.55,
+        85.8008
       ],
-      "yaw": 3.1416,
-      "sign": "EXCHANGE"
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.7329,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "CONTRACTS",
       "pos": [
-        14.6,
-        0.0,
+        17.8008,
+        2.55,
         72.4
       ],
-      "yaw": -1.57,
-      "sign": "CONTRACTS"
+      "yaw": 4.712389,
+      "inkSize": [
+        2.9836,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "SECURITY",
       "pos": [
-        -14.6,
-        0.0,
+        -17.8008,
+        3.55,
         72.4
       ],
-      "yaw": 1.57,
-      "sign": "SECURITY"
+      "yaw": 1.5707963,
+      "inkSize": [
+        2.5909,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "CARGO",
       "pos": [
-        -5.2,
-        0.0,
-        54.0
+        -4.1992,
+        3.55,
+        54
       ],
-      "yaw": 1.57,
-      "sign": "CARGO"
+      "yaw": 4.712389,
+      "inkSize": [
+        1.7269,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "LOUNGE",
       "pos": [
-        16.6,
-        1.2,
-        54.0
+        16.1992,
+        4.75,
+        54
       ],
-      "yaw": -1.57,
-      "sign": "LOUNGE"
+      "yaw": 1.5707963,
+      "inkSize": [
+        2.0618,
+        0.38
+      ]
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallInk",
+      "sign": "SHIPYARD",
       "pos": [
-        34.6,
-        0.0,
+        35.8008,
+        2.55,
         36.4
       ],
-      "yaw": -1.57,
-      "sign": "SHIPYARD"
+      "yaw": 4.712389,
+      "inkSize": [
+        2.6945,
+        0.38
+      ]
     },
     {
-      "mesh": "WallSign",
+      "mesh": "WallInk",
+      "sign": "CUSTOMS",
       "pos": [
         -9.3,
         2.65,
-        60.29
+        60.1992
       ],
-      "yaw": 0,
-      "sign": "CUSTOMS"
+      "yaw": 0.0,
+      "inkSize": [
+        3.615,
+        0.56
+      ]
     }
   ],
   "patrols": [
