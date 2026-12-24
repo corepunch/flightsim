@@ -1,0 +1,67 @@
+name: Driftline independent wardrobe and gameplay-scale witness
+on:
+  push:
+    branches: ['qa/driftline-independent-cast-52']
+    paths: ['.qa/driftline-flightdeck/**', '.github/workflows/driftline-flightdeck-witness.yml']
+permissions: { contents: read }
+jobs:
+  crew:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .qa/driftline-flightdeck
+            games/harbor-district/tools/characters
+            sources/skeletal
+            games/harbor-district/data/people
+            games/harbor-district/data/coast
+            games/harbor-district/tools/vehicles/vehicle-source/panel-materials
+            plugins/buildings/textures
+      - name: Verify the exact clean source, no restricted WIP or PR checkout
+        run: |
+          set -eu
+          test ! -e resources/ts_andromeda
+          test ! -e games/driftline
+          test "$(git hash-object games/harbor-district/data/people/player.usdz)" = 966ed7fdef4c0bf70401f5567df7b0b2148c0c5b
+          test "$(git hash-object games/harbor-district/data/people/street.usdz)" = 52eb8ba58909e522b7606a4da0de48d2748987ef
+          test "$(git hash-object games/harbor-district/data/people/woman.usdz)" = 0c5fc194217857b732809fd6cbde9bb2cb2a9b31
+          test "$(git hash-object games/harbor-district/data/people/hoodie.usdz)" = 0b8f71ac35840662aa2fb47fdb869dc71f365402
+          test "$(git hash-object games/harbor-district/data/people/local.usdz)" = 9a2c5d697a1e7209d64af48f3710033f26a11174
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Bake registered original pattern pieces with existing CC0 source photographs only
+        run: |
+          set -eu
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v rsvg-convert || brew install librsvg
+          test -x "$(brew --prefix jpeg-turbo)/bin/jpegtran" || brew install jpeg-turbo
+          export CREW_JPEGTRAN="$(brew --prefix jpeg-turbo)/bin/jpegtran"
+          python -m pip install pillow numpy scipy usd-core
+          export CREW_PHOTOS="$RUNNER_TEMP/crew" CREW_RIG_OUT="$RUNNER_TEMP/independent" CREW_MIXAMO_CACHE="$RUNNER_TEMP/approved-animation-only" CREW_SOURCE_ROOT="$PWD"
+          mkdir -p "$CREW_MIXAMO_CACHE"
+          python - <<'PYIN'
+          import os,hashlib,json,pathlib,subprocess
+          m=json.loads(pathlib.Path('games/harbor-district/tools/characters/mixamo/sources.json').read_text()); assert m['revision']=='6f8c6a0fc730ad67c0a6f2c45b56875485bfb390'
+          for key in ('idle-male','walk-male','run-male','idle-female','walk','run-female'):
+              s=m['takes'][key];p=pathlib.Path(os.environ['CREW_MIXAMO_CACHE'])/s['file'];assert p.parent==pathlib.Path(os.environ['CREW_MIXAMO_CACHE'])
+              url='https://raw.githubusercontent.com/corepunch/flightsim/'+m['revision']+'/games/harbor-district/data/people/'+s['file'];subprocess.run(['curl','-fsSL','--retry','3','--max-time','60',url,'-o',str(p)],check=True);assert hashlib.sha256(p.read_bytes()).hexdigest()==s['sha256']
+          PYIN
+          CREW_SOURCE_ROOT="$PWD" CREW_OUTPUT="$RUNNER_TEMP/crew" python .qa/driftline-flightdeck/cook.py
+          python .qa/driftline-flightdeck/flight_boots.py
+          python .qa/driftline-flightdeck/flightdeck_rig.py
+      - name: Import, bind and render real idle, walk and run on Metal with both motion families
+        run: |
+          set -eu
+          clang -fobjc-arc -fblocks -Wno-deprecated-declarations -Isources/skeletal -framework Foundation -framework AppKit -framework SceneKit -framework Metal -framework QuartzCore .qa/driftline-flightdeck/Witness.m sources/skeletal/Skeletal.m -o "$RUNNER_TEMP/crew-witness"
+          "$RUNNER_TEMP/crew-witness" "$RUNNER_TEMP/independent" "$RUNNER_TEMP/independent" "$RUNNER_TEMP/crew-views"
+          cp "$RUNNER_TEMP/independent/rig-audit.json" "$RUNNER_TEMP/crew-views/"
+      - name: Five small rendered JPGs and derived geometric measurements only; no models, motion, binaries or game audio
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: independent-driftline-crew-scenekit
+          path: |
+            ${{ runner.temp }}/crew-views/*.jpg
+            ${{ runner.temp }}/crew-views/rig-audit.json
+          retention-days: 1
