@@ -118,3 +118,17 @@ emission: a bright bitmap alone says nothing about light on adjacent surfaces.
 Release defaults to the provenance-verified CC0 pack. Explicit development-only
 Andromeda uses the external private cache and separate authored-map receipts;
 see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.
+
+Cinder's actual three furnace vessels are separate original Scener pressure
+shells, not wall-textured octagonal BSP cylinders. The exact fifteen original
+convex band solids remain true invisible solid brushes; no new player-only
+collision or fake hull. All nine original amber inspection practicals retain
+their actual geometry and power. Four new shielded, physically suspended
+work-lens sources light the reachable catwalk and the original west-wall
+controls; global ambient/minlight/brightness and the other stations are
+unchanged. The west service strip is the exact original structural wall with
+an authored washable lower finish, not an overlapping face. The detailed
+pressure control is mounted on the original west-wall service fixture, clear
+of the actual catwalk. The
+separate compiled support oracle checks each model triangle piece against its
+physical bands, the nine exposed luminous faces and all original work paths.

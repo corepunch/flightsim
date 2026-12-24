@@ -62,7 +62,7 @@ def dress_props(w):
         mount('ValvePanel',(-6.0,1.20,39.795),pi,'filtration-north-wall')
         mount('ServiceJunction',(6.0,1.20,39.795),pi,'filtration-north-wall')
     elif n=='cinder':
-        mount('ValvePanel',(-23.795,1.24,30.5),pi/2,'foundry-west-wall')
+        mount('FurnaceServicePanel',(-23.795,1.24,30.5),pi/2,'foundry-west-wall')
         mount('WallToolBoard',(-23.795,1.16,35.0),pi/2,'foundry-west-wall')
     elif n=='helix':
         mount('ClinicalAnalyzer',(-20.24,.98,13.89),0,'infirmary-worktop')
