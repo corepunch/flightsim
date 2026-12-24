@@ -108,6 +108,8 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (NSArray<NSDictionary *> *)boardAt:(NSString *)station;
 - (BOOL)acceptContract:(NSDictionary *)job error:(NSString **)error;
 - (BOOL)cancelContract;
+// The sector calls this only after a real player-attributed bounty encounter.
+- (BOOL)claimBountyContract:(NSString *)identifier error:(NSString **)error;
 - (BOOL)contractCompletableAt:(NSString *)station waypointReady:(BOOL)waypointReady;
 - (BOOL)completeContractAt:(NSString *)station waypointReady:(BOOL)waypointReady error:(NSString **)error;
 - (void)tickContract:(float)dt;

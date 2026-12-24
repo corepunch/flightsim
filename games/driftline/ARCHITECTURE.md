@@ -182,3 +182,22 @@ Existing terminal and boarding priorities remain stronger than ordinary crew
 talk; prompt and Confirm resolve the same actual interaction. The dedicated
 native witness walks to three distinct working roles, around the actual
 scanner partition, and into real market service while also facing its clerk.
+
+### Sector bounty encounter lifecycle
+
+Each live bounty raider carries the exact active contract ID, independent of
+its display callsign. A safe-dock career save includes its real checkpoint
+position, remaining hull and patrol waypoint; the local circuit is stable for
+that contract ID. Legacy active bounties recreate
+the target at the authored waypoint. Cancellation or expiry retires the
+encounter when docked; a flying player never observes a disappearing raider.
+Only a player-attributed final hit earns a kill, rating or paid bounty. A patrol
+that defeats the marked target first closes the contract with no reward. Bounty
+payments use the same bounded trade ledger; they cannot be claimed at the
+bulletin board with a stale waypoint flag.
+
+The permanent native `BountyWitness` runs an actual stock buyer's ordinary
+walk, board, launch and full live-player hunt, plus an ordinary no-fire flight
+in which an existing lawful patrol defeats a full-health target first. It
+also isolates checkpoint/expiry/repeated-callsign and projectile attribution
+component checks; controlled component setup is not a continuous playthrough.

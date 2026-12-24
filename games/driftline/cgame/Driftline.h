@@ -62,6 +62,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 // A player-jettisoned canister carries its actual original FIFO purchase receipts.
 @property (nonatomic, copy, nullable) NSArray *acquisitionCosts;
 @property (nonatomic) BOOL awaitsScoopSeparation;
+// Exact live sector encounter identity, independent of a reusable callsign.
+@property (nonatomic, copy, nullable) NSString *bountyContractID;
 @end
 
 @interface DShot : NSObject

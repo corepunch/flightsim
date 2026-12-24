@@ -191,6 +191,9 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (void)completeLanding:(DCraft *)craft station:(NSString *)station slot:(DParkingSlot *)slot;
 - (BOOL)admitDocking:(NSString *)station;
 - (void)refreshSalvage;
+- (DBody *)activeBountyTarget;
+- (void)retireInactiveBountyEncounters;
+- (BOOL)restoreBountyEncounter:(NSDictionary *)receipt;
 - (void)note:(NSString *)text;
 @end
 
@@ -821,12 +824,8 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (DBody *)navTarget {
-    if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) {
-        NSString *callsign = _trade.activeContract[@"commodity"];
-        for (DBody *body in _bodies) {
-            if (body.pirate && body.hull > 0 && [body.callsign isEqualToString:callsign]) return body;
-        }
-    }
+    DBody *bounty=[self activeBountyTarget];
+    if(bounty)return bounty;
     NSArray<DBody *> *marks = [self navBodies];
     if (!marks.count) return nil;
     if (_navIndex < 0 || _navIndex >= (NSInteger)marks.count) _navIndex = 0;
@@ -1351,7 +1350,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     BOOL home=[station isEqual:@"drift"];
     [self enterInterior:home?@"ship":station spawn:home?@"helm":@"airlock"];
     [self note:home?@"driftline.toast.landed":@"driftline.toast.docked"];
-    _settle=.45f;_lastDock=station;[self refreshSalvage];[self save];
+    _settle=.45f;_lastDock=station;[self refreshSalvage];[self retireInactiveBountyEncounters];[self save];
 }
 - (void)undock {
     [self showServicePanel:DServiceNone];[self launchFromHelm];
@@ -1893,6 +1892,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         }
         [self save];
     } else if (input.sell && [_trade cancelContract]) {
+        [self retireInactiveBountyEncounters];
         [self note:@"driftline.toast.cancelled"];
         [self save];
     }
@@ -1924,7 +1924,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     return body;
 }
 
-- (void)spawnPirateAt:(simd_float3)position callsign:(NSString *)callsign {
+- (DBody *)spawnPirateAt:(simd_float3)position callsign:(NSString *)callsign {
     _pirateSerial++;
     NSString *identifier = [NSString stringWithFormat:@"pirate%d", _pirateSerial];
     DBody *body = [self addCombatBody:identifier asset:@"CorsairCutter" style:@"corsair"
@@ -1944,6 +1944,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
                 @[@(position.x+flank*132),@(position.y+12),@(position.z-76)],
                 @[@(position.x-flank*94),@(position.y-8),@(position.z+116)]];
     body.pathIndex=0;
+    return body;
 }
 
 - (DBody *)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
@@ -2009,13 +2010,69 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     [self note:@"driftline.toast.lurkers"];
 }
 
+- (DBody *)activeBountyTarget {
+    NSDictionary *job=_trade.activeContract;
+    if(![job[@"type"] isEqualToString:@"bounty"] || _trade.contractLeft<=0)return nil;
+    NSString *identifier=JSONString(job,@"id");
+    if(!identifier.length)return nil;
+    for(DBody *body in _bodies)
+        if(body.pirate&&body.hull>0&&[body.bountyContractID isEqualToString:identifier])return body;
+    return nil;
+}
+
+// The sector is a separate scene. A cancelled/expired bounty remains a
+// physical live raider while the pilot is in space; retire old contract-only
+// encounters at a genuine dock/checkpoint, never visibly despawn mid-flight.
+- (void)retireInactiveBountyEncounters {
+    if(_activity==DFlying)return;
+    DBody *active=[self activeBountyTarget];
+    NSIndexSet *old=[_bodies indexesOfObjectsPassingTest:^BOOL(DBody *body,NSUInteger index,BOOL *stop){
+        return body.bountyContractID.length&&body!=active;
+    }];
+    [_bodies removeObjectsAtIndexes:old];
+}
+
+- (BOOL)restoreBountyEncounter:(NSDictionary *)receipt {
+    NSDictionary *job=_trade.activeContract;
+    if(![job[@"type"] isEqualToString:@"bounty"])return YES;
+    NSString *identifier=JSONString(job,@"id"),*callsign=JSONString(job,@"commodity"),*waypoint=JSONString(job,@"waypoint");
+    DBody *mark=waypoint.length?[self bodyNamed:waypoint]:nil;
+    if(!identifier.length||!callsign.length||!mark||_trade.contractLeft<=0)return NO;
+    _trade.contractReady=NO; // an older waypoint flag cannot claim a bounty
+    if([self activeBountyTarget])return YES;
+    simd_float3 p=mark.position+(simd_float3){80,20,-40};
+    DBody *body=[self spawnPirateAt:p callsign:callsign];
+    body.bountyContractID=identifier;
+    // The exact contract ID determines the patrol's local path, independent
+    // of unrelated pirate/canister creation order or a cold reload.
+    unsigned seed=0;
+    for(const unsigned char *p=(const unsigned char *)identifier.UTF8String;*p;++p)seed=seed*33u+*p;
+    const float flank=(seed&1u)?1.f:-1.f;
+    body.path=@[@[@(p.x),@(p.y),@(p.z)],
+                @[@(p.x+flank*132),@(p.y+12),@(p.z-76)],
+                @[@(p.x-flank*94),@(p.y-8),@(p.z+116)]];
+    // Safe-dock reload restores the real mission target's last checkpoint.
+    // Older files have no receipt and recreate it at its authored waypoint.
+    if([receipt isKindOfClass:NSDictionary.class]&&[receipt[@"version"] intValue]==1&&[receipt[@"contract"] isEqualToString:identifier]){
+        NSArray *raw=receipt[@"position"];id hp=receipt[@"hull"],idx=receipt[@"pathIndex"];
+        if([raw isKindOfClass:NSArray.class]&&raw.count==3&&[hp isKindOfClass:NSNumber.class]&&
+           [idx isKindOfClass:NSNumber.class]){
+            BOOL finite=YES;
+            for(id value in raw)if(![value isKindOfClass:NSNumber.class]||!isfinite([value doubleValue]))finite=NO;
+            float hull=[hp floatValue];NSInteger index=[idx integerValue];
+            if(finite&&isfinite(hull)&&hull>0&&hull<=body.maxHull&&index>=0&&index<(NSInteger)body.path.count){
+                simd_float3 saved=Vec3(raw);
+                if(simd_length(saved)<100000.f){body.position=saved;body.hull=hull;body.pathIndex=index;body.hostile=NO;}
+            }
+        }
+    }
+    return YES;
+}
+
 - (void)spawnBountyTarget {
-    NSString *callsign = _trade.activeContract[@"commodity"] ?: @"RAIDER-13";
-    for (DBody *body in _bodies) if ([body.callsign isEqualToString:callsign] && body.pirate) return;
-    DBody *mark = [self bodyNamed:_trade.activeContract[@"waypoint"] ?: @"relay"];
-    simd_float3 p = mark ? mark.position + simd_make_float3(80, 20, -40) : self.playerCraft.position + simd_make_float3(120, 10, -80);
-    [self spawnPirateAt:p callsign:callsign];
-    [self note:@"driftline.toast.bounty"];
+    [self retireInactiveBountyEncounters];
+    if([self restoreBountyEncounter:nil])[self note:@"driftline.toast.bounty"];
+    else{[_trade cancelContract];[self note:@"driftline.toast.bountylost"];}
 }
 
 - (void)maybeAmbush {
@@ -2053,33 +2110,36 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     [self cue:@"laser"];
 }
 
-- (void)destroyPirate:(DBody *)pirate {
-    pirate.hull = 0;
-    pirate.hostile = NO;
-    _trade.piratesDestroyed++;
-    NSInteger rankBefore = _trade.ratingTier;
-    NSDictionary *job = _trade.activeContract;
-    BOOL bounty = [job[@"type"] isEqualToString:@"bounty"] && [pirate.callsign isEqualToString:job[@"commodity"]];
-    [_trade addRating:bounty ? 16 : 8];
-    [self spawnCanister:@"alloys" tonnes:1 at:pirate.position + simd_make_float3(6, 0, 4)];
-    if ([self highValueCargo] || [_trade contrabandTonnes] > 0)
-        [self spawnCanister:@"narcotics" tonnes:1 at:pirate.position + simd_make_float3(-5, 2, -3)];
+- (void)destroyPirate:(DBody *)pirate playerKill:(BOOL)playerKill {
+    // Capture encounter identity before marking the hull dead.
+    NSDictionary *job=_trade.activeContract;
+    BOOL bounty=[job[@"type"] isEqualToString:@"bounty"]&&_trade.contractLeft>0&&
+        pirate.bountyContractID.length&&[pirate.bountyContractID isEqualToString:job[@"id"]];
+    pirate.hull=0;pirate.hostile=NO;
+    NSInteger rankBefore=_trade.ratingTier;
+    [self spawnCanister:@"alloys" tonnes:1 at:pirate.position+simd_make_float3(6,0,4)];
+    if([self highValueCargo]||[_trade contrabandTonnes]>0)
+        [self spawnCanister:@"narcotics" tonnes:1 at:pirate.position+simd_make_float3(-5,2,-3)];
     [self cue:@"explosion"];
-    [self note:@"driftline.toast.kill"];
-    if (bounty) {
-        [_trade addRating:12];
-        _trade.ledger.credits += [job[@"reward"] intValue];
-        _trade.profit += [job[@"reward"] intValue];
-        _trade.bountiesClaimed++;
-        _trade.contractsDone++;
-        _trade.activeContract = nil;
-        _trade.contractLeft = 0;
-        _trade.contractReady = NO;
-        _trade.contractEpoch++;
-        [self note:@"driftline.toast.bountypaid"];
+    if(playerKill){
+        _trade.piratesDestroyed++;
+        [_trade addRating:8];
+        [self note:@"driftline.toast.kill"];
+        if(bounty){
+            NSString *error=nil;
+            if([_trade claimBountyContract:pirate.bountyContractID error:&error])
+                [self note:@"driftline.toast.bountypaid"];
+            else{[_trade cancelContract];[self note:error?:@"driftline.toast.bountylost"];}
+        }
+        [self noteRankFrom:rankBefore];
+        [self save];
+    }else if(bounty){
+        // A lawful patrol can defeat the real target first. The contract no
+        // longer exists, and the player receives neither money nor kill/rank.
+        [_trade cancelContract];
+        [self note:@"driftline.toast.bountylost"];
         [self save];
     }
-    [self noteRankFrom:rankBefore];
 }
 
 - (void)escapePod {
@@ -2281,7 +2341,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
                     body.hull -= shot.damage;
                     [self cue:@"impact"];
                     hit = YES;
-                    if (body.hull <= 0) [self destroyPirate:body];
+                    if (body.hull <= 0) [self destroyPirate:body playerKill:shot.fromPlayer];
                     break;
                 }
             }
@@ -2322,7 +2382,11 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         _dialogueAge = MAX(0, _dialogueAge - dt);
         if (_dialogueAge <= 0) _dialogue = nil;
     }
-    if (expiring) [self note:@"driftline.toast.expired"];
+    if(expiring){
+        [self retireInactiveBountyEncounters];
+        [self note:@"driftline.toast.expired"];
+        [self save];
+    }
     [self markContractProgress];
     BOOL chartToggle = input.chart && (_helpOpen || _activity != DFlying);
     if (input.help || chartToggle) { _helpOpen = !_helpOpen; [self refreshPrompt]; return; }
@@ -2380,6 +2444,10 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     for(DCraft *craft in _craft)if(craft.instanceID.length&&craft.station.length&&craft.slotID.length)
         locations[craft.instanceID]=@{@"station":craft.station,@"slot":craft.slotID};
     state[@"fleetWorld"]=@{@"version":@1,@"owned":[_ownedInstances copy],@"locations":locations};
+    DBody *target=[self activeBountyTarget];
+    if(target)state[@"bountyEncounter"]=@{@"version":@1,@"contract":target.bountyContractID,
+        @"position":@[@(target.position.x),@(target.position.y),@(target.position.z)],
+        @"hull":@(target.hull),@"pathIndex":@(target.pathIndex)};
     return state;
 }
 
@@ -2435,6 +2503,11 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         [self placeCraft:active slot:slot];
     }
     [self enterInterior:_lastDock spawn:@"start"];
+    // Loading a checkpoint into an already running world is also supported:
+    // discard its previous contract-only sector objects before restoration.
+    NSIndexSet *old=[_bodies indexesOfObjectsPassingTest:^BOOL(DBody *body,NSUInteger index,BOOL *stop){return body.bountyContractID.length!=0;}];
+    [_bodies removeObjectsAtIndexes:old];
+    if(![self restoreBountyEncounter:state[@"bountyEncounter"]])[_trade cancelContract];
     _heardEvent=_trade.eventEpoch;return YES;
 }
 
@@ -2449,6 +2522,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     _parkingRoute=nil;_parkingStation=nil;_parkingDestination=nil;_landAfterTransit=NO;
     [self spawnCraft];
     [self enterInterior:@"drift" spawn:@"start"];
+    [self retireInactiveBountyEncounters];
     [self note:@"driftline.toast.fresh"];
 }
 
