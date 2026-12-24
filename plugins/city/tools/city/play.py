@@ -256,6 +256,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     unpacked_people=people
     if people:
         people = pack_network(people)
+        if plan and 'residentClothColors' in plan:
+            from city.traffic.resident_colors import compile_colors
+            people['clothColors']=compile_colors(people,survey.low,plan['residentClothColors'])
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,

@@ -190,3 +190,18 @@ HBenchMotion *HBenchMotionForAppearance(NSString *appearance) {
     if(!HBenchFileMatches([directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]],hash,1024*1024))return nil;
     HBenchMotion *motion=[HBenchMotion new];motion.take=take;motion.frames=frames;motion.idleStart=a;motion.idleEnd=b;motion.root=points;cache[appearance]=motion;return motion;
 }
+
+// Resident clothing is a stable visual subdivision of an existing
+// appearance; it does not change the actor's casting, movement or route.
+NSUInteger HResidentClothVariant(NSString *identity) {
+    if (![identity hasPrefix:@"resident-"] || identity.length<=9) return 0;
+    const unsigned char *p=(const unsigned char *)identity.UTF8String+9;
+    uint32_t h=2166136261u;
+    while (*p) {
+        if (*p<'0'||*p>'9') return 0;
+        h^=*p++; h*=16777619u;
+    }
+    h^=h>>16;h*=0x7feb352du;h^=h>>15;h*=0x846ca68bu;h^=h>>16;
+    return h&3u;
+}
+
