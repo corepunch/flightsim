@@ -264,9 +264,11 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if court_stats:
         layout['courtGreens']=court_stats
         print('Court greens:',[(q['street'],q['models']) for q in court_stats],flush=True)
-    from city.horizon import industrial_horizon
+    from city.horizon import industrial_horizon,woodland_horizon
     horizon=industrial_horizon(plan or {},survey.frame)
     if horizon: layout['industrialHorizon']=horizon
+    woodland=woodland_horizon(plan or {},survey.frame,survey.cover)
+    if woodland: layout['woodlandHorizon']=woodland
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

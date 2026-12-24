@@ -132,6 +132,10 @@ LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 hig
 NSDictionary * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
 LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+/// Optional visual-only dry residential landscape, no ground/collision records.
+NSDictionary * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable industrial,NSDictionary * _Nullable woodland);
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);

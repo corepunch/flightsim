@@ -476,3 +476,32 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Review opt-in dry suburban woodland horizon
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-woodland]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=LandHorizonReview build/HarborChecks/Reviews/LandHorizonReview/review
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-woodland-horizon.py
+          build/HarborChecks/Reviews/LandHorizonReview/review games/harbor-district/data/maps/smena
+          mkdir -p "$RUNNER_TEMP/woodland-after" "$RUNNER_TEMP/woodland-before" "$RUNNER_TEMP/woodland-base" "$RUNNER_TEMP/woodland-evidence"
+          cp -a games/harbor-district/data/maps/smena/. "$RUNNER_TEMP/woodland-base/"
+          python3 - "$RUNNER_TEMP/woodland-base/layout.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text());data.pop('woodlandHorizon',None);p.write_text(json.dumps(data))
+          PY
+          bash games/harbor-district/tools/capture-woodland-horizon.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/woodland-after"
+          bash games/harbor-district/tools/capture-woodland-horizon.sh "$RUNNER_TEMP/woodland-base" "$RUNNER_TEMP/woodland-before"
+          python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/woodland-evidence" --size 1600 960 --max-mib 3 \
+            --group "$RUNNER_TEMP/woodland-before" ash-green-context,ash-green-close,briar-green-context,briar-green-close,coast-negative,quay-workshop-south,west-freight-outward before \
+            --group "$RUNNER_TEMP/woodland-after" ash-green-context,ash-green-close,briar-green-context,briar-green-close,coast-negative,quay-workshop-south,west-freight-outward after
+      - name: Keep only compact actual woodland horizon screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-woodland]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-woodland-horizon-review
+          path: ${{ runner.temp }}/woodland-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
