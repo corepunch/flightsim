@@ -52,4 +52,34 @@ class Footing(unittest.TestCase):
         original=copy.deepcopy(g);g,f,r=self.fix(g,geo.Polygon())
         self.assertEqual(g,original);self.assertEqual(r['removedEdges'],0)
 
+class LocalCrossing(unittest.TestCase):
+    def fixture(self,*,speed=8,lanes=1,level=0,actual_speed=8,obstacles=()):
+        import numpy as np
+        from types import SimpleNamespace
+        from city.transport import Transport
+        city=SimpleNamespace(low=np.array([-100.,-100.]),elevation=lambda p:np.zeros(np.asarray(p).shape[:-1]))
+        width=5.8 if lanes==1 else 9.
+        spec=dict(name='Local onramp',width=width,lanes=lanes,speed=speed,trafficDirection='forward',joins={'start':{'street':'Local avenue'}},sections=[dict(kind='cut',stations=[[0,-30,level],[0,30,level]])])
+        t=Transport(dict(transportWays=[spec]),city)
+        g=dict(nodes=[[-8,-15],[8,-15],[-12,-15],[12,-15]],edges=[[0,1,-1,0],[0,2,-1,0],[1,3,-1,0]],places=[[2,0],[3,2]],dwell=[])
+        walk=geo.box(-13,-17,13,-13)
+        flows=[dict(points=[[0,-60],[0,-30],[0,-15],[0,0],[0,30],[0,60]],speed=actual_speed)]
+        return repair(g,[],[],[],t.render_cut,walk,geo.Polygon(),list(obstacles),transport=t,flows=flows)
+    def test_real_local_ramp_crossing_has_curb_and_deck_paint(self):
+        g,patrols,r=self.fixture()
+        self.assertEqual(len(r['layeredCrossings']),1)
+        c=r['layeredCrossings'][0];self.assertEqual(c['walk'],0);self.assertEqual(c['way'],'Local onramp')
+        self.assertEqual(g['nodes'][:4],[[-8,-15],[8,-15],[-12,-15],[12,-15]])
+        self.assertIn([c['curbNodes'][0],c['curbNodes'][1],0,0],g['edges'])
+        self.assertGreater(len(c['vertices']),0);self.assertGreater(c['actualApproaches'][0]['brakingSight'],10)
+        self.assertTrue(all(abs(p[1]-.021)<1e-6 for p in c['vertices']))
+        self.assertEqual(patrols[0][0],g['nodes'][c['curbNodes'][0]])
+    def test_never_cross_faster_or_multilane_transport(self):
+        for kw in (dict(speed=18),dict(lanes=2),dict(level=1),dict(actual_speed=18)):
+            with self.subTest(kw=kw),self.assertRaisesRegex(ValueError,'requires physical continuation'):
+                self.fixture(**kw)
+    def test_real_obstacle_blocks_crossing(self):
+        with self.assertRaisesRegex(ValueError,'requires physical continuation'):
+            self.fixture(obstacles=[geo.box(-5,-19,5,-11)])
+
 if __name__=='__main__':unittest.main()

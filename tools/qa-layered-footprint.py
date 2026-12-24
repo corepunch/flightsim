@@ -81,6 +81,44 @@ def main():
             shift=sign*.60*np.stack([-delta[:,1],delta[:,0]],axis=1)/np.maximum(.001,length)[:,None]
             strips=geo.polygons(np.stack([a,b,b+shift,a+shift],axis=1))
             compactonly|=((cf&i)!=0)&geo.intersects(strips,safe)&~hit
+    # New legitimate local deck zebras have explicit existing wayfinding
+    # paint and PWN crossing metadata. Never exempt an ordinary edge or a
+    # crossing by ID alone: independently inspect actual cooked support.
+    from city.wayfinding import RoadProfile
+    layout=json.loads((cooked/'layout.json').read_text())
+    wayfinding=layout.get('transportWayfinding',{})
+    certified={}
+    for row in wayfinding.get('crossings',[]):
+        w=int(row['walk']);i=int(row['markingIndex'])
+        assert w not in certified and w not in signalled and 0<=w<len(data['walks'])
+        way,rows=next((way,rows) for way,rows in t.ways if way['name']==row['way'])
+        assert way['lanes']==1 and way['speed']<=10 and any(j.get('street')==row['join'] for j in way['joins'].values())
+        profile=RoadProfile(way,rows,[sp for sp in t.spans if sp.owner==way['name']])
+        u=float(row['station']);assert profile.mode(u)==CUT and min(u,profile.length-u)<=28.01
+        path=data['walks'][w][:len(data['walks'][w])//2+1];line=geo.LineString(path)
+        matches=np.flatnonzero(e[:,2]==w);assert len(matches)==1
+        edge=e[matches[0]];assert list(map(int,edge[:2]))==row['curbNodes']
+        assert math.dist(n[edge[0]],path[0])<.003 and math.dist(n[edge[1]],path[-1])<.003
+        assert all(g.walk.covers(geo.Point(p)) and geo.Point(p).distance(occupation)>.38 for p in (path[0],path[-1]))
+        assert line.intersection(profile.cover).length>=way['width']*.85 and line.intersects(occupation)
+        corridor=line.buffer(.38,cap_style='flat');outside=corridor.difference(profile.cover.buffer(.012))
+        assert g.walk.buffer(.003).covers(outside) and g.road.intersection(outside).area<=.005
+        vertices=np.array(wayfinding['markings'][i]['vertices'],float);assert len(vertices)%3==0 and len(vertices)>0
+        # Independently recompute height from actual deck triangles for each
+        # native-rendered vertex, not the declared crossing grade.
+        for x,y,z in vertices:
+            q=geo.Point(x,z);valid=False
+            for face_k in profile.face_index.query(q,predicate='dwithin',distance=.002):
+                face=profile.faces[face_k]
+                v=np.linalg.solve((face[1:,:2]-face[0,:2]).T,np.array([x,z])-face[0,:2])
+                if min(*v,1-v.sum())<-.002:continue
+                h=face[0,2]+v@(face[1:,2]-face[0,2])
+                if abs(y-h-.021)<.002:valid=True;break
+            assert valid,(w,(x,y,z))
+        assert max(abs((vertices[:,1]-.021)-g.city.elevation(vertices[:,[0,2]])))<=.20
+        assert row['actualApproaches'] and all(a['speed']<=10.05 and a['brakingSight']>=a['speed']**2/(2*2.25)+2.99 for a in row['actualApproaches'])
+        certified[w]=dict(walk=w,way=row['way'],join=row['join'],curbNodes=row['curbNodes'],actualApproaches=row['actualApproaches'],paintTriangles=len(vertices)//3)
+    approved=np.isin(e[:,2],list(certified))
     reserved=set(data['pedestrians']['reservedWalks'])
     unsafe_walk=[]
     for i,row in enumerate(data['walks']):
@@ -110,12 +148,12 @@ def main():
       nodes=len(n),edges=len(e),places=len(places),ordinary=count(ordinary),projectedGroundFootprintArea=round(occupation.area,3),
       originalWalkOverlapArea=round(g.walk.intersection(occupation).area,3),
       ordinaryTouchesGroundFootMask=count(hit&ordinary),ordinaryActualGroundFootOverlap=count(visible&ordinary),
-      groundMaskCrossingEdges=count(hit&~ordinary),groundMaskSignedCrossingEdges=count(hit&np.isin(e[:,2],list(signalled))),
+      groundMaskCrossingEdges=count(hit&~ordinary),unsafeGroundCrossingEdges=count(hit&~ordinary&~approved),groundMaskSignedCrossingEdges=count(hit&np.isin(e[:,2],list(signalled))),
       lowUnderDeckOrdinaryOnly=count(lowhit&ordinary),highClearanceOrdinaryPreserved=count(highhit&ordinary),
-      passingStripOnly=count(striponly&ordinary),compactPassingStripOnly=count(compactonly&ordinary),legacyUnsafeWalkCount=len(unsafe_walk),
+      passingStripOnly=count(striponly&ordinary),compactPassingStripOnly=count(compactonly&ordinary),legacyUnsafeWalkCount=len(unsafe_walk),uncertifiedLegacyUnsafeWalkCount=sum(x['id'] not in certified for x in unsafe_walk),certifiedLayeredCrossings=list(certified.values()),
       legacyUnsafeMission=[r for r in unsafe_walk if r['reserved']],legacyUnsafeSignalled=[r for r in unsafe_walk if r['signalled']],
       actualNativePedPoints=pointproof)
-    summary['runtimeFileHashes']={k:hashlib.sha256((cooked/k).read_bytes()).hexdigest() for k in ('terrain.bin','world.bin','traffic.bin','activity.json','buildings.bin') if (cooked/k).is_file()}
+    summary['runtimeFileHashes']={k:hashlib.sha256((cooked/k).read_bytes()).hexdigest() for k in ('terrain.plan','world.bin','traffic.bin','activity.json','buildings.bin') if (cooked/k).is_file()}
     summary['routeFieldHashes']={k:hashlib.sha256(json.dumps(data[k],sort_keys=True,separators=(',',':')).encode()).hexdigest() for k in ('flows','vehicleTrips','signals','busServices','navigation') if k in data}
     ids,_,_=__import__('city.traffic.resident_colors',fromlist=['_seeds'])._seeds(data['pedestrians'],g.survey.low)
     summary['logicalResidents']=len(ids)

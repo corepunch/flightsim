@@ -123,7 +123,7 @@ def _physical_path(a,b,surface,obstacles):
                 if d1<best.get(v,math.inf):best[v]=d1;previous[v]=u;heapq.heappush(queue,(d1,v))
     return None
 
-def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protected_nodes=()):
+def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protected_nodes=(),*,transport=None,flows=()):
     """Preserve old IDs and valid edge geometry; repair only actual terrain holes.
 
     Original signed crossings and mission slots fail closed if genuinely
@@ -153,7 +153,7 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
         if not geo.LineString(points).disjoint(blocked):raise ValueError(f'Unsafe repaired legacy path {i}')
         new_patrols[i]=np.concatenate([points,points[-2:0:-1]]).tolist()
         repaired.append(i)
-    receipt=dict(repairedWalks=repaired,removedEdges=0,removedStripFlags=0,detours=[],unsafeNodes=[],safeBoundaryGroups=[],retiredGraphNodes=[])
+    receipt=dict(repairedWalks=repaired,removedEdges=0,removedStripFlags=0,detours=[],unsafeNodes=[],safeBoundaryGroups=[],retiredGraphNodes=[],layeredCrossings=[])
     if not graph:return graph,new_patrols,receipt
     nodes=list(graph['nodes']);old_edges=[list(e) for e in graph['edges']]
     original_count=len(nodes);xy=np.asarray(nodes,float)
@@ -217,6 +217,7 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
                 raise ValueError('Invalid rounded layered footing continuation')
             if pair not in existing:
                 existing.add(pair);kept.append([pair[0],pair[1],-1,0])
+    failures=[]
     for start in sorted(loss_adj):
         if start in seen:continue
         todo=[start];cluster=[];seen.add(start)
@@ -237,17 +238,40 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
                 trial=_physical_path(nodes[a],nodes[b],safe_surface,obstacles)
                 if trial is not None:
                     path=trial;break
-            if path is None:
-                # A physically destroyed sidewalk may really need new civil
-                # geometry, not an invented path or quietly isolated demand.
-                raise ValueError(f'Layered footing requires physical continuation between safe old nodes {boundary} at {[(v,nodes[v]) for v in boundary]}')
-            append_path(path,a,b)
-            receipt['detours'].append(dict(fromNode=a,toNode=b,length=round(geo.LineString(path).length,3)))
+            if path is not None:
+                append_path(path,a,b)
+                receipt['detours'].append(dict(fromNode=a,toNode=b,length=round(geo.LineString(path).length,3)))
+            else:
+                # A true low-speed, at-grade local street ramp may instead
+                # join both actual curbs by a visible unsignalized zebra.
+                # This uses ordinary crossing graph metadata and real deck
+                # triangle paint, never a generic mask exception.
+                from city.traffic.layered_crossings import fit
+                cross=fit(transport,boundary,roots,nodes,safe_surface,walk,road,obstacles,flows,_physical_path)
+                if cross is None:
+                    failures.append(dict(boundary=[(v,nodes[v]) for v in boundary],
+                      components=[int(roots[v]) for v in boundary]))
+                    break
+                score,a,b,pa,pb,row=cross
+                curb=[]
+                for point in row['endpoints']:
+                    k=tuple(map(float,point))
+                    if k in lookup:raise ValueError('New crossing curb must not replace an established resident node')
+                    curb.append(len(nodes));lookup[k]=len(nodes);nodes.append(point)
+                append_path(pa,a,curb[0]);append_path(pb,b,curb[1])
+                pts=geo.get_coordinates(geo.segmentize(geo.LineString(row['endpoints']),2.5)).round(3)
+                w=len(new_patrols);new_patrols.append(np.concatenate([pts,pts[-2:0:-1]]).tolist())
+                kept.append([curb[0],curb[1],w,0]);existing.add(tuple(curb))
+                receipt['layeredCrossings'].append(dict(row,walk=w,curbNodes=curb,connectedOldNodes=[a,b]))
             roots=_components(len(nodes),kept);groups={roots[v] for v in boundary}
+        if len(groups)>1:continue
         # Existing genuine network continuation after exclusion. Quantify a
         # representative trip rather than counting a connectivity flag only.
         a,b=max(((u,v) for i,u in enumerate(boundary) for v in boundary[i+1:]),key=lambda row:math.dist(nodes[row[0]],nodes[row[1]]))
         receipt['safeBoundaryGroups'][-1].update(fromNode=a,toNode=b,originalDistance=round(_path_length(graph['nodes'],old_edges,patrols,a,b),3),repairedDistance=round(_path_length(nodes,kept,new_patrols,a,b),3))
+    if failures:
+        crosses=[{k:v for k,v in row.items() if k!='vertices'} for row in receipt['layeredCrossings']]
+        raise ValueError(f'Layered footing requires physical continuation: {failures}; feasible real local crossings: {crosses}; verified alternate clusters: {receipt["safeBoundaryGroups"]}')
     old_degree=Counter(v for a,b,*_ in old_edges for v in (a,b));degree=Counter(v for a,b,*_ in kept for v in (a,b))
     # A safe node whose one former connection is physically destroyed may
     # need an actual new connector; don't quietly remove it from circulation.
