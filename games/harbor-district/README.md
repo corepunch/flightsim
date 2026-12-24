@@ -280,3 +280,36 @@ A wider experimental zebra/whole-edge safety policy passed focused physical
 tests but lowered actual standard visits to 34/34, so is **not included**.
 Real industrial ambient arrival/curb/leaf retry issues remain separate, not
 fabricated by the office work labels. The real bus passenger pilot stays off.
+
+### Market stair scenery and atomic pedestrian destination state
+
+The real Market upper station stair/landing/guardrail geometry is fitted
+around the existing rail portal and canopy, not intersecting the train envelope.
+Native proof: 34 treads, .180m rise/.400m tread, 2.10m sampled headroom,
+continuous rails, correct platform guard openings, +1,976 triangles at one actual
+station. The paired Central control image is pixel-identical and the actual
+same-source recook changes only Market side-access metadata. This is
+**scenery only**, not a new walkable collision deck or railway journey.
+See [MARKET_RAIL_ACCESS.md](MARKET_RAIL_ACCESS.md) and actual matched native
+[run 51507669384](https://github.com/corepunch/flightsim/actions/runs/51507669384).
+
+A failed street-path renewal now retains the existing actual typed destination
+rather than relabeling it as Street before a new route exists. One production
+assignment moves after successful path and focus proof; no movement policy,
+route budget, retry or dwell changes. Controlled native failures preserve
+identity/goal/addresses/gates/patrol/trips; a clear real primary route commits
+and completes normally. The stable city's actual standard trips and distances
+remain exactly 47 /43 and 17,938.6 /16,956.5m with zero overlap/blocked/visible
+activations; only the actual typed label counts are corrected. Real natural
+industrial arrivals remain a separate unresolved problem. The legal Old Town QA
+observer replaces an invalid test relocation inside a solid, with no change to
+shipping camera collision. Actual native population and both full camera booms
+verified [run 51506261884](https://github.com/corepunch/flightsim/actions/runs/51506261884).
+
+The full integrated actual core/Metal, CPU and unsigned Harbor iPhone/Apple TV
+and Crosswind iPhone executables pass in
+[run 51510580087](https://github.com/corepunch/flightsim/actions/runs/51510580087).
+Experimental broad crossing/retreat/retry/appearance and passenger pilot code is
+not included. Actual native host profiling found an isolated cold vehicle
+simulation hitch inside HCarPhysics.step, not proven persistent map memory
+growth; physical mobile performance and exact inner cause remain under review.
