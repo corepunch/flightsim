@@ -247,3 +247,36 @@ assets while keeping the old freight maneuvering asphalt.
 The expanded facade and night integration passed complete native core/Metal
 and unsigned Apple targets in [run 51499547070](https://github.com/corepunch/flightsim/actions/runs/51499547070),
 with the same 47 dynamic /43 noon visits and zero overlap/blocked/visible jumps.
+
+### Industrial and residential detail; actual traffic turn recovery
+
+Three measured industrial dispatch offices, with 26 append-only associated
+fixtures and eight added pedestrian graph nodes / three actual typed work
+goals, preserve the original factory corrections, murals, roads, parking and
+all prior routes. Thirteen real villa parcels gain 61 fitted low photo-textured
+shrubs (1,220 near / 488 far triangles total), without blocking any surveyed
+entrances, driveway sweeps or pedestrian graph. The 1,447-volume city has
+50,088 pedestrian nodes, 98,732 links and 1,645 typed places. Its actual map
+plus authored missions is 8,082,556 bytes uncompressed.
+
+The real stalled downtown coach approach was traced to an ordinary through-flow
+turn with inadequate steering radius, not a bus scheduling workaround. One
+explicit physical tangent fit replaces that short section: rounded minimum
+radius 5.523m, nine original spawn slots retained, one downstream stop station
+mapped to the original physical signal. All other flow, signal, PWN and map
+records remain unchanged in a paired source cook. The independent physical
+oracle verified 5,980 full-fleet fitted poses and 12,147 logged actual native
+poses (body plus .12m) in the original 1,200-second natural queue witness:
+no opposing overlap, road departure, static collision or mutual standstill;
+both original cars exit and the two coaches resume genuine scheduled openings.
+[Actual native queue evidence](https://github.com/corepunch/flightsim/actions/runs/51500969924).
+
+The isolated office/planting/turn integration with prior shipped pedestrian
+crossing policy passes all actual native core/Metal and unsigned Apple target
+checks in [run 51505625559](https://github.com/corepunch/flightsim/actions/runs/51505625559).
+Standard native crowd visits exactly retain 47 dynamic /43 fixed noon and
+17,938.6 /16,956.5 metres, zero overlap/blocked/visible jumps.
+A wider experimental zebra/whole-edge safety policy passed focused physical
+tests but lowered actual standard visits to 34/34, so is **not included**.
+Real industrial ambient arrival/curb/leaf retry issues remain separate, not
+fabricated by the office work labels. The real bus passenger pilot stays off.
