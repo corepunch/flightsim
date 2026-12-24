@@ -268,7 +268,7 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus;
 - (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
-- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes localFallback:(BOOL)localFallback;
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)planCommute:(HWalkAgenda *)a person:(HPerson *)p address:(NSInteger)goal kind:(HWalkPlace)kind time:(float)t focus:(const simd_float2 *)focus;
 - (BOOL)advanceCommuteAtNode:(HWalkAgenda *)a person:(HPerson *)p time:(float)t;
@@ -1038,10 +1038,20 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         [gates removeAllObjects];[nodesAt removeAllObjects];
         return nil;
     }
-    NSArray *path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:YES];
+    NSArray *path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:YES localFallback:NO];
     if(!path) {
+        // A failed ordinary side connector must not collapse every safe
+        // directional crossing back into the same shared centreline.
+        // Reuse the same graph path, verifying each edge and its physical
+        // transitions. Fall back only on edges whose preferred strip fails.
         [gates removeAllObjects];[nodesAt removeAllObjects];
-        path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:NO];
+        path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:YES localFallback:YES];
+    }
+    if(!path) {
+        // Preserve the original safe centreline as a last resort if even a
+        // locally certified connector cannot be made on an unusual corner.
+        [gates removeAllObjects];[nodesAt removeAllObjects];
+        path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:NO localFallback:NO];
     }
     return path;
 }
@@ -1090,7 +1100,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
     return !(routeCost>310);
 }
-- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes localFallback:(BOOL)localFallback {
     const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
     const HWalkEdge *via=_searchVia.bytes;
     NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
@@ -1104,18 +1114,46 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
         if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4))offset=.60f*side;
-        simd_float2 start=points[last]+offset;
-        // Straight adjoining lanes share the exact same offset. At a curve
-        // or junction, step through the verified graph node (both strips
-        // include that node), never a shortcut across private ground.
-        if(simd_distance(HVec(route.lastObject),start)>.025f) {append(points[last]);append(start);}
-        if(w>=0) {
-            NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
-            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
-            id<HSignal> signal=[_city crossing:w];if(signal)gates[@(route.count)]=signal;
-            for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
+        // Preserve the exact old fast geometry when the full preferred
+        // route already passes. On a local rebuild, only this edge can be
+        // retried. Its incoming connector, full samples and optional
+        // centre exit all use the same actual native collision proof.
+        NSUInteger prefix=route.count;
+        id<HSignal> signal=w>=0?[_city crossing:w]:nil;
+        NSNumber *gateIndex=nil;BOOL accepted=NO;
+        for(int attempt=0;attempt<(localFallback?2:1);++attempt){
+            if(attempt){
+                [route removeObjectsInRange:NSMakeRange(prefix,route.count-prefix)];
+                if(simd_length_squared(offset)<.00001f)break;
+                offset=(simd_float2){0,0};
+            }
+            simd_float2 start=points[last]+offset;
+            // Straight adjoining lanes share the exact same offset. A
+            // curve/junction connects via its actual graph node, never a
+            // shortcut across private ground or an unsurveyed crossing.
+            if(simd_distance(HVec(route.lastObject),start)>.025f){append(points[last]);append(start);}
+            gateIndex=signal?@(route.count):nil;
+            if(w>=0){
+                NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
+                BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+                for(NSUInteger j=1;j<=end;++j)append(HVec(cross[forward?j:end-j])+offset);
+            }
+            append(points[next]+offset);
+            BOOL clear=YES;
+            if(localFallback){
+                for(NSUInteger j=prefix;j<route.count;++j){
+                    if(![self verifiedWalkFrom:HVec(route[j-1]) to:HVec(route[j])]){clear=NO;break;}
+                }
+                // A later edge may need the centre node instead of this
+                // offset. Certify the connector now before committing it.
+                if(clear&&simd_distance_squared(HVec(route.lastObject),points[next])>.0001f)
+                    clear=[self verifiedWalkFrom:HVec(route.lastObject) to:points[next]];
+            }
+            if(clear){accepted=YES;break;}
         }
-        append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
+        if(!accepted)return nil;
+        if(gateIndex)gates[gateIndex]=signal;
+        nodesAt[@(route.count-1)]=@(next);
         last=next;
     }
     append(points[goal]);nodesAt[@(route.count-1)]=@(goal);
