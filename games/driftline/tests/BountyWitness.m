@@ -158,11 +158,12 @@ static DBody *NearestLawfulPatrol(DWorld *w,DBody *target){
 }
 static void NaturalPatrolHunt(void){
     DWorld *w=LaunchBounty();DBody *target=Current(w);
-    DCraft *c=[w craftNamed:w.trade.ledger.ship];float max=[w.trade maxSpeedForShip:c.identifier];BOOL encounter=NO;int ticks=0;
+    DCraft *c=[w craftNamed:w.trade.ledger.ship];float max=[w.trade maxSpeedForShip:c.identifier];BOOL encounter=NO;int ticks=0;float clearance=INFINITY;
     for(;ticks<60*155&&w.trade.activeContract&&w.activity==DFlying;ticks++){
         simd_float3 delta=target.position-c.position;float gap=simd_length(delta);
         DBody *patrol=NearestLawfulPatrol(w,target);CHECK(patrol);
         float pd=simd_distance(patrol.position,target.position);
+        clearance=fminf(clearance,pd-patrol.radius-target.radius);
         if(gap<340)encounter=YES;
         simd_float3 want=delta;float speed=clampf((gap-290)*.85f,0,max);
         if(encounter){
@@ -190,7 +191,8 @@ static void NaturalPatrolHunt(void){
     }
     CHECK(w.activity==DFlying&&w.hull>0&&!w.trade.activeContract&&target.hull==0);
     CHECK(w.trade.ledger.credits==600&&w.trade.profit==0&&w.trade.piratesDestroyed==0&&w.trade.bountiesClaimed==0&&w.trade.contractsDone==0&&w.trade.ratingPoints==0);
-    printf("PASS full native ordinary no-fire patrol defeat, %d ticks, survived hull %.1f, 600CR, zero reward/stats\n",ticks,w.hull);
+    CHECK(clearance>=-.025f);
+    printf("PASS full native ordinary no-fire patrol defeat, %d ticks, survived hull %.1f, 600CR, zero reward/stats; min physical patrol/hull clearance %.2fm\n",ticks,w.hull,clearance);
     w=Reload();CHECK(!w.trade.activeContract&&!EncounterCount(w)&&w.trade.ledger.credits==600&&w.trade.ratingPoints==0);
 }
 static void ContinuousHunt(void){
@@ -210,6 +212,12 @@ static void ContinuousHunt(void){
     CHECK(!w.trade.activeContract&&w.trade.bountiesClaimed==1&&w.trade.ledger.credits==600+[job[@"reward"] intValue]&&w.trade.piratesDestroyed==1);
     CHECK(w.activity==DFlying&&w.hull>0);
     printf("PASS full stock native bounty using ordinary walk/flight/fire input only, %d ticks, hull %.1f, credits %d\n",ticks,w.hull,w.trade.ledger.credits);
+    simd_float3 approach=c.position-target.position;
+    if(simd_length_squared(approach)>.001f){
+        FlyTo(w,target.position+simd_normalize(approach)*8.f,45,2.f);
+        CHECK(simd_distance(c.position,target.position)<12.f);
+        printf("PASS ordinary flight through former invisible pirate hull at %.2fm\n",simd_distance(c.position,target.position));
+    }
     w=Reload();CHECK(w.trade.bountiesClaimed==1&&!w.trade.activeContract&&w.trade.ledger.credits==600+[job[@"reward"] intValue]);
 }
 int main(int argc,char **argv){@autoreleasepool{

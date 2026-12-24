@@ -201,3 +201,16 @@ walk, board, launch and full live-player hunt, plus an ordinary no-fire flight
 in which an existing lawful patrol defeats a full-health target first. It
 also isolates checkpoint/expiry/repeated-callsign and projectile attribution
 component checks; controlled component setup is not a continuous playthrough.
+
+### Physical sector traffic
+
+Actual ambient and pursuing mobile ships share a swept sphere contact path
+using the existing sector body bounds and finite station collision volumes.
+The authored path still decides each transport's destination. Nearby real
+neighbours provide predictive course deflection, with reciprocal rightward
+passing for head-on traffic. Incoming normal velocity is removed at first
+contact; tangent/outward motion remains free. Lawful patrols now maintain a
+separation based on both hull radii instead of flying into the target centre.
+A defeated raider has no invisible collision sphere. The permanent native
+traffic witness checks all eight real routes over 240s; actual ordinary bounty
+player/no-fire patrol routes retain their complete ledger and reload checks.
