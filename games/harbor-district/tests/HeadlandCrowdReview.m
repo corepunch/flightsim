@@ -58,11 +58,16 @@ static void Observe(NSDictionary *site,NSURL *output,BOOL square,BOOL baseline) 
     HWorld *world=HTestWorld();world.checkpointingEnabled=NO;
     LCCityMap *city=(LCCityMap *)world.city;NSDictionary *goals=baseline?@{}:WaitPoints(city,site);
     if(square){
-        simd_int2 ij=[city cell:target];NSError *error=nil;
-        LCMesh *tile=[city terrainMesh:LCSurveyGridKey(city.grid,ij.x,ij.y) detail:YES error:&error];
-        HCheck(tile&&!error);NSUInteger triangles=0;
-        for(LCMeshGroup *group in tile.groups){HCheck(group.indices.length%12==0);triangles+=group.indices.length/12;}
-        printf("Square terrain tile %d,%d native near triangles: %lu.\n",ij.x,ij.y,(unsigned long)triangles);
+        simd_int2 ij=[city cell:target];NSInteger key=LCSurveyGridKey(city.grid,ij.x,ij.y);
+        NSUInteger counts[2]={0};
+        // detail:YES means the separate road sign/stamp overlay. Count the
+        // main tile mesh and the overlay rather than mislabeling the latter.
+        for(int detail=0;detail<=1;detail++){
+            NSError *error=nil;LCMesh *tile=[city terrainMesh:key detail:detail error:&error];
+            HCheck(tile&&!error);
+            for(LCMeshGroup *group in tile.groups){HCheck(group.indices.length%12==0);counts[detail]+=group.indices.length/12;}
+        }
+        printf("Square tile %d,%d native ground %lu and road-detail %lu triangles.\n",ij.x,ij.y,(unsigned long)counts[0],(unsigned long)counts[1]);
         for(NSDictionary *room in site[@"rooms"]){
             NSArray *entry=room[@"entry"],*goal=room[@"goal"];
             simd_float2 a=LC2([entry[0] floatValue],[entry[1] floatValue]),b=LC2([goal[0] floatValue],[goal[1] floatValue]);

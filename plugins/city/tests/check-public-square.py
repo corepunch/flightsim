@@ -12,6 +12,15 @@ def unpack(net):
             list(struct.iter_unpack('<IIiB',src[16+8*n:16+8*n+13*e])),
             list(struct.iter_unpack('<IB',src[16+8*n+13*e:])))
 
+def tile_triangles(packet):
+    step,count,_,_,_,_,ramps=struct.unpack_from('<B6H',packet);assert step==5
+    i=13+20*ramps;cells=packet[i:i+400];i+=400
+    tris=2*sum(k!=255 for k in cells)
+    for _ in range(count):
+        slot,n=struct.unpack_from('<BH',packet,i);i+=3+4*n
+        assert n>=3;tris+=n-2
+    return tris
+
 def ordinary_origins(goal,xy,edges,places):
     neighbors=collections.defaultdict(list)
     for a,b,w,_ in edges:
@@ -72,6 +81,9 @@ def main(base,after):
         for x,z in [*r['pad'],r['entry']]:
             cover.add(((int(z)-oz)//100)*columns+(int(x)-ox)//100)
     assert dirty==cover and len(dirty)==1,(dirty,cover)
+    tile=next(iter(dirty))
+    pre,post=(tile_triangles(zlib.decompress(t[4][tile],-15)) for t in (ta,tb))
+    print('Packed pre-render ground triangles:',pre,'->',post,'delta',post-pre)
     total=0
     for f in base.iterdir():
         if f.is_file() and (after/f.name).is_file():
