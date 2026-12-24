@@ -9,7 +9,7 @@ static BOOL Probe(SCNRenderer *r,simd_float3 eye,simd_float3 p,CGSize size,simd_
     *pixel=(simd_float2){screen.x,screen.y};
     simd_float3 end=p+simd_normalize(p-eye)*.45f;
     NSArray<SCNHitTestResult *> *hits=[r.scene.rootNode hitTestWithSegmentFromPoint:SCNVector3FromFloat3(eye)
-        toPoint:SCNVector3FromFloat3(end) options:@{SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionIgnoreHiddenNodes:@YES}];
+        toPoint:SCNVector3FromFloat3(end) options:@{SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestIgnoreHiddenNodesKey:@YES}];
     return hits.count && simd_distance(SCNVector3ToFloat3(hits.firstObject.worldCoordinates),p)<.55f;
 }
 
