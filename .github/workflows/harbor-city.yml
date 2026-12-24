@@ -74,3 +74,50 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Capture explicitly requested native visual evidence
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-capture]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/harbor-current" "$RUNNER_TEMP/harbor-before" "$RUNNER_TEMP/harbor-no-wear" "$RUNNER_TEMP/harbor-evidence"
+          bash games/harbor-district/tools/capture-city-review.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/harbor-current"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/harbor-plan-original.json"
+          trap 'cp "$RUNNER_TEMP/harbor-plan-original.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text())
+          for zone in data['autoDistricts'].values():zone.pop('roadWear',None)
+          p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/harbor-no-wear/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/harbor-no-wear"
+          cp "$RUNNER_TEMP/harbor-plan-original.json" "$plan"
+          bash games/harbor-district/tools/capture-city-review.sh "$RUNNER_TEMP/harbor-no-wear" "$RUNNER_TEMP/harbor-before" wear
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          output=root/'harbor-evidence'
+          for directory,suffix,count in [('harbor-current','-current',8),('harbor-before','-before',3)]:
+              paths=sorted((root/directory).glob('*.png'));assert len(paths)==count,(directory,len(paths))
+              for p in paths:
+                  with Image.open(p) as source:
+                      im=source.convert('RGB')
+                      assert im.size==(1600,960) and max(ImageStat.Stat(im).stddev)>10,p
+                      dst=output/(p.stem+suffix+'.jpg')
+                      im.save(dst,quality=83,optimize=True)
+          total=sum(p.stat().st_size for p in output.glob('*.jpg'))
+          assert total<3*1024*1024,total
+          print('Verified 11 genuine native review images, total',total,'bytes')
+          PY
+      - name: Keep only explicitly requested compact screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-capture]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-native-review
+          path: ${{ runner.temp }}/harbor-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
