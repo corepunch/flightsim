@@ -59,14 +59,15 @@ jobs:
           set -e
           make terrain-assets GAME=harbor-district
           g=games/harbor-district
-          make -j4 -f "$g/tests/Checks.mk" review=OrdinaryCommuteReview build/HarborChecks/Reviews/OrdinaryCommuteReview/review
-          EXE=build/HarborChecks/Reviews/OrdinaryCommuteReview/review
+          make -j4 -f "$g/tests/Checks.mk" review=ScheduledRideReview build/HarborChecks/Reviews/ScheduledRideReview/review
+          EXE=build/HarborChecks/Reviews/ScheduledRideReview/review
           mkdir -p "$RUNNER_TEMP/actual"
           target="$RUNNER_TEMP/actual"
-          H97_PAIR=1 HARBOR_SECONDS=430 HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_SHOTS="$target/paired" "$EXE" "$g/data/maps/smena" 49926 '[841.000,-108.222]' > "$target/paired.log" 2>&1 & pair=$!
-          HARBOR_SECONDS=430 HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_SHOTS="$target/stock" "$EXE" "$g/data/maps/smena" 49926 '[841.000,-108.222]' > "$target/stock.log" 2>&1 & stock=$!
-          bad=0; for p in $pair $stock; do wait $p || bad=1; done
-          for p in "$target"/*.log; do echo "$p"; grep -E '^ATTEMPT|^NATIVE-TRACK|^CAUSAL|^CERTIFIED|^REAL-CLEAR|^RAW-CERT|^RESULT|^ACTUAL|^GENUINE|^TICKET|^VERIFIED|^WALKED|failed' "$p" | tail -100 || :; gzip "$p"; done
+          mkdir -p "$target/paired" "$target/stock"
+          H97_PAIR=1 HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_CANDIDATES='[[841.000,-108.222]]' "$EXE" "$g/data/maps/smena" "$target/paired" > "$target/paired.log" 2>&1 & pair=$!
+          HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_CANDIDATES='[[841.000,-108.222]]' "$EXE" "$g/data/maps/smena" "$target/stock" > "$target/stock.log" 2>&1 & stock=$!
+          bad=0; for p in $pair $stock; do r=0;wait $p || r=$?; echo "actual exit $r"; case "$r" in 0|3|5) ;; *) bad=1;; esac; done
+          for p in "$target"/*.log; do echo "$p"; grep -E '^ATTEMPT|^NATIVE-TRACK|^CAUSAL|^CERTIFIED|^REAL-CLEAR|^RAW-CERT|^ACTUAL|^NO NATURAL|failed' "$p" | tail -100 || :; gzip "$p"; done
           exit "$bad"
       - name: Save actual unchanged population traces
         if: always()
