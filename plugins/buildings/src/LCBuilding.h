@@ -802,6 +802,8 @@ NSInteger LCMeshFittedWindowStart(void);
 NSInteger LCMeshBayStart(void);
 NSInteger LCMeshPanelStart(void);
 NSInteger LCMeshWeatheredPlaster(void);
+NSInteger LCMeshCleanPlaster(void);
+NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
 NSInteger LCMeshMaterialCount(void);
 BOOL LCMeshIsFittedFacade(NSInteger slot);

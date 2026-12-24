@@ -19,10 +19,17 @@ static NSInteger Panel(NSString *name) {
     return slot.integerValue;
 }
 
+// Three consistent architectural families per home, independent of elevation.
+// All materials are shared real photographic plaster/trim/brick surfaces.
+typedef NS_ENUM(NSUInteger, LCVillaFamily) { LCVillaMediterranean, LCVillaBrickTraditional, LCVillaModern };
+static LCVillaFamily VillaFamily(LCRegionalBuilding *p) {
+    return (LCVillaFamily)(LCFacadeMix(p.seed ^ 0x7d62a1)%3);
+}
+
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan) {
     uint32_t choice = LCFacadeMix(plan.seed);
     switch (plan.use) {
-        case LCBuildingUseVilla: return Panel(choice % 4 ? @"photo_stucco" : @"photo_tan");
+        case LCBuildingUseVilla: return VillaFamily(plan)==LCVillaBrickTraditional ? Panel(@"photo_tan") : LCMeshCleanPlaster();
         case LCBuildingUseBungalow: return Panel((@[@"painted-weatherboard", @"photo_tan", @"photo_stucco", @"painted-weatherboard"])[choice%4]);
         case LCBuildingUseCottage: return Panel((@[@"photo_brick", @"painted-weatherboard", @"photo_tan", @"photo_brick"])[choice%4]);
         case LCBuildingUseShack: return Panel((@[@"weathered-blue-siding", @"bungalow-siding", @"photo_concrete", @"weathered-blue-siding", @"bungalow-siding"])[choice%5]);
@@ -33,7 +40,7 @@ NSInteger LCHouseWallSlot(LCRegionalBuilding *plan) {
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan) {
     uint32_t choice = LCFacadeMix(plan.seed ^ 0x184b9);
     switch (plan.use) {
-        case LCBuildingUseVilla: return Panel(@"villa-roof");
+        case LCBuildingUseVilla: return Panel(VillaFamily(plan)==LCVillaBrickTraditional && choice%2 ? @"slate-roof" : @"villa-roof");
         case LCBuildingUseBungalow: return Panel(choice%4 ? @"slate-roof" : @"villa-roof");
         case LCBuildingUseCottage: return Panel(choice%3 ? @"slate-roof" : @"villa-roof");
         default: return Panel(!plan.roofDetails.vertices.length || choice%3 ? @"photo_corrugated" : @"slate-roof");
@@ -44,7 +51,7 @@ NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan) {
 // pavement timber or an exterior warehouse sheet. Retain visibly aged frames
 // for weathered dwellings, and more restrained stone on brick cottages.
 NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan) {
-    if (plan.use==LCBuildingUseVilla) return Panel(@"photo_stone");
+    if (plan.use==LCBuildingUseVilla) return LCMeshPlasterTrim();
     if (plan.use==LCBuildingUseCottage && LCHouseWallSlot(plan)==Panel(@"photo_brick")) return Panel(@"photo_tan");
     if (plan.use==LCBuildingUseShack && LCHouseWallSlot(plan)==Panel(@"photo_concrete")) return Panel(@"bungalow-siding");
     return Panel(@"painted-weatherboard");
@@ -57,9 +64,10 @@ static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteg
     float base = [plan floorBase:floor], high = [plan floorBase:floor+1];
     if (wall.base > base+.02f || wall.top < high-.02f) return;
     LCBuildingUse kind = plan.use;
-    float sill = kind == LCBuildingUseVilla ? (floor?.66f:.35f) : kind==LCBuildingUseShack ? .81f : .76f;
-    float head = kind == LCBuildingUseVilla ? (floor?2.45f:2.55f) : kind==LCBuildingUseShack ? 2.15f : 2.22f;
-    float nominal = kind == LCBuildingUseVilla ? 3.2f : kind == LCBuildingUseBungalow ? 1.83f :
+    LCVillaFamily villa=VillaFamily(plan);
+    float sill = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?.78f:floor?.74f:.42f) : kind==LCBuildingUseShack ? .81f : .76f;
+    float head = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?2.30f:floor?2.44f:2.56f) : kind==LCBuildingUseShack ? 2.15f : 2.22f;
+    float nominal = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?1.68f:villa==LCVillaModern?2.8f:2.45f) : kind == LCBuildingUseBungalow ? 1.83f :
                     kind == LCBuildingUseShack ? 1.30f : 1.46f;
     NSUInteger phase = LCFacadeMix(plan.seed + (NSInteger)lroundf(wall.width * 16));
     // Keep an actual gap in the sequence at doors. Each side is fitted independently,
@@ -70,7 +78,7 @@ static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteg
         float right = j < doors.count ? doors[j].left-.34f : wall.width-.32f;
         float span=right-left;
         if (span >= .89f) {
-            float spacing = kind==LCBuildingUseVilla ? (floor?3.8f:4.7f) : kind==LCBuildingUseShack ? 2.8f : 3.05f;
+            float spacing = kind==LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?3.65f:villa==LCVillaModern?5.3f:4.55f) : kind==LCBuildingUseShack ? 2.8f : 3.05f;
             NSInteger bays=MAX(1,lroundf(span/spacing)), style=(phase>>9)%3;
             float pitch=span/bays;
             for (NSInteger i=0; i<bays; i++) {
@@ -94,7 +102,7 @@ static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteg
                 // stretching the photo. The downhill face retains its plinth.
                 LCFacadeRect rect={l,r,bottom,fminf(high-.28f,bottom+head-sill)};
                 if (rect.t<=rect.b+.35f) continue;
-                if (kind==LCBuildingUseVilla && w>=1.55f) {
+                if (kind==LCBuildingUseVilla && villa==LCVillaMediterranean && w>=2.0f) {
                     // Paired French lights, not a city-office photograph stretched sideways.
                     // A solid centre mullion separates both damage targets and throws its own shadow.
                     float mullion=.085f;
@@ -119,7 +127,7 @@ BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding
 
 static LCPlatePhoto Sash(LCRegionalBuilding *plan, LCFacadeRect rect, NSUInteger sequence) {
     NSInteger image=LCPlanFacadeImage(plan);
-    if (plan.use!=LCBuildingUseVilla) {
+    {
         // Domestic glass is differentiated by actual photo content, not a
         // scaled industrial wall: curtains, planted windows, blinds and worn
         // vertical sliding sashes. Select compatible shapes (wide paired or
@@ -170,14 +178,14 @@ static void LoggiaArch(LCElevation e,float l,float r,float y,float front,float d
 // Mesh and collision both use the same fitted canopy extents, ground heights and post radius.
 static void Porch(LCElevation e, LCHousePorch p) {
     NSInteger cap=LCHouseRoofSlot(e.plan), trim=LCHouseTrimSlot(e.plan);
-    BOOL loggia=e.plan.use==LCBuildingUseVilla && p.count>=2 && p.depth>1.06f;
+    BOOL loggia=e.plan.use==LCBuildingUseVilla && VillaFamily(e.plan)==LCVillaMediterranean && p.count>=2 && p.depth>1.06f;
     for (unsigned i=0;i<p.count;i++) {
         float x=p.supports[i].x, z=-p.depth+.14f+p.post, base=p.supports[i].y;
-        NSInteger slot=loggia ? Panel(@"photo_stucco") : trim;
+        NSInteger slot=e.plan.use==LCBuildingUseVilla ? LCMeshCleanPlaster() : trim;
         LCPost(e,x-p.post,x+p.post,base-.18f,p.soffit,z-p.post,z+p.post,slot);
         if (e.plan.use==LCBuildingUseVilla) {
             float cap=p.post+.065f;
-            if (e.detail!=LCBuildingDetailSkyline) LCPost(e,x-cap,x+cap,p.soffit-.59f,p.soffit-.49f,z-cap,z+cap,Panel(@"photo_stone"));
+            if (e.detail!=LCBuildingDetailSkyline) LCPost(e,x-cap,x+cap,p.soffit-.59f,p.soffit-.49f,z-cap,z+cap,LCMeshPlasterTrim());
             if (loggia && i>0) LoggiaArch(e,p.supports[i-1].x,x,p.soffit,-p.depth+.141f,2*p.post,slot);
         }
     }
@@ -265,14 +273,16 @@ void LCHouseElevation(LCElevation e) {
         // Cut the plinth out of the same wall plate before emitting a separate
         // masonry surface. The actual doorway remains flush with its authored
         // threshold; no floating or obstructive decorative foundation.
-        if (!f && p.use!=LCBuildingUseVilla) {
-            float plinth=fminf(t,p.street+.29f+(p.seed%3)*.06f);
+        if (!f) {
+            BOOL villa=p.use==LCBuildingUseVilla;
+            NSInteger baseSlot=villa && VillaFamily(p)==LCVillaMediterranean ? Panel(@"photo_stone") : Panel(@"photo_concrete");
+            float plinth=fminf(t,p.street+(villa?.34f:.29f)+(p.seed%3)*.06f);
             void (^patch)(float,float,float)=^(float left,float right,float top){
                 if (top<=b+.015f || right<=left+.015f) return;
                 LCFacadeRect r={left,right,b,top};
                 LCPlateOpening hole={{r,0,NO},{0},NSNotFound,YES};
                 [plate.openings appendBytes:&hole length:sizeof(hole)];
-                LCBlindPanel(e,Panel(@"photo_concrete"),left,right,b,top,0);
+                LCBlindPanel(e,baseSlot,left,right,b,top,0);
             };
             float left=0;
             for (NSUInteger j=0;j<=w.front.openings.count;j++) {
@@ -289,15 +299,20 @@ void LCHouseElevation(LCElevation e) {
         // in the permanent shell, just like the city storefront path.
         LCMeshBatch *batch=f ? e.upper : (e.detail==LCBuildingDetailSkyline ? e.shell : e.street);
         LCPlateSurface(e,plate,area,batch);
-        if (LCClose(e) && p.use==LCBuildingUseVilla) {
-            // Retain the former villa budget; richer multi-storey façades
-            // already have individually defined French sashes and limestone.
+        if (e.detail!=LCBuildingDetailSkyline && p.use==LCBuildingUseVilla) {
+            // Restrained three-sided casing and projecting sill distinguish
+            // maintained domestic sashes without a dense ornament.
             HouseWindows(p,w,f,^(LCWindowBay window, NSUInteger seq){
                 LCFacadeRect q=window.rect;
-                float l=fmaxf(0,q.l-.07f),r=fminf(w.width,q.r+.07f);
+                float l=fmaxf(0,q.l-.075f),r=fminf(w.width,q.r+.075f),top=fminf(t,q.t+.075f);
                 NSInteger trim=LCHouseTrimSlot(p);
-                LCPost(e,l,r,q.b-.095f,q.b,-.095f,0,trim);
-                LCSlab(e,e.shell,trim,l,r,q.b,-.095f,0,LCUNIT);
+                LCPlainPanel(e,e.shell,trim,l,q.l,q.b,top,-.022f);
+                LCPlainPanel(e,e.shell,trim,q.r,r,q.b,top,-.022f);
+                LCPlainPanel(e,e.shell,trim,q.l,q.r,q.t,top,-.022f);
+                if(LCClose(e)) {
+                    LCPost(e,l,r,q.b-.095f,q.b,-.095f,0,trim);
+                    LCSlab(e,e.shell,trim,l,r,q.b,-.095f,0,LCUNIT);
+                }
             });
         } else if (p.use!=LCBuildingUseVilla && e.detail!=LCBuildingDetailSkyline) {
             NSInteger trim=LCHouseTrimSlot(p);

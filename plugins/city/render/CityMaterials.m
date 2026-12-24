@@ -605,6 +605,16 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     [weathered setValue:stucco.diffuse forKey:@"weathering"];
     SetSurface(weathered,PlasterShader);
     [slots addObject:weathered];
+    // Real clean plaster with modest shared photographic stucco grain,
+    // not the heavier commercial weathering or a flat untextured color.
+    SCNMaterial *domestic=CityTint(plaster,0xf5efe1),*domesticTrim=CityTint(plaster,0xfff9e6);
+    NSString *domesticShader=@"#pragma arguments\ntexture2d<float> weathering;\n#pragma body\n"
+        @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));\n"
+        @"float2 uv=_surface.diffuseTexcoord; float3 grain=weathering.sample(tiled,uv*1.12).rgb;\n"
+        @"float3 patches=weathering.sample(tiled,float2(uv.y,-uv.x)*.51).rgb;\n"
+        @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
+    [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
+    [slots addObject:domestic];[slots addObject:domesticTrim];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
         SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
         ApplyPhotoNight(material,source.record,nil);

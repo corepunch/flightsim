@@ -126,3 +126,37 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in residential visual review
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/harbor-villa-raw" "$RUNNER_TEMP/harbor-villa-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-villa-raw" \
+            glen-close -578.26 7.75 -501.52 -578.73 6.42 -491.17 \
+            ridge-mews -594.17 15.29 -718.33 -600.24 13.75 -708.43 \
+            north-vista 382.43 18.37 -940.96 383.10 16.86 -930.79 \
+            working-cottage -643.46 1.70 489.93 -654.00 .55 493.93
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-villa-raw').glob('*.png'))
+          assert len(files)==4
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-villa-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-villa-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact residential screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-villa-review
+          path: ${{ runner.temp }}/harbor-villa-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

@@ -130,7 +130,9 @@ NSInteger LCMeshFittedWindowStart(void) { return LCMeshFittedFacadeStart + [LCFi
 NSInteger LCMeshBayStart(void) { return LCMeshFittedWindowStart() + [LCFittedFacades() count]; }
 NSInteger LCMeshPanelStart(void) { return LCMeshBayStart() + [LCArchitectureCatalog()[@"bays"] count]; }
 NSInteger LCMeshWeatheredPlaster(void) { return LCMeshPanelStart() + [LCArchitectureCatalog()[@"panels"] count]; }
-NSInteger LCMeshElevationStart(void) { return LCMeshWeatheredPlaster() + 1; }
+NSInteger LCMeshCleanPlaster(void) { return LCMeshWeatheredPlaster() + 1; }
+NSInteger LCMeshPlasterTrim(void) { return LCMeshCleanPlaster() + 1; }
+NSInteger LCMeshElevationStart(void) { return LCMeshPlasterTrim() + 1; }
 NSInteger LCMeshMaterialCount(void) { return LCMeshElevationStart() + LCPhotoElevationCatalog().count; }
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
