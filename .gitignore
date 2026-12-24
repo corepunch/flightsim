@@ -43,3 +43,8 @@ __pycache__/
 # Local-only unused Harbor waterfront art study (provenance in its README).
 /games/harbor-district/art/waterfront/signs.png
 /games/harbor-district/art/waterfront/signs.jpg
+
+# Obsolete local Quake compiler scratch; private material-set outputs belong in external cache.
+/games/driftline/build-textures/
+/games/driftline/maps/*.private.json
+/games/signal-breach/environment/cold-return/*.private.json

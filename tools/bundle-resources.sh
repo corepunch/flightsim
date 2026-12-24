@@ -50,7 +50,7 @@ bundle_package_shaders "$destination" ${=packages}
 
 # This library is shared once, not copied per game or into unrelated titles.
 if (( ${games[(Ie)SignalBreach]} || ${games[(Ie)Driftline]} )); then
-    python3 tools/art/stage_industrial_surfaces.py --dest "$destination/industrial-surfaces"
+    python3 tools/art/industrial_profile.py --dest "$destination/industrial-surfaces"
 else
     rm -rf -- "$destination/industrial-surfaces"
 fi
@@ -94,6 +94,9 @@ for game in $games; do
     output_dir=$destination/$source_dir
     mkdir -p "$output_dir"
     bundle_game_sources "$game" "$source_dir" "$output_dir"
+    if [[ $game == SignalBreach || $game == Driftline ]]; then
+        python3 tools/art/industrial_profile.py --dest "$output_dir" --game "${source_dir:t}"
+    fi
     if [[ -f $source_dir/art/generate_textures.py ]]; then
         texture_cache=$working_dir/TextureCache/$game/textures
         python3 "$source_dir/art/generate_textures.py" --out "$texture_cache" --if-needed
