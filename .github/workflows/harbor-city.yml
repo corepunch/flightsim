@@ -1001,6 +1001,7 @@ jobs:
           build/HarborChecks/checks --check-metal
           build/HarborChecks/checks playthrough
           map=games/harbor-district/data/maps/smena
+          PYTHONPATH=plugins/city/tools python3 -B plugins/city/tests/check-queue-pads.py "$map/routes.json"
           for r in CoachCurbControlsReview TransitOriginalCostReview TransitForecastReview TransitPassengerReview TransitStreetBoardReview ScheduledRideReview; do
             make -j 4 -f games/harbor-district/tests/Checks.mk review="$r" "build/HarborChecks/Reviews/$r/review"
           done
