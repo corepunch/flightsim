@@ -1,0 +1,34 @@
+name: Cold Return native review
+on:
+  push:
+    branches: [codex/cold-return-q3-native-review]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact review candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compile real game and native evidence tool
+        run: |
+          make -j4 all GAME=signal-breach
+          make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach build/Native/SignalBreach/ColdReturnCheck
+      - name: Run packaged game, physical board sweeps and Metal captures
+        if: ${{ hashFiles('games/signal-breach/environment/cold-return/cold-return.bsp') != '' }}
+        run: |
+          test -f resources/industrial-surfaces/materials.json
+          make macos GAME=signal-breach
+          make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-cold-return-bsp-native
+      - name: Save actual in-game and environment frames (never app bundles)
+        if: ${{ hashFiles('build/Native/SignalBreach/bsp-review/*.png') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cold-return-render-witness
+          path: build/Native/SignalBreach/bsp-review/*.png
+          retention-days: 2
+
