@@ -1,62 +1,100 @@
-name: Harbor wardrobe colorway native proof
+name: Harbor stable canonical wardrobe native pilot
 on:
   push:
-    branches: [qa/harbor-wardrobe-dyes-dec24]
+    branches: [qa/harbor-canonical-wardrobe-dec24]
 permissions:
   contents: read
 concurrency:
-  group: wardrobe-dyes-${{ github.ref }}
+  group: wardrobe-canonical-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  real-material:
+  native-pilot:
     runs-on: macos-15
-    timeout-minutes: 22
+    timeout-minutes: 55
     steps:
-      - name: Checkout exact source
+      - name: Checkout exact candidate
         run: |
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Prepare compact source audit
+      - name: Prepare pinned city tooling
         run: |
-          python3 -m venv "$RUNNER_TEMP/wardrobe-python"
-          "$RUNNER_TEMP/wardrobe-python/bin/python" -m pip install numpy pillow
-          echo "$RUNNER_TEMP/wardrobe-python/bin" >> "$GITHUB_PATH"
-      - name: Verify dye masks are original exact source-derived art
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook exact real city and verify source 2-bit packet
         run: |
-          python3 -B games/harbor-district/tools/characters/make_wardrobe_dyes.py --people games/harbor-district/data/people --out "$RUNNER_TEMP/dyes-verify"
-          python3 - "$RUNNER_TEMP/dyes-verify" games/harbor-district/data/people/wardrobe-colors <<'PY'
-          import json,sys,numpy as np
+          python3 -B games/harbor-district/tests/check-resident-colors.py
+          make terrain-assets GAME=harbor-district
+          python3 - <<'PY'
+          import json,base64,hashlib
           from pathlib import Path
-          from PIL import Image
-          a,b=map(Path,sys.argv[1:]);x=json.loads((a/'wardrobe-colors.json').read_text());y=json.loads((b/'wardrobe-colors.json').read_text())
-          assert set(x['looks'])==set(y['looks'])
-          for k,r in x['looks'].items():
-              old=y['looks'][k]
-              for fld in ('sourceBodySHA256','sourceArchiveBlob','mask'): assert r[fld]==old[fld]
-              assert [v['name'] for v in r['variants']]==[v['name'] for v in old['variants']]
-              for v,w in zip(r['variants'][1:],old['variants'][1:]):
-                  for fld in ('top','pants'): np.testing.assert_allclose(v[fld],w[fld],rtol=1.e-10,atol=1.e-12)
-              np.testing.assert_allclose(r['baseLuma'],old['baseLuma'],rtol=1.e-10,atol=1.e-12)
-              p=np.array(Image.open(a/r['mask']));q=np.array(Image.open(b/r['mask']))
-              assert p.shape==q.shape==(256,256,4) and q[168:,:,3].max()==0
-              assert np.abs(p.astype(int)-q.astype(int)).max()<=1
+          g=json.loads(Path('games/harbor-district/data/maps/smena/routes.json').read_text())['pedestrians'];c=g['clothColors']
+          assert c['count']==24893 and c['seedLayout']==0xfe248a34 and c['variantCount']==4
+          assert hashlib.sha256(base64.b64decode(c['packed'])).hexdigest()=='20dbf63d444045eb998d57a258082baedd61f6039ba84af70c0aad734dff3f64'
+          print('exact cooked source layout',hex(c['seedLayout']),c['count'],'color bytes',len(base64.b64decode(c['packed'])),'packed SHA256',hashlib.sha256(base64.b64decode(c['packed'])).hexdigest())
           PY
-      - name: Build original native character renderer and actual dye review
+      - name: Build native candidate checks and actual world/bench/reload observers
+        id: candidate_build
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=WardrobeDyeReview build/HarborChecks/Reviews/WardrobeDyeReview/review
-          mkdir -p "$RUNNER_TEMP/wardrobe-frames" "$RUNNER_TEMP/wardrobe-proof"
-          build/HarborChecks/Reviews/WardrobeDyeReview/review "$RUNNER_TEMP/wardrobe-frames"
-      - name: Verify actual native contrast and protected skin; no cache contamination
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
+          for review in ClothWorldReview ClothReloadReview BenchSeatingReview WardrobeDyeReview; do
+            make -j "$jobs" -f games/harbor-district/tests/Checks.mk review="$review" "build/HarborChecks/Reviews/$review/review"
+          done
+          build/HarborChecks/checks --check-metal
+      - name: Actual original save/reload and existing checkpoint validation
+        if: always() && steps.candidate_build.outcome == 'success'
         run: |
-          python3 -B games/harbor-district/tests/check-wardrobe-dyes-native.py "$RUNNER_TEMP/wardrobe-frames" --out "$RUNNER_TEMP/wardrobe-proof"
-      - name: Keep compact actual native evidence
+          set -euo pipefail
+          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
+          mkdir -p "$RUNNER_TEMP/wardrobe-pilot"
+          build/HarborChecks/Reviews/ClothReloadReview/review | tee "$RUNNER_TEMP/wardrobe-pilot/reload.log"
+          build/HarborChecks/checks checkpoint
+          build/HarborChecks/checks checkpoint-world
+      - name: Exact original #117 physical bench positive, blocked and pin refusal
+        if: always() && steps.candidate_build.outcome == 'success'
+        run: |
+          python3 -B games/harbor-district/tests/check-wardrobe.py
+          mkdir -p "$RUNNER_TEMP/harbor-cloth-bench"
+          python3 -B games/harbor-district/tests/check-cloth-bench.py "$RUNNER_TEMP/harbor-cloth-bench"
+      - name: Same native material and color correctness on canonical runtime
+        if: always() && steps.candidate_build.outcome == 'success'
+        run: |
+          mkdir -p "$RUNNER_TEMP/dye-pilot-frames" "$RUNNER_TEMP/wardrobe-pilot/dye-proof"
+          build/HarborChecks/Reviews/WardrobeDyeReview/review "$RUNNER_TEMP/dye-pilot-frames"
+          python3 -B games/harbor-district/tests/check-wardrobe-dyes-native.py "$RUNNER_TEMP/dye-pilot-frames" --out "$RUNNER_TEMP/wardrobe-pilot/dye-proof"
+      - name: Build exact untouched stock control on the same cooked city
+        id: stock_build
+        if: always() && steps.candidate_build.outcome == 'success'
+        run: |
+          base=9cca32fb2fca9cf93109f88038970216a3fbfa4b
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$base"
+          git worktree add --detach "$RUNNER_TEMP/wardrobe-control" "$base"
+          cp games/harbor-district/tests/ClothWorldReview.m "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
+          cp games/harbor-district/tests/Checks.mk "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
+          cd "$RUNNER_TEMP/wardrobe-control"
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ClothWorldReview build/HarborChecks/Reviews/ClothWorldReview/review
+      - name: Actual paired pilot (original two sites and first fixed prospective)
+        if: always() && steps.candidate_build.outcome == 'success' && steps.stock_build.outcome == 'success'
+        run: |
+          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
+          mkdir -p "$RUNNER_TEMP/wardrobe-pilot/stock" "$RUNNER_TEMP/wardrobe-pilot/candidate"
+          for site in 0 1 74; do
+            (cd "$RUNNER_TEMP/wardrobe-control"; build/HarborChecks/Reviews/ClothWorldReview/review "$RUNNER_TEMP/wardrobe-pilot/stock" "$site" --control)
+            build/HarborChecks/Reviews/ClothWorldReview/review "$RUNNER_TEMP/wardrobe-pilot/candidate" "$site" --candidate
+          done
+          python3 -B games/harbor-district/tests/compare-cloth-world.py "$RUNNER_TEMP/wardrobe-pilot/stock" "$RUNNER_TEMP/wardrobe-pilot/candidate" --pilot --out "$RUNNER_TEMP/wardrobe-pilot/pair-gate.json"
+      - name: Keep compact actual native pilot evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: harbor-wardrobe-actual-native-dye-proof
+          name: harbor-stable-canonical-native-pilot
           retention-days: 1
           path: |
-            ${{ runner.temp }}/wardrobe-proof/
-            ${{ runner.temp }}/wardrobe-frames/*
+            ${{ runner.temp }}/wardrobe-pilot/
+            ${{ runner.temp }}/harbor-cloth-bench/*.png

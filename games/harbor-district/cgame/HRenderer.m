@@ -21,6 +21,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @property(nonatomic, readonly) int footContacts;
 - (instancetype)initWithActor:(HPerson *)actor;
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
@@ -31,13 +32,17 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float _height;
 }
 - (instancetype)initWithActor:(HPerson *)actor {
-    return [self initWithIdentity:actor.identifier appearance:actor.appearance];
+    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant];
 }
 
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance {
+    return [self initWithIdentity:identity appearance:appearance clothVariant:0];
+}
+
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant {
     if ((self = [super init])) {
         _root = [SCNNode node];
-        _skinned = [HSkinnedPerson make:appearance identity:identity];
+        _skinned = [HSkinnedPerson make:appearance clothVariant:variant];
         _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
         if (_skinned) [_root addChildNode:_skinned.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];

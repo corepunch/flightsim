@@ -112,20 +112,6 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     return recipe;
 }
 
-// Resident clothing is a stable visual subdivision of an existing
-// appearance; it does not change the actor's casting, movement or route.
-NSUInteger HResidentClothVariant(NSString *identity) {
-    if (![identity hasPrefix:@"resident-"] || identity.length<=9) return 0;
-    const unsigned char *p=(const unsigned char *)identity.UTF8String+9;
-    uint32_t h=2166136261u;
-    while (*p) {
-        if (*p<'0'||*p>'9') return 0;
-        h^=*p++; h*=16777619u;
-    }
-    h^=h>>16;h*=0x7feb352du;h^=h>>15;h*=0x846ca68bu;h^=h>>16;
-    return h&3u;
-}
-
 static NSDictionary *HClothPalette(NSURL **folder) {
     static NSURL *directory;
     static NSDictionary *looks;
@@ -248,6 +234,10 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     return [self make:appearance identity:nil];
 }
 + (instancetype)make:(NSString *)appearance identity:(NSString *)identity {
+    return [self make:appearance clothVariant:HResidentClothVariant(identity)];
+}
++ (instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant {
+    if (variant>3) variant=0;
     static NSMutableDictionary<NSString *, HPersonRecipe *> *recipes;
     static NSMutableSet<NSString *> *tried;
     if (!recipes) {
@@ -262,7 +252,6 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         else NSLog(@"Harbor character %@: %@", appearance, error);
     }
     HPersonRecipe *recipe = recipes[appearance];
-    NSUInteger variant=HResidentClothVariant(identity);
     if (recipe && variant) {
         NSString *key=[NSString stringWithFormat:@"%@#%lu",appearance,(unsigned long)variant];
         if (![tried containsObject:key]) {

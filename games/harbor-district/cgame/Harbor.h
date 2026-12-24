@@ -145,6 +145,8 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @class HWalkAgenda, HWalkNetwork;
 @interface HPerson : NSObject
 @property(nonatomic,copy) NSString *identifier, *appearance;
+// Assigned once by the original logical resident network, never a gameplay input.
+@property(nonatomic) NSUInteger clothVariant;
 @property(nonatomic,copy,nullable) NSString *vehicleIdentifier;
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw,speed,reactionElapsed,reactionDuration;
@@ -178,6 +180,8 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
 @property(nonatomic,readonly) NSUInteger logicalCount;
+- (nullable NSString *)appearanceForSeed:(NSNumber *)seed;
+- (NSUInteger)clothVariantForSeed:(NSNumber *)seed;
 - (nullable instancetype)initWithData:(NSDictionary *)data city:(id<HCity>)city;
 - (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time;
 // Plan a verified connector and ordinary walking trip for a displaced driver.
@@ -593,6 +597,7 @@ NSUInteger HResidentClothVariant(NSString * _Nullable identity);
 @property(nonatomic,readonly) NSUInteger clothVariant;
 + (nullable instancetype)make:(NSString *)appearance;
 + (nullable instancetype)make:(NSString *)appearance identity:(NSString * _Nullable)identity;
++ (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant;
 - (void)setVisible:(BOOL)visible;
 - (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
 @end

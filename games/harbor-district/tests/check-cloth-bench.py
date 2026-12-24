@@ -1,0 +1,43 @@
+import hashlib, io, json, os, re, subprocess, sys, zipfile
+from pathlib import Path
+root=Path.cwd()
+output=Path(sys.argv[1])
+review=root/'build/HarborChecks/Reviews/BenchSeatingReview/review'
+city=root/'games/harbor-district/data/maps/smena'
+original=root/'games/harbor-district/data'
+env=dict(os.environ,HARBOR_TEST_MAP=str(city))
+def observe(mode,*args,cwd=root):
+    text=subprocess.check_output([str(review),str(output),'180',mode,*args],cwd=cwd,env=env,text=True,stderr=subprocess.STDOUT)
+    print(text,flush=True)
+    return text
+# Let the actual city select the visitor. Capture only real lowering,
+# seated and rising poses from the existing native game renderer.
+positive=observe('--render')
+rows=re.findall(r'^BENCH fixture=(\d+).* identity=(resident-\d+) .*return=([0-9.]+) ',positive,re.M)
+assert rows, 'No natural completed public bench visit'
+fixture,identity,_=rows[-1]
+actors=re.findall(r'^CAP (lowering|seated|rising) fixture='+fixture+r' id='+identity+r' appearance=(\w+) ',positive,re.M)
+assert len(actors)==3 and {p for p,a in actors}=={'lowering','seated','rising'} and len({a for p,a in actors})==1
+appearance=actors[0][1]
+blocked=observe('--block',fixture)
+assert f'BLOCK PASS natural visitor {identity} ' in blocked
+# Reuse this exact real resident. Change one byte of a valid ZIP header
+# in a private runner copy, leaving both model payloads and size exact.
+# The runtime must still refuse its pinned body hash.
+bad=output/'bad-body-root'
+data=bad/'games/harbor-district/data'
+people=data/'people';people.mkdir(parents=True)
+for f in original.iterdir():
+    if f.name!='people': (data/f.name).symlink_to(f)
+for f in (original/'people').iterdir():
+    if f.name!=appearance+'.usdz': (people/f.name).symlink_to(f)
+source=(original/'people'/(appearance+'.usdz')).read_bytes()
+pin=json.loads((original/'people/bench-motion.json').read_text())['cast'][appearance]['bodySha256']
+assert hashlib.sha256(source).hexdigest()==pin and source[:4]==b'PK\x03\x04'
+edited=bytearray(source);edited[10]^=1
+assert len(edited)==len(source) and hashlib.sha256(edited).hexdigest()!=pin
+with zipfile.ZipFile(io.BytesIO(source)) as a,zipfile.ZipFile(io.BytesIO(edited)) as b:
+    assert {n:a.read(n) for n in a.namelist()}=={n:b.read(n) for n in b.namelist()}
+(people/(appearance+'.usdz')).write_bytes(edited)
+refused=observe('--hash-refusal',fixture,identity,cwd=bad)
+assert f'HASH PASS natural visitor {identity} ({appearance}) ' in refused
