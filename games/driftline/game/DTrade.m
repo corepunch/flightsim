@@ -890,8 +890,16 @@ static BOOL DCargoCostValid(id value) {
     return [self ratingTier] > before;
 }
 
+- (float)baseHullForShip:(NSString *)ship {
+    // The inherited game already defines the actual hull strength of each
+    // fitted craft (e.g. interceptor 1, gunship 1.4, courier 2.5 hull units).
+    // Driftline uses hundredths of that same authored, visible statistic.
+    const ShipDef *def=ShipDefNamed(ship);
+    return def&&isfinite(def->hull)&&def->hull>0?100.f*def->hull:100.f;
+}
+
 - (float)maxHullForShip:(NSString *)ship {
-    float hull = 100.f;
+    float hull = [self baseHullForShip:ship];
     for (NSString *identifier in [self upgradeSetForShip:ship]) {
         DUpgrade *upgrade = [self upgradeNamed:identifier];
         if (upgrade.grip > 1.f) hull *= upgrade.grip;
@@ -1015,6 +1023,7 @@ static BOOL DCargoCostValid(id value) {
         @"bountiesClaimed": @(_bountiesClaimed),
         @"ratingPoints": @(_ratingPoints),
         @"hulls": _hulls ?: @{},
+        @"hullProfile": @1,
         @"paints": _paints ?: @{},
         @"eventEpoch": @(_eventEpoch),
         @"eventLeft": @(_eventLeft),
@@ -1054,13 +1063,7 @@ static BOOL DCargoCostValid(id value) {
     _bountiesClaimed = MAX(0, JSONInt(state, @"bountiesClaimed", 0));
     if (state[@"ratingPoints"]) _ratingPoints = MAX(0, JSONInt(state, @"ratingPoints", 0));
     else _ratingPoints = _piratesDestroyed * 8 + _bountiesClaimed * 8 + _contractsDone * 12 + MAX(0, _profit) / 40;
-    if (!_hulls) _hulls = [NSMutableDictionary dictionary];
-    [_hulls removeAllObjects];
-    NSDictionary *hulls = JSONObject(state, @"hulls");
-    [hulls enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSNumber *value, BOOL *stop) {
-        if ([self fitNamed:ship] && [value isKindOfClass:NSNumber.class])
-            _hulls[ship] = @(clampf(value.floatValue, 0, [self maxHullForShip:ship]));
-    }];
+
     if (!_paints) _paints = [NSMutableDictionary dictionary];
     [_paints removeAllObjects];
     NSDictionary *paints = JSONObject(state, @"paints");
@@ -1082,6 +1085,20 @@ static BOOL DCargoCostValid(id value) {
         if (![self fitNamed:identifier] || ![rows isKindOfClass:NSArray.class]) return;
         NSMutableSet *set = [self upgradeSetForShip:identifier];
         for (NSString *upgrade in rows) if ([self upgradeNamed:upgrade]) [set addObject:upgrade];
+    }];
+    // Restore after the saved upgrades, so a partially damaged plated hull
+    // is never clamped by the previous in-memory ship's armour state.
+    if(!_hulls)_hulls=[NSMutableDictionary dictionary];
+    [_hulls removeAllObjects];
+    NSDictionary *hulls=JSONObject(state,@"hulls");
+    BOOL legacyHullProfile=!state[@"hullProfile"];
+    [hulls enumerateKeysAndObjectsUsingBlock:^(NSString *ship,NSNumber *value,BOOL *stop){
+        if(![self fitNamed:ship]||![value isKindOfClass:NSNumber.class]||!isfinite(value.floatValue))return;
+        float actual=value.floatValue;
+        // The original ledger used base 100 for every fit. Maintain the
+        // physical percentage of damage when opening that older document.
+        if(legacyHullProfile)actual*=[self baseHullForShip:ship]/100.f;
+        _hulls[ship]=@(clampf(actual,0,[self maxHullForShip:ship]));
     }];
     NSDictionary *holds = JSONObject(state, @"holds");
     NSDictionary *savedCosts = JSONObject(state, @"cargoUnitCosts");

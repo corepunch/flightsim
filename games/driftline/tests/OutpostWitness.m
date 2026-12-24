@@ -21,6 +21,7 @@ static void Place(DCraft *c,simd_float3 p,simd_float3 heading,float speed){
  ShipMoveReset(&f,p,c.orientation);f.velocity=heading*speed;c.move=f;
 }
 static void Confirm(DWorld *w){[w step:1.f/60 input:(DInput){.confirm=true}];}
+#include "ParkingTransitWitness.h"
 static const CGSize vp={1024,640};
 static void SameLedger(DTrade *t,NSDictionary *old){
  NSDictionary *now=[t saveState]; for(NSString *k in @[@"credits",@"ship",@"holds",@"owned",@"upgrades",@"trades",@"profit"])
@@ -32,7 +33,7 @@ static DWorld *Launch(DTrade **tradeOut,SCNScene **sceneOut,WorldScene **swOut,D
  [scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
  WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
  DCraft *ship=[w craftNamed:w.trade.ledger.ship];w.player.position=ship.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
- w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
+ w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);ParkingTransit(w);
  *sceneOut=scene;*swOut=sw;*rendererOut=r;*cameraOut=cam;[r sync:.016 viewport:vp];return w;
 }
 #include "StationWalkWitness.h"
@@ -111,18 +112,23 @@ int main(void){@autoreleasepool{
    // Start just outside the corridor, never set the ship during the following
    // flight; confirm is held as a test stimulus: must not dock in open space.
    Place(ship,DSectorPoint(f,g.center+g.out*(g.outside+7.f)),-outward,20);
-   BOOL crossed=NO;simd_float3 touchdown={0,0,0};
+   BOOL crossed=NO,accepted=NO;simd_float3 touchdown={0,0,0};float towDistance=0;
    for(int k=0;k<3000 && w.activity==DFlying;k++){
       simd_float3 before=ship.position;float prev=simd_dot(DLocalPoint(f,before)-g.center,g.out);
+      BOOL wasTow=w.parkingTransit;
       [w step:1.f/60 input:(DInput){.throttle=prev>5.f?.115f:.044f,.confirm=true}];
       float depth=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);
       if(prev>=0 && depth<0)crossed=YES;
+      if(!wasTow&&w.parkingTransit){CHECK(crossed&&depth<=g.inside+4.05);touchdown=ship.position;CHECK(simd_distance(before,touchdown)<.3);accepted=YES;}
+      if(wasTow){float step=simd_distance(before,ship.position);CHECK(step<.24f);towDistance+=step;}
       if(w.activity==DFlying){[r sync:1.f/60 viewport:vp];CHECK([w.flightPort isEqual:sid]&&sw.renderer);
           simd_float3 meshGate=[sw.renderer.node simdConvertPosition:g.center toNode:nil];CHECK(simd_distance(meshGate,want)<.02);
           CHECK(simd_distance(cam.simdPosition,ship.position)<35);}
-      else{CHECK(crossed&&depth<=g.inside+4.05);touchdown=ship.position;CHECK(simd_distance(before,touchdown)<.3);}
+      else CHECK(accepted&&crossed&&towDistance>5);
    }
    CHECK(w.activity==DOnFoot && [w.interior isEqual:sid] && [w.dockedStation isEqual:sid]);
+   CHECK(accepted&&towDistance>5&&ship.parked&&[ship.station isEqual:sid]&&ship.slotID.length);
+   simd_float3 parkedPose=ship.position;CHECK(simd_distance(parkedPose,touchdown)>3);
    CHECK(simd_distance(w.player.position,(simd_float3){0,.05,-6.2})<.2);
    [r sync:.016 viewport:vp];CHECK(simd_distance(sw.renderer.node.simdPosition,0)<.01);
    SameLedger(trade,snapshot);
@@ -130,15 +136,16 @@ int main(void){@autoreleasepool{
    // Actual authored terminal, not a call to a private teleport method.
    Confirm(w);CHECK(w.aboard && [w.interior isEqual:@"ship"]);
    w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
-   CHECK(simd_distance(ship.position,touchdown)<.025f);CHECK(simd_dot(QuatForward(ship.orientation),outward)>.999);
+   CHECK(simd_distance(ship.position,parkedPose)<.025f&&w.parkingTransit);
+   CHECK(simd_dot(QuatForward(ship.orientation),outward)>.999);
    BOOL left=NO;float prior=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);
    for(int k=0;k<1600 && !left;k++){
      simd_float3 lastPose=ship.position;[w step:1.f/60 input:(DInput){.throttle=.62f}];[r sync:1.f/60 viewport:vp];
      float depth=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);CHECK(w.activity==DFlying && fabsf(depth-prior)<2.5f && simd_distance(lastPose,ship.position)<2.5f);
-     left=depth>g.outside+2.f;prior=depth;
+     left=!w.parkingTransit&&depth>g.outside+2.f;prior=depth;
    }
    CHECK(left && !w.dockedStation.length);SameLedger(trade,snapshot);
-   printf("PASS %s actual donor sockets %.3fm, measured flight jamb refusal, inward crossing, local landing, airlock/helm, continuous launch, outward crossing; no ledger change\n",sid.UTF8String,maxMiss);fflush(stdout);passes++;
+   printf("PASS %s actual donor sockets %.3fm, measured flight jamb refusal, inward crossing, %.2fm real parking tug, airlock/helm, continuous launch from actual pad, outward crossing; no ledger change\n",sid.UTF8String,maxMiss,towDistance);fflush(stdout);passes++;
  }
  CHECK(passes==4);return 0;
 }}

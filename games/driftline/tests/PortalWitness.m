@@ -13,6 +13,7 @@ static void Reset(DCraft *c,simd_float3 p,BOOL inward,float speed) {
     c.orientation=Heading(inward);c.position=p;ShipMoveState m=c.move;ShipMoveReset(&m,p,c.orientation);m.velocity=QuatForward(c.orientation)*speed;c.move=m;
 }
 static void Confirm(DWorld *w){[w step:1.f/60 input:(DInput){.confirm=true}];}
+#include "ParkingTransitWitness.h"
 int main(void){@autoreleasepool {
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);DWorld *w=[[PortalSaveWorld alloc]initWithTrade:trade];
@@ -57,14 +58,26 @@ int main(void){@autoreleasepool {
     // Reverse approach using a real game flight step and land while inside the actual hall.
     Reset(player,(simd_float3){0,6,-65},YES,13);
     for(int k=0;k<600 && player.position.z< -40;++k)[w step:1.f/60 input:(DInput){.throttle=.09f}];
-    CHECK(player.position.z> -47);Reset(player,player.position,YES,0);Confirm(w);CHECK(w.activity==DOnFoot && w.aboard);
-    w.player.position=(simd_float3){0,.75f,26.4f};Confirm(w);CHECK(w.activity==DFlying);
+    CHECK(player.position.z> -47);Reset(player,player.position,YES,0);Confirm(w);CHECK(w.parkingTransit);ParkingTransit(w);CHECK(w.activity==DOnFoot&&w.aboard);
+    w.player.position=(simd_float3){0,.75f,26.4f};Confirm(w);CHECK(w.activity==DFlying);ParkingTransit(w);
     Reset(player,(simd_float3){0,5,-3000},NO,0);w.dockedStation=@"drift";[w step:1.f/60 input:(DInput){0}];CHECK(!w.dockedStation.length);
     // No synthetic rock/body: this is the existing stock JumpGate at (0,0,-3600).
     DBody *gate=[w bodyNamed:@"gate"];CHECK(gate.radius>0);
     Reset(player,gate.position+(simd_float3){0,5,10},NO,0);
     [w step:1.f/60 input:(DInput){0}];
     CHECK(simd_distance(player.position,gate.position)>=gate.radius+6-.02f);
-    printf("PASS DWorld actual board + launch + fly out/in + land; true stock JumpGate collision outside station and no stale dock state at z=-3000\n");
+    // A real head-on contact must still resolve both the overlap and inward
+    // normal velocity. This is not a global collision-disable improvement.
+    Reset(player,gate.position+(simd_float3){0,0,gate.radius+6-.1f},NO,70);
+    [w step:1.f/60 input:(DInput){.throttle=.4f}];
+    CHECK(simd_distance(player.position,gate.position)>=gate.radius+6-.02f);
+    CHECK(player.move.velocity.z>0&&fabsf(player.move.velocity.z)<20);
+    // Exact real sphere body, tangent flight along the outside edge. The old
+    // full velocity reversal artificially killed this tangential movement.
+    Reset(player,gate.position+(simd_float3){gate.radius+6-.1f,0,0},NO,70);
+    [w step:1.f/60 input:(DInput){.throttle=.4f}];
+    CHECK(simd_distance(player.position,gate.position)>=gate.radius+6-.02f);
+    CHECK(simd_dot(player.move.velocity,(simd_float3){0,0,-1})>60);
+    printf("PASS DWorld actual board + launch + fly out/in + land; true stock JumpGate contact preserves tangential velocity; no stale dock state at z=-3000\n");
     return 0;
 }}

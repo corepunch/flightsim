@@ -80,8 +80,11 @@ int main(void){@autoreleasepool {
     [r sync:0 viewport:view];Safe(cam,w.cameraFocus,hangar);
     CHECK(simd_distance(cam.simdPosition-w.cameraFocus,boom)<.015);
     CHECK(fabsf(simd_dot(cam.simdOrientation.vector,look.vector))>.999f);
-    [r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);
-    Confirm(w);CHECK(w.activity==DOnFoot && w.aboard && [w.interior isEqualToString:@"ship"]);
+    for(int k=0;k<1800&&w.parkingTransit;k++){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);}
+    CHECK(!w.parkingTransit&&w.activity==DFlying);
+    Confirm(w);CHECK(w.parkingTransit);
+    for(int k=0;k<1800&&w.parkingTransit;k++){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:view];if(w.parkingTransit)Safe(cam,w.cameraFocus,hangar);}
+    CHECK(w.activity==DOnFoot && w.aboard && [w.interior isEqualToString:@"ship"]);
     for(int k=0;k<50;++k){[r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,ship);}
     printf("PASS actual airlock, board, launch and land; focus/near-plane corners against corresponding BSP; launch preserved actual final transform\n");
     return 0;

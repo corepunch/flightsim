@@ -39,7 +39,9 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @end
 
 @interface DCraft : NSObject
-@property (nonatomic, copy) NSString *identifier;
+// identifier is the ship fit/catalogue ID; instanceID identifies this
+// particular flyable hull (dealer hulls of the same fit can be elsewhere).
+@property (nonatomic, copy) NSString *identifier, *instanceID, *station, *slotID;
 @property (nonatomic) simd_float3 position;
 @property (nonatomic) simd_quatf orientation;
 @property (nonatomic) ShipMoveState move;
@@ -96,6 +98,14 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, readonly) NSString *interior;
 @property (nonatomic, readonly) BOOL aboard;
 @property (nonatomic, readonly) BOOL hangarVisible;
+@property (nonatomic, readonly) BOOL parkingTransit;
+- (BOOL)ownsCraft:(DCraft *)craft;
+- (nullable DCraft *)availableCraft:(NSString *)fit atStation:(NSString *)station;
+- (nullable NSString *)ownedCraftStation:(NSString *)fit;
+- (simd_float3)localPositionForCraft:(DCraft *)craft;
+- (simd_quatf)localOrientationForCraft:(DCraft *)craft;
+- (simd_float3)boardingPointForCraft:(DCraft *)craft;
+- (NSArray<DCraft *> *)parkedCraftAt:(NSString *)station;
 @property (nonatomic, copy, readonly, nullable) NSString *flightPort;
 - (simd_float4x4)sectorFromPort:(NSString *)station;
 @property (nonatomic, readonly) BOOL scanActive;

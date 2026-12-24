@@ -175,6 +175,12 @@ class DriftlineSandbox(unittest.TestCase):
             x, y, z = row["bay"]
             self.assertTrue(-36 < x < 36 and 0 <= y < 16 and -48 < z < 48)
 
+    def test_actual_compiled_station_parking_registry(self):
+        # Independent actual physical hull/berth certificate. The native
+        # witnesses exercise the same swept door, parking and real controls.
+        from test_parking_slots import main
+        main()
+
     def test_seeded_markets_match_the_native_formula(self):
         goods = {row["id"]: row for row in json.loads((GAME / "data/trade/commodities.json").read_text())["commodities"]}
         economies = json.loads((GAME / "data/trade/economies.json").read_text())["economies"]
@@ -1344,7 +1350,17 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertFalse(any(can["scooped"] for can in cans))
         world = (GAME / "cgame/DWorld.m").read_text()
         self.assertIn("refreshSalvage", world)
-        self.assertGreaterEqual(world.count("[self refreshSalvage]"), 3)
+        # Both genuine landings now have one authoritative continuous completion.
+        # Check its actual path and initial sector population, not duplicate
+        # lexical occurrences of the refresh call.
+        complete=world.split("- (void)completeLanding:",2)[-1].split("- (void)undock",1)[0]
+        self.assertIn("[self refreshSalvage]",complete)
+        self.assertIn("[self save]",complete)
+        self.assertIn('if(landed){[self completeLanding:craft station:station slot:slot]',world)
+        self.assertIn('[self landAtStation:@"drift"]',world)
+        self.assertIn('[self landAtStation:station.identifier]',world)
+        sector=world.split("- (void)spawnSector {",1)[1].split("- (DCraft *)craftNamed:",1)[0]
+        self.assertIn("[self refreshSalvage]",sector)
         self.assertIn("addCargo:body.commodity", world)
         self.assertIn("_cargoRevision++", world)
 

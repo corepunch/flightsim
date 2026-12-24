@@ -7,7 +7,7 @@
     SKShapeNode *_pip, *_radarRing, *_mini, *_scanBack, *_scanFill;
     SKNode *_radarBlips, *_miniMarks;
     SKLabelNode *_heat, *_scan, *_job, *_help, *_hint;
-    SKShapeNode *_helpBack;
+    SKShapeNode *_helpBack,*_marketBack;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world {
@@ -23,10 +23,15 @@
     _toast = [self label:18];
     _market = [self label:14];
     _inspect.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _inspect.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
     _nav.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
+    _nav.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
     _market.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _market.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
     _market.numberOfLines = 20;
+    _marketBack=[SKShapeNode node];_marketBack.fillColor=[SKColor colorWithWhite:.025 alpha:.88];
+    _marketBack.strokeColor=[SKColor colorWithRed:.25 green:.65 blue:.75 alpha:.66];_marketBack.lineWidth=1;
+    _marketBack.zPosition=-1;_marketBack.hidden=YES;[self addChild:_marketBack];
     _zone = [self label:15];
     _zone.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _radar = [self label:13];
@@ -175,8 +180,8 @@
     CGSize size = self.size;
     _title.position = CGPointMake(size.width * 0.5, size.height - 36);
     _status.position = CGPointMake(size.width * 0.5, size.height - 60);
-    _inspect.position = CGPointMake(28, size.height - 92);
-    _nav.position = CGPointMake(size.width - 28, size.height - 92);
+    _inspect.position = CGPointMake(28, size.height - 97);
+    _nav.position = CGPointMake(size.width - 28, size.height - 99);
     _prompt.position = CGPointMake(size.width * 0.5, 36);
     _toast.position = CGPointMake(size.width * 0.5, 64);
     _market.position = CGPointMake(28, size.height - 118);
@@ -214,6 +219,10 @@
         _toast.alpha = _world.toast.length ? MIN(1.f, MAX(0.15f, _world.toastAge / 0.35f)) : 0;
     }
     _prompt.alpha = _world.prompt.length ? 1.f : 0.f;
+    if([_toast.text isEqual:_prompt.text])_toast.alpha=0;
+    _status.fontSize=16;
+    if(_status.frame.size.width>size.width-56)
+        _status.fontSize=fmax(10,16*(size.width-56)/_status.frame.size.width);
     _heat.text = [NSString stringWithFormat:@"%@  %@", L10n(@"driftline.heat.label"), [self heatStars:_world.heat]];
     _heat.fontColor = _world.heat >= 3 ? [SKColor colorWithRed:1 green:0.35 blue:0.28 alpha:1]
         : _world.heat > 0 ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]
@@ -253,18 +262,19 @@
     else [self refreshRadar];
 
     DCraft *near = _world.activity == DOnFoot ? [_world nearestParkedShip] : nil;
-    if (near) {
+    if (near && !_world.marketOpen && !_world.shipyardOpen && !_world.contractsOpen && !_world.helpOpen) {
         DShipFit *nearFit = [trade fitNamed:near.identifier];
         const ShipDef *def = ShipDefNamed(near.identifier);
         NSString *name = def ? [NSString stringWithUTF8String:def->displayName] : near.identifier;
-        NSString *owned = [trade ownsShip:near.identifier] ? L10n(@"driftline.inspect.owned")
+        NSString *owned = [_world ownsCraft:near] ? L10n(@"driftline.inspect.owned")
+            : [trade ownsShip:near.identifier] ? L10n(@"driftline.yard.remote")
             : [NSString stringWithFormat:@"%@ %d", L10n(@"driftline.inspect.price"), nearFit.price];
         _inspect.text = [NSString stringWithFormat:@"%@  %@  %@\n%@ %.0f   %@ %.2f   %@ %d t   %@ %d t",
                          name, L10nExpand(nearFit.role), owned,
                          L10n(@"driftline.inspect.speed"), [trade maxSpeedForShip:near.identifier],
                          L10n(@"driftline.inspect.turn"), [trade turnRateForShip:near.identifier],
                          L10n(@"driftline.inspect.hold"), [trade cargoCapacityForShip:near.identifier],
-                         L10n(@"driftline.inspect.aboard"), [trade.ledger tonnageOnShip:near.identifier]];
+                         L10n(@"driftline.inspect.aboard"), [_world ownsCraft:near]?[trade.ledger tonnageOnShip:near.identifier]:0];
         _inspect.numberOfLines = 2;
         _inspect.hidden = NO;
     } else {
@@ -367,15 +377,22 @@
         [trade.fleet enumerateObjectsUsingBlock:^(DShipFit *row, NSUInteger i, BOOL *stop) {
             const ShipDef *def = ShipDefNamed(row.identifier);
             NSString *name = def ? [NSString stringWithUTF8String:def->displayName] : row.identifier;
-            NSString *state = [trade.ledger.ship isEqualToString:row.identifier] ? L10n(@"driftline.yard.active")
-                : [trade ownsShip:row.identifier] ? L10n(@"driftline.inspect.owned")
-                : [NSString stringWithFormat:@"%d CR", row.price];
-            [text appendFormat:@"%@ %@  %@  %@ %.0f  %@ %.2f  %@ %d t  %@\n",
+            NSString *here=_world.dockedStation?:_world.interior;
+            DCraft *local=[_world availableCraft:row.identifier atStation:here];
+            NSString *remote=[_world ownedCraftStation:row.identifier];
+            NSString *state=nil;
+            if(local&&[trade.ledger.ship isEqual:row.identifier])state=L10n(@"driftline.yard.active");
+            else if(local&&[_world ownsCraft:local])state=L10n(@"driftline.inspect.owned");
+            else if(local)state=[NSString stringWithFormat:@"%d CR",row.price];
+            else if(remote)state=[NSString stringWithFormat:@"%@ %@",L10n(@"driftline.yard.remote"),L10nExpand([trade stationNamed:remote].name)];
+            else state=L10n(@"driftline.yard.unavailable");
+            [text appendFormat:@"%@ %@  %@  %@ %.0f  %@ %.2f  %@ %d t  %@ %.0f  %@\n",
              i == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
              name, L10nExpand(row.role),
              L10n(@"driftline.inspect.speed"), [trade maxSpeedForShip:row.identifier],
              L10n(@"driftline.inspect.turn"), [trade turnRateForShip:row.identifier],
-             L10n(@"driftline.inspect.hold"), [trade cargoCapacityForShip:row.identifier], state];
+             L10n(@"driftline.inspect.hold"), [trade cargoCapacityForShip:row.identifier],
+             L10n(@"driftline.hull.label"),[trade maxHullForShip:row.identifier],state];
         }];
         [trade.upgrades enumerateObjectsUsingBlock:^(DUpgrade *upgrade, NSUInteger i, BOOL *stop) {
             NSUInteger index = trade.fleet.count + i;
@@ -426,6 +443,16 @@
         _market.hidden = YES;
     }
     [self refreshHelp];
+    _marketBack.hidden=_market.hidden;
+    if(!_market.hidden){
+        _market.fontSize=14;
+        CGRect f=_market.frame;
+        CGFloat width=size.width-68,height=size.height-200;
+        if(f.size.width>width||f.size.height>height)
+            _market.fontSize=fmax(9,14*fmin(width/fmax(1,f.size.width),height/fmax(1,f.size.height)));
+        f=CGRectInset(_market.frame,-12,-12);
+        CGPathRef shape=CGPathCreateWithRoundedRect(f,6,6,NULL);_marketBack.path=shape;CGPathRelease(shape);
+    }
 }
 
 - (NSString *)eventTitle:(NSString *)key {
@@ -530,7 +557,7 @@
     float minx = ship ? -5.2f : -36.f, maxx = ship ? 5.2f : 36.f;
     float minz = ship ? -1.2f : -48.f, maxz = ship ? 30.4f : 86.f;
     if (!ship && ![_world.interior isEqualToString:@"drift"]) {
-        minx = -24; maxx = 22; minz = -8; maxz = 26;
+        minx=-24;maxx=24;minz=-44;maxz=42;
     }
     CGPoint (^map)(simd_float3) = ^CGPoint(simd_float3 v) {
         float x = ((v.x - minx) / MAX(1.f, maxx - minx) - 0.5f) * 120.f;
@@ -542,6 +569,15 @@
     you.strokeColor = you.fillColor;
     you.position = map(p);
     [_miniMarks addChild:you];
+    // Mark actual local parked hulls (owned, available stock, or a duplicate
+    // of an already owned remote fit) rather than generic hangar decoration.
+    if(!_world.aboard)for(DCraft *craft in [_world parkedCraftAt:_world.interior]){
+        SKShapeNode *mark=[SKShapeNode shapeNodeWithCircleOfRadius:2.6];
+        BOOL owned=[_world ownsCraft:craft];
+        mark.fillColor=owned?[SKColor colorWithRed:.25 green:.95 blue:.65 alpha:1]:
+            [_world.trade ownsShip:craft.identifier]?[SKColor colorWithWhite:.4 alpha:1]:[SKColor colorWithRed:.4 green:.7 blue:1 alpha:1];
+        mark.strokeColor=mark.fillColor;mark.position=map([_world localPositionForCraft:craft]);[_miniMarks addChild:mark];
+    }
     NSDictionary *mapJSON = FSJSON(FSURL(@"maps", _world.interior, @"json")) ?: @{};
     for (NSDictionary *terminal in JSONArray(mapJSON, @"terminals")) {
         NSString *kind = JSONString(terminal, @"kind");

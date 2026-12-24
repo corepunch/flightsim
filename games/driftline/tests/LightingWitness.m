@@ -87,6 +87,7 @@ static void CheckSelfIllumination(WorldScene *sw) {
           fabs(results[0].blueComponent-results[1].blueComponent)<.01);
     puts("PASS native Metal: powered fixture stays luminous and matches under black/white baked irradiance.");
 }
+#include "ParkingTransitWitness.h"
 int main(void) { @autoreleasepool {
     [NSApplication sharedApplication]; FSSetGame(@"Driftline"); EngineRegisterPackages(EngineRegistry.shared);
     DTrade *trade=[DTrade loadDefault:NULL]; CHECK(trade);
@@ -101,9 +102,9 @@ int main(void) { @autoreleasepool {
     w.player.position=ship.position+(simd_float3){0,0,4}; [w step:1.f/60 input:(DInput){.confirm=true}];
     CHECK(w.aboard && [w.interior isEqual:@"ship"]);
     [r sync:0 viewport:view]; CheckScene(root,sw,YES,NO,YES);
-    w.player.position=(simd_float3){0,.75f,26.4f}; [w step:1.f/60 input:(DInput){.confirm=true}]; CHECK(w.activity==DFlying);
+    w.player.position=(simd_float3){0,.75f,26.4f}; [w step:1.f/60 input:(DInput){.confirm=true}]; CHECK(w.activity==DFlying);ParkingTransit(w);
     ship.position=(simd_float3){-500,300,-600}; [r sync:0 viewport:view]; CheckScene(root,sw,NO,NO,NO);
-    NSMutableDictionary *st=[[w careerState] mutableCopy]; st[@"dock"]=@"helix"; st[@"lastDock"]=@"helix";
+    NSMutableDictionary *st=[[w careerState] mutableCopy];[st removeObjectForKey:@"fleetWorld"]; st[@"dock"]=@"helix"; st[@"lastDock"]=@"helix";
     CHECK([w loadCareer:st] && [w.interior isEqual:@"helix"]);
     [r sync:0 viewport:view]; CheckScene(root,sw,YES,NO,YES);
     puts("PASS native lighting: 4 distinct frames (Drift -> cabin -> open space -> Helix), bounded lights, HUD-independent BSP lightmaps.");

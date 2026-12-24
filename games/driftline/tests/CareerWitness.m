@@ -10,6 +10,7 @@ static NSURL *saveURL;
 - (NSURL *)saveURL { return saveURL; }
 @end
 #include "StationWalkWitness.h"
+#include "ParkingTransitWitness.h"
 static void Tick(DWorld *w,DInput input){[w step:1.f/60 input:input];}
 static void Confirm(DWorld *w){Tick(w,(DInput){.confirm=true});}
 static float Speed(DCraft *c){return simd_length(c.move.velocity);}
@@ -24,6 +25,31 @@ static NSDictionary *RoundTrip(NSDictionary *d) {
 }
 static void LedgerProof(void){
     DTrade *t=[DTrade loadDefault:NULL]; CHECK(t);
+    // Exact inherited authored hull stats, not one constant fit or a
+    // test-specific toughness override. Verify current and legacy save.
+    CHECK(fabsf([t baseHullForShip:@"kite"]-100)<.01f);
+    CHECK(fabsf([t baseHullForShip:@"osprey"]-140)<.01f);
+    CHECK(fabsf([t baseHullForShip:@"lighter"]-250)<.01f);
+    [t setHull:84 onShip:@"osprey"];CHECK([t loadState:RoundTrip([t saveState])]&&fabsf([t hullForShip:@"osprey"]-84)<.01f);
+    NSMutableDictionary *oldHull=[RoundTrip([t saveState]) mutableCopy];[oldHull removeObjectForKey:@"hullProfile"];oldHull[@"hulls"]=@{@"osprey":@60};
+    CHECK([t loadState:oldHull]&&fabsf([t hullForShip:@"osprey"]-84)<.01f);
+    [t resetCareer];
+    for(DShipFit *fit in t.fleet){
+        const ShipDef *def=ShipDefNamed(fit.identifier);CHECK(def&&fabsf([t baseHullForShip:fit.identifier]-100*def->hull)<.01f);
+        DTrade *q=[DTrade loadDefault:NULL];q.ledger.credits=10000;
+        CHECK([q buyShip:fit.identifier error:NULL]);
+        CHECK([q buyUpgrade:@"plating" onShip:fit.identifier error:NULL]);
+        float maximum=[q maxHullForShip:fit.identifier],damage=maximum*.37f;
+        CHECK(![q damageHull:damage onShip:fit.identifier]);
+        float remaining=maximum-damage;NSDictionary *current=RoundTrip([q saveState]);
+        DTrade *loaded=[DTrade loadDefault:NULL];CHECK([loaded loadState:current]&&fabsf([loaded hullForShip:fit.identifier]-remaining)<.02f);
+        NSMutableDictionary *old=[current mutableCopy];[old removeObjectForKey:@"hullProfile"];
+        old[@"hulls"]=@{fit.identifier:@(remaining*100/[q baseHullForShip:fit.identifier])};
+        CHECK([loaded loadState:old]&&fabsf([loaded hullForShip:fit.identifier]-remaining)<.02f);
+        CHECK([loaded repairHullOnShip:fit.identifier error:NULL]&&fabsf([loaded hullForShip:fit.identifier]-maximum)<.02f);
+        printf("PASS %s actual authored hull %.0f plated %.2f damage/current/legacy save and repair\n",fit.identifier.UTF8String,[q baseHullForShip:fit.identifier],maximum);
+    }
+    printf("PASS authored actual hull stats Kite 100, Osprey 140, Lighter 250, all six legacy damage fractions and upgrade order preserved\n");
     NSString *good=nil,*market=nil;
     for(DStationDef *s in t.stations) for(DCommodity *c in t.commodities){
         DQuote *q=Quote(t,s.identifier,c.identifier);
@@ -93,7 +119,7 @@ static void CustomsProof(void){
     DTrade *t=w.trade;NSString *good=@"radioactives";int p=Quote(t,@"drift",good).price;
     CHECK([t buy:good tonnes:1 at:@"drift" error:NULL]);
     DCraft *c=[w craftNamed:t.ledger.ship];w.player.position=c.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
-    w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
+    w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);ParkingTransit(w);
     PlaceCustomsFixture(c,(simd_float3){0,6,-142});
     Tick(w,(DInput){0});CHECK(w.scanActive);
     Tick(w,(DInput){.sell=true});CHECK(!w.scanActive && Holds(t,good,@[]));
@@ -126,83 +152,7 @@ static void WalkHelm(DWorld *w){
     WALK(w,{0,.65,7},{0,.65,10},{0,.65,15},{0,.65,21},{0,.65,26.4});
     Confirm(w);CHECK(w.activity==DFlying);
 }
-static DInput Steer(DCraft *c,simd_float3 direction,float throttle){
-    simd_float3 v=simd_act(simd_inverse(c.orientation),simd_normalize(direction));
-    simd_float3 u=simd_act(simd_inverse(c.orientation),(simd_float3){0,1,0});
-    DInput i={0};i.yaw=clampf(atan2f(v.x,-v.z)*1.8f,-1,1);
-    i.pitch=clampf(atan2f(v.y,hypotf(v.x,v.z))*1.8f,-1,1);
-    i.roll=clampf(atan2f(u.x,u.y)*1.25f,-1,1);
-    i.throttle=throttle*clampf((-v.z-.65f)/.3f,0,1);
-    return i;
-}
-static void FlyTo(DWorld *w,simd_float3 goal,float vmax,float tolerance){
-    DCraft *c=[w craftNamed:w.trade.ledger.ship];float max=[w.trade maxSpeedForShip:c.identifier];
-    for(int k=0;k<6000;k++){
-        if(w.activity!=DFlying){fprintf(stderr,"Flight interrupted at %.2f %.2f %.2f, hull %.1f toast %s\n",c.position.x,c.position.y,c.position.z,w.hull,w.toast.UTF8String);exit(1);}
-        simd_float3 d=goal-c.position;float rem=simd_length(d);
-        if(rem<tolerance && Speed(c)<2) {printf("PASS continuous flight waypoint (%.1f %.1f %.1f), error %.2f\n",goal.x,goal.y,goal.z,rem);fflush(stdout);return;}
-        DInput i=Steer(c,rem>.0001f?d:QuatForward(c.orientation),rem<tolerance*.5f?0:fminf(vmax,rem*.85f)/max);
-        Tick(w,i);
-    }
-    fprintf(stderr,"blocked flight: goal %.2f %.2f %.2f actual %.2f %.2f %.2f speed %.2f\n",goal.x,goal.y,goal.z,c.position.x,c.position.y,c.position.z,Speed(c));exit(1);
-}
-static void Align(DWorld *w,simd_float3 heading){
-    DCraft *c=[w craftNamed:w.trade.ledger.ship];
-    for(int k=0;k<1200;k++){
-        if(simd_dot(QuatForward(c.orientation),heading)>.99995f && Speed(c)<.3f && simd_dot(QuatUp(c.orientation),(simd_float3){0,1,0})>.999f)return;
-        Tick(w,Steer(c,heading,0));CHECK(w.activity==DFlying);
-    }
-    CHECK(NO);
-}
-static void Gate(DWorld *w,NSString *sid,BOOL inward){
-    DCraft *c=[w craftNamed:w.trade.ledger.ship];
-    NSDictionary *record=FSJSON(FSURL(@"maps",sid,@"json"))[@"dockingPortal"];
-    DGate g=DGateRead(record);CHECK(g.valid);
-    simd_float4x4 mat=[w sectorFromPort:sid];
-    simd_float3 center=mat.columns[3].xyz+g.center.x*mat.columns[0].xyz+g.center.y*mat.columns[1].xyz+g.center.z*mat.columns[2].xyz;
-    simd_float3 out=simd_normalize(g.out.x*mat.columns[0].xyz+g.out.y*mat.columns[1].xyz+g.out.z*mat.columns[2].xyz);
-    float max=[w.trade maxSpeedForShip:c.identifier];
-    BOOL outer=![sid isEqual:@"drift"];
-    // High-speed ordinary travel: the outer sector has real pirates within
-    // 980m of Cinder. Align outside their range and do not stop in the
-    // hostile approach. No combat/traffic/collision state is bypassed.
-    float alignedDepth=outer?1120.f:g.outside+22.f;
-    if(!inward){
-        float leaveDepth=outer?1120.f:g.outside+25.f;
-        for(int k=0;k<1800 && simd_dot(c.position-center,out)<leaveDepth;k++){
-            Tick(w,Steer(c,out,outer?.90f:.18f));CHECK(w.activity==DFlying);
-        }
-        CHECK(simd_dot(c.position-center,out)>=leaveDepth && !w.dockedStation.length);return;
-    }
-    simd_float3 approach=center+out*alignedDepth;
-    FlyTo(w,approach,outer?145:120,.6f);Align(w,-out);BOOL crossed=NO;
-    simd_float3 aim=center+out*(g.inside+.4f);
-    for(int k=0;k<2600 && w.activity==DFlying;k++){
-        float before=simd_dot(c.position-center,out);
-        simd_float3 d=aim-c.position;
-        // Approach on the authored axis, correcting small lateral tracking errors
-        // while preserving inward heading/velocity for the real dock check.
-        simd_float3 lateral=d-simd_dot(d,out)*out;
-        // Reach a low touchdown speed before the four-metre valid docking window.
-        float speed=outer?fmaxf(6,fminf(145,(before-20)*.65f)):(before>8?22:7);
-        // A look-ahead proportional to actual speed avoids oversteering at
-        // cruise (the old 5.5m lookahead oscillated and slowed into pirates).
-        // This is the witness driver only, not a change to ShipMove/game AI.
-        float lookAhead=fmaxf(12.f,2.f*Speed(c));
-        DInput i=Steer(c,-out+lateral/lookAhead,speed/max); i.confirm=true;
-        Tick(w,i);float after=simd_dot(c.position-center,out);
-        if(before>=0 && after<0)crossed=YES;
-        if((k%60)==0) printf("gate %s depth %.3f speed %.3f hull %.1f lateral %.2f facing %.4f dock %s toast %s\n",sid.UTF8String,after,Speed(c),w.hull,simd_length(lateral),-simd_dot(QuatForward(c.orientation),out),w.lastDock.UTF8String,w.toast.UTF8String);
-    }
-    if(!(crossed && w.activity==DOnFoot && [w.dockedStation isEqual:sid] && [w.lastDock isEqual:sid])){
-        fprintf(stderr,"Dock failed %s: crossed=%d activity=%ld position %.3f %.3f %.3f depth %.3f speed %.3f hull %.1f lastDock=%s toast=%s\n",sid.UTF8String,crossed,(long)w.activity,c.position.x,c.position.y,c.position.z,simd_dot(c.position-center,out),Speed(c),w.hull,w.lastDock.UTF8String,w.toast.UTF8String);exit(1);
-    }
-    printf("PASS actual approached, crossed and landed at %s\n",sid.UTF8String);fflush(stdout);
-}
-static void Nav(DWorld *w,NSString *sid){
-    for(int k=0;k<8 && ![[w navTarget].identifier isEqual:sid];k++) Tick(w,(DInput){.market=true});
-    CHECK([[w navTarget].identifier isEqual:sid]);
-}
+#include "FlightRouteWitness.h"
 static DWorld *Reload(void){
     CHECK([[NSFileManager defaultManager] fileExistsAtPath:saveURL.path]);
     return [[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
@@ -256,7 +206,7 @@ int main(void){@autoreleasepool {
     Gate(w,@"drift",YES);
     CHECK(w.aboard && [w.interior isEqual:@"ship"]);
     WALK(w,{0,.65,24},{0,.65,15},{0,.65,9},{0,0,1.3});Confirm(w);
-    CHECK([w.interior isEqual:@"drift"]);WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,75.2});
+    CHECK([w.interior isEqual:@"drift"]);simd_float3 hatch=w.player.position;WALK(w,{0,0,hatch.z},{0,0,45},{0,0,54},{0,0,61},{0,0,75.2});
     Tick(w,(DInput){.market=true});Modal(w,YES,NO);Select(w,@"minerals");
     int proceeds=0;for(int k=0;k<2;k++){proceeds+=Quote(w.trade,@"drift",@"minerals").price;Tick(w,(DInput){.sell=true});}
     CHECK(w.trade.ledger.credits==credits+proceeds && w.trade.profit==profit+proceeds-first-second && Holds(w.trade,@"minerals",@[]));
