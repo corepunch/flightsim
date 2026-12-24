@@ -261,6 +261,25 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (void)preparePlaceIndex;
 - (uint32_t)randomIdentityForSeed:(NSInteger)seed;
 - (BOOL)resident:(NSInteger)a orderedBefore:(NSInteger)b;
+// A voluntary visit must have a plausible place to wait. Approaching a
+// public stop is not a reservation: the first actual arrival still owns the
+// physical pad; a dated home/work commuter never loses its real address.
+- (BOOL)canApproachOptionalStop:(NSNumber *)pad except:(HWalkAgenda *)own {
+    NSNumber *origin=_canonicalStopAtPad[pad]?:pad;
+    if(!_commuteAccess[origin])return YES; // ordinary unsigned public places
+    NSNumber *alt=_reservePadAtStop[origin];
+    NSUInteger room=1u+(alt!=nil),interested=0;
+    for(HPerson *person in _activePeople) {
+        HWalkAgenda *a=person.agenda;
+        if(!a||a==own||person.activity!=HActivityOnFoot||a.destination!=HWalkTransit)continue;
+        // A genuine commuter on an approach to a workplace is not counted;
+        // if actually using a stop's physical pad, it is not publicly free.
+        BOOL approaching=a.farStation&&[a.farStation isEqual:origin];
+        BOOL atPad=a.goal==origin.integerValue||(alt&&a.goal==alt.integerValue);
+        if((approaching||atPad)&&++interested>=room)return NO;
+    }
+    return YES;
+}
 - (void)snapshotGoalsExcept:(HWalkAgenda *)excluded;
 - (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
                          focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded;
@@ -906,6 +925,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
             // choosing actor (old goalOccupied:except:nil semantics).
             if(!ready){[self snapshotGoalsExcept:nil];ready=YES;}
             if(goals[p[i].node>>3]&(1u<<(p[i].node&7)))continue;
+            if(kind==HWalkTransit&&d>8.f&&![self canApproachOptionalStop:@(p[i].node) except:nil])continue;
             float rank=(Mix(seed^(randomKeys?randomKeys[p[i].node]:(uint32_t)p[i].node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
             if(rank<best||(found>=0&&rank==best&&(randomKeys?SpatialBefore(target,points[found]):i<bestIndex))){best=rank;found=p[i].node;bestIndex=i;}
         }
@@ -1448,6 +1468,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
                 // The independent platform is at most 2.05 m from the main
                 // place. Reject far-away offers without inspecting a crowd.
                 if(simd_distance([self point:(int)candidate],person.position)>(focus?215.f:155.f)+2.05f)continue;
+                if(simd_distance([self point:(int)candidate],person.position)>8.f&&![self canApproachOptionalStop:offer.origin except:a])continue;
                 if(simd_distance([self point:(int)candidate],person.position)<=8.f&&[self goalOccupied:candidate except:a]){
                     NSNumber *next=offer.alternateOrigin;
                     if(!next||![_reservePadAtStop[@(candidate)] isEqual:next]||[self goalOccupied:next.integerValue except:a])continue;
@@ -1482,6 +1503,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
                 for(HWalkTransitOffer *line in _publishedTransitLegs) {
                     int n=line.origin.intValue;simd_float2 anchor=[self point:n];
                     if(simd_distance_squared(anchor,person.position)>52.05f*52.05f)continue;
+                    if(simd_distance_squared(anchor,person.position)>64.f&&![self canApproachOptionalStop:line.origin except:a])continue;
                     if(simd_distance(anchor,person.position)<=8.f&&[self goalOccupied:n except:a]){
                         if(!line.alternateOrigin||![_reservePadAtStop[line.origin] isEqual:line.alternateOrigin])continue;
                         n=line.alternateOrigin.intValue;if([self goalOccupied:n except:a])continue;
