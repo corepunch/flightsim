@@ -4,7 +4,6 @@
 // not road centerlines. Whole zebra traversals own their signal controller.
 typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
-typedef struct { int32_t node,goal,home,work,kind; uint32_t trips; float arrival; BOOL pending,dwelling,visiting; int32_t commuteAddressPlusOne,commutePurpose; BOOL commuteEgress; } HRemoteWalker;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
 static int HWalkPlaceCell(float value,float low,int limit) {

@@ -171,6 +171,17 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 typedef BOOL (^HWalkTrafficCheck)(simd_float2 from, simd_float2 next, BOOL crossingStart, simd_float2 *hazard);
 
 typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark,HWalkTransit,HWalkStreet };
+// In-memory only, never raw save data. Keep the Objective-C aggregate return
+// ABI identical for the walk implementation and the cold-agenda regression.
+typedef struct {
+    int32_t node,goal,home,work,kind;
+    uint32_t trips;
+    float arrival;
+    BOOL pending,dwelling,visiting;
+    int32_t commuteAddressPlusOne,commutePurpose;
+    BOOL commuteEgress;
+} HRemoteWalker;
+
 @interface HWalkAgenda : NSObject
 @property(nonatomic,readonly) NSUInteger completedTrips;
 @property(nonatomic,readonly) HWalkPlace destination;

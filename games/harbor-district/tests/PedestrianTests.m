@@ -863,15 +863,12 @@ static void CheckRetreatBlockAge(void) {
 
 // These are test-only declarations of the existing native graph methods;
 // neither the production game nor UI depends on the packed graph internals.
-typedef struct {
-    int32_t node,goal,home,work,kind;uint32_t trips;float arrival;
-    BOOL pending,dwelling,visiting;
-} HTestRemoteWalker;
+
 @interface HWalkNetwork (DwellFixture)
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt;
 - (void)retire:(HPerson *)person time:(float)time;
-- (HTestRemoteWalker)state:(NSNumber *)seed time:(float)time;
+- (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
 @end
 
 static NSDictionary *DwellGraph(id dwell) {
@@ -947,7 +944,7 @@ static void CheckPlaceDwell(void) {
     // must use exactly the same duration, without creating a new identity.
     HPerson *remote=DetourWalker(network);[remote.agenda setValue:@(HWalkPark) forKey:@"destination"];
     [network retire:remote time:0];
-    HTestRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
+    HRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
     HCheck(latent.node==2&&latent.trips==1&&!latent.pending&&latent.dwelling&&latent.visiting&&
            fabsf(latent.arrival-10-duration)<.001f);
     latent=[network state:@42 time:10+duration+.01f];
