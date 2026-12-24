@@ -1,0 +1,56 @@
+name: Harbor actual native route anchor diagnostic (QA only)
+on:
+  push:
+    branches: ['qa/harbor-127-overlook-anchor-diagnostic']
+permissions:
+  contents: read
+jobs:
+  exact-cook-native:
+    runs-on: macos-15
+    timeout-minutes: 22
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Exact actual city and matching source fixture
+        run: |
+          make terrain-assets GAME=harbor-district
+          mkdir -p "$RUNNER_TEMP/harbor-anchor-proof"
+          python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="f62bfd783e223308b1e63dc0f1d05688c406bc3578fcf49e336e3788ea15d611",r
+          print("Exact candidate map receipt",r)
+          PY
+          git rev-parse HEAD > "$RUNNER_TEMP/harbor-anchor-proof/source-revision.txt"
+          # Only the isolated host diagnostic fixture changes; shipping
+          # game and the actual HDeviceDrive route/controller remain exact.
+          cp tools/qa-junction-anchor.m plugins/city/tests/PhysicalDriveRoute.m
+      - name: Build native host actual route diagnostic
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=PhysicalDriveRoute build/HarborChecks/Reviews/PhysicalDriveRoute/review
+      - name: Observe actual native setup with normal population
+        run: |
+          set -o pipefail
+          HARBOR_FIXED_HOUR=12 HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena 2>&1 | tee "$RUNNER_TEMP/harbor-anchor-proof/noon.log"
+      - name: Keep compact actual native setup evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-anchor-diagnostic
+          path: ${{ runner.temp }}/harbor-anchor-proof
+          retention-days: 1
+          if-no-files-found: warn
