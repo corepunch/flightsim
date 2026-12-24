@@ -59,6 +59,28 @@ class SignalGroups(unittest.TestCase):
         self.assertAlmostEqual(stops[0]['at'],stops[1]['at'],delta=.05)
         self.assertEqual(len(control['heads']),2)
 
+    def test_walk_posts_leave_both_lanes_clear_on_their_own_bank(self):
+        road=geo.box(-40,-5,40,5)
+        survey=Survey();square=Streets(survey,[],road,road.buffer(6).difference(road),
+                                      [(geo.box(-2,-5,2,5),{})],[])
+        survey.controls=[(0,geo.Point(0,0),dict(highway='crossing',crossing='traffic_signals'))]
+        route=[dict(points=[(-40,1.8),(40,1.8)])]
+        path=[(0,-9),(0,-5),(0,-1),(0,3),(0,6),(0,9)]
+        control,=signals(square,route,[path+path[-2:0:-1]],[])
+        self.assertEqual(control['walks'],[0])
+        self.assertEqual([x['flow'] for x in control['stops']],[0])
+        heads=[h for h in control['heads'] if h['stage']==-1]
+        self.assertEqual(len(heads),2)
+        for h,looking in zip(heads,(-1,1)):
+            x,z=h['point']
+            self.assertGreater(z*looking,0)
+            np.testing.assert_allclose(h['travel'],[0,looking],atol=.001)
+            post=geo.box(x-.06,z-.06,x+.06,z+.06)
+            self.assertTrue(square.walk.contains(post))
+            self.assertGreaterEqual(road.distance(post),.23)
+            for lane in (-.68,.68):
+                self.assertGreater(geo.LineString([(lane,-9),(lane,9)]).distance(post),.24)
+
     def test_projected_overpass_has_no_ground_signal(self):
         road=geo.box(-40,-5,40,5)
         survey=Survey();square=Streets(survey,[],road,road.buffer(6).difference(road),

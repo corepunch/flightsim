@@ -120,12 +120,21 @@ def signals(square,flows,walks,obstacles,*,elevation=None):
     clear = square.walk.buffer(-.28)
     geo.prepare(clear)
     avoid = geo.STRtree(obstacles+[geo.LineString(loop) for loop in walks])
+    # A WALK head has a physical six-centimetre square post. The marked
+    # crossing is not an infinitely thin center line: preserve both +/-0.68m
+    # swept strips, a .24m pedestrian body, the post's rotated half-diagonal,
+    # and .02m fitting tolerance. Never put a pole in a through walk lane.
+    signed_paths = geo.STRtree([line for _,line in crossings.values()])
+    signed_clearance = .68 + .24 + float(np.hypot(.06,.06)) + .02
     poles = []
-    def support(origin,u,lateral,reach):
-        options = [origin+u*d+lateral*k for d in (0,-.6,.6,-1.2,1.2,-2,2)
+    def support(origin,u,lateral,reach,pedestrian=False,shifts=(0,-.6,.6,-1.2,1.2,-2,2)):
+        options = [origin+u*d+lateral*k for d in shifts
                    for k in np.arange(.7,reach,.35)]
         candidates = geo.points(options)
         for p in candidates[geo.contains(clear,candidates)]:
+            if pedestrian and (len(signed_paths.query(p,predicate='dwithin',distance=signed_clearance))
+                               or square.road.distance(p)<.29):
+                continue
             if len(avoid.query(p,predicate='dwithin',distance=.55)) or any(p.distance(q)<.8 for q in poles):
                 continue
             poles.append(p)
@@ -260,7 +269,12 @@ def signals(square,flows,walks,obstacles,*,elevation=None):
                 continue
             d = min(end.project(geo.Point(p)) for p in geo.get_coordinates(curb))
             origin = np.array(end.interpolate(max(0,d-.7)).coords[0])
-            base = support(origin,u,right(u),3.6) or support(origin,u,-right(u),3.6)
+            base = support(origin,u,right(u),3.6,True) or support(origin,u,-right(u),3.6,True)
+            if base is None:
+                # A tight corner may require a short walk back on this same
+                # bank. Do not stride across the road to fit a facing signal.
+                base = (support(origin,u,right(u),4.3,True,(-2.6,-3.2,-3.8,-4.4))
+                        or support(origin,u,-right(u),4.3,True,(-2.6,-3.2,-3.8,-4.4)))
             if base is not None:
                 control['heads'].append(dict(point=base,travel=(-u).tolist(),stage=-1))
     for control in junctions.values():
