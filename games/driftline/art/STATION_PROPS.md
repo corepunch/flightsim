@@ -1,9 +1,9 @@
 # Original station fixture kit
 
 Driftline uses independently editable low-poly authored model sources rather
-than hundreds of decorative convex brushes. Twenty hero assemblies (cargo tug,
+than hundreds of decorative convex brushes. Twenty-two hero assemblies (cargo tug,
 dock crane, pressure cassette, avionics pedestal, fitted receiving desk,
-Freeport galley and dining, and Helix clinical fixtures) are editable
+Freeport galley and dining, Helix clinical fixtures and Cinder furnace equipment) are editable
 centimetre Scener `.blk` files in `scener/`:
 named cast profiles, real lathes and smooth curved surfaces, purposeful open
 trusses, braces, collars, boots, seals and independent emissive lenses.
@@ -18,7 +18,7 @@ To rebuild only the models/art:
 Use the real Scener OBJ plugin; the verified canonical source revision is
 `70defd25072dbd2c460cbb8379e2246b66f22523` in corepunch/orion-ui.
 The normal map cooker deliberately does not regenerate the editable model art; it inserts the original cooked OBJ geometry as Quake III static model instances.
-Verified headless canonical exporter output (twenty original prefabs, zero checker
+Verified headless canonical exporter output (twenty-two original prefabs, zero checker
 warnings/errors, repeated exports byte-identical) can also be supplied by
 `--exports`, with SHA256SUMS + original check JSONs of the exact source run.
 
@@ -28,7 +28,7 @@ and native CCW winding. Remove only true zero-area lathe pole triangles (the
 canonical exporter repeats apex coordinates); validate the remaining UV triangles.
 The exact Harbor C++ `bake_props.cpp` uses object-space finish, physical hard-edge
 wear and 192 deterministic directional visibility rays. Hero paint receives
-60–240 pixels/metre across one to three 512² sheets each, plus intentionally
+55–240 pixels/metre across one to three 512² sheets each, plus intentionally
 mapped, hand-authored original instrument/printed overlays. The rest of the kit
 uses the shared 128² periodic metal/repeat palette at 160 pixels/metre, shared
 compact detail maps and a licensed Russo One OFL font for original tiny print. Eight independently drawn display charts distinguish
@@ -111,9 +111,23 @@ measured lift (+.08m) and freight pad (+.18m); collision boxes and XZ are unchan
 All static model supports, dynamic cargo slot feet, mounted wall and table
 supports, and every original crew-duty path are independently checked.
 
-Current source model kit: 46 types, 26,978 actual triangles summed across unique
+Current source model kit: 48 types, 29,418 actual triangles summed across unique
 models; hero crane 1256, cargo loader 1224, pressure cassette 1308 and bridge
 console 540, receiving desk fitted controls 1232. New original Freeport figures:
 wash assembly 1352, dish cradle 720, oven front 820, reusable stockpot set 920,
 chiller facing 408, meal tray 508, clean tray stack 324 and return fascia 30. New dining table 664, two-seat bench 744, crew notice 660 and waste sorter 636. Freeport now uses 52 genuine model instances (29,532 triangles and 197 material groups, not measured hardware draw calls), with 8,608 visible furniture triangles contained in the original 32 collision component volumes. All 2,100 original/new compiled Freeport sweeps have zero spatial difference. Clinical bed 1320, headwall 432, prep cabinet 612 and diagnostic monitor 348 triangles. Helix now uses 28 genuine model instances (14,590 triangles and 154 material groups), with 4,116 fitted visible furniture triangles inside the 18 original SOLID volumes, both supported worktop models and unchanged actual practical lens. A separate 2,100 original/new compiled Helix hull traces have zero spatial difference. The complete reusable OBJ/MTL + original material texture set
 is ~4.9 MiB uncompressed, not a per-station asset copy.
+
+Cinder's two additional editable Scener prefabs are the tall five-section
+FurnaceCrucible (three instances, repeated exact source) and the pressure
+service panel (1,392 and 1,048 real nondegenerate triangles respectively) with real valve wheel, two gauge wells, a dedicated original
+foundry-specific status display, three illuminated inspection-bezel sets,
+conforming bolted removable doors, cast retaining bands / reinforcing
+channels and separate narrow light slots. Locally mounted work luminaires
+light and shadow the actual shell; no global exposure or fake camera fill. Their model-appropriate chart nets are cooked
+through the same Harbor paint and normal/AO compiler, with lower world-scale
+texel density only for the nine-metre reusable vessel and a finer wall-panel
+atlas. The former render-only simple vessel brushes become collision-only;
+all their original physical convex volumes, practical light faces and duty
+paths remain. The meshes receive actual Q3 vertex lighting and cast room
+shadows. No substitute probe, duplicated mesh or new user asset dependency.

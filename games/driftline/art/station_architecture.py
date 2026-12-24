@@ -42,6 +42,38 @@ def dock(w,gate,width,inside):
             w.lamp((x-.27,1.83,gate-dz-.36),(x+.27,2.0,gate-dz+.36),w.mood['strip'],intensity=370)
     return dict(space='stationLocalMetresYUp',center=[0,6,gate],outward=[0,0,-1],
                 min=[-h,0,gate],max=[h,12,gate],exterior=[0,6,gate-16],interior=[0,6,inside])
+
+def berth_workbank(w,side,z,wall,length=2.8):
+    """Shielded downward/inward service luminaire outside the actual hull lane.
+
+    Bright lens is real convex geometry, with its own chart on the exposed
+    angled face. Housing, lip and wall shield backward/upward spill; no extra
+    unmounted point or spot and no change to global station ambient.
+    """
+    WORK='andromeda-lamp/work';SHELL='industrial/oxide'
+    w.mood['surface'].setdefault(WORK,8900)
+    def xy(outline):return [(side*(wall-u),y)for u,y in outline]
+    # Authored outer limit 1.35m from side wall, y4.35..5.82. All
+    # actual parked pads end farther inward; transfer is above this hood.
+    a,b=.37,1.28;bottom,top=4.35,5.72
+    section(w,xy(((-.08,bottom),(-.08,top),(b,top),(a,bottom))),z-length/2-.20,z+length/2+.20,SHELL)
+    rise=top-bottom;run=b-a;norm=hypot(rise,run);nu,ny=rise/norm,-run/norm
+    def on(y):return (a+(y-bottom)*run/rise,y)
+    low,high=on(4.57),on(5.45)
+    def offset(p,d):return (p[0]+nu*d,p[1]+ny*d)
+    # Front side is the real tilted luminous rectangle. Its rear only
+    # overlaps the shell by 15mm, front extends 85mm into clear space.
+    lens=[offset(low,.085),offset(high,.085),offset(high,-.015),offset(low,-.015)]
+    section(w,xy(lens),z-length/2,z+length/2,WORK)
+    # Exact lens UV, unlike stretching a room's repeating wall chart across
+    # a luminaire. Other little edges retain the usual physical face UV.
+    front=w.solids[-1]['faces'][2]
+    for p in front:
+        p[3]=(-p[1]-(z-length/2))/length
+        p[4]=(p[2]-lens[0][1])/(lens[1][1]-lens[0][1])
+    lo,hi=sorted((side*(wall-1.35),side*(wall-.16)))
+    w.box(FRAME,(lo,5.68,z-length/2-.24),(hi,5.82,z+length/2+.24))
+
 def outpost_berth(w,personnel):
     # The former personnel turnstile at -8 is not a ship portal.
     w.room((-16,0,-44),(16,14,-8),'andromeda-floor/loading-lane',w.mood['wall'],'industrial/oxide',
@@ -53,6 +85,11 @@ def outpost_berth(w,personnel):
             x=side*14.9
             w.lamp((x-.4,4.0,z-.9),(x+.4,4.22,z+.9),intensity=740)
             w.light((side*12,5.2,z),12,w.mood['cool'],760)
+    # Actual Cinder work pads at these exact Z stations. Other low-grid
+    # bays can reuse this fitting only after the native contrast witness.
+    if w.name=='cinder':
+        for side in (-1,1):
+            for z in (-19.5,-34.2):berth_workbank(w,side,z,16.0)
     for x in (-6.5,6.5):
         w.box('andromeda-trim/cargo',(x-.15,.0,-43.1),(x+.15,.05,-12))
     w.docking_portal=dock(w,-44,24,-25)

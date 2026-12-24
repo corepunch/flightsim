@@ -192,7 +192,7 @@ class Mesh:
         for mat,ts in self.groups.items():
             # Geometric AO separate from room illumination. Leave a
             # restrained floor-bounce value and never dim emissive lenses.
-            glow=mat in ('PropScreen','PropScreenHolo','Light','LightAmber','LightMagenta','PropScanStatus')
+            glow=mat.startswith('PropScreen') or mat in ('Light','LightAmber','LightMagenta','PropScanStatus')
             def colored(p,n):
                 c=1.0 if glow else .42+.58*ao[(p,n)]/255
                 return (*p,c,c,c)
@@ -203,7 +203,7 @@ class Mesh:
         for mat,fs in rows.items():
             obj.append('usemtl '+mat);obj.extend('f '+' '.join(t) for t in fs)
             rgb=(1,1,1) if mat in TILES or mat.startswith('PropScreen') else PAINT.get(mat,(1,1,1))
-            source=('../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
+            source=('../../textures/prop-screen-foundry.png' if mat=='PropScreenFoundry' else '../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
             mtl += [f'newmtl {mat}','Kd '+' '.join(f'{c:.3f}' for c in rgb),f'map_Kd {source}','']
         (out/(self.name+'.obj')).write_text('\n'.join(obj)+'\n')
         (out/(self.name+'.mtl')).write_text('\n'.join(mtl)+'\n')
@@ -228,6 +228,24 @@ def make_labels(path,font_path):
         while pen.textlength(label,font=font)>48:font=ImageFont.truetype(str(font_path),font.size-1)
         pen.text((x+32,y+30),label,font=font,fill=(227,222,199),anchor='mm')
     sheet.save(path,optimize=True)
+
+def make_foundry_screen(path,font_path):
+    # Original decorative equipment display, not live industrial telemetry.
+    # Authored specifically for the Cinder service-panel's physical face.
+    im=Image.new('RGB',(256,128),(6,15,16));d=ImageDraw.Draw(im)
+    small=ImageFont.truetype(str(font_path),12);tiny=ImageFont.truetype(str(font_path),9);title=ImageFont.truetype(str(font_path),16)
+    amber=(222,185,101);dim=(96,83,48);green=(126,186,157);dark=(21,32,28)
+    d.rectangle((4,4,251,123),fill=(6,15,16),outline=dim,width=2)
+    d.rectangle((8,8,247,26),fill=dark);d.text((12,8),'CINDER / HEARTH STATUS',font=title,fill=amber)
+    # Stylized thermal stack diagram and clearly separate service channels.
+    d.rounded_rectangle((14,38,83,112),radius=6,outline=green,width=2)
+    d.rectangle((27,32,70,42),outline=green,width=2);d.rectangle((34,29,63,33),fill=green)
+    for y in (54,72,90):
+        d.line((23,y,74,y),fill=dim,width=3);d.line((29,y+2,68,y+2),fill=amber,width=2)
+    for i,(tag,n) in enumerate((('LINER',.68),('JACKET',.48),('EXHAUST',.73))):
+        y=36+i*27;d.text((94,y),tag,font=small,fill=amber)
+        d.rectangle((94,y+14,232,y+21),fill=dark,outline=dim);d.rectangle((97,y+16,97+round(131*n),y+19),fill=green)
+    d.text((178,110),'LOCAL / 02',font=tiny,fill=dim);im.save(path,optimize=True)
 
 def make_screens(path,font_path):
     """Original, function-specific monochrome/colour terminal artwork.

@@ -88,7 +88,7 @@ def write_map(world, path):
             lines.extend(side(face, 'textures/depot/_sky') for face in box_faces(a, b))
             lines.extend(['}', '}'])
     for solid in world['solids']:
-        shader = material_name(solid['material'])
+        shader = 'textures/depot/_solidclip' if solid.get('collisionOnly') else material_name(solid['material'])
         points = [v[:3] for face in solid['faces'] for v in face]
         center = tuple(sum(axis) / len(axis) for axis in zip(*points))
         lo, hi = bounds(points)
@@ -243,7 +243,7 @@ def stage_game(world, textures, game):
     sky.parent.mkdir(parents=True, exist_ok=True)
     Image.new('RGB', (16, 16), '#808080').save(sky)
     shaders['depot'].append('textures/depot/_sky\n{\n  qer_editorimage textures/depot/_sky.tga\n  surfaceparm sky\n  surfaceparm noimpact\n  surfaceparm nolightmap\n' + sunlight + '  skyparms - 512 -\n}\n')
-    if world.get('clip_boxes'):
+    if world.get('clip_boxes') or any(s.get('collisionOnly')for s in world['solids']):
         for kind, color in [('playerclip', (194, 66, 197)), ('solidclip', (218, 112, 33))]:
             shader = 'textures/depot/_' + kind
             Image.new('RGB', (16, 16), color).save(game/(shader + '.tga'))
