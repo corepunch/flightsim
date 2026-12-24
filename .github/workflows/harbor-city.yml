@@ -1012,6 +1012,7 @@ jobs:
           build/HarborChecks/checks district
           map=games/harbor-district/data/maps/smena
           PYTHONPATH=plugins/city/tools python3 -B plugins/city/tests/check-queue-pads.py "$map/routes.json"
+          PYTHONPATH=plugins/city/tools python3 -B plugins/city/tests/check-compact-walks.py "$map/routes.json"
           python3 -B plugins/city/tests/check-signal-groups.py
           python3 -B plugins/city/tests/check-signal-walk-envelope.py "$map" games/harbor-district/maps/Smena.json
           for r in CoachCurbControlsReview TransitOriginalCostReview TransitForecastReview TransitPassengerReview TransitStreetBoardReview ScheduledRideReview OrdinaryTransitJourneyReview ServiceReadIsolationReview; do

@@ -312,6 +312,30 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     return byNode.copy;
 }
 
+// A stale, incomplete or malformed sidecar never changes the original PWN1
+// route (including zebra direction and signal control). Validate the whole
+// optional packet before using even one extra lane.
+static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t linkCount,NSUInteger publicCount) {
+    if(![sidecar isKindOfClass:NSDictionary.class]||![sidecar[@"version"] isEqual:@1]||
+       ![sidecar[@"edgeCount"] isEqual:@(linkCount)])return nil;
+    NSUInteger bytes=(linkCount+3u)/4u;NSString *text=sidecar[@"bits"];
+    if(![text isKindOfClass:NSString.class]||text.length!=4*((bytes+2)/3))return nil;
+    NSData *decoded=[[NSData alloc] initWithBase64EncodedString:text options:0];
+    if(decoded.length!=bytes)return nil;
+    const uint8_t *raw=graph.bytes,*flags=decoded.bytes;
+    if((linkCount&3u)&&(flags[bytes-1]>>(2*(linkCount&3u))))return nil;
+    uint32_t stamp=2166136261u;
+    for(NSUInteger i=0;i<graph.length;i++)stamp=(stamp^raw[i])*16777619u;
+    if(![sidecar[@"sourceStamp"] isEqual:@(stamp)])return nil;
+    const uint8_t *edge=raw+16+8*(NSUInteger)n;
+    for(uint32_t i=0;i<linkCount;++i,edge+=13){
+        uint8_t mask=(flags[i>>2]>>(2*(i&3)))&3u;
+        uint32_t a,b,signal;memcpy(&a,edge,4);memcpy(&b,edge+4,4);memcpy(&signal,edge+8,4);
+        if(mask&&(signal!=UINT32_MAX||(mask&edge[12])||CFSwapInt32LittleToHost(a)>=publicCount||CFSwapInt32LittleToHost(b)>=publicCount))return nil;
+    }
+    return decoded;
+}
+
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
@@ -367,9 +391,13 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     typedef struct {uint32_t from;HWalkEdge edge;} HRelation;
     relations.length=linkCount*2*sizeof(HRelation);
     HRelation *pairs=relations.mutableBytes; NSUInteger used=0;
+    id ownPads=data[@"busQueuePads"];NSUInteger privateCount=[ownPads isKindOfClass:NSArray.class]?[ownPads count]:0;
+    __attribute__((objc_precise_lifetime)) NSData *compactData=DecodeCompactWalks(data[@"compactWalks"],graph,n,linkCount,n-MIN((NSUInteger)n,privateCount));
+    const uint8_t *compact=compactData.bytes;
     for(uint32_t i=0;i<linkCount;i++) {
         uint32_t a=Read32(&read),b=Read32(&read);int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
         if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
+        if(compact)lanes|=((compact[i>>2]>>(2*(i&3)))&3u)<<2;
         float cost=simd_distance(xy[a],xy[b]);
         if(w>=0) {
             NSArray *path=[city walkPoints:w]; NSUInteger end=path.count/2;
@@ -382,7 +410,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
         } else if(cost>26 || cost<.015f) return nil;
         off[a+1]++;off[b+1]++;
         pairs[used++]=(HRelation){a,{b,w,cost,lanes}};
-        pairs[used++]=(HRelation){b,{a,w,cost,(uint8_t)(((lanes&1)<<1)|((lanes&2)>>1))}};
+        pairs[used++]=(HRelation){b,{a,w,cost,(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1))}};
     }
     for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
     NSMutableData *adj=[NSMutableData dataWithLength:used*sizeof(HWalkEdge)];
@@ -1051,7 +1079,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;if((NSUInteger)b>=_ordinaryNodeCount&&b!=goal)continue;
             float cost=d[a]+e.cost+fminf(20,congestion[b]);
-            if(e.crossing<0)cost+=e.cost*(e.lanes==0?.45f:e.lanes==3?0:.15f);
+            if(e.crossing<0)cost+=e.cost*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
             d[b]=cost;prev[b]=a;via[b]=e;
@@ -1075,6 +1103,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
+        if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4))offset=.60f*side;
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
@@ -1174,8 +1203,8 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     for(int i=0;i<count;++i) {
         HLocalStrip s=strips[i];simd_float2 delta=p-s.a;
         float along=simd_dot(delta,s.d),side=simd_dot(delta,(simd_float2){-s.d.y,s.d.x});
-        if(along>=-.09f&&along<=s.length+.09f&&side>=((s.flags&2)?-.77f:-.09f)&&
-           side<=((s.flags&1)?.77f:.09f))return YES;
+        if(along>=-.09f&&along<=s.length+.09f&&side>=((s.flags&2)?-.77f:((s.flags&8)?-.60f:-.09f))&&
+           side<=((s.flags&1)?.77f:((s.flags&4)?.60f:.09f)))return YES;
     }
     return NO;
 }

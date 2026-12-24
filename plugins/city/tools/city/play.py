@@ -258,7 +258,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
     patches.extend(civic_patches)
     service_solids=[]
-    if (people and services) or (plan or {}).get("yardDelivery"):
+    if people or (plan or {}).get("yardDelivery"):
         records=decoration_catalog()
         service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
         service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
@@ -272,6 +272,8 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     unpacked_people=people
     if people:
         from city.traffic.bus_queue_pads import fit_queue_pads
+        from city.traffic.compact_walks import certify
+        people['compactWalks']=certify(people,walk,road,service_solids)
         pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
         people = pack_network(people)
         if pads:people['busQueuePads']=pads
