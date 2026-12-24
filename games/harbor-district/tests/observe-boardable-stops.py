@@ -11,8 +11,8 @@ def main(game,exe,geometry,out):
     for l in rows:
         hit=re.match(r"LEGAL service (\S+) stop (\d+) -> (\d+)/(\d+), anchors (\d+) -> (\d+), chord ",l)
         if hit: origins.setdefault(int(hit[5]),[]).append(hit[1])
-    assert {49889,49942} <= origins.keys()
-    origins={k:origins[k] for k in (49889,49942)}
+    assert 49925 in origins
+    origins={49925:origins[49925]}
     d=json.loads((game/'routes.json').read_text());raw=zlib.decompress(base64.b64decode(d['pedestrians']['packed']),-15)
     magic,n,e,places=struct.unpack_from('<4sIII',raw);assert magic==b'PWN1'
     xy=list(struct.iter_unpack('<ff',raw[16:16+8*n]));off=16+8*n;walk=set();zebra=set()
@@ -31,7 +31,8 @@ def main(game,exe,geometry,out):
         for l in ls:
             if l.startswith('CHECKPOINT 210'):print('PAIRED',node,l,flush=True)
         for line in (l for l in ls if l.startswith('PHYSICALCOACH')):
-            if node in (49889,49942) and ('bus-1-1 ' in line or 'bus-3-1 ' in line) and any(f't={i}.' in line for i in (0,30,60,90,120,150,180,210,270,330)):print('COACH',node,line,flush=True)
+            if 'bus-1-1 ' in line:print('COACH',node,line,flush=True)
+        for line in (l for l in ls if l.startswith('OCCUPIED ')):print('RIDETRACE',node,line,flush=True)
         # Match actual interval times by the same anchor, never compare citywide counts.
         windows={};seen={};completed=[]
         for l in ls:
@@ -66,7 +67,7 @@ def main(game,exe,geometry,out):
                 d=json.loads(l.split('Final diagnostic ',1)[1]);print('BOARD final',node,'official coaches',origins[node],'scheduled trips/arrived/boarded',d['scheduledTrips'],d['scheduledArrivals'],d['scheduledBoarded'],'open windows',d['qualifiedEarlyBoardWindowSamples'],'waiting target samples',d['qualifyingWaitSamples'],'short approaches',d['scheduleChoices'].get('scheduledShortApproaches'),flush=True);break
         return node,q.returncode
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:outcomes=dict(pool.map(run,sorted(origins)))
-    print('Targeted physical cause observers, 2 of 9:',len(origins),'native result codes:',outcomes,flush=True)
+    print('Targeted prior actual passenger campaign:',len(origins),'native result codes:',outcomes,flush=True)
     # A compact review artifact, not full raw render dumps. All completed and
     # partial physical stage photographs are labelled by actor/coach & anchor.
     dest=out/'compact';dest.mkdir(exist_ok=True)

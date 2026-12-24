@@ -113,7 +113,7 @@ static void ObserveCoachQueue(HWorld *world,NSSet<NSString *> *watch){
 int main(int argc,char **argv){@autoreleasepool {
     if(argc<2||argc>5||!MTLCreateSystemDefaultDevice())return 2;
     NSInteger seconds=500;BOOL schedule=NO,bends=NO,geometryOnly=NO,survey=NO;
-    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=211;survey=YES;}
+    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=360;survey=YES;}
         else if(!strcmp(argv[i],"--bends"))bends=YES;else if(!strcmp(argv[i],"--geometry"))geometryOnly=YES;else return 2;}
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HWorld *world=[[HWorld alloc]initWithDirectory:url content:(survey?nil:[@"[]" dataUsingEncoding:NSUTF8StringEncoding]) error:&err];Require(world);
@@ -196,7 +196,7 @@ int main(int argc,char **argv){@autoreleasepool {
                 Require([identity hasPrefix:@"resident-"]&&agenda.destination==HWalkTransit);
             }
             if(!observedCoach)for(HCar *b in world.cars)if([b.identifier isEqual:vehicle]){observedCoach=b;break;}Require(observedCoach);
-            if(survey&&seconds<900)seconds=900; // follow a genuine physical transfer, never extend the bus's dwell
+            if(survey&&seconds<1500)seconds=1500; // follow a genuine physical transfer, never extend the bus's dwell
             Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
                 agenda.completedTrips==trips&&[vehicle isEqual:world.transitPilotBus]);
             float moved=simd_distance(previous,person.position);
@@ -226,7 +226,10 @@ int main(int argc,char **argv){@autoreleasepool {
         }
         // A 0.1s native trace captures the brief actual door-open window;
         // print transitions only, plus 15s checkpoints for persistent goals.
-        if(survey&&watch.count&&tick%450==0)ObserveCoachQueue(world,watch);
+        if(survey&&watch.count&&tick%900==0)ObserveCoachQueue(world,watch);
+        if(person&&observedCoach&&tick%900==0){HBusRun *b=observedCoach.bus;HBusStop *stop=b.stops[b.next];simd_float2 d=stop.sign-observedCoach.position;
+            printf("OCCUPIED same=%s ride=%s t=%.1f path=%ld/%lu nextStop=%ld at=%.2f,%.2f nextSign=%.2f,%.2f chord=%.1f speed=%.2f traveled=%.1f phase=%ld\n",person.identifier.UTF8String,observedCoach.identifier.UTF8String,world.elapsed,(long)observedCoach.patrol.next,(unsigned long)observedCoach.patrol.route.count,(long)b.next,observedCoach.position.x,observedCoach.position.y,stop.sign.x,stop.sign.y,simd_length(d),observedCoach.speed,distance,(long)world.transitPilotPhase);
+        }
         if(survey&&tick%600==0){
             for(HPerson *person in world.npcs) {
                 HWalkAgenda *a=person.agenda;
