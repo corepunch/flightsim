@@ -142,12 +142,13 @@ static void CheckPluginSelection(void) {
     FSSetGame(@"KestrelFrontier");
     CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
     CHECK(!FSGameProviderIdentifier(@"terrain"));
+    CHECK(!FSGameProviderIdentifier(@"world"));
     FSSetGame(@"Arcline");
     CHECK([FSGameManifest(FSGame())[@"mode"] isEqualToString:@"local"]);
     CHECK(FSURL(@"ui/screens", @"home", @"json") && FSURL(@"story", @"career", @"json"));
     CHECK(!FSURL(@"data/ships", @"wasp", @"json"));
     FSSetGame(@"SignalBreach");
-    CHECK(!FSGameProviderIdentifier(@"world"));
+    CHECK([FSGameProviderIdentifier(@"world") isEqualToString:@"corepunch.bsp"]);
     CHECK(!FSGameProviderIdentifier(@"space"));
     FSSetGame(game);
 }
