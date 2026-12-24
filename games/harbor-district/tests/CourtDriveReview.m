@@ -36,7 +36,9 @@ static NSArray *Drive(NSString *name,NSArray *rows) {
         HCheck(w.currentCar==car&&car.damage==0&&step<.4f);
         [poses addObject:@[@(car.position.x),@(car.position.y),@(car.yaw)]];
         if(!(tick%900)){printf("%s t=%.1f path=%ld/%lu speed=%.2f metres=%.1f rear range=%.2f\n",name.UTF8String,w.elapsed,(long)path.next,(unsigned long)points.count,car.speed,metres,range);fflush(stdout);}
-        if(path.lastLeg&&range<.7f&&fabsf(car.speed)<.25f){reached=YES;break;}
+        // The finite route can stop centimeters before its very last 0.2m waypoint.
+        // Require near-end progress and physical stop, not crossing the final sample index.
+        if(path.next>=(NSInteger)points.count-2&&range<.7f&&fabsf(car.speed)<.25f){reached=YES;break;}
     }
     printf("%s reached=%d real metres %.2f seconds %.2f peak step %.3f damage %u\n",name.UTF8String,reached,metres,w.elapsed,peakStep,car.damage);fflush(stdout);
     HCheck(reached&&metres>310&&metres<360&&poses.count>1000);
