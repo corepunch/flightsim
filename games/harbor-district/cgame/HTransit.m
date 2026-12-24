@@ -1,7 +1,8 @@
 #import "Harbor.h"
 
 @interface HBusStop ()
-@property(nonatomic) simd_float2 sign, direction;
+@property(nonatomic) simd_float2 sign, direction, doorLanePoint;
+@property(nonatomic,copy,nullable) NSString *roadName;
 @property(nonatomic) float metres;
 @end
 
@@ -20,6 +21,8 @@ static const float HBusDwellDuration = 5;
 @implementation HBusRun {
     NSArray<NSNumber *> *_stations;
     float _door;
+    NSString *_serviceNumber,*_serviceName,*_frontSignText;
+    NSArray<NSString *> *_sideSignTexts;
 }
 
 - (instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error {
@@ -55,6 +58,7 @@ static const float HBusDwellDuration = 5;
                 best = [HBusStop new];
                 best.sign = sign;
                 best.direction = direction;
+                best.doorLanePoint = a + direction * along;
                 best.metres = station < 0 ? station + lengths.lastObject.floatValue : station;
             }
         }
@@ -70,6 +74,30 @@ static const float HBusDwellDuration = 5;
     return self;
 }
 
+// The route is circular: show the actual authored service name on the
+// end boxes and actual next street on the side. The sign's curb position
+// may be outside the road mask; use the existing fitted door lane point.
+- (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city {
+    _serviceNumber=number.copy;_serviceName=name.copy;
+    if(number.length==1 && [number rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
+        _serviceNumber=[@"0" stringByAppendingString:number];
+    _frontSignText=_serviceNumber.length&&_serviceName.length?[NSString stringWithFormat:@"%@ %@",_serviceNumber,_serviceName.uppercaseString]:nil;
+    NSMutableArray *labels=[NSMutableArray arrayWithCapacity:_stops.count];
+    for(HBusStop *stop in _stops){
+        if([city respondsToSelector:@selector(roadInfoAt:heading:level:)]){
+            NSNumber *ground=[city groundSurfaceAt:stop.doorLanePoint];
+            NSString *road=ground?[city roadInfoAt:stop.doorLanePoint heading:stop.direction level:ground.floatValue][@"name"]:nil;
+            if([road isKindOfClass:NSString.class]&&road.length)stop.roadName=road;
+        }
+        [labels addObject:_serviceNumber.length&&stop.roadName.length?[NSString stringWithFormat:@"%@  NEXT %@",_serviceNumber,stop.roadName.uppercaseString]:_frontSignText?:@""];
+    }
+    _sideSignTexts=labels.copy; // immutable labels; no per-frame formatting
+}
+- (NSString *)serviceNumber {return _serviceNumber;}
+- (NSString *)serviceName {return _serviceName;}
+- (NSString *)frontSignText {return _frontSignText;}
+- (NSString *)sideSignText {return _next>=0&&_next<_sideSignTexts.count?_sideSignTexts[_next]:_frontSignText;}
+
 + (float)duration { return HBusDwellDuration; }
 - (void)startAtIndex:(NSInteger)index {
     NSParameterAssert(index>=0 && index<_stations.count-1);
@@ -82,6 +110,7 @@ static const float HBusDwellDuration = 5;
     run->_stops = _stops;
     run->_stations = _stations;
     run->_door = _door;
+    run->_serviceNumber=_serviceNumber;run->_serviceName=_serviceName;run->_frontSignText=_frontSignText;run->_sideSignTexts=_sideSignTexts;
     run->_next = _next;
     run->_dwell = _dwell;
     return run;

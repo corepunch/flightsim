@@ -471,7 +471,8 @@ HDamageZone HCarDoorZone(HCarSide side);
 // MARK: - Transit
 
 @interface HBusStop : NSObject
-@property(nonatomic, readonly) simd_float2 sign, direction;
+@property(nonatomic, readonly) simd_float2 sign, direction, doorLanePoint;
+@property(nonatomic, readonly, nullable) NSString *roadName;
 @property(nonatomic, readonly) float metres;
 - (BOOL)reserves:(simd_float3)pose;
 @end
@@ -481,6 +482,9 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic, readonly, copy) NSArray<HBusStop *> *stops;
 @property(nonatomic, readonly) NSInteger next;
 @property(nonatomic, readonly) float dwell, opening;
+@property(nonatomic, readonly, nullable) NSString *serviceNumber,*serviceName;
+@property(nonatomic, readonly, nullable) NSString *frontSignText,*sideSignText;
+- (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
@@ -575,6 +579,7 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @property(nonatomic, readonly) SCNNode *near, *far;
 @property(nonatomic, readonly) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readonly) HVehicleFinish finish;
+@property(nonatomic, readonly, nullable) SCNNode *transitSigns; // fixed bus header, shared across both LODs
 @end
 
 @interface HVehicleArt : NSObject
@@ -587,6 +592,7 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 - (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear;
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing;
 - (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted;
+- (void)setTransitDisplay:(HBusRun *)run on:(HVehicleMounted *)mounted;
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint;
 @end
 

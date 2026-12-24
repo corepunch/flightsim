@@ -261,3 +261,36 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Review opt-in real service-specific bus destination signs
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bus-signs]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=TransitDestinationReview build/HarborChecks/Reviews/TransitDestinationReview/review
+          mkdir -p "$RUNNER_TEMP/bus-sign-raw" "$RUNNER_TEMP/bus-sign-evidence"
+          build/HarborChecks/Reviews/TransitDestinationReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/bus-sign-raw"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat,ImageDraw
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'bus-sign-raw').glob('*.png'));assert len(files)==18
+          names=sorted({p.stem.rsplit('-',1)[0] for p in files});assert len(names)==6
+          sheet=Image.new('RGB',(1800,6*365),'#222b31');draw=ImageDraw.Draw(sheet)
+          for i,name in enumerate(names):
+              for j,view in enumerate(('front','side','farLOD')):
+                  p=root/'bus-sign-raw'/(name+'-'+view+'.png')
+                  with Image.open(p) as src:
+                      im=src.convert('RGB');assert im.size==(1100,620) and max(ImageStat.Stat(im).stddev)>10,p
+                      im.thumbnail((600,338));x=j*600;y=i*365;sheet.paste(im,(x,y+22));draw.text((x+4,y+3),name+' '+view,fill='white')
+          sheet.save(root/'bus-sign-evidence'/'bus-sign-contact.jpg',quality=90,optimize=True)
+          assert (root/'bus-sign-evidence'/'bus-sign-contact.jpg').stat().st_size<2*1024*1024
+          PY
+      - name: Keep only compact actual bus signs screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bus-signs]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-bus-signs-review
+          path: ${{ runner.temp }}/bus-sign-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
