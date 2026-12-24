@@ -114,7 +114,10 @@ static void WalkTo(HWorld *world,simd_float2 target,NSString *leg) {
 static void CheckStationRestore(HWorld *world,LCCityMap *city,NSData *pack,simd_float2 underTrack) {
     NSError *error=nil;NSDictionary *row=[world makeCompletedCheckpoint];
     ReviewRequire([row[@"player"][@"station"] boolValue],@"Missing real foot-contact checkpoint");
-    HWorld *cold=[[HWorld alloc]initWithDirectory:city.directory content:pack deferTraffic:YES error:&error];
+    HWorld *cold=[[HWorld alloc]initWithDirectory:city.directory content:nil deferTraffic:YES error:&error];
+    // installQuestPack prepends to the shipping missions; recreate that
+    // same ordered full campaign, including its mission contacts, on resume.
+    ReviewRequire(cold && [cold installQuestPack:pack error:&error],error.localizedDescription?:@"Cannot rebuild the checkpoint campaign");
     NSMutableDictionary *invalid=[row mutableCopy],*pose=[row[@"player"] mutableCopy];
     pose[@"position"]=@[@(underTrack.x),@(underTrack.y)];invalid[@"player"]=pose;
     ReviewRequire(![cold restoreCompletedCheckpoint:invalid error:nil],@"Restored nonexistent platform above tracks");
