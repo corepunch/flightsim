@@ -100,7 +100,35 @@
      NSDictionary *spawns = JSONObject(_map, @"spawns");
      simd_float3 point = JSONVec3(spawns, spawn, JSONVec3(_map, @"spawn", simd_make_float3(0, 0.05f, 0)));
      _player.position = point;
-@@ -1105,23 +1107,41 @@
+@@ -376,7 +378,17 @@
+         NSString *station = JSONString(row, @"station") ?: @"dock";
+         simd_float3 entry = JSONVec3(row, @"entry", simd_make_float3(0, 0, 0));
+         simd_float3 gate = JSONVec3(row, @"gate", entry);
+-        simd_float3 mid = (entry + gate) * 0.5f;
++        // The three real NavBuoy bodies used to sit on the centreline. With
++        // physical body collision they obstruct the very route they advertise.
++        // Leave the maximum half-width + buoy sphere + ship sphere + slack.
++        DGate aperture=DGateRead([self mapNamed:station][@"dockingPortal"]);
++        float buoyRadius=10.f, craftContactRadius=6.f;
++        float halfWidth=aperture.valid?aperture.width:JSONFloat(row,@"radius",22);
++        simd_float3 side=simd_cross(entry-gate,(simd_float3){0,1,0});
++        if(simd_length_squared(side)<.00001f)side=(simd_float3){1,0,0};else side=simd_normalize(side);
++        simd_float3 flank=side*(halfWidth+buoyRadius+craftContactRadius+.5f);
++        simd_float3 mid = (entry + gate) * 0.5f-flank;
++        entry+=flank;gate+=flank;
+         NSArray *points = @[
+             @[ @(entry.x), @(entry.y), @(entry.z) ],
+             @[ @(mid.x), @(mid.y), @(mid.z) ],
+@@ -387,7 +399,7 @@
+             DBody *buoy = [self addBody:[NSString stringWithFormat:@"%@-gate%lu", station, (unsigned long)i]
+                                  asset:@"NavBuoy" style:@"concord"
+                                   name:[NSString stringWithFormat:@"{#driftline.station.%@}", station]
+-                              position:p radius:10 station:NO];
++                              position:p radius:buoyRadius station:NO];
+             buoy.beacon = YES;
+         }
+     }
+@@ -1105,23 +1117,41 @@
      if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
  }
  
@@ -156,7 +184,7 @@
          simd_float3 delta = craft.position - body.position;
          float dist = simd_length(delta);
          if (dist < limit && dist > 0.01f) {
-@@ -1168,11 +1188,12 @@
+@@ -1168,11 +1198,12 @@
      };
      simd_float3 before = craft.position;
      ShipMoveState flying = craft.move;
@@ -170,7 +198,7 @@
      if (_scanActive) return;
      if (input.confirm && InsideHangar(craft.position) && simd_length(craft.move.velocity) < 22) [self landInHangar];
      else if (input.confirm) {
-@@ -1454,7 +1475,7 @@
+@@ -1454,7 +1485,7 @@
  
  - (void)maybeAmbush {
      if (_activity != DFlying || _ambushCool > 0) return;
@@ -179,7 +207,7 @@
      int live = 0;
      for (DBody *body in _bodies) {
          if (body.pirate && body.hull > 0 && ![body.callsign hasPrefix:@"LURK"]) live++;
-@@ -1557,7 +1578,7 @@
+@@ -1557,7 +1588,7 @@
      [self maybeAmbush];
      [self maybeLurkers];
      DCraft *player = self.playerCraft;
@@ -188,7 +216,7 @@
          [_shots removeAllObjects];
          return;
      }
-@@ -1691,7 +1712,7 @@
+@@ -1691,7 +1722,7 @@
          [self stepCombat:dt input:input];
      }
      [self stepHeat:dt input:input];
@@ -242,7 +270,7 @@
  @interface DUpgrade : NSObject
 --- /dev/null
 +++ b/games/driftline/tests/PortalWitness.m
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,70 @@
 +// Production DWorld, renderer-independent gameplay entry, actual native IBSP and ship data.
 +#import "../cgame/Driftline.h"
 +#import "../cgame/DGate.h"
@@ -282,6 +310,16 @@
 +                CHECK(obstruction.hit);}
 +        }
 +        printf("PASS %s actual BSP: 6 hulls both directions, 4 off-centre contacts each, finite aperture ends\n",sid.UTF8String);
++    }
++    NSDictionary *sector=FSJSON(FSURL(@"data",@"sector",@"json"));
++    for(NSDictionary *row in sector[@"corridors"]){
++        NSString *sid=row[@"station"];simd_float3 a=JSONVec3(row,@"entry",0),b=JSONVec3(row,@"gate",0);
++        DGate g=DGateRead(FSJSON(FSURL(@"maps",sid,@"json"))[@"dockingPortal"]);
++        for(int i=0;i<3;i++){DBody *buoy=[w bodyNamed:[NSString stringWithFormat:@"%@-gate%d",sid,i]];
++            CHECK(buoy.beacon && buoy.radius>0);
++            float t=clampf(simd_dot(buoy.position-a,b-a)/simd_length_squared(b-a),0,1);
++            CHECK(simd_distance(buoy.position,a+t*(b-a))>=g.width+buoy.radius+6.48f);
++        }
 +    }
 +    DCraft *player=[w craftNamed:w.trade.ledger.ship];CHECK(player);
 +    w.player.position=player.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
