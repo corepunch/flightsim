@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-cast-natural-ten]') && 55 || contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-cast-training-grid]') && 60 || contains(github.event.head_commit.message, '[harbor-cast-natural-ten]') && 55 || contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
