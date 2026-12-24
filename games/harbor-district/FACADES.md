@@ -476,3 +476,29 @@ Review: `[harbor-roofs]` compares native actual roofs on an identical cooked
 city, native street and roof-level survey cameras. The matched review also
 checks every one-storey home, real roof face/UV correspondence, texture role
 and material sampling, and added triangle budget, before/after.
+
+### Detached high-end residential finish
+
+Villa apertures and doors remain the fitted physical plan. Each villa family
+selects a coherent measured sash photo (Mediterranean warm framing, traditional
+wood/white sash, contemporary metal and curtains), not a strip of neighboring
+commercial wall. The approved cell masks exclude the baked high-rise reflections
+visible in the first native villa pass; only actual domestic curtains, blinds,
+lamps, and plants remain. The named masks apply only to these measured 2×4 atlases. Paired French lights share one outer stone architrave: the
+actual narrow masonry mullion remains intact and no jamb overlaps a glass area.
+Entrances receive proportional masonry surrounds; modern houses use restrained
+slender metal windows, shadow joints, and a fitted full-height timber or stone
+entry field. Traditional homes have stone courses. Mediterranean main fronts
+receive open inclined-louver shutters only where both leaves fit the real
+opaque margins; folded leaves on a wide paired window use the existing painted
+or timber finish and do not enter a window. Modern porch posts and residential
+carport supports retain their verified extents with protective masonry shoes,
+photo-derived charcoal iron members and a genuine wood-grained soffit. Use
+the existing iron surface rather than the very dark joint texture on broad
+structural faces so their shape remains legible in shade. The carport grain
+follows its longest existing structural edge, not the world axes.
+Exterior casing follows the real opening clearance and never covers a door,
+resizes an aperture or alters the cooked collision/route packet. The optional
+`[harbor-villa]` native survey audits all 126 villas and 29 actual carports at
+three LODs against the accepted baseline; representative street and raised views
+are captured with identical native cameras and unchanged physical map.
