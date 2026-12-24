@@ -7,9 +7,10 @@ city=root/'games/harbor-district/data/maps/smena'
 original=root/'games/harbor-district/data'
 env=dict(os.environ,HARBOR_TEST_MAP=str(city))
 def observe(mode,*args,cwd=root):
-    text=subprocess.check_output([str(review),str(output),'180',mode,*args],cwd=cwd,env=env,text=True,stderr=subprocess.STDOUT)
-    print(text,flush=True)
-    return text
+    run=subprocess.run([str(review),str(output),'180',mode,*args],cwd=cwd,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    print(run.stdout,flush=True) # Preserve native diagnostic even on a fail-closed abort.
+    run.check_returncode()
+    return run.stdout
 # Let the actual city select the visitor. Capture only real lowering,
 # seated and rising poses from the existing native game renderer.
 positive=observe('--render')

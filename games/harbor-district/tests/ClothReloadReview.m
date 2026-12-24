@@ -22,6 +22,26 @@ static NSDictionary *Collect(HWorld *world,HWalkNetwork *cold,int frames){
     }
     HCheck(seen.count>0);return seen.copy;
 }
+
+static NSSet<NSString*> *CurrentResidentIDs(HWorld *world) {
+    NSMutableSet *ids=[NSMutableSet set];
+    for(HPerson *p in world.npcs)if(p.activity==HActivityOnFoot&&p.agenda&&p.agenda.seed>=0)[ids addObject:p.identifier];
+    return ids.copy;
+}
+static simd_float2 FarFootway(HWorld *world,simd_float2 spawn) {
+    LCCityMap *city=(LCCityMap*)world.city;
+    NSData *encoded=[[NSData alloc]initWithBase64EncodedString:city.pedestrianNetwork[@"packed"] options:0];
+    NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw.length>16);
+    const uint8_t *bytes=raw.bytes;uint32_t n=0;memcpy(&n,bytes+4,4);n=CFSwapInt32LittleToHost(n);HCheck(raw.length>=16ull+8ull*n);
+    // Farthest actual ground footway from the original player spawn. The
+    // observer moves, never the ordinary residents or any selected actor.
+    float best=0;simd_float2 target=spawn;
+    for(uint32_t i=0;i<n;++i){simd_float2 p;memcpy(&p,bytes+16+8ull*i,8);float d=simd_distance_squared(p,spawn);
+        if(d<=best||![city groundSurfaceAt:p]||[city blocks:p radius:.38f altitude:[city surface:p from:nil] travelHeight:nil])continue;
+        best=d;target=p;
+    }
+    HCheck(best>700.f*700.f);return target;
+}
 int main(int argc,const char *argv[]){@autoreleasepool{
     FSSetGame(@"HarborDistrict");HCheck(MTLCreateSystemDefaultDevice());NSURL *map=HTestMapDirectory();
     HSurvey *survey=[[HSurvey alloc]initWithDirectory:map error:nil];HCheck(survey);simd_float2 spawn=survey.spawn;
@@ -52,6 +72,24 @@ int main(int argc,const char *argv[]){@autoreleasepool{
         NSUInteger overlap=0;for(NSString *key in before)if(after[key]){HCheck([before[key] isEqual:after[key]]);++overlap;}
         HCheck(overlap>0&&[[NSData dataWithContentsOfURL:saved[0]] isEqual:bytes]);
         printf("PASS real original HSession checkpoint cold reload: %lu/%lu residents before/after, %lu actual common identities unchanged base+cloth; authored checkpoint bytes preserved, no ambient cast rows serialized.\n",(unsigned long)before.count,(unsigned long)after.count,(unsigned long)overlap);
+
+        // Actual same-session unloading and re-admission, not just a
+        // repeated dictionary lookup and not an injected resident.
+        world.checkpointingEnabled=NO;
+        NSMutableSet *departed=[CurrentResidentIDs(world) mutableCopy];[departed intersectSet:[NSSet setWithArray:after.allKeys]];HCheck(departed.count>0);
+        simd_float2 remote=FarFootway(world,spawn);
+        [world.player enter:HActivityOnFoot vehicle:nil at:remote];
+        Collect(world,b,45*60);
+        [departed minusSet:CurrentResidentIDs(world)];
+        HCheck(departed.count>0);
+        [world.player enter:HActivityOnFoot vehicle:nil at:spawn];
+        NSDictionary *returned=Collect(world,b,60*60);NSUInteger sameSession=0;
+        for(NSString *identity in departed)if(returned[identity]){
+            HCheck(after[identity]&&[returned[identity] isEqual:after[identity]]);++sameSession;
+        }
+        HCheck(sameSession>0&&[[NSData dataWithContentsOfURL:saved[0]] isEqual:bytes]);
+        printf("PASS real same-session observer leave/revisit %.1fm: %lu residents actually left active set, %lu naturally re-admitted with exact original canonical base+cloth; authored save unchanged.\n",
+               simd_distance(remote,spawn),(unsigned long)departed.count,(unsigned long)sameSession);
     }@finally{[files removeItemAtURL:tmp error:nil];}
     return 0;
 }}
