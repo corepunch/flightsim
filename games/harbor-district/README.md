@@ -183,7 +183,7 @@ warehouse silhouettes (602 triangles total, max 28 per loaded tile); the ocean
 control and playable terrain/navigation/collision remain unchanged. Actual bus
 service boards use eight shared sign triangles per coach across both LODs and
 three genuine service names; all 20 real scheduled stop references resolve to
-seven actual street names. Passenger boarding remains a separate disabled pilot.
+seven actual street names. Boarding was disabled in that signage-only build; see Scheduled passengers below.
 Native matched views: weather [51490274634](https://github.com/corepunch/flightsim/actions/runs/51490274634),
 industrial horizon [51489119587](https://github.com/corepunch/flightsim/actions/runs/51489119587),
 and bus signs [51491063558](https://github.com/corepunch/flightsim/actions/runs/51491063558).
@@ -223,9 +223,7 @@ The complete integrated CPU/actual Metal and unsigned Harbor iPhone/Apple TV
 and Crosswind iPhone executable checks passed in
 [run 51497868526](https://github.com/corepunch/flightsim/actions/runs/51497868526).
 The optional authoring-only taxi pickup/drop-off has measured actual vehicle
-and curb conditions; the stock campaign is unchanged. Physically fitting
-real passenger bus journeys and natural private industrial arrivals remains
-open, as does sustained performance on physical iPhone/Apple TV hardware.
+and curb conditions; the stock campaign is unchanged. That build did not yet demonstrate real passenger bus journeys or natural private industrial arrivals. Sustained performance on physical iPhone/Apple TV hardware is a separate measurement.
 
 ### Secondary facades and nighttime storefronts
 
@@ -279,7 +277,7 @@ Standard native crowd visits exactly retain 47 dynamic /43 fixed noon and
 A wider experimental zebra/whole-edge safety policy passed focused physical
 tests but lowered actual standard visits to 34/34, so is **not included**.
 Real industrial ambient arrival/curb/leaf retry issues remain separate, not
-fabricated by the office work labels. The real bus passenger pilot stays off.
+fabricated by the office work labels. The passenger pilot was off in that build.
 
 ### Elevated station access and atomic pedestrian destination state
 
@@ -306,8 +304,8 @@ verified [run 51506261884](https://github.com/corepunch/flightsim/actions/runs/5
 The full integrated actual core/Metal, CPU and unsigned Harbor iPhone/Apple TV
 and Crosswind iPhone executables pass in
 [run 51510580087](https://github.com/corepunch/flightsim/actions/runs/51510580087).
-Experimental broad crossing/retreat/retry/appearance and passenger pilot code is
-not included. Actual native host profiling found an isolated cold vehicle
+Experimental broad crossing/retreat/retry/appearance and passenger pilot code was
+not included in that build. Actual native host profiling found an isolated cold vehicle
 simulation hitch inside HCarPhysics.step, not proven persistent map memory
 growth; physical mobile performance and exact inner cause remain under review.
 
@@ -318,3 +316,11 @@ route, parking, terrain, collision and facade packet; only 150 world bytes and
 885 layout bytes are added. Full native and Apple checks, matched capture
 review and exact 47/43 trip replay passed in
 [run 51512104249](https://github.com/corepunch/flightsim/actions/runs/51512104249).
+
+### Scheduled passengers
+
+A normal Harbor session now starts the original scheduled coaches with passenger service enabled. Coach boards show the authored line and call; public signs identify the lines that actually stop there. A resident walks to the public approach before reserving a free, physically certified waiting place. They must board the correct stationary coach through its real doorway during its normal dwell, keep their identity on board, and leave at their contracted signed stop. One transfer/vestibule is simulated at a time; this does not model a busload.
+
+Ordinary station trips still use the next compatible stop. A worker can take a through ride to an existing workplace after both directions and first/last-mile routes pass the travel-cost check. Known addresses are not reassigned. The original work/home goal survives the ride and continues on foot. A streamed-out commuter does not receive a free arrival at the office.
+
+[Stock native 60 Hz street witnesses](https://github.com/corepunch/flightsim/actions/runs/51587675686) measured a **162.00 m** one-stop trip and a **1,387.47 m** work trip through three intermediate stops. Both riders physically boarded, alighted at the signed destination, then walked again. The stationary origin viewpoint did not witness entering the workplace. The `[harbor-scheduled-service]` verification includes real-session passage, route signs, clear curb approaches, physical continuity and comparative CPU timings.
