@@ -91,7 +91,7 @@ static DInput Steer(DCraft *c,simd_float3 direction,float throttle){
 static void FlyTo(DWorld *w,simd_float3 goal,float vmax,float tolerance){
     DCraft *c=[w craftNamed:w.trade.ledger.ship];float max=[w.trade maxSpeedForShip:c.identifier];
     for(int k=0;k<6000;k++){
-        CHECK(w.activity==DFlying);
+        if(w.activity!=DFlying){fprintf(stderr,"Flight interrupted at %.2f %.2f %.2f, hull %.1f toast %s\n",c.position.x,c.position.y,c.position.z,w.hull,w.toast.UTF8String);exit(1);}
         simd_float3 d=goal-c.position;float rem=simd_length(d);
         if(rem<tolerance && Speed(c)<2) {printf("PASS continuous flight waypoint (%.1f %.1f %.1f), error %.2f\n",goal.x,goal.y,goal.z,rem);fflush(stdout);return;}
         DInput i=Steer(c,rem>.0001f?d:QuatForward(c.orientation),rem<tolerance*.5f?0:fminf(vmax,rem*.85f)/max);
@@ -115,12 +115,20 @@ static void Gate(DWorld *w,NSString *sid,BOOL inward){
     simd_float3 center=mat.columns[3].xyz+g.center.x*mat.columns[0].xyz+g.center.y*mat.columns[1].xyz+g.center.z*mat.columns[2].xyz;
     simd_float3 out=simd_normalize(g.out.x*mat.columns[0].xyz+g.out.y*mat.columns[1].xyz+g.out.z*mat.columns[2].xyz);
     float max=[w.trade maxSpeedForShip:c.identifier];
+    BOOL outer=![sid isEqual:@"drift"];
+    // High-speed ordinary travel: the outer sector has real pirates within
+    // 980m of Cinder. Align outside their range and do not stop in the
+    // hostile approach. No combat/traffic/collision state is bypassed.
+    float alignedDepth=outer?1120.f:g.outside+22.f;
     if(!inward){
-        for(int k=0;k<1200 && simd_dot(c.position-center,out)<g.outside+25;k++)Tick(w,Steer(c,out,.18f));
-        CHECK(w.activity==DFlying && simd_dot(c.position-center,out)>=g.outside+25 && !w.dockedStation.length);return;
+        float leaveDepth=outer?1120.f:g.outside+25.f;
+        for(int k=0;k<1800 && simd_dot(c.position-center,out)<leaveDepth;k++){
+            Tick(w,Steer(c,out,outer?.90f:.18f));CHECK(w.activity==DFlying);
+        }
+        CHECK(simd_dot(c.position-center,out)>=leaveDepth && !w.dockedStation.length);return;
     }
-    simd_float3 approach=center+out*(g.outside+22);
-    FlyTo(w,approach,25,.6f);Align(w,-out);BOOL crossed=NO;
+    simd_float3 approach=center+out*alignedDepth;
+    FlyTo(w,approach,outer?145:120,.6f);Align(w,-out);BOOL crossed=NO;
     simd_float3 aim=center+out*(g.inside+.4f);
     for(int k=0;k<2600 && w.activity==DFlying;k++){
         float before=simd_dot(c.position-center,out);
@@ -128,7 +136,8 @@ static void Gate(DWorld *w,NSString *sid,BOOL inward){
         // Approach on the authored axis, correcting small lateral tracking errors
         // while preserving inward heading/velocity for the real dock check.
         simd_float3 lateral=d-simd_dot(d,out)*out;
-        DInput i=Steer(c,-out+lateral*.18f,(before>8?22:7)/max); i.confirm=true;
+        float speed=outer?fmaxf(7,fminf(145,before*.65f)):(before>8?22:7);
+        DInput i=Steer(c,-out+lateral*.18f,speed/max); i.confirm=true;
         Tick(w,i);float after=simd_dot(c.position-center,out);
         if(before>=0 && after<0)crossed=YES;
     }
@@ -165,12 +174,10 @@ int main(void){@autoreleasepool {
     Tick(w,(DInput){.back=true,.sell=true});Modal(w,NO,NO);CHECK(w.trade.ledger.credits==600-spend);
     WALK(w,{0,0,61},{0,0,54},{0,0,45},{0,0,20},{0,0,-23},{-22,0,-23});
     Confirm(w);WalkHelm(w);Gate(w,@"drift",NO);Nav(w,@"cinder");
-    FlyTo(w,(simd_float3){0,-120,-240},110,2.f);
-    FlyTo(w,(simd_float3){-1900,-120,-520},145,2.f);
     Gate(w,@"cinder",YES);CHECK([w.interior isEqual:@"cinder"]);
     // Real overlapping terminal radii. Use the nearest contract anchor then
     // close the only modal. There must not be a hidden market waiting behind it.
-    WALK(w,{0,0,7},{0,0,13},{2.62,0,16.0});
+    WALK(w,{0,0,7},{0,0,13},{2.52,0,16.08});
     CHECK(simd_distance(w.player.position,(simd_float3){5,0,14.4})<3.2 &&
           simd_distance(w.player.position,(simd_float3){0,0,18})<3.2);
     Tick(w,(DInput){.market=true});Modal(w,NO,YES);CHECK(w.trade.activeContract);
@@ -184,8 +191,7 @@ int main(void){@autoreleasepool {
     w=Reload();CHECK([w.lastDock isEqual:@"cinder"] && [w.interior isEqual:@"cinder"] && w.trade.ledger.credits==credits &&
          w.trade.profit==profit && Holds(w.trade,@"minerals",(@[@(first),@(second)])));
     WALK(w,{0,0,0},{0,0,-5.7});Confirm(w);WalkHelm(w);Gate(w,@"cinder",NO);Nav(w,@"drift");
-    FlyTo(w,(simd_float3){-1900,-120,-520},100,2.f);
-    FlyTo(w,(simd_float3){0,-120,-350},145,2.f);Gate(w,@"drift",YES);
+    Gate(w,@"drift",YES);
     CHECK(w.aboard && [w.interior isEqual:@"ship"]);
     WALK(w,{0,.65,24},{0,.65,15},{0,.65,9},{0,0,1.3});Confirm(w);
     CHECK([w.interior isEqual:@"drift"]);WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,75.2});
