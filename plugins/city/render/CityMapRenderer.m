@@ -329,7 +329,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
-        @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil)] mutableCopy];
+        @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
+        @(LCMeshManholeA),@(LCMeshManholeB),@(LCMeshStormDrain)] mutableCopy];
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
@@ -476,7 +477,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             continue;
         }
         SCNGeometry *model;
-        if (kind==LCFixtureTree || kind==LCFixturePalm) {
+        if (kind==LCFixtureBush) {
+            model=[self scenePlant:fixture.treeModel bush:YES];
+        } else if (kind==LCFixtureTree || kind==LCFixturePalm) {
             model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
         } else {
             NSString *lamp=LCStreetLampModel(fixture);

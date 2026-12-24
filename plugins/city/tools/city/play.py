@@ -51,7 +51,7 @@ def start_car(spaces,road,protected,focus):
 
 
 def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,bays,parking_zones,metro,
-         district,city,credit,fleet,*,anchors=None,plan=None):
+         district,city,credit,fleet,*,anchors=None,plan=None,bus_models=()):
     anchors = anchors or {}
     solids = [g for g,h,b in buildings if b<2]
     rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays,frame=survey.frame)
@@ -116,8 +116,22 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     garage_clearances = [bay.footprint(.25,front=-10) for bay in bays]
     supports = geo.STRtree(feet+garage_clearances+getattr(survey,'entrance_paths',[])+
                            [p.buffer(1.5) for p in survey.doors.geometries])
-    trees = [p for p in trees if not supports.query(geo.Point(p),predicate="dwithin",distance=.75).size]
-    obstacles.extend(geo.Point(p).buffer(.35) for p in trees)
+    from city.landscape import tree_trait,trunk,foliage_outline,TRUNK
+    traits=getattr(survey,'tree_traits',{})
+    trees = [p for p in trees if not supports.query(geo.Point(p),predicate="dwithin",
+             distance=max(.75,TRUNK*tree_trait(traits,p)[1]+.40) if tuple(p) in traits else .75).size]
+    # The unchanged authored street/ground trees retain their old cooked
+    # obstacle widths exactly; changed landscape models use scaled trunks.
+    obstacles.extend(trunk(p,tree_trait(traits,p)[1]) if tuple(p) in traits else geo.Point(p).buffer(.35) for p in trees)
+    landscape=getattr(survey,'landscape_props',[])
+    for item in landscape:
+        if (item['kind'] not in ('palm','bush') or not np.isfinite([*item['point'],item['yaw'],item['scale']]).all()
+            or not .5<=item['scale']<=4 or not (1<=item['variant']<=3 if item['kind']=='palm' else 0<=item['variant']<3)):
+            raise ValueError(f'Invalid landscape fixture: {item}')
+        hull=foliage_outline(item)
+        if supports.query(hull,predicate='intersects').size or road.intersects(hull) or walk.intersects(hull):
+            raise ValueError(f'Landscape fixture conflicts with accepted access/rail: {item}')
+        obstacles.append(hull)
     waterfront = getattr(survey,'waterfront_props',[])
     for item in waterfront:
         kind = item.get('kind')
@@ -145,6 +159,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                                                      else .94 if item['kind']=='bench' else .3)
                      for item in fixtures)
     fixtures.extend(waterfront)
+    fixtures.extend(landscape)
     decorations=getattr(survey,'decorations',[])
     if decorations:
         models=decoration_catalog(); rail_feet=geo.STRtree(feet)
@@ -158,23 +173,32 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             obstacles.append(hull)
             fixtures.append(item)
 
+    services=[];bus_reservations=[]
+    if plan and plan.get('busServices'):
+        from city.traffic.buses import bake as bake_buses
+        services,stop_poles,bus_reservations=bake_buses(plan['busServices'],sections,drive_road,walk,
+            obstacles+garage_clearances,fixtures,city,bus_models,anchors)
+        fixtures.extend(stop_poles)
+        obstacles.extend(geo.Point(item['point']).buffer(.18) for item in stop_poles)
+
     if graded:
         from city.traffic.transport import ground_runs
         protected=[line.buffer(1.3) for f in flows for line in ground_runs(f,city.elevation)]
     else: protected=[geo.LineString(f['points']).buffer(1.3) for f in flows]
     protected.extend(b.footprint(.25,front=-10) for b in bays)
     protected.extend(line.buffer(half) for line,half in service_lanes(survey))
+    protected.extend(bus_reservations)
     spaces = parking(square,obstacles+protected,fleet)
     start,index = start_car(spaces,drive_road,obstacles+protected,junction)
     parked = occupied_parking(spaces,index,required=parking_required(spaces,anchors.get('parked',{})))
     parked = parking_slots(parked,anchors.get('parked',{}))
     body = parked[0][3]
     obstacles.extend(row[3] for row in parked[1:])
-    patrols = patrol_slots(walks(square,obstacles+[body]),anchors.get('walks',{}))
+    patrols = patrol_slots(walks(square,obstacles+[body],anchors=anchors.get('walks',{})),anchors.get('walks',{}))
     living=bake_destinations(edges,spaces,parked,drive_road,obstacles+garage_clearances,survey.frame,survey,plan or {}) if plan else None
     if plan and plan.get('urbanDesign',{}).get('livingTraffic') and not living:
         raise ValueError('No connected, physically verified local destination network')
-    controls = signals(square,flows+(living['journeys'] if living else []),patrols,obstacles+[body]+garage_clearances,
+    controls = signals(square,flows+(living['journeys'] if living else [])+services,patrols,obstacles+[body]+garage_clearances,
                        elevation=city.elevation if graded else None)
     people = None
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
@@ -183,7 +207,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
         people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
         people = pack_network(people)
-    props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[])))
+    props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
         transport=getattr(survey,'transport',None))
@@ -196,11 +220,17 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if plan: routes['navigation']=navigation_graph(sections,transport,city,plan,survey.frame)
     if people: routes['pedestrians']=people
     if living: routes['vehicleTrips']=living
+    if services: routes['busServices']=services
     save('routes.json',routes)
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
     layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
     wayfinding=getattr(survey,'transport_wayfinding',None)
     if wayfinding:layout['transportWayfinding']=wayfinding
+    stats=getattr(survey,'landscape_stats',None)
+    if stats:
+        layout['landscape']={k:v for k,v in stats.items() if k not in ('parks','rejected')}
+        layout['landscape']['parks']=[{**{k:v for k,v in row.items() if k not in ('groves','beds')},
+                                      'groves':len(row['groves']),'beds':len(row['beds'])} for row in stats['parks']]
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

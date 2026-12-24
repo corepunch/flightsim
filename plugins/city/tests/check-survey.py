@@ -21,6 +21,9 @@ class SurveyChecks(unittest.TestCase):
                 ("street-block/fractures.png", 256, 256),
                 ("street-block/pavement.jpg", 256, 128),
                 ("street-block/paving-stones.jpg", 256, 256),
+                ("street-block/manhole-a.png", 128, 128),
+                ("street-block/manhole-b.png", 128, 128),
+                ("street-block/storm-drain.png", 64, 128),
                 ("coast/trail.png", 64, 256),
                 ("coast/grass.jpg", 256, 256),
                 ("coast/sky.jpg", 2048, 512)]:

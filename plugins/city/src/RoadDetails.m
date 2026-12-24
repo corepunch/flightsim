@@ -6,7 +6,7 @@ BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp) {
     stamp->u = LCCityPoint(reader);
     stamp->v = LCCityPoint(reader);
     float u2 = simd_length_squared(stamp->u), v2 = simd_length_squared(stamp->v);
-    if (reader->failed || stamp->slot < 46 || stamp->slot > 47 || !isfinite(u2) || !isfinite(v2) || u2<=0 || v2<=0 ||
+    if (reader->failed || (stamp->slot!=46 && stamp->slot!=47 && !LCRoadStampIsHardware(stamp->slot)) || !isfinite(u2) || !isfinite(v2) || u2<=0 || v2<=0 ||
         !LCInside(stamp->center,(simd_float2){-9999,-9999},(simd_float2){9999,9999})) return NO;
     simd_float2 radius = (simd_abs(stamp->u)/u2+simd_abs(stamp->v)/v2)*0.5f;
     stamp->low = stamp->center-radius;
@@ -43,7 +43,7 @@ void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *ba
         memcpy(ring,next,n*sizeof(*ring));
         count = n;
     }
-    simd_float3 lift = {0,0.007f+(stamp.slot-46)*0.002f,0};
+    simd_float3 lift = {0,LCRoadStampIsHardware(stamp.slot)?.014f:0.007f+(stamp.slot-46)*0.002f,0};
     simd_float3 normal = simd_normalize(simd_cross(triangle.b-triangle.a,triangle.c-triangle.a));
     simd_float2 size = {1/simd_length(stamp.u),1/simd_length(stamp.v)};
     for (int i = 2; i < count; ++i) {

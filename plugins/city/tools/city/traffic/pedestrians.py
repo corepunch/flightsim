@@ -123,29 +123,62 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
             if bent:break
 
     destinations={}
-    def destination(point,kind,distance=18,exact=True):
-        if point.is_empty: return
+    wait_targets={}
+    # A standing actor needs room beyond the *whole through strip*, not
+    # merely a node distinct from its neighbour. Freeze the original graph
+    # before adding dead-end destination spurs. A .68m passing strip and a
+    # .64m pedestrian separation require at least 1.32m from its centre.
+    through=geo.STRtree([geo.LineString(walks[w][:len(walks[w])//2+1]) if w>=0
+                         else geo.LineString([nodes[a],nodes[b]])
+                         for (a,b),w in edges.items()])
+    bays=defaultdict(list)
+    def safe_wait(point):
+        if not sidewalks.covers(point) or blockers.query(point,predicate='dwithin',distance=.38).size:
+            return False
+        if through.query(point,predicate='dwithin',distance=1.34).size:
+            return False
+        x,z=point.coords[0];i,j=int(np.floor(x)),int(np.floor(z))
+        return not any(point.distance(q)<1.1 for a in range(i-1,i+2) for b in range(j-1,j+2) for q in bays[a,b])
+    def destination(point,kind,distance=18,exact=True,focus=None):
+        if point.is_empty or (focus is not None and (not safe_wait(point) or point.distance(geo.Point(focus))<.25)): return False
         ids=index.query(point,predicate='dwithin',distance=distance)
         for k in sorted(ids,key=lambda i:points[i].distance(point)):
             target=int(order[k]);line=geo.LineString([point.coords[0],nodes[target]])
             if line.length<.05:
-                destinations.setdefault((target,kind),None);return
+                if focus is not None:continue
+                destinations.setdefault((target,kind),None);return True
             if sidewalks.covers(line) and not blockers.query(line,predicate='dwithin',distance=.38).size:
-                a=node(point.coords[0]);edge(a,target);destinations.setdefault((a,kind),None);return
-            if not exact and points[k].distance(point)<3:
-                destinations.setdefault((target,kind),None);return
-    # The dwell point is outside the actual addressed entrance. Prefer a
-    # point along either shoulder of the approach rather than a blocked sill.
+                a=node(point.coords[0]);edge(a,target);destinations.setdefault((a,kind),None)
+                if focus is not None:
+                    wait_targets[a,kind]=[round(float(v),3) for v in focus]
+                    x,z=point.coords[0];bays[int(np.floor(x)),int(np.floor(z))].append(point)
+                return True
+            if focus is None and not exact and points[k].distance(point)<3:
+                destinations.setdefault((target,kind),None);return True
+        return False
+    def around(point,kind,distance,focus=None):
+        # Actual prop/shelter/stair centers are often occupied solids.
+        # Try their real surrounding pavement instead. No arbitrary
+        # standing spot beyond the surveyed sidewalk or in a through strip.
+        p=np.asarray(point.coords[0]);target=p if focus is None else focus
+        for radius in (1.4,1.9,2.5,3.2,4.0,5.0):
+            for theta in np.arange(12)*np.pi/6:
+                q=geo.Point(p+radius*np.array([np.cos(theta),np.sin(theta)]))
+                if destination(q,kind,distance=distance,focus=target):return True
+        return destination(point,kind,distance=distance,exact=False)
+    # Genuine addressed entrances can wait only on a clear shoulder away
+    # from the through stripe. Otherwise the visit remains typed but does
+    # not reserve a long stationary body on the pavement.
     tags_by_point={p.coords[0]:t for p,t in zip(square.survey.doors.geometries,square.survey.door_tags)}
     for entry in getattr(square.survey,'addresses',[]):
         use=tags_by_point.get(entry.point.coords[0],{}).get('address_use')
         if not use: continue
         kind='home' if use in HOME else 'shop' if use=='retail' else 'work'
         p=np.array(entry.point.coords[0]);out=-entry.inward;side=np.array([-out[1],out[0]])
-        count=len(destinations)
-        for reach,along in ((1.3,.42),(1.3,-.42),(2.0,.38),(.9,0),(3.0,0)):
-            destination(geo.Point(p+out*reach+side*along),kind,distance=25)
-            if len(destinations)>count: break
+        offsets=((1.3,.42),(1.3,-.42),(2.0,.38),(.9,0),(3.0,0),(1.6,1.25),(1.6,-1.25))
+        if not any(destination(geo.Point(p+out*reach+side*along),kind,distance=25,focus=p) for reach,along in offsets):
+            for reach,along in offsets[:5]:
+                if destination(geo.Point(p+out*reach+side*along),kind,distance=25):break
     parks=geo.STRtree(getattr(square.survey,'public_parks',()))
     parked_cells=set()
     # Nearby public seating/play/fountain locations, cafe patios and shower
@@ -153,18 +186,28 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
     for item in [*getattr(square.survey,'decorations',()),*getattr(square.survey,'waterfront_props',())]:
         name=item.get('model',item.get('kind'))
         if name in ('parkSwing','parkFountain','parkSlide','parkRoundabout','parkPergola','pierBench','bench','beachShower','lounger','lifeRing','beachChanging','beachNet'):
-            destination(geo.Point(item['point']),'park',distance=6,exact=False)
+            around(geo.Point(item['point']),'park',distance=6)
         elif name in ('cafeSet','vendorCart','kiosk'):
-            destination(geo.Point(item['point']),'shop',distance=6,exact=False)
+            around(geo.Point(item['point']),'shop',distance=6)
+        elif name in ('stop','shelter','busShelter'):
+            around(geo.Point(item['point']),'transit',distance=6)
     for i,p in zip(order,points):
-        if parks.query(p,predicate='dwithin',distance=1.6).size:
+        near=parks.query(p,predicate='dwithin',distance=1.6)
+        if near.size:
             cell=tuple(np.floor(np.asarray(p.coords[0])/36).astype(int))
             if cell not in parked_cells:
-                destinations.setdefault((int(i),'park'),None);parked_cells.add(cell)
+                park=parks.geometries[near[0]]
+                focus=np.asarray(park.representative_point().coords[0]);here=np.asarray(p.coords[0])
+                delta=focus-here;length=np.linalg.norm(delta)
+                if length>10:focus=here+delta*(10/length)
+                # The actual park outline supplies a meaningful local
+                # gaze direction, not a fictitious prop or address.
+                around(p,'park',distance=6,focus=focus)
+                parked_cells.add(cell)
     for _,p,t in square.survey.controls:
         if t.get('highway')=='bus_stop':
-            destination(p,'transit',distance=10,exact=False)
-    for p in stations: destination(geo.Point(p),'transit',distance=12,exact=False)
+            around(p,'transit',distance=10)
+    for p in stations: around(geo.Point(p),'transit',distance=12)
 
     # Report actual connectivity, then label quiet sidewalk destinations to
     # support neighborhoods with no shop or park. Never invent addresses.
@@ -228,7 +271,11 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
           f'{len(keep)} connected areas; largest {max(sizes.values(),default=0)}',
           dict(Counter(PLACE_KINDS[k] for _,k in used_places)),
           f'{int((flags==3).sum())} bidirectional passing strips',flush=True)
-    return dict(nodes=used_nodes,edges=used_edges,places=used_places)
+    degree=Counter(v for a,b,*_ in used_edges for v in (a,b))
+    wait_anchors=[(remap[i],PLACE_KINDS.index(k),*target) for (i,k),target in wait_targets.items()
+                  if i in remap and degree[remap[i]]==1]
+    print('Pedestrian off-through wait anchors',dict(Counter(PLACE_KINDS[k] for _,k,*_ in wait_anchors)),flush=True)
+    return dict(nodes=used_nodes,edges=used_edges,places=used_places,dwell=wait_anchors)
 
 
 def pack_network(graph):
@@ -247,4 +294,5 @@ def pack_network(graph):
     payload+=b''.join(struct.pack('<IIiB',*row,0) if len(row)==3 else struct.pack('<IIiB',*row) for row in e)
     payload+=b''.join(struct.pack('<IB',*row) for row in p)
     return dict(packed=base64.b64encode(pack(payload)).decode('ascii'),
-                reservedWalks=graph.get('reservedWalks',[]))
+                reservedWalks=graph.get('reservedWalks',[]),
+                dwell=dict(version=1,anchors=graph.get('dwell',[])))

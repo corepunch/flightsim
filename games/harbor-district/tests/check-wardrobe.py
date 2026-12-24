@@ -18,6 +18,8 @@ sys.path.insert(0,str(GAME/'tools/characters'))
 from bind_wardrobe import CAST, add_mesh_options
 from wardrobe_rig import Rig
 from cast_design import WOMEN,manifest as cast_manifest
+import original_doors as door_motion
+from pose_math import clip as pose_clip,ry
 
 
 def numbers(row):
@@ -91,15 +93,24 @@ def world_matrices(scene,paths,end):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('data',type=Path,nargs='?',default=GAME/'data/people')
-    parser.add_argument('--basemesh',type=Path,help='Compare all converted Mixamo source frames and the original seat/rig poses.')
+    parser.add_argument('--basemesh',type=Path,help='Compare all converted Mixamo source frames and the original door/seat rig poses.')
+    parser.add_argument('--vehicles',type=Path,default=GAME/'data/vehicles')
     add_mesh_options(parser)
     args = parser.parse_args()
     data = args.data
     clips={'idle':133,'walk':37,'run':22,'idle-female':300,'walk-female':41,'run-female':77,
-           'jump':27,'punch':12,'seat-driver':1,'seat-passenger':1,
-           'car-entry':35,'car-exit':35,'car-entry-right':47,'car-exit-right':47}
+           'jump':27,'punch':12}
+    seat_clips=[];door_clips=[]
+    for profile in door_motion.POSTURES:
+        suffix='' if profile=='normal' else '-'+profile
+        for base in ('seat-driver','seat-passenger'):
+            key=base+suffix;clips[key]=1;seat_clips.append(key)
+    for profile in door_motion.ENTRY_REPRESENTATIVES:
+        suffix='' if profile=='normal' else '-'+profile
+        for side,end in (('',35),('-right',47)):
+            key='car-entry'+side+suffix;clips[key]=end;door_clips.append(key)
     assert {p.name for p in data.iterdir() if not p.name.startswith('.')} == {
-        *(key+'.usdz' for key in (*CAST,*clips)), 'motions.json','car-entry.json','car-entry-right.json'}
+        *(key+'.usdz' for key in (*CAST,*clips)), 'motions.json','car-entry.json','car-entry-right.json','vehicle-motion.json'}
     meta=json.loads((data/'motions.json').read_text())
     assert meta['idle']=='idle' and meta['jump']=='jump' and meta['female']['idle']=='idle-female'
     assert meta['cast']==cast_manifest()
@@ -139,7 +150,7 @@ def main():
         np.testing.assert_allclose(bind,rig.bind,atol=1e-6)
         np.testing.assert_allclose(numbers(signature[2]).reshape(-1,4,4).transpose(0,2,1),rig.rest,atol=1e-6)
         import mixamo_motion
-        from seated_pose import seated_clip
+        cabins=door_motion.Cabins(args.vehicles)
         for key in mixamo_motion.TAKES:
             clip,positions,soles=mixamo_motion.transfer(rig,key,details=True)
             # Compare the exported joint transforms against all actual sampled
@@ -150,18 +161,33 @@ def main():
                 family,gait=mixamo_motion.MOVEMENT[key]
                 source=meta if family=='male' else meta['female']
                 assert source[gait]==mixamo_motion.movement(rig,key,positions,soles)
-        for key,driver in [('seat-driver',True),('seat-passenger',False)]:
-            expected=world_matrices(rig.usd(clip=seated_clip(rig,driver)),rig.paths,clips[key])
-            np.testing.assert_allclose(worlds[key],expected,atol=5e-6)
-        print('PASS: all seven approved Mixamo takes and both authored seat poses match every rig key.')
+        for profile in door_motion.POSTURES:
+            suffix='' if profile=='normal' else '-'+profile
+            for base,driver in (('seat-driver',True),('seat-passenger',False)):
+                key=base+suffix
+                pose=door_motion.final_pose(rig,cabins,profile,driver)
+                expected=world_matrices(rig.usd(clip=pose_clip(rig,[pose,pose])),rig.paths,clips[key])
+                np.testing.assert_allclose(worlds[key],expected,atol=5e-6)
+        for profile in door_motion.ENTRY_REPRESENTATIVES:
+            suffix='' if profile=='normal' else '-'+profile
+            left,right,*_=door_motion.route(rig,cabins,profile)
+            for side,poses in (('',left),('-right',right)):
+                key='car-entry'+side+suffix
+                expected=world_matrices(rig.usd(clip=pose_clip(rig,poses)),rig.paths,clips[key])
+                np.testing.assert_allclose(worlds[key],expected,atol=5e-6)
+        print('PASS: all seven approved Mixamo takes and all independently authored door/seat families match every rig key.')
     # The geometry varies independently of each unique atlas. Original male
     # mission keys are retained; all twelve skins preserve the same rig.
     assert len({sha256(p.tobytes()).digest() for p,j,w in meshes.values()})==len(CAST)
-    for key in ('idle','walk','run','idle-female','walk-female','run-female','seat-driver','seat-passenger'):
+    for key in ('idle','walk','run','idle-female','walk-female','run-female',*seat_clips):
         np.testing.assert_allclose(worlds[key][0],worlds[key][-1],atol=1e-6)
-    for side in ('','-right'):
-        np.testing.assert_allclose(worlds['car-entry'+side],worlds['car-exit'+side][::-1],atol=1e-6)
-    np.testing.assert_allclose(np.diag([-1,1,-1,1])@worlds['car-entry'][-1],worlds['car-entry-right'][-1],atol=3e-6)
+    R=np.eye(4);R[:3,:3]=ry(np.pi/2)
+    for entry,(profile,_) in door_motion.ENTRY_REPRESENTATIVES.items():
+        suffix='' if entry=='normal' else '-'+entry
+        seat_suffix='' if profile=='normal' else '-'+profile
+        left_end=worlds['car-entry'+suffix][-1];right_end=worlds['car-entry-right'+suffix][-1]
+        np.testing.assert_allclose(R@worlds['seat-driver'+seat_suffix][0],left_end,atol=4e-6)
+        np.testing.assert_allclose(np.diag([-1,1,-1,1])@left_end,right_end,atol=4e-6)
     left,right = [json.loads((data/f'car-entry{s}.json').read_text()) for s in ('','-right')]
     assert len(left)==36 and len(right)==48 and right[-1]==left[-1]
     assert right[:36]==[dict(offset=[-s['offset'][0],s['offset'][1]],opening=s['opening']) for s in left]
@@ -193,23 +219,26 @@ def main():
                 assert floor.max()<.09 and np.count_nonzero(floor<.015)>=8,(key,model,floor)
             else:
                 assert floor.max()<.035,(key,model,floor.max())
-    # Original static seat rig targets are independently measured from the
-    # panel-car floor and steering wheel (1.79m nominal actor, +Z forward).
-    scale=1.79/1.88
-    for key in ('seat-driver','seat-passenger'):
-        pose=worlds[key][0]
-        def at(name):return scale*pose[names.index(name),:3,3]
-        for side,sign in [('L_',1),('R_',-1)]:
-            ankle=at(side+'Foot');hand=at(side+'Finger')
-            assert abs(ankle[1]-.505)<.004 and .60<ankle[2]<.70,(key,side,ankle)
-            if key=='seat-driver':
-                np.testing.assert_allclose(hand,[sign*.159,.981,.441],atol=.025,rtol=0)
-            else:
-                np.testing.assert_allclose(hand,[sign*.134,.76,.307],atol=.025,rtol=0)
-        p,j,w=meshes['player']; m=(pose@np.linalg.inv(bind))[j]
-        positioned=scale*np.einsum('nk,nkij,nj->ni',w,m,np.c_[p,np.ones(len(p))])[:,:3]
-        assert abs(positioned[:,1].min()-.426)<.010 and positioned[:,1].max()<1.48
-    print('PASS: twelve single-atlas meshes, fourteen native clips, ground contact, original seats and preserved vehicle doors.')
+    # Every physical seat profile reaches its measured rim/floor targets,
+    # and the cast table is reproducible from the actual original meshes.
+    cabins=door_motion.Cabins(args.vehicles)
+    for profile in door_motion.POSTURES:
+        suffix='' if profile=='normal' else '-'+profile
+        for base,driver in (('seat-driver',True),('seat-passenger',False)):
+            pose=worlds[base+suffix][0];feet,hands=cabins.limbs(profile,driver)
+            def at(name):return door_motion.SCALE*pose[names.index(name),:3,3]
+            for side in ('L_','R_'):
+                np.testing.assert_allclose(at(side+'Foot'),feet[side][0],atol=.025,rtol=0)
+                np.testing.assert_allclose(at(side+'Finger'),hands[side][1],atol=.025,rtol=0)
+    catalog=json.loads((data/'vehicle-motion.json').read_text())
+    assert catalog['version']==1 and catalog['referenceHeight']==door_motion.REFERENCE_HEIGHT
+    assert catalog['referenceCushion']==door_motion.REFERENCE_CUSHION
+    assert set(catalog['vehicles'])==set(cabins.doors)
+    if args.basemesh:
+        from fit_vehicle_cast import measurements
+        fit=measurements(rig,cabins,meshes,meta['cast'])
+        assert catalog['vehicles']=={k:{field:v[field] for field in ('driver','passenger')} for k,v in fit.items()}
+    print('PASS: twelve single-atlas meshes, 28 native clips, ground contact, original fitted seats and no duplicate reverse asset.')
 
 
 if __name__ == '__main__':

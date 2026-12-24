@@ -84,6 +84,9 @@ same production polygon and facade compiler as the runtime cook:
 - `roads`: set crosswalks beyond actual intersecting asphalt (including skewed
   approaches), use signals at major junctions and zebras at minor ones, and
   complete blind-end sidewalk returns where the footprints permit.
+- `roadHardware`: fit the [photographed sewer covers and storm drains](STREETS.md#road-fittings)
+  to cleared asphalt and actual raised curb edges. Drainage follows grade and
+  the existing markings, crossing, driveway and deck masks; no collision changes.
 - `parks`: put small paved seating/light nodes on existing park paths. Keep
   furniture, trees and rail supports out of door links and vehicle approaches.
 
@@ -250,3 +253,58 @@ build/HarborChecks/Reviews/SuspensionBridgeReview/review
 Then use the actual cooked map and `SurveyReview --view` from the shoreline,
 through the tower's carriageway and at each tunnel mouth, rather than judging
 an isolated structure alone.
+
+## Park landscaping and district vegetation
+
+[landscape.populate](../../plugins/city/tools/city/landscape.py) runs after
+roads, entrances, waterfront, street inventory and public-space placements
+have been accepted. It keeps existing curb/path tree coordinates and finishes
+exactly. Only the broad lawn-grid trees inside authored parks are replaced;
+other lawn/garden trees can receive deterministic scale/yaw/model traits if
+their actual trunk and crown still fit. Each park has an independent random
+stream, a genuine open central recreation reserve, and grove anchors on its
+perimeter and around real gathering points. Mature trees and more manicured
+shrub islands characterize wealthy parks, smaller looser groups characterize
+working neighborhoods, and coastal parks mix the shared palms with deciduous
+crowns. Port parks use sparse windbreak-like groups. A failed cluster is not
+replaced by isolated random trees.
+
+The existing photographed Scener **HPR5** models remain the only vegetation
+assets: each deciduous tree is 116/40 near/far triangles, palms 124/80 and
+shrubs only 20/8. The actual near/far canopy radii and leaf heights define
+setbacks to buildings, roads, low paths, rail/transport exclusion and every
+potential connecting utility wire run. The native trunk collision uses the
+scaled 25cm half-box; the cooker uses its circumscribed envelope. Shrubs are
+explicit kind-27 fixtures with the same measured rotated/height-bounded solid
+in `foliage_outline` and [CityMap](../../plugins/city/src/CityMap.m), rather
+than an arbitrary tree-sized blocker. Existing world files still decode.
+Street lights, driveways, address approaches, paths, garages, play equipment
+and reserved mission paths remain clear.
+
+Worn soil marks only actual play equipment, short local approach links and
+intentional beds. [chart](../../plugins/city/tools/city/output.py) samples
+those polygons at subpixel centers then area-filters to the existing
+land-cover green channel, clipped to turf. [LawnFinish](../../plugins/city/render/StreetBlockRenderer.m)
+blends the established licensed grass, sand and stone photographs only there;
+no fake new photographic texture, decal rectangle, excess terrain mesh or
+new bitmap asset is introduced. Precise mask area on the 2 km Smena preview
+is 1,493 m² versus 1,486 m² of authored polygons, with zero hardscape overlap.
+
+A related mission invariant is now explicit: [authored_patrols](../../plugins/city/tools/city/traffic/routes.py)
+reserves the actual clear mapped sidewalk substring between each mission's
+endpoints before selecting ordinary patrol centres. A remote obstacle cannot
+shift those authored identities by shortening a separate portion of a path.
+The nearest ordinary patrol is replaced (not duplicated); an obstructed
+reserved path raises an error instead of being forced through scenery.
+
+The native `ParkLandscapeReview` and `check-park-landscape.py` verify the
+actual model envelopes, deterministic policies, existing prop positions,
+road/path/entrance and utility/rail clearance, packed variants, intentional
+open lawns and real soil coverage. The complete isolated Smena preflight
+retained every non-vegetation fixture tuple and all five exact mission paths,
+with the required parked Cayo unchanged. Its 16 parks replace 657 grid trees
+with 401 deciduous trees and 15 palms in 73 intentional groves, plus 411
+shrubs in 112 beds. Every park retains 30–34% explicitly open central lawn.
+Whole-map foliage triangles **decrease** from 715,608 to 695,992 near and
+248,400 to 242,648 far, even with 170 additional vegetation fixture nodes.
+Native collision tests verified all 411 shrubs at ground and clear above.

@@ -15,7 +15,7 @@ import struct
 KINDS=('lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone',
        'palm','bollard','shelter','parasol','lounger','loungerRaised','picnicTable',
        'lifeRing','pierLight','crate','pierBench','pierBin','launchPier','linerPier',
-       'container','gantry','decoration')
+       'container','gantry','decoration','bush')
 
 
 def world_fixtures(path,catalog):

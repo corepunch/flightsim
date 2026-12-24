@@ -91,7 +91,6 @@ typedef struct {
     LCSkyGrade sky;
     float fogStart,fogEnd,fogExponent,sunPitch,sunYaw,fillYaw;
 } LCDayState;
-float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
 LCDayState LCCityDayState(float hour);
 simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight);
 

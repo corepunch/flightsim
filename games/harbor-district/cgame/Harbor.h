@@ -82,6 +82,8 @@ NSURL *HDataDirectory(void);
 
 @property(nonatomic,nullable) id<HSignal> crossing;
 @property(nonatomic) BOOL waiting;
+// A signal-bearing public-service circuit closes at its duplicate endpoint.
+@property(nonatomic) BOOL circuit;
 @property(nonatomic,readonly) BOOL lastLeg;
 - (void)advance;
 - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake;
@@ -94,6 +96,12 @@ NSURL *HDataDirectory(void);
 @property(nonatomic,readonly) float wheelbase, rearOffset, lift;
 @property(nonatomic) simd_float2 halfSize, hinge;
 @property(nonatomic) simd_float3 seat;
+// Keep physics seat/lift separate from the fitted physical cushion.
+@property(nonatomic) float seatCushion,doorAngle;
+@property(nonatomic,readonly) float seatLift;
+@property(nonatomic) simd_float2 doorHandle;
+@property(nonatomic,copy) NSString *seatProfile,*entryProfile;
+- (simd_float2)doorGripAtOpening:(float)opening;
 - (simd_float3)center:(int)index;
 + (instancetype)sedan;
 + (nullable NSArray<HCarModel *> *)lineupIn:(NSURL *)directory error:(NSError **)error;
@@ -213,7 +221,27 @@ BOOL HString(id _Nullable value);
 BOOL HPoint(id _Nullable value, simd_float2 *outPoint);
 BOOL HInvalid(NSError ** _Nullable error, NSString *description);
 
+// MARK: - Checkpoint storage
+
+BOOL HCheckpointInteger(id _Nullable value, NSUInteger maximum, NSUInteger * _Nullable out);
+BOOL HCheckpointKeys(id _Nullable value, NSArray<NSString *> *required, NSArray<NSString *> *optional);
+NSString * _Nullable HCheckpointIdentity(NSArray *definitions, NSString *map);
+@interface HCheckpointStore : NSObject
+@property(nonatomic,readonly) NSString *identity;
+- (nullable instancetype)initWithIdentity:(NSString *)identity directory:(nullable NSURL *)directory;
+- (nullable NSDictionary *)read:(NSError **)error; // missing record is nil without an error
+- (BOOL)write:(NSDictionary *)world error:(NSError **)error;
+- (BOOL)clear:(NSError **)error;
+@end
+
 // MARK: - Mission
+
+// Ground is the default playable terrain. Deck objectives must specify an
+// absolute elevation and bounded arrival tolerance; the world resolves it.
+typedef NS_ENUM(NSInteger,HQuestLayer){HQuestGround,HQuestDeck};
+typedef struct {HQuestLayer layer;float elevation,tolerance;} HQuestSurface;
+BOOL HQuestSurfaceDecode(NSDictionary *definition,HQuestSurface *surface);
+typedef BOOL (^HQuestContact)(NSDictionary *zone);
 
 typedef struct { NSInteger missionIndex, stepIndex; float stepBeganAt, deadline; } HarborMissionState;
 static inline BOOL HExchanging(float phase) { return phase >= 2 && phase < 6; }
@@ -241,11 +269,13 @@ BOOL HarborMissionPromptVisible(HarborMissionState state, float time);
 @property(nonatomic,readonly,nullable) NSDictionary *press;
 @property(nonatomic,readonly,nullable) NSString *loadedCar;
 @property(nonatomic,readonly) BOOL canFinish,fullDelivery;
+- (nullable NSDictionary *)completedBoundary;
+- (nullable HMissionLog *)restoredBoundary:(NSDictionary *)row time:(float)time error:(NSError **)error;
 - (void)restartAt:(float)time;
 - (void)finishAt:(float)time;
 - (BOOL)retryIfExpiredAt:(float)time;
 - (BOOL)record:(NSString *)kind actor:(nullable NSString *)actor position:(simd_float2)position driving:(BOOL)driving
-         speed:(float)speed actors:(nullable NSSet<NSString *> *)actors time:(float)time;
+         speed:(float)speed actors:(nullable NSSet<NSString *> *)actors time:(float)time permitsZone:(HQuestContact)permitsZone;
 @end
 NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString *> *actors, NSSet<NSString *> *cars,
                                                      BOOL allowEmpty, NSError **error);
@@ -386,9 +416,14 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
 
 typedef NS_ENUM(NSInteger, HCarSide) { HCarSideLeft, HCarSideRight };
 typedef NS_ENUM(NSInteger, HCarDirection) { HCarEntry, HCarExit };
-typedef struct { simd_float2 offset; float opening, lift; } HCarSample;
+typedef struct { simd_float2 offset; float opening, lift, seatBlend; } HCarSample;
 typedef BOOL (^HCarClear)(simd_float2);
 
+extern const float HVehicleSeatReferenceHeight,HVehicleSeatReferenceCushion;
+NSArray<NSString *> *HVehicleEntryProfiles(void);
+NSArray<NSString *> *HVehicleSeatProfiles(void);
+NSString *HVehicleTake(NSString *base,NSString *profile);
+NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger);
 NSString *HCarEntryTake(HCarSide side);
 NSString *HCarExitTake(HCarSide side);
 HDamageZone HCarDoorZone(HCarSide side);
@@ -447,8 +482,12 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic, readonly) NSInteger next;
 @property(nonatomic, readonly) float dwell, opening;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
+- (void)startAtIndex:(NSInteger)index;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end
+
+BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
+                         simd_float2 second,float secondYaw,simd_float2 theirs,float margin);
 
 // MARK: - World
 
@@ -469,6 +508,7 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic,readonly,nullable) HCarPose *civilianExitPose;
 @property(nonatomic,readonly,nullable) NSString *occupiedCar, *lastCar, *targetID;
 @property(nonatomic,readonly,nullable) NSValue *targetZone, *target;
+@property(nonatomic,readonly) float targetZoneLevel; // NaN if no visible, valid world zone
 @property(nonatomic,readonly) NSArray<NSValue *> *targets;
 // Returns NaN unless the point is an already-visible objective.
 - (float)heightForVisibleTarget:(simd_float2)point;
@@ -484,6 +524,12 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic,readonly) NSString *toast;
 @property(nonatomic,readonly) HMissionLog *missions;
 - (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content error:(NSError **)error;
+- (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content
+                              deferTraffic:(BOOL)defer error:(NSError **)error;
+- (BOOL)startTraffic:(NSError **)error;
+@property(nonatomic) BOOL checkpointingEnabled;
+- (nullable NSDictionary *)takeCompletedCheckpoint:(BOOL *)completed;
+- (BOOL)restoreCompletedCheckpoint:(NSDictionary *)row error:(NSError **)error;
 - (BOOL)installQuestPack:(NSData *)data error:(NSError **)error;
 - (void)notice:(NSString *)message;
 - (HEffects)tick:(HarborInput)input dt:(float)dt aspect:(float)aspect;
@@ -625,6 +671,11 @@ NSString *HMapDistance(float metres);
 - (void)beginPan:(CGPoint)screen;
 - (void)pan:(CGPoint)screen;
 - (void)endPan;
+- (void)setCheckpointResetAvailable:(BOOL)available;
+- (void)confirmCheckpointRestart;
+- (void)cancelCheckpointRestart;
+- (BOOL)consumeCheckpointRestart;
+- (void)checkpointResetFinished:(BOOL)success;
 - (BOOL)click:(CGPoint)screen; // YES requests close
 @end
 
@@ -635,6 +686,10 @@ NSString *HMapDistance(float metres);
 - (void)setNavigationDistricts:(NSArray<NSDictionary *> *)districts;
 - (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested
              district:(nullable NSString *)district currentDistrict:(nullable NSString *)currentDistrict;
+- (void)setCheckpointResetAvailable:(BOOL)available;
+- (void)confirmCheckpointRestart;
+- (BOOL)consumeCheckpointRestart;
+- (void)checkpointResetFinished:(BOOL)success;
 - (void)moveMapCursor:(CGPoint)delta;
 - (void)confirmMapWaypoint;
 - (void)clearMapWaypoint;
@@ -649,6 +704,9 @@ NSString *HMapDistance(float metres);
 @interface HSession : NSObject
 @property(nonatomic, readonly) SKScene *hud;
 - (nullable instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (BOOL)loadQuestPack:(NSData *)data;
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport;

@@ -344,7 +344,18 @@ static NSString *const LandShader =
 // Polygon edges define turf coverage. The filtered map only darkens the
 // blades near paving, so a distant mip cannot turn the lawn into concrete.
 static NSString *const LawnFinish =
+    // The survey green channel is bare/compacted soil coverage only under
+    // real play equipment, short worn foot links and intentional shrub beds.
+    // Both sides use the existing licensed photographic terrain; filtering
+    // lets grass blades mingle with earth instead of a hard asphalt edge.
     @"_surface.diffuse.rgb = grass;\n"
+    @"if (cover.g>0.06) {\n"
+    @"    float3 sand = soil.sample(tiled,p/8.0).rgb*float3(1.22,1.10,0.93);\n"
+    @"    float3 stone = hardscape.sample(tiled,p/6.0).rgb;\n"
+    @"    float3 earth = mix(sand,stone,0.32)*float3(0.76,0.68,0.59);\n"
+    @"    float wear = smoothstep(0.06,0.94,cover.g)*(0.80+0.20*smoothstep(0.12,0.46,blade.g));\n"
+    @"    _surface.diffuse.rgb = mix(grass,earth,wear);\n"
+    @"}\n"
     @"_surface.ambient.rgb *= shade*(1.0-0.32*cover.r);\n";
 static NSString *const EarthFinish =
     @"float3 sand = soil.sample(tiled,p/8.0).rgb*float3(1.22,1.10,0.93);\n"
@@ -469,6 +480,18 @@ NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *root
     [repair setValue:deck.diffuse forKey:@"stone"];
     repair.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RepairGeometry,SCNShaderModifierEntryPointSurface:RepairShader};
     palette[@"repair"] = repair;
+    for(NSString *kind in @[@"manhole-a",@"manhole-b",@"storm-drain"]){
+        SCNMaterial *hardware=StreetPhoto(roots,kind,[kind stringByAppendingPathExtension:@"png"],0,NO);
+        // Solid metal is an opaque cutout, not a translucent road film.
+        // Retain real rim silhouettes, write depth on the fittings only,
+        // and keep lower dust/repair stamps behind their actual surface.
+        hardware.shaderModifiers=@{SCNShaderModifierEntryPointFragment:
+            @"#pragma opaque\n#pragma body\n"
+            @"if (_output.color.a < 0.435) { discard_fragment(); }\n"
+            @"_output.color.a = 1.0;\n"};
+        hardware.diffuse.wrapS=hardware.diffuse.wrapT=SCNWrapModeClamp;
+        palette[kind]=hardware;
+    }
     SCNMaterial *slab = [deck copy];
     slab.name = @"CityMap:ground-concrete";
     BindWeather(slab,deck,fractures);

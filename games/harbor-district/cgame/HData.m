@@ -104,6 +104,45 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
 }
 @end
 
+// The original kinematic cookbook uses the nominal 1.79m actor and
+// actual .48m front cushion. The model's existing physics datum is unchanged.
+const float HVehicleSeatReferenceHeight=1.79f,HVehicleSeatReferenceCushion=.48f;
+
+NSArray<NSString *> *HVehicleEntryProfiles(void) {
+    return @[@"normal",@"low",@"short",@"van",@"raised",@"raised-short"];
+}
+NSArray<NSString *> *HVehicleSeatProfiles(void) {
+    return @[@"normal",@"low",@"short",@"van"];
+}
+NSString *HVehicleTake(NSString *base,NSString *profile) {
+    return !profile.length||[profile isEqualToString:@"normal"] ? base :
+           [NSString stringWithFormat:@"%@-%@",base,profile];
+}
+
+NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger) {
+    // Public buses have no authored player door tracks; retain their
+    // normal existing cast. Passenger cars use actual skin/roof/grip fits.
+    if([model.identifier hasPrefix:@"bus"])return HCivilianCast();
+    static NSDictionary *fits;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSURL *url=[[HDataDirectory() URLByAppendingPathComponent:@"people"] URLByAppendingPathComponent:@"vehicle-motion.json"];
+        NSData *bytes=[NSData dataWithContentsOfURL:url];
+        id json=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]:nil;
+        if(![json isKindOfClass:NSDictionary.class]||[json[@"version"] integerValue]!=1||
+           fabsf([json[@"referenceHeight"] floatValue]-HVehicleSeatReferenceHeight)>.0001f||
+           fabsf([json[@"referenceCushion"] floatValue]-HVehicleSeatReferenceCushion)>.0001f||
+           ![json[@"vehicles"] isKindOfClass:NSDictionary.class])return;
+        fits=json[@"vehicles"];
+    });
+    id row=fits[model.identifier];
+    if(![row isKindOfClass:NSDictionary.class])return @[];
+    id cast=row[passenger?@"passenger":@"driver"];
+    if(![cast isKindOfClass:NSArray.class]||[NSSet setWithArray:cast].count!=[cast count])return @[];
+    for(id key in cast)if(![key isKindOfClass:NSString.class]||![HCivilianCast() containsObject:key])return @[];
+    return cast;
+}
+
 @implementation HCarModel {
     simd_float3 _centers[4];
 }
@@ -111,6 +150,12 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
 - (float)rearOffset { return _centers[2].z; }
 - (float)wheelbase { return self.rearOffset - _centers[0].z; }
 - (float)lift { return _seat.y - HCarModel.sedan.seat.y; }
+- (float)seatLift { return _seatCushion-HVehicleSeatReferenceCushion; }
+- (simd_float2)doorGripAtOpening:(float)opening {
+    float a=_doorAngle*opening,c=cosf(a),s=sinf(a);
+    simd_float2 d=_doorHandle-_hinge;
+    return _hinge+(simd_float2){c*d.x+s*d.y,-s*d.x+c*d.y};
+}
 
 + (instancetype)sedan {
     static HCarModel *sedan;
@@ -123,6 +168,9 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
         sedan.seat = (simd_float3){-.405f,.70f,.06f};
         sedan.hinge = (simd_float2){-.898f,-.89f};
         sedan.height = 1.44055f;
+        sedan.seatCushion=.48f;sedan.doorAngle=-1.08f;
+        sedan.doorHandle=(simd_float2){-.948f,-.025f};
+        sedan.seatProfile=@"normal";sedan.entryProfile=@"normal";
         for (int i = 0; i < 4; i++)
             sedan->_centers[i] = (simd_float3){i%2 ? .8f : -.8f, .34f, i < 2 ? -1.32f : 1.24f};
     });
@@ -138,9 +186,27 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
     _identifier = row[@"id"]; _radius = [row[@"radius"] floatValue]; _height = [row[@"height"] floatValue];
     for (int i = 0; i < 4; i++)
         if (!Vector3(row[@"centers"][i], &_centers[i]) || _centers[i].y != _radius) return NO;
-    if (bus) return _radius >= .35f && _radius <= .5f && self.wheelbase >= 3 && self.wheelbase <= 4.5f &&
+    if (bus) {
+        // Bus driver's actual fabric top is 1.01m; no player door motion.
+        _seatCushion=_seat.y-.01f;_doorAngle=-1.08f;_doorHandle=_hinge;
+        _seatProfile=@"van";_entryProfile=@"van";
+        return _radius >= .35f && _radius <= .5f && self.wheelbase >= 3 && self.wheelbase <= 4.5f &&
         _halfSize.x >= 1 && _halfSize.x <= 1.3f && _halfSize.y >= 3 && _halfSize.y <= 4.5f &&
         _hinge.x == _halfSize.x && _hinge.y < -self.wheelbase/2;
+    }
+    id o=row[@"occupant"];simd_float2 anchor;simd_float3 handle;
+    if(![o isKindOfClass:NSDictionary.class]||!HNumber(o[@"cushion"])||
+       !HNumber(o[@"angle"])||!HString(o[@"seatProfile"])||!HString(o[@"entryProfile"])||!HPoint(o[@"seatXZ"],&anchor)||!Vector3(o[@"outer"],&handle)||
+       simd_distance(anchor,(simd_float2){_seat.x,_seat.z})>.0001f||
+       ![HVehicleSeatProfiles() containsObject:o[@"seatProfile"]]||
+       ![HVehicleEntryProfiles() containsObject:o[@"entryProfile"]])return NO;
+    _seatCushion=[o[@"cushion"] floatValue];_doorAngle=[o[@"angle"] floatValue];
+    _doorHandle=(simd_float2){handle.x,handle.z};
+    _seatProfile=[o[@"seatProfile"] copy];_entryProfile=[o[@"entryProfile"] copy];
+    if(_seatCushion<.25f||_seatCushion>1.2f||_doorAngle>-.6f||_doorAngle< -1.6f||
+       simd_distance(_doorHandle,_hinge)>1.6f||simd_distance(_doorHandle,_hinge)<.2f)return NO;
+    if(![_entryProfile isEqual:_seatProfile]&&!([_seatProfile isEqual:@"normal"]&&[_entryProfile isEqual:@"raised"])&&
+       !([_seatProfile isEqual:@"short"]&&[_entryProfile isEqual:@"raised-short"]))return NO;
     return [_identifier rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet.invertedSet].location == NSNotFound &&
         _height > 0 && _radius >= .25f && _radius <= .45f && self.wheelbase >= 2 && self.wheelbase <= 3.25f &&
         _halfSize.x >= .8f && _halfSize.x <= 1.1f && _halfSize.y >= 1.7f && _halfSize.y <= 2.8f &&
@@ -163,7 +229,13 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
     if (!models.count || (bus && ![[models valueForKey:@"identifier"] isEqual:@[@"bus1",@"bus2"]])) {
         HInvalid(error, @"Invalid vehicle lineup"); return nil;
     }
-    if (!bus) [models addObject:self.sedan];
+    if (!bus) {
+        [models addObject:self.sedan];
+        for(HCarModel *model in models)
+            if(!HVehicleOccupantCast(model,NO).count||!HVehicleOccupantCast(model,YES).count) {
+                HInvalid(error,@"Missing measured vehicle occupant fit");return nil;
+            }
+    }
     return models;
 }
 + (NSArray *)lineupIn:(NSURL *)directory error:(NSError **)error { return [self modelsIn:directory bus:NO error:error]; }

@@ -25,13 +25,15 @@ def check():
         doors=geo.STRtree(doors),door_tags=[dict(address_use='villa'),dict(address_use='retail')],
         addresses=[Entry(p,np.array([0,1]),geo.Polygon(),0) for p in doors],
         public_parks=(public,),cover=[(public,'grass'),(geo.box(-92,-12,-12,-.8),'grass')],
+        decorations=[dict(model='cafeSet',point=[65,-3.6]),dict(model='parkFountain',point=[72,3.8])],
         controls=[('stop',geo.Point(85,1.1),dict(highway='bus_stop'))])
     post=geo.Point(-30,0).buffer(.35)
+    props=[geo.Point(65,-3.6).buffer(.8),geo.Point(72,3.8).buffer(.6)]
     square=SimpleNamespace(walk=sidewalk,road=road,crossings=[(zebra,{})],survey=survey)
-    slots=walks(square,[post])
+    slots=walks(square,[post,*props])
     signal=[i for i,w in enumerate(slots) if geo.LineString(w[:len(w)//2+1]).intersection(road).length>3]
     assert len(signal)==1
-    net=pedestrian_network(square,slots,[post],[dict(walks=signal)])
+    net=pedestrian_network(square,slots,[post,*props],[dict(walks=signal)])
     points=net['nodes'];edges=net['edges'];places=net['places']
     assert {kind for _,kind in places}>={0,1,3,4}
     assert all(points[n][0]>20 for n,k in places if k==3), 'private lawn is not a park'
@@ -45,11 +47,24 @@ def check():
         if w<0:
             assert sidewalk.buffer(-.37).covers(line)
             assert line.distance(post)>=.37
+            assert all(line.distance(prop)>=.37 for prop in props)
             assert not line.intersects(road),'unsignalled road shortcut'
         parent[root(a)]=root(b)
     assert len({root(i) for i in range(len(points))})==1, 'a pole must not split an otherwise walkable street'
     assert any(lanes==3 for *_,lanes in edges)
-    pack=pack_network(net);raw=zlib.decompress(base64.b64decode(pack['packed']),-15)
+    anchors=net['dwell'];assert {kind for _,kind,*_ in anchors}>={1,3,4}
+    anchor_nodes={n for n,_,*_ in anchors}
+    through=[geo.LineString([points[a],points[b]]) for a,b,w,_ in edges
+             if a not in anchor_nodes and b not in anchor_nodes and w<0]
+    for n,kind,x,z in anchors:
+        point=geo.Point(points[n]); assert (n,kind) in places
+        assert sum(a==n or b==n for a,b,*_ in edges)==1
+        assert all(point.distance(line)>=1.33 for line in through), 'stationary visit conflicts with through strip'
+        assert .20<point.distance(geo.Point(x,z))<=15
+        assert all(point.distance(prop)>=.37 for prop in props)
+    pack=pack_network(net)
+    assert pack['dwell']==dict(version=1,anchors=anchors)
+    raw=zlib.decompress(base64.b64decode(pack['packed']),-15)
     magic,n,e,p=struct.unpack_from('<4sIII',raw)
     assert (magic,n,e,p)==(b'PWN1',len(points),len(edges),len(places))
     assert len(raw)==16+n*8+e*13+p*5

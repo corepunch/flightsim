@@ -7,6 +7,7 @@ from .box_cabin import Cabin
 from .box_paint import Paint, TOOLS
 from .layout import ARCH_RADIUS, RADIUS, BodyStyle, UPPER_SCALE
 from .mesh import Mesh, vehicle_asset, weld_shell
+from .occupant import layout as occupant_layout
 from .trim import exterior_trim
 from .vectors import cross, sub
 from panel_car_ao import bake as bake_ao
@@ -204,10 +205,14 @@ def cook(out, style=BodyStyle(), name="harbor-panel-sedan"):
                            floor=paint.bounds["side"][2], **paint.lamp_metadata())
     paint.base.save(out/asset["finish"]["shade"])
     paint.relief.save(out/asset["finish"]["detail"])
-    (out/(name+".json")).write_text(json.dumps(asset,separators=(",",":"))+"\n")
+    # Keep the existing seat datum unchanged: physics mass/geometry and
+    # damage use it. Actual cushion/floor and hand geometry are distinct.
     seat = style.fit((-.405,.70+belt_lift(style)/UPPER_SCALE,.06+style.cab_shift))
+    occupant=occupant_layout(style,paint,parts,hinges,seat)
+    asset["occupant"]=occupant
+    (out/(name+".json")).write_text(json.dumps(asset,separators=(",",":"))+"\n")
     hinge = next(h["pivot"] for h in hinges if h["name"]=="frontLeft")
     length = max(abs(z) for part in distant for z in part["positions"][2::3])
     return dict(id=name, centers=centers, radius=style.tire_radius, halfSize=[style.width/2,length],
                 height=max(max(p["positions"][1::3]) for p in parts),
-                seat=[round(x,5) for x in seat], hinge=[round(hinge[i],5) for i in (0,2)])
+                seat=[round(x,5) for x in seat], hinge=[round(hinge[i],5) for i in (0,2)], occupant=occupant)

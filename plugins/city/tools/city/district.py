@@ -596,7 +596,9 @@ def geometry(plan):
     slabs = slabs.union(driveway_slabs)
     walk = walk.union(slabs).difference(deep)
     sidewalks=sidewalks.difference(deep);slabs=slabs.difference(deep);trails=trails.difference(deep)
+    authored_trees=set(map(tuple,trees))
     grass = plant_lawns(survey,road,walk,trees,bays,plan['seed'])
+    grid_trees=[p for p in trees if tuple(p) not in authored_trees]
     patches = [(road,ROAD),(sidewalks,WALK),(trails,WALK_PAVERS),(slabs,WALK_SLAB)]
     patches.extend((p.difference(walk),GROUND_CONCRETE) for p in survey.private_driveways)
     from city.waterfront import populate
@@ -626,6 +628,11 @@ def geometry(plan):
         survey.decorations[:]=[r for r in survey.decorations if not reserve.intersects(prop_outline(r))]
         survey.waterfront_props[:]=[r for r in survey.waterfront_props if not reserve.intersects(prop_outline(r))]
 
+    if plan.get('urbanDesign',{}).get('parks'):
+        from city.landscape import populate as landscape
+        survey.tree_traits,survey.landscape_props,wear,survey.landscape_stats=landscape(
+            plan,survey,road,walk,bays,trees,grass,[*survey.waterfront_props,*survey.decorations],metro,city.elevation,grid_trees)
+        if not wear.is_empty:survey.cover.append((wear,'worn'))
     return DistrictGeometry(survey,city,lines,road,walk,volumes,trees,patches,ramps,bays,parking,metro,sections,grass)
 
 
@@ -634,17 +641,25 @@ def cook(path,output):
     title = json.loads((game/'game.json').read_text())['title']
     fleet = json.loads((game/'data/vehicles/lineup/fleet.json').read_text())
     plan = json.loads(path.read_text())
+    bus_models=json.loads((game/'data/vehicles/lineup/buses.json').read_text()) if plan.get('busServices') else ()
     if plan['version']!=2:
         raise ValueError('Unsupported district version')
     output.mkdir(parents=True,exist_ok=True)
     g = geometry(plan)
     play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
-         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan)
+         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)
     g.patches.append((g.grass,LAWN))
-    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,g.sections.wear(),
+    wear=g.sections.wear()
+    if plan.get('urbanDesign',{}).get('roadHardware'):
+        from city.streets.hardware import road_hardware_exclusions, place_hardware
+        forbidden=road_hardware_exclusions(g.patches,g.sections.crossing_index.geometries,g.ramps,g.bays,
+                                            g.survey.private_driveways,g.survey.transport,g.road)
+        fittings=place_hardware(wear,g.sections,g.road,g.walk,g.city.elevation,forbidden,plan['seed'])
+        print('Road fittings:',len(fittings),flush=True)
+    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,wear,
                   ground=GROUND_CONCRETE)
 
 

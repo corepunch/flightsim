@@ -74,6 +74,20 @@ the simulation checks framing and visibility and reports the visible IDs.
 Saving the image is a separate presentation effect. A failed PNG write
 does not undo mission progress.
 
+[Physical quest layers](QUESTS.md#physical-road-layers) use explicit terrain
+or deck contact rather than a projected X/Z crossing. The city exposes strict
+physical floor queries (no hidden open-cut survey bed or water fallback). The
+world resolves authored spatial targets once, caching their exact heights by
+immutable definition/option identity. The pure log checks planar/event rules
+first, then asks the world for physical contact before committing an arrival,
+press choice, load, or delivery visit. Ground contact uses the player's local
+surface so slopes work; a deck arrival also needs the specified resolved
+center's bounded elevation tolerance. The same validated floor drives the
+world ring and visible GPS target. On-foot actor staging remains ground-only;
+board/talk compare the actual player and actor floor before interacting.
+[MissionLayerReview](tests/MissionLayerReview.m) uses the identical X/Z Summit
+street/tunnel crossing to prove wrong-level rejection and the real detour.
+
 The [Port Fortune campaign](data/maps/smena/missions.json) is authored alongside
 the compiled map. District preparation leaves it in place. [HMissionLog](cgame/HMission.m)
 stores the [timed route](QUESTS.md#timed-routes) deadline, visits, press choice
@@ -82,7 +96,27 @@ and loaded car with the cursor. [HWorld](cgame/HWorld.m) stages the
 against the same window and sightlines as the HUD bracket. [HSession](cgame/HSession.m)
 keeps the successful shot for the next front page.
 The world checks expiry before accepting arrivals and releases pedestrian
-references after their last mission. The HUD reads the same simulation clock.
+references after their last mission (retaining actual riders). The HUD and
+pedestrian schedule read the same simulation clock.
+
+[HCheckpoint](cgame/HCheckpoint.m) writes a bounded versioned record keyed by
+the canonical exact authored campaign and survey identity. HWorld emits a
+snapshot only at a completed mission boundary, after staging the next step;
+HSession owns persistence, not the simulation. The same strict validator
+checks the candidate before writing and before cold restore: authored option
+identities (including press/ending), physical ground/deck, oriented car body
+against the city's collision barriers, relevant resident/vehicle identities
+and references. No arbitrary in-progress timer, ambient fleet or raw photo
+is serialized. A cold world reserves restored poses before seeding ordinary
+traffic/public buses and rebuilding resident schedules from saved elapsed time.
+Mac/iOS use atomic Application Support files; tvOS uses one bounded persistent
+defaults record per campaign. Explicit map reset clears only that identity for
+the next launch. [CheckpointTests](tests/CheckpointTests.m) exercises malformed
+records, actual atomic replacement/failure and reset isolation; the native
+[CheckpointWorldTests](tests/CheckpointWorldTests.m) restores the actual Cayo,
+passenger, press, timed retry, deck and final free roam in disposable storage.
+[CheckpointSessionReview](tests/CheckpointSessionReview.m) checks the real cold
+camera/map and protected restart without touching the player's save.
 
 [OpenRW’s script tracer](https://github.com/rwengine/openrw/wiki/Development#script-tracer)
 tracks the thread, opcode and program counter. [re3’s script system](https://github.com/hottabxp/re3/blob/master/src/control/Script.cpp)
@@ -264,7 +298,7 @@ live with the renderer. Harbor keeps [actor and quest tools](Tools) and
 
 | Content | Entry point | Check |
 | --- | --- | --- |
-| Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [pedestrian animation clips](tools/characters/civilian_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [actions](tools/characters/wardrobe_actions.py) and [vehicle poses](tools/characters/cook-car-entry.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
+| Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [approved Mixamo animation clips](tools/characters/mixamo_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [actions](tools/characters/wardrobe_actions.py) and [original geometry-fitted vehicle poses](tools/characters/original_doors.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](../../plugins/city/tools/props/pack_street_props.py) and the other mesh packers read [Scener prefabs](../../plugins/city/tools/scener/prefabs). | [check-prop-bakes.py](../../plugins/city/tests/check-prop-bakes.py) |
 | Facades and ground textures | [Textures](../../plugins/city/tools/textures) contains the [door packer](../../plugins/city/tools/textures/pack-doors.py), [sheet importer](../../plugins/city/tools/textures/import-building-sheets.py) and [street surfaces](../../plugins/city/tools/textures/cook-street-block.py). | `tests/check.sh assets` for façade art, `tests/check.sh survey` for terrain |
 | Building sheets and resolution | [pack](../../plugins/city/tools/textures/pack-building-facades.py) splits [source sheets](../../plugins/buildings/art/building-sheets) and writes [catalog.json](../../plugins/buildings/textures/catalog.json). [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m) fixes the building texture directory. | `tests/check.sh assets` |
@@ -338,6 +372,10 @@ fits arcs between the cuts and shares the new boundary between asphalt
 and sidewalk. [write_terrain](../../plugins/city/tools/city/terrain/mesh.py) stores
 the ground and surface contours together. VTP4 includes left and right sidewalk
 widths on each [RoadWear](../../plugins/city/tools/city/streets/wear.py) axis.
+[RoadHardware](../../plugins/city/tools/city/streets/hardware.py) adds photographed
+sewer and storm-drain rectangles after actual road markings and curb cuts are
+known. The same near-detail `LCRoadStamp` clipper fits them to the surface
+triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
 each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
@@ -760,3 +798,23 @@ For a cold measurement, use a fresh directory under `build/` and time
 the same directory for a warm measurement. Both runs execute all groups
 against the current data. A rebuild with cached simulation objects measures
 test iteration separately and must be reported separately.
+
+### Fitted regional roof equipment
+
+`plugins/buildings/src/LCRoofEquipment.m` fits at most two mechanical roof devices per suitable flat regional building, chosen
+deterministically from the building seed. The complete padded, oriented
+footprint must be covered by the actual triangulated roof deck; courtyard
+notches, taller adjacent walls, stair cores and parapets stay clear.
+Large industrial single-storey roofs can host vents and air handlers;
+detached homes, open shelters, fuel roofs, pitched/glass/green roofs, garages
+and skybridges retain their own recipes. Taller blocks may support a small
+water tower. Components use the existing shared photographic concrete,
+metal, shutter and timber materials, with closed geometry and a retained
+low-poly water-tank silhouette at the distant skyline detail. No baked city
+data or extra bitmap is required. Rooftops remain non-playable and
+collision does not change.
+
+Run `make -f games/harbor-district/tests/Checks.mk roof-equipment` against
+the cooked Port Fortune building plan (or `map=/path/to/map`). This checks
+concave/rotated containment, deterministic layout, full mesh envelopes,
+normalized normals, winding, texture slots and all three detail budgets.

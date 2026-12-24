@@ -2,7 +2,7 @@
 import struct
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageChops
 import shapely as geo
 
 from city.survey import FRAME
@@ -12,7 +12,7 @@ from city.terrain.mesh import FLOOR, parts
 # VIL6/VIL7 kind ordinals match LCFixtureKind in the native reader.
 KINDS = ('lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone','palm','bollard','shelter',
          'parasol','lounger','loungerRaised','picnicTable','lifeRing','pierLight','crate','pierBench','pierBin',
-         'launchPier','linerPier','container','gantry','decoration')
+         'launchPier','linerPier','container','gantry','decoration','bush')
 PIERS = frozenset(('launchPier','linerPier'))
 
 
@@ -20,10 +20,11 @@ class DeckLevel(float):
     """Absolute deck or stacked-cargo height, never terrain elevation or curb rise."""
 
 
-def world_props(walk,trees,fixtures):
+def world_props(walk,trees,fixtures,tree_traits=None):
+    from city.landscape import tree_trait
     for x,z in trees:
-        model = (round(32*x)*73856093 ^ round(32*z)*19349663) % 3
-        yield (6,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,model)
+        yaw,scale,model=tree_trait(tree_traits or {},(x,z))
+        yield (6,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,yaw,scale,model)
     for item in fixtures:
         x,z = item['point']
         kind = item['kind']
@@ -119,4 +120,27 @@ def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transp
     for p,kind in cover:
         if kind=='grass':
             layer(land,p,'#000000')
+    # Semantic bare/compacted soil under actual play/shrub beds. Rasterize
+    # at quarter-texel spacing, then area filter, so a narrow shrub bed is
+    # proportional coverage rather than an entire 2m-wide dirt pixel.
+    # Hold the green channel inside the same land class as the grass mask.
+    worn=[p for p,kind in cover if kind=='worn']
+    if worn:
+        # Sample subpixel centres rather than inclusive polygon outlines,
+        # which systematically overstate small elongated soil beds.
+        width,height=land.width*4,land.height*4
+        samples=np.zeros((height,width),dtype=bool)
+        pitch=span/np.array([width,height]);extent=np.array([width,height])
+        for polygon in parts(geo.union_all(worn)):
+            a,b=np.floor((np.array(polygon.bounds[:2])-low)/pitch).astype(int)
+            c,d=np.ceil((np.array(polygon.bounds[2:])-low)/pitch).astype(int)
+            a,b=np.maximum(0,(a,b));c,d=np.minimum(extent,(c,d))
+            if c<=a or d<=b:continue
+            x=low[0]+(np.arange(a,c)+.5)*pitch[0]
+            z=low[1]+(np.arange(b,d)+.5)*pitch[1]
+            samples[b:d,a:c] |= geo.contains_xy(polygon,x[None,:],z[:,None])
+        mask=Image.fromarray(samples.astype('u1')*255)
+        coverage=mask.resize(land.size,Image.Resampling.BOX)
+        red,_,blue=land.split()
+        land=Image.merge('RGB',(red,ImageChops.darker(coverage,ImageChops.invert(red)),blue))
     land.save(output/'landcover.png')

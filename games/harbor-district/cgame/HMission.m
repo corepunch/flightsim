@@ -28,6 +28,30 @@ BOOL HarborMissionPromptVisible(HarborMissionState state, float time) {
 }
 
 
+BOOL HQuestSurfaceDecode(NSDictionary *definition,HQuestSurface *surface) {
+    NSString *layer=definition[@"layer"];
+    if(!layer||[layer isEqual:@"ground"]){
+        if(definition[@"elevation"]||definition[@"heightTolerance"])return NO;
+        *surface=(HQuestSurface){.layer=HQuestGround};return YES;
+    }
+    if(![layer isEqual:@"deck"]||!HNumber(definition[@"elevation"]))return NO;
+    float elevation=[definition[@"elevation"] floatValue];
+    id tolerance=definition[@"heightTolerance"];
+    if(!(elevation>=0&&elevation<2000)|| (tolerance&&!HNumber(tolerance)))return NO;
+    float range=tolerance?[tolerance floatValue]:1.25f;
+    if(!(range>=.25f&&range<=2.25f))return NO;
+    *surface=(HQuestSurface){HQuestDeck,elevation,range};return YES;
+}
+static BOOL HasSurfaceFields(NSDictionary *definition){
+    return definition[@"layer"]!=nil||definition[@"elevation"]!=nil||definition[@"heightTolerance"]!=nil;
+}
+static BOOL DeckArrivalSupported(NSDictionary *step){
+    // Staged on-foot actor surfaces are not yet layered. Carrying someone
+    // through a deck checkpoint is fine, but boarding/dropping there would
+    // put an unlayered pedestrian on the lower terrain.
+    return !step[@"boardOnComplete"]&&!step[@"dropOnComplete"]&&!step[@"wrongZone"];
+}
+
 static BOOL ValidStep(NSDictionary *step, NSSet *actors, NSSet *cars) {
     if (![step isKindOfClass:NSDictionary.class] || !HString(step[@"objective"])) return NO;
     id prompt = step[@"showPrompt"];
@@ -37,6 +61,10 @@ static BOOL ValidStep(NSDictionary *step, NSSet *actors, NSSet *cars) {
     for (NSString *key in @[@"requirePassenger", @"boardOnComplete", @"dropOnComplete"])
         if (step[key] && ![actors containsObject:step[key]]) return NO;
     NSString *kind = step[@"kind"], *target = step[@"target"];
+    HQuestSurface surface;
+    BOOL spatial=step[@"zone"]&&([kind isEqual:@"arrive"]||[kind isEqual:@"exchange"]);
+    if(!HQuestSurfaceDecode(step,&surface)||(HasSurfaceFields(step)&&!spatial)||
+       (surface.layer==HQuestDeck&&(![kind isEqual:@"arrive"]||!DeckArrivalSupported(step))))return NO;
     simd_float2 zone;
     if ((target && !HString(target)) || (step[@"zone"] && !HPoint(step[@"zone"], &zone)) ||
         (step[@"radius"] && (!HNumber(step[@"radius"]) || [step[@"radius"] floatValue] <= 0))) return NO;
@@ -62,8 +90,13 @@ static BOOL ValidStep(NSDictionary *step, NSSet *actors, NSSet *cars) {
             (!talk && ![kind isEqual:@"arrive"]) || target || step[@"zone"]) return NO;
         NSMutableSet *keys = [NSMutableSet set];
         for (NSDictionary *option in options) {
-            if (![option isKindOfClass:NSDictionary.class] || !HString(option[@"text"]) ||
-                option.count != (step[@"minimum"] ? 3 : 2)) return NO;
+            if (![option isKindOfClass:NSDictionary.class] || !HString(option[@"text"])) return NO;
+            NSMutableSet *allowed=[NSMutableSet setWithArray:talk?@[@"target",@"text"]:
+                @[@"zone",@"text",@"layer",@"elevation",@"heightTolerance"]];
+            if(step[@"minimum"])[allowed addObject:@"name"];
+            HQuestSurface optionSurface;
+            if(![[NSSet setWithArray:option.allKeys] isSubsetOfSet:allowed]||!HQuestSurfaceDecode(option,&optionSurface)||
+               (optionSurface.layer==HQuestDeck&&!DeckArrivalSupported(step)))return NO;
             id key = option[talk ? @"target" : @"zone"];
             if (!key || (talk ? ![actors containsObject:key] : !HPoint(key,&zone))) return NO;
             if (step[@"minimum"] && !HString(option[@"name"])) return NO;
@@ -85,7 +118,8 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     NSSet *missionKeys = [NSSet setWithArray:@[@"id", @"title", @"steps", @"timeLimit"]];
     NSSet *stepKeys = [NSSet setWithArray:@[@"kind", @"objective", @"showPrompt", @"target", @"zone", @"radius",
         @"requireVehicle", @"requirePassenger", @"stop", @"boardOnComplete", @"dropOnComplete",
-        @"requireCar", @"search", @"place", @"wrongZone", @"options", @"minimum", @"bonus", @"ending", @"moved", @"rejoin"]];
+        @"requireCar", @"search", @"place", @"wrongZone", @"options", @"minimum", @"bonus", @"ending", @"moved", @"rejoin",
+        @"layer",@"elevation",@"heightTolerance"]];
     NSMutableSet *ids = [NSMutableSet set];
     BOOL pressChosen = NO;
     for (NSDictionary *row in rows) {
@@ -141,6 +175,7 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     HarborMissionState _state;
     NSArray<NSDictionary *> *_visits;
     NSString *_ending;
+    NSDictionary *_completedDelivery;
 }
 - (instancetype)initWithDefinitions:(NSArray *)definitions {
     if ((self = [super init])) _definitions = [definitions copy];
@@ -153,6 +188,7 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     log->_press = _press;
     log->_loadedCar = _loadedCar;
     log->_ending = _ending;
+    log->_completedDelivery = _completedDelivery;
     log->_fullDelivery = _fullDelivery;
     return log;
 }
@@ -190,8 +226,118 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     }
     return [show boolValue] && HarborMissionPromptVisible(_state,time) ? step[@"objective"] : nil;
 }
+// Only completed mission boundaries are representable. Store authored option
+// indexes, not arbitrary quest text, places, or partially completed state.
+static NSDictionary *OptionReference(NSArray *definitions, NSUInteger cursor, NSDictionary *wanted) {
+    if (!wanted) return nil;
+    for (NSUInteger m=0;m<cursor;++m) {
+        NSArray *steps=definitions[m][@"steps"];
+        for (NSUInteger s=0;s<steps.count;++s) {
+            NSArray *options=steps[s][@"options"];
+            if (![steps[s][@"kind"] isEqual:@"arrive"] || steps[s][@"minimum"]) continue;
+            NSUInteger o=[options indexOfObjectIdenticalTo:wanted];
+            if (options && o!=NSNotFound) return @{@"mission":definitions[m][@"id"],@"step":@(s),@"option":@(o)};
+        }
+    }
+    return nil;
+}
+static NSDictionary *LastAuthoredChoice(NSArray *definitions, NSUInteger cursor, BOOL delivery) {
+    for (NSUInteger m=cursor;m>0;--m) {
+        NSArray *steps=definitions[m-1][@"steps"];
+        for (NSUInteger s=steps.count;s>0;--s) {
+            NSDictionary *row=steps[s-1];
+            if (![row[@"kind"] isEqual:@"arrive"] || !row[@"options"] || (row[@"minimum"]!=nil)!=delivery) continue;
+            return @{@"mission":definitions[m-1][@"id"],@"step":@(s-1),@"definition":row};
+        }
+    }
+    return nil;
+}
+- (NSDictionary *)completedBoundary {
+    if (_state.stepIndex || _state.deadline || _loadedCar || _visits.count || _state.missionIndex<1 ||
+        (NSUInteger)_state.missionIndex>_definitions.count) return nil;
+    NSMutableDictionary *row=[@{@"completed":@(_state.missionIndex),@"after":_definitions[_state.missionIndex-1][@"id"]} mutableCopy];
+    if (LastAuthoredChoice(_definitions,_state.missionIndex,YES) && !_completedDelivery) return nil;
+    if (_press) {
+        NSDictionary *choice=OptionReference(_definitions,_state.missionIndex,_press);
+        if (!choice) return nil;
+        row[@"press"]=choice;
+    }
+    if (_completedDelivery) row[@"delivery"]=_completedDelivery;
+    return row.copy;
+}
+- (HMissionLog *)restoredBoundary:(NSDictionary *)row time:(float)time error:(NSError **)error {
+    NSUInteger completed=0, stepIndex=0, choice=0;
+    if (!isfinite(time) || time<0 || !HCheckpointKeys(row,@[@"completed",@"after"],@[@"press",@"delivery"]) ||
+        !HCheckpointInteger(row[@"completed"],_definitions.count,&completed) || !completed ||
+        ![_definitions[completed-1][@"id"] isEqual:row[@"after"]]) {
+        HInvalid(error,@"Checkpoint is not a valid completed mission boundary");return nil;
+    }
+    HMissionLog *restored=[[HMissionLog alloc]initWithDefinitions:_definitions];
+    NSDictionary *press=LastAuthoredChoice(_definitions,completed,NO), *saved=row[@"press"];
+    if (press || saved) {
+        NSDictionary *definition=press[@"definition"];
+        NSArray *options=definition[@"options"];
+        if (!press || !HCheckpointKeys(saved,@[@"mission",@"step",@"option"],@[]) ||
+            ![press[@"mission"] isEqual:saved[@"mission"]] ||
+            !HCheckpointInteger(saved[@"step"],NSUIntegerMax,&stepIndex) ||
+            stepIndex!=[press[@"step"] unsignedIntegerValue] ||
+            !options.count || !HCheckpointInteger(saved[@"option"],options.count-1,&choice)) {
+            HInvalid(error,@"Checkpoint press choice does not match the completed campaign");return nil;
+        }
+        restored->_press=options[choice];
+    }
+    NSDictionary *delivery=LastAuthoredChoice(_definitions,completed,YES);
+    saved=row[@"delivery"];
+    if (delivery || saved) {
+        if (!delivery || !HCheckpointKeys(saved,@[@"mission",@"step",@"visits",@"press"],@[])) {
+            HInvalid(error,@"Checkpoint delivery record is invalid");return nil;
+        }
+        NSDictionary *definition=delivery[@"definition"];
+        NSArray *options=definition[@"options"], *visits=saved[@"visits"];
+        // The delivery record carries its own press identity in case a later
+        // campaign changes press again. It must reference the immediately
+        // preceding completed mission's authored choice.
+        NSUInteger deliveryIndex=[[_definitions valueForKey:@"id"] indexOfObject:delivery[@"mission"]];
+        NSDictionary *deliveryPress=LastAuthoredChoice(_definitions,deliveryIndex==NSNotFound?0:deliveryIndex,NO);
+        NSDictionary *deliveryChoice=saved[@"press"], *pressDefinition=deliveryPress[@"definition"];
+        NSArray *pressOptions=pressDefinition[@"options"];
+        if (![delivery[@"mission"] isEqual:saved[@"mission"]] ||
+            !HCheckpointInteger(saved[@"step"],NSUIntegerMax,&stepIndex) || stepIndex!=[delivery[@"step"] unsignedIntegerValue] ||
+            ![visits isKindOfClass:NSArray.class] || visits.count<[definition[@"minimum"] unsignedIntegerValue] || visits.count>options.count ||
+            !deliveryPress || !HCheckpointKeys(deliveryChoice,@[@"mission",@"step",@"option"],@[]) ||
+            ![deliveryPress[@"mission"] isEqual:deliveryChoice[@"mission"]] ||
+            !HCheckpointInteger(deliveryChoice[@"step"],NSUIntegerMax,&stepIndex) ||
+            stepIndex!=[deliveryPress[@"step"] unsignedIntegerValue] ||
+            !pressOptions.count || !HCheckpointInteger(deliveryChoice[@"option"],pressOptions.count-1,&choice)) {
+            HInvalid(error,@"Checkpoint delivery record is invalid");return nil;
+        }
+        NSMutableIndexSet *seen=[NSMutableIndexSet indexSet];
+        NSMutableArray *lines=[NSMutableArray arrayWithObject:pressOptions[choice][@"text"]];
+        for (id visit in visits) {
+            if (!HCheckpointInteger(visit,options.count-1,&choice) || [seen containsIndex:choice]) {
+                HInvalid(error,@"Invalid or duplicate completed delivery");return nil;
+            }
+            [seen addIndex:choice];[lines addObject:options[choice][@"text"]];
+        }
+        restored->_fullDelivery=seen.count==options.count;
+        if (restored->_fullDelivery) [lines addObject:definition[@"ending"]];
+        restored->_ending=[lines componentsJoinedByString:@"\n"];
+        restored->_completedDelivery=[saved copy];
+    }
+    restored->_state=(HarborMissionState){.missionIndex=completed,.stepBeganAt=time};
+    return restored;
+}
+
 - (void)finishAt:(float)time {
     if (!self.canFinish) return;
+    NSMutableArray *indexes=[NSMutableArray array];
+    NSArray *options=self.step[@"options"];
+    for (NSDictionary *visit in _visits) [indexes addObject:@([options indexOfObjectIdenticalTo:visit])];
+    NSDictionary *press=OptionReference(_definitions,_state.missionIndex,_press);
+    // Runtime authored validation guarantees a preceding press. The
+    // checkpoint codec still refuses an inconsistent log rather than
+    // emitting a malformed durable record.
+    if (press) _completedDelivery=@{@"mission":self.mission[@"id"],@"step":@(_state.stepIndex),@"visits":indexes.copy,@"press":press};
     NSMutableArray *lines = [NSMutableArray arrayWithObject:_press[@"text"]];
     [lines addObjectsFromArray:[_visits valueForKey:@"text"]];
     _fullDelivery = !self.pending.count;
@@ -213,7 +359,7 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     _loadedCar = nil;
 }
 - (BOOL)record:(NSString *)kind actor:(NSString *)actor position:(simd_float2)p driving:(BOOL)driving
-         speed:(float)speed actors:(NSSet *)actors time:(float)time {
+         speed:(float)speed actors:(NSSet *)actors time:(float)time permitsZone:(HQuestContact)permitsZone {
     NSDictionary *step = self.step;
     if (![step[@"kind"] isEqual:kind] || (_state.deadline && time >= _state.deadline)) return NO;
     NSString *car = step[@"requireCar"] ?: _loadedCar;
@@ -234,6 +380,10 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
         HarborMissionState next = _state;
         if (!HarborMissionRecord(&next, [self.mission[@"steps"] count], time, kind, target, arrival,
                                  step[@"requirePassenger"], kind, actor, p, driving, speed, actors)) continue;
+        // The simulation owns physical surface contact. Evaluate only after
+        // the cheap planar/event checks and before committing any alternative,
+        // load, visit, timer or mission state. No contact means no arrival.
+        if([kind isEqual:@"arrive"]&&(!permitsZone||!permitsZone(option)))continue;
         if (step[@"options"]) {
             if (step[@"minimum"] || [kind isEqual:@"talk"]) {
                 _visits = [(_visits ?: @[]) arrayByAddingObject:option];

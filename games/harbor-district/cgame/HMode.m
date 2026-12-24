@@ -45,7 +45,11 @@ static NSData *HarborReadQuestPack(void) {
     NSString *path = [Cvar get:@"cl_harborMap" defaultValue:@"" flags:0
                             help:@"Load a local Harbor District survey directory at startup"].string;
     NSURL *map = path.length ? [NSURL fileURLWithPath:path.stringByExpandingTildeInPath isDirectory:YES] : nil;
-    _session = [[HSession alloc] initWithMapDirectory:map
+    NSData *pack=nil;
+#if TARGET_OS_OSX
+    pack=HarborReadQuestPack();
+#endif
+    _session = [[HSession alloc] initWithMapDirectory:map questPack:pack checkpoints:YES checkpointDirectory:nil
         scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene];
     if (!_session) {
         NSLog(@"HarborDistrict: could not initialize HSession from %@", map ?: @"Smena");
@@ -58,10 +62,6 @@ static NSData *HarborReadQuestPack(void) {
         return self;
     }
 
-#if TARGET_OS_OSX
-    NSData *pack = HarborReadQuestPack();
-    if (pack) (void)[_session loadQuestPack:pack];
-#endif
     _overlay = (SKScene<ScreenInput> *)_session.hud;
     NSLog(@"HarborDistrict: running in FlightSim local mode");
     return self;
@@ -93,6 +93,7 @@ static NSData *HarborReadQuestPack(void) {
             else if(PointLength(arrows)>0)[hud moveMapCursor:PointScale(PointClampLength(arrows,1),18)];
             if((actions&InputActionConfirm)||(controls.buttonEdges&InputButtonEdgeA))[hud confirmMapWaypoint];
             if((actions&(InputActionToggleHelp|InputActionSpace))||(controls.buttonEdges&InputButtonEdgeX))[hud clearMapWaypoint];
+            if((actions&InputActionRestart)||(controls.buttonEdges&InputButtonEdgeY))[hud confirmCheckpointRestart];
             if(actions&InputActionNextControl)[hud zoomMap:.3];
             if(actions&InputActionPreviousControl)[hud zoomMap:-.3];
         }

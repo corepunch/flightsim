@@ -17,12 +17,17 @@ int main(int argc, const char *argv[]) {
             HCheckGeometry();
             return 0;
         }
+        if (!strcmp(group, "checkpoint")) {
+            HCheckCheckpoints();
+            return 0;
+        }
         // Without a device SCNRenderer can silently leave every sedan stationary.
         if (!MTLCreateSystemDefaultDevice()) {
             fputs("Harbor physics requires access to a Metal device.\n", stderr);
             return 1;
         }
         if (!strcmp(group, "--check-metal")) return 0;
+        if (!strcmp(group, "checkpoint-world")) {HCheckCheckpointWorld();return 0;}
         if (!strcmp(group, "civilian-vehicles")) {
             HCheckCivilianVehicles();
             return 0;

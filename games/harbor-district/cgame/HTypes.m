@@ -26,27 +26,18 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (void)assignCivilianOccupants {
     if(_civilianDriver)return;
     uint32_t seed=HCivilianSeed(_identifier);
-    // Original seated clip's measured nominal skin top at 1.79 m
-    // character height is 1.464 m. Use the same cast height metadata as
-    // the renderer and reserve a small interior roof margin.
-    float roof=self.model.height-self.model.lift-.025f;
-    NSMutableArray<NSString *> *cast=[NSMutableArray array];
-    NSString *shortest=nil;float smallest=INFINITY;
-    for(NSString *appearance in HCivilianCast()){
-        float height=HAppearanceHeight(appearance);
-        if(height<smallest){smallest=height;shortest=appearance;}
-        if(1.464f*(height/1.79f)<=roof)[cast addObject:appearance];
-    }
-    if(!cast.count&&shortest)[cast addObject:shortest];
+    NSArray<NSString *> *cast=HVehicleOccupantCast(self.model,NO);
     if(!cast.count)return;
     _civilianDriver=[[HVehicleOccupant alloc]initWithIdentifier:[@"driver-" stringByAppendingString:_identifier]
         appearance:cast[seed%cast.count]];
-    // Occasional front passenger, not every commuting or cargo vehicle,
-    // and don't duplicate the only cast member who fits a low cabin.
-    if(seed%5==1 && cast.count>1 && ![_model.identifier hasPrefix:@"bus"] &&
+    // Occupants are chosen from the measured fitted skin/roof/grip table,
+    // preserving identity diversity without impossible seating geometry.
+    NSMutableArray *passengers=[HVehicleOccupantCast(self.model,YES) mutableCopy];
+    [passengers removeObject:_civilianDriver.appearance];
+    if(seed%5==1 && passengers.count && ![_model.identifier hasPrefix:@"bus"] &&
        ![@[@"muelle",@"bahia"] containsObject:_model.identifier])
         _civilianPassenger=[[HVehicleOccupant alloc]initWithIdentifier:[@"passenger-" stringByAppendingString:_identifier]
-            appearance:cast[(seed+1)%cast.count]];
+            appearance:passengers[(seed+1)%passengers.count]];
 }
 
 - (id)copyWithZone:(NSZone *)zone {
@@ -61,7 +52,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
 @implementation HPatrol
 - (id)copyWithZone:(NSZone *)zone {
     HPatrol *path = [HPatrol new];
-    path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;
+    path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
     path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
     path.crossing = _crossing; path.waiting = _waiting;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
@@ -87,10 +78,11 @@ static uint32_t HCivilianSeed(NSString *identity) {
     }
     return height;
 }
-- (BOOL)lastLeg { return _flow && _next == _route.count - 1; }
+- (BOOL)lastLeg { return _flow && !_circuit && _next == _route.count - 1; }
+- (NSInteger)after:(NSInteger)i { return _circuit && i==_route.count-1 ? 1 : (i+1)%_route.count; }
 - (void)advance {
     if (_crossing && (_next == 0 || _next == _route.count/2)) _waiting = YES;
-    if (!self.lastLeg) _next = (_next+1)%_route.count;
+    if (!self.lastLeg) _next = [self after:_next];
 }
 - (float)remainingFrom:(simd_float2)point maximum:(float)maximum {
     if (!_journeyDestination || _next<=0 || _next>=_route.count) return maximum;
@@ -125,14 +117,14 @@ static uint32_t HCivilianSeed(NSString *identity) {
     float posted=self.postedSpeed,limit=posted*posted;
     const float *speeds=_speedProfile.length==count*sizeof(float) ? _speedProfile.bytes : NULL;
     for (NSInteger n = 0; n < count; n++) {
-        if (_flow && i == count-1) break;
+        if (_flow && !_circuit && i == count-1) break;
         float approach = fmaxf(0,run-2)*2*brake;
         if (approach >= limit) break;
         // Future lower speed limits are braking constraints, just like
         // curve radii. Apply before reaching a sign or merging lane.
         if (speeds) limit=fminf(limit,speeds[i]*speeds[i]+approach);
         simd_float2 a = HVec(_route[(i+count-1)%count]), b = HVec(_route[i]);
-        i = (i+1)%count;
+        i = [self after:i];
         simd_float2 c = HVec(_route[i]), u = b-a, v = c-b;
         float cross = fabsf(u.x*v.y-u.y*v.x);
         if (cross > .00001f) {
@@ -160,8 +152,8 @@ static uint32_t HCivilianSeed(NSString *identity) {
         simd_float2 end = HVec(_route[i]), delta = end-origin;
         float span = simd_length(delta);
         if (span >= metres) return origin + delta*(metres/span);
-        if (_flow && i == count-1) return end;
-        metres -= span; origin = end; i = (i+1)%count;
+        if (_flow && !_circuit && i == count-1) return end;
+        metres -= span; origin = end; i = [self after:i];
     }
     return origin;
 }

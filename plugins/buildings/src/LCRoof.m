@@ -163,6 +163,7 @@ void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDeta
     }
     if (plan.open || plan.use == LCBuildingUseSkybridge)
         Deck(batch,plan,plan.bottom,7,(vector_float4){.64f,.64f,.64f,1},YES);
+    LCRoofEquipmentDraw(batch,plan,detail);
 }
 
 void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {

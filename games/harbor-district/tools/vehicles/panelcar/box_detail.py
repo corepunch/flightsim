@@ -63,6 +63,26 @@ class Lines:
                        (*add(q, outer), 0), (*add(p, outer), 0)]
 
 
+def side_clearance(paint):
+    """Actual wheel-lip/rocker clearance in side-paint coordinates."""
+    bottom=paint.bounds["side"][2]
+    arches=[Selection(loop for name,loop in paint.loops.items()
+                     if name=="lip."+well+".1" or name.startswith("lip."+well+".1.")).outer()
+            for well in ("frontWell","rearWell")]
+    def clearance(z):
+        return max([bottom+.09]+[y+(z-x)*(v-y)/(u-x)
+                   for arch in arches for (x,y),(u,v) in arch.lines
+                   if min(x,u)<=z<=max(x,u) and x!=u])
+    return clearance
+
+
+def door_pull_center(paint,door,clearance=None):
+    """Same relief center used by the painter and entering hand."""
+    z,y=paint.loops[door+".rim3.0"][0]
+    clearance=clearance or side_clearance(paint)
+    return z-.135,max(y-.085,clearance(z-.135)+.045)
+
+
 def details(paint, tile):
     """Select the actual shell polygons before adding fine metalwork."""
     def select(*names):
@@ -71,13 +91,7 @@ def details(paint, tile):
 
     _, _, bottom, _ = paint.bounds[tile]
     if tile == "side":
-        # The outer lip is the limit for the door cuts.
-        arches = [select("lip."+well+".1").outer() for well in ("frontWell", "rearWell")]
-
-        def clearance(z):
-            return max([bottom+.09] + [y+(z-x)*(v-y)/(u-x)
-                       for arch in arches for (x, y), (u, v) in arch.lines
-                       if min(x, u) <= z <= max(x, u) and x != u])
+        clearance=side_clearance(paint)
 
         cuts, seams = set(), []
         for door in ("frontDoor", "rearDoor"):
@@ -94,9 +108,8 @@ def details(paint, tile):
                         seams.append(((a, bottom+.09), (b, bottom+.09)))
             post = paint.loops[door+".rim2"]
             seams.append((latch, post[-1]))
-            z, y = latch
-            y = max(y-.085, clearance(z-.135)+.045)
-            pull = Lines([((z-.215, y), (z-.055, y))])
+            z,y=door_pull_center(paint,door,clearance)
+            pull = Lines([((latch[0]-.215,y),(latch[0]-.055,y))])
             yield "#383639", pull.trim(.068).emboss(-.012, .018)
             yield "#bcc1bf", pull.trim(.035).emboss(.014, .012)
 

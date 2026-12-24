@@ -174,10 +174,9 @@ static NSInteger AllowedWear(NSInteger wear, NSInteger livery) {
 
 HVehicleFinish HVehicleFinishForCar(HCar *car) {
     if (car.bus) return (HVehicleFinish){car.style == 1 ? 0x008C94 : 0xD54D2C,6,-1,0};
-    static uint64_t salt;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ arc4random_buf(&salt,sizeof(salt)); });
-    uint64_t seed = salt ^ car.style;
+    // Stable version-one finish seed: identity and style persist in a story
+    // checkpoint; process entropy would repaint the same car on cold launch.
+    uint64_t seed = UINT64_C(14695981039346656037) ^ (uint64_t)car.style;
     const unsigned char *bytes = (const unsigned char *)car.identifier.UTF8String;
     for (; *bytes; bytes++) seed = (seed ^ *bytes)*UINT64_C(1099511628211);
     seed = (seed ^ (seed >> 30))*UINT64_C(0xbf58476d1ce4e5b9);
@@ -679,6 +678,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     NSArray<HArtPart *> *_body, *_distant;
     NSArray<SCNGeometry *> *_wheelStyles;
     NSDictionary<NSNumber *,NSDictionary *> *_hinges;
+    NSDictionary *_occupant;
     VehicleImpactStamps *_impact;
     NSArray<SCNMaterialProperty *> *_signs;
     SCNMaterialProperty *_shade, *_detail, *_road;
@@ -712,6 +712,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         ArtError(error,MalformedMesh,url);
         return nil;
     }
+    if([mesh[@"occupant"] isKindOfClass:NSDictionary.class])_occupant=mesh[@"occupant"];
     NSDictionary *segments = mesh[@"wheelSegments"];
     if (!IsInteger(segments[@"near"]) || !IsInteger(segments[@"far"])
         || !IsNumber(mesh[@"wheelRadius"]) || !IsNumber(mesh[@"wheelWidth"])
@@ -955,6 +956,20 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     NSDictionary *hinge = _hinges[model.hinge.x > 0 ? @2 : @1];
     if (!hinge) return NO;
     simd_float3 pivot = Vector(hinge[@"pivot"],0);
+    if(![model.identifier hasPrefix:@"bus"]) {
+        // The cooked visual handholds must describe this exact moving
+        // shell, not stale fleet metadata from another model.
+        if(!_occupant||!IsNumber(_occupant[@"cushion"])||!IsNumber(_occupant[@"angle"])||
+           !Scalars(_occupant[@"outer"],3,-4.5,4.5,YES)||
+           !Scalars(_occupant[@"seatXZ"],2,-4.5,4.5,YES))return NO;
+        simd_float3 outer=Vector(_occupant[@"outer"],0);
+        NSArray *seat=_occupant[@"seatXZ"];
+        if(fabsf([_occupant[@"cushion"] floatValue]-model.seatCushion)>.0001f||
+           fabsf([_occupant[@"angle"] floatValue]-model.doorAngle)>.0001f||
+           simd_distance((simd_float2){outer.x,outer.z},model.doorHandle)>.0001f||
+           simd_distance((simd_float2){[seat[0] floatValue],[seat[1] floatValue]},(simd_float2){model.seat.x,model.seat.z})>.0001f||
+           ![_occupant[@"seatProfile"] isEqual:model.seatProfile]||![_occupant[@"entryProfile"] isEqual:model.entryProfile])return NO;
+    }
     return simd_distance((simd_float2){pivot.x,pivot.z},model.hinge) < .001f;
 }
 

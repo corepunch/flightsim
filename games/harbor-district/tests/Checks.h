@@ -20,6 +20,8 @@ void HCheckBuildings(void);
 void HCheckPlacement(void);
 void HCheckInteriors(void);
 void HCheckPlaythrough(void);
+void HCheckCheckpoints(void);
+void HCheckCheckpointWorld(void);
 void HCheckPedestrians(void);
 void HCheckPedestrianTraffic(void);
 void HCheckPedestrianTrafficWorld(void);

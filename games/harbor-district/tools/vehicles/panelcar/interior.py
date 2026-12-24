@@ -1,5 +1,6 @@
 """Cabin fittings and mechanical surfaces behind the moving panels."""
 import math
+from .box import belt_lift
 from .layout import UPPER_SCALE, WHEEL_Z, crown, deck, section
 from .vectors import add, unit
 from .mesh import strip
@@ -12,10 +13,45 @@ def floor(mesh,y,a,b,x):
     mesh.polygon("rubber",[(-x,y,a),(x,y,a),(x,y,b),(-x,y,b)],(0,1,0))
 
 
+CABIN_FLOOR=.34
+
+def front_profile(style):
+    if style.body=="van": return "van"
+    if style.roof_height <= 1.43 or style.front in ("sport","touring"): return "low"
+    if style.wheelbase<2.3:return "short"
+    return "normal"
+
+
+def front_cushion(style):
+    """Actual fitted cushion height, not the legacy chassis/driver datum."""
+    datum=style.fit((-.405,.70+belt_lift(style)/UPPER_SCALE,.06+style.cab_shift))[1]
+    return datum-(.08 if style.body=="van" else .26 if front_profile(style)=="low" else .22)
+
+def floor_height(style):
+    if style.body=="van":
+        return front_cushion(style)-.20
+    return style.fit((0,CABIN_FLOOR+belt_lift(style)/UPPER_SCALE,-.5+style.cab_shift))[1]
+
+
+def seat_point(style,x,y,z):
+    # The van's non-linear belt fit moves lower and upper surfaces by
+    # different amounts. Invert that monotone fit per vertex so a real
+    # cushion/backrest has its intended height in finished metres.
+    lift=belt_lift(style)/UPPER_SCALE
+    a,b=-.1,2.4
+    for _ in range(24):
+        mid=(a+b)/2
+        if style.fit((x,mid+lift,z))[1]<y:a=mid
+        else:b=mid
+    return (x,(a+b)/2,z)
+
+def fitted_floor(mesh,y,a,b,x):
+    mesh.polygon("rubber",[seat_point(mesh.style,xx,y,z) for xx,z in ((-x,a),(x,a),(x,b),(-x,b))],(0,1,0))
+
 def van_footwell(mesh):
     cowl=mesh.style.cuts[0]
     wall(mesh,cowl+.023,.4,section(cowl-.052)[1]-.02,.78)
-    floor(mesh,.426,cowl,-.85,.62)
+    fitted_floor(mesh,floor_height(mesh.style),cowl,-.85,.62)
 
 
 def dashboard(mesh):
@@ -43,24 +79,41 @@ def dashboard(mesh):
 def interior(mesh,lod):
     style=mesh.style
     shift=style.cab_shift
-    floor(mesh,.426,-.861,1.109,.823)
+    if style.body=="van":fitted_floor(mesh,floor_height(style),-.861,1.109,.823)
+    else:floor(mesh,CABIN_FLOOR,-.861,1.109,.823)
     wall(mesh,1.109,.4,.935,.79)
     dashboard(mesh)
     for s in (-1,1):
         x=s*.405
+        cushion=front_cushion(style)
+        low=front_profile(style)=="low"
+        # A low-profile front cushion with a modest front thigh rise and
+        # a real edge, rather than a single plane through the seated pelvis.
+        top=[(x+a,cushion+dy,shift+b) for a,dy,b in
+             ((-.22,.02,-.23),(.22,.02,-.23),(.22,-.02,.27),(-.22,-.02,.27))]
         if not lod:
-            mesh.polygon("fabric",[(x+a,.70,shift+b) for a,b in
-                         ((-.22,-.23),(.22,-.23),(.22,.27),(-.22,.27))],(0,1,0))
-        # Taper the seat back and carry the side profile into the headrest.
+            mesh.polygon("fabric",[seat_point(style,*v) for v in top],(0,1,0))
+            bottom=[(a,y-.065,z) for a,y,z in top]
+            for i in range(4):
+                j=(i+1)%4
+                normal=((0,0,-1),(1,0,0),(0,0,1),(-1,0,0))[i]
+                mesh.polygon("fabric",[seat_point(style,*v) for v in (bottom[i],bottom[j],top[j],top[i])],normal)
+        # Match a normal reclined seat-back, with lower shoulder and more
+        # rearward rake in compact sports cabins. No shell/hinge change.
+        backTop=cushion+(.57 if low else .60)
+        backZ=.37+(.035 if low else 0)
+        backBase=cushion-.02
         def seat(a,y,z):
-            return (x+a,y,z+shift)
+            return seat_point(style,x+a,y,z+shift)
         for sign in (-1,1):
             mesh.polygon("fabric",[seat(a,y,z) for a,y,z in
-                         ((-.22,.68,.26+sign*.07),(.22,.68,.26+sign*.07),
-                          (.17,1.14,.36+sign*.06),(-.17,1.14,.36+sign*.06))],(0,0,sign))
+                         ((-.22,backBase,.26+sign*.07),(.22,backBase,.26+sign*.07),
+                          (.17,backTop,backZ+sign*.06),(-.17,backTop,backZ+sign*.06))],(0,0,sign))
             mesh.polygon("fabric",[seat(sign*a,y,z) for a,y,z in
-                         ((.22,.68,.19),(.22,.68,.33),(.17,1.14,.42),(.17,1.14,.30))],(sign,0,0))
-        headrest(mesh,x,1.212,.394+shift,.261,.142,.126)
+                         ((.22,backBase,.19),(.22,backBase,.33),(.17,backTop,backZ+.06),(.17,backTop,backZ-.06))],(sign,0,0))
+        headz=.394+(.05 if low else 0)+shift
+        heady=seat_point(style,x,cushion+(.66 if low else .69),headz)[1]
+        headrest(mesh,x,heady,headz,.261,.142,.126)
         for z,q in zip(style.cuts,style.cuts[1:]):
             mesh.panel=mesh.style.door(s,z)
             # Let the liner rise over the tire and swing with its own door.

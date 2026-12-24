@@ -59,7 +59,7 @@ baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,584 triangles (player 3,428). No extra runtime
 material or extra texture allocation was added for hair. The twelve models
-and fourteen cooked clips total about 4 MB, including all animations and
+and 28 cooked clips total about 4.7 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
@@ -79,13 +79,18 @@ idle/walk/run use the previously chosen Female Idle, Unarmed Walk Forward
 (neutral catalogue title, selected as the female walk), and female Jogging.
 The approved Unarmed Jump remains a 30 Hz one-shot on the player; physics
 provides the gameplay ballistic rise. The punch is an original authored
-procedural action. The one-frame `seat-driver`/`seat-passenger` poses are
-original analytic two-link IK from actual Harbor cabin and steering geometry
-([seated_pose.py](tools/characters/seated_pose.py)), not copied from another
-source game. Driver hands reach the actual wheel and soles are level; the
-passenger's hands rest on the lap. Height-based cabin clearance is applied by
-vehicle art. A seat-to-door transition resets rather than blends across the
-externally rotated frame.
+procedural action. The seated and whole entry/exit poses are independently
+authored analytic IK from the actual original Harbor cabin, side-door pull
+and original bind rig ([original_doors.py](tools/characters/original_doors.py)).
+The fitted front cushion and footwell are physically distinct from the
+existing chassis/physics seat datum. Four seated reach families cover
+normal, low-roof, short-wheelbase and cab-over bodies. Six entry families
+include separate normal/short raised-chassis step approaches. Driver hands reach
+the measured steering rim, passenger hands rest on the lap. The cast
+catalogue is derived from actual skinned head/roof and hand/rim geometry.
+Seat-to-door transitions reset rather than blend across externally
+rotated frames. Exit samples the identical entry clip backwards; no
+duplicate reversed animation assets are shipped.
 
 The motion catalogue stores measured flat-stance toe speeds and phase
 on the converted skeleton, not the original source-character stride length.
@@ -96,18 +101,39 @@ and phase-matches the selected walk/run streams. Per-character idles and
 locomotion phases are staggered, and no bind A/T-pose is presented between
 animations.
 
-## Existing player doors (separate provenance)
+## Original player doors and cabin fit
 
-Existing player car entry/exit tracks remain byte-for-byte unchanged. Their
-historical source is the owner's local `PoliceQuest` revision `ecfcaee`
-MD2 `getin` track, resampled/retargeted by the older
-[cook-car-entry.py](tools/characters/cook-car-entry.py). No licence statement
-was present in that local project during this audit; do not describe these
-old derived takes as Mixamo, CC0, or newly generated original animation.
-The new static NPC seat poses are entirely independently authored. Replacing
-or separately clearing the existing whole door track is a distinct follow-up;
-the mirrored paired entry/exit timing and mission compatibility are preserved
-in the meantime. Do not import more source-game door data.
+The retired whole entry/exit takes historically derived from the owner's
+local PoliceQuest MD2 track, with unclear license. They are superseded in
+the current package by independently authored original rig motion. Neither
+the retired cooker nor source-derived door assets are used. Do not copy
+source-game motions into the current pipeline.
+
+The vehicle cooker records measured physical cushion, footwell, steering
+rim, exact moving side relief pull and interior liner handholds. These
+are taken from our own fitted mesh and paint coordinates. The shared
+kinematic path walks around the actual open edge, transfers grip to the
+liner, steps over the rocker, and turns hips before torso to clear the
+pillar. Both sides preserve 36/48 frames and contact 21/46; the last right
+frame is the same seated character at the driver seat. The original
+physics seat datum, hinges, chassis lift and collision footprint are
+unchanged; only visual seating uses the separately measured cushion.
+Both fitted entry paths explicitly terminate at the exact same model seat
+datum to avoid float cancellation in the cross-seat blend.
+
+The native Mac cook using the original vehicle Python/Pillow environment
+reproduced all eleven existing exterior mesh buffers and shade/detail
+files byte exactly, plus the same wheel, hinge and physics datums. The
+cushion/footwell corrections add sixteen near triangles to each car.
+The twenty original native vehicle takes total 777,214 bytes, including
+four shared static driver and passenger posture pairs; compared with the
+prior six vehicle takes this adds 533,468 bytes. All twelve character
+meshes and eight approved locomotion/punch clips remain byte-identical.
+The actual fitted CPU skin proof found nominal dynamic roof margin
+17–156 mm across eleven cars and maximum driver knuckle/rim discrepancy
+33 mm. The small cast table is a result of these checks (104 safe
+civilian driver/model combinations). Minor fixed limb/sill contacts around Marlin/Coral and the Muelle
+high threshold remain visual review items; the source proof does not claim collision-free cloth/hand physics.
 
 ## Cook and test
 
@@ -122,15 +148,49 @@ python3 -B "$game/tests/check-wardrobe.py" --basemesh "$base"
 "$game/tests/check.sh" simulation district
 ```
 
-With `--motions-only` the cooker preserves mesh files. The existing cooked
-player door tracks are retained unless explicitly supplying `--policequest`;
-when cooking into a new output directory, copy those already-cooked tracks
-and their timing JSON files from the current game package. Do not distribute
-or regenerate unverified source material as part of routine build.
+With `--motions-only` the cooker preserves mesh files. The original
+door cooker now always regenerates all independent entry/seat families
+from current cooked vehicle attachments. To recook only those motions
+without altering any wardrobe or Mixamo asset:
+
+```sh
+python3 -B "$game/tools/characters/original_doors.py" --basemesh "$base" \
+  --vehicles "$game/data/vehicles" "$game/data/people"
+```
+
+Regenerate actual vehicle geometry first if cabin geometry changes. The
+cooker removes obsolete exit assets, and the independently calculated
+fit catalogue must match every current vehicle before the game loads.
 
 The package test checks exact rig signatures, atlas counts, finite geometry,
 triangles, seam weights, source conversion, separate motion families,
-planted soles, seat contact and unchanged mirrored old doors. The native
+planted soles, measured seat/door contact, exact mirrored final poses, and the actual cast/roof/rim fit catalogue. The native
 review renders actual runtime SceneKit models: `check-people-render.sh
 <output-directory> --cast`, or use the isolated review entry point. Keep
 comparison renders outside version control.
+
+### Native articulation review
+
+```sh
+make -j4 -f games/harbor-district/tests/Checks.mk review=DoorMotionReview     build/HarborChecks/Reviews/DoorMotionReview/review
+build/HarborChecks/Reviews/DoorMotionReview/review build/HarborDoorMotionReview
+```
+
+This uses the actual native vehicle material/panel and skinned person
+renderers, not generated concept images. The comparison samples both
+sides of all eleven fitted vehicles; it renders a second presentation
+frame after seeking rather than comparing stale scene transforms. The
+actual Mac review matched 110 entry/reverse samples to within 1 micron
+and final seated joints exactly. It captures six representative car
+bodies at five matched keys per side. The existing native player and
+player-grade checks also covered the physical door path blockers, exact
+seat join, exit suspension, and stacked-level entry; district/civilian
+vehicle tests passed against the actual cooked map. Review images stay
+under ignored build output.
+
+Vehicle paint, wheel disc, livery and wear are a versioned deterministic
+choice of the actual vehicle identity and style. Cold story resume preserves
+that identity; the renderer must not use process entropy to repaint it.
+`VehicleFinishReview` exercises the real model lineup in separate processes;
+its finish rows must match byte for byte while retaining palette variety.
+A cosmetic fleet livery is not an authoritative public-service role.

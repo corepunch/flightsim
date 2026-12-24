@@ -530,6 +530,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"],street[@"sand"],street[@"water"]]];
     // The packed city format reserves material indices through the shelter posters.
     while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
+    slots[LCMeshManholeA]=street[@"manhole-a"];
     SCNMaterial *art = LCCityMaterial(0xffffff,NO);
     art.diffuse.contents = ArchitectureImage(@"street-art.png",0,NO);
     art.diffuse.mipFilter = SCNFilterModeLinear;
@@ -537,7 +538,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     art.transparency = .83;
     art.writesToDepthBuffer = NO;
     [slots addObject:art];
-    [slots addObjectsFromArray:@[concrete,concrete]];
+    [slots addObjectsFromArray:@[street[@"manhole-b"],street[@"storm-drain"]]];
     SCNMaterial *poster = LCCityMaterial(0xffffff,NO);
     poster.diffuse.contents = CFBridgingRelease(LCCityImageAtURL([city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"],0));
     poster.diffuse.intensity = 1.65;

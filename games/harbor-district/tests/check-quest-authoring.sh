@@ -17,6 +17,15 @@ assert [s["kind"] for s in quest["steps"]] == ["drive", "arrive", "photo", "arri
 assert quest["steps"][2]["target"] == "walker-150"
 PY
 cp "$output" "$scratch/good.json"
+# The exact current layered map includes a real Summit/North Ridge crossing.
+"$tool" "$game/examples/tunnel-checkpoint.js" "$scratch/deck.json"
+python3 - "$scratch/deck.json" <<'PYDECK'
+import json,sys
+with open(sys.argv[1]) as file:
+    quest,=json.load(file)
+step,=quest['steps']
+assert quest['id']=='tunnel-checkpoint' and step['layer']=='deck' and step['elevation']==15.02
+PYDECK
 reject() {
     local why="$1"
     if "$tool" "$scratch/bad.js" "$output" >"$scratch/log" 2>&1; then
@@ -37,6 +46,12 @@ echo '[{id:"bad-zone", title:"Off map", steps:[{kind:"arrive",objective:"Never a
 reject 'Target zone is outside playable ground'
 echo 'throw new Error("Intentional error")' > "$scratch/bad.js"
 reject 'Intentional error'
+echo '[{id:"bad-deck",title:"No deck",steps:[{kind:"arrive",objective:"Stop",zone:[-120,-968],layer:"deck",elevation:34.1}]}]' > "$scratch/bad.js"
+reject 'Target zone is not on the specified deck elevation'
+echo '[{id:"water",title:"Water",steps:[{kind:"arrive",objective:"Stop",zone:[918,-700]}]}]' > "$scratch/bad.js"
+reject 'Target zone is outside playable ground'
+echo '[{id:"bad-layer",title:"No elevation",steps:[{kind:"arrive",objective:"Stop",zone:[-120,-968],layer:"deck"}]}]' > "$scratch/bad.js"
+reject 'Invalid step in mission bad-layer'
 echo 'while (true) {}' > "$scratch/bad.js"
 reject 'did not finish in three seconds'
-echo 'PASS: cooked five-step JS quest; rejected invalid actor, typo, duplicate ID, script error and timeout without replacing good output.'
+echo 'PASS: cooked five-step JS quest and actual tunnel checkpoint; rejected wrong deck/water/layer, invalid actor, typo, duplicate ID, script error and timeout without replacing good output.'

@@ -3,7 +3,7 @@
   "name": "Port Fortune",
   "seed": 3871,
   "sizeMeters": 2000,
-  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true},
+  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true},
   "missionAnchors": {
     "walks": {
       "125":[[-84.75,-128],[-30.75,-128]],
@@ -55,6 +55,11 @@
       {"kind":"suspension","stations":[[920,-815,10.5],[920,-585,10.5]]},
       {"kind":"viaduct","stations":[[920,-585,10.5],[919,-570,9.0],[909,-549,6.5],[892,-533,4.0],[871,-520,1.3],[858,-505,null],[854,-491,null],[849,-478,null],[839,-468,null],[832,-458,null],[830,-446,null],[830,-435,null]]}
     ]}
+  ],
+  "busServices": [
+    {"id":"1","name":"Downtown Coast","models":["bus1","bus2"],"loop":[{"at":[-120,0],"via":["Union","Union East"]},{"at":[830,0],"via":["Ocean Drive"]},{"at":[830,-380],"via":["Skyline","Skyline East"]},{"at":[-120,-360],"via":["Central"]}]},
+    {"id":"2","name":"West District","models":["bus1","bus2"],"loop":[{"at":[-790,0],"via":["Union West","Union"]},{"at":[-120,0],"via":["Central","Central South"]},{"at":[-120,620],"via":["Harbor Highway"]},{"at":[-790,620],"via":["West Belt"]}]},
+    {"id":"3","name":"City Port","models":["bus1","bus2"],"loop":[{"at":[-120,0],"via":["Central","Central South"]},{"at":[-120,620],"via":["Harbor Highway"]},{"at":[830,620],"via":["Ocean Drive"]},{"at":[830,0],"via":["Union","Union East"]}]}
   ],
   "transportWayfinding": {
     "signs": [
