@@ -701,7 +701,9 @@ static void HCheckFacadeSelection(void) {
             LCRegionalBuilding *plan = HConfiguredWallPlan(style, LCBuildingUseHotel, floors, seed & 255, seed >> 8, 12, 0,
                                                           (HWallPlanOptions){.wear = 1});
             HCheck([facades[photo][@"family"] isEqual:families[i]]);
-            HCheck([entrances containsObject:LCStorefrontSelect(plan, 0, @"")]);
+            LCStorefrontPhoto *entry=LCStorefrontSelect(plan,0,@"");
+            HCheck(([entrances containsObject:entry] || [LCStorefronts(@"neutral entrance") containsObject:entry]) &&
+                   ![entry.name isEqual:@"lobby"]);
             HCheckFacadeFit(plan, photo);
             [buildings addObject:plan];
             [used addObject:@(photo)];
@@ -755,6 +757,17 @@ static void HCheckFacadeSelection(void) {
     }
     HCheck(used.count >= 5);
 
+    NSSet *lodging=[NSSet setWithArray:LCStorefronts(@"hotel lobby")];
+    HCheck(lodging.count==4 && ![lodging intersectsSet:[NSSet setWithArray:LCStorefronts(@"bank")]]);
+    for (NSString *trade in @[@"hotel:court",@"hotel:arcade",@"hotel:marble",@"hotel:canopy"])
+        HCheck(LCStorefronts(trade).count==1 && [lodging containsObject:LCStorefrontSelect(namedHotel,0,trade)]);
+    HCheck([lodging containsObject:LCStorefrontSelect(namedHotel,0,@"lobby")]);
+    for (NSUInteger seed=0;seed<256;seed++) {
+        LCRegionalBuilding *p=HWallPlan(LCBuildingStyleTenement,LCBuildingUseRetail,2,seed,0,12,0);
+        HCheck(![LCStorefrontSelect(p,0,@"").name isEqual:@"lobby"]);
+        HCheck(![LCStorefrontSelect(p,0,@"entrance").name isEqual:@"lobby"]);
+        HCheck([LCStorefronts(@"bank") containsObject:LCStorefrontSelect(p,0,@"bank")]);
+    }
     for (NSString *trade in @[@"Pharmacy",@"Books",@"Video"]) {
         NSArray<LCStorefrontPhoto *> *photos = LCStorefronts(trade.lowercaseString);
         HCheck(photos.count >= 2);

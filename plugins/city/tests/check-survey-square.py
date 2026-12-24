@@ -15,7 +15,7 @@ import shapely as geo
 from city.buildings.compiler import NearbyRoofs
 from city.buildings.garages import Bay, garage_bays, open_walls
 from city.buildings.parcels import parcels
-from city.buildings.premises import Premises, premises, storefront
+from city.buildings.premises import HOTEL_FRONTS, Premises, lodging_identity, premises, storefront
 from city.buildings.facades import DistrictBuildings
 from city.district import buildings, frontages, furnish_paths, path_sidewalks, plant_lawns, streets, terrain
 from city.output import chart, world_props, write_props
@@ -79,6 +79,18 @@ class GroundVisibility(unittest.TestCase):
 
 
 class DistrictChecks(unittest.TestCase):
+    def test_hotels_separate_neighboring_leases_across_cell_boundary(self):
+        points=[(99,0),(101,0),(90,12),(107,8),(700,400)]
+        def assign():
+            placed=[]
+            for pt in points:
+                placed.append((pt,lodging_identity(placed,pt,12345)))
+            return [n for _,n in placed]
+        result=assign()
+        self.assertEqual(assign(),result)
+        self.assertEqual(set(result[:4]),set(HOTEL_FRONTS))
+        self.assertEqual(result[-1],result[0])
+
     def test_authored_extent(self):
         for size in (1000,2000):
             city = terrain([[0,10],[20,30]],size)

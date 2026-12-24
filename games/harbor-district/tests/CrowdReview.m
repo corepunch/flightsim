@@ -90,6 +90,7 @@ static void Review(NSString *label, HWorld *world, HRenderer *view, SCNRenderer 
            peakRigs,mounts,evictions,simulation/measure,presentation/measure,render/measure,gpu/measure,peak,MemoryMiB());
     fflush(stdout);
     NSImage *image=[renderer snapshotAtTime:*clock withSize:size antialiasingMode:SCNAntialiasingModeNone];
+    if(getenv("HARBOR_FACADE_AUDIT")) HAuditFacadeIdentity(label,(LCCityMap *)world.city,renderer,output,size);
     NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
     NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     HCheck([png writeToURL:[output URLByAppendingPathComponent:[label stringByAppendingPathExtension:@"png"]] atomically:YES]);

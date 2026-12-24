@@ -36,3 +36,5 @@ static inline HRenderer *HTestRenderer(HWorld *world) { return HTestRendererWith
 typedef struct { NSInteger body, trim, wheels, sections, moving; } HVehicleBudget;
 enum { HNearTarget = 1000, HFarTarget = 800, HSectionLimit = 16 };
 HVehicleBudget HMeasureVehicle(SCNNode *root, NSInteger trim);
+
+void HAuditFacadeIdentity(NSString *label,LCCityMap *city,SCNRenderer *renderer,NSURL *directory,CGSize size);
