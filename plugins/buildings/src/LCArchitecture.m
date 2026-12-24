@@ -159,7 +159,9 @@ NSInteger LCNightMarqueeSlot(NSInteger sourceSlot) {
     NSUInteger index=[LCNightMarqueeSources() indexOfObject:@(sourceSlot)];
     return index==NSNotFound ? sourceSlot : LCNightMarqueeStart()+(NSInteger)index;
 }
-NSInteger LCMeshMaterialCount(void) { return LCNightMarqueeStart()+LCNightMarqueeSources().count; }
+NSInteger LCMeshPhotoPierStart(void) {return LCNightMarqueeStart()+LCNightMarqueeSources().count;}
+NSInteger LCMeshMaterialCount(void) {return LCMeshPhotoPierStart()+LCPhotoElevationCatalog().count;}
+BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCMeshMaterialCount();}
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
 BOOL LCMeshIsStorefront(NSInteger slot) { return slot >= LCMeshBayStart() && slot < LCMeshPanelStart(); }
