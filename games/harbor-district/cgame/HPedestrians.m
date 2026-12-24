@@ -904,7 +904,18 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
             // A choice is synchronous: the active agenda goals cannot
             // mutate in this loop. Snapshot lazily once, including the
             // choosing actor (old goalOccupied:except:nil semantics).
-            if(!ready){[self snapshotGoalsExcept:nil];ready=YES;}
+            if(!ready){
+                [self snapshotGoalsExcept:nil];
+                // Social destination competition belongs to the ordinary agenda.
+                // A walker already heading for a stop counts for choosing the next
+                // visit, but holds no physical queue pad, seat or platform slot.
+                if(kind==HWalkTransit)for(HPerson *other in _activePeople){
+                    NSNumber *address=other.agenda.farStation;if(!address)continue;
+                    NSUInteger n=address.unsignedIntegerValue;
+                    if(n<nodeCount)goals[n>>3]|=(uint8_t)(1u<<(n&7));
+                }
+                ready=YES;
+            }
             if(goals[p[i].node>>3]&(1u<<(p[i].node&7)))continue;
             float rank=(Mix(seed^(randomKeys?randomKeys[p[i].node]:(uint32_t)p[i].node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
             if(rank<best||(found>=0&&rank==best&&(randomKeys?SpatialBefore(target,points[found]):i<bestIndex))){best=rank;found=p[i].node;bestIndex=i;}
@@ -1438,6 +1449,12 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         // offer. Use the same graph search, occupied-goal and focus rules;
         // otherwise fall through to ordinary transit/other destination.
         if(kind==HWalkTransit&&!a.transient){
+            // Select the resident's normal destination first, using the same
+            // street graph, stable identity, activity, radius and competition
+            // as any other visit. A bus offer can serve that trip; its arrival
+            // must not divert a whole district to one otherwise unrelated stop.
+            NSInteger intendedVisit=[self choose:kind from:a.current seed:seed+attempt focus:focus];
+            NSNumber *served=intendedVisit>=0?(_canonicalStopAtPad[@(intendedVisit)]?:@(intendedVisit)):nil;
             for(HWalkTransitOffer *offer in _transitOffers) {
                 if(offer.commuteOnly)continue;
                 NSInteger candidate=offer.origin.integerValue,alight=offer.destination.integerValue;
@@ -1463,7 +1480,12 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
                 if(straight<=8.f&&[self goalOccupied:candidate except:a]){continue;}
                 [gates removeAllObjects];[nodesAt removeAllObjects];
                 NSArray *candidateRoute=[self path:(int)a.current to:(int)candidate gates:gates nodesAt:nodesAt];
-                if(!candidateRoute){continue;}
+                if(!candidateRoute)continue;
+                // Existing public destination (or a real journey to work) may
+                // legitimately require a crossing. Do not divert unrelated
+                // optional foot traffic across a signal to chase an arriving
+                // coach; somebody on its own pavement may take it normally.
+                if(![offer.origin isEqual:served]&&gates.count)continue;
                 if(focus&&!NeighborhoodTrip(candidateRoute,1,person.position,*focus)){continue;}
                 float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f,eta=offer.arrival-time;
                 float walk=TransitFootAccess(candidateRoute,gates,person,speed,time,eta)+3.f;
@@ -1493,6 +1515,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
                     NSMutableDictionary *cg=[NSMutableDictionary dictionary],*cn=[NSMutableDictionary dictionary];
                     NSArray *cr=[self path:(int)a.current to:n gates:cg nodesAt:cn];
                     if(!cr||(focus&&!NeighborhoodTrip(cr,1,person.position,*focus)))continue;
+                    if(![line.origin isEqual:served]&&cg.count)continue;
                     float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
                     float access=TransitFootAccess(cr,cg,person,speed,time,best)+3.f;
                     if(access>=best)continue;
