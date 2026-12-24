@@ -23,14 +23,24 @@ def verify_turning_heads(plan,occupation):
     terrain exclusion as the renderer, not a projected all-highway buffer.
     """
     if occupation.is_empty:return
+    invalid=[];pavement_only=[]
     for street in plan.get('roads',()):
         radius=street.get('culdesac')
         if not radius:continue
         sidewalks=plan['profiles'][street['profile']]['sidewalks']
-        head=geo.Point(street['points'][-1]).buffer(radius+min(sidewalks),quad_segs=12)
-        overlap=head.intersection(occupation)
-        if overlap.area>.015:
-            raise ValueError(f'Obsolete terminal turning head intersects actual ground transport: {street["name"]} ({overlap.area:.2f}m²)')
+        center=geo.Point(street['points'][-1])
+        carriageway=center.buffer(radius,quad_segs=12)
+        outer=center.buffer(radius+min(sidewalks),quad_segs=12)
+        asphalt_overlap=carriageway.intersection(occupation).area
+        sidewalk_overlap=outer.difference(carriageway).intersection(occupation).area
+        if asphalt_overlap>.015:
+            invalid.append((street['name'],round(asphalt_overlap,3),round(sidewalk_overlap,3)))
+        elif sidewalk_overlap>.015:
+            # Outer pavement-only overlap is not an obsolete carriageway;
+            # exact ordinary path/strip reconciliation is still mandatory.
+            pavement_only.append((street['name'],round(sidewalk_overlap,3)))
+    if pavement_only:print('Layered terminal pavement-only contacts (strict path repair follows):',pavement_only,flush=True)
+    if invalid:raise ValueError(f'Obsolete terminal turning head intersects actual ground transport: {invalid}')
 
 def _components(n,edges):
     parent=list(range(n))

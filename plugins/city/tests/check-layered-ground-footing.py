@@ -44,6 +44,9 @@ class Footing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Obsolete terminal turning head'):verify_turning_heads(plan,geo.box(-3,15,3,25))
         verify_turning_heads(plan,geo.Polygon())
         verify_turning_heads(plan,geo.box(12,15,20,25))
+        # Genuine sidewalk ring contact must still be repaired by the
+        # foot graph, but isn't a second physical turning carriageway.
+        verify_turning_heads(plan,geo.box(8.5,18,11,22))
     def test_clear_elevated_underpass_unmodified(self):
         g=dict(nodes=[[0,0],[4,0]],edges=[[0,1,-1,3]],places=[],dwell=[])
         original=copy.deepcopy(g);g,f,r=self.fix(g,geo.Polygon())
