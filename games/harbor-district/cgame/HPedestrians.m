@@ -1354,7 +1354,24 @@ static int Sector(simd_float2 delta) {
         if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
         [p turnToward:turn dt:dt];
         if(fabsf(HShortAngle(turn-p.yaw))>.25f){p.speed=0;return;}
-        if([self.network blocker:p at:next]) {
+        HPerson *follower=[self.network blocker:p at:next];
+        if(follower) {
+            // While reversing, a following pedestrian can occupy the only
+            // backward step. Don't wait to reach that now-unreachable vertex
+            // before noticing the original person has already gone away.
+            // Rejoin the *same traversed leg*, never path.next (potentially
+            // several corners ahead), and re-arm its exact original signal.
+            NSInteger forwardIndex=self.retreat+1;
+            if(self.blockedAge>=4 && follower!=other &&
+               (!other||simd_distance(other.position,p.position)>2.35f) &&
+               forwardIndex>=1&&forwardIndex<(NSInteger)path.route.count) {
+                simd_float2 forward=HVec(path.route[forwardIndex])-p.position;
+                float distance=simd_length(forward);
+                if(distance>.06f&&![self.network blocker:p at:p.position+forward*(fminf(distance,.16f)/distance)]) {
+                    path.next=forwardIndex;path.crossing=self.gates[@(forwardIndex)];path.waiting=path.crossing!=nil;
+                    self.retreat=-1;self.yieldTo=nil;self.blockedAge=0;p.speed=0;return;
+                }
+            }
             // The retreat may itself encounter a following walker. Age
             // that real body blockage; previously the initial .85s timer
             // froze forever and the existing 1.5s bypass retry never ran.

@@ -831,6 +831,32 @@ static void CheckCrowdPassing(void) {
     puts("PASS: verified pedestrian passing strip around a stationary body, no-room stays on original trip, and both resume to the real goal.");
 }
 
+static void CheckStaleNarrowRetreat(void) {
+    for(int test=0;test<4;++test) {
+        HWalkNetwork *net=DetourNetworkLanes(NO,0);HPerson *p=DetourWalker(net);
+        HPerson *original=Person(@"original",test==0?LC2(4.75f,0):LC2(9,4),-M_PI_2,@"local");
+        HPerson *follower=Person(@"follower",LC2(3.355f,0),M_PI_2,@"local");
+        HPerson *ahead=Person(@"ahead",test==1?LC2(4.67f,0):LC2(19,5),M_PI_2,@"local");
+        p.position=LC2(4,0);p.yaw=HBearing(LC2(-1,0));
+        HPatrol *path=p.patrol;path.route=@[HBox(0),HBox(LC2(6,0)),HBox(LC2(10,0)),HBox(LC2(10,8))];path.next=2;
+        HCheckCrossing *cross=[HCheckCrossing new];cross.cycle=(LCSignalCycle){2,0,10};
+        [p.agenda setValue:@{@2:@1,@3:@2} forKey:@"nodesAt"];
+        [p.agenda setValue:test==3?@{@1:cross}:@{} forKey:@"gates"];
+        [p.agenda setValue:@0 forKey:@"retreat"];[p.agenda setValue:original forKey:@"yieldTo"];
+        [p.agenda setValue:@4.1f forKey:@"blockedAge"];
+        NSMutableArray *people=[NSMutableArray arrayWithObjects:p,original,follower,ahead,nil];
+        [net setValue:people forKey:@"activePeople"];
+        simd_float2 here=p.position;[p followObjective:dt time:12.f];
+        HCheck(simd_distance(p.position,here)==0&&p.patrol==path&&p.agenda.completedTrips==0);
+        NSInteger retreat=[[p.agenda valueForKey:@"retreat"] integerValue];
+        if(test<2){HCheck(retreat==0&&path.next==2);continue;}
+        HCheck(retreat==-1&&path.next==1&&(test!=3||path.waiting&&path.crossing==cross));
+        if(test==3){for(int i=1;i<=30;++i)[p followObjective:dt time:12+i*dt];HCheck(simd_distance(p.position,here)==0);}
+        else {for(int i=1;i<=100;++i)[p followObjective:dt time:12+i*dt];HCheck(p.position.x>5); }
+    }
+    puts("PASS: blocked retreat releases only after the actual beneficiary leaves and the original forward step is free; same segment, no teleport or signal bypass.");
+}
+
 static void CheckRetreatBlockAge(void) {
     // A real yielding walker on a narrow surveyed strip is blocked from
     // retreating by a following body. Neither collision nor goal changes;
@@ -2434,6 +2460,7 @@ void HCheckPedestrianTraffic(void) {
     CheckPersistentPedestrianDetour();
     CheckCrowdPassing();
     CheckRetreatBlockAge();
+    CheckStaleNarrowRetreat();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();

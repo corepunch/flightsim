@@ -50,6 +50,11 @@ static void TraceBlockers(NSString *site,HPerson *person,float time) {
             other.identifier.UTF8String,other.position.x,other.position.y,other.yaw,simd_distance(person.position,other.position),other.speed,
             (long)b.goal,(long)b.destination,(long)otherPath.next,(unsigned long)otherPath.route.count,otherNext.x,otherNext.y,
             (long)b.retreat,b.blockedAge,b.dwelling,b.visiting,otherPath.waiting,otherPath.crossing!=nil,b.trafficHolding);
+        if(a.retreat>=0&&a.retreat+1<(NSInteger)path.route.count){
+            simd_float2 plus=HVec(path.route[a.retreat+1])-person.position;float gap=simd_length(plus);
+            HPerson *forward=gap>.001f?[a.network blocker:person at:person.position+plus*(fminf(gap,.16f)/gap)]:nil;
+            printf("WORKYIELD %s %.2fs %s backing into %s; beneficiary %s range %.3fm; original forward leg gap %.3fm blocker %s\n",site.UTF8String,time,person.identifier.UTF8String,other.identifier.UTF8String,a.yieldTo.identifier.UTF8String?:"-",a.yieldTo?simd_distance(a.yieldTo.position,person.position):-1,gap,forward.identifier.UTF8String?:"-");
+        }
         if (depth<3 && ((int)lroundf(time)%20)==0){
             for(HPerson *walker in @[person,other]) {
                 HPatrol *rp=walker.patrol;HWalkAgenda *wa=walker.agenda;
@@ -196,6 +201,34 @@ static void Observe(NSString *key,NSDictionary *visit,simd_float2 stance,simd_fl
     fflush(stdout);
 }
 
+// Rendering eye only. Choose a close three-quarter street view with a true
+// unobstructed ray through the live city. Never move the observer, worker,
+// fleet, or crowd to produce the evidence.
+static BOOL GateEventPose(HWorld *w,HPerson *worker,simd_float2 observer,simd_float4x4 *result) {
+    id<HCity> city=w.city;simd_float2 t=worker.position,f=observer-t;
+    if(simd_length(f)<.5f)return NO;
+    f=simd_normalize(f);simd_float2 s={-f.y,f.x};float ground=[city surface:t from:nil];
+    simd_float3 aim={t.x,ground+1.f,t.y};
+    const float ranges[]={5.7f,7.3f,9.1f,11.8f};
+    const float angles[]={.45f,-.45f,0,.8f,-.8f,1.25f,-1.25f,1.7f,-1.7f,2.1f,-2.1f,2.7f,-2.7f,3.141f};
+    for(int j=0;j<4;++j)for(int i=0;i<14;++i){
+        simd_float2 v=t+ranges[j]*(f*cosf(angles[i])+s*sinf(angles[i]));NSNumber *y=[city groundSurfaceAt:v];
+        if(!y||fabsf(y.floatValue-ground)>.8f||simd_distance(v,observer)<2.2f)continue;
+        simd_float3 eye={v.x,y.floatValue+1.85f,v.y};BOOL clear=YES;
+        for(int z=0;z<=32&&clear;++z) {
+            simd_float3 q=simd_mix(eye,aim,(float)z/32);NSNumber *base=[city groundSurfaceAt:q.xz];
+            if(!base||[city blocks:q.xz radius:.17f altitude:q.y travelHeight:base]){clear=NO;break;}
+            if(simd_distance(q.xz,observer)<.72f){clear=NO;break;}
+            for(HPerson *b in w.npcs)if(b!=worker&&b.activity==HActivityOnFoot&&simd_distance(q.xz,b.position)<.63f){clear=NO;break;}
+            for(HCar *c in w.cars)if([c bodyDistanceTo:q.xz]<.15f&&fabsf([city surface:c.position from:c.travelHeight]-base.floatValue)<2.f){clear=NO;break;}
+        }
+        if(!clear)continue;
+        SCNNode *orientation=SCNNode.node;orientation.simdPosition=eye;
+        [orientation simdLookAt:aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];*result=orientation.simdTransform;
+        printf("RENDER actual %s t%.2fs, eye %.3f %.3f %.3f target %.3f %.3f %.3f range %.2fm\n",worker.identifier.UTF8String,w.elapsed,eye.x,eye.y,eye.z,aim.x,aim.y,aim.z,simd_distance(eye,aim));return YES;
+    }return NO;
+}
+
 static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
     HWorld *world=HTestWorld();world.checkpointingEnabled=NO;id<HCity> city=world.city;
     NSDictionary *visit=sample[@"visit"];simd_float2 target;HCheck(HPoint(visit[@"point"],&target));
@@ -218,12 +251,11 @@ static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
             if(!a.visiting||!a.completedTrips||d>.05f||a.dwellUntil>world.elapsed+.05f)continue;
             [visitors addObject:person.identifier];[trips addObject:[NSString stringWithFormat:@"%@/%lu",person.identifier,(unsigned long)a.completedTrips]];
             if(first<0)first=world.elapsed;
-            if(!captured){
-                HRenderer *view=HTestRenderer(world);[view updateWorld:world dt:1.f/30 viewport:CGSizeMake(960,540)];
+            simd_float4x4 eventPose;
+            if(!captured&&GateEventPose(world,person,eye,&eventPose)){
+                HRenderer *view=HTestRenderer(world);[view updateWorld:world dt:1.f/30 viewport:CGSizeMake(960,540) cameraPose:&eventPose];
                 id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
                 SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
-                view.camera.simdPosition=(simd_float3){eye.x,[city surface:eye from:nil]+1.65f,eye.y};
-                [view.camera simdLookAt:(simd_float3){target.x,[city surface:target from:nil]+1.15f,target.y} up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
                 Save(renderer,[out URLByAppendingPathComponent:[key stringByAppendingPathExtension:@"png"]],world.elapsed,CGSizeMake(960,540));captured=YES;
             }
         }
