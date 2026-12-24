@@ -37,7 +37,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance {
     if ((self = [super init])) {
         _root = [SCNNode node];
-        _skinned = [HSkinnedPerson make:appearance];
+        _skinned = [HSkinnedPerson make:appearance identity:identity];
         _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
         if (_skinned) [_root addChildNode:_skinned.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];

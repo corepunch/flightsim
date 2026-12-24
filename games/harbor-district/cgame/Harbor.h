@@ -583,11 +583,16 @@ typedef struct { bool flash, photoTaken; } HEffects;
 
 // MARK: - People
 
+// This visual choice is independent of resident casting and motion.
+NSUInteger HResidentClothVariant(NSString * _Nullable identity);
+
 @interface HSkinnedPerson : NSObject
 @property(nonatomic, readonly) SCNNode *node, *skeleton;
 // Number of actual planted-foot boundaries crossed by this animation update.
 @property(nonatomic, readonly) int footContacts;
+@property(nonatomic,readonly) NSUInteger clothVariant;
 + (nullable instancetype)make:(NSString *)appearance;
++ (nullable instancetype)make:(NSString *)appearance identity:(NSString * _Nullable)identity;
 - (void)setVisible:(BOOL)visible;
 - (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
 @end
