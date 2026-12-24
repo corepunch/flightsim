@@ -154,6 +154,10 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) HGait gait;
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
+// An ordinary park visit may own one fitted public bench during a licensed clip.
+@property(nonatomic,nullable) NSNumber *benchProgress,*benchFloor,*benchFixture;
+@property(nonatomic) BOOL benchInterrupted;
+@property(nonatomic,weak,nullable) HPerson *benchObserver;
 @property(nonatomic) BOOL bumpedByPlayerInContact;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
@@ -317,6 +321,12 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 // height scaling and locomotion families, including headless world tests.
 NSArray<NSString *> *HCivilianCast(void);
 float HAppearanceHeight(NSString *appearance);
+@interface HBenchMotion : NSObject
+@property(nonatomic, readonly, copy) NSString *take;
+@property(nonatomic, readonly) float frames,idleStart,idleEnd;
+- (simd_float2)rootAtFrame:(float)frame;
+@end
+HBenchMotion * _Nullable HBenchMotionForAppearance(NSString *appearance);
 
 
 // MARK: - Person

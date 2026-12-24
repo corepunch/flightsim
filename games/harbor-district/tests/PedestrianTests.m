@@ -1,4 +1,5 @@
 #import "Checks.h"
+static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
 
@@ -1474,12 +1475,15 @@ static void CheckActualDwellAnchors(void) {
             [foci addObject:facility[@"point"]];
         for(NSArray *focus in foci) focusSites[[NSString stringWithFormat:@"%.3f/%.3f",[focus[0] floatValue],[focus[1] floatValue]]]=name;
     }
+    NSMutableIndexSet *seating=[NSMutableIndexSet indexSet];
+    for(NSArray *row in packed[@"benchSeating"][@"anchors"]) [seating addIndex:[row[0] unsignedIntegerValue]];
     for(NSArray *row in dwell[@"anchors"]) {
         int node=[row[0] intValue],kind=[row[1] intValue];
         HCheck(node>=0&&node<n&&kind>=0&&kind<5&&degree[node]==1&&neighbor[node]>=0);
         simd_float2 point=points[node],focus={[row[2] floatValue],[row[3] floatValue]};
         HCheck(![city blocks:point radius:.24f altitude:[city surface:point from:nil] travelHeight:nil]);
         counts[kind]++;
+        if(kind==HWalkPark&&[seating containsIndex:node])continue;
         // Test actual shop/park/transit behavior using their genuine
         // surveyed leaf approach, not teleported or fabricated actors.
         NSString *site=kind==HWalkPark ? focusSites[[NSString stringWithFormat:@"%.3f/%.3f",focus.x,focus.y]] : nil;
@@ -1946,7 +1950,7 @@ static void CheckPurposefulCrowd(void) {
         NSUInteger near=0;
         for(NSUInteger i=0;i<people.count;i++){
             HPerson *p=people[i];near+=simd_distance(p.position,focus.position)<50;typed+=p.agenda.destination!=HWalkStreet;steps++;
-            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            blocked+=ActualCrowdBlocked(map,p);
             for(NSUInteger j=0;j<i;j++){
                 float gap=simd_distance(p.position,people[j].position);minimum=fminf(gap,minimum);
                 closePairs+=gap<.47f;
@@ -1968,6 +1972,11 @@ static void CheckPurposefulCrowd(void) {
 // Exercise the off-camera admission ring over the actual connected map. Cold
 // teleports are a stress case; continuous travel verifies the density fix is
 // useful during ordinary gameplay, not just after the camera sits still.
+static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p){
+    if(p.benchProgress){HCheck(p.benchFixture&&p.benchFloor&&HBenchMotionForAppearance(p.appearance));
+        HCheck(p.agenda.destination==HWalkPark);return ![map publicBench:p.benchFixture.unsignedIntegerValue clearAt:p.position radius:.34f floor:p.benchFloor.floatValue];}
+    return [map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+}
 static void CheckCrowdLeg(HWalkNetwork *network,LCCityMap *map,NSMutableArray<HPerson *> *people,
                           simd_float2 from,simd_float2 to,float *time,float duration,const char *label,
                           NSUInteger minimum50,NSUInteger minimum80,NSMutableDictionary *identities,NSMutableDictionary *trips) {
@@ -1990,7 +1999,7 @@ static void CheckCrowdLeg(HWalkNetwork *network,LCCityMap *map,NSMutableArray<HP
         for(HPerson *p in people)[p followObjective:.1f time:*time];
         if(tick%10==0)for(NSUInteger i=0;i<people.count;i++) {
             HPerson *p=people[i];
-            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            blocked+=ActualCrowdBlocked(map,p);
             for(NSUInteger j=0;j<i;j++)overlaps+=simd_distance_squared(p.position,people[j].position)<.47f*.47f;
         }
         *time+=.1f;

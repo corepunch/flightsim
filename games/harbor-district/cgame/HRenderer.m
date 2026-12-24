@@ -71,7 +71,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
     _root.hidden = point == NULL;
     if (point) {
-        _root.simdPosition = *point;
+        simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
+        _root.simdPosition = grounded;
         _root.simdEulerAngles = (simd_float3){0, -actor.yaw, 0};
     }
     [_skinned setVisible:point != NULL];

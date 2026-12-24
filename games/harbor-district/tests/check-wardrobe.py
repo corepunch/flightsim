@@ -109,8 +109,15 @@ def main():
         suffix='' if profile=='normal' else '-'+profile
         for side,end in (('',35),('-right',47)):
             key='car-entry'+side+suffix;clips[key]=end;door_clips.append(key)
-    assert {p.name for p in data.iterdir() if not p.name.startswith('.')} == {
-        *(key+'.usdz' for key in (*CAST,*clips)), 'motions.json','car-entry.json','car-entry-right.json','vehicle-motion.json'}
+    expected={*(key+'.usdz' for key in (*CAST,*clips)), 'motions.json','car-entry.json','car-entry-right.json','vehicle-motion.json'}
+    bench_path=data/'bench-motion.json';bench=None
+    if bench_path.exists():
+        bench=json.loads(bench_path.read_text());assert bench['version']==1 and bench['fps']==30 and bench['frames']==154
+        assert sha256((data.parent/'street-props/bench.hprop').read_bytes()).hexdigest()==bench['benchMeshSha256']
+        assert bench['source']['license']=='CC BY 4.0' and bench['source']['sha256']=='1acd3e21201c577a182d2ac144d3f513ee5e6cb7e7510e3dfbce991a21817b63'
+        assert set(bench['cast'])==set(CAST)-{'player'}
+        expected|={'bench-motion.json'}|{row['take']+'.usdz' for row in bench['cast'].values()}
+    assert {p.name for p in data.iterdir() if not p.name.startswith('.')}==expected
     meta=json.loads((data/'motions.json').read_text())
     assert meta['idle']=='idle' and meta['jump']=='jump' and meta['female']['idle']=='idle-female'
     assert meta['cast']==cast_manifest()
@@ -144,6 +151,19 @@ def main():
                 worlds[key] = world_matrices(scene,paths,clips[key])
     assert len(signatures)==1 and len(textures)==len(CAST)
     bind = numbers(signature[1]).reshape(-1,4,4).transpose(0,2,1)
+    if bench:
+        for key,row in bench['cast'].items():
+            file=data/(row['take']+'.usdz');assert row['take']=='bench-'+key and sha256(file.read_bytes()).hexdigest()==row['sha256']
+            assert sha256((data/(key+'.usdz')).read_bytes()).hexdigest()==row['bodySha256']
+            assert row['height']==next(actor['height'] for actor in meta['cast'] if actor['key']==key)
+            roots=np.array(row['rootMM']);assert roots.shape==(bench['frames'],2) and np.max(np.linalg.norm(np.diff(roots,axis=0),axis=1))<70
+            with ZipFile(file) as z:assert z.namelist()==['Actor.usdc']
+            scene=subprocess.check_output(['usdcat',str(file)],text=True)
+            assert 'def Mesh ' not in scene and 'timeCodesPerSecond = 30' in scene and int(field(scene,'endTimeCode'))==bench['frames']-1
+            assert ast.literal_eval(field(scene,'joints'))==paths
+            np.testing.assert_allclose(numbers(field(scene,'bindTransforms')),numbers(signature[1]),atol=2e-6)
+            np.testing.assert_allclose(numbers(field(scene,'restTransforms')),numbers(signature[2]),atol=2e-6)
+            actual=world_matrices(scene,paths,bench['frames']-1);assert np.isfinite(actual).all()
     if args.basemesh:
         rig = Rig(args.basemesh)
         assert paths==rig.paths
@@ -238,7 +258,8 @@ def main():
         from fit_vehicle_cast import measurements
         fit=measurements(rig,cabins,meshes,meta['cast'])
         assert catalog['vehicles']=={k:{field:v[field] for field in ('driver','passenger')} for k,v in fit.items()}
-    print('PASS: twelve single-atlas meshes, 28 native clips, ground contact, original fitted seats and no duplicate reverse asset.')
+    print('PASS: twelve single-atlas meshes, 28 original native clips, ground contact, original fitted seats and no duplicate reverse asset.')
+    if bench:print(f'PASS: {len(bench["cast"])} authenticated HOLD bench clips on the actual frozen wardrobe/bench geometry.')
 
 
 if __name__ == '__main__':

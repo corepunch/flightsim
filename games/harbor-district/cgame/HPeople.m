@@ -28,6 +28,7 @@ static NSArray<NSString *> *HClipSlots(void) {
         for(NSString *profile in HVehicleSeatProfiles())
             for(NSString *base in @[@"seat-driver",@"seat-passenger"])
                 [names addObject:HVehicleTake(base,profile)];
+        [names addObject:@"bench"];
         slots=names.copy;
     });
     return slots;
@@ -86,7 +87,9 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
     for (NSString *slot in HClipSlots()) {
         if (!player && [slot isEqualToString:@"jump"]) continue;
-        NSString *take=[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
+        HBenchMotion *bench=[slot isEqualToString:@"bench"]?HBenchMotionForAppearance(appearance):nil;
+        if([slot isEqualToString:@"bench"]&&!bench)continue;
+        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
         NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         SkeletalClip *clip = HCharacterClip(slot, url, error);
         if (!clip) return nil;
@@ -161,7 +164,8 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     BOOL punching = person.swingAge != nil;
     BOOL jumping = player && person.jumpElapsed != nil;
     BOOL reverse=[take hasPrefix:@"car-exit"];
-    NSString *slot = take ?: (punching ? @"punch" : jumping ? @"jump" : ground);
+    BOOL bench=person.benchProgress!=nil&&!take;
+    NSString *slot = take ?: (bench ? @"bench" : punching ? @"punch" : jumping ? @"jump" : ground);
     if(reverse)slot=[@"car-entry" stringByAppendingString:[take substringFromIndex:@"car-exit".length]];
     // Opposite doors use opposite facing frames. Do not blend through the car.
     if (take && _driverTake && ([take containsString:@"-right"] != [_driverTake containsString:@"-right"] ||
@@ -179,6 +183,8 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     }
     if (take) {
         frame.elapsed = (reverse ? 1-progress : progress) * clip.duration;
+    } else if (bench) {
+        frame.elapsed=HClamp(person.benchProgress.floatValue,0,1)*clip.duration;
     } else if (punching) {
         frame.elapsed = HClamp(person.swingAge.floatValue / HSwingDuration, 0, 1) * clip.duration;
     } else if (jumping) {
@@ -202,7 +208,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
             _idlePlayer = idle;
         }
     }
-    if (_player.paused || take || punching || jumping) return;
+    if (_player.paused || take || bench || punching || jumping) return;
     if (movement && _player.isBlending) {
         // Keep both planted feet on the same stride during a walk/run handoff.
         NSString *other = movement == _motions.walk ? @"run" : @"walk";

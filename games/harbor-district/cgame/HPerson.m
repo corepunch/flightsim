@@ -35,6 +35,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     self.jumpElapsed = nil;
     self.swingAge = nil;
     self.bumpedByPlayerInContact = NO;
+    self.benchProgress=nil;self.benchFloor=nil;self.benchFixture=nil;self.benchInterrupted=NO;
 }
 
 - (void)advanceJump:(BOOL)pressed dt:(float)dt {
@@ -63,6 +64,8 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 }
 
 - (void)react:(HReaction)reaction {
+    // Stand using the recorded stand-up motion before ordinary reaction/turn.
+    if(self.benchProgress){self.benchInterrupted=YES;return;}
     if (self.activity != HActivityOnFoot || (reaction != HReactionTalking && self.reaction != HReactionNone)) return;
     if (!self.patrol && !self.restingYaw) self.restingYaw = @(self.yaw);
     self.reaction = reaction;
@@ -124,6 +127,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 
 - (void)update:(float)dt near:(HPerson *)player time:(float)time traffic:(HWalkTrafficCheck)traffic {
     if (self.activity != HActivityOnFoot) return;
+    self.benchObserver=player;
     if (![self advanceReaction:dt facing:player.position]) {
         if (self.agenda && traffic) [self.agenda follow:self dt:dt time:time traffic:traffic];
         else [self followObjective:dt time:time];

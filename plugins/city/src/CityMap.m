@@ -1069,9 +1069,26 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return y>=0&&![self blocks:p radius:radius altitude:-INFINITY travelHeight:@(height)]?y:NAN;
 }
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height {
-    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:nil];
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height except:nil];
+}
+- (BOOL)hasPublicBench:(NSUInteger)index at:(simd_float3)center yaw:(float)yaw {
+    if(index>=_allFixtures.count)return NO;LCFixture *f=_allFixtures[index];
+    return f.kind==LCFixtureBench&&f.seatFinish<0&&fabsf(f.scale-1)<.001f&&simd_distance(f.position,center)<.003f&&fabsf(remainderf(f.yaw-yaw,2*M_PI))<.003f;
+}
+- (BOOL)publicBench:(NSUInteger)index clearAt:(simd_float2)p radius:(float)radius floor:(float)floor {
+    if(index>=_allFixtures.count||radius<.24f||radius>.36f)return NO;
+    LCFixture *f=_allFixtures[index];if(f.kind!=LCFixtureBench||f.seatFinish>=0||fabsf(f.scale-1)>.001f||fabsf(f.position.y-floor)>.02f)return NO;
+    simd_float2 delta=p-LCXZ(f.position);float c=cosf(f.yaw),s=sinf(f.yaw);
+    if(fabsf(simd_dot(delta,(simd_float2){c,-s}))>.13f||simd_dot(delta,(simd_float2){s,c})<.12f||simd_dot(delta,(simd_float2){s,c})>.84f)return NO;
+    return ![self blocks:p radius:radius altitude:floor travelHeight:nil except:f];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height except:(LCFixture *)allowed {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:nil except:allowed];
 }
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:walkway except:nil];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway except:(LCFixture *)allowed {
     simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
     float level = height ? height.floatValue : altitude;
     for (int x = a.x; x <= b.x; ++x) {
@@ -1095,7 +1112,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 if (fabsf(q.y-level)<1.25f && simd_distance(p,LCXZ(q))<radius+RailRadius(rail)) return YES;
             }
             for (LCFixture *fixture in block.fixtures)
-                if (FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
+                if (fixture!=allowed && FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
         }
     }
     return NO;

@@ -180,6 +180,31 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     return out;
 }
 
+@interface HBenchAnchor : NSObject
+@property(nonatomic) NSUInteger fixture;
+@property(nonatomic) simd_float3 center;
+@property(nonatomic) float yaw;
+@property(nonatomic) simd_float2 leaf;
+- (simd_float2)point:(simd_float2)local;
+@end
+@implementation HBenchAnchor
+- (simd_float2)point:(simd_float2)local {
+    float c=cosf(self.yaw),s=sinf(self.yaw);
+    return self.center.xz+(simd_float2){c*local.x+s*local.y,-s*local.x+c*local.y};
+}
+@end
+
+typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded,HBenchReturn};
+@interface HBenchVisit : NSObject
+@property(nonatomic,strong) HBenchAnchor *anchor;
+@property(nonatomic,strong) HBenchMotion *motion;
+@property(nonatomic) HBenchStage stage;
+@property(nonatomic) float frame;
+@property(nonatomic) BOOL leaving;
+@end
+@implementation HBenchVisit
+@end
+
 @interface HWalkAgenda ()
 @property(nonatomic,readwrite) NSUInteger completedTrips;
 @property(nonatomic,readwrite) HWalkPlace destination;
@@ -188,6 +213,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 @property(nonatomic,weak) HWalkNetwork *network;
 @property(nonatomic) NSInteger current,goal,home,work,lastNode;
 @property(nonatomic) BOOL dwelling, transient, visiting;
+@property(nonatomic) BOOL benchAttempted;
+@property(nonatomic,strong) HBenchVisit *benchVisit;
 @property(nonatomic) float visitDuration,visitFacing;
 @property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt;
 @property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
@@ -219,6 +246,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
+- (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (BOOL)advanceBench:(HBenchVisit *)visit person:(HPerson *)person dt:(float)dt time:(float)time until:(float)until traffic:(HWalkTrafficCheck)traffic;
 @end
 
 @implementation HWalkNetwork {
@@ -233,6 +262,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     NSMutableData *_proofs;
     NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
+    NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -351,6 +381,25 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     for(NSUInteger i=0;i<stopCount;i++)if(stops[i].waiting)
         facings[@((uint64_t)stops[i].node*5+stops[i].kind)]=@(stops[i].facing);
     _dwellFacings=facings.copy;_authoredDwell=dwell!=nil;
+    // Optional attachment data is independently fitted to the final packed
+    // sidewalk, fixture and parked/through obstacles. Keep original places.
+    NSDictionary *benchData=[data[@"benchSeating"] isKindOfClass:NSDictionary.class]?data[@"benchSeating"]:nil;
+    if(HNumber(benchData[@"version"])&&[benchData[@"version"] intValue]==1&&
+       [benchData[@"anchors"] isKindOfClass:NSArray.class]&&[benchData[@"anchors"] count]<=stopCount&&
+       [city respondsToSelector:@selector(hasPublicBench:at:yaw:)]&&[city respondsToSelector:@selector(publicBench:clearAt:radius:floor:)]) {
+        NSMutableDictionary *anchors=[NSMutableDictionary dictionary];NSMutableIndexSet *seen=[NSMutableIndexSet indexSet];BOOL valid=YES;
+        for(NSArray *row in benchData[@"anchors"]) {
+            int node,fixture;
+            if(![row isKindOfClass:NSArray.class]||row.count!=6||!Index(row[0],(int)n,&node)||!Index(row[1],200000,&fixture)||
+               !HNumber(row[2])||!HNumber(row[3])||!HNumber(row[4])||!HNumber(row[5])||
+               anchors[@(node)]||[seen containsIndex:fixture]||!_dwellFacings[@((uint64_t)node*5+HWalkPark)]){valid=NO;break;}
+            HBenchAnchor *a=[HBenchAnchor new];a.fixture=fixture;a.center=(simd_float3){[row[2] floatValue],[row[3] floatValue],[row[4] floatValue]};a.yaw=[row[5] floatValue];a.leaf=xy[node];
+            simd_float2 stand=[a point:(simd_float2){0,.68f}];
+            if(simd_distance(stand,a.leaf)>2.401f||![city hasPublicBench:fixture at:a.center yaw:a.yaw]){valid=NO;break;}
+            anchors[@(node)]=a;[seen addIndex:fixture];
+        }
+        if(valid)_benches=anchors.copy;
+    }
     if(reserved && ![reserved isKindOfClass:NSArray.class])return nil;
     NSMutableIndexSet *mission=[NSMutableIndexSet indexSet];
     for(id value in reserved ?: @[]) {int i;if(!Index(value,(int)city.walkCount,&i)) return nil;[mission addIndex:i];}
@@ -427,7 +476,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     float facing=0;
     agenda.visitDuration=[self dwellForNode:agenda.goal kind:agenda.destination seed:agenda.seed
                                      trips:agenda.completedTrips facing:&facing];
-    agenda.visitFacing=facing;
+    agenda.visitFacing=facing;agenda.benchAttempted=NO;
 }
 
 // Immutable compact prefix offsets: [place kind][128m z][128m x].
@@ -1069,6 +1118,76 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda&&person.agenda.goal==goal)return YES;
     return NO;
 }
+static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
+    HPerson *player=person.benchObserver;
+    if(!player||player.activity!=HActivityOnFoot)return NO;
+    float d=simd_distance(player.position,point);
+    // During an established action a step away remains possible; never walk
+    // into the actual player's body, even when the ordinary crowd can bump.
+    return d<.70f&&(reserve||d<simd_distance(player.position,person.position)+.001f);
+}
+- (HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time {
+    HBenchAnchor *a=_benches[@(agenda.goal)];if(!a||agenda.destination!=HWalkPark||agenda.dwellUntil-time<9||simd_distance(person.position,a.leaf)>.045f)return nil;
+    HBenchMotion *motion=HBenchMotionForAppearance(person.appearance);if(!motion)return nil;
+    for(HPerson *other in _activePeople)if(other!=person&&other.agenda.benchVisit.anchor.fixture==a.fixture&&other.agenda.benchVisit)return nil;
+    simd_float2 entry=[a point:[motion rootAtFrame:0]],exit=[a point:[motion rootAtFrame:motion.frames-1]];
+    // Actual packed support and collision, not just a map plan height. The
+    // two soles stay on the same flat pavement as the physical HPR5 board.
+    for(float side=-.36f;side<=.361f;side+=.18f)for(float z=.46f;z<=.961f;z+=.10f){
+        NSNumber *floor=[_city groundSurfaceAt:[a point:(simd_float2){side,z}]];
+        if(!floor||fabsf(floor.floatValue-a.center.y)>.025f)return nil;
+    }
+    for(int dir=0;dir<2;++dir){simd_float2 q=dir?exit:entry;float length=simd_distance(q,a.leaf);int n=MAX(1,(int)ceilf(length/.1f));
+        for(int i=0;i<=n;++i){float t=(float)i/n;simd_float2 p=a.leaf+t*(q-a.leaf);NSNumber *floor=[_city groundSurfaceAt:p];
+            if(!floor||[_city blocks:p radius:.24f altitude:floor.floatValue travelHeight:nil]||[self blocker:person at:p]||BenchPlayerBlocks(person,p,YES))return nil;}}
+    for(int i=0;i<motion.frames;++i){simd_float2 p=[a point:[motion rootAtFrame:i]];
+        if(![_city publicBench:a.fixture clearAt:p radius:.34f floor:a.center.y]||[self blocker:person at:p]||BenchPlayerBlocks(person,p,YES))return nil;}
+    HBenchVisit *visit=[HBenchVisit new];visit.anchor=a;visit.motion=motion;person.benchInterrupted=NO;return visit;
+}
+
+- (BOOL)advanceBench:(HBenchVisit *)visit person:(HPerson *)person dt:(float)dt time:(float)time until:(float)until traffic:(HWalkTrafficCheck)traffic {
+    HBenchAnchor *a=visit.anchor;HBenchMotion *clip=visit.motion;
+    simd_float2 entry=[a point:[clip rootAtFrame:0]];
+    // Normal grounded walking to and from the real measured old leisure leaf.
+    if(visit.stage==HBenchApproach||visit.stage==HBenchReturn) {
+        if(visit.stage==HBenchApproach&&time+6>=until)visit.stage=HBenchReturn;
+        simd_float2 target=visit.stage==HBenchReturn?a.leaf:entry,delta=target-person.position;float remain=simd_length(delta);
+        if(remain<.002f){person.speed=0;
+            if(visit.stage==HBenchReturn){person.benchInterrupted=NO;return YES;}
+            visit.stage=HBenchAlign;return NO;}
+        float turn=HBearing(delta);[person turnToward:turn dt:dt];if(fabsf(HShortAngle(turn-person.yaw))>.23f){person.speed=0;return NO;}
+        float step=fminf(remain,1.05f*dt);simd_float2 next=person.position+delta*(step/remain),hazard;
+        NSNumber *floor=[_city groundSurfaceAt:next];
+        if(!floor||[_city blocks:next radius:.24f altitude:floor.floatValue travelHeight:nil]||[self blocker:person at:next]||BenchPlayerBlocks(person,next,NO)||
+           (traffic&&traffic(person.position,next,NO,&hazard))){person.speed=0;return NO;}
+        person.position=next;person.speed=step/dt;return NO;
+    }
+    if(visit.stage==HBenchAlign){person.speed=0;
+        if(time+6>=until||person.benchInterrupted){visit.stage=HBenchReturn;return NO;}
+        float facing=HShortAngle(M_PI-a.yaw);[person turnToward:facing dt:dt];
+        if(fabsf(HShortAngle(facing-person.yaw))>.018f)return NO;
+        if([self blocker:person at:entry]||BenchPlayerBlocks(person,entry,YES))return NO;
+        visit.stage=HBenchRecorded;person.benchFloor=@(a.center.y);person.benchFixture=@(a.fixture);person.benchProgress=@0;return NO;
+    }
+    // One captured sit, repeated quiet captured subrange, and the original
+    // recorded stand-up. Root and pose are advanced together; no teleport,
+    // reverse car entry, synthetic pose or stand-up cut is possible.
+    person.speed=0;
+    float next=fminf(visit.frame+30*dt,clip.frames-1);
+    if(visit.frame<=clip.idleEnd&&next>clip.idleEnd&&!visit.leaving){
+        if(person.benchInterrupted||time+(clip.frames-clip.idleEnd)/30.f+simd_distance(person.position,a.leaf)/1.05f+1.5f>=until)visit.leaving=YES;
+        else next=clip.idleStart+(next-clip.idleEnd);
+    }
+    simd_float2 pos=[a point:[clip rootAtFrame:next]],hazard;
+    if(![_city publicBench:a.fixture clearAt:pos radius:.34f floor:a.center.y]||[self blocker:person at:pos]||BenchPlayerBlocks(person,pos,NO)||
+       (traffic&&traffic(person.position,pos,NO,&hazard)))return NO;
+    visit.frame=next;person.position=pos;person.benchProgress=@(next/(clip.frames-1));
+    // Keep the validated bench facing during its captured action; normal
+    // gait/turn resumes only once the final standing frame has been reached.
+    if(next>=clip.frames-1){person.benchProgress=nil;person.benchFloor=nil;person.benchFixture=nil;visit.stage=HBenchReturn;}
+    return NO;
+}
+
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point {
     float best=.64f*.64f;HPerson *result=nil;
     for(HPerson *other in _activePeople) {
@@ -1305,8 +1424,15 @@ static int Sector(simd_float2 delta) {
 }
 
 - (void)follow:(HPerson *)p dt:(float)dt time:(float)time traffic:(HWalkTrafficCheck)traffic {
+    if(self.benchVisit){
+        if(![self.network advanceBench:self.benchVisit person:p dt:dt time:time until:self.dwellUntil traffic:traffic])return;
+        self.benchVisit=nil;return; // exact old leaf before the next ordinary trip
+    }
     if(self.dwelling || !p.patrol) {
         p.speed=0;
+        if(self.visiting&&self.destination==HWalkPark&&!self.benchAttempted){self.benchAttempted=YES;
+            self.benchVisit=[self.network beginBench:self person:p time:time];if(self.benchVisit)return;}
+
         if(time<self.dwellUntil) {
             if(self.visiting&&self.visitDuration>0) {
                 float phase=HClamp(1-(self.dwellUntil-time)/self.visitDuration,0,1);
@@ -1314,7 +1440,8 @@ static int Sector(simd_float2 delta) {
                 float direction=(seed&1)?1:-1;
                 // Face the real destination; one glance is appropriate for
                 // window shopping, public space, and the next transit arrival.
-                // No synthetic sitting pose, no repeated animation cycle.
+                // Ordinary gaze fallback; a fitted visit owns its captured
+                // bench action above, never a seated imitation.
                 float look=self.visitFacing;
                 if(self.destination==HWalkShop && phase>.34f&&phase<.66f)look+=direction*.38f;
                 else if(self.destination==HWalkPark && phase>.36f&&phase<.67f)look+=direction*.72f;
