@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]') || contains(github.event.head_commit.message, '[harbor-physical-route]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1040,3 +1040,35 @@ jobs:
           path: ${{ runner.temp }}/scheduled-observations/compact
           retention-days: 1
           if-no-files-found: warn
+
+      - name: Validate opt-in physical-drive input route in full native traffic (not hardware FPS)
+        id: physical_route
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          PYTHONDONTWRITEBYTECODE=1 python3 -B games/harbor-district/tests/test_physical_drive_report.py
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=PhysicalDriveRoute build/HarborChecks/Reviews/PhysicalDriveRoute/review
+          proof="$RUNNER_TEMP/harbor-physical-route"
+          mkdir -p "$proof"
+          git rev-parse HEAD > "$proof/source-revision.txt"
+          python3 -B -c 'from pathlib import Path; import runpy; p=Path.cwd(); m=runpy.run_path("games/harbor-district/tests/sign_physical_check.py"); print(m["receipt"](p,p/"games/harbor-district/data/maps/smena"))' > "$proof/map-receipt.txt"
+          status=0
+          for h in 12 22; do
+            if ! HARBOR_FIXED_HOUR="$h" HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena 2>&1 | tee "$proof/route-$h.log"; then status=1; fi
+          done
+          exit "$status"
+      - name: Upload native route evidence (not hardware performance)
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-physical-route-rehearsal
+          path: ${{ runner.temp }}/harbor-physical-route
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Compile physical QA source for unsigned iOS and tvOS targets
+        if: always() && !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]') && (steps.physical_route.outcome == 'success' || steps.physical_route.outcome == 'failure')
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
+          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
