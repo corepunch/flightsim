@@ -1489,6 +1489,12 @@ static void CheckActualCurbMerge(void) {
     for(uint32_t j=off[from];j<off[from+1]&&!other;++j){
         if(edges[j].crossing>=0)continue;
         int previous=edges[j].to;
+        // Actual approaching resident came from a long sidewalk route.
+        // The first adjacent edge here is only .402m long: a fixture
+        // spawned there cannot retreat beyond the 2.35m release radius,
+        // creating an artificial dead end. Use an actual longer
+        // approach edge, not extra fabricated retreat waypoints.
+        if(simd_distance(points[previous],begin)<4.f)continue;
         NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
         NSArray *route=[network path:previous to:to gates:gates nodesAt:nodes];
         if(!route||!gates.count)continue;
@@ -1497,6 +1503,8 @@ static void CheckActualCurbMerge(void) {
         simd_float2 center=HVec(route[g-2]),incoming=HVec(route[g-3]);
         if(simd_distance(center,begin)>.03f||fabsf(simd_dot(incoming-begin,right)-.68f)>.04f||
            simd_distance(incoming,enter.position)<.639f)continue;
+        printf("CURB actual approach source=(%.3f,%.3f) distance=%.3fm route=%lu gate=%ld\n",
+               points[previous].x,points[previous].y,simd_distance(points[previous],begin),(unsigned long)route.count,(long)g);
         other=Person(@"curb-proof-opposing",incoming,HBearing(center-incoming),@"local");
         HWalkAgenda *agenda=[HWalkAgenda new];
         [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"seed"];
@@ -1513,6 +1521,8 @@ static void CheckActualCurbMerge(void) {
     NSMutableArray *people=[NSMutableArray arrayWithObjects:enter,other,nil];
     [network setValue:people forKey:@"activePeople"];
     BOOL crossed[2]={},resolved=NO;float minimum=INFINITY;
+    NSInteger priorRetreat[2]={NSIntegerMin,NSIntegerMin};
+    HPatrol *priorPath[2]={nil,nil};
     for(int tick=1;tick<=180*60&&!(crossed[0]&&crossed[1]);++tick){
         for(int i=0;i<2;++i){
             HPerson *p=people[i];simd_float2 before=p.position;HPatrol *path=p.patrol;
@@ -1523,7 +1533,15 @@ static void CheckActualCurbMerge(void) {
             HCheck(simd_distance(before,p.position)<=1.5f*dt+ZebraStepRoundoff(before)+1.e-6f);
             HCheck(![city blocks:p.position radius:.24f altitude:[city surface:p.position from:nil] travelHeight:nil]);
             HCheck([[p.agenda valueForKey:@"goal"] integerValue]==to);
-            resolved|=path!=p.patrol||[[p.agenda valueForKey:@"retreat"] integerValue]>=0;
+            NSInteger retreat=[[p.agenda valueForKey:@"retreat"] integerValue];
+            resolved|=path!=p.patrol||retreat>=0;
+            if(tick%300==0||retreat!=priorRetreat[i]||p.patrol!=priorPath[i]){
+                printf("CURB step t=%.3f actor=%d pos=(%.3f,%.3f) speed=%.3f retreat=%ld next=%ld/%lu gate=%d waiting=%d currentEntry=%ld blockedAge=%.3f lastNode=%ld\n",
+                       tick*dt,i,p.position.x,p.position.y,p.speed,(long)retreat,(long)p.patrol.next,(unsigned long)p.patrol.route.count,
+                       p.patrol.crossing!=nil,p.patrol.waiting,(long)[network entryGateForCrossing:p.agenda path:p.patrol],
+                       [[p.agenda valueForKey:@"blockedAge"] floatValue],(long)[[p.agenda valueForKey:@"lastNode"] integerValue]);
+                priorRetreat[i]=retreat;priorPath[i]=p.patrol;fflush(stdout);
+            }
             float along=simd_dot(p.position-begin,dir);
             if(along>6&&along<20){
                 crossed[i]=YES;
