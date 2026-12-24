@@ -809,7 +809,7 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
     NSUInteger room=1u+(alt!=nil),interested=0;
     for(HPerson *person in _activePeople) {
         HWalkAgenda *a=person.agenda;
-        if(!a||a==own||a.destination!=HWalkTransit)continue;
+        if(!a||a==own||person.activity!=HActivityOnFoot||a.destination!=HWalkTransit)continue;
         // A genuine commuter on an approach to a workplace is not counted;
         // if actually using a stop's physical pad, it is not publicly free.
         BOOL approaching=a.farStation&&[a.farStation isEqual:origin];
