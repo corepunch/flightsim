@@ -228,6 +228,8 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatform,HCommuteEgress };
 @interface HWalkAgenda ()
 @property(nonatomic) HCommutePhase commutePhase;
+@property(nonatomic,copy) NSArray<NSValue *> *commuteEgressRoute;
+@property(nonatomic,copy) NSDictionary *commuteEgressGates,*commuteEgressNodes;
 @property(nonatomic,strong,nullable) NSNumber *farStation; // public access intent; never a curb reservation
 @property(nonatomic,strong,nullable) NSNumber *commuteAddress; // final social goal, never a waiting place
 @property(nonatomic) HWalkPlace commutePurpose;
@@ -671,7 +673,14 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
     person.patrol=nil;
     if(completedBus){
         a.commutePhase=HCommuteEgress;a.destination=a.commutePurpose;
-        if(![self commuteWalk:a person:person to:a.commuteAddress.integerValue preferred:nil gates:nil nodes:nil]){
+        BOOL routed=[self commuteWalk:a person:person to:a.commuteAddress.integerValue preferred:nil gates:nil nodes:nil];
+        // An original lane can be busy now. The previously certified full
+        // geometry remains a valid alternate; every actual step still yields
+        // to the current signal/vehicle/pedestrian exactly as on an ordinary trip.
+        if(!routed&&a.commuteEgressRoute.count>=2&&simd_distance(HVec(a.commuteEgressRoute.firstObject),person.position)<.09f)
+            routed=[self commuteWalk:a person:person to:a.commuteAddress.integerValue preferred:a.commuteEgressRoute gates:a.commuteEgressGates nodes:a.commuteEgressNodes];
+        a.commuteEgressRoute=nil;a.commuteEgressGates=nil;a.commuteEgressNodes=nil;
+        if(!routed){
             a.dwelling=YES;a.dwellUntil=time+1.f; // wait at the real signed leaf; never credit an unvisited entrance
         }
         return YES;
@@ -1241,9 +1250,9 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
 // No eight-second constant per crossing: the original walk window is seven
 // seconds in a complete vehicle/clearance cycle. Estimate only from the same
 // legal signal, paths, turn rate and speed as the real walker, never its future.
-static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPerson *p,float speed,float time,float horizon) {
+static float TransitFootAccessFrom(NSArray<NSValue *> *route,NSDictionary *gates,simd_float2 prev,float bearing,float speed,float time,float horizon) {
     if(route.count<2||!(speed>0))return INFINITY;
-    float now=time,bearing=p.yaw;simd_float2 prev=p.position;
+    float now=time;
     for(NSUInteger i=1;i<route.count;i++){
         simd_float2 end=HVec(route[i]),delta=end-prev;float length=simd_length(delta);
         if(length<.001f){prev=end;continue;}
@@ -1258,6 +1267,9 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     }
     return now-time;
 }
+static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPerson *p,float speed,float time,float horizon) {
+    return TransitFootAccessFrom(route,gates,p.position,p.yaw,speed,time,horizon);
+}
 - (BOOL)commuteWalk:(HWalkAgenda *)a person:(HPerson *)p to:(NSInteger)node preferred:(NSArray *)preferred gates:(NSDictionary *)gates nodes:(NSDictionary *)nodes {
     if(node<0||a.current<0||a.current==node)return NO;
     NSMutableDictionary *g=[NSMutableDictionary dictionary],*n=[NSMutableDictionary dictionary];
@@ -1271,7 +1283,8 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     if(a.commuteAddress||address<0||!_dwellFacings[@((uint64_t)address*5+kind)])return NO;
     if(kind!=HWalkWork&&kind!=HWalkHome)return NO;
     float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f,direct=simd_distance(p.position,[self point:(int)address])/speed;
-    HWalkTransitOffer *best=nil;float bestTime=direct-8.f;NSArray *bestRoute=nil;NSDictionary *bestG=nil,*bestN=nil;NSInteger stem=-1;
+    HWalkTransitOffer *best=nil;float bestTime=direct-8.f;NSArray *bestRoute=nil,*bestTail=nil;
+    NSDictionary *bestG=nil,*bestN=nil,*tailG=nil,*tailN=nil;NSInteger stem=-1;
     const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     for(HWalkTransitOffer *l in _transitOffers){
         if(!l.commuteOnly||!_commuteAccess[l.origin]||!_commuteAccess[l.destination])continue;
@@ -1284,10 +1297,18 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         if(head==a.current&&focus&&simd_distance(p.position,*focus)>60)continue;
         float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+edges[off[l.origin.intValue]].cost/speed+2.f;
         if(!isfinite(approach)||eta<approach||eta>approach+65.f)continue;
-        float total=eta+l.datedRideSeconds+last/speed;if(!isfinite(total)||total>=bestTime)continue;
-        bestTime=total;best=l;bestRoute=r;bestG=g;bestN=n;stem=head;
+        float ride=l.datedRideSeconds;if(!isfinite(ride)||eta+ride+last/speed>=bestTime)continue;
+        NSMutableDictionary *endG=[NSMutableDictionary dictionary],*endN=[NSMutableDictionary dictionary];
+        NSArray *tail=[self path:l.destination.intValue to:(int)address gates:endG nodesAt:endN];if(tail.count<2)continue;
+        simd_float2 lastOrigin=HVec(tail.firstObject),next=HVec(tail[1]);float bearing=HBearing(next-lastOrigin);
+        // Real path to this resident's actual entrance, at the forecast
+        // destination time. Allow a full half-turn upon stepping off.
+        float egress=TransitFootAccessFrom(tail,endG,lastOrigin,bearing,speed,time+eta+ride,360.f)+.63f;
+        float total=eta+ride+egress;if(!isfinite(total)||total>=bestTime)continue;
+        bestTime=total;best=l;bestRoute=r;bestG=g;bestN=n;bestTail=tail;tailG=endG;tailN=endN;stem=head;
     }
     if(!best)return NO;
+    a.commuteEgressRoute=bestTail;a.commuteEgressGates=tailG;a.commuteEgressNodes=tailN;
     a.commuteAddress=@(address);a.commutePurpose=kind;a.commutePhase=HCommuteAccess;a.destination=kind;a.intendedTransitLeg=best;a.transitOffer=nil;
     if(stem==a.current) {if([self advanceCommuteAtNode:a person:p time:time])return YES;}
     else if([self commuteWalk:a person:p to:stem preferred:bestRoute gates:bestG nodes:bestN])return YES;
