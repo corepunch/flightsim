@@ -694,6 +694,96 @@
       "triangles": 734,
       "wallMount": false
     },
+    "FurnaceCrucible": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.49944,
+          0.0,
+          -1.495
+        ],
+        [
+          1.49944,
+          9.418,
+          1.5045
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropHeroFurnaceCrucible0",
+        "PropHeroFurnaceCrucible1",
+        "PropHeroFurnaceCrucible2",
+        "PropLabel",
+        "PropPanel"
+      ],
+      "scenerOBJ_SHA256": "7c78a9e8ee9de5cabc65bae85febea7ea0bf1e76bd2bcc19644e680bda750f2c",
+      "shadow": {
+        "rect": [
+          -1.69944,
+          -1.695,
+          1.69944,
+          1.7045
+        ],
+        "uv": [
+          0.755859375,
+          0.8411458333333334,
+          0.869140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/FurnaceCrucible.blk",
+      "sourceSHA256": "aa98d4ca13711dcd2889400ee6199d21188718f83a07a6b6e0cd945bbc1d7c52",
+      "triangles": 1224,
+      "wallMount": false
+    },
+    "FurnaceServicePanel": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.6,
+          0.0,
+          0.000499997
+        ],
+        [
+          0.6,
+          0.89,
+          0.309
+        ]
+      ],
+      "materials": [
+        "Light",
+        "LightAmber",
+        "PropDetail",
+        "PropHeroFurnaceServicePanel0",
+        "PropLabel",
+        "PropScreen"
+      ],
+      "scenerOBJ_SHA256": "1b2eca660b034e57b93454c4226c3957114559a93be01243a9b8c76a94e86fff",
+      "shadow": {
+        "rect": [
+          -0.8,
+          -0.199500003,
+          0.8,
+          0.509
+        ],
+        "uv": [
+          0.880859375,
+          0.8411458333333334,
+          0.994140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/FurnaceServicePanel.blk",
+      "sourceSHA256": "bf9dce5dd098ca4598feef49acd9e4a36844091f87c431f0697e7bf8e5dc0066",
+      "triangles": 1048,
+      "wallMount": true
+    },
     "GalleyChiller": {
       "aoRange": [
         0,
