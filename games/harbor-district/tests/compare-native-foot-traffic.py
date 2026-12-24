@@ -1,0 +1,51 @@
+"""Analyze only observed native positions/graph states; never the intended route alone."""
+import csv,sys,gzip,json,collections,math
+from pathlib import Path
+def observe(path):
+    history=collections.defaultdict(list);buses=[]
+    for row in open(path):
+        c=row.rstrip().split('\t')
+        if c[0]=='P':
+            _,t,site,key,x,z,goal,node,kind,dwell,speed,age,back,home,work=c
+            history[key].append((int(t),int(site),float(x),float(z),int(goal),int(node),int(kind),int(dwell),float(speed),float(age),int(back),int(home),int(work)))
+        if c[0]=='B':buses.append(c)
+    assert any(line.startswith('END real=460') for line in open(path)) and history and buses
+    report={}
+    for site,(z,e,w) in enumerate(((-140.9,43080,43081),(-11.1,43082,43083))):
+        transitQueue=0;stalled=[];cross=[];dw=[];admitted=set();count=0;ageSecs=0
+        for key,track in history.items():
+            phase=0;last=0;maxFrozen=0;start=None;fref=None;lastgoal=None
+            for t,si,x,y,goal,node,kind,dwell,spd,age,retreat,home,work in track:
+                if si!=site:phase=0;start=None;continue
+                if t-last>15:phase=0;start=None
+                last=t;count+=1
+                if .0<=x-818.<=24 and abs(y-z)<=1.3 and node in (e,w):admitted.add(key)
+                if abs(y-z)>2.:phase=0
+                elif phase==0:
+                    if node==e and x>840.3:phase=1
+                    elif node==w and x<819.7:phase=-1
+                elif phase==1 and node==e and 823<x<833:phase=2
+                elif phase==-1 and node==w and 827<x<838:phase=-2
+                elif (phase==2 and node==w and x<819) or (phase==-2 and node==e and x>841):cross.append([key,round(t/60,1)]);phase=0
+                if dwell:dw.append((key,t));start=None;continue
+                if start is None or t-start<0 or lastgoal!=goal or math.dist((x,y),fref)>.6:
+                    start=t;lastgoal=goal;fref=(x,y)
+                frozen=(t-start)/60
+                if frozen>=30:ageSecs+=.25;transitQueue+=kind==4
+                maxFrozen=max(maxFrozen,frozen)
+            if maxFrozen>=30:stalled.append([key,round(maxFrozen,2)])
+        report[('south','north')[site]]=dict(seen=len({k for k,track in history.items() if any(q[1]==site for q in track)}),admitted=len(admitted),fullyCrossed=cross,personSeconds=count*.25,longWaitPersonSeconds=ageSecs,transitLongSeconds=transitQueue*.25,over30=sorted(stalled,key=lambda p:-p[1]),dwellSamples=len(dw))
+    subject=history.get('resident-41280',[]);assert subject
+    print('ORIGINAL',path.stem,'start',subject[0],'end',subject[-1],'goal-changes',list(dict.fromkeys((q[4],q[6],q[11],q[12]) for q in subject)))
+    return report
+a,b=map(Path,sys.argv[1:]);ra=observe(a);rb=observe(b)
+for name,r in [('before',ra),('after',rb)]:
+ for loc,site in r.items():print(name,loc,'fullyCrossed',len(site['fullyCrossed']),'admitted',site['admitted'],'longWaitingActorSeconds',site['longWaitPersonSeconds'],'transitLong',site['transitLongSeconds'],'persistentPeople',len(site['over30']),'worst',site['over30'][:5])
+print(json.dumps(dict(before=ra,after=rb),indent=2))
+
+for node in ('south','north'):
+    b,a=ra[node],rb[node]
+    print('COMPARE',node,'absolute long-wait seconds',b['longWaitPersonSeconds'],a['longWaitPersonSeconds'],'fraction of person-seconds',b['longWaitPersonSeconds']/b['personSeconds'],a['longWaitPersonSeconds']/a['personSeconds'])
+    assert len(a['fullyCrossed'])>=len(b['fullyCrossed']),(node,'fewer natural complete crossings vs shipping')
+    assert a['longWaitPersonSeconds']<=1.05*b['longWaitPersonSeconds'] or a['longWaitPersonSeconds']/a['personSeconds'] <= b['longWaitPersonSeconds']/b['personSeconds'],(node,'material absolute and proportional crowd waits both increased')
+assert rb['north']['longWaitPersonSeconds']<=3455.50 or rb['north']['longWaitPersonSeconds']/rb['north']['personSeconds']<=.6764878621769773,'old north regression remains'
