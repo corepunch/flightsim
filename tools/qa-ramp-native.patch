@@ -1,0 +1,120 @@
+--- a/games/harbor-district/tests/PedestrianTests.m
++++ b/games/harbor-district/tests/PedestrianTests.m
+@@ -2429,6 +2429,109 @@
+     printf("PASS: actual flow %ld yields on its green pedestrian zebra and both resume naturally; min body gap %.2fm.\n",(long)flow,minGap);
+ }
+ 
++// The cooked crossing registry contains only independently fitted physical
++// local curb-to-curb paths. Exercise the same native collision, real deck and
++// graded vehicle controller as every other surveyed zebra, with NO synthetic
++// signal, and no movement teleports once the two actual paths are installed.
++static void CheckRealLocalRampCrossings(void) {
++    NSDictionary *layout=LCReadCityJSON(HTestMapDirectory(),@"layout.json",NULL);
++    NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
++    if(NSProcessInfo.processInfo.environment[@"HARBOR_REQUIRE_RAMP_CROSSING"])HCheck(rows.count>0);
++    for(NSDictionary *row in rows) {
++        HWorld *world=HTestWorld();
++        LCCityMap *city=(LCCityMap *)world.city;
++        NSInteger w=[row[@"walk"] integerValue];
++        HCheck(w>=0 && w<city.walkCount && ![city crossing:w]);
++        NSArray<NSValue *> *loop=[city walkPoints:w];
++        HCheck(loop.count>=4 && loop.count%2==0);
++        NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
++        simd_float2 first=HVec(zebra.firstObject),last=HVec(zebra.lastObject);
++        simd_float2 walkDir=simd_normalize(last-first);
++        HCheck([city groundSurfaceAt:first] && [city groundSurfaceAt:last]);
++        NSUInteger actualDeckPoints=0,probes=0;
++        float maxGradeStep=0,previous=NAN;
++        for(NSUInteger i=0;i+1<zebra.count;i++) {
++            simd_float2 a=HVec(zebra[i]), b=HVec(zebra[i+1]);
++            int steps=MAX(1,(int)ceilf(simd_distance(a,b)/.10f));
++            for(int j=0;j<=steps;j++) {
++                simd_float2 p=a+(b-a)*((float)j/steps);
++                NSNumber *ground=[city groundSurfaceAt:p];
++                NSNumber *deck=[city deckSurfaceAt:p elevation:[city bed:p] tolerance:.21f];
++                HCheck(ground||deck);
++                float y=[city surface:p from:nil];
++                HCheck((deck&&fabsf(y-deck.floatValue)<.025f) || (ground&&fabsf(y-ground.floatValue)<.025f));
++                HCheck(![city blocks:p radius:.38f altitude:-INFINITY travelHeight:@(y)]);
++                if(!ground && deck)actualDeckPoints++;
++                if(isfinite(previous))maxGradeStep=fmaxf(maxGradeStep,fabsf(y-previous));
++                previous=y;probes++;
++            }
++        }
++        HCheck(actualDeckPoints>15 && maxGradeStep<.22f);
++        NSArray *approaches=row[@"actualApproaches"];
++        HCheck(approaches.count>0);
++        for(NSDictionary *approach in approaches) {
++            NSInteger flow=[approach[@"flow"] integerValue];
++            HCheck(flow>=0 && flow<city.flowCount);
++            NSArray<NSValue *> *lane=[city flowPoints:flow];
++            HCheck(lane.count>2);
++            NSUInteger zebraSegment=0,laneSegment=0;
++            simd_float2 hit=0;BOOL found=NO;
++            for(NSUInteger i=0;i+1<zebra.count&&!found;i++)
++                for(NSUInteger j=0;j+1<lane.count&&!found;j++)
++                    if(CrossSegments(HVec(zebra[i]),HVec(zebra[i+1]),HVec(lane[j]),HVec(lane[j+1]),&hit)) {
++                        zebraSegment=i;laneSegment=j;found=YES;
++                    }
++            HCheck(found);
++            NSUInteger pedNext=0,carNext=0;
++            simd_float2 pedStart=BackFromIntersection(zebra,zebraSegment,hit,1.25f,&pedNext);
++            simd_float2 carStart=BackFromIntersection(lane,laneSegment,hit,4.4f,&carNext);
++            HCheck(simd_distance(pedStart,hit)>1.2f && simd_distance(carStart,hit)>4.3f);
++            simd_float2 carDir=simd_normalize(HVec(lane[laneSegment+1])-HVec(lane[laneSegment]));
++            // The test observer is initially positioned on real clear ground,
++            // away from both actual routes; neither actor is moved manually.
++            BOOL observer=NO;
++            for(int radius=10;radius<=20&&!observer;radius+=2)for(int a=0;a<16&&!observer;a++){
++                float angle=(float)a*(float)M_PI/8;
++                simd_float2 p=hit+((simd_float2){cosf(angle),sinf(angle)})*radius;
++                NSNumber *y=[city groundSurfaceAt:p];
++                if(y && fabsf(simd_dot(p-hit,walkDir))>7.f && ![city blocks:p radius:.38f altitude:-INFINITY travelHeight:y]){
++                    [world.player enter:HActivityOnFoot vehicle:nil at:p];observer=YES;
++                }
++            }
++            HCheck(observer);
++            HPerson *walker=Person(@"actual-ramp-zebra-walker",pedStart,HBearing(HVec(zebra[pedNext])-pedStart),@"local");
++            HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
++            HWalkAgenda *agenda=[HWalkAgenda new];
++            [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"retreat"];
++            walker.agenda=agenda;
++            HPatrol *walk=Patrol(zebra,1.5,(int)pedNext);
++            walk.crossing=nil;walk.waiting=NO;walker.patrol=walk;
++            HCar *car=Car(@"actual-ramp-zebra-driver",carStart,HBearing(HVec(lane[carNext])-carStart),1);
++            car.speed=fminf(8,[approach[@"speed"] floatValue]);
++            HPatrol *drive=Patrol(lane,car.speed,(int)carNext);
++            drive.flow=@(flow);car.patrol=drive;
++            car.travelHeight=@([city surface:carStart from:nil]);
++            world.cars=@[car];world.npcs=@[walker];
++            float minGap=INFINITY,furthestCar=-INFINITY,furthestPed=-INFINITY;
++            BOOL stopped=NO,passed=NO;
++            float clear=fminf(1.7f,simd_dot(last-hit,walkDir)-.18f);
++            HCheck(clear>.8f);
++            for(int i=1;i<=900;i++) {
++                Tick(world,(HarborInput){0});
++                minGap=fminf(minGap,[car bodySignedDistanceTo:walker.position]);
++                furthestCar=fmaxf(furthestCar,simd_dot(car.position-hit,carDir));
++                furthestPed=fmaxf(furthestPed,simd_dot(walker.position-hit,walkDir));
++                if(furthestPed<clear)stopped|=car.speed<.2f;
++                if(furthestPed>=clear && furthestCar>4.0f){passed=YES;break;}
++            }
++            printf("Native actual local ramp walk %ld flow %ld: %lu probes %lu true deck-only, maximum floor step %.3fm, min body gap %.3fm, stopped=%d, ped advance %.3f, car advance %.3f, both resumed=%d.\n",
++                   (long)w,(long)flow,(unsigned long)probes,(unsigned long)actualDeckPoints,maxGradeStep,minGap,stopped,furthestPed,furthestCar,passed);
++            fflush(stdout);
++            HCheck(passed && stopped && minGap>=.24f);
++        }
++    }
++}
++
+ void HCheckPedestrianTrafficWorld(void) {
+     // Select a real authored crosswalk from the active native pedestrian
+     // graph. The fixture uses a real car, patrol, physics and world tick.
+@@ -2474,6 +2577,7 @@
+     HCheck(simd_distance(start,walker.position)>.15f && walker.patrol==route);
+     puts("PASS: actual surveyed crossing, native approaching car advances, pedestrian waits and resumes the same route when passage clears.");
+     CheckRealLaneCrossing();
++    CheckRealLocalRampCrossings();
+ }
+ 
+ static void CheckPedestrianTrafficBudget(void) {

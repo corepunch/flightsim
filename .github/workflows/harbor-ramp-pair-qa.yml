@@ -1,0 +1,103 @@
+name: Harbor retained-head actual ramp and native crossing pair (QA only)
+on:
+  push:
+    branches: ['qa/harbor-127-preserved-head-v5-pair']
+permissions:
+  contents: read
+jobs:
+  exact-cook-pair:
+    runs-on: macos-15
+    timeout-minutes: 42
+    steps:
+      - name: Checkout exact candidate and old source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 9bb994cf8f5f6f713e60835339a768c273117b68
+          git worktree add --detach "$RUNNER_TEMP/harbor-civil-before" 9bb994cf8f5f6f713e60835339a768c273117b68
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook real original city and source geometry
+        run: |
+          mkdir -p "$RUNNER_TEMP/harbor-ramp-evidence"
+          cd "$RUNNER_TEMP/harbor-civil-before"
+          make terrain-assets GAME=harbor-district
+          python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="d60b6712670b6d5badf7194521c8780a429d0a5375f5f3ba449d2113709a7ba8",r
+          print("Exact original map receipt",r)
+          PY
+          python3 -B "$GITHUB_WORKSPACE/tools/qa-ramp-alignment.py" snapshot "$RUNNER_TEMP/harbor-civil-before-geometry.json"
+      - name: Cook exact retained-head candidate and source geometry
+        run: |
+          make terrain-assets GAME=harbor-district
+          git rev-parse HEAD > "$RUNNER_TEMP/harbor-ramp-evidence/source-revision.txt"
+          python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="5640758beaa9a76ef9900cbacec8fad4b3c847d91d9ce4c7a04638f12f1dcf3d",r
+          print("Exact candidate map receipt",r)
+          PY
+          python3 -B tools/qa-ramp-alignment.py snapshot "$RUNNER_TEMP/harbor-civil-after-geometry.json"
+      - name: Compare exact old valid identity and actual continuous road spans
+        run: |
+          python3 -B tools/qa-ramp-alignment.py compare "$RUNNER_TEMP/harbor-ramp-evidence/junction-compare.json" --old "$RUNNER_TEMP/harbor-civil-before" --new "$GITHUB_WORKSPACE" --old-geometry "$RUNNER_TEMP/harbor-civil-before-geometry.json" --new-geometry "$RUNNER_TEMP/harbor-civil-after-geometry.json" > "$RUNNER_TEMP/harbor-ramp-evidence/comparison.log"
+          python3 -B tools/qa-junction-id-reference.py "$RUNNER_TEMP/harbor-civil-before" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/harbor-ramp-evidence/id-reference.json.gz"
+      - name: Native exact actual unsignalized deck support and car-pedestrian yield
+        run: |
+          set -o pipefail
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = b24ee379d1eb1c19fd066d5116ba5077b427fcdc
+          git apply --check tools/qa-ramp-native.patch
+          git apply tools/qa-ramp-native.patch
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = c59689857012df2831ba6d05c2fdf988fc5cc065
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
+          build/HarborChecks/checks --check-metal
+          HARBOR_REQUIRE_RAMP_CROSSING=1 HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena" build/HarborChecks/checks pedestrian-traffic-world | tee "$RUNNER_TEMP/harbor-ramp-evidence/native-ramp.log"
+      - name: Enforce exact unrelated source and resident identities
+        if: always() && !cancelled()
+        run: |
+          python3 -B - "$RUNNER_TEMP/harbor-ramp-evidence/junction-compare.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]));bad={}
+          for k in ("flows","journeys","busServices","patrols"):
+              if p[k]["unrelatedChangedCount"]:bad[k]=p[k]["unrelatedChangedCount"]
+          for k in ("volumes","entrances","privateDriveways"):
+              if p[k]["unrelatedBefore"]!=p[k]["unrelatedGeometryIdentical"] or p[k]["unrelatedBefore"]!=p[k]["unrelatedSameId"] or p[k]["allMissingShapes"]:bad[k]=p[k]
+          for k in ("parking","logicalResidents"):
+              if p[k]["unrelatedBefore"]!=p[k]["unrelatedSameId"]:bad[k]=p[k]
+          for k in ("footNodes","publicFootNodes"):
+              if p[k]["unrelatedActive"]!=p[k]["unrelatedSameId"]:bad[k]=p[k]
+          if p["actualPlaces"]["unrelatedLost"]:bad["actualPlaces"]=p["actualPlaces"]["unrelatedLost"]
+          if p["parking"]["actualGroundTransportOverlapAfter"]:bad["actualParkedGroundOverlap"]=p["parking"]["actualGroundTransportOverlapAfter"]
+          if not p["adjacentOriginalVilla"] or not all(v["retained"] for v in p["adjacentOriginalVilla"]):bad["adjacentOriginalVilla"]=p["adjacentOriginalVilla"]
+          if p["trueAddressCount"][0]!=p["exactTrueAddressRowsAtSameId"]:bad["trueAddressChanges"]=p["trueAddressCount"]
+          r=p["realRampAlignment"]
+          for name,span in r["after"]["ramps"].items():
+              if not span["valid"] or span["asphaltOverlap"]>.015 or span["outerOverlap"]>.015 or span["grade"]>.13:bad[name]=span
+          if r["after"]["mutualOverlap"]>.015 or r["after"]["mutualClearance"]<.4:bad["rampPair"]=r["after"]["mutualClearance"]
+          if not r["exactPriorNativeBoards"] or not r["exactPriorNativePaintPrefix"]:bad["wayfindingExplicitBeforeChanged"]=True
+          for lane in r["after"]["localActualLaneSweeps"]:
+              if lane["probes"]<=0 or lane["maxMissingArea"]>.01:bad["lane"+str(lane["id"])]=lane
+          print("Identity/physical diagnostics:",json.dumps(bad))
+          assert not bad,("Unrelated identities or existing legitimate house/swept geometry changed",bad)
+          PY
+      - name: Keep compact actual comparison and logical ID reference (no full map)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-retained-head-pair
+          path: ${{ runner.temp }}/harbor-ramp-evidence
+          retention-days: 1
+          if-no-files-found: warn
