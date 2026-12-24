@@ -1,7 +1,7 @@
 """Verify the shipped native wardrobe models and all joint samples."""
 import argparse
 import ast
-from hashlib import sha256
+from hashlib import sha256, sha1
 from io import BytesIO
 import json
 from pathlib import Path
@@ -117,6 +117,38 @@ def main():
         assert bench['source']['license']=='CC BY 4.0' and bench['source']['sha256']=='1acd3e21201c577a182d2ac144d3f513ee5e6cb7e7510e3dfbce991a21817b63'
         assert set(bench['cast'])==set(CAST)-{'player'}
         expected|={'bench-motion.json'}|{row['take']+'.usdz' for row in bench['cast'].values()}
+    # The optional cloth-only palette is an explicitly bound asset, not a
+    # relaxation of the complete original wardrobe/rig/seat inventory.
+    color_dir=data/'wardrobe-colors'
+    colors=color_dir/'wardrobe-colors.json'
+    if color_dir.exists():
+        palette=json.loads(colors.read_text())
+        assert palette['version']==1 and palette['atlasSize']==512
+        assert palette['maskSize']==256 and palette['variantCount']==4
+        assert set(palette['looks'])==set(CAST)-{'player'}
+        expected.add(color_dir.name)
+        masks=set()
+        for key,row in palette['looks'].items():
+            mask=key+'-cloth-mask.png';assert row['mask']==mask
+            masks.add(mask)
+            archive=(data/(key+'.usdz')).read_bytes()
+            assert sha1(f'blob {len(archive)}\0'.encode()+archive).hexdigest()==row['sourceArchiveBlob']
+            with ZipFile(BytesIO(archive)) as z:
+                assert sha256(z.read('Body.jpg')).hexdigest()==row['sourceBodySHA256']
+            with Image.open(color_dir/mask) as image:
+                assert image.format=='PNG' and image.mode=='RGBA' and image.size==(256,256)
+                pixels=np.asarray(image)
+                assert np.all(pixels[:,:,:3]==255) and np.all(pixels[166:,:,3]==0)
+                assert np.any(pixels[:84,:,3]>128) and np.any(pixels[92:166,:,3]>128)
+            y=np.asarray(row['baseLuma'])
+            assert y.shape==(2,) and np.isfinite(y).all() and (y>0).all() and (y<=1).all()
+            variants=row['variants'];assert len(variants)==4 and variants[0]=={'name':'original'}
+            assert len({v['name'] for v in variants})==4
+            for v in variants[1:]:
+                assert set(v)=={'name','top','pants'}
+                c=np.asarray([v['top'],v['pants']])
+                assert c.shape==(2,3) and np.isfinite(c).all() and (c>=0).all() and (c<=1).all()
+        assert {p.name for p in color_dir.iterdir() if not p.name.startswith('.')}==masks|{colors.name}
     assert {p.name for p in data.iterdir() if not p.name.startswith('.')}==expected
     meta=json.loads((data/'motions.json').read_text())
     assert meta['idle']=='idle' and meta['jump']=='jump' and meta['female']['idle']=='idle-female'

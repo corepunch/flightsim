@@ -250,6 +250,33 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 - (BOOL)advanceBench:(HBenchVisit *)visit person:(HPerson *)person dt:(float)dt time:(float)time until:(float)until traffic:(HWalkTrafficCheck)traffic;
 @end
 
+// Decorative colorway metadata never determines admission, routes or base
+// gender/appearance. A stale packet falls back to a stable per-origin dye.
+static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
+        const simd_float2 *xy, NSUInteger n) {
+    if (![data isKindOfClass:NSDictionary.class] || ![data[@"version"] isEqual:@1] ||
+        ![data[@"canonical"] isEqual:@"original-spatial-first-preference"] ||
+        ![data[@"variantCount"] isEqual:@4] || ![data[@"count"] isEqual:@(seeds.count)] ||
+        ![data[@"palette"] isEqual:HCivilianCast()]) return nil;
+    NSString *encoded=data[@"packed"];
+    if (![encoded isKindOfClass:NSString.class] || encoded.length>4*((seeds.count+11)/12)) return nil;
+    uint32_t stamp=2166136261u;
+    for(NSNumber *seed in seeds) {
+        uint32_t node=seed.unsignedIntValue,x,z;
+        float px=xy[node].x,pz=xy[node].y;memcpy(&x,&px,4);memcpy(&z,&pz,4);
+        stamp=(stamp^node)*16777619u;stamp=(stamp^x)*16777619u;stamp=(stamp^z)*16777619u;
+    }
+    if(![data[@"seedLayout"] isEqual:@(stamp)])return nil;
+    NSData *bytes=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
+    if(!bytes||bytes.length!=(seeds.count+3)/4)return nil;
+    const uint8_t *slots=bytes.bytes;
+    if((seeds.count&3u)&&(slots[seeds.count/4]>>(2*(seeds.count&3u))))return nil;
+    NSMutableData *byNode=[NSMutableData dataWithLength:n];uint8_t *out=byNode.mutableBytes;
+    for(NSUInteger i=0;i<seeds.count;++i)
+        out[seeds[i].unsignedIntegerValue]=1+((slots[i/4]>>(2*(i%4)))&3u);
+    return byNode.copy;
+}
+
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
@@ -267,6 +294,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
     NSMutableDictionary<NSNumber *,NSString *> *_appearances;
+    NSData *_clothAtNode; // byte per walk node; zero = no authored resident colorway
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
     float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
@@ -441,6 +469,10 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
     _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
+    if(data[@"clothColors"]){
+        _clothAtNode=DecodeClothColors(data[@"clothColors"],seeds,xy,n);
+        if(!_clothAtNode)NSLog(@"Harbor: ignoring stale optional cloth colorways; using stable origin rule.");
+    }
     return self;
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
@@ -451,6 +483,32 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     if(_spatialRandomKeys&&seed>=0&&(NSUInteger)seed<_spatialRandomKeys.length/sizeof(uint32_t))
         return ((const uint32_t *)_spatialRandomKeys.bytes)[seed];
     return (uint32_t)seed;
+}
+- (BOOL)isLogicalResident:(NSNumber *)seed {
+    if(!seed||seed.integerValue<0)return NO;
+    return [_seeds indexOfObject:seed inSortedRange:NSMakeRange(0,_seeds.count)
+                             options:0 usingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b){return [a compare:b];}]!=NSNotFound;
+}
+- (NSString *)appearanceForSeed:(NSNumber *)seed {
+    if(![self isLogicalResident:seed])return nil;
+    // Keep an established in-memory appearance. Current campaign checkpoints
+    // persist authored mission contacts (replayed from their authored cast),
+    // not ambient residents. The unassigned ambient base is the *original
+    // first source preference*, never dependent on admission/viewpoint order.
+    NSString *existing=_appearances[seed];if(existing)return existing;
+    NSArray *cast=HCivilianCast();
+    return cast.count?cast[Mix([self randomIdentityForSeed:seed.integerValue])%cast.count]:nil;
+}
+- (NSUInteger)clothVariantForSeed:(NSNumber *)seed {
+    if(![self isLogicalResident:seed])return 0;
+    NSUInteger i=seed.unsignedIntegerValue;
+    if(i<_clothAtNode.length) {
+        unsigned slot=((const uint8_t *)_clothAtNode.bytes)[i];
+        if(slot)return slot-1;
+    }
+    // Same independently defined spatial fallback as the source cooker for
+    // a newly surveyed address or an optional stale/missing colorway packet.
+    return Mix([self randomIdentityForSeed:seed.integerValue]^0xc6ef3720u)&3u;
 }
 - (BOOL)resident:(NSInteger)a orderedBefore:(NSInteger)b {
     if(_spatialRandomKeys&&a>=0&&b>=0&&(NSUInteger)a<_nodes.length/sizeof(simd_float2)&&
@@ -1306,7 +1364,6 @@ static int Sector(simd_float2 delta) {
                 ([self resident:a.integerValue orderedBefore:b.integerValue]?NSOrderedAscending:
                  [self resident:b.integerValue orderedBefore:a.integerValue]?NSOrderedDescending:NSOrderedSame);
         }];
-    NSArray *cast=HCivilianCast();
     // Moving into a depleted neighborhood needs a modestly larger inbound
     // tranche: visits occupy real pedestrians for longer now, and the old
     // 20-attempt tranche can leave the available population underfilled.
@@ -1332,21 +1389,14 @@ static int Sector(simd_float2 delta) {
         BOOL inbound=!initial&&isfinite(distanceAlong[state.node]);
         if(!initial&&!inbound&&active.count>=cap-22)continue;
         if([_city blocks:here radius:.24f altitude:[_city surface:here from:nil] travelHeight:nil])continue;
-        NSMutableSet *nearCast=[NSMutableSet set];
         for(HPerson *other in people)if(other.activity==HActivityOnFoot){
             float d=simd_distance_squared(other.position,here);
             if(d<2.1f*2.1f){occupied=YES;break;}
-            if(d<9.f*9.f)[nearCast addObject:other.appearance];
         }
         if(occupied) continue;
-        NSString *appearance=_appearances[seed];uint32_t identity=[self randomIdentityForSeed:seed.integerValue],mix=Mix(identity);
-        if(!appearance) {
-            for(NSUInteger i=0;i<cast.count;i++){
-                NSString *candidate=cast[(mix+i)%cast.count];
-                if(![nearCast containsObject:candidate]){appearance=candidate;break;}
-            }
-            if(!appearance)appearance=cast[mix%cast.count];
-        }
+        NSString *appearance=[self appearanceForSeed:seed];
+        uint32_t identity=[self randomIdentityForSeed:seed.integerValue],mix=Mix(identity);
+        if(!appearance)continue;
         HWalkAgenda *agenda=[HWalkAgenda new];agenda.network=self;agenda.seed=seed.integerValue;
         agenda.retreat=-1;agenda.current=agenda.lastNode=state.node;agenda.goal=state.goal;
         agenda.home=state.home;agenda.work=state.work;agenda.completedTrips=state.trips;
@@ -1356,7 +1406,9 @@ static int Sector(simd_float2 delta) {
         }
         HPerson *person=[[HPerson alloc]initWithID:[NSString stringWithFormat:@"resident-%@",seed]
             position:here yaw:0 appearance:appearance];
-        person.agenda=agenda;budget--;
+        person.agenda=agenda;
+        person.clothVariant=[self clothVariantForSeed:seed];
+        budget--;
         BOOL continued=NO;
         if(state.pending&&state.goal!=state.node&&![self goalOccupied:state.goal except:agenda]) {
             NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
