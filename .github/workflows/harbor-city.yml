@@ -1035,3 +1035,15 @@ jobs:
           path: ${{ runner.temp }}/true-transit/compact
           retention-days: 1
           if-no-files-found: warn
+      - name: Check conservative coach traffic controls and compare paired original city costs
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-curb-controls]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          check=games/harbor-district/tests/Checks.mk
+          map=games/harbor-district/data/maps/smena
+          for r in CoachCurbControlsReview TransitOriginalCostReview TransitPassengerReview; do
+            make -j 4 -f "$check" review="$r" "build/HarborChecks/Reviews/$r/review"
+          done
+          HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/CoachCurbControlsReview/review
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --capacity
+          HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/TransitOriginalCostReview/review
