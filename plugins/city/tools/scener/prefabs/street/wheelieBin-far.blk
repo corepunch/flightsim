@@ -1,4 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../waste.xml"/>
-  <household-bin sides="6"/>
-</prefab>

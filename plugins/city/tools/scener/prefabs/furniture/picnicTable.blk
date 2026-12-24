@@ -1,7 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../wood.xml"/>
-  <use-wood_light/>
-  <include src="../../waterfront.xml"/>
-  <picnic-frame/>
-  <picnic-board z="-18.75"/><picnic-board z="18.75"/>
-</prefab>

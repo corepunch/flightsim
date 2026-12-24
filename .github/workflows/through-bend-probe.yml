@@ -10,9 +10,22 @@ jobs:
   all-original-through-turns:
     runs-on: macos-15
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: candidate
     steps:
-      - name: Fetch exact revision
+      - name: Read-only diagnostic harness (never installed in production)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: harness
+          ref: 4d9fb309b9398addcf774d30b5afca96778a9962
+          persist-credentials: false
+      - name: Checkout exact joint production tree
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: candidate
+          ref: 597645af3e367da7aedf50cee4be47f814032460
+          persist-credentials: false
       - name: Prepare city tools
         run: |
           python3 -m venv "$RUNNER_TEMP/boot"
@@ -20,8 +33,9 @@ jobs:
           echo "$RUNNER_TEMP/boot/bin" >> "$GITHUB_PATH"
       - name: Cook stock production city, build and run native playthrough
         run: |
-          git apply --check .qa/through/source.patch
-          git apply .qa/through/source.patch
+          test "$(git rev-parse HEAD)" = "597645af3e367da7aedf50cee4be47f814032460"
+          for probe in games/harbor-district/tests/ThroughBendProbe.m games/harbor-district/tests/OriginalThroughBends.json plugins/city/tests/check-through-bend-sites.py; do test ! -f "$probe" && cp "../harness/$probe" "$probe"; done
+          test -z "$(git diff --name-only)"
           make terrain-assets GAME=harbor-district
           jobs=$(getconf _NPROCESSORS_ONLN)
           make -j "$jobs" all GAME=harbor-district
@@ -37,11 +51,14 @@ jobs:
           uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-left-yields.py "$map"
           build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$game/tests/OriginalThroughBends.json" "$RUNNER_TEMP/turns.csv"
           gzip -9 "$RUNNER_TEMP/turns.csv"
-          wc -c "$RUNNER_TEMP/turns.csv.gz"
+          tar -C "$map" -czf "$RUNNER_TEMP/packed-for-collision.tar.gz" terrain.plan world.bin buildings.bin routes.json
+          wc -c "$RUNNER_TEMP/turns.csv.gz" "$RUNNER_TEMP/packed-for-collision.tar.gz"
       - name: Retain compressed observation only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: harbor-turn-poses
-          path: ${{ runner.temp }}/turns.csv.gz
+          path: |
+            ${{ runner.temp }}/turns.csv.gz
+            ${{ runner.temp }}/packed-for-collision.tar.gz
           retention-days: 1
           compression-level: 0

@@ -1,9 +1,0 @@
-<prefab up="y" front="+z">
-  <shape id="meter1" closed="0" v="7.6 0 7 8 3.6 13 3 104"/>
-  <lathe name="post_turnedmeter1" color="0.283 0.28 0.278" pos="0 0 0" shape="meter1" segments="8"/>
-  <shape id="meter2" closed="0" v="3 100 10.4 106.5 11.7 121 9.6 128 5.2 132 0 132"/>
-  <lathe name="silver_turnedmeter2" color="0.57 0.604 0.629" pos="0 0 0" scale="1 1 0.68" shape="meter2" segments="10"/>
-  <box name="dark_dial" color="0.144 0.153 0.161" pos="0 120.4 7.3" size="15 9.7 2.2"/>
-  <box name="dark_part4" color="0.144 0.153 0.161" pos="0 110.9 7.9" size="7.5 1.8 1.8"/>
-  <box name="post_part5" color="0.283 0.28 0.278" pos="0 106.5 7.1" size="3.2 4.8 4.5"/>
-</prefab>

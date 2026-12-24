@@ -1,8 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../wood.xml"/>
-  <use-wood_walnut/>
-  <include src="../../avenue.xml"/>
-  <pier pos="-63 0 0"/>
-  <pier pos="63 0 0"/>
-  <pier-board i="0"/><pier-board i="1"/><pier-board i="2"/><pier-board i="3"/>
-</prefab>

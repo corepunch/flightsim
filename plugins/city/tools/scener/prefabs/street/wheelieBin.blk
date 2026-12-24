@@ -1,8 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../waste.xml"/>
-  <household-bin sides="12"/>
-  <box name="black_lidRib" color=".144 .153 .161" pos="-20 101 0" rot="3 0 0" size="3 2 55"><array count="3" translation="20 0 0"/></box>
-  <cylinder name="steel_hub" color=".57 .604 .629" pos="-33 10 -23" rot="0 0 -90" radius="4.8" height=".8" sides="8"/>
-  <cylinder name="steel_hub" color=".57 .604 .629" pos="33 10 -23" rot="0 0 -90" radius="4.8" height=".8" sides="8"/>
-  <box name="enamel_grip" color=".165 .4 .386" pos="0 84 31" size="28 4 3"/>
-</prefab>

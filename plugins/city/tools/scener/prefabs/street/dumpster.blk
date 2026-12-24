@@ -1,4 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../waste.xml"/>
-  <waste-dumpster-detail paint="enamel" tint=".165 .4 .386"/>
-</prefab>

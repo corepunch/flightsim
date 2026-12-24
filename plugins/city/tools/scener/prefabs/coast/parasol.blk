@@ -1,4 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../parasols.xml"/>
-  <parasol panels="12" spans="2" sides="6"/>
-</prefab>

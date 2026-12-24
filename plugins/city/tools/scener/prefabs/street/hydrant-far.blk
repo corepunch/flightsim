@@ -1,8 +1,0 @@
-<prefab up="y" front="+z">
-  <shape id="hydrant-far1" closed="0" v="17.2 0 15.1 70 18 78 0 91"/>
-  <lathe name="red_turnedhydrant-far1" color="0.775 0.237 0.161" pos="0 0 0" shape="hydrant-far1" segments="8"/>
-  <shape id="hydrant-far2" closed="0" v="0 -27 10 -27 10 27 0 27"/>
-  <lathe name="red_turnedhydrant-far2" color="0.775 0.237 0.161" pos="0 55.9 0" rot="0 0 -90" shape="hydrant-far2" segments="6"/>
-  <shape id="hydrant-far3" closed="0" v="10.9 9 10.9 20 0 20"/>
-  <lathe name="brass_turnedhydrant-far3" color="0.768 0.587 0.343" pos="0 39.6 0" rot="90 0 0" shape="hydrant-far3" segments="6"/>
-</prefab>

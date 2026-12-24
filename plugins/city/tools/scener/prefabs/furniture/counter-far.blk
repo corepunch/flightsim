@@ -1,9 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../wood.xml"/>
-  <use-wood_walnut/>
-  <use-wood_dark/>
-  <box name="ebony_trim_part1" material="wood_dark" pos="0 6.3 0" size="191 12.6 72.6"/>
-  <box name="enamel_part2" color="0.165 0.4 0.386" pos="0 54.5 0" size="198.2 87 80.2"/>
-  <box name="walnut_trim_part3" material="wood_walnut" pos="0 103.1 0" size="200 9.8 94"/>
-  <box name="brass_part4" color="0.768 0.587 0.343" pos="0 96.7 0" size="199.7 3.5 85.6"/>
-</prefab>

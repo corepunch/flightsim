@@ -1,4 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../public-space.xml"/>
-  <vendor-cart-far/>
-</prefab>

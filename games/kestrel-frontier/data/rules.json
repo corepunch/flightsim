@@ -1,5 +1,0 @@
-{
-  "defaultShip": "executioner",
-  "secondary": { "projectile": "torpedo", "name": "{#game.weapon.torpedo}", "short": "{#game.weapon.torpedo_short}" },
-  "fighterClass": { "friend": "Concord fighter", "enemy": "Skarn fighter", "neutral": "Fighter" }
-}

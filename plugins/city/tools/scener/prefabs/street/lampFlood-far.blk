@@ -1,6 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../lighting.xml"/>
-  <road-mast-far/>
-  <stub sides="5"/>
-  <area-head tilt="-28" depth="21" reach="54"/>
-</prefab>

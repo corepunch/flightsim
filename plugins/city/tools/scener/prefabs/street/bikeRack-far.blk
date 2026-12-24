@@ -1,6 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../outdoor.xml"/>
-  <cycle-hoop-far pos="-75 0 0"/>
-  <cycle-hoop-far pos="0 0 0"/>
-  <cycle-hoop-far pos="75 0 0"/>
-</prefab>

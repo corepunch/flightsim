@@ -1,4 +1,0 @@
-module ShopCore {
-    header "ShopCore.h"
-    export *
-}

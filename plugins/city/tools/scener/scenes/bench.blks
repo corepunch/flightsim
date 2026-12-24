@@ -1,5 +1,0 @@
-<scene up="z">
-  <camera name="Main" pos="185 -300 150" look="0 0 42" fov="40"/>
-  <sun dir="-0.6 0.4 -0.8" intensity="1.1"/>
-  <prefab source="furniture/bench" rot="90 0 0"/>
-</scene>

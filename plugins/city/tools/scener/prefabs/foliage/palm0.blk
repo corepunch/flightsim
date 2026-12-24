@@ -1,4 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../foliage.xml"/>
-  <canopy species="palm" seed="19" height="685" spread="585" detail="near"/>
-</prefab>

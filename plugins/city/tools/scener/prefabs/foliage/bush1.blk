@@ -1,3 +1,0 @@
-<prefab up="y" front="+z">
-  <generator plugin="foliage" name="leaves" color="0.33 0.46 0.20" castShadow="0" species="bush" seed="96" height="66" spread="141" detail="near"/>
-</prefab>

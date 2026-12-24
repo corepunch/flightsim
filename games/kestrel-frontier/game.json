@@ -1,4 +1,0 @@
-{
-  "packages": ["flight", "space", "mission", "campaign"],
-  "providers": {"space": "corepunch.space"}
-}

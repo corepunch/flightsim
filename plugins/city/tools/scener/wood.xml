@@ -1,5 +1,0 @@
-<library>
-  <define name="use-wood_light"><material id="wood_light" color="0.652 0.461 0.289"/></define>
-  <define name="use-wood_walnut"><material id="wood_walnut" color="0.455 0.291 0.197"/></define>
-  <define name="use-wood_dark"><material id="wood_dark" color="0.254 0.187 0.144"/></define>
-</library>

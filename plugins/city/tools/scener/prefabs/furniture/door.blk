@@ -1,8 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../wood.xml"/>
-  <use-wood_light/>
-  <use-wood_walnut/>
-  <box name="oak_trim_frame" material="wood_light" pos="0 0 0" size="51.3 60.9 4.3"/>
-  <box name="walnut_trim_panel" material="wood_walnut" pos="0 -1.2 2.2" size="42.2 48.5 1.4"/>
-  <box name="brass_handle" color="0.768 0.587 0.343" pos="17 18.7 2.8" size="10.8 2.5 2.5"/>
-</prefab>

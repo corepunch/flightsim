@@ -1,7 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../bins.xml"/>
-  <basket-far metal="steel" paint="0.57 0.604 0.629"/>
-  <staves finish="enamel" paint="0.165 0.4 0.386"/>
-  <shape id="hood" closed="0" v="27.8 93 27.8 97 12 103"/>
-  <rain-hood sides="8"/>
-</prefab>

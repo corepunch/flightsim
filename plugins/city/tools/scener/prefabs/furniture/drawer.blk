@@ -1,6 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../wood.xml"/>
-  <use-wood_light/>
-  <box name="oak_drawer" material="wood_light" pos="0 0 0" size="54 18.5 3.2"/>
-  <box name="brass_pull" color="0.768 0.587 0.343" pos="0 3.5 2.8" size="19 2.3 3.4"/>
-</prefab>

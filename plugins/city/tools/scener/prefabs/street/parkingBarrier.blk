@@ -1,8 +1,0 @@
-<prefab up="y" front="+z">
-  <include src="../../outdoor.xml"/>
-  <gate-arm/>
-  <box name="steel_controlPanel" color="0.57 0.604 0.629" pos="-150 76 19.7" size="25 20 1.2"/>
-  <box name="black_switch" color="0.144 0.153 0.161" pos="-150 74 20.5" size="9 8 1.2"/>
-  <cylinder name="iron_pivot" color="0.215 0.247 0.265" pos="-142 91 4" rot="90 0 0" radius="6.5" height="1" sides="8"/>
-  <box name="cream_reflector" color="0.877 0.849 0.768" pos="150 66 8.8" size="13 8 1"/>
-</prefab>
