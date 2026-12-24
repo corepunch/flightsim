@@ -13,7 +13,7 @@ from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'plugins/city/tools/props'))
 from prop_geometry import objects,islands,turned,faceted_panels,cross,dot,sub,unit
-HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer')
+HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel')
 PIXELS=512
 def geometric(tri):
     a,b,c=(v[0] for v in tri)
@@ -26,7 +26,7 @@ def area_uv(t):
     return abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))
 def special(mesh,name,faces):
     mat,role=name.split('_',1)
-    if mat not in ('PropPanel','PropGalley','PropMess','PropClinic','PropLabel','PropDetail','PropScreen','PropHazard','Light','LightAmber','LightMagenta'):return faces
+    if mat not in ('PropPanel','PropGalley','PropMess','PropClinic','PropLabel','PropDetail','PropScreen','PropScreenFoundry','PropHazard','Light','LightAmber','LightMagenta'):return faces
     expected=(0,1,0) if mat in ('PropMess','PropClinic') and role.endswith('_top') else (-1,0,0) if role.startswith('FREIGHT-L') or 'left-side' in role else (1,0,0) if 'side' in role else (0,0,1)
     front=[];rest=[]
     for tri in faces:
@@ -45,6 +45,7 @@ def special(mesh,name,faces):
         if mat=='PropClinic':return clinic_uv(role.split('_')[0],x,y)
         if mat=='PropDetail':return detail_uv(role.split('_')[0],x,y)
         if mat=='PropLabel':return label_uv(role.split('_')[0],x,y)
+        if mat=='PropScreenFoundry':return (4+248*x)/256,(4+120*y)/128
         if mat=='PropScreen':return screen_uv('MED' if 'medical' in role else 'SCAN' if 'scan' in role else 'PWR' if 'control' in role else 'NAV',x,y)
         return atlas_uv(mat,x,y)
     for tri in front:
@@ -119,7 +120,7 @@ def detail_paint(image,product,density):
     wall-like rectangle projected indiscriminately over shapes.
     """
     group=defaultdict(list)
-    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame','table_spine','pedestal_end_cap','bench_pressed_shell','sorter_welded_body','sorter_service_door','bed_lift_shell','bed_service_cover','bedside_casing','prep_cabinet_shell','prep_door','analyzer_main_body','analyzer_screen_bezel'}
+    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame','table_spine','pedestal_end_cap','bench_pressed_shell','sorter_welded_body','sorter_service_door','bed_lift_shell','bed_service_cover','bedside_casing','prep_cabinet_shell','prep_door','analyzer_main_body','analyzer_screen_bezel','furnace_cast','furnace_service_cover','lower_thermal_plate','flange_hex_fastener','furnace_inspection_column','furnace_vent_module'}
     for _,c,t,_ in product:
         role=c['name'].split('_',1)[1]
         if role not in roles:continue
@@ -163,7 +164,7 @@ def detail_paint(image,product,density):
         else:
             pen.rounded_rectangle(box,radius=min(3,pad),outline=shade,width=2)
             pen.line((x0+2,y0+2,x1-2,y0+2),fill=light,width=1)
-            if role in ('battery_housing','screen_housing','upper_drive','tapered_spine') and min(w,h)>35:
+            if role in ('battery_housing','screen_housing','upper_drive','tapered_spine','furnace_vent_module') and min(w,h)>35:
                 # Bespoke guarded vents on a real removable service plate,
                 # occupying the lower third rather than the whole face.
                 l=x0+max(3,(x1-x0)//7);r=x1-max(3,(x1-x0)//7);top=y0+(y1-y0)//2;bottom=y1-5
@@ -186,7 +187,7 @@ def cook_export(path,textures,baker):
     mesh,charts,raw,removed=read_export(path)
     # Large overhead machinery can use two atlases, retaining useful detail
     # at sane object scale. Small hero props target close-up 160–240px/m.
-    for density in (240,210,180,160,140,120,100,80,70,60):
+    for density in (240,210,180,160,140,120,100,80,70,60,55,50,45,38) if mesh.name=="FurnaceCrucible" else (240,210,180,160,140,120,100,80,70,60):
         packed=layout(charts,density)
         if packed and packed[0]<=3:break
     else:raise ValueError(f'{path.stem}: chart budget')
