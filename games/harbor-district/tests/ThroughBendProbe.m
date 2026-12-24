@@ -22,6 +22,27 @@ static void Trace(FILE *out,HWorld *w,NSArray *sites,int tick){
         }
     }
 }
+// Diagnose actual per-pair limits using the unchanged traffic controller on stock world state.
+// Includes same-direction cars and other journeys; the primary witness only logs opposing cars.
+static void PairWhy(HWorld *w,int tick){
+    HCar *lead=nil;for(HCar *c in w.cars)if([c.identifier isEqualToString:@"through-30"]){lead=c;break;}
+    if(!lead||lead.flow.integerValue!=19)return;
+    simd_float2 target=(simd_float2){-266.58f,297.62f};
+    if(simd_distance(lead.position,target)>12.f)return;
+    NSMutableDictionary *stops=[NSMutableDictionary dictionary];
+    for(HCar *v in w.cars)if(v.flow&&w.city.hasSignals)stops[v.identifier]=[v signalLimitIn:w.city time:w.elapsed];
+    NSDictionary *full=[HCar approachLimits:w.cars signals:stops gradeCity:w.city];
+    printf("ACTUAL actor=%s time=%.1f flow=%ld next=%ld (%.2f,%.2f) speed=%.2f signal=%s full=%s nearwalkers:",lead.identifier.UTF8String,tick/30.f,(long)lead.flow.integerValue,(long)lead.patrol.next,lead.position.x,lead.position.y,lead.speed,stops[lead.identifier]?[stops[lead.identifier] stringValue].UTF8String:"none",full[lead.identifier]?[full[lead.identifier] stringValue].UTF8String:"none");
+    simd_float2 dir=HForward(lead.yaw),right=(simd_float2){-dir.y,dir.x};
+    for(HPerson *p in w.npcs)if(p.activity==HActivityOnFoot&&simd_distance(p.position,lead.position)<8)printf(" %s dist=%.2f",p.identifier.UTF8String,simd_distance(p.position,lead.position));
+    printf(" player=%.2f\n",simd_distance(w.player.position,lead.position));
+    for(HCar *v in w.cars)if(v!=lead&&simd_distance(v.position,lead.position)<44){
+        NSDictionary *pair=[HCar approachLimits:@[lead,v] signals:stops gradeCity:w.city];
+        simd_float2 d=v.position-lead.position;
+        printf(" PAIR other=%s flow=%ld next=%ld speed=%.2f forward=%.2f lateral=%.2f alignment=%.3f other_yield=%d lead_limit=%s other_limit=%s\n",
+          v.identifier.UTF8String,(long)v.flow.integerValue,(long)v.patrol.next,v.speed,simd_dot(d,dir),simd_dot(d,right),simd_dot(dir,HForward(v.yaw)),v.patrol.yielding,pair[lead.identifier]?[pair[lead.identifier] stringValue].UTF8String:"none",pair[v.identifier]?[pair[v.identifier] stringValue].UTF8String:"none");}
+    fflush(stdout);
+}
 int main(int argc,char **argv){@autoreleasepool{
     if(argc!=4||!MTLCreateSystemDefaultDevice())return 2;
     NSArray *sites=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@(argv[2])] options:0 error:NULL];HCheck(sites.count>0);
@@ -29,10 +50,11 @@ int main(int argc,char **argv){@autoreleasepool{
     FILE *out=fopen(argv[3],"w");if(!out)return 4;
     fprintf(out,"tick,site,actor,driver,model,x,z,yaw,rx,rz,speed,steer,next,overlap,opposing,gap,oppFlow,oppX,oppZ,oppYaw,oppSpeed,oppNext,yield,oppYield\n");
     printf("Stock map / stock player / natural traffic %lu cars / %lu sites\n",(unsigned long)w.cars.count,(unsigned long)sites.count);
-    for(int tick=0;tick<36000;++tick)@autoreleasepool{
+    for(int tick=0;tick<23401;++tick)@autoreleasepool{
         [w tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];
+        if(tick>=22620 && (tick%60==0))PairWhy(w,tick);
         if(!(tick%6))Trace(out,w,sites,tick);
         if(!(tick%3600)){printf("Actual world tick %d elapsed %.3fs cars %lu\n",tick,w.elapsed,(unsigned long)w.cars.count);fflush(stdout);}
     }
-    HCheck(fclose(out)==0);puts("Complete: 1200 simulated seconds, no injected traffic or inputs.");return 0;
+    HCheck(fclose(out)==0);puts("Complete: 780 simulated seconds in regression diagnosis, no injected traffic or inputs.");return 0;
 }}
