@@ -20,6 +20,11 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
     // Current and approach occupancy, both same-layer checked by caller.
     if(simd_distance(other.position,own.position)>90)return YES;
     simd_float2 future=other.position+HForward(other.yaw)*fmaxf(0,other.speed)*1.1f;
+    if(HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
+       HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
+    simd_float2 end=HVec(route[last]),forward=simd_normalize(end-HVec(route[last-1])),tail=end+forward*own.model.rearOffset;
+    if(HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
+       HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
     for(NSUInteger i=first;i<last;i+=4){simd_float2 p=HVec(route[i]),u=simd_normalize(HVec(route[i+1])-p),center=p+u*own.model.rearOffset;
         if(HFootprintsOverlap(center,HBearing(u),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
            HFootprintsOverlap(center,HBearing(u),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;}
@@ -66,12 +71,35 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
         NSNumber *surface=[city groundSurfaceAt:player.position];
         if(player.activity==HActivityOnFoot&&surface&&fabsf(surface.floatValue-playerLevel)<.5f&&simd_distance(player.position,car.position)<50&&OccupiesWalk(player,_crossings))sidewalk=NO;
     }
-    if(_run.phase>=HDeliveryOutbound)for(HCar *other in cars)if(other!=car&&simd_distance(other.position,car.position)<90&&SameGround(city,other)&&!DownstreamClear(other,car,_route,_exitFirst,_rejoin)){downstream=NO;break;}
+    // Once the rear axle passed an exit sample it is no longer a future
+    // receiving lane. Keep the actual current vehicle envelope plus every
+    // remaining fitted sample; a public follower in the vacated tail is
+    // not a reason to brake the front of a physically departing van.
+    NSUInteger futureFirst=_exitFirst;
+    if(_run.phase==HDeliveryRejoining&&car.patrol.next>0)
+        futureFirst=MIN(_rejoin,MAX(_exitFirst,(NSUInteger)car.patrol.next-1));
+    if(_run.phase>=HDeliveryOutbound)for(HCar *other in cars)if(other!=car&&simd_distance(other.position,car.position)<90&&SameGround(city,other)&&!DownstreamClear(other,car,_route,futureFirst,_rejoin)){downstream=NO;break;}
     BOOL checkpoint=NO;if(_run.phase==HDeliveryApproach||_run.phase==HDeliveryEntryWait||_run.phase==HDeliveryOutbound||_run.phase==HDeliveryExitWait)checkpoint=!OnWalkContact(car,_crossings);else if(_run.phase==HDeliveryInbound||_run.phase==HDeliveryDwell)checkpoint=AtApron(car,_yard,_turnCenter,_turnRadius);
     simd_float2 p=Rear(car),target=HVec(_source[_sourceRejoin]),u=simd_normalize(HVec(_source[_sourceRejoin+1])-target);float lane=simd_length(p-target-u*simd_dot(p-target,u));BOOL movingRejoin=progress>=_plan.rejoin-.14f&&simd_distance(p,target)<.24f&&lane<.15f&&simd_dot(HForward(car.yaw),u)>.995f;
     float cap=HDeliveryStep(&_run,_plan,(HDeliveryObservation){_sequence,progress,fmaxf(0,car.speed),error,error<.65f,ground,checkpoint,sidewalk,downstream,movingRejoin},dt);
     car.patrol.serviceReturning=_run.phase>=HDeliveryOutbound;return cap;
 }
+// Read-only witness for a review executable. Reuses the actual footprint
+// and sidewalk tests; does not call lookAhead, tick, or change any driver.
+- (NSDictionary *)reviewStateIn:(id<HCity>)city traffic:(NSArray<HCar *> *)cars people:(NSArray<HPerson *> *)people player:(HPerson *)player {
+    HCar *car=_owner;if(!car)return @{};
+    NSUInteger from=_exitFirst;if(_run.phase==HDeliveryRejoining&&car.patrol.next>0)from=MIN(_rejoin,MAX(_exitFirst,(NSUInteger)car.patrol.next-1));
+    NSMutableArray *holds=[NSMutableArray array],*feet=[NSMutableArray array];
+    for(HCar *other in cars)if(other!=car&&simd_distance(car.position,other.position)<90&&SameGround(city,other)){
+        BOOL full=!DownstreamClear(other,car,_route,_exitFirst,_rejoin),ahead=!DownstreamClear(other,car,_route,from,_rejoin);
+        if(full||ahead){[holds addObject:@{@"id":other.identifier,@"flow":other.flow?:NSNull.null,@"next":@(other.patrol.next),@"speed":@(other.speed),@"x":@(other.position.x),@"z":@(other.position.y),@"yaw":@(other.yaw),@"full":@(full),@"ahead":@(ahead)}];}
+    }
+    for(HPerson *person in [people arrayByAddingObject:player])if(person.activity==HActivityOnFoot&&simd_distance(person.position,car.position)<50&&OccupiesWalk(person,_crossings)){
+        [feet addObject:@{@"id":person.identifier,@"x":@(person.position.x),@"z":@(person.position.y),@"speed":@(person.speed),@"dist":@(simd_distance(person.position,car.position))}];
+    }
+    return @{@"phase":@(_run.phase),@"progress":@(_run.progress),@"next":@(car.patrol.next),@"from":@(from),@"rejoin":@(_rejoin),@"speed":@(car.speed),@"rear":[NSArray arrayWithObjects:@(Rear(car).x),@(Rear(car).y),nil],@"exitHold":@(_plan.exitHold),@"exitLast":@(_plan.exitLast),@"workStop":@(_plan.apronStop),@"receiving":holds,@"feet":feet};
+}
+
 - (BOOL)readyToResume { return _run.phase==HDeliveryReadyResume; }
 - (BOOL)resumeIfReady:(HPatrol *)original time:(float)time {
     if(_run.phase!=HDeliveryReadyResume || !_owner || _owner.civilianDriver!=_driver || original.flow.integerValue!=_sourceFlow || original.next!=_sourceRejoin+1)return NO;
