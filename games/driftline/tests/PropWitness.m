@@ -18,10 +18,49 @@ static SCNNode *named(SCNScene *s,NSString *name){for(SCNNode *n in props(s).chi
 static float component(SCNGeometrySource *s,NSUInteger i,int c){
     float f;const uint8_t *p=s.data.bytes;memcpy(&f,p+s.dataOffset+i*s.dataStride+c*sizeof(float),sizeof f);return f;
 }
+// Every authored location label must be actual wall ink, not a station
+// prop or billboard. Native geometry is clipped to the underlying lightmap
+// batch, with real alpha mask, no backing plate, no shadows and no depth write.
+static void CheckWallInk(SCNScene *s,NSString *station) {
+    NSDictionary *map=FSJSON(FSURL(@"maps",station,@"json"));NSUInteger signs=0,triangles=0;
+    for(NSDictionary *row in map[@"props"]){
+        NSString *label=row[@"sign"];if(!label.length)continue;
+        CHECK([row[@"mesh"] isEqual:@"WallInk"]);NSArray *size=row[@"inkSize"];CHECK(size.count==2);
+        simd_float3 center=JSONVec3(row,@"pos",0);float yaw=JSONFloat(row,@"yaw",0);
+        simd_float3 normal={sinf(yaw),0,cosf(yaw)},right={cosf(yaw),0,-sinf(yaw)};
+        float halfU=[size[0] floatValue]*.5f,halfV=[size[1] floatValue]*.5f;
+        NSString *name=[@"wall-ink:" stringByAppendingString:label];__block NSUInteger found=0;
+        [s.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+            if(![n.name isEqual:name]||!n.geometry) return;
+            SCNGeometry *g=n.geometry;SCNMaterial *m=g.firstMaterial;
+            SCNGeometrySource *pos=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            if(!pos||!pos.vectorCount)return;
+            for(NSUInteger i=0;i<pos.vectorCount;i++){
+                simd_float3 p={component(pos,i,0),component(pos,i,1),component(pos,i,2)};p-=center;
+                if(fabsf(simd_dot(p,normal)-.003f)>.001f||fabsf(simd_dot(p,right))>halfU+.001f||fabsf(p.y)>halfV+.001f)return;
+            }
+            CHECK(n.parentNode.geometry&&m.multiply.mappingChannel==1&&m.multiply.contents==n.parentNode.geometry.firstMaterial.multiply.contents);
+            CHECK(m.blendMode==SCNBlendModeAlpha&&!m.writesToDepthBuffer&&!n.castsShadow);
+            CHECK([g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==2);
+            CHECK([m.diffuse.contents isKindOfClass:NSImage.class]);NSImage *im=m.diffuse.contents;
+            NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:im.TIFFRepresentation];CHECK(bmp&&bmp.hasAlpha);
+            CHECK([bmp colorAtX:0 y:0].alphaComponent<.08f);
+            BOOL glyph=NO;
+            for(NSInteger y=0;y<bmp.pixelsHigh&&!glyph;y+=3)for(NSInteger x=0;x<bmp.pixelsWide;x+=3)
+                if([bmp colorAtX:x y:y].alphaComponent>.92f){glyph=YES;break;}
+            CHECK(glyph);
+            for(SCNGeometryElement *e in g.geometryElements)found+=e.primitiveCount;
+        }];
+        CHECK(found>0);triangles+=found;signs++;
+    }
+    CHECK(signs>0&&![[props(s) childNodeWithName:@"Sign" recursively:YES] geometry]&&![[props(s) childNodeWithName:@"WallSign" recursively:YES] geometry]);
+    printf("PASS %s: %zu actual transparent wall-ink location instances, %zu clipped BSP lightmap triangles, no signboard fallback\n",station.UTF8String,signs,triangles);
+}
 static void CheckScene(SCNScene *s,NSString *station) {
     if(before)return;
+    CheckWallInk(s,station);
     SCNNode *root=props(s);CHECK(root && root.childNodes.count>0);
-    NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];CHECK(catalog.count==42);
+    NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];CHECK(catalog.count==46);
     NSUInteger total=0,groups=0,instanceCount=0;
     for(SCNNode *prop in root.childNodes){
         // A genuine cooked template has an enclosing node and actual
@@ -128,6 +167,27 @@ static void Steward(DWorld *w){
     CHECK(mess&&galley&&steward.dutyVisits>=3&&travel>20.f);
     printf("PASS physical Freeport steward: %lu actual duty visits, %.2fm on real floor, both designed work posts\n",(unsigned long)steward.dutyVisits,travel);
 }
+static void ClinicDuty(DWorld *w) {
+    DPerson *med=nil;
+    for(DPerson *p in w.crew)if([p.identifier isEqualToString:@"helix-duty-med-tech"])med=p;
+    CHECK(med&&[med.role isEqual:@"medical"]);
+    NSMutableSet *visits=[NSMutableSet set];
+    NSDictionary *posts=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"][@"helix"][@"posts"];
+    float travel=0;simd_float3 last=med.position;
+    for(int tick=0;tick<5400;tick++){
+        [w step:1.f/30 input:(DInput){0}];
+        float step=simd_distance(med.position,last);CHECK(isfinite(step)&&step<.15f);
+        travel+=step;last=med.position;
+        if(![med.dutyState isEqual:@"working"])continue;
+        NSString *destination=med.dutyDestination;
+        if(![@[@"check-bed",@"check-bed2",@"sample-receive"] containsObject:destination])continue;
+        simd_float3 p=JSONVec3(posts[destination],@"pos",0);
+        CHECK(hypotf(last.x-p.x,last.z-p.z)<.04f);
+        [visits addObject:destination];
+    }
+    CHECK(visits.count==3&&med.dutyVisits>=3&&travel>20.f);
+    printf("PASS physical Helix medical duty: %lu genuine visits, %.2fm on real floor, all three original care posts\n",(unsigned long)med.dutyVisits,travel);
+}
 int main(int argc,char **argv){@autoreleasepool{
     CHECK(argc>=2);output=[NSString stringWithUTF8String:argv[1]];before=argc>2;
     CHECK([[NSFileManager defaultManager] createDirectoryAtPath:output withIntermediateDirectories:YES attributes:nil error:NULL]);
@@ -172,7 +232,10 @@ int main(int argc,char **argv){@autoreleasepool{
     CHECK([w loadCareer:freeport]&&[w.interior isEqual:@"freeport"]);[r sync:0 viewport:vp];CHECK(sw.renderer);
     CheckScene(scene,@"freeport");Steward(w);
     if(!before){Closeup(scene,@"GalleyWashKit");Closeup(scene,@"GalleyDishRack");Closeup(scene,@"GalleyHotLine");Closeup(scene,@"GalleyCookware");Closeup(scene,@"GalleyChiller");Closeup(scene,@"GalleyMealTray");Closeup(scene,@"MessTable");Closeup(scene,@"MessBench");Closeup(scene,@"MessNotice");Closeup(scene,@"MessWasteSort");}
-    const simd_float3 messEntry[]={{0,0,9},{3.5,0,11.8},{4.4,0,20.8},{5.7,0,23.1},{5.7,0,26.2},{4,0,26.6}};
+    const simd_float3 messApproach[]={{0,0,9},{3.5,0,11.8}};
+    Walk(w,messApproach,sizeof(messApproach)/sizeof(*messApproach));
+    FramePitch(w,r,scene,camera,(simd_float3){0,3.8,23.8},.12f,@"freeport-wall-wayfinding.png");
+    const simd_float3 messEntry[]={{4.4,0,20.8},{5.7,0,23.1},{5.7,0,26.2},{4,0,26.6}};
     Walk(w,messEntry,sizeof(messEntry)/sizeof(*messEntry));
     FramePitch(w,r,scene,camera,(simd_float3){6.35,1.3,31.25},-.10f,@"galley-entry.png");
     const simd_float3 washView[]={{3.7,0,28.25}};
@@ -190,5 +253,28 @@ int main(int argc,char **argv){@autoreleasepool{
     FramePitch(w,r,scene,camera,(simd_float3){-7.75,1.1f,35.27},-.09f,@"mess-recycling.png");
     const simd_float3 depart[]={{-3.55,0,26.5},{-5.7,0,25.1},{-5.7,0,23.0},{-4.4,0,20.8},{-3.5,0,11.8},{0,0,9}};
     Walk(w,depart,sizeof(depart)/sizeof(*depart));
+    // Actual Helix normal-input route from the authored start to both beds
+    // and sample-prep worktop, then the same original isolation exit.
+    NSMutableDictionary *helix=[[w careerState] mutableCopy];helix[@"dock"]=@"helix";helix[@"lastDock"]=@"helix";
+    CHECK([w loadCareer:helix]&&[w.interior isEqual:@"helix"]);[r sync:0 viewport:vp];CheckScene(scene,@"helix");
+    ClinicDuty(w);
+    if(!before){Closeup(scene,@"ClinicalBed");Closeup(scene,@"ClinicalHeadwall");Closeup(scene,@"ClinicalPrepCabinet");Closeup(scene,@"ClinicalAnalyzer");}
+    const simd_float3 clinicEntry[]={{0,0,9},{0,0,11.3},{0,0,17},{-7,0,17},{-15.9,0,16.75},{-16.5,0,18.9}};
+    Walk(w,clinicEntry,sizeof(clinicEntry)/sizeof(*clinicEntry));
+    FramePitch(w,r,scene,camera,(simd_float3){-17.8,3.68,19.0},.20f,@"clinical-wall-wayfinding.png");
+    const simd_float3 clinicInside[]={{-22,0,18.9}};
+    Walk(w,clinicInside,sizeof(clinicInside)/sizeof(*clinicInside));
+    FramePitch(w,r,scene,camera,(simd_float3){-24.25,1.3,15.25},-.07f,@"clinical-entry.png");
+    const simd_float3 firstBed[]={{-22,0,16.0}};
+    Walk(w,firstBed,sizeof(firstBed)/sizeof(*firstBed));
+    FramePitch(w,r,scene,camera,(simd_float3){-24.55,.9,15.25},-.15f,@"clinical-bed.png");
+    const simd_float3 prep[]={{-20.1,0,16.2}};
+    Walk(w,prep,sizeof(prep)/sizeof(*prep));
+    FramePitch(w,r,scene,camera,(simd_float3){-19.85,.95,13.84},-.18f,@"clinical-worktop.png");
+    const simd_float3 secondBed[]={{-22,0,16.0},{-22,0,18.9},{-22,0,21.5}};
+    Walk(w,secondBed,sizeof(secondBed)/sizeof(*secondBed));
+    FramePitch(w,r,scene,camera,(simd_float3){-24.55,1.0,22.0},-.13f,@"clinical-bed2.png");
+    const simd_float3 clinicExit[]={{-22,0,18.9},{-16.5,0,18.9},{-15.9,0,16.75},{-7,0,17},{0,0,17},{0,0,9}};
+    Walk(w,clinicExit,sizeof(clinicExit)/sizeof(*clinicExit));
     return 0;
 }}

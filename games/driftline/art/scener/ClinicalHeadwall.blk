@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="medical-gas-and-monitoring-pedestal">
+    <shape name="PropIvory_bedside_casing" pos="0 55.1 0" v="-10.5 -55.0 10.5 -55.0 14.8 -50.7 14.8 50.7 10.5 55.0 -10.5 55.0 -14.8 50.7 -14.8 -50.7" closed="1" color=".59 .63 .60">
+      <extrude amount="103" />
+      <bevel amount="1.1" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_bedside_top_cap" pos="0 111.5 0" rot="90 0 0" v="-10.55 -51.2 10.55 -51.2 14.65 -47.1 14.65 47.1 10.55 51.2 -10.55 51.2 -14.65 47.1 -14.65 -47.1" closed="1" color=".24 .39 .38">
+      <extrude amount="6.6" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_bedside_header" pos="14.4 106.5 0" rot="0 90 0" v="-44.8 -6.5 44.8 -6.5 47.0 -4.3 47.0 4.3 44.8 6.5 -44.8 6.5 -47.0 4.3 -47.0 -4.3" closed="1" color=".21 .26 .27">
+      <extrude amount="0.9" />
+      <bevel amount="0.18" bevelSegments="1" />
+    </shape>
+    <box name="PropClinic_BEDSIDE_right-side" pos="14.89 106.5 0" size="88 10.0 0.22" rot="0 90 0" color=".49 .56 .52" />
+    <shape name="PropIron_bedside_bottom_cover" pos="14.15 15 0" rot="0 90 0" v="-46.0 -12.0 46.0 -12.0 49.5 -8.5 49.5 8.5 46.0 12.0 -46.0 12.0 -49.5 8.5 -49.5 -8.5" closed="1" color=".21 .26 .27">
+      <extrude amount="1.4" />
+      <bevel amount="0.4" bevelSegments="1" />
+    </shape>
+    <shape id="profile_0" closed="0" v="0 0 5 0 5.5 0.15 4.5 0.22 0 0.22" />
+    <lathe name="PropTeal_turned_medical_gas_port" shape="profile_0" segments="10" pos="14.84 15 -31" rot="0 0 -90" color=".24 .39 .38" />
+    <shape id="profile_1" closed="0" v="0 0 5 0 5.5 0.15 4.5 0.22 0 0.22" />
+    <lathe name="PropSilver_turned_medical_gas_port" shape="profile_1" segments="10" pos="14.84 15 0" rot="0 0 -90" color=".64 .69 .65" />
+    <shape id="profile_2" closed="0" v="0 0 5 0 5.5 0.15 4.5 0.22 0 0.22" />
+    <lathe name="PropOchre_turned_medical_gas_port" shape="profile_2" segments="10" pos="14.84 15 31" rot="0 0 -90" color=".61 .49 .25" />
+  </group>
+</prefab>

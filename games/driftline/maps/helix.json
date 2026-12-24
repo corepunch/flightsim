@@ -282,6 +282,53 @@
       ]
     },
     {
+      "mesh": "ClinicalBed",
+      "pos": [
+        -24.275,
+        0,
+        15.25
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "ClinicalHeadwall",
+      "pos": [
+        -25.61,
+        0.95,
+        15.25
+      ],
+      "yaw": 0.0,
+      "mount": "clinical-headwall"
+    },
+    {
+      "mesh": "ClinicalBed",
+      "pos": [
+        -24.275,
+        0,
+        22.0
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "ClinicalHeadwall",
+      "pos": [
+        -25.61,
+        0.95,
+        22.0
+      ],
+      "yaw": 0.0,
+      "mount": "clinical-headwall"
+    },
+    {
+      "mesh": "ClinicalPrepCabinet",
+      "pos": [
+        -19.84,
+        0,
+        13.84
+      ],
+      "yaw": 0.0
+    },
+    {
       "mesh": "MedConsole",
       "pos": [
         -19.45,
@@ -343,7 +390,7 @@
       "mount": "bar-counter"
     },
     {
-      "mesh": "LabMonitor",
+      "mesh": "ClinicalAnalyzer",
       "pos": [
         -20.24,
         0.98,

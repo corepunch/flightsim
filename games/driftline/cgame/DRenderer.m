@@ -224,10 +224,10 @@ static SCNMaterial *DPropMaterial(NSString *name) {
     SCNMaterial *m=[SCNMaterial material];
     m.lightingModelName=SCNLightingModelPhysicallyBased;
     m.metalness.contents=@0.25;m.roughness.contents=@0.68;
-    NSDictionary *detail=@{@"PropLabel":@"prop-labels",@"PropDetail":@"prop-details",@"PropPanel":@"prop-panels",@"PropGalley":@"prop-galley",@"PropMess":@"prop-mess"};
+    NSDictionary *detail=@{@"PropLabel":@"prop-labels",@"PropDetail":@"prop-details",@"PropPanel":@"prop-panels",@"PropGalley":@"prop-galley",@"PropMess":@"prop-mess",@"PropClinic":@"prop-clinic"};
     NSString *chart=detail[name];
     if(chart){
-        m.diffuse.contents=DImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"])?@"jpg":@"png"));
+        m.diffuse.contents=DImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"]||[name isEqual:@"PropClinic"])?@"jpg":@"png"));
         DSample(m.diffuse,YES,YES);
     }else if([name isEqual:@"PropScanStatus"]){
         m=DTexture(@"lights/strip-amber");

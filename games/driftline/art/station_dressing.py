@@ -65,7 +65,7 @@ def dress_props(w):
         mount('ValvePanel',(-23.795,1.24,30.5),pi/2,'foundry-west-wall')
         mount('WallToolBoard',(-23.795,1.16,35.0),pi/2,'foundry-west-wall')
     elif n=='helix':
-        mount('LabMonitor',(-20.24,.98,13.89),0,'infirmary-worktop')
+        mount('ClinicalAnalyzer',(-20.24,.98,13.89),0,'infirmary-worktop')
         mount('SampleCase',(-19.20,.98,13.87),0,'infirmary-worktop')
     elif n=='freeport':
         # The physical mess has actual recessed wash, cooker and chilled

@@ -16,6 +16,7 @@ ATLAS='prop-detail.png'
 SCREENS=('NAV','PWR','CARGO','CONTRACT','MED','SCAN','HOLO','AUX')
 LABELS=('O2','PWR','MED','CARGO','SCAN','AUX','FILTER','NAV','TOOLS','VALVE','SYS','LOCK','FOOD','DATA','TEMP','01')
 MESS_CHARTS=('TABLETOP','CUSHION','SEAT-ID','NOTICE-HEADER','NOTICE-SCHEDULE','NOTICE-RETURN','NOTICE-INFO','RECYCLE')
+CLINIC_CHARTS=('MATTRESS','PILLOW','BED-ID','BEDSIDE','CABINET-L','CABINET-R','PREP-TOP','ANALYZER')
 GALLEY_CHARTS=('WASH-L','WASH-R','OVEN-DOOR','COOKER-CONTROL','CHILLER-DOOR','CHILLER-ID','MEAL-ID','TRAY-RETURN')
 BODY_CHARTS=('FREIGHT-L','FREIGHT-R','CARGO-CHASSIS','AVIONICS-BASE','VALVE-FACE','URN-STAND','ACCESS-PANEL','CRATE-DOOR')
 SHELLS={'PropShellSteel':'propsilver.jpg'}
@@ -70,6 +71,9 @@ def galley_uv(role,u,v):
     return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
 def mess_uv(role,u,v):
     k=MESS_CHARTS.index(role);x,y=(k%4)*256,(k//4)*256
+    return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
+def clinic_uv(role,u,v):
+    k=CLINIC_CHARTS.index(role);x,y=(k%4)*256,(k//4)*256
     return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
 def detail_uv(detail,u,v):
     k=DETAILS.index(detail);x,y=(k%4)*128,(k//4)*128
@@ -199,7 +203,7 @@ class Mesh:
         for mat,fs in rows.items():
             obj.append('usemtl '+mat);obj.extend('f '+' '.join(t) for t in fs)
             rgb=(1,1,1) if mat in TILES or mat.startswith('PropScreen') else PAINT.get(mat,(1,1,1))
-            source=('../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
+            source=('../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
             mtl += [f'newmtl {mat}','Kd '+' '.join(f'{c:.3f}' for c in rgb),f'map_Kd {source}','']
         (out/(self.name+'.obj')).write_text('\n'.join(obj)+'\n')
         (out/(self.name+'.mtl')).write_text('\n'.join(mtl)+'\n')
@@ -595,3 +599,73 @@ def make_mess_charts(directory,font_path):
             label(im,(26,164),'01',55,8.3,(201,221,192));label(im,(148,164),'02',55,8.3,(224,210,165))
         atlas.paste(im,((k%4)*256,(k//4)*256))
     atlas.save(directory/'prop-mess.jpg',quality=93,optimize=True,subsampling=0)
+
+
+def make_clinic_charts(directory,font_path):
+    """Eight original fitted charts for practical medical furniture/surfaces.
+
+    Washable textile and resin use fine physical grain and restrained seams,
+    not generic station bulkhead noise. No inherited commercial-game artwork.
+    """
+    atlas=Image.new('RGB',(1024,512))
+    def text_fit(im,caption,rect,size,aspect=1.0,ink=(205,218,191)):
+        font=ImageFont.truetype(str(font_path),size)
+        b=font.getbbox(caption);w,h=b[2]-b[0]+4,b[3]-b[1]+4
+        m=Image.new('L',(w,h));ImageDraw.Draw(m).text((2-b[0],2-b[1]),caption,font=font,fill=255)
+        w=max(1,round(w/aspect));x0,y0,x1,y1=rect
+        scale=min((x1-x0)/w,(y1-y0)/h,1.0)
+        m=m.resize((max(1,round(w*scale)),max(1,round(h*scale))),Image.Resampling.LANCZOS)
+        im.paste(ink,(x0+(x1-x0-m.width)//2,y0+(y1-y0-m.height)//2),m)
+    for k,name in enumerate(CLINIC_CHARTS):
+        rng=random.Random(40827+k)
+        if name in ('MATTRESS','PILLOW','PREP-TOP'):
+            bases={'MATTRESS':(81,108,102),'PILLOW':(126,143,134),'PREP-TOP':(117,131,119)}
+            im=Image.new('RGB',(256,256));pixels=[]
+            for y in range(256):
+                for x in range(256):
+                    edge=min(x,255-x,y,255-y)
+                    if name=='PREP-TOP':
+                        n=rng.randrange(-7,8)
+                    else:
+                        n=(2 if (x+y)%3==0 else -1)+rng.randrange(-5,6)
+                    v=n-max(0,8-edge)*.65
+                    pixels.append(tuple(max(0,min(255,round(a+v)))for a in bases[name]))
+            im.putdata(pixels);d=ImageDraw.Draw(im)
+            border={'MATTRESS':(40,66,65),'PILLOW':(73,98,90),'PREP-TOP':(64,84,76)}[name]
+            glint={'MATTRESS':(121,143,129),'PILLOW':(162,177,154),'PREP-TOP':(151,168,146)}[name]
+            d.rounded_rectangle((7,7,248,248),radius=15,outline=border,width=3)
+            d.rounded_rectangle((12,12,243,243),radius=11,outline=glint,width=1)
+            if name!='PREP-TOP':
+                # Sealed textile weld + short stitches, confined to the actual edge.
+                for x in range(24,235,8):
+                    d.line((x,19,x+3,19),fill=border,width=1);d.line((x,236,x+3,236),fill=border,width=1)
+                for y in range(24,235,8):
+                    d.line((19,y,19,y+3),fill=border,width=1);d.line((236,y,236,y+3),fill=border,width=1)
+                if name=='PILLOW':
+                    d.rounded_rectangle((30,29,225,226),radius=18,outline=(114,135,125),width=1)
+            else:
+                # Fine resin wear at the service corners, not a dirty greasy table.
+                for _ in range(130):
+                    x=rng.choice((rng.randrange(12,44),rng.randrange(212,244)))
+                    y=rng.choice((rng.randrange(12,44),rng.randrange(212,244)))
+                    q=im.getpixel((x,y));d.line((x,y,min(246,x+rng.randrange(1,4)),y),fill=tuple(max(0,a-9) for a in q))
+        else:
+            im=Image.new('RGB',(256,256),(41,61,57));d=ImageDraw.Draw(im)
+            d.rounded_rectangle((8,13,247,242),radius=9,outline=(124,155,134),width=3)
+            d.rectangle((15,18,240,73),fill=(59,87,74))
+            # Paired narrow pale medical mark; not a repeated game logo.
+            d.rectangle((22,34,41,57),fill=(174,205,172));d.rectangle((29,27,34,64),fill=(174,205,172))
+            labels={
+                'BED-ID':('HELIX INFIRMARY','RECOVERY UNIT','LOCK / CARE'),
+                'BEDSIDE':('CARE SYSTEMS','GAS / MONITORING','SERVICE PANEL'),
+                'CABINET-L':('STERILE STOCK','DRESSING / LINEN','CLEAN ONLY'),
+                'CABINET-R':('SPECIMEN KIT','SEALED SAMPLE','BIO CONTROL'),
+                'ANALYZER':('HELIX CARE','PATIENT MONITOR','DIAGNOSTIC UNIT')}
+            a,b,c=labels[name]
+            aspect={'BED-ID':67/13.5,'BEDSIDE':88/10,'CABINET-L':74/16.4,'CABINET-R':74/16.4,'ANALYZER':42.4/7}[name]
+            text_fit(im,a,(49,20,236,70),75,aspect)
+            text_fit(im,b,(16,89,240,163),80,aspect,ink=(218,222,193))
+            d.line((17,175,238,175),fill=(102,139,112),width=2)
+            text_fit(im,c,(17,185,239,235),50,aspect,ink=(169,194,163))
+        atlas.paste(im,((k%4)*256,(k//4)*256))
+    atlas.save(directory/'prop-clinic.jpg',quality=93,optimize=True,subsampling=0)

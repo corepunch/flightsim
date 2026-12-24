@@ -263,17 +263,11 @@ def infirmary(w):
     pressure-room entry. The 2.4m central aisle remains clear; the door opens
     to receiving, not to the ship or across the reactor well.
     """
+    from station_medical import furnish_bed,furnish_prep
     for z in (15.25,22.0):
-        # Controllable-width treatment plinth with rounded corner shell and
-        # articulated raised head section. Convex beds are also collidable.
-        w.box(OXIDE,(-25.5,0,z-.53),(-24.55,.60,z+.53))
-        w.box(ZINC,(-25.65,.60,z-.69),(-22.9,.78,z+.69))
-        w.box(WHITE,(-25.55,.78,z-.52),(-23.1,.94,z+.52))
-        w.box(WHITE,(-25.6,.94,z-.49),(-25.03,1.08,z+.49))
-        for x in (-25.45,-23.03):
-            w.box(ZINC,(x-.075,.78,z-.7),(x+.075,1.12,z+.7))
-        # Wall-side equipment pedestal and a suspended exam luminaire.
-        w.box(OXIDE,(-25.76,.95,z-.52),(-25.46,2.1,z+.52))
+        furnish_bed(w,z)
+        # Exact existing luminous bedside monitor and exam lamp stay real
+        # BSP radiosity sources; Scener cabinet encloses only opaque housing.
         fixture(w,(-25.46,1.24,z-.44),(-25.38,1.94,z+.44),PANEL)
         prism(w,ZINC,-24.25,z,2.88,3.9,.12,sides=8)
         prism(w,WHITE,-24.25,z,2.68,2.88,.63,sides=8)
@@ -281,10 +275,7 @@ def infirmary(w):
         w.spot((-24.25,2.52,z),(-24.25,.84,z),cone=72,strength=380,color=COOL)
     # Sample-preparation cupboards with a recessed actual worktop and a
     # status board; leave the x=−18 door and bed-access aisle unobstructed.
-    w.box(OXIDE,(-20.9,0,13.50),(-18.78,.82,14.18))
-    w.box(WHITE,(-21.0,.82,13.43),(-18.68,.98,14.25))
-    for x in (-20.65,-19.05):
-        w.box(ZINC,(x-.10,.1,14.17),(x+.10,.70,14.23))
+    furnish_prep(w)
     w.box(OXIDE,(-20.86,1.35,13.16),(-18.82,2.15,13.40))
     fixture(w,(-20.74,1.45,13.38),(-18.94,2.05,13.46),PANEL)
     for z in (15.8,21.8):

@@ -178,6 +178,172 @@
       "triangles": 1224,
       "wallMount": false
     },
+    "ClinicalAnalyzer": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.25,
+          -9.31323e-09,
+          -0.199
+        ],
+        [
+          0.25,
+          0.4785,
+          0.2315
+        ]
+      ],
+      "materials": [
+        "PropClinic",
+        "PropHeroClinicalAnalyzer0",
+        "PropScreen"
+      ],
+      "scenerOBJ_SHA256": "e8645e0b75a5fd2a40dc35d1eabe70d32478b4e4c185b3d2cccea83d9fb126ba",
+      "shadow": {
+        "rect": [
+          -0.45,
+          -0.399,
+          0.45,
+          0.4315
+        ],
+        "uv": [
+          0.630859375,
+          0.8411458333333334,
+          0.744140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/ClinicalAnalyzer.blk",
+      "sourceSHA256": "8a2c03aa5915ab03f7c4829045a899518dcd11271f6f6b189d6f718bf63c7879",
+      "triangles": 348,
+      "wallMount": false
+    },
+    "ClinicalBed": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.369,
+          -2.23517e-08,
+          -0.69
+        ],
+        [
+          1.369,
+          1.1195,
+          0.69
+        ]
+      ],
+      "materials": [
+        "PropClinic",
+        "PropHeroClinicalBed0",
+        "PropHeroClinicalBed1"
+      ],
+      "scenerOBJ_SHA256": "9f286189c0ef4dcb636c2879a49e76162f63c6990127be37eed5818bbac10731",
+      "shadow": {
+        "rect": [
+          -1.569,
+          -0.8899999999999999,
+          1.569,
+          0.8899999999999999
+        ],
+        "uv": [
+          0.255859375,
+          0.8411458333333334,
+          0.369140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/ClinicalBed.blk",
+      "sourceSHA256": "c18df1df80297a4fd13000083bfda450f8613964b2c38e57b6c2357ef52febc6",
+      "triangles": 1320,
+      "wallMount": false
+    },
+    "ClinicalHeadwall": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.148,
+          0.000999987,
+          -0.515
+        ],
+        [
+          0.1506,
+          1.148,
+          0.515
+        ]
+      ],
+      "materials": [
+        "PropClinic",
+        "PropHeroClinicalHeadwall0"
+      ],
+      "scenerOBJ_SHA256": "b5de3457d403d0ac9220caaa2fcefb63e37f8282fc82701692e243287c7237b7",
+      "shadow": {
+        "rect": [
+          -0.348,
+          -0.7150000000000001,
+          0.3506,
+          0.7150000000000001
+        ],
+        "uv": [
+          0.380859375,
+          0.8411458333333334,
+          0.494140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/ClinicalHeadwall.blk",
+      "sourceSHA256": "66819f47e81b9ca68022070b9dcaa0e6f1173edd929606f941534b9f4e1fcf69",
+      "triangles": 432,
+      "wallMount": true
+    },
+    "ClinicalPrepCabinet": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.1585,
+          -1.49012e-08,
+          -0.4085
+        ],
+        [
+          1.1585,
+          0.98,
+          0.4085
+        ]
+      ],
+      "materials": [
+        "PropClinic",
+        "PropHeroClinicalPrepCabinet0"
+      ],
+      "scenerOBJ_SHA256": "f5b616d8968e8e6d99437e844ccda1a46397300e0219028cfe3710b781726d2f",
+      "shadow": {
+        "rect": [
+          -1.3585,
+          -0.6085,
+          1.3585,
+          0.6085
+        ],
+        "uv": [
+          0.505859375,
+          0.8411458333333334,
+          0.619140625,
+          0.9921875
+        ]
+      },
+      "source": "scener/ClinicalPrepCabinet.blk",
+      "sourceSHA256": "c6c9340b55f2bca3bc2f260b6d5b68211dfd9b5fe23f36c42743911a93231a52",
+      "triangles": 612,
+      "wallMount": false
+    },
     "Console": {
       "aoRange": [
         0,

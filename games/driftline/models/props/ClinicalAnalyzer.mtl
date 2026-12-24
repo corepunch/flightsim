@@ -1,0 +1,12 @@
+newmtl PropScreen
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-screens.png
+
+newmtl PropClinic
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-clinic.jpg
+
+newmtl PropHeroClinicalAnalyzer0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propheroclinicalanalyzer0.jpg
+

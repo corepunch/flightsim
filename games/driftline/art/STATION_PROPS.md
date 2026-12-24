@@ -16,7 +16,7 @@ To rebuild only the models/art:
 Use the real Scener OBJ plugin; the verified canonical source revision is
 `70defd25072dbd2c460cbb8379e2246b66f22523` in corepunch/orion-ui.
 The normal map cooker deliberately does not rebuild separate models.
-Verified headless canonical exporter output (sixteen original prefabs, zero checker
+Verified headless canonical exporter output (twenty original prefabs, zero checker
 warnings/errors, repeated exports byte-identical) can also be supplied by
 `--exports`, with SHA256SUMS + original check JSONs of the exact source run.
 
@@ -26,7 +26,7 @@ and native CCW winding. Remove only true zero-area lathe pole triangles (the
 canonical exporter repeats apex coordinates); validate the remaining UV triangles.
 The exact Harbor C++ `bake_props.cpp` uses object-space finish, physical hard-edge
 wear and 192 deterministic directional visibility rays. Hero paint receives
-70–240 pixels/metre across one to three 512² sheets each, plus intentionally
+60–240 pixels/metre across one to three 512² sheets each, plus intentionally
 mapped, hand-authored original instrument/printed overlays. The rest of the kit
 uses the shared 128² periodic metal/repeat palette at 160 pixels/metre, shared
 compact detail maps and a licensed Russo One OFL font for original tiny print. Eight independently drawn display charts distinguish
@@ -43,8 +43,8 @@ actual projected geometric contact occlusion for floor-standing fixtures.
 This contact receiver does not replace the independently baked Q3 lightmap.
 Only the scanner status lenses change alert emission, never its entire housing.
 
-`station_dressing.py` has explicit station-local support assignments. Outside Freeport the existing BSP solids and lightmaps are unchanged.
-The Freeport room is the only recompiled world, using four RGB radiosity
+`station_dressing.py` has explicit station-local support assignments. Outside Freeport and Helix the existing BSP solids and lightmaps are unchanged.
+Each individually recompiled Freeport/Helix world uses four RGB radiosity
 bounces. All original door routes, gameplay terminals and ten ship inventory
 slots remain unchanged. New accessories stand on actual worktops, shelves
 or wall mounts rather than occupying player routes. Freeport keeps a real 23cm wash basin, open shelf supports, extraction hood,
@@ -71,6 +71,21 @@ from the appliance atlas. Existing practicals and all public doorways remain
 in the original positions.
 
 
+The Helix infirmary has four reusable editable Scener prefabs: a formed
+height-adjustable bed with separate sealed anatomical pads and end restraints,
+a clinical gas/monitoring headwall, a fitted sterile sample preparation
+cabinet, and a compact diagnostic monitor on the actual worktop. Two beds,
+two headwalls and one cabinet retain the 18 original opaque brush component
+volumes as invisible Q3 SOLID clips. Their actual visible corners stay inside
+those old volumes. The genuine bright bedside panels and suspended exam
+luminaire surfaces remain in the BSP and unchanged; the housings frame
+rather than occlude them. A separate original eight-chart material atlas
+uses muted clinical teal/ivory resin, sealed textile and role-specific print;
+the diagnostic display reuses the distinct existing MED display. The
+existing actual med-tech work posts and full routes are unchanged. The
+clinical geometry oracle checks both actual worktop supports and all original
+emitter interiors, so the patient props cannot hide the real light source.
+
 The receiving desk adds a thin original
 Scener metal facing, operator keys/instruments and bolted side guards on its
 existing physical base and sloped operator surface. A compiled-BSP support
@@ -88,9 +103,9 @@ measured lift (+.08m) and freight pad (+.18m); collision boxes and XZ are unchan
 All static model supports, dynamic cargo slot feet, mounted wall and table
 supports, and every original crew-duty path are independently checked.
 
-Current source model kit: 42 types, 24,266 actual triangles summed across unique
+Current source model kit: 46 types, 26,978 actual triangles summed across unique
 models; hero crane 1256, cargo loader 1224, pressure cassette 1308 and bridge
 console 540, receiving desk fitted controls 1232. New original Freeport figures:
 wash assembly 1352, dish cradle 720, oven front 820, reusable stockpot set 920,
-chiller facing 408, meal tray 508, clean tray stack 324 and return fascia 30. New dining table 664, two-seat bench 744, crew notice 660 and waste sorter 636. Freeport now uses 52 genuine model instances (29,532 triangles and 197 material groups, not measured hardware draw calls), with 8,608 visible furniture triangles contained in the original 32 collision component volumes. All 2,100 original/new compiled sweeps have zero spatial difference. The complete reusable OBJ/MTL + original material texture set
-is ~4.3MiB uncompressed, not a per-station asset copy.
+chiller facing 408, meal tray 508, clean tray stack 324 and return fascia 30. New dining table 664, two-seat bench 744, crew notice 660 and waste sorter 636. Freeport now uses 52 genuine model instances (29,532 triangles and 197 material groups, not measured hardware draw calls), with 8,608 visible furniture triangles contained in the original 32 collision component volumes. All 2,100 original/new compiled Freeport sweeps have zero spatial difference. Clinical bed 1320, headwall 432, prep cabinet 612 and diagnostic monitor 348 triangles. Helix now uses 28 genuine model instances (14,590 triangles and 154 material groups), with 4,116 fitted visible furniture triangles inside the 18 original SOLID volumes, both supported worktop models and unchanged actual practical lens. A separate 2,100 original/new compiled Helix hull traces have zero spatial difference. The complete reusable OBJ/MTL + original material texture set
+is ~4.9 MiB uncompressed, not a per-station asset copy.

@@ -1,0 +1,92 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="sealed-height-adjustable-plinth">
+    <shape name="PropIron_bed_floor_foot" pos="-75 4.0 0" rot="90 0 0" v="-40.0 -52.5 40.0 -52.5 47.0 -45.5 47.0 45.5 40.0 52.5 -40.0 52.5 -47.0 45.5 -47.0 -45.5" closed="1" color=".21 .26 .27">
+      <extrude amount="8" />
+      <bevel amount="0.8" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_bed_lift_shell" pos="-75 30 0" v="-43 -22 41 -22 45 -15 38 20 29 26 -30 26 -39 19 -45 -13" closed="1" color=".24 .39 .38">
+      <extrude amount="99" />
+      <bevel amount="1.3" bevelSegments="1" />
+    </shape>
+    <shape name="PropSilver_bed_lift_bearing" pos="-75 57.95 0" rot="90 0 0" v="-38.0 -49.0 38.0 -49.0 45.0 -42.0 45.0 42.0 38.0 49.0 -38.0 49.0 -45.0 42.0 -45.0 -42.0" closed="1" color=".64 .69 .65">
+      <extrude amount="4.1" />
+      <bevel amount="0.6" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_bed_service_cover" pos="-75 29 -50.1" v="-26.5 -15.5 26.5 -15.5 31.0 -11.0 31.0 11.0 26.5 15.5 -26.5 15.5 -31.0 11.0 -31.0 -11.0" closed="1" color=".21 .26 .27">
+      <extrude amount="2" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape id="profile_0" closed="0" v="0 0 1.53 0 1.8 0.34 1.4040000000000001 0.68 0 0.68" />
+    <lathe name="PropSilver_turned_machine_fastener" shape="profile_0" segments="6" pos="-102 17 -51.05" rot="-90 0 0" color=".64 .69 .65" />
+    <shape id="profile_1" closed="0" v="0 0 1.53 0 1.8 0.34 1.4040000000000001 0.68 0 0.68" />
+    <lathe name="PropSilver_turned_machine_fastener" shape="profile_1" segments="6" pos="-48 17 -51.05" rot="-90 0 0" color=".64 .69 .65" />
+    <shape name="PropIron_bed_service_cover" pos="-75 29 50.1" v="-26.5 -15.5 26.5 -15.5 31.0 -11.0 31.0 11.0 26.5 15.5 -26.5 15.5 -31.0 11.0 -31.0 -11.0" closed="1" color=".21 .26 .27">
+      <extrude amount="2" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape id="profile_4" closed="0" v="0 0 1.53 0 1.8 0.34 1.4040000000000001 0.68 0 0.68" />
+    <lathe name="PropSilver_turned_machine_fastener" shape="profile_4" segments="6" pos="-102 17 51.05" rot="90 0 0" color=".64 .69 .65" />
+    <shape id="profile_5" closed="0" v="0 0 1.53 0 1.8 0.34 1.4040000000000001 0.68 0 0.68" />
+    <lathe name="PropSilver_turned_machine_fastener" shape="profile_5" segments="6" pos="-48 17 51.05" rot="90 0 0" color=".64 .69 .65" />
+  </group>
+  <group name="formed-bed-platform">
+    <shape name="PropIron_bed_frame_lower" pos="0 64.0 0" rot="90 0 0" v="-123.0 -65.5 123.0 -65.5 134.0 -54.5 134.0 54.5 123.0 65.5 -123.0 65.5 -134.0 54.5 -134.0 -54.5" closed="1" color=".21 .26 .27">
+      <extrude amount="8" />
+      <bevel amount="1.0" bevelSegments="1" />
+    </shape>
+    <shape name="PropSilver_bed_frame_rim" pos="0 70.2 0" rot="90 0 0" v="-125.9 -68.8 125.9 -68.8 136.9 -57.8 136.9 57.8 125.9 68.8 -125.9 68.8 -136.9 57.8 -136.9 -57.8" closed="1" color=".64 .69 .65">
+      <extrude amount="5.6" />
+      <bevel amount="0.75" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_bed_platform" pos="0 75.2 0" rot="90 0 0" v="-124.5 -67.25 124.5 -67.25 135.0 -56.75 135.0 56.75 124.5 67.25 -124.5 67.25 -135.0 56.75 -135.0 -56.75" closed="1" color=".24 .39 .38">
+      <extrude amount="5.6" />
+      <bevel amount="0.9" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="sealed-mattress-and-headrest">
+    <shape name="PropRubber_mattress_base" pos="-4.9 79.7 0" rot="90 0 0" v="-116.7 -51.8 116.7 -51.8 122.2 -46.3 122.2 46.3 116.7 51.8 -116.7 51.8 -122.2 46.3 -122.2 -46.3" closed="1" color=".16 .19 .18">
+      <extrude amount="3.4" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <shape name="PropClinic_MATTRESS_top" pos="21.0 87.6 0" rot="90 0 0" v="-86.9 -51.5 86.9 -51.5 96.4 -42.0 96.4 42.0 86.9 51.5 -86.9 51.5 -96.4 42.0 -96.4 -42.0" closed="1" color=".49 .56 .52">
+      <extrude amount="12.8" />
+      <bevel amount="1.4" bevelSegments="2" />
+    </shape>
+    <shape name="PropClinic_MATTRESS_top" pos="-101.6 87.6 0" rot="90 0 0" v="-17.75 -51.5 17.75 -51.5 25.75 -43.5 25.75 43.5 17.75 51.5 -17.75 51.5 -25.75 43.5 -25.75 -43.5" closed="1" color=".49 .56 .52">
+      <extrude amount="12.8" />
+      <bevel amount="1.4" bevelSegments="2" />
+    </shape>
+    <shape name="PropRubber_pillow_seal" pos="-103.8 94.55 0" rot="90 0 0" v="-20.3 -48.65 20.3 -48.65 28.1 -40.85 28.1 40.85 20.3 48.65 -20.3 48.65 -28.1 40.85 -28.1 -40.85" closed="1" color=".16 .19 .18">
+      <extrude amount="1.25" />
+      <bevel amount="0.4" bevelSegments="1" />
+    </shape>
+    <shape name="PropClinic_PILLOW_top" pos="-103.8 101.05 0" rot="90 0 0" v="-18.0 -48.0 18.0 -48.0 28.0 -38.0 28.0 38.0 18.0 48.0 -18.0 48.0 -28.0 38.0 -28.0 -38.0" closed="1" color=".49 .56 .52">
+      <extrude amount="13.85" />
+      <bevel amount="1.45" bevelSegments="2" />
+    </shape>
+  </group>
+  <group name="patient-end-restraints">
+    <shape name="PropIvory_bed_end_frame" pos="-117.5 94.6 0" rot="0 90 0" v="-68 -16.3 68 -16.3 69 -9 63 11 54 16.3 -54 16.3 -63 11 -69 -9" closed="1" color=".59 .63 .60">
+      <extrude amount="13.5" />
+      <bevel amount="1.05" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_bed_end_inner_face" pos="-124.25 96.0 0" rot="0 -90 0" v="-47.5 -12.5 47.5 -12.5 53.0 -7.0 53.0 7.0 47.5 12.5 -47.5 12.5 -53.0 7.0 -53.0 -7.0" closed="1" color=".24 .39 .38">
+      <extrude amount="1.2" />
+      <bevel amount="0.35" bevelSegments="1" />
+    </shape>
+    <box name="PropRubber_bed_end_grip" pos="-117.5 110.3 -49.5" size="12.2 3.3 13.5" color=".16 .19 .18" />
+    <box name="PropRubber_bed_end_grip" pos="-117.5 110.3 49.5" size="12.2 3.3 13.5" color=".16 .19 .18" />
+    <shape name="PropIvory_bed_end_frame" pos="124.5 94.6 0" rot="0 90 0" v="-68 -16.3 68 -16.3 69 -9 63 11 54 16.3 -54 16.3 -63 11 -69 -9" closed="1" color=".59 .63 .60">
+      <extrude amount="13.5" />
+      <bevel amount="1.05" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_bed_end_inner_face" pos="131.25 96.0 0" rot="0 90 0" v="-47.5 -12.5 47.5 -12.5 53.0 -7.0 53.0 7.0 47.5 12.5 -47.5 12.5 -53.0 7.0 -53.0 -7.0" closed="1" color=".24 .39 .38">
+      <extrude amount="1.2" />
+      <bevel amount="0.35" bevelSegments="1" />
+    </shape>
+    <box name="PropRubber_bed_end_grip" pos="124.5 110.3 -49.5" size="12.2 3.3 13.5" color=".16 .19 .18" />
+    <box name="PropRubber_bed_end_grip" pos="124.5 110.3 49.5" size="12.2 3.3 13.5" color=".16 .19 .18" />
+    <box name="PropClinic_BED-ID_right-side" pos="131.96 96.0 0" size="67 13.5 0.16" rot="0 90 0" color=".49 .56 .52" />
+  </group>
+</prefab>

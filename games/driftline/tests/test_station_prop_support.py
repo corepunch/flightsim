@@ -73,7 +73,7 @@ def check(paths=None):
         for row in rows:
             p=np.asarray(row['pos']);mount=row.get('mount');triangle=mesh_triangles(row)
             if not mount:
-                if row['mesh'] in ('MessTable','MessBench'):
+                if row['mesh'] in ('MessTable','MessBench','ClinicalBed','ClinicalPrepCabinet'):
                     continue # exact component solidclip union tested below
                 if row.get('cargo'):
                     # Ten existing dynamic slots are off the physical central
@@ -122,7 +122,7 @@ def check(paths=None):
             for a,c in [*shifts[name]['links'],*((k,k)for k in posts)]:
                 assert not route_intersects_mount(posts[a]['pos'],posts[c]['pos'],lo,hi),(name,row,'occupied duty route',a,c)
                 route_checks+=1
-            if mount=='receiving-console-skin' or mount.startswith('galley-'):
+            if mount=='receiving-console-skin' or mount.startswith('galley-') or mount=='clinical-headwall':
                 continue # dedicated physical fitted/basin/fixture tests below
             if mount=='bar-counter':
                 host=min((r for r in rows if r['mesh']=='BarCounter' and not r.get('mount')),
@@ -155,5 +155,7 @@ def check(paths=None):
     galley()
     from test_mess_furniture import check as mess
     mess(paths['freeport'])
+    from test_clinical_furniture import check as clinical
+    clinical(paths['helix'])
     print(f'PASS {floors} static props, {low_triangles} actual low visual triangles inside original compiled movement envelopes, {mounts} other actual mounted supports + separate 1 receiving and 20 galley checks; {route_checks} continuous original duty-post/segment clearance probes')
 if __name__=='__main__':check()
