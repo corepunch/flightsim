@@ -1754,7 +1754,8 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
         for(NSUInteger i=0;i<run.stops.count;++i){
             HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
-            float eta=[run estimatedArrivalAtStop:i path:bus.patrol rear:rear];if(!isfinite(eta))continue;
+            float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta))continue;
+            float nominal=[run estimatedArrivalAtStop:i path:bus.patrol rear:rear];
             BOOL at=(NSInteger)i==run.next;BOOL open=at&&run.opening>=.96f;
             NSUInteger waiters=0,accepted=0;
             if(open)for(HPerson *person in _people){
@@ -1762,7 +1763,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
                 if(!origin||![origin isEqual:pair.origin])continue;++waiters;
                 if([_walkNetwork transitPerson:person acceptsVehicle:bus.identifier])++accepted;
             }
-            [trace addObject:@{@"kind":@"bus",@"vehicle":bus.identifier,@"anchor":pair.origin,@"stop":@(i),@"next":@(run.next),@"eta":@(eta),@"speed":@(bus.speed),
+            [trace addObject:@{@"kind":@"bus",@"vehicle":bus.identifier,@"anchor":pair.origin,@"stop":@(i),@"next":@(run.next),@"eta":@(eta),@"unadjustedEta":(isfinite(nominal)?@(nominal):NSNull.null),@"speed":@(bus.speed),
                 @"position":@[@(bus.position.x),@(bus.position.y)],@"playerDistance":@(simd_distance(bus.position,_player.position)),@"dwell":@(at?run.dwell:0),@"open":@(open),
                 @"earlyWindow":@(open&&run.dwell>=4.05f),@"exactWaiters":@(waiters),@"acceptedWaiters":@(accepted),@"hasDriver":@(bus.civilianDriver!=nil),@"damage":@(bus.damage)}];
         }
@@ -1816,7 +1817,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
         simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
         for(NSUInteger i=0;i<run.stops.count;++i){
             HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
-            float eta=[run estimatedArrivalAtStop:i path:bus.patrol rear:rear];if(!isfinite(eta)||eta>220.f)continue;
+            float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
             HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
         }
     }

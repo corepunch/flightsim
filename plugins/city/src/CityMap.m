@@ -963,6 +963,9 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return (simd_float3){point[0],point[1],point[2]};
 }
 - (NSString *)parkingModel:(NSInteger)index { return _routes.parkedModels[index]; }
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time {
+    return [_routes forecastTravelForFlow:flow fromStation:at distance:distance frontLead:lead cruise:cruise time:time];
+}
 - (NSNumber *)signalLimitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {
     return [_routes limitForFlow:flow segment:segment frontOffset:offset speed:speed time:time];
 }

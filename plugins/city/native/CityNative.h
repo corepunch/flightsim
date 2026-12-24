@@ -100,6 +100,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+// Predict travel for a schedule display/offer only. No signal/traffic state is modified.
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.

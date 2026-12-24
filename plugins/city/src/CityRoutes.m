@@ -328,6 +328,41 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
 - (NSIndexSet *)yieldSegments:(NSInteger)flow { id result=_yieldSegments[flow];return result==NSNull.null ? nil : result; }
 - (id<HSignal>)crossing:(NSInteger)walk { return _crossings[@(walk)]; }
 - (LCSignalCycle)cycle:(NSInteger)signal { return ((const LCSignalCycle *)_cycles.bytes)[signal]; }
+// Read-only forecast from the same immutable signal cycles as the actual
+// controllers. Ignore neither a clear phase nor a red; never change a phase,
+// run deadline, or vehicle velocity to make the prediction come true.
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time {
+    if(flow<0||(NSUInteger)flow>=_stations.count||!isfinite(at)||!isfinite(distance)||
+       !isfinite(lead)||!isfinite(cruise)||!isfinite(time)||distance<0||cruise<=0)return NAN;
+    NSData *s=_stations[flow],*data=_gates[flow];NSUInteger n=s.length/sizeof(float);
+    if(n<2)return NAN;const float *stations=s.bytes;float lap=stations[n-1];
+    if(lap<=0||distance>lap+.01f)return NAN;
+    const LCRouteGate *gates=data.bytes;NSUInteger count=data.length/sizeof(*gates);
+    float elapsed=0,previous=-1.f;
+    // Gate rows follow map-junction order, not route order. A bus leg crosses
+    // few gates, so scan the small immutable list instead of allocating/sorting
+    // per offer. Route wrap is handled even when a bus stop is near a seam.
+    for(NSUInteger k=0;k<count;k++){
+        float best=INFINITY;NSInteger selected=-1;
+        for(NSUInteger j=0;j<count;j++){
+            float d=fmodf(gates[j].at-at-lead+2*lap,lap);
+            if(d<=previous+.001f||d>distance||d>=best)continue;
+            best=d;selected=(NSInteger)j;
+        }
+        if(selected<0)break;
+        elapsed+=(best-fmaxf(0,previous))/cruise;LCRouteGate g=gates[selected];
+        // At amber a cautious forecast does not assume the driver can clear
+        // it. The physical controller still makes the real braking decision.
+        if(LCSignalAspectAt(g.cycle,g.stage,time+elapsed)!=LCSignalGreen){
+            float period=LCSignalPeriod(g.cycle);
+            float phase=fmodf(time+elapsed+g.cycle.offset-g.stage*22.f,period);
+            if(phase<0)phase+=period;
+            elapsed+=period-phase;
+        }
+        previous=best;
+    }
+    return elapsed+(distance-fmaxf(0,previous))/cruise;
+}
 - (NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {
     const float *metres = _stations[flow].bytes;
     const LCRouteGate *gates = _gates[flow].bytes;

@@ -20,7 +20,8 @@ static const float HBusDwellDuration = 5;
 
 @implementation HBusRun {
     NSArray<NSNumber *> *_stations;
-    float _door;
+    float _door,_forecastFrontLead;
+    __weak id<HCity> _forecastCity;
     NSString *_serviceNumber,*_serviceName,*_frontSignText;
     NSArray<NSString *> *_sideSignTexts;
 }
@@ -40,6 +41,7 @@ static const float HBusDwellDuration = 5;
         [lengths addObject:@(lengths.lastObject.floatValue + span)];
     }
     _stations = lengths.copy;
+    _forecastFrontLead=model.rearOffset+model.halfSize.y;
     _door = model.rearOffset - model.hinge.y - 0.5f;
     NSMutableArray<HBusStop *> *stops = [NSMutableArray array];
     for (NSValue *value in signs) {
@@ -78,6 +80,7 @@ static const float HBusDwellDuration = 5;
 // end boxes and actual next street on the side. The sign's curb position
 // may be outside the road mask; use the existing fitted door lane point.
 - (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city {
+    _forecastCity=city;
     _serviceNumber=number.copy;_serviceName=name.copy;
     if(number.length==1 && [number rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
         _serviceNumber=[@"0" stringByAppendingString:number];
@@ -109,7 +112,7 @@ static const float HBusDwellDuration = 5;
     HBusRun *run = [HBusRun new];
     run->_stops = _stops;
     run->_stations = _stations;
-    run->_door = _door;
+    run->_door = _door;run->_forecastCity=_forecastCity;run->_forecastFrontLead=_forecastFrontLead;
     run->_serviceNumber=_serviceNumber;run->_serviceName=_serviceName;run->_frontSignText=_frontSignText;run->_sideSignTexts=_sideSignTexts;
     run->_next = _next;
     run->_dwell = _dwell;
@@ -139,6 +142,32 @@ static const float HBusDwellDuration = 5;
     float delay=before*HBusDwellDuration;
     if(_dwell>0&&before>0)delay+=_dwell-HBusDwellDuration;
     return distance/fmaxf(1,path.speed*.68f)+fmaxf(0,delay)+2*before;
+}
+- (float)predictedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear time:(float)time {
+    id<HCity> city=_forecastCity;
+    if(!path.flow||![city respondsToSelector:@selector(forecastTravelForFlow:fromStation:distance:frontLead:cruise:time:)])
+        return [self estimatedArrivalAtStop:stop path:path rear:rear];
+    if(stop<0||stop>=(NSInteger)_stops.count||!path.route.count||!isfinite(path.speed)||path.speed<=0)return INFINITY;
+    if(stop==_next&&_dwell>0)return 0;
+    NSInteger i=path.next;if(i<0||i>=(NSInteger)path.route.count)return INFINITY;
+    NSInteger aIndex=i?i-1:path.route.count-1;
+    if(!i&&simd_distance(HVec(path.route.firstObject),HVec(path.route.lastObject))<.015f)--aIndex;
+    if(aIndex<0||aIndex>=(NSInteger)_stations.count)return INFINITY;
+    simd_float2 a=HVec(path.route[aIndex]),seg=HVec(path.route[i])-a;float len=simd_length(seg);
+    if(len<.01f)return INFINITY;
+    float at=_stations[aIndex].floatValue+HClamp(simd_dot(rear-a,seg/len),0,len);
+    float lap=_stations.lastObject.floatValue,eta=0;
+    for(NSUInteger k=0;k<_stops.count;k++){
+        NSInteger j=(_next+(NSInteger)k)%(NSInteger)_stops.count;float dest=_stops[j].metres;
+        if(!k&&_dwell>0){eta=_dwell;at=dest;continue;} // will visit a later stop
+        float remaining=dest-at;
+        if(!k&&remaining<0&&remaining>=-8.f)remaining=0;else if(remaining<0)remaining+=lap;
+        float leg=[city forecastTravelForFlow:path.flow.integerValue fromStation:at distance:remaining frontLead:_forecastFrontLead cruise:path.speed time:time+eta];
+        if(!isfinite(leg))return [self estimatedArrivalAtStop:stop path:path rear:rear];
+        eta+=leg;if(j==stop)return eta;
+        eta+=HBusDwellDuration;at=dest;
+    }
+    return INFINITY;
 }
 - (float)opening {
     return HClamp(fminf(_dwell, HBusDwellDuration - _dwell) / 0.65f, 0, 1);
