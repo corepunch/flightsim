@@ -1644,6 +1644,41 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
              @"scheduledTrips":@(_walkNetwork.scheduledTransitTrips),@"scheduledArrivals":@(_walkNetwork.scheduledTransitArrivals),@"scheduledBoarded":@(_transitScheduledBoarded),@"scheduleChoices":_walkNetwork.scheduledTransitDiagnostics?:@{},
              @"anchors":anchors};
 }
+// Read-only trace for a native review. Only actual actor routes and the
+// already-qualified origin pairs are observed. Does not advance a timer,
+// alter a policy flag, set a position or select a destination.
+- (NSArray<NSDictionary *> *)transitTrace {
+    NSMutableArray *trace=[NSMutableArray array];
+    if(!_transitStudyAnchors)return trace;
+    for(NSNumber *node in _transitStudyAnchors){
+        if(![_transitStudyAnchors[node][@"qualifying"] boolValue])continue;
+        for(HPerson *person in _people){
+            if(![person.identifier hasPrefix:@"resident-"])continue;
+            NSInteger state=[_walkNetwork transitStateForPerson:person anchor:node time:_elapsed];if(!state)continue;
+            NSMutableDictionary *row=[[_walkNetwork transitTraceForPerson:person] mutableCopy];row[@"kind"]=@"resident";row[@"state"]=@(state);row[@"anchor"]=node;
+            [trace addObject:row];
+        }
+    }
+    for(HCar *bus in _fleet){
+        HBusRun *run=bus.bus;if(!run||!bus.patrol||!bus.flow)continue;
+        simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
+        for(NSUInteger i=0;i<run.stops.count;++i){
+            HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
+            float eta=[run estimatedArrivalAtStop:i path:bus.patrol rear:rear];if(!isfinite(eta))continue;
+            BOOL at=(NSInteger)i==run.next;BOOL open=at&&run.opening>=.96f;
+            NSUInteger waiters=0,accepted=0;
+            if(open)for(HPerson *person in _people){
+                NSNumber *origin=[_walkNetwork waitingTransitPerson:person sign:run.stops[i].sign time:_elapsed];
+                if(!origin||![origin isEqual:pair.origin])continue;++waiters;
+                if([_walkNetwork transitPerson:person acceptsVehicle:bus.identifier])++accepted;
+            }
+            [trace addObject:@{@"kind":@"bus",@"vehicle":bus.identifier,@"anchor":pair.origin,@"stop":@(i),@"next":@(run.next),@"eta":@(eta),@"speed":@(bus.speed),
+                @"position":@[@(bus.position.x),@(bus.position.y)],@"playerDistance":@(simd_distance(bus.position,_player.position)),@"dwell":@(at?run.dwell:0),@"open":@(open),
+                @"earlyWindow":@(open&&run.dwell>=4.05f),@"exactWaiters":@(waiters),@"acceptedWaiters":@(accepted),@"hasDriver":@(bus.civilianDriver!=nil),@"damage":@(bus.damage)}];
+        }
+    }
+    return trace;
+}
 - (void)prepareTransitStudy {
     if(_transitStudyAnchors)return;
     _transitStudyAnchors=[NSMutableDictionary dictionary];_transitStudyPairs=[NSMutableDictionary dictionary];

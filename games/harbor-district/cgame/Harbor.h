@@ -189,6 +189,7 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 // 3 = reached but not eligible (e.g. expired or blocked physical pose).
 - (NSInteger)transitStateForPerson:(HPerson *)person anchor:(NSNumber *)node time:(float)time;
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
+- (NSDictionary *)transitTraceForPerson:(HPerson *)person; // opt-in review only
 - (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle;
 @property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
 @property(nonatomic,readonly) NSDictionary *scheduledTransitDiagnostics;
@@ -525,6 +526,7 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic) BOOL transitPassengerPilotEnabled;
 @property(nonatomic) BOOL transitSchedulePilotEnabled; // separate opt-in, defaults off
 @property(nonatomic,readonly) NSDictionary *transitDiagnostics;
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitTrace; // actual qualifying resident and bus state, no simulation mutation
 @property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
 @property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
 @property(nonatomic,readonly) NSInteger transitPilotPhase;

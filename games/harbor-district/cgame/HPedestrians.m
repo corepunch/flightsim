@@ -400,6 +400,22 @@ static HWalkQueue Pop(NSMutableData *heap) {
        simd_distance(person.position,[self point:(int)a.goal])<=.06f)return 2;
     return 3;
 }
+// Observations only. The actual current route indices and traffic states expose
+// starvation separately from a resident whose walk never reached its goal.
+- (NSDictionary *)transitTraceForPerson:(HPerson *)person {
+    HWalkAgenda *a=person.agenda;HPatrol *path=person.patrol;
+    BOOL hasNext=path&&path.next>=0&&path.next<(NSInteger)path.route.count;
+    simd_float2 next=hasNext?HVec(path.route[path.next]):person.position;
+    simd_float2 goal=a.goal>=0&&a.goal<_nodes.length/sizeof(simd_float2)?[self point:(int)a.goal]:person.position;
+    // Values are finite native simulation state; missing fields remain explicit.
+    return @{@"resident":person.identifier,@"node":@(a.current),@"goal":@(a.goal),@"lastNode":@(a.lastNode),@"position":@[@(person.position.x),@(person.position.y)],
+        @"goalDistance":@(simd_distance(goal,person.position)),@"next":@(path?path.next:-1),@"routeCount":@(path.route.count),
+        @"nextPoint":@[@(next.x),@(next.y)],@"speed":@(person.speed),@"yaw":@(person.yaw),@"dwelling":@(a.dwelling),@"visiting":@(a.visiting),
+        @"visitStart":a.hasVisitStart?@(a.visitStartedAt):NSNull.null,@"dwellUntil":@(a.dwellUntil),@"planned":@(a.transitOffer!=nil),
+        @"plannedVehicle":a.transitOffer.vehicle?:@"",@"plannedArrival":a.transitOffer?@(a.transitOffer.arrival):NSNull.null,
+        @"crossing":@(path.crossing!=nil),@"waiting":@(path.waiting),@"trafficHolding":@(a.trafficHolding),@"trafficSince":@(a.trafficSince),
+        @"trafficPoint":@[@(a.trafficPoint.x),@(a.trafficPoint.y)],@"blockedAge":@(a.blockedAge),@"retreat":@(a.retreat),@"yieldTo":a.yieldTo.identifier?:@""};
+}
 - (NSDictionary *)scheduledTransitDiagnostics {
     return @{@"attempts":@(_transitAttempts),@"noOffer":@(_transitNoOffer),@"radiusReject":@(_transitRadiusReject),
         @"occupiedReject":@(_transitOccupiedReject),@"pathReject":@(_transitPathReject),@"focusReject":@(_transitFocusReject),

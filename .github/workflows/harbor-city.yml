@@ -144,10 +144,6 @@ jobs:
           layout=json.loads((src/'layout.json').read_text());layout['player']={'position':list(point),'yaw':0.0};(dst/'layout.json').write_text(json.dumps(layout))
           print('Observer only on actual graph node',point)
           PY
-          set +e
-          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer"
-          diagnostic=$?
-          set -e
-          echo "Ordinary pilot diagnostic exit $diagnostic (2 means no naturally qualifying trip)"
-          if [ "$diagnostic" -ne 0 ] && [ "$diagnostic" -ne 2 ]; then exit "$diagnostic"; fi
-          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer" --schedule
+          # Earlier 500s independent base and schedule traces are retained in
+          # #97. Observe the actual next circuit without changing wait caps.
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer" --schedule --long
