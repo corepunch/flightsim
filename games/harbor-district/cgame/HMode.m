@@ -36,6 +36,7 @@ static NSData *HarborReadQuestPack(void) {
 @implementation HMode {
     SceneKitRefresh *_refresh;
     HSession *_session;
+    Cvar *_sound;
     BOOL _wasFiring,_wasMapOpen;
 }
 
@@ -62,6 +63,8 @@ static NSData *HarborReadQuestPack(void) {
         return self;
     }
 
+    _sound=[Cvar get:@"cl_harborAudio" defaultValue:@"1" flags:CVAR_ARCHIVE help:@"Harbor District sound effects"];
+    [_session setSoundEnabled:_sound.boolValue];
     _overlay = (SKScene<ScreenInput> *)_session.hud;
     NSLog(@"HarborDistrict: running in FlightSim local mode");
     return self;
@@ -79,6 +82,7 @@ static NSData *HarborReadQuestPack(void) {
 
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
     if (!_session) return;
+    [_session setSoundEnabled:_sound.boolValue];
     HHUD *hud=(HHUD *)_session.hud;
     BOOL changed=hud.mapOpen!=_wasMapOpen;
     BOOL mapToggle=HInputToggleMap(controls,actions,hud.mapOpen);
@@ -107,3 +111,4 @@ static NSData *HarborReadQuestPack(void) {
 void HarborDistrictRegister(EngineRegistry *registry) {
     [registry addLocalGame:@"HarborDistrict" modeClass:HMode.class];
 }
+

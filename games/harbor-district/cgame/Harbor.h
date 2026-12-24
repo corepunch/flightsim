@@ -575,6 +575,8 @@ typedef struct { bool flash, photoTaken; } HEffects;
 
 @interface HSkinnedPerson : NSObject
 @property(nonatomic, readonly) SCNNode *node, *skeleton;
+// Number of actual planted-foot boundaries crossed by this animation update.
+@property(nonatomic, readonly) int footContacts;
 + (nullable instancetype)make:(NSString *)appearance;
 - (void)setVisible:(BOOL)visible;
 - (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
@@ -642,6 +644,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @interface HRenderer : NSObject
 @property(nonatomic, readonly) SCNScene *scene;
+@property(nonatomic, readonly) int playerFootContacts;
+@property(nonatomic, readonly) float soundNight;
 @property(nonatomic, readonly) SCNNode *camera;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
@@ -726,6 +730,28 @@ NSString *HMapDistance(float metres);
 - (void)shutter;
 @end
 
+// MARK: - Sound
+
+float HSoundApproach(float current,float target,float seconds,float constant);
+float HSoundMotorRate(float speed,float accelerator,int diesel);
+float HSoundPlayerGain(float speed,float accelerator);
+float HSoundRoadGain(float speed);
+float HSoundTrafficGain(float distance,float speed,float visibility);
+float HSoundPan(float side,float distance);
+float HSoundTownGain(float activeTraffic,float night,float shelter);
+float HSoundWaterGain(float coast,float shelter);
+float HSoundStepGain(float speed,int landing);
+int HSoundHiddenFoot(float *phase,float metres,float speed,float dt,int grounded);
+int HSoundFootContacts(double before,double after);
+
+@interface HAudio : NSObject
+- (void)setPaused:(BOOL)paused;
+- (void)setEnabled:(BOOL)enabled;
+- (void)playWhistle;
+- (void)updateWorld:(HWorld *)world listener:(simd_float3)eye yaw:(float)yaw night:(float)night
+             throttle:(float)throttle footContacts:(int)footContacts dt:(float)dt;
+@end
+
 // MARK: - Session
 
 @interface HSession : NSObject
@@ -736,7 +762,9 @@ NSString *HMapDistance(float metres);
                  checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (BOOL)loadQuestPack:(NSData *)data;
+- (void)setSoundEnabled:(BOOL)enabled;
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport;
 @end
 
 NS_ASSUME_NONNULL_END
+

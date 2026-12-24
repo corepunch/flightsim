@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -17,7 +17,7 @@ test_objects := $(call objects,$(checks) $(people))
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: checkpoint $(groups) survey assets urban
+check: audio-policy checkpoint $(groups) survey assets urban
 
 .PHONY: checkpoint checkpoint-world
 checkpoint: $(build)/checks
@@ -111,12 +111,12 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall -Isources/audio -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))
 libraries := $(native_objects) $(build)/libLibertyBuildings.a
-frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate
+frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 
 $(build)/checks: $(test_objects) $(libraries)
 	@clang $(frameworks) $^ -o $@
@@ -151,7 +151,7 @@ ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview,$(review)),)
-render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m) sources/common/HUDLayout.m
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
@@ -171,3 +171,24 @@ $(review_dir)/review: $(review_objects) $(support) $(libraries)
 	@mkdir -p $(@D)
 	@clang $(frameworks) $^ -o $@
 endif
+
+
+# Numerical audio policy is portable; the live scene has its own audio pool.
+.PHONY: audio-policy
+audio-policy: $(build)/audio-policy
+	@$<
+$(build)/audio-policy: $(game)/cgame/HAudioPolicy.m $(tests)/AudioPolicyTest.c
+	@mkdir -p $(@D)
+	@clang -std=c11 -O2 -Wall -Wextra -x c $^ -lm -o $@
+
+# Opt-in review binary uses the exact same voice graph with its offline
+# test entry compiled only for this check, not for shipping game binaries.
+.PHONY: audio-graph-review
+audio-graph-review: $(build)/audio-graph-review
+	@mkdir -p $(@D) $(build)/AudioReview
+	@$< $(build)/AudioReview/harbor-game-mix.caf
+$(build)/audio-graph-review: $(build)/$(tests)/AudioGraphReview.o $(build)/AudioGraphReview-HAudio.o $(build)/sources/audio/AudioSession.o $(call objects,$(people)) $(libraries)
+	@clang $(frameworks) $^ -o $@
+$(build)/AudioGraphReview-HAudio.o: $(game)/cgame/HAudio.m $(build)/toolchain $(rules)
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -DHARBOR_AUDIO_REVIEW=1 -Isources/audio -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render -MMD -MP -c $< -o $@
