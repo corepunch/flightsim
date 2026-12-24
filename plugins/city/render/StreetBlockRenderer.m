@@ -480,6 +480,11 @@ NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *root
     [repair setValue:deck.diffuse forKey:@"stone"];
     repair.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RepairGeometry,SCNShaderModifierEntryPointSurface:RepairShader};
     palette[@"repair"] = repair;
+    // A real stamped paint photograph, independent of lane-axis UVs.
+    // The clipped yard marking supplies its own short metric rectangle.
+    SCNMaterial *yardPaint=StreetPhoto(roots,@"yard-ivory-marking",@"white.png",0,YES);
+    yardPaint.diffuse.wrapS=yardPaint.diffuse.wrapT=SCNWrapModeClamp;
+    palette[@"yardMarking"]=yardPaint;
     for(NSString *kind in @[@"manhole-a",@"manhole-b",@"storm-drain"]){
         SCNMaterial *hardware=StreetPhoto(roots,kind,[kind stringByAppendingPathExtension:@"png"],0,NO);
         // Solid metal is an opaque cutout, not a translucent road film.

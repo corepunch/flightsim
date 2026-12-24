@@ -46,6 +46,16 @@ static BOOL NeighborhoodTrip(NSArray<NSValue *> *route,NSInteger next,simd_float
 static uint32_t Mix(uint32_t x) {
     x^=x>>16; x*=0x7feb352d; x^=x>>15; x*=0x846ca68b; return x^(x>>16);
 }
+// Packed node indices are transient graph addresses. Stable random draws
+// depend on actual millimetre-quantized survey coordinates instead.
+static uint32_t SpatialRandom(simd_float2 point) {
+    uint32_t x=(uint32_t)(int64_t)llround((double)point.x*1000);
+    uint32_t z=(uint32_t)(int64_t)llround((double)point.y*1000);
+    return Mix(x^Mix(z^0x9e3779b9u));
+}
+static BOOL SpatialBefore(simd_float2 a,simd_float2 b) {
+    return a.x<b.x||(a.x==b.x&&a.y<b.y);
+}
 // Sample only at the start of a new trip. The same role and random draw
 // belong to a resident for that trip, not to the render frame or camera.
 typedef struct {
@@ -148,19 +158,26 @@ static BOOL Index(id value,int limit,int *out) {
     if (!isfinite(v) || v<0 || v>=limit || v!=floor(v)) return NO;
     *out=(int)v; return YES;
 }
-static void Push(NSMutableData *heap,HWalkQueue item) {
-    NSUInteger i=heap.length/sizeof(item); [heap appendBytes:&item length:sizeof(item)];
-    HWalkQueue *q=heap.mutableBytes;
+typedef struct { HWalkQueue *q; NSUInteger count,capacity; } HWalkHeap;
+static void Push(HWalkHeap *heap,NSMutableData *storage,HWalkQueue item) {
+    // Reuse high-water capacity. Ordinary queue operations touch only
+    // the C array; growth is rare and retains the exact binary heap order.
+    if(heap->count==heap->capacity) {
+        heap->capacity*=2;
+        storage.length=heap->capacity*sizeof(item);
+        heap->q=storage.mutableBytes;
+    }
+    NSUInteger i=heap->count++;HWalkQueue *q=heap->q;
     while(i) { NSUInteger p=(i-1)/2; if(q[p].score<=item.score) break; q[i]=q[p]; i=p; }
     q[i]=item;
 }
-static HWalkQueue Pop(NSMutableData *heap) {
-    HWalkQueue *q=heap.mutableBytes,out=q[0]; NSUInteger n=heap.length/sizeof(*q)-1;
+static HWalkQueue Pop(HWalkHeap *heap) {
+    HWalkQueue *q=heap->q,out=q[0]; NSUInteger n=--heap->count;
     HWalkQueue last=q[n]; NSUInteger i=0;
     while(2*i+1<n) {NSUInteger j=2*i+1;if(j+1<n&&q[j+1].score<q[j].score) j++;
         if(q[j].score>=last.score) break;q[i]=q[j];i=j;}
     if(n) q[i]=last;
-    heap.length=n*sizeof(*q); return out;
+    return out;
 }
 
 @interface HWalkAgenda ()
@@ -180,16 +197,21 @@ static HWalkQueue Pop(NSMutableData *heap) {
 @property(nonatomic,weak) HPerson *yieldTo;
 @property(nonatomic) NSDictionary<NSNumber *,id<HSignal>> *gates;
 @property(nonatomic) NSDictionary<NSNumber *,NSNumber *> *nodesAt;
+- (uint32_t)randomIdentity;
 @end
 
 @interface HWalkNetwork ()
 - (void)preparePlaceIndex;
+- (uint32_t)randomIdentityForSeed:(NSInteger)seed;
+- (BOOL)resident:(NSInteger)a orderedBefore:(NSInteger)b;
 - (void)snapshotGoalsExcept:(HWalkAgenda *)excluded;
 - (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
                          focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded;
 - (simd_float2)point:(int)i;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus;
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (void)prepareVisit:(HWalkAgenda *)agenda;
@@ -201,7 +223,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 
 @implementation HWalkNetwork {
     id<HCity> _city;
-    NSData *_nodes,*_edges,*_offsets,*_components,*_places;
+    NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
@@ -209,7 +231,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 
 
     NSMutableData *_proofs;
-    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion;
+    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
@@ -350,6 +372,16 @@ static HWalkQueue Pop(NSMutableData *heap) {
         cells[key]=@(i);[seeds addObject:@(i)];
     }
     _nodes=nodes;_edges=adj;_offsets=offsets;_components=component;_places=stopData;
+    // Older packed leaves and small compatibility fixtures retain their
+    // historical index draws; every newly cooked graph declares this rule.
+    id randomIdentity=data[@"randomIdentity"];
+    if(randomIdentity && ![randomIdentity isEqual:@"spatial-mm-v1"])return nil;
+    if(randomIdentity) {
+        NSMutableData *keys=[NSMutableData dataWithLength:n*sizeof(uint32_t)];
+        uint32_t *values=keys.mutableBytes;
+        for(uint32_t i=0;i<n;++i)values[i]=SpatialRandom(xy[i]);
+        _spatialRandomKeys=keys;
+    }
     [self preparePlaceIndex];
     if([city respondsToSelector:@selector(staticWalkCollision)]&&[city staticWalkCollision])
         _proofs=[NSMutableData dataWithLength:HWalkProofCount*sizeof(HWalkProof)];
@@ -358,11 +390,27 @@ static HWalkQueue Pop(NSMutableData *heap) {
     _searchVia=[NSMutableData dataWithLength:n*sizeof(HWalkEdge)];
     _searchClosed=[NSMutableData dataWithLength:n];
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
+    _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
     _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
     return self;
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
 - (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
+- (uint32_t)randomIdentityForSeed:(NSInteger)seed {
+    // Negative transient driver IDs and compatibility fixture seeds keep
+    // their original draw. This is never a replacement for the real ID.
+    if(_spatialRandomKeys&&seed>=0&&(NSUInteger)seed<_spatialRandomKeys.length/sizeof(uint32_t))
+        return ((const uint32_t *)_spatialRandomKeys.bytes)[seed];
+    return (uint32_t)seed;
+}
+- (BOOL)resident:(NSInteger)a orderedBefore:(NSInteger)b {
+    if(_spatialRandomKeys&&a>=0&&b>=0&&(NSUInteger)a<_nodes.length/sizeof(simd_float2)&&
+       (NSUInteger)b<_nodes.length/sizeof(simd_float2)) {
+        simd_float2 x=[self point:(int)a],y=[self point:(int)b];
+        if(!simd_equal(x,y))return SpatialBefore(x,y);
+    }
+    return a<b;
+}
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing {
     if(node<0||kind<0||kind>=HWalkStreet)return 0;
     NSNumber *angle=_dwellFacings[@((uint64_t)node*5+kind)];
@@ -371,7 +419,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
     // Compressed time, but the activity is meaningful: going to an
     // entrance is shorter than browsing, relaxing or waiting for transit.
     static const float base[]={8,14,10,20,18},variation[]={6,11,7,13,11};
-    uint32_t hash=Mix((uint32_t)seed+(uint32_t)trips*7919+(uint32_t)kind*31u);
+    uint32_t hash=Mix([self randomIdentityForSeed:seed]+(uint32_t)trips*7919+(uint32_t)kind*31u);
     if(!_authoredDwell)return 5+(hash%5); // old leaf, no surveyed target proof
     return base[kind]+variation[kind]*(hash%1000)/999.f;
 }
@@ -460,7 +508,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus {
     if(kind<0||kind>=HWalkStreet)return -1;
     const HWalkStop *p=_places.bytes;const int *roots=_components.bytes;
-    const simd_float2 *points=_nodes.bytes;
+    const simd_float2 *points=_nodes.bytes;const uint32_t *randomKeys=_spatialRandomKeys.bytes;
     NSUInteger nodeCount=_nodes.length/sizeof(*points),placeCount=_places.length/sizeof(*p);
     if(from<0||(NSUInteger)from>=nodeCount)return -1;
     const uint32_t *off=_placeOffsets.bytes,*indices=_placeIndices.bytes;
@@ -494,8 +542,8 @@ static HWalkQueue Pop(NSMutableData *heap) {
             // choosing actor (old goalOccupied:except:nil semantics).
             if(!ready){[self snapshotGoalsExcept:nil];ready=YES;}
             if(goals[p[i].node>>3]&(1u<<(p[i].node&7)))continue;
-            float rank=(Mix(seed^(uint32_t)p[i].node)%10000)/10000.f+fabsf(d-76)/105+entry/48;
-            if(rank<best||(found>=0&&rank==best&&i<bestIndex)){best=rank;found=p[i].node;bestIndex=i;}
+            float rank=(Mix(seed^(randomKeys?randomKeys[p[i].node]:(uint32_t)p[i].node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
+            if(rank<best||(found>=0&&rank==best&&(randomKeys?SpatialBefore(target,points[found]):i<bestIndex))){best=rank;found=p[i].node;bestIndex=i;}
         }
     }
     return found;
@@ -507,7 +555,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 // and applies the same population/typed-visit policy.
 - (NSInteger)chooseStreetFrom:(NSInteger)current position:(simd_float2)position seed:(uint32_t)seed
                          focus:(const simd_float2 *)focus except:(HWalkAgenda *)excluded {
-    const simd_float2 *points=_nodes.bytes;const int *roots=_components.bytes;
+    const simd_float2 *points=_nodes.bytes;const int *roots=_components.bytes;const uint32_t *randomKeys=_spatialRandomKeys.bytes;
     NSUInteger count=_nodes.length/sizeof(*points);
     if(current<0||(NSUInteger)current>=count||!isfinite(position.x)||!isfinite(position.y)||
        (focus&&(!isfinite((*focus).x)||!isfinite((*focus).y))))return -1;
@@ -538,9 +586,9 @@ static HWalkQueue Pop(NSMutableData *heap) {
             if(focus&&focusDistance>43)continue;
             if(!ready){[self snapshotGoalsExcept:excluded];ready=YES;}
             if(goals[i>>3]&(1u<<(i&7)))continue;
-            float rank=(Mix(seed^(uint32_t)i)%1000)/1000.f+fabsf(d-65)/65;
+            float rank=(Mix(seed^(randomKeys?randomKeys[i]:(uint32_t)i))%1000)/1000.f+fabsf(d-65)/65;
             if(focus)rank+=focusDistance/50.f;
-            if(rank<best||(found>=0&&rank==best&&i<(NSUInteger)found)){best=rank;found=(NSInteger)i;}
+            if(rank<best||(found>=0&&rank==best&&(randomKeys?SpatialBefore(target,points[found]):i<(NSUInteger)found))){best=rank;found=(NSInteger)i;}
         }
     }
     return found;
@@ -571,18 +619,25 @@ static HWalkQueue Pop(NSMutableData *heap) {
     return [self path:from to:goal gates:gates nodesAt:nodesAt avoid:(simd_int2){-1,-1}];
 }
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt avoid:(simd_int2)avoid {
-    NSArray *path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:YES avoid:avoid];
+    // Lane selection affects only route geometry, never A* graph costs.
+    // Reuse the exact same synchronous search for the verified centreline
+    // fallback, and do not repeat a bounded graph search that already failed.
+    if(![self searchFrom:from to:goal avoid:avoid]) {
+        [gates removeAllObjects];[nodesAt removeAllObjects];
+        return nil;
+    }
+    NSArray *path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:YES];
     if(!path) {
         [gates removeAllObjects];[nodesAt removeAllObjects];
-        path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:NO avoid:avoid];
+        path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:NO];
     }
     return path;
 }
-- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes avoid:(simd_int2)avoid {
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid {
     int n=(int)(_nodes.length/sizeof(simd_float2));
     const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
-    if(from==goal||roots[from]!=roots[goal]) return nil;
+    if(from==goal||roots[from]!=roots[goal]) return NO;
     // Route searches are synchronous on this network's simulation thread.
     // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
     float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
@@ -603,10 +658,11 @@ static HWalkQueue Pop(NSMutableData *heap) {
     }
     for(int i=0;i<n;i++)d[i]=INFINITY;
     d[from]=0;prev[from]=-1;
-    NSMutableData *heap=[NSMutableData data]; Push(heap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
+    HWalkHeap heap={_searchHeap.mutableBytes,0,_searchHeap.length/sizeof(HWalkQueue)};
+    Push(&heap,_searchHeap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
     NSUInteger expansions=0;
-    while(heap.length&&expansions<3500) {
-        int a=Pop(heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
+    while(heap.count&&expansions<3500) {
+        int a=Pop(&heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
         if(a==goal)break;
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
@@ -614,12 +670,16 @@ static HWalkQueue Pop(NSMutableData *heap) {
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
             d[b]=cost;prev[b]=a;via[b]=e;
-            Push(heap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
+            Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
         }
     }
-    if(!closed[goal])return nil;
+    if(!closed[goal])return NO;
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
-    if(routeCost>310)return nil;
+    return !(routeCost>310);
+}
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+    const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
+    const HWalkEdge *via=_searchVia.bytes;
     NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
     NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
     void (^append)(simd_float2)=^(simd_float2 v){
@@ -738,7 +798,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     HPatrol *path=p.patrol;
     if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
-    a.pedestrianRetryAt=time+2.5f+(Mix((uint32_t)a.seed)%100)*.01f;
+    a.pedestrianRetryAt=time+2.5f+(Mix(a.randomIdentity)%100)*.01f;
     _nextPedestrianBypass=time+.07f;
     // Include each nearby route node and its adjacent non-zebra edges.
     // The local search cannot cross a signal or change the trip endpoint.
@@ -853,8 +913,9 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     // Sample the city clock only when selecting a new objective. Resumed
     // pending journeys and active walkers never consult it.
     float hour=[_city respondsToSelector:@selector(hourAtSimulationTime:)] ? [_city hourAtSimulationTime:time] : 12;
-    uint32_t seed=Mix((uint32_t)a.seed+a.completedTrips*7919+(uint32_t)(time/90));
-    HWalkPlan plan=HWalkPlanKinds((uint32_t)a.seed,(uint32_t)a.completedTrips,seed,hour,focus!=NULL);
+    uint32_t identity=a.randomIdentity;
+    uint32_t seed=Mix(identity+a.completedTrips*7919+(uint32_t)(time/90));
+    HWalkPlan plan=HWalkPlanKinds(identity,(uint32_t)a.completedTrips,seed,hour,focus!=NULL);
     NSInteger goal=-1;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
     for(int attempt=0;attempt<plan.count&&!route;attempt++){
         HWalkPlace kind=plan.kinds[attempt];
@@ -884,12 +945,13 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     if(!route) {
         NSInteger street=[self chooseStreetFrom:a.current position:person.position seed:seed focus:focus except:a];
-        if(street>=0){goal=street;[gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];a.destination=HWalkStreet;}
+        if(street>=0){goal=street;[gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];}
         if(focus&&(!route||!NeighborhoodTrip(route,1,person.position,*focus)))return NO;
+        if(route)a.destination=HWalkStreet;
     }
     if(!route){a.dwelling=YES;a.visiting=NO;a.dwellUntil=time+.7f+(seed%9)*.1f;person.speed=0;return NO;}
     a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
-    HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix((uint32_t)a.seed)%7)*.09f;
+    HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
     path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];person.patrol=path;
     return YES;
 }
@@ -1024,18 +1086,19 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
 - (NSData *)distancesToNeighborhood:(simd_float2)focus {
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     int n=(int)(_nodes.length/sizeof(*points));
-    NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*heap=[NSMutableData data];
+    NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*storage=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
+    HWalkHeap heap={storage.mutableBytes,0,storage.length/sizeof(HWalkQueue)};
     float *d=data.mutableBytes;
     for(int i=0;i<n;++i) {
         d[i]=INFINITY;
-        if(simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(heap,(HWalkQueue){i,0});}
+        if(simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(&heap,storage,(HWalkQueue){i,0});}
     }
-    while(heap.length) {
-        HWalkQueue q=Pop(heap);if(q.score>d[q.node])continue;
+    while(heap.count) {
+        HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
         for(uint32_t j=off[q.node];j<off[q.node+1];++j) {
             HWalkEdge e=edges[j];float candidate=q.score+e.cost;
             if(candidate>=d[e.to]||candidate>115)continue;
-            d[e.to]=candidate;Push(heap,(HWalkQueue){e.to,candidate});
+            d[e.to]=candidate;Push(&heap,storage,(HWalkQueue){e.to,candidate});
         }
     }
     return data;
@@ -1119,8 +1182,10 @@ static int Sector(simd_float2 delta) {
         [candidates sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b){
             float x=simd_distance([self spawnPoint:a time:time],point),y=simd_distance([self spawnPoint:b time:time],point);
             // Avoid retrying the same impossible routes every population pass.
-            if(!initial){uint32_t epoch=(uint32_t)(time/3);x=fminf(distanceAlong[[self state:a time:time].node],150+x*.1f)+(Mix(a.intValue^epoch)%100)*.09f;y=fminf(distanceAlong[[self state:b time:time].node],150+y*.1f)+(Mix(b.intValue^epoch)%100)*.09f;}
-            return x<y?NSOrderedAscending:x>y?NSOrderedDescending:[a compare:b];
+            if(!initial){uint32_t epoch=(uint32_t)(time/3);x=fminf(distanceAlong[[self state:a time:time].node],150+x*.1f)+(Mix([self randomIdentityForSeed:a.integerValue]^epoch)%100)*.09f;y=fminf(distanceAlong[[self state:b time:time].node],150+y*.1f)+(Mix([self randomIdentityForSeed:b.integerValue]^epoch)%100)*.09f;}
+            return x<y?NSOrderedAscending:x>y?NSOrderedDescending:
+                ([self resident:a.integerValue orderedBefore:b.integerValue]?NSOrderedAscending:
+                 [self resident:b.integerValue orderedBefore:a.integerValue]?NSOrderedDescending:NSOrderedSame);
         }];
     NSArray *cast=HCivilianCast();
     // Moving into a depleted neighborhood needs a modestly larger inbound
@@ -1155,7 +1220,7 @@ static int Sector(simd_float2 delta) {
             if(d<9.f*9.f)[nearCast addObject:other.appearance];
         }
         if(occupied) continue;
-        NSString *appearance=_appearances[seed];uint32_t mix=Mix(seed.intValue);
+        NSString *appearance=_appearances[seed];uint32_t identity=[self randomIdentityForSeed:seed.integerValue],mix=Mix(identity);
         if(!appearance) {
             for(NSUInteger i=0;i<cast.count;i++){
                 NSString *candidate=cast[(mix+i)%cast.count];
@@ -1168,7 +1233,7 @@ static int Sector(simd_float2 delta) {
         agenda.home=state.home;agenda.work=state.work;agenda.completedTrips=state.trips;
         if(initial){
             if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
-            if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(seed.intValue+41)];
+            if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(identity+41)];
         }
         HPerson *person=[[HPerson alloc]initWithID:[NSString stringWithFormat:@"resident-%@",seed]
             position:here yaw:0 appearance:appearance];
@@ -1199,7 +1264,7 @@ static int Sector(simd_float2 delta) {
             person.yaw=HBearing(HVec(person.patrol.route[1])-here);
         }
         if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
-        if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(seed.intValue+41)];
+        if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(identity+41)];
         _appearances[seed]=appearance;
         [people addObject:person];[active addObject:seed];bands[selected/8]++;sectors[selected%8]++;
     }
@@ -1208,6 +1273,7 @@ static int Sector(simd_float2 delta) {
 @end
 
 @implementation HWalkAgenda
+- (uint32_t)randomIdentity {return self.network?[self.network randomIdentityForSeed:self.seed]:(uint32_t)self.seed;}
 // Wait on the same surveyed route; release hysteresis prevents repeated
 // head/body turns for a vehicle hovering near the contact envelope.
 - (BOOL)yieldForTraffic:(HWalkTrafficCheck)traffic person:(HPerson *)p next:(simd_float2)next
@@ -1222,7 +1288,7 @@ static int Sector(simd_float2 delta) {
         self.trafficYieldUntil=time+.30f;
         p.speed=0;
         if (simd_distance_squared(hazard,p.position)>.0001f) [p turnToward:HBearing(hazard-p.position) dt:dt];
-        float patience=3.0f+(Mix((uint32_t)self.seed)%100)*.01f;
+        float patience=3.0f+(Mix(self.randomIdentity)%100)*.01f;
         if(!crossing && time-self.trafficSince>=patience && time>=self.trafficRetryAt){
             self.trafficRetryAt=time+10;
             if([self.network trafficDetour:self person:p time:time])self.trafficHolding=NO;
@@ -1244,7 +1310,7 @@ static int Sector(simd_float2 delta) {
         if(time<self.dwellUntil) {
             if(self.visiting&&self.visitDuration>0) {
                 float phase=HClamp(1-(self.dwellUntil-time)/self.visitDuration,0,1);
-                uint32_t seed=Mix((uint32_t)self.seed+(uint32_t)self.completedTrips*7919);
+                uint32_t seed=Mix(self.randomIdentity+(uint32_t)self.completedTrips*7919);
                 float direction=(seed&1)?1:-1;
                 // Face the real destination; one glance is appropriate for
                 // window shopping, public space, and the next transit arrival.
@@ -1287,8 +1353,16 @@ static int Sector(simd_float2 delta) {
         float step=fminf(remain,.85f*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
         if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
         [p turnToward:turn dt:dt];
-        if(fabsf(HShortAngle(turn-p.yaw))>.25f || [self.network blocker:p at:next]){p.speed=0;if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];return;}
-        p.speed=step/dt;p.position=next;return;
+        if(fabsf(HShortAngle(turn-p.yaw))>.25f){p.speed=0;return;}
+        if([self.network blocker:p at:next]) {
+            // The retreat may itself encounter a following walker. Age
+            // that real body blockage; previously the initial .85s timer
+            // froze forever and the existing 1.5s bypass retry never ran.
+            p.speed=0;self.blockedAge+=dt;
+            if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];
+            return;
+        }
+        self.blockedAge=0;p.speed=step/dt;p.position=next;return;
     }
     // Finish at each actual surveyed waypoint. Turn smoothly without
     // cutting a corner through a wall/fixture or sliding backward.
@@ -1325,7 +1399,7 @@ static int Sector(simd_float2 delta) {
         BOOL opposing=simd_dot(HForward(other.yaw),HForward(p.yaw))<-.4f;
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
-        BOOL lower=(!other.agenda || self.seed>other.agenda.seed);
+        BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
         if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
             self.retreat=path.next-1;self.yieldTo=other;
         }

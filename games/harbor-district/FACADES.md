@@ -246,12 +246,12 @@ ImageGen brief was a 2×2 transparent atlas of four original weathered
 painted marks, large clear gutters, no haze/shadow/canvas, fictional
 lettering, a black hand tag, cream/burnt-red throw-up, muted teal
 angular letters and black/ochre fish-and-crown stencil. Only
-`plugins/buildings/textures/street-art.png` ships (1024×1280 RGBA, 782,718 bytes).
+`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs are appended in the last row (1024×1536 RGBA, about 1 MB). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
 
 ```sh
 # From repository root, with the original official archive in a local cache.
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --check
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --check
 python3 -B plugins/city/tests/check-architecture.py
 ```
 
@@ -286,3 +286,107 @@ window hit candidates and damage remain available; the flat and skyline
 models preserve the composition without close recess geometry. Native tests
 verify six actual pavilion signs/doors, crop aspect and non-overlap, original
 84 materials/78 generic choices, and independent category-only variants.
+
+### Industrial blind and exposed service walls
+
+A whole-wall photograph showing a bottom masonry course or painted band is not
+seamless in V. On truly blank enclosed factory faces, the three old composite
+material choices are replaced by the catalogue's metric `photo_corrugated`
+(3.2 m). For the two photographs depicting a brick footing, a single street-level
+`photo_brick` plinth (4 m material) may remain in the actual building geometry;
+upper blind roof bands do not receive a fictitious ground-floor plinth. The
+building's address, real doors/windows, open fuel canopy and advertising rules
+are unchanged. No new texture or collision primitive is required.
+
+The city compiler marks only already solid long external industrial faces as
+service cladding when three clear outward rays reach real road geometry through
+an open forecourt (up to 30 m). The native service wall uses the same photographic
+corrugation, a concrete footing, steel channels and sparse opaque high vents;
+flat/skyline LODs simplify the vents rather than inventing openings. The shared
+`LCIndustrialServiceWallLayout` returns the exact physical bay and unvented lower
+band for subsequent decoration. The old deterministic mural is retained on
+these explicitly verified solid service walls, while ordinary utility/door
+walls remain excluded. Geometry checks verify metric surfaces, no physical
+protrusion or invented entrance and bounded polygon budgets.
+
+Use `make -f games/harbor-district/tests/Checks.mk industrial-facades` on a cooked
+map and the opt-in `capture-city-review.sh MAP OUTPUT warehouses` for the three
+matched native camera views. The `[harbor-warehouse]` push marker retains only
+three compact screenshots for one day; ordinary CI retains nothing.
+
+The industrial ghost signs appear only on already verified opaque exposed
+service walls without an existing mural, within a real cladding bay below its
+vent band. Their UV crops preserve measured source aspect, and both prior
+graffiti and physical doors/solid geometry remain unchanged. No new texture
+material slot or world-format field is necessary.
+
+
+### Maintained detached villas
+
+Three seeded families (Mediterranean plaster and loggia, traditional brick
+with domestic sashes, and modern plaster) share the exact same surveyed forms,
+entrance and collision-tested canopy. Family selection is independent of wall,
+and clean plaster and casing occupy named material slots after weathered
+plaster, not hardcoded atlas indices. The clean finish reuses existing CC0
+photo plaster and a restrained stucco-grain sample; masonry plinths, close
+projecting sills and fitted window crops keep visible material scale. No new
+texture is required. Native geometry checks cover the actual villas and all
+three detail levels; `[harbor-villa]` explicitly requests four matched native
+photos (including a working-class control), not an ordinary CI artifact.
+
+### Selectively illuminated marquee lettering
+
+Two existing CC0-photographic storefront variants (`cc0-furniture-gallery` and
+`cc0-boardwalk-gifts`, Jleewriter208 source, same original recorded SHA-256) carry
+an explicit `nightEmission` value of 0.55 on their measured fascia rectangles.
+Only the projected front panel of a surveyed public marquee receives the
+appended shared material; its original diffuse photograph, UVs and vertex
+visibility remain unchanged. The high-contrast bright lettering alone emits,
+masked by the measured crop and a bounded photo-luminance threshold. The dark
+panel, metal returns, windows, shutters, painted signs, distant whole-photo
+LODs and industrial ghost signs are unaffected. No new texture, light node or
+polygon; no new branding. The same city street-light clock drives the emission,
+exactly zero at noon. Ambient-only AO and other existing shader layers remain.
+
+This is a narrow physically plausible illuminated-letter pilot, not a claim
+that the original photographed signs were powered at a specific time. Verify it
+with `check-night-marquees.py` and the real-map `NightMarqueeReview` at fixed
+hour 0 and 12, comparing `before.png` and `after.png` in each independent output
+directory. The review toggles only the actual sign shader on a frozen scene.
+
+
+### Open secondary street corners
+
+The optional city-plan setting `urbanDesign.exposedSideWindows` resolves a
+wide, genuinely exposed return of an addressed multi-storey commercial or
+apartment building that is visible from its adjoining main street. The
+existing direct normal-to-road and footpath tests remain unchanged. The
+additional test requires a 5.5 m wall beside the actual primary corner,
+8 m of continuous unobstructed exterior space, a fitted 0.32 m interior
+reveal, and three independent clear diagonal lines to a real street axis
+with paved sidewalks and road surface between. Detached homes, industrial
+or garage walls, short inset wings, party walls and cramped service slots
+are not added by this policy. The compiler emits the ordinary secondary
+photographic elevation (no new entrance/tenant/door, window-only at street
+level), with its existing floor grid, photo UVs and measured reveal. The
+lot outlines, wall boundaries, roof, street frontage, garage and collision
+records remain the source geometry.
+
+### CC0 upper elevations
+
+Scouser's [CC0 urban textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts)
+supply nine distinct upper-storey photographs. Each opening was traced against its
+own photograph. Their recess depths are authored, not surveyed from real buildings.
+The redistributable runtime files are small JPEG crops; the source archive does not
+belong in this repository. `plugins/buildings/art/elevation-sources.json` records
+the archive, per-donor hashes, original pixel bounds, encoded images and opening measurements.
+To rebuild, extract the archive locally, then run
+`python3 plugins/city/tools/textures/photo_elevations.py <directory-with-donor-PNGs> <output>`.
+PIL/libjpeg version changes can change JPEG bytes; inspect the crop before updating a hash.
+
+Choose appearance once per building: near neighbours with similar style within a
+streamed cell prefer different phases, and storey count plus photographic aspect
+determine the fit. Alternate crops of one original have only one family vote.
+Returns, partially exposed faces and lower LODs reuse that building's family;
+photo UVs and measured apertures still determine its relief. Ground-floor
+leases and independent building seeds are unaffected.

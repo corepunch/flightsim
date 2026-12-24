@@ -154,4 +154,38 @@ def check_typed_visit_without_wait():
     assert pack_network(graph)['dwell']==dict(version=1,anchors=[])
     print('PASS: narrow typed visit retains zero dwell without fabricating a shoulder.')
 
-if __name__=='__main__':check();check_narrow_access();check_entry_generation();check_typed_visit_without_wait()
+def check_headland_leisure():
+    # Facilities on sand 9–12m from the promenade are not directly walkable.
+    # The broad promenade can contain real off-through shoulders, whereas
+    # the identical narrow access path cannot support any stationary guests.
+    for width in (4,2):
+        sidewalk=geo.box(0,-width/2,80,width/2);road=geo.box(0,-8,80,-width/2)
+        door=geo.Point(10,width/2+.05)
+        survey=SimpleNamespace(ways=[('promenade',geo.LineString([(0,0),(80,0)]),dict(highway='footway',footway='sidewalk'))],
+            doors=geo.STRtree([door]),door_tags=[dict(address_use='villa')],
+            addresses=[Entry(door,np.array([0,1]),geo.Polygon(),0)],public_parks=(),controls=[])
+        square=SimpleNamespace(walk=sidewalk,road=road,crossings=[],survey=survey)
+        patrol=walks(square,[]);base=pedestrian_network(square,patrol,[],[])
+        foci=((25.,9.),(55.,12.));survey.headland_leisure=(('Headland',foci),)
+        net=pedestrian_network(square,patrol,[],[])
+        assert net['nodes'][:len(base['nodes'])]==base['nodes'], 'Existing footway points changed'
+        assert {tuple(row) for row in base['edges']}<={tuple(row) for row in net['edges']}
+        assert set(base['places'])<=set(net['places'])
+        extra=[row for row in net['dwell'] if row[1]==3]
+        if width==2:
+            assert net==base, 'A narrow promenade must not invent a wait or sand path'
+            continue
+        assert len(extra)==2 and {tuple(row[2:]) for row in extra}==set(foci)
+        points=net['nodes'];edges=net['edges'];safe=sidewalk.buffer(-.38,quad_segs=2)
+        through=[geo.LineString([points[a],points[b]]) for a,b,w,_ in base['edges'] if w<0]
+        for n,k,x,z in extra:
+            at=geo.Point(points[n]);assert (n,k) in net['places']
+            assert safe.covers(at) and not road.intersects(at)
+            assert .25<at.distance(geo.Point(x,z))<=15
+            assert all(at.distance(line)>=1.33 for line in through)
+            links=[(a,b,w) for a,b,w,_ in edges if a==n or b==n]
+            assert len(links)==1 and links[0][2]<0
+            a,b,_=links[0];assert safe.covers(geo.LineString([points[a],points[b]]))
+    print('PASS: headland recreation beyond 5m uses only genuine broad promenade wait leaf; narrow path unchanged.')
+
+if __name__=='__main__':check();check_narrow_access();check_entry_generation();check_typed_visit_without_wait();check_headland_leisure()

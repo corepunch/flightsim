@@ -44,7 +44,7 @@ silently included in the default Kestrel Frontier app.
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |
-| bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
+| bsp | | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
 | locomotion | — | Harbor District provides stride metadata. Signal Breach provides its robot stance and joint lengths. |
@@ -82,7 +82,7 @@ role is a class name.
 
 | Role | Provider ID | Version 1 interface | Selected by |
 |---|---|---|---|
-| `world` | `corepunch.bsp` | `WorldLoaderV1` | Driftline |
+| `world` | `corepunch.bsp` | `WorldLoaderV1` | Signal Breach (Cold Return), Driftline |
 | `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind |
 | `terrain` | `corepunch.terrain` | `FlightTerrainV1` | Crosswind |
 
@@ -92,8 +92,12 @@ the stable ID, Objective-C protocol and exact interface version.
 Nonconforming providers and duplicate registrations are rejected. Keep
 interfaces narrow: the world loader returns a world asset that exposes
 collision and rendering separately, and the game supplies materials.
-An absent optional role needs no built-in substitute; consumers log a
-selected but unavailable provider. The headless suite tests the registry,
+Signal Breach selects the world provider from its manifest. Its Q3 world is bundled
+alongside the game-owned tactical grid; the grid, not the renderer, resolves orders. Harbor
+District's vehicle art links the shared `mesh` library for wheel rings and
+triangle indices; the library needs no registration hook. An absent optional
+role needs no built-in substitute; consumers log a selected but unavailable
+provider. The headless suite tests the registry,
 the base-chain selection and the BSP loader with a substitute and a real map.
 
 Use a static dependency when callers can use a library or subsystem directly.

@@ -22,11 +22,13 @@
     _refresh = refresh;
     NSError *error = nil;
     DTrade *trade = [DTrade loadDefault:&error];
-    if (!trade) {
-        NSLog(@"Driftline: %@", error.localizedDescription);
+    BOOL crewReady = trade && [DPeople runtimeReady];
+    if (!trade || !crewReady) {
+        NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v1 bundled crew runtime pack" : error.localizedDescription);
         SKScene *problem = [[SKScene alloc] initWithSize:size];
         problem.backgroundColor = SKColor.blackColor;
-        SKLabelNode *message = [SKLabelNode labelNodeWithText:L10n(@"driftline.load_failed")];
+        SKLabelNode *message = [SKLabelNode labelNodeWithText:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v1." : L10n(@"driftline.load_failed")];
+        message.fontSize = 17;
         message.position = CGPointMake(size.width * 0.5, size.height * 0.5);
         [problem addChild:message];
         _overlay = (SKScene<ScreenInput> *)problem;
@@ -103,7 +105,7 @@
         if (_world.lastCue.length) [[GameAudio shared] play:_world.lastCue];
         _heardCue = _world.cueSerial;
     }
-    [_renderer sync:dt];
+    [_renderer sync:dt viewport:_hud.size];
     [_hud refresh];
 }
 

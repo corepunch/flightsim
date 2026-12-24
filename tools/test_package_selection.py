@@ -19,7 +19,9 @@ PRODUCTS = {
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
+    # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
+    "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
+    # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
     "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox"}, set(), {"HarborDistrict"}),
     "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
@@ -83,13 +85,13 @@ class ProductSelection(unittest.TestCase):
 
     def test_ios_install_and_native_link_are_separate(self):
         install = run("make", "-n", "ios", "GAME=signal-breach")
-        self.assertIn("games/signal-breach/tools/install_cold_return.py --build", install)
+        self.assertEqual(["./build.sh","iphone"], shlex.split(install.strip()))
         self.assertEqual(install, run("make", "-n", "ios", "GAME=SignalBreach"))
         for target in ("ios-install", "iphone"):
             self.assertEqual(install, run("make", "-n", target, "GAME=signal-breach"))
         bundle = run("make", "-n", "ios-device", "GAME=signal-breach")
-        self.assertIn("./build.sh ios-device", bundle)
-        self.assertIn("ColdReturnDevelopment", bundle)
+        self.assertEqual(["./build.sh","ios-device"], shlex.split(bundle.strip()))
+        self.assertNotIn("ColdReturnDevelopment", bundle)
         self.assertNotIn("install_cold_return", bundle)
         device = run("make", "-nB", "ios", "GAME=signal-breach", "IOS_PLATFORM=iphoneos")
         self.assertIn("iphoneos-arm64/SignalBreach/KestrelFrontier", device)
@@ -212,6 +214,58 @@ class ProductSelection(unittest.TestCase):
                     manifest = json.loads((GAME_DIRS[member] / "game.json").read_text())
                     selected.update(manifest.get("providers", {}))
                 self.assertEqual(selected, providers)
+
+    def test_harbor_runtime_resource_selection_and_pruning(self):
+        # Independent exact runtime manifest. Exercise the same rsync copy as
+        # the production bundler, including incremental receiver-only debris.
+        names = {"terrain.plan", "world.bin", "traffic.bin", "routes.json",
+                 "activity.json", "buildings.plan", "buildings.bin", "landcover.png",
+                 "radar.jpg", "layout.json", "elevated-rail.json", "missions.json"}
+        expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
+        poster = "data/maps/smena/shelter-posters.jpg"
+        expected.add(poster)
+        expected |= {"game.json", "strings/en.json", "data/coast/sky.jpg",
+                     "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        authoring = {"maps/Smena.json", "maps/Second.json", "guides/assets.md",
+                     "Play-PortFortune.command", "examples/market.js", "README.md",
+                     "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
+                     "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
+                     "data/maps/smena/.DS_Store", "data/people/.DS_Store",
+                     "data/maps/smena/shelter-posters-preview.jpg"}
+        receiver_only = {"data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
+                         "maps/old-source.json", "guides/old.md",
+                         "data/maps/second/shelter-posters.jpg"}
+        with tempfile.TemporaryDirectory() as work:
+            source, destination = Path(work)/"game", Path(work)/"bundle"
+            for path in expected | authoring:
+                file = source/path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(path.encode())
+            for path in receiver_only | authoring:
+                file = destination/path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"old")
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
+            for path in expected:
+                self.assertEqual((destination/path).read_bytes(), (source/path).read_bytes(), path)
+            for path in authoring:
+                self.assertEqual((source/path).read_bytes(), path.encode())
+            # Optional authored artwork is preserved if present, but stale
+            # copies are removed when absent (even for an active district).
+            (source/poster).unlink()
+            expected.remove(poster)
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
+            # Removing an authored district must also remove its cooked files
+            # from an existing destination, not just from a clean build.
+            (source/"maps/Second.json").unlink()
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            expected = {p for p in expected if not p.startswith("data/maps/second/")}
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
 
     def test_shader_selection_and_pruning(self):
         # Reuse the same destination to catch stale optional files.

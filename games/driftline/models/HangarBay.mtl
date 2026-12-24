@@ -1,50 +1,43 @@
-# Driftline hangar materials from Speedy's Andromeda pack
+# Original Driftline hangar; shared CC0 industrial surface kit.
 newmtl Deck
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/floors_u_floor_trimmed2.jpg
-map_Bump ../textures/floors_u_floor_trimmed2_normal.png
+map_Kd ../../../resources/industrial-surfaces/bay-foundry.jpg
 
 newmtl Bulkhead
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/walls_u_pan1_55.jpg
-map_Bump ../textures/walls_u_pan1_55_normal.png
+map_Kd ../../../resources/industrial-surfaces/bay-oxide.jpg
 
 newmtl Hazard
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/trim_u_trm16_1.jpg
-map_Bump ../textures/trim_u_trm16_1_normal.png
+map_Kd ../../../resources/industrial-surfaces/bay-hazard.jpg
 
 newmtl Marking
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/floors_u_floor_des_mark.jpg
-map_Bump ../textures/floors_u_floor_des_mark_normal.png
+map_Kd ../../../resources/industrial-surfaces/deck-loading-lane.jpg
 
 newmtl Pad
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/floors_u_floor_pad1.jpg
-map_Bump ../textures/floors_u_floor_pad1_normal.png
+map_Kd ../../../resources/industrial-surfaces/deck-lift.jpg
 
 newmtl Vent
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/floors_u_floor_gr8_1b.jpg
-map_Bump ../textures/floors_u_floor_gr8_1b_normal.png
+map_Kd ../../../resources/industrial-surfaces/bay-grate.jpg
 
 newmtl Light
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
-map_Kd ../textures/lights_u_lamplong1_blue.jpg
-map_Bump ../textures/lights_u_lamplong1_blue_normal.png
-map_Ke ../textures/lights_u_lamplong1_blue_blend.jpg
+map_Kd ../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+map_Ke ../../../resources/industrial-surfaces/fixture-strip-cyan-emit.png

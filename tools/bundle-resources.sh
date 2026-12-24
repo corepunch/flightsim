@@ -19,6 +19,10 @@ for game in $games; do
 done
 packages=$(tools/packages.py folders "${games[@]}")
 games=("${selected[@]}")
+# Direct callers (including archives) must also validate the exact crew pack.
+if (( ${games[(Ie)Driftline]} )); then
+    python3 tools/art/stage_driftline_crew.py --check
+fi
 
 python3 tools/terrain-assets.py "${games[@]}"
 baker=$working_dir/tools/BakeModels
@@ -47,6 +51,13 @@ for directory in audio fonts shaders particles strings ui; do
     fi
 done
 bundle_package_shaders "$destination" ${=packages}
+
+# This library is shared once, not copied per game or into unrelated titles.
+if (( ${games[(Ie)SignalBreach]} || ${games[(Ie)Driftline]} )); then
+    python3 tools/art/industrial_profile.py --dest "$destination/industrial-surfaces"
+else
+    rm -rf -- "$destination/industrial-surfaces"
+fi
 
 # City and terrain use different parts of the buildings catalogue.
 textures=plugins/buildings/textures
@@ -86,21 +97,13 @@ for game in $games; do
     source_dir=${game_dirs[$game]}
     output_dir=$destination/$source_dir
     mkdir -p "$output_dir"
-    # usdzip can leave private scratch directories beside its output. Hide
-    # them on the sender so incremental bundles also drop old copies.
-    art_filters=(--filter 'H (A Document Being Saved By usdzip*)/')
-    if [[ $game == HarborDistrict ]]; then
-        # The quest cooker and examples are desktop authoring tools, never
-        # runtime content. Sender-only filters also delete stale copies.
-        art_filters+=(--filter 'H /examples/' --filter 'H /*.md' --filter 'H /data/maps/*/street-windows.jpg')
+    bundle_game_sources "$game" "$source_dir" "$output_dir"
+    if [[ $game == Driftline ]]; then
+        python3 tools/art/stage_driftline_crew.py --dest "$output_dir"
     fi
-    for webp in "$source_dir"/briefing/**/*.webp(N.); do
-        relative=${webp#$source_dir/}
-        # A sender-only filter keeps the master out of the bundle and prunes old copies.
-        art_filters+=(--filter "H /${relative:r}.png")
-    done
-    rsync -a --delete --exclude '/game/' --exclude '/cgame/' --exclude '/tests/' --exclude '/tools/' --exclude '/art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
-        --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
+    if [[ $game == SignalBreach || $game == Driftline ]]; then
+        python3 tools/art/industrial_profile.py --dest "$output_dir" --game "${source_dir:t}"
+    fi
     if [[ -f $source_dir/art/generate_textures.py ]]; then
         texture_cache=$working_dir/TextureCache/$game/textures
         python3 "$source_dir/art/generate_textures.py" --out "$texture_cache" --if-needed

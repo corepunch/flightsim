@@ -3,17 +3,15 @@
 #import "Sandbox.h"
 
 static NSURL *DPeopleDirectory(void) {
-    for (NSURL *root in FSGameResourceDirectories(@"driftline", @"data/people")) {
-        if ([NSFileManager.defaultManager fileExistsAtPath:[root URLByAppendingPathComponent:@"motions.json"].path])
-            return root;
-    }
-    return FSGameResourceDirectories(@"driftline", @"data/people").lastObject;
+    // Only the validated bundle is a runtime asset source. Never discover a
+    // raw authoring/cache directory via cwd or silently use the old rig.
+    return [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"games/driftline/data/people" isDirectory:YES];
 }
 
 @interface DClipRecipe : NSObject
 @property (nonatomic, strong) SCNNode *model;
 @property (nonatomic, strong) NSDictionary<NSNumber *, SkeletalClip *> *clips;
-@property (nonatomic) float scale;
+@property (nonatomic) float scale, walkRate, runRate, runAt;
 @end
 @implementation DClipRecipe @end
 
@@ -21,6 +19,8 @@ static NSURL *DPeopleDirectory(void) {
 @property (nonatomic, strong) SkeletalPlayer *player;
 @property (nonatomic, strong) NSDictionary<NSNumber *, SkeletalClip *> *clips;
 @property (nonatomic) double phase;
+@property (nonatomic) float walkRate, runRate, runAt;
+@property (nonatomic) NSInteger slot;
 @end
 @implementation DPlayback @end
 
@@ -42,24 +42,51 @@ static DClipRecipe *DRecipe(NSString *appearance) {
     });
     if (DRecipes[appearance]) return DRecipes[appearance];
     NSURL *dir = DPeopleDirectory();
+    NSDictionary *manifest = FSJSON([dir URLByAppendingPathComponent:@"motions.json"]);
+    NSDictionary *look = manifest[@"appearances"][appearance];
+    if ([manifest[@"version"] intValue] != 2 || !look) return nil;
+    NSDictionary *family = manifest[@"families"][look[@"family"]];
+    if (!family) return nil;
     DClipRecipe *recipe = [DClipRecipe new];
-    recipe.model = [SCNScene sceneWithURL:[dir URLByAppendingPathComponent:[appearance stringByAppendingPathExtension:@"usdz"]] options:nil error:nil].rootNode;
+    NSError *error = nil;
+    recipe.model = [SCNScene sceneWithURL:[dir URLByAppendingPathComponent:[appearance stringByAppendingPathExtension:@"usdz"]] options:nil error:&error].rootNode;
+    __block BOOL bound = NO;
+    [recipe.model enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
+        if (part.skinner && part.skinner.bones.count == [manifest[@"jointCount"] unsignedIntegerValue]) {
+            bound = YES;
+            for (SCNMaterial *material in part.geometry.materials) {
+                material.diffuse.mipFilter = material.diffuse.minificationFilter = material.diffuse.magnificationFilter = SCNFilterModeLinear;
+                material.diffuse.maxAnisotropy = 4;
+            }
+        }
+    }];
     NSMutableDictionary *clips = [NSMutableDictionary dictionary];
     NSArray *slots = @[@"idle", @"walk", @"run"];
     for (NSUInteger i = 0; i < slots.count; i++) {
-        NSString *take = slots[i];
-        if ([take isEqualToString:@"run"] && ![appearance isEqualToString:@"player"]) take = @"run-civi";
+        NSString *take = family[slots[i]][@"take"];
+        if (!take.length) return nil;
         SkeletalClip *clip = DLoadClip([dir URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]], YES);
-        if (clip) clips[@(i)] = clip;
+        if (!clip || clip.duration <= 0.1) { NSLog(@"Missing crew gait %@ for %@", take, appearance); return nil; }
+        clips[@(i)] = clip;
     }
     recipe.clips = clips;
-    NSDictionary *heights = @{@"player": @1.79, @"street": @1.83, @"woman": @1.67, @"hoodie": @1.82, @"local": @1.74};
-    recipe.scale = [heights[appearance] floatValue] / 1.88f ?: 1;
-    if (recipe.model && clips.count) DRecipes[appearance] = recipe;
+    recipe.scale = [look[@"height"] floatValue] / 1.88f;
+    recipe.walkRate = [family[@"walk"][@"metresPerSecond"] floatValue];
+    recipe.runRate = [family[@"run"][@"metresPerSecond"] floatValue];
+    recipe.runAt = [look[@"family"] isEqualToString:@"female"] ? 1.65f : 2.8f;
+    if (bound && recipe.model && clips.count == 3 && recipe.scale > 0 && recipe.walkRate > 0 && recipe.runRate > 0) DRecipes[appearance] = recipe;
+    else NSLog(@"Independent crew rig did not bind: %@ (%@)", appearance, error);
     return DRecipes[appearance];
 }
 
 @implementation DPeople
+
++ (BOOL)runtimeReady {
+    for (NSString *appearance in @[@"player", @"street", @"woman", @"hoodie", @"local"]) {
+        if (!DRecipe(appearance)) return NO;
+    }
+    return YES;
+}
 
 + (SCNNode *)nodeForAppearance:(NSString *)appearance {
     DClipRecipe *recipe = DRecipe(appearance);
@@ -73,6 +100,10 @@ static DClipRecipe *DRecipe(NSString *appearance) {
     DPlayback *playback = [DPlayback new];
     playback.player = player;
     playback.clips = recipe.clips;
+    playback.walkRate = recipe.walkRate;
+    playback.runRate = recipe.runRate;
+    playback.runAt = recipe.runAt;
+    playback.slot = -1;
     [DPlaybacks setObject:playback forKey:node];
     [self pose:node speed:0 dt:0];
     return node;
@@ -81,9 +112,10 @@ static DClipRecipe *DRecipe(NSString *appearance) {
 + (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt {
     DPlayback *playback = [DPlaybacks objectForKey:node];
     if (!playback) return;
-    NSInteger slot = SandboxGaitSlot(speed, 0.2f, 3.4f);
+    NSInteger slot = SandboxGaitSlot(speed, 0.14f, playback.runAt);
+    if (slot != playback.slot) { playback.phase = 0; playback.slot = slot; }
     SkeletalClip *clip = playback.clips[@(slot)];
-    float rate = SandboxGaitRate(speed, node.simdScale.x, (int)slot, 1.55f, 4.4f);
+    float rate = SandboxGaitRate(speed, node.simdScale.x, (int)slot, playback.walkRate, playback.runRate);
     playback.phase += dt * rate;
     if (clip.duration > 0) playback.phase = fmod(playback.phase, clip.duration);
     [playback.player applyFrame:(SkeletalFrame){.clip = slot, .elapsed = playback.phase} deltaTime:dt];

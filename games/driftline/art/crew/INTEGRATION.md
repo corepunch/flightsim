@@ -1,0 +1,109 @@
+# Original leveled crew: source and runtime
+
+The five flightdeck wardrobes replace all of the old stripe-painted civilian
+packages. They keep the authored body mesh, face and hands, new UV-specific
+suit panels, three workboot styles, and an independent 22-joint garment rig.
+The six authorized project locomotion clips are baked and verified (including
+female idle/walk/run). See [SOURCES.md](SOURCES.md). No GTA files/rig weights are
+read by the wardrobe tools. The source geometry/UV is extracted from the
+original authored mesh fields only. No raw clip or prior actor rig is packaged.
+
+Use a Python environment with Pillow, NumPy, SciPy, usd-core; install librsvg
+(`rsvg-convert`) and libjpeg-turbo (`jpegtran`), or jpeglib for coefficient
+replacement. Do not silently substitute synthetic source images. Export the
+six exact already-authorized takes from the archived project revision in the
+Harbor `mixamo/sources.json` manifest to a private cache. The cooker checks the
+file hashes before reading any take; it does not fetch unknown assets.
+
+```
+python3 games/driftline/art/paint_crew.py \
+    --source-root /path/to/authorized-original-source-tree \
+    --mixamo-cache /path/to/authorized-local-cache \
+    --output /path/to/new-stage/data/people
+```
+
+The fresh directory contains **exactly** five actor USDZs, six clips, and one
+versioned `motions.json`. Install it as a complete replacement for the existing
+Driftline `data/people` directory, not as an overlay. In particular remove
+obsolete `run-civi.usdz` and the old 38-joint models and motion packages. Never
+commit the private cache or the temporary art, USDA models, PNGs, witnesses or
+rendered snapshots. Keep the separately emitted audit JSON for provenance; the
+packaged runtime doesn't need it.
+
+## Duty layout and verification
+
+`maps/crew-shifts.json` is authored against the production meter coordinate
+system of the revised v46 maps. Post bearings point toward the work surface.
+Connections enumerate aisle/door/ramp links rather than a rectangular patrol.
+The actual loaded movement hull and supported floor (including full sole
+footprint on inclines) validate every connection. Missing or physically
+impossible assignments fail closed with an explicit diagnostic. Each shift
+visits its assigned world posts, dwells, yields locally for other actors, and
+advances by the actual elapsed integration step. The visible gait follows the
+actor's measured speed, not a fictional role label. Existing mechanic and
+broker conversation roles are retained.
+
+- Ship: cargo inventory and bridge/avionics checks, pilot at side console.
+- Drift: customs and desk inspection, loading shift, apron service clearance.
+- Freeport: actual mess seating and galley (staffed, walking between rooms).
+- Helix: actual infirmary bed checks and sample receiving, research technician
+  climbs the physical 1-in-3 ramp to the raised control deck at 1 m.
+- Cinder and Sluice: cargo/refinery and dock service; stationed brokers.
+
+No medbay or galley is invented aboard the compact freighter. No navigation
+through the Helix reactor pit or through console/chair/cargo geometry. A blocked
+connector cannot create a fake shortcut. The runtime logs rejected locations and
+assignments; the native fixture requires the intended counts and visits. All six
+map cooks must be checked together when editing the room geometry or roster.
+
+`tests/test_crew_duties.py` checks schema and intended roles. For the native
+fixture, compile/link `tests/CrewDutyReview.m` to an isolated .app using the
+Driftline engine/game objects (excluding the app entrypoint), stage the selected
+candidate's exact BSPs + sidecars and new crew pack in its Resources, and run
+`CrewDutyReview`. It exercises actual DWorld movement at 30 Hz for 120 simulated
+seconds per map and production DPeople gait-track creation, rather than assuming
+a path reaches a room just because the graph has an abstract edge. For animation
+posture/foot contact, the separate independent cast SceneKit witness has 645
+rendered ticks, plus the cooker numerical sole and deformation assertions.
+
+## Public checkout, private runtime pack
+
+The public repository deliberately includes **source and metadata only** for
+this wardrobe. `make all GAME=driftline` compiles the program; the normal public
+CI runs source-only structure and staging-contract tests. It never fetches
+private files or pretends to validate a playable private game.
+
+To package or launch the actual game, the owner must put the separately provided
+`flightdeck-v1` folder in an external owner-authorized working asset cache:
+
+```
+$FLIGHT_PRIVATE_ASSET_CACHE/driftline-crew/flightdeck-v1/
+  manifest.json               # exact runtime-pack-v1.json receipt
+  people/                     # only the 12 files listed in the receipt
+```
+
+```
+export FLIGHT_CREW_PACK=flightdeck-v1
+export FLIGHT_PRIVATE_ASSET_CACHE="$HOME/Library/Caches/CorePunch/FlightSimPrivate"
+python3 tools/art/stage_driftline_crew.py --check
+make run-driftline
+```
+
+A missing or mismatched pack aborts packaging before replacing an app; source
+compilation remains available. The runtime has no source-tree search or
+placeholder-only playable fallback. Only the exact pinned 12 files are copied
+into the app's `games/driftline/data/people/`; existing stale data and obsolete
+motion packages are replaced. The receipt and private sources are not copied
+into the app. No private files are downloaded by these commands. The separately
+licensed crew pack can be used with the clean CC0 surface profile for the
+integrated game; the local noncommercial Andromeda-WIP surface profile is
+independently guarded. The two profiles do not modify each other's cache.
+
+The runtime manifest is checked against the public pinned byte hashes, not an
+untrusted manifest supplied by the cache. To validate binary payloads explicitly,
+run `python3 -B tools/art/test_driftline_crew_pack.py` with the two settings;
+otherwise the owner-only binary test is skipped by design. A source-only CI
+success is not evidence that private models have run in a game; the separate
+native review requires the exact staged wardrobe, matching compiled maps, and
+an isolated actual game app. Do not copy any standalone animation files,
+project-private art sources or generated outfit packages into a public repo.

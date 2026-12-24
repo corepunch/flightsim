@@ -25,7 +25,11 @@ GAME = ROOT.parent
 REPO = GAME.parents[1]
 MAPS = GAME / "maps"
 PROPS = GAME / "models" / "props"
-TEXTURES = GAME / "textures"
+TEXTURES = REPO / "resources" / "industrial-surfaces"
+from station_architecture import dock, outpost_berth, exchange_loop, bulkhead
+import station_program as program
+import station_lighting as lighting
+from station_helix import build_helix_shells,dress_helix
 sys.path.insert(0, str(REPO / "tools" / "bsp"))
 from compile_q3_world import compile_world  # noqa: E402
 
@@ -73,10 +77,22 @@ def solid_from_map_box(material, lo, hi, detail=True):
     faces = []
     for raw in box_quads(lo, hi):
         axis = next(i for i in range(3) if abs(raw[0][i] - raw[1][i]) < 1e-6 and abs(raw[0][i] - raw[2][i]) < 1e-6)
+        # Materials with clamp sampling must be charted locally. A projected
+        # world UV of e.g. -15.0 silently clamps a lamp to its dark border.
+        variable=sorted((i for i in range(3) if i!=axis),key=lambda i:hi[i]-lo[i],reverse=True)
+        a,b=variable
+        fitted=material.startswith(("lights/","andromeda-lamp/")) or material=="andromeda-floor/lift"
+        rail=material.startswith("andromeda-trim/") or material=="industrial/hazard"
+        trim_aspect=8 if material.endswith("/joint") else 1 if material=="industrial/hazard" else 4
         face = []
         for p in raw:
-            u, v = face_uv(p, axis)
-            face.append([p[0], p[1], p[2], u, v])
+            if fitted:
+                u,v=(p[a]-lo[a])/(hi[a]-lo[a]),(p[b]-lo[b])/(hi[b]-lo[b])
+            elif rail:
+                u,v=p[a]/((hi[b]-lo[b])*trim_aspect),(p[b]-lo[b])/(hi[b]-lo[b])
+            else:
+                u,v=face_uv(p,axis)
+            face.append([p[0],p[1],p[2],u,v])
         faces.append(face)
     return {"material": material, "faces": faces, "detail": detail}
 
@@ -161,7 +177,7 @@ MOODS = {
 class World:
     def __init__(self, name, start):
         self.name = name
-        self.mood = MOODS[name]
+        self.mood = dict(MOODS[name], surface=dict(MOODS[name]["surface"]))
         self.solids = []
         self.clips = []
         self.lights = []
@@ -217,7 +233,10 @@ class World:
         color = self.mood["cool"] if "cyan" in material else self.mood["fill"]
         if "magenta" in material:
             color = (0.95, 0.28, 0.72)
-        self.light((cx, cy - 0.55, cz), 16, color, intensity)
+        # A visible, radiating lens is not also an invisible omnidirectional bulb.
+        # Older filling duplicated the directly-over-floor source at each ceiling.
+        if self.name == "helix": # its research deck has separately tuned photometry
+            self.light((cx, cy - 0.55, cz), 16, color, intensity)
 
     def pillar(self, x, z, y0, y1, half=0.38, material=None):
         material = material or self.mood["trim"]
@@ -277,7 +296,8 @@ class World:
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
             self.recess((cx - 1.6, y1 - 0.42, cz - 0.45), (cx + 1.6, y1 - 0.02, cz + 0.45))
             self.lamp((cx - 1.4, y1 - 0.38, cz - 0.28), (cx + 1.4, y1 - 0.12, cz + 0.28), intensity=1300)
-            self.spot((cx, y1 - 0.5, cz), (cx, y0 + 0.2, cz), cone=78, strength=1600)
+            if self.name == "helix":
+                self.spot((cx, y1 - 0.5, cz), (cx, y0 + 0.2, cz), cone=78, strength=1600)
 
     def wall_x(self, x, z0, z1, y0, y1, material, doors=()):
         t = 0.2
@@ -307,7 +327,7 @@ class World:
         if cursor < x1:
             self.box(material, (cursor, y0, z - t), (x1, y1, z + t))
 
-    def room(self, smin, smax, floor, wall, ceiling=None, doors=None):
+    def room(self, smin, smax, floor, wall, ceiling=None, doors=None, dress=True):
         doors = doors or {}
         x0, y0, z0 = smin
         x1, y1, z1 = smax
@@ -318,11 +338,16 @@ class World:
         self.wall_x(x1, z0, z1, y0, y1, wall, doors.get("east", ()))
         self.wall_z(z0, x0, x1, y0, y1, wall, doors.get("south", ()))
         self.wall_z(z1, x0, x1, y0, y1, wall, doors.get("north", ()))
-        self.dress_room(smin, smax)
-        self.light(((x0 + x1) / 2, y1 - 0.8, (z0 + z1) / 2), radius=max(12, (x1 - x0 + z1 - z0) * 0.35),
-                   intensity=1200)
+        if dress:
+            self.dress_room(smin, smax)
+        if self.name == "helix":
+            self.light(((x0 + x1) / 2, y1 - 0.8, (z0 + z1) / 2),
+                       radius=max(12,(x1-x0+z1-z0)*.35),intensity=1200)
 
     def place(self, mesh, pos, yaw=0.0, cargo=False, clip=None, sign=None):
+        if mesh=='Sign' and sign:
+            from station_signage import mount
+            mesh,pos,yaw=mount(self.name,sign,pos,yaw)
         row = {"mesh": mesh, "pos": list(pos), "yaw": yaw}
         if cargo:
             row["cargo"] = True
@@ -338,13 +363,8 @@ class World:
         return {
             "solids": self.solids,
             "clip_boxes": self.clips,
-            "lights": self.lights,
-            "spotlights": self.spotlights,
-            "surface_lights": self.mood["surface"],
             "start": list(self.start),
-            "ambient": self.mood["ambient"],
-            "minlight": max(12, self.mood["ambient"] - 6),
-            "brightness": 1.15,
+            **lighting.baked(self),
         }
 
     def gameplay(self):
@@ -358,6 +378,7 @@ class World:
             "patrols": self.patrols,
             "terminals": self.terminals,
             "zones": self.zones,
+            **({"dockingPortal": self.docking_portal} if hasattr(self, "docking_portal") else {}),
         }
 
 
@@ -371,7 +392,7 @@ def hangar_shell(world: World):
     world.wall_z(-48, 14, 36, 0, 16, "industrial/oxide")
     world.box("industrial/oxide", (-14, 12, -48.2), (14, 16, -47.8))
     world.box("industrial/hazard", (-14, 0, -47.6), (14, 0.08, -46.8))
-    world.clip((-14, 0, -48.4), (14, 12, -47.6))
+    world.docking_portal = dock(world, -48, 28, -24)
     for x, z in ((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)):
         world.box("andromeda-floor/lift", (x - 7, 0, z - 8), (x + 7, 0.08, z + 8))
         world.box("industrial/hazard", (x - 7.2, 0.08, z - 8.2), (x + 7.2, 0.14, z - 7.9))
@@ -406,20 +427,29 @@ def build_drift():
     w.room((-4, 0, 48), (4, 4.2, 60), "industrial/foundry", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 6.4, 3.6),), "north": ((0, 6.4, 3.6),),
                   "west": ((54, 3.2, 3.2),), "east": ((54, 3.2, 3.2),)})
-    w.room((-28, 0, 50), (-4, 5.6, 76), "industrial/grate", "industrial/oxide", "industrial/oxide",
-           doors={"east": ((54, 3.2, 3.2),)})
+    # Wrap this L-shaped freight wing around the exchange, never overlap
+    # their hulls: the previous intersecting boxes formed a sealed chamber
+    # around the security desk despite displaying it in the sidecar.
+    w.room((-28, 0, 50), (-4, 5.6, 60), "industrial/grate", "industrial/oxide", "industrial/oxide",
+           doors={"east": ((54, 3.2, 3.2),), "north": ((-23,5.2,4.0),)})
+    w.room((-28, 0, 60), (-18, 5.6, 76), "industrial/grate", "industrial/oxide", "industrial/oxide",
+           doors={"south": ((-23,5.2,4.0),), "east": ((70,3.8,3.2),)})
     w.room((4, 0, 50), (10, 4.2, 58), "industrial/foundry", "industrial/oxide", "industrial/oxide",
            doors={"west": ((54, 3.2, 3.2),), "east": ((54, 3.2, 3.2),)})
     w.ramp("industrial/foundry", (10, 0, 50.4), (16, 1.2, 57.6), axis="x", low=0.0, high=1.2)
-    w.room((16, 1.2, 50), (32, 6.4, 76), "andromeda-floor/lift", "industrial/ceramic", "industrial/oxide",
-           doors={"west": ((54, 3.2, 3.2),)})
+    w.room((16,1.2,50),(32,6.4,60),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
+           doors={"west":((54,3.2,3.2),),"north":((24,5.4,3.3),)})
+    w.room((18,1.2,60),(32,6.4,76),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
+           doors={"south":((24,5.4,3.3),)})
     w.room((-18, 0, 60), (18, 6.6, 86), "andromeda-floor/loading-lane", "industrial/oxide", "industrial/oxide",
-           doors={"south": ((0, 6.4, 3.6),)})
+           doors={"south": ((0, 6.4, 3.6),), "north": ((-10, 3.4, 3.1), (10, 3.4, 3.1)), "west": ((70,3.8,3.2),)})
     w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber", intensity=1400)
     w.alcove((-17.6, 0, 78.5), (-14.2, 3.6, 85.4), "west")
     w.alcove((14.2, 0, 78.5), (17.6, 3.6, 85.4), "east")
-    w.box("industrial/zinc", (16.1, 1.2, 50.2), (16.35, 2.3, 75.6))
-    w.box("industrial/hazard", (16.05, 2.3, 50.2), (16.4, 2.42, 75.6))
+    # Leave the actual 3.2m lounge portal open at the uphill landing.
+    for first, last in ((50.2,52.3),(55.7,59.7)):
+        w.box("industrial/zinc", (16.1, 1.2, first), (16.35, 2.3, last))
+        w.box("industrial/hazard", (16.05, 2.3, first), (16.4, 2.42, last))
     w.light((0, 3.4, 54), 12, (0.7, 0.86, 1.0), 1000)
     w.light((-16, 3.2, 63), 14, (1.0, 0.7, 0.34), 1200)
     w.light((24, 3.6, 63), 14, (1.0, 0.78, 0.4), 1200)
@@ -454,7 +484,7 @@ def build_drift():
     w.place("Crate", (-19.4, 0, 63.2), yaw=-0.3, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (-24.2, 0, 68), yaw=0.1, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (-21.2, 0, 70.4), yaw=0.4, clip=(0.7, 1.15, 0.7))
-    w.place("Crane", (-16, 0, 70), clip=(0.4, 4.8, 0.4))
+    w.place("Crane", (-24.0, 0, 72.8), clip=(0.4, 4.8, 0.4))
     w.place("CargoLoader", (-14.8, 0, 58.4), yaw=0.3, clip=(1.05, 1.3, 0.7))
     w.place("Seat", (22, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
     w.place("Seat", (25.2, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
@@ -467,8 +497,10 @@ def build_drift():
     w.zones = [
         {"name": "{#driftline.zone.hangar}", "min": [-36, 0, -48], "max": [36, 16, 48]},
         {"name": "{#driftline.zone.corridor}", "min": [-4, 0, 48], "max": [4, 4.2, 60]},
-        {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 76]},
-        {"name": "{#driftline.zone.lounge}", "min": [16, 1.2, 50], "max": [32, 6.4, 76]},
+        {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 60]},
+        {"name": "{#driftline.zone.cargo}", "min": [-28,0,60], "max": [-18,5.6,76]},
+        {"name": "{#driftline.zone.lounge}", "min": [16, 1.2,50], "max": [32,6.4,60]},
+        {"name": "{#driftline.zone.lounge}", "min": [18,1.2,60], "max": [32,6.4,76]},
         {"name": "{#driftline.zone.exchange}", "min": [-18, 0, 60], "max": [18, 6.6, 86]},
     ]
     for i, (x, z) in enumerate(((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)), start=1):
@@ -485,9 +517,13 @@ def build_drift():
         [[-4, 0, 42], [4, 0, 42], [4, 0, 36], [-4, 0, 36]],
         [[-10, 0, -40], [10, 0, -40], [10, 0, -34], [-10, 0, -34]],
         [[24, 0, 34], [24, 0, -30], [8, 0, -30], [8, 0, 34]],
-        [[-22, 0, 58], [-10, 0, 58], [-10, 0, 70], [-22, 0, 70]],
+        [[-23,0,57.2],[-12.5,0,57.2],[-12.5,0,54.8],[-23,0,54.8],[-23,0,61.0],[-23,0,66.8],[-23,0,61.0]],
         [[-8, 0, 66], [8, 0, 66], [8, 0, 80], [-8, 0, 80]],
     ]
+    exchange_loop(w)
+    program.customs(w)
+    lighting.doorway(w,0,60.0,0.,3.2,3.6)
+    bulkhead(w,0,58.4,2.8,3.5)
     return w
 
 
@@ -497,7 +533,7 @@ def outpost(name, floor, wall, spawn_z=2):
         w.room((-12, 0, -8), (12, 5.4, 10), floor, wall, wall,
                doors={"north": ((0, 4.8, 3.2),), "south": ((0, 4.8, 3.2),)})
         w.room((-10, 0, 10), (10, 5.2, 26), "andromeda-floor/loading-lane", wall, wall,
-               doors={"south": ((0, 4.8, 3.2),), "east": ((18, 3.4, 3.0),), "west": ((18, 3.4, 3.0),)})
+               doors={"south": ((0, 4.8, 3.2),), "east": ((18, 3.4, 3.0),), "west": ((18, 3.4, 3.0),), "north":((-6,3.4,3.3),(6,3.4,3.3))})
         w.room((-22, 0, 12), (-10, 4.8, 26), "industrial/foundry", wall, wall,
                doors={"east": ((18, 3.4, 3.0),)})
         w.room((10, 0, 12), (22, 4.8, 26), floor, wall, wall,
@@ -514,7 +550,7 @@ def outpost(name, floor, wall, spawn_z=2):
         w.room((-8, 0, 8), (8, 5.2, 22), "industrial/grate", wall, wall,
                doors={"south": ((0, 4.4, 3.2),), "east": ((15, 3.2, 3.0),), "west": ((15, 3.2, 3.0),)})
         w.room((-24, 0, 10), (-8, 5.4, 26), "industrial/grate", wall, wall,
-               doors={"east": ((15, 3.2, 3.0),)})
+               doors={"east": ((15, 3.2, 3.0),), "north":((-18,3.2,3.35),)})
         w.room((8, 0, 10), (18, 4.8, 22), floor, wall, wall,
                doors={"west": ((15, 3.2, 3.0),)})
         market, crates, seats = (0, 0, 18), [(-20, 0, 14), (-17, 0, 16), (-21, 0, 20), (-16, 0, 22)], [(13, 0, 18)]
@@ -524,14 +560,7 @@ def outpost(name, floor, wall, spawn_z=2):
                  ("CONTRACTS", (6.2, 1.0, 14.4), -1.57), ("SECURITY", (-6.2, 1.0, 14.4), 1.57)]
         jobs, desk = (5.0, 0, 14.4), (-5.0, 0, 14.4)
     elif name == "helix":
-        w.room((-9, 0, -8), (9, 5.0, 10), floor, wall, wall,
-               doors={"north": ((0, 4.2, 3.2),), "south": ((0, 4.2, 3.2),)})
-        w.room((-8, 0, 10), (8, 5.0, 24), "andromeda-floor/pressure", wall, wall,
-               doors={"south": ((0, 4.2, 3.2),), "east": ((17, 3.2, 3.0),), "west": ((17, 3.2, 3.0),)})
-        w.room((-18, 0, 12), (-8, 4.6, 24), "andromeda-floor/pressure", wall, wall,
-               doors={"east": ((17, 3.2, 3.0),)})
-        w.room((8, 0, 12), (20, 4.6, 24), floor, wall, wall,
-               doors={"west": ((17, 3.2, 3.0),)})
+        build_helix_shells(w,floor,wall)
         market, crates, seats = (0, 0, 20), [(-14, 0, 18)], [(14, 0, 18), (16.4, 0, 18), (14, 0, 21)]
         extra = [("Console", (17, 0, 15), -1.57), ("Console", (-15, 0, 15), 1.57)]
         signs = [("HELIX LAB", (0, 1.0, 8.6), 3.1416), ("EXCHANGE", (0, 0.9, 19.2), 3.1416),
@@ -542,7 +571,7 @@ def outpost(name, floor, wall, spawn_z=2):
         w.room((-11, 0, -8), (11, 5.2, 10), floor, wall, wall,
                doors={"north": ((0, 5.0, 3.2),), "south": ((0, 5.0, 3.2),)})
         w.room((-10, 0, 10), (10, 5.0, 24), "andromeda-floor/loading-lane", wall, wall,
-               doors={"south": ((0, 5.0, 3.2),), "east": ((17, 3.6, 3.0),), "west": ((17, 3.6, 3.0),)})
+               doors={"south": ((0, 5.0, 3.2),), "east": ((17, 3.6, 3.0),), "west": ((17, 3.6, 3.0),), "north":((-5.7,3.3,3.2),(5.7,3.3,3.2))})
         w.room((-22, 0, 12), (-10, 4.8, 24), "industrial/grate", wall, wall,
                doors={"east": ((17, 3.6, 3.0),)})
         w.room((10, 0, 12), (22, 4.8, 24), floor, wall, wall,
@@ -598,12 +627,22 @@ def outpost(name, floor, wall, spawn_z=2):
         [[crates[0][0] + 2, 0, crates[0][2]], [crates[0][0] + 6, 0, crates[0][2]],
          [crates[0][0] + 6, 0, crates[0][2] + 4], [crates[0][0] + 2, 0, crates[0][2] + 4]],
     ]
-    w.alcove((-11.6, 0, -7.4), (-8.8, 3.2, -3.2), "west")
-    w.alcove((8.8, 0, -7.4), (11.6, 3.2, -3.2), "east")
-    w.lamp((-1.8, 4.55, 1.2), (1.8, 4.9, 2.0), intensity=1200)
-    w.light((0, 2.6, 0), 12, intensity=1100)
-    w.light(market, 12, intensity=1200)
-    w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500)
+    if name != "helix":
+        w.alcove((-11.6, 0, -7.4), (-8.8, 3.2, -3.2), "west")
+        w.alcove((8.8, 0, -7.4), (11.6, 3.2, -3.2), "east")
+        w.lamp((-1.8, 4.55, 1.2), (1.8, 4.9, 2.0), intensity=1200)
+        w.light((0, 2.6, 0), 12, intensity=1100)
+        w.light(market, 12, intensity=1200)
+        w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500)
+    personnel={"sluice":4.8,"cinder":4.4,"helix":4.2,"freeport":5.0}[name]
+    if name != "helix":
+        program.arrival(w)
+        lighting.doorway(w,0,8.0 if name=="cinder" else 10.0,0.,personnel*.5,3.2)
+    outpost_berth(w,personnel)
+    if name=="helix":dress_helix(w)
+    elif name=="sluice":program.filtration(w)
+    elif name=="cinder":program.foundry(w)
+    elif name=="freeport":program.galley(w)
     return w
 
 
@@ -616,9 +655,9 @@ def build_ship():
            doors={"south": ((0, 2.6, 2.6),), "north": ((0, 2.4, 2.5),)})
     w.room((-1.8, 0.7, 15.2), (1.8, 3.4, 22.2), "industrial/foundry", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 2.4, 2.5),), "north": ((0, 2.4, 2.5),)})
-    w.room((-3.6, 0.7, 22.2), (3.6, 3.6, 30.2), "andromeda-floor/pressure", "industrial/ceramic", "industrial/oxide",
+    w.room((-3.6, 0.7, 22.2), (3.6, 3.6, 30.2), "andromeda-floor/pressure", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 2.4, 2.5),)})
-    w.lamp((-1.2, 3.45, 9.4), (1.2, 3.7, 10.6), intensity=1000)
+    # The hold runs on protected loading-bay work lights, not a second overhead flood.
     w.lamp((-1.0, 3.25, 26.4), (1.0, 3.5, 27.6), "lights/strip-amber", intensity=1000)
     w.rib_x(8.2, -4.6, 4.6, 3.72, drop=0.22)
     w.rib_x(12.4, -4.6, 4.6, 3.72, drop=0.22)
@@ -648,24 +687,17 @@ def build_ship():
     ):
         w.place("Crate", pos, yaw=yaw, cargo=True)
     w.patrols = [[[-1.0, 0.7, 7], [1.0, 0.7, 7], [1.0, 0.7, 13], [-1.0, 0.7, 13]]]
+    program.flightdeck(w)
+    lighting.doorway(w,0,15.2,.7,1.20,2.50)
+    lighting.doorway(w,0,22.2,.7,1.20,2.50)
+    bulkhead(w,0,18.3,1.49,2.52,y=.7)
     return w
 
 
-MTL_MAP = {
-    "Deck": "floors_u_floor_trimmed2.jpg",
-    "Bulkhead": "walls_u_pan1_55.jpg",
-    "Hazard": "trim_u_trm16_1.jpg",
-    "Marking": "floors_u_floor_des_mark.jpg",
-    "Pad": "floors_u_floor_pad1.jpg",
-    "Vent": "floors_u_floor_gr8_1b.jpg",
-    "Light": "lights_u_lamplong1_blue.jpg",
-    "LightAmber": "lights_u_lamplong1_or.jpg",
-    "Ceramic": "walls_ubase6.jpg",
-    "Ochre": "walls_ubase_xpanorange.jpg",
-    "Trim": "trim_ubase_trim7.jpg",
-    "Pressure": "floors_u_floor_pan1.jpg",
-    "SignFace": "signs_exchange.jpg",
-}
+def material_file(material):
+    manifest = json.loads((TEXTURES / 'materials.json').read_text())
+    return manifest[manifest['hangar'][material]]
+
 
 
 class PropMesh:
@@ -717,7 +749,7 @@ def write_prop(path: Path, mesh: PropMesh):
     path.write_text("\n".join(lines) + "\n")
     mtl_lines = []
     for material in used:
-        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", f"map_Kd ../../textures/{MTL_MAP[material]}", ""]
+        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", ('map_Kd ../../textures/signs_exchange.jpg' if material=='SignFace' else f"map_Kd ../../../../resources/industrial-surfaces/{material_file(material)}"), ""]
     mtl.write_text("\n".join(mtl_lines))
 
 
@@ -725,7 +757,7 @@ SIGN_LABELS = [
     "BAY 01", "BAY 02", "BAY 03", "BAY 04", "BAY 05", "BAY 06",
     "EXCHANGE", "CARGO", "LOUNGE", "SHIPYARD",
     "DRIFT STATION", "SLUICE", "CINDER YARD", "HELIX LAB", "FREE PORT",
-    "CONTRACTS", "SECURITY",
+    "CONTRACTS", "SECURITY", "CONTAINMENT", "INFIRMARY", *program.SIGN_LABELS,
 ]
 
 
@@ -734,20 +766,10 @@ def sign_filename(label):
 
 
 def build_signs():
-    from PIL import Image, ImageDraw, ImageFont
-    TEXTURES.mkdir(parents=True, exist_ok=True)
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
-    except Exception:
-        font = ImageFont.load_default()
+    from station_signage import sign
+    (GAME / "textures").mkdir(parents=True,exist_ok=True)
     for label in SIGN_LABELS:
-        img = Image.new("RGB", (512, 128), (18, 28, 36))
-        draw = ImageDraw.Draw(img)
-        draw.rectangle((4, 4, 507, 123), outline=(80, 210, 230), width=6)
-        bbox = draw.textbbox((0, 0), label, font=font)
-        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        draw.text(((512 - tw) / 2, (128 - th) / 2 - 4), label, fill=(230, 244, 248), font=font)
-        img.save(TEXTURES / sign_filename(label), quality=90)
+        sign(label).save(GAME/"textures"/sign_filename(label),quality=90)
 
 
 def build_props():
@@ -872,42 +894,24 @@ def build_props():
     sign.box("Bulkhead", 0, 2.55, 0.05, 3.6, 1.15, 0.1)
     sign.box("SignFace", 0, 2.55, 0.11, 3.35, 0.95, 0.04)
     specs["Sign"] = sign
+    wall_sign = PropMesh()
+    wall_sign.box("Trim", 0, 0, 0, 3.0, .64, .18)
+    wall_sign.box("SignFace", 0, 0, .095, 2.85, .55, .025)
+    specs["WallSign"] = wall_sign
 
     for name, mesh in specs.items():
         write_prop(PROPS / f"{name}.obj", mesh)
 
 
 def stage_compile_textures(dest: Path):
-    manifest = json.loads((TEXTURES / "materials.json").read_text())
-    dest.mkdir(parents=True, exist_ok=True)
-    for role, filename in manifest.items():
-        if not isinstance(filename, str) or not filename.endswith(".jpg"):
-            continue
-        if role.endswith("-emit"):
-            continue
-        target = dest / f"{role}.jpg"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(TEXTURES / filename, target)
-        emit = manifest.get(role + "-emit")
-        if isinstance(emit, str):
-            shutil.copyfile(TEXTURES / emit, dest / f"{role}-emit.jpg")
-
-
-def build_mood_lamps():
-    from PIL import Image
-    import numpy as np
-    TEXTURES.mkdir(parents=True, exist_ok=True)
-    src = TEXTURES / "lights_u_lamplong1_or.jpg"
-    emit = TEXTURES / "lights_u_lamplong1_or_blend.jpg"
-    if not src.is_file():
-        return
-    color = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32)
-    glow = np.asarray(Image.open(emit).convert("RGB"), dtype=np.float32) if emit.is_file() else color
-    tint = np.array([1.15, 0.28, 0.82], dtype=np.float32)
-    lit = np.clip(color * tint, 0, 255).astype(np.uint8)
-    lit_emit = np.clip(glow * tint, 0, 255).astype(np.uint8)
-    Image.fromarray(lit).save(TEXTURES / "lights_u_lamplong1_mg.jpg", quality=90)
-    Image.fromarray(lit_emit).save(TEXTURES / "lights_u_lamplong1_mg_blend.jpg", quality=90)
+    manifest=json.loads((TEXTURES / "materials.json").read_text())
+    for role,filename in manifest.items():
+        if not isinstance(filename,str): continue
+        file=Path(filename)
+        if file.name!=filename or file.suffix not in ('.jpg','.png'): raise ValueError(filename)
+        target=dest / (role+file.suffix)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(TEXTURES / filename,target)
 
 
 def find_q3map2(explicit: Path | None) -> Path:
@@ -937,20 +941,28 @@ def emit_map(world: World, q3map2: Path, textures: Path):
     (MAPS / f"{world.name}.json").write_text(json.dumps(world.gameplay(), indent=2) + "\n")
     bsp = MAPS / f"{world.name}.bsp"
     with tempfile.TemporaryDirectory() as work:
-        density = 0.7 if world.name == "drift" else 1.0
+        density = 0.7 if world.name in ("drift","helix") else 1.0
         data = compile_world(world.world_json(), q3map2, textures, Path(work), lightmap_density=density, bounce=4)
     bsp.write_bytes(data)
     print(f"Compiled {bsp.name} ({len(data)} bytes, {len(world.solids)} brushes)")
 
 
 def main():
+    global MAPS,TEXTURES
+    sys.path.insert(0,str(REPO/'tools/art'))
+    import industrial_profile as profile
     parser = argparse.ArgumentParser()
     parser.add_argument("--q3map2", type=Path)
     parser.add_argument("--skip-compile", action="store_true")
+    parser.add_argument('--world',choices=profile.NAMES,help='optional single station or ship')
     args = parser.parse_args()
-    build_signs()
-    build_mood_lamps()
-    build_props()
+    wip=profile.profile()=='andromeda-wip'
+    if wip:
+        TEXTURES=profile.prepare()
+        MAPS=profile.world_dir('driftline')
+    else:
+        build_signs()
+        build_props()
     worlds = [
         build_drift(),
         outpost("sluice", "andromeda-floor/loading-lane", "industrial/ceramic"),
@@ -959,6 +971,14 @@ def main():
         outpost("freeport", "andromeda-floor/loading-lane", "industrial/oxide"),
         build_ship(),
     ]
+    if args.world:worlds=[w for w in worlds if w.name==args.world]
+    # Generic BSP tools also support colour-only prototype brushes. Driftline
+    # deliberately does not: a mistyped surface must never ship as flat gray.
+    registry=json.loads((TEXTURES/'materials.json').read_text())
+    roles={k for k,v in registry.items() if isinstance(v,str)}
+    for w in worlds:
+        missing={solid['material'] for solid in w.solids}-roles
+        if missing: raise ValueError(f'{w.name}: undeclared industrial surfaces: {sorted(missing)}')
     if args.skip_compile:
         for world in worlds:
             MAPS.mkdir(parents=True, exist_ok=True)
@@ -966,13 +986,15 @@ def main():
             (MAPS / f"{world.name}.json").write_text(json.dumps(world.gameplay(), indent=2) + "\n")
         return
     q3map2 = find_q3map2(args.q3map2)
-    textures = GAME / "build-textures"
-    if textures.exists():
-        shutil.rmtree(textures)
-    stage_compile_textures(textures)
-    for world in worlds:
-        emit_map(world, q3map2, textures)
-    shutil.rmtree(textures)
+    # Concurrent profiles or single-world builds must never share compiler inputs.
+    with tempfile.TemporaryDirectory() as temp:
+        textures=Path(temp)/'textures'
+        stage_compile_textures(textures)
+        for world in worlds:
+            emit_map(world,q3map2,textures)
+            if wip:
+                profile.sign_world(MAPS/(world.name+'.bsp'),TEXTURES,profile.drift_inputs(world.name,MAPS))
+
 
 
 if __name__ == "__main__":

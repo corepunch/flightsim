@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 import struct
 from pathlib import Path
 
@@ -16,39 +17,19 @@ from PIL import Image, ImageDraw, ImageFont
 
 GAME = Path(__file__).resolve().parent.parent
 MAPS = GAME / "maps"
-TEXTURES = GAME / "textures"
+TEXTURES = GAME.parents[1] / "resources/industrial-surfaces"
 PROPS = GAME / "models" / "props"
 OUT = Path("/opt/cursor/artifacts")
 
-ROLE_FILE = {
-    "industrial/foundry": "floors_u_floor_trimmed2.jpg",
-    "industrial/oxide": "walls_u_pan1_55.jpg",
-    "industrial/grate": "floors_u_floor_gr8_1b.jpg",
-    "industrial/hazard": "trim_u_trm16_1.jpg",
-    "industrial/ceramic": "walls_ubase6.jpg",
-    "industrial/ochre": "walls_ubase_xpanorange.jpg",
-    "industrial/zinc": "trim_ubase_trim7.jpg",
-    "andromeda-floor/loading-lane": "floors_u_floor_des_mark.jpg",
-    "andromeda-floor/lift": "floors_u_floor_pad1.jpg",
-    "andromeda-floor/pressure": "floors_u_floor_pan1.jpg",
-    "lights/strip-cyan": "lights_u_lamplong1_blue.jpg",
-    "lights/strip-amber": "lights_u_lamplong1_or.jpg",
-    "lights/strip-magenta": "lights_u_lamplong1_mg.jpg",
-    "Deck": "floors_u_floor_trimmed2.jpg",
-    "Bulkhead": "walls_u_pan1_55.jpg",
-    "Hazard": "trim_u_trm16_1.jpg",
-    "Marking": "floors_u_floor_des_mark.jpg",
-    "Pad": "floors_u_floor_pad1.jpg",
-    "Vent": "floors_u_floor_gr8_1b.jpg",
-    "Light": "lights_u_lamplong1_blue.jpg",
-    "LightAmber": "lights_u_lamplong1_or.jpg",
-    "Ceramic": "walls_ubase6.jpg",
-    "Ochre": "walls_ubase_xpanorange.jpg",
-    "Trim": "trim_ubase_trim7.jpg",
-    "Pressure": "floors_u_floor_pan1.jpg",
-}
-
-_TEX = {}
+# A private preview resolves the same exact materials and baked world as the game.
+sys.path.insert(0,str(GAME.parents[1]/'tools/art'))
+import industrial_profile as _profile
+if _profile.profile()=='andromeda-wip':
+    TEXTURES=_profile.prepare();MAPS=_profile.world_dir('driftline')
+    OUT=_profile.private_root()/'previews'
+ROLE_FILE=json.loads((TEXTURES/'materials.json').read_text())
+ROLE_FILE.update({name:ROLE_FILE[role] for name,role in ROLE_FILE['hangar'].items()})
+_TEX={}
 
 
 def map_to_scene(p):
@@ -131,11 +112,9 @@ def load_bsp_faces(name):
         role = name_s[9:] if name_s.startswith("textures/") else name_s
         tex = load_tex(role)
         emit = None
-        emit_name = ROLE_FILE.get(role, "")
-        if role.startswith("lights/"):
-            emit_path = TEXTURES / emit_name.replace(".jpg", "_blend.jpg")
-            if emit_path.is_file():
-                emit = np.asarray(Image.open(emit_path).convert("RGB"), dtype=np.float32)
+        emit_name = ROLE_FILE.get(role+"-emit")
+        if emit_name:
+            emit = np.asarray(Image.open(TEXTURES / emit_name).convert("RGB"), dtype=np.float32)
         lm = lightmaps[lightmap] if 0 <= lightmap < light_count else None
         for t in range(0, index_count, 3):
             corners = []
@@ -205,7 +184,7 @@ def walk_camera(player, yaw, pitch, interior):
 
 def sign_texture(label):
     slug = "signs_" + label.lower().replace(" ", "_") + ".jpg"
-    path = TEXTURES / slug
+    path = GAME / "textures" / slug
     if path.is_file():
         return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
     return load_tex("Light")

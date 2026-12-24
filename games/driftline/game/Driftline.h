@@ -26,7 +26,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 @property (nonatomic, copy) NSString *identifier, *role;
 @property (nonatomic) int cargo, price;
 @property (nonatomic) float speed, turn;
-@property (nonatomic) simd_float3 bay;
+@property (nonatomic) simd_float3 bay, hullMin, hullMax;
 @end
 
 @interface DUpgrade : NSObject

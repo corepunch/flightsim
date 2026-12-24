@@ -2,6 +2,9 @@
 #include <math.h>
 
 static const float kSandboxSlideSkin = 0.02f;
+// Metres on the already clear downward floor probe (not a wider collision volume).
+// Brush closed half-spaces classify points exactly on a support plane as solid.
+static const float kGroundSeparation = 0.0005f;
 
 SandboxWalk SandboxWalkWish(float lookYaw, simd_float2 move, float walkSpeed, float runSpeed, float runAt) {
     simd_float3 forward = {sinf(lookYaw), 0, cosf(lookYaw)};
@@ -53,11 +56,19 @@ simd_float3 SandboxSlideMove(id<WorldCollisionV1> collision, simd_float3 start, 
 simd_float3 SandboxStickToFloor(id<WorldCollisionV1> collision, simd_float3 position,
                                 SandboxHull hull, float probeUp, float probeDown) {
     if (!collision) return position;
-    WorldTrace floor = [collision traceFrom:position + (simd_float3){0, probeUp, 0}
-                                        to:position + (simd_float3){0, -probeDown, 0}
+    float up=probeUp;
+    simd_float3 end=position-(simd_float3){0,probeDown,0};
+    WorldTrace floor=[collision traceFrom:position+(simd_float3){0,up,0} to:end
                                       mins:hull.mins maxs:hull.maxs purpose:WorldTraceMovement];
-    if (!floor.hit) return position;
-    position.y += probeUp - (probeUp + probeDown) * floor.fraction;
+    // A geometrically clear actor can be standing beneath a low lintel. An
+    // obstructed raised probe is no authority to pop the body into that roof.
+    if (floor.startSolid && up>0) {
+        up=0;
+        floor=[collision traceFrom:position to:end mins:hull.mins maxs:hull.maxs purpose:WorldTraceMovement];
+    }
+    if (!floor.hit || floor.startSolid || !(floor.normal.y>0)) return position;
+    float toContact=(up+probeDown)*floor.fraction;
+    position.y += up-fmaxf(0.f,toContact-kGroundSeparation);
     return position;
 }
 
@@ -66,6 +77,7 @@ simd_float3 SandboxPullCamera(id<WorldCollisionV1> collision, simd_float3 focus,
     simd_float3 mins = {-radius, -radius, -radius};
     simd_float3 maxs = {radius, radius, radius};
     WorldTrace hit = [collision traceFrom:focus to:desired mins:mins maxs:maxs purpose:WorldTraceSolid];
+    if (hit.startSolid) return focus; // no certified clear segment
     if (!hit.hit) return desired;
-    return focus + (desired - focus) * fmaxf(0.18f, hit.fraction - 0.08f);
+    return focus + (desired - focus) * fmaxf(0.f, hit.fraction - 0.08f);
 }

@@ -33,42 +33,31 @@ bridge to the lift, past twelve venom-spitting Sentry beetles.
 - Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** at bottom right to
   let the swarm act and refresh the squad’s points.
 
-## iPhone development update
+## Build and play
 
-With an existing developer install, a matching signing profile, Pillow and
-the local texture pack in `~/Documents/ts_andromeda`, run
+From the repository root, run `make macos GAME=signal-breach` or
+`make ios-simulator GAME=signal-breach`. Cold Return, its lightmaps, the
+tactical board and the industrial materials are in the app on first launch.
+No simulator container, private texture pack or external level download is needed.
+`make ios-device GAME=signal-breach` builds an unsigned device bundle.
+For an authorized development install use the normal signed `make iphone
+GAME=signal-breach DEVICE="<iPhone name or UDID>"` workflow.
 
-```sh
-make ios GAME=signal-breach DEVICE="<iPhone name or UDID>"
-```
+## Recook the battlefield
 
-This updates the same app in place and verifies the private Cold Return
-files in its data container. Use `make ios-device GAME=signal-breach` for
-the unsigned bundle alone. See [Cold Return](ARCHITECTURE.md#cold-return)
-for the private map and material paths.
-
-## macOS and simulator builds
-
-Cold Return loads the deck and materials from a private directory outside
-the app. With Pillow installed and the texture pack in `~/Documents/ts_andromeda`,
-build and stage the macOS version from the repository root.
+Edit [the authored deck](tools/cold-return.json) and recook both outputs together.
+Install Python 3, Pillow and a q3map2 executable (tested with NetRadiant-custom
+2.5.17n). The compiler is a development tool, not a game dependency.
 
 ```sh
-make macos GAME=signal-breach
-python3 -B games/signal-breach/tools/andromeda_wip.py
+python3 games/signal-breach/tools/cook_cold_return_bsp.py --q3map2 /path/to/q3map2
+python3 -B -m unittest discover -s games/signal-breach/tests
 ```
 
-The app at `build/SignalBreach.app` finds the staged files in
-`build/SignalBreach/Private/Andromeda-v1`. Pass `--breach-study <directory>`
-to use a different staged deck.
-
-For the simulator, run `make ios-simulator GAME=signal-breach` and install
-`build/iOS/iphonesimulator-arm64/SignalBreach.app`. Stage the deck in the
-installed app’s data container before launching.
-
-```sh
-python3 -B games/signal-breach/tools/andromeda_wip.py --simulator "$UDID"
-```
+The shipping outputs in `environment/cold-return/` are `cold-return.bsp`
+and `battlefield.json`. To inspect the intermediate Radiant map, shaders,
+ASE, portal and light compiler outputs, add `--work /tmp/cold-return-cook`.
+Do not commit intermediate data or any third-party study pack.
 
 ## Implementation
 

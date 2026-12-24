@@ -724,6 +724,8 @@ typedef struct {
 @property(nonatomic, readonly, nullable) LCBuildingFacade *facade;
 @property(nonatomic, readonly) float bottom, top, street, streetHeight, storey, parapetHeight;
 @property(nonatomic, readonly) NSInteger seed, floors, wear, stripe;
+/// Appearance only; the stable building seed still owns geometry, doors and simulation.
+@property(nonatomic, readonly) uint32_t facadeVariation;
 @property(nonatomic, readonly) LCBuildingStyle style;
 @property(nonatomic, readonly) LCBuildingUse use;
 @property(nonatomic, readonly) BOOL open, usesHistoricBrick;
@@ -802,8 +804,14 @@ NSInteger LCMeshFittedWindowStart(void);
 NSInteger LCMeshBayStart(void);
 NSInteger LCMeshPanelStart(void);
 NSInteger LCMeshWeatheredPlaster(void);
+NSInteger LCMeshCleanPlaster(void);
+NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
 NSInteger LCMeshMaterialCount(void);
+// Additional materials are only for the actual front of an authored illuminated fascia.
+NSArray<NSNumber *> *LCNightMarqueeSources(void);
+NSDictionary * _Nullable LCNightMarqueeProfile(NSInteger sourceSlot);
+NSInteger LCNightMarqueeSlot(NSInteger sourceSlot);
 BOOL LCMeshIsFittedFacade(NSInteger slot);
 BOOL LCMeshIsFittedWindow(NSInteger slot);
 BOOL LCMeshIsStorefront(NSInteger slot);
@@ -853,6 +861,7 @@ LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect are
 
 typedef struct { NSInteger index; float left, bottom, width, height; } LCBuildingMural;
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural);
+BOOL LCBuildingWallGhostSign(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *sign);
 
 float LCParkingCeiling(LCRegionalBuilding * _Nonnull plan, NSInteger floor);
 
@@ -868,6 +877,16 @@ typedef struct {
     LCBuildingDetail detail;
     float projection;
 } LCElevation;
+
+// Shared geometry of an exposed opaque industrial service wall, in local metres.
+typedef struct {
+    float footing, top, ventBottom, pitch, rib;
+    NSInteger count;
+} LCIndustrialServiceLayout;
+BOOL LCIndustrialServiceWallLayout(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout * _Nullable out);
+BOOL LCIndustrialServiceWallEligible(LCRegionalBuilding *plan, LCBuildingWall *wall);
+BOOL LCIndustrialServiceWallDraw(LCElevation e);
+BOOL LCIndustrialBlindWallDraw(LCElevation e);
 
 static inline BOOL LCClose(LCElevation e) { return e.detail == LCBuildingDetailClose; }
 static inline float LCClamp(float x, float a, float b) { return fminf(b, fmaxf(a, x)); }

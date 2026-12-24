@@ -200,6 +200,8 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         fit.speed = MAX(1, JSONFloat(row, @"speed", 120));
         fit.turn = MAX(0.1f, JSONFloat(row, @"turn", 1));
         fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
+        fit.hullMin = JSONVec3(row, @"hullMin", simd_make_float3(-2,-.7f,-4));
+        fit.hullMax = JSONVec3(row, @"hullMax", simd_make_float3(2,.7f,4));
         if (fit.identifier.length) [fits addObject:fit];
     }
     NSMutableArray<DUpgrade *> *upgrades = [NSMutableArray array];

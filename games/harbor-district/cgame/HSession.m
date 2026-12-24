@@ -27,7 +27,7 @@
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
-    _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:enabled error:&error];
+    _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:YES error:&error];
     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
     BOOL packOK=!pack||[self loadQuestPack:pack];
     if(enabled&&packOK){
@@ -49,6 +49,10 @@
     }
     // Restored player/mission cars reserve their actual positions before
     // fresh public buses and ordinary ambient traffic choose stations.
+    // Only surveys cooked with validated, unobstructed pull-outs opt into
+    // this local ambient feature. Never serialize it into an authored mission.
+    if(packOK&&[_game.city respondsToSelector:@selector(serviceBays)]&&_game.city.serviceBays.count)
+        [_game enableServiceResponsePilot];
     if(![_game startTraffic:&error]){NSLog(@"Harbor District: %@",error.localizedDescription);return nil;}
     CGImageRef chart = HCityChart(_game.city);
     if (!chart) return nil;
@@ -86,7 +90,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     HarborHUDFrame frame = {
         .viewport = viewport, .position = HarborPoint(player.position), .yaw = player.yaw,
         .cameraYaw = _game.cameraYaw, .elapsed = _game.elapsed, .driving = _game.currentCar != nil,
-        .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
+        .civicAlert=_game.civicAlert, .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
         .carClue = _game.carClue, .frontPage = frontPage, .photoMode = _game.photoMode, .shotReady = [_game shotReady:aspect]
     };
     for (NSValue *point in _game.targets) {
@@ -179,11 +183,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         _accumulator -= step;
         elapsed += step;
     }
-    // Newly occupied cars must enter SceneKit before their first physics tick.
-    [SCNTransaction begin];
-    SCNTransaction.disableActions = YES;
-    [_renderer updateWorld:_game dt:elapsed viewport:viewport];
-    [SCNTransaction commit];
+    [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
     if (!full && _game.missions.fullDelivery) {
         NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
         [_overlay runAction:[SKAction playSoundFileNamed:whistle.path waitForCompletion:NO]];

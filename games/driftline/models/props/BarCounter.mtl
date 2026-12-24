@@ -1,19 +1,19 @@
 newmtl Ochre
 Kd 1 1 1
-map_Kd ../../textures/walls_ubase_xpanorange.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-ochre.jpg
 
 newmtl Trim
 Kd 1 1 1
-map_Kd ../../textures/trim_ubase_trim7.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
 
 newmtl Hazard
 Kd 1 1 1
-map_Kd ../../textures/trim_u_trm16_1.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-hazard.jpg
 
 newmtl LightAmber
 Kd 1 1 1
-map_Kd ../../textures/lights_u_lamplong1_or.jpg
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-amber.jpg
 
 newmtl Ceramic
 Kd 1 1 1
-map_Kd ../../textures/walls_ubase6.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-ceramic.jpg

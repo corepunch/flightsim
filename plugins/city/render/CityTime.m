@@ -54,6 +54,24 @@ LCDayState LCCityDayState(float hour) {
     return out;
 }
 
+LCDayState LCCityWeatherDayState(LCDayState day,LCWeatherState weather) {
+    // The old approved clear palette/clock is bit-for-bit unchanged.
+    if(weather.clouds==0&&weather.haze==0)return day;
+    float c=LCWeatherUnit(weather.clouds),h=LCWeatherUnit(weather.haze),d=1-day.street;
+    LCWeatherFactors f=LCWeatherFactorsAt(weather,d);
+    day.ambient*=f.ambient;day.sun*=f.sun;day.fill*=f.fill;
+    day.ambientColor=simd_mix(day.ambientColor,(simd_float3){.71f,.75f,.79f},d*(.28f*c+.10f*h));
+    day.sunColor=simd_mix(day.sunColor,(simd_float3){.88f,.91f,.96f},d*(.65f*c+.18f*h));
+    day.fillColor=simd_mix(day.fillColor,(simd_float3){.74f,.79f,.84f},d*(.28f*c+.10f*h));
+    day.reflection*=f.reflection;
+    // Only the sea-horizon haze gets a modest scattering lift. The actual
+    // two sky photos retain their cloud structure and zenith colours.
+    day.sky.scale*=1-.045f*h*d;
+    day.sky.horizonLift+=(simd_float3){.075f,.090f,.105f}*(h*d);
+    day.fogStart*=f.fogStart;day.fogEnd*=f.fogEnd;day.fogExponent*=f.fogExponent;
+    return day;
+}
+
 simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight) {
     return simd_clamp(rgb*grade.scale+grade.horizonLift*horizonWeight,0.f,1.f);
 }
@@ -63,44 +81,64 @@ static float GradeDelta(LCSkyGrade a,LCSkyGrade b) {
     return fmaxf(simd_reduce_max(simd_abs(a.scale-b.scale)),simd_reduce_max(simd_abs(a.horizonLift-b.horizonLift)));
 }
 
-@implementation LCPhotoSky {
-    id _original;
-    NSData *_base;
-    size_t _width,_height;
-    dispatch_queue_t _worker;
-    LCSkyGrade _installed,_readyGrade;
-    id _readyPhoto;
-    BOOL _pending,_identity;
+static float SkyDelta(LCSkyAppearance a,LCSkyAppearance b) {
+    return fmaxf(GradeDelta(a.grade,b.grade),LCWeatherDelta(a.weather,b.weather));
+}
+static NSData *SkyPixels(CGImageRef photo,size_t width,size_t height) {
+    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context=CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if(!context)return nil;
+    CGContextDrawImage(context,CGRectMake(0,0,width,height),photo);
+    NSData *pixels=[NSData dataWithBytes:CGBitmapContextGetData(context) length:width*height*4];
+    CGContextRelease(context);
+    return pixels;
 }
 
-- (instancetype)initWithPhoto:(CGImageRef)photo {
-    if (!photo || !(self=[super init])) return nil;
+@implementation LCPhotoSky {
+    id _original,_overcastOriginal;
+    NSData *_base,*_overcast;
+    size_t _width,_height;
+    dispatch_queue_t _worker;
+    LCSkyAppearance _installed,_readyAppearance;
+    id _readyPhoto;
+    BOOL _pending;
+    NSUInteger _epoch;
+}
+
+- (instancetype)initWithPhoto:(CGImageRef)photo {return [self initWithPhoto:photo overcast:NULL];}
+- (instancetype)initWithPhoto:(CGImageRef)photo overcast:(CGImageRef)overcast {
+    if(!photo||!(self=[super init]))return nil;
     _original=(__bridge id)photo;
     _width=CGImageGetWidth(photo);_height=CGImageGetHeight(photo);
-    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context=CGBitmapContextCreate(NULL,_width,_height,8,_width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(rgb);
-    if (!context) return nil;
-    CGContextDrawImage(context,CGRectMake(0,0,_width,_height),photo);
-    _base=[NSData dataWithBytes:CGBitmapContextGetData(context) length:_width*_height*4];
-    CGContextRelease(context);
+    _base=SkyPixels(photo,_width,_height);if(!_base)return nil;
+    if(overcast) {
+        if(CGImageGetWidth(overcast)!=_width||CGImageGetHeight(overcast)!=_height)return nil;
+        _overcastOriginal=(__bridge id)overcast;_overcast=SkyPixels(overcast,_width,_height);
+        if(!_overcast)return nil;
+    }
     _worker=dispatch_queue_create("city.photo-sky",DISPATCH_QUEUE_SERIAL);
-    _installed=IdentityGrade();
-    _identity=YES;
+    _installed=(LCSkyAppearance){IdentityGrade(),{0,0}};
     return self;
 }
 
-- (id)photo:(LCSkyGrade)grade {
-    if (GradeDelta(grade,IdentityGrade())<.0001f) return _original;
+- (id)photo:(LCSkyAppearance)appearance {
+    LCSkyGrade grade=appearance.grade;float clouds=appearance.weather.clouds;
+    BOOL identity=GradeDelta(grade,IdentityGrade())<.0001f;
+    if(identity&&clouds<.0001f)return _original;
+    if(identity&&clouds>.9999f&&_overcastOriginal)return _overcastOriginal;
     NSMutableData *copy=[_base mutableCopy];uint8_t *pixels=copy.mutableBytes;
-    // Row weight keeps the dusk tint near the real photo's horizon while
-    // preserving its cloud structure and zenith. No synthetic image assets.
-    for (size_t y=0;y<_height;y++) {
+    const uint8_t *cloudPixels=_overcast.bytes;
+    // Same horizon/zenith mapping as the original time grade. The source
+    // images are display-referred tonemapped photographs, not generated skies.
+    for(size_t y=0;y<_height;y++) {
         float latitude=1.f-fabsf(2.f*((float)y+.5f)/(float)_height-1.f);
         simd_float3 lift=grade.horizonLift*(latitude*latitude*latitude)*255.f;
-        for (size_t x=0;x<_width;x++) {
-            uint8_t *p=pixels+4*(y*_width+x);
-            simd_float3 c=simd_clamp((simd_float3){p[0],p[1],p[2]}*grade.scale+lift,0.f,255.f);
+        for(size_t x=0;x<_width;x++) {
+            size_t offset=4*(y*_width+x);uint8_t *p=pixels+offset;
+            simd_float3 c={p[0],p[1],p[2]};
+            if(cloudPixels&&clouds>0){const uint8_t *q=cloudPixels+offset;c=simd_mix(c,(simd_float3){q[0],q[1],q[2]},clouds);}
+            c=simd_clamp(c*grade.scale+lift,0.f,255.f);
             p[0]=(uint8_t)(c.x+.5f);p[1]=(uint8_t)(c.y+.5f);p[2]=(uint8_t)(c.z+.5f);
         }
     }
@@ -108,36 +146,48 @@ static float GradeDelta(LCSkyGrade a,LCSkyGrade b) {
     CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGImageRef result=CGImageCreate(_width,_height,8,32,_width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast,data,NULL,YES,kCGRenderingIntentDefault);
     CGColorSpaceRelease(rgb);CGDataProviderRelease(data);
-    return result ? CFBridgingRelease(result) : _original;
+    return result?CFBridgingRelease(result):nil;
 }
 
 - (LCSkyGrade)apply:(LCSkyGrade)grade toScene:(SCNScene *)scene initial:(BOOL)initial {
-    if (initial || GradeDelta(grade,IdentityGrade())<.0001f) {
+    return [self applyAppearance:(LCSkyAppearance){grade,{0,0}} toScene:scene initial:initial].grade;
+}
+- (LCSkyAppearance)applyAppearance:(LCSkyAppearance)appearance toScene:(SCNScene *)scene initial:(BOOL)initial {
+    appearance.weather.clouds=_overcast?LCWeatherUnit(appearance.weather.clouds):0;
+    appearance.weather.haze=LCWeatherUnit(appearance.weather.haze);
+    BOOL direct=GradeDelta(appearance.grade,IdentityGrade())<.0001f&&
+        (appearance.weather.clouds<.0001f||appearance.weather.clouds>.9999f);
+    if(initial||direct) {
+        // On clear noon (or a full ungraded cloud photograph) swap the
+        // retained source, not a resampled/generated frame. An epoch keeps
+        // a slow old worker from later overwriting the exact restored photo.
         @synchronized(self) {
-            _identity=GradeDelta(grade,IdentityGrade())<.0001f;
+            if(_pending||_readyPhoto)++_epoch;
             _readyPhoto=nil;
         }
-        if (initial || GradeDelta(_installed,grade)>.0001f) {
-            scene.background.contents=[self photo:grade];_installed=grade;
+        // Endpoint state, not just approximate grade equality, must be
+        // exact when returning to clear; avoid a tiny residual weather
+        // weight keeping the old sun/fog policy from being restored.
+        if(initial||SkyDelta(_installed,appearance)>0) {
+            id image=[self photo:appearance];
+            if(image){scene.background.contents=image;_installed=appearance;}
         }
         return _installed;
     }
-    // Never allocate/grade a panorama on the frame thread during play. A
-    // single worker coalesces very small colour increments; completed work
-    // is installed on the caller's scene thread, not from a background task.
+    // Worker only: one bounded in-flight blend, coalesce tiny increments.
+    // Scene/background is only touched by the caller's presentation thread.
     @synchronized(self) {
-        _identity=NO;
-        if (_readyPhoto) {
-            if (GradeDelta(_readyGrade,grade)<.025f) { scene.background.contents=_readyPhoto;_installed=_readyGrade; }
+        if(_readyPhoto) {
+            if(SkyDelta(_readyAppearance,appearance)<.025f){scene.background.contents=_readyPhoto;_installed=_readyAppearance;}
             _readyPhoto=nil;
         }
-        if (!_pending && GradeDelta(_installed,grade)>.006f) {
-            _pending=YES;
+        if(!_pending&&SkyDelta(_installed,appearance)>.006f) {
+            _pending=YES;NSUInteger epoch=_epoch;
             dispatch_async(_worker,^{
                 @autoreleasepool {
-                    id graded=[self photo:grade];
+                    id image=[self photo:appearance];
                     @synchronized(self) {
-                        if (!self->_identity) { self->_readyPhoto=graded;self->_readyGrade=grade; }
+                        if(image&&self->_epoch==epoch){self->_readyPhoto=image;self->_readyAppearance=appearance;}
                         self->_pending=NO;
                     }
                 }

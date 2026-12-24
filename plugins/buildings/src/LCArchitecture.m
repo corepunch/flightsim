@@ -130,12 +130,40 @@ NSInteger LCMeshFittedWindowStart(void) { return LCMeshFittedFacadeStart + [LCFi
 NSInteger LCMeshBayStart(void) { return LCMeshFittedWindowStart() + [LCFittedFacades() count]; }
 NSInteger LCMeshPanelStart(void) { return LCMeshBayStart() + [LCArchitectureCatalog()[@"bays"] count]; }
 NSInteger LCMeshWeatheredPlaster(void) { return LCMeshPanelStart() + [LCArchitectureCatalog()[@"panels"] count]; }
-NSInteger LCMeshElevationStart(void) { return LCMeshWeatheredPlaster() + 1; }
-NSInteger LCMeshMaterialCount(void) { return LCMeshElevationStart() + LCPhotoElevationCatalog().count; }
+NSInteger LCMeshCleanPlaster(void) { return LCMeshWeatheredPlaster() + 1; }
+NSInteger LCMeshPlasterTrim(void) { return LCMeshCleanPlaster() + 1; }
+NSInteger LCMeshElevationStart(void) { return LCMeshPlasterTrim() + 1; }
+static NSInteger LCNightMarqueeStart(void) { return LCMeshElevationStart() + LCPhotoElevationCatalog().count; }
+NSDictionary *LCNightMarqueeProfile(NSInteger sourceSlot) {
+    if (!LCMeshIsStorefront(sourceSlot)) return nil;
+    NSDictionary *entry=LCArchitectureCatalog()[@"bays"][sourceSlot-LCMeshBayStart()];
+    for (NSDictionary *mark in entry[@"features"]) {
+        if (![mark[@"kind"] isEqual:@"marquee"] || ![mark[@"nightEmission"] isKindOfClass:NSNumber.class]) continue;
+        float strength=[mark[@"nightEmission"] floatValue];
+        if (strength>0 && strength<=.65f) return mark;
+    }
+    return nil;
+}
+NSArray<NSNumber *> *LCNightMarqueeSources(void) {
+    static NSArray<NSNumber *> *sources;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *items=[NSMutableArray array];
+        for (NSInteger slot=LCMeshBayStart();slot<LCMeshPanelStart();slot++)
+            if (LCNightMarqueeProfile(slot)) [items addObject:@(slot)];
+        sources=[items copy];
+    });
+    return sources;
+}
+NSInteger LCNightMarqueeSlot(NSInteger sourceSlot) {
+    NSUInteger index=[LCNightMarqueeSources() indexOfObject:@(sourceSlot)];
+    return index==NSNotFound ? sourceSlot : LCNightMarqueeStart()+(NSInteger)index;
+}
+NSInteger LCMeshMaterialCount(void) { return LCNightMarqueeStart()+LCNightMarqueeSources().count; }
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
 BOOL LCMeshIsStorefront(NSInteger slot) { return slot >= LCMeshBayStart() && slot < LCMeshPanelStart(); }
-BOOL LCMeshIsElevation(NSInteger slot) { return slot >= LCMeshElevationStart() && slot < LCMeshMaterialCount(); }
+BOOL LCMeshIsElevation(NSInteger slot) { return slot >= LCMeshElevationStart() && slot < LCNightMarqueeStart(); }
 
 
 static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {

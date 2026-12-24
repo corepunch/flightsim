@@ -230,6 +230,11 @@
     "driftline.crew.rated": "Competent hands. The board has better paper for you.",
     "driftline.crew.elite": "Elite. I keep the hull ready for the long lanes.",
     "driftline.rumor.known": "Word travels. Brokers quote you the cleaner spreads.",
-    "driftline.rumor.deadly": "Deadly or better. The high boards are open."
+    "driftline.rumor.deadly": "Deadly or better. The high boards are open.",
+    "driftline.zone.customs": "Port Customs",
+    "driftline.zone.mess": "Crew Mess & Galley",
+    "driftline.zone.filter": "Water Reclamation",
+    "driftline.zone.furnace": "Furnace Service Floor",
+    "driftline.zone.avionics": "Avionics Trunk"
   }
 }

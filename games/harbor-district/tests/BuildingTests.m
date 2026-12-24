@@ -491,6 +491,26 @@ static void HCheckPhotoElevations(void) {
     for (NSArray<LCPhotoSource *> *family in series.allValues) {
         for (LCPhotoSource *source in LCPhotoRhythm(family)) [expected addObject:@(source.slot)];
     }
+    // Reach each actual family with its own floor/width eligibility. Do not
+    // mistake an arbitrary four seed examples for material coverage.
+    for(NSInteger seed=0;seed<256 && ![slots isEqualToSet:expected];seed++) {
+        for(NSNumber *kind in @[@(LCBuildingStyleHistoric),@(LCBuildingStyleOffice)]) {
+            // Cover every measured donor height; 7-storey frontages are
+            // not eligible for the short facade fixtures or the narrow towers.
+            for(NSNumber *h in @[@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13]) {
+                LCRegionalBuilding *plan=HWallPlan(kind.intValue,LCBuildingUseEnclosed,h.intValue,(uint8_t)seed,0,h.intValue>8?12:55,0);
+                LCBuildingRun *run=plan.walls.firstObject.runs.firstObject;
+                NSArray *almost=LCPhotoElevationChoices(plan,run,NSMakeRange(1,h.intValue-1));
+                HCheck([almost isEqual:LCPhotoElevationChoices(plan,run,NSMakeRange(1,1))]);
+                for(LCPhotoSource *source in almost)[slots addObject:@(source.slot)];
+            }
+        }
+    }
+    if (![slots isEqualToSet:expected]) {
+        NSMutableSet *missing=[expected mutableCopy];[missing minusSet:slots];
+        NSMutableSet *extra=[slots mutableCopy];[extra minusSet:expected];
+        NSLog(@"Facade coverage mismatch: missing %@; extra %@",missing,extra);
+    }
     HCheck([slots isEqualToSet:expected]);
     for (NSNumber *use in @[@(LCBuildingUseEnclosed),@(LCBuildingUseHotel)]) {
         LCRegionalBuilding *plan = HConfiguredWallPlan(LCBuildingStyleModern, use.intValue, 5, 1, 0, 12, 0,
@@ -701,7 +721,9 @@ static void HCheckFacadeSelection(void) {
             LCRegionalBuilding *plan = HConfiguredWallPlan(style, LCBuildingUseHotel, floors, seed & 255, seed >> 8, 12, 0,
                                                           (HWallPlanOptions){.wear = 1});
             HCheck([facades[photo][@"family"] isEqual:families[i]]);
-            HCheck([entrances containsObject:LCStorefrontSelect(plan, 0, @"")]);
+            LCStorefrontPhoto *entry=LCStorefrontSelect(plan,0,@"");
+            HCheck(([entrances containsObject:entry] || [LCStorefronts(@"neutral entrance") containsObject:entry]) &&
+                   ![entry.name isEqual:@"lobby"]);
             HCheckFacadeFit(plan, photo);
             [buildings addObject:plan];
             [used addObject:@(photo)];
@@ -755,6 +777,17 @@ static void HCheckFacadeSelection(void) {
     }
     HCheck(used.count >= 5);
 
+    NSSet *lodging=[NSSet setWithArray:LCStorefronts(@"hotel lobby")];
+    HCheck(lodging.count==4 && ![lodging intersectsSet:[NSSet setWithArray:LCStorefronts(@"bank")]]);
+    for (NSString *trade in @[@"hotel:court",@"hotel:arcade",@"hotel:marble",@"hotel:canopy"])
+        HCheck(LCStorefronts(trade).count==1 && [lodging containsObject:LCStorefrontSelect(namedHotel,0,trade)]);
+    HCheck([lodging containsObject:LCStorefrontSelect(namedHotel,0,@"lobby")]);
+    for (NSUInteger seed=0;seed<256;seed++) {
+        LCRegionalBuilding *p=HWallPlan(LCBuildingStyleTenement,LCBuildingUseRetail,2,seed,0,12,0);
+        HCheck(![LCStorefrontSelect(p,0,@"").name isEqual:@"lobby"]);
+        HCheck(![LCStorefrontSelect(p,0,@"entrance").name isEqual:@"lobby"]);
+        HCheck([LCStorefronts(@"bank") containsObject:LCStorefrontSelect(p,0,@"bank")]);
+    }
     for (NSString *trade in @[@"Pharmacy",@"Books",@"Video"]) {
         NSArray<LCStorefrontPhoto *> *photos = LCStorefronts(trade.lowercaseString);
         HCheck(photos.count >= 2);
@@ -1336,6 +1369,32 @@ static BOOL HStreetDoorTile(LCStreetTile tile,LCRegionalBuilding *plan,LCBuildin
            fabsf(tile.area.r-entry.right)<.001f && fabsf(tile.area.b-entry.sill)<.001f;
 }
 
+static void HCheckVillaMeshes(LCCityMap *map) {
+    NSUInteger family[3]={},total[3]={},peak[3]={},houses=0;
+    HCheck(LCMeshCleanPlaster()==LCMeshWeatheredPlaster()+1 && LCMeshPlasterTrim()==LCMeshCleanPlaster()+1 && LCMeshElevationStart()==LCMeshPlasterTrim()+1);
+    for(NSInteger tile=0;tile<LCSurveyGridCount(map.grid);tile++) @autoreleasepool {
+        for(LCRegionalBuilding *plan in [map.architecture plansForKey:tile error:NULL]) {
+            if(plan.use!=LCBuildingUseVilla)continue;
+            houses++;family[LCFacadeMix(plan.seed^0x7d62a1)%3]++;
+            NSInteger finish=LCHouseWallSlot(plan);
+            HCheck(finish==LCMeshCleanPlaster() || (finish>=LCMeshPanelStart() && finish<LCMeshWeatheredPlaster()));
+            for(int detail=0;detail<3;detail++) {
+                LCBuildingOutput *mesh=LCBuildingGenerateAtDetail(@[plan],(LCBuildingDetail)detail);
+                LCMesh *parts[]={mesh.shell,mesh.upper,mesh.street,mesh.balconies};NSUInteger triangles=0;BOOL hasFinish=NO;
+                for(int part=0;part<4;part++)for(LCMeshGroup *group in parts[part].groups) {
+                    HCheck(group.slot>=0 && group.slot<LCMeshMaterialCount() && group.indices.length%12==0);
+                    hasFinish|=group.slot==finish;triangles+=group.indices.length/12;
+                }
+                HCheck(hasFinish && triangles>0);
+                peak[detail]=MAX(peak[detail],triangles);total[detail]+=triangles;
+            }
+        }
+    }
+    HCheck(houses>=100 && family[0]>10 && family[1]>10 && family[2]>10);
+    HCheck(peak[0]<1000 && peak[1]<2500 && peak[2]<5000);
+    printf("PASS: %lu actual villas, three consistent families %lu/%lu/%lu; skyline/flat/close tris %lu/%lu/%lu, per-home peaks %lu/%lu/%lu.\n",(unsigned long)houses,(unsigned long)family[0],(unsigned long)family[1],(unsigned long)family[2],(unsigned long)total[0],(unsigned long)total[1],(unsigned long)total[2],(unsigned long)peak[0],(unsigned long)peak[1],(unsigned long)peak[2]);
+}
+
 void HCheckBuildings(void) {
     LCCityMap *map = HTestCity();
     HWorld *world = HTestWorld();
@@ -1470,6 +1529,7 @@ void HCheckBuildings(void) {
         HCheck([upper isSubsetOfSet:shell]);
         HCheck(HBuildingIndexBytes(flat.upper) < HBuildingIndexBytes(close.upper));
     }
+    HCheckVillaMeshes(map);
     HCheckInteriors();
     HCheckPlacement();
     puts("PASS: generated buildings, glazing and three levels of detail.");

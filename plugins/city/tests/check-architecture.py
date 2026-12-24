@@ -56,10 +56,17 @@ for record in records:
     path = folder/record['file']
     with Image.open(path) as image:
         assert record['role']=='ad' and image.format=='JPEG' and max(image.size)==512, path
+# Newly added straight photographs are deliberately smaller than legacy
+# 1024px plates. Verify the approved per-photo resolution, not an upscale.
+compact={r['file']:r for r in json.loads((kit/'art/elevation-sources.json').read_text())['images']}
 for entry in facades:
     path = folder/(entry['name']+'.jpg')
     with Image.open(path) as image:
-        assert image.format=='JPEG' and list(image.size)==entry['size'] and max(image.size)==1024, path
+        assert image.format=='JPEG' and list(image.size)==entry['size'], path
+        if path.name in compact:
+            assert list(image.size)==compact[path.name]['loadedSize'] and max(image.size)<=512, path
+        else:
+            assert max(image.size)==1024, path
         if entry in fronts:
             photo = image.convert('L')
             transposed = photo.transpose(Image.Transpose.TRANSPOSE)
@@ -170,10 +177,10 @@ expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 with Image.open(folder/'street-art.png') as im:
-    assert im.size == (1024,1280) and im.mode == 'RGBA'
+    assert im.size == (1024,1536) and im.mode == 'RGBA'
     pieces = set()
     for x in range(0,1024,256):
-        for y in range(0,1280,256):
+        for y in range(0,1536,256):
             alpha = im.crop((x,y,x+256,y+256)).getchannel("A")
             l,t,r,b = alpha.getbbox()
             # Preserve enough alpha gutter for mipmapping and ensure no
@@ -181,7 +188,7 @@ with Image.open(folder/'street-art.png') as im:
             assert min(l,t)>=6 and max(r,b)<=250 and max(r-l,b-t)>=220
             assert 0<sum(alpha.histogram()[1:])<256*256*.55
             pieces.add(alpha.tobytes())
-    assert len(pieces)==20
+    assert len(pieces)==24
 
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
@@ -211,10 +218,15 @@ for retired in ('shop-signs','hotel-fascias','cinema-fascias','corner-fascias','
 for asset in set(originals) | {'panes'}:
     assert f'@"{asset}"' in source or f'@"{asset}.jpg"' in source, asset
 assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
-# Timber belongs to the standalone street-prop catalog. Architecture surface
-# images use the building catalog.
+# Only these two existing CC0 street-prop photos are deliberately shared
+# with city architecture: timber and the flush coastal sporting textile.
+# Other surface images must continue to resolve through the building catalog.
 city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
-assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);']
+assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);',
+                       'courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);']
+cloth = plugin.parents[1]/'games/harbor-district/data/street-props/fabric.jpg'
+assert md5(cloth.read_bytes()).hexdigest() == '4ef81a3b67d9b7b14c0635c3f0c62c08'
+with Image.open(cloth) as photo: assert photo.size == (256,256)
 print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(facades)} complete fronts, {len(fragments)} façade grids, shop displays, photographed marquees and 64 window variants.")
 
 assert 'ArchitectureImage(@"rooms.jpg",0,NO)' in source

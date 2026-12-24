@@ -53,8 +53,10 @@ static inline float HClamp(float v,float low,float high) { return fminf(high,fma
 NSArray<NSURL *> *HDataDirectories(void);
 NSURL *HDataDirectory(void);
 @class HBusRun;
+@class HServiceDock;
 @interface HPatrol : NSObject <NSCopying>
 @property(nonatomic,copy) NSArray<NSValue *> *route;
+@property(nonatomic,nullable) HServiceDock *serviceDock;
 @property(nonatomic,copy,nullable) NSData *heights; // optional absolute drivable elevations at each point
 @property(nonatomic,copy,nullable) NSData *speedProfile; // optional posted m/s at each station
 @property(nonatomic,readonly) float postedSpeed;
@@ -116,6 +118,7 @@ NSURL *HDataDirectory(void);
 @property(nonatomic,readonly,nullable) NSNumber *flow;
 @property(nonatomic,strong,nullable) HVehicleOccupant *civilianDriver,*civilianPassenger;
 @property(nonatomic) uint32_t damage;
+@property(nonatomic) BOOL cityServiceRole; // opt-in stable appearance role, never inferred from paint
 - (void)assignCivilianOccupants;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw style:(NSInteger)style model:(HCarModel *)model;
 @end
@@ -350,6 +353,9 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @interface HPhysicsStrike : NSObject
 @property(nonatomic) simd_float2 origin, direction;
 @property(nonatomic) float reach;
+// Existing simulation contact, not a guessed event from position or speed alone.
+@property(nonatomic) float priorSpeed,normalLoss;
+@property(nonatomic) BOOL newBarrier,otherVehicle,damageAdvanced;
 @end
 
 @interface HCarPhysics : NSObject
@@ -461,7 +467,8 @@ HDamageZone HCarDoorZone(HCarSide side);
 // MARK: - Transit
 
 @interface HBusStop : NSObject
-@property(nonatomic, readonly) simd_float2 sign, direction;
+@property(nonatomic, readonly) simd_float2 sign, direction, doorLanePoint;
+@property(nonatomic, readonly, nullable) NSString *roadName;
 @property(nonatomic, readonly) float metres;
 - (BOOL)reserves:(simd_float3)pose;
 @end
@@ -471,6 +478,9 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic, readonly, copy) NSArray<HBusStop *> *stops;
 @property(nonatomic, readonly) NSInteger next;
 @property(nonatomic, readonly) float dwell, opening;
+@property(nonatomic, readonly, nullable) NSString *serviceNumber,*serviceName;
+@property(nonatomic, readonly, nullable) NSString *frontSignText,*sideSignText;
+- (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
@@ -517,6 +527,11 @@ typedef struct { bool flash, photoTaken; } HEffects;
 - (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content
                               deferTraffic:(BOOL)defer error:(NSError **)error;
 - (BOOL)startTraffic:(NSError **)error;
+// Experimental city-service observation only; enable before startTraffic:.
+// No traffic control, mission or save-state effects. Disabled by default.
+- (BOOL)enableServiceResponsePilot;
+@property(nonatomic,readonly) NSDictionary *serviceResponseReview;
+@property(nonatomic,readonly) unsigned civicAlert;
 @property(nonatomic) BOOL checkpointingEnabled;
 - (nullable NSDictionary *)takeCompletedCheckpoint:(BOOL *)completed;
 - (BOOL)restoreCompletedCheckpoint:(NSDictionary *)row error:(NSError **)error;
@@ -565,6 +580,7 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @property(nonatomic, readonly) SCNNode *near, *far;
 @property(nonatomic, readonly) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readonly) HVehicleFinish finish;
+@property(nonatomic, readonly, nullable) SCNNode *transitSigns; // fixed bus header, shared across both LODs
 @end
 
 @interface HVehicleArt : NSObject
@@ -577,6 +593,7 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 - (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear;
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing;
 - (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted;
+- (void)setTransitDisplay:(HBusRun *)run on:(HVehicleMounted *)mounted;
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint;
 @end
 
@@ -612,6 +629,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
+// Submit one complete game frame. Diagnostics must use the same SceneKit transaction boundary.
+- (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
 - (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world;
 @end
@@ -635,6 +654,7 @@ typedef struct {
     CGSize viewport;
     CGPoint position, parked, targets[3];
     int targetCount;
+    unsigned civicAlert;
     float yaw, cameraYaw, elapsed;
     bool driving, hasParked, carClue, frontPage, photoMode, shotReady;
 } HarborHUDFrame;

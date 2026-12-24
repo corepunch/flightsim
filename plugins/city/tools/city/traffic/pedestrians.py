@@ -14,7 +14,7 @@ from city.traffic.routes import continuous
 PLACE_KINDS = ('home','shop','work','park','transit')
 HOME = {'apartments','villa','bungalow','cottage','shack','residential'}
 
-def pedestrian_network(square,walks,obstacles,controls,stations=()):
+def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walks=()):
     nodes,edges,keys = [],{},{}
     sidewalks = continuous(square.walk).buffer(-.38,quad_segs=2)
     geo.prepare(sidewalks)
@@ -263,7 +263,10 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
     # If only a typed visit is possible it remains a visit with no dwell;
     # if neither straight approach fits, follow the recorded entrance spine.
     tags_by_point={p.coords[0]:t for p,t in zip(square.survey.doors.geometries,square.survey.door_tags)}
+    service_entries=getattr(square.survey,'industrial_service_entries',())
+    service_ids={id(entry) for _,entry in service_entries}
     for entry in getattr(square.survey,'addresses',[]):
+        if id(entry) in service_ids:continue # append after all old graph identities
         use=tags_by_point.get(entry.point.coords[0],{}).get('address_use')
         if not use: continue
         kind='home' if use in HOME else 'shop' if use=='retail' else 'work'
@@ -301,6 +304,31 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
         if t.get('highway')=='bus_stop':
             around(p,'transit',distance=10)
     for p in stations: around(geo.Point(p),'transit',distance=12)
+
+    # The beach furniture is deliberately on sand, not the public footway.
+    # Its real focal point can lie beyond around()'s 5m radius. Choose a safe
+    # shoulder on the existing connected promenade, with an actual leaf
+    # approach and gaze toward that facility. Do not invent a sand path,
+    # stop on a busy through strip, change earlier goals or move a fixture.
+    for name,foci in getattr(square.survey,'headland_leisure',()):
+        fitted=0
+        for focus in foci:
+            target=geo.Point(focus)
+            ids=index.query(target,predicate='dwithin',distance=16.5)
+            ordered=sorted(ids,key=lambda i:(points[i].distance(target),int(i)))
+            for i in ordered:
+                origin=np.asarray(points[i].coords[0])
+                # 4m promenades have a 1.34–1.62m usable off-through shoulder
+                # after pedestrian radius and passing-strip clearance.
+                found=False
+                for radius in (1.42,1.52,1.62,1.82,2.1,2.5,3.):
+                    for theta in np.arange(24)*np.pi/12:
+                        q=geo.Point(origin+radius*np.array([np.cos(theta),np.sin(theta)]))
+                        if destination(q,'park',distance=6,focus=focus):
+                            fitted+=1;found=True;break
+                    if found:break
+                if found:break
+        print('Headland leisure',name,fitted,'of',len(foci),'safe promenade wait goals',flush=True)
 
     # Report actual connectivity, then label quiet sidewalk destinations to
     # support neighborhoods with no shop or park. Never invent addresses.
@@ -368,7 +396,22 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
     wait_anchors=[(remap[i],PLACE_KINDS.index(k),*target) for (i,k),target in wait_targets.items()
                   if i in remap and degree[remap[i]]==1]
     print('Pedestrian off-through wait anchors',dict(Counter(PLACE_KINDS[k] for _,k,*_ in wait_anchors)),flush=True)
-    return dict(nodes=used_nodes,edges=used_edges,places=used_places,dwell=wait_anchors)
+    graph=dict(nodes=used_nodes,edges=used_edges,places=used_places,dwell=wait_anchors)
+    yards=getattr(square.survey,'industrial_work_gates',())
+    if yards:
+        from city.traffic.industrial_work import work_goals,annotate
+        visits,denied=work_goals(graph,walks,signalled,yards,square.walk,road,blockers,reserved_walks)
+        graph=annotate(graph,visits)
+        # QA layout metadata only, not a second runtime destination table.
+        graph['industrialWorkVisits']={r['yard']:dict(node=r['node'],point=r['point']) for r in visits}
+        for v in visits:print('Industrial work visit',v,flush=True)
+        for v in denied:print('Industrial work visit deferred',v,flush=True)
+        print('Industrial public work visits',len(visits),'of',len(yards),'without dwell or topology changes',flush=True)
+    if service_entries:
+        from city.industrial_services import append_service_visits
+        graph,service_visits=append_service_visits(graph,service_entries,square,blockers)
+        graph['industrialServiceVisits']=service_visits
+    return graph
 
 
 def pack_network(graph):
@@ -388,4 +431,5 @@ def pack_network(graph):
     payload+=b''.join(struct.pack('<IB',*row) for row in p)
     return dict(packed=base64.b64encode(pack(payload)).decode('ascii'),
                 reservedWalks=graph.get('reservedWalks',[]),
+                randomIdentity='spatial-mm-v1',
                 dwell=dict(version=1,anchors=graph.get('dwell',[])))

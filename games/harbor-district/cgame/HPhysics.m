@@ -36,7 +36,8 @@ typedef struct { simd_float2 point, normal; } HContactHit;
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNPhysicsBody *body;
 @property(nonatomic, readonly) BOOL hasDriver, moving;
-@property(nonatomic, readonly) NSUInteger contacts;
+@property(nonatomic, readonly) NSUInteger contacts,priorContacts;
+@property(nonatomic,readonly) float normalLoss;
 @property(nonatomic) BOOL colliding;
 @property(nonatomic) NSInteger index;
 @property(nonatomic) HCarControls controls;
@@ -220,6 +221,7 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     _body.collisionBitMask = HLayerRoad | _body.contactTestBitMask;
 }
 - (void)beginContacts {
+    _priorContacts=_contacts;_normalLoss=0;
     _contacts = 0;
     _roofImpact = 0;
     _hits.length = 0;
@@ -256,6 +258,7 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
         }
     }
     if (!faceCount) return;
+    _normalLoss=speed;
     simd_float2 nose = HForward(yaw), right = {-nose.y, nose.x};
     simd_float2 delta = center / (float)faceCount - position;
     car.damage = HDamageStrike(car.damage, (simd_float2){simd_dot(delta, right), -simd_dot(delta, nose)},
@@ -445,6 +448,7 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 
 - (void)finish:(HCar *)car position:(simd_float2)position speed:(float)speed yaw:(float)yaw
         chassis:(HChassis *)chassis street:(HPhysicsStreet *)street dt:(float)dt {
+    uint32_t previousDamage=car.damage;
     [chassis damage:car fromPosition:position yaw:yaw];
     BOOL driving = [car.identifier isEqualToString:street.driving];
     // Keep displaced cars in contact through suspension rebound.
@@ -459,6 +463,9 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
         strike.direction = speed > 0 ? nose : -nose;
         strike.reach = radius + 0.15f + simd_distance(position, car.position);
         strike.origin = position + strike.direction * offset;
+        strike.priorSpeed=speed;strike.normalLoss=chassis.normalLoss;
+        strike.newBarrier=!(chassis.priorContacts&HLayerBarrier);
+        strike.otherVehicle=(chassis.contacts&HLayerVehicle)!=0;strike.damageAdvanced=previousDamage!=car.damage;
         _strike = strike;
     }
     // Map limits have no street colliders.

@@ -82,26 +82,11 @@ and the shared engine/boost loops. Original Driftline clips live in
 
 ## Art
 
-[generate_textures.py](art/generate_textures.py) stages Speedy's Andromeda
-maps from [resources/ts_andromeda](../../resources/ts_andromeda), using the
-same pack layout, flattened filenames, lamp blend maps and 64 texels-per-metre
-scale as Signal Breach. Colour and emission files are unmodified copies.
-Companion normal, roughness and metalness maps sit beside those copies for
-SceneKit PBR. [build_interiors.py](art/build_interiors.py) writes convex
-room brushes for walls, floors, ceilings, corridors, ramps, doorways and trim,
-compiles them with [q3map2](../../tools/bsp/compile_q3_world.py) into
-[maps](maps), including ceiling ribs, pillars, recessed lamps and station
-colour moods baked into the RGB lightmaps. Separate OBJ props under
-`models/props` cover terminals, contract boards, consoles, crates, cranes,
-airlocks, helms, seats and stanchions. [DRenderer](cgame/DRenderer.m) loads
-the staged [materials.json](textures/materials.json) bindings and the BSP
-world through `corepunch.bsp`, multiplying albedo by those lightmaps while
-lamps keep their emission maps. Walking uses the same brush collision, and
-the on-foot camera pulls in against walls with `SandboxPullCamera`.
-[build_hangar.py](art/build_hangar.py) still writes the legacy hangar OBJ
-used only if a BSP fails to load.
-[paint_crew.py](art/paint_crew.py) recolors Harbor District character atlases
-into flight suits and crew jumpsuits.
+The common bundle phase stages one checksum-verified industrial surface kit
+for Driftline and Signal Breach only; both load `industrial-surfaces/materials.json`.
+CC0 photographic substrates and original lamp masks are documented in the
+shared provenance manifest. Logical map-role strings are stable identifiers,
+not filenames or references to a third-party pack.
 
 ## Build
 
@@ -109,3 +94,5 @@ into flight suits and crew jumpsuits.
 make macos GAME=driftline
 make run-driftline
 ```
+
+Local working profile: see `art/STATION_GEOMETRY.md` for Andromeda noncommercial/private authoring; a normal clone, CI, or App Store build uses the independent CC0 kit. Do not commit any private originals, baked derivatives or private captures.

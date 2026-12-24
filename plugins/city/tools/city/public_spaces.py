@@ -198,6 +198,10 @@ class PublicSpaces:
         geo.prepare(area)
         allowed={'parkPergola','picnicTable','beachShower','lifeguardStand','pierBin','beachChanging'}
         names=set()
+        # These are actual accepted leisure focal points, not extra props or
+        # standable sand coordinates. The pedestrian graph fits a safe paved
+        # approach after all physical obstacles and through paths are known.
+        leisure=[]
         def fit(shape,site):
             clear=shape.buffer(.35,quad_segs=8)
             if not self.free(clear,area) or not self.flat(shape,.14) or clear.dwithin(self.place.walk,1.5) or clear.dwithin(self.place.water,1.5) or shape.distance(self.place.walk)>16:
@@ -206,11 +210,13 @@ class PublicSpaces:
             name=site['name']
             if not isinstance(name,str) or not name.strip() or name in names:raise ValueError(f'Invalid headland name: {name}')
             names.add(name)
+            foci=[]
             for item in site.get('facilities',[]):
                 kind=item['kind']; at=np.asarray(item['point'],float); yaw=float(item['yaw'])
                 if kind not in allowed or at.shape!=(2,) or not np.isfinite(at).all() or not math.isfinite(yaw):raise ValueError(f'Invalid headland facility: {item}')
                 fit(self.envelope(kind,at,yaw),item)
                 if not self.add(kind,at,yaw,'seaside','Beachfront',area,clear=.25,relief=.14):raise ValueError(f'Could not place headland facility: {item}')
+                if kind in ('parkPergola','picnicTable','beachShower','beachChanging'):foci.append(tuple(at))
             # Chairs face the open east-coast water. The mast alone is a
             # collider in the existing kit; reserve the actual 3.32m canopy
             # and both lounger footprints before accepting all three props.
@@ -224,6 +230,9 @@ class PublicSpaces:
                 for kind,pt in seats:
                     if not self.add(kind,pt,yaw,'seaside','Beachfront',area,clear=.10,relief=.14):raise ValueError(f'Incomplete headland shade group: {at}')
                 for cell in _cells(footprint):self.place.hulls[cell].append(footprint)
+                foci.append(tuple(at))
+            leisure.append((name,tuple(foci)))
+        self.place.survey.headland_leisure=tuple(leisure)
 
     def dock(self):
         for bounds in self.plan.get('waterfront',{}).get('cargoYards',[]):

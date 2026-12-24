@@ -147,3 +147,10 @@ and jambs in the original wall plane. Run
 `python3 plugins/city/tests/check-storefront-relief.py` for catalogue
 coverage and region validation, or run the Harbor `geometry` checks
 for UV/area preservation and the native Blue Plate LOD regression.
+
+
+### Hotel and unbranded entry photographs
+
+An authored hotel is a lodging lease, not a financial business. The district cook chooses one of four real lodging photographs for the final lot, preferring the identity with the most separation from earlier hotels within 120 metres. The seed breaks ties; street fronts and their corner returns share the same packed lease. Maps without the newer per-lot key use the same lodging pool. The legacy bank shot keeps its material index but can only represent a bank. A real, unlettered entrance takes its place when an old generic entrance previously selected the bank.
+
+The four CC0 photographs are the Raspail exterior (Dinkum), Kastanienhof exterior (Singlespeedfahrer), the Plaza Hotel Oak Room vestibule doorway (Thomson200) and a hotel reception entrance (Alex Borland). Scouser's dark-green mullioned shopfront supplies the unlettered alternative. The door, glass and any real projecting sign are measured separately. No reassigned shop logo or generated wall is used. Original URLs, license, author, pixel crop and original / packed hashes are in `art/building-sheets/photo-records.json`. To verify from original files, run `python3 plugins/city/tools/textures/rebuild-street-surveys.py ORIGINALS...`. Only the five compressed runtime crops (244,428 bytes total) ship.

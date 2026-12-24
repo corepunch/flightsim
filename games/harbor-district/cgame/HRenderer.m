@@ -119,7 +119,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 
 - (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city {
-    if (actor.bus) [_art setOpening:actor.bus.opening forPanel:HVehiclePanelFrontRight on:_mounted];
+    if (actor.bus) {
+        [_art setOpening:actor.bus.opening forPanel:HVehiclePanelFrontRight on:_mounted];
+        [_art setTransitDisplay:actor.bus on:_mounted];
+    }
     NSNumber *deck = actor.travelHeight;
     if (!_hasContact || !simd_equal(_position, actor.position) || _yaw != actor.yaw ||
         (_deck != deck && ![_deck isEqualToNumber:deck])) {
@@ -136,6 +139,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;
+    _mounted.transitSigns.simdTransform = body;
     [_mounted.wheels enumerateObjectsUsingBlock:^(SCNNode *wheel, NSUInteger i, BOOL *stop) {
         simd_float4x4 hub = ride ? [ride wheel:i] : matrix_identity_float4x4;
         if (!ride) hub.columns[3] = simd_make_float4([actor.model center:(int)i], 1);
@@ -336,6 +340,14 @@ static int HSeatCompare(const void *a,const void *b) {
             _people[identifier]=view; // the same rig steps onto the pavement
         } else [view.root removeFromParentNode];
     }
+}
+
+- (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+    // Publish visual changes at the end of this frame, before the next physics step.
+    [SCNTransaction begin];
+    SCNTransaction.disableActions = YES;
+    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
+    [SCNTransaction commit];
 }
 
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {

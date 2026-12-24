@@ -36,6 +36,19 @@ float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float fron
 - (BOOL)blocks:(simd_float2)point radius:(float)radius;
 @end
 
+// The renderer and the walking contact use the same station fits and rise.
+#define LCRailMezzanine 4.66f
+#define LCRailStreetBase .13f
+enum { LCRailStreetSteps = 24 };
+NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height);
+@interface LCRailWalkway : NSObject
+@property(nonatomic,readonly) simd_float2 low,high;
+- (nullable instancetype)initWithStation:(NSDictionary *)station height:(float)height;
+// NAN means no supported contact. Ground-level transit can pass under
+// high landings, but cannot select them without walking a connected step.
+- (float)floorAt:(simd_float2)point ground:(float)ground reference:(float)reference radius:(float)radius;
+@end
+
 @class LCTrafficRules;
 @interface LCCityMap : NSObject <HCity>
 @property(nonatomic, readonly) NSURL *directory;
@@ -129,6 +142,13 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 LCMesh * _Nullable LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
 /// Visual continuation of the surveyed dry edge; never used by collision.
 LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
+NSDictionary * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+/// Optional visual-only dry residential landscape, no ground/collision records.
+NSDictionary * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable industrial,NSDictionary * _Nullable woodland);
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
@@ -142,6 +162,8 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
@@ -160,12 +182,22 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @end
 
 // Reserved city material holes: keep all existing palette indices stable.
-enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77 };
+enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77, LCMeshCourtTape=83,
+       LCMeshYardRepair=84, LCMeshYardDust=85, LCMeshYardWhitePaint=86, LCMeshYardYellowPaint=87 };
 static inline BOOL LCRoadStampIsHardware(NSInteger slot) {
     return slot==LCMeshManholeA || slot==LCMeshManholeB || slot==LCMeshStormDrain;
 }
+static inline BOOL LCRoadStampIsYard(NSInteger slot) { return slot>=LCMeshYardRepair && slot<=LCMeshYardYellowPaint; }
+static inline BOOL LCRoadStampIsRepair(NSInteger slot) { return slot==46 || slot==LCMeshYardRepair; }
 typedef struct { simd_float2 center,u,v,low,high; uint8_t slot; } LCRoadStamp;
 static inline BOOL LCRoadStampApplies(uint8_t slot) { return slot == 1; }
+static inline BOOL LCRoadStampAppliesTo(uint8_t detail,uint8_t surface) {
+    // Yard-only packed details cannot become a public road or hardware
+    // stamp. Likewise, old road film never expands onto a private lot.
+    if(!LCRoadStampIsYard(detail))return LCRoadStampApplies(surface);
+    if(detail==LCMeshYardRepair)return surface==LCMeshAsphaltLot;
+    return surface==LCMeshAsphaltLot || surface==LCMeshGroundConcrete;
+}
 BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp);
 BOOL LCRoadStampDecode(NSData *data, LCRoadStamp *stamp);
 void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *batch, float (^light)(simd_float2));

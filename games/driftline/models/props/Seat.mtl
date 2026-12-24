@@ -1,7 +1,7 @@
 newmtl Trim
 Kd 1 1 1
-map_Kd ../../textures/trim_ubase_trim7.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
 
 newmtl Ceramic
 Kd 1 1 1
-map_Kd ../../textures/walls_ubase6.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-ceramic.jpg

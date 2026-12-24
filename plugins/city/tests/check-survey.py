@@ -26,7 +26,8 @@ class SurveyChecks(unittest.TestCase):
                 ("street-block/storm-drain.png", 64, 128),
                 ("coast/trail.png", 64, 256),
                 ("coast/grass.jpg", 256, 256),
-                ("coast/sky.jpg", 2048, 512)]:
+                ("coast/sky.jpg", 2048, 512),
+                ("coast/sky-overcast.jpg", 2048, 512)]:
             with self.subTest(name=name):
                 info = subprocess.check_output(
                     ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(GAME / "data" / name)], text=True)

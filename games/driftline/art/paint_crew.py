@@ -1,113 +1,52 @@
 #!/usr/bin/env python3
-"""Repaint Harbor District wardrobe atlases as Driftline flight suits and crew kit.
+"""Cook original, UV-aligned Driftline flightdeck crew into a fresh output directory.
 
-Reads the committed Harbor USDZ files, recolours clothing panels, and writes
-aligned USDZ packages Driftline can load with the same 38-joint rig.
+The body geometry/UV and cloth photographs are versioned source inputs. A
+local, explicitly authorized Mixamo cache is required; the tool never pulls
+or ships any raw third-party rig or motion library. See crew/SOURCES.md.
 """
-from __future__ import annotations
-
-import io
-import struct
-import zipfile
 from pathlib import Path
-
-import numpy as np
-from PIL import Image
+import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-HARBOR = ROOT / "games/harbor-district/data/people"
-OUT = Path(__file__).resolve().parent.parent / "data/people"
-
-LOOKS = {
-    "player": {"suit": (42, 86, 132), "trim": (236, 150, 46), "pants": (34, 68, 108), "boots": (28, 30, 34), "jumpsuit": True},
-    "street": {"suit": (78, 92, 58), "trim": (214, 172, 48), "pants": (52, 58, 46), "boots": (36, 34, 30), "jumpsuit": True},
-    "woman": {"suit": (36, 118, 124), "trim": (226, 228, 220), "pants": (28, 86, 92), "boots": (32, 34, 38), "jumpsuit": True},
-    "hoodie": {"suit": (72, 78, 90), "trim": (196, 86, 62), "pants": (48, 52, 60), "boots": (30, 30, 34), "jumpsuit": False},
-    "local": {"suit": (118, 104, 62), "trim": (52, 118, 92), "pants": (78, 70, 48), "boots": (42, 38, 30), "jumpsuit": True},
-}
-
-CLIPS = ("idle", "walk", "run", "run-civi")
+ART = Path(__file__).resolve().parent / 'crew'
+MODELS = {'player':'966ed7fdef4c0bf70401f5567df7b0b2148c0c5b', 'street':'52eb8ba58909e522b7606a4da0de48d2748987ef', 'woman':'0c5fc194217857b732809fd6cbde9bb2cb2a9b31', 'hoodie':'0b8f71ac35840662aa2fb47fdb869dc71f365402', 'local':'9a2c5d697a1e7209d64af48f3710033f26a11174'}
+TAKES = {'idle':'idle-male','walk':'walk-male','run':'run-male','idle-female':'idle-female','walk-female':'walk','run-female':'run-female'}
 
 
-def luminance(rgb: np.ndarray) -> np.ndarray:
-    return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
+def run(source_root, cache, out):
+    if out == ROOT or ROOT in out.parents:
+        raise SystemExit('Cook workspace must be outside this public source checkout')
+    if out.exists(): raise SystemExit('Refusing to overwrite an existing wardrobe; cook into a fresh directory, then replace the obsolete staged pack.')
+    people = source_root / 'games/harbor-district/data/people'
+    source = json.loads((source_root/'games/harbor-district/tools/characters/mixamo/sources.json').read_text())
+    if source['revision'] != '6f8c6a0fc730ad67c0a6f2c45b56875485bfb390': raise SystemExit('Mixamo provenance revision changed; re-audit the motion source.')
+    for key in TAKES.values():
+        entry=source['takes'][key]; f=cache/entry['file']
+        assert f.parent == cache and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest()==entry['sha256'], f'Missing or changed authorized take {key}'
+    for key, blob in MODELS.items():
+        data=(people/f'{key}.usdz').read_bytes(); assert hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest()==blob, f'Re-audit body/UV source before cooking {key}'
+    with tempfile.TemporaryDirectory(prefix='driftline-original-crew') as td:
+        t=Path(td); photos=t/'suits'; rig=t/'independent'; env=os.environ.copy(); env.update(CREW_SOURCE_ROOT=str(source_root),CREW_OUTPUT=str(photos),CREW_PHOTOS=str(photos),CREW_RIG_OUT=str(rig),CREW_MIXAMO_CACHE=str(cache))
+        for step in ('cook.py','flight_boots.py','flightdeck_rig.py'):
+            subprocess.run([sys.executable,str(ART/step)],env=env,check=True)
+        audit=json.loads((rig/'rig-audit.json').read_text()); assert audit['joints']==22 and len(audit['clips'])==6
+        out.mkdir(parents=True,exist_ok=False)
+        for key in MODELS: shutil.copyfile(rig/key/f'{key}.usdz',out/f'{key}.usdz')
+        for key in TAKES: shutil.copyfile(rig/f'{key}.usdz',out/f'{key}.usdz')
+        manifest=json.loads((ART.parent.parent/'data/people/motions.json').read_text())
+        for family in manifest['families'].values():
+            for gait in family.values():
+                if 'metresPerSecond' in gait: gait['metresPerSecond']=audit['clips'][gait['take']]['stanceSpeed_m_s']
+        (out/'motions.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        files={p.name:{'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(out.iterdir())}
+        audit['products']=files
+        (out.parent/f'{out.name}-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+        print(f'{len(files)} production files, {sum(m["bytes"] for m in files.values())} bytes; private raw takes were not copied.')
 
-
-def recolor_panel(panel: np.ndarray, target: tuple[int, int, int], keep_dark: float = 14) -> np.ndarray:
-    lum = luminance(panel)
-    mask = lum > keep_dark
-    # Flatten loud civilian patterns so the wardrobe reads as dyed flight cloth.
-    shade = np.clip(0.78 + (lum - 96.0) / 320.0, 0.62, 1.16)[..., None]
-    painted = np.array(target, np.float32) * shade
-    out = panel.copy()
-    out[mask] = painted[mask]
-    return out
-
-
-def paint_atlas(image: Image.Image, look: dict) -> Image.Image:
-    rgb = np.asarray(image.convert("RGB"), np.float32)
-    h, w = rgb.shape[:2]
-    top = int(h * 0.36)
-    mid = int(h * 0.68)
-    pants = look["suit"] if look.get("jumpsuit") else look["pants"]
-    rgb[:top] = recolor_panel(rgb[:top], look["suit"])
-    chest = rgb[int(h * 0.05) : int(h * 0.15)]
-    rgb[int(h * 0.05) : int(h * 0.15)] = recolor_panel(chest, look["trim"], keep_dark=20)
-    rgb[top:mid] = recolor_panel(rgb[top:mid], pants)
-    shoes = rgb[mid:, int(w * 0.66) :]
-    rgb[mid:, int(w * 0.66) :] = recolor_panel(shoes, look["boots"], keep_dark=12)
-    # Flight-suit zipper and a darker belt line keep the panels readable at hangar distance.
-    zip_x = w // 2
-    rgb[int(h * 0.02) : top, zip_x - 1 : zip_x + 2] *= 0.45
-    rgb[top - 3 : top + 2] *= 0.55
-    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
-
-
-def extra_padding(offset: int, name: str) -> bytes:
-    header = 30 + len(name.encode("utf-8"))
-    pad = (64 - ((offset + header) % 64)) % 64
-    if pad == 0:
-        return b""
-    if pad < 4:
-        pad += 64
-    return struct.pack("<HH", 0x1986, pad - 4) + b"\x00" * (pad - 4)
-
-
-def write_usdz(path: Path, members: list[tuple[str, bytes]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as raw:
-        with zipfile.ZipFile(raw, "w") as archive:
-            for name, data in members:
-                info = zipfile.ZipInfo(filename=name)
-                info.compress_type = zipfile.ZIP_STORED
-                info.extra = extra_padding(raw.tell(), name)
-                archive.writestr(info, data)
-
-
-def copy_clip(name: str) -> None:
-    source = HARBOR / f"{name}.usdz"
-    (OUT / f"{name}.usdz").write_bytes(source.read_bytes())
-
-
-def paint_look(name: str, look: dict) -> None:
-    with zipfile.ZipFile(HARBOR / f"{name}.usdz") as archive:
-        actor = archive.read("Actor.usdc")
-        atlas = Image.open(io.BytesIO(archive.read("Body.jpg")))
-    painted = paint_atlas(atlas, look)
-    buffer = io.BytesIO()
-    painted.save(buffer, format="JPEG", quality=90, optimize=True)
-    write_usdz(OUT / f"{name}.usdz", [("Actor.usdc", actor), ("Body.jpg", buffer.getvalue())])
-
-
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "motions.json").write_text((HARBOR / "motions.json").read_text())
-    for clip in CLIPS:
-        copy_clip(clip)
-    for name, look in LOOKS.items():
-        paint_look(name, look)
-        print(f"Painted {name}")
-
-
-if __name__ == "__main__":
-    main()
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-root',type=Path,required=True,help='explicit owner-authorized working source tree containing the original body UVs and CC0 materials')
+    parser.add_argument('--mixamo-cache',type=Path,required=True,help='authorized local cache from the exact project sources.json revision')
+    parser.add_argument('--output',type=Path,required=True,help='fresh production people directory, no overwrite')
+    args=parser.parse_args();run(args.source_root.expanduser().resolve(),args.mixamo_cache.expanduser().resolve(),args.output.expanduser().resolve())

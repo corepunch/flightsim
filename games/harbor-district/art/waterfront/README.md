@@ -4,6 +4,16 @@ The built-in ImageGen tool generated the sign sheet for Harbor District.
 This is a stand-alone art study. The runtime street survey uses no
 placement data or graphics from this sheet.
 
+The unused master and its JPEG derivative are now local-only and Git ignored;
+keep them with authoring backups rather than runtime assets. Their original
+SHA-256 identities are recorded below for provenance. Neither is required to
+build or cook Harbor. The prompt and encoding recipe remain tracked.
+
+| Local-only file | Original bytes | SHA-256 |
+| --- | ---: | --- |
+| `signs.png` | 3,038,345 | `084000959c67e59cfa84b159772c27b32a234ff3268c50546c511d5d36782cf1` |
+| `signs.jpg` | 887,693 | `f215618630a476c7b342b2edf2702c5b8abb2e748577396dcdf520be2fe4ff7b` |
+
 Encode the reference atlas beside its full-size master.
 
 ```sh

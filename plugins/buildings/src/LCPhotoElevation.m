@@ -199,29 +199,63 @@ static LCFacadeRect LCPhotoElevationArea(LCRegionalBuilding *plan, LCBuildingRun
     return (LCFacadeRect){run.left, run.right, [plan floorBase:floors.location], [plan floorBase:NSMaxRange(floors)]};
 }
 
+// Build small immutable portfolios once. A family gets one vote, regardless
+// of how many alternate horizontal crops it owns. Always retain at least
+// four suitable different buildings (three for tall strips), allowing repeat
+// or a measured crop at a storey boundary rather than stretching a picture.
+static NSArray *LCPhotoPortfolios(void) {
+    static NSArray *roles;static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSMutableArray *all=[NSMutableArray array];
+        for(NSNumber *role in @[@(LCTextureRoleUpper),@(LCTextureRoleOffice),@(LCTextureRoleStrip)]) {
+            NSMutableArray *names=[NSMutableArray array];NSMutableDictionary *byName=[NSMutableDictionary dictionary];
+            for(LCPhotoSource *source in LCPhotoElevationCatalog()) if(source.record.role==role.integerValue) {
+                NSString *family=LCPhotoSeries(source.record.name);
+                if(!byName[family]){[names addObject:family];byName[family]=[NSMutableArray array];}
+                [byName[family] addObject:source];
+            }
+            NSCAssert(names.count,@"No source for photo role %@",role);
+            // More storeys than any photographed strip gives exactly the
+            // same ordering, so no unbounded floor-count cache is necessary.
+            NSUInteger maxLevels=1;NSMutableDictionary *rhythms=[NSMutableDictionary dictionary];
+            for(NSString *name in names) {
+                rhythms[name]=LCPhotoRhythm(byName[name]);
+                for(LCPhotoSource *s in byName[name]) maxLevels=MAX(maxLevels,(NSUInteger)s.levels);
+            }
+            NSMutableArray *counts=[NSMutableArray array];
+            for(NSUInteger floor=1;floor<=maxLevels;floor++) {
+                NSMutableArray<NSNumber *> *errors=[NSMutableArray array];
+                for(NSString *name in names) {
+                    NSInteger error=NSIntegerMax;
+                    for(LCPhotoSource *source in byName[name]) error=MIN(error,labs(source.levels-(NSInteger)floor));
+                    [errors addObject:@(error)];
+                }
+                NSArray<NSNumber *> *sorted=[errors sortedArrayUsingSelector:@selector(compare:)];
+                NSUInteger minimum=role.integerValue==LCTextureRoleStrip?3:4;
+                NSInteger limit=MAX(sorted.firstObject.integerValue+1,sorted[MIN(minimum,names.count)-1].integerValue);
+                NSMutableArray *families=[NSMutableArray array];
+                for(NSUInteger i=0;i<names.count;i++) if(errors[i].integerValue<=limit)[families addObject:rhythms[names[i]]];
+                [counts addObject:[families copy]];
+            }
+            [all addObject:[counts copy]];
+        }
+        roles=[all copy];
+    });return roles;
+}
+
 NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors) {
-    if (!floors.length || floors.location == NSNotFound) return @[];
-    LCFacadeRect area = LCPhotoElevationArea(plan, run, floors);
-    float width = LCFacadeRectWidth(area), height = LCFacadeRectHeight(area);
-    LCTextureRole role = LCTextureRoleUpper;
-    if (floors.length >= 8 && height > width) role = LCTextureRoleStrip;
-    else if (plan.style == LCBuildingStyleOffice || (plan.style == LCBuildingStyleModern && width >= height)) role = LCTextureRoleOffice;
-    NSArray *catalog = LCPhotoElevationCatalog();
-    NSMutableArray<LCPhotoSource *> *preferred = [NSMutableArray array];
-    for (LCPhotoSource *source in catalog) if (source.record.role == role) [preferred addObject:source];
-    NSArray<LCPhotoSource *> *pool = preferred.count ? preferred : catalog;
-    NSInteger best = NSIntegerMax;
-    for (LCPhotoSource *source in pool) best = MIN(best, labs(source.levels - (NSInteger)floors.length));
-    NSMutableArray<LCPhotoSource *> *matched = [NSMutableArray array];
-    for (LCPhotoSource *source in pool) if (labs(source.levels - (NSInteger)floors.length) <= best + 1) [matched addObject:source];
-    uint32_t mix = LCFacadeMix(plan.seed);
-    LCPhotoSource *primary = matched[mix % matched.count];
-    NSString *series = LCPhotoSeries(primary.record.name);
-    NSMutableArray *siblings = [NSMutableArray array];
-    for (LCPhotoSource *source in matched) {
-        if ([LCPhotoSeries(source.record.name) isEqualToString:series]) [siblings addObject:source];
-    }
-    return LCPhotoRhythm(siblings.count ? siblings : @[primary]);
+    (void)run;
+    if(!floors.length||floors.location==NSNotFound)return @[];
+    // Choose from the whole building, not the current crop or the shortened
+    // side below an adjacent roof. Thus all sides and all LODs agree.
+    NSUInteger count=MAX(1,plan.floors-1);
+    float height=plan.top-[plan floorBase:1],width=0;
+    for(LCBuildingWall *wall in plan.walls) if(wall.mainFront){width=wall.width;break;}
+    if(width<=0) width=fmaxf(plan.high.x-plan.low.x,plan.high.z-plan.low.z);
+    NSUInteger role=count>=8&&height>width?2:
+        plan.style==LCBuildingStyleOffice||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
+    NSArray *rows=LCPhotoPortfolios()[role],*families=rows[MIN(count,rows.count)-1];
+    return families[((uint64_t)plan.facadeVariation*families.count)>>32];
 }
 
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors) {

@@ -1,15 +1,15 @@
 newmtl Trim
 Kd 1 1 1
-map_Kd ../../textures/trim_ubase_trim7.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
 
 newmtl Bulkhead
 Kd 1 1 1
-map_Kd ../../textures/walls_u_pan1_55.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-oxide.jpg
 
 newmtl Light
 Kd 1 1 1
-map_Kd ../../textures/lights_u_lamplong1_blue.jpg
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
 
 newmtl Ceramic
 Kd 1 1 1
-map_Kd ../../textures/walls_ubase6.jpg
+map_Kd ../../../../resources/industrial-surfaces/bay-ceramic.jpg

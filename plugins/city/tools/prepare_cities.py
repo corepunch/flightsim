@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,6 +15,8 @@ BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
          "buildings.plan", "buildings.bin", "landcover.png",
          "radar.jpg", "layout.json", "elevated-rail.json")
+# Authored map-local runtime inputs are not produced or required by the cooker.
+OPTIONAL_RUNTIME_FILES = ("missions.json", "shelter-posters.jpg")
 
 
 def digest(path):
@@ -29,6 +32,21 @@ def plans(game):
     if not paths:
         raise ValueError(f"No city plans in {game / 'maps'}")
     return paths
+
+
+def bundle_filters(game):
+    """Sender-only rsync allowlist for authored districts and their runtime files."""
+    yield "S /data/maps/"
+    for plan in plans(game):
+        city = plan.stem.lower()
+        if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", city):
+            raise ValueError(f"Invalid city package name: {plan.stem}")
+        prefix = f"/data/maps/{city}/"
+        yield f"S {prefix}"
+        for name in (*FILES, *OPTIONAL_RUNTIME_FILES):
+            yield f"S {prefix}{name}"
+    # Sender-only hiding means --delete also prunes obsolete files on receiver.
+    yield "H /data/maps/***"
 
 
 def inputs(plan):
@@ -89,6 +107,12 @@ def prepare(plan, directory, build=BUILD):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path)
-    game = parser.parse_args().game.resolve()
-    for plan in plans(game):
-        prepare(plan, game / "data/maps" / plan.stem.lower())
+    parser.add_argument("--bundle-filters", action="store_true",
+                        help="print runtime map filters without cooking")
+    args = parser.parse_args()
+    game = args.game.resolve()
+    if args.bundle_filters:
+        print("\n".join(bundle_filters(game)))
+    else:
+        for plan in plans(game):
+            prepare(plan, game / "data/maps" / plan.stem.lower())

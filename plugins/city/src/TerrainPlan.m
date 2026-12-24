@@ -98,7 +98,7 @@ static BOOL TerrainSlot(uint8_t slot) {
     switch (slot) {
         case 0: case 1: case 9: case 10: case 11: case 35: case 36: case 37:
         case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: case LCMeshLawn:
-        case LCMeshSand: case LCMeshWater: return YES;
+        case LCMeshSand: case LCMeshWater: case LCMeshCourtTape: return YES;
         default: return LCTerrainRaised(slot);
     }
 }
@@ -728,13 +728,19 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     if (detail) {
         for (LCRoadSign *sign in tile.signs) [sign draw:batch];
         const LCRoadStamp *stamps = tile.stamps.bytes;
+        NSUInteger stampCount=tile.stamps.length/sizeof(*stamps);
+        BOOL yardDetails=NO;
+        for(NSUInteger j=0;j<stampCount;++j)if(LCRoadStampIsYard(stamps[j].slot)){yardDetails=YES;break;}
         for (NSUInteger i = 0; i < faceCount; ++i) {
-            if (!LCRoadStampApplies(faces[i].slot)) continue;
+            uint8_t surface=faces[i].slot;
+            if (!LCRoadStampApplies(surface) && !(yardDetails&&
+                (surface==LCMeshAsphaltLot || surface==LCMeshGroundConcrete))) continue;
             LCCityTriangle face = faces[i].triangle;
             simd_float2 a = LCXZ(face.a), b = LCXZ(face.b), c = LCXZ(face.c);
             simd_float2 lo = simd_min(a,simd_min(b,c)), hi = simd_max(a,simd_max(b,c));
-            for (NSUInteger j = 0; j < tile.stamps.length/sizeof(*stamps); ++j) {
+            for (NSUInteger j = 0; j < stampCount; ++j) {
                 LCRoadStamp stamp = stamps[j];
+                if (!LCRoadStampAppliesTo(stamp.slot,surface))continue;
                 if (stamp.high.x<lo.x || stamp.high.y<lo.y || stamp.low.x>hi.x || stamp.low.y>hi.y) continue;
                 LCRoadStampDraw(stamp,face,batch,^float(simd_float2 p) { return TileLight(tile,p); });
             }

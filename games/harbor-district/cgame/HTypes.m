@@ -44,7 +44,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
     HCar *car = [[HCar alloc] initWithID:_identifier position:_position yaw:_yaw style:_style model:_model];
     car.speed = _speed; car.steering = _steering; car.travelHeight = _travelHeight;
     car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
-    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;
+    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;car.cityServiceRole=_cityServiceRole;
     return car;
 }
 @end
@@ -54,7 +54,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
     path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
-    path.crossing = _crossing; path.waiting = _waiting;
+    path.crossing = _crossing; path.waiting = _waiting;path.serviceDock=_serviceDock;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
     return path;

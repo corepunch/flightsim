@@ -34,6 +34,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) float yaw, speed;
 @property (nonatomic) BOOL crew;
 @property (nonatomic) NSInteger waypoint;
+@property (nonatomic,copy) NSString *dutyRoom, *dutyDestination, *dutyState;
+@property (nonatomic) NSUInteger dutyVisits;
 @end
 
 @interface DCraft : NSObject
@@ -91,6 +93,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, readonly) NSString *interior;
 @property (nonatomic, readonly) BOOL aboard;
 @property (nonatomic, readonly) BOOL hangarVisible;
+@property (nonatomic, copy, readonly, nullable) NSString *flightPort;
+- (simd_float4x4)sectorFromPort:(NSString *)station;
 @property (nonatomic, readonly) BOOL scanActive;
 @property (nonatomic, readonly) float scanProgress;
 @property (nonatomic, readonly) int heat;
@@ -119,7 +123,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 - (NSString *)zoneName;
 - (NSDictionary *)corridorHint;
 - (NSDictionary *)spreadHintForStation:(NSString *)station;
-- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired;
+- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius;
 - (void)save;
 - (BOOL)loadCareer:(NSDictionary *)state;
 - (NSDictionary *)careerState;
@@ -148,6 +152,7 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 // MARK: - Presentation
 
 @interface DPeople : NSObject
++ (BOOL)runtimeReady;
 + (nullable SCNNode *)nodeForAppearance:(NSString *)appearance;
 + (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt;
 @end
@@ -156,7 +161,7 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 @interface DRenderer : NSObject
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
-- (void)sync:(float)dt;
+- (void)sync:(float)dt viewport:(CGSize)viewport;
 @end
 
 @interface DHUD : SKScene <ScreenInput>

@@ -16,8 +16,8 @@ KINDS = ('lamp','bin','bench','hydrant','meter','news','tree','post','stop','pho
 PIERS = frozenset(('launchPier','linerPier'))
 
 
-class DeckLevel(float):
-    """Absolute deck or stacked-cargo height, never terrain elevation or curb rise."""
+class AbsoluteLevel(float):
+    """Fitted world height (deck, stack or exact ground face), no second relief/rise."""
 
 
 def world_props(walk,trees,fixtures,tree_traits=None):
@@ -28,18 +28,25 @@ def world_props(walk,trees,fixtures,tree_traits=None):
     for item in fixtures:
         x,z = item['point']
         kind = item['kind']
-        y = DeckLevel(item['deckLevel']) if 'deckLevel' in item else FLOOR if walk.covers(geo.Point(x,z)) else 0
+        if 'groundLevel' in item:
+            if 'deckLevel' in item:raise ValueError('Fixture cannot use both ground and deck levels')
+            y=AbsoluteLevel(item['groundLevel'])
+        elif 'deckLevel' in item:y=AbsoluteLevel(item['deckLevel'])
+        else:y=FLOOR if walk.covers(geo.Point(x,z)) else 0
         yield (KINDS.index(kind),x,y,z,item['yaw'],item.get('scale',1),item.get('size',item.get('variant',0)))
 
 
-def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,transport=None):
+def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,transport=None,extras=()):
     from city.terrain.mesh import ramp_rise, ramp_index
     index = ramp_index(ramps)
     props.extend((7,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,0)
                  for c in controls for x,z in (h['point'] for h in c['heads']))
+    # Preserve all old fixture ordinals, including signal heads and
+    # utility cable references. Optional late scenic objects append only.
+    props.extend(extras)
     world=[]
     for kind,x,y,z,yaw,scale,variant in props:
-        if not isinstance(y,DeckLevel):
+        if not isinstance(y,AbsoluteLevel):
             if y:
                 point = np.array([x,z])
                 nearby = index.query(geo.Point(x,z))

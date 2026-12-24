@@ -256,6 +256,10 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 }
 @end
 
+@interface LCRegionalBuilding ()
+@property(nonatomic,readwrite) uint32_t facadeVariation;
+@end
+
 @implementation LCRegionalBuilding
 - (instancetype)initWithReader:(LCMeshReader *)reader {
     if (!(self = [super init])) return nil;
@@ -344,6 +348,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 }
 
 - (void)calculateLayoutWithGround:(float)ground {
+    _facadeVariation=LCFacadeMix(_seed);
     LCStoreys layout = LCLayoutStoreys(_top - _street, (int32_t)_floors, ground);
     _streetHeight = layout.street;
     _storey = layout.upperCount ? layout.upper : layout.street;
@@ -401,6 +406,35 @@ static id LCPlanError(NSError **error) {
     return nil;
 }
 
+// Give actual nearby, similarly built parcels different points on a colour
+// wheel. No textures are loaded by this parser. This acts only within the
+// existing streaming cell; a missing adjoining cell can never change a facade.
+// Fixed plan order and a parcel's stable seed break equal-cost ties.
+static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) {
+    NSMutableArray<LCRegionalBuilding *> *done=[NSMutableArray array];
+    for(LCRegionalBuilding *p in plans) {
+        if(p.floors<2||p.open||LCDetachedUse(p.use)||p.style==LCBuildingStyleFactory)continue;
+        float cost[8]={};
+        for(LCRegionalBuilding *n in done) {
+            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern;
+            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern;
+            if(office!=other)continue;
+            simd_float2 gap=simd_max((simd_float2){0},simd_max(p.low.xz-n.high.xz,n.low.xz-p.high.xz));
+            float d=simd_length(gap); if(d>=45)continue;
+            for(unsigned k=0;k<8;k++) {
+                uint32_t phase=p.facadeVariation+k*0x20000000u;
+                uint32_t delta=phase-n.facadeVariation;
+                float angular=MIN(delta,(uint32_t)(0u-delta))*(1.f/4294967296.f);
+                cost[k]+=(1-d/45.f)*fmaxf(0,.27f-angular);
+            }
+        }
+        unsigned best=0;
+        for(unsigned k=1;k<8;k++)if(cost[k]<cost[best])best=k;
+        p.facadeVariation+=best*0x20000000u;
+        [done addObject:p];
+    }
+}
+
 @implementation LCRegionalPlans {
     NSData *_bytes;
     NSArray<NSValue *> *_cells;
@@ -442,6 +476,7 @@ static id LCPlanError(NSError **error) {
         if (!plan) return LCPlanError(error);
         [plans addObject:plan];
     }
+    LCSeparateNeighborAppearances(plans);
     return [plans copy];
 }
 @end

@@ -363,6 +363,29 @@ static void ApplyPhotoNight(SCNMaterial *material,LCPhotoRecord *record,NSDictio
     SetSurface(material,PhotoNightShader);
 }
 
+static SCNMaterial *NightMarqueeMaterial(SCNMaterial *source,NSDictionary *mark) {
+    SCNMaterial *material=[source copy];
+    NSMutableDictionary *shaders=[material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *declarations=@"float nightMarquee;\nfloat marqueeStrength;\nfloat4 marqueeBounds;";
+    NSString *body=@"if (nightMarquee > 0.001) {\n"
+        @"    float2 uv=_surface.diffuseTexcoord;\n"
+        @"    float2 p=(uv-marqueeBounds.xy)/(marqueeBounds.zw-marqueeBounds.xy);\n"
+        @"    float2 edge=smoothstep(float2(.012,.065),float2(.024,.09),min(p,1.-p));\n"
+        @"    float3 ink=saturate(_surface.diffuse.rgb);\n"
+        @"    float glyph=smoothstep(.22,.64,dot(ink,float3(.2126,.7152,.0722)));\n"
+        @"    _surface.emission.rgb += ink*glyph*edge.x*edge.y*marqueeStrength*nightMarquee;\n"
+        @"}\n";
+    shaders[SCNShaderModifierEntryPointSurface]=LCShaderExtension(shaders[SCNShaderModifierEntryPointSurface],
+        @"#pragma arguments",declarations,body);
+    material.shaderModifiers=shaders;
+    SCNVector4 bounds=SCNVector4Make([mark[@"u0"] floatValue],1-[mark[@"v1"] floatValue],
+                                     [mark[@"u1"] floatValue],1-[mark[@"v0"] floatValue]);
+    [material setValue:[NSValue valueWithSCNVector4:bounds] forKey:@"marqueeBounds"];
+    [material setValue:mark[@"nightEmission"] forKey:@"marqueeStrength"];
+    [material setValue:@0.f forKey:@"nightMarquee"];
+    return material;
+}
+
 static SCNMaterial *CityTint(SCNMaterial *source,uint32_t color) {
     SCNMaterial *material = [source copy];
     material.multiply.contents = LCCityPaint(color,1);
@@ -546,6 +569,22 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     poster.diffuse.maxAnisotropy = 4;
     [slots addObjectsFromArray:@[trim,concrete,concrete,poster,LCCityMaterial(0xfff3cf,YES)]];
     while (slots.count < LCMeshHotelSkyline) [slots addObject:concrete];
+    // Flush blue textile court markers share the already shipped CC0
+    // Fabric Pattern 07 photo. No asphalt shader or generated color field
+    // on sand; this reserved slot adds no collider or raised walkway.
+    SCNMaterial *courtTape=[SCNMaterial material];
+    courtTape.lightingModelName=SCNLightingModelLambert;
+    courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
+    LCSurfaceTile(courtTape,(simd_float2){1,1});
+    slots[LCMeshCourtTape]=courtTape;
+    // Reserved city detail slots reuse verified street photo assets.
+    // The packed stamp kind controls where each material may be clipped.
+    slots[LCMeshYardRepair]=street[@"repair"];
+    slots[LCMeshYardDust]=street[@"dust"];
+    slots[LCMeshYardWhitePaint]=street[@"yardMarking"];
+    SCNMaterial *yardYellow=CityTint(street[@"yardMarking"],0xf6c84a);
+    yardYellow.name=@"StreetBlock:yard-yellow-marking";
+    slots[LCMeshYardYellowPaint]=yardYellow;
     [slots addObjectsFromArray:@[plaster,street[@"bikeLane"],concrete,concrete,concrete,concrete,trim,
                                  concrete,Iron(steel,NO),concrete,concrete,plaster,concrete,concrete,plaster]];
     NSCAssert(slots.count==LCMeshFittedFacadeStart,@"City material indices changed");
@@ -605,10 +644,25 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     [weathered setValue:stucco.diffuse forKey:@"weathering"];
     SetSurface(weathered,PlasterShader);
     [slots addObject:weathered];
+    // Real clean plaster with modest shared photographic stucco grain,
+    // not the heavier commercial weathering or a flat untextured color.
+    SCNMaterial *domestic=CityTint(plaster,0xf5efe1),*domesticTrim=CityTint(plaster,0xfff9e6);
+    NSString *domesticShader=@"#pragma arguments\ntexture2d<float> weathering;\n#pragma body\n"
+        @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));\n"
+        @"float2 uv=_surface.diffuseTexcoord; float3 grain=weathering.sample(tiled,uv*1.12).rgb;\n"
+        @"float3 patches=weathering.sample(tiled,float2(uv.y,-uv.x)*.51).rgb;\n"
+        @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
+    [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
+    [slots addObject:domestic];[slots addObject:domesticTrim];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
         SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
+    }
+    for (NSNumber *source in LCNightMarqueeSources()) {
+        NSInteger slot=source.integerValue;
+        NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
+        [slots addObject:NightMarqueeMaterial(slots[slot],LCNightMarqueeProfile(slot))];
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);

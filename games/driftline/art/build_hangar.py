@@ -113,28 +113,16 @@ def build() -> Mesh:
 
 
 def write_mtl(path: Path) -> None:
-    materials = {
-        "Deck": "floors_u_floor_trimmed2.jpg",
-        "Bulkhead": "walls_u_pan1_55.jpg",
-        "Hazard": "trim_u_trm16_1.jpg",
-        "Marking": "floors_u_floor_des_mark.jpg",
-        "Pad": "floors_u_floor_pad1.jpg",
-        "Vent": "floors_u_floor_gr8_1b.jpg",
-        "Light": "lights_u_lamplong1_blue.jpg",
-    }
-    lines = ["# Driftline hangar materials from Speedy's Andromeda pack"]
-    for name, texture in materials.items():
-        stem = texture.rsplit(".", 1)[0]
-        lines += [
-            f"newmtl {name}",
-            "Kd 1 1 1",
-            "Ks 0.2 0.2 0.2",
-            "Ns 40",
-            f"map_Kd ../textures/{texture}",
-            f"map_Bump ../textures/{stem}_normal.png",
-        ]
-        if name == "Light":
-            lines.append("map_Ke ../textures/lights_u_lamplong1_blue_blend.jpg")
+    from build_interiors import TEXTURES
+    import json
+    manifest=json.loads((TEXTURES / 'materials.json').read_text())
+    lines = ["# Original Driftline hangar; shared CC0 industrial surface kit."]
+    for name in ("Deck","Bulkhead","Hazard","Marking","Pad","Vent","Light"):
+        role=manifest['hangar'][name]
+        lines += [f"newmtl {name}", "Kd 1 1 1", "Ks 0.2 0.2 0.2", "Ns 40",
+                  f"map_Kd ../../../resources/industrial-surfaces/{manifest[role]}"]
+        if role + '-emit' in manifest:
+            lines.append(f"map_Ke ../../../resources/industrial-surfaces/{manifest[role+'-emit']}")
         lines.append("")
     path.write_text("\n".join(lines))
 

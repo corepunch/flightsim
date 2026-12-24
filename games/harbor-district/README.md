@@ -148,3 +148,173 @@ at startup. Supply the compiled district, map images, `missions.json` and
 See the [city guide](CITY_GUIDE.md), [facade workflow](FACADE_WORKFLOW.md)
 and [photo sources](FACADES.md). The [vehicle asset pipeline](VEHICLES.md)
 documents the sedan, paint variants and detail checks.
+
+## Native city regression checkpoint (2026-12-24)
+
+The industrial facade, villa, promenade and mission refinements are verified on
+actual macOS Metal gameplay, not stand-in previews. The matched native route
+profile uses the same cooked map and three repeats per implementation: 1,154
+calls, 45 completed trips, 17,176.508 m travelled and identical digest
+`ae4b55f552cfc93f`. Median run statistics improved from 2.0332 to 0.9086 ms
+mean, 4.2041 to 2.0678 ms p95, 6.6764 to 4.3540 ms p99 and 13.1495 to
+7.5728 ms maximum. The native regression, CPU/cooked-map audits, and unsigned
+Harbor iPhone/Apple TV and Crosswind iPhone builds pass in
+[run 51486048326](https://github.com/corepunch/flightsim/actions/runs/51486048326).
+Only source and required compact runtime assets are tracked; optional review
+captures have one-day retention and standard CI publishes no artifacts.
+
+### Runtime resource packaging
+
+The editable `maps/` plans, `guides/` and required authoring scripts remain
+in the source tree; unused art study masters stay local. App resources include only districts declared in `maps/`,
+with the cooker's runtime file list (including `terrain.plan`, `buildings.plan`,
+`routes.json`, `layout.json`), authored `missions.json`, and optional
+`shelter-posters.jpg` if present. Unknown local
+map previews, scratch caches and deleted districts are not staged, even when
+reusing an existing bundle. Runtime textures, geometry, animations, catalogs,
+strings, and the engine's bundled `CREDITS.md` are not filtered by this map rule.
+
+### Verified weather, city boundary and transit signage
+
+The actual native matched weather review uses existing clear and independently
+pinned CC0 overcast photographs, with exact clear/noon and a deterministic
+coastal-haze cycle. The dry industrial perimeter adds 43 textured visual-only
+warehouse silhouettes (602 triangles total, max 28 per loaded tile); the ocean
+control and playable terrain/navigation/collision remain unchanged. Actual bus
+service boards use eight shared sign triangles per coach across both LODs and
+three genuine service names; all 20 real scheduled stop references resolve to
+seven actual street names. Passenger boarding remains a separate disabled pilot.
+Native matched views: weather [51490274634](https://github.com/corepunch/flightsim/actions/runs/51490274634),
+industrial horizon [51489119587](https://github.com/corepunch/flightsim/actions/runs/51489119587),
+and bus signs [51491063558](https://github.com/corepunch/flightsim/actions/runs/51491063558).
+
+Combined native core and unsigned Harbor iPhone/Apple TV and Crosswind iPhone
+builds passed without upload artifacts in [run 51493409427](https://github.com/corepunch/flightsim/actions/runs/51493409427).
+The unchanged city produced 44 completed visits / 16.790 km dynamically and
+45 / 17.176 km at fixed noon, with zero body overlaps, static blockages or
+visible promotions. The historical larger-map regression was investigated separately before integrating
+the following validated expansion.
+
+
+### Expanded Port Fortune city checkpoint
+
+The integrated 2 × 2 km map has 1,444 building volumes in 25 districts,
+including 67 additional volumes, two new local residential extensions, 29
+fitted carports, 150 measured working-yard storage props, 14 legal sidewalk
+work goals, and distinct quiet-road paint, court greens, dry beach sports
+and scrub, concrete yard hardstands, and far dry woodland. Actual standard
+map output plus authored missions is 8,068,053 bytes uncompressed; generated
+maps, screenshot reviews and unused art masters are not committed.
+
+The expanded native pedestrian graph contains 50,080 nodes, 98,724 links,
+1,642 typed places (including 14 public work goals), and two connected areas.
+The original legacy draw changed when point indices shifted. The opt-in
+`spatial-mm-v1` coordinate identity schema retains immutable graph IDs and
+unchanged local scores under reindexing; the earlier and expanded actual maps
+return identical matched spatial native 210-second movement/visit digests
+(31/31 visits dynamically; 36/36 at fixed noon) in
+[run 51494529349](https://github.com/corepunch/flightsim/actions/runs/51494529349).
+The full integrated standard native simulations, including the independent
+body-blocked retreat recovery, now give **47 visits / 17,938.6 m** dynamically
+and **43 visits / 16,956.5 m** at fixed noon, with zero body overlaps, blocked
+positions or visible activations. Real route and collision gates are retained.
+
+The complete integrated CPU/actual Metal and unsigned Harbor iPhone/Apple TV
+and Crosswind iPhone executable checks passed in
+[run 51497868526](https://github.com/corepunch/flightsim/actions/runs/51497868526).
+The optional authoring-only taxi pickup/drop-off has measured actual vehicle
+and curb conditions; the stock campaign is unchanged. Physically fitting
+real passenger bus journeys and natural private industrial arrivals remains
+open, as does sustained performance on physical iPhone/Apple TV hardware.
+
+### Secondary facades and nighttime storefronts
+
+25 genuinely exposed street-facing return wall runs now use the existing
+calibrated photo/window model (221 measured windows, 3,578 additional
+close-detail triangles across 18 plans). True party walls and recessed
+returns are retained, and the complete city recook differs only in the
+building plan (111 bytes), not collision, streets, traffic or navigation.
+Actual matched native evidence: [run 51496166928](https://github.com/corepunch/flightsim/actions/runs/51496166928).
+
+Two measured, dark storefront marquee photo records gain bounded cream-glyph
+night emission driven by the existing city clock; no new textures, extra
+triangles, light objects or daytime changes. Real midnight comparison brightens
+only the sign glyphs, fixed noon is pixel-identical. Three closer physical
+yard captures verify existing new paint/concrete around actual cargo perimeter
+assets while keeping the old freight maneuvering asphalt.
+[Combined actual matched visual review](https://github.com/corepunch/flightsim/actions/runs/51498090992).
+
+The expanded facade and night integration passed complete native core/Metal
+and unsigned Apple targets in [run 51499547070](https://github.com/corepunch/flightsim/actions/runs/51499547070),
+with the same 47 dynamic /43 noon visits and zero overlap/blocked/visible jumps.
+
+### Industrial and residential detail; actual traffic turn recovery
+
+Three measured industrial dispatch offices, with 26 append-only associated
+fixtures and eight added pedestrian graph nodes / three actual typed work
+goals, preserve the original factory corrections, murals, roads, parking and
+all prior routes. Thirteen real villa parcels gain 61 fitted low photo-textured
+shrubs (1,220 near / 488 far triangles total), without blocking any surveyed
+entrances, driveway sweeps or pedestrian graph. The 1,447-volume city has
+50,088 pedestrian nodes, 98,732 links and 1,645 typed places. Its actual map
+plus authored missions is 8,082,556 bytes uncompressed.
+
+The real stalled downtown coach approach was traced to an ordinary through-flow
+turn with inadequate steering radius, not a bus scheduling workaround. One
+explicit physical tangent fit replaces that short section: rounded minimum
+radius 5.523m, nine original spawn slots retained, one downstream stop station
+mapped to the original physical signal. All other flow, signal, PWN and map
+records remain unchanged in a paired source cook. The independent physical
+oracle verified 5,980 full-fleet fitted poses and 12,147 logged actual native
+poses (body plus .12m) in the original 1,200-second natural queue witness:
+no opposing overlap, road departure, static collision or mutual standstill;
+both original cars exit and the two coaches resume genuine scheduled openings.
+[Actual native queue evidence](https://github.com/corepunch/flightsim/actions/runs/51500969924).
+
+The isolated office/planting/turn integration with prior shipped pedestrian
+crossing policy passes all actual native core/Metal and unsigned Apple target
+checks in [run 51505625559](https://github.com/corepunch/flightsim/actions/runs/51505625559).
+Standard native crowd visits exactly retain 47 dynamic /43 fixed noon and
+17,938.6 /16,956.5 metres, zero overlap/blocked/visible jumps.
+A wider experimental zebra/whole-edge safety policy passed focused physical
+tests but lowered actual standard visits to 34/34, so is **not included**.
+Real industrial ambient arrival/curb/leaf retry issues remain separate, not
+fabricated by the office work labels. The real bus passenger pilot stays off.
+
+### Elevated station access and atomic pedestrian destination state
+
+The player can walk from either street stair to the same-side platform at
+Market, Central and Depot. Real horizontal treads determine foot height;
+railings and platform edges contain the player. Cars cannot select this
+layer. Cold resume checks the exact tread or landing, not the street below.
+Train boarding and scheduled passenger journeys are not implemented here.
+See [elevated station access](MARKET_RAIL_ACCESS.md).
+
+A failed street-path renewal now retains the existing actual typed destination
+rather than relabeling it as Street before a new route exists. One production
+assignment moves after successful path and focus proof; no movement policy,
+route budget, retry or dwell changes. Controlled native failures preserve
+identity/goal/addresses/gates/patrol/trips; a clear real primary route commits
+and completes normally. The stable city's actual standard trips and distances
+remain exactly 47 /43 and 17,938.6 /16,956.5m with zero overlap/blocked/visible
+activations; only the actual typed label counts are corrected. Real natural
+industrial arrivals remain a separate unresolved problem. The legal Old Town QA
+observer replaces an invalid test relocation inside a solid, with no change to
+shipping camera collision. Actual native population and both full camera booms
+verified [run 51506261884](https://github.com/corepunch/flightsim/actions/runs/51506261884).
+
+The full integrated actual core/Metal, CPU and unsigned Harbor iPhone/Apple TV
+and Crosswind iPhone executables pass in
+[run 51510580087](https://github.com/corepunch/flightsim/actions/runs/51510580087).
+Experimental broad crossing/retreat/retry/appearance and passenger pilot code is
+not included. Actual native host profiling found an isolated cold vehicle
+simulation hitch inside HCarPhysics.step, not proven persistent map memory
+growth; physical mobile performance and exact inner cause remain under review.
+
+Old Town's public grass now has two restrained groups of three low existing
+photo-material shrubs; the real promenade, passing strips and entrances remain
+clear. Same-source paired actual city packs preserve every old fixture, wire,
+route, parking, terrain, collision and facade packet; only 150 world bytes and
+885 layout bytes are added. Full native and Apple checks, matched capture
+review and exact 47/43 trip replay passed in
+[run 51512104249](https://github.com/corepunch/flightsim/actions/runs/51512104249).

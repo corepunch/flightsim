@@ -178,6 +178,16 @@ The compact inputs in `tools/vehicles/vehicle-source/panel-materials` use the fo
 |---|---|---|
 | `leather.jpg` | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) by Rob Tuytel | Stitched seat panels and inner doors |
 
+The shared 128 × 128 leather photograph is retained in every cabin.
+Factory trim is selected by model (warm Regent/Estero, charcoal Marlin/
+Sirocco, neutral Pico/Coral, grey Muelle/Bahia, olive Cayo/Sierra) using the
+interior material's color multiplier. The stock traffic sedan and buses
+keep the original photograph untreated. This affects the textured seat
+panels and inner doors in both LODs, with no change to UVs, shell paint,
+articulation, glass transmission, geometry budgets or texture set.
+Do not infer an appearance from a car's paint or civilian identity:
+repainting the body must not change its interior.
+
 The clear coat samples a world-space cubemap using the reflected view
 direction. A Fresnel term increases the contribution at grazing angles,
 with less reflection close to the road. Six 64 × 64 faces capture a
@@ -273,3 +283,12 @@ body has weaker highlights and reflections, with additional attenuation
 under grit. Signs fade and chip with age under the road film. New signs
 retain their original ink. Road wear and signs share the paint pass. The police variant draws the
 white cabin separately and adds the beacon above the roof crown.
+
+### Bus destination boards
+
+The two low-poly coach models use four fitted destination sign faces (eight
+triangles shared by both body LODs). Native display text is cached per real
+service label and next-stop street. All three original circuits and all
+20 scheduled stop references are unchanged; old generic baked amber digits
+are removed. The native review inspects the actual six coaches, both near/far
+LODs and opening doors. Passenger boarding is a separate opt-in experiment.

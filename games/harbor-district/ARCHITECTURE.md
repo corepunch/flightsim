@@ -533,10 +533,14 @@ immediately after the four light samples. [Wall.roofBand](../../plugins/building
 reserves the same masonry rows for rendering and window hits at every detail level.
 [LCBuildingWallMural](../../plugins/buildings/src/LCBuildingGenerator.m) places one
 context-sized graffiti decal only on a solid wall or verified blind roof band,
-avoiding any occupied or independent garage/service elevation. `LCStreetArt`
-draws it over the original wall finish. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
-packs 16 original CC0 ambientCG tags with aspect-preserving 256 × 256 transparent
-cells plus four original graphics in a 1024 × 1280 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+avoiding occupied or independent garage/service elevations unless that service
+wall is proven entirely opaque. `LCBuildingWallGhostSign` selects original
+industrial lettering only inside verified cladding bays without existing murals.
+`LCStreetArt` emits source-aspect marks over the physical wall; `LCSceneInstallBuilding`
+uses one shared-source alpha decal node per housing cell after opaque geometry,
+so the wall cannot overwrite its own paint. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
+packs 16 original CC0 ambientCG tags and eight original graphics into 24 aspect-safe
+256 × 256 transparent cells in a 1024 × 1536 atlas; see [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core
@@ -874,3 +878,49 @@ UVs. Near/far LODs are separate and use shared CC0 metal/concrete photos.
 The visual landmarks stream with the terrain-cell ring, not only the close
 fixture ring, and are not mounted twice. `pack_industrial.py --check` proves
 reproducible baked meshes; no source game material or new bitmap is needed.
+
+### Visual dry woodland continuation
+
+`city.horizon.woodland_horizon` derives a bounded visual-only tree recipe
+from residential district frontage within 35 m of the surveyed boundary.
+Actual coastal sand/water and industrial frontage receive a 35 m exclusion;
+corners are also excluded. The renderer uses the same existing terrain edge
+strips, with smooth globally aligned hills/taper and the existing photographed
+grass finish after the first 24 m. The original boundary vertices, material
+and height stay exact. No new triangle topology is added to the terrain strip.
+The industrial extension retains its warehouse materials/shape; the beach
+and ocean remain unchanged.
+
+`LCWoodlandHorizonTrees` checks the actual full dry edge span and samples
+the **rendered** extended lawn triangle under each tree trunk; no analytic
+height guess/floating tree. Only existing 40-triangle broadleaf far meshes,
+their photographed bark and foliage atlas, and scene-local foliage shading
+are reused. Each 100 m tile has at most eight trees (320 triangles);
+the optional layout recipe rejects more than 256 total (10,240 triangles).
+This layer is purely rendered with the ordinary loaded edge tile and never
+enters CityMap collision, fixtures, NPC or route graphs, radar, street
+access, or save data. No inaccessible roads/buildings or new model/texture
+files are added.
+
+Current Smena source yields west frontage -805..455 m and north frontage
+-780..830 m with 229 candidate trees in 30 edge tiles. Independent VTP4
+packed dry frontage proves all 229 supported (9,160 far-model triangles
+maximum). Actual native support may reject a root on unsuitable ground.
+Use `plugins/city/tests/check-woodland-horizon.py` with the pinned city-tool
+Python environment to verify source determinism, coast/industry exclusion,
+and strict budget. Existing `LandHorizonReview` verifies actual tile seam,
+materials, tree support and per-tile/total count. For matched real camera
+renders use `games/harbor-district/tools/capture-woodland-horizon.sh` with
+the identical cook, removing only the `woodlandHorizon` key in a disposable
+baseline layout. Ash/Briar park context and close views are compared, and
+two port and an ocean-facing control must retain their appearance.
+
+**Elevated station pedestrian contact.** The same cooked station-side fit drives
+the visible landings and guards in `RailStationArt.m` and the quantized
+foot contacts in `RailWalkway.m`. At rotated stations either upper flight
+orientation can be selected to clear the actual portal steel. A foot actor
+must enter via a street stair mouth. The rim of the joined landings enforces
+the body's radius; the track is not a floor. A vehicle still sees its original
+solid stair footprint, ordinary street and road decks. On-foot station
+checkpoints are revalidated against an actual tread or deck on cold restore.
+Train ride/boarding and ambient passenger schedules are separate systems.

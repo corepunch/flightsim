@@ -99,7 +99,7 @@ int main(int argc, const char *argv[]) {
                 double begin = CACurrentMediaTime();
                 [world tick:(HarborInput){0} dt:1.f/60 aspect:(float)width/height];
                 double before = CACurrentMediaTime();
-                [view updateWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
+                [view publishWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
                 double after = CACurrentMediaTime();
                 id<MTLCommandBuffer> command = [queue commandBuffer];
                 [renderer renderAtTime:time viewport:viewport commandBuffer:command passDescriptor:pass];

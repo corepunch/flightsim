@@ -19,6 +19,7 @@ games/*/art/kit/*.blend
 
 # Harbor runtime maps from district plans and the generated sky texture.
 /games/harbor-district/data/coast/sky.jpg
+/games/harbor-district/data/coast/sky-overcast.jpg
 /games/harbor-district/data/maps/**/*
 !/games/harbor-district/data/maps/*/
 !/games/harbor-district/data/maps/*/missions.json
@@ -36,3 +37,18 @@ __pycache__/
 # Local authoring context and high-resolution paint masters; cooked models ship.
 /.tripo/
 /games/signal-breach/art/SentryChitin.png
+# Original Andromeda vendor WIP pack stays local, outside the app and Git.
+/resources/ts_andromeda/
+
+# Local-only unused Harbor waterfront art study (provenance in its README).
+/games/harbor-district/art/waterfront/signs.png
+/games/harbor-district/art/waterfront/signs.jpg
+
+# Obsolete local Quake compiler scratch; private material-set outputs belong in external cache.
+/games/driftline/build-textures/
+/games/driftline/maps/*.private.json
+/games/signal-breach/environment/cold-return/*.private.json
+
+# Driftline crew binaries stay in an explicit external owner-authorized cache.
+/games/driftline/data/people/*
+!/games/driftline/data/people/motions.json

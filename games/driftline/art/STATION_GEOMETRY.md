@@ -1,0 +1,79 @@
+# Station-local geometry and release evidence
+
+`build_interiors.py` authors convex, +Y-up station-local metre geometry. It writes Quake III v46 using (x,-z,y) at 32 units/m; the ship, five station IDs, 28 terminal identities/poses and original crew/freight props remain intact. There is no enormous BSP for empty space. Chart lamp faces locally, not from tile/world UVs; rail strips repeat longitudinally and clamp across the section. ID stems with legacy deck names are semantic identifiers only. Shipping diffuse/emission/provenance: `resources/industrial-surfaces`.
+
+## Physical spaces
+
+* Drift’s existing 28 × 12 m gate is an actual opening (not a playerclip). Satellite yards each have a 24 × 12 m flight berth outside the personnel airlock. Their centres, outward normal and finite approach endpoints are explicit in `dockingPortal`. Mooring arms keep the enclosing sky beyond the rotated maximum ship hull on approach. Gameplay must transform ship positions into station-local space once and must never treat the aperture as an infinite hole.
+* At Drift an 8 m check-in hall opens into a 36 m exchange. The separate lounge has a real 1.2 m ascent; its rail stops on either side of the door. Freight and lounge wings have non-overlapping L shaped footprints. The original crossed boxes accidentally walled in the security desk.
+* Two 4.5 m passages at opposite sides of the exchange lead through chamfered portals onto an upper service gallery. Landing, left turn, 15.5 m transverse bridge, right turn, return through a different exhibition door. The deck is a structural brush between actual landings; there is a 2.8 m lower plant floor, with two pairs of sleeved machinery and task lamps. It is not a pit painted on a flat plane.
+
+## Rebuild and verify
+
+1. Read the common kit provenance. Run `python3 tools/art/test_industrial_surfaces.py`. Never use the private art pack for a clean install.
+2. Run `python3 games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2`. This cooks BSP, VIS and four-bounce RGB lighting. The legacy `--skip-compile` creates no BSP and does not qualify as a gameplay check.
+3. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
+4. For interactive acceptance, capture genuine game views from both sides of the main bridge, on a dark-to-lit passage, at the uphill endpoint, and looking into an outpost from the approach. Python BSP visualizations are diagnostic previews, **not** native screenshots.
+
+## Local Andromeda WIP, never for distribution
+
+**Working art profile:** use `andromeda-wip` during private development; a new clone / App Store build still defaults to the completely independent CC0 artwork. Use the owner's already-authorized **original** folder or mount a private Drive cache. There is no network fetch or credential in the build. With a checkout-local pack, only an entirely untracked, ignored `resources/ts_andromeda` is accepted. Do not copy unlicensed images, derivative normals, lightmaps or WIP screenshots to Git/GitHub/CI.
+
+```sh
+export FLIGHT_SURFACE_PROFILE=andromeda-wip FLIGHT_PRIVATE_DEVELOPMENT=1
+export FLIGHT_PRIVATE_ASSET_CACHE="$HOME/Library/Caches/CorePunch/FlightSimPrivate"
+# Alternative to filling "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/ts_andromeda":
+export FLIGHT_ANDROMEDA_SOURCE="$PWD/resources/ts_andromeda"
+python3 tools/art/industrial_profile.py  # validates all 252 original hashes, and emits one shared registry
+python3 games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2
+# Optional short iteration: --world ship. An app still needs all six certified BSPs.
+python3 games/driftline/art/verify_interiors.py  # offline diagnostics in the PRIVATE cache
+```
+
+All diffuse, masks, two derived magenta maps, source-license texts, previews, map sources, per-world cook receipts and private BSPs stay in the external cache. The released prop atlas and game-owned signs are shared without relicensing. The materials database uses the same filenames, shader roles, lamp masks, trim sampling and mission sidecars in both profiles. Private map staging refuses stale geometry or a mixed/partial bake. Never ship this profile: disable both variables for shipping / Release; normal staging restores and verifies exact public BSPs even when an existing application bundle was previously staged with private maps.
+
+Signal Breach can use the same local registry: pass the printed directory to `cook_cold_return_bsp.py --surfaces`, with `--work "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/q3/cold-return" --out "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/cooked/signal-breach/environment/cold-return"`, then run `python3 tools/art/industrial_profile.py --seal-cold`. Public signage and the original gameplay sidecar remain untouched in both profiles. Private development is not approval for commercial distribution.
+
+## Playing the interiors
+
+The human-scale paths begin at existing docking doors, not at a detached
+replacement level. The main port's customs forks toward the passenger lounge
+(1.2 m above the dock) or around freight handling, then over a grated bridge
+across a 2.8 m equipment pit. Sluice's two entrances surround waste-water
+settling tanks and lead to a real cross-deck. Cinder has a lateral turn into a
+tall furnace bay; three hearths are inspected from an L-shaped service catwalk.
+Freeport has a public mess with four tables, paired booths, a galley queue and
+individually lit prep hoods. Helix's decontamination arrivals lead to the
+exchange, sample receiving, containment gallery and isolation infirmary.
+The freighter is deliberately smaller: boarding ramp, working cargo hold,
+narrow avionics run, then helm. Zone labels and signs name actual accessible
+rooms; they are not a substitute for portal geometry or floor collision.
+
+Coordinates for ship docking, mission anchors and floor probes stay in station
+metres (+Y up); the Quake compiler alone converts to 32 units/metre. Do not
+expand space to a giant BSP. Test the final baked hull with a live walk and
+flight; an abstract grid can appear clear even when the real capsule sticks.
+
+## Lighting, lettering and review
+
+The night-shift look is authored in the static light field. High-contrast hot
+doorway strips, built-in hoods and individually placed work pools illuminate
+nearby panels. Long-range identification lamps are not free fill lights.
+Use masked albedo/emission pairs for light sources and four q3map2 bounces.
+Darken the broad sources and keep the actual indicator lens bright, rather
+than dialing down the camera exposure or scaling a final screenshot.
+station_lighting.py owns non-Helix power budgets; station_helix.py keeps its
+separate clinical/readiness lighting. station_signage.py draws original,
+platform-independent pressure-deck lettering; it does not depend on an
+installed font or the tiny bitmap fallback in Pillow.
+
+Review real gameplay with the same camera and HUD at the same pose for each
+change. Compare a masked-material region, a floor patch, and an actual lamp
+peak separately; all-image brightness alone rewards both clipping and crushed
+shadows. A useful reference is tall, recessed industrial portals with a warm
+perimeter, so the destination stays identifiable when floor panels are dark.
+Checks should include an unlit-lamp bake on identical geometry if changing
+emission: a bright bitmap alone says nothing about light on adjacent surfaces.
+Release defaults to the provenance-verified CC0 pack. Explicit development-only
+Andromeda uses the external private cache and separate authored-map receipts;
+see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.

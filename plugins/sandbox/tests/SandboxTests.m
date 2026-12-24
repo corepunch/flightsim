@@ -29,8 +29,37 @@ static void Check(BOOL ok, const char *message) {
 }
 @end
 
+// Closed floor planes mirror the boundary rule in the Quake brush tracer.
+@interface SupportFixture : NSObject <WorldCollisionV1>
+@property float rise,roof; @property BOOL sideFace;
+@end
+@implementation SupportFixture
+- (WorldTrace)traceFrom:(simd_float3)s to:(simd_float3)e mins:(simd_float3)mi maxs:(simd_float3)ma purpose:(WorldTracePurpose)purpose {
+    float a=s.y+mi.y-(s.z+ma.z)*self.rise,b=e.y+mi.y-(e.z+ma.z)*self.rise;
+    if(a<=0 || (self.roof && s.y+ma.y>=self.roof))return (WorldTrace){.hit=YES,.startSolid=YES};
+    if(b<=0){simd_float3 n=self.sideFace?(simd_float3){1,0,0}:simd_normalize((simd_float3){0,1,-self.rise});
+        return (WorldTrace){.hit=YES,.fraction=a/(a-b),.normal=n};}
+    return (WorldTrace){.fraction=1};
+}
+@end
+static void CheckSupport(void) {
+    SupportFixture *c=[SupportFixture new];SandboxHull h={{-.32f,.05f,-.32f},{.32f,1.65f,.32f},.38f};
+    simd_float3 p=SandboxStickToFloor(c,(simd_float3){0,.1f,0},h,.35f,1.4f);
+    Check(p.y>-.05f && p.y<-.049f,"feet must be above, not inside, a closed support plane");
+    for(int i=0;i<120;i++){simd_float3 q=SandboxStickToFloor(c,p,h,.35f,1.4f);Check(fabsf(q.y-p.y)<.00001f,"grounded height must not drift");p=q;}
+    c.rise=.33f;p=SandboxStickToFloor(c,(simd_float3){0,.2f,0},h,.35f,1.4f);
+    for(int i=0;i<40;i++){p=SandboxSlideMove(c,p,p+(simd_float3){0,0,.04f},h);p=SandboxStickToFloor(c,p,h,.35f,1.4f);}
+    Check(p.z>1.45f && p.y>.47f,"an ordinary walking hull must climb a real convex support plane");
+    c.rise=0;c.roof=1.94f;p=SandboxStickToFloor(c,(simd_float3){0,.1f,0},h,.35f,1.4f);
+    Check(p.y>-.05f && p.y<-.049f,"a blocked raised probe may ground from the actual clear body below a lintel");
+    p=SandboxStickToFloor(c,(simd_float3){0,.65f,0},h,.35f,1.4f);
+    Check(p.y==.65f,"an obstructed body must not pop up through its ceiling");
+    c.roof=0;c.sideFace=YES;p=SandboxStickToFloor(c,(simd_float3){0,.2f,0},h,.35f,1.4f);
+    Check(p.y==.2f,"a vertical brush is not a support plane");
+}
 int main(void) {
     @autoreleasepool {
+        CheckSupport();
         SandboxWalk idle = SandboxWalkWish(0, (simd_float2){0, 0}, 2.6f, 5.4f, 0.85f);
         Check(!idle.moving && idle.speed == 0, "idle stick stays still");
         SandboxWalk run = SandboxWalkWish(0, (simd_float2){0, 1}, 2.6f, 5.4f, 0.85f);
@@ -47,6 +76,10 @@ int main(void) {
         Check(blocked.x < 1.0f, "BSP slide stops before the wall");
         simd_float3 pulled = SandboxPullCamera(world, (simd_float3){0, 1, 0}, (simd_float3){3, 1, 0}, 0.14f);
         Check(pulled.x < 1.0f, "camera pull stays inside the wall");
+        // A very near hit on a long boom must not force a minimum distance
+        // that carries the camera through the wall.
+        simd_float3 near = SandboxPullCamera(world, (simd_float3){.5f,1,0}, (simd_float3){18.f,1,0}, .14f);
+        Check(near.x < world.wallX && near.x >= .5f, "long camera boom never overshoots a near obstruction");
 
         SandboxFollowCamera camera = SandboxFollowCameraMake();
         SandboxCameraProfile profile = SandboxHarborCameraProfile();

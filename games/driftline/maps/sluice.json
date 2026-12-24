@@ -170,20 +170,20 @@
       "yaw": -1.57
     },
     {
-      "mesh": "Sign",
+      "mesh": "WallSign",
       "pos": [
         0,
-        1.1,
-        8.6
+        3.83,
+        9.71
       ],
-      "yaw": 3.1416,
+      "yaw": 3.141593,
       "sign": "SLUICE"
     },
     {
       "mesh": "Sign",
       "pos": [
-        0,
-        1.0,
+        -2.25,
+        0.0,
         21.2
       ],
       "yaw": 3.1416,
@@ -193,7 +193,7 @@
       "mesh": "Sign",
       "pos": [
         -10.6,
-        0.9,
+        0.0,
         18
       ],
       "yaw": 1.57,
@@ -203,7 +203,7 @@
       "mesh": "Sign",
       "pos": [
         20.6,
-        0.9,
+        0.0,
         15
       ],
       "yaw": -1.57,
@@ -213,7 +213,7 @@
       "mesh": "Sign",
       "pos": [
         7.4,
-        1.0,
+        0.0,
         16.2
       ],
       "yaw": -1.57,
@@ -223,11 +223,21 @@
       "mesh": "Sign",
       "pos": [
         -7.4,
-        1.0,
+        0.0,
         16.2
       ],
       "yaw": 1.57,
       "sign": "SECURITY"
+    },
+    {
+      "mesh": "WallSign",
+      "pos": [
+        0,
+        2.4,
+        25.71
+      ],
+      "yaw": 3.141593,
+      "sign": "FILTER DECK"
     }
   ],
   "patrols": [
@@ -347,6 +357,19 @@
   ],
   "zones": [
     {
+      "name": "{#driftline.zone.filter}",
+      "min": [
+        -11,
+        -2.8,
+        26
+      ],
+      "max": [
+        11,
+        6.6,
+        40
+      ]
+    },
+    {
       "name": "{#driftline.zone.dock}",
       "min": [
         -12,
@@ -397,6 +420,65 @@
         4.8,
         26
       ]
+    },
+    {
+      "name": "{#driftline.zone.hangar}",
+      "min": [
+        -16,
+        0,
+        -44
+      ],
+      "max": [
+        16,
+        14,
+        -8
+      ]
     }
-  ]
+  ],
+  "dockingPortal": {
+    "space": "stationLocalMetresYUp",
+    "center": [
+      0,
+      6,
+      -44
+    ],
+    "outward": [
+      0,
+      0,
+      -1
+    ],
+    "min": [
+      -12.0,
+      0,
+      -44
+    ],
+    "max": [
+      12.0,
+      12,
+      -44
+    ],
+    "exterior": [
+      0,
+      6,
+      -60
+    ],
+    "interior": [
+      0,
+      6,
+      -25
+    ],
+    "berthBounds": {
+      "min": [
+        -16.2,
+        -0.4,
+        -44.2
+      ],
+      "max": [
+        16.2,
+        14.4,
+        -7.8
+      ]
+    },
+    "mooringEndZ": -74
+  }
 }

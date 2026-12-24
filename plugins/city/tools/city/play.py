@@ -200,17 +200,61 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         raise ValueError('No connected, physically verified local destination network')
     controls = signals(square,flows+(living['journeys'] if living else [])+services,patrols,obstacles+[body]+garage_clearances,
                        elevation=city.elevation if graded else None)
+    # Fit only explicitly authored unsafe turns after parking, fixture and
+    # local-journey selection. This preserves existing actor IDs and all
+    # unrelated rows; existing physical signal heads/stages are preserved, only this
+    # lane's downstream stations are recomputed.
+    turn_fits=(plan or {}).get('urbanDesign',{}).get('throughTurnFits',())
+    if turn_fits:
+        from city.traffic.turn_fits import fit_through_turns
+        fit_through_turns(flows,turn_fits,continuous(drive_road),obstacles+[body]+garage_clearances,fleet,controls)
     people = None
+    yard_work_visits = {}
+    industrial_service_visits = {}
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
         stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
-        people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
-        people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
+        reserved_walks=sorted(map(int,anchors.get('walks',{})))
+        people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
+        people['reservedWalks'] = reserved_walks
+        yard_work_visits = people.pop('industrialWorkVisits',{})
+        industrial_service_visits = people.pop('industrialServiceVisits',{})
+    from city.carports import fit as fit_carports
+    survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
+        spaces,people,patrols,fleet)
+    # Fit dry-sand scenes after original activity and carport geometry.
+    from city.shore_scenes import furnish as furnish_shore
+    shore,shore_surfaces,shore_stats=furnish_shore(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances,people,patrols,controls)
+    patches.extend(shore_surfaces)
+    from city.court_greens import furnish as furnish_court_greens
+    court_props,court_surfaces,court_walk,court_stats=furnish_court_greens(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],people,patrols,controls)
+    patches.extend(court_surfaces)
+    # Private edge hedges are late, append-only fixtures. Both already
+    # fitted scenic surfaces and every actual original route stay unchanged.
+    from city.private_hedges import furnish as furnish_private_hedges
+    hedges,hedge_rows,hedge_stats=furnish_private_hedges(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],spaces,people,patrols)
+    from city.public_path_greens import furnish as furnish_public_path_greens
+    walk_greens,walk_green_stats=furnish_public_path_greens(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
+    from city.public_squares import furnish as furnish_public_squares
+    civic,civic_patches,civic_walk,civic_stats=furnish_public_squares(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
+    patches.extend(civic_patches)
+    if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens))+list(world_props(civic_walk,[],civic)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -220,6 +264,17 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if plan: routes['navigation']=navigation_graph(sections,transport,city,plan,survey.frame)
     if people: routes['pedestrians']=people
     if living: routes['vehicleTrips']=living
+    if (plan or {}).get('urbanDesign',{}).get('serviceResponseBays'):
+        from city.traffic.service_bays import fit as fit_service_bays
+        model=next((m for m in fleet if m['id']=='regent'),None)
+        if not model: raise ValueError('Service bays require the original Regent body and axle data')
+        rows=fit_service_bays(flows,[r[0] for r in spaces],{tuple(r[0][:2]) for r in parked},
+            continuous(drive_road),obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],controls,
+            [p for s in services for p in s['stops']],[s['point'] for s in (living or {}).get('destinations',[])],
+            model,[p for p,t in parking_zones])
+        if not rows: raise ValueError('No verified existing service curb bays')
+        routes['serviceBays']=rows
+        print('Actual civic service pullouts:',len(rows),'on',len({r['flow'] for r in rows}),'unchanged through flows',flush=True)
     if services: routes['busServices']=services
     save('routes.json',routes)
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
@@ -232,8 +287,35 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['landscape']['parks']=[{**{k:v for k,v in row.items() if k not in ('groves','beds')},
                                       'groves':len(row['groves']),'beds':len(row['beds'])} for row in stats['parks']]
     yards=getattr(survey,'industrial_yard_stats',None)
-    if yards:layout['industrialYards']=yards
+    if yards:
+        layout['industrialYards']=yards
+        for key,visit in yard_work_visits.items():yards[key]['workVisit']=visit
+    if survey.carport_stats:
+        layout['carports']=[c.layout() for c in survey.carports]
+        layout['carportFit']=survey.carport_stats
+        print('Residential carports:',survey.carport_stats,flush=True)
+    if shore_stats:
+        layout['headlandScenes']=shore_stats
+        print('Shore scenes:',shore_stats,flush=True)
+    if court_stats:
+        layout['courtGreens']=court_stats
+        print('Court greens:',[(q['street'],q['models']) for q in court_stats],flush=True)
+    if hedge_stats:
+        layout['privateHedges']=hedge_rows
+        layout['privateHedgeFit']=hedge_stats
+        print('Private-edge hedges:',hedge_stats,flush=True)
+    from city.horizon import industrial_horizon,woodland_horizon
+    horizon=industrial_horizon(plan or {},survey.frame)
+    if horizon: layout['industrialHorizon']=horizon
+    woodland=woodland_horizon(plan or {},survey.frame,survey.cover)
+    if woodland: layout['woodlandHorizon']=woodland
+    service_offices=getattr(survey,'industrial_service_stats',None)
+    if service_offices:
+        layout['industrialServices']=service_offices
+        for key,visit in industrial_service_visits.items():service_offices[key]['workVisit']=visit
+    if civic_stats:layout['publicSquares']=civic_stats
+    if walk_green_stats:layout['publicPathGreens']=walk_green_stats
     save('layout.json',layout)
-    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
+    chart(output,[road],[walk.union(civic_walk) if civic_stats else walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

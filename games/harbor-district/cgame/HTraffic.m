@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "HServiceDock.h"
 
 enum { HTrafficLookAhead = 22, HTrafficSampleStep = 2 };
 
@@ -178,7 +179,9 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     HPatrol *path = self.patrol;
     if (!path.flow) return nil;
     NSInteger segment = path.next - 1;
-    simd_float2 a = HVec(path.route[segment]), delta = HVec(path.route[path.next]) - a;
+    NSArray *line=path.route;
+    if(path.serviceDock){segment=[path.serviceDock sourceSegment:segment];line=path.serviceDock.original.route;}
+    simd_float2 a=HVec(line[segment]),delta=HVec(line[segment+1])-a;
     float offset = simd_dot(self.position - a, delta) / simd_length(delta) + self.model.halfSize.y;
     return [city signalLimitForFlow:path.flow.integerValue segment:segment frontOffset:offset speed:self.speed time:time];
 }
@@ -257,6 +260,7 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     const float brake = 2.25f;
     float steeringLimit = sqrtf(3.25f * self.model.wheelbase / fmaxf(0.001f, fabsf(tanf(self.steering))));
     __block float goal = fmaxf(self.speed - brake * dt, fminf(steeringLimit, [path safeSpeedFrom:rear brake:brake]));
+    if(path.serviceDock)goal=fminf(goal,[path.serviceDock speedLimit:path car:self dt:dt]);
     if (self.bus) goal = fminf(goal, [self.bus speedLimitFor:path rear:rear nose:nose speed:self.speed dt:dt]);
     if (path.journeyDestination && simd_distance(position,HVec(path.route.lastObject))<60) {
         float metres=[path remainingFrom:rear maximum:60]-self.model.rearOffset;

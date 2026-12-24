@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import <ImageIO/ImageIO.h>
+#import <CoreText/CoreText.h>
 #import "../../../plugins/buildings/src/LCBuilding.h"
 #import "../../../plugins/mesh/Mesh.h"
 
@@ -173,6 +174,7 @@ static NSInteger AllowedWear(NSInteger wear, NSInteger livery) {
 }
 
 HVehicleFinish HVehicleFinishForCar(HCar *car) {
+    if (car.cityServiceRole && [car.model.identifier isEqualToString:@"regent"]) return (HVehicleFinish){LiveryPaint[4],6,4,0};
     if (car.bus) return (HVehicleFinish){car.style == 1 ? 0x008C94 : 0xD54D2C,6,-1,0};
     // Stable version-one finish seed: identity and style persist in a story
     // checkpoint; process entropy would repaint the same car on cold launch.
@@ -239,6 +241,21 @@ static SCNMaterialProperty *Map(id image) {
     SCNMaterialProperty *map = [SCNMaterialProperty materialPropertyWithContents:image];
     map.mipFilter = SCNFilterModeLinear;
     return map;
+}
+// A small factory-style upholstery catalog. These are multipliers on the
+// existing stitched CC0 leather photograph, not flat seat colors or new
+// textures. The same material instance serves near/far and moving doors.
+// Keep the original trim for the stock sedan, buses and unknown models.
+static uint32_t CabinTint(NSString *model) {
+    NSDictionary<NSString *,NSNumber *> *tones=@{
+        @"regent":@0xF2E0CD,                 // warm executive tan
+        @"marlin":@0x9CC2DF,@"sirocco":@0x9CC2DF, // charcoal touring trim
+        @"pico":@0xB6CFDC,@"coral":@0xB6CFDC,   // neutral compact trim
+        @"estero":@0xD7E9ED,                 // warm family trim
+        @"muelle":@0x9DB6D1,@"bahia":@0x9DB6D1,  // durable grey utility trim
+        @"cayo":@0x9BD1BD,@"sierra":@0x9BD1BD    // muted olive trail trim
+    };
+    return tones[model] ? tones[model].unsignedIntValue : 0xFFFFFF;
 }
 static SCNMaterial *BaseMaterial(void) {
     SCNMaterial *m = [SCNMaterial material];
@@ -468,6 +485,8 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 @interface HVehicleMounted ()
 @property(nonatomic) SCNNode *near, *far;
+@property(nonatomic) SCNNode *transitSigns;
+@property(nonatomic,copy) NSString *transitFrontText,*transitSideText;
 @property(nonatomic) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readwrite) HVehicleFinish finish;
 @property uint32_t damage;
@@ -676,6 +695,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 @implementation HVehicleArt {
     NSInteger _wheelSegmentsNear, _wheelSegmentsFar;
     NSArray<HArtPart *> *_body, *_distant;
+    NSArray<NSDictionary *> *_transitFaces;
     NSArray<SCNGeometry *> *_wheelStyles;
     NSDictionary<NSNumber *,NSDictionary *> *_hinges;
     NSDictionary *_occupant;
@@ -749,6 +769,20 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     _wheelbase = _axles.y-_axles.x;
     NSMutableDictionary *hingeMap = [NSMutableDictionary dictionary];
     BOOL bus = hinges.count == 1;
+    id transitFaces=mesh[@"transitSigns"];
+    if(transitFaces){
+        if(!bus||![transitFaces isKindOfClass:NSArray.class]||[transitFaces count]!=4){ArtError(error,MalformedMesh,url);return nil;}
+        NSMutableSet *roles=[NSMutableSet set];
+        NSDictionary *normals=@{@"front":@[@0,@0,@-1],@"rear":@[@0,@0,@1],@"left":@[@-1,@0,@0],@"right":@[@1,@0,@0]};
+        for(id face in transitFaces){
+            if(![face isKindOfClass:NSDictionary.class]||![face[@"face"] isKindOfClass:NSString.class]||[roles containsObject:face[@"face"]]||
+               ![face[@"normal"] isEqual:normals[face[@"face"]]]||!Scalars(face[@"center"],3,-5,5,YES)||!Scalars(face[@"size"],2,.08,4,YES)){
+                ArtError(error,MalformedMesh,url);return nil;}
+            [roles addObject:face[@"face"]];
+        }
+        _transitFaces=[transitFaces copy];
+    }
+
     for (NSDictionary *hinge in hinges) {
         if (![hinge isKindOfClass:NSDictionary.class]) {
             ArtError(error,MalformedMesh,url);
@@ -899,6 +933,10 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         else { _body = geometries; _nearTrim = trims; }
     }
 
+    uint32_t cabin=CabinTint(url.lastPathComponent.stringByDeletingPathExtension);
+    if(cabin!=0xFFFFFF)
+        ((SCNMaterial *)palette[@"interior"]).multiply.contents=Paint(cabin);
+
     HArtPart *roof, *painted;
     for (HArtPart *part in _body) {
         NSString *name = part.geometry.name;
@@ -969,6 +1007,15 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
            simd_distance((simd_float2){outer.x,outer.z},model.doorHandle)>.0001f||
            simd_distance((simd_float2){[seat[0] floatValue],[seat[1] floatValue]},(simd_float2){model.seat.x,model.seat.z})>.0001f||
            ![_occupant[@"seatProfile"] isEqual:model.seatProfile]||![_occupant[@"entryProfile"] isEqual:model.entryProfile])return NO;
+    }
+    for(NSDictionary *face in _transitFaces){
+        simd_float3 p=Vector(face[@"center"],0),n=Vector(face[@"normal"],0);
+        float width=[face[@"size"][0] floatValue],height=[face[@"size"][1] floatValue];
+        float end=model.halfSize.y-.07f;
+        BOOL side=fabsf(n.x)>.5f;
+        if(p.y<2||p.y+height*.5f>model.height-.02f||height>.30f||
+           (side?(fabsf(p.x-n.x*(model.halfSize.x+.006f))>.015f||fabsf(p.z)+width*.5f>end):
+                 (fabsf(p.z-n.z*(end+.006f))>.015f||fabsf(p.x)+width*.5f>model.halfSize.x)))return NO;
     }
     return simd_distance((simd_float2){pivot.x,pivot.z},model.hinge) < .001f;
 }
@@ -1101,6 +1148,77 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     _beacon.simdPosition = _roof;
     return _beacon;
 }
+// Small native sign textures, shared by actual label and panel format.
+// This is an illuminated vehicle surface: dark housing + amber raster text,
+// no billboard, no overlay UI and no per-frame texture generation.
+static SCNMaterial *TransitSignMaterial(NSString *text,BOOL side) {
+    static NSCache<NSString *,SCNMaterial *> *cache;static dispatch_once_t once;
+    dispatch_once(&once,^{cache=[NSCache new];cache.totalCostLimit=1024*1024;cache.countLimit=48;});
+    text=text?:@"";
+    NSString *key=[NSString stringWithFormat:@"%d/%@",side,text];SCNMaterial *existing=[cache objectForKey:key];if(existing)return existing;
+    size_t width=side?320:192,height=side?20:32;
+    CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
+    CGContextRef ink=CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,kCGImageAlphaPremultipliedLast);CGColorSpaceRelease(rgb);
+    if(!ink)return nil;
+    CGContextSetRGBFillColor(ink,.045,.052,.054,1);CGContextFillRect(ink,CGRectMake(0,0,width,height));
+    CGContextSetRGBFillColor(ink,.013,.018,.020,1);CGContextFillRect(ink,CGRectMake(2,2,width-4,height-4));
+    // Existing native condensed face, rendered to the small sign raster.
+    // Linear downsampling/mips keep the tiny text from sparkling; nearest
+    // magnification retains the period low-resolution display character.
+    if(text.length){
+        CTFontRef font=CTFontCreateWithName(CFSTR("HelveticaNeue-CondensedBlack"),side?15:23,NULL);
+        NSDictionary *attrs=@{(__bridge NSString *)kCTFontAttributeName:(__bridge id)font,
+            (__bridge NSString *)kCTForegroundColorAttributeName:Paint(0xFFD188)};
+        NSAttributedString *label=[[NSAttributedString alloc]initWithString:text attributes:attrs];
+        CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)label);
+        CGRect bounds=CTLineGetBoundsWithOptions(line,kCTLineBoundsUseGlyphPathBounds);
+        CGFloat scale=fmin(1,fmin((width-8)/fmax(1,CGRectGetWidth(bounds)),(height-6)/fmax(1,CGRectGetHeight(bounds))));
+        CGContextSetShouldAntialias(ink,true);CGContextSetTextMatrix(ink,CGAffineTransformIdentity);
+        CGContextTranslateCTM(ink,width*.5,height*.5);CGContextScaleCTM(ink,scale,scale);
+        CGContextSetTextPosition(ink,-CGRectGetMidX(bounds),-CGRectGetMidY(bounds));CTLineDraw(line,ink);
+        CFRelease(line);CFRelease(font);
+    }
+    SCNMaterial *material=[SCNMaterial material];material.name=[@"Transit display: " stringByAppendingString:text];
+    material.lightingModelName=SCNLightingModelConstant;material.diffuse.contents=CFBridgingRelease(CGBitmapContextCreateImage(ink));CGContextRelease(ink);
+    material.diffuse.magnificationFilter=SCNFilterModeNearest;material.diffuse.minificationFilter=SCNFilterModeLinear;material.diffuse.mipFilter=SCNFilterModeLinear;
+    material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.doubleSided=NO;
+    [cache setObject:material forKey:key cost:width*height*4];return material;
+}
+static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
+    simd_float3 center=Vector(face[@"center"],0),normal=Vector(face[@"normal"],0),up={0,1,0},right=simd_cross(up,normal);
+    float w=[face[@"size"][0] floatValue]*.5f,h=[face[@"size"][1] floatValue]*.5f;
+    simd_float3 pts[]={center-right*w-up*h,center+right*w-up*h,center+right*w+up*h,center-right*w+up*h};
+    if(dent)for(int i=0;i<4;i++)pts[i]=[dent point:pts[i]];
+    simd_float3 n=simd_cross(pts[1]-pts[0],pts[2]-pts[0]);if(simd_length_squared(n)>.000001f)normal=simd_normalize(n);
+    SCNVector3 vertices[4],normals[4];for(int i=0;i<4;i++){vertices[i]=S(pts[i]);normals[i]=S(normal);}
+    CGPoint uv[]={{0,1},{1,1},{1,0},{0,0}};uint16_t triangles[]={0,1,2,0,2,3};
+    SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:vertices count:4],
+        [SCNGeometrySource geometrySourceWithNormals:normals count:4],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:4]]
+        elements:@[MeshTriangleElement16([NSData dataWithBytes:triangles length:sizeof(triangles)])]];
+    geometry.name=@"Vehicle:transitDisplay";return geometry;
+}
+- (void)prepareTransitSigns:(HVehicleMounted *)mounted root:(SCNNode *)root {
+    if(!_transitFaces.count)return;
+    // Sibling of near/far: LOD and door panel separation share these same
+    // eight triangles. HVehicleView applies the same sprung body transform.
+    SCNNode *group=[SCNNode node];group.name=@"Vehicle:transitSigns";group.castsShadow=NO;
+    for(NSDictionary *face in _transitFaces){
+        SCNGeometry *geometry=TransitSignGeometry(face,nil);BOOL side=[@[@"left",@"right"] containsObject:face[@"face"]];
+        geometry.firstMaterial=TransitSignMaterial(@"",side);
+        SCNNode *node=[SCNNode nodeWithGeometry:geometry];node.name=[@"Vehicle:transit-" stringByAppendingString:face[@"face"]];node.castsShadow=NO;[group addChildNode:node];
+    }
+    [root addChildNode:group];mounted.transitSigns=group;
+}
+- (void)setTransitDisplay:(HBusRun *)run on:(HVehicleMounted *)mounted {
+    if(!mounted.transitSigns)return;
+    NSString *front=run.frontSignText?:@"",*side=run.sideSignText?:@"";
+    if([mounted.transitFrontText isEqual:front]&&[mounted.transitSideText isEqual:side])return;
+    mounted.transitFrontText=front;mounted.transitSideText=side;
+    for(NSUInteger i=0;i<_transitFaces.count;i++){
+        BOOL lateral=[@[@"left",@"right"] containsObject:_transitFaces[i][@"face"]];
+        SCNNode *node=mounted.transitSigns.childNodes[i];node.geometry.firstMaterial=TransitSignMaterial(lateral?side:front,lateral);
+    }
+}
 static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
     SCNNode *group = [SCNNode node];
     group.name = name;
@@ -1129,6 +1247,7 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     m.near = Install(root,surfaces[0],@"Vehicle:near");
     m.far = Install(root,surfaces[1],@"Vehicle:far");
     m.far.hidden = YES;
+    [self prepareTransitSigns:m root:root];
     if (finish.livery == 4) [root addChildNode:[[self beacon] clone]];
     SCNGeometry *wheel = _wheelStyles[finish.disc];
     NSMutableArray *wheels = [NSMutableArray array];
@@ -1230,6 +1349,11 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
     HVehicleDent *dent = damage ? [[HVehicleDent alloc] initWithDamage:damage model:model crown:_roof.y stamps:_impact
                                                                   tint:(__bridge CGColorRef)_glassTint] : nil;
     mounted.dent = dent;
+    // Same physical little faces follow body damage; preserve label and UV.
+    for(NSUInteger i=0;mounted.transitSigns&&i<_transitFaces.count;i++){
+        SCNNode *node=mounted.transitSigns.childNodes[i];SCNMaterial *material=node.geometry.firstMaterial;
+        node.geometry=TransitSignGeometry(_transitFaces[i],dent);node.geometry.firstMaterial=material;
+    }
     if (mounted.finish.livery == 4) {
         SCNNode *beacon = [mounted.near.parentNode childNodeWithName:@"Vehicle:beacon" recursively:NO];
         beacon.simdPosition = dent ? [dent point:_roof] : _roof;
