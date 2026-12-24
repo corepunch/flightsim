@@ -24,6 +24,12 @@ def elevation_records():
                     features.append(dict(u0=round((l-left)/(right-left),6),v0=round((bottom-b)/(bottom-top),6),
                         u1=round((r-left)/(right-left),6),v1=round((bottom-t)/(bottom-top),6),
                         kind='window',depth=art['windowDepth']))
+        # A few photographed frames vary by 1–3 pixels from the repeated
+        # row grid. These are individually surveyed on the shipping JPEG.
+        w,h=art['loadedSize']
+        for index,(l,t,r,b) in art.get('openingCorrections',{}).items():
+            if not (0<=l<r<=w and 0<=t<b<=h):raise ValueError('Bad opening calibration')
+            features[int(index)].update(u0=round(l/w,6),u1=round(r/w,6),v0=round(1-b/h,6),v1=round(1-t/h,6))
         yield dict(name=Path(art['file']).stem,role=art['role'],rows=1,tileMeters=0,
                    size=art['loadedSize'],features=features)
 

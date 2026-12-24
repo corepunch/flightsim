@@ -88,7 +88,15 @@
             ]
           ]
         }
-      ]
+      ],
+      "openingCorrections": {
+        "2": [
+          135,
+          45,
+          148,
+          75
+        ]
+      }
     },
     {
       "file": "cc0-pebble-court.jpg",
@@ -416,7 +424,15 @@
             ]
           ]
         }
-      ]
+      ],
+      "openingCorrections": {
+        "3": [
+          148,
+          29,
+          184,
+          56
+        ]
+      }
     },
     {
       "file": "cc0-glass-mullions.jpg",
@@ -505,7 +521,27 @@
             ]
           ]
         }
-      ]
+      ],
+      "openingCorrections": {
+        "17": [
+          175,
+          139,
+          194,
+          172
+        ],
+        "26": [
+          151,
+          244,
+          170,
+          274
+        ],
+        "27": [
+          175,
+          244,
+          194,
+          274
+        ]
+      }
     },
     {
       "file": "cc0-brick-commercial.jpg",
