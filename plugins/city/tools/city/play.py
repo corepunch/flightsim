@@ -224,12 +224,18 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
         obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],people,patrols,controls)
     patches.extend(court_surfaces)
+    # Private edge hedges are late, append-only fixtures. Both already
+    # fitted scenic surfaces and every actual original route stay unchanged.
+    from city.private_hedges import furnish as furnish_private_hedges
+    hedges,hedge_rows,hedge_stats=furnish_private_hedges(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],spaces,people,patrols)
     if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props)))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -264,6 +270,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if court_stats:
         layout['courtGreens']=court_stats
         print('Court greens:',[(q['street'],q['models']) for q in court_stats],flush=True)
+    if hedge_stats:
+        layout['privateHedges']=hedge_rows
+        layout['privateHedgeFit']=hedge_stats
+        print('Private-edge hedges:',hedge_stats,flush=True)
     from city.horizon import industrial_horizon,woodland_horizon
     horizon=industrial_horizon(plan or {},survey.frame)
     if horizon: layout['industrialHorizon']=horizon

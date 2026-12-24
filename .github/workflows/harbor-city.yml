@@ -665,3 +665,38 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Review opt-in true private property-edge planting
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-private-hedges]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          game=games/harbor-district
+          prior="$RUNNER_TEMP/hedge-recipe"
+          mkdir -p "$prior/maps" "$prior/data/vehicles/lineup" "$RUNNER_TEMP/hedge-base" "$RUNNER_TEMP/hedge-before" "$RUNNER_TEMP/hedge-after" "$RUNNER_TEMP/hedge-evidence"
+          cp "$game/game.json" "$prior/"
+          cp "$game/data/vehicles/lineup/fleet.json" "$game/data/vehicles/lineup/buses.json" "$prior/data/vehicles/lineup/"
+          python3 - "$game/maps/Smena.json" "$prior/maps/Smena.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          plan=json.loads(Path(sys.argv[1]).read_text());assert plan['urbanDesign'].pop('privateEdgeHedges',None)
+          Path(sys.argv[2]).write_text(json.dumps(plan))
+          PY
+          cp "$game/data/maps/smena/missions.json" "$RUNNER_TEMP/hedge-base/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$prior/maps/Smena.json" "$RUNNER_TEMP/hedge-base"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-private-hedges.py --before "$RUNNER_TEMP/hedge-base" --after "$game/data/maps/smena"
+          views=(beverly-edge-1 -283.628 30.141 -913.720 -263.880 30.928 -920.252 beverly-edge-2 675.950 6.576 -735.386 675.494 7.150 -756.310 north-vista-edge 422.329 17.292 -935.549 420.805 16.738 -916.578)
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$RUNNER_TEMP/hedge-base" --view "$RUNNER_TEMP/hedge-before" "${views[@]}"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$game/data/maps/smena" --view "$RUNNER_TEMP/hedge-after" "${views[@]}"
+          python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/hedge-evidence" --size 1600 960 --max-mib 3 \
+            --group "$RUNNER_TEMP/hedge-before" beverly-edge-1,beverly-edge-2,north-vista-edge before \
+            --group "$RUNNER_TEMP/hedge-after" beverly-edge-1,beverly-edge-2,north-vista-edge after
+      - name: Keep only compact actual private property-edge screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-private-hedges]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-private-hedges-review
+          path: ${{ runner.temp }}/hedge-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
