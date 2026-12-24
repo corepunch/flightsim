@@ -109,9 +109,9 @@ static double HPMem(void) {
 #if TARGET_OS_IOS
     UIDevice.currentDevice.batteryMonitoringEnabled=YES;
 #endif
-    char model[128]={0};size_t len=sizeof(model);if(sysctlbyname("hw.machine",model,&len,NULL,0)!=0)strncpy(model,"unavailable",sizeof(model)-1);
+    char machineName[128]={0};size_t len=sizeof(machineName);if(sysctlbyname("hw.machine",machineName,&len,NULL,0)!=0)strncpy(machineName,"unavailable",sizeof(machineName)-1);
     os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Drive start","hour=%ld",(long)hour.integerValue);
-    [self write:@{@"event":@"start", @"wallEpochSec":@(NSDate.date.timeIntervalSince1970),@"machine":[NSString stringWithUTF8String:model]?:@"unknown",@"build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"HarborProfileBuild"]?:@"fixture",@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
+    [self write:@{@"event":@"start", @"wallEpochSec":@(NSDate.date.timeIntervalSince1970),@"machine":[NSString stringWithUTF8String:machineName]?:@"unknown",@"build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"HarborProfileBuild"]?:@"fixture",@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
       @"route":@"Union-East Local-North Ridge Expressway-Atlantic Crossing-Ocean Drive-port",
       @"hour":hour,@"gpu":_gpu.name?:@"unknown",@"os":NSProcessInfo.processInfo.operatingSystemVersionString,
       @"fleetAtStart":@(w.cars.count),@"pedsAtStart":@(w.npcs.count),@"samples":@(route.count)}];
