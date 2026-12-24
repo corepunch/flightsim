@@ -1,6 +1,8 @@
 #import "Harbor.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 #import <Metal/Metal.h>
+#include <stdio.h>
+
 
 enum { HLayerRoad = 1, HLayerBarrier = 2, HLayerVehicle = 4 };
 static const float HCurbMass = 1450;
@@ -326,6 +328,23 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 }
 - (void)record:(SCNPhysicsContact *)contact {
     SCNNode *a = contact.nodeA, *b = contact.nodeB;
+    // Isolated QA-only exact contact manifold receipt; no contact/damage
+    // policy or physics input is modified.
+    SCNNode *other=[a.name isEqualToString:@"device-profile-driver"]?b:([b.name isEqualToString:@"device-profile-driver"]?a:nil);
+    if(other&&(other.physicsBody.categoryBitMask&(HLayerBarrier|HLayerVehicle))) {
+        SCNVector3 p=contact.contactPoint,n=contact.contactNormal;
+        simd_float3 pos=other.presentationNode.simdWorldPosition;
+        printf("ACTUAL_PROFILE_CONTACT physicsT=%.4f other=%s layer=%lu otherPos=(%.4f,%.4f,%.4f) point=(%.4f,%.4f,%.4f) normal=(%.4f,%.4f,%.4f) impulse=%.5f penetration=%.5f\n",
+               _time,other.name.UTF8String?:"static-survey-barrier",(unsigned long)other.physicsBody.categoryBitMask,pos.x,pos.y,pos.z,p.x,p.y,p.z,n.x,n.y,n.z,contact.collisionImpulse,contact.penetrationDistance);
+        if(other.physicsBody.categoryBitMask&HLayerBarrier){
+            for(NSValue *key in _barriers)if(_barriers[key]==other){
+                HBarrier barrier=HBarrierUnbox(key);
+                printf("ACTUAL_PROFILE_BARRIER physicsT=%.4f center=(%.4f,%.4f) half=(%.4f,%.4f) yaw=%.5f\n",
+                       _time,barrier.center.x,barrier.center.y,barrier.half.x,barrier.half.y,barrier.yaw);break;
+            }
+        }
+        fflush(stdout);
+    }
     if (a.name) [_chassis[a.name] record:contact layer:b.physicsBody.categoryBitMask];
     if (b.name) [_chassis[b.name] record:contact layer:a.physicsBody.categoryBitMask];
 }
@@ -451,6 +470,11 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     uint32_t previousDamage=car.damage;
     [chassis damage:car fromPosition:position yaw:yaw];
     BOOL driving = [car.identifier isEqualToString:street.driving];
+    if(driving&&[car.identifier isEqualToString:@"device-profile-driver"]&&previousDamage!=car.damage){
+        printf("ACTUAL_PROFILE_DAMAGE physicsT=%.4f old=%u new=%u contacts=%lu normalLoss=%.4f priorXY=(%.4f,%.4f) xy=(%.4f,%.4f) priorSpeed=%.4f speed=%.4f priorYaw=%.5f yaw=%.5f road=%.4fm\n",
+               _time,previousDamage,car.damage,(unsigned long)chassis.contacts,chassis.normalLoss,position.x,position.y,car.position.x,car.position.y,speed,car.speed,yaw,car.yaw,[street.city surface:car.position from:[street referenceFor:car]]);
+        fflush(stdout);
+    }
     // Keep displaced cars in contact through suspension rebound.
     if (!driving) {
         if (chassis.moving && (!car.patrol || (chassis.contacts & HLayerVehicle))) chassis.settling = 0.45f;

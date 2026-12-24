@@ -56,7 +56,18 @@ int main(int argc,char **argv){
       [test frame];HarborInput input=[test controls];
       if(tick%300==0 && test.checkpointCount==1 && fabsf(world.currentCar.speed)<.25f)
           HPNoonStallSnapshot(world,input,tick/60.f);
+      // Actual first/second impact vicinity from independently observed
+      // identical noon/night runs; visibility only, never input changes.
+      simd_float2 p=world.currentCar.position;
+      BOOL nearPriorImpact=simd_distance(p,(simd_float2){834.72f,-471.46f})<55.f||simd_distance(p,(simd_float2){825.0f,298.0f})<55.f;
+      if(nearPriorImpact&&tick%30==0)HPNoonStallSnapshot(world,input,tick/60.f);
+      uint32_t previousDamage=world.currentCar.damage;
       [world tick:input dt:1.f/60 aspect:16.f/9];
+      if(previousDamage!=world.currentCar.damage){
+          printf("ACTUAL_DRIVER_DAMAGE tick=%d t=%.4f old=%u new=%u prior=(%.4f,%.4f) now=(%.4f,%.4f)\n",
+                 tick,tick/60.f,previousDamage,world.currentCar.damage,p.x,p.y,world.currentCar.position.x,world.currentCar.position.y);
+          HPNoonStallSnapshot(world,input,tick/60.f);
+      }
       if(tick%300==0 || test.checkpointCount!=last){
          printf("native-input-route t=%.1f passed=%ld xy=(%.2f,%.2f) drivenM=%.1f speed=%.1f vehicles=%lu peds=%lu damage=%u\n",
          tick/60.,(long)test.checkpointCount,world.player.position.x,world.player.position.y,test.drivenMetres,world.currentCar.speed,(unsigned long)world.cars.count,(unsigned long)world.npcs.count,world.currentCar.damage);fflush(stdout);
