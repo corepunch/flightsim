@@ -180,3 +180,18 @@ Native paired captures:
 The native pedestrian suite includes these real office destinations in
 its ordinary goal selection and collision-free arrival proof; physical
 old-map preservation is checked by the paired cooked-map audit.
+
+### Public walkway lawn groups
+
+`publicPathGreens` references an actual authored public path and explicitly
+fitted, small low-bush groups on its grass shoulders. The late optional pass
+preserves every existing route, doorway, fixture, parking space and material
+surface. Each complete group must fit the actual lawn outside private infill
+parcels, road/walk borders, entrances, existing trees/props, transport reserves,
+all existing patrol and PWN passing/dwell geometry, and flat physical relief.
+Use existing CC0-derived foliage; no new texture, seat claim, invented actor,
+walkway or paved spur. The original Old Town shopwalk already has a bench and
+lamp pockets; this measured fit adds only two restrained planting groups.
+
+For fixed native matched captures before/after, run
+`bash games/harbor-district/tools/capture-public-path-greens.sh MAP OUTPUT`.

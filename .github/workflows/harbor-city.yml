@@ -788,3 +788,52 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Review opt-in Old Town public-path lawn groups
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-public-path-greens]')
+        run: |
+          checks=build/HarborChecks/checks
+          "$checks" --check-metal
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          HARBOR_TEST_MAP="$map" HARBOR_FIXED_HOUR=12 "$checks" district
+          prior="$RUNNER_TEMP/public-path-green-recipe"
+          base="$RUNNER_TEMP/public-path-green-base"
+          before="$RUNNER_TEMP/public-path-green-before"
+          after="$RUNNER_TEMP/public-path-green-after"
+          evidence="$RUNNER_TEMP/public-path-green-evidence"
+          mkdir -p "$prior/maps" "$prior/data/vehicles/lineup" "$base" "$before" "$after" "$evidence"
+          cp "$game/game.json" "$prior/"
+          cp "$game/data/vehicles/lineup/fleet.json" "$game/data/vehicles/lineup/buses.json" "$prior/data/vehicles/lineup/"
+          python3 - "$game/maps/Smena.json" "$prior/maps/Smena.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          plan=json.loads(Path(sys.argv[1]).read_text())
+          removed=plan.pop('publicPathGreens')
+          assert len(removed)==1 and len(removed[0]['clusters'])==2
+          assert sum(map(len,removed[0]['clusters']))==6
+          Path(sys.argv[2]).write_text(json.dumps(plan))
+          PY
+          cp "$map/missions.json" "$base/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$prior/maps/Smena.json" "$base"
+          python3 -B plugins/city/tests/check-public-path-greens.py "$base" "$map"
+          bash "$game/tools/capture-public-path-greens.sh" "$base" "$before"
+          bash "$game/tools/capture-public-path-greens.sh" "$map" "$after"
+          python3 -B "$game/tools/compact-review.py" --output "$evidence" --size 1600 960 --max-mib 2 \
+            --group "$before" old-town-greens-path,old-town-greens-reverse,old-town-greens-oblique before \
+            --group "$after" old-town-greens-path,old-town-greens-reverse,old-town-greens-oblique after
+          python3 - "$evidence" <<'PY'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1]);files=list(root.glob('*.jpg'))
+          assert len(files)==6 and sum(p.stat().st_size for p in files)<=2*1024*1024
+          PY
+      - name: Keep only compact actual Old Town path greenery screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-public-path-greens]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-public-path-greens-review
+          path: ${{ runner.temp }}/public-path-green-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

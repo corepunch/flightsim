@@ -352,8 +352,36 @@ static void CheckShoreScenes(LCCityMap *map) {
     puts("PASS: actual dry-sand volleyball net, flush photo-textile court lines and physical dune scrub.");
 }
 
+static void CheckPublicPathGreens(LCCityMap *map) {
+    NSData *raw=[NSData dataWithContentsOfURL:[map.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=raw?[NSJSONSerialization JSONObjectWithData:raw options:0 error:NULL]:nil;
+    NSArray *rows=layout[@"publicPathGreens"];if(!rows)return;
+    NSUInteger plants=0;
+    for(NSDictionary *row in rows) {
+        HCheck([row[@"clusters"] unsignedIntegerValue]>=2);
+        for(NSDictionary *plant in row[@"fixtures"]) {
+            Point2 p=ShorePoint(plant[@"point"]);float level=[map surface:p from:nil];BOOL found=NO;
+            for(LCFixture *q in map.fixtures)if(q.kind==LCFixtureBush&&simd_distance(q.position.xz,p)<.01f) {
+                HCheck(q.treeModel==[plant[@"variant"] integerValue]&&fabsf(q.scale-[plant[@"scale"] floatValue])<.002f);
+                HCheck(fabsf(q.position.y-level)<.005f);found=YES;break;
+            }
+            HCheck(found&&[map blocks:p radius:.04f altitude:level+.2f travelHeight:nil]);plants++;
+        }
+        // The existing authored three-metre through path, not an invented
+        // garden route. Its original middle and both passing strips stay open.
+        if([row[@"name"] isEqualToString:@"Old Town shopwalk"])
+            for(float z=46;z<=65;z+=.25f)for(int side=-1;side<=1;side++) {
+                Point2 p=LC2(-465+.65f*side,z);float floor=[map surface:p from:nil];
+                HCheck(![map blocks:p radius:.24f altitude:floor travelHeight:nil]);
+            }
+    }
+    HCheck(plants>0);
+    printf("PASS: %lu real low public-path plants grounded and old through/passing pavement clear.\n",(unsigned long)plants);
+}
+
 static void CheckGround(LCCityMap *map) {
     CheckShoreScenes(map);
+    CheckPublicPathGreens(map);
     NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
     // Include the park paths and slab aprons north of the central street cells.
     const Point2 samples[]={{50,-350},{-50,-50},{50,-50},{-50,50},{50,50},{450,50}};

@@ -240,12 +240,16 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     hedges,hedge_rows,hedge_stats=furnish_private_hedges(plan or {},survey,road,walk.union(court_walk),city,trees,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],spaces,people,patrols)
+    from city.public_path_greens import furnish as furnish_public_path_greens
+    walk_greens,walk_green_stats=furnish_public_path_greens(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
     if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges)))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -293,6 +297,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if service_offices:
         layout['industrialServices']=service_offices
         for key,visit in industrial_service_visits.items():service_offices[key]['workVisit']=visit
+    if walk_green_stats:layout['publicPathGreens']=walk_green_stats
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
