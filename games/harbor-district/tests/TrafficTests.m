@@ -608,8 +608,31 @@ static void CheckTrafficConflict(void) {
     HCheck(conflict.first == 0 && conflict.second == 0);
 }
 
+// A driver's perpendicular body can occupy a lane even while its center
+// lies outside the old width-only cone. The ordinary parallel case and
+// an equally oblique car clear of the actual lane remain unchanged.
+static void CheckDrivenBodyProjection(void) {
+    HCarModel *m=[HCarModel sedan];HCar *npc=TrafficCar(@"through-actual-lane",0,0,1,m);
+    npc.patrol=TrafficPatrol(@[HBox(0),HBox(LC2(0,-80))],9);npc.patrol.flow=@0;npc.speed=2.25f;
+    float side=2*m.halfSize.x+.45f,along=m.halfSize.y+m.halfSize.x+.15f;
+    HCheck(side>2*m.halfSize.x+.2f&&side<m.halfSize.x+m.halfSize.y);
+    HCar *driver=TrafficCar(@"ordinary-driven-car",LC2(side,-along),0,2,m);
+    for(int mode=0;mode<4;++mode){
+        driver.yaw=mode==0?0:-M_PI_2;
+        driver.position=mode==2?LC2(m.halfSize.x+m.halfSize.y+.25f,-along):
+                        mode==3?LC2(side,along):LC2(side,-along);
+        HCarObstacle obstacle={.position=driver.position,.halfSize=m.halfSize,.car=driver,.level=NAN};
+        HTrafficSnapshot traffic={.cars=&obstacle,.carCount=1,.driver=driver};
+        HCarControls c=[npc trafficControls:1.f/60 player:driver.position traffic:traffic approach:nil];
+        HCheck(isinf(c.clearance));
+        if(mode==1)HCheck(c.brake>0&&c.drive==0);
+        else HCheck(c.drive>0&&c.brake==0);
+    }
+    puts("PASS: actual oriented driven-car body entering the physical lane is anticipated; old parallel/clear/behind cases remain unchanged.");
+}
+
 void HCheckTraffic(int shard, int count) {
-    if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase(); }
+    if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase();CheckDrivenBodyProjection(); }
     HCarModel *sedan = [HCarModel sedan];
     if (shard == 0) {
         HCar *parked = TrafficCar(@"curb",0,0,2,sedan);
