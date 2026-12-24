@@ -1,0 +1,9 @@
+# Industry surface profiles
+
+The default `cc0` profile stages the checked-in, hash-verified photographic palette and the checked-in clean game BSP. No private sources, credentials, Pillow or network access are needed. Both captures and games use the `industrial-surfaces/materials.json` roles; game code does not branch on which palette is present.
+
+For **local noncommercial WIP** only, explicitly set `FLIGHT_SURFACE_PROFILE=andromeda-wip`, `FLIGHT_PRIVATE_DEVELOPMENT=1` and `FLIGHT_PRIVATE_ASSET_CACHE` to a directory outside the checkout. Point `FLIGHT_ANDROMEDA_SOURCE` at your already-authorized `ts_andromeda` folder, or put it under `$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/ts_andromeda`. The authoring pack is verified against all 252 original files before reuse; no importer downloads any private file. The release guard disallows an archive or release configuration. Never commit the originals, generated WIP surfaces, or a WIP-baked BSP.
+
+Run `python3 -B tools/art/industrial_profile.py` to prepare a role-equivalent local palette. A WIP stage needs its *own* bakes: Driftline's `games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2` writes all six to the expected private cache. For Signal Breach, cook with `games/signal-breach/tools/cook_cold_return_bsp.py --surfaces <private-registry> --work <private-workdir> --out <cache>/andromeda-wip/cooked/signal-breach/environment/cold-return`, then run `tools/art/industrial_profile.py --seal-cold` via Python with the same environment. The stager rejects stale geometry, role data, unlit BSPs and unbound private outputs.
+
+To restore the release, unset `FLIGHT_SURFACE_PROFILE` and rebuild. Even when the private folder is present, the release stager replaces stale map bytes, removes private receipts, and verifies all commercial color and emission maps, including both magenta light maps. The local-only receipt is not a license grant.

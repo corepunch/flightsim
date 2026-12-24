@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <shape name="PropSteel_rack_base" pos="0 3 0" v="-56.6 -3.0 56.6 -3.0 58.5 -1.1 58.5 1.1 56.6 3.0 -56.6 3.0 -58.5 1.1 -58.5 -1.1" closed="1" color=".43 .45 .43">
+    <extrude amount="54" />
+    <bevel amount="0.57" bevelSegments="1" />
+  </shape>
+  <box name="PropSteel_rack_post" pos="-53 16 -24" size="3.8 26 3.8" color=".43 .45 .43" />
+  <box name="PropSteel_rack_post" pos="53 16 -24" size="3.8 26 3.8" color=".43 .45 .43" />
+  <box name="PropSilver_rack_rail" pos="0 27 -24" size="108 2.8 2.8" color=".67 .68 .62" />
+  <box name="PropSilver_rack_lower_rail" pos="0 9 -24" size="108 2.8 2.8" color=".67 .68 .62" />
+  <box name="PropSteel_rack_post" pos="-53 16 24" size="3.8 26 3.8" color=".43 .45 .43" />
+  <box name="PropSteel_rack_post" pos="53 16 24" size="3.8 26 3.8" color=".43 .45 .43" />
+  <box name="PropSilver_rack_rail" pos="0 27 24" size="108 2.8 2.8" color=".67 .68 .62" />
+  <box name="PropSilver_rack_lower_rail" pos="0 9 24" size="108 2.8 2.8" color=".67 .68 .62" />
+  <box name="PropSilver_rack_drain_bar" pos="-49 7 0" size="2.25 2.4 46" color=".67 .68 .62" />
+  <box name="PropSilver_rack_drain_bar" pos="-24 7 0" size="2.25 2.4 46" color=".67 .68 .62" />
+  <box name="PropSilver_rack_drain_bar" pos="0 7 0" size="2.25 2.4 46" color=".67 .68 .62" />
+  <box name="PropSilver_rack_drain_bar" pos="24 7 0" size="2.25 2.4 46" color=".67 .68 .62" />
+  <box name="PropSilver_rack_drain_bar" pos="49 7 0" size="2.25 2.4 46" color=".67 .68 .62" />
+  <group name="plates">
+    <shape id="profile_0" closed="0" v="0 -1.7 7.4479999999999995 -1.7 13.68 -0.3 15.2 1.0 15.2 1.9 13.527999999999999 3.1 8.056 1.6 0 1.6" />
+    <lathe name="PropIvory_turnedSmooth_plate" shape="profile_0" segments="14" pos="-31 19 0" rot="0 0 -90" color=".67 .68 .59" />
+    <shape id="profile_1" closed="0" v="0 -1.7 7.987 -1.7 14.670000000000002 -0.3 16.3 1.0 16.3 1.9 14.507000000000001 3.1 8.639000000000001 1.6 0 1.6" />
+    <lathe name="PropTeal_turnedSmooth_plate" shape="profile_1" segments="14" pos="-2 19 0" rot="0 0 -90" color=".29 .43 .42" />
+    <shape id="profile_2" closed="0" v="0 -1.7 6.957999999999999 -1.7 12.78 -0.3 14.2 1.0 14.2 1.9 12.638 3.1 7.526 1.6 0 1.6" />
+    <lathe name="PropIvory_turnedSmooth_plate" shape="profile_2" segments="14" pos="27 19 0" rot="0 0 -90" color=".67 .68 .59" />
+  </group>
+</prefab>

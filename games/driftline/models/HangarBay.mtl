@@ -1,0 +1,43 @@
+# Original Driftline hangar; shared CC0 industrial surface kit.
+newmtl Deck
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/bay-foundry.jpg
+
+newmtl Bulkhead
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/bay-oxide.jpg
+
+newmtl Hazard
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/bay-hazard.jpg
+
+newmtl Marking
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/deck-loading-lane.jpg
+
+newmtl Pad
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/deck-lift.jpg
+
+newmtl Vent
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/bay-grate.jpg
+
+newmtl Light
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+map_Ke ../../../resources/industrial-surfaces/fixture-strip-cyan-emit.png

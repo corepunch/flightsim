@@ -1,0 +1,2052 @@
+#import "Driftline.h"
+#import "World.h"
+#import "Shared.h"
+#import "Common.h"
+#import "Sandbox.h"
+#import "DGate.h"
+#import "DCrewDuty.h"
+
+static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
+static const simd_float3 kHangarMax = {35.2f, 14.5f, 47.2f};
+static const simd_float3 kHullMins = {-0.32f, 0.05f, -0.32f};
+static const simd_float3 kHullMaxs = {0.32f, 1.65f, 0.32f};
+
+static BOOL InsideHangar(simd_float3 p) {
+    return p.x > kHangarMin.x && p.x < kHangarMax.x && p.y >= 0 && p.y < kHangarMax.y && p.z > kHangarMin.z && p.z < kHangarMax.z;
+}
+
+static simd_float3 ClampHangar(simd_float3 p, float radius) {
+    p.x = clampf(p.x, kHangarMin.x + radius, kHangarMax.x - radius);
+    p.y = clampf(p.y, radius, kHangarMax.y - radius);
+    p.z = clampf(p.z, kHangarMin.z + radius, kHangarMax.z - radius);
+    return p;
+}
+
+static NSDictionary *DSector(void) {
+    static NSDictionary *sector;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ sector = FSJSON(FSURL(@"data", @"sector", @"json")) ?: @{}; });
+    return sector;
+}
+
+@implementation DPerson @end
+@implementation DCraft @end
+@implementation DBody @end
+@implementation DShot @end
+
+BOOL DSegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 center, float radius) {
+    simd_float3 span = p1 - p0;
+    float length2 = simd_length_squared(span);
+    float t = length2 > 1e-6f ? clampf(simd_dot(center - p0, span) / length2, 0, 1) : 0;
+    return simd_distance(p0 + span * t, center) <= radius;
+}
+
+BOOL DCanScoop(float distance, float speed) {
+    return distance <= 22.f && speed <= 42.f;
+}
+
+int DRepairCost(float hull, float maxHull) {
+    float cap = MAX(1.f, maxHull);
+    float missing = MAX(0.f, cap - hull);
+    if (missing < 0.5f) return 0;
+    return MAX(12, (int)lroundf(missing / cap * 90.f));
+}
+
+int DRescueFee(int credits) {
+    return MIN(MAX(0, credits), MAX(40, credits / 10));
+}
+
+float DRockImpactDamage(float speed) {
+    if (speed <= 36.f) return 0;
+    return (speed - 36.f) * 0.42f;
+}
+
+const float DCustomsScanRange = 180.f;
+const float DCustomsScanSeconds = 4.5f;
+
+BOOL DCustomsScanTriggered(float patrolDistance, BOOL inLawfulCorridor, int contraband, int heat) {
+    if (contraband <= 0 && heat <= 0) return NO;
+    return inLawfulCorridor || (patrolDistance >= 0 && patrolDistance <= DCustomsScanRange);
+}
+
+float DCustomsScanAdvance(float progress, BOOL inRange, float dt) {
+    if (!inRange) return 0;
+    if (dt <= 0) return clampf(progress, 0, 1);
+    return clampf(progress + dt / DCustomsScanSeconds, 0, 1);
+}
+
+BOOL DLawfulDockRefused(int heat, BOOL lawful) {
+    return lawful && heat >= 3;
+}
+
+NSArray<NSString *> *DCueNames(void) {
+    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion", @"radio", @"spray", @"rank"];
+}
+
+NSString *DCueForToast(NSString *toast) {
+    if ([toast containsString:@"boarded"] || [toast containsString:@"disembarked"]) return @"airlock";
+    if ([toast containsString:@"boughtship"] || [toast containsString:@"upgraded"] || [toast containsString:@"switched"]) return @"shipyard";
+    if ([toast containsString:@"bought"] || [toast containsString:@"sold"] || [toast containsString:@"profit"]) return @"trade";
+    if ([toast containsString:@"accepted"] || [toast containsString:@"paid"] || [toast containsString:@"cancelled"]) return @"contract";
+    if ([toast containsString:@"landed"] || [toast containsString:@"docked"] || [toast containsString:@"dockfine"]) return @"dock";
+    if ([toast containsString:@"scan"] || [toast containsString:@"bribe"]) return @"scan";
+    if ([toast containsString:@"heat"] || [toast containsString:@"caught"] || [toast containsString:@"fled"] || [toast containsString:@"refused"] || [toast containsString:@"wanted"]) return @"heat";
+    if ([toast containsString:@"jettison"]) return @"jettison";
+    if ([toast containsString:@"ambush"] || [toast containsString:@"kill"] || [toast containsString:@"bounty"]) return @"ui-alert";
+    if ([toast containsString:@"scoop"] || [toast containsString:@"repaired"] || [toast containsString:@"escape"]) return @"ui-success";
+    if ([toast containsString:@"event."] || [toast containsString:@"oreboom"] || [toast containsString:@"shortage"]
+        || [toast containsString:@"crunch"] || [toast containsString:@"smuggler"] || [toast containsString:@"expo"]) return @"radio";
+    if ([toast containsString:@"painted"] || [toast containsString:@"sprayed"]) return @"spray";
+    if ([toast containsString:@"rock"] || [toast containsString:@"lurkers"]) return @"impact";
+    if ([toast containsString:@"driftline.toast.rank"]) return @"rank";
+    return nil;
+}
+
+BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius) {
+    simd_float3 span = gate - entry;
+    float length = simd_length(span);
+    if (length < 0.01f) return simd_distance(point, gate) <= radius;
+    float t = clampf(simd_dot(point - entry, span) / (length * length), 0, 1);
+    simd_float3 closest = entry + span * t;
+    return simd_distance(point, closest) <= radius;
+}
+
+void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathIndex,
+                  NSArray *path, float speed, float dt,
+                  const simd_float3 *hazards, const float *radii, int hazardCount) {
+    if (!position || !velocity || !pathIndex || path.count < 2) return;
+    NSInteger index = *pathIndex;
+    if (index < 0 || index >= (NSInteger)path.count) index = 0;
+    simd_float3 target = Vec3(path[index]);
+    simd_float3 delta = target - *position;
+    float dist = simd_length(delta);
+    if (dist < 20) {
+        index = (index + 1) % (NSInteger)path.count;
+        target = Vec3(path[index]);
+        delta = target - *position;
+        dist = simd_length(delta);
+    }
+    if (dist > 0.01f) {
+        *velocity = delta / dist * speed;
+        *position += *velocity * dt;
+    } else {
+        *velocity = simd_make_float3(0, 0, 0);
+    }
+    for (int i = 0; i < hazardCount; i++) {
+        simd_float3 offset = *position - hazards[i];
+        float range = simd_length(offset);
+        float keep = radii[i];
+        if (range < keep && range > 0.01f) {
+            *position = hazards[i] + offset / range * keep;
+            *velocity *= 0.35f;
+        }
+    }
+    *pathIndex = index;
+}
+
+#import "DStationFrame.h"
+@interface DOutpostPort : NSObject
+@property(nonatomic,copy) NSString *station;
+@property(nonatomic) DStationFrame frame;
+@property(nonatomic) DGate gate;
+@property(nonatomic) float mooringDepth;
+@property(nonatomic) simd_float3 berthMin,berthMax;
+@property(nonatomic,strong) id<WorldCollisionV1> collision;
+@property(nonatomic) BOOL tried;
+@end
+@implementation DOutpostPort @end
+
+@interface DWorld ()
+@property (nonatomic, copy) NSString *interior;
+@property (nonatomic) BOOL aboard;
+@property (nonatomic) NSInteger cargoRevision;
+@end
+
+typedef NS_ENUM(NSInteger, DFootAction) {
+    DFootNone = -1, DFootHelm, DFootDisembark, DFootAirlock, DFootBoard,
+    DFootMarket, DFootShipyard, DFootContracts, DFootSecurity, DFootTalk
+};
+
+typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServiceShipyard, DServiceContracts };
+
+@implementation DWorld {
+    DServicePanel _servicePanel;
+    NSMutableArray<DPerson *> *_crew;
+    DCrewDuty *_crewDuty;
+    NSMutableArray<DCraft *> *_craft;
+    NSMutableArray<DBody *> *_bodies;
+    NSDictionary *_map;
+    id<WorldAssetV1> _asset;
+    NSDictionary<NSString *,DOutpostPort *> *_ports;
+    NSString *_enteredPort; // A real inward plane crossing, never persistent career state.
+    DGate _driftGate;
+    id<WorldCollisionV1> _driftCollision;
+    BOOL _marketLatch;
+    BOOL _scanActive;
+    float _scanProgress;
+    float _fireCool;
+    BOOL _scanHeld;
+    NSMutableArray<NSMutableDictionary *> *_feed;
+    NSString *_lastCue;
+    NSInteger _cueSerial;
+    float _toastAge;
+    float _settle;
+    float _stepClock;
+    BOOL _boosting;
+    BOOL _boostLatch;
+    BOOL _dockLatch;
+    NSString *_lastDock;
+    NSMutableArray<DShot *> *_shots;
+    float _gunCool;
+    float _ambushCool;
+    int _pirateSerial;
+    NSString *_dialogue;
+    float _dialogueAge;
+    int _heardEvent;
+}
+
+// A single typed service panel is the authoritative interaction mode. The
+// HUD getters remain stable and cannot represent simultaneous open panels.
+- (BOOL)marketOpen { return _servicePanel==DServiceMarket; }
+- (BOOL)shipyardOpen { return _servicePanel==DServiceShipyard; }
+- (BOOL)contractsOpen { return _servicePanel==DServiceContracts; }
+- (void)showServicePanel:(DServicePanel)panel { _servicePanel=panel; _marketLatch=NO; }
+
+- (instancetype)initWithTrade:(DTrade *)trade {
+    if (!(self = [super init])) return nil;
+    _trade = trade;
+    _player = [DPerson new];
+    _player.identifier = @"player";
+    _player.appearance = @"player";
+    _player.yaw = M_PI;
+    _lookYaw = M_PI;
+    _lookPitch = -0.12f;
+    _activity = DOnFoot;
+    _crew = [NSMutableArray array];
+    _craft = [NSMutableArray array];
+    _bodies = [NSMutableArray array];
+    _feed = [NSMutableArray array];
+    _shots = [NSMutableArray array];
+    _lastDock = @"drift";
+    _heardEvent = _trade.eventEpoch;
+    [self enterInterior:@"drift" spawn:@"start"];
+    [self spawnCraft];
+    [self spawnSector];
+    [self configurePorts];
+    [self loadSave];
+    [self refreshPrompt];
+    return self;
+}
+
+- (NSDictionary *)mapNamed:(NSString *)name {
+    return FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
+}
+
+- (void)enterInterior:(NSString *)name spawn:(NSString *)spawn {
+    _interior = [name copy];
+    _map = [self mapNamed:name];
+    _aboard = [name isEqualToString:@"ship"];
+    NSURL *url = FSURL(@"maps", JSONString(_map, @"bsp") ?: name, @"bsp");
+    id<WorldLoaderV1> loader = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+                                                                  interface:@protocol(WorldLoaderV1)
+                                                                    version:PluginInterfaceV1 error:NULL];
+    _asset = url && loader ? [loader loadWorldAtURL:url unitsPerMeter:JSONFloat(_map, @"unitsPerMeter", 32) error:NULL] : nil;
+    if ([name isEqualToString:@"drift"]) {
+        _driftGate = DGateRead(JSONObject(_map, @"dockingPortal"));
+        // Keep the actual station collision, not the most recently visited cabin.
+        _driftCollision = _asset.collision;
+    }
+    NSDictionary *spawns = JSONObject(_map, @"spawns");
+    simd_float3 point = JSONVec3(spawns, spawn, JSONVec3(_map, @"spawn", simd_make_float3(0, 0.05f, 0)));
+    _player.position = point;
+    _player.speed = 0;
+    [self spawnCrew];
+}
+
+- (void)configurePorts {
+    NSMutableDictionary *ports=[NSMutableDictionary dictionary];
+    for(DStationDef *station in _trade.stations){
+        if(station.hangar)continue;
+        NSDictionary *row=[self corridorRowForStation:station.identifier];
+        DStationFrame frame=DReadFrame(row[@"frame"],station.asset,station.position);
+        NSDictionary *portal=[self mapNamed:station.identifier][@"dockingPortal"],*bounds=portal[@"berthBounds"];
+        DGate gate=DGateRead(portal);if(![bounds isKindOfClass:NSDictionary.class])continue;
+        simd_float3 lo=JSONVec3(bounds,@"min",0),hi=JSONVec3(bounds,@"max",0);
+        if(!simd_all(hi>lo) || hi.x<=gate.width || hi.y<=gate.center.y+gate.height || hi.z<=gate.center.z-gate.inside)continue;
+        if(!frame.valid || !gate.valid || simd_distance(DSectorPoint(frame,gate.center),JSONVec3(row,@"gate",0))>.02f)continue;
+        DOutpostPort *port=[DOutpostPort new];port.station=station.identifier;port.frame=frame;port.gate=gate;port.berthMin=lo;port.berthMax=hi;
+        // Extent of real mooring arms beyond the door, not a sector-wide bubble.
+        float endZ=JSONFloat(portal,@"mooringEndZ",gate.center.z+gate.out.z*gate.outside);
+        port.mooringDepth=fmaxf(gate.outside,simd_dot((simd_float3){0,0,endZ-gate.center.z},gate.out));
+        ports[station.identifier]=port;
+    }
+    _ports=[ports copy];
+}
+
+- (id<WorldCollisionV1>)loadPortCollision:(DOutpostPort *)port {
+    if(!port || port.tried)return port.collision;
+    port.tried=YES;
+    NSURL *url=FSURL(@"maps",port.station,@"bsp");
+    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+                    interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:NULL];
+    port.collision=url && loader ? [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL].collision:nil;
+    return port.collision;
+}
+
+- (DOutpostPort *)nearestPort:(simd_float3)p maxDistance:(float)radius {
+    DOutpostPort *best=nil;float distance=radius;
+    for(DOutpostPort *port in _ports.allValues){float d=simd_distance(DSectorPoint(port.frame,port.gate.center),p);
+        if(d<distance){distance=d;best=port;}}
+    return best;
+}
+- (NSString *)flightPort {
+    if(_activity!=DFlying)return nil;
+    DOutpostPort *port=[self nearestPort:self.cameraFocus maxDistance:200];
+    return port.station;
+}
+- (simd_float4x4)sectorFromPort:(NSString *)station {
+    DOutpostPort *p=station?_ports[station]:nil;return p?DFrameMatrix(p.frame):matrix_identity_float4x4;
+}
+- (BOOL)port:(DOutpostPort *)port containsShip:(DCraft *)craft {
+    if(!port)return NO;
+    DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
+    DRotatedHull(ship.hullMin,ship.hullMax,simd_mul(simd_inverse(port.frame.attitude),craft.orientation),&lo,&hi);
+    return DGateContains(port.gate,DLocalPoint(port.frame,craft.position),lo,hi);
+}
+// Closed-hull clearance + centre station + facing + velocity. Being near a
+// station or steering into the side of it is never sufficient for docking.
+- (BOOL)canLand:(DCraft *)craft atPort:(DOutpostPort *)port {
+    if(![_enteredPort isEqual:port.station] || ![self port:port containsShip:craft] || ![self loadPortCollision:port])return NO;
+    DGate g=port.gate;simd_float3 p=DLocalPoint(port.frame,craft.position);
+    simd_float3 v=simd_act(simd_inverse(port.frame.attitude),craft.move.velocity);
+    simd_float3 forward=simd_act(simd_inverse(port.frame.attitude),QuatForward(craft.orientation));
+    float depth=simd_dot(p-g.center,g.out);
+    return depth<=g.inside+4.f && depth>=g.inside-.002f && simd_length(v)<=12.f
+        && simd_dot(forward,-g.out)>.8f && simd_dot(v,g.out)<=1.f;
+}
+- (BOOL)departPort:(DOutpostPort *)port craft:(DCraft *)craft {
+    if(!port || ![self loadPortCollision:port])return NO;
+    DGate g=port.gate;simd_float3 p=DLocalPoint(port.frame,craft.position);
+    // Preserve the actual last landed pose. A career restored from a legacy
+    // save only contains a station ID. Reconstruct from the checked inner end.
+    if(![self port:port containsShip:craft] || simd_dot(p-g.center,g.out)>g.inside+4.f)
+        p=g.center+g.out*(g.inside+.25f);
+    simd_quatf q=LookRotation(g.out,g.up);DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
+    DRotatedHull(ship.hullMin,ship.hullMax,q,&lo,&hi);
+    if(!DGateContains(g,p,lo,hi) || [port.collision traceFrom:p to:p+g.out*.2f mins:lo maxs:hi purpose:WorldTraceSolid].hit)return NO;
+    craft.position=DSectorPoint(port.frame,p);craft.orientation=simd_mul(port.frame.attitude,q);return YES;
+}
+- (BOOL)touchesPort:(NSString *)station {
+    DOutpostPort *port=station?_ports[station]:nil;
+    return [self port:port containsShip:self.playerCraft];
+}
+
+- (BOOL)hangarVisible {
+    if (_activity == DOnFoot) return [_interior isEqualToString:@"drift"];
+    simd_float3 p = self.cameraFocus;
+    return p.z > -78 && p.z < 65 && fabsf(p.x) < 50 && p.y > -12 && p.y < 30;
+}
+
+- (SandboxHull)playerHull {
+    return (SandboxHull){ .mins = kHullMins, .maxs = kHullMaxs, .stepHeight = 0.38f };
+}
+
+- (simd_float3)slideFrom:(simd_float3)start to:(simd_float3)end {
+    id<WorldCollisionV1> collision = _asset.collision;
+    if (!collision) {
+        if ([_interior isEqualToString:@"drift"]) return ClampHangar(end, 0.45f);
+        return start;
+    }
+    return SandboxSlideMove(collision, start, end, [self playerHull]);
+}
+
+- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius {
+    return SandboxPullCamera(_asset.collision, focus, desired, radius);
+}
+
+- (NSDictionary *)nearTerminal:(NSString *)kind {
+    for (NSDictionary *terminal in JSONArray(_map, @"terminals")) {
+        if (![JSONString(terminal, @"kind") isEqualToString:kind]) continue;
+        if (simd_distance(_player.position, JSONVec3(terminal, @"pos", simd_make_float3(0, 0, 0))) < 3.2f)
+            return terminal;
+    }
+    return nil;
+}
+
+- (NSArray<DPerson *> *)crew { return _crew; }
+- (NSArray<DCraft *> *)craft { return _craft; }
+- (NSArray<DBody *> *)bodies { return _bodies; }
+
+- (void)spawnCrew {
+    [_crew removeAllObjects];
+    NSDictionary *rosters = FSJSON(FSURL(@"maps", @"crew-shifts", @"json"));
+    NSDictionary *roster = rosters[@"interiors"][_interior];
+    _crewDuty = nil;
+    if (roster) {
+        _crewDuty = [[DCrewDuty alloc] initWithInterior:_interior specification:roster collision:_asset.collision];
+        [_crew addObjectsFromArray:_crewDuty.people];
+        return;
+    }
+    // Compatibility for explicitly authored older interior maps only.
+    NSArray *looks = @[@"street", @"woman", @"hoodie", @"local", @"street", @"woman"];
+    NSArray *patrols = JSONArray(_map, @"patrols");
+    for (NSUInteger i = 0; i < patrols.count; i++) {
+        NSArray *route = patrols[i];
+        if (![route isKindOfClass:NSArray.class] || !route.count) continue;
+        DPerson *npc = [DPerson new];
+        npc.identifier = [NSString stringWithFormat:@"%@-crew%lu", _interior ?: @"map", (unsigned long)i];
+        npc.appearance = looks[i % looks.count];
+        npc.position = Vec3(route[0]);
+        npc.crew = YES;
+        npc.role = (i == 0 && ![_interior isEqualToString:@"ship"]) ? @"mechanic" : @"crew";
+        npc.yaw = i * 0.7f;
+        npc.waypoint = 0;
+        [_crew addObject:npc];
+    }
+    if (![_interior isEqualToString:@"ship"]) {
+        simd_float3 lounge = [_interior isEqualToString:@"drift"]
+            ? simd_make_float3(24.f, 1.25f, 63.f) : simd_make_float3(15.f, 0.05f, 18.f);
+        DPerson *broker = [DPerson new];
+        broker.identifier = [NSString stringWithFormat:@"%@-broker", _interior ?: @"map"];
+        broker.appearance = @"local";
+        broker.role = @"broker";
+        broker.position = lounge;
+        broker.crew = YES;
+        broker.yaw = (float)M_PI;
+        [_crew addObject:broker];
+    }
+}
+
+- (void)spawnCraft {
+    for (DShipFit *fit in _trade.fleet) {
+        DCraft *craft = [DCraft new];
+        craft.identifier = fit.identifier;
+        craft.position = fit.bay;
+        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+        craft.parked = YES;
+        [_craft addObject:craft];
+    }
+}
+
+- (DBody *)addBody:(NSString *)identifier asset:(NSString *)asset style:(NSString *)style
+              name:(NSString *)name position:(simd_float3)position radius:(float)radius station:(BOOL)station {
+    DBody *body = [DBody new];
+    body.identifier = identifier;
+    body.asset = asset;
+    body.style = style;
+    body.name = name;
+    body.position = position;
+    body.radius = radius;
+    body.station = station;
+    [_bodies addObject:body];
+    return body;
+}
+
+- (void)spawnSector {
+    for (DStationDef *station in _trade.stations) {
+        float radius = station.hangar ? 90 : 48;
+        [self addBody:station.identifier asset:station.asset style:station.style
+                 name:station.name position:station.position radius:radius station:YES];
+    }
+    for (NSDictionary *row in JSONArray(DSector(), @"landmarks")) {
+        NSString *identifier = JSONString(row, @"id");
+        float radius = [JSONString(row, @"asset") isEqualToString:@"JumpGate"] ? 80 : 28;
+        if ([identifier isEqualToString:@"belt"]) radius = 0;
+        if ([identifier isEqualToString:@"wreck"]) radius = 42;
+        DBody *mark = [self addBody:identifier asset:JSONString(row, @"asset") style:JSONString(row, @"style") ?: @"concord"
+                               name:JSONString(row, @"name") position:JSONVec3(row, @"pos", simd_make_float3(0, 0, 0))
+                             radius:radius station:NO];
+        if ([identifier isEqualToString:@"wreck"]) {
+            mark.role = @"{#driftline.landmark.wreck}";
+            mark.callsign = @"DERELICT";
+        } else if ([identifier isEqualToString:@"belt"]) {
+            mark.role = @"{#driftline.landmark.belt}";
+            mark.callsign = @"CINDER DRIFT";
+        }
+    }
+    [self refreshSalvage];
+    NSDictionary *field = JSONObject(DSector(), @"asteroids");
+    simd_float3 center = JSONVec3(field, @"center", simd_make_float3(-800, -40, -1600));
+    float radius = JSONFloat(field, @"radius", 520);
+    int count = JSONInt(field, @"count", 18);
+    uint32_t seed = (uint32_t)JSONInt(field, @"seed", 9);
+    NSArray *rocks = @[@"AsteroidA", @"AsteroidB", @"AsteroidC"];
+    for (int i = 0; i < count; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        float u = (seed & 0xffff) / 65535.0f;
+        seed = seed * 1664525u + 1013904223u;
+        float v = (seed & 0xffff) / 65535.0f;
+        seed = seed * 1664525u + 1013904223u;
+        float w = (seed & 0xffff) / 65535.0f;
+        simd_float3 p = center + simd_make_float3((u * 2 - 1) * radius, (v * 2 - 1) * radius * 0.35f, (w * 2 - 1) * radius);
+        [self addBody:[NSString stringWithFormat:@"rock%d", i] asset:rocks[i % 3] style:@"rock"
+                 name:@"Rock" position:p radius:18 + (i % 5) * 4 station:NO];
+    }
+    for (NSDictionary *row in JSONArray(DSector(), @"traffic")) {
+        DBody *body = [self addBody:JSONString(row, @"id") asset:JSONString(row, @"asset")
+                              style:JSONString(row, @"style") ?: @"civil" name:JSONString(row, @"name")
+                           position:simd_make_float3(0, 0, 0) radius:36 station:NO];
+        body.traffic = YES;
+        body.callsign = JSONString(row, @"callsign") ?: body.identifier;
+        body.role = JSONString(row, @"role") ?: @"";
+        body.path = JSONArray(row, @"path");
+        body.speed = JSONFloat(row, @"speed", 30);
+        if (body.path.count) body.position = Vec3(body.path[0]);
+    }
+    for (NSDictionary *row in JSONArray(DSector(), @"corridors")) {
+        NSString *station = JSONString(row, @"station") ?: @"dock";
+        simd_float3 entry = JSONVec3(row, @"entry", simd_make_float3(0, 0, 0));
+        simd_float3 gate = JSONVec3(row, @"gate", entry);
+        // The three real NavBuoy bodies used to sit on the centreline. With
+        // physical body collision they obstruct the very route they advertise.
+        // Leave the maximum half-width + buoy sphere + ship sphere + slack.
+        DGate aperture=DGateRead([self mapNamed:station][@"dockingPortal"]);
+        float buoyRadius=10.f, craftContactRadius=6.f;
+        float halfWidth=aperture.valid?aperture.width:JSONFloat(row,@"radius",22);
+        simd_float3 side=simd_cross(entry-gate,(simd_float3){0,1,0});
+        if(simd_length_squared(side)<.00001f)side=(simd_float3){1,0,0};else side=simd_normalize(side);
+        simd_float3 flank=side*(halfWidth+buoyRadius+craftContactRadius+.5f);
+        simd_float3 mid = (entry + gate) * 0.5f-flank;
+        entry+=flank;gate+=flank;
+        NSArray *points = @[
+            @[ @(entry.x), @(entry.y), @(entry.z) ],
+            @[ @(mid.x), @(mid.y), @(mid.z) ],
+            @[ @(gate.x), @(gate.y), @(gate.z) ],
+        ];
+        for (NSUInteger i = 0; i < points.count; i++) {
+            simd_float3 p = Vec3(points[i]);
+            DBody *buoy = [self addBody:[NSString stringWithFormat:@"%@-gate%lu", station, (unsigned long)i]
+                                 asset:@"NavBuoy" style:@"concord"
+                                  name:[NSString stringWithFormat:@"{#driftline.station.%@}", station]
+                              position:p radius:buoyRadius station:NO];
+            buoy.beacon = YES;
+        }
+    }
+}
+
+- (DCraft *)craftNamed:(NSString *)identifier {
+    for (DCraft *craft in _craft) if ([craft.identifier isEqualToString:identifier]) return craft;
+    return nil;
+}
+- (DBody *)bodyNamed:(NSString *)identifier {
+    for (DBody *body in _bodies) if ([body.identifier isEqualToString:identifier]) return body;
+    return nil;
+}
+
+- (DCraft *)playerCraft { return [self craftNamed:_trade.ledger.ship]; }
+
+- (simd_float3)cameraFocus {
+    if (_activity == DOnFoot) return _player.position + simd_make_float3(0, 1.45f, 0);
+    return self.playerCraft.position;
+}
+- (simd_quatf)shipOrientation { return self.playerCraft.orientation; }
+
+- (simd_float3)marketTerminal {
+    for (NSDictionary *terminal in JSONArray(_map, @"terminals")) {
+        if ([JSONString(terminal, @"kind") isEqualToString:@"market"])
+            return JSONVec3(terminal, @"pos", simd_make_float3(0, 0, 78));
+    }
+    return JSONVec3(JSONObject(DSector(), @"hangar"), @"market", simd_make_float3(0, 0, 42));
+}
+
+- (DCraft *)nearestParkedShip {
+    if (_aboard || ![_interior isEqualToString:@"drift"]) return nil;
+    DCraft *best = nil;
+    float bestD = 8.5f;
+    for (DCraft *craft in _craft) {
+        if (!craft.parked) continue;
+        float d = simd_distance(craft.position, _player.position);
+        if (d < bestD) { bestD = d; best = craft; }
+    }
+    return best;
+}
+
+- (NSDictionary *)corridorRowForStation:(NSString *)station {
+    for (NSDictionary *row in JSONArray(DSector(), @"corridors")) {
+        if ([JSONString(row, @"station") isEqualToString:station]) return row;
+    }
+    return nil;
+}
+
+- (DStationDef *)corridorStation {
+    if (_activity != DFlying) return nil;
+    simd_float3 p = self.playerCraft.position;
+    for (DStationDef *station in _trade.stations) {
+        NSDictionary *row = [self corridorRowForStation:station.identifier];
+        if (!row) continue;
+        if (DInCorridor(p, JSONVec3(row, @"entry", p), JSONVec3(row, @"gate", p), JSONFloat(row, @"radius", 22)))
+            return station;
+    }
+    return nil;
+}
+
+- (NSDictionary *)corridorHint {
+    DStationDef *station = [self corridorStation];
+    if (!station) return nil;
+    return @{@"station": station.identifier, @"name": station.name ?: station.identifier};
+}
+
+- (DStationDef *)nearbyOutpost {
+    if (_activity != DFlying) return nil;
+    DCraft *ship = self.playerCraft;
+    for(DStationDef *station in _trade.stations){
+        if(station.hangar)continue;
+        DOutpostPort *port=_ports[station.identifier];
+        if(port && simd_distance(ship.position,DSectorPoint(port.frame,port.gate.center))<150
+           && [self loadPortCollision:port]){
+            if([self canLand:ship atPort:port])return station;
+            continue; // Authored, working aperture: no sphere/corridor shortcut.
+        }
+        // Legacy installations with no usable asset retain their old fallback.
+        if(!port || (port.tried && !port.collision)){
+            if(simd_distance(ship.position,station.position)<90 && simd_length(ship.move.velocity)<28)return station;
+            if([self corridorStation]==station && simd_length(ship.move.velocity)<32)return station;
+        }
+    }
+    return nil;
+}
+
+- (NSArray<DBody *> *)navStations {
+    NSMutableArray *list = [NSMutableArray array];
+    for (DStationDef *station in _trade.stations) {
+        DBody *body = [self bodyNamed:station.identifier];
+        if (body) [list addObject:body];
+    }
+    return list;
+}
+
+- (NSArray<DBody *> *)navBodies {
+    NSMutableArray *list = [[self navStations] mutableCopy];
+    for (NSString *identifier in @[@"belt", @"wreck"]) {
+        DBody *body = [self bodyNamed:identifier];
+        if (body) [list addObject:body];
+    }
+    return list;
+}
+
+- (DBody *)navTarget {
+    if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) {
+        NSString *callsign = _trade.activeContract[@"commodity"];
+        for (DBody *body in _bodies) {
+            if (body.pirate && body.hull > 0 && [body.callsign isEqualToString:callsign]) return body;
+        }
+    }
+    NSArray<DBody *> *marks = [self navBodies];
+    if (!marks.count) return nil;
+    if (_navIndex < 0 || _navIndex >= (NSInteger)marks.count) _navIndex = 0;
+    return marks[_navIndex];
+}
+
+- (NSArray<DBody *> *)radarContacts {
+    simd_float3 origin = self.cameraFocus;
+    NSMutableArray *list = [NSMutableArray array];
+    for (DBody *body in _bodies) {
+        if (body.beacon) continue;
+        if ([body.identifier hasPrefix:@"rock"]) continue;
+        if (body.pirate && body.hull <= 0) continue;
+        if (([body.identifier hasPrefix:@"can"] || [body.identifier hasPrefix:@"salvage"])
+            && (!body.canister || body.position.y < -1000)) continue;
+        if (simd_distance(body.position, origin) > 900) continue;
+        [list addObject:body];
+    }
+    return list;
+}
+
+- (NSString *)zoneName {
+    if (_activity != DOnFoot) return @"driftline.zone.sector";
+    simd_float3 p = _player.position;
+    // Zones are authored in floor coordinates. The player origin sits one
+    // hull-minimum below its supporting surface; use the actual sole height.
+    p.y += kHullMins.y;
+    for (NSDictionary *zone in JSONArray(_map, @"zones")) {
+        simd_float3 lo = JSONVec3(zone, @"min", simd_make_float3(-999, -999, -999));
+        simd_float3 hi = JSONVec3(zone, @"max", simd_make_float3(999, 999, 999));
+        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z) {
+            NSString *name = JSONString(zone, @"name") ?: @"driftline.zone.hangar";
+            if ([name hasPrefix:@"{#"] && [name hasSuffix:@"}"])
+                name = [name substringWithRange:NSMakeRange(2, name.length - 3)];
+            return name;
+        }
+    }
+    // Legacy maps without a matching authored zone still have broad ship labels.
+    if ([_interior isEqualToString:@"ship"]) {
+        if (p.z < 4.2f) return @"driftline.zone.ramp";
+        if (p.z < 15.4f) return @"driftline.zone.hold";
+        if (p.z < 22.4f) return @"driftline.zone.corridor";
+        return @"driftline.zone.bridge";
+    }
+    return [_interior isEqualToString:@"drift"] ? @"driftline.zone.hangar" : @"driftline.zone.dock";
+}
+
+- (NSDictionary *)spreadHintForStation:(NSString *)station {
+    return [_trade spreadHintAt:station];
+}
+
+- (BOOL)scanActive { return _scanActive; }
+- (float)scanProgress { return _scanProgress; }
+- (int)heat { return _trade.heat; }
+- (NSArray<NSDictionary *> *)contractBoard {
+    return [_trade boardAt:_dockedStation.length ? _dockedStation : @"drift"];
+}
+
+- (BOOL)lawfulSpace {
+    DStationDef *lined = [self corridorStation];
+    if (lined) return [_trade lawfulStation:lined.identifier];
+    simd_float3 p = _activity == DFlying ? self.playerCraft.position : _player.position;
+    for (DStationDef *station in _trade.stations) {
+        if (![_trade lawfulStation:station.identifier]) continue;
+        if (simd_distance(p, station.position) < (station.hangar ? 280 : 220)) return YES;
+    }
+    return NO;
+}
+
+- (float)nearestPatrolDistance {
+    if (_activity != DFlying) return 1.0e9f;
+    simd_float3 p = self.playerCraft.position;
+    float best = 1.0e9f;
+    for (DBody *body in _bodies) {
+        if (!body.traffic) continue;
+        if (![body.role containsString:@"patrol"]) continue;
+        if ([body.style isEqualToString:@"corsair"]) continue;
+        best = MIN(best, simd_distance(p, body.position));
+    }
+    return best;
+}
+
+- (void)raiseHeat:(int)amount bounty:(int)bounty {
+    SandboxHeat heat = { .level = _trade.heat, .bounty = _trade.bounty, .cool = _trade.heatCool };
+    SandboxHeatRaise(&heat, amount, bounty);
+    _trade.heat = heat.level;
+    _trade.bounty = heat.bounty;
+    _trade.heatCool = heat.cool;
+}
+
+- (void)syncHeat:(SandboxHeat)heat {
+    _trade.heat = heat.level;
+    _trade.bounty = heat.bounty;
+    _trade.heatCool = heat.cool;
+}
+
+// Resolve the same authored interaction for both the displayed prompt and
+// its actual Confirm action. The alternate market button is a terminal-only
+// shortcut; it cannot open two modal panels simultaneously. Nearby service
+// terminals have equal priority so their actual closest anchor wins.
+- (DFootAction)footActionTerminalOnly:(BOOL)terminalOnly ship:(DCraft **)ship talker:(DPerson **)talker {
+    SandboxHint hints[12]; int count=0;
+    if (ship) *ship=nil;
+    if (talker) *talker=nil;
+    if (!terminalOnly) {
+        NSDictionary *helm=[self nearTerminal:@"helm"], *ramp=[self nearTerminal:@"disembark"];
+        NSDictionary *airlock=[self nearTerminal:@"ship"];
+        if (!airlock && ![_interior isEqualToString:@"drift"]) airlock=[self nearTerminal:@"airlock"];
+        DCraft *parked=[self nearestParkedShip];DPerson *npc=[self nearestTalker];
+        if (helm) hints[count++]=(SandboxHint){JSONVec3(helm,@"pos",_player.position),3.2f,10,DFootHelm};
+        if (ramp) hints[count++]=(SandboxHint){JSONVec3(ramp,@"pos",_player.position),3.2f,9,DFootDisembark};
+        if (airlock) hints[count++]=(SandboxHint){JSONVec3(airlock,@"pos",_player.position),3.2f,8,DFootAirlock};
+        if (parked) {
+            hints[count++]=(SandboxHint){parked.position,8.5f,7,DFootBoard};
+            if (ship) *ship=parked;
+        }
+        if (npc) {
+            // A passing mechanic must not hijack the helm, hatch or boarding
+            // control. Ordinary service/NPC hints compete by actual distance.
+            hints[count++]=(SandboxHint){npc.position,2.8f,6,DFootTalk};
+            if (talker) *talker=npc;
+        }
+    }
+    NSArray *kinds=@[@"market",@"shipyard",@"contracts",@"security"];
+    for (int i=0;i<(terminalOnly?3:4);++i) {
+        NSDictionary *terminal=[self nearTerminal:kinds[i]];
+        if (terminal) hints[count++]=(SandboxHint){JSONVec3(terminal,@"pos",_player.position),3.2f,6,DFootMarket+i};
+    }
+    return (DFootAction)SandboxNearestHint(hints,count,_player.position);
+}
+
+- (void)refreshPrompt {
+    if (_helpOpen) { _prompt = @"driftline.prompt.help"; return; }
+    if (self.marketOpen) { _prompt = @"driftline.prompt.market"; return; }
+    if (self.shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
+    if (self.contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
+    if (_scanActive) { _prompt = @"driftline.prompt.scan"; return; }
+    if (_activity == DOnFoot) {
+        NSArray *prompts = @[
+            @"driftline.prompt.helm", @"driftline.prompt.disembark", @"driftline.prompt.airlock",
+            @"driftline.prompt.board", @"driftline.prompt.terminal", @"driftline.prompt.shipyard",
+            @"driftline.prompt.boardjobs", @"driftline.prompt.security",
+        ];
+        DPerson *talker=nil;
+        DFootAction choice=[self footActionTerminalOnly:NO ship:NULL talker:&talker];
+        if (choice == DFootTalk) {
+            _prompt = [talker.role isEqualToString:@"broker"] ? @"driftline.prompt.broker" : @"driftline.prompt.mechanic";
+            return;
+        }
+        if (choice >= DFootHelm && choice <= DFootSecurity) { _prompt=prompts[choice]; return; }
+        _prompt = _aboard ? @"driftline.prompt.ship" : @"driftline.prompt.hangar";
+    } else if (_activity == DDocked) {
+        _prompt = @"driftline.prompt.docked";
+    } else if (InsideHangar(self.playerCraft.position) && simd_length(self.playerCraft.move.velocity) < 22) {
+        _prompt = @"driftline.prompt.land";
+    } else if ([self corridorStation] && [[self corridorStation].identifier isEqualToString:@"drift"]) {
+        _prompt = DLawfulDockRefused(_trade.heat, YES) ? @"driftline.prompt.wanted" : @"driftline.prompt.corridor";
+    } else if ([self nearbyOutpost]) {
+        DStationDef *outpost = [self nearbyOutpost];
+        if (DLawfulDockRefused(_trade.heat, [_trade lawfulStation:outpost.identifier]))
+            _prompt = @"driftline.prompt.wanted";
+        else
+            _prompt = [self corridorStation] ? @"driftline.prompt.corridor" : @"driftline.prompt.outpost";
+    } else {
+        _prompt = @"driftline.prompt.flight";
+    }
+}
+
+- (NSString *)lastCue { return _lastCue; }
+- (NSInteger)cueSerial { return _cueSerial; }
+- (float)toastAge { return _toastAge; }
+- (float)settle { return _settle; }
+- (BOOL)boosting { return _boosting; }
+- (float)flightThrottle { return _activity == DFlying ? self.playerCraft.move.throttle : 0; }
+- (NSString *)lastDock { return _lastDock; }
+- (NSArray<DShot *> *)shots { return _shots; }
+- (float)hull { return [_trade hullForShip:_trade.ledger.ship]; }
+- (float)maxHull { return [_trade maxHullForShip:_trade.ledger.ship]; }
+- (NSString *)dialogue { return _dialogue; }
+- (float)dialogueAge { return _dialogueAge; }
+- (DBody *)combatTarget {
+    if (_activity != DFlying) return nil;
+    DBody *best = nil;
+    float bestD = 700.f;
+    simd_float3 p = self.playerCraft.position;
+    NSString *wanted = _trade.activeContract[@"commodity"];
+    for (DBody *body in _bodies) {
+        if (!body.pirate || body.hull <= 0) continue;
+        float d = simd_distance(p, body.position);
+        if (wanted.length && [body.callsign isEqualToString:wanted]) return body;
+        if (d < bestD) { bestD = d; best = body; }
+    }
+    return best;
+}
+
+- (void)cue:(NSString *)name {
+    if (!name.length) return;
+    _lastCue = [name copy];
+    _cueSerial++;
+}
+
+- (void)noteRankFrom:(NSInteger)before {
+    if (_trade.ratingTier > before)
+        [self note:@"driftline.toast.rank"];
+}
+
+- (void)note:(NSString *)text {
+    if (!text.length) return;
+    [_feed addObject:[@{@"text": text, @"age": @2.4f} mutableCopy]];
+    if (_feed.count > 4) [_feed removeObjectAtIndex:0];
+    _toast = text;
+    _toastAge = 2.4f;
+    [self cue:DCueForToast(text)];
+}
+
+- (void)stepFeed:(float)dt {
+    for (NSMutableDictionary *row in _feed) row[@"age"] = @([row[@"age"] floatValue] - dt);
+    NSIndexSet *dead = [_feed indexesOfObjectsPassingTest:^BOOL(NSDictionary *row, NSUInteger idx, BOOL *stop) {
+        return [row[@"age"] floatValue] <= 0;
+    }];
+    [_feed removeObjectsAtIndexes:dead];
+    NSDictionary *latest = _feed.lastObject;
+    _toast = latest[@"text"];
+    _toastAge = [latest[@"age"] floatValue];
+}
+
+- (DPerson *)nearestTalker {
+    DPerson *best = nil;
+    float bestD = 2.8f;
+    for (DPerson *npc in _crew) {
+        if (![npc.role isEqualToString:@"broker"] && ![npc.role isEqualToString:@"mechanic"]) continue;
+        float d = simd_distance(_player.position, npc.position);
+        if (d < bestD) { bestD = d; best = npc; }
+    }
+    return best;
+}
+
+- (void)say:(NSString *)line cue:(NSString *)cue {
+    _dialogue = [line copy];
+    _dialogueAge = 3.6f;
+    [self cue:cue];
+}
+
+- (void)talkTo:(DPerson *)npc {
+    if ([npc.role isEqualToString:@"mechanic"]) {
+        NSString *remark = [_trade crewRemark];
+        if ([remark isEqualToString:@"driftline.crew.heat"]) remark = L10n(@"driftline.crew.heat");
+        else if ([remark isEqualToString:@"driftline.crew.hull"]) remark = L10n(@"driftline.crew.hull");
+        else if ([remark isEqualToString:@"driftline.crew.full"]) remark = L10n(@"driftline.crew.full");
+        else if ([remark isEqualToString:@"driftline.crew.empty"]) remark = L10n(@"driftline.crew.empty");
+        else if ([remark isEqualToString:@"driftline.crew.elite"]) remark = L10n(@"driftline.crew.elite");
+        else if ([remark isEqualToString:@"driftline.crew.rated"]) remark = L10n(@"driftline.crew.rated");
+        else remark = L10n(@"driftline.crew.ready");
+        [self say:remark cue:@"radio"];
+        return;
+    }
+    NSString *station = _dockedStation.length ? _dockedStation : (_interior.length ? _interior : @"drift");
+    NSDictionary *intel = [_trade brokerIntelAt:station];
+    NSString *kind = intel[@"kind"];
+    if ([kind isEqualToString:@"patrol"]) {
+        [self say:L10n(@"driftline.rumor.patrol") cue:@"radio"];
+        return;
+    }
+    BOOL pirates = NO;
+    for (DBody *body in _bodies) if (body.pirate && body.hull > 0) pirates = YES;
+    if (pirates) {
+        [self say:L10n(@"driftline.rumor.pirates") cue:@"radio"];
+        return;
+    }
+    if ([station isEqualToString:@"cinder"] || [station isEqualToString:@"freeport"]) {
+        [self say:L10n(@"driftline.rumor.wreck") cue:@"radio"];
+        return;
+    }
+    if ([_trade ratingTier] >= 7) {
+        [self say:L10n(@"driftline.rumor.deadly") cue:@"radio"];
+        return;
+    }
+    if ([_trade ratingTier] >= 4) {
+        [self say:L10n(@"driftline.rumor.known") cue:@"radio"];
+        return;
+    }
+    if ([kind isEqualToString:@"event"]) {
+        DStationDef *mark = [_trade stationNamed:intel[@"station"]];
+        DCommodity *good = [_trade commodityNamed:intel[@"commodity"]];
+        NSString *title = intel[@"name"];
+        if ([title isEqualToString:@"driftline.event.oreboom"]) title = L10n(@"driftline.event.oreboom");
+        else if ([title isEqualToString:@"driftline.event.medshortage"]) title = L10n(@"driftline.event.medshortage");
+        else if ([title isEqualToString:@"driftline.event.fuelcrunch"]) title = L10n(@"driftline.event.fuelcrunch");
+        else if ([title isEqualToString:@"driftline.event.smugglerrun"]) title = L10n(@"driftline.event.smugglerrun");
+        else title = L10n(@"driftline.event.techexpo");
+        [self say:[NSString stringWithFormat:@"%@  %@  %@", title,
+                   L10nExpand(mark.name), L10nExpand(good.name)] cue:@"radio"];
+        return;
+    }
+    NSDictionary *hot = intel[@"hot"];
+    if (hot) {
+        DCommodity *good = [_trade commodityNamed:hot[@"commodity"]];
+        DStationDef *dest = [_trade stationNamed:hot[@"to"]];
+        [self say:[NSString stringWithFormat:@"%@  %@  %@", L10n(@"driftline.rumor.hot"),
+                   L10nExpand(good.name), L10nExpand(dest.name)] cue:@"radio"];
+        return;
+    }
+    [self say:L10n(@"driftline.rumor.quiet") cue:@"radio"];
+}
+
+- (void)board:(DCraft *)craft {
+    NSString *error = nil;
+    if (![_trade ownsShip:craft.identifier]) {
+        [self showServicePanel:DServiceShipyard];
+        _shipyardIndex = [_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
+        if (_shipyardIndex == NSNotFound) _shipyardIndex = 0;
+        [self note:@"driftline.prompt.shipyard"];
+        return;
+    }
+    if (![_trade selectShip:craft.identifier error:&error]) {
+        [self note:error ?: @"driftline.error.overflow"];
+        return;
+    }
+    _cargoRevision++;
+    [self enterInterior:@"ship" spawn:@"ramp"];
+    _activity = DOnFoot;
+    _dockedStation = @"drift";
+    [self note:@"driftline.toast.boarded"];
+    [self save];
+}
+
+- (void)launchFromHelm {
+    DCraft *craft = self.playerCraft;
+    if ([_dockedStation isEqualToString:@"drift"] || !_dockedStation.length) {
+        craft.position = simd_make_float3(0, 4, -40);
+        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+        _dockedStation = @"drift";
+    } else {
+        DStationDef *station = [_trade stationNamed:_dockedStation];
+        DOutpostPort *port=_ports[station.identifier];
+        if(![self departPort:port craft:craft]){
+            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
+            craft.position=station.position+(simd_float3){0,20,70};craft.orientation=LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
+            _dockedStation=nil;
+        }
+    }
+    craft.parked=NO;
+    ShipMoveState launched = craft.move;
+    ShipMoveReset(&launched, craft.position, craft.orientation);
+    launched.velocity = QuatForward(craft.orientation) * 18;
+    launched.throttle = 0.4f;
+    craft.move = launched;
+    _activity = DFlying;
+    _aboard = NO;
+    [self note:@"driftline.toast.launched"];
+    [self save];
+}
+
+- (BOOL)admitDocking:(NSString *)station {
+    BOOL lawful = [_trade lawfulStation:station];
+    if (DLawfulDockRefused(_trade.heat, lawful)) {
+        [self note:@"driftline.toast.refused"];
+        return NO;
+    }
+    if (lawful && _trade.heat > 0) {
+        NSString *error = nil;
+        if (![_trade payCredits:[_trade dockingFine] error:&error]) {
+            [self note:@"driftline.toast.refused"];
+            return NO;
+        }
+        [self note:@"driftline.toast.dockfine"];
+    }
+    if (_scanActive) [self finishScanCaught];
+    return YES;
+}
+
+- (void)landInHangar {
+    if (![self admitDocking:@"drift"]) return;
+    DCraft *craft = self.playerCraft;
+    DShipFit *fit = [_trade fitNamed:craft.identifier];
+    craft.position = fit.bay;
+    craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+    craft.parked = YES;
+    ShipMoveState landed = craft.move;
+    landed.velocity = 0;
+    craft.move = landed;
+    _activity = DOnFoot;
+    _dockedStation = @"drift";
+    [self enterInterior:@"ship" spawn:@"helm"];
+    [self note:@"driftline.toast.landed"];
+    _settle = 0.45f;
+    _lastDock = @"drift";
+    [self refreshSalvage];
+    [self save];
+}
+
+- (void)dockOutpost:(DStationDef *)station {
+    if (![self admitDocking:station.identifier]) return;
+    _activity = DOnFoot;
+    _dockedStation = station.identifier;
+    _enteredPort=nil;
+    DCraft *docked = self.playerCraft;
+    ShipMoveState dockedMove = docked.move;
+    dockedMove.velocity = 0;
+    docked.move = dockedMove;
+    docked.parked = YES;
+    [self enterInterior:station.identifier spawn:_ports[station.identifier]?@"airlock":@"start"];
+    [self note:@"driftline.toast.docked"];
+    _settle = 0.45f;
+    _lastDock = station.identifier;
+    [self refreshSalvage];
+    [self save];
+}
+
+- (void)undock {
+    [self showServicePanel:DServiceNone];
+    DCraft *craft = self.playerCraft;
+    if ([_dockedStation isEqualToString:@"drift"]) {
+        craft.position = simd_make_float3(0, 4, -40);
+        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+    } else {
+        DStationDef *station = [_trade stationNamed:_dockedStation];
+        DOutpostPort *port=_ports[station.identifier];
+        if(![self departPort:port craft:craft]){
+            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
+            craft.position=station.position+(simd_float3){0,20,70};
+        }
+    }
+    _activity=DFlying;craft.parked=NO;
+    ShipMoveState undocked = craft.move;
+    ShipMoveReset(&undocked, craft.position, craft.orientation);
+    undocked.velocity = QuatForward(craft.orientation) * 20;
+    craft.move = undocked;
+    if(![self touchesPort:_dockedStation])_dockedStation=nil;
+}
+
+- (void)stepMarket:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
+    NSInteger count = (NSInteger)_trade.commodities.count;
+    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
+    if (!_marketLatch && input.move.y > 0.6f) { _marketIndex = (_marketIndex + count - 1) % count; _marketLatch = YES; }
+    if (!_marketLatch && input.move.y < -0.6f) { _marketIndex = (_marketIndex + 1) % count; _marketLatch = YES; }
+    DCommodity *good = _trade.commodities[_marketIndex];
+    NSString *station = _dockedStation ?: @"drift";
+    NSString *error = nil;
+    if (input.confirm) {
+        if (![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        else { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
+        [self save];
+    } else if (input.sell) {
+        NSInteger rankBefore=_trade.ratingTier;
+        int profitBefore=_trade.profit;
+        if (![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        else {
+            [self note:_trade.profit>profitBefore?@"driftline.toast.profit":@"driftline.toast.sold"];
+            [self noteRankFrom:rankBefore];
+            _cargoRevision++;
+        }
+        [self save];
+    }
+}
+
+- (void)stepShipyard:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
+    NSInteger ships = (NSInteger)_trade.fleet.count;
+    NSInteger upgrades = (NSInteger)_trade.upgrades.count;
+    NSInteger paints = (NSInteger)_trade.liveries.count;
+    NSInteger count = ships + upgrades + 1 + paints;
+    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
+    if (!_marketLatch && input.move.y > 0.6f) { _shipyardIndex = (_shipyardIndex + count - 1) % count; _marketLatch = YES; }
+    if (!_marketLatch && input.move.y < -0.6f) { _shipyardIndex = (_shipyardIndex + 1) % count; _marketLatch = YES; }
+    NSString *error = nil;
+    if (input.confirm) {
+        if (_shipyardIndex < ships) {
+            DShipFit *fit = _trade.fleet[_shipyardIndex];
+            BOOL owned = [_trade ownsShip:fit.identifier];
+            if (![_trade buyShip:fit.identifier error:&error]) [self note:error];
+            else {
+                [self note:owned ? @"driftline.toast.switched" : @"driftline.toast.boughtship"];
+                _cargoRevision++;
+            }
+        } else if (_shipyardIndex < ships + upgrades) {
+            DUpgrade *upgrade = _trade.upgrades[_shipyardIndex - ships];
+            if (![_trade buyUpgrade:upgrade.identifier onShip:_trade.ledger.ship error:&error]) [self note:error];
+            else [self note:@"driftline.toast.upgraded"];
+        } else if (_shipyardIndex == ships + upgrades) {
+            if (![_trade repairHullOnShip:_trade.ledger.ship error:&error]) [self note:error ?: @"driftline.error.sound"];
+            else [self note:@"driftline.toast.repaired"];
+        } else {
+            NSInteger paintIndex = _shipyardIndex - ships - upgrades - 1;
+            NSDictionary *livery = paintIndex >= 0 && paintIndex < paints ? _trade.liveries[paintIndex] : nil;
+            NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+            int heatBefore = _trade.heat;
+            if (!livery || ![_trade paintShip:_trade.ledger.ship livery:livery[@"id"] atStation:station error:&error]) {
+                [self note:error ?: @"driftline.error.painted"];
+            } else if (heatBefore > _trade.heat) {
+                [self note:@"driftline.toast.sprayed"];
+            } else {
+                [self note:@"driftline.toast.painted"];
+            }
+        }
+        [self save];
+    }
+}
+
+- (void)stepCrew:(float)dt {
+    if (_crewDuty) { if (_activity == DOnFoot) [_crewDuty step:dt player:_player]; return; }
+    NSArray *patrols = JSONArray(_map, @"patrols");
+    NSUInteger i = 0;
+    for (DPerson *npc in _crew) {
+        if ([npc.role isEqualToString:@"broker"]) { i++; continue; }
+        NSArray *route = i < patrols.count ? patrols[i] : nil;
+        if (![route isKindOfClass:NSArray.class] || !route.count) { i++; continue; }
+        simd_float3 points[16];
+        int count = (int)MIN(route.count, 16u);
+        for (int p = 0; p < count; p++) points[p] = Vec3(route[p]);
+        SandboxPatrol actor = {
+            .position = npc.position,
+            .yaw = npc.yaw,
+            .speed = npc.speed,
+            .waypoint = (int)npc.waypoint,
+        };
+        SandboxPatrolAdvance(&actor, points, count, 1.15f + (i % 3) * 0.18f, 0.6f, dt);
+        npc.position = actor.position;
+        npc.yaw = actor.yaw;
+        npc.speed = actor.speed;
+        npc.waypoint = actor.waypoint;
+        i++;
+    }
+}
+
+- (void)stepTraffic:(float)dt {
+    simd_float3 hazards[8];
+    float radii[8];
+    int count = 0;
+    for (DStationDef *station in _trade.stations) {
+        if (count >= 8) break;
+        hazards[count] = station.position;
+        radii[count] = (station.hangar ? 90 : 48) + 36;
+        count++;
+    }
+    hazards[count] = simd_make_float3(0, 4, -10);
+    radii[count] = 70;
+    count++;
+    for (DBody *body in _bodies) {
+        if (body.pirate || body.canister) continue;
+        if (!body.traffic || body.path.count < 2) continue;
+        simd_float3 position = body.position;
+        simd_float3 velocity = body.velocity;
+        NSInteger index = body.pathIndex;
+        BOOL hunt = _activity == DFlying && [body.role containsString:@"patrol"]
+            && ![body.style isEqualToString:@"corsair"]
+            && (_trade.heat >= 3 || [self nearestPirateTo:body.position] != nil);
+        if (hunt) {
+            DBody *pirate = _trade.heat >= 3 ? nil : [self nearestPirateTo:position];
+            simd_float3 goal = pirate ? pirate.position : self.playerCraft.position;
+            simd_float3 delta = goal - position;
+            float dist = simd_length(delta);
+            float chase = body.speed + (_trade.heat >= 3 ? _trade.heat * 4.f : 8.f);
+            if (dist > 0.01f) {
+                velocity = delta / dist * chase;
+                position += velocity * dt;
+            }
+            for (int i = 0; i < count; i++) {
+                simd_float3 offset = position - hazards[i];
+                float range = simd_length(offset);
+                if (range < radii[i] && range > 0.01f) {
+                    position = hazards[i] + offset / range * radii[i];
+                    velocity *= 0.35f;
+                }
+            }
+        } else {
+            DStepTraffic(&position, &velocity, &index, body.path, body.speed, dt, hazards, radii, count);
+        }
+        body.position = position;
+        body.velocity = velocity;
+        body.pathIndex = index;
+    }
+}
+
+- (void)stepOnFoot:(float)dt input:(DInput)input {
+    _lookYaw += input.lookDelta.x + input.look.x * dt * 1.8f;
+    _lookPitch = clampf(_lookPitch + input.lookDelta.y + input.look.y * dt * 1.2f, -0.8f, 0.45f);
+    SandboxWalk walk = SandboxWalkWish(_lookYaw, input.move, 2.6f, 5.4f, 0.85f);
+    simd_float3 start = _player.position;
+    if (walk.moving) {
+        simd_float3 end = start + walk.wish * walk.speed * dt;
+        _player.position = [self slideFrom:start to:end];
+        float turn = atan2f(sinf(walk.yaw - _player.yaw), cosf(walk.yaw - _player.yaw));
+        _player.yaw += turn * MIN(1.f, dt * 10.f);
+        _player.speed = walk.speed;
+        _stepClock += dt;
+        if (_stepClock >= (walk.speed > 4.f ? 0.32f : 0.42f)) {
+            _stepClock = 0;
+            [self cue:@"footstep"];
+        }
+    } else {
+        _player.speed = 0;
+        _stepClock = 0;
+    }
+    if (_asset.collision) {
+        _player.position = SandboxStickToFloor(_asset.collision, _player.position, [self playerHull], 0.35f, 1.4f);
+    } else if ([_interior isEqualToString:@"drift"]) {
+        simd_float3 grounded = _player.position;
+        grounded.y = 0;
+        _player.position = grounded;
+    }
+    if (!input.confirm && !input.market) return;
+    DCraft *ship=nil; DPerson *talker=nil;
+    DFootAction action=[self footActionTerminalOnly:!input.confirm ship:&ship talker:&talker];
+    switch (action) {
+        case DFootHelm: [self launchFromHelm]; break;
+        case DFootDisembark: {
+            NSString *station=_dockedStation.length?_dockedStation:@"drift";
+            [self enterInterior:station spawn:[station isEqualToString:@"drift"]?@"from-ship":@"airlock"];
+            [self note:@"driftline.toast.disembarked"];
+            [self save];
+            break;
+        }
+        case DFootAirlock:
+            [self enterInterior:@"ship" spawn:@"ramp"];
+            [self cue:@"airlock"];
+            [self save];
+            break;
+        case DFootBoard: if (ship) [self board:ship]; break;
+        case DFootMarket: case DFootShipyard: case DFootContracts:
+            if (!_dockedStation.length) _dockedStation=@"drift";
+            [self showServicePanel:action==DFootMarket?DServiceMarket:action==DFootShipyard?DServiceShipyard:DServiceContracts];
+            break;
+        case DFootSecurity: [self clearHeatHere]; break;
+        case DFootTalk: if (talker) [self talkTo:talker]; break;
+        case DFootNone: break;
+    }
+}
+
+- (void)cycleNav {
+    NSArray *marks = [self navBodies];
+    if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
+}
+
+- (void)sweepOutpostShells:(DCraft *)craft from:(simd_float3)before previous:(simd_quatf)previous fit:(DShipFit *)fit reach:(float)r angularPadding:(float)sag {
+    float first=0,last=0;
+    // Staged maps use their own rigid frame. Sweep the segment (not only its
+    // destination) and include rotational bulge; do not exempt unrelated bodies.
+    for(DOutpostPort *port in _ports.allValues){
+        DStationFrame f=port.frame;simd_quatf inv=simd_inverse(f.attitude);
+        simd_float3 a=DLocalPoint(f,before),b=DLocalPoint(f,craft.position);
+        // Run through the actual rear wall, not just the landing anchor. Off-axis
+        // motion must not pass through the personnel hatch or the two side walls.
+        DGate chamber=port.gate;
+        simd_float3 bmid=(port.berthMin+port.berthMax)*.5f,bhalf=(port.berthMax-port.berthMin)*.5f;
+        chamber.inside=simd_dot(bmid-chamber.center,chamber.out)-simd_dot(bhalf,simd_abs(chamber.out))-r;
+        chamber.width=simd_dot(bhalf,simd_abs(chamber.right));chamber.height=bhalf.y+fabsf(bmid.y-chamber.center.y);
+        if(!DGateSegment(chamber,a,b,r+1,&first,&last) || ![self loadPortCollision:port])continue;
+        simd_float3 l,h,ol,oh;DRotatedHull(fit.hullMin,fit.hullMax,simd_mul(inv,craft.orientation),&l,&h);
+        DRotatedHull(fit.hullMin,fit.hullMax,simd_mul(inv,previous),&ol,&oh);l=simd_min(l,ol)-sag;h=simd_max(h,oh)+sag;
+        simd_float3 start=a+(b-a)*first,end=a+(b-a)*last;
+        WorldTrace t=[port.collision traceFrom:start to:end mins:l maxs:h purpose:WorldTraceSolid];
+        if(t.hit){float length=simd_length(end-start);
+            craft.position=t.startSolid?before:DSectorPoint(f,start+(end-start)*fmaxf(0,t.fraction-.002f/fmaxf(length,.002f)));
+            simd_float3 n=simd_act(f.attitude,t.normal);ShipMoveState move=craft.move;move.origin=craft.position;
+            if(t.startSolid)move.velocity=0;else move.velocity-=fminf(0,simd_dot(move.velocity,n))*n;craft.move=move;}
+    }
+}
+
+- (void)collideCraft:(DCraft *)craft from:(simd_float3)before previousAttitude:(simd_quatf)previous {
+    DShipFit *fit=[_trade fitNamed:craft.identifier];
+    simd_float3 lo,hi,wasLo,wasHi;
+    DRotatedHull(fit.hullMin,fit.hullMax,craft.orientation,&lo,&hi);
+    DRotatedHull(fit.hullMin,fit.hullMax,previous,&wasLo,&wasHi);
+    float r=simd_length(simd_max(simd_abs(fit.hullMin),simd_abs(fit.hullMax)));
+    // A rotated corner can bow outside the chord between its two orientations.
+    float cosHalf=clampf(fabsf(simd_dot(previous.vector,craft.orientation.vector)),0,1);
+    float sag=r*(1-cosHalf);
+    lo=simd_min(lo,wasLo)-sag; hi=simd_max(hi,wasHi)+sag;
+    float first=0,last=0;
+    BOOL nearGate=DGateSegment(_driftGate,before,craft.position,r+1,&first,&last);
+    if(nearGate && _driftCollision){
+        simd_float3 delta=craft.position-before;
+        simd_float3 a=before+delta*first,b=before+delta*last;
+        WorldTrace t=[_driftCollision traceFrom:a to:b mins:lo maxs:hi purpose:WorldTraceSolid];
+        if(t.hit){
+            float len=simd_length(b-a),fraction=t.startSolid?0:fmaxf(0,t.fraction-.002f/fmaxf(len,.002f));
+            craft.position=t.startSolid?before:a+(b-a)*fraction;
+            ShipMoveState move=craft.move;move.origin=craft.position;
+            if(t.startSolid)move.velocity=0;
+            else move.velocity-=fminf(0,simd_dot(move.velocity,t.normal))*t.normal;
+            craft.move=move;
+        }
+    } else if (InsideHangar(before) || InsideHangar(craft.position)) {
+        // Preserve the existing hall fallback; the actual doorway uses the BSP.
+        craft.position=ClampHangar(craft.position,3.2f);
+        ShipMoveState held=craft.move;held.origin=craft.position;craft.move=held;
+    }
+    [self sweepOutpostShells:craft from:before previous:previous fit:fit reach:r angularPadding:sag];
+    // Local geometry never exempts the ship from unrelated sector bodies.
+    for (DBody *body in _bodies) {
+        if (body.radius <= 0 || body.canister) continue;
+        float limit = body.radius + 6;
+        if(body.station && [body.identifier isEqualToString:@"drift"] &&
+           (InsideHangar(craft.position)||DGateContains(_driftGate,craft.position,lo,hi))) continue;
+        if(body.station && [self port:_ports[body.identifier] containsShip:craft] && _ports[body.identifier].collision)continue;
+        simd_float3 delta = craft.position - body.position;
+        float dist = simd_length(delta);
+        if (dist < limit && dist > 0.01f) {
+            simd_float3 beforePair=craft.position;
+            craft.position = body.position + delta / dist * limit;
+            // The final contact correction is movement too. A larger moving
+            // neighbour must never depenetrate the player through a station wall.
+            [self sweepOutpostShells:craft from:beforePair previous:craft.orientation fit:fit reach:r angularPadding:0];
+            ShipMoveState bounced = craft.move;
+            float speed = simd_length(bounced.velocity);
+            bounced.origin = craft.position;
+            bounced.velocity *= -0.2f;
+            craft.move = bounced;
+            if ([body.identifier hasPrefix:@"rock"] || [body.style isEqualToString:@"rock"]) {
+                float hit = DRockImpactDamage(speed);
+                if (hit > 0 && craft == self.playerCraft) {
+                    BOOL dead = [_trade damageHull:hit onShip:_trade.ledger.ship];
+                    [self cue:@"impact"];
+                    [self note:@"driftline.toast.rock"];
+                    if (dead) [self escapePod];
+                }
+            }
+        }
+    }
+    // Observe the final applied pose, including finite swept contact corrections.
+    if(_enteredPort && ![self port:_ports[_enteredPort] containsShip:craft])_enteredPort=nil;
+    for(DOutpostPort *port in _ports.allValues){
+        if(!port.collision)continue;
+        DGate g=port.gate;simd_float3 a=DLocalPoint(port.frame,before),b=DLocalPoint(port.frame,craft.position);
+        float d0=simd_dot(a-g.center,g.out),d1=simd_dot(b-g.center,g.out);
+        if(d0>=0 && d1<0 && [self port:port containsShip:craft])_enteredPort=port.station;
+        if(d0<=0 && d1>0 && [_enteredPort isEqual:port.station])_enteredPort=nil;
+    }
+}
+
+- (void)stepFlight:(float)dt input:(DInput)input {
+    DCraft *craft = self.playerCraft;
+    const ShipDef *def = ShipDefNamed(craft.identifier);
+    if (!def) return;
+    ShipParams params = def->params;
+    float turn = [_trade turnRateForShip:craft.identifier];
+    float turnRatio = def->params.turnRate > 0.01f ? turn / def->params.turnRate : 1;
+    params.maxSpeed = [_trade maxSpeedForShip:craft.identifier];
+    params.turnRate = turn;
+    params.pitchRate *= turnRatio;
+    params.yawRate *= turnRatio;
+    _boosting = input.boost;
+    if (input.boost && !_boostLatch) {
+        [self cue:@"boost"];
+        _boostLatch = YES;
+    } else if (!input.boost) {
+        _boostLatch = NO;
+    }
+    ShipInput control = {
+        .pitch = input.pitch, .yaw = input.yaw, .roll = input.roll,
+        .throttle = input.throttle, .boost = input.boost
+    };
+    simd_float3 before = craft.position;
+    ShipMoveState flying = craft.move;
+    simd_quatf previous=craft.orientation;
+    ShipMove(&flying, &params, control, dt);
+    craft.move = flying;
+    craft.position = flying.origin;
+    craft.orientation = flying.orientation;
+    [self collideCraft:craft from:before previousAttitude:previous];
+    if (_scanActive) return;
+    if (input.confirm && InsideHangar(craft.position) && simd_length(craft.move.velocity) < 22) [self landInHangar];
+    else if (input.confirm) {
+        DStationDef *outpost = [self nearbyOutpost];
+        if (outpost) [self dockOutpost:outpost];
+    }
+}
+
+- (void)finishScanCaught {
+    int hot = [_trade contrabandTonnes];
+    if (hot > 0) {
+        [_trade jettisonContraband];
+        _cargoRevision++;
+        NSString *error = nil;
+        [_trade payCredits:[_trade scanFine] error:&error];
+        [self raiseHeat:2 bounty:80 + hot * 20];
+        [self note:@"driftline.toast.caught"];
+    } else if (_trade.heat > 0) {
+        NSString *error = nil;
+        [_trade payCredits:30 + _trade.heat * 20 error:&error];
+        [self raiseHeat:1 bounty:40];
+        [self note:@"driftline.toast.wantedscan"];
+    }
+    _scanActive = NO;
+    _scanProgress = 0;
+    _scanHeld = NO;
+}
+
+- (void)stepCustoms:(float)dt input:(DInput)input {
+    if (_activity != DFlying) {
+        _scanActive = NO;
+        _scanProgress = 0;
+        return;
+    }
+    BOOL lawful = [self lawfulSpace];
+    DStationDef *lined = [self corridorStation];
+    BOOL corridor = lined && [_trade lawfulStation:lined.identifier];
+    int hot = [_trade contrabandTonnes];
+    float dist = [self nearestPatrolDistance];
+    BOOL triggered = lawful && DCustomsScanTriggered(dist, corridor, hot, _trade.heat);
+    if (_scanActive) {
+        if (input.sell) {
+            if ([_trade contrabandTonnes] > 0) [self dumpContrabandCanisters];
+            if ([_trade jettisonContraband]) {
+                _cargoRevision++;
+                [self note:@"driftline.toast.jettison"];
+            }
+            hot = [_trade contrabandTonnes];
+            if (hot <= 0 && _trade.heat <= 0) {
+                _scanActive = NO;
+                _scanProgress = 0;
+                _scanHeld = NO;
+                [self save];
+                return;
+            }
+        }
+        if (input.confirm && !input.sell) {
+            NSString *error = nil;
+            if ([_trade payCredits:[_trade scanBribe] error:&error]) {
+                _scanActive = NO;
+                _scanProgress = 0;
+                _scanHeld = NO;
+                [self note:@"driftline.toast.bribe"];
+                [self save];
+                return;
+            }
+            [self note:error ?: @"driftline.error.credits"];
+        }
+        BOOL inRange = triggered || (lawful && (corridor || dist <= DCustomsScanRange) && (hot > 0 || _trade.heat > 0));
+        if (!inRange) {
+            if (_scanProgress > 0.35f) {
+                [self raiseHeat:1 bounty:50];
+                [self note:@"driftline.toast.fled"];
+            }
+            _scanActive = NO;
+            _scanProgress = 0;
+            _scanHeld = NO;
+            return;
+        }
+        _scanProgress = DCustomsScanAdvance(_scanProgress, YES, dt);
+        if (_scanProgress >= 1.f) {
+            [self finishScanCaught];
+            [self save];
+        }
+        return;
+    }
+    if (triggered) {
+        _scanActive = YES;
+        _scanProgress = 0;
+        _scanHeld = YES;
+        [self note:@"driftline.toast.scan"];
+    }
+}
+
+- (void)stepHeat:(float)dt input:(DInput)input {
+    if (_fireCool > 0) _fireCool -= dt;
+    BOOL defending = _activity == DFlying && [self nearestPirateTo:self.playerCraft.position] != nil;
+    if (_activity == DFlying && input.fire && [self lawfulSpace] && !defending && _fireCool <= 0) {
+        [self raiseHeat:1 bounty:60];
+        _fireCool = 2.4f;
+        [self note:@"driftline.toast.heat"];
+    }
+    if (_trade.heat <= 0) return;
+    BOOL seen = _activity == DFlying && [self nearestPatrolDistance] < 280.f;
+    if (seen) {
+        _trade.heatCool = 0;
+        return;
+    }
+    float span = _activity == DOnFoot ? 10.f : 16.f;
+    if (_activity == DOnFoot && [_dockedStation isEqualToString:@"freeport"]) span = 8.f;
+    SandboxHeat heat = { .level = _trade.heat, .bounty = _trade.bounty, .cool = _trade.heatCool };
+    SandboxHeatCool(&heat, dt, span);
+    [self syncHeat:heat];
+}
+
+- (void)markContractProgress {
+    NSDictionary *job = _trade.activeContract;
+    if (!job) return;
+    NSString *type = job[@"type"];
+    if ([type isEqualToString:@"patrol"] && _activity == DFlying) {
+        DBody *mark = [self bodyNamed:job[@"waypoint"]];
+        if (mark && simd_distance(self.playerCraft.position, mark.position) < 90.f) _trade.contractReady = YES;
+    } else if ([type isEqualToString:@"courier"] && _dockedStation.length && [_dockedStation isEqualToString:job[@"to"]]) {
+        _trade.contractReady = YES;
+    }
+}
+
+- (void)clearHeatHere {
+    NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+    NSString *error = nil;
+    if (![_trade clearHeatAt:station error:&error]) [self note:error ?: @"driftline.error.clean"];
+    else {
+        [self note:@"driftline.toast.cleared"];
+        [self save];
+    }
+}
+
+- (void)stepContracts:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
+    NSArray *jobs = self.contractBoard;
+    NSInteger count = (NSInteger)jobs.count;
+    if (count <= 0) { [self showServicePanel:DServiceNone]; return; }
+    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
+    if (!_marketLatch && input.move.y > 0.6f) { _contractIndex = (_contractIndex + count - 1) % count; _marketLatch = YES; }
+    if (!_marketLatch && input.move.y < -0.6f) { _contractIndex = (_contractIndex + 1) % count; _marketLatch = YES; }
+    if (_contractIndex < 0 || _contractIndex >= count) _contractIndex = 0;
+    NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+    NSString *error = nil;
+    if (input.confirm) {
+        if ([_trade contractCompletableAt:station waypointReady:_trade.contractReady]) {
+            NSInteger rankBefore = _trade.ratingTier;
+            if ([_trade completeContractAt:station waypointReady:_trade.contractReady error:&error]) {
+                [self note:@"driftline.toast.paid"];
+                [self noteRankFrom:rankBefore];
+                _cargoRevision++;
+            } else [self note:error];
+        } else if (![_trade acceptContract:jobs[_contractIndex] error:&error]) {
+            [self note:error];
+        } else {
+            [self note:@"driftline.toast.accepted"];
+            if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) [self spawnBountyTarget];
+        }
+        [self save];
+    } else if (input.sell && [_trade cancelContract]) {
+        [self note:@"driftline.toast.cancelled"];
+        [self save];
+    }
+}
+
+- (DBody *)nearestPirateTo:(simd_float3)point {
+    DBody *best = nil;
+    float bestD = 420.f;
+    for (DBody *body in _bodies) {
+        if (!body.pirate || body.hull <= 0) continue;
+        float d = simd_distance(point, body.position);
+        if (d < bestD) { bestD = d; best = body; }
+    }
+    return best;
+}
+
+- (BOOL)highValueCargo {
+    NSDictionary *hold = [_trade.ledger holdForShip:_trade.ledger.ship];
+    for (NSString *commodity in @[@"narcotics", @"firearms", @"luxuries", @"computers", @"radioactives"]) {
+        if ([hold[commodity] intValue] > 0) return YES;
+    }
+    return NO;
+}
+
+- (DBody *)addCombatBody:(NSString *)identifier asset:(NSString *)asset style:(NSString *)style
+                    name:(NSString *)name position:(simd_float3)position {
+    DBody *body = [self addBody:identifier asset:asset style:style name:name position:position radius:18 station:NO];
+    body.traffic = YES;
+    return body;
+}
+
+- (void)spawnPirateAt:(simd_float3)position callsign:(NSString *)callsign {
+    _pirateSerial++;
+    NSString *identifier = [NSString stringWithFormat:@"pirate%d", _pirateSerial];
+    DBody *body = [self addCombatBody:identifier asset:@"CorsairCutter" style:@"corsair"
+                                 name:callsign position:position];
+    body.pirate = YES;
+    body.hostile = YES;
+    body.callsign = callsign;
+    body.role = @"{#driftline.traffic.pirate}";
+    body.hull = body.maxHull = 48;
+    body.speed = 46;
+    body.fireCool = 0.6f;
+}
+
+- (DBody *)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
+    _pirateSerial++;
+    DBody *body = [self addCombatBody:[NSString stringWithFormat:@"can%d", _pirateSerial]
+                                asset:@"NavBuoy" style:@"civil" name:commodity position:position];
+    body.canister = YES;
+    body.commodity = commodity;
+    body.tonnes = MAX(1, tonnes);
+    body.radius = 8;
+    return body;
+}
+
+- (void)dumpContrabandCanisters {
+    NSDictionary *hold = [_trade.ledger holdForShip:_trade.ledger.ship];
+    simd_float3 origin = self.playerCraft.position;
+    int slot = 0;
+    for (NSString *commodity in hold) {
+        DCommodity *good = [_trade commodityNamed:commodity];
+        if (!good || good.legality == DLegal) continue;
+        int qty = [hold[commodity] intValue];
+        if (qty <= 0) continue;
+        DBody *can = [self spawnCanister:commodity tonnes:qty at:origin + simd_make_float3(8.f * slot, -4, -10)];
+        can.acquisitionCosts = [_trade cargoAcquisitionCosts:commodity onShip:_trade.ledger.ship];
+        can.awaitsScoopSeparation = YES;
+        slot++;
+    }
+}
+
+- (void)refreshSalvage {
+    DBody *wreck = [self bodyNamed:@"wreck"];
+    if (!wreck) return;
+    NSArray *rows = JSONArray(JSONObject(DSector(), @"salvage"), @"canisters");
+    for (NSUInteger i = 0; i < rows.count; i++) {
+        NSDictionary *row = rows[i];
+        NSString *identifier = [NSString stringWithFormat:@"salvage%lu", (unsigned long)i];
+        simd_float3 offset = JSONVec3(row, @"offset", simd_make_float3(8, 4, 0));
+        DBody *can = [self bodyNamed:identifier];
+        if (!can) {
+            can = [self addCombatBody:identifier asset:@"NavBuoy" style:@"civil"
+                                 name:JSONString(row, @"commodity") position:wreck.position + offset];
+        }
+        can.canister = YES;
+        can.commodity = JSONString(row, @"commodity") ?: @"alloys";
+        can.tonnes = MAX(1, JSONInt(row, @"tonnes", 1));
+        can.radius = 8;
+        can.position = wreck.position + offset;
+        can.fireCool = 0;
+    }
+}
+
+- (void)maybeLurkers {
+    if (_activity != DFlying) return;
+    DBody *wreck = [self bodyNamed:@"wreck"];
+    if (!wreck || simd_distance(self.playerCraft.position, wreck.position) > 720.f) return;
+    int live = 0;
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0 && [body.callsign hasPrefix:@"LURK"]) live++;
+    }
+    if (live > 0) return;
+    [self spawnPirateAt:wreck.position + simd_make_float3(70, 16, -40) callsign:@"LURK-1"];
+    [self spawnPirateAt:wreck.position + simd_make_float3(-55, -10, 60) callsign:@"LURK-3"];
+    [self note:@"driftline.toast.lurkers"];
+}
+
+- (void)spawnBountyTarget {
+    NSString *callsign = _trade.activeContract[@"commodity"] ?: @"RAIDER-13";
+    for (DBody *body in _bodies) if ([body.callsign isEqualToString:callsign] && body.pirate) return;
+    DBody *mark = [self bodyNamed:_trade.activeContract[@"waypoint"] ?: @"relay"];
+    simd_float3 p = mark ? mark.position + simd_make_float3(80, 20, -40) : self.playerCraft.position + simd_make_float3(120, 10, -80);
+    [self spawnPirateAt:p callsign:callsign];
+    [self note:@"driftline.toast.bounty"];
+}
+
+- (void)maybeAmbush {
+    if (_activity != DFlying || _ambushCool > 0) return;
+    if (InsideHangar(self.playerCraft.position) || DGateContains(_driftGate,self.playerCraft.position,0,0)) return;
+    int live = 0;
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0 && ![body.callsign hasPrefix:@"LURK"]) live++;
+    }
+    if (live > 0) return;
+    simd_float3 p = self.playerCraft.position;
+    BOOL outer = NO;
+    for (NSString *station in @[@"cinder", @"helix", @"freeport"]) {
+        DStationDef *def = [_trade stationNamed:station];
+        if (def && simd_distance(p, def.position) < 980) outer = YES;
+    }
+    if (!outer && ![self highValueCargo]) return;
+    [self spawnPirateAt:p + simd_make_float3(90, 12, -70) callsign:@"RAVEN-4"];
+    [self spawnPirateAt:p + simd_make_float3(-70, -8, -110) callsign:@"JACK-2"];
+    _ambushCool = 28.f;
+    [self note:@"driftline.toast.ambush"];
+}
+
+- (void)fireFrom:(simd_float3)origin direction:(simd_float3)direction speed:(float)speed
+          damage:(float)damage fromPlayer:(BOOL)fromPlayer owner:(NSString *)owner {
+    if (simd_length(direction) < 0.01f) return;
+    DShot *shot = [DShot new];
+    shot.position = origin;
+    shot.velocity = simd_normalize(direction) * speed;
+    shot.life = 1.6f;
+    shot.damage = damage;
+    shot.fromPlayer = fromPlayer;
+    shot.owner = owner;
+    [_shots addObject:shot];
+    [self cue:@"laser"];
+}
+
+- (void)destroyPirate:(DBody *)pirate {
+    pirate.hull = 0;
+    pirate.hostile = NO;
+    _trade.piratesDestroyed++;
+    NSInteger rankBefore = _trade.ratingTier;
+    NSDictionary *job = _trade.activeContract;
+    BOOL bounty = [job[@"type"] isEqualToString:@"bounty"] && [pirate.callsign isEqualToString:job[@"commodity"]];
+    [_trade addRating:bounty ? 16 : 8];
+    [self spawnCanister:@"alloys" tonnes:1 at:pirate.position + simd_make_float3(6, 0, 4)];
+    if ([self highValueCargo] || [_trade contrabandTonnes] > 0)
+        [self spawnCanister:@"narcotics" tonnes:1 at:pirate.position + simd_make_float3(-5, 2, -3)];
+    [self cue:@"explosion"];
+    [self note:@"driftline.toast.kill"];
+    if (bounty) {
+        [_trade addRating:12];
+        _trade.ledger.credits += [job[@"reward"] intValue];
+        _trade.profit += [job[@"reward"] intValue];
+        _trade.bountiesClaimed++;
+        _trade.contractsDone++;
+        _trade.activeContract = nil;
+        _trade.contractLeft = 0;
+        _trade.contractReady = NO;
+        _trade.contractEpoch++;
+        [self note:@"driftline.toast.bountypaid"];
+        [self save];
+    }
+    [self noteRankFrom:rankBefore];
+}
+
+- (void)escapePod {
+    int fee = [_trade rescueFee];
+    NSString *error = nil;
+    [_trade payCredits:fee error:&error];
+    [_trade clearHoldOnShip:_trade.ledger.ship];
+    [_trade setHull:[_trade maxHullForShip:_trade.ledger.ship] onShip:_trade.ledger.ship];
+    SandboxHeat heat = {0};
+    [self syncHeat:heat];
+    _cargoRevision++;
+    [_shots removeAllObjects];
+    NSString *dock = _lastDock.length ? _lastDock : @"drift";
+    _dockedStation = dock;
+    _activity = DOnFoot;
+    DCraft *craft = self.playerCraft;
+    craft.parked = YES;
+    ShipMoveState parked = craft.move;
+    parked.velocity = 0;
+    craft.move = parked;
+    if ([dock isEqualToString:@"drift"]) {
+        DShipFit *fit = [_trade fitNamed:craft.identifier];
+        if (fit) craft.position = fit.bay;
+        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+    } else {
+        DStationDef *station = [_trade stationNamed:dock];
+        if (station) craft.position = station.position;
+    }
+    [self enterInterior:dock spawn:@"start"];
+    [self note:@"driftline.toast.escape"];
+    [self save];
+}
+
+// A sector pursuer larger than the berth aperture cannot fly through its
+// outfitted envelope to reach a target. Preserve ordinary ship contact and
+// pursuit everywhere outside that finite obstacle and slide along its wall.
+- (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt {
+    simd_float3 a=body.position,delta=goal-a;float distance=simd_length(delta);
+    if(distance<=.01f)return;
+    simd_float3 v=delta*(body.speed/distance);float left=dt;
+    for(int pass=0;pass<3 && left>0;pass++){
+        simd_float3 b=a+v*left,n={0,0,0};float first=1;BOOL hit=NO;
+        for(DOutpostPort *port in _ports.allValues){DGate gate=port.gate;
+            if(body.radius<=fminf(gate.width,gate.height))continue;
+            DStationFrame f=port.frame;float t=0;simd_float3 norm=0;
+            // The authored mooring ends and doorway define the finite approach
+            // lane. A vessel too large to enter must not park across that lane
+            // when following a smaller ship; damage and ship contacts stay live.
+            simd_float3 tip=gate.center+gate.out*port.mooringDepth;
+            simd_float3 ext=simd_abs(gate.right)*gate.width+simd_abs(gate.up)*gate.height;
+            simd_float3 min[2]={port.berthMin,simd_min(tip,gate.center)-ext};
+            simd_float3 max[2]={port.berthMax,simd_max(tip,gate.center)+ext};
+            for(int i=0;i<2;i++)if(DLargeContact(DLocalPoint(f,a),DLocalPoint(f,b),min[i],max[i],body.radius,&t,&norm) && t<=first){
+                n=simd_act(f.attitude,norm);first=t;hit=YES;}
+        }
+        if(!hit){a=b;break;}a+=(b-a)*first+n*.002f;left*=1-first;v-=fminf(0,simd_dot(v,n))*n;
+    }
+    body.position=a;body.velocity=v;
+}
+
+// Finite visible berth surfaces occlude a transient scene effect on either
+// side. Clip to the actual local shell before asking its collision provider;
+// the enclosing compiler sky must not affect effects out in the sector.
+- (BOOL)clipSectorEffectFrom:(simd_float3)a to:(simd_float3 *)end {
+    simd_float3 segment=*end-a;float upper=1;BOOL touched=NO;
+    for(DOutpostPort *port in _ports.allValues){
+        DStationFrame f=port.frame;
+        simd_float3 start=DLocalPoint(f,a),delta=DLocalPoint(f,a+segment)-start;
+        float first=0,last=upper;simd_float3 lo=port.berthMin-.06f,hi=port.berthMax+.06f;
+        for(int k=0;k<3 && first<=last;k++){
+            if(fabsf(delta[k])<1e-6f){if(start[k]<lo[k]||start[k]>hi[k])first=2;continue;}
+            float t0=(lo[k]-start[k])/delta[k],t1=(hi[k]-start[k])/delta[k];
+            first=fmaxf(first,fminf(t0,t1));last=fminf(last,fmaxf(t0,t1));
+        }
+        if(first>last)continue;id<WorldCollisionV1> c=[self loadPortCollision:port];if(!c)continue;
+        WorldTrace t=[c traceFrom:start+first*delta to:start+last*delta mins:0 maxs:0 purpose:WorldTraceSolid];
+        if(t.hit){upper=fminf(upper,first+(last-first)*(t.startSolid?0:t.fraction));touched=YES;}
+    }
+    if(touched)*end=a+upper*segment;return touched;
+}
+
+- (void)stepCombat:(float)dt input:(DInput)input {
+    if (_gunCool > 0) _gunCool -= dt;
+    if (_ambushCool > 0) _ambushCool -= dt;
+    if (_activity != DFlying) {
+        [_shots removeAllObjects];
+        return;
+    }
+    [self maybeAmbush];
+    [self maybeLurkers];
+    DCraft *player = self.playerCraft;
+    if (InsideHangar(player.position) || DGateContains(_driftGate,player.position,0,0)) {
+        [_shots removeAllObjects];
+        return;
+    }
+    if (input.fire && _gunCool <= 0) {
+        simd_float3 nose = player.position + QuatForward(player.orientation) * 10.f;
+        [self fireFrom:nose direction:QuatForward(player.orientation) speed:220 damage:18 fromPlayer:YES owner:@"player"];
+        _gunCool = 0.22f;
+    }
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0) {
+            simd_float3 delta = player.position - body.position;
+            float dist = simd_length(delta);
+            [self advancePursuer:body toward:player.position dt:dt];
+            body.fireCool -= dt;
+            if (body.fireCool <= 0 && dist < 240) {
+                [self fireFrom:body.position direction:delta speed:160 damage:9 fromPlayer:NO owner:body.identifier];
+                body.fireCool = 1.15f;
+            }
+        } else if ([body.role containsString:@"patrol"] && ![body.style isEqualToString:@"corsair"] && _trade.heat < 3) {
+            DBody *pirate = [self nearestPirateTo:body.position];
+            if (pirate) {
+                body.fireCool -= dt;
+                simd_float3 delta = pirate.position - body.position;
+                if (body.fireCool <= 0 && simd_length(delta) < 260) {
+                    [self fireFrom:body.position direction:delta speed:180 damage:12 fromPlayer:NO owner:body.identifier];
+                    body.fireCool = 0.9f;
+                }
+            }
+        } else if ([body.role containsString:@"patrol"] && ![body.style isEqualToString:@"corsair"] && _trade.heat >= 3) {
+            body.fireCool -= dt;
+            simd_float3 delta = player.position - body.position;
+            if (body.fireCool <= 0 && simd_length(delta) < 260) {
+                [self fireFrom:body.position direction:delta speed:180 damage:11 fromPlayer:NO owner:body.identifier];
+                body.fireCool = 0.85f;
+            }
+        } else if (body.canister) {
+            float speed = simd_length(player.move.velocity);
+            float gap = simd_distance(player.position, body.position);
+            // Newly released cargo must first leave the capture radius. Do not
+            // vacuum it back into the hold in the same customs/jettison tick.
+            if (body.awaitsScoopSeparation && gap > 24.f) body.awaitsScoopSeparation = NO;
+            if (!body.awaitsScoopSeparation && DCanScoop(gap, speed)) {
+                NSString *error = nil;
+                if ([_trade addCargo:body.commodity tonnes:body.tonnes acquisitionCosts:body.acquisitionCosts error:&error]) {
+                    body.canister = NO;
+                    body.position = simd_make_float3(0, -9999, 0);
+                    _cargoRevision++;
+                    [self note:@"driftline.toast.scoop"];
+                    [self save];
+                } else if (error && body.fireCool <= 0) {
+                    [self note:error];
+                    body.fireCool = 1.2f;
+                }
+            }
+            if (body.fireCool > 0) body.fireCool -= dt;
+        }
+    }
+    NSMutableArray *live = [NSMutableArray array];
+    for (DShot *shot in _shots) {
+        simd_float3 next = shot.position + shot.velocity * dt;
+        BOOL wall=[self clipSectorEffectFrom:shot.position to:&next];
+        shot.life -= dt;
+        BOOL hit = NO;
+        BOOL pirateShot = !shot.fromPlayer && [shot.owner hasPrefix:@"pirate"];
+        BOOL patrolShot = !shot.fromPlayer && !pirateShot;
+        if (shot.fromPlayer || patrolShot) {
+            for (DBody *body in _bodies) {
+                if (!body.pirate || body.hull <= 0) continue;
+                if (DSegmentHits(shot.position, next, body.position, 16)) {
+                    body.hull -= shot.damage;
+                    [self cue:@"impact"];
+                    hit = YES;
+                    if (body.hull <= 0) [self destroyPirate:body];
+                    break;
+                }
+            }
+        }
+        BOOL hitsPlayer = pirateShot || (patrolShot && _trade.heat >= 3);
+        if (!hit && hitsPlayer && DSegmentHits(shot.position, next, player.position, 10)) {
+            float plating = [_trade maxHullForShip:_trade.ledger.ship] / 100.f;
+            BOOL dead = [_trade damageHull:shot.damage / MAX(1.f, plating) onShip:_trade.ledger.ship];
+            [self cue:@"impact"];
+            hit = YES;
+            if (dead) { [self escapePod]; return; }
+        }
+        shot.position = next;
+        if (!hit && !wall && shot.life > 0) [live addObject:shot];
+    }
+    [_shots setArray:live];
+}
+
+- (void)step:(float)dt input:(DInput)input {
+    [self stepFeed:dt];
+    if (_settle > 0) _settle = MAX(0, _settle - dt);
+    [self stepCrew:dt];
+    [self stepTraffic:dt];
+    BOOL expiring = _trade.activeContract && _trade.contractLeft - dt <= 0;
+    [_trade tickContract:dt];
+    [_trade tickEvents:dt];
+    if (_trade.eventEpoch != _heardEvent) {
+        _heardEvent = _trade.eventEpoch;
+        NSString *rumor = [_trade eventRumor];
+        if ([rumor isEqualToString:@"driftline.event.oreboom"]) [self note:@"driftline.event.oreboom"];
+        else if ([rumor isEqualToString:@"driftline.event.medshortage"]) [self note:@"driftline.event.medshortage"];
+        else if ([rumor isEqualToString:@"driftline.event.fuelcrunch"]) [self note:@"driftline.event.fuelcrunch"];
+        else if ([rumor isEqualToString:@"driftline.event.smugglerrun"]) [self note:@"driftline.event.smugglerrun"];
+        else [self note:@"driftline.event.techexpo"];
+    }
+    if (_dialogueAge > 0) {
+        _dialogueAge = MAX(0, _dialogueAge - dt);
+        if (_dialogueAge <= 0) _dialogue = nil;
+    }
+    if (expiring) [self note:@"driftline.toast.expired"];
+    [self markContractProgress];
+    BOOL chartToggle = input.chart && (_helpOpen || _activity != DFlying);
+    if (input.help || chartToggle) { _helpOpen = !_helpOpen; [self refreshPrompt]; return; }
+    if (_helpOpen && input.back) { _helpOpen = NO; [self refreshPrompt]; return; }
+    if (_helpOpen) {
+        [self refreshPrompt];
+        return;
+    }
+    if (self.marketOpen) [self stepMarket:input];
+    else if (self.shipyardOpen) [self stepShipyard:input];
+    else if (self.contractsOpen) [self stepContracts:input];
+    else if (_activity == DOnFoot) [self stepOnFoot:dt input:input];
+    else if (_activity == DDocked) {
+        if (input.confirm) [self undock];
+        else if (input.market) [self showServicePanel:DServiceMarket];
+    } else {
+        if (input.market) [self cycleNav];
+        [self stepFlight:dt input:input];
+        [self stepCustoms:dt input:input];
+        [self stepCombat:dt input:input];
+    }
+    [self stepHeat:dt input:input];
+    if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !DGateContains(_driftGate,self.playerCraft.position,0,0) && ![self touchesPort:_dockedStation])
+        _dockedStation = nil;
+    DStationDef *lined = [self corridorStation];
+    if (lined && !_dockLatch) {
+        [self cue:@"dock"];
+        _dockLatch = YES;
+    } else if (!lined) {
+        _dockLatch = NO;
+    }
+    [self refreshPrompt];
+}
+
+- (NSURL *)saveURL {
+    NSURL *root = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *dir = [root URLByAppendingPathComponent:@"Driftline" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [dir URLByAppendingPathComponent:@"save.json"];
+}
+
+- (NSDictionary *)careerState {
+    NSMutableDictionary *state = [[_trade saveState] mutableCopy] ?: [NSMutableDictionary dictionary];
+    state[@"dock"] = _dockedStation ?: @"";
+    state[@"lastDock"] = _lastDock.length ? _lastDock : @"drift";
+    state[@"interior"] = _interior ?: @"drift";
+    return state;
+}
+
+- (BOOL)loadCareer:(NSDictionary *)state {
+    if (![state isKindOfClass:NSDictionary.class] || ![_trade loadState:state]) return NO;
+    NSString *dock = JSONString(state, @"lastDock") ?: JSONString(state, @"dock");
+    if (![dock isEqualToString:@"drift"] && ![_trade stationNamed:dock]) dock = @"drift";
+    _lastDock = dock.length ? dock : @"drift";
+    _dockedStation = _lastDock;
+    _activity = DOnFoot;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
+    DCraft *craft = self.playerCraft;
+    if (craft) {
+        craft.parked = YES;
+        if ([_lastDock isEqualToString:@"drift"]) {
+            DShipFit *fit = [_trade fitNamed:craft.identifier];
+            if (fit) craft.position = fit.bay;
+        } else {
+            DStationDef *station = [_trade stationNamed:_lastDock];
+            if (station) craft.position = station.position;
+        }
+    }
+    [self enterInterior:_lastDock spawn:@"start"];
+    _heardEvent = _trade.eventEpoch;
+    return YES;
+}
+
+- (void)resetCareer {
+    [_trade resetCareer];
+    _heardEvent = _trade.eventEpoch;
+    _lastDock = @"drift";
+    _dockedStation = @"drift";
+    _activity = DOnFoot;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
+    [_craft removeAllObjects];
+    [self spawnCraft];
+    [self enterInterior:@"drift" spawn:@"start"];
+    [self note:@"driftline.toast.fresh"];
+}
+
+- (void)save {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:[self careerState] options:NSJSONWritingPrettyPrinted error:nil];
+    [data writeToURL:[self saveURL] atomically:YES];
+}
+
+- (void)loadSave {
+    NSData *data = [NSData dataWithContentsOfURL:[self saveURL]];
+    if (!data) {
+        [self note:@"driftline.toast.fresh"];
+        return;
+    }
+    id state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![self loadCareer:state]) {
+        [self resetCareer];
+        [self note:@"driftline.toast.corrupt"];
+        return;
+    }
+    [self note:@"driftline.toast.loaded"];
+}
+
+@end

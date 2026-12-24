@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="cooker-front">
+    <shape name="PropIron_oven_kick" pos="0 8 2.0" v="-72.0 -8.0 72.0 -8.0 74.0 -6.0 74.0 6.0 72.0 8.0 -72.0 8.0 -74.0 6.0 -74.0 -6.0" closed="1" color=".23 .26 .25">
+      <extrude amount="3.6" />
+      <bevel amount="0.6" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_oven_door_frame" pos="-42 48 3.5" v="-31.0 -24.0 31.0 -24.0 36.0 -19.0 36.0 19.0 31.0 24.0 -31.0 24.0 -36.0 19.0 -36.0 -19.0" closed="1" color=".23 .26 .25">
+      <extrude amount="5" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape name="PropSteel_oven_door" pos="-42 47 6.5" v="-28.5 -20.5 28.5 -20.5 32.5 -16.5 32.5 16.5 28.5 20.5 -28.5 20.5 -32.5 16.5 -32.5 -16.5" closed="1" color=".43 .45 .43">
+      <extrude amount="3" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropGalley_OVEN-DOOR" pos="-42 45 8.25" size="57 30 0.42" color=".4 .42 .41" />
+    <box name="PropSilver_handle_boss" pos="-63.5 64 9.0" size="3.8 4.8 5" color=".67 .68 .62" />
+    <box name="PropSilver_handle_boss" pos="-20.5 64 9.0" size="3.8 4.8 5" color=".67 .68 .62" />
+    <shape name="PropIron_insulated_handle" pos="-42 64 12.0" v="-21.7 -2.0 21.7 -2.0 23.0 -0.7 23.0 0.7 21.7 2.0 -21.7 2.0 -23.0 0.7 -23.0 -0.7" closed="1" color=".23 .26 .25">
+      <extrude amount="4" />
+      <bevel amount="0.39" bevelSegments="1" />
+    </shape>
+    <box name="PropSilver_door_hinge" pos="-72 31 9" size="3.9 7 3.6" color=".67 .68 .62" />
+    <shape name="PropIron_oven_door_frame" pos="42 48 3.5" v="-31.0 -24.0 31.0 -24.0 36.0 -19.0 36.0 19.0 31.0 24.0 -31.0 24.0 -36.0 19.0 -36.0 -19.0" closed="1" color=".23 .26 .25">
+      <extrude amount="5" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape name="PropSteel_oven_door" pos="42 47 6.5" v="-28.5 -20.5 28.5 -20.5 32.5 -16.5 32.5 16.5 28.5 20.5 -28.5 20.5 -32.5 16.5 -32.5 -16.5" closed="1" color=".43 .45 .43">
+      <extrude amount="3" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropGalley_OVEN-DOOR" pos="42 45 8.25" size="57 30 0.42" color=".4 .42 .41" />
+    <box name="PropSilver_handle_boss" pos="20.5 64 9.0" size="3.8 4.8 5" color=".67 .68 .62" />
+    <box name="PropSilver_handle_boss" pos="63.5 64 9.0" size="3.8 4.8 5" color=".67 .68 .62" />
+    <shape name="PropIron_insulated_handle" pos="42 64 12.0" v="-21.7 -2.0 21.7 -2.0 23.0 -0.7 23.0 0.7 21.7 2.0 -21.7 2.0 -23.0 0.7 -23.0 -0.7" closed="1" color=".23 .26 .25">
+      <extrude amount="4" />
+      <bevel amount="0.39" bevelSegments="1" />
+    </shape>
+    <box name="PropSilver_door_hinge" pos="12 31 9" size="3.9 7 3.6" color=".67 .68 .62" />
+    <shape name="PropSteel_oven_control_band" pos="-51 77 2.7" v="-16.0 -6.5 16.0 -6.5 18.0 -4.5 18.0 4.5 16.0 6.5 -16.0 6.5 -18.0 4.5 -18.0 -4.5" closed="1" color=".43 .45 .43">
+      <extrude amount="4" />
+      <bevel amount="0.6" bevelSegments="1" />
+    </shape>
+    <box name="PropGalley_COOKER-CONTROL" pos="-58 77 5.1" size="16 9 0.42" color=".4 .42 .41" />
+    <shape id="profile_0" closed="0" v="0 0 5.5 0 6.3 1.5 6 4 4.4 5.5 0 5.5" />
+    <lathe name="PropIron_turned_thermostat" shape="profile_0" segments="10" pos="-41 77 5.3" rot="90 0 0" color=".23 .26 .25" />
+    <shape name="PropSteel_oven_control_band" pos="51 77 2.7" v="-16.0 -6.5 16.0 -6.5 18.0 -4.5 18.0 4.5 16.0 6.5 -16.0 6.5 -18.0 4.5 -18.0 -4.5" closed="1" color=".43 .45 .43">
+      <extrude amount="4" />
+      <bevel amount="0.6" bevelSegments="1" />
+    </shape>
+    <box name="PropGalley_COOKER-CONTROL" pos="44 77 5.1" size="16 9 0.42" color=".4 .42 .41" />
+    <shape id="profile_1" closed="0" v="0 0 5.5 0 6.3 1.5 6 4 4.4 5.5 0 5.5" />
+    <lathe name="PropIron_turned_thermostat" shape="profile_1" segments="10" pos="61 77 5.3" rot="90 0 0" color=".23 .26 .25" />
+  </group>
+</prefab>

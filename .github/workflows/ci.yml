@@ -15,8 +15,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
-        game: [kestrel-frontier, crosswind-1944, signal-breach]
+        game: [kestrel-frontier, crosswind-1944, signal-breach, driftline]
     steps:
       - name: Build
         run: |
@@ -30,3 +31,30 @@ jobs:
         run: |
           python3 -I tools/test_package_selection.py
           ./tools/run-unit-checks.sh
+      - name: Driftline public source and staging-contract checks (no private assets)
+        if: matrix.game == 'driftline'
+        run: |
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B tools/art/test_driftline_crew_pack.py
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+  driftline-public-data:
+    name: Driftline clean map and data checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Check release data and real compiled IBSP
+        run: |
+          python3 -m venv "$RUNNER_TEMP/driftline-checks"
+          py="$RUNNER_TEMP/driftline-checks/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/check_helix_gallery.py
+          "$py" -B games/driftline/tests/check_ship_lighting.py

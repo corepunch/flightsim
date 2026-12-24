@@ -1,0 +1,142 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="pedestal-and-slewing">
+    <shape id="profile_0" closed="0" v="0 0 36 0 38 4 38 12 30 17 29 27 22 32 0 32" />
+    <lathe shape="profile_0" segments="12" name="PropIron_turned_welded_foot" color="0.24 0.27 0.25" pos="0 0 0" />
+    <shape id="profile_1" closed="0" v="0 27 25 27 29 31 29 39 23 45 0 45" />
+    <lathe shape="profile_1" segments="12" name="PropSteel_turned_bearing" color="0.42 0.44 0.42" pos="0 0 0" />
+    <shape id="profile_2" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_2" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="31 0 0" />
+    <shape id="profile_3" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_3" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="15.5 0 26.847" />
+    <shape id="profile_4" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_4" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="-15.5 0 26.847" />
+    <shape id="profile_5" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_5" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="-31 0 3.7964e-15" />
+    <shape id="profile_6" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_6" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="-15.5 0 -26.847" />
+    <shape id="profile_7" closed="0" v="0 12 3.2 12 3.7 14 3.7 16 0 16" />
+    <lathe shape="profile_7" segments="6" name="PropSilver_turned_bolt" color="0.64 0.64 0.59" pos="15.5 0 -26.847" />
+    <shape closed="1" v="-19 -18 19 -18 14 20 -14 20" name="PropIron_mast_foot" color="0.24 0.27 0.25" pos="0 59 0">
+      <extrude amount="38" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-13 -152 13 -152 17 145 12 158 -12 158 -17 145" name="PropSteel_mast_column" color="0.42 0.44 0.42" pos="0 214 0">
+      <extrude amount="26" />
+      <bevel amount="1.5" bevelSegments="1" />
+    </shape>
+    <box size="18 297 4" name="PropIron_mast_spine" color="0.24 0.27 0.25" pos="0 212 -15" />
+    <box size="18 297 4" name="PropIron_mast_spine" color="0.24 0.27 0.25" pos="0 212 15" />
+    <box size="12 13 36" name="PropSteel_drive_clamp" color="0.42 0.44 0.42" pos="-10.8 78.5 0" />
+    <box size="12 13 36" name="PropSteel_drive_clamp" color="0.42 0.44 0.42" pos="-10.8 316 0" />
+    <box size="12 13 36" name="PropSteel_drive_clamp" color="0.42 0.44 0.42" pos="10.8 78.5 0" />
+    <box size="12 13 36" name="PropSteel_drive_clamp" color="0.42 0.44 0.42" pos="10.8 316 0" />
+    <shape id="profile_8" closed="0" v="0 356 25 356 30 364 30 389 24 399 0 399" />
+    <lathe shape="profile_8" segments="12" name="PropIron_turned_slew_top" color="0.24 0.27 0.25" pos="0 0 0" />
+  </group>
+  <group name="boom-bolted-truss">
+    <shape closed="1" v="-29 -25 -27 -4 -17 29 19 29 31 6 28 -25" name="PropIron_upper_drive" color="0.24 0.27 0.25" pos="0 410 0">
+      <extrude amount="49" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+    <group pos="162 440 -18" rot="0 0 0">
+      <group rot="0 0 3.1798">
+        <box size="288.44 8 7" name="PropSteel_upper_chord" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="161.5 414 -18" rot="0 0 0">
+      <group rot="0 0 3.5396">
+        <box size="291.56 8 7" name="PropSteel_lower_chord" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="50.5 421.36 -18" rot="0 0 0">
+      <group rot="0 0 25.926">
+        <box size="58.931 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="138.5 426.42 -18" rot="0 0 0">
+      <group rot="0 0 25.54">
+        <box size="58.74 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="227.5 431.54 -18" rot="0 0 0">
+      <group rot="0 0 25.147">
+        <box size="58.549 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="300 435.76 -18" rot="0 0 0">
+      <group rot="0 0 61.564">
+        <box size="25.201 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="162 440 18" rot="0 0 0">
+      <group rot="0 0 3.1798">
+        <box size="288.44 8 7" name="PropSteel_upper_chord" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="161.5 414 18" rot="0 0 0">
+      <group rot="0 0 3.5396">
+        <box size="291.56 8 7" name="PropSteel_lower_chord" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="50.5 421.36 18" rot="0 0 0">
+      <group rot="0 0 25.926">
+        <box size="58.931 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="138.5 426.42 18" rot="0 0 0">
+      <group rot="0 0 25.54">
+        <box size="58.74 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="227.5 431.54 18" rot="0 0 0">
+      <group rot="0 0 25.147">
+        <box size="58.549 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="300 435.76 18" rot="0 0 0">
+      <group rot="0 0 61.564">
+        <box size="25.201 5 5" name="PropIron_web" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="35 422.02 0" rot="0 -90 0">
+      <group rot="0 0 0">
+        <box size="36 6 6" name="PropIron_cross_bracing" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="137 428.14 0" rot="0 -90 0">
+      <group rot="0 0 0">
+        <box size="36 6 6" name="PropIron_cross_bracing" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="239 434.26 0" rot="0 -90 0">
+      <group rot="0 0 0">
+        <box size="36 6 6" name="PropIron_cross_bracing" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="306 438.28 0" rot="0 -90 0">
+      <group rot="0 0 0">
+        <box size="36 6 6" name="PropIron_cross_bracing" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <shape closed="1" v="-24 -18 23 -18 31 -6 31 16 -18 20 -24 14" name="PropSteel_elbow_joint" color="0.42 0.44 0.42" pos="305 435 0">
+      <extrude amount="38" />
+      <bevel amount="1.5" bevelSegments="1" />
+    </shape>
+    <shape id="profile_9" closed="0" v="0 -23 13 -23 15 -20 15 20 13 23 0 23" />
+    <lathe shape="profile_9" segments="10" name="PropIron_turned_winch" color="0.24 0.27 0.25" pos="286 437 0" rot="90 0 0" />
+    <shape id="profile_10" closed="0" v="0 -24 7 -24 10 -21 10 21 7 24 0 24" />
+    <lathe shape="profile_10" segments="8" name="PropSilver_turned_winch_hub" color="0.64 0.64 0.59" pos="286 437 0" rot="90 0 0" />
+    <box size="3.4 126 3.4" name="PropRubber_lowering_cable" color="0.13 0.15 0.14" pos="310 364 0" />
+    <shape closed="1" v="-14 -10 14 -10 18 8 9 17 -9 17 -18 8" name="PropIron_hook_block" color="0.24 0.27 0.25" pos="310 293 0">
+      <extrude amount="31" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-9 12 -13 0 -9 -12 0 -16 9 -9 9 -2 4 -2 4 -7 -1 -10 -5 -6 -6 0 -3 12" name="PropOchre_hook_open" color="0.61 0.49 0.28" pos="310 277 0">
+      <extrude amount="8" />
+    </shape>
+    <box size="25 13 0.45" name="PropHazard_warning_block" color="0.74 0.58 0.19" pos="310 294 16" />
+    <box size="38 31 0.45" name="PropPanel_ACCESS-PANEL_service" color="0.36 0.37 0.33" pos="0 405 26" />
+    <box size="20 5 0.45" name="LightAmber_indicator" color="0.94 0.64 0.23" pos="0 414 27" />
+  </group>
+</prefab>

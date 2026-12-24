@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<prefab up="y" front="+z">
+  <!-- Original fitted control assembly. The station desk's physical slope
+       is 34 degrees; local Y is along that face, +Z is out of the panel.
+       Its existing amber strip occupies x=-44..44, y=34..46 cm. Keep that
+       aperture physically open, no fake duplicate lamp and no changed BSP. -->
+  <!-- The base is a thin model skin on the existing desk's real front
+       and side surfaces. It does not duplicate its 1.1m solid volume. -->
+  <group name="removable-front-skin">
+    <shape name="PropIron_desk_front_frame" pos="0 58 -9.1" color=".24 .27 .25" closed="1"
+      v="-65 -58 59 -58 65 -52 65 43 58 49 -59 49 -65 43 -65 -52">
+      <extrude amount="3.6"/><bevel amount=".65" bevelSegments="1"/>
+    </shape>
+    <shape name="PropSteel_access_door" pos="19 63 -6.9" color=".42 .44 .42" closed="1"
+      v="-33 -34 29 -34 33 -30 33 32 29 36 -29 36 -33 32 -33 -30">
+      <extrude amount="1.8"/><bevel amount=".6" bevelSegments="1"/>
+    </shape>
+    <box name="PropPanel_ACCESS-PANEL_front" pos="19 64 -5.7" size="59 62 .45" color=".36 .37 .33"/>
+    <box name="PropIron_door_pull" pos="41 81 -4.5" size="11 4 3.6" color=".24 .27 .25"/>
+    <box name="PropIron_cooling_frame" pos="-40 65 -6.8" size="32 51 3.5" color=".24 .27 .25"/>
+    <box name="PropSteel_vent_blade" pos="-40 44 -4.7" size="29 3.1 2.2" color=".42 .44 .42">
+      <array count="7" translation="0 6 0"/>
+    </box>
+    <shape id="conduit_socket" closed="0" v="0 0 4 0 5 1.5 5 3.5 3.7 5 0 5"/>
+    <lathe name="PropSteel_turned_conduit_socket" pos="-37 28 -6.5" rot="90 0 0" shape="conduit_socket" segments="6" color=".42 .44 .42"/>
+    <lathe name="PropSteel_turned_conduit_socket" pos="-19 28 -6.5" rot="90 0 0" shape="conduit_socket" segments="6" color=".42 .44 .42"/>
+    <shape id="locking_rivet" closed="0" v="0 0 2.4 0 2.8 .7 2.5 1.4 0 1.4"/>
+    <lathe name="PropSilver_turned_fastener" pos="-58 99 -6.95" rot="90 0 0" shape="locking_rivet" segments="6" color=".64 .64 .59"/>
+    <lathe name="PropSilver_turned_fastener" pos="58 99 -6.95" rot="90 0 0" shape="locking_rivet" segments="6" color=".64 .64 .59"/>
+    <lathe name="PropSilver_turned_fastener" pos="-58 17 -6.95" rot="90 0 0" shape="locking_rivet" segments="6" color=".64 .64 .59"/>
+    <lathe name="PropSilver_turned_fastener" pos="58 17 -6.95" rot="90 0 0" shape="locking_rivet" segments="6" color=".64 .64 .59"/>
+    <box name="PropHazard_lower_warning" pos="0 16 -6.95" size="26 5 .4" color=".74 .58 .19"/>
+  </group>
+  <group name="right-side-skin" pos="68.3 60 -38" rot="0 90 0">
+    <shape name="PropIron_side_stamping" pos="0 0 0" color=".24 .27 .25" closed="1"
+      v="-23 -43 19 -43 24 -37 24 39 19 43 -23 43">
+      <extrude amount="3.4"/><bevel amount=".55" bevelSegments="1"/>
+    </shape>
+    <box name="PropPanel_ACCESS-PANEL_right-side" pos="0 0 1.95" size="41 74 .45" color=".36 .37 .33"/>
+    <box name="PropSteel_side_hinge" pos="-18 24 2.7" size="4 10 2.5" color=".42 .44 .42"/>
+    <box name="PropSteel_side_hinge" pos="-18 -24 2.7" size="4 10 2.5" color=".42 .44 .42"/>
+  </group>
+  <group name="left-side-skin" pos="-68.3 60 -38" rot="0 -90 0">
+    <shape name="PropIron_side_stamping" pos="0 0 0" color=".24 .27 .25" closed="1"
+      v="-23 -43 19 -43 24 -37 24 39 19 43 -23 43">
+      <extrude amount="3.4"/><bevel amount=".55" bevelSegments="1"/>
+    </shape>
+    <box name="PropPanel_ACCESS-PANEL_left-side" pos="0 0 1.95" size="41 74 .45" color=".36 .37 .33"/>
+    <box name="PropSteel_side_hinge" pos="-18 24 2.7" size="4 10 2.5" color=".42 .44 .42"/>
+    <box name="PropSteel_side_hinge" pos="-18 -24 2.7" size="4 10 2.5" color=".42 .44 .42"/>
+  </group>
+  <group name="panel-slope" pos="0 113 0" rot="-34 0 0">
+    <shape name="PropIron_keybed_cast" pos="-25 14.5 2.5" color=".24 .27 .25" closed="1"
+           v="-31 -12 29 -12 33 -8 33 8 29 12 -29 12 -33 8 -33 -8">
+      <extrude amount="5"/><bevel amount="0.7" bevelSegments="1"/>
+    </shape>
+    <box name="PropPanel_ACCESS-PANEL_keys" pos="-25 14.5 5.2" size="59 19 .45" color=".36 .37 .33"/>
+    <group pos="-49 8 5.8" name="keybank">
+      <box name="PropSilver_key" pos="0 0 0" size="5.6 4.5 1.8" color=".62 .64 .58">
+        <array count="6" translation="8.1 0 0"/>
+      </box>
+      <box name="PropSteel_key" pos="0 8 0" size="5.6 4.5 1.8" color=".42 .44 .42">
+        <array count="6" translation="8.1 0 0"/>
+      </box>
+      <box name="PropOchre_guarded_key" pos="47 8 .1" size="7.5 5.4 2" color=".61 .49 .25" />
+    </group>
+    <shape name="PropSteel_scanner_readout_body" pos="36 16.8 3.8" color=".42 .44 .42" closed="1"
+           v="-23 -11 18 -11 23 -6 23 9 19 13 -20 13 -23 8">
+      <extrude amount="7"/><bevel amount="1" bevelSegments="1"/>
+    </shape>
+    <shape name="PropRubber_gasket" pos="36 18 7.7" color=".13 .15 .14" closed="1"
+           v="-20 -9 20 -9 20 9 -20 9">
+      <extrude amount="1.7"/><bevel amount=".4" bevelSegments="1"/>
+    </shape>
+    <box name="PropScreen_scan-display" pos="36 18 8.9" size="36 15 .45" color=".35 .75 .69"/>
+    <box name="PropLabel_SCAN" pos="36 6.8 7.6" size="16 4.5 .4" color=".32 .34 .31"/>
+    <!-- Side handgrips and optical/pressure connections leave the original
+         central luminous slit exposed; both armoured edges carry hardware. -->
+    <box name="PropIron_left_guard" pos="-65 28 3.1" size="7.5 42 5.8" color=".24 .27 .25"/>
+    <box name="PropIron_right_guard" pos="65 28 3.1" size="7.5 42 5.8" color=".24 .27 .25"/>
+    <box name="PropSteel_left_handle" pos="-65 27 9" size="3.8 26 3.5" color=".42 .44 .42"/>
+    <box name="PropSteel_right_handle" pos="65 27 9" size="3.8 26 3.5" color=".42 .44 .42"/>
+    <box name="PropIron_left_mount" pos="-65 16 6.3" size="5 5 5.2" color=".24 .27 .25"/>
+    <box name="PropIron_right_mount" pos="65 16 6.3" size="5 5 5.2" color=".24 .27 .25"/>
+    <box name="PropIron_left_mount" pos="-65 38 6.3" size="5 5 5.2" color=".24 .27 .25"/>
+    <box name="PropIron_right_mount" pos="65 38 6.3" size="5 5 5.2" color=".24 .27 .25"/>
+    <shape id="sensor_flange" closed="0" v="0 0 5 0 5.7 1.7 5.7 3.2 4.1 4.6 0 4.6"/>
+    <lathe name="PropSteel_turned_sensor_flange" pos="-56 43 2.6" rot="90 0 0" shape="sensor_flange" segments="8" color=".42 .44 .42"/>
+    <lathe name="PropSteel_turned_sensor_flange" pos="56 43 2.6" rot="90 0 0" shape="sensor_flange" segments="8" color=".42 .44 .42"/>
+    <box name="PropDetail_PRESSURE" pos="-56 43 7.3" size="7.5 7.5 .45" color=".30 .33 .30"/>
+    <box name="PropDetail_CONTROL" pos="56 43 7.3" size="7.5 7.5 .45" color=".30 .33 .30"/>
+  </group>
+</prefab>

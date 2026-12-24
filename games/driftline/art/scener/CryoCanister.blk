@@ -1,0 +1,87 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="service_base">
+    <shape closed="1" v="-56 -6 -50 -12 50 -12 56 -6 50 10 -50 10" name="PropIron_skid_base" color="0.24 0.27 0.25" pos="0 15 0">
+      <extrude amount="105" />
+      <bevel amount="1.2" bevelSegments="1" />
+    </shape>
+    <box size="13 6 14" name="PropRubber_rubber_foot" color="0.13 0.15 0.14" pos="-46 3 -41" />
+    <box size="13 6 14" name="PropRubber_rubber_foot" color="0.13 0.15 0.14" pos="-46 3 41" />
+    <box size="13 6 14" name="PropRubber_rubber_foot" color="0.13 0.15 0.14" pos="46 3 -41" />
+    <box size="13 6 14" name="PropRubber_rubber_foot" color="0.13 0.15 0.14" pos="46 3 41" />
+    <shape id="profile_0" closed="0" v="0 18 26 18 26 21 19 29 0 29" />
+    <lathe shape="profile_0" segments="10" name="PropIron_turned_socket" color="0.24 0.27 0.25" pos="-29 0 0" />
+    <shape id="profile_1" closed="0" v="0 27 18 27 22 32 22.5 40 22.5 74 21.8 82 16 90 10 93 0 93" />
+    <lathe shape="profile_1" segments="12" name="PropShellIvory_turnedSmooth_vessel" color="0.57 0.58 0.52" pos="-29 0 0" />
+    <shape id="profile_2" closed="0" v="23.7 32.2 23.7 37.8" />
+    <lathe shape="profile_2" segments="12" name="PropIron_turned_band" color="0.24 0.27 0.25" pos="-29 0 0" />
+    <shape id="profile_3" closed="0" v="23.7 70.2 23.7 75.8" />
+    <lathe shape="profile_3" segments="12" name="PropIron_turned_band" color="0.24 0.27 0.25" pos="-29 0 0" />
+    <shape id="profile_4" closed="0" v="0 90 11 90 13 93 10 97 8 100 0 100" />
+    <lathe shape="profile_4" segments="8" name="PropSteel_turned_neck" color="0.42 0.44 0.42" pos="-29 0 0" />
+    <shape id="profile_5" closed="0" v="0 97 7 97 8.2 101 7 106 0 106" />
+    <lathe shape="profile_5" segments="8" name="PropOchre_turned_regulator" color="0.61 0.49 0.28" pos="-29 0 0" />
+    <shape id="profile_6" closed="0" v="0 0 7.5 0 7.5 5 0 6" />
+    <lathe shape="profile_6" segments="8" name="PropSilver_turned_gauge_boss" color="0.64 0.64 0.59" pos="-29 60 21" rot="90 0 0" />
+    <box size="10.2 10.2 0.45" name="PropDetail_PRESSURE" color="0.3 0.33 0.3" pos="-29 60 27.2" />
+    <box size="13 7.5 0.45" name="PropLabel_O2" color="0.33 0.36 0.33" pos="-29 48 23" />
+    <box size="6 7 5" name="PropSteel_band_clasp" color="0.42 0.44 0.42" pos="-11 34 17" />
+    <box size="6 7 5" name="PropSteel_band_clasp" color="0.42 0.44 0.42" pos="-11 72 17" />
+    <shape id="profile_7" closed="0" v="0 18 26 18 26 21 19 29 0 29" />
+    <lathe shape="profile_7" segments="10" name="PropIron_turned_socket" color="0.24 0.27 0.25" pos="29 0 0" />
+    <shape id="profile_8" closed="0" v="0 27 18 27 22 32 22.5 40 22.5 74 21.8 82 16 90 10 93 0 93" />
+    <lathe shape="profile_8" segments="12" name="PropShellBlue_turnedSmooth_vessel" color="0.3 0.34 0.4" pos="29 0 0" />
+    <shape id="profile_9" closed="0" v="23.7 32.2 23.7 37.8" />
+    <lathe shape="profile_9" segments="12" name="PropIron_turned_band" color="0.24 0.27 0.25" pos="29 0 0" />
+    <shape id="profile_10" closed="0" v="23.7 70.2 23.7 75.8" />
+    <lathe shape="profile_10" segments="12" name="PropIron_turned_band" color="0.24 0.27 0.25" pos="29 0 0" />
+    <shape id="profile_11" closed="0" v="0 90 11 90 13 93 10 97 8 100 0 100" />
+    <lathe shape="profile_11" segments="8" name="PropSteel_turned_neck" color="0.42 0.44 0.42" pos="29 0 0" />
+    <shape id="profile_12" closed="0" v="0 97 7 97 8.2 101 7 106 0 106" />
+    <lathe shape="profile_12" segments="8" name="PropOchre_turned_regulator" color="0.61 0.49 0.28" pos="29 0 0" />
+    <shape id="profile_13" closed="0" v="0 0 7.5 0 7.5 5 0 6" />
+    <lathe shape="profile_13" segments="8" name="PropSilver_turned_gauge_boss" color="0.64 0.64 0.59" pos="29 60 21" rot="90 0 0" />
+    <box size="10.2 10.2 0.45" name="PropDetail_PRESSURE" color="0.3 0.33 0.3" pos="29 60 27.2" />
+    <box size="13 7.5 0.45" name="PropLabel_O2" color="0.33 0.36 0.33" pos="29 48 23" />
+    <box size="6 7 5" name="PropSteel_band_clasp" color="0.42 0.44 0.42" pos="47 34 17" />
+    <box size="6 7 5" name="PropSteel_band_clasp" color="0.42 0.44 0.42" pos="47 72 17" />
+  </group>
+  <group name="rack_and_manifold">
+    <group pos="-48.23 56 -39" rot="0 0 0">
+      <group rot="0 0 82.845">
+        <box size="76.596 5 5" name="PropSteel_rear_upright" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="-43.725 48.5 -39" rot="0 0 0">
+      <group rot="0 0 70.71">
+        <box size="56.152 5 6" name="PropIron_rear_strut" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="48.23 56 -39" rot="0 180 0">
+      <group rot="0 0 82.845">
+        <box size="76.596 5 5" name="PropSteel_rear_upright" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="43.725 48.5 -39" rot="0 180 0">
+      <group rot="0 0 70.71">
+        <box size="56.152 5 6" name="PropIron_rear_strut" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="0 86 -39" rot="0 0 0">
+      <group rot="0 0 0">
+        <box size="92 6 6" name="PropSteel_rear_crossbar" color="0.42 0.44 0.42" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="-1 54 -39" rot="0 0 0">
+      <group rot="0 0 32.55">
+        <box size="111.52 5 6.4" name="PropIron_rear_diagonal" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <shape id="profile_14" closed="0" v="0 -29 4 -29 4 29 0 29" />
+    <lathe shape="profile_14" segments="10" name="PropSteel_turned_manifold" color="0.42 0.44 0.42" pos="0 107 0" rot="0 0 -90" />
+    <shape id="profile_15" closed="0" v="0 104 7 104 8 107 6 110 0 110" />
+    <lathe shape="profile_15" segments="8" name="PropIron_turned_center_valve" color="0.24 0.27 0.25" pos="0 0 0" />
+    <box size="54 15 0.45" name="PropPanel_ACCESS-PANEL_front" color="0.36 0.37 0.33" pos="0 12 53" />
+    <box size="10 5 0.45" name="Light_status" color="0.35 0.8 0.82" pos="42 12 53.4" />
+  </group>
+</prefab>

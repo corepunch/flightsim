@@ -1,0 +1,620 @@
+{
+  "id": "helix",
+  "bsp": "helix",
+  "unitsPerMeter": 32,
+  "spawn": [
+    0,
+    0.05,
+    2
+  ],
+  "spawns": {
+    "start": [
+      0,
+      0.05,
+      2
+    ],
+    "airlock": [
+      0,
+      0.05,
+      -6.2
+    ],
+    "ship": [
+      0,
+      0.05,
+      -6.2
+    ]
+  },
+  "props": [
+    {
+      "mesh": "TradeTerminal",
+      "pos": [
+        0,
+        0,
+        20
+      ],
+      "yaw": 3.1416
+    },
+    {
+      "mesh": "ContractTerminal",
+      "pos": [
+        5.0,
+        0,
+        16.0
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        -5.0,
+        0,
+        16.0
+      ],
+      "yaw": 1.57
+    },
+    {
+      "mesh": "Airlock",
+      "pos": [
+        0,
+        0,
+        -7.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "ScannerArch",
+      "pos": [
+        0,
+        0,
+        -4.4
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "ToolCart",
+      "pos": [
+        -11.6,
+        0,
+        19.6
+      ],
+      "yaw": 0.4
+    },
+    {
+      "mesh": "HoloTable",
+      "pos": [
+        12.4,
+        0,
+        15.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "BarCounter",
+      "pos": [
+        15.8,
+        0,
+        19.4
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "MedSupply",
+      "pos": [
+        -14,
+        0,
+        18
+      ],
+      "yaw": -0.2
+    },
+    {
+      "mesh": "Seat",
+      "pos": [
+        14,
+        0,
+        18
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "Seat",
+      "pos": [
+        16.4,
+        0,
+        18
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "Seat",
+      "pos": [
+        14,
+        0,
+        21
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "Stanchion",
+      "pos": [
+        -2.2,
+        0,
+        12
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "Stanchion",
+      "pos": [
+        2.2,
+        0,
+        12
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        17,
+        0,
+        15
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        -15,
+        0,
+        15
+      ],
+      "yaw": 1.57
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "HELIX LAB",
+      "pos": [
+        0,
+        4.47,
+        9.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        5.1093,
+        0.7
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "EXCHANGE",
+      "pos": [
+        0,
+        2.53,
+        23.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.7329,
+        0.38
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "CARGO",
+      "pos": [
+        -8.1992,
+        3.55,
+        17
+      ],
+      "yaw": 4.712389,
+      "inkSize": [
+        1.7269,
+        0.38
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "SHIPYARD",
+      "pos": [
+        19.8008,
+        2.55,
+        15
+      ],
+      "yaw": 4.712389,
+      "inkSize": [
+        2.6945,
+        0.38
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "CONTRACTS",
+      "pos": [
+        7.8008,
+        3.55,
+        16
+      ],
+      "yaw": 4.712389,
+      "inkSize": [
+        2.9836,
+        0.38
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "SECURITY",
+      "pos": [
+        -7.8008,
+        3.55,
+        16
+      ],
+      "yaw": 1.5707963,
+      "inkSize": [
+        2.5909,
+        0.38
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "CONTAINMENT",
+      "pos": [
+        -4.6,
+        4.04,
+        23.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        4.1552,
+        0.43
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "CONTAINMENT",
+      "pos": [
+        4.6,
+        4.04,
+        23.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        4.1552,
+        0.43
+      ]
+    },
+    {
+      "mesh": "MedConsole",
+      "pos": [
+        -19.45,
+        0,
+        22.28
+      ],
+      "yaw": 1.57
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "INFIRMARY",
+      "pos": [
+        -17.8008,
+        3.68,
+        19
+      ],
+      "yaw": 1.5707963,
+      "inkSize": [
+        4.4973,
+        0.56
+      ]
+    },
+    {
+      "mesh": "BridgeConsole",
+      "pos": [
+        -1.9,
+        1.0,
+        41.0
+      ],
+      "yaw": 3.1416
+    },
+    {
+      "mesh": "BridgeConsole",
+      "pos": [
+        1.9,
+        1.0,
+        41.0
+      ],
+      "yaw": 3.1416
+    },
+    {
+      "mesh": "GalleyUrn",
+      "pos": [
+        16.699919,
+        1.14,
+        19.451433
+      ],
+      "yaw": 3.14,
+      "mount": "bar-counter"
+    },
+    {
+      "mesh": "MugTray",
+      "pos": [
+        15.120065,
+        1.14,
+        19.358917
+      ],
+      "yaw": 3.14,
+      "mount": "bar-counter"
+    },
+    {
+      "mesh": "LabMonitor",
+      "pos": [
+        -20.24,
+        0.98,
+        13.89
+      ],
+      "yaw": 0,
+      "mount": "infirmary-worktop"
+    },
+    {
+      "mesh": "SampleCase",
+      "pos": [
+        -19.2,
+        0.98,
+        13.87
+      ],
+      "yaw": 0,
+      "mount": "infirmary-worktop"
+    }
+  ],
+  "patrols": [
+    [
+      [
+        -6,
+        0,
+        0
+      ],
+      [
+        6,
+        0,
+        0
+      ],
+      [
+        6,
+        0,
+        8
+      ],
+      [
+        -6,
+        0,
+        8
+      ]
+    ],
+    [
+      [
+        -4,
+        0,
+        14
+      ],
+      [
+        4,
+        0,
+        14
+      ],
+      [
+        4,
+        0,
+        21
+      ],
+      [
+        -4,
+        0,
+        21
+      ]
+    ],
+    [
+      [
+        -12,
+        0,
+        18
+      ],
+      [
+        -8,
+        0,
+        18
+      ],
+      [
+        -8,
+        0,
+        22
+      ],
+      [
+        -12,
+        0,
+        22
+      ]
+    ]
+  ],
+  "terminals": [
+    {
+      "id": "market",
+      "kind": "market",
+      "pos": [
+        0,
+        0,
+        20
+      ]
+    },
+    {
+      "id": "airlock",
+      "kind": "ship",
+      "pos": [
+        0,
+        0,
+        -6.4
+      ]
+    },
+    {
+      "id": "shipyard",
+      "kind": "shipyard",
+      "pos": [
+        17,
+        0,
+        15
+      ]
+    },
+    {
+      "id": "contracts",
+      "kind": "contracts",
+      "pos": [
+        5.0,
+        0,
+        16.0
+      ]
+    },
+    {
+      "id": "security",
+      "kind": "security",
+      "pos": [
+        -5.0,
+        0,
+        16.0
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "name": "{#driftline.zone.dock}",
+      "min": [
+        -9,
+        0,
+        -8
+      ],
+      "max": [
+        9,
+        5,
+        10
+      ]
+    },
+    {
+      "name": "{#driftline.zone.helix_exchange}",
+      "min": [
+        -8,
+        0,
+        10
+      ],
+      "max": [
+        8,
+        8.2,
+        24
+      ]
+    },
+    {
+      "name": "{#driftline.zone.sample_receiving}",
+      "min": [
+        -18,
+        0,
+        12
+      ],
+      "max": [
+        -8,
+        4.6,
+        24
+      ]
+    },
+    {
+      "name": "{#driftline.zone.lounge}",
+      "min": [
+        8,
+        0,
+        12
+      ],
+      "max": [
+        20,
+        4.6,
+        24
+      ]
+    },
+    {
+      "name": "{#driftline.zone.hangar}",
+      "min": [
+        -16,
+        0,
+        -44
+      ],
+      "max": [
+        16,
+        14,
+        -8
+      ]
+    },
+    {
+      "name": "{#driftline.zone.infirmary}",
+      "min": [
+        -26,
+        0,
+        13
+      ],
+      "max": [
+        -18,
+        3.9,
+        24
+      ]
+    },
+    {
+      "name": "{#driftline.zone.research_gallery}",
+      "min": [
+        -11,
+        -3.2,
+        24
+      ],
+      "max": [
+        11,
+        8.4,
+        42
+      ]
+    }
+  ],
+  "dockingPortal": {
+    "space": "stationLocalMetresYUp",
+    "center": [
+      0,
+      6,
+      -44
+    ],
+    "outward": [
+      0,
+      0,
+      -1
+    ],
+    "min": [
+      -12.0,
+      0,
+      -44
+    ],
+    "max": [
+      12.0,
+      12,
+      -44
+    ],
+    "exterior": [
+      0,
+      6,
+      -60
+    ],
+    "interior": [
+      0,
+      6,
+      -25
+    ],
+    "berthBounds": {
+      "min": [
+        -16.2,
+        -0.4,
+        -44.2
+      ],
+      "max": [
+        16.2,
+        14.4,
+        -7.8
+      ]
+    },
+    "mooringEndZ": -74
+  }
+}

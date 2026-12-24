@@ -1,0 +1,1616 @@
+{
+  "models": {
+    "Airlock": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.7,
+          0.0,
+          -0.19679999999999997
+        ],
+        [
+          1.7,
+          3.1999999999999997,
+          0.24148999999999998
+        ]
+      ],
+      "materials": [
+        "Light",
+        "LightAmber",
+        "PropHazard",
+        "PropIron",
+        "PropLabel",
+        "PropOchre",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -1.9,
+          -0.3968,
+          1.9,
+          0.44149
+        ],
+        "uv": [
+          0.255859375,
+          0.209375,
+          0.369140625,
+          0.390625
+        ]
+      },
+      "triangles": 478,
+      "wallMount": false
+    },
+    "BarCounter": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.67,
+          0.0,
+          -0.415
+        ],
+        [
+          1.67,
+          1.1400000000000001,
+          0.415
+        ]
+      ],
+      "materials": [
+        "PropHazard",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropRubber",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -1.8699999999999999,
+          -0.615,
+          1.8699999999999999,
+          0.615
+        ],
+        "uv": [
+          0.255859375,
+          0.409375,
+          0.369140625,
+          0.590625
+        ]
+      },
+      "triangles": 282,
+      "wallMount": false
+    },
+    "BridgeConsole": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.4,
+          0.0,
+          -0.345
+        ],
+        [
+          0.4,
+          1.3,
+          0.34625
+        ]
+      ],
+      "materials": [
+        "LightAmber",
+        "PropHeroBridgeConsole0",
+        "PropHeroBridgeConsole1",
+        "PropLabel",
+        "PropPanel",
+        "PropScreen"
+      ],
+      "scenerOBJ_SHA256": "773d1519bb23770a6658d223b34c8362e3f8e0bd88f0ccaddc7a697d615987c8",
+      "shadow": {
+        "rect": [
+          -0.6000000000000001,
+          -0.5449999999999999,
+          0.6000000000000001,
+          0.54625
+        ],
+        "uv": [
+          0.755859375,
+          0.009375,
+          0.869140625,
+          0.190625
+        ]
+      },
+      "source": "scener/BridgeConsole.blk",
+      "sourceSHA256": "39f3324fa9a733e43e3e032fe0fdc1a564f960a5011a8e760e4e45242e22980b",
+      "triangles": 540,
+      "wallMount": false
+    },
+    "CargoLoader": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.63,
+          0.0,
+          -0.555
+        ],
+        [
+          0.63,
+          1.15,
+          0.64225
+        ]
+      ],
+      "materials": [
+        "LightAmber",
+        "PropHazard",
+        "PropHeroCargoLoader0",
+        "PropHeroCargoLoader1",
+        "PropHeroCargoLoader2",
+        "PropLabel",
+        "PropPanel",
+        "PropScreen"
+      ],
+      "scenerOBJ_SHA256": "04ca8ab2c7d92cf5e2a3bcebe6f9cfe0660124dc1fad88c0f7e81368ebb30fa5",
+      "shadow": {
+        "rect": [
+          -0.8300000000000001,
+          -0.7550000000000001,
+          0.8300000000000001,
+          0.8422499999999999
+        ],
+        "uv": [
+          0.005859375,
+          0.409375,
+          0.119140625,
+          0.590625
+        ]
+      },
+      "source": "scener/CargoLoader.blk",
+      "sourceSHA256": "0f84417e2591e0a5d7619b0d14251a2c68d4aa3a79dcd41749b6407197a77320",
+      "triangles": 1224,
+      "wallMount": false
+    },
+    "Console": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.43,
+          0.0,
+          -0.35
+        ],
+        [
+          0.43,
+          1.36,
+          0.35
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropOchre",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel",
+        "PropTeal",
+        "PropVent"
+      ],
+      "shadow": {
+        "rect": [
+          -0.63,
+          -0.55,
+          0.63,
+          0.55
+        ],
+        "uv": [
+          0.505859375,
+          0.009375,
+          0.619140625,
+          0.190625
+        ]
+      },
+      "triangles": 874,
+      "wallMount": false
+    },
+    "ContractTerminal": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.68,
+          0.0,
+          -0.33
+        ],
+        [
+          0.68,
+          1.97,
+          0.33
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropLabel",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.8800000000000001,
+          -0.53,
+          0.8800000000000001,
+          0.53
+        ],
+        "uv": [
+          0.130859375,
+          0.209375,
+          0.244140625,
+          0.390625
+        ]
+      },
+      "triangles": 454,
+      "wallMount": false
+    },
+    "Crane": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.38,
+          0.0,
+          -0.38
+        ],
+        [
+          3.36,
+          4.55,
+          0.38
+        ]
+      ],
+      "materials": [
+        "LightAmber",
+        "PropHazard",
+        "PropHeroCrane0",
+        "PropHeroCrane1",
+        "PropHeroCrane2",
+        "PropPanel"
+      ],
+      "scenerOBJ_SHA256": "4a836648c556f928ef144ee271d4ac28c7e5604a1f2332ec8373ab6fca0f6f5e",
+      "shadow": {
+        "rect": [
+          -0.5800000000000001,
+          -0.5800000000000001,
+          3.56,
+          0.5800000000000001
+        ],
+        "uv": [
+          0.755859375,
+          0.209375,
+          0.869140625,
+          0.390625
+        ]
+      },
+      "source": "scener/Crane.blk",
+      "sourceSHA256": "d1f3a96411d7e2957939e35ac7d635bd0b10d1319e1c97547d44407daab2e195",
+      "triangles": 1256,
+      "wallMount": false
+    },
+    "Crate": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.552,
+          0.0,
+          -0.552
+        ],
+        [
+          0.552,
+          1.08,
+          0.57408
+        ]
+      ],
+      "materials": [
+        "PropHazard",
+        "PropIron",
+        "PropLabel",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.752,
+          -0.752,
+          0.752,
+          0.7740800000000001
+        ],
+        "uv": [
+          0.005859375,
+          0.009375,
+          0.119140625,
+          0.190625
+        ]
+      },
+      "triangles": 462,
+      "wallMount": false
+    },
+    "CryoCanister": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.56,
+          0.0,
+          -0.525
+        ],
+        [
+          0.56,
+          1.11,
+          0.53625
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropDetail",
+        "PropHeroCryoCanister0",
+        "PropHeroCryoCanister1",
+        "PropLabel",
+        "PropPanel"
+      ],
+      "scenerOBJ_SHA256": "4b199713a8fa3f84e9109e962c7746d5e15dca17096616a19cdc5b3c0ab08188",
+      "shadow": {
+        "rect": [
+          -0.76,
+          -0.7250000000000001,
+          0.76,
+          0.7362500000000001
+        ],
+        "uv": [
+          0.380859375,
+          0.009375,
+          0.494140625,
+          0.190625
+        ]
+      },
+      "source": "scener/CryoCanister.blk",
+      "sourceSHA256": "9cf95a75b1f8831670434b869e1ebe30535e498f5f44731c56d9b3e32e256e0a",
+      "triangles": 1308,
+      "wallMount": false
+    },
+    "DeskTerminal": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.31,
+          0.0,
+          -0.22
+        ],
+        [
+          0.31,
+          0.63,
+          0.22
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropIvory",
+        "PropOchre",
+        "PropRubber",
+        "PropScreen",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.51,
+          -0.42000000000000004,
+          0.51,
+          0.42000000000000004
+        ],
+        "uv": [
+          0.380859375,
+          0.409375,
+          0.494140625,
+          0.590625
+        ]
+      },
+      "triangles": 450,
+      "wallMount": false
+    },
+    "Extinguisher": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.12,
+          0.010000000000000009,
+          0.0
+        ],
+        [
+          0.159,
+          0.7825,
+          0.246
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropLabel",
+        "PropRed",
+        "PropRubber",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.32,
+          -0.2,
+          0.359,
+          0.446
+        ],
+        "uv": [
+          0.505859375,
+          0.609375,
+          0.619140625,
+          0.790625
+        ]
+      },
+      "triangles": 382,
+      "wallMount": true
+    },
+    "FreightCase": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.58292,
+          0.0,
+          -0.5434
+        ],
+        [
+          0.58292,
+          0.9892,
+          0.5434
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropOchre",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.7829200000000001,
+          -0.7434000000000001,
+          0.7829200000000001,
+          0.7434000000000001
+        ],
+        "uv": [
+          0.130859375,
+          0.009375,
+          0.244140625,
+          0.190625
+        ]
+      },
+      "triangles": 734,
+      "wallMount": false
+    },
+    "GalleyChiller": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.54,
+          0.0,
+          0.0
+        ],
+        [
+          0.54,
+          2.27,
+          0.175
+        ]
+      ],
+      "materials": [
+        "PropGalley",
+        "PropHeroGalleyChiller0"
+      ],
+      "scenerOBJ_SHA256": "5849dbfc6bfdd3b7dc50e1f3356b52252cc42ef5de87d64bb8d8d8a5d5abfd27",
+      "shadow": {
+        "rect": [
+          -0.74,
+          -0.2,
+          0.74,
+          0.375
+        ],
+        "uv": [
+          0.255859375,
+          0.809375,
+          0.369140625,
+          0.990625
+        ]
+      },
+      "source": "scener/GalleyChiller.blk",
+      "sourceSHA256": "766b0d71aa17496190a84095be0b2fa85581ac8884660214a3f432e9d9047f47",
+      "triangles": 408,
+      "wallMount": false
+    },
+    "GalleyCookware": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.852,
+          0.0,
+          -0.37
+        ],
+        [
+          0.812,
+          0.5375,
+          0.37
+        ]
+      ],
+      "materials": [
+        "PropHeroGalleyCookware0",
+        "PropHeroGalleyCookware1"
+      ],
+      "scenerOBJ_SHA256": "5fe28bf97716e6020832fa70ab4b6ace6e48244e7ae5e740ab0d2d9c90d05d34",
+      "shadow": {
+        "rect": [
+          -1.052,
+          -0.5700000000000001,
+          1.012,
+          0.5700000000000001
+        ],
+        "uv": [
+          0.130859375,
+          0.809375,
+          0.244140625,
+          0.990625
+        ]
+      },
+      "source": "scener/GalleyCookware.blk",
+      "sourceSHA256": "a751b72e4eb83a2831c6fcfcc24eff202e0ae4beb13e4c33c794c78b4b3d4ec6",
+      "triangles": 920,
+      "wallMount": false
+    },
+    "GalleyDishRack": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.585,
+          0.0,
+          -0.27
+        ],
+        [
+          0.585,
+          0.353,
+          0.27
+        ]
+      ],
+      "materials": [
+        "PropHeroGalleyDishRack0"
+      ],
+      "scenerOBJ_SHA256": "f2681ad463976d2e36bfa959df11463f9711a9bdd0a700cef2beb933566da699",
+      "shadow": {
+        "rect": [
+          -0.7849999999999999,
+          -0.47000000000000003,
+          0.7849999999999999,
+          0.47000000000000003
+        ],
+        "uv": [
+          0.880859375,
+          0.609375,
+          0.994140625,
+          0.790625
+        ]
+      },
+      "source": "scener/GalleyDishRack.blk",
+      "sourceSHA256": "0db8c699b63037bd8ba32c4df85b64ec2a97217ca615a6282c6c40394bb78556",
+      "triangles": 720,
+      "wallMount": false
+    },
+    "GalleyHotLine": {
+      "aoRange": [
+        0,
+        252
+      ],
+      "bounds": [
+        [
+          -0.78,
+          0.0,
+          0.002
+        ],
+        [
+          0.78,
+          0.835,
+          0.14
+        ]
+      ],
+      "materials": [
+        "PropGalley",
+        "PropHeroGalleyHotLine0"
+      ],
+      "scenerOBJ_SHA256": "42b906d59915699a5334e52ded9c5d965d1612707371bf7e5c09275c897b719a",
+      "shadow": {
+        "rect": [
+          -0.98,
+          -0.198,
+          0.98,
+          0.34
+        ],
+        "uv": [
+          0.005859375,
+          0.809375,
+          0.119140625,
+          0.990625
+        ]
+      },
+      "source": "scener/GalleyHotLine.blk",
+      "sourceSHA256": "cd4ad246070dbc4ea2d7faf09cc7273d7db227b9fb38d2a89ce53be01281eb3d",
+      "triangles": 820,
+      "wallMount": false
+    },
+    "GalleyMealTray": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.215,
+          -7.45058e-09,
+          -0.16
+        ],
+        [
+          0.215,
+          0.1545,
+          0.1661
+        ]
+      ],
+      "materials": [
+        "PropGalley",
+        "PropHeroGalleyMealTray0"
+      ],
+      "scenerOBJ_SHA256": "e92390ffd724f39bd3633d8742e5ef6c4d6d9a7f96012c81a4e173abc0266906",
+      "shadow": {
+        "rect": [
+          -0.41500000000000004,
+          -0.36,
+          0.41500000000000004,
+          0.3661
+        ],
+        "uv": [
+          0.380859375,
+          0.809375,
+          0.494140625,
+          0.990625
+        ]
+      },
+      "source": "scener/GalleyMealTray.blk",
+      "sourceSHA256": "317c447e491952ba36fbf1c0cff9acaaac713c74920302ce5a5ce1372a9b6ce0",
+      "triangles": 508,
+      "wallMount": false
+    },
+    "GalleyTrayStack": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.215,
+          -6.51926e-09,
+          -0.16
+        ],
+        [
+          0.215,
+          0.099,
+          0.16
+        ]
+      ],
+      "materials": [
+        "PropHeroGalleyTrayStack0"
+      ],
+      "scenerOBJ_SHA256": "d1884e0a1915300b4b64c2ffba05d89535231a5e526357d9e9ec0c62db1c7e53",
+      "shadow": {
+        "rect": [
+          -0.41500000000000004,
+          -0.36,
+          0.41500000000000004,
+          0.36
+        ],
+        "uv": [
+          0.505859375,
+          0.809375,
+          0.619140625,
+          0.990625
+        ]
+      },
+      "source": "scener/GalleyTrayStack.blk",
+      "sourceSHA256": "53cf5201cc907fecca9ba70d955997e49f2f2af0af4dca13cb8f46a0efbbb4f8",
+      "triangles": 324,
+      "wallMount": false
+    },
+    "GalleyUrn": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.195,
+          0.0,
+          -0.185
+        ],
+        [
+          0.2575,
+          0.585,
+          0.2643607886778056
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropIron",
+        "PropPanel",
+        "PropRubber",
+        "PropShellSteel",
+        "PropSilver",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.395,
+          -0.385,
+          0.4575,
+          0.4643607886778056
+        ],
+        "uv": [
+          0.880859375,
+          0.409375,
+          0.994140625,
+          0.590625
+        ]
+      },
+      "triangles": 540,
+      "wallMount": false
+    },
+    "GalleyWashKit": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.76,
+          0.0,
+          -0.994
+        ],
+        [
+          0.76,
+          1.445,
+          0.129
+        ]
+      ],
+      "materials": [
+        "PropGalley",
+        "PropHeroGalleyWashKit0"
+      ],
+      "scenerOBJ_SHA256": "45db12963adc7561cc175b2a25654655216d3dbf1429732f6cd0a30674764189",
+      "shadow": {
+        "rect": [
+          -0.96,
+          -1.194,
+          0.96,
+          0.329
+        ],
+        "uv": [
+          0.755859375,
+          0.609375,
+          0.869140625,
+          0.790625
+        ]
+      },
+      "source": "scener/GalleyWashKit.blk",
+      "sourceSHA256": "039c106ac3a8ad28ee0ad5649972580dca76074e42f2c8c935e3359f01d589b4",
+      "triangles": 1352,
+      "wallMount": false
+    },
+    "Helm": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.98,
+          0.0,
+          -0.35
+        ],
+        [
+          0.98,
+          1.52,
+          0.35
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropBlue",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropOchre",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel",
+        "PropVent"
+      ],
+      "shadow": {
+        "rect": [
+          -1.18,
+          -0.55,
+          1.18,
+          0.55
+        ],
+        "uv": [
+          0.880859375,
+          0.009375,
+          0.994140625,
+          0.190625
+        ]
+      },
+      "triangles": 874,
+      "wallMount": false
+    },
+    "HoloTable": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.75,
+          0.0,
+          -0.75
+        ],
+        [
+          0.75,
+          1.0265,
+          0.75
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropScreenHolo",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.95,
+          -0.95,
+          0.95,
+          0.95
+        ],
+        "uv": [
+          0.880859375,
+          0.209375,
+          0.994140625,
+          0.390625
+        ]
+      },
+      "triangles": 620,
+      "wallMount": false
+    },
+    "InstrumentTray": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.29,
+          0.0,
+          -0.185
+        ],
+        [
+          0.29,
+          0.123,
+          0.185
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropRubber",
+        "PropSilver"
+      ],
+      "shadow": {
+        "rect": [
+          -0.49,
+          -0.385,
+          0.49,
+          0.385
+        ],
+        "uv": [
+          0.630859375,
+          0.409375,
+          0.744140625,
+          0.590625
+        ]
+      },
+      "triangles": 224,
+      "wallMount": false
+    },
+    "LabMonitor": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.3,
+          0.0,
+          -0.19
+        ],
+        [
+          0.3,
+          0.65,
+          0.194
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropLabel",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.5,
+          -0.39,
+          0.5,
+          0.394
+        ],
+        "uv": [
+          0.505859375,
+          0.409375,
+          0.619140625,
+          0.590625
+        ]
+      },
+      "triangles": 124,
+      "wallMount": false
+    },
+    "MedConsole": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.42,
+          0.0,
+          -0.36
+        ],
+        [
+          0.42,
+          1.3959,
+          0.36100000000000004
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropGreen",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.62,
+          -0.56,
+          0.62,
+          0.561
+        ],
+        "uv": [
+          0.630859375,
+          0.009375,
+          0.744140625,
+          0.190625
+        ]
+      },
+      "triangles": 472,
+      "wallMount": false
+    },
+    "MedSupply": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.55,
+          0.0,
+          -0.485
+        ],
+        [
+          0.55,
+          0.89,
+          0.4975
+        ]
+      ],
+      "materials": [
+        "PropGreen",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropRubber",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.75,
+          -0.685,
+          0.75,
+          0.6975
+        ],
+        "uv": [
+          0.255859375,
+          0.009375,
+          0.369140625,
+          0.190625
+        ]
+      },
+      "triangles": 310,
+      "wallMount": false
+    },
+    "MugTray": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.295,
+          0.0,
+          -0.185
+        ],
+        [
+          0.295,
+          0.245,
+          0.185
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropIvory",
+        "PropOchre",
+        "PropRubber"
+      ],
+      "shadow": {
+        "rect": [
+          -0.495,
+          -0.385,
+          0.495,
+          0.385
+        ],
+        "uv": [
+          0.005859375,
+          0.609375,
+          0.119140625,
+          0.790625
+        ]
+      },
+      "triangles": 272,
+      "wallMount": false
+    },
+    "ReceivingDeskControls": {
+      "aoRange": [
+        0,
+        254
+      ],
+      "bounds": [
+        [
+          -0.7225,
+          0.0,
+          -0.62
+        ],
+        [
+          0.7225,
+          1.56978,
+          0.0392216
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropHazard",
+        "PropHeroReceivingDeskControls0",
+        "PropLabel",
+        "PropPanel",
+        "PropScreen"
+      ],
+      "scenerOBJ_SHA256": "9ceaee24b1ad6967f1e0bcf49f75a47b9440ddec27ad922800924133e2a085d0",
+      "shadow": {
+        "rect": [
+          -0.9225000000000001,
+          -0.8200000000000001,
+          0.9225000000000001,
+          0.2392216
+        ],
+        "uv": [
+          0.130859375,
+          0.609375,
+          0.244140625,
+          0.790625
+        ]
+      },
+      "source": "scener/ReceivingDeskControls.blk",
+      "sourceSHA256": "d4a6ecf7d7ac3e9c8dc329887d658aa1185075a6c471b4052d231f83a4000294",
+      "triangles": 1232,
+      "wallMount": false
+    },
+    "SampleCase": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.26,
+          0.0,
+          -0.2
+        ],
+        [
+          0.26,
+          0.2675,
+          0.215
+        ]
+      ],
+      "materials": [
+        "PropGreen",
+        "PropIvory",
+        "PropLabel",
+        "PropRubber"
+      ],
+      "shadow": {
+        "rect": [
+          -0.46,
+          -0.4,
+          0.46,
+          0.41500000000000004
+        ],
+        "uv": [
+          0.755859375,
+          0.409375,
+          0.869140625,
+          0.590625
+        ]
+      },
+      "triangles": 86,
+      "wallMount": false
+    },
+    "ScannerArch": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.8499999999999999,
+          0.0,
+          -0.1932
+        ],
+        [
+          1.8499999999999999,
+          3.3175,
+          0.27174
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropHazard",
+        "PropIron",
+        "PropLabel",
+        "PropScanStatus",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -2.05,
+          -0.3932,
+          2.05,
+          0.47174
+        ],
+        "uv": [
+          0.380859375,
+          0.209375,
+          0.494140625,
+          0.390625
+        ]
+      },
+      "triangles": 422,
+      "wallMount": false
+    },
+    "Seat": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.385,
+          0.024999999999999994,
+          -0.38
+        ],
+        [
+          0.385,
+          1.12,
+          0.345
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropRubber",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.585,
+          -0.5800000000000001,
+          0.585,
+          0.5449999999999999
+        ],
+        "uv": [
+          0.505859375,
+          0.209375,
+          0.619140625,
+          0.390625
+        ]
+      },
+      "triangles": 260,
+      "wallMount": false
+    },
+    "ServiceJunction": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.33,
+          0.0,
+          0.0
+        ],
+        [
+          0.33,
+          0.66,
+          0.2135
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropLabel",
+        "PropTeal",
+        "PropVent"
+      ],
+      "shadow": {
+        "rect": [
+          -0.53,
+          -0.2,
+          0.53,
+          0.4135
+        ],
+        "uv": [
+          0.380859375,
+          0.609375,
+          0.494140625,
+          0.790625
+        ]
+      },
+      "triangles": 142,
+      "wallMount": true
+    },
+    "Stanchion": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.18,
+          0.0,
+          -0.18
+        ],
+        [
+          0.18,
+          1.19,
+          0.18
+        ]
+      ],
+      "materials": [
+        "PropHazard",
+        "PropIron",
+        "PropOchre",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.38,
+          -0.38,
+          0.38,
+          0.38
+        ],
+        "uv": [
+          0.630859375,
+          0.209375,
+          0.744140625,
+          0.390625
+        ]
+      },
+      "triangles": 144,
+      "wallMount": false
+    },
+    "ToolCart": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.565,
+          0.009649630951960406,
+          -0.48250000000000004
+        ],
+        [
+          0.565,
+          1.1624999999999999,
+          0.44
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropLabel",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel"
+      ],
+      "shadow": {
+        "rect": [
+          -0.7649999999999999,
+          -0.6825000000000001,
+          0.7649999999999999,
+          0.64
+        ],
+        "uv": [
+          0.130859375,
+          0.409375,
+          0.244140625,
+          0.590625
+        ]
+      },
+      "triangles": 546,
+      "wallMount": false
+    },
+    "TradeTerminal": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.225,
+          0.0,
+          -0.35
+        ],
+        [
+          1.225,
+          1.9,
+          0.35
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropIron",
+        "PropIvory",
+        "PropLabel",
+        "PropOchre",
+        "PropRubber",
+        "PropScreen",
+        "PropSteel",
+        "PropVent"
+      ],
+      "shadow": {
+        "rect": [
+          -1.425,
+          -0.55,
+          1.425,
+          0.55
+        ],
+        "uv": [
+          0.005859375,
+          0.209375,
+          0.119140625,
+          0.390625
+        ]
+      },
+      "triangles": 874,
+      "wallMount": false
+    },
+    "TrayReturnBadge": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.48,
+          0.010000000000000009,
+          -0.002
+        ],
+        [
+          0.48,
+          0.25,
+          0.029
+        ]
+      ],
+      "materials": [
+        "PropGalley",
+        "PropIron"
+      ],
+      "shadow": {
+        "rect": [
+          -0.6799999999999999,
+          -0.202,
+          0.6799999999999999,
+          0.229
+        ],
+        "uv": [
+          0.630859375,
+          0.809375,
+          0.744140625,
+          0.990625
+        ]
+      },
+      "triangles": 30,
+      "wallMount": false
+    },
+    "ValvePanel": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.35,
+          0.0,
+          0.0
+        ],
+        [
+          0.35,
+          0.64,
+          0.324
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropIron",
+        "PropLabel",
+        "PropOchre",
+        "PropPanel",
+        "PropRed",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "shadow": {
+        "rect": [
+          -0.55,
+          -0.2,
+          0.55,
+          0.524
+        ],
+        "uv": [
+          0.255859375,
+          0.609375,
+          0.369140625,
+          0.790625
+        ]
+      },
+      "triangles": 668,
+      "wallMount": true
+    },
+    "WallToolBoard": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.385,
+          0.0,
+          0.0
+        ],
+        [
+          0.385,
+          0.74,
+          0.194
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropLabel",
+        "PropRubber",
+        "PropSilver"
+      ],
+      "shadow": {
+        "rect": [
+          -0.585,
+          -0.2,
+          0.585,
+          0.394
+        ],
+        "uv": [
+          0.630859375,
+          0.609375,
+          0.744140625,
+          0.790625
+        ]
+      },
+      "triangles": 226,
+      "wallMount": true
+    }
+  },
+  "version": 1
+}

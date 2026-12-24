@@ -50,6 +50,11 @@ bundle_game_sources() {
         city_filters=$(python3 -B plugins/city/tools/prepare_cities.py "$source_dir" --bundle-filters) || return
         for filter in ${(f)city_filters}; do art_filters+=(--filter "$filter"); done
     fi
+    if [[ $game == Driftline ]]; then
+        # The owner-private crew cache is the sole binary source. A manually
+        # copied or historical people directory must not leak via ordinary rsync.
+        art_filters+=(--filter 'H /data/people/')
+    fi
     for webp in "$source_dir"/briefing/**/*.webp(N.); do
         relative=${webp#$source_dir/}
         # A sender-only filter keeps the master out of the bundle and prunes old copies.
