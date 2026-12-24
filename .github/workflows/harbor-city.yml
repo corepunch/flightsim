@@ -54,33 +54,23 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
-      - name: Review actual all-yard exposure, compact opposing flows and the same independent coaches
+      - name: Compare original freight workplaces on the same final map and unchanged game simulation
         run: |
           set -eu
           G=games/harbor-district
-          map="$PWD/$G/data/maps/smena"
-          target="$RUNNER_TEMP/actual"; mkdir -p "$target/canonical"
-          export HARBOR_QA_NORMAL_COMPACT_STRIPS=1
-          make terrain-assets GAME=harbor-district > "$target/build.log" 2>&1 || { tail -30 "$target/build.log";exit 1; }
-          for check in IndustrialWorkCrowdReview OrdinaryTransitJourneyReview; do make -j3 -f "$G/tests/Checks.mk" review="$check" "build/HarborChecks/Reviews/$check/review" >> "$target/build.log" 2>&1 || { tail -45 "$target/build.log";exit 1; };done
-          EXE=build/HarborChecks/Reviews/OrdinaryTransitJourneyReview/review
-          python3 -B "$G/tests/observe-all-gates.py" "$map" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$target/gates" > "$target/cens.log" 2>&1 & g=$!
-          HARBOR_TEST_MAP="$map" HARBOR_FIXED_HOUR=8 build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$target/canonical" > "$target/canonical.log" 2>&1 & k=$!
-          env HARBOR_SECONDS=540 "$EXE" "$map" 49925 '[839.760,-270.000]' >"$target/east.log" 2>&1 & e=$!
-          env HARBOR_FOLLOW_PUBLIC=1 HARBOR_SECONDS=900 "$EXE" "$map" 49901 '[-109.000,-319.989]' >"$target/central.log" 2>&1 & c=$!
-          bad=0; wait "$g" || bad=1; wait "$k" || bad=1
-          grep -hE '^(GATE |REAL-WORK)' "$target/gates/"*.txt; grep -E '^SUMMARY' "$target/canonical.log" || :
-          gzip "$target/gates/"*.txt; gzip "$target/canonical.log"
-          wait "$e" || bad=1; wait "$c" || bad=1
-          for site in east central;do echo "---------$site";grep -E '^(TICKET|RESULT|VERIFIED|WALKED)' "$target/$site.log" | tail -10 || :;grep -q '^WALKED .*active1' "$target/$site.log" || bad=1;gzip "$target/$site.log";done
+          make terrain-assets GAME=harbor-district > "$RUNNER_TEMP/cook.log" 2>&1 || { tail -30 "$RUNNER_TEMP/cook.log";exit 1; }
+          make -j3 -f "$G/tests/Checks.mk" review=IndustrialWorkCrowdReview build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log";exit 1; }
+          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/square-merge" > "$RUNNER_TEMP/local.log" 2>&1 & l=$!
+          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 HARBOR_QA_TAPER_COMPACT_MERGES=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/taper-merge" > "$RUNNER_TEMP/walk.log" 2>&1 & w=$!
+          bad=0; wait "$l" || bad=1; wait "$w" || bad=1
+          for kind in square-merge taper-merge;do echo "---------$kind";grep -hE '^(NEW-WORK|REAL-WORK|GATE )' "$RUNNER_TEMP/$kind/"*.txt;gzip "$RUNNER_TEMP/$kind/"*.txt;done
           exit "$bad"
-      - name: Retain only compact measured receipts for the unchanged human journeys
+      - name: Preserve the actual physical industrial comparisons
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: compact-footway-all-existing-journeys
+          name: actual-footway-merge-at-bottlenecks
           path: |
-            ${{ runner.temp }}/actual/gates/*.txt.gz
-            ${{ runner.temp }}/actual/*.gz
-            ${{ runner.temp }}/actual/cens.log
+            ${{ runner.temp }}/square-merge/*.txt.gz
+            ${{ runner.temp }}/taper-merge/*.txt.gz
           retention-days: 1

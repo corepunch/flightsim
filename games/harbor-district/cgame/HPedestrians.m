@@ -1070,13 +1070,22 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     void (^append)(simd_float2)=^(simd_float2 v){
         if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
     };
-    int last=from;
+    int last=from;NSInteger reverseIndex=(NSInteger)back.count-1;
     for(NSNumber *step in back.reverseObjectEnumerator){
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
         if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4)&&getenv("HARBOR_QA_NORMAL_COMPACT_STRIPS"))offset=.60f*side;
-        simd_float2 start=points[last]+offset;
+        int successor=reverseIndex>0?[back[reverseIndex-1] intValue]:-1;--reverseIndex;
+        BOOL compact=lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4)&&getenv("HARBOR_QA_NORMAL_COMPACT_STRIPS");
+        BOOL taper=compact&&getenv("HARBOR_QA_TAPER_COMPACT_MERGES");
+        BOOL taperIn=taper&&last!=from&&via[last].crossing<0&&!(via[last].lanes&5);
+        BOOL taperOut=taper&&successor>=0&&via[successor].crossing<0&&!(via[successor].lanes&5);
+        // Both diagonal transitions stay inside this edge's convex surveyed
+        // passing strip. Keep the actual shared graph node and signal boundary;
+        // never turn sideways across a close follower just before a bottleneck.
+        float blend=fminf(1.6f,.36f*simd_distance(points[next],points[last]));
+        simd_float2 start=points[last]+offset+(taperIn?along*blend:(simd_float2){0,0});
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
         // include that node), never a shortcut across private ground.
@@ -1087,7 +1096,9 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
             id<HSignal> signal=[_city crossing:w];if(signal)gates[@(route.count)]=signal;
             for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
         }
-        append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
+        if(taperOut){append(points[next]-along*blend+offset);append(points[next]);}
+        else append(points[next]+offset);
+        nodesAt[@(route.count-1)]=@(next);
         last=next;
     }
     append(points[goal]);nodesAt[@(route.count-1)]=@(goal);
