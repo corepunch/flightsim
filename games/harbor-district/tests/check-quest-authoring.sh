@@ -37,6 +37,17 @@ assert all(s['stop'] and s['requireVehicle'] for s in (a,b))
 assert a['zone']==[-818,672] and b['zone']==[778.61,-235.30]
 assert b['radius']==1.6 and c['place']==[941,-194] and c['target']=='walker-150'
 PYSALT
+"$tool" "$game/examples/late-shift-ride.js" "$scratch/ride.json"
+python3 - "$scratch/ride.json" <<'PYRIDE'
+import json,sys
+quest,=json.load(open(sys.argv[1]))
+a,b,c,d=quest['steps']
+assert quest['id']=='late-shift-ride'
+assert [s['kind'] for s in (a,b,c,d)]==['talk','drive','arrive','arrive']
+assert b['target']=='parked-0' and all(s['requireCar']=='parked-0' and s['requireVehicle'] and s['stop'] for s in (c,d))
+assert c['boardOnComplete']==d['requirePassenger']==d['dropOnComplete']=='walker-150'
+assert c['pickupAt']==a['place']==[-60.205,-112] and c['zone']==[-60,-115.3] and d['zone']==[39.69,-235.30] and d['dropAt']==[39.577,-232]
+PYRIDE
 reject() {
     local why="$1"
     if "$tool" "$scratch/bad.js" "$output" >"$scratch/log" 2>&1; then
@@ -63,6 +74,14 @@ echo '[{id:"water",title:"Water",steps:[{kind:"arrive",objective:"Stop",zone:[91
 reject 'Target zone is outside playable ground'
 echo '[{id:"bad-layer",title:"No elevation",steps:[{kind:"arrive",objective:"Stop",zone:[-120,-968],layer:"deck"}]}]' > "$scratch/bad.js"
 reject 'Invalid step in mission bad-layer'
+echo '[{id:"remote-board",title:"Remote",steps:[{kind:"arrive",objective:"Board",zone:[-60,-115.3],boardOnComplete:"walker-150",pickupAt:[-60.205,-112],requireVehicle:true,stop:true}]}]' > "$scratch/bad.js"
+reject 'Invalid step in mission remote-board'
+echo '[{id:"moving-board",title:"Moving",steps:[{kind:"arrive",objective:"Board",zone:[-60,-115.3],requireCar:"parked-0",requireVehicle:true,boardOnComplete:"walker-150",pickupAt:[-60.205,-112]}]}]' > "$scratch/bad.js"
+reject 'Invalid step in mission moving-board'
+echo '[{id:"remote-drop",title:"Remote",steps:[{kind:"arrive",objective:"Drop",zone:[39.69,-235.3],dropAt:[100,-232],requireCar:"parked-0",requireVehicle:true,stop:true,requirePassenger:"walker-150",dropOnComplete:"walker-150"}]}]' > "$scratch/bad.js"
+reject 'Invalid step in mission remote-drop'
+echo '[{id:"absent-drop",title:"No Passenger",steps:[{kind:"arrive",objective:"Drop",zone:[39.69,-235.3],dropAt:[39.577,-232],requireCar:"parked-0",requireVehicle:true,stop:true,dropOnComplete:"walker-150"}]}]' > "$scratch/bad.js"
+reject 'Invalid step in mission absent-drop'
 echo 'while (true) {}' > "$scratch/bad.js"
 reject 'did not finish in three seconds'
 echo 'PASS: cooked five-step JS quest and actual tunnel checkpoint and Salt Air; rejected wrong deck/water/layer, invalid actor, typo, duplicate ID, script error and timeout without replacing good output.'
