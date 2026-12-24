@@ -1,6 +1,8 @@
 // QA-only compilation unit, not linked to any production or store target.
 // A real game HSession and real display callbacks: never teleport after initial setup.
 #import <mach/mach.h>
+#import <sys/sysctl.h>
+#include <string.h>
 #import <QuartzCore/QuartzCore.h>
 #import <os/signpost.h>
 #import <Metal/Metal.h>
@@ -43,7 +45,13 @@ static double HPMem(void) {
     // Dedicated non-shipping bundle guard; no saved checkpoint or roster is modified.
     if(![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.harbor.perfcheck"] ||
        ![info.environment[@"HARBOR_DEVICE_DRIVE"] isEqualToString:@"1"])return nil;
-    HDeviceRoute *self=[self new];return [self configure:world] ? self : nil;
+#if TARGET_OS_SIMULATOR || TARGET_OS_OSX
+    return nil; // CLI route verification invokes configure explicitly; never label it as a phone run.
+#else
+    HDeviceRoute *probe=[self new];
+    if(![probe configure:world]){NSLog(@"Harbor physical drive rejected the route, spawn, or start parameters. No test running.");return nil;}
+    return probe;
+#endif
 }
 - (BOOL)configure:(HWorld *)w {
     _world=w;_gpu=MTLCreateSystemDefaultDevice();_points=os_log_create("com.corepunch.harbor.perfcheck",OS_LOG_CATEGORY_POINTS_OF_INTEREST);
@@ -101,8 +109,9 @@ static double HPMem(void) {
 #if TARGET_OS_IOS
     UIDevice.currentDevice.batteryMonitoringEnabled=YES;
 #endif
+    char model[128]={0};size_t len=sizeof(model);if(sysctlbyname("hw.machine",model,&len,NULL,0)!=0)strncpy(model,"unavailable",sizeof(model)-1);
     os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Drive start","hour=%ld",(long)hour.integerValue);
-    [self write:@{@"event":@"start", @"wallEpochSec":@(NSDate.date.timeIntervalSince1970),@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
+    [self write:@{@"event":@"start", @"wallEpochSec":@(NSDate.date.timeIntervalSince1970),@"machine":[NSString stringWithUTF8String:model]?:@"unknown",@"build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"HarborProfileBuild"]?:@"fixture",@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
       @"route":@"Union-East Local-North Ridge Expressway-Atlantic Crossing-Ocean Drive-port",
       @"hour":hour,@"gpu":_gpu.name?:@"unknown",@"os":NSProcessInfo.processInfo.operatingSystemVersionString,
       @"fleetAtStart":@(w.cars.count),@"pedsAtStart":@(w.npcs.count),@"samples":@(route.count)}];
