@@ -247,6 +247,10 @@ static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
         for(HPerson *person in world.npcs){
             if(person.activity!=HActivityOnFoot)continue;float d=simd_distance(person.position,target);if(d<60)++nearby;
             HWalkAgenda *a=person.agenda;
+            if(a&&tick%300==0&&[key isEqual:@"yard-11"]&&simd_distance_squared(person.position,(simd_float2){-111.5f,590.f})<50.f){
+                HPatrol *rp=person.patrol;NSInteger j=rp.next;simd_float2 aim=(rp&&j>=0&&j<(NSInteger)rp.route.count)?HVec(rp.route[j]):person.position;
+                printf("PINCH %.2f %s xy%.3f,%.3f speed%.2f goal%ld last%ld next%ld(%.3f,%.3f) wait%d crossing%d retreat%ld blocked%.2f dwell%d traffic%d yield%s\n",world.elapsed,person.identifier.UTF8String,person.position.x,person.position.y,person.speed,(long)a.goal,(long)a.lastNode,(long)j,aim.x,aim.y,rp.waiting,rp.crossing!=nil,(long)a.retreat,a.blockedAge,a.dwelling,a.trafficHolding,a.yieldTo.identifier.UTF8String?:"-");TraceBlockers(key,person,world.elapsed);
+            }
             if(a&&tick%60==0)printf("WHO %.2f %s %.3f %.3f %ld %ld %ld %ld %ld %d %.2f\n",world.elapsed,person.identifier.UTF8String,person.position.x,person.position.y,(long)a.goal,(long)a.destination,(long)a.work,(long)a.home,(long)a.lastNode,a.dwelling,a.blockedAge);
             if(!a||a.goal!=goal||a.destination!=HWalkWork)continue;
             if(![targeters containsObject:person.identifier])printf("NEW-WORK %s %s %.2f home%ld work%ld\n",key.UTF8String,person.identifier.UTF8String,world.elapsed,(long)a.home,(long)a.work);
