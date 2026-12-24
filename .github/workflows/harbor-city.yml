@@ -1041,7 +1041,10 @@ jobs:
           if-no-files-found: warn
 
       - name: Validate opt-in physical-drive input route in full native traffic (not hardware FPS)
+        id: physical_route
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
+        env:
+          HARBOUR_QA_HOURS: ${{ contains(github.event.head_commit.message, '[harbor-physical-route-diagnostic]') && '12' || '12 22' }}
         run: |
           set -o pipefail
           build/HarborChecks/checks --check-metal
@@ -1052,7 +1055,7 @@ jobs:
           git rev-parse HEAD > "$proof/source-revision.txt"
           python3 -B -c 'from pathlib import Path; import runpy; p=Path.cwd(); m=runpy.run_path("games/harbor-district/tests/sign_physical_check.py"); print(m["receipt"](p,p/"games/harbor-district/data/maps/smena"))' > "$proof/map-receipt.txt"
           status=0
-          for h in 12 22; do
+          for h in $HARBOUR_QA_HOURS; do
             if ! HARBOR_FIXED_HOUR="$h" HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena 2>&1 | tee "$proof/route-$h.log"; then status=1; fi
           done
           exit "$status"
@@ -1065,7 +1068,7 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
       - name: Compile physical QA source for unsigned iOS and tvOS targets
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
+        if: always() && !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]') && (steps.physical_route.outcome == 'success' || steps.physical_route.outcome == 'failure')
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
