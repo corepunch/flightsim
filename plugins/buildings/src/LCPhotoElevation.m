@@ -134,7 +134,7 @@ static NSDictionary<NSString *,NSArray<LCPhotoSource *> *> *LCDistrictPhotoFamil
     return families;
 }
 
-static BOOL LCPhotoFitsAddress(LCPhotoSource *source,LCRegionalBuilding *plan,float width) {
+static BOOL LCPhotoFitsAddress(LCPhotoSource *source,LCRegionalBuilding *plan,float width,float longestCourseSpan) {
     if(width<=0 || plan.floors<2)return YES;
     NSUInteger row=((uint64_t)LCFacadeMix(plan.seed ^ 0x8cd15f63u)*source.levels)>>32;
     NSDictionary *strip=source.record.floorStrips[row];
@@ -142,7 +142,16 @@ static BOOL LCPhotoFitsAddress(LCPhotoSource *source,LCRegionalBuilding *plan,fl
     float pitch=plan.storey/([px[3] floatValue]-[px[1] floatValue]);
     float minimum=INFINITY;
     for(NSUInteger i=1;i<bays.count;i++)minimum=fminf(minimum,([bays[i] floatValue]-[bays[i-1] floatValue])*pitch);
-    return minimum<=width+.001f;
+    if(minimum>width+.001f)return NO;
+    // Dense curtain-wall photographs are valid existing architecture, but
+    // close geometry resolves every complete measured recess. A fine 0.8m
+    // grid across a very long multi-storey exposure is inappropriate to the
+    // low-poly budget. Use a larger-bay donor from the *same* local portfolio
+    // on those broad envelopes. Count measured features per physical metre,
+    // not pixels, source name, camera distance or the particular sample seed.
+    float density=[strip[@"features"] count]/(source.record.pixelSize.x*pitch);
+    const float denseAperturesPerMetre=.60f, maxDenseAperturesPerWall=280.f;
+    return density<=denseAperturesPerMetre || density*longestCourseSpan<=maxDenseAperturesPerWall;
 }
 
 LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
@@ -163,7 +172,14 @@ LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
     if(art && !excluded) {
         NSString *key=role==2?@"tower":role==1?@"office":@"upper";
         NSArray<NSString *> *names=art[key];
-        float frontage=0;
+        float frontage=0,longestCourseSpan=0;
+        for(LCBuildingWall *wall in plan.walls) {
+            NSUInteger exposed=0;
+            for(NSInteger floor=MAX(1,[wall firstFloor:plan]);floor<plan.floors;floor++)
+                exposed+=[wall exposure:plan floor:floor].location!=NSNotFound;
+            for(LCBuildingRun *run in wall.runs)if(run.count)
+                longestCourseSpan=fmaxf(longestCourseSpan,(run.right-run.left)*exposed);
+        }
         for(LCBuildingWall *wall in plan.walls) if(wall.mainFront)
             for(LCBuildingRun *run in wall.runs) if(run.count)frontage=fmaxf(frontage,run.right-run.left);
         // Without a main front (raised tower or rear section), the longest
@@ -178,7 +194,7 @@ LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
             NSUInteger first=((uint64_t)selector*crops.count)>>32;
             for(NSUInteger k=0;k<crops.count;k++){
                 LCPhotoSource *source=crops[(first+k)%crops.count];
-                if(LCPhotoFitsAddress(source,plan,frontage))return source;
+                if(LCPhotoFitsAddress(source,plan,frontage,longestCourseSpan))return source;
             }
         }
         // Rare thin sliver: a complete calibrated legacy bay is preferable

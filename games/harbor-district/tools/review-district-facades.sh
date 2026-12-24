@@ -42,8 +42,10 @@ assert a['plans']==b['plans']==1447 and not a['profiled'] and b['profiled']==141
 assert b['localVolumes']>=b['upperVolumes']*.97
 x={(r['seed'],r['cell']):r['triangles'] for r in a['samples']};y={(r['seed'],r['cell']):r['triangles'] for r in b['samples']};assert set(x)==set(y)
 old=[sum(r[i] for r in x.values()) for i in range(3)];new=[sum(r[i] for r in y.values()) for i in range(3)]
-print('Native actual measured window hits:',a['windows'],'->',b['windows'],'sampled 3 LOD triangles:',old,'->',new)
-assert all(v<=u*1.25 for u,v in zip(old,new)),'Unexpected detail cost increase'
+original={(r['seed'],r['cell']) for r in a['samples'] if r['hashSample']}
+assert original=={(r['seed'],r['cell']) for r in b['samples'] if r['hashSample']} and len(original)==26
+sample_old=[sum(x[k][i] for k in original) for i in range(3)];sample_new=[sum(y[k][i] for k in original) for i in range(3)]
+print('Native actual measured window hits:',a['windows'],'->',b['windows'],'original 26 3 LOD triangles:',sample_old,'->',sample_new,'tall + sample',len(x),old,'->',new)
 bench=(root/'bench.log').read_text();assert 'BENCH fixture=' in bench and all(f'CAP {phase} ' in bench for phase in ('lowering','seated','rising'))
 # Compose only label/contact sheets from genuine native photographs. Never
 # draw a replacement building or hide a bad match; before and after identical camera.
@@ -63,4 +65,8 @@ for offset in (0,5):
 sheet('gameplay-paired.jpg',[(label+' / '+side,root/f'game-{side}'/(file+'.png')) for file,label in (('start','Mission start'),('downtown','Union / Hotel Row'),('old-town','Market public path')) for side in ('before','after')],2,640,360)
 for f in ('before.json','after.json','cameras.json'):(out/f).write_bytes((root/f).read_bytes())
 assert sum(p.stat().st_size for p in out.iterdir())<5*1024*1024
+# Keep genuine already-rendered review sheets even when this visual QA
+# rejects cost. An artifact is evidence, not a passing decision.
+assert all(v<=u*1.25 for u,v in zip(sample_old,sample_new)),'Original sample detail increase above 25%'
+assert all(v<=u*1.25 for u,v in zip(old,new)),'Tall + sample detail increase above 25%'
 PY

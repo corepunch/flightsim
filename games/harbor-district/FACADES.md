@@ -417,12 +417,12 @@ balconies and existing footprint/roof geometry are not synthesised from this pho
 
 ## District architectural direction
 
-`maps/Smena.json` assigns every authored district one explicit architectural
-portfolio from `plugins/buildings/textures/district-art.json`. Every district owns a distinct authored portfolio. Related garden
+`maps/Smena.json` assigns each authored district its own architectural
+portfolio from `plugins/buildings/textures/district-art.json`. Related garden
 or freight neighborhoods share a coherent vocabulary with different source
-preferences, including weighted existing villa architecture; the traditional center,
-market, financial core, workers' courts, rich ridge and beach do not draw from
-one global random facade pool. Palette IDs are stable; the optional VBP6 bit
+preferences, including weighted existing villa architecture. The traditional
+center, market, financial core, workers' courts, rich ridge and beach do not
+draw from one global random facade pool. Palette IDs are stable; the optional VBP6 bit
 7 adds one byte after the fixed building header. Old unflagged packets retain
 existing behavior. All other building geometry, access, seeds and land-use
 records are unchanged. The four original core blocks identify their own art
@@ -436,8 +436,15 @@ for detached houses, robust corrugated freight siding. A source family receives
 one vote regardless of its alternate crops. All courses/sides/LODs share one
 calibrated source. Crop only measured whole bays; rare narrow volumes try another
 compatible family rather than stretch glass. Opaque finish follows the selected
-photo material family. Existing surveyed wall/window geometry, real door/garage
-records, storefront leases and sign relief, industrial service panels, existing villa
-families and physical roof details remain authoritative. New image bytes: zero. This uses
-the existing licensed photographic and original art catalogue; it does not claim
+photo material family. Financial and freight office towers use the measured
+non-balcony bronze/dark strips, not the apartment tower with repeated balcony
+rails. Dense sources over 0.60 measured apertures per metre defer to another
+complete same-district donor when a real exposed wall would exceed an estimate
+of 280 such apertures. This preserves the small-scale glass rhythm where it
+fits, without increasing the geometric cost of every broad tower.
+
+Existing surveyed wall/window geometry, real door/garage records, storefront
+leases and sign relief, industrial service panels, existing villa families and
+physical roof details remain authoritative. New image bytes: zero. This uses the
+existing licensed photographic and original art catalogue; it does not claim
 that older legacy images have new licenses or attribution.

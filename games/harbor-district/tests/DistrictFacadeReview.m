@@ -60,11 +60,14 @@ int main(int argc,const char *argv[]) {
                         }
                     }
                 }
-                // Stable seed-based actual sample, identical building identities before/after.
-                if(p.seed%23==0) {
+                // Keep the original stable sample, plus every actual tall
+                // building (where long aperture/rail repeats can cost most).
+                // Before/after identity and membership are independent of art.
+                BOOL hashSample=p.seed%23==0;
+                if(hashSample||p.floors>=8) @autoreleasepool {
                     NSMutableArray *tris=[NSMutableArray array];
                     for(NSInteger lod=0;lod<3;lod++)[tris addObject:@(Triangles(LCBuildingGenerateAtDetail(@[p],(LCBuildingDetail)lod)))];
-                    [detail addObject:@{@"seed":@(p.seed),@"cell":@(cell),@"family":family,@"profile":region,@"triangles":tris}];
+                    [detail addObject:@{@"seed":@(p.seed),@"cell":@(cell),@"family":family,@"profile":region,@"triangles":tris,@"hashSample":@(hashSample)}];
                 }
             }
         }

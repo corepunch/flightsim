@@ -1002,10 +1002,10 @@ jobs:
           build/HarborChecks/checks --check-metal
           bash games/harbor-district/tools/review-district-facades.sh
       - name: Keep compact actual district facade atlas and paired gameplay for one day
-        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-district-art]')
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-district-art]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: harbor-district-facade-review
           path: ${{ runner.temp }}/harbor-district-art/evidence
           retention-days: 1
-          if-no-files-found: error
+          if-no-files-found: warn
