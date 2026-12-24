@@ -1,6 +1,8 @@
 #import "Harbor.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 #import <Metal/Metal.h>
+#import "../tests/HPhysicsTrace.h"
+_Thread_local HVehicleTrace *HMeasuredStep;
 
 enum { HLayerRoad = 1, HLayerBarrier = 2, HLayerVehicle = 4 };
 static const float HCurbMass = 1450;
@@ -310,10 +312,10 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 - (HCarRide *)rideFor:(NSString *)identifier { return [_chassis[identifier] ride]; }
 
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
-    for (HChassis *chassis in _chassis.objectEnumerator) [chassis apply:(float)_scene.physicsWorld.timeStep];
+    double stamp=HTraceStamp(); for (HChassis *chassis in _chassis.objectEnumerator) [chassis apply:(float)_scene.physicsWorld.timeStep]; HTraceAdd(PPre,stamp);
 }
 - (void)renderer:(id<SCNSceneRenderer>)renderer didSimulatePhysicsAtTime:(NSTimeInterval)time {
-    for (HChassis *chassis in _chassis.objectEnumerator) [chassis read];
+    double stamp=HTraceStamp(); for (HChassis *chassis in _chassis.objectEnumerator) [chassis read]; HTraceAdd(PPost,stamp);
 }
 - (void)physicsWorld:(SCNPhysicsWorld *)world didBeginContact:(SCNPhysicsContact *)contact {
     [self record:contact];
@@ -378,13 +380,14 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     controls:(BOOL (^)(HCar *, HCarControls *))controls {
     _strike = nil;
     if (dt <= 0) return;
+    double totalStart=HTraceStamp(),reconcileStart=totalStart;
     NSSet *nearby = street ? [self participants:cars street:street] : nil;
     NSMutableSet<NSValue *> *solids = [NSMutableSet set];
     BOOL changed = NO;
     for (NSUInteger i = 0; i < cars.count; ++i) {
         HCar *car = cars[i];
         HCarControls input;
-        BOOL hasInput = controls(car, &input);
+        double ct=HTraceStamp(); BOOL hasInput = controls(car, &input); HTraceAdd(PControls,ct);
         BOOL colliding = [nearby containsObject:car.identifier];
         if (!hasInput && !colliding) continue;
         if (colliding) {
@@ -404,12 +407,13 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
         if (chassis && chassis.hasDriver == (load != nil)) {
             BOOL moved = !simd_equal(chassis.position, car.position) || chassis.yaw != car.yaw;
             if (moved || chassis.speed != car.speed) {
-                if (!moved && car.speed == 0) [chassis stop];
-                else [chassis place:car];
+                double stamp=HTraceStamp();
+                if (!moved && car.speed == 0) { [chassis stop]; HTraceAdd(PStop,stamp); }
+                else { [chassis place:car]; HTraceAdd(PPlace,stamp); }
                 changed = YES;
             }
         } else {
-            chassis = [[HChassis alloc] initWithCar:car scene:_scene driver:load replacing:chassis];
+            double stamp=HTraceStamp(); chassis = [[HChassis alloc] initWithCar:car scene:_scene driver:load replacing:chassis]; HTraceAdd(PInit,stamp);
             _chassis[car.identifier] = chassis;
             changed = YES;
         }
@@ -422,14 +426,17 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     for (NSString *identifier in _chassis.allKeys) {
         HChassis *chassis = _chassis[identifier];
         if (chassis.index != NSNotFound) continue;
-        [chassis removeFrom:_scene];
-        [_chassis removeObjectForKey:identifier];
+        double stamp=HTraceStamp(); [chassis removeFrom:_scene];
+        [_chassis removeObjectForKey:identifier]; HTraceAdd(PRemove,stamp);
         changed = YES;
     }
     // Publish new bodies before the wheel rays run.
-    if ([self updateBarriers:solids] || changed) [SCNTransaction flush];
+    HTraceAdd(PReconcile,reconcileStart);
+    double stamp=HTraceStamp(); BOOL barrierChanged=[self updateBarriers:solids]; HTraceAdd(PBarriers,stamp);
+    if (barrierChanged || changed) { stamp=HTraceStamp(); [SCNTransaction flush]; HTraceAdd(PFlush,stamp); }
     _time += dt;
-    [_renderer updateAtTime:_time];
+    stamp=HTraceStamp(); [_renderer updateAtTime:_time]; HTraceAdd(PRender,stamp);
+    double pubStart=HTraceStamp();
     for (HChassis *chassis in _chassis.objectEnumerator) {
         if (chassis.index == NSNotFound) continue;
         HCar *car = cars[chassis.index];
@@ -441,6 +448,7 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
             [self finish:car position:position speed:speed yaw:yaw chassis:chassis street:street dt:dt];
         }
     }
+    HTraceAdd(PPublish,pubStart); HTraceAdd(PTotal,totalStart);
 }
 
 - (void)finish:(HCar *)car position:(simd_float2)position speed:(float)speed yaw:(float)yaw

@@ -1,6 +1,8 @@
 // Bounded timing of the production renderer on an offscreen Metal target.
 #import "Review.h"
 #import <mach/mach.h>
+#import "../../../games/harbor-district/tests/HPhysicsTrace.h"
+#include <inttypes.h>
 
 enum { Warmup = 30, MaximumFrames = 600 };
 typedef struct { simd_float3 eye, target; } Shot;
@@ -86,6 +88,9 @@ int main(int argc, const char *argv[]) {
             if ((regional && (!regionalMap || [selection isEqual:@"core"])) ||
                 (!regional && [selection isEqual:@"regional"])) continue;
             double start = ResidentMiB(), peak = start;
+            HVehicleTrace trace[Warmup+MaximumFrames]={0};
+            NSUInteger counts[Warmup+MaximumFrames]={0};
+            uint64_t fingerprints[Warmup+MaximumFrames]={0};
             for (int f=-Warmup; f<frames; f++) @autoreleasepool {
                 float progress = (float)MAX(0,f)/(frames-1)*(route->count-1);
                 int s = MIN(route->count-2,(int)progress);
@@ -96,9 +101,11 @@ int main(int argc, const char *argv[]) {
                 world.photoMode = route->elevated;
                 simd_float4x4 transform = pose.simdTransform;
                 // Stream and advance the actual population at the camera location.
+                HMeasuredStep=&trace[f+Warmup];
                 double begin = CACurrentMediaTime();
                 [world tick:(HarborInput){0} dt:1.f/60 aspect:(float)width/height];
                 double before = CACurrentMediaTime();
+                HMeasuredStep=NULL;
                 [view updateWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
                 double after = CACurrentMediaTime();
                 id<MTLCommandBuffer> command = [queue commandBuffer];
@@ -111,10 +118,24 @@ int main(int argc, const char *argv[]) {
                     update[f] = (after-before)*1000;
                     draw[f] = (CACurrentMediaTime()-after)*1000;
                 }
+                // Outside all timers: actual stable IDs, mm positions, yaw and speed.
+                uint64_t signature=14695981039346656037ull;
+                for(HCar *car in world.cars){
+                    const char *name=car.identifier.UTF8String;
+                    for(const unsigned char *p=(const unsigned char *)name;*p;++p) signature=(signature^*p)*1099511628211ull;
+                    int32_t state[]={lroundf(car.position.x*1000),lroundf(car.position.y*1000),lroundf(car.yaw*10000),lroundf(car.speed*1000)};
+                    for(unsigned j=0;j<sizeof(state);j++) signature=(signature^((const uint8_t *)state)[j])*1099511628211ull;
+                }
+                counts[f+Warmup]=world.cars.count; fingerprints[f+Warmup]=signature;
                 peak = fmax(peak,ResidentMiB());
                 time += 1.0/60;
             }
             CheckFrame(texture,route->name);
+            for(int f=-Warmup;f<frames;f++){
+                int i=f+Warmup;printf("CHASSIS %s,%d,%lu,%016" PRIx64,route->name,f,(unsigned long)counts[i],fingerprints[i]);
+                for(int k=0;k<PCount;k++)printf(",%u,%.5f",trace[i].n[k],trace[i].ms[k]);
+                printf("\n");
+            }
             qsort(simulation,frames,sizeof(double),Compare);
             qsort(update,frames,sizeof(double),Compare);
             qsort(draw,frames,sizeof(double),Compare);
