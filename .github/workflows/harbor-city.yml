@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ github.ref == 'refs/heads/qa/harbor-driftline-shared-character-native-v2' && 50 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -69,6 +69,26 @@ jobs:
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
           cmp "$RUNNER_TEMP/finish-a.txt" "$RUNNER_TEMP/finish-b.txt"
+      - name: Shared character source and actual stock action contract
+        if: github.ref == 'refs/heads/qa/harbor-driftline-shared-character-native-v2'
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          for review in CharacterPackReview CharacterWorldReview CharacterDoorReview PlayerActionsReview BenchSeatingReview; do
+            make -j "$jobs" -f games/harbor-district/tests/Checks.mk review="$review" "build/HarborChecks/Reviews/$review/review"
+          done
+          if build/HarborChecks/checks --check-metal; then
+            GAME=harbor-district ./build.sh
+            app="$RUNNER_TEMP/HarborStockAction.app/Contents"
+            mkdir -p "$app/MacOS"
+            cp build/HarborChecks/Reviews/PlayerActionsReview/review "$app/MacOS/review"
+            ln -s "$PWD/build/HarborDistrict.app/Contents/Resources" "$app/Resources"
+            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>review</string><key>CFBundleIdentifier</key><string>com.corepunch.harbor.qa-stock-actions</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > "$app/Info.plist"
+            for mode in locomotion left right; do
+              HARBOR_ACTIONS_STOCK=1 HARBOR_ACTIONS_NO_CAPTURE=1 "$app/MacOS/review" "$app/Resources/games/harbor-district/data/maps/smena" "$RUNNER_TEMP/harbor-stock-$mode" "$mode"
+            done
+          else
+            echo "::notice title=Metal unavailable::Actual stock action witness compiled, but the runner cannot perform its native scene test."
+          fi
       - name: Native gameplay checks when Metal is available
         run: |
           checks=build/HarborChecks/checks
