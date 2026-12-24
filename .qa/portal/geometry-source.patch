@@ -1,0 +1,361 @@
+--- a/games/driftline/art/build_interiors.py
++++ b/games/driftline/art/build_interiors.py
+@@ -25,7 +25,8 @@
+ REPO = GAME.parents[1]
+ MAPS = GAME / "maps"
+ PROPS = GAME / "models" / "props"
+-TEXTURES = GAME / "textures"
++TEXTURES = REPO / "resources" / "industrial-surfaces"
++from station_architecture import dock, outpost_berth, exchange_loop, bulkhead
+ sys.path.insert(0, str(REPO / "tools" / "bsp"))
+ from compile_q3_world import compile_world  # noqa: E402
+ 
+@@ -73,10 +74,22 @@
+     faces = []
+     for raw in box_quads(lo, hi):
+         axis = next(i for i in range(3) if abs(raw[0][i] - raw[1][i]) < 1e-6 and abs(raw[0][i] - raw[2][i]) < 1e-6)
++        # Materials with clamp sampling must be charted locally. A projected
++        # world UV of e.g. -15.0 silently clamps a lamp to its dark border.
++        variable=sorted((i for i in range(3) if i!=axis),key=lambda i:hi[i]-lo[i],reverse=True)
++        a,b=variable
++        fitted=material.startswith(("lights/","andromeda-lamp/")) or material=="andromeda-floor/lift"
++        rail=material.startswith("andromeda-trim/") or material=="industrial/hazard"
++        trim_aspect=8 if material.endswith("/joint") else 1 if material=="industrial/hazard" else 4
+         face = []
+         for p in raw:
+-            u, v = face_uv(p, axis)
+-            face.append([p[0], p[1], p[2], u, v])
++            if fitted:
++                u,v=(p[a]-lo[a])/(hi[a]-lo[a]),(p[b]-lo[b])/(hi[b]-lo[b])
++            elif rail:
++                u,v=p[a]/((hi[b]-lo[b])*trim_aspect),(p[b]-lo[b])/(hi[b]-lo[b])
++            else:
++                u,v=face_uv(p,axis)
++            face.append([p[0],p[1],p[2],u,v])
+         faces.append(face)
+     return {"material": material, "faces": faces, "detail": detail}
+ 
+@@ -307,7 +320,7 @@
+         if cursor < x1:
+             self.box(material, (cursor, y0, z - t), (x1, y1, z + t))
+ 
+-    def room(self, smin, smax, floor, wall, ceiling=None, doors=None):
++    def room(self, smin, smax, floor, wall, ceiling=None, doors=None, dress=True):
+         doors = doors or {}
+         x0, y0, z0 = smin
+         x1, y1, z1 = smax
+@@ -318,7 +331,8 @@
+         self.wall_x(x1, z0, z1, y0, y1, wall, doors.get("east", ()))
+         self.wall_z(z0, x0, x1, y0, y1, wall, doors.get("south", ()))
+         self.wall_z(z1, x0, x1, y0, y1, wall, doors.get("north", ()))
+-        self.dress_room(smin, smax)
++        if dress:
++            self.dress_room(smin, smax)
+         self.light(((x0 + x1) / 2, y1 - 0.8, (z0 + z1) / 2), radius=max(12, (x1 - x0 + z1 - z0) * 0.35),
+                    intensity=1200)
+ 
+@@ -358,6 +372,7 @@
+             "patrols": self.patrols,
+             "terminals": self.terminals,
+             "zones": self.zones,
++            **({"dockingPortal": self.docking_portal} if hasattr(self, "docking_portal") else {}),
+         }
+ 
+ 
+@@ -371,7 +386,7 @@
+     world.wall_z(-48, 14, 36, 0, 16, "industrial/oxide")
+     world.box("industrial/oxide", (-14, 12, -48.2), (14, 16, -47.8))
+     world.box("industrial/hazard", (-14, 0, -47.6), (14, 0.08, -46.8))
+-    world.clip((-14, 0, -48.4), (14, 12, -47.6))
++    world.docking_portal = dock(world, -48, 28, -24)
+     for x, z in ((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)):
+         world.box("andromeda-floor/lift", (x - 7, 0, z - 8), (x + 7, 0.08, z + 8))
+         world.box("industrial/hazard", (x - 7.2, 0.08, z - 8.2), (x + 7.2, 0.14, z - 7.9))
+@@ -406,20 +421,29 @@
+     w.room((-4, 0, 48), (4, 4.2, 60), "industrial/foundry", "industrial/oxide", "industrial/oxide",
+            doors={"south": ((0, 6.4, 3.6),), "north": ((0, 6.4, 3.6),),
+                   "west": ((54, 3.2, 3.2),), "east": ((54, 3.2, 3.2),)})
+-    w.room((-28, 0, 50), (-4, 5.6, 76), "industrial/grate", "industrial/oxide", "industrial/oxide",
+-           doors={"east": ((54, 3.2, 3.2),)})
++    # Wrap this L-shaped freight wing around the exchange, never overlap
++    # their hulls: the previous intersecting boxes formed a sealed chamber
++    # around the security desk despite displaying it in the sidecar.
++    w.room((-28, 0, 50), (-4, 5.6, 60), "industrial/grate", "industrial/oxide", "industrial/oxide",
++           doors={"east": ((54, 3.2, 3.2),), "north": ((-23,5.2,4.0),)})
++    w.room((-28, 0, 60), (-18, 5.6, 76), "industrial/grate", "industrial/oxide", "industrial/oxide",
++           doors={"south": ((-23,5.2,4.0),), "east": ((70,3.8,3.2),)})
+     w.room((4, 0, 50), (10, 4.2, 58), "industrial/foundry", "industrial/oxide", "industrial/oxide",
+            doors={"west": ((54, 3.2, 3.2),), "east": ((54, 3.2, 3.2),)})
+     w.ramp("industrial/foundry", (10, 0, 50.4), (16, 1.2, 57.6), axis="x", low=0.0, high=1.2)
+-    w.room((16, 1.2, 50), (32, 6.4, 76), "andromeda-floor/lift", "industrial/ceramic", "industrial/oxide",
+-           doors={"west": ((54, 3.2, 3.2),)})
++    w.room((16,1.2,50),(32,6.4,60),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
++           doors={"west":((54,3.2,3.2),),"north":((24,5.4,3.3),)})
++    w.room((18,1.2,60),(32,6.4,76),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
++           doors={"south":((24,5.4,3.3),)})
+     w.room((-18, 0, 60), (18, 6.6, 86), "andromeda-floor/loading-lane", "industrial/oxide", "industrial/oxide",
+-           doors={"south": ((0, 6.4, 3.6),)})
++           doors={"south": ((0, 6.4, 3.6),), "north": ((-10, 3.4, 3.1), (10, 3.4, 3.1)), "west": ((70,3.8,3.2),)})
+     w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber", intensity=1400)
+     w.alcove((-17.6, 0, 78.5), (-14.2, 3.6, 85.4), "west")
+     w.alcove((14.2, 0, 78.5), (17.6, 3.6, 85.4), "east")
+-    w.box("industrial/zinc", (16.1, 1.2, 50.2), (16.35, 2.3, 75.6))
+-    w.box("industrial/hazard", (16.05, 2.3, 50.2), (16.4, 2.42, 75.6))
++    # Leave the actual 3.2m lounge portal open at the uphill landing.
++    for first, last in ((50.2,52.3),(55.7,59.7)):
++        w.box("industrial/zinc", (16.1, 1.2, first), (16.35, 2.3, last))
++        w.box("industrial/hazard", (16.05, 2.3, first), (16.4, 2.42, last))
+     w.light((0, 3.4, 54), 12, (0.7, 0.86, 1.0), 1000)
+     w.light((-16, 3.2, 63), 14, (1.0, 0.7, 0.34), 1200)
+     w.light((24, 3.6, 63), 14, (1.0, 0.78, 0.4), 1200)
+@@ -454,7 +478,7 @@
+     w.place("Crate", (-19.4, 0, 63.2), yaw=-0.3, clip=(0.7, 1.15, 0.7))
+     w.place("Crate", (-24.2, 0, 68), yaw=0.1, clip=(0.7, 1.15, 0.7))
+     w.place("Crate", (-21.2, 0, 70.4), yaw=0.4, clip=(0.7, 1.15, 0.7))
+-    w.place("Crane", (-16, 0, 70), clip=(0.4, 4.8, 0.4))
++    w.place("Crane", (-24.0, 0, 72.8), clip=(0.4, 4.8, 0.4))
+     w.place("CargoLoader", (-14.8, 0, 58.4), yaw=0.3, clip=(1.05, 1.3, 0.7))
+     w.place("Seat", (22, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
+     w.place("Seat", (25.2, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
+@@ -467,8 +491,10 @@
+     w.zones = [
+         {"name": "{#driftline.zone.hangar}", "min": [-36, 0, -48], "max": [36, 16, 48]},
+         {"name": "{#driftline.zone.corridor}", "min": [-4, 0, 48], "max": [4, 4.2, 60]},
+-        {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 76]},
+-        {"name": "{#driftline.zone.lounge}", "min": [16, 1.2, 50], "max": [32, 6.4, 76]},
++        {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 60]},
++        {"name": "{#driftline.zone.cargo}", "min": [-28,0,60], "max": [-18,5.6,76]},
++        {"name": "{#driftline.zone.lounge}", "min": [16, 1.2,50], "max": [32,6.4,60]},
++        {"name": "{#driftline.zone.lounge}", "min": [18,1.2,60], "max": [32,6.4,76]},
+         {"name": "{#driftline.zone.exchange}", "min": [-18, 0, 60], "max": [18, 6.6, 86]},
+     ]
+     for i, (x, z) in enumerate(((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)), start=1):
+@@ -485,9 +511,11 @@
+         [[-4, 0, 42], [4, 0, 42], [4, 0, 36], [-4, 0, 36]],
+         [[-10, 0, -40], [10, 0, -40], [10, 0, -34], [-10, 0, -34]],
+         [[24, 0, 34], [24, 0, -30], [8, 0, -30], [8, 0, 34]],
+-        [[-22, 0, 58], [-10, 0, 58], [-10, 0, 70], [-22, 0, 70]],
++        [[-23,0,57.2],[-12.5,0,57.2],[-12.5,0,54.8],[-23,0,54.8],[-23,0,61.0],[-23,0,66.8],[-23,0,61.0]],
+         [[-8, 0, 66], [8, 0, 66], [8, 0, 80], [-8, 0, 80]],
+     ]
++    exchange_loop(w)
++    bulkhead(w,0,58.4,2.8,3.5)
+     return w
+ 
+ 
+@@ -604,6 +632,8 @@
+     w.light((0, 2.6, 0), 12, intensity=1100)
+     w.light(market, 12, intensity=1200)
+     w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500)
++    personnel={"sluice":4.8,"cinder":4.4,"helix":4.2,"freeport":5.0}[name]
++    outpost_berth(w,personnel)
+     return w
+ 
+ 
+@@ -648,24 +678,14 @@
+     ):
+         w.place("Crate", pos, yaw=yaw, cargo=True)
+     w.patrols = [[[-1.0, 0.7, 7], [1.0, 0.7, 7], [1.0, 0.7, 13], [-1.0, 0.7, 13]]]
++    bulkhead(w,0,18.3,1.49,2.52,y=.7)
+     return w
+ 
+ 
+-MTL_MAP = {
+-    "Deck": "floors_u_floor_trimmed2.jpg",
+-    "Bulkhead": "walls_u_pan1_55.jpg",
+-    "Hazard": "trim_u_trm16_1.jpg",
+-    "Marking": "floors_u_floor_des_mark.jpg",
+-    "Pad": "floors_u_floor_pad1.jpg",
+-    "Vent": "floors_u_floor_gr8_1b.jpg",
+-    "Light": "lights_u_lamplong1_blue.jpg",
+-    "LightAmber": "lights_u_lamplong1_or.jpg",
+-    "Ceramic": "walls_ubase6.jpg",
+-    "Ochre": "walls_ubase_xpanorange.jpg",
+-    "Trim": "trim_ubase_trim7.jpg",
+-    "Pressure": "floors_u_floor_pan1.jpg",
+-    "SignFace": "signs_exchange.jpg",
+-}
++def material_file(material):
++    manifest = json.loads((TEXTURES / 'materials.json').read_text())
++    return manifest[manifest['hangar'][material]]
++
+ 
+ 
+ class PropMesh:
+@@ -717,7 +737,7 @@
+     path.write_text("\n".join(lines) + "\n")
+     mtl_lines = []
+     for material in used:
+-        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", f"map_Kd ../../textures/{MTL_MAP[material]}", ""]
++        mtl_lines += [f"newmtl {material}", "Kd 1 1 1", ('map_Kd ../../textures/signs_exchange.jpg' if material=='SignFace' else f"map_Kd ../../../../resources/industrial-surfaces/{material_file(material)}"), ""]
+     mtl.write_text("\n".join(mtl_lines))
+ 
+ 
+@@ -735,7 +755,7 @@
+ 
+ def build_signs():
+     from PIL import Image, ImageDraw, ImageFont
+-    TEXTURES.mkdir(parents=True, exist_ok=True)
++    (GAME / "textures").mkdir(parents=True, exist_ok=True)
+     try:
+         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+     except Exception:
+@@ -747,7 +767,7 @@
+         bbox = draw.textbbox((0, 0), label, font=font)
+         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+         draw.text(((512 - tw) / 2, (128 - th) / 2 - 4), label, fill=(230, 244, 248), font=font)
+-        img.save(TEXTURES / sign_filename(label), quality=90)
++        img.save(GAME / "textures" / sign_filename(label), quality=90)
+ 
+ 
+ def build_props():
+@@ -878,36 +898,14 @@
+ 
+ 
+ def stage_compile_textures(dest: Path):
+-    manifest = json.loads((TEXTURES / "materials.json").read_text())
+-    dest.mkdir(parents=True, exist_ok=True)
+-    for role, filename in manifest.items():
+-        if not isinstance(filename, str) or not filename.endswith(".jpg"):
+-            continue
+-        if role.endswith("-emit"):
+-            continue
+-        target = dest / f"{role}.jpg"
+-        target.parent.mkdir(parents=True, exist_ok=True)
+-        shutil.copyfile(TEXTURES / filename, target)
+-        emit = manifest.get(role + "-emit")
+-        if isinstance(emit, str):
+-            shutil.copyfile(TEXTURES / emit, dest / f"{role}-emit.jpg")
+-
+-
+-def build_mood_lamps():
+-    from PIL import Image
+-    import numpy as np
+-    TEXTURES.mkdir(parents=True, exist_ok=True)
+-    src = TEXTURES / "lights_u_lamplong1_or.jpg"
+-    emit = TEXTURES / "lights_u_lamplong1_or_blend.jpg"
+-    if not src.is_file():
+-        return
+-    color = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32)
+-    glow = np.asarray(Image.open(emit).convert("RGB"), dtype=np.float32) if emit.is_file() else color
+-    tint = np.array([1.15, 0.28, 0.82], dtype=np.float32)
+-    lit = np.clip(color * tint, 0, 255).astype(np.uint8)
+-    lit_emit = np.clip(glow * tint, 0, 255).astype(np.uint8)
+-    Image.fromarray(lit).save(TEXTURES / "lights_u_lamplong1_mg.jpg", quality=90)
+-    Image.fromarray(lit_emit).save(TEXTURES / "lights_u_lamplong1_mg_blend.jpg", quality=90)
++    manifest=json.loads((TEXTURES / "materials.json").read_text())
++    for role,filename in manifest.items():
++        if not isinstance(filename,str): continue
++        file=Path(filename)
++        if file.name!=filename or file.suffix not in ('.jpg','.png'): raise ValueError(filename)
++        target=dest / (role+file.suffix)
++        target.parent.mkdir(parents=True,exist_ok=True)
++        shutil.copyfile(TEXTURES / filename,target)
+ 
+ 
+ def find_q3map2(explicit: Path | None) -> Path:
+@@ -949,7 +947,6 @@
+     parser.add_argument("--skip-compile", action="store_true")
+     args = parser.parse_args()
+     build_signs()
+-    build_mood_lamps()
+     build_props()
+     worlds = [
+         build_drift(),
+--- /dev/null
++++ b/games/driftline/art/station_architecture.py
+@@ -0,0 +1,94 @@
++"""Station-local industrial spaces. SceneKit metres, +Y up, +Z into the dock.
++
++Real floors are partitioned by function; openings are absent brushes, never
++painted holes. The same convex shells are rendered, lightmapped and collided.
++"""
++from math import hypot
++FRAME='industrial/zinc'
++TREAD='andromeda-floor/bridge'
++EDGE='andromeda-trim/edge'
++
++def section(w,outline,z0,z1,material):
++    """Sweep a convex cross section in XY along scene +Z, with real bevel planes."""
++    from build_interiors import scene_to_map
++    front=[scene_to_map((x,y,z0)) for x,y in outline]
++    back=[scene_to_map((x,y,z1)) for x,y in outline]
++    faces=[front,back]+[[front[i],front[(i+1)%len(front)],back[(i+1)%len(front)],back[i]] for i in range(len(front))]
++    def uv(p,i):
++        if i<2:return (p[0]/4,p[2]/4)
++        a,b=outline[i-2],outline[(i-1)%len(outline)]
++        dx,dy=b[0]-a[0],b[1]-a[1]
++        return ((p[0]*dx+p[2]*dy)/hypot(dx,dy)/4,-p[1]/4)
++    w.solids.append({'material':material,'detail':True,'faces':[[[*p,*uv(p,i)] for p in face] for i,face in enumerate(faces)]})
++
++def bulkhead(w,cx,z,half,height,y=0):
++    """Open octagonal portal with structural shoulders; counters cannot block the centre."""
++    for side in (-1,1):
++        a,b=sorted((cx+side*half,cx+side*(half+.3)))
++        w.box(FRAME,(a,y,z-.19),(b,y+height,z+.19))
++        q=[(cx+side*half,y+height-.84),(cx+side*half,y+height),(cx+side*(half-.84),y+height)]
++        section(w,q,z-.19,z+.19,FRAME)
++    w.box(FRAME,(cx-half,y+height,z-.2),(cx+half,y+height+.18,z+.2))
++    w.lamp((cx-half+.24,y+height-.18,z-.24),(cx+half-.24,y+height-.07,z-.18),w.mood['strip'],intensity=350)
++
++def dock(w,gate,width,inside):
++    h=width/2
++    # Compact mooring arms extend the sealed compiler sky hull beyond the
++    # approach, without placing an invisible wall across the actual aperture.
++    for sign in (-1,1):
++        x=sign*(h+2.8)
++        w.box(FRAME,(x-.33,1.3,gate-30),(x+.33,1.82,gate+.1))
++        for dz in (3.4,11.4,19.4,27.4):
++            w.lamp((x-.27,1.83,gate-dz-.36),(x+.27,2.0,gate-dz+.36),w.mood['strip'],intensity=370)
++    return dict(space='stationLocalMetresYUp',center=[0,6,gate],outward=[0,0,-1],
++                min=[-h,0,gate],max=[h,12,gate],exterior=[0,6,gate-16],interior=[0,6,inside])
++def outpost_berth(w,personnel):
++    # The former personnel turnstile at -8 is not a ship portal.
++    w.room((-16,0,-44),(16,14,-8),'andromeda-floor/loading-lane',w.mood['wall'],'industrial/oxide',
++           doors={'south':((0,24,12),),'north':((0,personnel,3.2),)},dress=False)
++    for z in (-37,-24,-12):
++        # Suspended equipment never intrudes into the 24 x 12m clear gate.
++        w.rib_x(z,-15.6,15.6,13.8,thick=.23,drop=.34)
++        for side in (-1,1):
++            x=side*14.9
++            w.lamp((x-.4,4.0,z-.9),(x+.4,4.22,z+.9),intensity=740)
++            w.light((side*12,5.2,z),12,w.mood['cool'],760)
++    for x in (-6.5,6.5):
++        w.box('andromeda-trim/cargo',(x-.15,.0,-43.1),(x+.15,.05,-12))
++    w.docking_portal=dock(w,-44,24,-25)
++    bulkhead(w,0,-8.6,personnel/2,3.28)
++    w.zones.append({'name':'{#driftline.zone.hangar}','min':[-16,0,-44],'max':[16,14,-8]})
++
++def exchange_loop(w):
++    # Short, dark maintenance turning onto a broad, brightly edged suspended
++    # bridge. The north gallery joins the exchange at two separated doors.
++    for x in (-10,10):
++        w.room((x-2.25,0,86),(x+2.25,3.9,93),'andromeda-floor/pressure','industrial/oxide','industrial/zinc',
++               doors={'south':((x,3.4,3.1),),'north':((x,3.4,3.1),)},dress=False)
++        bulkhead(w,x,90.4,1.74,3.1)
++    w.room((-14,-2.8,93),(14,7.2,107),'industrial/oxide','industrial/oxide','industrial/oxide',
++           doors={'south':((-10,3.4,6.0),(10,3.4,6.0))},dress=False)
++    # A true 2.8m drop below the deck, with lowered equipment and observation
++    # rails. The two landings turn 90 degrees onto the transverse bridge.
++    for side in (-1,1):
++        x=10*side
++        w.box('andromeda-floor/recovery',(x-2.25,-.28,93),(x+2.25,0,102))
++        for dx in (-2.25,2.25):
++            for zu,zv in ((93.2,98.05),(101.95,101.99)):
++                if zv-zu<.05:continue
++                xx=x+dx;w.box(EDGE,(xx-.06,.82,zu),(xx+.06,1.0,zv))
++                w.box(FRAME,(xx-.06,0,zu),(xx+.06,.84,zu+.1))
++        for z in (95.3,104.1):
++            px=side*4.4
++            w.box('industrial/ochre',(px-1.6,-2.8,z-1.2),(px+1.6,-1.85,z+1.2))
++            w.box('industrial/grate',(px-1.3,-1.85,z-.94),(px+1.3,-1.62,z+.94))
++            w.lamp((px-1.1,-1.56,z-.65),(px+1.1,-1.42,z-.45),w.mood['lamp'],intensity=650)
++    w.box(TREAD,(-7.75,-.29,98),(7.75,0,102))
++    for z in (98,102):
++        w.box(EDGE,(-7.75,.8,z-.08),(7.75,1,z+.08))
++        for x in (-7.68,-3.65,0,3.65,7.68):
++            w.box(FRAME,(x-.07,0,z-.07),(x+.07,.82,z+.07))
++    for z in (96,104):
++        w.rib_x(z,-13.6,13.6,7.0,thick=.20,drop=.45)
++    w.light((0,3.1,100),14,w.mood['cool'],1200)
++    w.zones.append({'name':'{#driftline.zone.exchange}','min':[-14,-2.8,86],'max':[14,7.2,107]})

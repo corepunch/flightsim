@@ -1,0 +1,48 @@
+name: Driftline finite station aperture
+on:
+  push:
+    branches: ['qa/driftline-portal-native-52']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Fetch QA sources only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: .qa/portal
+      - name: Prepare temporary source game and original CC0 station geometry
+        run: |
+          sr="$RUNNER_TEMP/driftline"
+          git init "$sr"
+          git -C "$sr" remote add origin "https://github.com/corepunch/flightsim.git"
+          git -C "$sr" fetch --no-tags --depth=1 --filter=blob:none origin 1c38546ac02bcdac6f8e83f58770848af3defce4
+          git -C "$sr" sparse-checkout init --no-cone
+          printf '%s\n' '/*' '!/games/*/audio/' '!/games/driftline/textures/' '!/games/signal-breach/textures/' '!/games/driftline/maps/*.bsp' > "$sr/.git/info/sparse-checkout"
+          git -C "$sr" checkout --detach FETCH_HEAD
+          test "$(git -C "$sr" rev-parse HEAD)" = 1c38546ac02bcdac6f8e83f58770848af3defce4
+          test ! -d "$sr/games/driftline/textures"
+          kit=8ae04a3a2a72d42d9465168ccb32e34faa1aeb74
+          git -C "$sr" fetch --no-tags --depth=1 --filter=blob:none origin "$kit"
+          git -C "$sr" archive "$kit" resources/industrial-surfaces | tar -xf - -C "$sr"
+          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch" "$GITHUB_WORKSPACE/.qa/portal/portal-52.patch"
+          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch" "$GITHUB_WORKSPACE/.qa/portal/portal-52.patch"
+      - name: Cook all five actual station BSPs and ship in RUNNER_TEMP
+        run: |
+          cd "$RUNNER_TEMP"
+          arch=netradiant_1.5.0-20220628-macos-amd64.tar.xz
+          curl --retry 2 -fsSLo "$arch" "https://dl.illwieckz.net/share/netradiant/release/$arch" ||
+            curl --retry 2 -fsSLo "$arch" "https://dl.unvanquished.net/share/netradiant/release/$arch"
+          echo "b0080d6d3fc5f309b15d66599a6f53af30017fb8801ffc6aeeb3b0f0a175d046e3085f5aa1767eabc67e518ec13d11e565f188e588cc5380bf09f9d644d092b7  $arch" | shasum -a 512 -c -
+          mkdir radiant && tar -xJf "$arch" -C radiant
+          compiler=$(find "$RUNNER_TEMP/radiant" -type f \( -name 'q3map2' -o -name 'q3map2.x86_64' \) | head -1)
+          test -x "$compiler"; file "$compiler"
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install 'Pillow==11.3.0'
+          cd "$RUNNER_TEMP/driftline"
+          "$RUNNER_TEMP/py/bin/python" "$GITHUB_WORKSPACE/.qa/portal/cook-collision.py" "$compiler"
+      - name: Run stock DWorld boarding, passage, landing and deep-space collision
+        run: |
+          cd "$RUNNER_TEMP/driftline"
+          make -s -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PortalWitness.mk witness
