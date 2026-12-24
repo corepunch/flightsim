@@ -17,6 +17,53 @@ static double HPMem(void) {
     task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
     return task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS ? vm.phys_footprint/1048576.: -1;
 }
+// Fixed geographic anchors should identify the same actual directed lane
+// even if a civil correction changes its distance resampling elsewhere.
+// This projects only onto the caller's exact named/numbered lane, rejects
+// lateral displacement and ambiguous revisits, and never searches another
+// route. A point interpolated on an actual lane segment is not a teleport.
+typedef struct {
+    NSUInteger segment;
+    float fraction, error;
+    double station;
+    simd_float2 point;
+} HPFixedAnchor;
+static BOOL HPFindFixedAnchor(NSArray<NSValue *> *path,simd_float2 target,float tolerance,HPFixedAnchor *out) {
+    if(path.count<2)return NO;
+    HPFixedAnchor best={.error=INFINITY};
+    double at=0;
+    for(NSUInteger i=0;i+1<path.count;i++){
+        simd_float2 a=HVec(path[i]),v=HVec(path[i+1])-a;
+        float len=simd_length(v);if(!isfinite(len)||len<.0001f)return NO;
+        float t=HClamp(simd_dot(target-a,v)/(len*len),0,1);
+        simd_float2 q=a+t*v;float err=simd_distance(q,target);
+        if(err<best.error)best=(HPFixedAnchor){i,t,err,at+t*len,q};
+        at+=len;
+    }
+    *out=best;
+    if(!isfinite(best.error)||best.error>tolerance)return NO;
+    // A looping itinerary can pass the same geographic point twice. No
+    // implicit choice between widely-separated occurrences is allowed.
+    at=0;
+    for(NSUInteger i=0;i+1<path.count;i++){
+        simd_float2 a=HVec(path[i]),v=HVec(path[i+1])-a;
+        float len=simd_length(v),t=HClamp(simd_dot(target-a,v)/(len*len),0,1);
+        if(simd_distance(a+t*v,target)<=tolerance&&fabs(at+t*len-best.station)>.5)return NO;
+        at+=len;
+    }
+    *out=best;return YES;
+}
+static void HPAppendRoutePoint(NSMutableArray<NSValue *> *points,simd_float2 p) {
+    if(!points.count || simd_distance(HVec(points.lastObject),p)>.001f)[points addObject:HBox(p)];
+}
+static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnchor first,HPFixedAnchor last) {
+    if(last.station<=first.station)return nil;
+    NSMutableArray *out=[NSMutableArray array];
+    HPAppendRoutePoint(out,first.point);
+    for(NSUInteger i=first.segment+1;i<=last.segment;i++)HPAppendRoutePoint(out,HVec(path[i]));
+    HPAppendRoutePoint(out,last.point);
+    return out.count>=2?out:nil;
+}
 @interface HRenderer (HPDeviceDiagnostic)
 - (NSDictionary *)hpSelectedLODCounts;
 @end
@@ -92,30 +139,84 @@ static double HPMem(void) {
         {25,345,1268,{651.9,-41.018},{828.25,660.976}}
     };
     NSMutableArray *route=[NSMutableArray array];
+    BOOL changedTransportSampling=NO;
     for(int k=0;k<4;k++){
         struct Span s=spans[k];if(s.flow>=w.city.flowCount)return NO;
-        NSArray *p=[w.city flowPoints:s.flow];if(s.hi>=p.count ||
-           simd_distance(HVec(p[s.lo]),s.start)>.15f || simd_distance(HVec(p[s.hi]),s.end)>.15f)return NO;
+        NSArray<NSValue *> *p=[w.city flowPoints:s.flow];
+        float oldA=s.lo<p.count?simd_distance(HVec(p[s.lo]),s.start):INFINITY;
+        float oldB=s.hi<p.count?simd_distance(HVec(p[s.hi]),s.end):INFINITY;
+        BOOL oldSamples=oldA<=.15f && oldB<=.15f;
+        printf("Original fixed geographic span %d flow %ld original samples %ld/%ld actual geographic errors %.4f/%.4fm.\n",k,(long)s.flow,(long)s.lo,(long)s.hi,oldA,oldB);fflush(stdout);
+        NSArray<NSValue *> *slice=nil;
+        if(oldSamples)slice=[p subarrayWithRange:NSMakeRange(s.lo,s.hi-s.lo+1)];
+        else {
+            // Only the specifically preserved East Local → Atlantic
+            // itinerary is physically realigned. The three unrelated
+            // original indexed spans remain strict byte-station fixtures.
+            if(k!=3 || s.flow!=25)return NO;
+            HPFixedAnchor a={.error=INFINITY},b={.error=INFINITY};
+            BOOL anchoredStart=HPFindFixedAnchor(p,s.start,.15f,&a),anchoredEnd=HPFindFixedAnchor(p,s.end,.15f,&b);
+            if(!anchoredStart||!anchoredEnd) {
+                fprintf(stderr,"Reject fixed flow25 geographic anchors: old sampled errors %.4f/%.4f, continuous %.4f/%.4fm.\n",oldA,oldB,a.error,b.error);return NO;
+            }
+            if(fabs((b.station-a.station)-(s.hi-s.lo)*3.0)>35.)return NO;
+            slice=HPFixedLaneSlice(p,a,b);
+            if(!slice)return NO;
+            changedTransportSampling=YES;
+            printf("Fixed SAME flow25 geography: obsolete index deltas %.4f/%.4fm, actual segment %lu+%.4f/%lu+%.4f, cross-track %.4f/%.4fm, ordered length %.3fm.\n",oldA,oldB,(unsigned long)a.segment,a.fraction,(unsigned long)b.segment,b.fraction,a.error,b.error,b.station-a.station);
+            fflush(stdout);
+        }
+        if(!slice || slice.count<2)return NO;
         if(route.count) {
-            simd_float2 a=HVec(route.lastObject),b=HVec(p[s.lo]),f=simd_normalize(a-HVec(route[route.count-2])),n=simd_normalize(HVec(p[s.lo+1])-b);
+            simd_float2 a=HVec(route.lastObject),b=HVec(slice.firstObject),f=simd_normalize(a-HVec(route[route.count-2])),n=simd_normalize(HVec(slice[1])-b);
             float run=simd_dot(b-a,f);if(run<.5f||run>4.5f||fabsf((b.x-a.x)*f.y-(b.y-a.y)*f.x)>.16f||simd_dot(n,f)<.99f)return NO;
         }
-        [route addObjectsFromArray:[p subarrayWithRange:NSMakeRange(s.lo,s.hi-s.lo+1)]];
+        [route addObjectsFromArray:slice];
     }
-    // Ocean Drive's through traffic converges on one queue in the median lane.
-    // The full city also supplies a parallel port-bound through lane (flow 31).
-    // Link to that real lane over a 30m marked-road segment, not a lane teleport.
-    NSArray *port=[w.city flowPoints:31]; if(port.count<=1067)return NO;
-    NSInteger entry=NSNotFound;
-    for(NSInteger j=0;j<route.count;j++){if(simd_distance(HVec(route[j]),(simd_float2){828.25,-380.014})<.12f){entry=j;break;}}
-    if(entry==NSNotFound||entry+10>=route.count)return NO;
+    // Same physical Ocean Drive lane change, starting at the same recorded
+    // geographic station and using the same port-bound row/point identities.
+    NSArray<NSValue *> *port=[w.city flowPoints:31]; if(port.count<=1067)return NO;
+    if(simd_distance(HVec(port[721]),(simd_float2){824.75f,-377.285f})>.15f ||
+       simd_distance(HVec(port[731]),(simd_float2){824.75f,-347.301f})>.15f ||
+       simd_distance(HVec(port[1067]),(simd_float2){824.75f,660.154f})>.15f)return NO;
     NSMutableArray *conn=[NSMutableArray array];
-    for(int k=1;k<=10;k++) {
-        simd_float2 main=HVec(route[entry+k]),outer=HVec(port[720+k]);
-        if(fabsf(fabsf(outer.x-main.x)-3.50f)>.05f || fabsf(outer.y-main.y)>.6f) return NO;
-        float u=k*.1f; [conn addObject:HBox(main+(outer-main)*(u*u*(3.f-2.f*u)))];
+    const simd_float2 mergeAt={828.25f,-380.014f};
+    NSInteger entry=NSNotFound;
+    if(!changedTransportSampling) {
+        // Preserve the original exact sampled path when nothing changed.
+        for(NSInteger j=0;j<route.count;j++){if(simd_distance(HVec(route[j]),mergeAt)<.12f){entry=j;break;}}
+        if(entry==NSNotFound||entry+10>=route.count)return NO;
+        for(int k=1;k<=10;k++) {
+            simd_float2 main=HVec(route[entry+k]),outer=HVec(port[720+k]);
+            if(fabsf(fabsf(outer.x-main.x)-3.50f)>.05f || fabsf(outer.y-main.y)>.6f) return NO;
+            float u=k*.1f; [conn addObject:HBox(main+(outer-main)*(u*u*(3.f-2.f*u)))];
+        }
+        [route removeObjectsInRange:NSMakeRange(entry+1,route.count-entry-1)];
+    } else {
+        HPFixedAnchor m;
+        if(!HPFindFixedAnchor(route,mergeAt,.12f,&m))return NO;
+        double prior=m.station;float maxGap=0,maxError=0;
+        for(int k=1;k<=10;k++) {
+            simd_float2 outer=HVec(port[720+k]);HPFixedAnchor main;
+            // Seek the main-lane point abreast of the STILL IDENTICAL fixed
+            // port-lane point, not another lane or a nearby convenient vertex.
+            if(!HPFindFixedAnchor(route,outer+(simd_float2){3.50f,0},.12f,&main))return NO;
+            simd_float2 d=main.point-outer;
+            float gap=fabsf(d.x-3.50f);
+            simd_float2 mainDirection=simd_normalize(HVec(route[main.segment+1])-HVec(route[main.segment]));
+            simd_float2 outerDirection=simd_normalize(HVec(port[721+k])-outer);
+            if(gap>.05f||fabsf(d.y)>.6f||main.station-prior<2.4||main.station-prior>3.6||
+               simd_dot(mainDirection,outerDirection)<.99f||mainDirection.y<.99f)return NO;
+            maxGap=fmaxf(maxGap,gap);maxError=fmaxf(maxError,main.error);prior=main.station;
+            float u=k*.1f;[conn addObject:HBox(main.point+(outer-main.point)*(u*u*(3.f-2.f*u)))];
+        }
+        if(prior-m.station<28.0||prior-m.station>32.0)return NO;
+        printf("Fixed SAME Ocean Drive merge literal (%.3f,%.3f) actual error %.4fm; signed %.3fm along main lane, same port31 stations721..730, max 3.50m lane-gap error %.4fm, cross-track %.4fm.\n",mergeAt.x,mergeAt.y,m.error,prior-m.station,maxGap,maxError);
+        fflush(stdout);
+        [route removeObjectsInRange:NSMakeRange(m.segment+1,route.count-m.segment-1)];
+        HPAppendRoutePoint(route,m.point);
     }
-    [route removeObjectsInRange:NSMakeRange(entry+1,route.count-entry-1)];[route addObjectsFromArray:conn];
+    [route addObjectsFromArray:conn];
     [route addObjectsFromArray:[port subarrayWithRange:NSMakeRange(731,1067-731+1)]];
     // First launch only: select the first clear point in the same downtown block.
     // Keep every traffic actor intact, rather than scattering a parked car or spawning into traffic.
