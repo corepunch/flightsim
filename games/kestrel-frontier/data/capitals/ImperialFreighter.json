@@ -1,0 +1,5 @@
+{
+  "className": "{#game.class.freighter}",
+  "hp": 25,
+  "style": "imperial-freighter"
+}

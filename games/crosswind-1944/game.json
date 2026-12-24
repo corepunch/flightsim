@@ -1,0 +1,9 @@
+{
+  "title": "Crosswind 1944",
+  "base": "KestrelFrontier",
+  "packages": ["terrain"],
+  "providers": {"terrain": "corepunch.terrain"},
+  "locales": [
+    "en"
+  ]
+}

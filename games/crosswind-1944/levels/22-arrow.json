@@ -1,0 +1,43 @@
+{
+  "name": "22-arrow",
+  "title": "{#crosswind.arrow.title}",
+  "seed": 19440802,
+  "environment": {
+    "terrainMap": "terrain/meuse-argonne/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.44, 0.47, 0.54],
+    "fogStart": 3400,
+    "fogEnd": 11600,
+    "sunStrength": 0.64,
+    "clouds": [{"image": "textures/clouds/BrokenBank", "position": [2200, 1750, -2100], "width": 2300, "height": 500, "depth": 1200}, {"image": "textures/clouds/BrokenBank", "position": [-2900, 1550, 2500], "width": 2100, "height": 450, "depth": 1000}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "do335a",
+    "speed": 178,
+    "pos": [3000, 1300, 2000],
+    "facing": [-0.88, 0, -0.47]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "intercept", "name": "Intercept line", "pos": [-400, 1500, -300]},
+    {"id": "east", "name": "Eastern exit", "pos": [3200, 1350, -800]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Adler", "ship": "do335a", "team": "friend", "count": 1, "pos": [2890, 1340, 2080], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "enemy", "count": 3, "pos": [-3400, 1500, -1800], "order": "transit:intercept", "skill": "regular", "formation": "line-abreast"},
+    {"id": "escort", "name": "Lark", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-3100, 1700, -1500], "order": "escort:bombers", "skill": "veteran", "formation": "vic"},
+    {"id": "sweep", "name": "Rook", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-2200, 1900, 300], "order": "attack-fighters", "skill": "veteran", "formation": "line-abreast", "arrival": {"when": {"time": 15}}},
+    {"id": "jet", "name": "Hawk", "ship": "p80a", "team": "enemy", "count": 1, "pos": [-1500, 2100, -2200], "order": "attack-fighters", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 36}}}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.arrow.intercept}", "targets": ["bombers"], "percent": 33},
+    {"id": "east", "type": "reach", "text": "{#crosswind.arrow.east}", "navs": ["east"], "range": 580, "after": ["intercept"]},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.arrow.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.arrow.go}"}}]},
+    {"when": {"spawned": "sweep"}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.arrow.sweep}"}}]},
+    {"when": {"spawned": "jet"}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.arrow.jet}"}}]}
+  ]
+}

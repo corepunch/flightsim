@@ -1,0 +1,93 @@
+{
+  "idle": "idle",
+  "jump": "jump",
+  "female": {
+    "idle": "idle-female",
+    "walk": {
+      "take": "walk-female",
+      "strides": 1,
+      "leftStance": 0.474046,
+      "metresPerSecond": 0.999312
+    },
+    "run": {
+      "take": "run-female",
+      "strides": 3,
+      "leftStance": 0.113472,
+      "metresPerSecond": 1.983761
+    }
+  },
+  "cast": [
+    {
+      "key": "player",
+      "height": 1.79,
+      "motion": "male"
+    },
+    {
+      "key": "street",
+      "height": 1.83,
+      "motion": "male"
+    },
+    {
+      "key": "local",
+      "height": 1.74,
+      "motion": "male"
+    },
+    {
+      "key": "woman",
+      "height": 1.67,
+      "motion": "female"
+    },
+    {
+      "key": "hoodie",
+      "height": 1.82,
+      "motion": "male"
+    },
+    {
+      "key": "cruz",
+      "height": 1.82,
+      "motion": "male"
+    },
+    {
+      "key": "drew",
+      "height": 1.82,
+      "motion": "male"
+    },
+    {
+      "key": "hank",
+      "height": 1.84,
+      "motion": "male"
+    },
+    {
+      "key": "vera",
+      "height": 1.74,
+      "motion": "female"
+    },
+    {
+      "key": "rico",
+      "height": 1.79,
+      "motion": "male"
+    },
+    {
+      "key": "mara",
+      "height": 1.7,
+      "motion": "female"
+    },
+    {
+      "key": "ruth",
+      "height": 1.6,
+      "motion": "female"
+    }
+  ],
+  "walk": {
+    "take": "walk",
+    "strides": 1,
+    "leftStance": 0.454293,
+    "metresPerSecond": 1.068155
+  },
+  "run": {
+    "take": "run",
+    "strides": 1,
+    "leftStance": 0.388669,
+    "metresPerSecond": 4.423286
+  }
+}

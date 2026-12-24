@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "browser.results", "kicker": "$arena", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "confirm", "title": "$confirm", "icon": "next", "role": "primary" }
+    ] },
+    { "type": "Report", "id": "scores", "dataSource": "scores" }
+] }

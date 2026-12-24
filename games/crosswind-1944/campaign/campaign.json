@@ -1,0 +1,44 @@
+{
+  "campaign": "Crosswind 1944",
+  "freeFlights": [
+    "free-p38j", "free-p47d", "free-p51d", "free-p80a",
+    "free-bf109g6", "free-fw190a8", "free-me262a1", "free-me163b", "free-ho229", "free-he162a", "free-do335a",
+    "free-dordogne", "free-arras", "free-cambrai", "free-meuse-argonne", "free-saint-mihiel", "free-saint-quentin", "free-somme", "free-ypres"
+  ],
+  "storyDefaults": {
+    "briefingPages": ["situation", "tactical", "objectives"]
+  },
+  "story": {
+    "title": "Secret Weapons",
+    "logline": "{#crosswind.story.logline}",
+    "antagonists": [],
+    "chapters": [
+      {"title": "{#crosswind.story.pointblank}", "missions": [1, 2, 3]},
+      {"title": "{#crosswind.story.festung}", "missions": [4, 5, 6]},
+      {"title": "{#crosswind.story.crossbow}", "missions": [7, 8, 9]},
+      {"title": "{#crosswind.story.geheimwaffen}", "missions": [10, 11, 12]},
+      {"title": "{#crosswind.story.overlord}", "missions": [13, 14, 15]},
+      {"title": "{#crosswind.story.rueckzug}", "missions": [16, 17, 18]}
+    ]
+  },
+  "missions": [
+    {"level": "06-first-sortie", "briefing": {"location": "{#crosswind.location.arras}", "stardate": "1943-08-17", "speaker": "Rook", "text": ["{#crosswind.first_sortie.briefing}"], "steps": [{"caption": "{#crosswind.first_sortie.tactical}", "focus": "ridge", "show": ["start", "ridge", "valley", "rally"], "route": ["start", "ridge", "valley", "rally"]}]}, "debrief": {"win": "{#crosswind.first_sortie.win}", "lose": "{#crosswind.first_sortie.lose}"}},
+    {"level": "07-rail-strike", "briefing": {"location": "{#crosswind.location.amiens}", "stardate": "1943-08-24", "speaker": "Lark", "text": ["{#crosswind.rail_strike.briefing}"], "steps": [{"caption": "{#crosswind.rail_strike.tactical}", "focus": "yards", "show": ["start", "yards", "rally"], "route": ["start", "yards", "rally"]}]}, "debrief": {"win": "{#crosswind.rail_strike.win}", "lose": "{#crosswind.rail_strike.lose}"}},
+    {"level": "08-airfield-sweep", "briefing": {"location": "{#crosswind.location.cambrai}", "stardate": "1943-09-06", "speaker": "Rook", "text": ["{#crosswind.airfield_sweep.briefing}"], "steps": [{"caption": "{#crosswind.airfield_sweep.tactical}", "focus": "field", "show": ["start", "field", "exit"], "route": ["start", "field", "exit"]}]}, "debrief": {"win": "{#crosswind.airfield_sweep.win}", "lose": "{#crosswind.airfield_sweep.lose}"}},
+    {"level": "09-scramble", "briefing": {"location": "{#crosswind.location.saint_quentin}", "stardate": "1943-10-10", "speaker": "Adler", "text": ["{#crosswind.scramble.briefing}"], "steps": [{"caption": "{#crosswind.scramble.tactical}", "focus": "intercept", "show": ["start", "intercept", "home"], "route": ["start", "intercept", "home"]}]}, "debrief": {"win": "{#crosswind.scramble.win}", "lose": "{#crosswind.scramble.lose}"}},
+    {"level": "10-channel-patrol", "briefing": {"location": "{#crosswind.location.ypres}", "stardate": "1943-10-20", "speaker": "Falke", "text": ["{#crosswind.channel_patrol.briefing}"], "steps": [{"caption": "{#crosswind.channel_patrol.tactical}", "focus": "north", "show": ["start", "north", "south", "home"], "route": ["start", "north", "south", "home"]}]}, "debrief": {"win": "{#crosswind.channel_patrol.win}", "lose": "{#crosswind.channel_patrol.lose}"}},
+    {"level": "11-high-guard", "briefing": {"location": "{#crosswind.location.arras}", "stardate": "1943-11-05", "speaker": "Falke", "text": ["{#crosswind.high_guard.briefing}"], "steps": [{"caption": "{#crosswind.high_guard.tactical}", "focus": "cap", "show": ["start", "cap", "home"], "route": ["start", "cap", "home"]}]}, "debrief": {"win": "{#crosswind.high_guard.win}", "lose": "{#crosswind.high_guard.lose}"}},
+    {"level": "12-noball", "briefing": {"location": "{#crosswind.location.saint_mihiel}", "stardate": "1944-01-14", "speaker": "Lark", "text": ["{#crosswind.noball.briefing}"], "steps": [{"caption": "{#crosswind.noball.tactical}", "focus": "target", "show": ["start", "target", "rally"], "route": ["start", "target", "rally"]}]}, "debrief": {"win": "{#crosswind.noball.win}", "lose": "{#crosswind.noball.lose}"}},
+    {"level": "13-deep-penetration", "briefing": {"location": "{#crosswind.location.meuse_argonne}", "stardate": "1944-02-22", "speaker": "Rook", "text": ["{#crosswind.deep_penetration.briefing}"], "steps": [{"caption": "{#crosswind.deep_penetration.tactical}", "focus": "sweep", "show": ["start", "sweep", "clear", "exit"], "route": ["start", "sweep", "clear", "exit"]}]}, "debrief": {"win": "{#crosswind.deep_penetration.win}", "lose": "{#crosswind.deep_penetration.lose}"}},
+    {"level": "14-bridge-buster", "briefing": {"location": "{#crosswind.location.somme}", "stardate": "1944-03-18", "speaker": "Lark", "text": ["{#crosswind.bridge_buster.briefing}"], "steps": [{"caption": "{#crosswind.bridge_buster.tactical}", "focus": "bridge", "show": ["start", "bridge", "turn", "exit"], "route": ["start", "bridge", "turn", "exit"]}]}, "debrief": {"win": "{#crosswind.bridge_buster.win}", "lose": "{#crosswind.bridge_buster.lose}"}},
+    {"level": "15-schwalbe", "briefing": {"location": "{#crosswind.location.amiens}", "stardate": "1944-05-12", "speaker": "Adler", "text": ["{#crosswind.schwalbe.briefing}"], "steps": [{"caption": "{#crosswind.schwalbe.tactical}", "focus": "stream", "show": ["start", "stream", "home"], "route": ["start", "stream", "home"]}]}, "debrief": {"win": "{#crosswind.schwalbe.win}", "lose": "{#crosswind.schwalbe.lose}"}},
+    {"level": "16-komet", "briefing": {"location": "{#crosswind.location.saint_quentin}", "stardate": "1944-05-28", "speaker": "Adler", "text": ["{#crosswind.komet.briefing}"], "steps": [{"caption": "{#crosswind.komet.tactical}", "focus": "stream", "show": ["start", "stream", "field"], "route": ["start", "stream", "field"]}]}, "debrief": {"win": "{#crosswind.komet.win}", "lose": "{#crosswind.komet.lose}"}},
+    {"level": "17-flying-wing", "briefing": {"location": "{#crosswind.location.normandy}", "stardate": "1944-06-02", "speaker": "Adler", "text": ["{#crosswind.flying_wing.briefing}"], "steps": [{"caption": "{#crosswind.flying_wing.tactical}", "focus": "engage", "show": ["start", "engage", "exit"], "route": ["start", "engage", "exit"]}]}, "debrief": {"win": "{#crosswind.flying_wing.win}", "lose": "{#crosswind.flying_wing.lose}"}},
+    {"level": "18-beachhead-cover", "briefing": {"location": "{#crosswind.location.normandy}", "stardate": "1944-06-07", "speaker": "Rook", "text": ["{#crosswind.beachhead_cover.briefing}"], "steps": [{"caption": "{#crosswind.beachhead_cover.tactical}", "focus": "beach", "show": ["start", "beach", "inland", "rally"], "route": ["start", "beach", "inland", "rally"]}]}, "debrief": {"win": "{#crosswind.beachhead_cover.win}", "lose": "{#crosswind.beachhead_cover.lose}"}},
+    {"level": "19-jet-hunters", "briefing": {"location": "{#crosswind.location.somme}", "stardate": "1944-07-15", "speaker": "Rook", "text": ["{#crosswind.jet_hunters.briefing}"], "steps": [{"caption": "{#crosswind.jet_hunters.tactical}", "focus": "cap", "show": ["start", "cap", "exit"], "route": ["start", "cap", "exit"]}]}, "debrief": {"win": "{#crosswind.jet_hunters.win}", "lose": "{#crosswind.jet_hunters.lose}"}},
+    {"level": "20-shooting-star", "briefing": {"location": "{#crosswind.location.amiens}", "stardate": "1944-07-29", "speaker": "Rook", "text": ["{#crosswind.shooting_star.briefing}"], "steps": [{"caption": "{#crosswind.shooting_star.tactical}", "focus": "intercept", "show": ["start", "intercept", "exit"], "route": ["start", "intercept", "exit"]}]}, "debrief": {"win": "{#crosswind.shooting_star.win}", "lose": "{#crosswind.shooting_star.lose}"}},
+    {"level": "21-volksjaeger", "briefing": {"location": "{#crosswind.location.cambrai}", "stardate": "1944-08-10", "speaker": "Falke", "text": ["{#crosswind.volksjaeger.briefing}"], "steps": [{"caption": "{#crosswind.volksjaeger.tactical}", "focus": "cap", "show": ["start", "cap", "home"], "route": ["start", "cap", "home"]}]}, "debrief": {"win": "{#crosswind.volksjaeger.win}", "lose": "{#crosswind.volksjaeger.lose}"}},
+    {"level": "22-arrow", "briefing": {"location": "{#crosswind.location.meuse_argonne}", "stardate": "1944-08-18", "speaker": "Adler", "text": ["{#crosswind.arrow.briefing}"], "steps": [{"caption": "{#crosswind.arrow.tactical}", "focus": "intercept", "show": ["start", "intercept", "east"], "route": ["start", "intercept", "east"]}]}, "debrief": {"win": "{#crosswind.arrow.win}", "lose": "{#crosswind.arrow.lose}"}},
+    {"level": "23-last-sortie", "briefing": {"location": "{#crosswind.location.saint_quentin}", "stardate": "1944-08-25", "speaker": "Falke", "text": ["{#crosswind.last_sortie.briefing}"], "steps": [{"caption": "{#crosswind.last_sortie.tactical}", "focus": "ferry", "show": ["start", "turn", "east"], "route": ["start", "turn", "east"]}]}, "debrief": {"win": "{#crosswind.last_sortie.win}", "lose": "{#crosswind.last_sortie.lose}"}}
+  ]
+}

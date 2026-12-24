@@ -1,0 +1,10 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "ARCLINE", "kicker": "$record", "children": [
+        { "type": "Readout", "dataSource": "credits" },
+        { "type": "Button", "action": "settings", "title": "Settings", "icon": "settings" }
+    ] },
+    { "type": "Grid", "columns": [2, 3], "children": [
+        { "type": "Menu", "id": "destinations", "dataSource": "destinations", "selected": "$selected" },
+        { "type": "View", "id": "showroom" }
+    ] }
+] }

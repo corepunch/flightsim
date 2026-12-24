@@ -1,0 +1,34 @@
+<prefab up="y" front="+z">
+  <rect name="iron_round1" color="0.215 0.247 0.265" pos="0 5.2 0" rot="-90 0 0" size="38.8 34"><fillet radius="5" segments="1"/><extrude amount="10.4"/></rect>
+  <rect name="steel_round2" color="0.57 0.604 0.629" pos="0 51.4 -8.1" rot="-90 0 0" size="21.7 20"><fillet radius="2.6" segments="1"/><extrude amount="91"/></rect>
+  <rect name="blue_round3" color="0.184 0.381 0.596" pos="0 133 -18.1" rot="-90 0 0" size="57.3 11.2"><fillet radius="4.1" segments="1"/><extrude amount="92.7"/></rect>
+  <rect name="blue_round4" color="0.184 0.381 0.596" pos="-27.7 136.3 -1.9" rot="-90 0 0" size="4.6 43.9"><fillet radius="1.9" segments="1"/><extrude amount="82.9"/></rect>
+  <rect name="blue_round4" color="0.184 0.381 0.596" pos="27.7 136.3 -1.9" rot="-90 0 0" size="4.6 43.9"><fillet radius="1.9" segments="1"/><extrude amount="82.9"/></rect>
+  <rect name="blue_round5" color="0.184 0.381 0.596" pos="0 177.4 0" rot="-90 0 0" size="61 48"><fillet radius="5.8" segments="1"/><extrude amount="13.2"/><bevel amount="1.9" bevelSegments="1"/></rect>
+  <box name="cream_phone_PHONE" color="0.877 0.849 0.768" pos="0 177.3 24" size="47.8 7.7 1.3"/>
+  <rect name="steel_round7" color="0.57 0.604 0.629" pos="0 94.8 0" rot="-90 0 0" size="59.3 47.9"><fillet radius="3.6" segments="1"/><extrude amount="6.5"/></rect>
+  <rect name="iron_round8" color="0.215 0.247 0.265" pos="0 132.1 -4.8" rot="-90 0 0" size="41.2 18.2"><fillet radius="2.5" segments="1"/><extrude amount="66.1"/></rect>
+  <box name="steel_part9" color="0.57 0.604 0.629" pos="6.6 137 4.7" size="24.3 40.8 2.8"/>
+  <rect name="black_round10" color="0.144 0.153 0.161" pos="-12.3 137 10.2" rot="-90 0 0" size="7.1 6.4"><fillet radius="2.4" segments="1"/><extrude amount="36.9"/></rect>
+  <rect name="black_round11" color="0.144 0.153 0.161" pos="-12.3 120.8 9.6" rot="-90 0 0" size="12.2 12.7"><fillet radius="3.5" segments="1"/><extrude amount="10.2"/><bevel amount="1.7" bevelSegments="1"/></rect>
+  <rect name="black_round11" color="0.144 0.153 0.161" pos="-12.3 153.6 9.6" rot="-90 0 0" size="12.2 12.7"><fillet radius="3.5" segments="1"/><extrude amount="10.2"/><bevel amount="1.7" bevelSegments="1"/></rect>
+  <box name="black_part15" color="0.144 0.153 0.161" pos="6.6 151.2 6.2" size="19.9 6.9 1.8"/>
+  <box name="iron_part16" color="0.215 0.247 0.265" pos="6.3 127.3 6.4" size="13.7 16.5 1.5"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="1.9 121.5 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="1.9 125.3 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="1.9 129.1 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="1.9 132.9 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="6.2 121.5 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="6.2 125.3 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="6.2 129.1 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="6.2 132.9 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="10.5 121.5 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="10.5 125.3 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="10.5 129.1 7.6" size="3.3 2.8 2.1"/>
+  <box name="cream_part17" color="0.877 0.849 0.768" pos="10.5 132.9 7.6" size="3.3 2.8 2.1"/>
+  <box name="steel_part18" color="0.57 0.604 0.629" pos="0 108.3 5.4" size="16.4 6.9 2.7"/>
+  <box name="black_part19" color="0.144 0.153 0.161" pos="0 109.1 6.9" size="12.9 3.1 1.1"/>
+  <box name="black_part20" color="0.144 0.153 0.161" pos="-12.5 113.9 11.2" size="1.4 9.2 1.9"/>
+  <box name="black_part20" color="0.144 0.153 0.161" pos="-3.8 113.9 11.2" size="1.4 9.2 1.9"/>
+  <box name="black_part21" color="0.144 0.153 0.161" pos="-8.1 109.2 11.2" size="10.2 1.7 1.9"/>
+</prefab>

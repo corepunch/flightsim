@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "debrief.campaign_complete", "children": [
+        { "type": "Button", "action": "back", "title": "missions.main_menu", "icon": "home", "role": "back" },
+        { "type": "Button", "action": "confirm", "title": "story.missions", "icon": "missions", "role": "primary" }
+    ] },
+    { "type": "Report", "id": "report", "dataSource": "report" }
+] }

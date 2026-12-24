@@ -1,0 +1,9 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <lookout-frame/>
+  <box name="oak_brace" color="0.652 0.461 0.289" pos="0 58 -40" rot="0 0 45" size="132 5 5"/>
+  <box name="oak_brace" color="0.652 0.461 0.289" pos="0 58 -46" rot="0 0 -45" size="132 5 5"/>
+  <box name="red_fascia" color="0.775 0.237 0.161" pos="0 260 54" size="124 8 2"/>
+  <lookout-rung y="18"/><lookout-rung y="36"/><lookout-rung y="54"/>
+  <lookout-rung y="72"/><lookout-rung y="90"/><lookout-rung y="108"/>
+</prefab>

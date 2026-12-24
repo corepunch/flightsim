@@ -1,0 +1,7 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_light/>
+  <include src="../../waterfront.xml"/>
+  <picnic-frame/>
+  <box name="oak_top" material="wood_light" pos="0 72.5 0" size="192 5 73"/>
+</prefab>

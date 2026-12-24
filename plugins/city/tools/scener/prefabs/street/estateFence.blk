@@ -1,0 +1,66 @@
+<prefab up="y" front="+z">
+  <!-- Low estate boundary wing on either side of an entry; masonry base supports open ironwork. -->
+  <box name="cream_pierPlinth" color=".64 .60 .52" pos="-171 7 0" size="44 14 39"/>
+  <box name="cream_pier" color=".78 .735 .64" pos="-171 66 0" size="42 104 37"/>
+  <box name="cream_coping" color=".67 .62 .53" pos="-171 122 0" size="48 8 40"/>
+  <shape id="p1" closed="0" v="0 0 11 0 10 3 0 11"/>
+  <lathe name="cream_turnedFinial" color=".78 .735 .64" pos="-171 126 0" shape="p1" segments="6"/>
+  <box name="cream_pierPlinth" color=".64 .60 .52" pos="171 7 0" size="44 14 39"/>
+  <box name="cream_pier" color=".78 .735 .64" pos="171 66 0" size="42 104 37"/>
+  <box name="cream_coping" color=".67 .62 .53" pos="171 122 0" size="48 8 40"/>
+  <shape id="p2" closed="0" v="0 0 11 0 10 3 0 11"/>
+  <lathe name="cream_turnedFinial" color=".78 .735 .64" pos="171 126 0" shape="p2" segments="6"/>
+  <box name="cream_base" color=".64 .59 .49" pos="0 20 0" size="298 40 28"/>
+  <box name="cream_wallCoping" color=".73 .68 .57" pos="0 43.5 0" size="302 7 34"/>
+  <box name="iron_rail" color=".22 .25 .24" pos="0 61 0" size="300 4 4"/>
+  <box name="iron_rail" color=".22 .25 .24" pos="0 104 0" size="300 4 4"/>
+  <box name="iron_rail" color=".22 .25 .24" pos="0 116 0" size="300 4 4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-135 84 0" size="3.1 72 3.1"/>
+  <shape id="p3" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-135 120 0" shape="p3" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-117 84 0" size="3.1 72 3.1"/>
+  <shape id="p4" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-117 120 0" shape="p4" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-99 84 0" size="3.1 72 3.1"/>
+  <shape id="p5" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-99 120 0" shape="p5" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-81 84 0" size="3.1 72 3.1"/>
+  <shape id="p6" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-81 120 0" shape="p6" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-63 84 0" size="3.1 72 3.1"/>
+  <shape id="p7" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-63 120 0" shape="p7" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-45 84 0" size="3.1 72 3.1"/>
+  <shape id="p8" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-45 120 0" shape="p8" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-27 84 0" size="3.1 72 3.1"/>
+  <shape id="p9" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-27 120 0" shape="p9" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="-9 84 0" size="3.1 72 3.1"/>
+  <shape id="p10" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="-9 120 0" shape="p10" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="9 84 0" size="3.1 72 3.1"/>
+  <shape id="p11" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="9 120 0" shape="p11" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="27 84 0" size="3.1 72 3.1"/>
+  <shape id="p12" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="27 120 0" shape="p12" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="45 84 0" size="3.1 72 3.1"/>
+  <shape id="p13" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="45 120 0" shape="p13" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="63 84 0" size="3.1 72 3.1"/>
+  <shape id="p14" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="63 120 0" shape="p14" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="81 84 0" size="3.1 72 3.1"/>
+  <shape id="p15" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="81 120 0" shape="p15" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="99 84 0" size="3.1 72 3.1"/>
+  <shape id="p16" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="99 120 0" shape="p16" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="117 84 0" size="3.1 72 3.1"/>
+  <shape id="p17" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="117 120 0" shape="p17" segments="4"/>
+  <box name="iron_picket" color=".22 .25 .24" pos="135 84 0" size="3.1 72 3.1"/>
+  <shape id="p18" closed="0" v="0 0 3 0 2 4 0 9"/>
+  <lathe name="iron_turnedSpear" color=".22 .25 .24" pos="135 120 0" shape="p18" segments="4"/>
+</prefab>

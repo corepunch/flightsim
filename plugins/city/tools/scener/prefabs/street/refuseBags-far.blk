@@ -1,0 +1,9 @@
+<prefab up="y" front="+z">
+  <!-- A cluster of tied refuse sacks with asymmetric squash and creased gathered mouths. -->
+  <shape id="p1" closed="0" v="0 0 19.20 0 24 20.8 14.88 43.16 0 52"/>
+  <lathe name="black_turnedSmoothMetricSack" color=".13 .15 .15" pos="-24 0 -9" shape="p1" segments="8" scale="1.06 1 1"/>
+  <shape id="p2" closed="0" v="0 0 18.40 0 23 26 14.26 53.95 0 65"/>
+  <lathe name="black_turnedSmoothMetricSack" color=".18 .19 .16" pos="23 0 7" shape="p2" segments="8" rot="0 67 0" scale="0.93 1 1.05"/>
+  <shape id="p3" closed="0" v="0 0 17.60 0 22 17.6 13.64 36.52 0 44"/>
+  <lathe name="black_turnedSmoothMetricSack" color=".16 .155 .15" pos="0 0.35 -20" shape="p3" segments="8" rot="0 134 0" scale="1 1 0.78"/>
+</prefab>

@@ -1,0 +1,32 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: macos-15
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        game: [kestrel-frontier, crosswind-1944, signal-breach]
+    steps:
+      - name: Build
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+      - name: Test
+        if: matrix.game == 'kestrel-frontier'
+        run: |
+          python3 -I tools/test_package_selection.py
+          ./tools/run-unit-checks.sh

@@ -1,0 +1,91 @@
+{
+  "time": 1.5,
+  "skySeed": 8,
+  "eye": [
+    12,
+    10,
+    13
+  ],
+  "lookAt": [
+    0,
+    0,
+    -2
+  ],
+  "fov": 48,
+  "hud": false,
+  "objects": [
+    {
+      "model": "ship:kite",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "facing": [
+        -0.24,
+        0.12,
+        -1
+      ],
+      "bank": -0.6,
+      "throttle": 1,
+      "boost": true
+    },
+    {
+      "model": "cap:AsteroidA:rock",
+      "position": [
+        -10,
+        -49,
+        -71
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ],
+      "scale": 0.13
+    },
+    {
+      "model": "cap:AsteroidB:rock",
+      "position": [
+        -92,
+        -28,
+        -85
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ],
+      "scale": 0.19
+    },
+    {
+      "model": "cap:AsteroidA:rock",
+      "position": [
+        -68,
+        20,
+        -85
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ],
+      "scale": 0.19
+    },
+    {
+      "model": "ship:wasp",
+      "position": [
+        -38,
+        1,
+        -39
+      ],
+      "facing": [
+        -0.5,
+        -0.1,
+        -1
+      ],
+      "bank": -0.22,
+      "throttle": 0.75
+    }
+  ]
+}

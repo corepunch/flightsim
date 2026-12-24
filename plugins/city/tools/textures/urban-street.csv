@@ -1,0 +1,16 @@
+file,outer,finish
+building_modern_side,3:6:125:122,mineral
+building_side4,0:0:128:128,metal
+building_side6,0:0:128:128,metal
+wall_steel_corrugated_2tone,0:9:128:125,metal
+photo_brick,0:0:128:128,mineral
+photo_tan,0:0:128:128,mineral
+photo_concrete,0:0:128:128,mineral
+photo_stucco,0:0:128:128,mineral
+photo_stone,0:0:128:128,mineral
+photo_corrugated,0:0:128:128,metal
+villa-roof,0:0:128:128,residential
+bungalow-siding,0:0:128:128,residential
+painted-weatherboard,0:0:128:128,residential
+weathered-blue-siding,0:0:128:128,residential
+slate-roof,0:0:128:128,residential

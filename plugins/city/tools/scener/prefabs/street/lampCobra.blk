@@ -1,0 +1,7 @@
+<prefab up="y" front="+z">
+  <include src="../../lighting.xml"/>
+  <road-mast/>
+  <sleeve/>
+  <outreach sides="6"/>
+  <cobra sides="8"/>
+</prefab>

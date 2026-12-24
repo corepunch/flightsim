@@ -1,0 +1,6 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <cafe-table-far/>
+  <cafe-chair-far pos="-84 0 0" rot="0 90 0"/>
+  <cafe-chair-far pos="84 0 0" rot="0 -90 0"/>
+</prefab>

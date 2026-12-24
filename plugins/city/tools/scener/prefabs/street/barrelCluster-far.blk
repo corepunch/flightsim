@@ -1,0 +1,7 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <shape id="drum" closed="0" v="0 0 29 0 28 5 28 29 30 31 28 34 28 56 30 58 28 61 29 90 0 90"/>
+  <barrel profile="drum" sides="8" paint="red" tint="0.775 0.237 0.161" pos="-59 0 -20"/>
+  <barrel profile="drum" sides="8" paint="blue" tint="0.198 0.388 0.607" pos="0 0 32"/>
+  <barrel profile="drum" sides="8" paint="gold" tint="0.729 0.560 0.241" pos="59 0 -20"/>
+</prefab>

@@ -1,0 +1,5 @@
+<prefab up="y" front="+z">
+  <include src="../../lighting.xml"/>
+  <standard/>
+  <lantern sides="8" globe="13 410 16 414 16 454" roof="16 454 22 454 22 462 0 466"/>
+</prefab>

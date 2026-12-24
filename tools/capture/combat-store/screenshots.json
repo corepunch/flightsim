@@ -1,0 +1,116 @@
+{
+  "ar-SA": {
+    "lancer": "مقاتلات تالون تهاجم القافلة!",
+    "dreadnought": "يا بارجة، افتحي النار!",
+    "sen": "خض 20 مهمة قصصية",
+    "asteroid-field": "العب مع أصدقائك على الشبكة المحلية"
+  },
+  "bn-BD": {
+    "lancer": "ট্যালনরা কনভয়ে হামলা করছে!",
+    "dreadnought": "ড্রেডনট, গোলা ছোড়ো!",
+    "sen": "কাহিনির ২০টি মিশন সম্পন্ন করুন",
+    "asteroid-field": "স্থানীয় নেটওয়ার্কে বন্ধুদের সঙ্গে খেলুন"
+  },
+  "de-DE": {
+    "lancer": "TALONS GREIFEN DEN KONVOI AN!",
+    "dreadnought": "DREADNOUGHT, FEUER FREI!",
+    "sen": "FLIEG 20 STORYMISSIONEN",
+    "asteroid-field": "SPIEL MIT FREUNDEN IM LAN"
+  },
+  "es-ES": {
+    "lancer": "¡LOS TALON ATACAN EL CONVOY!",
+    "dreadnought": "¡ACORAZADO, ABRE FUEGO!",
+    "sen": "VUELA 20 MISIONES DE HISTORIA",
+    "asteroid-field": "JUEGA CON AMIGOS EN RED LOCAL"
+  },
+  "fr-FR": {
+    "lancer": "LES TALONS ATTAQUENT LE CONVOI !",
+    "dreadnought": "CUIRASSÉ, OUVREZ LE FEU !",
+    "sen": "VOLEZ DANS 20 MISSIONS SCÉNARISÉES",
+    "asteroid-field": "JOUEZ ENTRE AMIS EN RÉSEAU LOCAL"
+  },
+  "hi": {
+    "lancer": "टैलन काफ़िले पर हमला कर रहे हैं!",
+    "dreadnought": "ड्रेडनॉट, गोलाबारी शुरू करो!",
+    "sen": "कहानी के 20 मिशन पूरे करें",
+    "asteroid-field": "स्थानीय नेटवर्क पर दोस्तों के साथ खेलें"
+  },
+  "id": {
+    "lancer": "TALON MENYERANG KONVOI!",
+    "dreadnought": "DREADNOUGHT, TEMBAK!",
+    "sen": "TERBANG DALAM 20 MISI CERITA",
+    "asteroid-field": "MAIN BARENG TEMAN DI LAN"
+  },
+  "it": {
+    "lancer": "I TALON ATTACCANO IL CONVOGLIO!",
+    "dreadnought": "CORAZZATA, APRI IL FUOCO!",
+    "sen": "VOLA IN 20 MISSIONI DELLA STORIA",
+    "asteroid-field": "GIOCA IN LAN CON GLI AMICI"
+  },
+  "ja": {
+    "lancer": "タロンが船団を攻撃中！",
+    "dreadnought": "ドレッドノート、撃て！",
+    "sen": "全20話のストーリーミッション",
+    "asteroid-field": "ローカル通信で友達と対戦"
+  },
+  "ko": {
+    "lancer": "탤런이 수송단을 공격한다!",
+    "dreadnought": "드레드노트, 발사!",
+    "sen": "스토리 임무 20개에 도전",
+    "asteroid-field": "로컬 네트워크에서 친구와 플레이"
+  },
+  "pl": {
+    "lancer": "TALONY ATAKUJĄ KONWÓJ!",
+    "dreadnought": "DREDNOT, OTWÓRZ OGIEŃ!",
+    "sen": "ROZEGRAJ 20 MISJI FABULARNYCH",
+    "asteroid-field": "GRAJ ZE ZNAJOMYMI W SIECI LAN"
+  },
+  "pt-BR": {
+    "lancer": "OS TALONS ATACAM O CONVOIO!",
+    "dreadnought": "ENCOURAÇADO, ABRA FOGO!",
+    "sen": "VOE EM 20 MISSÕES DE HISTÓRIA",
+    "asteroid-field": "JOGUE COM AMIGOS EM REDE LOCAL"
+  },
+  "pt-PT": {
+    "lancer": "OS TALONS ATACAM O CONVOIO!",
+    "dreadnought": "COURAÇADO, ABRE FOGO!",
+    "sen": "VOA EM 20 MISSÕES DE HISTÓRIA",
+    "asteroid-field": "JOGA COM AMIGOS EM REDE LOCAL"
+  },
+  "th": {
+    "lancer": "ทาลอนโจมตีขบวนยาน!",
+    "dreadnought": "เดรดนอต เปิดฉากยิง!",
+    "sen": "บินฝ่า 20 ภารกิจเนื้อเรื่อง",
+    "asteroid-field": "เล่นกับเพื่อนผ่านเครือข่ายท้องถิ่น"
+  },
+  "tr": {
+    "lancer": "TALON’LAR KONVOYA SALDIRIYOR!",
+    "dreadnought": "DRETNOT, ATEŞ AÇ!",
+    "sen": "20 HİKÂYE GÖREVİNDE UÇ",
+    "asteroid-field": "YEREL AĞDA ARKADAŞLARINLA OYNA"
+  },
+  "uk": {
+    "lancer": "«ТАЛОНИ» АТАКУЮТЬ КОНВОЙ!",
+    "dreadnought": "ДРЕДНОУТЕ, ВОГОНЬ!",
+    "sen": "ПРОЙДИ 20 СЮЖЕТНИХ МІСІЙ",
+    "asteroid-field": "ГРАЙ З ДРУЗЯМИ В ЛОКАЛЬНІЙ МЕРЕЖІ"
+  },
+  "vi": {
+    "lancer": "TALON TẤN CÔNG ĐOÀN TÀU!",
+    "dreadnought": "THIẾT GIÁP HẠM, KHAI HỎA!",
+    "sen": "BAY QUA 20 NHIỆM VỤ CỐT TRUYỆN",
+    "asteroid-field": "CHƠI CÙNG BẠN BÈ QUA MẠNG LAN"
+  },
+  "zh-Hans": {
+    "lancer": "塔隆战机袭击运输船队！",
+    "dreadnought": "无畏舰，开火！",
+    "sen": "驾驶战机完成20个剧情任务",
+    "asteroid-field": "通过局域网与好友同玩"
+  },
+  "zh-Hant": {
+    "lancer": "塔隆戰機襲擊運輸船隊！",
+    "dreadnought": "無畏艦，開火！",
+    "sen": "駕駛戰機完成20個劇情任務",
+    "asteroid-field": "透過區域網路與好友同玩"
+  }
+}

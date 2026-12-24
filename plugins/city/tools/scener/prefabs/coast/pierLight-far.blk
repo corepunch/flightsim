@@ -1,0 +1,19 @@
+<prefab up="y" front="+z">
+  <!-- One tapered silhouette replaces the hidden foot/stem faces. -->
+  <mesh name="steel_pedestal" color="0.36 0.39 0.40"
+        v="-11 0 -11   11 0 -11   11 0 11   -11 0 11
+           -4 38 -4   4 38 -4   4 38 4   -4 38 4"
+        f="0 4 5 1, 2 6 7 3, 1 5 6 2, 3 7 4 0"/>
+  <!-- The exposed four diffuser faces form an emissive square box. -->
+  <mesh name="cream_lens" color="0.90 0.84 0.68"
+        v="-9 38 -9   9 38 -9   9 58 -9   -9 58 -9
+           9 38 9   -9 38 9   -9 58 9   9 58 9
+           -9 38 9   -9 38 -9   -9 58 -9   -9 58 9
+           9 38 -9   9 38 9   9 58 9   9 58 -9"
+        f="0 3 2 1, 4 7 6 5, 8 11 10 9, 12 15 14 13"/>
+  <!-- Open underside is covered by the diffuser; only sides and top remain. -->
+  <mesh name="black_cap" color="0.08 0.09 0.09"
+        v="-11 58 -11   11 58 -11   11 58 11   -11 58 11
+           -11 62 -11   11 62 -11   11 62 11   -11 62 11"
+        f="0 4 5 1, 2 6 7 3, 1 5 6 2, 3 7 4 0, 4 7 6 5"/>
+</prefab>

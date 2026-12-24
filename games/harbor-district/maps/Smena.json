@@ -1,0 +1,1168 @@
+{
+  "version": 2,
+  "name": "Port Fortune",
+  "seed": 3871,
+  "sizeMeters": 2000,
+  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true,"localDecorationSeeds":true,"privateGardens":true,"privateEdgeHedges":{"Beverly Ridge":12,"Ridge Mews":6,"North Vista":6,"Glen Gardens":5},"homeCarports":true,"industrialPerimeterStorage":true,"industrialGroundFinishes":true,"industrialWorkVisits":true,"industrialHorizon":true,"woodlandHorizon":true,"exposedSideWindows":true,"unprotectedLeftTurns":[{"approach":[-273.064,296.323],"crossedLane":[[-217.882,298.066],[-275.254,291.984]],"departure":[-243.133,279.059]}],
+    "throughTurnFits":[{"approach":[[-112.003,-363.531],[-115.307,-362.805]],"apex":[-117.483,-362.794],"departure":[[-118.138,-372.334],[-118.101,-375.9]],"opposing":[[-121.892,-379.424],[-121.891,-364.483]],"radius":6.5},{"approach":[[575.411,-1.889],[570.737,-1.889]],"apex":[567.334,-2.683],"departure":[[566.237,-7.384],[565.912,-12.285]],"opposing":[[558.683,1.859],[578.679,1.859]],"radius":6.5},{"approach":[[229.243,246.854],[234.102,246.853]],"apex":[237.359,247.562],"departure":[[238.141,256.855],[238.141,261.849]],"opposing":[[241.9,258.772],[241.9,238.848]],"radius":6.5},{"approach":[[-108.225,-836.532],[-113.207,-836.669]],"apex":[-117.337,-837.447],"departure":[[-118.27,-846.46],[-118.269,-851.444]],"opposing":[[-121.742,-843.262],[-123.061,-836.867]],"radius":6.5},{"approach":[[-131.326,811.857],[-126.355,811.857]],"apex":[-122.585,812.624],"departure":[[-121.857,820.731],[-121.859,825.599]],"opposing":[[-118.108,821.003],[-118.109,801.007]],"radius":6.5}]},
+  "missionAnchors": {
+    "walks": {
+      "125":[[-84.75,-128],[-30.75,-128]],
+      "148":[[-111.468,-112],[-66.562,-112]],
+      "149":[[-84.75,-112],[-30.75,-112]],
+      "150":[[-48.938,-112],[-4.032,-112]],
+      "151":[[4.032,-112],[49.104,-112]]
+    },
+    "parked": {"192":{"position":[-60,-124.7],"model":"cayo"}}
+  },
+  "heights": [
+    [18.76,19.38,20.31,21.62,23.28,25.18,28.58,31.69,34.23,35.98,33.4,30.1,25.83,21.4,18.08,15.05,11.95,9.43,7.3,5.41,3.64],
+    [16.21,16.7,17.45,18.5,19.83,21.34,24.36,27.15,29.48,31.19,28.72,25.68,21.77,17.72,14.77,12.04,9.56,7.54,5.84,4.33,2.91],
+    [13.66,14.03,14.59,15.37,16.37,17.51,20.15,22.62,24.74,26.39,24.04,21.26,17.7,14.04,11.45,9.03,7.17,5.66,4.38,3.25,2.18],
+    [11.1,11.35,11.73,12.25,12.91,13.67,15.93,18.08,19.99,21.59,19.36,16.84,13.63,10.36,8.13,6.02,4.78,3.77,2.92,2.16,1.46],
+    [8.55,8.68,8.86,9.12,9.46,9.84,11.72,13.54,15.25,16.8,14.68,12.42,9.57,6.68,4.82,3.01,2.39,1.89,1.46,1.08,0.73],
+    [6.0,6.0,6.0,6.0,6.0,6.0,7.5,9.0,10.5,12.0,10.0,8.0,5.5,3.0,1.5,0.0,0.0,0.0,0.0,0.0,0.0],
+    [4.5,4.5,4.5,4.5,4.5,4.5,5.75,7.0,8.0,9.0,7.5,6.0,4.25,2.5,1.25,0.0,0.0,0.0,0.0,0.0,0.0],
+    [3.0,3.0,3.0,3.0,3.0,3.0,4.0,5.0,5.5,6.0,5.0,4.0,3.0,2.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0],
+    [1.5,1.5,1.5,1.5,1.5,1.5,2.0,2.5,2.75,3.0,2.5,2.0,1.5,1.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.25,0.5,0.75,1.0,0.8,0.6,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,1.0,1.5,2.0,1.6,1.2,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.75,1.5,2.25,3.0,2.4,1.8,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,2.0,3.0,4.0,3.2,2.4,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,1.6,2.4,3.2,2.56,1.92,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,1.2,1.8,2.4,1.92,1.44,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.4,0.8,1.2,1.6,1.28,0.96,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,0.4,0.6,0.8,0.64,0.48,0.0,0.0,0.0],
+    [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+  ],
+  "heightPatches": [{"center":[0,0],"sizeMeters":1000,"heights":[[6,9,12,8,3,0],[3,5,6,4,2,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,1,2],[0,0,0,0,2,4]]}],
+  "transportWays": [
+    {"name":"North Ridge Expressway","width":18,"lanes":4,"speed":20,"joins":{"start":{"street":"West Belt"},"end":{"way":"Atlantic Suspension Crossing","at":[830,-972]}},"sections":[
+      {"kind":"cut","stations":[[-790,-920,null],[-790,-928,null],[-788.5,-939.4,18.75],[-784.1,-950,19],[-777.1,-959.1,19],[-768,-966.1,19],[-757.4,-970.5,19],[-746,-972,19],[-724,-972,19],[-670,-972,18.3],[-600,-972,16.0]]},
+      {"kind":"tunnel","stations":[[-600,-972,16.0],[-310,-972,16.0],[0,-972,14.4],[260,-972,12.5]]},
+      {"kind":"cut","stations":[[260,-972,12.5],[350,-972,13.8],[425,-972,null],[500,-972,null],[650,-972,null],[830,-972,null]]}
+    ]},
+    {"name":"East Local Exit","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","joins":{"start":{"way":"North Ridge Expressway","at":[525,-972]},"end":{"street":"East Local"}},"sections":[
+      {"kind":"cut","stations":[[525,-963.6,"North Ridge Expressway",0.12],[550,-962.1,"North Ridge Expressway",3.8],[575,-961.0,"North Ridge Expressway",5.8],[600,-950,null],[625,-934,null],[644,-916,null],[650,-902,null]]}
+    ]},
+    {"name":"East Local Entrance","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","yieldAt":[737.4,-959.3],"joins":{"start":{"street":"East Local"},"end":{"way":"North Ridge Expressway","at":[790,-972]}},"sections":[
+      {"kind":"cut","stations":[[650,-890,null],[656,-909,null],[674,-931,null],[698,-947,null],[723,-957,null],[747,-960.8,"North Ridge Expressway",5.8],[770,-962.0,"North Ridge Expressway",3.2],[790,-963.6,"North Ridge Expressway",0.12]]}
+    ]},
+    {"name":"Atlantic Suspension Crossing","width":18,"lanes":4,"speed":18,"joins":{"start":{"way":"North Ridge Expressway","at":[830,-972]},"end":{"street":"Ocean Drive"}},"sections":[
+      {"kind":"viaduct","stations":[[830,-972,null],[842,-972,6.47],[855,-970,6.6],[877,-960,7.3],[896,-943,8],[909,-921,8.7],[917,-891,9.3],[920,-855,10.0],[920,-815,10.5]]},
+      {"kind":"suspension","stations":[[920,-815,10.5],[920,-585,10.5]]},
+      {"kind":"viaduct","stations":[[920,-585,10.5],[919,-570,9.0],[909,-549,6.5],[892,-533,4.0],[871,-520,1.3],[858,-505,null],[854,-491,null],[849,-478,null],[839,-468,null],[832,-458,null],[830,-446,null],[830,-435,null]]}
+    ]}
+  ],
+  "busServices": [
+    {"id":"1","name":"Downtown Coast","models":["bus1","bus2"],"loop":[{"at":[-120,0],"via":["Union","Union East"]},{"at":[830,0],"via":["Ocean Drive"]},{"at":[830,-380],"via":["Skyline","Skyline East"]},{"at":[-120,-360],"via":["Central"]}]},
+    {"id":"2","name":"West District","models":["bus1","bus2"],"loop":[{"at":[-790,0],"via":["Union West","Union"]},{"at":[-120,0],"via":["Central","Central South"]},{"at":[-120,620],"via":["Harbor Highway"]},{"at":[-790,620],"via":["West Belt"]}]},
+    {"id":"3","name":"City Port","models":["bus1","bus2"],"loop":[{"at":[-120,0],"via":["Central","Central South"]},{"at":[-120,620],"via":["Harbor Highway"]},{"at":[830,620],"via":["Ocean Drive"]},{"at":[830,0],"via":["Union","Union East"]}]}
+  ],
+  "transportWayfinding": {
+    "signs": [
+      {"way":"North Ridge Expressway","at":[-675,-972],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["NORTH TUNNEL","EAST LOCAL / ATLANTIC"],"arrow":"straight"}]},
+      {"way":"North Ridge Expressway","at":[445,-972],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,1],"lines":["ATLANTIC","BRIDGE"],"arrow":"straight"},{"lanes":[1,1],"lines":["EAST LOCAL","EXIT"],"arrow":"straight-exit","exitWay":"East Local Exit"}]},
+      {"way":"North Ridge Expressway","at":[365,-972],"direction":"backward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["NORTH TUNNEL","WEST BELT"],"arrow":"straight"}]},
+      {"way":"Atlantic Suspension Crossing","at":[920,-855],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["ATLANTIC BRIDGE","OCEAN DRIVE"],"arrow":"straight"}]},
+      {"way":"Atlantic Suspension Crossing","at":[892,-533],"direction":"backward","kind":"guide","lines":["ATLANTIC","WEST BELT"],"arrow":"straight"},
+      {"way":"East Local Exit","at":[600,-950],"direction":"forward","kind":"guide","lines":["EAST LOCAL"],"arrow":"straight"},
+      {"way":"East Local Entrance","at":[698,-947],"direction":"forward","kind":"guide","lines":["ATLANTIC","EASTBOUND"],"arrow":"straight"},
+      {"way":"East Local Entrance","at":[727.8,-957.8],"direction":"forward","kind":"yield"},
+      {"way":"North Ridge Expressway","at":[-790,-928],"direction":"forward","kind":"speed"},
+      {"way":"North Ridge Expressway","at":[815,-972],"direction":"backward","kind":"speed"},
+      {"way":"Atlantic Suspension Crossing","at":[842,-972],"direction":"forward","kind":"speed"},
+      {"way":"Atlantic Suspension Crossing","at":[839,-468],"direction":"backward","kind":"speed"},
+      {"way":"East Local Exit","at":[579.2,-959.2],"direction":"forward","kind":"speed"}
+    ],
+    "markings": [
+      {"kind":"straight","way":"North Ridge Expressway","at":[465,-972],"direction":"forward","lane":0},
+      {"kind":"straight-exit","way":"North Ridge Expressway","at":[470,-972],"direction":"forward","lane":1,"exitWay":"East Local Exit"},
+      {"kind":"straight-exit","way":"North Ridge Expressway","at":[505,-972],"direction":"forward","lane":1,"exitWay":"East Local Exit"},
+      {"kind":"straight","way":"East Local Exit","at":[604.2,-947.3],"direction":"forward","lane":0},
+      {"kind":"merge-left","way":"East Local Entrance","at":[718.8,-955.3],"direction":"forward","lane":0},
+      {"kind":"yield","way":"East Local Entrance","at":[737.4,-959.3],"direction":"forward","lane":0}
+    ]
+  },
+  "profiles": {
+    "avenue": {"width":16,"lanes":4,"speed":50,"sidewalks":[6,6]},
+    "street": {"width":12,"lanes":2,"speed":35,"sidewalks":[4,4],"parking":true},
+    "lane": {"width":7,"lanes":2,"speed":25,"sidewalks":[2,2]},
+    "promenade": {"width":14,"lanes":4,"speed":40,"sidewalks":[8,5]},
+    "freight": {"width":15,"lanes":2,"speed":35,"sidewalks":[2,2]},
+    "mews": {"width":6,"lanes":2,"speed":20,"sidewalks":[2,2],"laneMarkings":false},
+    "villaLane":{"width":7,"lanes":2,"speed":25,"sidewalks":[2,2],"laneMarkings":false},
+    "yardLane":{"width":6,"lanes":2,"speed":20,"sidewalks":[1.5,1.5],"laneMarkings":false}
+  },
+  "roads": [
+    {"name":"Skyline","profile":"street","points":[[-500,-385],[-370,-385],[-245,-360],[-120,-360],[0,-385],[115,-425],[245,-425],[380,-380],[500,-380]]},
+    {"name":"Garden","profile":"street","points":[[-500,-240],[500,-240]]},
+    {"name":"Market","profile":"street","points":[[-500,-145],[-370,-145],[-245,-120],[245,-120],[380,-150],[500,-150]]},
+    {"name":"Union","profile":"avenue","points":[[-500,0],[500,0]]},
+    {"name":"Foundry","profile":"street","points":[[-500,120],[120,120],[240,140],[500,140]]},
+    {"name":"Dock","profile":"freight","points":[[-500,275],[-370,275],[-245,300],[500,300]]},
+    {"name":"Shipyard","profile":"freight","points":[[-500,410],[-245,410],[-120,375],[120,375],[240,402],[500,402]]},
+    {"name":"Mill","profile":"street","points":[[-420,-500],[-370,-385],[-370,275]]},
+    {"name":"Exchange","profile":"street","points":[[-245,-240],[-245,300]]},
+    {"name":"Central","profile":"avenue","points":[[-120,-500],[-120,500]]},
+    {"name":"Arcade","profile":"lane","points":[[0,-240],[0,120]]},
+    {"name":"Grand","profile":"promenade","points":[[120,-240],[120,120]]},
+    {"name":"Depot","profile":"street","points":[[240,-240],[240,300]]},
+    {"name":"East","profile":"street","points":[[380,-500],[380,140]]},
+    {"name":"Kiln","profile":"lane","points":[[-245,-500],[-245,-360],[-270,-310],[-270,-275]]},
+    {"name":"Chapel","profile":"mews","points":[[-500,-310],[-270,-310]]},
+    {"name":"Steps","profile":"mews","points":[[-245,-440],[-120,-440]]},
+    {"name":"Willow","profile":"lane","points":[[-25,-500],[0,-385],[0,-320],[68,-290],[120,-290],[160,-320],[160,-425]]},
+    {"name":"Orchard","profile":"street","points":[[265,-500],[265,-345],[300,-295],[300,-240]]},
+    {"name":"Baker","profile":"mews","points":[[-500,-72],[-370,-72],[-302,-60],[-245,-60]]},
+    {"name":"Stalls","profile":"mews","points":[[-435,-240],[-435,-72]]},
+    {"name":"Service","profile":"lane","points":[[-370,70],[-245,70]]},
+    {"name":"Workshop","profile":"lane","points":[[-500,210],[-370,210],[-245,198],[-120,210]]},
+    {"name":"Motor","profile":"lane","points":[[-440,120],[-440,210]]},
+    {"name":"Foundry Spur","profile":"freight","points":[[-120,210],[35,210],[95,245],[240,245]]},
+    {"name":"Basin","profile":"freight","points":[[335,140],[335,300]]},
+    {"name":"Slip","profile":"lane","points":[[-370,275],[-370,410],[-415,500]]},
+    {"name":"Quay","profile":"freight","points":[[240,300],[240,500]]},
+    {"name":"Pier","profile":"lane","points":[[430,402],[430,500]]},
+    {"name":"Dry Dock","profile":"freight","points":[[76,375],[76,475]]},
+    {"name":"West Belt","profile":"avenue","points":[[-790,-920],[-790,-850],[-790,-810],[-790,-620],[-790,-385],[-790,-240],[-790,-145],[-790,0],[-790,120],[-790,210],[-790,275],[-790,410],[-790,620],[-790,810],[-790,925],[-790,1000]]},
+    {"name":"West Ridge","profile":"street","points":[[-1000,-810],[-970,-810],[-790,-810],[-610,-790],[-420,-780],[-245,-805],[-120,-835],[60,-830],[265,-800],[380,-775],[620,-750],[830,-700]]},
+    {"name":"Hill Crescent","profile":"lane","points":[[-790,-620],[-610,-600],[-420,-630],[-245,-625],[-120,-655],[60,-630],[265,-610],[380,-625],[620,-605],[830,-620]]},
+    {"name":"Pine","profile":"lane","points":[[-420,-500],[-420,-630],[-420,-780]]},
+    {"name":"Elm","profile":"lane","points":[[-245,-500],[-245,-625],[-245,-805]]},
+    {"name":"Summit","profile":"lane","points":[[-120,-500],[-120,-655],[-120,-835],[-120,-1000]]},
+    {"name":"Laurel","profile":"lane","points":[[-25,-500],[60,-630],[60,-830]]},
+    {"name":"Cypress","profile":"lane","points":[[265,-500],[265,-610],[265,-800]]},
+    {"name":"Vista","profile":"lane","points":[[380,-500],[380,-625],[380,-775]]},
+    {"name":"Overlook 1","profile":"villaLane","points":[[-610,-790],[-627.0,-867.0],[-620,-944]],"culdesac":10},
+    {"name":"Overlook 2","profile":"villaLane","points":[[-245,-805],[-275.5,-878.0],[-282,-951]],"culdesac":9},
+    {"name":"Overlook 3","profile":"villaLane","points":[[60,-830],[62.0,-883.0],[88,-936]],"culdesac":11},
+    {"name":"Overlook 4","profile":"villaLane","points":[[380,-775],[345.5,-864.0],[335,-953]],"culdesac":9},
+    {"name":"Overlook 5","profile":"villaLane","points":[[620,-750],[626.5,-834.0],[657,-918]],"culdesac":10},
+    {"name":"Skyline West","profile":"street","points":[[-500,-385],[-645,-385],[-790,-385]]},
+    {"name":"Garden West","profile":"street","points":[[-500,-240],[-645,-240],[-790,-240]]},
+    {"name":"Market West","profile":"street","points":[[-500,-145],[-645,-145],[-790,-145]]},
+    {"name":"Union West","profile":"avenue","points":[[-500,0],[-645,0],[-790,0]]},
+    {"name":"Foundry West","profile":"street","points":[[-500,120],[-645,120],[-790,120]]},
+    {"name":"Workshop West","profile":"street","points":[[-500,210],[-645,210],[-790,210]]},
+    {"name":"Dock West","profile":"street","points":[[-500,275],[-645,275],[-790,275]]},
+    {"name":"Shipyard West","profile":"street","points":[[-500,410],[-645,410],[-790,410]]},
+    {"name":"West Local","profile":"lane","points":[[-645,-385],[-645,-240],[-645,-145],[-645,0],[-645,120],[-645,210],[-645,275],[-645,410],[-645,620],[-645,1000]]},
+    {"name":"West Court 1","profile":"lane","points":[[-790,-385],[-840,-386.3],[-872,-389.7],[-925,-391]],"culdesac":8,"laneMarkings":false},
+    {"name":"West Court 2","profile":"street","points":[[-790,-240],[-890,-240],[-1000,-240]]},
+    {"name":"West Court 3","profile":"lane","points":[[-790,-145],[-840,-149.0],[-872,-159.0],[-920,-163]],"culdesac":8,"laneMarkings":false},
+    {"name":"West Court 4","profile":"avenue","points":[[-790,0],[-890,0],[-1000,0]]},
+    {"name":"West Court 5","profile":"street","points":[[-790,120],[-890,120],[-1000,120]]},
+    {"name":"West Court 6","profile":"yardLane","points":[[-790,210],[-840,206.5],[-872,197.5],[-960,194]],"culdesac":10},
+    {"name":"West Court 7","profile":"street","points":[[-790,275],[-890,275],[-1000,275]]},
+    {"name":"West Court 8","profile":"yardLane","points":[[-790,410],[-840,404.7],[-872,391.3],[-970,386]],"culdesac":11},
+    {"name":"West Court 9","profile":"lane","points":[[-790,620],[-840,624.8],[-872,637.2],[-930,642]],"culdesac":10,"laneMarkings":false},
+    {"name":"West Court 10","profile":"lane","points":[[-790,810],[-840,804.5],[-872,790.5],[-964,785]],"culdesac":12,"laneMarkings":false},
+    {"name":"Ocean Drive","profile":"promenade","points":[[830,-700],[830,-620],[830,-500],[830,-380],[830,-240],[830,-150],[830,0],[830,140],[830,300],[830,402],[830,620],[830,810],[830,925],[830,1000]]},
+    {"name":"East Local","profile":"street","points":[[650,-902],[650,-530],[650,-380],[650,-240],[650,-150],[650,0],[650,140],[650,300],[650,402],[650,620],[650,810],[650,925],[650,1000]]},
+    {"name":"Ocean Heights","profile":"street","points":[[380,-500],[475,-530],[650,-530],[830,-500]]},
+    {"name":"Skyline East","profile":"street","points":[[500,-380],[650,-380],[830,-380]]},
+    {"name":"Garden East","profile":"street","points":[[500,-240],[650,-240],[830,-240]]},
+    {"name":"Market East","profile":"street","points":[[500,-150],[650,-150],[830,-150]]},
+    {"name":"Union East","profile":"avenue","points":[[500,0],[650,0],[830,0]]},
+    {"name":"Foundry East","profile":"street","points":[[500,140],[650,140],[830,140]]},
+    {"name":"Dock East","profile":"street","points":[[500,300],[650,300],[830,300]]},
+    {"name":"Shipyard East","profile":"street","points":[[500,402],[650,402],[830,402]]},
+    {"name":"Harbor Highway","profile":"avenue","points":[[-790,620],[-645,620],[-415,620],[-120,620],[240,620],[430,620],[650,620],[830,620]]},
+    {"name":"Container Way","profile":"freight","points":[[-790,810],[-415,810],[-120,810],[240,810],[430,810],[650,810],[830,810]]},
+    {"name":"Quay Road","profile":"freight","points":[[-790,925],[-415,925],[-120,925],[240,925],[430,925],[650,925],[830,925]]},
+    {"name":"Slip South","profile":"freight","points":[[-415,500],[-415,620],[-415,810],[-415,925]]},
+    {"name":"Central South","profile":"freight","points":[[-120,500],[-120,620],[-120,810],[-120,925],[-120,1000]]},
+    {"name":"Quay South","profile":"freight","points":[[240,500],[240,620],[240,810],[240,925],[240,1000]]},
+    {"name":"Pier South","profile":"freight","points":[[430,500],[430,620],[430,810],[430,925]]},
+    {"name":"Terminal Lane","profile":"freight","points":[[830,620],[920,620]],"culdesac":12},
+    {"name":"Container Pier","profile":"freight","points":[[830,810],[935,810]],"culdesac":12},
+    {"name":"Ferry Terminal","profile":"street","points":[[830,925],[925,925]],"culdesac":12},
+    {"name":"Chapel West","profile":"lane","points":[[-500,-310],[-580,-310],[-645,-300]],"culdesac":0},
+    {"name":"Baker West","profile":"lane","points":[[-500,-72],[-580,-75],[-645,-72]],"culdesac":0},
+    {"name":"Briar Court","profile":"yardLane","points":[[-790,-78],[-733,-85],[-695,-70]],"culdesac":8},
+    {"name":"Ash Court","profile":"yardLane","points":[[-790,60],[-730,58],[-700,45]],"culdesac":8},
+    {"name":"Rope Walk","profile":"yardLane","points":[[-645,55],[-600,58],[-565,43]],"culdesac":8},
+    {"name":"Mill Court","profile":"yardLane","points":[[-645,171],[-590,174],[-548,163]],"culdesac":8},
+    {"name":"Clay Court","profile":"yardLane","points":[[-645,325],[-605,326],[-565,300]],"culdesac":8},
+    {"name":"Glen Court","profile":"villaLane","points":[[-610,-600],[-560,-560],[-530,-530]],"culdesac":9},
+    {"name":"Palm Court","profile":"villaLane","points":[[620,-605],[570,-560],[530,-550]],"culdesac":9},
+    {"name":"East Second","profile":"lane","points":[[560,-380],[560,-240],[555,-150],[565,0],[560,140],[555,300],[560,402]]},
+    {"name":"Glen Close","profile":"villaLane","points":[[-530,-530],[-552,-507],[-682,-472]],"culdesac":10},
+    {"name":"North Vista","profile":"villaLane","points":[[335,-953],[380,-940],[535,-900]],"culdesac":10},
+    {"name":"Ridge Mews","profile":"villaLane","points":[[-610,-790],[-610,-739],[-560,-665]],"culdesac":10},
+    {"name":"Willow Green","profile":"villaLane","points":[[-25,-500],[25,-514],[166,-487]],"culdesac":10},
+    {"name":"Ash Extension","profile":"lane","points":[[-790.0,60.0],[-832.0,60.0],[-965.0,60.0]],"culdesac":10,"laneMarkings":false},
+    {"name":"Briar Extension","profile":"lane","points":[[-790,-78],[-832,-78],[-960,-110]],"culdesac":10,"laneMarkings":false}
+  ],
+  "parks": [
+    [22,-380,142,-332],
+    [392,-366,486,-277],
+    [266,30,340,104],
+    [-357,-300,-290,-257],
+    [-775,-735,-640,-640],
+    [-610,-940,-440,-825],
+    [-235,-610,-147,-515],
+    [110,-965,310,-858],
+    [405,-710,590,-650],
+    [-975,-590,-810,-420],
+    [-775,-225,-663,-164],
+    [-628,310,-520,392],
+    [520,-360,630,-255],
+    [671,33,810,122],
+    [-400,655,-170,778],
+    [460,655,625,780]
+  ],
+  "paths": [
+    {"width":3,"points":[[0,-370],[75,-356],[160,-373]]},
+    {"width":3,"points":[[80,-413],[75,-356],[98,-290]]},
+    {"width":4,"points":[[380,-316],[445,-332],[500,-300]]},
+    {"width":5,"points":[[245,48],[295,66],[323,138]]},
+    {"width":4,"points":[[295,66],[380,38]]},
+    {"width":2,"points":[[-370,-280],[-325,-268],[-270,-269]]},
+    {"width":4,"points":[[-185,-125],[-185,-192],[-126,-192]]},
+    {"width":3,"points":[[-245,-173],[-185,-173]]},
+    {"width":3,"points":[[-465,0],[-465,120]]},
+    {"width":5,"points":[[-120,-60],[0,-60]]},
+    {"width":6,"points":[[240,-60],[320,-60],[380,-90]]},
+    {"width":6,"points":[[0,-175],[120,-175]]},
+    {"width":3,"points":[[-245,-60],[-120,-60]]},
+    {"width":4,"points":[[120,66],[240,66]]},
+    {"width":3,"points":[[-270,-277],[-270,-240]]},
+    {"width":4,"points":[[-790,-685],[-715,-685],[-610,-600]]},
+    {"width":4,"points":[[-610,-790],[-535,-870],[-440,-850]]},
+    {"width":4,"points":[[-245,-565],[-192,-562],[-120,-560]]},
+    {"width":4,"points":[[190,-830],[190,-900],[265,-800]]},
+    {"width":4,"points":[[380,-675],[500,-680],[620,-690]]},
+    {"width":4,"points":[[-790,-535],[-885,-535],[-950,-480]]},
+    {"width":4,"points":[[-790,-190],[-715,-190],[-645,-190]]},
+    {"width":4,"points":[[-645,350],[-570,350],[-500,350]]},
+    {"width":4,"points":[[500,-310],[570,-310],[650,-310]]},
+    {"width":4,"points":[[650,78],[740,78],[830,78]]},
+    {"width":4,"points":[[-415,715],[-280,715],[-120,715]]},
+    {"width":4,"points":[[430,715],[540,715],[650,715]]},
+    {"width":4,"points":[[830,-490],[858,-490],[858,405],[830,405]]},
+    {"width":4,"points":[[830,-270],[858,-270]]},
+    {"width":4,"points":[[830,0],[858,0]]},
+    {"width":4,"points":[[830,275],[858,275]]},
+    {"width":4,"points":[[830,140],[858,140]]},
+    {"width":4,"points":[[920,620],[948,620]]},
+    {"width":4,"points":[[935,810],[952,810]]},
+    {"width":4,"points":[[858,-214],[878,-207],[905,-197],[941,-194],[939,-175],[908,-165],[879,-148],[858,-146]]},
+    {"width":4,"points":[[858,94],[880,100],[909,113],[946,128],[944,149],[913,158],[879,171],[858,174]]}
+  ],
+  "buildings": [
+    {"box":[-330,14,-276,57],"floors":7,"use":"office","garages":[[-314,14],[-303,14]]},
+    {"box":[146,-85,214,-14],"floors":6,"use":"apartments","court":13,"garages":[[185,-14]]},
+    {"box":[-83,72,-26,110],"floors":8,"use":"hotel","garages":[[-70,110]]},
+    {"box":[257,252,304,286],"floors":4,"use":"industrial"},
+    {"box":[852,582,875,606],"floors":2,"use":"office","district":"Dock Head"},
+    {"box":[852,823,871,836],"floors":1,"use":"retail","district":"Dock Head"}
+  ],
+  "forms": {
+    "bar": [[0,0],[1,0],[1,1],[0,1]],
+    "left": [[0,0],[1,0],[1,0.54],[0.48,0.54],[0.48,1],[0,1]],
+    "right": [[0,0],[1,0],[1,1],[0.5,1],[0.5,0.62],[0,0.62]],
+    "court": [[0,0],[1,0],[1,1],[0.74,1],[0.74,0.36],[0.26,0.36],[0.26,1],[0,1]],
+    "yard": [[0,0],[0.3,0],[0.3,0.65],[0.7,0.65],[0.7,0],[1,0],[1,1],[0,1]],
+    "bay": [[0.22,0],[0.78,0],[0.78,0.22],[1,0.22],[1,1],[0,1],[0,0.22],[0.22,0.22]],
+    "bevel": [[0.16,0],[0.84,0],[1,0.16],[1,1],[0,1],[0,0.16]],
+    "tower": [[0.2,0],[0.8,0],[0.8,0.2],[1,0.2],[1,0.8],[0.8,0.8],[0.8,1],[0.2,1],[0.2,0.8],[0,0.8],[0,0.2],[0.2,0.2]],
+    "step": [[0,0],[0.62,0],[0.62,0.24],[1,0.24],[1,1],[0.38,1],[0.38,0.76],[0,0.76]]
+  },
+  "districts": {
+    "Old Town": {
+      "use":"apartments","floors":[3,5],"gap":0,"roof":"flat",
+      "rows": [
+        {"front":[[-403,-397],[-497,-397]],"depth":27,"lots":["bar","left","right","bar","bar","left","right"]},
+        {"front":[[-448,-492],[-418,-431]],"depth":25,"lots":["right","bar","left"],"roof":"mansard"},
+        {"front":[[-258,-375],[-356,-396]],"depth":22,"lots":["bar","right","left","bar","bar","left","bar"]},
+        {"front":[[-255,-494],[-255,-412]],"depth":28,"lots":["left","bar","right","left","bar"]},
+        {"front":[[-371,-424],[-396,-484]],"depth":26,"lots":["bevel","bar","right","bar"]},
+        {"front":[[-235,-447],[-235,-496]],"depth":29,"lots":["left","bar","bar"]},
+        {"front":[[-135,-448],[-202,-448]],"depth":29,"lots":["bar","right","bar","left"]},
+        {"front":[[-135,-429],[-135,-386]],"depth":32,"lots":["left","bar","left"]},
+        {"front":[[-237,-371],[-237,-432]],"depth":32,"lots":["bar","right","bar","left"]},
+        {"front":[[-176,-372],[-201,-372]],"depth":26,"lots":["right"]},
+        {"front":[[-498,-374],[-383,-374]],"depth":28,"lots":["left","bar","bar","right","right","left","bar"]},
+        {"front":[[-382,-316],[-498,-316]],"depth":26,"lots":["bar","right","bar","bar","left","right","bar"]},
+        {"front":[[-352,-369],[-269,-352]],"depth":30,"lots":["court","court","right"]},
+        {"front":[[-497,-304],[-382,-304]],"depth":24,"lots":["bar","right","bar","left","right","bar"]},
+        {"front":[[-382,-251],[-497,-251]],"depth":26,"lots":["left","right","bar","bar","bar","left"]},
+        {"front":[[-260,-252],[-260,-307]],"depth":30,"lots":["left","bar","bar","right"]},
+        {"front":[[-135,-252],[-226,-252]],"depth":37,"lots":["court","right","bar","left"],"roof":"mansard"},
+        {"front":[[-140,-349],[-140,-294]],"depth":34,"lots":["court","left"]},
+        {"front":[[-220,-349],[-179,-349]],"depth":39,"lots":["court"]}
+      ]
+    },
+    "Garden Heights": {
+      "use":"apartments","floors":[2,4],"gap":7,"roof":"hipped",
+      "rows": [
+        {"front":[[-19,-395],[-100,-378]],"depth":23,"lots":["bar","bay","bar"]},
+        {"front":[[-37,-487],[-26,-424]],"depth":29,"lots":["bar","bay","bar"]},
+        {"front":[[5,-407],[-11,-487]],"depth":25,"lots":["bar","bay","bar"]},
+        {"front":[[103,-436],[41,-415]],"depth":24,"lots":["bay","bar"]},
+        {"front":[[246,-438],[127,-438]],"depth":28,"lots":["bar","bay","bay","bar"]},
+        {"front":[[277,-490],[355,-490]],"depth":27,"lots":["bar","bay"]},
+        {"front":[[349,-403],[285,-424]],"depth":29,"lots":["bay","bar"]},
+        {"front":[[489,-393],[395,-393]],"depth":30,"lots":["bar","bay","bar"]},
+        {"front":[[394,-482],[490,-482]],"depth":32,"lots":["bar","bay","bay"]},
+        {"front":[[-96,-351],[-20,-367]],"depth":25,"lots":["bar","bay","bar"]},
+        {"front":[[-103,-256],[-103,-326]],"depth":26,"lots":["bay","bar","bar"]},
+        {"front":[[-14,-321],[-14,-253]],"depth":32,"lots":["bay","bar"]},
+        {"front":[[48,-256],[3,-276]],"depth":24,"lots":["bar","bay"]},
+        {"front":[[142,-255],[68,-255]],"depth":25,"lots":["bar","bay"]},
+        {"front":[[172,-326],[172,-406]],"depth":31,"lots":["bar","bay","bar"]},
+        {"front":[[249,-399],[249,-327]],"depth":28,"lots":["bay","bar"]},
+        {"front":[[277,-352],[277,-392]],"depth":31,"lots":["bar"]},
+        {"front":[[363,-366],[363,-269]],"depth":32,"lots":["bar","bay","bay"]},
+        {"front":[[201,-312],[201,-257]],"depth":29,"lots":["bay","bay"]},
+        {"front":[[276,-256],[237,-256]],"depth":37,"lots":["bar"]}
+      ]
+    },
+    "Market": {
+      "use":"retail","floors":[2,5],"gap":0,"roof":"flat",
+      "rows": [
+        {"front":[[-499,-229],[-442,-229]],"depth":29,"lots":["bar","right","bar","left"]},
+        {"front":[[-442,-156],[-499,-156]],"depth":37,"lots":["left","left","bar","right"]},
+        {"front":[[-429,-229],[-381,-229]],"depth":33,"lots":["bar","right","bar","left"]},
+        {"front":[[-381,-156],[-429,-156]],"depth":30,"lots":["bar","bar","bar"]},
+        {"front":[[-358,-229],[-256,-229]],"depth":37,"lots":["bar","left","right","bar","bar","left","right","bar"]},
+        {"front":[[-263,-135],[-354,-153]],"depth":30,"lots":["bar","right","bar","left","right","right","bar"]},
+        {"front":[[-499,-134],[-442,-134]],"depth":26,"lots":["left","bar","right","bar"]},
+        {"front":[[-442,-79],[-499,-79]],"depth":24,"lots":["bar","bar","left","bar"]},
+        {"front":[[-429,-134],[-381,-134]],"depth":27,"lots":["bar","bar","left"]},
+        {"front":[[-381,-79],[-429,-79]],"depth":24,"lots":["bar","left","bar"]},
+        {"front":[[-354,-130],[-257,-110]],"depth":19,"lots":["bar","left","right","right","bar","left","bar"]},
+        {"front":[[-261,-69],[-357,-87]],"depth":19,"lots":["bar","bar","left","right","bar","bar","left"]},
+        {"front":[[-499,-65],[-381,-65]],"depth":21,"lots":["bevel","bar","bar","bar","left","right","bar","bar"]},
+        {"front":[[-381,-15],[-499,-15]],"depth":22,"lots":["bar","left","bar","right","bar","bar","bar","right"]},
+        {"front":[[-357,-60],[-257,-49]],"depth":14,"lots":["bar","bar","right","bar","bar","left"]},
+        {"front":[[-256,-15],[-358,-15]],"depth":19,"lots":["bar","left","bar","right","bar","bar","bar"]},
+        {"front":[[-234,-229],[-136,-229]],"depth":32,"lots":["left","bar","bar","right","right","bar","left"]},
+        {"front":[[-234,-193],[-190,-193]],"depth":16,"lots":["bar","bar","bar"]},
+        {"front":[[-189,-131],[-234,-131]],"depth":36,"lots":["right","left","bar"]},
+        {"front":[[-135,-131],[-181,-131]],"depth":33,"lots":["bar","left","right"]},
+        {"front":[[-234,-109],[-135,-109]],"depth":36,"lots":["bevel","bar","left","right","bar","bar","left"]},
+        {"front":[[-135,-15],[-234,-15]],"depth":33,"lots":["bar","right","left","bar","left","bevel","bar"]},
+        {"front":[[-497,15],[-469,15]],"depth":38,"lots":["bar","left"]},
+        {"front":[[-461,15],[-382,15]],"depth":29,"lots":["bar","bar","left","right","bar"]},
+        {"front":[[-382,109],[-461,109]],"depth":40,"lots":["right","left","bar","bar","left"]},
+        {"front":[[-469,109],[-497,109]],"depth":34,"lots":["bar","right"]},
+        {"front":[[-357,16],[-336,16]],"depth":42,"lots":["bar"]},
+        {"front":[[-270,16],[-256,16]],"depth":42,"lots":["bar"]},
+        {"front":[[-256,108],[-359,108]],"depth":29,"lots":["bar","right","bar","bar","left","right","bar"]},
+        {"front":[[-233,16],[-135,16]],"depth":36,"lots":["bar","left","bar","right","bar","left"]},
+        {"front":[[-135,108],[-233,108]],"depth":30,"lots":["right","bar","bar","left","right","bar"]}
+      ]
+    },
+    "Hotel Row": {
+      "use":"hotel","floors":[5,9],"gap":0,"roof":"flat",
+      "rows": [
+        {"front":[[-103,-227],[-9,-227]],"depth":38,"lots":["bevel","bay","bevel"]},
+        {"front":[[-9,-132],[-103,-132]],"depth":41,"lots":["court","bay"]},
+        {"front":[[8,-227],[105,-227]],"depth":38,"lots":["bevel","court","bay"]},
+        {"front":[[105,-132],[8,-132]],"depth":34,"lots":["bay","bevel","bevel"],"floors":[2,4],"use":"retail"},
+        {"front":[[-104,-108],[-9,-108]],"depth":39,"lots":["yard","bay","bevel"]},
+        {"front":[[-9,-17],[-104,-17]],"depth":37,"lots":["bay","bevel"]},
+        {"front":[[8,-108],[104,-108]],"depth":37,"lots":["bevel","bay","court"]},
+        {"front":[[104,-17],[8,-17]],"depth":36,"lots":["bevel","bay","bevel"],"floors":[3,5],"use":"retail"},
+        {"front":[[-105,17],[-8,17]],"depth":42,"lots":["court","bevel","bay"]},
+        {"front":[[8,17],[103,17]],"depth":43,"lots":["bay","bay","bevel"]},
+        {"front":[[103,106],[8,106]],"depth":35,"lots":["court","bevel","right"],"floors":[2,4],"use":"retail"}
+      ]
+    },
+    "Financial District": {
+      "use":"office","floors":[8,16],"gap":14,"roof":"flat",
+      "rows": [
+        {"front":[[144,-221],[226,-221]],"depth":38,"lots":["tower","step"]},
+        {"front":[[224,-137],[145,-137]],"depth":33,"lots":["bevel","bar"]},
+        {"front":[[256,-223],[365,-223]],"depth":43,"lots":["step","tower"]},
+        {"front":[[394,-167],[394,-222]],"depth":50,"lots":["tower"]},
+        {"front":[[488,-222],[488,-167]],"depth":32,"lots":["step"]},
+        {"front":[[255,-104],[327,-120]],"depth":34,"lots":["step"]},
+        {"front":[[359,-128],[366,-95]],"depth":21,"lots":["bar"]},
+        {"front":[[354,-24],[263,-24]],"depth":25,"lots":["bar","bevel"]},
+        {"front":[[404,-132],[485,-132]],"depth":42,"lots":["bevel","tower"]},
+        {"front":[[482,-25],[402,-25]],"depth":42,"lots":["step","bar"]},
+        {"front":[[145,22],[224,22]],"depth":38,"lots":["tower","step"]},
+        {"front":[[222,111],[146,99]],"depth":30,"lots":["bevel"]},
+        {"front":[[397,18],[482,18]],"depth":39,"lots":["bay","tower"]},
+        {"front":[[483,123],[398,123]],"depth":46,"lots":["step","bevel"]}
+      ]
+    },
+    "Motor Row": {
+      "use":"industrial","floors":[1,2],"gap":4,"roof":"flat","storey":4.3,
+      "rows": [
+        {"front":[[-497,135],[-449,135]],"depth":22,"lots":["right","bar"]},
+        {"front":[[-450,200],[-497,200]],"depth":25,"lots":["left","bar","bar"]},
+        {"front":[[-431,136],[-384,136]],"depth":30,"lots":["yard"]},
+        {"front":[[-383,197],[-431,197]],"depth":20,"lots":["bar","left"]},
+        {"front":[[-357,134],[-338,134]],"depth":50,"lots":["bar"]},
+        {"front":[[-319,134],[-260,134]],"depth":37,"lots":["yard","left"]},
+        {"front":[[-230,133],[-138,133]],"depth":36,"lots":["bar","left","yard","right"]},
+        {"front":[[-491,220],[-383,220]],"depth":29,"lots":["yard","bar","left","yard"]},
+        {"front":[[-355,220],[-259,211]],"depth":26,"lots":["right","bar","yard"]},
+        {"front":[[-264,280],[-355,262]],"depth":19,"lots":["bar","yard","left"]},
+        {"front":[[-230,217],[-140,222]],"depth":31,"lots":["bar","yard","left"]},
+        {"front":[[-142,287],[-230,287]],"depth":28,"lots":["right","yard","bar"]}
+      ]
+    },
+    "Ironworks": {
+      "use":"industrial","floors":[2,4],"gap":7,"roof":"quadruple_saltbox","storey":4.8,
+      "rows": [
+        {"front":[[-101,134],[-11,134]],"depth":56,"lots":["bar"]},
+        {"front":[[8,135],[72,135]],"depth":39,"lots":["bar"]},
+        {"front":[[108,136],[108,225]],"depth":20,"lots":["bar"],"roof":"flat"},
+        {"front":[[132,139],[224,155]],"depth":43,"lots":["bar"]},
+        {"front":[[225,231],[130,231]],"depth":28,"lots":["left","right"],"roof":"flat"},
+        {"front":[[-103,224],[31,224]],"depth":53,"lots":["bar","bar"]},
+        {"front":[[82,285],[40,285]],"depth":34,"lots":["bar"],"roof":"gabled"},
+        {"front":[[120,286],[95,286]],"depth":28,"lots":["step"],"roof":"flat"},
+        {"front":[[148,288],[132,288]],"depth":32,"lots":["bar"],"roof":"flat"},
+        {"front":[[226,287],[166,287]],"depth":28,"lots":["bar"],"roof":"gabled"},
+        {"front":[[254,155],[320,155]],"depth":81,"lots":["bar"]},
+        {"front":[[348,155],[485,155]],"depth":49,"lots":["bar","bar"]},
+        {"front":[[487,282],[352,282]],"depth":59,"lots":["bar","left"],"roof":"flat"}
+      ]
+    },
+    "Southport": {
+      "use":"industrial","floors":[1,1],"gap":14,"roof":"gabled","storey":7.5,
+      "rows": [
+        {"front":[[-489,294],[-388,294]],"depth":49,"lots":["bar","bar"]},
+        {"front":[[-386,396],[-488,396]],"depth":28,"lots":["bar"]},
+        {"front":[[-353,292],[-251,312]],"depth":37,"lots":["bar"]},
+        {"front":[[-141,368],[-227,392]],"depth":38,"lots":["bar"]},
+        {"front":[[-264,394],[-347,394]],"depth":28,"lots":["left","bar"],"roof":"flat"},
+        {"front":[[-487,425],[-404,425]],"depth":34,"lots":["bar"]},
+        {"front":[[-338,426],[-216,426]],"depth":59,"lots":["bar","bar"]},
+        {"front":[[-184,421],[-155,413]],"depth":69,"lots":["bar"]},
+        {"front":[[-100,315],[98,315]],"depth":34,"lots":["bar","bar"]},
+        {"front":[[132,321],[223,321]],"depth":34,"lots":["bar"]},
+        {"front":[[-99,394],[-54,394]],"depth":87,"lots":["bar"]},
+        {"front":[[-18,394],[52,394]],"depth":67,"lots":["bar"]},
+        {"front":[[100,391],[215,417]],"depth":48,"lots":["bar","bar"]},
+        {"front":[[259,320],[351,320]],"depth":45,"lots":["bar"]},
+        {"front":[[477,387],[392,387]],"depth":57,"lots":["bar"]},
+        {"front":[[262,421],[404,421]],"depth":58,"lots":["bar","bar"]},
+        {"front":[[444,420],[488,420]],"depth":61,"lots":["bar"]}
+      ]
+    }
+  },
+  "autoDistricts": {
+  "Beverly Ridge": {
+    "bounds": [
+      -780,
+      -985,
+      830,
+      -505
+    ],
+    "mix": {
+      "villa": 7,
+      "bungalow": 3,
+      "cottage": 1
+    },
+    "streets": [
+      "West Ridge",
+      "Hill Crescent",
+      "Pine",
+      "Elm",
+      "Summit",
+      "Laurel",
+      "Cypress",
+      "Vista",
+      "Overlook 1",
+      "Overlook 2",
+      "Overlook 3",
+      "Overlook 4",
+      "Overlook 5",
+      "Ocean Heights",
+      "Glen Court",
+      "Palm Court"
+    ],
+    "roadWear":{"dust":0.42,"repair":0.34}
+  },
+  "West Gardens": {
+    "bounds": [
+      -980,
+      -805,
+      -505,
+      -255
+    ],
+    "mix": {
+      "bungalow": 4,
+      "cottage": 4,
+      "apartments": 1,
+      "retail": 1
+    },
+    "streets": [
+      "West Belt",
+      "West Local",
+      "Skyline West",
+      "Garden West",
+      "Market West",
+      "Union West",
+      "Foundry West",
+      "Workshop West",
+      "Dock West",
+      "Shipyard West",
+      "Chapel West",
+      "Baker West",
+      "West Court 1",
+      "West Court 2",
+      "West Court 3",
+      "West Court 4",
+      "West Court 5",
+      "West Court 6",
+      "West Court 7",
+      "West Court 8",
+      "West Court 9",
+      "West Court 10",
+      "West Ridge",
+      "Hill Crescent",
+      "Pine",
+      "Elm",
+      "Summit",
+      "Laurel",
+      "Cypress",
+      "Vista",
+      "Overlook 1",
+      "Overlook 2",
+      "Overlook 3",
+      "Overlook 4",
+      "Overlook 5",
+      "Briar Court",
+      "Ash Court",
+      "Rope Walk",
+      "Mill Court",
+      "Clay Court"
+    ]
+  },
+  "Mill Courts": {
+    "bounds": [
+      -985,
+      -250,
+      -505,
+      455
+    ],
+    "mix": {
+      "shack": 5,
+      "cottage": 6,
+      "bungalow": 1,
+      "retail": 1,
+      "industrial": 1
+    },
+    "streets": [
+      "West Belt",
+      "West Local",
+      "Skyline West",
+      "Garden West",
+      "Market West",
+      "Union West",
+      "Foundry West",
+      "Workshop West",
+      "Dock West",
+      "Shipyard West",
+      "Chapel West",
+      "Baker West",
+      "West Court 1",
+      "West Court 2",
+      "West Court 3",
+      "West Court 4",
+      "West Court 5",
+      "West Court 6",
+      "West Court 7",
+      "West Court 8",
+      "West Court 9",
+      "West Court 10",
+      "Briar Court",
+      "Ash Court",
+      "Rope Walk",
+      "Mill Court",
+      "Clay Court"
+    ],
+    "roadWear":{"dust":1.55,"repair":1.65}
+  },
+  "West Market": {
+    "bounds": [
+      -985,
+      455,
+      -505,
+      615
+    ],
+    "mix": {
+      "industrial": 4,
+      "retail": 2,
+      "cottage": 3
+    },
+    "streets": [
+      "West Belt",
+      "West Local",
+      "Skyline West",
+      "Garden West",
+      "Market West",
+      "Union West",
+      "Foundry West",
+      "Workshop West",
+      "Dock West",
+      "Shipyard West",
+      "Chapel West",
+      "Baker West",
+      "West Court 1",
+      "West Court 2",
+      "West Court 3",
+      "West Court 4",
+      "West Court 5",
+      "West Court 6",
+      "West Court 7",
+      "West Court 8",
+      "West Court 9",
+      "West Court 10",
+      "Harbor Highway",
+      "Container Way",
+      "Quay Road",
+      "West Belt",
+      "West Local",
+      "East Local",
+      "Ocean Drive",
+      "Slip South",
+      "Central South",
+      "Quay South",
+      "Pier South",
+      "Terminal Lane",
+      "Container Pier",
+      "Ferry Terminal",
+      "Briar Court",
+      "Ash Court",
+      "Rope Walk",
+      "Mill Court",
+      "Clay Court"
+    ],
+    "roadWear":{"dust":1.3,"repair":1.35}
+  },
+  "Ocean Heights": {
+    "bounds": [
+      505,
+      -505,
+      824,
+      -245
+    ],
+    "mix": {
+      "bungalow": 4,
+      "villa": 2,
+      "apartments": 3,
+      "retail": 1
+    },
+    "streets": [
+      "East Local",
+      "Ocean Drive",
+      "Ocean Heights",
+      "Skyline East",
+      "Garden East",
+      "Market East",
+      "Union East",
+      "Foundry East",
+      "Dock East",
+      "Shipyard East",
+      "East Second"
+    ],
+    "roadWear":{"dust":0.68,"repair":0.56}
+  },
+  "Ocean Downtown": {
+    "bounds": [
+      505,
+      -240,
+      824,
+      285
+    ],
+    "mix": {
+      "office": 5,
+      "apartments": 4,
+      "hotel": 2,
+      "retail": 3
+    },
+    "streets": [
+      "East Local",
+      "Ocean Drive",
+      "Ocean Heights",
+      "Skyline East",
+      "Garden East",
+      "Market East",
+      "Union East",
+      "Foundry East",
+      "Dock East",
+      "Shipyard East",
+      "East Second"
+    ]
+  },
+  "Seaside Quarter": {
+    "bounds": [
+      505,
+      290,
+      824,
+      495
+    ],
+    "mix": {
+      "hotel": 3,
+      "apartments": 3,
+      "retail": 5,
+      "bungalow": 1
+    },
+    "streets": [
+      "East Local",
+      "Ocean Drive",
+      "Ocean Heights",
+      "Skyline East",
+      "Garden East",
+      "Market East",
+      "Union East",
+      "Foundry East",
+      "Dock East",
+      "Shipyard East",
+      "East Second"
+    ]
+  },
+  "West Port": {
+    "bounds": [
+      -985,
+      505,
+      -425,
+      980
+    ],
+    "mix": {
+      "industrial": 9,
+      "retail": 1
+    },
+    "streets": [
+      "Harbor Highway",
+      "Container Way",
+      "Quay Road",
+      "West Belt",
+      "West Local",
+      "East Local",
+      "Ocean Drive",
+      "Slip South",
+      "Central South",
+      "Quay South",
+      "Pier South",
+      "Terminal Lane",
+      "Container Pier",
+      "Ferry Terminal",
+      "West Belt",
+      "West Local",
+      "Skyline West",
+      "Garden West",
+      "Market West",
+      "Union West",
+      "Foundry West",
+      "Workshop West",
+      "Dock West",
+      "Shipyard West",
+      "Chapel West",
+      "Baker West",
+      "West Court 1",
+      "West Court 2",
+      "West Court 3",
+      "West Court 4",
+      "West Court 5",
+      "West Court 6",
+      "West Court 7",
+      "West Court 8",
+      "West Court 9",
+      "West Court 10"
+    ],
+    "roadWear":{"dust":1.8,"repair":1.7}
+  },
+  "South Port": {
+    "bounds": [
+      -420,
+      505,
+      825,
+      978
+    ],
+    "mix": {
+      "industrial": 9,
+      "office": 1
+    },
+    "streets": [
+      "Harbor Highway",
+      "Container Way",
+      "Quay Road",
+      "West Belt",
+      "West Local",
+      "East Local",
+      "Ocean Drive",
+      "Slip South",
+      "Central South",
+      "Quay South",
+      "Pier South",
+      "Terminal Lane",
+      "Container Pier",
+      "Ferry Terminal"
+    ],
+    "roadWear":{"dust":1.8,"repair":1.7}
+  },
+  "Dock Head": {
+    "bounds": [
+      843,
+      503,
+      946,
+      980
+    ],
+    "mix": {
+      "industrial": 9,
+      "retail": 1
+    },
+    "streets": [
+      "Harbor Highway",
+      "Container Way",
+      "Quay Road",
+      "West Belt",
+      "West Local",
+      "East Local",
+      "Ocean Drive",
+      "Slip South",
+      "Central South",
+      "Quay South",
+      "Pier South",
+      "Terminal Lane",
+      "Container Pier",
+      "Ferry Terminal"
+    ],
+    "roadWear":{"dust":1.8,"repair":1.7}
+  },
+  "Beachfront": {
+    "bounds": [
+      840,
+      -498,
+      867,
+      495
+    ],
+    "mix": {
+      "retail": 5,
+      "bungalow": 3
+    },
+    "streets": [
+      "Ocean Drive"
+    ]
+  },
+  "Glen Gardens":{"bounds":[-760,-600,-425,-410],"mix":{"villa":3,"bungalow":5,"cottage":2},"streets":["Glen Close"],"roadWear":{"dust":0.7,"repair":0.58}},
+  "Willow Gardens":{"bounds":[-80,-610,250,-420],"mix":{"villa":2,"bungalow":4,"cottage":4},"streets":["Willow Green"],"roadWear":{"dust":0.72,"repair":0.6}},
+  "North Vista":{"bounds":[300,-985,600,-820],"mix":{"villa":6,"bungalow":4,"cottage":1},"streets":["North Vista"],"roadWear":{"dust":0.42,"repair":0.34}},
+  "Ridge Mews":{"bounds":[-700,-805,-470,-610],"mix":{"villa":5,"bungalow":4,"cottage":1},"streets":["Ridge Mews"],"roadWear":{"dust":0.42,"repair":0.34}},
+  "Ash Extension":{"bounds":[-985,-5,-780,140],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Ash Extension"],"roadWear":{"dust":1.55,"repair":1.65}},
+  "Briar Extension":{"bounds":[-985,-185,-780,-20],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Briar Extension"],"roadWear":{"dust":1.55,"repair":1.65}}
+} ,
+  "courtGreens": [
+    {"street":"Ash Extension","kind":"pocket","center":[16.9,0],"half":[2.65,2.55],"planting":[{"kind":"tree","at":[21,-9],"count":1,"radius":1.0},{"kind":"tree","at":[21,8],"count":1,"radius":1.0},{"kind":"bush","at":[16,5.6],"count":4,"radius":2.1},{"kind":"bush","at":[19,-5.7],"count":4,"radius":2.0},{"kind":"bush","at":[24,1],"count":5,"radius":2.7}]},
+    {"street":"Briar Extension","kind":"service","center":[16.7,3],"half":[1.75,2.55],"planting":[{"kind":"tree","at":[21,-10],"count":1,"radius":1.3},{"kind":"tree","at":[22,10],"count":1,"radius":1.1},{"kind":"bush","at":[15,9],"count":4,"radius":2.2},{"kind":"bush","at":[20.8,-1],"count":3,"radius":1.9},{"kind":"bush","at":[21.5,6],"count":4,"radius":2.2}]}
+  ],
+  "greenDistricts": ["Beverly Ridge", "West Gardens", "Mill Courts", "Ocean Heights"],
+  "surfaces": [
+    {"kind":"water","points":[[960,-1000],[1000,-1000],[1000,-505],[924,-505],[950,-575],[969,-680],[970,-820],[964,-915]]},
+    {"kind":"water","points":[[845,-785],[880,-785],[920,-798],[1000,-785],[1000,-615],[925,-602],[885,-615],[845,-615]]},
+  {"kind":"sand","points":[[867,-505],[924.0,-505.0],[929.19,-486.67],[938.81,-468.33],[944.0,-450.0],[941.3,-433.0],[934.85,-416.0],[927.15,-399.0],[920.7,-382.0],[918.0,-365.0],[919.72,-348.75],[923.5,-332.5],[927.28,-316.25],[929.0,-300.0],[932.54,-280.0],[940.97,-260.0],[951.03,-240.0],[959.46,-220.0],[963.0,-200.0],[959.74,-180.83],[951.59,-161.67],[941.0,-142.5],[930.41,-123.33],[922.26,-104.17],[919.0,-85.0],[920.93,-66.67],[925.74,-48.33],[932.0,-30.0],[938.26,-11.67],[943.07,6.67],[945.0,25.0],[946.56,42.5],[950.44,60.0],[955.5,77.5],[960.56,95.0],[964.44,112.5],[966.0,130.0],[962.44,147.5],[953.56,165.0],[942.0,182.5],[930.44,200.0],[921.56,217.5],[918.0,235.0],[920.3,253.33],[926.04,271.67],[933.5,290.0],[940.96,308.33],[946.7,326.67],[949.0,345.0],[948.06,362.0],[945.83,379.0],[943.17,396.0],[940.94,413.0],[940.0,430.0],[935.85,446.67],[928.15,463.33],[924,480],[867,480]]},
+  {"kind":"water","points":[[924.0,-505.0],[1000,-505],[1000,1000],[955,1000],[955,515],[924,480],[928.15,463.33],[935.85,446.67],[940.0,430.0],[940.94,413.0],[943.17,396.0],[945.83,379.0],[948.06,362.0],[949.0,345.0],[946.7,326.67],[940.96,308.33],[933.5,290.0],[926.04,271.67],[920.3,253.33],[918.0,235.0],[921.56,217.5],[930.44,200.0],[942.0,182.5],[953.56,165.0],[962.44,147.5],[966.0,130.0],[964.44,112.5],[960.56,95.0],[955.5,77.5],[950.44,60.0],[946.56,42.5],[945.0,25.0],[943.07,6.67],[938.26,-11.67],[932.0,-30.0],[925.74,-48.33],[920.93,-66.67],[919.0,-85.0],[922.26,-104.17],[930.41,-123.33],[941.0,-142.5],[951.59,-161.67],[959.74,-180.83],[963.0,-200.0],[959.46,-220.0],[951.03,-240.0],[940.97,-260.0],[932.54,-280.0],[929.0,-300.0],[927.28,-316.25],[923.5,-332.5],[919.72,-348.75],[918.0,-365.0],[920.7,-382.0],[927.15,-399.0],[934.85,-416.0],[941.3,-433.0],[944.0,-450.0],[938.81,-468.33],[929.19,-486.67]]},
+  {
+    "kind": "yard",
+    "points": [
+      [
+        845,
+        652
+      ],
+      [
+        955,
+        652
+      ],
+      [
+        955,
+        787
+      ],
+      [
+        845,
+        787
+      ]
+    ]
+  },
+  {
+    "kind": "yard",
+    "points": [
+      [
+        845,
+        839
+      ],
+      [
+        955,
+        839
+      ],
+      [
+        955,
+        902
+      ],
+      [
+        845,
+        902
+      ]
+    ]
+  },
+  {
+    "kind": "yard",
+    "points": [
+      [
+        845,
+        610
+      ],
+      [
+        955,
+        610
+      ],
+      [
+        955,
+        650
+      ],
+      [
+        845,
+        650
+      ]
+    ]
+  },
+  {
+    "kind": "yard",
+    "points": [
+      [
+        845,
+        790
+      ],
+      [
+        955,
+        790
+      ],
+      [
+        955,
+        820
+      ],
+      [
+        845,
+        820
+      ]
+    ]
+  },
+  {
+    "kind": "yard",
+    "points": [
+      [
+        845,
+        905
+      ],
+      [
+        955,
+        905
+      ],
+      [
+        955,
+        950
+      ],
+      [
+        845,
+        950
+      ]
+    ]
+  }
+] ,
+  "waterfront": {
+  "beachGroups": [
+    [
+      884,
+      -419
+    ],
+    [
+      893,
+      -413
+    ],
+    [
+      902,
+      -404
+    ],
+    [
+      885,
+      -395
+    ],
+    [
+      884,
+      -253
+    ],
+    [
+      893,
+      -247
+    ],
+    [
+      902,
+      -238
+    ],
+    [
+      885,
+      -229
+    ],
+    [
+      884,
+      -36
+    ],
+    [
+      893,
+      -30
+    ],
+    [
+      902,
+      -21
+    ],
+    [
+      885,
+      -12
+    ],
+    [
+      884,
+      207
+    ],
+    [
+      893,
+      213
+    ],
+    [
+      902,
+      222
+    ],
+    [
+      885,
+      231
+    ],
+    [
+      884,
+      391
+    ],
+    [
+      893,
+      397
+    ],
+    [
+      902,
+      406
+    ],
+    [
+      885,
+      415
+    ]
+  ],
+  "picnicGroups": [
+    [
+      874,
+      -414
+    ],
+    [
+      874,
+      -248
+    ],
+    [
+      874,
+      -31
+    ],
+    [
+      874,
+      212
+    ],
+    [
+      874,
+      396
+    ]
+  ],
+  "lifeguardPoints": [[925.23,-408],[944.02,-242],[927.71,-25],[915.46,218],[936.38,402]],
+  "headlandAmenities": [
+    {"name":"North Headland","facilities":[{"kind":"parkPergola","point":[895,-191],"yaw":3.141592653589793},{"kind":"picnicTable","point":[889,-185],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[897,-180],"yaw":1.5707963267948966},{"kind":"beachShower","point":[900,-174],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[949,-193],"yaw":1.5707963267948966},{"kind":"pierBin","point":[891,-190],"yaw":0.0}],"shadeSeats":[[902,-188],[909,-186],[918,-184],[929,-186]]},
+    {"name":"South Headland","facilities":[{"kind":"parkPergola","point":[889,114],"yaw":3.141592653589793},{"kind":"picnicTable","point":[895,119],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[901,118],"yaw":1.5707963267948966},{"kind":"beachChanging","point":[877,110],"yaw":3.141592653589793},{"kind":"beachShower","point":[882,117],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[953,142],"yaw":1.5707963267948966},{"kind":"pierBin","point":[890,120],"yaw":0.0}],"shadeSeats":[[905,128],[914,132],[924,135],[933,137]]}
+  ],
+  "headlandScenes": [
+    {"name":"North Beach Court","kind":"volleyball","point":[910,-218],"yaw":0.0},
+    {"name":"South Headland Dune","kind":"dune","point":[920,90],"radii":[12,7],"height":0.85,"scrub":13}
+  ],
+  "cargoYards": [
+    [
+      856,
+      652,
+      947,
+      787
+    ],
+    [
+      856,
+      839,
+      947,
+      902
+    ]
+  ],
+  "piers": [
+    {
+      "kind": "launchPier",
+      "point": [
+        959,
+        620
+      ],
+      "yaw": 1.57079632679,
+      "scale": 1,
+      "deckLevel": 0.13
+    },
+    {
+      "kind": "linerPier",
+      "point": [
+        966,
+        810
+      ],
+      "yaw": 1.57079632679,
+      "scale": 1,
+      "deckLevel": 0.13
+    }
+  ]
+} ,
+  "metro": {
+    "road": "Union",
+    "height": 6.7,
+    "speed": 10,
+    "headway": 42,
+    "stations": [{"name":"Market","at":160,"sideAccess":true},{"name":"Central","at":440},{"name":"Depot","at":810}]
+  },
+  "industrialYards":[
+    {"id":"yard-01","kind":"freight","district":"West Port","street":"West Belt","points":[[-806.0,650.0],[-806.0,694.0],[-858.0,694.0],[-858.0,650.0]],"access":[[-797.5,672.0],[-811.0,672.0]]},
+    {"id":"yard-02","kind":"freight","district":"West Port","street":"Harbor Highway","points":[[-728.0,636.0],[-684.0,636.0],[-684.0,688.0],[-728.0,688.0]],"access":[[-706.0,627.5],[-706.0,641.0]]},
+    {"id":"yard-03","kind":"container","district":"West Port","street":"Slip South","points":[[-426.5,702.0],[-426.5,754.0],[-488.5,754.0],[-488.5,702.0]],"access":[[-422.0,728.0],[-431.5,728.0]]},
+    {"id":"yard-04","kind":"container","district":"South Port","street":"Harbor Highway","points":[[-357.0,604.0],[-305.0,604.0],[-305.0,542.0],[-357.0,542.0]],"access":[[-331.0,612.5],[-331.0,599.0]]},
+    {"id":"yard-05","kind":"workshop","district":"South Port","street":"Quay Road","points":[[-60.0,936.5],[-28.0,936.5],[-28.0,976.5],[-60.0,976.5]],"access":[[-44.0,932.0],[-44.0,941.5]]},
+    {"id":"yard-06","kind":"workshop","district":"South Port","street":"Quay Road","points":[[348.0,913.5],[380.0,913.5],[380.0,873.5],[348.0,873.5]],"access":[[364.0,918.0],[364.0,908.5]]},
+    {"id":"yard-07","kind":"workshop","district":"South Port","street":"Quay Road","points":[[586.0,936.5],[618.0,936.5],[618.0,976.5],[586.0,976.5]],"access":[[602.0,932.0],[602.0,941.5]]},
+    {"id":"yard-08","kind":"workshop","district":"South Port","street":"Ocean Drive","points":[[816.0,768.0],[816.0,800.0],[776.0,800.0],[776.0,768.0]],"access":[[823.5,784.0],[811.0,784.0]]},
+    {"id":"yard-09","kind":"workshop","district":"South Port","street":"Container Way","points":[[156.0,798.5],[188.0,798.5],[188.0,758.5],[156.0,758.5]],"access":[[172.0,803.0],[172.0,793.5]]},
+    {"id":"yard-10","kind":"workshop","district":"South Port","street":"Quay Road","points":[[-347.0,936.5],[-315.0,936.5],[-315.0,976.5],[-347.0,976.5]],"access":[[-331.0,932.0],[-331.0,941.5]]},
+    {"id":"yard-11","kind":"freight","district":"South Port","street":"Central South","points":[[-131.5,514.0],[-131.5,558.0],[-183.5,558.0],[-183.5,514.0]],"access":[[-127.0,536.0],[-136.5,536.0]]},
+    {"id":"yard-12","kind":"workshop","district":"West Port","street":"Quay Road","points":[[-537.0,913.5],[-505.0,913.5],[-505.0,873.5],[-537.0,873.5]],"access":[[-521.0,918.0],[-521.0,908.5]]},
+    {"id":"plant-01","kind":"tankFarm","district":"West Port","street":"Harbor Highway","points":[[-507.0,604.0],[-455.0,604.0],[-455.0,540.0],[-507.0,540.0]],"access":[[-481.0,612.5],[-481.0,599.0]]},
+    {"id":"plant-02","kind":"siloPlant","district":"South Port","street":"Container Way","points":[[-223.0,821.5],[-183.0,821.5],[-183.0,871.5],[-223.0,871.5]],"access":[[-203.0,817.0],[-203.0,826.5]]}
+  ],
+  "industrialServiceOffices":[
+    {"yard":"yard-03","purpose":"dispatch","box":[-432.0,692.5,-426.5,699.5]},
+    {"yard":"yard-04","purpose":"dispatch","box":[-303.0,598.0,-295.0,604.0]},
+    {"yard":"plant-01","purpose":"plantControl","box":[-452.0,599.0,-446.0,604.0]}
+  ],
+  "publicPathGreens":[
+    {"name":"Old Town shopwalk","path":[[-465,0],[-465,120]],"clusters":[
+      [{"point":[-470.8,50.0],"variant":1,"scale":0.92,"yaw":0.35},{"point":[-471.5,52.1],"variant":0,"scale":0.81,"yaw":-0.8},{"point":[-469.6,53.8],"variant":2,"scale":0.88,"yaw":1.25}],
+      [{"point":[-459.4,56.9],"variant":0,"scale":0.90,"yaw":0.55},{"point":[-457.6,58.4],"variant":1,"scale":1.05,"yaw":-1.10},{"point":[-459.5,60.3],"variant":2,"scale":0.83,"yaw":-0.20}]
+    ]}
+  ],
+  "publicPavilions":[
+    {"box":[846.5,-423,855.1,-407],"district":"Beachfront","roof":"gabled","business":"sports"},
+    {"box":[847.1,-398,855.1,-382],"district":"Beachfront","roof":"flat","business":"ice_cream"},
+    {"box":[846.5,-84,855.1,-68],"district":"Beachfront","roof":"hipped","business":"gift"},
+    {"box":[846.8,-59,855.1,-43],"district":"Beachfront","roof":"flat","business":"coffee"},
+    {"box":[846.5,322,855.1,338],"district":"Beachfront","roof":"gabled","business":"bicycle"},
+    {"box":[847,347,855.1,363],"district":"Beachfront","roof":"flat","business":"market"}
+  ]
+}

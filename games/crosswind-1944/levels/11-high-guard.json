@@ -1,0 +1,41 @@
+{
+  "name": "11-high-guard",
+  "title": "{#crosswind.high_guard.title}",
+  "seed": 19431003,
+  "environment": {
+    "terrainMap": "terrain/arras/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.41, 0.45, 0.53],
+    "fogStart": 3800,
+    "fogEnd": 12600,
+    "sunStrength": 0.58,
+    "clouds": [{"image": "textures/clouds/HighVapor", "position": [-1800, 2410, -3200], "width": 3500, "height": 350, "depth": 1400}, {"image": "textures/clouds/BrokenBank", "position": [2400, 1680, 1900], "width": 2200, "height": 480, "depth": 1100}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "bf109g6",
+    "speed": 145,
+    "pos": [2300, 1850, 2100],
+    "facing": [-0.88, 0, -0.47]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "cap", "name": "Combat air patrol", "pos": [-200, 1900, -400]},
+    {"id": "home", "name": "Home", "pos": [2500, 1050, 2200]}
+  ],
+  "waves": [
+    {"id": "low", "name": "Falke", "ship": "fw190a8", "team": "friend", "count": 2, "pos": [2100, 1200, 2000], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast"},
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "enemy", "count": 3, "pos": [-3400, 1750, -1200], "order": "transit:cap", "skill": "regular", "formation": "line-abreast"},
+    {"id": "close", "name": "Lark", "ship": "p47d", "team": "enemy", "count": 2, "pos": [-3100, 1900, -900], "order": "escort:bombers", "skill": "regular", "formation": "vic"},
+    {"id": "high", "name": "Rook", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-2500, 2300, 500], "order": "attack-fighters", "skill": "veteran", "formation": "line-abreast", "arrival": {"when": {"time": 18}}}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.high_guard.intercept}", "targets": ["bombers"], "percent": 33},
+    {"id": "home", "type": "reach", "text": "{#crosswind.high_guard.home}", "navs": ["home"], "range": 580, "after": ["intercept"]},
+    {"id": "low", "type": "protect", "text": "{#crosswind.high_guard.low}", "targets": ["low"], "optional": true}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.high_guard.ready}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.high_guard.mustangs}"}}]}
+  ]
+}

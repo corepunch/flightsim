@@ -1,0 +1,21 @@
+<prefab up="y" front="+z">
+  <!-- Tapered wooden distribution pole with dual crossarms, ceramic insulators and strapped service transformer. Power lines can attach separately above street clearance. -->
+  <shape id="p1" closed="0" v="0 0 18.5 0 11 700 0 700"/>
+  <lathe name="walnut_turnedSmoothSmoothPole" color=".31 .26 .20" pos="0 0 0" shape="p1" segments="8"/>
+  <box name="oak_crossmember" color=".50 .40 .25" pos="0 657 -4" size="188 11 12"/>
+  <shape id="p2" closed="0" v="0 0 6 0 5 18 0 18"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="-81 662.5 -4" shape="p2" segments="4"/>
+  <shape id="p3" closed="0" v="0 0 6 0 5 18 0 18"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="0 662.5 -4" shape="p3" segments="4"/>
+  <shape id="p4" closed="0" v="0 0 6 0 5 18 0 18"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="81 662.5 -4" shape="p4" segments="4"/>
+  <box name="oak_crossmember" color=".50 .40 .25" pos="0 594 -4" size="150 11 12"/>
+  <shape id="p5" closed="0" v="0 0 6 0 5 18 0 18"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="-62 599.5 -4" shape="p5" segments="4"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="0 599.5 -4" shape="p5" segments="4"/>
+  <shape id="p6" closed="0" v="0 0 6 0 5 18 0 18"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="62 599.5 -4" shape="p6" segments="4"/>
+  <shape id="p7" closed="0" v="0 0 23 0 23 64 0 64"/>
+  <lathe name="coating_turnedTransformer" color=".46 .50 .48" pos="0 507 -31" shape="p7" segments="8"/>
+  <box name="steel_bracket" color=".48 .47 .42" pos="0 527 -21" size="23 6 40"/>
+</prefab>

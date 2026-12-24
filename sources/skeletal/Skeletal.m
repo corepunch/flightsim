@@ -1,0 +1,198 @@
+#import "Skeletal.h"
+
+// MARK: - Rig instances
+
+// USDZ rigs without an animation can keep the template's bones after -clone.
+// Match by position in the copied hierarchy, independent of joint names.
+static void MapRigNodes(SCNNode *source, SCNNode *clone, NSMapTable<SCNNode *, SCNNode *> *copies) {
+    [copies setObject:clone forKey:source];
+    NSArray<SCNNode *> *children = clone.childNodes;
+    NSUInteger index = 0;
+    for (SCNNode *child in source.childNodes) MapRigNodes(child, children[index++], copies);
+}
+
+static SCNSkinner *BindSkin(SCNSkinner *source, SCNGeometry *geometry, NSArray<SCNNode *> *bones, SCNNode *skeleton) {
+    SCNSkinner *skin = [SCNSkinner skinnerWithBaseGeometry:geometry
+                                                   bones:bones boneInverseBindTransforms:source.boneInverseBindTransforms
+                                             boneWeights:source.boneWeights boneIndices:source.boneIndices];
+    skin.baseGeometryBindTransform = source.baseGeometryBindTransform;
+    skin.skeleton = skeleton;
+    return skin;
+}
+
+SCNNode *SkeletalCopyMesh(SCNNode *source) {
+    SCNSkinner *skin = source.skinner;
+    SCNGeometry *mesh = [skin.baseGeometry ?: source.geometry copy];
+    if (!mesh) return nil;
+    SCNNode *copy = [SCNNode nodeWithGeometry:mesh];
+    if (skin) copy.skinner = BindSkin(skin, mesh, skin.bones, skin.skeleton);
+    return copy;
+}
+
+static SCNSkinner *CloneSkin(SCNNode *mesh, NSMapTable<SCNNode *, SCNNode *> *copies) {
+    SCNSkinner *source = mesh.skinner;
+    NSMutableArray<SCNNode *> *bones = [NSMutableArray arrayWithCapacity:source.bones.count];
+    for (SCNNode *bone in source.bones) {
+        SCNNode *copy = [copies objectForKey:bone];
+        if (!copy) return nil;
+        [bones addObject:copy];
+    }
+    SCNNode *skeleton = source.skeleton ? [copies objectForKey:source.skeleton] : nil;
+    if (source.skeleton && !skeleton) return nil;
+    return BindSkin(source, source.baseGeometry ?: mesh.geometry, bones, skeleton);
+}
+
+SCNNode *SkeletalCloneRig(SCNNode *root) {
+    if (!root) return nil;
+    SCNNode *rig = [root clone];
+    NSMapTable *copies = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality
+                                              valueOptions:NSPointerFunctionsStrongMemory];
+    MapRigNodes(root, rig, copies);
+    for (SCNNode *mesh in copies) {
+        if (!mesh.skinner) continue;
+        SCNSkinner *skin = CloneSkin(mesh, copies);
+        if (!skin) return nil;
+        SCNNode *copy = [copies objectForKey:mesh];
+        copy.skinner = skin;
+    }
+    return rig;
+}
+
+// MARK: - Clip playback
+
+@interface SkeletalClip ()
+@property(nonatomic, copy) SCNAnimation *animation;
+@property(nonatomic) BOOL looping;
+@property(nonatomic) NSTimeInterval blendDuration;
+@end
+
+@implementation SkeletalClip
++ (instancetype)clipFromNode:(SCNNode *)node looping:(BOOL)looping blendDuration:(NSTimeInterval)duration {
+    NSString *key = node.animationKeys.firstObject;
+    SCNAnimation *source = key ? [node animationPlayerForKey:key].animation : nil;
+    if (!source || !isfinite(source.duration) || source.duration <= 0) return nil;
+    SkeletalClip *clip = [self new];
+    clip.animation = source;
+    clip.looping = looping;
+    clip.blendDuration = duration;
+    return clip;
+}
+
+- (NSTimeInterval)duration { return _animation.duration; }
+@end
+
+// Each rig owns its players. Keep the outgoing contributions across interrupted fades.
+@interface SkeletalTrack : NSObject
+@property(nonatomic, strong) SCNAnimationPlayer *player;
+@property(nonatomic, copy) NSString *key;
+@property(nonatomic) CGFloat startWeight;
+@end
+@implementation SkeletalTrack
+@end
+
+@implementation SkeletalPlayer {
+    SCNNode *_node;
+    NSDictionary<NSNumber *, SkeletalClip *> *_clips;
+    NSMutableDictionary<NSNumber *, SkeletalTrack *> *_tracks;
+    NSNumber *_target;
+    NSTimeInterval _fadeTime;
+}
+
+- (instancetype)initWithNode:(SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips {
+    if (!node) return nil;
+    if ((self = [super init])) {
+        _node = node;
+        _clips = [clips copy];
+        _tracks = [NSMutableDictionary dictionary];
+        [_node removeAllAnimations];
+    }
+    return self;
+}
+
+- (void)setPaused:(BOOL)paused {
+    if (_paused == paused) return;
+    _paused = paused;
+    for (NSNumber *slot in _tracks) _tracks[slot].player.paused = paused;
+}
+
+- (BOOL)isBlending { return _tracks.count > 1; }
+
+- (void)reset {
+    for (NSNumber *slot in _tracks) [_node removeAnimationForKey:_tracks[slot].key];
+    [_tracks removeAllObjects];
+    _target = nil;
+}
+
+- (void)transitionTo:(NSNumber *)slot {
+    _target = slot;
+    _fadeTime = 0;
+    for (NSNumber *playing in _tracks) {
+        SkeletalTrack *track = _tracks[playing];
+        track.startWeight = track.player.blendFactor;
+    }
+    if (_tracks[slot]) return;
+
+    SkeletalClip *clip = _clips[slot];
+    SCNAnimation *animation = [clip.animation copy];
+    animation.usesSceneTimeBase = NO;
+    animation.repeatCount = clip.usesPlayerClock && clip.looping ? INFINITY : 0;
+    animation.fillsForward = YES;
+    animation.removedOnCompletion = NO;
+    animation.blendInDuration = animation.blendOutDuration = 0;
+    SkeletalTrack *track = [SkeletalTrack new];
+    track.key = clip.key ?: [@"skeletal." stringByAppendingString:slot.stringValue];
+    track.player = [SCNAnimationPlayer animationPlayerWithAnimation:animation];
+    track.player.speed = clip.usesPlayerClock ? 1 : 0;
+    track.player.blendFactor = _tracks.count ? 0 : 1;
+    [_node addAnimationPlayer:track.player forKey:track.key];
+    [track.player play];
+    track.player.paused = _paused;
+    _tracks[slot] = track;
+}
+
+- (void)sampleFrame:(SkeletalFrame)frame {
+    SkeletalTrack *track = _tracks[@(frame.clip)];
+    if (!track || !isfinite(frame.elapsed) || _paused) return;
+    SkeletalClip *clip = _clips[@(frame.clip)];
+    if (clip.usesPlayerClock) return;
+    NSTimeInterval elapsed = MAX(0, frame.elapsed);
+    track.player.animation.timeOffset = clip.looping ? fmod(elapsed, clip.duration) : MIN(elapsed, clip.duration);
+}
+
+- (void)blendAtTime:(NSTimeInterval)time smooth:(BOOL)smooth {
+    if (!self.isBlending) return;
+    NSTimeInterval duration = _clips[_target].blendDuration;
+    if (time >= duration) {
+        for (NSNumber *slot in _tracks.allKeys) {
+            if ([slot isEqual:_target]) continue;
+            [_node removeAnimationForKey:_tracks[slot].key];
+            [_tracks removeObjectForKey:slot];
+        }
+        _tracks[_target].player.blendFactor = 1;
+        return;
+    }
+    CGFloat t = time / duration;
+    if (smooth) t = t * t * (3 - 2 * t);
+    for (NSNumber *slot in _tracks) {
+        SkeletalTrack *track = _tracks[slot];
+        track.player.blendFactor = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+    }
+}
+
+- (void)applyFrame:(SkeletalFrame)frame {
+    NSNumber *slot = @(frame.clip);
+    if (!_clips[slot] || !isfinite(frame.elapsed)) return;
+    if (![_target isEqual:slot]) [self transitionTo:slot];
+    [self blendAtTime:MAX(0, frame.elapsed) smooth:NO];
+    [self sampleFrame:frame];
+}
+
+- (void)applyFrame:(SkeletalFrame)frame deltaTime:(NSTimeInterval)dt {
+    NSNumber *slot = @(frame.clip);
+    if (!_clips[slot] || !isfinite(frame.elapsed) || !isfinite(dt)) return;
+    if (![_target isEqual:slot]) [self transitionTo:slot];
+    _fadeTime += MAX(0, dt);
+    [self blendAtTime:_fadeTime smooth:YES];
+    [self sampleFrame:frame];
+}
+@end

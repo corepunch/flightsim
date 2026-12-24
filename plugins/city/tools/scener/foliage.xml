@@ -1,0 +1,9 @@
+<library>
+  <define name="canopy">
+    <param name="species"/><param name="seed"/><param name="height"/><param name="spread"/><param name="detail"/>
+    <group>
+      <generator plugin="foliage" name="wood" species="${species}" part="wood" seed="${seed}" height="${height}" spread="${spread}" detail="${detail}" color="0.39 0.30 0.22"/>
+      <generator plugin="foliage" name="leaves" species="${species}" part="leaves" seed="${seed}" height="${height}" spread="${spread}" detail="${detail}" color="0.36 0.51 0.23" castShadow="0"/>
+    </group>
+  </define>
+</library>

@@ -1,0 +1,43 @@
+{
+  "name": "21-volksjaeger",
+  "title": "{#crosswind.volksjaeger.title}",
+  "seed": 19440801,
+  "environment": {
+    "terrainMap": "terrain/cambrai/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.42, 0.45, 0.52],
+    "fogStart": 3200,
+    "fogEnd": 11000,
+    "sunStrength": 0.60,
+    "clouds": [{"image": "textures/clouds/BrokenBank", "position": [-2500, 1480, -1700], "width": 2100, "height": 440, "depth": 1050}, {"image": "textures/clouds/BrokenBank", "position": [2900, 1920, 2100], "width": 2400, "height": 530, "depth": 1250}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "he162a",
+    "speed": 192,
+    "pos": [2700, 1050, 2400],
+    "facing": [-0.86, 0.08, -0.50]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "cap", "name": "Defense zone", "pos": [-200, 1300, -100]},
+    {"id": "home", "name": "Home airfield", "pos": [2500, 900, 2200]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Falke", "ship": "he162a", "team": "friend", "count": 1, "pos": [2590, 1090, 2470], "order": "attack-fighters", "skill": "rookie", "formation": "vic"},
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "enemy", "count": 3, "pos": [-3500, 1800, -1600], "order": "transit:cap", "skill": "regular", "formation": "line-abreast"},
+    {"id": "close", "name": "Lark", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-3200, 1950, -1400], "order": "escort:bombers", "skill": "veteran", "formation": "vic"},
+    {"id": "sweep", "name": "Rook", "ship": "p51d", "team": "enemy", "count": 3, "pos": [-1800, 1600, 800], "order": "attack-fighters", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 10}}},
+    {"id": "low", "name": "Hawk", "ship": "p47d", "team": "enemy", "count": 2, "pos": [1200, 1050, -1600], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast", "arrival": {"when": {"time": 28}}}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.volksjaeger.intercept}", "targets": ["bombers"], "percent": 33},
+    {"id": "home", "type": "reach", "text": "{#crosswind.volksjaeger.home}", "navs": ["home"], "range": 600, "after": ["intercept"]},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.volksjaeger.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.volksjaeger.launch}"}}]},
+    {"when": {"spawned": "sweep"}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.volksjaeger.sweep}"}}]},
+    {"when": {"spawned": "low"}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.volksjaeger.low}"}}]}
+  ]
+}

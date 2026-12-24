@@ -1,0 +1,17 @@
+{
+  "displayName": "P-80A Shooting Star",
+  "mesh": "P80ShootingStar",
+  "texture": "P80ShootingStar",
+  "radius": 5.8,
+  "cockpitEye": [0, 1.1, -0.5],
+  "guns": [[-0.3, -0.1, -4.5], [0.3, -0.1, -4.5], [-0.15, -0.25, -4.5], [0.15, -0.25, -4.5]],
+  "gun": {"speed": 870, "life": 0.82, "energy": 0.016, "recharge": 0.29, "interval": 0.065, "damage": 0.16, "assist": 4},
+  "aiGun": {"interval": 0.20, "damage": 0.065},
+  "nozzles": [[0, 0, 4.2, 0.35]],
+  "exhaustColor": [0.4, 0.5, 0.65],
+  "params": {"maxSpeed": 249, "turnRate": 0.86, "pitchRate": 0.78, "yawRate": 0.48, "rollRate": 1.95, "agility": 3.8, "grip": 0.56, "stallSpeed": 51, "gravity": 9.81},
+  "ai": {"maxSpeed": 224},
+  "hull": 1.35,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

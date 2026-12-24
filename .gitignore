@@ -1,0 +1,45 @@
+[Bb]uild/
+/generated_images/
+/Website/kestrel-trailer.mp4
+/references/ace-combat-4/
+/references/ace-combat-5/
+/references/cannon-spike-usa/
+/references/cannon-spike-effects/
+fx/
+.DS_Store
+*.blend1
+games/*/art/kit/*.blend
+
+# Public terrain downloads and the scenery generated from them.
+/games/crosswind-1944/terrain/*/ground*.jpg
+/games/crosswind-1944/terrain/*/heightmap*.png
+/games/crosswind-1944/terrain/*/trees*.png
+!/games/crosswind-1944/terrain/dordogne/trees*.png
+/games/crosswind-1944/terrain/*/buildings.json
+
+# Harbor runtime maps from district plans and the generated sky texture.
+/games/harbor-district/data/coast/sky.jpg
+/games/harbor-district/data/coast/sky-overcast.jpg
+/games/harbor-district/data/maps/**/*
+!/games/harbor-district/data/maps/*/
+!/games/harbor-district/data/maps/*/missions.json
+
+# Ignore any local IDE settings; build targets do not use an IDE project.
+xcuserdata/
+*.xcuserstate
+
+# App Store Connect reports and signing keys.
+.asc/reports/
+*.p8
+
+__pycache__/
+
+# Local authoring context and high-resolution paint masters; cooked models ship.
+/.tripo/
+/games/signal-breach/art/SentryChitin.png
+# Original Andromeda vendor WIP pack stays local, outside the app and Git.
+/resources/ts_andromeda/
+
+# Local-only unused Harbor waterfront art study (provenance in its README).
+/games/harbor-district/art/waterfront/signs.png
+/games/harbor-district/art/waterfront/signs.jpg

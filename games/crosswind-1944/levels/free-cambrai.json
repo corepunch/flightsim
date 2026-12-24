@@ -1,0 +1,16 @@
+{
+  "name": "free-cambrai",
+  "title": "{#crosswind.practice.cambrai}",
+  "seed": 19440003,
+  "environment": {
+    "terrainMap": "terrain/cambrai/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.42, 0.47, 0.54],
+    "fogStart": 4400,
+    "fogEnd": 13600,
+    "sunStrength": 0.72
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {"ship": "p38j", "speed": 142, "pos": [0, 1100, 1450], "facing": [0, 0, -1]},
+  "rules": {"succeedWhenObjectivesDone": false}
+}

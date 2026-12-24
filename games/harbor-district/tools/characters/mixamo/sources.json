@@ -1,0 +1,41 @@
+{
+  "revision": "6f8c6a0fc730ad67c0a6f2c45b56875485bfb390",
+  "source": "Adobe Mixamo; prior project motion-only exports",
+  "takes": {
+    "idle-male": {
+      "file": "mixamo-idle-male.usdz",
+      "catalogue": "Catwalk Idle 01 (Male Standing Idle 01)",
+      "sha256": "4ffe5f337d05448ab62ca415594d5bcba75d47b08a472cbea72a559a5f30ca04"
+    },
+    "walk-male": {
+      "file": "mixamo-walk-male.usdz",
+      "catalogue": "Walking (Male Standard Walk)",
+      "sha256": "75f08b3bdff6510f3ca0a4e35de98097f9d13815dc92b08da7792026af7b41bf"
+    },
+    "run-male": {
+      "file": "mixamo-run-male.usdz",
+      "catalogue": "Standard Run (Standard Running)",
+      "sha256": "5253a6608e5d51e9164dbcba2c657984461c3a29cf703d0b79b3f5a6f9eaedc5"
+    },
+    "idle-female": {
+      "file": "mixamo-idle-female.usdz",
+      "catalogue": "Idle (Female Idle)",
+      "sha256": "611edca41556a2dad2ef19cab9faf442a5433c3f81c09a4549f112a4c28141ce"
+    },
+    "walk": {
+      "file": "mixamo-walk.usdz",
+      "catalogue": "Unarmed Walk Forward (previously selected female slot; catalogue name is neutral)",
+      "sha256": "c0df64850f3666a5dc83609f3312391ea65f8d02591597b49ea8a97652902048"
+    },
+    "run-female": {
+      "file": "mixamo-run-female.usdz",
+      "catalogue": "Jogging (female-styled take, selected female slot)",
+      "sha256": "98aecab10f34ff13f8a7d3ed27f210793852582ee0ffb38b676a17ab154ce47d"
+    },
+    "jump": {
+      "file": "mixamo-jump.usdz",
+      "catalogue": "Unarmed Jump (X Bot, one-shot source with gameplay rise removed)",
+      "sha256": "16af2a9d7248b68cf1178cfe97e5ece7fa4625acc420c9d3a8935e87352ece39"
+    }
+  }
+}

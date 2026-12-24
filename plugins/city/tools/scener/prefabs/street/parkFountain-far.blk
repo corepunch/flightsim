@@ -1,0 +1,15 @@
+<prefab up="y" front="+z">
+  <!-- Circular masonry basin with a recessed static water surface, central pedestal and smaller upper bowl. -->
+  <shape id="p1" closed="0" v="0 0 123 0 123 44 127.5 53 116 53 116 26 0 26"/>
+  <lathe name="cream_turnedBasin" color=".70 .66 .57" pos="0 0 0" shape="p1" segments="12"/>
+  <shape id="p2" closed="0" v="116.1 43.4 0 43.4"/>
+  <lathe name="enamel_turnedPool" color=".38 .50 .50" pos="0 0 0" shape="p2" segments="12"/>
+  <shape id="p3" closed="0" v="0 43 35 43 20 83 29 99 0 99"/>
+  <lathe name="cream_turnedPedestal" color=".78 .735 .64" pos="0 0 0" shape="p3" segments="6"/>
+  <shape id="p4" closed="0" v="0 97 47 118 54 132 46 132 0 119"/>
+  <lathe name="cream_turnedUpperBowl" color=".76 .72 .64" pos="0 0 0" shape="p4" segments="8"/>
+  <shape id="p5" closed="0" v="47 128 0 128"/>
+  <lathe name="enamel_turnedUpperPool" color=".39 .53 .55" pos="0 0 0" shape="p5" segments="8"/>
+  <shape id="p6" closed="0" v="0 127 5 127 3 151 0 156"/>
+  <lathe name="brass_turnedNozzle" color=".62 .50 .28" pos="0 0 0" shape="p6" segments="4"/>
+</prefab>

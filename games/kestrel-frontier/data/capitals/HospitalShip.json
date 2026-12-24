@@ -1,0 +1,5 @@
+{
+  "className": "{#game.class.hospital_ship}",
+  "hp": 28,
+  "style": "medical"
+}

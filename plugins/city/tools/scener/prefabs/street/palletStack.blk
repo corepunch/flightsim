@@ -1,0 +1,5 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <pallet/>
+  <pallet pos="0 15 0"/>
+</prefab>

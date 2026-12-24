@@ -1,0 +1,10 @@
+<library>
+  <define name="navy"><box name="book_OCEAN" color="0.1903 0.2805 0.3244" size="6.7 33.7 24.4"/></define>
+  <define name="wine"><box name="book_RED" color="0.54 0.171 0.174" size="5.4 27.2 19.5"/></define>
+  <define name="pine"><box name="book_PINES" color="0.241 0.413 0.34" size="5.5 29.2 20.3"/></define>
+  <define name="ivory"><box name="book_Ivory" color="0.8047 0.7231 0.5941" size="4.2 26.4 19.8"/></define>
+  <define name="ochre"><box name="book_Sun" color="0.765 0.543 0.265" size="3.7 23.3 16.4"/></define>
+  <define name="plum"><box name="book_DUSK" color="0.392 0.202 0.307" size="5.4 27.2 19.5"/></define>
+  <define name="lake"><box name="book_TIDE" color="0.13 0.408 0.452" size="5.5 29.2 20.3"/></define>
+  <define name="rust"><box name="book_PORT" color="0.635 0.299 0.156" size="6.7 33.7 24.4"/></define>
+</library>

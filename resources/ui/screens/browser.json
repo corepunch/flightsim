@@ -1,0 +1,8 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "browser.title", "kicker": "browser.kicker", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "create", "title": "browser.create", "icon": "create", "selected": "$creating" },
+        { "type": "Button", "action": "join", "title": "browser.join", "icon": "join", "role": "primary", "visible": "$canJoin" }
+    ] },
+    { "type": "List", "id": "games", "dataSource": "games", "width": "readable" }
+] }

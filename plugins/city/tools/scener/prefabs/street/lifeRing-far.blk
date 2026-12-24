@@ -1,0 +1,4 @@
+<prefab up="y" front="+z">
+  <include src="../../waterfront.xml"/>
+  <life-station sides="8"/>
+</prefab>

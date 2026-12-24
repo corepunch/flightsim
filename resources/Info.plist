@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>de</string>
+        <string>es</string>
+        <string>fr</string>
+        <string>it</string>
+        <string>pt-BR</string>
+        <string>pt-PT</string>
+        <string>ru</string>
+        <string>uk</string>
+        <string>pl</string>
+        <string>tr</string>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>ja</string>
+        <string>ko</string>
+        <string>ar</string>
+        <string>hi</string>
+        <string>bn</string>
+        <string>id</string>
+        <string>th</string>
+        <string>vi</string>
+    </array>
+    <key>FSDefaultGame</key>
+    <string>KestrelFrontier</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Find friends and host dogfights over the same Wi-Fi network.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_kestrel._udp</string></array>
+    <key>CFBundleExecutable</key>
+    <string>KestrelFrontier</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.corepunch.spacefight</string>
+    <key>CFBundleName</key>
+    <string>Kestrel Frontier</string>
+    <key>CFBundleDisplayName</key>
+    <string>Kestrel Frontier</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.10</string>
+    <key>CFBundleVersion</key>
+    <string>89</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.simulation-games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>ATSApplicationFontsPath</key>
+    <string>fonts</string>
+</dict>
+</plist>
