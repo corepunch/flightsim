@@ -7,28 +7,34 @@ permissions:
 jobs:
   verify:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
-      - name: Fetch exact review candidate
+      - name: Fetch exact review candidate and independently licensed surface library
         run: |
           git init
-          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          repo="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 "$repo" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "$repo" 8ae04a3a2a72d42d9465168ccb32e34faa1aeb74
+          git checkout FETCH_HEAD -- resources/industrial-surfaces tools/art/stage_industrial_surfaces.py tools/bundle-resources.sh
       - name: Compile real game and native evidence tool
         run: |
           make -j4 all GAME=signal-breach
           make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach build/Native/SignalBreach/ColdReturnCheck
-      - name: Run packaged game, physical board sweeps and Metal captures
+      - name: Package actual game and run matched BSP old/new grouping on Metal
         if: ${{ hashFiles('games/signal-breach/environment/cold-return/cold-return.bsp') != '' }}
         run: |
-          test -f resources/industrial-surfaces/materials.json
           make macos GAME=signal-breach
-          make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-cold-return-bsp-native
-      - name: Save actual in-game and environment frames (never app bundles)
-        if: ${{ hashFiles('build/Native/SignalBreach/bsp-review/*.png') != '' }}
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 696590cb25e79ad65784100bc0518701862b040c
+          git checkout FETCH_HEAD -- plugins/bsp/render/BSPQuake3.m
+          make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach BASELINE=1 check-cold-return-bsp-native
+          mv build/Native/SignalBreach/bsp-review build/Native/SignalBreach/bsp-baseline
+          git checkout "$GITHUB_SHA" -- plugins/bsp/render/BSPQuake3.m
+          make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-cold-return-bsp-native
+      - name: Keep matched Metal captures only, never unsigned game bundles
+        if: ${{ always() && hashFiles('build/Native/SignalBreach/bsp-*/*.png') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: cold-return-render-witness
-          path: build/Native/SignalBreach/bsp-review/*.png
+          path: build/Native/SignalBreach/bsp-*/*.png
           retention-days: 2
-

@@ -250,7 +250,7 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan) {
         m.name=key;palette[[@"textures/" stringByAppendingString:key]]=m;
     }
     NSError *error=nil;
-    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:@"corepunch.bsp"
+    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
         interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
     NSURL *url=FSURL(@"environment/cold-return",@"cold-return",@"bsp");
     if (!loader || !url) {NSLog(@"Signal Breach: missing Cold Return BSP or loader: %@",error); return nil;}
@@ -268,9 +268,21 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan) {
     // BSP batches copy the resolver material to bind embedded lightmap UV1.
     // Update the actual render materials, not the unused resolver prototypes.
     NSMutableArray *materialsWithEffects=[NSMutableArray array];
+    // All geometry using a given shader and actual atlas image shares its
+    // uniforms: a muzzle flash/fog update does not write thousands of copies.
+    NSMutableDictionary *bindings=[NSMutableDictionary dictionary];
     [_levelRenderer.node enumerateHierarchyUsingBlock:^(SCNNode *n, BOOL *stop) {
-        for (SCNMaterial *m in n.geometry.materials)
-            DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
+        SCNMaterial *m=n.geometry.firstMaterial;
+        if (!m) return;
+        id atlas=m.multiply.contents;
+        if (!atlas) return;
+        NSValue *page=[NSValue valueWithNonretainedObject:atlas];
+        NSMutableDictionary *byRole=bindings[page];
+        if (!byRole) bindings[page]=byRole=[NSMutableDictionary dictionary];
+        SCNMaterial *shared=byRole[m.name];
+        if (shared) { n.geometry.firstMaterial=shared;return; }
+        byRole[m.name]=m;
+        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
     }];
     if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan)) return nil;
     _bspEffectMaterials=[materialsWithEffects copy];
@@ -301,7 +313,8 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan) {
 - (id<WorldCollisionV1>)collision { return _levelAsset.collision; }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
-    [_levelRenderer updateForCamera:camera viewport:viewport time:time];
+    if ([_levelRenderer respondsToSelector:@selector(updateForCamera:viewport:time:)])
+        [_levelRenderer updateForCamera:camera viewport:viewport time:time];
 }
 
 - (void)updateEffectLight:(BreachEffectLight)light

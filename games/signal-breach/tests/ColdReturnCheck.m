@@ -6,6 +6,7 @@
 #import "Render.h"
 #import "App.h"
 #import "../cgame/BreachDepot.h"
+#import "ColdReturnMetalCheck.h"
 #define REQUIRE(p,why) do { if (!(p)) { NSLog(@"Cold Return native check: %@",(why));return 1; } } while(0)
 
 static NSData *Snapshot(SCNRenderer *r, CGSize size, NSURL *out) {
@@ -16,9 +17,50 @@ static NSData *Snapshot(SCNRenderer *r, CGSize size, NSURL *out) {
     NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     return png.length>3500 && [png writeToURL:out atomically:YES] ? png : nil;
 }
+// Optional cross-game fixture. Read six actual BSPs/units/spawns from a
+// separate Driftline checkout, never bundle it in Signal Breach. This measures
+// WORLD rendering, not total Driftline gameplay with ships, UI and particles.
+static BOOL CompareOtherWorlds(SCNRenderer *r, CGSize size, NSURL *out) {
+    NSString *root=NSProcessInfo.processInfo.environment[@"COLD_RETURN_COMPARE_WORLDS"];
+    if (!root.length) return YES;
+    NSURL *maps=[NSURL fileURLWithPath:root isDirectory:YES];
+    NSDictionary *reg=FSJSON(FSURL(@"industrial-surfaces",@"materials",@"json"));
+    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+                    interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:NULL];
+    for (NSString *map in @[@"drift",@"ship",@"sluice",@"cinder",@"helix",@"freeport"]) { @autoreleasepool {
+        NSURL *url=[maps URLByAppendingPathComponent:[map stringByAppendingPathExtension:@"bsp"]];
+        NSDictionary *meta=FSJSON([maps URLByAppendingPathComponent:[map stringByAppendingPathExtension:@"json"]]);
+        NSArray *spawn=meta[@"spawn"];
+        if (spawn.count!=3 || [meta[@"unitsPerMeter"] integerValue]!=32) return NO;
+        id<WorldAssetV1> asset=[loader loadWorldAtURL:url unitsPerMeter:32 error:NULL];
+        __block BOOL unknown=NO;
+        id<WorldRenderer> world=[asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *pixelSize){
+            if (![name hasPrefix:@"textures/"]) {unknown=YES;return nil;}
+            NSString *role=[name substringFromIndex:9], *file=reg[role],*emit=reg[[role stringByAppendingString:@"-emit"]];
+            if (![file isKindOfClass:NSString.class]) {unknown=YES;return nil;}
+            SCNMaterial *m=[SCNMaterial material];m.name=role;m.lightingModelName=SCNLightingModelConstant;
+            m.diffuse.contents=FSURL(@"industrial-surfaces",file.stringByDeletingPathExtension,file.pathExtension);
+            NSArray *sampler=reg[@"samplers"][role];m.diffuse.wrapS=[sampler.firstObject isEqual:@"repeat"]?SCNWrapModeRepeat:SCNWrapModeClamp;
+            m.diffuse.wrapT=[sampler.lastObject isEqual:@"repeat"]?SCNWrapModeRepeat:SCNWrapModeClamp;
+            if (emit) m.emission.contents=FSURL(@"industrial-surfaces",emit.stringByDeletingPathExtension,emit.pathExtension);
+            if (!m.diffuse.contents) unknown=YES;
+            if (pixelSize) *pixelSize=CGSizeMake(256,256);return m;
+        } error:NULL];
+        if (!world.node || !asset.collision || unknown) return NO;
+        SCNScene *scene=[SCNScene scene];[scene.rootNode addChildNode:world.node];
+        SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];cam.camera.fieldOfView=65;cam.camera.zNear=.12;cam.camera.zFar=120;
+        [scene.rootNode addChildNode:cam];cam.simdPosition=(simd_float3){[spawn[0] floatValue],[spawn[1] floatValue]+1.65f,[spawn[2] floatValue]};
+        [cam simdLookAt:cam.simdPosition+(simd_float3){.12f,0,[map isEqual:@"ship"]?1.f:-1.f}];
+        [world updateForCamera:cam viewport:size time:2];r.overlaySKScene=nil;r.pointOfView=cam;r.scene=scene;
+        if (!Snapshot(r,size,[out URLByAppendingPathComponent:[map stringByAppendingPathExtension:@"png"]]) ||
+           !BenchRender(r,size,[@"driftline-world/" stringByAppendingString:map])) return NO;
+    }}
+    return YES;
+}
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if (argc!=2) return 2;
+        if (argc<2 || argc>3) return 2;
+        BOOL baseline=argc==3 && !strcmp(argv[2],"--baseline");
         [NSApplication sharedApplication];
         NSURL *dir=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
         EngineRegisterPackages(EngineRegistry.shared);FSSetGame(@"SignalBreach");
@@ -49,15 +91,15 @@ int main(int argc, const char **argv) {
                 REQUIRE(!move.hit && !move.startSolid,@"BSP would obstruct an open board edge");edges++;
             }
         }
-        __block int charts=0,missing=0;
+        __block int charts=0,missing=0;NSMutableSet *materials=[NSMutableSet set];
         [depot.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
             SCNMaterial *m=n.geometry.firstMaterial;
             if (![m.name hasPrefix:@"cold/"])return;
-            ++charts;
+            ++charts;[materials addObject:m];
             if (!m.diffuse.contents || !m.multiply.contents || m.multiply.mappingChannel!=1 ||
                 [n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count<2)++missing;
         }];
-        REQUIRE(charts>0 && !missing && edges>900,@"invalid runtime lightmap or incomplete movement test");
+        REQUIRE(charts>0 && (baseline || (charts<1300 && materials.count<120)) && !missing && edges>900,@"invalid runtime lightmap or incomplete movement test");
         // A verified, isolated scene: keep the actual BSP in its original nodes
         // (visibility updates refer to those nodes) and remove only tactical fog;
         // it must not conceal the unvisited reactor in an environment review.
@@ -74,12 +116,14 @@ int main(int argc, const char **argv) {
         [depot updateForCamera:camera viewport:size time:2];r.overlaySKScene=nil;r.scene=scene;r.pointOfView=camera;
         NSData *dark=Snapshot(r,size,[dir URLByAppendingPathComponent:@"cold-return-bridge.png"]);
         REQUIRE(dark,@"reactor bridge screenshot empty");
+        REQUIRE(BenchRender(r,size,@"reactor"),@"native frame timing failed");
         BreachEffectLight pulse={.position=(simd_float3){30,1.3,-13},.color=(simd_float3){.5,.9,1},.radius=8,.energy=2};
         [depot updateEffectLight:pulse camera:camera.simdPosition orientation:camera.simdOrientation];
         NSData *lit=Snapshot(r,size,[dir URLByAppendingPathComponent:@"cold-return-flash.png"]);
         REQUIRE(lit && ![dark isEqual:lit],@"shot light did not change the rendered deck");
-        printf("PASS mode=%s GPU=%s physicalFloor=%d openSweeps=%d lightmappedBatches=%d checkpoints=%lu units=%lu\n",
-            modeClass.description.UTF8String,device.name.UTF8String,floor,edges,charts,
+        REQUIRE(CompareOtherWorlds(r,size,dir),@"Driftline cross-world fixture failed");
+        printf("PASS mode=%s GPU=%s physicalFloor=%d openSweeps=%d lightmappedBatches=%d sharedMaterials=%lu checkpoints=%lu units=%lu\n",
+            modeClass.description.UTF8String,device.name.UTF8String,floor,edges,charts,(unsigned long)materials.count,
             (unsigned long)[g[@"destinations"] count],(unsigned long)[g[@"units"] count]);
         return 0;
     }
