@@ -1,0 +1,32 @@
+#import "Skeletal.h"
+#import "SkeletalCharacterMotion.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+// SceneKit's independently authored USD clips are another implementation of
+// the common physical timeline. The game supplies its semantic clip names,
+// measured duration/stride/contact metadata and explicit action anchors.
+@interface SkeletalSceneTake : NSObject
+@property(nonatomic,readonly) NSUInteger slot;
+@property(nonatomic,readonly) SkeletalClip *clip;
+@property(nonatomic,readonly) SkeletalMotionTiming timing;
+@property(nonatomic,readonly) NSArray<NSNumber *> *contacts;
+- (nullable instancetype)initWithSlot:(NSUInteger)slot clip:(SkeletalClip *)clip
+                                timing:(SkeletalMotionTiming)timing
+                         contactPhases:(NSArray<NSNumber *> *)contacts;
+@end
+
+@interface SkeletalScenePlayback : NSObject
+@property(nonatomic,readonly) NSInteger footContacts;
+@property(nonatomic,readonly,nullable) NSString *identity;
+- (nullable instancetype)initWithArmature:(SCNNode *)armature
+                                 takes:(NSDictionary<NSString *,SkeletalSceneTake *> *)takes
+                                 scale:(double)scale;
+// Bind a stable logical actor; the armature and its current SceneKit tracks
+// remain the same. A temporary construction identity is never a motion clock.
+- (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;
+- (void)setVisible:(BOOL)visible;
+- (NSDictionary *)animationReceipt;
+@end
+
+NS_ASSUME_NONNULL_END

@@ -217,29 +217,13 @@ static void CheckMotions(void) {
         HCheck(![[people URLByAppendingPathComponent:[HVehicleTake(HCarExitTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
     }
     HCheck([[people URLByAppendingPathComponent:@"vehicle-motion.json"] checkResourceIsReachableAndReturnError:NULL]);
-    float rate;
-    float speeds[]={.4f,1.5f,2,2.5f,4.5f,6.5f,9},scale=1.79f/1.88f;
     for (HMotionSet *family in @[set,female]) {
-        HCheck([[family slotForGait:HGaitIdle speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
-        for (int i=0;i<sizeof(speeds)/sizeof(*speeds);i++) {
-            float speed=speeds[i];
-            HGait gait=HGaitForSpeed(HGaitIdle,speed);
-            NSString *slot=[family slotForGait:gait speed:speed scale:scale rate:&rate];
-            HMovement *movement=[family movement:slot];
-            if (gait==HGaitRun) HCheck(movement==family.run);
-            HCheck(fabsf(speed-rate*movement.metresPerSecond*scale)<.0001f);
-        }
-        for (HMovement *movement in @[family.walk,family.run]) {
-            double phase[]={0,.3,.5,.95};
-            for (int i=0;i<4;i++) {
-                double offset=[movement offsetForPhase:phase[i] duration:2];
-                double delta=(offset/2-movement.leftStance)*movement.strides-phase[i];
-                HCheck(fabs(delta-round(delta))<1e-6);
-            }
-        }
-        HCheck([[family slotForGait:HGaitWalk speed:family.walk.metresPerSecond scale:.8f rate:&rate] isEqual:@"walk"]);
-        HCheck(fabsf(rate-1.25f)<.0001f);
+        for (HMovement *movement in @[family.walk,family.run])
+            HCheck(movement.strides>0 && movement.metresPerSecond>0 &&
+                   movement.leftStance>=0 && movement.leftStance<1);
     }
+    // Shared CharacterAnimationTests own the actual distance clock, source
+    // phase, transition continuity and partition invariance.
     NSURL *url=[people URLByAppendingPathComponent:@"motions.json"];
     NSData *manifest=[NSData dataWithContentsOfURL:url];HCheck(manifest);
     NSDictionary *json=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
