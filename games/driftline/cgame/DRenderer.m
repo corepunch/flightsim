@@ -242,6 +242,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         }
         NSString *sign = JSONString(prop, @"sign");
         if (sign.length) [self dressSign:node label:sign];
+        node.name = JSONString(prop, @"mesh");
         [_props addChildNode:node];
     }
     _cargoRevision = _world.cargoRevision;
@@ -548,6 +549,16 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         i++;
     }
     if (onFoot || hangarView) _props.hidden = NO;
+    BOOL alert = _world.trade.heat > 0 || [_world.trade contrabandTonnes] > 0;
+    SKColor *scan = alert ? [SKColor colorWithRed:1 green:0.22 blue:0.16 alpha:1]
+        : [SKColor colorWithRed:1 green:0.72 blue:0.22 alpha:1];
+    for (SCNNode *prop in _props.childNodes) {
+        if (![prop.name isEqualToString:@"ScannerArch"]) continue;
+        [prop enumerateChildNodesUsingBlock:^(SCNNode *child, BOOL *stop) {
+            if (!child.geometry) return;
+            child.geometry.firstMaterial.emission.contents = scan;
+        }];
+    }
     NSMutableArray *people = [NSMutableArray arrayWithObject:_world.player];
     [people addObjectsFromArray:_world.crew];
     NSMutableSet *live = [NSMutableSet set];

@@ -62,6 +62,42 @@
       "yaw": 0.0
     },
     {
+      "mesh": "ScannerArch",
+      "pos": [
+        0,
+        0,
+        -4.4
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "CargoLoader",
+      "pos": [
+        -11.6,
+        0,
+        19.6
+      ],
+      "yaw": 0.4
+    },
+    {
+      "mesh": "HoloTable",
+      "pos": [
+        12.4,
+        0,
+        15.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "BarCounter",
+      "pos": [
+        15.8,
+        0,
+        19.4
+      ],
+      "yaw": 3.14
+    },
+    {
       "mesh": "Crate",
       "pos": [
         -14,

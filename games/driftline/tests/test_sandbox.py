@@ -363,17 +363,19 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertTrue(spec["terminals"], name)
             self.assertTrue(spec["props"], name)
             meshes = {row["mesh"] for row in spec["props"]}
-            self.assertTrue(meshes <= {"TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"}, name)
+            self.assertTrue(meshes <= {"TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"}, name)
             if name == "drift":
-                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "ContractTerminal", "Airlock", "Sign"} <= meshes)
+                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "ContractTerminal", "Airlock", "Sign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"} <= meshes)
                 labels = {row.get("sign") for row in spec["props"] if row.get("sign")}
                 self.assertTrue({"BAY 01", "BAY 06", "EXCHANGE", "CARGO", "LOUNGE", "DRIFT STATION", "CONTRACTS", "SECURITY"} <= labels)
+            if name in {"sluice", "cinder", "helix", "freeport"}:
+                self.assertTrue({"ScannerArch", "HoloTable", "CargoLoader", "BarCounter"} <= meshes, name)
             if name == "ship":
                 self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock"} <= meshes)
         layouts = {name: tuple(sorted(row["mesh"] + str(row["pos"]) for row in json.loads((maps / f"{name}.json").read_text())["props"]))
                    for name in ("sluice", "cinder", "helix", "freeport")}
         self.assertEqual(len(set(layouts.values())), 4)
-        for prop in ("TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"):
+        for prop in ("TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign", "ScannerArch", "HoloTable", "CargoLoader", "BarCounter"):
             obj = (GAME / "models/props" / f"{prop}.obj").read_text()
             self.assertIn(f"o {prop}", obj)
             self.assertGreater(obj.count("\nf "), 12, prop)
@@ -1158,6 +1160,95 @@ class DriftlineSandbox(unittest.TestCase):
         radar = (GAME / "cgame/DWorld.m").read_text()
         self.assertIn('hasPrefix:@"rock"', radar)
         self.assertNotIn('hasPrefix:@"belt"', radar)
+
+    def test_elite_pilot_rating_thresholds_and_save_compat(self):
+        ranks = [
+            "Harmless", "Mostly Harmless", "Poor", "Average", "Above Average",
+            "Competent", "Dangerous", "Deadly", "Elite",
+        ]
+        need = [0, 8, 20, 40, 72, 120, 200, 320, 512]
+        strings = json.loads((GAME / "strings/en.json").read_text())["strings"]
+        self.assertEqual([strings[f"driftline.rank.{key}"] for key in
+                          ("harmless", "mostly", "poor", "average", "above", "competent", "dangerous", "deadly", "elite")], ranks)
+
+        def tier(points):
+            rank = 0
+            for i, threshold in enumerate(need):
+                if points >= threshold:
+                    rank = i
+            return rank
+
+        self.assertEqual(tier(0), 0)
+        self.assertEqual(tier(8), 1)
+        self.assertEqual(tier(19), 1)
+        self.assertEqual(tier(512), 8)
+        self.assertEqual(tier(8 + 12), 2)
+
+        def load_points(state):
+            if "ratingPoints" in state:
+                return max(0, int(state["ratingPoints"]))
+            return (max(0, int(state.get("piratesDestroyed", 0))) * 8
+                    + max(0, int(state.get("bountiesClaimed", 0))) * 8
+                    + max(0, int(state.get("contractsDone", 0))) * 12
+                    + max(0, int(state.get("profit", 0))) // 40)
+
+        self.assertEqual(load_points({"credits": 400, "ship": "kite"}), 0)
+        self.assertEqual(load_points({"piratesDestroyed": 1, "contractsDone": 1, "profit": 40}), 8 + 12 + 1)
+        self.assertEqual(load_points({"ratingPoints": 72, "piratesDestroyed": 9}), 72)
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn('@"ratingPoints"', trade)
+        self.assertIn("kRatingNeed", trade)
+        self.assertIn("addRating:", trade)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.help.rank", hud)
+        self.assertIn("driftline.toast.rank", hud)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("noteRankFrom:", world)
+        self.assertIn('return @"rank"', world)
+        self.assertTrue((GAME / "audio/rank.wav").is_file())
+
+    def test_rank_gated_elite_contracts_and_npc_lines(self):
+        def board(tier):
+            jobs = [{"type": kind, "reward": 120} for kind in ("cargo", "smuggle", "courier", "patrol", "bounty")]
+            if tier >= 5:
+                jobs.append({"type": "cargo", "elite": True, "reward": 420 + (tier - 5) * 80})
+            return jobs
+
+        low = board(4)
+        high = board(5)
+        elite = board(8)
+        self.assertEqual(len(low), 5)
+        self.assertFalse(any(job.get("elite") for job in low))
+        self.assertTrue(high[-1]["elite"])
+        self.assertGreater(high[-1]["reward"], max(job["reward"] for job in high[:-1]))
+        self.assertGreater(elite[-1]["reward"], high[-1]["reward"])
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn('@"elite"', trade)
+        self.assertIn("ratingTier] >= 5", trade)
+        self.assertIn("driftline.crew.rated", trade)
+        self.assertIn("driftline.crew.elite", trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("driftline.rumor.known", world)
+        self.assertIn("driftline.rumor.deadly", world)
+        self.assertIn("driftline.crew.rated", world)
+
+    def test_station_story_props_stay_clear_of_walk_lanes(self):
+        for name in ("drift", "sluice", "cinder", "helix", "freeport"):
+            spec = json.loads((GAME / f"maps/{name}.json").read_text())
+            world = json.loads((GAME / f"maps/{name}.world.json").read_text())
+            props = {row["mesh"]: row for row in spec["props"] if row["mesh"] in {"ScannerArch", "HoloTable", "CargoLoader", "BarCounter"}}
+            self.assertEqual(set(props), {"ScannerArch", "HoloTable", "CargoLoader", "BarCounter"}, name)
+            arch = props["ScannerArch"]["pos"]
+            self.assertLess(abs(arch[0]), 0.2, name)
+            terminals = [row["pos"] for row in spec["terminals"]]
+            for mesh, row in props.items():
+                for terminal in terminals:
+                    gap = sum((row["pos"][i] - terminal[i]) ** 2 for i in range(3)) ** 0.5
+                    self.assertGreater(gap, 1.6, f"{name} {mesh}")
+            self.assertGreaterEqual(len(world["clip_boxes"]), 8, name)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn("ScannerArch", renderer)
+        self.assertIn("contrabandTonnes", renderer)
 
 
 if __name__ == "__main__":

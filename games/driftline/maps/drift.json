@@ -35,6 +35,24 @@
       "yaw": 0.0
     },
     {
+      "mesh": "ScannerArch",
+      "pos": [
+        0,
+        0,
+        51.4
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "CargoLoader",
+      "pos": [
+        27.4,
+        0,
+        12.5
+      ],
+      "yaw": 1.57
+    },
+    {
       "mesh": "Stanchion",
       "pos": [
         -6.2,
@@ -188,6 +206,15 @@
       "yaw": 0.0
     },
     {
+      "mesh": "CargoLoader",
+      "pos": [
+        -14.8,
+        0,
+        58.4
+      ],
+      "yaw": 0.3
+    },
+    {
       "mesh": "Seat",
       "pos": [
         22,
@@ -204,6 +231,24 @@
         68
       ],
       "yaw": 3.14
+    },
+    {
+      "mesh": "HoloTable",
+      "pos": [
+        20.4,
+        1.2,
+        61.6
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "BarCounter",
+      "pos": [
+        28.6,
+        1.2,
+        71.2
+      ],
+      "yaw": -1.57
     },
     {
       "mesh": "Stanchion",

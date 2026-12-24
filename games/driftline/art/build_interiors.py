@@ -253,6 +253,10 @@ def build_drift():
     w.place("Airlock", (0, 0, 48.2))
     w.clip((-1.75, 0, 48.0), (-1.35, 3.2, 48.45))
     w.clip((1.35, 0, 48.0), (1.75, 3.2, 48.45))
+    w.place("ScannerArch", (0, 0, 51.4))
+    w.clip((-1.95, 0, 51.15), (-1.45, 3.2, 51.65))
+    w.clip((1.45, 0, 51.15), (1.95, 3.2, 51.65))
+    w.place("CargoLoader", (27.4, 0, 12.5), yaw=1.57, clip=(1.05, 1.3, 0.7))
     w.place("Stanchion", (-6.2, 0, 44.5), clip=(0.2, 1.2, 0.2))
     w.place("Stanchion", (6.2, 0, 44.5), clip=(0.2, 1.2, 0.2))
     w.place("Crate", (-33.2, 0, 40.5), yaw=0.15, clip=(0.7, 1.15, 0.7))
@@ -272,8 +276,11 @@ def build_drift():
     w.place("Crate", (-24.2, 0, 68), yaw=0.1, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (-21.2, 0, 70.4), yaw=0.4, clip=(0.7, 1.15, 0.7))
     w.place("Crane", (-16, 0, 70), clip=(0.4, 4.8, 0.4))
+    w.place("CargoLoader", (-14.8, 0, 58.4), yaw=0.3, clip=(1.05, 1.3, 0.7))
     w.place("Seat", (22, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
     w.place("Seat", (25.2, 1.2, 68), yaw=3.14, clip=(0.45, 1.1, 0.45))
+    w.place("HoloTable", (20.4, 1.2, 61.6), clip=(0.9, 1.5, 0.9))
+    w.place("BarCounter", (28.6, 1.2, 71.2), yaw=-1.57, clip=(0.55, 1.25, 1.8))
     w.place("Stanchion", (-3.4, 0, 62), clip=(0.2, 1.2, 0.2))
     w.place("Stanchion", (3.4, 0, 62), clip=(0.2, 1.2, 0.2))
     w.place("Console", (28, 1.2, 58), yaw=-1.57, clip=(0.8, 1.4, 0.45))
@@ -387,6 +394,14 @@ def outpost(name, floor, wall, spawn_z=2):
     w.place("Airlock", (0, 0, -7.8))
     w.clip((-1.75, 0, -8.05), (-1.35, 3.2, -7.55))
     w.clip((1.35, 0, -8.05), (1.75, 3.2, -7.55))
+    w.place("ScannerArch", (0, 0, -4.4))
+    w.clip((-1.95, 0, -4.65), (-1.45, 3.2, -4.15))
+    w.clip((1.45, 0, -4.65), (1.95, 3.2, -4.15))
+    cargo = crates[0]
+    w.place("CargoLoader", (cargo[0] + 2.4, 0, cargo[2] + 1.6), yaw=0.4, clip=(1.05, 1.3, 0.7))
+    lounge = seats[0]
+    w.place("HoloTable", (lounge[0] - 1.6, 0, lounge[2] - 2.2), clip=(0.9, 1.5, 0.9))
+    w.place("BarCounter", (lounge[0] + 1.8, 0, lounge[2] + 1.4), yaw=3.14, clip=(1.8, 1.25, 0.55))
     for i, pos in enumerate(crates):
         w.place("Crate", pos, yaw=0.2 * (i - 1), clip=(0.7, 1.15, 0.7))
     for pos in seats:
@@ -621,6 +636,44 @@ def build_props():
     console.box("Trim", 0, 1.05, -0.05, 1.5, 0.1, 0.7)
     console.box("LightAmber", 0, 1.35, -0.22, 1.15, 0.48, 0.06)
     specs["Console"] = console
+
+    scanner = PropMesh()
+    scanner.box("Hazard", -1.7, 1.55, 0, 0.32, 3.1, 0.42)
+    scanner.box("Hazard", 1.7, 1.55, 0, 0.32, 3.1, 0.42)
+    scanner.box("Trim", 0, 3.18, 0, 3.7, 0.28, 0.46)
+    scanner.box("LightAmber", 0, 3.18, 0.2, 2.4, 0.12, 0.08)
+    scanner.box("Light", -1.7, 2.2, 0.18, 0.16, 0.7, 0.06)
+    scanner.box("Light", 1.7, 2.2, 0.18, 0.16, 0.7, 0.06)
+    specs["ScannerArch"] = scanner
+
+    holo = PropMesh()
+    holo.box("Trim", 0, 0.08, 0, 1.7, 0.16, 1.7)
+    holo.box("Bulkhead", 0, 0.52, 0, 1.35, 0.72, 1.35)
+    holo.box("Trim", 0, 0.92, 0, 1.5, 0.1, 1.5)
+    holo.box("Light", 0, 1.02, 0, 1.15, 0.08, 1.15)
+    holo.box("Ceramic", 0, 1.28, 0, 0.7, 0.42, 0.7)
+    specs["HoloTable"] = holo
+
+    loader = PropMesh()
+    loader.box("Hazard", 0, 0.18, 0, 1.9, 0.28, 1.15)
+    loader.box("Trim", -0.7, 0.12, 0.42, 0.28, 0.24, 0.28)
+    loader.box("Trim", 0.7, 0.12, 0.42, 0.28, 0.24, 0.28)
+    loader.box("Trim", -0.7, 0.12, -0.42, 0.28, 0.24, 0.28)
+    loader.box("Trim", 0.7, 0.12, -0.42, 0.28, 0.24, 0.28)
+    loader.box("Bulkhead", 0, 0.62, -0.15, 1.5, 0.62, 0.7)
+    loader.box("Ochre", 0.15, 1.05, 0.35, 0.9, 0.18, 0.7)
+    loader.box("Hazard", 0.85, 0.85, 0.1, 0.16, 1.1, 0.16)
+    specs["CargoLoader"] = loader
+
+    bar = PropMesh()
+    bar.box("Ochre", 0, 0.52, 0, 3.2, 1.04, 0.72)
+    bar.box("Trim", 0, 1.08, 0, 3.35, 0.1, 0.84)
+    bar.box("Hazard", 0, 0.08, 0, 3.2, 0.16, 0.78)
+    bar.box("LightAmber", 0, 1.16, -0.28, 2.6, 0.06, 0.08)
+    for x in (-1.05, 0.0, 1.05):
+        bar.box("Trim", x, 0.28, 0.72, 0.12, 0.56, 0.12)
+        bar.box("Ceramic", x, 0.6, 0.72, 0.42, 0.1, 0.42)
+    specs["BarCounter"] = bar
 
     sign = PropMesh()
     sign.box("Trim", 0, 0.08, 0, 0.22, 0.16, 0.22)
