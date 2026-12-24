@@ -64,7 +64,7 @@ static BOOL Drive(HWorld*w,HCar*c,simd_float2 start,simd_float2 mouth,BOOL rever
     }
     return NO;
 }
-static void Picture(SCNRenderer*r,HRenderer*v,HWorld*w,NSURL*out,NSString *filename){
+static void ParkingSnapshot(SCNRenderer*r,HRenderer*v,HWorld*w,NSURL*out,NSString *filename){
     CGSize size={1280,720};for(int i=0;i<8;i++){[v updateWorld:w dt:1.f/60 viewport:size];[SCNTransaction flush];}
     NSBitmapImageRep *b=[NSBitmapImageRep imageRepWithData:[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeNone].TIFFRepresentation];
     NSData *jpg=[b representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.82}];HCheck([jpg writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);
@@ -91,11 +91,11 @@ int main(int argc,char **argv){@autoreleasepool {
         simd_float2 original=car.position;uint32_t damage=car.damage;BOOL home=[q[@"kind"] isEqual:@"home"];
         SCNRenderer*r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];r.scene=scene;r.pointOfView=camera;
         w.cameraYaw=HBearing(car.position-w.player.position);
-        Picture(r,v,w,out,[identifier stringByAppendingString:@"-01-approach.jpg"]);
+        ParkingSnapshot(r,v,w,out,[identifier stringByAppendingString:@"-01-approach.jpg"]);
         Step(w,(HarborInput){.interact=true});
         for(int t=0;t<60*22&&(![w.occupiedCar isEqual:identifier]||[w valueForKey:@"carTransition"]);t++){
             Step(w,(HarborInput){0});
-            if(t==55)Picture(r,v,w,out,[identifier stringByAppendingString:@"-02-real-door.jpg"]);
+            if(t==55)ParkingSnapshot(r,v,w,out,[identifier stringByAppendingString:@"-02-real-door.jpg"]);
         }
         if(![w.occupiedCar isEqual:identifier]||w.currentCar!=car||[w valueForKey:@"carTransition"]){printf("FAILED REAL ENTRY %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
         picked++;
@@ -104,7 +104,7 @@ int main(int argc,char **argv){@autoreleasepool {
         if(home){
             simd_float2 mouth;HCheck(HPoint(q[@"access"][2],&mouth));
             float length=0;if(!Drive(w,car,original,mouth,NO,&length)){printf("FAILED PRIVATE OUT %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
-            Picture(r,v,w,out,[identifier stringByAppendingString:@"-03-real-out.jpg"]);
+            ParkingSnapshot(r,v,w,out,[identifier stringByAppendingString:@"-03-real-out.jpg"]);
             if(!Drive(w,car,original,mouth,YES,&length)){printf("FAILED PRIVATE RETURN %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
         }
         for(int t=0;t<60;++t)Step(w,(HarborInput){0});
@@ -112,7 +112,7 @@ int main(int argc,char **argv){@autoreleasepool {
         Step(w,(HarborInput){.interact=true});
         for(int t=0;t<60*18&&(w.occupiedCar||[w valueForKey:@"carTransition"]);t++)Step(w,(HarborInput){0});
         if(w.player.activity!=HActivityOnFoot||w.occupiedCar||[w valueForKey:@"carTransition"]){printf("FAILED REAL EXIT %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
-        HCheck(car.damage==damage);Picture(r,v,w,out,[identifier stringByAppendingString:@"-04-real-exit.jpg"]);
+        HCheck(car.damage==damage);ParkingSnapshot(r,v,w,out,[identifier stringByAppendingString:@"-04-real-exit.jpg"]);
         // Only a genuine existing completed boundary is eligible to save.
         // If this fresh world is not at such a boundary, do not manufacture
         // a mission or claim a full save; ID/model/style validation above
