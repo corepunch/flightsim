@@ -387,6 +387,18 @@ def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walk
         hit=blockers.query(strips,predicate='dwithin',distance=.38)
         good[hit[0]]=False
         flags[good & (length>.12)] |= bit
+        # A two-metre footway can fit a .60-metre lateral passing path
+        # while the original .68-metre strip correctly fails the full .38m buffer.
+        # These optional emergency passing areas never add road or zebra connectivity.
+        short=np.flatnonzero(permitted & ~good & (length>.12))
+        if len(short):
+            delta=shift[short]*(.60/.68)
+            a0,b0=a[short],b[short]
+            compact=geo.polygons(np.stack([a0,b0,b0+delta,a0+delta],axis=1))
+            safe=geo.covers(sidewalks,compact)
+            hit=blockers.query(compact,predicate='dwithin',distance=.38)
+            safe[hit[0]]=False
+            flags[short[safe]] |= (bit<<2)
     used_edges=[[remap[a],remap[b],walk,int(flag)] for (a,b,walk),flag in zip(ordered,flags)]
     print('Pedestrian graph',len(used_nodes),'nodes',len(used_edges),'edges',
           f'{len(keep)} connected areas; largest {max(sizes.values(),default=0)}',
