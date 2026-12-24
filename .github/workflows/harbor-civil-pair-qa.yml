@@ -1,0 +1,78 @@
+name: Harbor actual civil junction pair (QA only)
+on:
+  push:
+    branches: ['qa/harbor-127-overlook-real-junction-pair']
+permissions:
+  contents: read
+jobs:
+  exact-cook-pair:
+    runs-on: macos-15
+    timeout-minutes: 36
+    steps:
+      - name: Checkout exact candidate and old source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 9bb994cf8f5f6f713e60835339a768c273117b68
+          git worktree add --detach "$RUNNER_TEMP/harbor-civil-before" 9bb994cf8f5f6f713e60835339a768c273117b68
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook real original city and source geometry
+        run: |
+          mkdir -p "$RUNNER_TEMP/harbor-civil-evidence"
+          cd "$RUNNER_TEMP/harbor-civil-before"
+          make terrain-assets GAME=harbor-district
+          python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="d60b6712670b6d5badf7194521c8780a429d0a5375f5f3ba449d2113709a7ba8",r
+          print("Exact original map receipt",r)
+          PY
+          python3 -B "$GITHUB_WORKSPACE/tools/qa-junction-geometry.py" snapshot "$RUNNER_TEMP/harbor-civil-before-geometry.json"
+      - name: Cook same civil candidate and source geometry
+        run: |
+          make terrain-assets GAME=harbor-district
+          git rev-parse HEAD > "$RUNNER_TEMP/harbor-civil-evidence/source-revision.txt"
+          python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="f62bfd783e223308b1e63dc0f1d05688c406bc3578fcf49e336e3788ea15d611",r
+          print("Exact candidate map receipt",r)
+          PY
+          python3 -B tools/qa-junction-geometry.py snapshot "$RUNNER_TEMP/harbor-civil-after-geometry.json"
+      - name: Compare exact old valid identity and building footprints
+        run: |
+          python3 -B tools/qa-junction-geometry.py compare "$RUNNER_TEMP/harbor-civil-evidence/junction-compare.json" --old "$RUNNER_TEMP/harbor-civil-before" --new "$GITHUB_WORKSPACE" --old-geometry "$RUNNER_TEMP/harbor-civil-before-geometry.json" --new-geometry "$RUNNER_TEMP/harbor-civil-after-geometry.json"
+          python3 -B tools/qa-junction-id-reference.py "$RUNNER_TEMP/harbor-civil-before" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/harbor-civil-evidence/id-reference.json.gz"
+          python3 -B - "$RUNNER_TEMP/harbor-civil-evidence/junction-compare.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]));bad={}
+          for k in ("flows","journeys","busServices","patrols"):
+              if p[k]["unrelatedChangedCount"]:bad[k]=p[k]["unrelatedChangedCount"]
+          for k in ("volumes","entrances","privateDriveways"):
+              if p[k]["unrelatedBefore"]!=p[k]["unrelatedGeometryIdentical"] or p[k]["unrelatedBefore"]!=p[k]["unrelatedSameId"]:bad[k]=p[k]
+          for k in ("parking","logicalResidents"):
+              if p[k]["unrelatedBefore"]!=p[k]["unrelatedSameId"]:bad[k]=p[k]
+          if p["footNodes"]["unrelatedActive"]!=p["footNodes"]["unrelatedSameId"]:bad["footNodes"]=p["footNodes"]
+          if p["actualPlaces"]["unrelatedLost"]:bad["actualPlaces"]=p["actualPlaces"]["unrelatedLost"]
+          if p["parking"]["actualGroundTransportOverlapAfter"]:bad["actualParkedGroundOverlap"]=p["parking"]["actualGroundTransportOverlapAfter"]
+          if not p["adjacentOriginalVilla"] or not all(v["retained"] for v in p["adjacentOriginalVilla"]):bad["adjacentOriginalVilla"]=p["adjacentOriginalVilla"]
+          assert not bad,("Unrelated identities or existing legitimate house changed",bad)
+          PY
+      - name: Keep compact actual comparison and logical ID reference (no full map)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-civil-junction-pair
+          path: ${{ runner.temp }}/harbor-civil-evidence
+          retention-days: 1
+          if-no-files-found: warn

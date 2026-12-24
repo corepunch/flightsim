@@ -88,6 +88,30 @@ def report_pair(old,new,oldg,newg,out):
     unaffected=[(int(i),tuple(x)) for i,x in zip(ids0,points0) if not inside(x,foot)]
     summary['logicalResidents']=dict(before=len(ids0),after=len(ids1),unrelatedBefore=len(unaffected),
       unrelatedSameId=sum(id_to_pos.get(i)==p for i,p in unaffected),unrelatedSameLocation=sum(p in position_ids for i,p in unaffected))
+    old_origins={tuple(map(float,x)):int(i) for i,x in zip(ids0,points0)}
+    new_origins={tuple(map(float,x)):int(i) for i,x in zip(ids1,points1)}
+    def classification(x):return 'actualMissingGround' if geo.Point(x).distance(mask)<.391 else ('civilRedesign' if inside(x,civil) else 'unrelated')
+    missing=[dict(id=i,point=p,reason=classification(p)) for p,i in old_origins.items() if p not in new_origins]
+    added=[dict(id=i,point=p,reason=classification(p)) for p,i in new_origins.items() if p not in old_origins]
+    summary['residentAddressChanges']=dict(lostByPhysicalReason=dict(collections.Counter(r['reason'] for r in missing)),
+      newByPhysicalReason=dict(collections.Counter(r['reason'] for r in added)),lost=missing[:200],new=added[:200])
+    places0={(tuple(map(float,xy0[i])),int(k)) for i,k in p0};places1={(tuple(map(float,xy1[i])),int(k)) for i,k in p1}
+    missing_places=[dict(point=p,kind=k,reason=classification(p)) for p,k in sorted(places0-places1)]
+    new_places=[dict(point=p,kind=k,reason=classification(p)) for p,k in sorted(places1-places0)]
+    summary['actualPlaces']=dict(before=len(places0),after=len(places1),lost=missing_places[:200],new=new_places[:200],
+       unrelatedLost=sum(x['reason']=='unrelated' for x in missing_places))
+    def unsafe_parking(root,activity,occupation):
+        model={r['id']:r['halfSize'] for r in json.loads((root/'games/harbor-district/data/vehicles/lineup/fleet.json').read_text())}
+        bad=[]
+        for i,(pose,identifier) in enumerate(zip(activity['parked'],activity['parkedModels'])):
+            x,z,yaw=pose;f=np.array([math.sin(yaw),-math.cos(yaw)]);right=np.array([-f[1],f[0]])
+            c=np.array([x,z]);half=model[identifier]
+            corners=[c+right*half[0]*u+f*half[1]*v for u,v in ((-1,-1),(1,-1),(1,1),(-1,1))]
+            area=geo.Polygon(corners).intersection(occupation).area
+            if area>.015:bad.append(dict(id=i,model=identifier,position=pose,area=round(area,3)))
+        return bad
+    summary['parking']['actualGroundTransportOverlapBefore']=unsafe_parking(old,a0,mask)
+    summary['parking']['actualGroundTransportOverlapAfter']=unsafe_parking(new,a1,geo.from_wkb(bytes.fromhex(newg['actualTransportFooting'])))
     # Keep exact genuine signal and previous signed crossing slot identity.
     same_sig=sum(i<len(r1['signals']) and x==r1['signals'][i] for i,x in enumerate(r0['signals']))
     signed0={i for s in r0['signals'] for i in s['walks']}
