@@ -62,6 +62,8 @@ jobs:
           EXE=build/HarborChecks/Reviews/LiveRideBlockage/review
           mkdir -p "$RUNNER_TEMP/real-riders"
           export HARBOR_TEST_MAP="$g/data/maps/smena"
+          make -j4 -f "$g/tests/Checks.mk" review=TransitForecastReview build/HarborChecks/Reviews/TransitForecastReview/review
+          build/HarborChecks/Reviews/TransitForecastReview/review
           "$EXE" "$HARBOR_TEST_MAP" 49925 '[839.760,-270.000]' > "$RUNNER_TEMP/real-riders/east.log" 2>&1 & A=$!
           "$EXE" "$HARBOR_TEST_MAP" 49904 '[-109.000,83.091]' > "$RUNNER_TEMP/real-riders/shared.log" 2>&1 & B=$!
           "$EXE" "$HARBOR_TEST_MAP" 49901 '[-109.000,-319.989]' > "$RUNNER_TEMP/real-riders/central.log" 2>&1 & C=$!

@@ -539,10 +539,14 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     // upcoming service without changing its already-completed walk.
     for(HPerson *person in _activePeople){
         HWalkAgenda *a=person.agenda;
-        if(!a||a.network!=self||a.transient||a.transitOffer||!a.hasVisitStart||person.transitPilot||
+        if(!a||a.network!=self||a.transient||!a.hasVisitStart||person.transitPilot||
            person.activity!=HActivityOnFoot||person.reaction!=HReactionNone||!a.dwelling||!a.visiting||time>=a.dwellUntil||
            a.destination!=HWalkTransit||a.current!=a.goal||a.lastNode!=a.goal||simd_distance(person.position,[self point:(int)a.goal])>.06f)continue;
         HWalkTransitOffer *offer=[self transitOfferForVisit:a time:time];if(!offer)continue;
+        // A live public forecast can change. Refresh only the *same* signed
+        // physical leg at the original bay, before the existing visit ends.
+        // transitOfferForVisit rejects arrivals after the original 75s horizon;
+        // the total actually elapsed wait is still bounded by exactly 90s.
         a.transitOffer=offer;
         a.dwellUntil=fminf(a.visitStartedAt+90.f,fmaxf(a.dwellUntil,offer.arrival+20.f));
         a.visitDuration=a.dwellUntil-a.visitStartedAt;
@@ -1128,6 +1132,26 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     return YES;
 }
 
+// No eight-second constant per crossing: the original walk window is seven
+// seconds in a complete vehicle/clearance cycle. Estimate only from the same
+// legal signal, paths, turn rate and speed as the real walker, never its future.
+static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPerson *p,float speed,float time,float horizon) {
+    if(route.count<2||!(speed>0))return INFINITY;
+    float now=time,bearing=p.yaw;simd_float2 prev=p.position;
+    for(NSUInteger i=1;i<route.count;i++){
+        simd_float2 end=HVec(route[i]),delta=end-prev;float length=simd_length(delta);
+        if(length<.001f){prev=end;continue;}
+        float face=HBearing(delta),ready=now+fmaxf(0,fabsf(HShortAngle(face-bearing))-.23f)/5.f;
+        id<HSignal> gate=gates[@(i)];
+        if(gate&&![gate allowsWalkingAt:ready]){
+            if([gate respondsToSelector:@selector(nextWalkingTimeAt:)])ready=[gate nextWalkingTimeAt:ready];
+            else while(ready<=time+horizon&&![gate allowsWalkingAt:ready])ready+=.25f;
+        }
+        now=ready+length/speed;if(!isfinite(now)||now>time+horizon)return INFINITY;
+        prev=end;bearing=face;
+    }
+    return now-time;
+}
 - (BOOL)route:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
     return [self route:a person:person time:time focus:NULL];
 }
@@ -1172,10 +1196,8 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
                 NSArray *candidateRoute=[self path:(int)a.current to:(int)candidate gates:gates nodesAt:nodesAt];
                 if(!candidateRoute){continue;}
                 if(focus&&!NeighborhoodTrip(candidateRoute,1,person.position,*focus)){continue;}
-                float distance=0;simd_float2 prev=person.position;
-                for(NSUInteger i=1;i<candidateRoute.count;++i){simd_float2 p=HVec(candidateRoute[i]);distance+=simd_distance(prev,p);prev=p;}
-                float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
-                float walk=distance/speed+gates.count*8.f+3.f,eta=offer.arrival-time;
+                float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f,eta=offer.arrival-time;
+                float walk=TransitFootAccess(candidateRoute,gates,person,speed,time,eta)+3.f;
                 if(eta<walk+2.f){continue;}
                 if(eta>walk+65.f){continue;}
                 goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;break;
@@ -1202,9 +1224,8 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
                     NSMutableDictionary *cg=[NSMutableDictionary dictionary],*cn=[NSMutableDictionary dictionary];
                     NSArray *cr=[self path:(int)a.current to:n gates:cg nodesAt:cn];
                     if(!cr||(focus&&!NeighborhoodTrip(cr,1,person.position,*focus)))continue;
-                    float walked=0;simd_float2 prev=person.position;
-                    for(NSUInteger i=1;i<cr.count;i++){simd_float2 q=HVec(cr[i]);walked+=simd_distance(prev,q);prev=q;}
-                    float access=walked/(1.28f+(Mix(a.randomIdentity)%7)*.09f)+cg.count*8.f+3.f;
+                    float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
+                    float access=TransitFootAccess(cr,cg,person,speed,time,best)+3.f;
                     if(access>=best)continue;
                     goal=n;route=cr;gates=cg;nodesAt=cn;best=access;intendedLeg=line;
                 }

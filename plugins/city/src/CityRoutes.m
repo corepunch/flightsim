@@ -5,6 +5,15 @@
 @end
 @implementation LCWalkSignal
 - (BOOL)allowsWalkingAt:(float)time { return LCSignalAspectAt(_cycle,-1,time)==LCSignalWalk; }
+- (float)nextWalkingTimeAt:(float)time {
+    if([self allowsWalkingAt:time])return time;
+    float period=LCSignalPeriod(_cycle),start=_cycle.stages*22.f;
+    float t=fmodf(time+_cycle.offset,period);if(t<0)t+=period;
+    float wait=t<start?start-t:period-t+start;
+    // Return a representable interior value at the leading edge, never
+    // authorize a crossing from a rounded time still in the preceding red.
+    float result=time+wait;return [self allowsWalkingAt:result]?result:result+1.f/60.f;
+}
 @end
 
 float LCSignalPeriod(LCSignalCycle cycle) { return cycle.stages*22+7+cycle.clearance; }

@@ -53,5 +53,19 @@ int main(int argc,char **argv){@autoreleasepool {
         }
     }
     HCheck(checked&&wrapped&&held);
+    NSUInteger legal=0,delayed=0;
+    for(NSInteger i=0;i<city.walkCount;i++){
+        id<HSignal> s=[city crossing:i];if(!s)continue;
+        HCheck([s respondsToSelector:@selector(nextWalkingTimeAt:)]);
+        for(int p=0;p<12;p++) {
+            float t=1.03f+p*8.351f,sampled=t;
+            while(sampled-t<180.f&&![s allowsWalkingAt:sampled])sampled+=.0625f;
+            float next=[s nextWalkingTimeAt:t];
+            HCheck(next>=t&&[s allowsWalkingAt:next]&&fabsf(sampled-next)<=.065f);
+            if([s allowsWalkingAt:t]){HCheck(next==t);legal++;}else delayed++;
+        }
+    }
+    HCheck(legal>0&&delayed>0);
+    printf("Actual pedestrian signal control differential: %lu immediate + %lu delayed entries, all within a 1/16 s independent step.\n",(unsigned long)legal,(unsigned long)delayed);
     printf("Native signal ETA: %lu real bus-route legs, %lu wrapping, %lu truly delayed; max analytic vs independently sampled traffic-controller delta %.3fs.\n",(unsigned long)checked,(unsigned long)wrapped,(unsigned long)held,maxErr);return 0;
 }}
