@@ -19,8 +19,8 @@ PRODUCTS = {
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    # Cold Return is a native mesh/grid deck; no BSP provider is selected.
-    "SignalBreach": ({"grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
+    # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
+    "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
     "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
 }
@@ -83,13 +83,13 @@ class ProductSelection(unittest.TestCase):
 
     def test_ios_install_and_native_link_are_separate(self):
         install = run("make", "-n", "ios", "GAME=signal-breach")
-        self.assertIn("games/signal-breach/tools/install_cold_return.py --build", install)
+        self.assertEqual(["./build.sh","iphone"], shlex.split(install.strip()))
         self.assertEqual(install, run("make", "-n", "ios", "GAME=SignalBreach"))
         for target in ("ios-install", "iphone"):
             self.assertEqual(install, run("make", "-n", target, "GAME=signal-breach"))
         bundle = run("make", "-n", "ios-device", "GAME=signal-breach")
-        self.assertIn("./build.sh ios-device", bundle)
-        self.assertIn("ColdReturnDevelopment", bundle)
+        self.assertEqual(["./build.sh","ios-device"], shlex.split(bundle.strip()))
+        self.assertNotIn("ColdReturnDevelopment", bundle)
         self.assertNotIn("install_cold_return", bundle)
         device = run("make", "-nB", "ios", "GAME=signal-breach", "IOS_PLATFORM=iphoneos")
         self.assertIn("iphoneos-arm64/SignalBreach/KestrelFrontier", device)
@@ -199,7 +199,7 @@ class ProductSelection(unittest.TestCase):
             "Arcline": {},
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
-            "SignalBreach": {},
+            "SignalBreach": {"world": "corepunch.bsp"},
             "HarborDistrict": {},
         }
         for game, providers in expected.items():

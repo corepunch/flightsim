@@ -1,5 +1,7 @@
 #import "BSPGeometry.h"
 
+static const float Q3DrawCellMeters=16.f; // Shared Q2/Q3 spatial grouping scale.
+
 // Quake III's disk records are little-endian and aligned to four bytes.
 typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3Header;
 typedef struct { char name[64]; int32_t flags,contents; } Q3Shader;
@@ -95,9 +97,20 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         [placement[1] getValue:&point size:sizeof point];
         simd_float2 origin=simd_make_float2(point.x,point.y);
         NSIndexSet *clusters=[vis clustersForFace:i];
-        NSString *key=[NSString stringWithFormat:@"%@/%lu/%@",name,(unsigned long)page,clusters];
+        // A single face may touch many leaves. Grouping by the exact leaf set
+        // produced thousands of SceneKit geometry batches in detailed maps. Use spatial cells
+        // like the Quake II loader; the union can overdraw, never hide a face
+        // belonging to a visible cluster. Faces outside clustered leaves stay visible.
+        simd_float3 center=0;
+        for (int j=0;j<f.vertexCount;j++) center+=Q3Vector(vertices[f.firstVertex+j].position);
+        simd_float3 cell=center/(f.vertexCount*scale*Q3DrawCellMeters);
+        NSString *key=[NSString stringWithFormat:@"%@/%lu/%.0f/%.0f/%.0f",name,(unsigned long)page,
+                       floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
-        if (!batch) { batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=page; batch.vertexColors=YES; [batch.clusters addIndexes:clusters]; batches[key]=batch; }
+        if (!batch) { batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=page;
+                      batch.vertexColors=YES; batches[key]=batch; }
+        if (clusters.count) [batch.clusters addIndexes:clusters];
+        else batch.alwaysVisible=YES;
         if (f.type==2) {
             enum { Steps=8 };
             for (int y=0;y<f.patch[1]-2;y+=2) for (int x=0;x<f.patch[0]-2;x+=2) {
@@ -151,7 +164,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         }
         SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:NO];
         [node addChildNode:mesh];
-        [vis registerNode:mesh clusters:batch.clusters];
+        if (!batch.alwaysVisible) [vis registerNode:mesh clusters:batch.clusters];
     }
     *visibility=vis;
     return node;
