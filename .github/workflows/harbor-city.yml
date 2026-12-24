@@ -261,3 +261,41 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Review opt-in industrial edge scenery
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-industrial-horizon]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=LandHorizonReview build/HarborChecks/Reviews/LandHorizonReview/review
+          build/HarborChecks/Reviews/LandHorizonReview/review games/harbor-district/data/maps/smena
+          mkdir -p "$RUNNER_TEMP/horizon-after" "$RUNNER_TEMP/horizon-before" "$RUNNER_TEMP/horizon-legacy" "$RUNNER_TEMP/horizon-evidence"
+          cp -a games/harbor-district/data/maps/smena/. "$RUNNER_TEMP/horizon-legacy/"
+          python3 - "$RUNNER_TEMP/horizon-legacy/layout.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text());data.pop('industrialHorizon',None);p.write_text(json.dumps(data))
+          PY
+          bash games/harbor-district/tools/capture-industrial-horizon.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/horizon-after"
+          bash games/harbor-district/tools/capture-industrial-horizon.sh "$RUNNER_TEMP/horizon-legacy" "$RUNNER_TEMP/horizon-before"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for phase in ('before','after'):
+              files=sorted((root/('horizon-'+phase)).glob('*.png'));assert len(files)==3
+              for file in files:
+                  with Image.open(file) as src:
+                      im=src.convert('RGB');assert im.size==(1600,960) and max(ImageStat.Stat(im).stddev)>10,file
+                      im.save(root/'horizon-evidence'/(file.stem+'-'+phase+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'horizon-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact actual industrial edge screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-industrial-horizon]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-industrial-horizon-review
+          path: ${{ runner.temp }}/horizon-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

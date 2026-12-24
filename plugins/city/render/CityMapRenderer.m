@@ -279,6 +279,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 @implementation LCCityScenery {
     LCCityMap *_city;
+    NSDictionary *_industrialHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
     NSMutableArray<LCSignalBank *> *_banks;
@@ -308,6 +309,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
     if (!(self = [super init])) return nil;
     _city = city;
+    _industrialHorizon=LCIndustrialHorizonRecipe(LCReadCityJSON(city.directory,@"layout.json",nil)[@"industrialHorizon"],city.low,city.high);
     _garages = garages;
     _node = [SCNNode node];
     _node.name = @"City";
@@ -690,11 +692,17 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                         sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
                         [terrain addChildNode:sea];
                     }
-                    LCMesh *land=LCLandHorizon(base,_city.low,_city.high);
+                    LCMesh *land=LCIndustrialLandHorizon(base,_city.low,_city.high,_industrialHorizon);
                     if (land) {
                         SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
                         outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
                         [terrain addChildNode:outside];
+                    }
+                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
+                    if (industry) {
+                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
+                        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
+                        [terrain addChildNode:sheds];
                     }
                 }
                 terrain.castsShadow = NO;
