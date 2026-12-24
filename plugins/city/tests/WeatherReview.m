@@ -124,7 +124,8 @@ int main(int argc,char **argv){@autoreleasepool {
     if(argc==2)return 0; // photographed-pixel and native queue review; no Metal captures
     ReviewRequire(MTLCreateSystemDefaultDevice()!=nil,@"Metal unavailable");
     NSDictionary *env=NSProcessInfo.processInfo.environment;
-    ReviewRequire(env[@"HARBOR_FIXED_HOUR"].length&&fabsf([env[@"HARBOR_FIXED_HOUR"] floatValue]-12)<.001,@"Matched weather QA requires fixed noon");
+    NSString *fixedHour=env[@"HARBOR_FIXED_HOUR"];
+    ReviewRequire(fixedHour.length&&fabsf(fixedHour.floatValue-12)<.001,@"Matched weather QA requires fixed noon");
     NSString *override=env[@"HARBOR_FIXED_WEATHER"];ReviewRequire(override.length,@"Set explicit clear/overcast/haze/cycle QA weather");
     LCWeatherMode mode=LCWeatherModeForOverride(override.UTF8String,YES);
     WorldScene *worldScene;HRenderer *view=ReviewRenderer(world,&worldScene);ReviewRequire(view!=nil,@"Actual production renderer missing");
