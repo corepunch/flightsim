@@ -234,7 +234,52 @@ shared = [
 ]
 
 
+def apply_floor_strips(facades):
+    """Compile authored storey & survey data; no inference or runtime warping."""
+    apply_one = run_path(str(tools/'rectify_floor_photos.py'))['apply_one']
+    rows = json.loads((kit/'art/floor-strips.json').read_text())
+    sources = {f['name']:f for f in facades if f.get('role') in ('upper','office','strip')}
+    if set(rows) != set(sources):
+        raise ValueError(f'Explicit floor strips must cover every elevation: {set(rows)^set(sources)}')
+    ids = set()
+    for name, strips in rows.items():
+        source = sources[name]
+        w,h = source['size']
+        end, seen = 0, []
+        for strip in strips:
+            l,t,r,b = strip['pixels']
+            def require(ok,message):
+                if not ok:
+                    raise ValueError(f'{name} F{strip["id"]:03d}: {message}')
+            require(l==0 and r==w and t==end and t<b<=h,'not one complete floor')
+            require(isinstance(strip['id'],int) and strip['id']>0 and strip['id'] not in ids,'duplicate or invalid ID')
+            ids.add(strip['id']);end=b
+            warp=strip['rectification']; head,sill=warp['windowBandPx'];width=warp['glazingWidthPx']
+            knots=warp['knots']; bounds=strip['baysPx']; piers=strip['pierPx']
+            require(t<head<sill<b and width>0,'wrong head/sill/width')
+            require(len(knots)>=4 and knots[0][:2]==[0,0] and knots[-1][:2]==[w,w] and
+                    all(a[0]<c[0] and a[1]<c[1] for a,c in zip(knots,knots[1:])) and
+                    all(t<a[2]<a[3]<b for a in knots),'invalid knot lattice')
+            require(bounds[0]==0 and bounds[-1]==w and all(x<y for x,y in zip(bounds,bounds[1:])) and
+                    len(piers)==2 and all(0<=x<y<=w for x,y in piers),'invalid bay or pier')
+            require(len(strip['features'])==len(warp['destFeaturesPx']),'missing feature projection')
+            for i,box in zip(strip['features'],warp['destFeaturesPx']):
+                require(0<=i<len(source['features']),'unknown feature index')
+                x,y,z,q=box
+                require(t<y<q<b and any(a<=x<z<=c for a,c in zip(bounds,bounds[1:])),
+                        'bay cuts physical opening')
+                require(all(max(a,x)>=min(c,z) for a,c in piers),'end pier cuts opening')
+                if source['features'][i]['kind']=='window':
+                    require(y==head and q==sill and abs(z-x-width)<.00001,'nonuniform window band/width')
+                seen.append(i)
+            require(any(source['features'][i]['kind']=='window' for i in strip['features']),'no window')
+        if end!=h or sorted(seen)!=list(range(len(source['features']))):
+            raise ValueError(f'Incomplete configured floors/features: {name}')
+        apply_one(source,strips)
+
+
 def write_catalog(output, facades, bays, panels):
+    apply_floor_strips(facades)
     extras = {record['file']:record.copy() for record in photos['textures']}
     for panel in panels:
         record = extras.pop(panel['name']+'.jpg',None)

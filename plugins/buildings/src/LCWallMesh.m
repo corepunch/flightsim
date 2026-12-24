@@ -133,7 +133,7 @@ static void LCPanelWithContact(LCElevation e, LCMeshBatch *batch, NSInteger slot
                                float z, vector_float2 size, vector_float2 origin, vector_float4 tint, BOOL blind) {
     if (r - l <= 0.0001f || t - b <= 0.0001f) return;
     if (e.contacts && batch == e.shell && z == 0 &&
-        (blind || LCMeshIsFittedFacade(slot) || LCMeshIsStorefront(slot) || LCMeshIsElevation(slot))) {
+        (blind || LCMeshIsFittedFacade(slot) || LCMeshIsStorefront(slot) || LCMeshIsElevation(slot) || LCMeshIsPhotoPier(slot))) {
         LCContactPanel panel = {slot, {l, r, b, t}, origin, size};
         [e.contacts.panels appendBytes:&panel length:sizeof(panel)];
         return;
