@@ -1,0 +1,47 @@
+name: Driftline real bounty checkpoint and attribution
+on:
+  push:
+    branches: [qa/driftline-bounty-rebased]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Current localization and actual compiled game data
+        run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual board, checkpoint, repeat/expiry; controlled component and both genuine continuous stock hunts
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Bounty witness
+      - name: Preserve actual full gameplay witnesses
+        if: always()
+        run: |
+          set -eux
+          for test in CrewPopulation Foot Portal Career Outpost Camera Lighting Helix Fleet; do
+            echo "=== NATIVE $test ==="
+            make -j3 -f "games/driftline/tests/${test}Witness.mk" witness || failures=1
+          done
+          for test in CrewContact CrewTalk InteriorMotion PreviewSave; do
+            make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS="$test" witness || failures=1
+          done
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness WITNESS_ARGS=__stage_only__ || failures=1
+          for station in sluice cinder helix freeport; do
+            build/DriftlineTourWitness/TourWitness.app/Contents/MacOS/TourWitness "$station" || failures=1
+          done
+          test "${failures:-0}" = 0
