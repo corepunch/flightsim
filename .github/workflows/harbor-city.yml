@@ -70,7 +70,8 @@ jobs:
           # Both processes read this one exact new city and the same art. Neither
           # receives a synthetic resident, a prewarmed service, or a forced bus.
           mkdir -p "$RUNNER_TEMP/optbin"; raw="$(xcrun --find clang)"
-          printf '#!/bin/sh\nexec "%s" -O2 "$@"\n' "$raw" > "$RUNNER_TEMP/optbin/clang"; chmod +x "$RUNNER_TEMP/optbin/clang"
+          sdk="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
+          printf '#!/bin/sh\nexec "%s" -isysroot "%s" -O2 "$@"\n' "$raw" "$sdk" > "$RUNNER_TEMP/optbin/clang"; chmod +x "$RUNNER_TEMP/optbin/clang"
           export PATH="$RUNNER_TEMP/optbin:$PATH"
           echo "Native host $(uname -m) / $(sw_vers -productVersion), $(sysctl -n hw.model); before $initial vs candidate $final"
           for tag in before after; do
