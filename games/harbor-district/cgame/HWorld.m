@@ -2208,14 +2208,15 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         if(TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO])return;
         NSNumber *landing=anchor;
         if(!leave){
-            // A signed stop can own a second, separately certified physical
-            // pad. Keep the ticket's stop/route canonical. No alternate station,
-            // through-walk waypoint, occupied pad or synthesized curb is legal.
-            NSNumber *other=[_walkNetwork availableLandingForStop:anchor except:p];
-            if(!other)return;
-            simd_float2 alt=[_walkNetwork transitAnchorPosition:other];
-            leave=[self transitOutsideFrom:stance to:(simd_float3){alt.x,[_city bed:alt],alt.y} level:stance.y person:p bus:bus];
-            if(!leave)return;landing=other;
+            // The signed stop can have a separately reserved waiting bay and
+            // an exit-only surveyed pocket. Never steal the other waiter's
+            // place, use a through node, or change the ticket destination.
+            for(NSNumber *other in [_walkNetwork availableLandingsForStop:anchor except:p]){
+                simd_float2 alt=[_walkNetwork transitAnchorPosition:other];
+                leave=[self transitOutsideFrom:stance to:(simd_float3){alt.x,[_city bed:alt],alt.y} level:stance.y person:p bus:bus];
+                if(leave){landing=other;break;}
+            }
+            if(!leave)return;
         }
         s.landingNode=landing;p.transitLanding=landing;
         s.leave=leave;

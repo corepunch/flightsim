@@ -10,7 +10,7 @@ import numpy as np
 import shapely as geo
 from city.traffic.routes import continuous
 
-def fit_queue_pads(graph,services,walk,road,obstacles,low):
+def fit_queue_pads(graph,services,walk,road,obstacles,low,*,exit_only=False,reserved=()):
     if not services:return []
     seats=graph.get('dwell',[]);nodes0=np.asarray(graph['nodes'],'f4')
     E=np.array(graph['edges'],dtype='i4');N=len(nodes0)
@@ -36,7 +36,12 @@ def fit_queue_pads(graph,services,walk,road,obstacles,low):
     cell=lambda p:tuple(np.floor((np.asarray(p,'f4')-low)/np.float32(3.8)).astype('i4'))
     # Existing seed distribution and its order remain exact after appending the leaves.
     occupied={cell(p) for p in nodes0[use&~gate]}
-    nexts=[];pads=[]
+    # Exit-only landings are appended after all regular waiting bays. They
+    # have a clear independent connector and no capacity for waiting riders.
+    nexts=[nodes0[pad] for _,pad in reserved];pads=[]
+    flanks=(tuple(sign*x for x in np.arange(1.14,2.96,.14) for sign in (-1,1))
+            if exit_only else (1.14,-1.14,1.42,-1.42,1.70,-1.70))
+    depths=(0.,-.18,.18,-.36,.36,-.54,.54,-.72,.72) if exit_only else (0.,.27,-.27,.53)
     for sign in sorted(poles):
         match=[n for (n,k),p in places.items() if k==4 and np.linalg.norm(p-sign)<.15]
         if len(match)!=1:continue
@@ -49,14 +54,14 @@ def fit_queue_pads(graph,services,walk,road,obstacles,low):
         # independent approach that doesn't cross the first waiting person.
         normal=toward/norm; side=np.array([-normal[1],normal[0]])
         options=[]
-        for sideways in (1.14,-1.14,1.42,-1.42,1.70,-1.70):
-            for outward in (0.,.27,-.27,.53):
+        for sideways in flanks:
+            for outward in depths:
                 q=np.round(seen+side*sideways+normal*outward,3)
                 pt=geo.Point(q)
                 if cell(q) not in occupied or not pave.covers(pt) or road.intersects(pt):continue
                 if no.query(pt,predicate='dwithin',distance=.38).size or lanes.query(pt,predicate='dwithin',distance=1.34).size:continue
                 if by_point.query(pt,predicate='dwithin',distance=.23).size or waiting.query(pt,predicate='dwithin',distance=1.10).size:continue
-                if np.linalg.norm(q-sign)>3.1 or any(np.linalg.norm(p-q)<1.1 for p in nexts):continue
+                if (exit_only and np.linalg.norm(q-seen)>3.10) or np.linalg.norm(q-sign)>3.1 or any(np.linalg.norm(p-q)<1.1 for p in nexts):continue
                 cand=st.query(pt,predicate='dwithin',distance=4.8)
                 for j in cand:
                     end=int(ends[j])

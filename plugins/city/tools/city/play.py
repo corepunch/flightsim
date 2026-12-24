@@ -273,7 +273,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if people:
         from city.traffic.bus_queue_pads import fit_queue_pads
         pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
+        exits=fit_queue_pads(people,services,walk,road,service_solids,city.low,exit_only=True,reserved=pads)
         people = pack_network(people)
+        if exits:people['busExitPads']=exits
         if pads:people['busQueuePads']=pads
         if plan and 'residentClothColors' in plan:
             from city.traffic.resident_colors import compile_colors

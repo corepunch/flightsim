@@ -47,7 +47,7 @@ int main(int argc,char **argv){@autoreleasepool {
             if(!w.transitPilotResident){
                 if(w.transitAlightedCount>lands){
                     NSNumber *actual=@(agenda.current);
-                    HCheck([actual isEqual:destination]||[actual isEqual:[net reservePadAtStop:destination]]);
+                    HCheck([actual isEqual:destination]||[actual isEqual:[net reservePadAtStop:destination]]||[actual isEqual:[net exitPadAtStop:destination]]);
                     HCheck(now&&!rider.transitPilot&&!rider.vehicleIdentifier&&!rider.transitLanding&&odo>40);
                     HCheck(simd_distance(rider.position,[net transitAnchorPosition:actual])<.07f);
                     if(job)HCheck(agenda.goal==job.integerValue&&[agenda.commuteAddress isEqual:job]);

@@ -329,7 +329,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     NSMutableData *_proofs;
     NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
-    NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
+    NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_exitPadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
     BOOL _authoredDwell;
@@ -455,27 +455,36 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     // the through route and has its own verified connector and reservation.
     // They never become a latent person, an ordinary visit or a shortcut.
     _ordinaryNodeCount=n;
-    NSArray *pads=data[@"busQueuePads"];
-    if(pads) {
-        if(!dwell||![pads isKindOfClass:NSArray.class]||pads.count>256||pads.count>=n)return nil;
-        _ordinaryNodeCount=n-pads.count;
-        NSMutableDictionary *byStop=[NSMutableDictionary dictionary],*byPad=[NSMutableDictionary dictionary];
-        for(NSUInteger i=0;i<pads.count;i++){
-            int stop,pad;id row=pads[i];
-            if(![row isKindOfClass:NSArray.class]||[row count]!=2||!Index(row[0],(int)_ordinaryNodeCount,&stop)||
-               !Index(row[1],(int)n,&pad)||pad!=(int)(_ordinaryNodeCount+i)||byStop[@(stop)]||byPad[@(pad)]||
-               off[stop+1]-off[stop]!=1||off[pad+1]-off[pad]!=1)return nil;
-            HWalkEdge sa=e[off[stop]],pa=e[off[pad]];
-            if(roots[stop]!=roots[pad]||sa.crossing>=0||pa.crossing>=0||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
-               pa.cost>4.82f||pa.cost<=.05f||simd_distance(xy[stop],xy[pad])<1.10f||simd_distance(xy[stop],xy[pad])>2.05f)return nil;
-            HWalkStop *original=NULL;
-            for(NSUInteger j=0;j<stopCount;j++){if(stops[j].node==pad)return nil;
-                if(stops[j].node==stop&&stops[j].kind==HWalkTransit&&stops[j].waiting)original=&stops[j];}
-            if(!original||simd_distance(xy[pad],original->target)>3.11f)return nil;
-            byStop[@(stop)]=@(pad);byPad[@(pad)]=@(stop);
-            facings[@((uint64_t)pad*5+HWalkTransit)]=@(HBearing(original->target-xy[pad]));
+    NSArray *pads=data[@"busQueuePads"],*exits=data[@"busExitPads"];
+    if(pads||exits) {
+        if(!dwell||(pads&&![pads isKindOfClass:NSArray.class])||(exits&&![exits isKindOfClass:NSArray.class])||
+           pads.count>256||exits.count>256||pads.count+exits.count>=n)return nil;
+        _ordinaryNodeCount=n-pads.count-exits.count;
+        NSMutableDictionary *byStop=[NSMutableDictionary dictionary],*byExit=[NSMutableDictionary dictionary],*byPad=[NSMutableDictionary dictionary];
+        NSUInteger next=_ordinaryNodeCount;
+        for(NSUInteger kind=0;kind<2;kind++){
+            NSArray *rows=kind?exits:pads;
+            NSMutableDictionary *byType=kind?byExit:byStop;
+            for(id row in rows){
+                int stop,pad;
+                if(![row isKindOfClass:NSArray.class]||[row count]!=2||!Index(row[0],(int)_ordinaryNodeCount,&stop)||
+                   !Index(row[1],(int)n,&pad)||pad!=(int)next++||byType[@(stop)]||byPad[@(pad)]||
+                   off[stop+1]-off[stop]!=1||off[pad+1]-off[pad]!=1)return nil;
+                HWalkEdge sa=e[off[stop]],pa=e[off[pad]];
+                float separation=simd_distance(xy[stop],xy[pad]);
+                if(roots[stop]!=roots[pad]||sa.crossing>=0||pa.crossing>=0||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
+                   pa.cost>4.82f||pa.cost<=.05f||separation<1.10f||separation>(kind?3.11f:2.05f))return nil;
+                HWalkStop *original=NULL;
+                for(NSUInteger j=0;j<stopCount;j++){if(stops[j].node==pad)return nil;
+                    if(stops[j].node==stop&&stops[j].kind==HWalkTransit&&stops[j].waiting)original=&stops[j];}
+                if(!original||simd_distance(xy[pad],original->target)>3.11f)return nil;
+                NSNumber *other=byStop[@(stop)];
+                if(kind&&other&&simd_distance(xy[other.intValue],xy[pad])<1.10f)return nil;
+                byType[@(stop)]=@(pad);byPad[@(pad)]=@(stop);
+                if(!kind)facings[@((uint64_t)pad*5+HWalkTransit)]=@(HBearing(original->target-xy[pad]));
+            }
         }
-        _reservePadAtStop=byStop.copy;_canonicalStopAtPad=byPad.copy;
+        _reservePadAtStop=byStop.copy;_exitPadAtStop=byExit.copy;_canonicalStopAtPad=byPad.copy;
     }
     _dwellFacings=facings.copy;_authoredDwell=dwell!=nil;
     // Optional attachment data is independently fitted to the final packed
@@ -557,9 +566,13 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     return match;
 }
 - (NSNumber *)reservePadAtStop:(NSNumber *)stop {return _reservePadAtStop[stop];}
-- (NSNumber *)availableLandingForStop:(NSNumber *)stop except:(HPerson *)rider {
-    NSNumber *pad=_reservePadAtStop[stop];
-    return pad&&![self goalOccupied:pad.integerValue except:rider.agenda] ? pad : nil;
+- (NSNumber *)exitPadAtStop:(NSNumber *)stop {return _exitPadAtStop[stop];}
+- (NSArray<NSNumber *> *)availableLandingsForStop:(NSNumber *)stop except:(HPerson *)rider {
+    NSMutableArray *result=[NSMutableArray arrayWithCapacity:2];
+    NSNumber *wait=_reservePadAtStop[stop],*exit=_exitPadAtStop[stop];
+    if(wait&&![self goalOccupied:wait.integerValue except:rider.agenda])[result addObject:wait];
+    if(exit&&![self goalOccupied:exit.integerValue except:rider.agenda])[result addObject:exit];
+    return result;
 }
 - (NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time {
     HWalkAgenda *a=person.agenda;NSNumber *node=[self transitAnchorAtSign:sign];

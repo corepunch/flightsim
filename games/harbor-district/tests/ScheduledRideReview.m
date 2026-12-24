@@ -142,7 +142,7 @@ int main(int argc,char **argv){@autoreleasepool{
                 BOOL cold=NO; NSUInteger trips=agenda.completedTrips; NSInteger trueGoal=agenda.goal;
                 HWalkNetwork *landingNet=[world valueForKey:@"walkNetwork"];
                 NSNumber *landing=@(agenda.current);
-                Require([landing isEqual:destination]||[landing isEqual:[landingNet reservePadAtStop:destination]]);
+                Require([landing isEqual:destination]||[landing isEqual:[landingNet reservePadAtStop:destination]]||[landing isEqual:[landingNet exitPadAtStop:destination]]);
                 Require(agenda.lastNode==landing.integerValue&&!r.transitLanding);
                 Require(simd_distance(r.position,[landingNet transitAnchorPosition:landing])<.065f);
                 for(int j=0;j<18*30&&!walked;j++){

@@ -13,6 +13,14 @@ def main():
     record=author_addresses(g,low,t);c=compile_colors(g,low,record);assert c['packed']==t['packed'] and c['seedLayout']==stamp
     g2=graph([(-26,0)]+coords,[(0,1),(1,2),(2,3),(3,4),(4,5)]);c2=compile_colors(g2,low,record);v=_unpack(c2['packed'],c2['count']);assert np.array_equal(v[1:],C)
     g3=graph(coords+[(5,1)],[(0,1),(1,2),(2,3),(3,4),(4,5)],[(4,5)]);assert compile_colors(g3,low,record)==c
+    # A separately typed private exit on the SAME stop is not a new resident,
+    # even if it is surveyed in a cell with a previously unoccupied address.
+    g4=graph(coords+[(5,1),(24,17)],[(0,1),(1,2),(2,3),(3,4),(4,5),(3,6)],[(4,5)])
+    g4['busExitPads']=[[4,6]];assert compile_colors(g4,low,record)==c
+    for bad in ([[4,5]],[[6,6]],[[4,6],[4,7]],[[4]],{}):
+        try:compile_colors({**g4,'busExitPads':bad},low,record)
+        except (ValueError,TypeError):pass
+        else:raise AssertionError(bad)
     for bad in (dict(rule='junk'),dict(count=record['count']+1),dict(addresses='abc!'),dict(palette=['bad'])):
         try:compile_colors(g,low,{**record,**bad})
         except (ValueError,TypeError,zlib.error):pass

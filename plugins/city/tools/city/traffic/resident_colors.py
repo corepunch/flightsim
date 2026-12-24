@@ -21,15 +21,18 @@ def _seeds(graph,low):
     a,b,w=E['a'],E['b'],E['signal']
     if (a>=n).any() or (b>=n).any() or not np.isfinite(xy).all():raise ValueError('Invalid public path')
     active=np.zeros(n,bool);active[a]=active[b]=1;cross=np.zeros(n,bool);cross[a[w>=0]]=cross[b[w>=0]]=1
-    # Appended private bus waiting leaves never create new logical residents.
-    pads=graph.get('busQueuePads',[])
-    if not isinstance(pads,list)or len(pads)>256 or len(pads)>=n:raise ValueError('Invalid private bus leaves')
-    public=n-len(pads);seen_stops=set()
-    for i,row in enumerate(pads):
-        if not isinstance(row,(list,tuple))or len(row)!=2 or any(type(v)is not int for v in row):raise ValueError('Invalid private bus pair')
-        stop,pad=row
-        if not 0<=stop<public or stop in seen_stops or pad!=public+i:raise ValueError('Noncanonical private bus bay')
-        seen_stops.add(stop)
+    # Each type owns a separate ordered private suffix; neither may create residents.
+    groups=[graph.get('busQueuePads',[]),graph.get('busExitPads',[])]
+    if any(not isinstance(rows,list) or len(rows)>256 for rows in groups):raise ValueError('Invalid private bus leaves')
+    public=n-sum(map(len,groups));i=public
+    if public<=0:raise ValueError('Invalid private bus leaves')
+    for rows in groups:
+        seen_stops=set()
+        for row in rows:
+            if not isinstance(row,(list,tuple)) or len(row)!=2 or any(type(v)is not int for v in row):raise ValueError('Invalid private bus pair')
+            stop,pad=row
+            if not 0<=stop<public or stop in seen_stops or pad!=i:raise ValueError('Noncanonical private bus bay')
+            seen_stops.add(stop);i+=1
     ids=np.flatnonzero(active[:public]&~cross[:public])
     tile=np.floor((xy[ids]-np.asarray(low,'f4'))/np.float32(3.8)).astype('i4')
     _,first=np.unique(tile,axis=0,return_index=True);ids=np.sort(ids[first]);points=xy[ids].copy()
