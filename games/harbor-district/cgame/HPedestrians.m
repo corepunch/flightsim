@@ -1264,24 +1264,9 @@ static float HLandingSegmentDistanceSquared(simd_float2 q,simd_float2 a,simd_flo
     float t=l>.000001f?HClamp(simd_dot(q-a,d)/l,0,1):0;
     return simd_distance_squared(q,a+t*d);
 }
-- (BOOL)yieldAtCertifiedLanding:(HWalkAgenda *)a person:(HPerson *)p dt:(float)dt {
-    if(!_landingDiscs.count||a.retreat>=0)return NO;
-    HPatrol *path=p.patrol;HLandingApproach mouth=HLandingNext(p,a);
-    if(!mouth.valid)return NO;
-    simd_float2 origin=p.position,forward=HVec(path.route[path.next])-origin;
-    float remain=simd_length(forward);if(remain<.035f)return NO;
-    HPerson *other=[self blocker:p at:origin+forward/remain*fminf(remain,path.speed*dt)];
-    if(!other.agenda||other.agenda.blockedAge<=.85f||a.blockedAge<=.85f)return NO;
-    HLandingApproach lead=HLandingNext(other,other.agenda);HPatrol *otherPath=other.patrol;
-    if(!lead.valid||mouth.signal!=lead.signal||simd_dot(mouth.direction,lead.direction)<.98f||
-       simd_distance_squared(mouth.start,lead.start)>.08f*.08f)return NO;
-    simd_float2 otherDelta=HVec(otherPath.route[otherPath.next])-other.position;
-    float otherRemain=simd_length(otherDelta);if(otherRemain<.035f)return NO;
-    if([self blocker:other at:other.position+otherDelta/otherRemain*fminf(otherRemain,otherPath.speed*dt)]!=p)return NO;
-    // The farther traveller yields. Equal-distance ties retain the existing
-    // stable spatial resident priority rather than alternating every tick.
-    if(mouth.distance<lead.distance-.025f||
-       (fabsf(mouth.distance-lead.distance)<=.025f&&[self resident:a.seed orderedBefore:other.agenda.seed]))return NO;
+- (NSInteger)certifiedLandingFor:(HWalkAgenda *)a person:(HPerson *)p mouth:(HLandingApproach)mouth radius:(float *)outRadius {
+    if(!_landingDiscs.count||!mouth.valid)return -1;
+    HPatrol *path=p.patrol;simd_float2 origin=p.position;
     // Find the actual signed node, never an arbitrary nearby sidewalk.
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     NSMutableIndexSet *anchors=[NSMutableIndexSet indexSet];
@@ -1304,7 +1289,30 @@ static float HLandingSegmentDistanceSquared(simd_float2 q,simd_float2 a,simd_flo
         }
         if(anchor>=0)break;
     }
+    if(anchor>=0&&outRadius)*outRadius=radius;
+    return anchor;
+}
+- (BOOL)yieldAtCertifiedLanding:(HWalkAgenda *)a person:(HPerson *)p dt:(float)dt {
+    if(!_landingDiscs.count||a.retreat>=0)return NO;
+    HPatrol *path=p.patrol;HLandingApproach mouth=HLandingNext(p,a);
+    if(!mouth.valid)return NO;
+    simd_float2 origin=p.position,forward=HVec(path.route[path.next])-origin;
+    float remain=simd_length(forward);if(remain<.035f)return NO;
+    HPerson *other=[self blocker:p at:origin+forward/remain*fminf(remain,path.speed*dt)];
+    if(!other.agenda||other.agenda.blockedAge<=.85f||a.blockedAge<=.85f)return NO;
+    HLandingApproach lead=HLandingNext(other,other.agenda);HPatrol *otherPath=other.patrol;
+    if(!lead.valid||mouth.signal!=lead.signal||simd_dot(mouth.direction,lead.direction)<.98f||
+       simd_distance_squared(mouth.start,lead.start)>.08f*.08f)return NO;
+    simd_float2 otherDelta=HVec(otherPath.route[otherPath.next])-other.position;
+    float otherRemain=simd_length(otherDelta);if(otherRemain<.035f)return NO;
+    if([self blocker:other at:other.position+otherDelta/otherRemain*fminf(otherRemain,otherPath.speed*dt)]!=p)return NO;
+    // The farther traveller yields. Equal-distance ties retain the existing
+    // stable spatial resident priority rather than alternating every tick.
+    if(mouth.distance<lead.distance-.025f||
+       (fabsf(mouth.distance-lead.distance)<=.025f&&[self resident:a.seed orderedBefore:other.agenda.seed]))return NO;
+    float radius=0;NSInteger anchor=[self certifiedLandingFor:a person:p mouth:mouth radius:&radius];
     if(anchor<0)return NO;
+    const simd_float2 *points=_nodes.bytes;
     simd_float2 center=points[anchor],chosen=0;float best=INFINITY;
     // Same physical local-search grid as passBlockage. The straight
     // segment stays wholly inside a convex disk, then is rechecked by
@@ -1376,19 +1384,28 @@ static float HLandingSegmentDistanceSquared(simd_float2 q,simd_float2 a,simd_flo
             strips[count++]=(HLocalStrip){points[n],delta/length,length,e.lanes};
         }
     }
-    if(!count)return [self yieldAtCertifiedLanding:a person:p dt:dt];
+    // The local search may also recover within a genuinely wide signed
+    // landing. Both endpoints of each added connector must be inside the
+    // same certified convex disc; otherwise use the original strip proof.
+    // In particular a yielding pedestrian can merge back into the real
+    // gate-start suffix without returning through an occupied old knot.
+    float roomRadius=0;HLandingApproach mouth=HLandingNext(p,a);
+    NSInteger room=[self certifiedLandingFor:a person:p mouth:mouth radius:&roomRadius];
+    simd_float2 roomCenter=room>=0?points[room]:(simd_float2){0,0};
+    if(!count&&room<0)return [self yieldAtCertifiedLanding:a person:p dt:dt];
     simd_float2 origin=p.position,people[140];int nearby=0;
     for(HPerson *other in _activePeople)if(other!=p&&other.activity==HActivityOnFoot&&
        simd_distance_squared(origin,other.position)<25&&nearby<140)people[nearby++]=other.position;
     const HLocalStrip *stripPtr=strips;const simd_float2 *peoplePtr=people;
-    BOOL (^clear)(simd_float2)=^BOOL(simd_float2 q) {
-        if(!HInLocalStrips(q,stripPtr,count))return NO;
-        for(int i=0;i<nearby;++i)if(simd_distance_squared(peoplePtr[i],q)<.66f*.66f)return NO;
-        return YES;
-    };
     BOOL (^segment)(simd_float2,simd_float2)=^BOOL(simd_float2 from,simd_float2 to) {
+        BOOL inRoom=room>=0&&simd_distance_squared(from,roomCenter)<=roomRadius*roomRadius&&
+            simd_distance_squared(to,roomCenter)<=roomRadius*roomRadius;
         int n=MAX(1,(int)ceilf(simd_distance(from,to)/.12f));
-        for(int k=1;k<=n;++k)if(!clear(simd_mix(from,to,(float)k/n)))return NO;
+        for(int k=1;k<=n;++k){
+            simd_float2 q=simd_mix(from,to,(float)k/n);
+            if(!inRoom&&!HInLocalStrips(q,stripPtr,count))return NO;
+            for(int i=0;i<nearby;++i)if(simd_distance_squared(peoplePtr[i],q)<.66f*.66f)return NO;
+        }
         return YES;
     };
     // Small fixed grid centered on the actor. Search only reachable cells,
