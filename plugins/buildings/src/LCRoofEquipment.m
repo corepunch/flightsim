@@ -58,7 +58,7 @@ static float Unit(uint32_t *state) {
 }
 
 NSData *LCRoofEquipmentPlan(LCRegionalBuilding *plan) {
-    if(plan.open || plan.roofDetails.vertices.length || LCDetachedUse(plan.use) || (plan.floors<2 && plan.style!=LCBuildingStyleFactory) ||
+    if(plan.suppliesRoofEquipment || plan.open || plan.roofDetails.vertices.length || LCDetachedUse(plan.use) || (plan.floors<2 && plan.style!=LCBuildingStyleFactory) ||
        plan.use==LCBuildingUseShelter || plan.use==LCBuildingUseFuel || plan.use==LCBuildingUseGarage ||
        plan.use==LCBuildingUseSkybridge || plan.use==LCBuildingUseHotel)return NSData.data;
     vector_float2 axis=LC2(1,0);

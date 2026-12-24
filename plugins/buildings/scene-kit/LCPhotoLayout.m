@@ -52,10 +52,11 @@ static void Elevation(NSMutableArray<LCBuildingWall *> *walls, NSMutableArray<SC
     LCBuildingRun *run = survey.walls[face].runs.firstObject;
     for (LCPhotoTile *tile in LCPhotoElevationTiles(survey,run,floors)) {
         LCTexture *texture = [catalog textureNamed:tile.source.record.name] ?: [[LCTexture alloc] initWithRecord:tile.source.record];
-        NSUInteger slot = [materials indexOfObjectIdenticalTo:texture.material];
+        SCNMaterial *finish=tile.masonry?tile.source.masonryMaterial:texture.material;
+        NSUInteger slot = [materials indexOfObjectIdenticalTo:finish];
         if (slot == NSNotFound) {
             slot = materials.count;
-            [materials addObject:texture.material];
+            [materials addObject:finish];
         }
         LCFacadeRect r = tile.area, local = {0,r.r-r.l,r.b,r.t};
         LCPlate *plate = LCPhotoElevationPlateInArea(tile,LCBuildingDetailClose,local,slot);
@@ -126,6 +127,9 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
     LCRegionalBuilding *plan = [[LCRegionalBuilding alloc] initWithContour:[NSData dataWithBytes:corners length:sizeof(corners)]
         walls:walls height:height floors:floors ground:layout.ground>0 ? layout.ground : height/floors seed:seed];
     if (!plan) return nil;
+    // LCBuilding.assemble places its own crown/rooftop plant using the local
+    // gallery palette. Do not duplicate regional plant and its city-only slots.
+    plan.suppliesRoofEquipment=YES;
     SCNNode *root = [SCNNode node];
     LCSceneInstallBuilding(LCBuildingGenerateAtDetail(@[plan],LCBuildingDetailClose),root,materials);
     return root;

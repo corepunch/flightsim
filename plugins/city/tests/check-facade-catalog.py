@@ -31,6 +31,13 @@ tools = plugin/'tools/textures'
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
 catalog = json.loads((architecture/'catalog.json').read_text())
+# No inference of floor UVs at runtime; round-trip the explicit numbered config.
+upper = [dict(entry) for entry in catalog['facades']]
+for entry in upper:
+    entry.pop('floorStrips',None)
+packer['apply_floor_strips'](upper)
+assert upper == catalog['facades'], 'Runtime floor rectangles differ from authoring configuration'
+
 street = packer['records'](tools/'urban-street.csv')
 for row in street:
     l,t,r,b = map(int,row['outer'].split(':'))
@@ -210,13 +217,16 @@ assert len({entry['name'] for entry in catalog['facades']})==len(catalog['facade
 survey=run_path(str(tools/'photo_elevations.py'))
 recipe=json.loads(survey['MANIFEST'].read_text())
 new_fronts=list(survey['elevation_records']())
-assert fronts==fronts[:len(full)]+new_fronts
-assert [row['file'] for row in full]==[entry['name']+'.jpg' for entry in fronts[:len(full)]]
+warp=run_path(str(tools/'rectify_floor_photos.py'))
+strips=json.loads((sheets.parent/'floor-strips.json').read_text())
+stamps=json.loads((sheets.parent/'floor-photo-calibration.json').read_text())
+assert len(stamps)==len(strips)==len([f for f in fronts if f.get("floorStrips")]) and set(stamps)==set(strips)
+assert sorted(s['id'] for rs in strips.values() for s in rs)==list(range(1,145))
 assert len(set(e['sourceSHA256'] for e in recipe['images']))==len(recipe['images'])
 assert recipe['license']=='CC0-1.0' and len(recipe['archiveSHA256'])==64
 for art,front in zip(recipe['images'],new_fronts):
     path=architecture/art['file']
-    assert hashlib.sha256(path.read_bytes()).hexdigest()==art['sha256']
+    assert stamps[front['name']]['source']==art['sha256']
     with Image.open(path) as image:
         assert list(image.size)==front['size'] and max(image.size)<=512
         assert min(ImageStat.Stat(image.convert('RGB')).stddev)>10
@@ -224,11 +234,21 @@ for art,front in zip(recipe['images'],new_fronts):
     for mark in front['features']:
         assert 0<=mark['u0']<mark['u1']<=1 and 0<=mark['v0']<mark['v1']<=1
         assert mark['kind']=='window' and 0<mark['depth']<=.5
-for row,entry in zip(full,fronts):
+originals=[]
+for row in full:
     with Image.open(architecture/row['file']) as image:
-        row = dict(row,features=packer['mapped_features'](image,row))
-    assert {k:v for k,v in row.items() if k!='file'} == {
-        k:v for k,v in entry.items() if k not in ('name','size')}, entry
+        item={**row,'name':Path(row['file']).stem,'size':list(image.size),'features':packer['mapped_features'](image,row)}
+        item.pop('file')
+        originals.append(item)
+assert len(originals)+len(new_fronts)==len(fronts)
+for before,runtime in zip(originals+new_fronts,fronts):
+    name=before['name']
+    if name not in strips:
+        assert before==runtime,name
+        continue
+    assert len(stamps[name]['source'])==64
+    assert hashlib.sha256((architecture/(name+'.jpg')).read_bytes()).hexdigest()==stamps[name]['rectified']
+    assert warp['apply_one'](before,strips[name])==runtime,name
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
 with Image.open(architecture/'doors.jpg') as image:
     w,h = image.width//4,image.height//4

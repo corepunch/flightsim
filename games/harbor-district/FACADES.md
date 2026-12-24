@@ -390,3 +390,27 @@ determine the fit. Alternate crops of one original have only one family vote.
 Returns, partially exposed faces and lower LODs reuse that building's family;
 photo UVs and measured apertures still determine its relief. Ground-floor
 leases and independent building seeds are unaffected.
+
+## Explicit floor boxes and calibrated photo modules
+
+Each physical volume selects one photographic finish and one **numbered** storey
+(F001–F144). Every typical floor repeats that module on every exposed side, even
+across a chamfer or a neighbour's roofline. A measured full window keeps the
+same width, sill and head. Independent street entrances, retail signs, garages,
+balconies and existing footprint/roof geometry are not synthesised from this photo.
+
+* `plugins/buildings/art/floor-strips.json` records complete top-down pixel bounds,
+  whole bay boundaries, opening indices, original-to-rectified photo landmarks
+  and final opening positions. Adjust this explicit data, not a crop heuristic.
+* `plugins/buildings/art/masonry-swatches.json` contains one real, unglazed
+  swatch **from each same photograph** for residual widths. The mesh contains a
+  single pier quad per side and storey. A cached native repeat material preserves
+  the photograph’s physical texel density in both directions. No adjacent window
+  gets cropped or stretched to make the numbers add up, including at skyline LOD.
+* `floor-photo-calibration.json` binds original and final JPEG bytes. The shipping
+  catalogue contains only projected openings, complete bays and physical UVs.
+  To reproduce: export the 26 matching pre-calibration JPGs from commit
+  `0874caea9846097a8c63b32558916332c20a3caf`; run
+  `python3 plugins/city/tools/textures/rectify_floor_photos.py <masters> <out>`.
+  This resamples the project’s actual photographs, not manufactured wall art.
+  No original duplicates, source archives or screenshot sheets go in the app.
