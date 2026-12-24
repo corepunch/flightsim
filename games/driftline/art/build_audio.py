@@ -37,4 +37,5 @@ write("heat", 0.3, lambda t: math.sin(math.tau * 196 * t) * 0.34 * env(t, 0.01, 
 write("jettison", 0.26, lambda t: rng.uniform(-1, 1) * 0.3 * math.exp(-t * 9) + math.sin(math.tau * 110 * t) * 0.16 * math.exp(-t * 7))
 write("radio", 0.18, lambda t: math.sin(math.tau * (740 + 220 * t) * t) * 0.22 * env(t, 0.005, 0.06, 0.18))
 write("spray", 0.28, lambda t: rng.uniform(-1, 1) * 0.26 * env(t, 0.01, 0.1, 0.28) + math.sin(math.tau * 160 * t) * 0.12 * math.exp(-t * 10))
+write("rank", 0.46, lambda t: (math.sin(math.tau * 523 * t) * 0.22 + math.sin(math.tau * 784 * t) * 0.16 + math.sin(math.tau * 1046 * t) * 0.1) * env(t, 0.01, 0.16, 0.46))
 print("wrote", ROOT)

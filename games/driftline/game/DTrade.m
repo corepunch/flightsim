@@ -57,7 +57,18 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSDictionary *_economies;
     NSMutableDictionary<NSString *, NSNumber *> *_hulls;
     NSMutableDictionary<NSString *, NSString *> *_paints;
+    int _ratingPoints;
 }
+
+static NSArray<NSString *> *DRatingKeys(void) {
+    return @[
+        @"driftline.rank.harmless", @"driftline.rank.mostly", @"driftline.rank.poor",
+        @"driftline.rank.average", @"driftline.rank.above", @"driftline.rank.competent",
+        @"driftline.rank.dangerous", @"driftline.rank.deadly", @"driftline.rank.elite",
+    ];
+}
+
+static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
 
 - (NSArray<NSDictionary *> *)eventCatalog {
     return @[
@@ -314,7 +325,9 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     int left = have - tonnes;
     if (left) hold[commodity] = @(left); else [hold removeObjectForKey:commodity];
     _trades++;
-    _profit += quote.price * tonnes - [self averagePrice:commodity] * tonnes;
+    int gained = quote.price * tonnes - [self averagePrice:commodity] * tonnes;
+    _profit += gained;
+    if (gained > 0) [self addRating:MAX(1, gained / 20)];
     return YES;
 }
 
@@ -609,6 +622,26 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
             @"waypoint": waypoint,
         }];
     }
+    if ([self ratingTier] >= 5) {
+        uint32_t h = DTradeHash((uint32_t)(_contractEpoch + 41), station, @"elite");
+        NSMutableArray *dests = [NSMutableArray array];
+        for (DStationDef *dest in _stations) if (![dest.identifier isEqualToString:station]) [dests addObject:dest];
+        DStationDef *dest = dests.count ? dests[h % dests.count] : here;
+        int tier = (int)[self ratingTier];
+        int reward = 420 + (tier - 5) * 80 + (int)(h % 40);
+        [jobs addObject:@{
+            @"id": [NSString stringWithFormat:@"%@-%d-elite", station, _contractEpoch],
+            @"type": @"cargo",
+            @"from": station,
+            @"to": dest.identifier,
+            @"commodity": @"computers",
+            @"tonnes": @(3 + (tier >= 7 ? 1 : 0)),
+            @"reward": @(reward),
+            @"seconds": @280,
+            @"waypoint": @"",
+            @"elite": @YES,
+        }];
+    }
     return jobs;
 }
 
@@ -661,6 +694,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _ledger.credits += [_activeContract[@"reward"] intValue];
     _profit += [_activeContract[@"reward"] intValue];
     _contractsDone++;
+    [self addRating:[_activeContract[@"elite"] boolValue] ? 24 : 12];
     _activeContract = nil;
     _contractLeft = 0;
     _contractReady = NO;
@@ -687,6 +721,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _contractsDone = 0;
     _piratesDestroyed = 0;
     _bountiesClaimed = 0;
+    _ratingPoints = 0;
     [_hulls removeAllObjects];
     [_paints removeAllObjects];
     _eventEpoch = 0;
@@ -756,7 +791,26 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     if (maxHull > 0 && hull / maxHull < 0.4f) return @"driftline.crew.hull";
     if (hold > 0 && load >= hold) return @"driftline.crew.full";
     if (load <= 0) return @"driftline.crew.empty";
+    if ([self ratingTier] >= 8) return @"driftline.crew.elite";
+    if ([self ratingTier] >= 5) return @"driftline.crew.rated";
     return @"driftline.crew.ready";
+}
+
+- (int)ratingPoints { return _ratingPoints; }
+
+- (NSInteger)ratingTier {
+    NSInteger tier = 0;
+    for (int i = 0; i < 9; i++) if (_ratingPoints >= kRatingNeed[i]) tier = i;
+    return tier;
+}
+
+- (NSString *)ratingKey { return DRatingKeys()[[self ratingTier]]; }
+
+- (BOOL)addRating:(int)points {
+    if (points <= 0) return NO;
+    NSInteger before = [self ratingTier];
+    _ratingPoints += points;
+    return [self ratingTier] > before;
 }
 
 - (float)maxHullForShip:(NSString *)ship {
@@ -865,6 +919,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         @"contractsDone": @(_contractsDone),
         @"piratesDestroyed": @(_piratesDestroyed),
         @"bountiesClaimed": @(_bountiesClaimed),
+        @"ratingPoints": @(_ratingPoints),
         @"hulls": _hulls ?: @{},
         @"paints": _paints ?: @{},
         @"eventEpoch": @(_eventEpoch),
@@ -888,6 +943,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _contractsDone = MAX(0, JSONInt(state, @"contractsDone", 0));
     _piratesDestroyed = MAX(0, JSONInt(state, @"piratesDestroyed", 0));
     _bountiesClaimed = MAX(0, JSONInt(state, @"bountiesClaimed", 0));
+    if (state[@"ratingPoints"]) _ratingPoints = MAX(0, JSONInt(state, @"ratingPoints", 0));
+    else _ratingPoints = _piratesDestroyed * 8 + _bountiesClaimed * 8 + _contractsDone * 12 + MAX(0, _profit) / 40;
     if (!_hulls) _hulls = [NSMutableDictionary dictionary];
     [_hulls removeAllObjects];
     NSDictionary *hulls = JSONObject(state, @"hulls");

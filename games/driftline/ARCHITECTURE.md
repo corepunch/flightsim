@@ -60,6 +60,14 @@ Shipyards sell hull liveries that persist per ship. A Free Port respray
 also drops one or two wanted stars.
 H toggles a help, sector and career overlay on foot and in flight.
 Tab also toggles it on foot; in flight Tab stays boost. Esc closes the overlay.
+Pilot rating runs the classic nine steps from Harmless to Elite. Kills,
+bounties, contracts and profitable sales add rating points that persist in
+the career save. Rank-ups toast on the HUD, and Competent pilots see
+higher-payout Elite board jobs. Lounge brokers and hangar mechanics
+comment on a known or Elite rating.
+Station interiors add a scanner arch, holo table, cargo loader and bar
+counter as separate low-poly props. The scanner lamps turn red while the
+pilot is wanted or carrying contraband.
 Cinder Drift, an asteroid belt between Cinder Yard and Free Port, holds a
 derelict freighter with a pulsing distress beacon, rare salvage canisters and
 pirate lurkers. High-speed rock impacts damage the hull.

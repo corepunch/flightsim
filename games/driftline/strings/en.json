@@ -215,6 +215,21 @@
     "driftline.landmark.wreck": "Derelict Wreck",
     "driftline.rumor.wreck": "Cinder Drift has a dead freighter. Salvage cans, and lurkers.",
     "driftline.toast.rock": "Asteroid strike. Hull damaged.",
-    "driftline.toast.lurkers": "Pirate lurkers on the wreck. Guns free."
+    "driftline.toast.lurkers": "Pirate lurkers on the wreck. Guns free.",
+    "driftline.help.rank": "Rating",
+    "driftline.rank.harmless": "Harmless",
+    "driftline.rank.mostly": "Mostly Harmless",
+    "driftline.rank.poor": "Poor",
+    "driftline.rank.average": "Average",
+    "driftline.rank.above": "Above Average",
+    "driftline.rank.competent": "Competent",
+    "driftline.rank.dangerous": "Dangerous",
+    "driftline.rank.deadly": "Deadly",
+    "driftline.rank.elite": "Elite",
+    "driftline.toast.rank": "Pilot rating raised to %@.",
+    "driftline.crew.rated": "Competent hands. The board has better paper for you.",
+    "driftline.crew.elite": "Elite. I keep the hull ready for the long lanes.",
+    "driftline.rumor.known": "Word travels. Brokers quote you the cleaner spreads.",
+    "driftline.rumor.deadly": "Deadly or better. The high boards are open."
   }
 }

@@ -102,7 +102,13 @@ NSString *DCueForToast(NSString *toast) {
         || [toast containsString:@"crunch"] || [toast containsString:@"smuggler"] || [toast containsString:@"expo"]) return @"radio";
     if ([toast containsString:@"painted"] || [toast containsString:@"sprayed"]) return @"spray";
     if ([toast containsString:@"rock"] || [toast containsString:@"lurkers"]) return @"impact";
+    if ([toast containsString:@"driftline.toast.rank"]) return @"rank";
     return nil;
+}
+
+- (void)noteRankFrom:(NSInteger)before {
+    if (_trade.ratingTier > before)
+        [self note:@"driftline.toast.rank"];
 }
 
 BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius) {
@@ -717,6 +723,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         else if ([remark isEqualToString:@"driftline.crew.hull"]) remark = L10n(@"driftline.crew.hull");
         else if ([remark isEqualToString:@"driftline.crew.full"]) remark = L10n(@"driftline.crew.full");
         else if ([remark isEqualToString:@"driftline.crew.empty"]) remark = L10n(@"driftline.crew.empty");
+        else if ([remark isEqualToString:@"driftline.crew.elite"]) remark = L10n(@"driftline.crew.elite");
+        else if ([remark isEqualToString:@"driftline.crew.rated"]) remark = L10n(@"driftline.crew.rated");
         else remark = L10n(@"driftline.crew.ready");
         [self say:remark cue:@"radio"];
         return;
@@ -736,6 +744,14 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     }
     if ([station isEqualToString:@"cinder"] || [station isEqualToString:@"freeport"]) {
         [self say:L10n(@"driftline.rumor.wreck") cue:@"radio"];
+        return;
+    }
+    if ([_trade ratingTier] >= 7) {
+        [self say:L10n(@"driftline.rumor.deadly") cue:@"radio"];
+        return;
+    }
+    if ([_trade ratingTier] >= 4) {
+        [self say:L10n(@"driftline.rumor.known") cue:@"radio"];
         return;
     }
     if ([kind isEqualToString:@"event"]) {
@@ -890,10 +906,12 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     NSString *error = nil;
     if (input.confirm && ![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
     else if (input.confirm) { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
+    NSInteger rankBefore = _trade.ratingTier;
     if (input.sell && ![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
     else if (input.sell) {
         int profit = [[[_trade marketAt:station] quoteFor:good.identifier] price] - [_trade averagePrice:good.identifier];
         [self note:profit >= 0 ? @"driftline.toast.profit" : @"driftline.toast.sold"];
+        [self noteRankFrom:rankBefore];
         _cargoRevision++;
     }
     if (input.back || input.market) _marketOpen = NO;
@@ -1303,8 +1321,10 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     NSString *error = nil;
     if (input.confirm) {
         if ([_trade contractCompletableAt:station waypointReady:_trade.contractReady]) {
+            NSInteger rankBefore = _trade.ratingTier;
             if ([_trade completeContractAt:station waypointReady:_trade.contractReady error:&error]) {
                 [self note:@"driftline.toast.paid"];
+                [self noteRankFrom:rankBefore];
                 _cargoRevision++;
             } else [self note:error];
         } else if (![_trade acceptContract:jobs[_contractIndex] error:&error]) {
@@ -1470,13 +1490,17 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     pirate.hull = 0;
     pirate.hostile = NO;
     _trade.piratesDestroyed++;
+    NSInteger rankBefore = _trade.ratingTier;
+    NSDictionary *job = _trade.activeContract;
+    BOOL bounty = [job[@"type"] isEqualToString:@"bounty"] && [pirate.callsign isEqualToString:job[@"commodity"]];
+    [_trade addRating:bounty ? 16 : 8];
     [self spawnCanister:@"alloys" tonnes:1 at:pirate.position + simd_make_float3(6, 0, 4)];
     if ([self highValueCargo] || [_trade contrabandTonnes] > 0)
         [self spawnCanister:@"narcotics" tonnes:1 at:pirate.position + simd_make_float3(-5, 2, -3)];
     [self cue:@"explosion"];
     [self note:@"driftline.toast.kill"];
-    NSDictionary *job = _trade.activeContract;
-    if ([job[@"type"] isEqualToString:@"bounty"] && [pirate.callsign isEqualToString:job[@"commodity"]]) {
+    if (bounty) {
+        [_trade addRating:12];
         _trade.ledger.credits += [job[@"reward"] intValue];
         _trade.profit += [job[@"reward"] intValue];
         _trade.bountiesClaimed++;
@@ -1488,6 +1512,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         [self note:@"driftline.toast.bountypaid"];
         [self save];
     }
+    [self noteRankFrom:rankBefore];
 }
 
 - (void)escapePod {

@@ -91,8 +91,22 @@
     [self refresh];
 }
 
+- (NSString *)rankTitle:(NSString *)key {
+    if ([key isEqualToString:@"driftline.rank.mostly"]) return L10n(@"driftline.rank.mostly");
+    if ([key isEqualToString:@"driftline.rank.poor"]) return L10n(@"driftline.rank.poor");
+    if ([key isEqualToString:@"driftline.rank.average"]) return L10n(@"driftline.rank.average");
+    if ([key isEqualToString:@"driftline.rank.above"]) return L10n(@"driftline.rank.above");
+    if ([key isEqualToString:@"driftline.rank.competent"]) return L10n(@"driftline.rank.competent");
+    if ([key isEqualToString:@"driftline.rank.dangerous"]) return L10n(@"driftline.rank.dangerous");
+    if ([key isEqualToString:@"driftline.rank.deadly"]) return L10n(@"driftline.rank.deadly");
+    if ([key isEqualToString:@"driftline.rank.elite"]) return L10n(@"driftline.rank.elite");
+    return L10n(@"driftline.rank.harmless");
+}
+
 - (NSString *)localized:(NSString *)key {
     if (!key.length) return @"";
+    if ([key isEqualToString:@"driftline.toast.rank"])
+        return [NSString stringWithFormat:L10n(@"driftline.toast.rank"), [self rankTitle:_world.trade.ratingKey]];
     if ([key isEqualToString:@"driftline.error.lot"]) return L10n(@"driftline.error.lot");
     if ([key isEqualToString:@"driftline.error.short"]) return L10n(@"driftline.error.short");
     if ([key isEqualToString:@"driftline.error.full"]) return L10n(@"driftline.error.full");
@@ -451,8 +465,9 @@
     for (DUpgrade *upgrade in trade.upgrades) {
         if ([trade hasUpgrade:upgrade.identifier onShip:trade.ledger.ship]) [fits addObject:L10nExpand(upgrade.name)];
     }
-    [text appendFormat:@"\n%@\n%@  %d CR   %@  %@   %@  %.0f/%.0f\n%@  %@\n%@  %lu   %@  %d   %@  %d\n%@  %d   %@  %d   %@  %d\n%@  %d   %@  %d\n%@",
+    [text appendFormat:@"\n%@\n%@  %@   %d\n%@  %d CR   %@  %@   %@  %.0f/%.0f\n%@  %@\n%@  %lu   %@  %d   %@  %d\n%@  %d   %@  %d   %@  %d\n%@  %d   %@  %d\n%@",
      L10n(@"driftline.help.career"),
+     L10n(@"driftline.help.rank"), [self rankTitle:trade.ratingKey], trade.ratingPoints,
      L10n(@"driftline.hud.credits"), trade.ledger.credits,
      L10n(@"driftline.help.ship"), trade.ledger.ship,
      L10n(@"driftline.hull.label"), _world.hull, _world.maxHull,
