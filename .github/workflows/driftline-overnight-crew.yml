@@ -1,0 +1,41 @@
+name: Driftline real station population
+on:
+  push:
+    branches: [qa/driftline-overnight-crew]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact source candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Exact compiled support and role data
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/crew-python"
+          py="$RUNNER_TEMP/crew-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_crew_duties.py
+          "$py" -B games/driftline/tests/test_sandbox.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact source candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Actual DWorld 120 second station rosters and player routes
+        run: |
+          set -eux
+          for test in CrewPopulation Foot Career Outpost Helix; do
+            echo "=== NATIVE $test ==="
+            make -j3 -f "games/driftline/tests/${test}Witness.mk" witness
+          done
