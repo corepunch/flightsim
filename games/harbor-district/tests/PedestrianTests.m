@@ -1097,6 +1097,19 @@ static void CheckIndexedPlaceChoice(void) {
         HPerson *owner=Person(@"street-owner",LC2(0,0),0,@"local");
         HWalkAgenda *a=[HWalkAgenda new];[a setValue:node forKey:@"goal"];owner.agenda=a;[people addObject:owner];
     }
+    // Both remaining candidates are typed dead-end leaves: an ordinary
+    // street fallback must refuse them, despite the typed home chooser
+    // above selecting the same actual coordinates. No edge is deleted.
+    HCheck([network chooseStreetFrom:0 position:LC2(0,0) seed:1172 focus:NULL except:nil]==-1);
+    // Repeat the independent legacy street tie test on the exact same
+    // graph with no typed destinations, preserving the old tie oracle.
+    NSMutableData *ordinary=[data mutableCopy];uint32_t noPlaces=0;
+    [ordinary replaceBytesInRange:NSMakeRange(12,4) withBytes:&noPlaces];
+    ordinary.length-=10;
+    NSData *streetEncoded=[ordinary compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    network=[[HWalkNetwork alloc]initWithData:@{@"packed":[streetEncoded base64EncodedStringWithOptions:0]}
+                                        city:(id<HCity>)[HChoiceCityFixture new]];
+    HCheck(network);[network setValue:people forKey:@"activePeople"];
     HCheck([network chooseStreetFrom:0 position:LC2(0,0) seed:1172 focus:NULL except:nil]==1);
     // Excluding the choosing agenda does not free another owner's same
     // goal. Refresh the snapshot across mutations exactly as before.
@@ -1117,7 +1130,7 @@ static void CheckIndexedChoiceBounds(void) {
                            30,29.999f,125,125.001f,43,43.001f};
     const int base=12,typed=(int)(sizeof(targets)/sizeof(*targets)),count=base+typed;
     NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
-    DetourWord(data,count);DetourWord(data,base-1+typed);DetourWord(data,typed);
+    DetourWord(data,count);DetourWord(data,base-1+typed);DetourWord(data,6);
     for(int i=0;i<count;++i) {
         float point[]={i<base?i*20.f:targets[i-base],0};
         for(int axis=0;axis<2;++axis){uint32_t bits;memcpy(&bits,&point[axis],4);DetourWord(data,bits);}
@@ -1129,7 +1142,7 @@ static void CheckIndexedChoiceBounds(void) {
     for(int i=0;i<typed;++i){
         DetourWord(data,(uint32_t)lroundf(targets[i]/20));DetourWord(data,base+i);DetourWord(data,UINT32_MAX);[data appendBytes:&zero length:1];
     }
-    for(int i=0;i<typed;++i){DetourWord(data,base+i);[data appendBytes:&zero length:1];}
+    for(int i=0;i<6;++i){DetourWord(data,base+i);[data appendBytes:&zero length:1];}
     NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0]}
                                                       city:(id<HCity>)[HChoiceCityFixture new]];
@@ -1204,9 +1217,9 @@ static NSInteger LinearTypedChoice(const simd_float2 *points,const int *roots,co
 }
 static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,uint32_t count,
                                      int from,simd_float2 position,uint32_t seed,const simd_float2 *focus,
-                                     NSArray<HPerson *> *people,HWalkAgenda *excluded) {
+                                     NSArray<HPerson *> *people,HWalkAgenda *excluded,const uint8_t *typedLeaf) {
     float best=INFINITY;NSInteger found=-1;
-    for(uint32_t i=0;i<count;++i)if(roots[i]==roots[from]) {
+    for(uint32_t i=0;i<count;++i)if(roots[i]==roots[from]&&!typedLeaf[i]) {
         float d=simd_distance(points[i],position);if(d<30||d>125)continue;
         if(focus&&simd_distance(points[i],*focus)>43)continue;
         if(ChoiceOccupied(people,i,excluded))continue;
@@ -1471,17 +1484,18 @@ static void CheckIndexedChoiceActual(void) {
     HCheck(n&&p&&data.length==16+8*(NSUInteger)n+13*(NSUInteger)e+5*(NSUInteger)p);
     simd_float2 *points=calloc(n,sizeof(*points));int *roots=calloc(n,sizeof(*roots));HChoicePlace *places=calloc(p,sizeof(*places));
     int *nearNodes=calloc(n,sizeof(*nearNodes));int *nearPlaces=calloc(p,sizeof(*nearPlaces));
-    HCheck(points&&roots&&places&&nearNodes&&nearPlaces);
+    uint32_t *degree=calloc(n,sizeof(*degree));uint8_t *typedLeaf=calloc(n,1);
+    HCheck(points&&roots&&places&&nearNodes&&nearPlaces&&degree&&typedLeaf);
     for(uint32_t i=0;i<n;++i){
         roots[i]=(int)i;
         for(int axis=0;axis<2;++axis){uint32_t v=ChoiceRead(&read);float f;memcpy(&f,&v,4);points[i][axis]=f;}
     }
     for(uint32_t i=0;i<e;++i){
         int a=(int)ChoiceRead(&read),b=(int)ChoiceRead(&read);(void)ChoiceRead(&read);read++;
-        int ra=ChoiceRoot(roots,a),rb=ChoiceRoot(roots,b);roots[ra]=rb;
+        degree[a]++;degree[b]++;int ra=ChoiceRoot(roots,a),rb=ChoiceRoot(roots,b);roots[ra]=rb;
     }
     for(uint32_t i=0;i<n;++i)roots[i]=ChoiceRoot(roots,(int)i);
-    for(uint32_t i=0;i<p;++i){places[i].node=(int)ChoiceRead(&read);places[i].kind=*read++;}
+    for(uint32_t i=0;i<p;++i){places[i].node=(int)ChoiceRead(&read);places[i].kind=*read++;if(degree[places[i].node]==1)typedLeaf[places[i].node]=1;}
     int isolated=-1;for(uint32_t i=0;i<n;++i)if(roots[i]!=roots[0]){isolated=roots[i];break;}
     NSMutableArray<HPerson *> *people=[NSMutableArray array];
     [network setValue:people forKey:@"activePeople"];
@@ -1516,7 +1530,7 @@ static void CheckIndexedChoiceActual(void) {
             NSInteger indexed=[network choose:kind from:from seed:seed focus:f];
             typedNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);typedFound+=indexed>=0;
             start=CFAbsoluteTimeGetCurrent();
-            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded);
+            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded,typedLeaf);
             streetOld+=CFAbsoluteTimeGetCurrent()-start;start=CFAbsoluteTimeGetCurrent();
             indexed=[network chooseStreetFrom:from position:position seed:seed focus:f except:excluded];
             streetNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);streetFound+=indexed>=0;queries++;
@@ -1525,7 +1539,30 @@ static void CheckIndexedChoiceActual(void) {
     printf("Spatial choice actual map %u nodes/%u places: %lu exact typed + street choices (%lu/%lu found); CPU linear/indexed typed %.2f/%.2fus, street %.2f/%.2fus per choice.\n",
            n,p,(unsigned long)queries,(unsigned long)typedFound,(unsigned long)streetFound,
            typedOld*1e6/queries,typedNew*1e6/queries,streetOld*1e6/queries,streetNew*1e6/queries);
-    free(points);free(roots);free(places);free(nearNodes);free(nearPlaces);
+    NSInteger yardLeaf=-1,origin=-1;
+    for(uint32_t node=0;node<n;++node)if(simd_distance(points[node],LC2(-82.497f,916.774f))<.015f)yardLeaf=node;
+    if(yardLeaf>=0){
+        HCheck(typedLeaf[yardLeaf]);BOOL work=NO;
+        for(uint32_t i=0;i<p;++i)work|=places[i].node==yardLeaf&&places[i].kind==HWalkWork;
+        HCheck(work);
+        float best=INFINITY;
+        for(uint32_t node=0;node<n;++node)if(roots[node]==roots[yardLeaf]&&degree[node]>=2){
+            float d=simd_distance(points[node],points[yardLeaf]),score=fabsf(d-65);
+            if(d>=30&&d<=125&&score<best){best=score;origin=node;}
+        }
+        HCheck(origin>=0);
+        [people removeAllObjects];
+        for(uint32_t node=0;node<n;++node)if(node!=yardLeaf&&roots[node]==roots[origin]&&
+           simd_distance(points[node],points[origin])<=155){
+            HPerson *owner=Person(@"yard-leaf-oracle",points[origin],0,@"local");
+            HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:@(node) forKey:@"goal"];owner.agenda=agenda;[people addObject:owner];
+        }
+        HCheck([network chooseStreetFrom:origin position:points[origin] seed:42 focus:NULL except:nil]==-1);
+        HCheck([network choose:HWalkWork from:origin seed:42 focus:NULL]==yardLeaf);
+        printf("PASS: actual yard05 convoy blocker leaf %ld (%.3f,%.3f) remains typed work only, never ordinary street fallback.\n",
+            (long)yardLeaf,points[yardLeaf].x,points[yardLeaf].y);
+    }
+    free(points);free(roots);free(places);free(nearNodes);free(nearPlaces);free(degree);free(typedLeaf);
 }
 
 static void CheckActualDwellAnchors(void) {

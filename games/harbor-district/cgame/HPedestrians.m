@@ -212,7 +212,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places;
-    NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
+    NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices,*_typedLeafBits;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
     simd_int2 _placeGrid;
@@ -360,6 +360,19 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         cells[key]=@(i);[seeds addObject:@(i)];
     }
     _nodes=nodes;_edges=adj;_offsets=offsets;_components=component;_places=stopData;
+    // Ordinary street fallback is a journey along public footways, not
+    // a visit to a typed dead-end. Those private/off-through leaves exist
+    // solely for their real home/shop/work/park/transit intent. Selecting
+    // one as HWalkStreet can leave an idle retry body beside a through
+    // strip, as observed in the industrial yard convoy. Keep the node
+    // and every edge, typed choice and zero-dwell arrival intact.
+    NSMutableData *typedLeaf=[NSMutableData dataWithLength:(n+7)/8];
+    uint8_t *leafBits=typedLeaf.mutableBytes;
+    for(NSUInteger i=0;i<stopCount;++i){
+        uint32_t node=(uint32_t)stops[i].node;
+        if(off[node+1]-off[node]==1)leafBits[node>>3]|=1u<<(node&7);
+    }
+    _typedLeafBits=typedLeaf;
     [self preparePlaceIndex];
     if([city respondsToSelector:@selector(staticWalkCollision)]&&[city staticWalkCollision])
         _proofs=[NSMutableData dataWithLength:HWalkProofCount*sizeof(HWalkProof)];
@@ -523,6 +536,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     if(current<0||(NSUInteger)current>=count||!isfinite(position.x)||!isfinite(position.y)||
        (focus&&(!isfinite((*focus).x)||!isfinite((*focus).y))))return -1;
     const uint32_t *off=_nodeSpatialOffsets.bytes,*indices=_nodeSpatialIndices.bytes;
+    const uint8_t *leafBits=_typedLeafBits.bytes;
     int xmin=0,xmax=0,zmin=0,zmax=0;
     if(off) {
         // Bounding boxes are only a conservative index. Keep the actual
@@ -542,7 +556,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         NSUInteger begin=off?off[cell]:0,end=off?off[cell+1]:count;
         for(NSUInteger j=begin;j<end;++j) {
             NSUInteger i=indices?indices[j]:j;
-            if(roots[i]!=roots[current])continue;
+            if(roots[i]!=roots[current]||(leafBits[i>>3]&(1u<<(i&7))))continue;
             simd_float2 target=points[i];
             float d=simd_distance(target,position);if(d<30||d>125)continue;
             float focusDistance=focus?simd_distance(target,*focus):0;
