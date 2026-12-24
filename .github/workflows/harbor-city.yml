@@ -54,6 +54,24 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook exact original city civil-design control (diagnostic)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civil-junction]')
+        run: |
+          before=9bb994cf8f5f6f713e60835339a768c273117b68
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$before"
+          git worktree add --detach "$RUNNER_TEMP/harbor-civil-before" "$before"
+          (
+            cd "$RUNNER_TEMP/harbor-civil-before"
+            make terrain-assets GAME=harbor-district
+            python3 -B - <<'PY'
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();receipt=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert receipt=="d60b6712670b6d5badf7194521c8780a429d0a5375f5f3ba449d2113709a7ba8",receipt
+          print("Exact original map receipt",receipt)
+          PY
+            python3 -B "$GITHUB_WORKSPACE/tools/qa-junction-geometry.py" snapshot "$RUNNER_TEMP/harbor-civil-before-geometry.json"
+          )
       - name: Cook real city and verify source, layout and graph
         run: |
           python3 -B games/harbor-district/tests/check-compact-review.py
@@ -67,6 +85,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/harbor-layered-footing"
           git rev-parse HEAD > "$RUNNER_TEMP/harbor-layered-footing/source-revision.txt"
           python3 -B tools/qa-layered-footprint.py "$RUNNER_TEMP/harbor-layered-footing"
+          if [[ -d "$RUNNER_TEMP/harbor-civil-before" ]]; then
+            python3 -B tools/qa-junction-geometry.py snapshot "$RUNNER_TEMP/harbor-civil-after-geometry.json"
+            python3 -B tools/qa-junction-geometry.py compare "$RUNNER_TEMP/harbor-layered-footing/junction-compare.json" --old "$RUNNER_TEMP/harbor-civil-before" --new "$GITHUB_WORKSPACE" --old-geometry "$RUNNER_TEMP/harbor-civil-before-geometry.json" --new-geometry "$RUNNER_TEMP/harbor-civil-after-geometry.json"
+          fi
           python3 - "$RUNNER_TEMP/harbor-layered-footing/summary.json" <<'PY'
           import json,sys
           p=json.load(open(sys.argv[1]))

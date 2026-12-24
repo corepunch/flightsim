@@ -4,7 +4,7 @@ import copy,sys,unittest
 from pathlib import Path
 import shapely as geo
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from city.traffic.layered_footing import repair,RADIUS
+from city.traffic.layered_footing import repair,RADIUS,verify_turning_heads
 
 class Footing(unittest.TestCase):
     def fix(self,g,mask,patrols=(),controls=(),reserved=(),walk=None):
@@ -39,6 +39,11 @@ class Footing(unittest.TestCase):
         mask=geo.box(-1,-1,1,1);g,f,r=self.fix(None,mask,[a,b])
         self.assertEqual(r['repairedWalks'],[0]);self.assertEqual(len(f),2);self.assertEqual(f[1],b)
         self.assertTrue(geo.LineString(f[0]).distance(mask)>RADIUS)
+    def test_actual_ground_transport_cannot_slice_real_turning_head(self):
+        plan=dict(profiles={'s':dict(sidewalks=[2,2])},roads=[dict(name='Court',profile='s',points=[[0,0],[0,20]],culdesac=8)])
+        with self.assertRaisesRegex(ValueError,'Obsolete terminal turning head'):verify_turning_heads(plan,geo.box(-3,15,3,25))
+        verify_turning_heads(plan,geo.Polygon())
+        verify_turning_heads(plan,geo.box(12,15,20,25))
     def test_clear_elevated_underpass_unmodified(self):
         g=dict(nodes=[[0,0],[4,0]],edges=[[0,1,-1,3]],places=[],dwell=[])
         original=copy.deepcopy(g);g,f,r=self.fix(g,geo.Polygon())

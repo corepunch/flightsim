@@ -621,6 +621,8 @@ def geometry(plan):
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
     from city.transport import Transport, TUNNEL
     survey.transport = Transport(plan,city)
+    from city.traffic.layered_footing import verify_turning_heads
+    verify_turning_heads(plan,survey.transport.render_cut)
     lot_reserve = geo.union_all([q for span in survey.transport.spans if span.mode!=TUNNEL for q in span.quads()])
     geo.prepare(lot_reserve)
     volumes = buildings(plan,survey,lines,road,walk,lot_reserve)

@@ -16,6 +16,22 @@ from city.traffic.routes import continuous
 RADIUS=.38
 LEGACY_RADIUS=.48
 
+def verify_turning_heads(plan,occupation):
+    """A real ground transport road cannot slice through an old turning head.
+
+    A high elevated underpass is not a ground hole. Use the same physical
+    terrain exclusion as the renderer, not a projected all-highway buffer.
+    """
+    if occupation.is_empty:return
+    for street in plan.get('roads',()):
+        radius=street.get('culdesac')
+        if not radius:continue
+        sidewalks=plan['profiles'][street['profile']]['sidewalks']
+        head=geo.Point(street['points'][-1]).buffer(radius+min(sidewalks),quad_segs=12)
+        overlap=head.intersection(occupation)
+        if overlap.area>.015:
+            raise ValueError(f'Obsolete terminal turning head intersects actual ground transport: {street["name"]} ({overlap.area:.2f}m²)')
+
 def _components(n,edges):
     parent=list(range(n))
     def root(i):
