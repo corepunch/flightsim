@@ -1,0 +1,44 @@
+name: Retrieve exact native Cinder foundry before/after already rendered
+on:
+  push:
+    branches: [qa/driftline-corrected-native-receipt]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-cinder-native-foundry
+          run-id: 51646449303
+          repository: corepunch/flightsim
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-native
+      - run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          "$RUNNER_TEMP/qa-python/bin/python" -m pip install 'Pillow==11.3.0'
+          cd "$RUNNER_TEMP/exact-native"
+          "$RUNNER_TEMP/qa-python/bin/python" - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          from pathlib import Path
+          bg=(17,22,29);font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',20)
+          small=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',16)
+          names=[('foundry-reveal','Original catwalk entry; unchanged practical emitters'),('foundry-crucible','Same player camera on furnace bank'),('foundry-pressure-panel','Same physical west-wall controls'),('foundry-service-deck','Original reachable opposite service deck')]
+          out=Image.new('RGB',(1536,64+4*(432+29)),bg);d=ImageDraw.Draw(out)
+          d.text((14,10),'CINDER · actual native gameplay · same cameras, unchanged physical hulls',font=font,fill='white')
+          d.text((14,39),'BEFORE · original already-baked station, simple BSP vessels',font=small,fill=(229,189,143))
+          d.text((782,39),'AFTER · original Scener hard-surface models, actual Q3 vertex lighting',font=small,fill=(136,213,181))
+          for i,(name,caption) in enumerate(names):
+              y=64+i*(432+29)
+              for k,side in enumerate(('before','after')):
+                  im=Image.open(Path(side)/(name+'.png')).convert('RGB');assert im.size==(1280,720)
+                  out.paste(im.resize((768,432),Image.Resampling.LANCZOS),(k*768,y))
+              d.text((14,y+435),caption,font=small,fill='white')
+          out.save('cinder-native-foundry.jpg',quality=84,optimize=True)
+          PY
+          sha256sum cinder-native-foundry.jpg
+          base64 -w 2048 cinder-native-foundry.jpg | sed 's/^/CINDER_NATIVE_RECEIPT:/'
