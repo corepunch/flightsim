@@ -74,6 +74,12 @@ def streets(plan,survey):
         tags = dict(highway='residential',name=name,lanes=str(lanes),maxspeed=str(rule['speed']),
                     width=str(width),parking='lane' if rule.get('parking') else 'no',
                     sidewalks=rule['sidewalks'])
+        # Authored lane count, travel and speed remain independent of paint.
+        # Quiet residential courts/mews can be two-way without center stripes.
+        marked=row.get('laneMarkings',rule.get('laneMarkings'))
+        if marked is not None:
+            if type(marked) is not bool:raise ValueError(f'Invalid laneMarkings on {name}')
+            tags['lane_markings']='yes' if marked else 'no'
         names[name] = line,half,tags
         roads.append(line.buffer(half,cap_style='flat',join_style='mitre'))
         left,rt = rule['sidewalks']

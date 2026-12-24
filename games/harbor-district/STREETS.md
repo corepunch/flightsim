@@ -341,3 +341,14 @@ views across rich, working residential, and port streets.
 ### Headland leisure clusters
 
 `waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.
+
+### Local streets and carriageway paint
+
+`laneMarkings` is an optional boolean on a surveyed street profile, overridden
+by the same field on an individual road. It controls longitudinal carriageway
+paint only; lane count, one/two-way topology, speed, crossing bars, signal
+heads, curb ramps and route fitting do not depend on the presence of paint.
+Port Fortune's mews, villa lanes and yard lanes omit center stripes, as do
+authored narrow residential turning-head roads. Main streets, business
+avenues, freight corridors and the signed expressway preserve their measured
+yellow/white dividers and arrows.

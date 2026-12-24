@@ -126,3 +126,49 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in residential road marking comparison
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-local-paint]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/paint-before" "$RUNNER_TEMP/paint-after" "$RUNNER_TEMP/paint-legacy" "$RUNNER_TEMP/paint-evidence"
+          views=(villa-lane -574.376 8.535 -500.976 -632.313 7.185 -485.377 yard-court -630.005 2.5 325.375 -588.242 1.4 315.107 working-lane -799.968 3.191 -145.797 -854.165 2.205 -153.426 avenue-control -790.0 7.3 -420.0 -790.0 5.0 -340.0)
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/paint-after" "${views[@]}"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/paint-plan.json"
+          trap 'cp "$RUNNER_TEMP/paint-plan.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text())
+          for row in [*data['profiles'].values(),*data['roads']]:row.pop('laneMarkings',None)
+          p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/paint-legacy/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/paint-legacy"
+          cp "$RUNNER_TEMP/paint-plan.json" "$plan"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$RUNNER_TEMP/paint-legacy" --view "$RUNNER_TEMP/paint-before" "${views[@]}"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for folder in ('paint-before','paint-after'):
+              files=sorted((root/folder).glob('*.png'));assert len(files)==4
+              for file in files:
+                  with Image.open(file) as source:
+                      image=source.convert('RGB')
+                      assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                      image.save(root/'paint-evidence'/(file.stem+'-'+folder+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'paint-evidence').glob('*.jpg'))<3*1024*1024
+          PY
+      - name: Keep only compact road marking screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-local-paint]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-local-paint-review
+          path: ${{ runner.temp }}/paint-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
