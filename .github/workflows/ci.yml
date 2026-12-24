@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/harbor-driftline-shared-character-native]
   pull_request:
 
 concurrency:
@@ -13,7 +13,7 @@ jobs:
   build-test:
     name: Build and test
     runs-on: macos-15
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.ref == 'refs/heads/qa/harbor-driftline-shared-character-native' && 18 || 5 }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,11 @@ jobs:
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness
+          # Compile both actual owner-local native review entry points without
+          # any private assets or owner-local manifests on the public runner.
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewDuty build/DriftlineCrewDutyWitness/CrewDutyWitness.app/Contents/MacOS/CrewDutyWitness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewWorld build/DriftlineCrewWorldWitness/CrewWorldWitness.app/Contents/MacOS/CrewWorldWitness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=InteriorMotion build/DriftlineInteriorMotionWitness/InteriorMotionWitness.app/Contents/MacOS/InteriorMotionWitness
   driftline-public-data:
     name: Driftline clean map and data checks
     runs-on: ubuntu-latest
