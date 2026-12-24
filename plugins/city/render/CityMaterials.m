@@ -363,6 +363,29 @@ static void ApplyPhotoNight(SCNMaterial *material,LCPhotoRecord *record,NSDictio
     SetSurface(material,PhotoNightShader);
 }
 
+static SCNMaterial *NightMarqueeMaterial(SCNMaterial *source,NSDictionary *mark) {
+    SCNMaterial *material=[source copy];
+    NSMutableDictionary *shaders=[material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *declarations=@"float nightMarquee;\nfloat marqueeStrength;\nfloat4 marqueeBounds;";
+    NSString *body=@"if (nightMarquee > 0.001) {\n"
+        @"    float2 uv=_surface.diffuseTexcoord;\n"
+        @"    float2 p=(uv-marqueeBounds.xy)/(marqueeBounds.zw-marqueeBounds.xy);\n"
+        @"    float2 edge=smoothstep(float2(.012,.065),float2(.024,.09),min(p,1.-p));\n"
+        @"    float3 ink=saturate(_surface.diffuse.rgb);\n"
+        @"    float glyph=smoothstep(.22,.64,dot(ink,float3(.2126,.7152,.0722)));\n"
+        @"    _surface.emission.rgb += ink*glyph*edge.x*edge.y*marqueeStrength*nightMarquee;\n"
+        @"}\n";
+    shaders[SCNShaderModifierEntryPointSurface]=LCShaderExtension(shaders[SCNShaderModifierEntryPointSurface],
+        @"#pragma arguments",declarations,body);
+    material.shaderModifiers=shaders;
+    SCNVector4 bounds=SCNVector4Make([mark[@"u0"] floatValue],1-[mark[@"v1"] floatValue],
+                                     [mark[@"u1"] floatValue],1-[mark[@"v0"] floatValue]);
+    [material setValue:[NSValue valueWithSCNVector4:bounds] forKey:@"marqueeBounds"];
+    [material setValue:mark[@"nightEmission"] forKey:@"marqueeStrength"];
+    [material setValue:@0.f forKey:@"nightMarquee"];
+    return material;
+}
+
 static SCNMaterial *CityTint(SCNMaterial *source,uint32_t color) {
     SCNMaterial *material = [source copy];
     material.multiply.contents = LCCityPaint(color,1);
@@ -619,6 +642,11 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
+    }
+    for (NSNumber *source in LCNightMarqueeSources()) {
+        NSInteger slot=source.integerValue;
+        NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
+        [slots addObject:NightMarqueeMaterial(slots[slot],LCNightMarqueeProfile(slot))];
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);

@@ -806,6 +806,10 @@ NSInteger LCMeshCleanPlaster(void);
 NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
 NSInteger LCMeshMaterialCount(void);
+// Additional materials are only for the actual front of an authored illuminated fascia.
+NSArray<NSNumber *> *LCNightMarqueeSources(void);
+NSDictionary * _Nullable LCNightMarqueeProfile(NSInteger sourceSlot);
+NSInteger LCNightMarqueeSlot(NSInteger sourceSlot);
 BOOL LCMeshIsFittedFacade(NSInteger slot);
 BOOL LCMeshIsFittedWindow(NSInteger slot);
 BOOL LCMeshIsStorefront(NSInteger slot);

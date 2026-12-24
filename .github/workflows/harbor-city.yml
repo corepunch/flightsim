@@ -261,3 +261,35 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Review opt-in photographed marquee illumination at fixed midnight and noon
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-night-marquees]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=NightMarqueeReview build/HarborChecks/Reviews/NightMarqueeReview/review
+          mkdir -p "$RUNNER_TEMP/night-marquees/midnight" "$RUNNER_TEMP/night-marquees/noon" "$RUNNER_TEMP/night-marquee-evidence"
+          HARBOR_FIXED_HOUR=0 build/HarborChecks/Reviews/NightMarqueeReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/night-marquees/midnight"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/NightMarqueeReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/night-marquees/noon"
+          python3 -B plugins/city/tests/check-night-marquee-captures.py "$RUNNER_TEMP/night-marquees"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for phase in ('midnight','noon'):
+              files=sorted((root/'night-marquees'/phase).glob('*.png'));assert {p.stem for p in files}=={'before','after'}
+              for p in files:
+                  with Image.open(p) as src:
+                      im=src.convert('RGB');assert max(ImageStat.Stat(im).stddev)>10
+                      im.save(root/'night-marquee-evidence'/(phase+'-'+p.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'night-marquee-evidence').glob('*.jpg'))<1024*1024
+          PY
+      - name: Keep only compact actual night marquee screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-night-marquees]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-night-marquees-review
+          path: ${{ runner.temp }}/night-marquee-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
