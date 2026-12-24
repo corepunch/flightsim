@@ -749,7 +749,7 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("driftline.toast.profit", (GAME / "cgame/DWorld.m").read_text())
 
     def test_audio_cue_dispatch_hooks_and_generated_clips(self):
-        cues = ["footstep", "airlock", "trade", "contract", "shipyard", "dock", "scan", "heat", "jettison", "radio", "spray"]
+        cues = ["footstep", "airlock", "trade", "contract", "shipyard", "dock", "scan", "heat", "jettison", "radio", "spray", "rank"]
         for name in cues:
             path = GAME / "audio" / f"{name}.wav"
             self.assertTrue(path.is_file(), name)

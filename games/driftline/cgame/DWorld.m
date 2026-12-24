@@ -84,7 +84,7 @@ BOOL DLawfulDockRefused(int heat, BOOL lawful) {
 }
 
 NSArray<NSString *> *DCueNames(void) {
-    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion", @"radio", @"spray"];
+    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion", @"radio", @"spray", @"rank"];
 }
 
 NSString *DCueForToast(NSString *toast) {
@@ -104,11 +104,6 @@ NSString *DCueForToast(NSString *toast) {
     if ([toast containsString:@"rock"] || [toast containsString:@"lurkers"]) return @"impact";
     if ([toast containsString:@"driftline.toast.rank"]) return @"rank";
     return nil;
-}
-
-- (void)noteRankFrom:(NSInteger)before {
-    if (_trade.ratingTier > before)
-        [self note:@"driftline.toast.rank"];
 }
 
 BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius) {
@@ -677,6 +672,11 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (!name.length) return;
     _lastCue = [name copy];
     _cueSerial++;
+}
+
+- (void)noteRankFrom:(NSInteger)before {
+    if (_trade.ratingTier > before)
+        [self note:@"driftline.toast.rank"];
 }
 
 - (void)note:(NSString *)text {
