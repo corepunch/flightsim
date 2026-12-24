@@ -904,7 +904,18 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
             // A choice is synchronous: the active agenda goals cannot
             // mutate in this loop. Snapshot lazily once, including the
             // choosing actor (old goalOccupied:except:nil semantics).
-            if(!ready){[self snapshotGoalsExcept:nil];ready=YES;}
+            if(!ready){
+                [self snapshotGoalsExcept:nil];
+                // Social destination competition belongs to the ordinary agenda.
+                // A walker already heading for a stop counts for choosing the next
+                // visit, but holds no physical queue pad, seat or platform slot.
+                if(kind==HWalkTransit)for(HPerson *other in _activePeople){
+                    NSNumber *address=other.agenda.farStation;if(!address)continue;
+                    NSUInteger n=address.unsignedIntegerValue;
+                    if(n<nodeCount)goals[n>>3]|=(uint8_t)(1u<<(n&7));
+                }
+                ready=YES;
+            }
             if(goals[p[i].node>>3]&(1u<<(p[i].node&7)))continue;
             float rank=(Mix(seed^(randomKeys?randomKeys[p[i].node]:(uint32_t)p[i].node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
             if(rank<best||(found>=0&&rank==best&&(randomKeys?SpatialBefore(target,points[found]):i<bestIndex))){best=rank;found=p[i].node;bestIndex=i;}
@@ -1438,11 +1449,18 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         // offer. Use the same graph search, occupied-goal and focus rules;
         // otherwise fall through to ordinary transit/other destination.
         if(kind==HWalkTransit&&!a.transient){
+            // Select the resident's normal destination first, using the same
+            // street graph, stable identity, activity, radius and competition
+            // as any other visit. A bus offer can serve that trip; its arrival
+            // must not divert a whole district to one otherwise unrelated stop.
+            NSInteger intendedVisit=[self choose:kind from:a.current seed:seed+attempt focus:focus];
+            NSNumber *served=intendedVisit>=0?(_canonicalStopAtPad[@(intendedVisit)]?:@(intendedVisit)):nil;
             for(HWalkTransitOffer *offer in _transitOffers) {
                 if(offer.commuteOnly)continue;
                 NSInteger candidate=offer.origin.integerValue,alight=offer.destination.integerValue;
                 NSUInteger count=_nodes.length/sizeof(simd_float2);
                 if(!offer.origin||!offer.destination||candidate<0||alight<0||(NSUInteger)candidate>=count||(NSUInteger)alight>=count||candidate==alight||candidate==a.current){continue;}
+                if(![offer.origin isEqual:served]&&simd_distance_squared([self point:(int)candidate],person.position)>8.f*8.f)continue;
                 // Reserve the main place first. A faraway traveller does not
                 // also own the separate off-through place at the same stop.
                 // The independent platform is at most 2.05 m from the main
@@ -1481,6 +1499,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
                 float best=60.f+1e-4f;
                 for(HWalkTransitOffer *line in _publishedTransitLegs) {
                     int n=line.origin.intValue;simd_float2 anchor=[self point:n];
+                    if(![line.origin isEqual:served]&&simd_distance_squared(anchor,person.position)>8.f*8.f)continue;
                     if(simd_distance_squared(anchor,person.position)>52.05f*52.05f)continue;
                     if(simd_distance(anchor,person.position)<=8.f&&[self goalOccupied:n except:a]){
                         if(!line.alternateOrigin||![_reservePadAtStop[line.origin] isEqual:line.alternateOrigin])continue;
