@@ -1,0 +1,143 @@
+// QA-only compilation unit, not linked to any production or store target.
+// A real game HSession and real display callbacks: never teleport after initial setup.
+#import <mach/mach.h>
+#import <QuartzCore/QuartzCore.h>
+#import <Metal/Metal.h>
+#if TARGET_OS_IOS || TARGET_OS_TV
+#import <UIKit/UIKit.h>
+#endif
+static int HPDoubleOrder(const void *a,const void *b) {
+    double x=*(const double *)a,y=*(const double *)b;return (x>y)-(x<y);
+}
+static double HPMem(void) {
+    task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    return task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS ? vm.phys_footprint/1048576.: -1;
+}
+@interface HDeviceRoute:NSObject
++ (instancetype)open:(HWorld *)world;
+- (BOOL)configure:(HWorld *)world;
+@property(nonatomic,readonly) NSInteger checkpointCount;
+@property(nonatomic,readonly) BOOL arrived;
+- (HarborInput)controls;
+- (void)frame;
+@end
+@implementation HDeviceRoute {
+    HWorld *_world; HCar *_car; HPatrol *_route;
+    NSTimeInterval _previous,_start,_lastSample,_lastMove;
+    double _driven;simd_float2 _last;NSMutableData *_all,*_window;
+    NSInteger _markers[4];int _reached;BOOL _done;
+    NSURL *_log;id<MTLDevice> _gpu;
+}
+- (void)write:(NSDictionary *)record {
+    NSData *line=[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
+    if(!line)return;
+    FILE *f=fopen(_log.fileSystemRepresentation,"ab");if(f){fwrite(line.bytes,1,line.length,f);fputc('\n',f);fclose(f);}
+}
++ (instancetype)open:(HWorld *)world {
+    NSProcessInfo *info=NSProcessInfo.processInfo;
+    // Dedicated non-shipping bundle guard; no saved checkpoint or roster is modified.
+    if(![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.harbor.perfcheck"] ||
+       ![info.environment[@"HARBOR_DEVICE_DRIVE"] isEqualToString:@"1"])return nil;
+    HDeviceRoute *self=[self new];return [self configure:world] ? self : nil;
+}
+- (BOOL)configure:(HWorld *)w {
+    _world=w;_gpu=MTLCreateSystemDefaultDevice();
+    NSString *hour=NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_HOUR"];
+    if(![@[@"12",@"22"] containsObject:hour])return NO;
+    // Select only forward stretches of actual through/journey trajectories. Anchor and seam
+    // guards reject an incompatible map rather than silently profiling a different street.
+    struct Span{NSInteger flow,lo,hi;simd_float2 start,end;} spans[]={
+        {21,187,327,{-61.191,1.875},{638.666,1.857}},
+        {127,133,175,{639.44,1.86},{654.63,-23.74}},
+        {115,1,31,{654.69,-26.37},{652.05,-40.24}},
+        {25,345,1268,{651.9,-41.018},{828.25,660.976}}
+    };
+    NSMutableArray *route=[NSMutableArray array];
+    for(int k=0;k<4;k++){
+        struct Span s=spans[k];if(s.flow>=w.city.flowCount)return NO;
+        NSArray *p=[w.city flowPoints:s.flow];if(s.hi>=p.count ||
+           simd_distance(HVec(p[s.lo]),s.start)>.15f || simd_distance(HVec(p[s.hi]),s.end)>.15f)return NO;
+        if(route.count) {
+            simd_float2 a=HVec(route.lastObject),b=HVec(p[s.lo]),f=simd_normalize(a-HVec(route[route.count-2])),n=simd_normalize(HVec(p[s.lo+1])-b);
+            float run=simd_dot(b-a,f);if(run<.5f||run>4.5f||fabsf((b.x-a.x)*f.y-(b.y-a.y)*f.x)>.16f||simd_dot(n,f)<.99f)return NO;
+        }
+        [route addObjectsFromArray:[p subarrayWithRange:NSMakeRange(s.lo,s.hi-s.lo+1)]];
+    }
+    // First launch only: select the first clear point in the same downtown block.
+    // Keep every traffic actor intact, rather than scattering a parked car or spawning into traffic.
+    NSInteger clear=-1;for(NSInteger i=0;i<MIN((NSInteger)15,(NSInteger)route.count-1);i++){
+        simd_float2 p=HVec(route[i]);BOOL free=YES;for(HCar *c in w.cars)if(simd_distance(c.position,p)<12){free=NO;break;}
+        if(free)for(HPerson *person in w.npcs)if(simd_distance(person.position,p)<4){free=NO;break;}
+        if(free){clear=i;break;}
+    }
+    if(clear<0)return NO;if(clear)[route removeObjectsInRange:NSMakeRange(0,clear)];
+    const simd_float2 goals[]={{650,-530},{790,-972},{830,-150},{828.25,660.976}};NSInteger prior=0;
+    for(int j=0;j<4;j++){float best=1e6;NSInteger pick=-1;
+        for(NSInteger i=prior+1;i<route.count;i++){float d=simd_distance(HVec(route[i]),goals[j]);if(d<best){best=d;pick=i;}}
+        if(best>9||pick<0)return NO;_markers[j]=pick;prior=pick;
+    }
+    _route=[HPatrol new];_route.route=route;_route.next=1;_route.flow=@0;_route.speed=17;
+    simd_float2 pos=HVec(route.firstObject);float yaw=HBearing(HVec(route[1])-pos);
+    HCarModel *model=nil;for(HCar *c in w.cars)if(!c.bus&&c.model){model=c.model;break;}
+    if(!model || ![w.cars isKindOfClass:NSMutableArray.class])return NO;
+    // Add a single dedicated player car to the existing fleet. Never use setCars:/setNpcs:,
+    // which would switch the real streaming systems off.
+    _car=[[HCar alloc]initWithID:@"device-profile-driver" position:pos yaw:yaw style:0 model:model];
+    [(NSMutableArray *)w.cars addObject:_car];
+    [[w valueForKey:@"persistent"] addObject:_car.identifier];
+    [w.player enter:HActivityDriving vehicle:_car.identifier at:pos];w.cameraYaw=yaw;
+    _last=pos;_start=_lastMove=_lastSample=CACurrentMediaTime();_all=[NSMutableData data];_window=[NSMutableData data];
+    NSURL *dir=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+#if TARGET_OS_OSX
+    // Route verification under CLI has no physical-device data; keep this fixture ephemeral.
+    dir=[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+#endif
+    _log=[dir URLByAppendingPathComponent:[NSString stringWithFormat:@"harbor-%@-%@.jsonl",hour,NSUUID.UUID.UUIDString]];
+#if TARGET_OS_IOS
+    UIDevice.currentDevice.batteryMonitoringEnabled=YES;
+#endif
+    [self write:@{@"event":@"start",@"runtime":NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]?@"hosted route verification; not physical measurements":@"physical game callback; use Instruments for present/draw counters",
+      @"route":@"Union-East Local-North Ridge Expressway-Atlantic Crossing-Ocean Drive-port",
+      @"hour":hour,@"gpu":_gpu.name?:@"unknown",@"os":NSProcessInfo.processInfo.operatingSystemVersionString,
+      @"fleetAtStart":@(w.cars.count),@"pedsAtStart":@(w.npcs.count),@"samples":@(route.count)}];
+    NSLog(@"Harbor physical drive started, measurements in Documents/%@",_log.lastPathComponent);return YES;
+}
+- (HarborInput)controls {
+    if(_done)return (HarborInput){.brake=1};
+    float speed=_car.speed;simd_float2 pos=_car.position, aim=[_route lookAheadFrom:pos metres:fmaxf(5,2.1f+.58f*speed)];
+    float error=HShortAngle(HBearing(aim-pos)-_car.yaw);
+    float goal=fminf([_route safeSpeedFrom:pos brake:4],fmaxf(4,17-10*fabsf(error)));
+    if(_route.lastLeg)goal=fminf(goal,sqrtf(5*fmaxf(0,simd_distance(pos,HVec(_route.route.lastObject))-2)));
+    return (HarborInput){.move={HClamp(error*2.7f,-1,1),0},.gas=HClamp((goal-speed)*.34f,0,1),.brake=HClamp((speed-goal)*.34f,0,1)};
+}
+- (NSInteger)checkpointCount {return _reached;}
+- (BOOL)arrived { return _done && _reached==4 && simd_distance(_car.position,HVec(_route.route.lastObject))<4 && fabsf(_car.speed)<4;}
+- (NSDictionary *)stats:(NSData *)data {
+    NSMutableData *copy=[data mutableCopy];NSUInteger n=copy.length/sizeof(double);
+    if(!n)return @{};double *a=copy.mutableBytes;qsort(a,n,sizeof(double),HPDoubleOrder);
+    NSUInteger j=0;while(j<n&&a[j]<=50)j++;
+    return @{@"n":@(n),@"p50ms":@(a[(NSUInteger)ceil(.5*n)-1]),@"p95ms":@(a[(NSUInteger)ceil(.95*n)-1]),@"maxms":@(a[n-1]),@"above50ms":@(n-j)};
+}
+- (void)frame {
+    if(_done)return;
+    double now=CACurrentMediaTime();if(_previous){double ms=(now-_previous)*1000;[_all appendBytes:&ms length:sizeof(ms)];[_window appendBytes:&ms length:sizeof(ms)];}
+    _previous=now;float delta=simd_distance(_last,_car.position);_driven+=delta;_last=_car.position;
+    if(_car.speed>1)_lastMove=now;
+    while(_reached<4 && _route.next>=_markers[_reached])++_reached;
+    BOOL end=_reached==4 && simd_distance(_car.position,HVec(_route.route.lastObject))<4 && fabsf(_car.speed)<4;
+    NSString *status=(_world.currentCar!=_car)?@"lost-driver":(delta>10?@"discontinuity":(now-_lastMove>30?@"stalled":(now-_start>900?@"timeout":(end?@"arrived":nil))));
+    if(now-_lastSample<5&&!status)return;
+    int nearCars=0,nearPeds=0;for(HCar *c in _world.cars)nearCars+=simd_distance(c.position,_car.position)<80;
+    for(HPerson *p in _world.npcs)nearPeds+=simd_distance(p.position,_car.position)<80;
+    NSMutableDictionary *d=[@{@"event":status?:@"window",@"wallSec":@(now-_start),@"simSec":@(_world.elapsed),@"routeNext":@(_route.next),
+      @"passed":@(_reached),@"drivenM":@(_driven),@"x":@(_car.position.x),@"z":@(_car.position.y),@"speed":@(_car.speed),@"damage":@(_car.damage),
+      @"fleet":@(_world.cars.count),@"peds":@(_world.npcs.count),@"carsIn80m":@(nearCars),@"pedsIn80m":@(nearPeds),
+      @"window": [self stats:_window],@"processPhysMiB":@(HPMem()),@"metalTotalAllocatedMiB":@(_gpu.currentAllocatedSize/1048576.),
+      @"thermal":@(NSProcessInfo.processInfo.thermalState)} mutableCopy];
+#if TARGET_OS_IOS
+    d[@"batteryLevel"]=@(UIDevice.currentDevice.batteryLevel);d[@"batteryState"]=@(UIDevice.currentDevice.batteryState);
+#endif
+    if(status){d[@"all"]=[self stats:_all];_done=YES;NSLog(@"Harbor physical drive %@ after %.1f m, see %@",status,_driven,_log.lastPathComponent);}
+    [self write:d];_window.length=0;_lastSample=now;
+}
+@end

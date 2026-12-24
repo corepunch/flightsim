@@ -2,9 +2,11 @@
 #import "World.h"
 #import "Common.h"
 #import <Metal/Metal.h>
+#import "../tests/HDeviceDrive.h"
 
 @implementation HSession {
     HWorld *_game;
+    HDeviceRoute *_deviceReview;
     HRenderer *_renderer;
     HHUD *_overlay;
     SCNScene *_scene;
@@ -60,6 +62,7 @@
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
+    _deviceReview=[HDeviceRoute open:_game];
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
     return self;
 }
@@ -138,6 +141,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
+    if(_deviceReview){[_deviceReview frame]; input=[_deviceReview controls];}
     const float step = 1.0f / 60;
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
     if(_overlay.mapOpen||_mapPaused){
@@ -179,6 +183,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         _accumulator -= step;
         elapsed += step;
     }
+    // Newly occupied cars must enter SceneKit before their first physics tick.
     [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
     if (!full && _game.missions.fullDelivery) {
         NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
