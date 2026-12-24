@@ -5,6 +5,7 @@
 #import "Sandbox.h"
 #import "DGate.h"
 #import "DCrewDuty.h"
+#import "DParking.h"
 
 static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
 static const simd_float3 kHangarMax = {35.2f, 14.5f, 47.2f};
@@ -156,10 +157,40 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 @end
 @implementation DOutpostPort @end
 
+@interface DParkingSlot : NSObject
+@property(nonatomic,copy) NSString *identifier,*station,*stock;
+@property(nonatomic,copy) NSArray<NSString *> *fits;
+@property(nonatomic) simd_float3 floor;
+@end
+@implementation DParkingSlot @end
+
+@interface DParkingPoint : NSObject
+@property(nonatomic) simd_float3 position;
+@property(nonatomic) simd_quatf orientation;
+@end
+@implementation DParkingPoint @end
+
 @interface DWorld ()
 @property (nonatomic, copy) NSString *interior;
 @property (nonatomic) BOOL aboard;
 @property (nonatomic) NSInteger cargoRevision;
+- (DCraft *)playerCraft;
+- (void)spawnCrew;
+- (void)spawnSector;
+- (BOOL)spawnCraft;
+- (void)configurePorts;
+- (NSDictionary *)mapNamed:(NSString *)name;
+- (id<WorldCollisionV1>)loadPortCollision:(DOutpostPort *)port;
+- (void)placeCraft:(DCraft *)craft slot:(DParkingSlot *)slot;
+- (DParkingSlot *)freeSlotForCraft:(DCraft *)craft station:(NSString *)station;
+- (BOOL)beginParkingTransit:(DCraft *)craft station:(NSString *)station destination:(nullable DParkingSlot *)slot;
+- (void)stepParkingTransit:(float)dt;
+- (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt;
+- (void)stepDockedPirates:(float)dt;
+- (void)completeLanding:(DCraft *)craft station:(NSString *)station slot:(DParkingSlot *)slot;
+- (BOOL)admitDocking:(NSString *)station;
+- (void)refreshSalvage;
+- (void)note:(NSString *)text;
 @end
 
 typedef NS_ENUM(NSInteger, DFootAction) {
@@ -174,6 +205,15 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     NSMutableArray<DPerson *> *_crew;
     DCrewDuty *_crewDuty;
     NSMutableArray<DCraft *> *_craft;
+    NSDictionary<NSString *,NSArray<DParkingSlot *> *> *_parking;
+    NSDictionary<NSString *,NSDictionary *> *_hangarRules;
+    NSMutableDictionary<NSString *,NSString *> *_ownedInstances;
+    float _deckClearance;
+    NSArray<DParkingPoint *> *_parkingRoute;
+    NSUInteger _parkingStep;
+    NSString *_parkingStation;
+    DParkingSlot *_parkingDestination; // nil for launch. Station-local verified path.
+    BOOL _landAfterTransit;
     NSMutableArray<DBody *> *_bodies;
     NSDictionary *_map;
     id<WorldAssetV1> _asset;
@@ -228,11 +268,12 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     _feed = [NSMutableArray array];
     _shots = [NSMutableArray array];
     _lastDock = @"drift";
+    _dockedStation = @"drift";
     _heardEvent = _trade.eventEpoch;
     [self enterInterior:@"drift" spawn:@"start"];
-    [self spawnCraft];
-    [self spawnSector];
     [self configurePorts];
+    if (![self spawnCraft]) return nil;
+    [self spawnSector];
     [self loadSave];
     [self refreshPrompt];
     return self;
@@ -324,21 +365,16 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     return depth<=g.inside+4.f && depth>=g.inside-.002f && simd_length(v)<=12.f
         && simd_dot(forward,-g.out)>.8f && simd_dot(v,g.out)<=1.f;
 }
-- (BOOL)departPort:(DOutpostPort *)port craft:(DCraft *)craft {
-    if(!port || ![self loadPortCollision:port])return NO;
-    DGate g=port.gate;simd_float3 p=DLocalPoint(port.frame,craft.position);
-    // Preserve the actual last landed pose. A career restored from a legacy
-    // save only contains a station ID. Reconstruct from the checked inner end.
-    if(![self port:port containsShip:craft] || simd_dot(p-g.center,g.out)>g.inside+4.f)
-        p=g.center+g.out*(g.inside+.25f);
-    simd_quatf q=LookRotation(g.out,g.up);DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
-    DRotatedHull(ship.hullMin,ship.hullMax,q,&lo,&hi);
-    if(!DGateContains(g,p,lo,hi) || [port.collision traceFrom:p to:p+g.out*.2f mins:lo maxs:hi purpose:WorldTraceSolid].hit)return NO;
-    craft.position=DSectorPoint(port.frame,p);craft.orientation=simd_mul(port.frame.attitude,q);return YES;
+- (BOOL)port:(DOutpostPort *)port containsBerthHull:(DCraft *)craft {
+    if(!port||!craft)return NO;
+    DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
+    DRotatedHull(ship.hullMin,ship.hullMax,simd_mul(simd_inverse(port.frame.attitude),craft.orientation),&lo,&hi);
+    simd_float3 p=DLocalPoint(port.frame,craft.position);
+    return simd_all(p+lo>=port.berthMin)&&simd_all(p+hi<=port.berthMax);
 }
 - (BOOL)touchesPort:(NSString *)station {
     DOutpostPort *port=station?_ports[station]:nil;
-    return [self port:port containsShip:self.playerCraft];
+    return [self port:port containsShip:self.playerCraft]||[self port:port containsBerthHull:self.playerCraft];
 }
 
 - (BOOL)hangarVisible {
@@ -352,16 +388,40 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (simd_float3)slideFrom:(simd_float3)start to:(simd_float3)end {
-    id<WorldCollisionV1> collision = _asset.collision;
-    if (!collision) {
-        if ([_interior isEqualToString:@"drift"]) return ClampHangar(end, 0.45f);
-        return start;
+    id<WorldCollisionV1> collision=_asset.collision;
+    if(!collision)return [_interior isEqual:@"drift"]?ClampHangar(end,.45f):start;
+    simd_float3 pos=start,remaining=end-start;
+    NSArray<DCraft *> *parked=_aboard?@[]:[self parkedCraftAt:_interior];
+    for(int pass=0;pass<3&&simd_length_squared(remaining)>1e-10f;pass++){
+        simd_float3 want=SandboxSlideMove(collision,pos,pos+remaining,[self playerHull]);
+        float earliest=1;simd_float3 n=0;BOOL hit=NO;
+        for(DCraft *other in parked){
+            DShipFit *fit=[_trade fitNamed:other.identifier];simd_float3 lo,hi;
+            DRotatedHull(fit.hullMin,fit.hullMax,[self localOrientationForCraft:other],&lo,&hi);
+            simd_float3 q=[self localPositionForCraft:other],normal=0;float at=0;
+            if(DParkedHullContact(pos,want,kHullMins,kHullMaxs,q+lo,q+hi,&at,&normal)&&at<=earliest){
+                earliest=at;n=normal;hit=YES;
+            }
+        }
+        if(!hit)return want;
+        simd_float3 segment=want-pos;
+        float len=simd_length(segment);
+        simd_float3 at=pos+segment*fmaxf(0,earliest-.002f/fmaxf(len,.002f));
+        remaining=want-at;remaining-=fminf(0,simd_dot(remaining,n))*n;pos=at;
     }
-    return SandboxSlideMove(collision, start, end, [self playerHull]);
+    return pos;
 }
 
 - (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius {
-    return SandboxPullCamera(_asset.collision, focus, desired, radius);
+    simd_float3 pulled=SandboxPullCamera(_asset.collision,focus,desired,radius);
+    if(_aboard||_activity!=DOnFoot)return pulled;
+    float first=1;
+    for(DCraft *craft in [self parkedCraftAt:_interior]){
+        DShipFit *fit=[_trade fitNamed:craft.identifier];simd_float3 lo,hi,p=[self localPositionForCraft:craft];
+        DRotatedHull(fit.hullMin,fit.hullMax,[self localOrientationForCraft:craft],&lo,&hi);
+        float at=0;if(DParkedHullContact(focus,pulled,(simd_float3){-radius,-radius,-radius},(simd_float3){radius,radius,radius},p+lo,p+hi,&at,NULL))first=fminf(first,at);
+    }
+    simd_float3 delta=pulled-focus;return focus+delta*fmaxf(0,first-(first<1?.008f/fmaxf(simd_length(delta),.008f):0));
 }
 
 - (NSDictionary *)nearTerminal:(NSString *)kind {
@@ -417,15 +477,138 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     }
 }
 
-- (void)spawnCraft {
-    for (DShipFit *fit in _trade.fleet) {
-        DCraft *craft = [DCraft new];
-        craft.identifier = fit.identifier;
-        craft.position = fit.bay;
-        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
-        craft.parked = YES;
-        [_craft addObject:craft];
+- (DParkingSlot *)slotNamed:(NSString *)slot atStation:(NSString *)station {
+    if(![slot isKindOfClass:NSString.class]||![station isKindOfClass:NSString.class])return nil;
+    for(DParkingSlot *p in _parking[station]) if([p.identifier isEqual:slot])return p;
+    return nil;
+}
+- (BOOL)slot:(DParkingSlot *)slot fitsCraft:(DCraft *)craft {
+    return slot && (!slot.fits.count||[slot.fits containsObject:craft.identifier]);
+}
+- (simd_float3)parkedOrigin:(DCraft *)craft at:(DParkingSlot *)slot {
+    DShipFit *fit=[_trade fitNamed:craft.identifier];
+    return slot.floor+(simd_float3){0,_deckClearance-fit.hullMin.y,0};
+}
+- (simd_quatf)dockAttitude {
+    return LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
+}
+- (simd_float3)sectorPoint:(simd_float3)p atStation:(NSString *)station {
+    DOutpostPort *port=_ports[station];return port?DSectorPoint(port.frame,p):p;
+}
+- (simd_quatf)sectorAttitude:(simd_quatf)q atStation:(NSString *)station {
+    DOutpostPort *port=_ports[station];return port?simd_mul(port.frame.attitude,q):q;
+}
+- (simd_float3)localPositionForCraft:(DCraft *)craft {
+    DOutpostPort *port=_ports[craft.station];return port?DLocalPoint(port.frame,craft.position):craft.position;
+}
+- (simd_quatf)localOrientationForCraft:(DCraft *)craft {
+    DOutpostPort *port=_ports[craft.station];return port?simd_mul(simd_inverse(port.frame.attitude),craft.orientation):craft.orientation;
+}
+- (void)placeCraft:(DCraft *)craft slot:(DParkingSlot *)slot {
+    craft.station=slot.station;craft.slotID=slot.identifier;craft.parked=YES;
+    craft.position=[self sectorPoint:[self parkedOrigin:craft at:slot] atStation:slot.station];
+    craft.orientation=[self sectorAttitude:[self dockAttitude] atStation:slot.station];
+    ShipMoveState move=craft.move;ShipMoveReset(&move,craft.position,craft.orientation);move.velocity=0;move.throttle=0;craft.move=move;
+}
+- (DCraft *)craftInstance:(NSString *)key {
+    for(DCraft *c in _craft)if([c.instanceID isEqual:key])return c;
+    return nil;
+}
+- (BOOL)ownsCraft:(DCraft *)craft {
+    return craft && [_ownedInstances[craft.identifier] isEqual:craft.instanceID] && [_trade ownsShip:craft.identifier];
+}
+- (NSString *)ownedCraftStation:(NSString *)fit {
+    DCraft *c=[self craftInstance:_ownedInstances[fit]];
+    return c.parked?c.station:nil;
+}
+- (NSArray<DCraft *> *)parkedCraftAt:(NSString *)station {
+    NSMutableArray *result=[NSMutableArray array];
+    for(DCraft *c in _craft)if(c.parked&&[c.station isEqual:station])[result addObject:c];
+    return result;
+}
+- (DCraft *)availableCraft:(NSString *)fit atStation:(NSString *)station {
+    if([_trade ownsShip:fit]){
+        DCraft *c=[self craftInstance:_ownedInstances[fit]];
+        return c.parked&&[c.station isEqual:station]?c:nil;
     }
+    for(DCraft *c in [self parkedCraftAt:station])if([c.identifier isEqual:fit]&&![self ownsCraft:c])return c;
+    return nil;
+}
+- (BOOL)slotFree:(DParkingSlot *)slot except:(DCraft *)craft {
+    for(DCraft *other in _craft)
+        if(other!=craft&&other.parked&&[other.station isEqual:slot.station]&&[other.slotID isEqual:slot.identifier])return NO;
+    return YES;
+}
+- (DParkingSlot *)freeSlotForCraft:(DCraft *)craft station:(NSString *)station {
+    // Prefer the old/default pad, then the innermost available certified pad.
+    DParkingSlot *preferred=[self slotNamed:craft.slotID atStation:station];
+    if([craft.station isEqual:station]&&[self slot:preferred fitsCraft:craft]&&[self slotFree:preferred except:craft])return preferred;
+    for(DParkingSlot *slot in _parking[station])
+        if([self slot:slot fitsCraft:craft]&&[self slotFree:slot except:craft])return slot;
+    return nil;
+}
+- (BOOL)spawnCraft {
+    NSDictionary *doc=FSJSON(FSURL(@"data",@"hangars",@"json"));
+    if(![doc isKindOfClass:NSDictionary.class]||[doc[@"version"] intValue]!=1)return NO;
+    _deckClearance=JSONFloat(doc,@"clearanceMetres",.12f);
+    if(!isfinite(_deckClearance)||_deckClearance<.05f||_deckClearance>.4f)return NO;
+    _hangarRules=doc[@"stations"];
+    if(![_hangarRules isKindOfClass:NSDictionary.class])return NO;
+    NSMutableDictionary *parking=[NSMutableDictionary dictionary];
+    _ownedInstances=[NSMutableDictionary dictionary];
+    [_craft removeAllObjects];
+    for(DStationDef *station in _trade.stations){
+        NSString *sid=station.identifier;
+        NSDictionary *rule=_hangarRules[sid];
+        NSArray *rows=rule[@"slots"];
+        if(![rule isKindOfClass:NSDictionary.class]||![rows isKindOfClass:NSArray.class]||!rows.count
+           ||(!station.hangar&&!_ports[sid]))return NO;
+        float height=JSONFloat(rule,@"transferHeight",0);
+        NSArray *release=rule[@"release"];
+        if(!isfinite(height)||height<4||height>12||![release isKindOfClass:NSArray.class]||release.count!=3)return NO;
+        NSMutableArray *slots=[NSMutableArray array];NSMutableSet *ids=[NSMutableSet set];
+        for(NSDictionary *row in rows){
+            NSString *key=JSONString(row,@"id"),*stock=JSONString(row,@"stock");
+            NSArray *floor=row[@"floor"],*fits=row[@"fit"];
+            if(!key.length||[key containsString:@"/"]||[ids containsObject:key]||![floor isKindOfClass:NSArray.class]||floor.count!=3
+                ||(stock.length&&![_trade fitNamed:stock])||(fits&&![fits isKindOfClass:NSArray.class]))return NO;
+            for(id value in floor)if(![value isKindOfClass:NSNumber.class]||!isfinite([value floatValue]))return NO;
+            for(id fit in fits)if(![fit isKindOfClass:NSString.class]||![_trade fitNamed:fit])return NO;
+            [ids addObject:key];
+            DParkingSlot *slot=[DParkingSlot new];slot.identifier=key;slot.station=sid;slot.stock=stock?:@"";
+            slot.floor=Vec3(floor);slot.fits=fits?:@[];[slots addObject:slot];
+            if(!stock.length)continue;
+            DCraft *craft=[DCraft new];craft.identifier=stock;craft.instanceID=[NSString stringWithFormat:@"%@/%@",sid,key];
+            if(![self slot:slot fitsCraft:craft])return NO;
+            [self placeCraft:craft slot:slot];[_craft addObject:craft];
+            // The six original home stock types are the deterministic legacy
+            // migration defaults. A later real purchase records the exact
+            // instance even when the purchased fit also exists at home.
+            if(station.hangar&&[_trade ownsShip:stock])_ownedInstances[stock]=craft.instanceID;
+        }
+        parking[sid]=slots;
+    }
+    _parking=parking;
+    for(NSString *fit in _trade.ledger.owned)if(!_ownedInstances[fit])return NO;
+    return _craft.count>0 && [self playerCraft]!=nil;
+}
+- (simd_float3)boardingPointForCraft:(DCraft *)craft {
+    simd_float3 p=[self localPositionForCraft:craft],lo,hi;
+    DShipFit *fit=[_trade fitNamed:craft.identifier];
+    DRotatedHull(fit.hullMin,fit.hullMax,[self localOrientationForCraft:craft],&lo,&hi);
+    DParkingSlot *slot=[self slotNamed:craft.slotID atStation:craft.station];
+    // Walk to the inner aisle, not into rear machinery or under a wing.
+    p.x+=p.x<0?hi.x+.75f:lo.x-.75f;
+    p.y=slot?slot.floor.y:0;
+    return p;
+}
+- (simd_float3)nearestHullAccess:(DCraft *)craft from:(simd_float3)p {
+    simd_float3 origin=[self localPositionForCraft:craft],lo,hi;
+    DShipFit *fit=[_trade fitNamed:craft.identifier];
+    DRotatedHull(fit.hullMin,fit.hullMax,[self localOrientationForCraft:craft],&lo,&hi);
+    simd_float3 q=simd_clamp(p,origin+lo,origin+hi);
+    q.y=p.y; // foot approach distance, independent of the model's height
+    return q;
 }
 
 - (DBody *)addBody:(NSString *)identifier asset:(NSString *)asset style:(NSString *)style
@@ -525,7 +708,11 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (DCraft *)craftNamed:(NSString *)identifier {
-    for (DCraft *craft in _craft) if ([craft.identifier isEqualToString:identifier]) return craft;
+    DCraft *owned=[self craftInstance:_ownedInstances[identifier]];
+    if(owned)return owned;
+    DCraft *local=[self availableCraft:identifier atStation:_dockedStation?:@"drift"];
+    if(local)return local;
+    for(DCraft *craft in _craft)if([craft.identifier isEqual:identifier])return craft;
     return nil;
 }
 - (DBody *)bodyNamed:(NSString *)identifier {
@@ -533,7 +720,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     return nil;
 }
 
-- (DCraft *)playerCraft { return [self craftNamed:_trade.ledger.ship]; }
+- (DCraft *)playerCraft { return [self craftInstance:_ownedInstances[_trade.ledger.ship]]; }
 
 - (simd_float3)cameraFocus {
     if (_activity == DOnFoot) return _player.position + simd_make_float3(0, 1.45f, 0);
@@ -550,13 +737,16 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (DCraft *)nearestParkedShip {
-    if (_aboard || ![_interior isEqualToString:@"drift"]) return nil;
-    DCraft *best = nil;
-    float bestD = 8.5f;
-    for (DCraft *craft in _craft) {
-        if (!craft.parked) continue;
-        float d = simd_distance(craft.position, _player.position);
-        if (d < bestD) { bestD = d; best = craft; }
+    if (_aboard||_activity!=DOnFoot) return nil;
+    DCraft *best=nil;float bestD=2.f;
+    for(DCraft *craft in [self parkedCraftAt:_interior]){
+        simd_float3 point=[self nearestHullAccess:craft from:_player.position];
+        float d=simd_distance(point,_player.position);
+        if(d>=bestD)continue;
+        // A hull behind a room bulkhead cannot steal the interaction prompt.
+        simd_float3 eye=_player.position+(simd_float3){0,.95f,0},q=point+(simd_float3){0,.95f,0};
+        if(_asset.collision&&[_asset.collision traceFrom:eye to:q mins:0 maxs:0 purpose:WorldTraceSolid].hit)continue;
+        bestD=d;best=craft;
     }
     return best;
 }
@@ -597,11 +787,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
             if([self canLand:ship atPort:port])return station;
             continue; // Authored, working aperture: no sphere/corridor shortcut.
         }
-        // Legacy installations with no usable asset retain their old fallback.
-        if(!port || (port.tried && !port.collision)){
-            if(simd_distance(ship.position,station.position)<90 && simd_length(ship.move.velocity)<28)return station;
-            if([self corridorStation]==station && simd_length(ship.move.velocity)<32)return station;
-        }
+        // A missing physical port cannot create a usable hangar or teleport a hull.
     }
     return nil;
 }
@@ -742,9 +928,10 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         DCraft *parked=[self nearestParkedShip];DPerson *npc=[self nearestTalker];
         if (helm) hints[count++]=(SandboxHint){JSONVec3(helm,@"pos",_player.position),3.2f,10,DFootHelm};
         if (ramp) hints[count++]=(SandboxHint){JSONVec3(ramp,@"pos",_player.position),3.2f,9,DFootDisembark};
-        if (airlock) hints[count++]=(SandboxHint){JSONVec3(airlock,@"pos",_player.position),3.2f,8,DFootAirlock};
+        if (airlock && self.playerCraft.parked && [self.playerCraft.station isEqual:_interior])
+            hints[count++]=(SandboxHint){JSONVec3(airlock,@"pos",_player.position),3.2f,8,DFootAirlock};
         if (parked) {
-            hints[count++]=(SandboxHint){parked.position,8.5f,7,DFootBoard};
+            hints[count++]=(SandboxHint){[self nearestHullAccess:parked from:_player.position],2.f,7,DFootBoard};
             if (ship) *ship=parked;
         }
         if (npc) {
@@ -767,6 +954,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     if (self.marketOpen) { _prompt = @"driftline.prompt.market"; return; }
     if (self.shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
     if (self.contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
+    if (self.parkingTransit) { _prompt=@"driftline.prompt.berthtransfer"; return; }
     if (_scanActive) { _prompt = @"driftline.prompt.scan"; return; }
     if (_activity == DOnFoot) {
         NSArray *prompts = @[
@@ -937,49 +1125,30 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (void)board:(DCraft *)craft {
-    NSString *error = nil;
-    if (![_trade ownsShip:craft.identifier]) {
+    if(!craft.parked||![craft.station isEqual:_interior])return;
+    if(![self ownsCraft:craft]){
         [self showServicePanel:DServiceShipyard];
-        _shipyardIndex = [_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
-        if (_shipyardIndex == NSNotFound) _shipyardIndex = 0;
+        _shipyardIndex=[_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
+        if(_shipyardIndex==NSNotFound)_shipyardIndex=0;
         [self note:@"driftline.prompt.shipyard"];
         return;
     }
-    if (![_trade selectShip:craft.identifier error:&error]) {
-        [self note:error ?: @"driftline.error.overflow"];
-        return;
+    NSString *error=nil;
+    if(![_trade selectShip:craft.identifier error:&error]){
+        [self note:error?:@"driftline.error.overflow"];return;
     }
     _cargoRevision++;
+    _dockedStation=craft.station;
     [self enterInterior:@"ship" spawn:@"ramp"];
-    _activity = DOnFoot;
-    _dockedStation = @"drift";
+    _activity=DOnFoot;
     [self note:@"driftline.toast.boarded"];
     [self save];
 }
-
 - (void)launchFromHelm {
-    DCraft *craft = self.playerCraft;
-    if ([_dockedStation isEqualToString:@"drift"] || !_dockedStation.length) {
-        craft.position = simd_make_float3(0, 4, -40);
-        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
-        _dockedStation = @"drift";
-    } else {
-        DStationDef *station = [_trade stationNamed:_dockedStation];
-        DOutpostPort *port=_ports[station.identifier];
-        if(![self departPort:port craft:craft]){
-            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
-            craft.position=station.position+(simd_float3){0,20,70};craft.orientation=LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
-            _dockedStation=nil;
-        }
+    DCraft *craft=self.playerCraft;
+    if(!craft.parked||![craft.station isEqual:_dockedStation]||![self beginParkingTransit:craft station:craft.station destination:nil]){
+        [self note:@"driftline.error.berthblocked"];return;
     }
-    craft.parked=NO;
-    ShipMoveState launched = craft.move;
-    ShipMoveReset(&launched, craft.position, craft.orientation);
-    launched.velocity = QuatForward(craft.orientation) * 18;
-    launched.throttle = 0.4f;
-    craft.move = launched;
-    _activity = DFlying;
-    _aboard = NO;
     [self note:@"driftline.toast.launched"];
     [self save];
 }
@@ -1002,64 +1171,147 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     return YES;
 }
 
-- (void)landInHangar {
-    if (![self admitDocking:@"drift"]) return;
-    DCraft *craft = self.playerCraft;
-    DShipFit *fit = [_trade fitNamed:craft.identifier];
-    craft.position = fit.bay;
-    craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
-    craft.parked = YES;
-    ShipMoveState landed = craft.move;
-    landed.velocity = 0;
-    craft.move = landed;
-    _activity = DOnFoot;
-    _dockedStation = @"drift";
-    [self enterInterior:@"ship" spawn:@"helm"];
-    [self note:@"driftline.toast.landed"];
-    _settle = 0.45f;
-    _lastDock = @"drift";
-    [self refreshSalvage];
-    [self save];
+- (BOOL)parkingTransit { return _parkingRoute.count>0; }
+- (DParkingPoint *)parkingPoint:(simd_float3)p orientation:(simd_quatf)q {
+    DParkingPoint *v=[DParkingPoint new];v.position=p;v.orientation=q;return v;
 }
-
-- (void)dockOutpost:(DStationDef *)station {
-    if (![self admitDocking:station.identifier]) return;
-    _activity = DOnFoot;
-    _dockedStation = station.identifier;
-    _enteredPort=nil;
-    DCraft *docked = self.playerCraft;
-    ShipMoveState dockedMove = docked.move;
-    dockedMove.velocity = 0;
-    docked.move = dockedMove;
-    docked.parked = YES;
-    [self enterInterior:station.identifier spawn:_ports[station.identifier]?@"airlock":@"start"];
-    [self note:@"driftline.toast.docked"];
-    _settle = 0.45f;
-    _lastDock = station.identifier;
-    [self refreshSalvage];
-    [self save];
+- (id<WorldCollisionV1>)parkingCollision:(NSString *)station {
+    return [station isEqual:@"drift"]?_driftCollision:[self loadPortCollision:_ports[station]];
 }
-
-- (void)undock {
-    [self showServicePanel:DServiceNone];
-    DCraft *craft = self.playerCraft;
-    if ([_dockedStation isEqualToString:@"drift"]) {
-        craft.position = simd_make_float3(0, 4, -40);
-        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
-    } else {
-        DStationDef *station = [_trade stationNamed:_dockedStation];
-        DOutpostPort *port=_ports[station.identifier];
-        if(![self departPort:port craft:craft]){
-            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
-            craft.position=station.position+(simd_float3){0,20,70};
+- (BOOL)clearParkingStep:(DCraft *)craft station:(NSString *)station from:(DParkingPoint *)a to:(DParkingPoint *)b {
+    id<WorldCollisionV1> collision=[self parkingCollision:station];
+    if(!collision)return NO;
+    DShipFit *fit=[_trade fitNamed:craft.identifier];simd_float3 lo,hi,oldLo,oldHi;
+    DRotatedHull(fit.hullMin,fit.hullMax,a.orientation,&oldLo,&oldHi);
+    DRotatedHull(fit.hullMin,fit.hullMax,b.orientation,&lo,&hi);
+    float radius=simd_length(simd_max(simd_abs(fit.hullMin),simd_abs(fit.hullMax)));
+    float sag=radius*(1-clampf(fabsf(simd_dot(a.orientation.vector,b.orientation.vector)),0,1));
+    lo=simd_min(lo,oldLo)-sag;hi=simd_max(hi,oldHi)+sag;
+    WorldTrace wall=[collision traceFrom:a.position to:b.position mins:lo maxs:hi purpose:WorldTraceSolid];
+    if(wall.hit||wall.startSolid)return NO;
+    for(DCraft *other in [self parkedCraftAt:station]){
+        if(other==craft)continue;
+        simd_float3 ol,oh,q=[self localPositionForCraft:other];DShipFit *f=[_trade fitNamed:other.identifier];
+        DRotatedHull(f.hullMin,f.hullMax,[self localOrientationForCraft:other],&ol,&oh);ol+=q;oh+=q;
+        // Exact conservative endpoint and swept volume. A planned transfer
+        // does not use the foot-movement inside-hull recovery exception.
+        if((simd_all(a.position+hi>ol)&&simd_all(a.position+lo<oh))||
+           (simd_all(b.position+hi>ol)&&simd_all(b.position+lo<oh))||
+           DParkedHullContact(a.position,b.position,lo,hi,ol,oh,NULL,NULL))return NO;
+    }
+    return YES;
+}
+- (BOOL)certifyParkingRoute:(NSArray<DParkingPoint *> *)route craft:(DCraft *)craft station:(NSString *)station {
+    for(NSUInteger i=1;i<route.count;i++){
+        DParkingPoint *a=route[i-1],*b=route[i];
+        float angle=2*acosf(clampf(fabsf(simd_dot(a.orientation.vector,b.orientation.vector)),0,1));
+        int pieces=MAX(1,(int)ceilf(angle/.10f));
+        DParkingPoint *prev=a;
+        for(int k=1;k<=pieces;k++){
+            float t=(float)k/pieces;
+            DParkingPoint *next=[self parkingPoint:a.position+(b.position-a.position)*t orientation:simd_slerp(a.orientation,b.orientation,t)];
+            if(![self clearParkingStep:craft station:station from:prev to:next])return NO;
+            prev=next;
         }
     }
-    _activity=DFlying;craft.parked=NO;
-    ShipMoveState undocked = craft.move;
-    ShipMoveReset(&undocked, craft.position, craft.orientation);
-    undocked.velocity = QuatForward(craft.orientation) * 20;
-    craft.move = undocked;
-    if(![self touchesPort:_dockedStation])_dockedStation=nil;
+    return YES;
+}
+- (BOOL)beginParkingTransit:(DCraft *)craft station:(NSString *)station destination:(DParkingSlot *)slot {
+    if(self.parkingTransit||!craft||!_parking[station])return NO;
+    DOutpostPort *port=_ports[station];
+    simd_float3 local=port?DLocalPoint(port.frame,craft.position):craft.position;
+    simd_quatf attitude=port?simd_mul(simd_inverse(port.frame.attitude),craft.orientation):craft.orientation;
+    simd_quatf outward=[self dockAttitude];
+    float height=JSONFloat(_hangarRules[station],@"transferHeight",9);
+    simd_float3 raised={local.x,height,local.z},center={0,height,local.z};
+    NSMutableArray *route=[NSMutableArray arrayWithArray:@[
+        [self parkingPoint:local orientation:attitude],
+        [self parkingPoint:raised orientation:attitude],
+        [self parkingPoint:center orientation:attitude],
+        [self parkingPoint:center orientation:outward]]];
+    if(slot){
+        if(![self slot:slot fitsCraft:craft]||![self slotFree:slot except:craft])return NO;
+        simd_float3 dest=[self parkedOrigin:craft at:slot];
+        [route addObject:[self parkingPoint:(simd_float3){0,height,dest.z} orientation:outward]];
+        [route addObject:[self parkingPoint:(simd_float3){dest.x,height,dest.z} orientation:outward]];
+        [route addObject:[self parkingPoint:dest orientation:outward]];
+    }else{
+        if(!craft.parked||![craft.station isEqual:station])return NO;
+        simd_float3 release=JSONVec3(_hangarRules[station],@"release",0);
+        DGate gate=port?port.gate:_driftGate;DShipFit *fit=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
+        DRotatedHull(fit.hullMin,fit.hullMax,outward,&lo,&hi);
+        if(!DGateContains(gate,release,lo,hi))return NO;
+        [route addObject:[self parkingPoint:(simd_float3){0,height,release.z} orientation:outward]];
+        [route addObject:[self parkingPoint:release orientation:outward]];
+    }
+    // Admission fees/customs are applied only after a real free, physically
+    // reachable berth has been found, once for this landing.
+    if(![self certifyParkingRoute:route craft:craft station:station])return NO;
+    if(slot&&![self admitDocking:station])return NO;
+    _parkingRoute=[route copy];_parkingStep=1;_parkingStation=[station copy];_parkingDestination=slot;_landAfterTransit=slot!=nil;
+    _activity=DFlying;_aboard=NO;craft.parked=NO;_dockedStation=station;_enteredPort=nil;
+    ShipMoveState move=craft.move;ShipMoveReset(&move,craft.position,craft.orientation);move.velocity=0;move.throttle=0;craft.move=move;
+    return YES;
+}
+- (void)stepParkingTransit:(float)dt {
+    if(!self.parkingTransit||dt<=0)return;
+    DCraft *craft=self.playerCraft;
+    NSString *station=_parkingStation;DOutpostPort *port=_ports[station];
+    DParkingPoint *target=_parkingRoute[_parkingStep];
+    simd_float3 local=port?DLocalPoint(port.frame,craft.position):craft.position;
+    simd_quatf attitude=port?simd_mul(simd_inverse(port.frame.attitude),craft.orientation):craft.orientation;
+    float length=simd_distance(local,target.position);
+    float angle=2*acosf(clampf(fabsf(simd_dot(attitude.vector,target.orientation.vector)),0,1));
+    // Station lifts/tugs travel deliberately. Rotation takes real time, and
+    // the player can see the same hull move through the real room.
+    float speed=fabsf(target.position.y-local.y)>length*.8f?5.f:13.f;
+    float seconds=fmaxf(length/speed,angle/1.6f);
+    float t=seconds<1e-5f?1:fminf(1,dt/seconds);
+    DParkingPoint *a=[self parkingPoint:local orientation:attitude];
+    DParkingPoint *b=[self parkingPoint:local+(target.position-local)*t orientation:simd_slerp(attitude,target.orientation,t)];
+    if(![self clearParkingStep:craft station:station from:a to:b]){
+        // A runtime obstruction leaves the spacecraft at its last certified
+        // pose. Never snap to a destination or penetrate the new obstruction.
+        _parkingRoute=nil;_parkingDestination=nil;_parkingStation=nil;_landAfterTransit=NO;
+        ShipMoveState move=craft.move;ShipMoveReset(&move,craft.position,craft.orientation);move.velocity=0;move.throttle=0;craft.move=move;
+        [self note:@"driftline.error.berthblocked"];return;
+    }
+    simd_float3 old=craft.position;
+    craft.position=[self sectorPoint:b.position atStation:station];
+    craft.orientation=[self sectorAttitude:b.orientation atStation:station];
+    ShipMoveState move=craft.move;ShipMoveReset(&move,craft.position,craft.orientation);
+    move.velocity=(craft.position-old)/dt;move.throttle=0;craft.move=move;
+    if(t<1)return;
+    if(++_parkingStep<_parkingRoute.count)return;
+    BOOL landed=_landAfterTransit;DParkingSlot *slot=_parkingDestination;
+    _parkingRoute=nil;_parkingDestination=nil;_parkingStation=nil;_landAfterTransit=NO;
+    if(landed){[self completeLanding:craft station:station slot:slot];return;}
+    ShipMoveState released=craft.move;ShipMoveReset(&released,craft.position,craft.orientation);
+    released.velocity=QuatForward(craft.orientation)*18.f;released.throttle=.4f;craft.move=released;
+}
+
+- (void)landAtStation:(NSString *)station {
+    DCraft *craft=self.playerCraft;
+    DParkingSlot *slot=[self freeSlotForCraft:craft station:station];
+    if(!slot){[self note:@"driftline.error.berthfull"];return;}
+    NSInteger cueBefore=_cueSerial;
+    if(![self beginParkingTransit:craft station:station destination:slot]){
+        if(_cueSerial==cueBefore)[self note:@"driftline.error.berthblocked"];return;
+    }
+}
+- (void)landInHangar { [self landAtStation:@"drift"]; }
+- (void)dockOutpost:(DStationDef *)station { [self landAtStation:station.identifier]; }
+- (void)completeLanding:(DCraft *)craft station:(NSString *)station slot:(DParkingSlot *)slot {
+    // The last transit step already reached this exact pose by a real sweep.
+    [self placeCraft:craft slot:slot];
+    _activity=DOnFoot;_dockedStation=station;_enteredPort=nil;
+    BOOL home=[station isEqual:@"drift"];
+    [self enterInterior:home?@"ship":station spawn:home?@"helm":@"airlock"];
+    [self note:home?@"driftline.toast.landed":@"driftline.toast.docked"];
+    _settle=.45f;_lastDock=station;[self refreshSalvage];[self save];
+}
+- (void)undock {
+    [self showServicePanel:DServiceNone];[self launchFromHelm];
 }
 
 - (void)stepMarket:(DInput)input {
@@ -1102,8 +1354,12 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         if (_shipyardIndex < ships) {
             DShipFit *fit = _trade.fleet[_shipyardIndex];
             BOOL owned = [_trade ownsShip:fit.identifier];
-            if (![_trade buyShip:fit.identifier error:&error]) [self note:error];
+            NSString *here=_dockedStation?:_interior;
+            DCraft *local=[self availableCraft:fit.identifier atStation:here];
+            if(!local) [self note:@"driftline.error.remoteship"];
+            else if (![_trade buyShip:fit.identifier error:&error]) [self note:error];
             else {
+                _ownedInstances[fit.identifier]=local.instanceID;
                 [self note:owned ? @"driftline.toast.switched" : @"driftline.toast.boughtship"];
                 _cargoRevision++;
             }
@@ -1216,8 +1472,8 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         _player.position = [self slideFrom:start to:end];
         float turn = atan2f(sinf(walk.yaw - _player.yaw), cosf(walk.yaw - _player.yaw));
         _player.yaw += turn * MIN(1.f, dt * 10.f);
-        _player.speed = walk.speed;
-        _stepClock += dt;
+        _player.speed=dt>0?simd_distance(_player.position,start)/dt:0;
+        _stepClock += _player.speed>.2f?dt:0;
         if (_stepClock >= (walk.speed > 4.f ? 0.32f : 0.42f)) {
             _stepClock = 0;
             [self cue:@"footstep"];
@@ -1240,7 +1496,10 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         case DFootHelm: [self launchFromHelm]; break;
         case DFootDisembark: {
             NSString *station=_dockedStation.length?_dockedStation:@"drift";
+            DCraft *craft=self.playerCraft;
             [self enterInterior:station spawn:[station isEqualToString:@"drift"]?@"from-ship":@"airlock"];
+            if(craft.parked&&[craft.station isEqual:station])
+                _player.position=[self boardingPointForCraft:craft];
             [self note:@"driftline.toast.disembarked"];
             [self save];
             break;
@@ -1316,18 +1575,46 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
             craft.move=move;
         }
     } else if (InsideHangar(before) || InsideHangar(craft.position)) {
-        // Preserve the existing hall fallback; the actual doorway uses the BSP.
-        craft.position=ClampHangar(craft.position,3.2f);
-        ShipMoveState held=craft.move;held.origin=craft.position;craft.move=held;
+        if(_driftCollision){
+            simd_float3 delta=craft.position-before;
+            WorldTrace wall=[_driftCollision traceFrom:before to:craft.position mins:lo maxs:hi purpose:WorldTraceSolid];
+            if(wall.hit){
+                float at=wall.startSolid?0:fmaxf(0,wall.fraction-.002f/fmaxf(simd_length(delta),.002f));
+                craft.position=before+delta*at;
+                ShipMoveState held=craft.move;held.origin=craft.position;
+                if(wall.startSolid)held.velocity=0;else held.velocity-=fminf(0,simd_dot(held.velocity,wall.normal))*wall.normal;
+                craft.move=held;
+            }
+        }else{
+            craft.position=ClampHangar(craft.position,3.2f);
+            ShipMoveState held=craft.move;held.origin=craft.position;craft.move=held;
+        }
     }
     [self sweepOutpostShells:craft from:before previous:previous fit:fit reach:r angularPadding:sag];
+    // Other actual parked hulls are physical, including the dealership stock.
+    // These are sector-space bounds; no parked craft is rendered/collided at the
+    // wrong station. The 10+ metre-high tow lane passes over real hulls.
+    float earliest=1;simd_float3 stopNormal=0;BOOL hitParked=NO;
+    for(DCraft *other in _craft){
+        if(other==craft||!other.parked)continue;
+        DShipFit *f=[_trade fitNamed:other.identifier];simd_float3 ol,oh,n=0;float at=0;
+        DRotatedHull(f.hullMin,f.hullMax,other.orientation,&ol,&oh);
+        if(DParkedHullContact(before,craft.position,lo,hi,other.position+ol,other.position+oh,&at,&n)&&at<=earliest){
+            earliest=at;stopNormal=n;hitParked=YES;
+        }
+    }
+    if(hitParked){
+        simd_float3 delta=craft.position-before;craft.position=before+delta*fmaxf(0,earliest-.002f/fmaxf(simd_length(delta),.002f));
+        ShipMoveState m=craft.move;m.origin=craft.position;m.velocity-=fminf(0,simd_dot(m.velocity,stopNormal))*stopNormal;craft.move=m;
+    }
     // Local geometry never exempts the ship from unrelated sector bodies.
     for (DBody *body in _bodies) {
         if (body.radius <= 0 || body.canister) continue;
         float limit = body.radius + 6;
         if(body.station && [body.identifier isEqualToString:@"drift"] &&
            (InsideHangar(craft.position)||DGateContains(_driftGate,craft.position,lo,hi))) continue;
-        if(body.station && [self port:_ports[body.identifier] containsShip:craft] && _ports[body.identifier].collision)continue;
+        if(body.station && _ports[body.identifier].collision &&
+           ([self port:_ports[body.identifier] containsShip:craft]||[self port:_ports[body.identifier] containsBerthHull:craft]))continue;
         simd_float3 delta = craft.position - body.position;
         float dist = simd_length(delta);
         if (dist < limit && dist > 0.01f) {
@@ -1337,10 +1624,16 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
             // neighbour must never depenetrate the player through a station wall.
             [self sweepOutpostShells:craft from:beforePair previous:craft.orientation fit:fit reach:r angularPadding:0];
             ShipMoveState bounced = craft.move;
-            float speed = simd_length(bounced.velocity);
-            bounced.origin = craft.position;
-            bounced.velocity *= -0.2f;
-            craft.move = bounced;
+            float speed=simd_length(bounced.velocity);
+            bounced.origin=craft.position;
+            simd_float3 normal=delta/dist;
+            // Resolve the inward relative normal only. The old whole-vector
+            // reversal erased tangential flight on every glancing contact
+            // and let a moving pursuer pin a much faster ship indefinitely.
+            simd_float3 other=body.traffic?body.velocity:0;
+            float approach=simd_dot(bounced.velocity-other,normal);
+            if(approach<0)bounced.velocity-=approach*1.15f*normal;
+            craft.move=bounced;
             if ([body.identifier hasPrefix:@"rock"] || [body.style isEqualToString:@"rock"]) {
                 float hit = DRockImpactDamage(speed);
                 if (hit > 0 && craft == self.playerCraft) {
@@ -1600,6 +1893,14 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     body.hull = body.maxHull = 48;
     body.speed = 46;
     body.fireCool = 0.6f;
+    // Real local pirate loiter circuit based on its actual spawn in space. A
+    // hostile that loses the pilot on docking returns to a sector patrol; it
+    // does not freeze at the airlock and shoot the same departure forever.
+    float flank=(_pirateSerial&1)?1:-1;
+    body.path=@[@[@(position.x),@(position.y),@(position.z)],
+                @[@(position.x+flank*132),@(position.y+12),@(position.z-76)],
+                @[@(position.x-flank*94),@(position.y-8),@(position.z+116)]];
+    body.pathIndex=0;
 }
 
 - (DBody *)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
@@ -1677,12 +1978,12 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 - (void)maybeAmbush {
     if (_activity != DFlying || _ambushCool > 0) return;
     if (InsideHangar(self.playerCraft.position) || DGateContains(_driftGate,self.playerCraft.position,0,0)) return;
-    int live = 0;
-    for (DBody *body in _bodies) {
-        if (body.pirate && body.hull > 0 && ![body.callsign hasPrefix:@"LURK"]) live++;
+    simd_float3 p=self.playerCraft.position;
+    int live=0,local=0;
+    for(DBody *body in _bodies)if(body.pirate&&body.hull>0&&![body.callsign hasPrefix:@"LURK"]){
+        live++;if(simd_distance(p,body.position)<1100)local++;
     }
-    if (live > 0) return;
-    simd_float3 p = self.playerCraft.position;
+    if(local>0||live>=6)return; // other stations still have activity, bounded sector population
     BOOL outer = NO;
     for (NSString *station in @[@"cinder", @"helix", @"freeport"]) {
         DStationDef *def = [_trade stationNamed:station];
@@ -1756,13 +2057,13 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     ShipMoveState parked = craft.move;
     parked.velocity = 0;
     craft.move = parked;
-    if ([dock isEqualToString:@"drift"]) {
-        DShipFit *fit = [_trade fitNamed:craft.identifier];
-        if (fit) craft.position = fit.bay;
-        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
-    } else {
-        DStationDef *station = [_trade stationNamed:dock];
-        if (station) craft.position = station.position;
+    _parkingRoute=nil;_parkingDestination=nil;_parkingStation=nil;_landAfterTransit=NO;
+    DParkingSlot *slot=[self freeSlotForCraft:craft station:dock];
+    if(!slot){
+        for(DStationDef *station in _trade.stations)if((slot=[self freeSlotForCraft:craft station:station.identifier]))break;
+    }
+    if(slot){
+        dock=slot.station;_dockedStation=dock;_lastDock=dock;[self placeCraft:craft slot:slot];
     }
     [self enterInterior:dock spawn:@"start"];
     [self note:@"driftline.toast.escape"];
@@ -1794,6 +2095,25 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         if(!hit){a=b;break;}a+=(b-a)*first+n*.002f;left*=1-first;v-=fminf(0,simd_dot(v,n))*n;
     }
     body.position=a;body.velocity=v;
+}
+
+- (void)patrolPirate:(DBody *)body dt:(float)dt {
+    if(body.path.count<2)return;
+    NSInteger index=body.pathIndex;
+    if(index<0||index>=(NSInteger)body.path.count)index=0;
+    simd_float3 goal=Vec3(body.path[index]);
+    if(simd_distance(body.position,goal)<12.f){
+        index=(index+1)%(NSInteger)body.path.count;goal=Vec3(body.path[index]);
+    }
+    body.pathIndex=index;
+    [self advancePursuer:body toward:goal dt:dt];
+}
+- (void)stepDockedPirates:(float)dt {
+    for(DBody *body in _bodies)if(body.pirate&&body.hull>0){
+        body.hostile=NO;body.fireCool=fmaxf(.6f,body.fireCool);
+        [self patrolPirate:body dt:dt];
+    }
+    [_shots removeAllObjects];
 }
 
 // Finite visible berth surfaces occlude a transient scene effect on either
@@ -1840,7 +2160,25 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         if (body.pirate && body.hull > 0) {
             simd_float3 delta = player.position - body.position;
             float dist = simd_length(delta);
-            [self advancePursuer:body toward:player.position dt:dt];
+            // Real bounded sensor reacquisition; a pirate in another district
+            // of the sector does not track the player omnisciently forever.
+            if(body.hostile&&dist>1250.f)body.hostile=NO;
+            if(!body.hostile&&dist<420.f)body.hostile=YES;
+            if(!body.hostile){
+                [self patrolPirate:body dt:dt];body.fireCool=fmaxf(.6f,body.fireCool);continue;
+            }
+            // The pirate is a maneuvering spacecraft, not a homing collision
+            // sphere. Close to firing range, approach/retreat radially and
+            // orbit across the pilot's line rather than ramming its centre
+            // every frame. Real hull contacts and projectile damage remain.
+            simd_float3 toward=dist>.01f?delta/dist:QuatForward(player.orientation);
+            simd_float3 side=simd_cross(toward,(simd_float3){0,1,0});
+            if(simd_length_squared(side)<.001f)side=(simd_float3){1,0,0};else side=simd_normalize(side);
+            float sign=([[body.identifier stringByReplacingOccurrencesOfString:@"pirate" withString:@""] intValue]&1)?1:-1;
+            float radial=clampf((dist-105.f)/70.f,-1,1);
+            float lateral=dist>300.f?.12f:.60f;
+            simd_float3 direction=simd_normalize(toward*radial+side*(lateral*sign));
+            [self advancePursuer:body toward:body.position+direction*150.f dt:dt];
             body.fireCool -= dt;
             if (body.fireCool <= 0 && dist < 240) {
                 [self fireFrom:body.position direction:delta speed:160 damage:9 fromPlayer:NO owner:body.identifier];
@@ -1907,7 +2245,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         }
         BOOL hitsPlayer = pirateShot || (patrolShot && _trade.heat >= 3);
         if (!hit && hitsPlayer && DSegmentHits(shot.position, next, player.position, 10)) {
-            float plating = [_trade maxHullForShip:_trade.ledger.ship] / 100.f;
+            float plating = [_trade maxHullForShip:_trade.ledger.ship] / fmaxf(1,[_trade baseHullForShip:_trade.ledger.ship]);
             BOOL dead = [_trade damageHull:shot.damage / MAX(1.f, plating) onShip:_trade.ledger.ship];
             [self cue:@"impact"];
             hit = YES;
@@ -1924,6 +2262,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     if (_settle > 0) _settle = MAX(0, _settle - dt);
     [self stepCrew:dt];
     [self stepTraffic:dt];
+    if(_activity!=DFlying||self.parkingTransit)[self stepDockedPirates:dt];
     BOOL expiring = _trade.activeContract && _trade.contractLeft - dt <= 0;
     [_trade tickContract:dt];
     [_trade tickEvents:dt];
@@ -1949,6 +2288,9 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         [self refreshPrompt];
         return;
     }
+    if(self.parkingTransit){
+        [self stepParkingTransit:dt];[self refreshPrompt];return;
+    }
     if (self.marketOpen) [self stepMarket:input];
     else if (self.shipyardOpen) [self stepShipyard:input];
     else if (self.contractsOpen) [self stepContracts:input];
@@ -1959,8 +2301,10 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     } else {
         if (input.market) [self cycleNav];
         [self stepFlight:dt input:input];
-        [self stepCustoms:dt input:input];
-        [self stepCombat:dt input:input];
+        if(!self.parkingTransit){
+            [self stepCustoms:dt input:input];
+            [self stepCombat:dt input:input];
+        }
     }
     [self stepHeat:dt input:input];
     if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !DGateContains(_driftGate,self.playerCraft.position,0,0) && ![self touchesPort:_dockedStation])
@@ -1987,32 +2331,68 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     state[@"dock"] = _dockedStation ?: @"";
     state[@"lastDock"] = _lastDock.length ? _lastDock : @"drift";
     state[@"interior"] = _interior ?: @"drift";
+    NSMutableDictionary *locations=[NSMutableDictionary dictionary];
+    // A flight checkpoint deliberately restores the previous safe pad, not
+    // an arbitrary in-flight coordinate. The real slot remains explicit.
+    for(DCraft *craft in _craft)if(craft.instanceID.length&&craft.station.length&&craft.slotID.length)
+        locations[craft.instanceID]=@{@"station":craft.station,@"slot":craft.slotID};
+    state[@"fleetWorld"]=@{@"version":@1,@"owned":[_ownedInstances copy],@"locations":locations};
     return state;
 }
 
+- (BOOL)restoreFleet:(NSDictionary *)saved lastDock:(NSString *)dock {
+    if(![saved isKindOfClass:NSDictionary.class]||[saved[@"version"] intValue]!=1)return NO;
+    NSDictionary *owners=saved[@"owned"],*locations=saved[@"locations"];
+    if(![owners isKindOfClass:NSDictionary.class]||![locations isKindOfClass:NSDictionary.class]||
+       owners.count!=_trade.ledger.owned.count||locations.count!=_craft.count)return NO;
+    for(NSString *fit in _trade.ledger.owned){
+        DCraft *craft=[self craftInstance:owners[fit]];
+        if(!craft||![craft.identifier isEqual:fit])return NO;
+    }
+    NSMutableDictionary *slots=[NSMutableDictionary dictionary];NSMutableSet *occupied=[NSMutableSet set];
+    for(DCraft *craft in _craft){
+        NSDictionary *row=locations[craft.instanceID];if(![row isKindOfClass:NSDictionary.class])return NO;
+        DParkingSlot *slot=[self slotNamed:row[@"slot"] atStation:row[@"station"]];
+        if(![self slot:slot fitsCraft:craft])return NO;
+        NSString *key=[NSString stringWithFormat:@"%@/%@",slot.station,slot.identifier];
+        if([occupied containsObject:key])return NO;
+        [occupied addObject:key];slots[craft.instanceID]=slot;
+    }
+    DCraft *active=[self craftInstance:owners[_trade.ledger.ship]];
+    DParkingSlot *activeSlot=slots[active.instanceID];if(![activeSlot.station isEqual:dock])return NO;
+    // Unowned dealership stock has not been flown or moved; a save may never
+    // grant remote stock/location changes by accident.
+    for(DCraft *c in _craft)if(![owners[c.identifier] isEqual:c.instanceID]){
+        DParkingSlot *home=slots[c.instanceID];
+        if(![home.station isEqual:c.station]||![home.identifier isEqual:c.slotID])return NO;
+    }
+    _ownedInstances=[owners mutableCopy];
+    for(DCraft *c in _craft)[self placeCraft:c slot:slots[c.instanceID]];
+    return YES;
+}
 - (BOOL)loadCareer:(NSDictionary *)state {
     if (![state isKindOfClass:NSDictionary.class] || ![_trade loadState:state]) return NO;
     NSString *dock = JSONString(state, @"lastDock") ?: JSONString(state, @"dock");
-    if (![dock isEqualToString:@"drift"] && ![_trade stationNamed:dock]) dock = @"drift";
-    _lastDock = dock.length ? dock : @"drift";
-    _dockedStation = _lastDock;
-    _activity = DOnFoot;
-    [self showServicePanel:DServiceNone];
-    _helpOpen = NO;
-    DCraft *craft = self.playerCraft;
-    if (craft) {
-        craft.parked = YES;
-        if ([_lastDock isEqualToString:@"drift"]) {
-            DShipFit *fit = [_trade fitNamed:craft.identifier];
-            if (fit) craft.position = fit.bay;
-        } else {
-            DStationDef *station = [_trade stationNamed:_lastDock];
-            if (station) craft.position = station.position;
-        }
+    if (![dock isEqualToString:@"drift"] && ![_trade stationNamed:dock]) dock=@"drift";
+    _lastDock=dock.length?dock:@"drift";_dockedStation=_lastDock;_activity=DOnFoot;
+    _parkingRoute=nil;_parkingStation=nil;_parkingDestination=nil;_landAfterTransit=NO;
+    [self showServicePanel:DServiceNone];_helpOpen=NO;
+    if(![self spawnCraft])return NO;
+    if(state[@"fleetWorld"]){
+        // A current malformed placement is never interpreted as an old save
+        // and must not silently relocate owned hulls to a different station.
+        if(![self restoreFleet:state[@"fleetWorld"] lastDock:_lastDock])return NO;
+    }else{
+        // Migrate old career files without manufacturing a new owned ship or
+        // losing the actual credit/cargo/rating ledger. Old inactive owned
+        // ships were all catalogue home hulls; active ship was at lastDock.
+        DCraft *active=self.playerCraft;
+        DParkingSlot *slot=[self freeSlotForCraft:active station:_lastDock];
+        if(!slot)return NO;
+        [self placeCraft:active slot:slot];
     }
     [self enterInterior:_lastDock spawn:@"start"];
-    _heardEvent = _trade.eventEpoch;
-    return YES;
+    _heardEvent=_trade.eventEpoch;return YES;
 }
 
 - (void)resetCareer {
@@ -2023,7 +2403,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     _activity = DOnFoot;
     [self showServicePanel:DServiceNone];
     _helpOpen = NO;
-    [_craft removeAllObjects];
+    _parkingRoute=nil;_parkingStation=nil;_parkingDestination=nil;_landAfterTransit=NO;
     [self spawnCraft];
     [self enterInterior:@"drift" spawn:@"start"];
     [self note:@"driftline.toast.fresh"];

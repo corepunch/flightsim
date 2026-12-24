@@ -364,7 +364,11 @@ static void Frame(DWorld *w,DRenderer *r,SCNScene *s,SCNNode *cam,simd_float3 ta
 static void Steward(DWorld *w){
     DPerson *steward=nil;
     for(DPerson *p in w.crew)if([p.identifier isEqualToString:@"freeport-duty-steward"])steward=p;
-    CHECK(steward&&[steward.role isEqual:@"mess"]);CHECK(w.crew.count==3);
+    CHECK(steward&&[steward.role isEqual:@"mess"]);
+    NSArray *assigned=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"][@"freeport"][@"crew"];
+    CHECK(assigned.count==13&&w.crew.count==assigned.count);
+    NSMutableSet *expected=[NSMutableSet set];for(NSDictionary *row in assigned)[expected addObject:[@"freeport-duty-" stringByAppendingString:row[@"id"]]];
+    CHECK(expected.count==assigned.count);for(DPerson *p in w.crew){CHECK([expected containsObject:p.identifier]);[expected removeObject:p.identifier];}CHECK(!expected.count);
     BOOL mess=NO,galley=NO;float travel=0;simd_float3 last=steward.position;
     for(int tick=0;tick<3600;tick++){
         [w step:1.f/30 input:(DInput){0}];
@@ -483,7 +487,7 @@ int main(int argc,char **argv){@autoreleasepool{
         // Same shipping renderer enters each real station and loads all
         // placements, including the unchanged Freeport sidecar.
         for(NSString *sid in @[@"sluice",@"cinder",@"helix"]){
-            NSMutableDictionary *st=[[w careerState] mutableCopy];st[@"dock"]=sid;st[@"lastDock"]=sid;
+            NSMutableDictionary *st=[[w careerState] mutableCopy];[st removeObjectForKey:@"fleetWorld"];st[@"dock"]=sid;st[@"lastDock"]=sid;
             CHECK([w loadCareer:st]&&[w.interior isEqual:sid]);[r sync:0 viewport:vp];CHECK(sw.renderer);CheckScene(scene,sid);
         }
         NSURL *legacy=[[NSBundle mainBundle].resourceURL URLByAppendingPathComponent:@"legacy-no-color.scn"];
@@ -501,7 +505,7 @@ int main(int argc,char **argv){@autoreleasepool{
     // Actual same entry, inputs and orbit camera both before and after the
     // galley fit-out. A staged baseline is current shipped PR art, not a
     // replacement map or artist screenshot. No private actor pack needed.
-    NSMutableDictionary *freeport=[[w careerState] mutableCopy];freeport[@"dock"]=@"freeport";freeport[@"lastDock"]=@"freeport";
+    NSMutableDictionary *freeport=[[w careerState] mutableCopy];[freeport removeObjectForKey:@"fleetWorld"];freeport[@"dock"]=@"freeport";freeport[@"lastDock"]=@"freeport";
     CHECK([w loadCareer:freeport]&&[w.interior isEqual:@"freeport"]);[r sync:0 viewport:vp];CHECK(sw.renderer);
     CheckScene(scene,@"freeport");Steward(w);
     if(!before&&!bakedScene){Closeup(scene,@"GalleyWashKit");Closeup(scene,@"GalleyDishRack");Closeup(scene,@"GalleyHotLine");Closeup(scene,@"GalleyCookware");Closeup(scene,@"GalleyChiller");Closeup(scene,@"GalleyMealTray");Closeup(scene,@"MessTable");Closeup(scene,@"MessBench");Closeup(scene,@"MessNotice");Closeup(scene,@"MessWasteSort");}
@@ -528,7 +532,7 @@ int main(int argc,char **argv){@autoreleasepool{
     Walk(w,depart,sizeof(depart)/sizeof(*depart));
     // Actual Helix normal-input route from the authored start to both beds
     // and sample-prep worktop, then the same original isolation exit.
-    NSMutableDictionary *helix=[[w careerState] mutableCopy];helix[@"dock"]=@"helix";helix[@"lastDock"]=@"helix";
+    NSMutableDictionary *helix=[[w careerState] mutableCopy];[helix removeObjectForKey:@"fleetWorld"];helix[@"dock"]=@"helix";helix[@"lastDock"]=@"helix";
     CHECK([w loadCareer:helix]&&[w.interior isEqual:@"helix"]);[r sync:0 viewport:vp];CheckScene(scene,@"helix");
     ClinicDuty(w);
     if(!before&&!bakedScene){Closeup(scene,@"ClinicalBed");Closeup(scene,@"ClinicalHeadwall");Closeup(scene,@"ClinicalPrepCabinet");Closeup(scene,@"ClinicalAnalyzer");}

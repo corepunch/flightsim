@@ -467,6 +467,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     NSMutableDictionary<NSString *, NSString *> *_paintApplied;
     SandboxFollowCamera _follow;
     BOOL _followReady;
+    NSString *_fleetAssetError;
     BOOL _camReady, _wasWalking;
     simd_float3 _lastBoom, _entryBoom;
     simd_quatf _entryLook;
@@ -578,7 +579,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 
-- (NSString *)stationLoadError { return _stationLoadError; }
+- (NSString *)stationLoadError { return _fleetAssetError ?: _stationLoadError; }
 
 - (void)showInterior:(NSString *)name {
     if (!name.length || [name isEqualToString:_loadedInterior]) return;
@@ -754,8 +755,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     SCNMaterial *mark = DTexture(@"andromeda-floor/loading-lane");
     SCNMaterial *padMaterial = DTexture(@"andromeda-floor/lift");
     DTileBox(mark, 1.2f, 3.2f);
-    for (DCraft *craft in _world.craft) {
-        DShipFit *fit = [_world.trade fitNamed:craft.identifier];
+    for (DShipFit *fit in _world.trade.fleet) {
         SCNNode *pad = DBox(SCNVector3Make(14, 0.05, 16), fit.bay + simd_make_float3(0, -0.85f, 0), padMaterial);
         [_cues addChildNode:pad];
         SCNNode *lip = DBox(SCNVector3Make(14.4, 0.04, 0.35), fit.bay + simd_make_float3(0, 0.1f, -8.1f), hazard);
@@ -894,17 +894,30 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (void)buildCraft {
-    for (DCraft *craft in _world.craft) {
-        ShipView *view = [self shipView:craft.identifier];
-        if (view) {
-            [_ships addObject:view];
-            [_parent addChildNode:view.node];
-        } else {
-            SCNNode *fallback = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:4 height:1.4 length:8 chamferRadius:0.2]];
-            fallback.geometry.firstMaterial.diffuse.contents = [SKColor lightGrayColor];
-            [_parent addChildNode:fallback];
-            [_ships addObject:(ShipView *)fallback];
+    for(DCraft *craft in _world.craft){
+        const ShipDef *def=ShipDefNamed(craft.identifier);
+        NSURL *model=def?FSURL(@"models",@(def->mesh),@"scn"):nil;
+        SCNScene *actual=model?[SCNScene sceneWithURL:model options:nil error:nil]:nil;
+        __block BOOL real=NO;
+        [actual.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+            if(n.geometry&&n.geometry.geometryElementCount>0){real=YES;*stop=YES;}
+        }];
+        ShipView *view=real?[self shipView:craft.identifier]:nil;
+        if(!view.node){
+            _fleetAssetError=[NSString stringWithFormat:@"Missing or invalid flyable hull %@. Rebuild the game resources.",craft.identifier];
+            return;
         }
+        // ShipView deliberately caches geometry by fit. A dealership can have
+        // another real hull of the player's owned fit. Give each visual its
+        // own material objects, sharing immutable geometry buffers only.
+        [view.node enumerateHierarchyUsingBlock:^(SCNNode *child,BOOL *stop){
+            if(!child.geometry)return;
+            SCNGeometry *copy=[child.geometry copy];NSMutableArray *mats=[NSMutableArray array];
+            for(SCNMaterial *m in child.geometry.materials)[mats addObject:[m copy]];
+            copy.materials=mats;child.geometry=copy;
+        }];
+        view.node.name=[@"craft:" stringByAppendingString:craft.instanceID];
+        [_ships addObject:view];[_parent addChildNode:view.node];
     }
 }
 
@@ -942,6 +955,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (void)sync:(float)dt viewport:(CGSize)viewport {
+    if(_fleetAssetError)return;
     _distressPulse += dt;
     NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
@@ -1007,25 +1021,21 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _hangar.hidden = !(onFoot || hangarView) || _bspReady;
     BOOL driftHangar = hangarView && [_loadedInterior isEqualToString:@"drift"];
     _hangarLights.hidden = !driftHangar;
-    _cues.hidden = !driftHangar;
+    _cues.hidden = !driftHangar || _bspReady;
     for (DCraft *craft in _world.craft) {
-        SCNNode *node = [self craftNode:i];
-        BOOL flyingThis = _world.activity != DOnFoot && [craft.identifier isEqualToString:_world.trade.ledger.ship];
-        BOOL parkedLocal=localPort && ![localPort isEqualToString:@"drift"] && craft.parked && [craft.identifier isEqualToString:_world.trade.ledger.ship];
-        node.hidden = !(hangarView && craft.parked) && !flyingThis && !parkedLocal;
-        node.simdPosition = craft.position;
-        node.simdOrientation = craft.orientation;
-        if(parkedLocal){
-            simd_float4x4 f=[_world sectorFromPort:localPort];node.simdPosition=simd_mul(simd_inverse(f),simd_make_float4(craft.position,1)).xyz;
-            node.simdOrientation=simd_mul(simd_inverse(simd_quaternion(f)),craft.orientation);
-        }
-        id item = _ships[i];
-        if ([item isKindOfClass:ShipView.class])
-            [(ShipView *)item updateThrottle:craft.move.throttle boost:craft.move.boosting hull:1 alive:YES dt:dt];
-        NSString *paint = [_world.trade liveryForShip:craft.identifier];
-        if (![paint isEqualToString:_paintApplied[craft.identifier]]) {
-            [self tintShip:node livery:paint];
-            _paintApplied[craft.identifier] = paint;
+        SCNNode *node=[self craftNode:i];
+        BOOL flyingThis=!onFoot&&[_world ownsCraft:craft]&&[craft.identifier isEqual:_world.trade.ledger.ship]&&!craft.parked;
+        BOOL parkedLocal=onFoot&&!_world.aboard&&craft.parked&&[craft.station isEqual:_world.interior];
+        BOOL parkedInFlight=!onFoot&&craft.parked&&((driftHangar&&[craft.station isEqual:@"drift"])||(sectorBerth&&[craft.station isEqual:port]));
+        node.hidden=!(flyingThis||parkedLocal||parkedInFlight);
+        node.simdPosition=parkedLocal?[_world localPositionForCraft:craft]:craft.position;
+        node.simdOrientation=parkedLocal?[_world localOrientationForCraft:craft]:craft.orientation;
+        id item=_ships[i];
+        if(!node.hidden&&[item isKindOfClass:ShipView.class])
+            [(ShipView *)item updateThrottle:flyingThis?craft.move.throttle:0 boost:flyingThis&&craft.move.boosting hull:1 alive:YES dt:dt];
+        NSString *paint=[_world ownsCraft:craft]?[_world.trade liveryForShip:craft.identifier]:@"concord";
+        if(![paint isEqual:_paintApplied[craft.instanceID]]){
+            [self tintShip:node livery:paint];_paintApplied[craft.instanceID]=paint;
         }
         i++;
     }

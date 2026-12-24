@@ -35,6 +35,7 @@
         return self;
     }
     _world = [[DWorld alloc] initWithTrade:trade];
+    if(!_world){[self failWithMessage:L10n(@"driftline.error.hangarregistry") size:size];return self;}
     _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
                                           parent:refresh.localWorld worldScene:refresh.worldScene];
     if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:size];return self;}

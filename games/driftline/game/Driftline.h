@@ -115,6 +115,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (BOOL)loadState:(NSDictionary *)state;
 - (void)resetCareer;
 - (void)noteTradeProfit:(int)profit;
+- (float)baseHullForShip:(NSString *)ship;
 - (float)maxHullForShip:(NSString *)ship;
 - (float)hullForShip:(NSString *)ship;
 - (void)setHull:(float)hull onShip:(NSString *)ship;

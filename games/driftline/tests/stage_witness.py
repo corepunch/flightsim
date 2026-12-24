@@ -12,7 +12,8 @@ for folder in ('driftline','kestrel-frontier'):
     for p in game.rglob('*'):
         if not p.is_file(): continue
         rel=p.relative_to(game)
-        wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps') and p.suffix in ('.json','.bsp')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
+        wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps','strings') and p.suffix in ('.json','.bsp')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
+        if folder=='kestrel-frontier' and rel.parts[0]=='models' and p.suffix.lower() in ('.jpg','.png'):wanted=True
         if folder=='driftline' and (p.name.endswith('.world.json') or rel.parts[:2]==('data','people')):wanted=False
         if wanted:
             q=out/p;q.parent.mkdir(parents=True,exist_ok=True);copyfile(p,q);n+=1
@@ -39,6 +40,13 @@ if a.baker:
         assert product.is_file()and product.stat().st_size>256,product
         target=out/src/(name+suffix);target.parent.mkdir(parents=True,exist_ok=True);copyfile(product,target)
     for name in capitals:bake(Path('games/kestrel-frontier/models/capital'),'capital',name,True)
+    # The real six flyable hulls use the same production parts importer as the
+    # normal app. Native renderer tests must never certify the ShipView box.
+    fits=json.loads((game/'data/fleet.json').read_text())['ships']
+    for fit in fits:
+        ship=json.loads((out/'games/kestrel-frontier/data/ships'/(fit['id']+'.json')).read_text())
+        mesh=Path(ship['mesh']);assert not mesh.is_absolute() and '..' not in mesh.parts
+        bake(Path('games/kestrel-frontier/models')/mesh.parent,str(Path('flyable')/mesh.parent),mesh.name,False)
     for name in runtime:bake(Path('games/driftline/models/props'),'props',name,False)
     target=game/'models/props'
     for stale in target.glob('*.scn'):
