@@ -12,6 +12,10 @@ class Activity:
         self.axes=geo.STRtree([g for g,_ in streets]); self.cache={}
         floors=[]
         for tags in survey.tags:
+            # Dispatch/control premises serve the same existing yard labour;
+            # they do not represent an independent regional traffic generator.
+            if tags.get('industrial_service'):
+                floors.append(0);continue
             use=tags.get('building','')
             floors.append(int(float(tags.get('building:levels',1)))*
                           (1.45 if use in ('retail','office','hotel') else .8 if use=='industrial' else 1.))

@@ -263,7 +263,10 @@ def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walk
     # If only a typed visit is possible it remains a visit with no dwell;
     # if neither straight approach fits, follow the recorded entrance spine.
     tags_by_point={p.coords[0]:t for p,t in zip(square.survey.doors.geometries,square.survey.door_tags)}
+    service_entries=getattr(square.survey,'industrial_service_entries',())
+    service_ids={id(entry) for _,entry in service_entries}
     for entry in getattr(square.survey,'addresses',[]):
+        if id(entry) in service_ids:continue # append after all old graph identities
         use=tags_by_point.get(entry.point.coords[0],{}).get('address_use')
         if not use: continue
         kind='home' if use in HOME else 'shop' if use=='retail' else 'work'
@@ -404,6 +407,10 @@ def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walk
         for v in visits:print('Industrial work visit',v,flush=True)
         for v in denied:print('Industrial work visit deferred',v,flush=True)
         print('Industrial public work visits',len(visits),'of',len(yards),'without dwell or topology changes',flush=True)
+    if service_entries:
+        from city.industrial_services import append_service_visits
+        graph,service_visits=append_service_visits(graph,service_entries,square,blockers)
+        graph['industrialServiceVisits']=service_visits
     return graph
 
 

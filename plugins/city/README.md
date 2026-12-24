@@ -151,3 +151,32 @@ For native floor/support and photo clipping QA, compile the
 pass the current and previous cooked map directories. Use
 `capture-yard-perimeters.sh MAP OUTPUT` on both maps for the same actual
 ground-height West Freight, South Container and Quay Workshop views.
+
+
+### Industrial service premises
+
+`industrialServiceOffices` is a deliberately bounded, opt-in list of
+actual yard-adjacent dispatch/control premises, not a new citywide scatter.
+Each entry names a real industrial yard, matching program and 5–10m box.
+The ordinary low-poly photographed building generator supplies a real
+single-storey office and main door on the same public frontage. Its 1.8m
+wide approach is actual pavement. A fit must reject existing buildings,
+roads, walk surfaces, other yards and the truck approach reservation.
+
+Two connected fence wings use the existing Scener `dockFence` modules on
+the actual yard front; retain the clear vehicle opening, all existing
+storage, door working zones, paint and turning clearance. A premise that
+cannot fit both wings is a cook error, not permission to move old assets.
+These modest support rooms serve the existing compound's work, not new
+independent regional vehicle demand. Preserve the old street graph; append
+an ordinary zero-dwell work visit at the real paved address, connected to
+a genuine old through node without a private truck shortcut. The original
+places, crossings and dwell anchors remain unchanged. `layout.json` keeps
+QA measurements of the actual office and its appended goal.
+
+Native paired captures:
+`bash games/harbor-district/tools/capture-industrial-services.sh MAP OUTPUT`
+
+The native pedestrian suite includes these real office destinations in
+its ordinary goal selection and collision-free arrival proof; physical
+old-map preservation is checked by the paired cooked-map audit.
