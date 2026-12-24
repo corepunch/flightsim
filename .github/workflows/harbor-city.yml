@@ -38,7 +38,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - name: Checkout exact source
         run: |
@@ -313,6 +313,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Verify real private freight geometry and observe normal fleet
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-natural-freight]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          game=games/harbor-district
+          checks=$game/tests/Checks.mk
+          make -j "$jobs" -f "$checks" delivery-kernel
+          make -j "$jobs" -f "$checks" review=DeliveryNaturalReview build/HarborChecks/Reviews/DeliveryNaturalReview/review
+          # Keep both observations even when controlled release or an ordinary
+          # driver misses. A failed gate must never be reported as a trip.
+          controlled=0; natural=0
+          make -j "$jobs" -f "$checks" delivery-world || controlled=$?
+          build/HarborChecks/Reviews/DeliveryNaturalReview/review "$game/data/maps/smena" || natural=$?
+          test "$controlled" = 0 && test "$natural" = 0
       - name: Observe opt-in native industrial work arrivals
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         run: |

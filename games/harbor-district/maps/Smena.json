@@ -1129,6 +1129,7 @@
     "headway": 42,
     "stations": [{"name":"Market","at":160,"sideAccess":true},{"name":"Central","at":440},{"name":"Depot","at":810}]
   },
+  "yardDelivery": {"yard": "yard-05", "model": "muelle"},
   "industrialYards":[
     {"id":"yard-01","kind":"freight","district":"West Port","street":"West Belt","points":[[-806.0,650.0],[-806.0,694.0],[-858.0,694.0],[-858.0,650.0]],"access":[[-797.5,672.0],[-811.0,672.0]]},
     {"id":"yard-02","kind":"freight","district":"West Port","street":"Harbor Highway","points":[[-728.0,636.0],[-684.0,636.0],[-684.0,688.0],[-728.0,688.0]],"access":[[-706.0,627.5],[-706.0,641.0]]},

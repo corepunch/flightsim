@@ -150,6 +150,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;

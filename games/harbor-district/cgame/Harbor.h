@@ -75,6 +75,9 @@ NSURL *HDataDirectory(void);
 @property(nonatomic) float speed;
 @property(nonatomic) NSInteger next;
 @property(nonatomic,nullable) NSNumber *flow; // finite directed lane route; includes native journey route indices
+// Unseeded private detour preserves public source-lane right-of-way semantics.
+@property(nonatomic,nullable) NSNumber *serviceSourceFlow;
+@property(nonatomic) BOOL serviceReturning;
 @property(nonatomic,nullable) NSNumber *journeyOrigin, *journeyDestination;
 @property(nonatomic) float dwellUntil;
 @property(nonatomic) NSUInteger journeyCount;
@@ -122,6 +125,7 @@ NSURL *HDataDirectory(void);
 @property(nonatomic) HCarModel *model;
 @property(nonatomic,nullable) NSNumber *travelHeight;
 @property(nonatomic,nullable) HBusRun *bus;
+@property(nonatomic) BOOL industrialDelivery; // assigned only to actual through-flow service drivers
 @property(nonatomic,nullable) HPatrol *patrol;
 @property(nonatomic,readonly,nullable) NSNumber *flow;
 @property(nonatomic,strong,nullable) HVehicleOccupant *civilianDriver,*civilianPassenger;
@@ -354,6 +358,7 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @interface HPhysicsStreet : NSObject
 @property(nonatomic, strong) id<HCity> city;
 @property(nonatomic, copy, nullable) NSString *driving;
+@property(nonatomic, copy, nullable) NSString *serviceVehicle; // additional bounded physical participation, not player input
 @property(nonatomic, strong, nullable) NSNumber *level;
 @end
 

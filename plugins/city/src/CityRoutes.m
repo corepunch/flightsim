@@ -66,6 +66,39 @@ static NSArray<NSValue *> *RoutePath(id input, simd_float2 limit, NSMutableData 
     return points;
 }
 
+// Only one original bounded private pilot, no seed or through-quota mutation.
+static BOOL DeliveryRing(id input,simd_float2 limit,NSUInteger minimum,NSUInteger maximum) {
+    if (![input isKindOfClass:NSArray.class] || [input count]<minimum || [input count]>maximum) return NO;
+    simd_float2 p,first,previous;float area=0;
+    for (NSUInteger i=0;i<[input count];++i) {
+        if (!RoutePoint(input[i],limit,&p)) return NO;
+        if (!i) first=p;
+        else { if(simd_distance(previous,p)<.01f)return NO;simd_float2 a=previous-first,b=p-first;area+=a.x*b.y-a.y*b.x; }
+        previous=p;
+    }
+    return simd_distance(previous,first)>.01f && fabsf(area)>.5f;
+}
+static NSDictionary *DeliveryRecord(id row,NSArray *raw,NSInteger through,simd_float2 limit) {
+    if (![row isKindOfClass:NSDictionary.class] || ![row[@"id"] isKindOfClass:NSString.class] || ![row[@"id"] length] || [row[@"id"] length]>32 ||
+        ![row[@"model"] isEqual:@"muelle"] || row[@"spawns"] || row[@"heights"] || row[@"speedZones"] || !(JSONFloat(row[@"speed"])>0 && JSONFloat(row[@"speed"])<=2) || !(JSONFloat(row[@"dwell"])>0 && JSONFloat(row[@"dwell"])<=30))return nil;
+    NSInteger source=JSONIndex(row[@"sourceFlow"]),begin=JSONIndex(row[@"sourceBegin"]),end=JSONIndex(row[@"sourceRejoin"]),rejoin=JSONIndex(row[@"rejoin"]);
+    if(source<0 || source>=through || begin<1 || end<=begin || begin==NSNotFound || end==NSNotFound || rejoin==NSNotFound)return nil;
+    id original=raw[source];if(![original isKindOfClass:NSDictionary.class] || original[@"heights"])return nil;
+    NSArray *path=original[@"points"],*points=row[@"points"],*checks=row[@"checkpoints"];
+    if(![path isKindOfClass:NSArray.class] || ![points isKindOfClass:NSArray.class] || points.count>4000 || points.count<50 || end+3>=path.count || rejoin!=points.count-4 || ![checks isKindOfClass:NSArray.class] || checks.count!=7)return nil;
+    int last=-1;for(id n in checks){NSInteger i=JSONIndex(n);if(i<=last || i>=rejoin)return nil;last=(int)i;}
+    if(JSONIndex(checks[0])<1 || ![row[@"yieldZones"] isEqual:@[@[checks[4],@(rejoin)]]])return nil;
+    simd_float2 half,center;if(!LCJSONPoint(row[@"halfSize"],&half)||half.x<.6f||half.x>1.3f||half.y<1.6f||half.y>3.f||!RoutePoint(row[@"clearTurnCenter"],limit,&center))return nil;
+    if(!(JSONFloat(row[@"wheelbase"])>=2&&JSONFloat(row[@"wheelbase"])<=4&&JSONFloat(row[@"rearOffset"])>=.8f&&JSONFloat(row[@"rearOffset"])<=2&&JSONFloat(row[@"clearTurnRadius"])>=8&&JSONFloat(row[@"clearTurnRadius"])<=15))return nil;
+    if(!DeliveryRing(row[@"yardRing"],limit,4,4))return nil;
+    id crossings=row[@"crossingRings"];if(![crossings isKindOfClass:NSArray.class] || ![crossings count] || [crossings count]>4)return nil;
+    for(id ring in crossings)if(!DeliveryRing(ring,limit,3,64))return nil;
+    simd_float2 a,b,c,d;
+    if(!RoutePoint(path[begin],limit,&a)||!RoutePoint(path[begin+1],limit,&b)||!RoutePoint(points[0],limit,&c)||!RoutePoint(points[1],limit,&d)||simd_distance(a,c)>.015f||simd_dot(simd_normalize(b-a),simd_normalize(d-c))<.995f)return nil;
+    if(!RoutePoint(path[end],limit,&a)||!RoutePoint(path[end+1],limit,&b)||!RoutePoint(points[rejoin],limit,&c)||!RoutePoint(points[rejoin-1],limit,&d)||simd_distance(a,c)>.015f||simd_dot(simd_normalize(b-a),simd_normalize(c-d))<.995f)return nil;
+    for(NSInteger j=1;j<=3;j++)if(![points[rejoin+j] isEqual:path[end+j]])return nil;
+    NSMutableDictionary *meta=[row mutableCopy];[meta removeObjectForKey:@"points"];meta[@"flow"]=@(raw.count);return meta.copy;
+}
 typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
 @implementation LCCityRoutes {
     NSArray<NSDictionary *> *_flowData;
@@ -167,6 +200,8 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         if (vehicles>6) { LCCityCorrupt(error);return nil; }
         _busServices=[metadata copy];_flowData=[_flowData arrayByAddingObjectsFromArray:services];
     }
+    id yard=routeData[@"yardService"];
+    if(yard){_yardService=DeliveryRecord(yard,_flowData,_throughCount,limit);if(!_yardService){LCCityCorrupt(error);return nil;}_flowData=[_flowData arrayByAddingObject:yard];}
     NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
     NSMutableArray *heights=[NSMutableArray arrayWithCapacity:_flowData.count];
@@ -315,6 +350,14 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
             LCRouteGate gate = {at,cycle,stage};
             [gates[flow] appendBytes:&gate length:sizeof(gate)];
         }
+    }
+    if(_yardService) {
+        NSInteger source=[_yardService[@"sourceFlow"] integerValue],flow=[_yardService[@"flow"] integerValue];
+        const float *original=[stations[source] bytes],*track=[stations[flow] bytes];
+        NSInteger begin=[_yardService[@"sourceBegin"] integerValue],end=[_yardService[@"sourceRejoin"] integerValue];
+        NSArray *k=_yardService[@"checkpoints"];
+        if(gates[flow].length || track[[k[1] integerValue]]-track[[k[0] integerValue]]<=1.f || track[[k[5] integerValue]]-track[[k[4] integerValue]]<=1.f){LCCityCorrupt(error);return nil;}
+        const LCRouteGate *gate=[gates[source] bytes];for(NSUInteger i=0;i<gates[source].length/sizeof(*gate);i++)if(gate[i].at>original[begin]-4&&gate[i].at<original[end]+4){LCCityCorrupt(error);return nil;}
     }
     _cycles = cycles;
     _crossings = crossings;

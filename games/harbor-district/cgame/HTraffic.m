@@ -227,6 +227,20 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
             }
             NSUInteger first = conflict.first, second = conflict.second;
             BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
+            // Departing a public lane into a private driveway doesn't give a
+            // trailing car priority over the leading physical vehicle. The
+            // sidewalk has its own real reserve, while the outbound merge
+            // yields to the through flow. Preserve generic collision/signal
+            // limits and all other crossing arbitration.
+            BOOL followerB=firstCar.patrol.serviceSourceFlow && !firstCar.patrol.serviceReturning &&
+                [firstCar.patrol.serviceSourceFlow isEqual:secondCar.flow] &&
+                simd_dot(secondCar.position-firstCar.position,HForward(secondCar.yaw))<0;
+            BOOL followerA=secondCar.patrol.serviceSourceFlow && !secondCar.patrol.serviceReturning &&
+                [secondCar.patrol.serviceSourceFlow isEqual:firstCar.flow] &&
+                simd_dot(firstCar.position-secondCar.position,HForward(firstCar.yaw))<0;
+            if(followerB){aYields=NO;bYields=YES;}
+            if(followerA){aYields=YES;bYields=NO;}
+
             // A signed entry ramp must defer to the established main lane.
             // Its yielding zone ends where the car actually joins that lane.
             NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
