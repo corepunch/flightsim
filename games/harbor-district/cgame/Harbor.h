@@ -688,6 +688,8 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 - (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear;
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing;
 - (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted;
+// The dark/light variants share geometry buffers but not electrical state.
+- (void)setLampPower:(BOOL)powered on:(HVehicleMounted *)mounted;
 - (void)setTransitDisplay:(HBusRun *)run on:(HVehicleMounted *)mounted;
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint;
 @end
