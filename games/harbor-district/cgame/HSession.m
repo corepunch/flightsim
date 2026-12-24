@@ -179,11 +179,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         _accumulator -= step;
         elapsed += step;
     }
-    // Newly occupied cars must enter SceneKit before their first physics tick.
-    [SCNTransaction begin];
-    SCNTransaction.disableActions = YES;
-    [_renderer updateWorld:_game dt:elapsed viewport:viewport];
-    [SCNTransaction commit];
+    [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
     if (!full && _game.missions.fullDelivery) {
         NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
         [_overlay runAction:[SKAction playSoundFileNamed:whistle.path waitForCompletion:NO]];

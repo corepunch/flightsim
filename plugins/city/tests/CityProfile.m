@@ -90,7 +90,11 @@ int main(int argc, const char *argv[]) {
             double start = ResidentMiB(), peak = start;
             HVehicleTrace trace[Warmup+MaximumFrames]={0};
             NSUInteger counts[Warmup+MaximumFrames]={0};
+            double ts[Warmup+MaximumFrames][3]={0};
             uint64_t fingerprints[Warmup+MaximumFrames]={0};
+            NSMutableData *poseWitness=[NSMutableData data];
+            NSMutableDictionary<NSString *,NSNumber *> *idForName=[NSMutableDictionary dictionary];
+            const char *witnessPath=getenv("HARBOR_POSE_WITNESS");
             for (int f=-Warmup; f<frames; f++) @autoreleasepool {
                 float progress = (float)MAX(0,f)/(frames-1)*(route->count-1);
                 int s = MIN(route->count-2,(int)progress);
@@ -106,13 +110,16 @@ int main(int argc, const char *argv[]) {
                 [world tick:(HarborInput){0} dt:1.f/60 aspect:(float)width/height];
                 double before = CACurrentMediaTime();
                 HMeasuredStep=NULL;
-                [view updateWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
+                [view publishWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
                 double after = CACurrentMediaTime();
                 id<MTLCommandBuffer> command = [queue commandBuffer];
                 [renderer renderAtTime:time viewport:viewport commandBuffer:command passDescriptor:pass];
                 [command commit];
                 [command waitUntilCompleted];
                 NSCAssert(command.status == MTLCommandBufferStatusCompleted,@"Render failed: %@",command.error);
+                ts[f+Warmup][0]=(before-begin)*1000;
+                ts[f+Warmup][1]=(after-before)*1000;
+                ts[f+Warmup][2]=(CACurrentMediaTime()-after)*1000;
                 if (f >= 0) {
                     simulation[f] = (before-begin)*1000;
                     update[f] = (after-before)*1000;
@@ -123,6 +130,11 @@ int main(int argc, const char *argv[]) {
                 for(HCar *car in world.cars){
                     const char *name=car.identifier.UTF8String;
                     for(const unsigned char *p=(const unsigned char *)name;*p;++p) signature=(signature^*p)*1099511628211ull;
+                    if(witnessPath){
+                        NSNumber *num=idForName[car.identifier];if(!num){num=@(idForName.count);idForName[car.identifier]=num;}
+                        struct { int32_t frame,id; float x,z,yaw,speed; uint32_t damage; } rec={f,num.intValue,car.position.x,car.position.y,car.yaw,car.speed,car.damage};
+                        [poseWitness appendBytes:&rec length:sizeof(rec)];
+                    }
                     int32_t state[]={lroundf(car.position.x*1000),lroundf(car.position.y*1000),lroundf(car.yaw*10000),lroundf(car.speed*1000)};
                     for(unsigned j=0;j<sizeof(state);j++) signature=(signature^((const uint8_t *)state)[j])*1099511628211ull;
                 }
@@ -131,9 +143,15 @@ int main(int argc, const char *argv[]) {
                 time += 1.0/60;
             }
             CheckFrame(texture,route->name);
+            if(witnessPath) {
+                NSString *base=[NSString stringWithFormat:@"%s-%s",witnessPath,route->name];
+                NSCAssert([poseWitness writeToFile:[base stringByAppendingString:@".bin"] atomically:YES],@"Cannot save positions");
+                [idForName writeToFile:[base stringByAppendingString:@".plist"] atomically:YES];
+            }
             for(int f=-Warmup;f<frames;f++){
                 int i=f+Warmup;printf("CHASSIS %s,%d,%lu,%016" PRIx64,route->name,f,(unsigned long)counts[i],fingerprints[i]);
                 for(int k=0;k<PCount;k++)printf(",%u,%.5f",trace[i].n[k],trace[i].ms[k]);
+                printf(",%.5f,%.5f,%.5f",ts[i][0],ts[i][1],ts[i][2]);
                 printf("\n");
             }
             qsort(simulation,frames,sizeof(double),Compare);
