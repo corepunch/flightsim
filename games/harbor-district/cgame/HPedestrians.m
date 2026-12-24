@@ -640,6 +640,19 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
     return !(routeCost>310);
 }
+// Verify a crossing lane in canonical cooked orientation, including
+// the two real curb merges. Opposite travelers query exactly the same
+// segments and clearance proof rather than selecting incompatible widths.
+- (BOOL)verifiedZebra:(NSArray<NSValue *> *)cross from:(simd_float2)from to:(simd_float2)to offset:(simd_float2)offset {
+    NSUInteger end=cross.count/2;simd_float2 previous=from+offset;
+    if(![self verifiedWalkFrom:from to:previous])return NO;
+    for(NSUInteger j=1;j<=end;++j) {
+        simd_float2 point=HVec(cross[j])+offset;
+        if(![self verifiedWalkFrom:previous to:point])return NO;
+        previous=point;
+    }
+    return [self verifiedWalkFrom:previous to:to+offset]&&[self verifiedWalkFrom:to+offset to:to];
+}
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
     const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
     const HWalkEdge *via=_searchVia.bytes;
@@ -654,21 +667,31 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
         // A single incompatible sidewalk lane must not collapse a whole
-        // bidirectional zebra to its centreline. During the otherwise
-        // centreline retry preserve a verified crossing strip locally,
-        // including both merges to the actual surveyed ground endpoints.
-        // If that strip cannot be proved, retain the original centreline.
-        if(!lanes&&w>=0&&(via[next].lanes&1)) {
+        // bidirectional zebra to its centreline. Signal posts may stand
+        // just .70m from the stripe centre: the cooked .68m strip can
+        // then be obstructed by a real pole. Prefer the verified full
+        // right-hand lane, or fit a *symmetric* narrower pair if BOTH
+        // sides fit. .36m per side leaves .72m between centerlines,
+        // beyond the unchanged .64m pedestrian collision separation.
+        if(w>=0&&(via[next].lanes&1)) {
             NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
             BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
-            simd_float2 trial=.68f*side,previous=points[last]+trial;
-            BOOL clear=[self verifiedWalkFrom:points[last] to:previous];
-            for(NSUInteger j=1;j<=end&&clear;++j) {
-                simd_float2 point=HVec(cross[forward?j:end-j])+trial;
-                clear=[self verifiedWalkFrom:previous to:point];previous=point;
+            simd_float2 canonicalFrom=forward?points[last]:points[next],canonicalTo=forward?points[next]:points[last];
+            simd_float2 canonicalSide=forward?side:-side;
+            BOOL paired=(via[next].lanes&3)==3;
+            float width=0;
+            BOOL ownFull=[self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:.68f*side];
+            if(paired){
+                BOOL oppositeFull=[self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:-.68f*side];
+                if(ownFull&&oppositeFull)width=.68f;
+                else if([self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:.36f*canonicalSide]&&
+                        [self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:-.36f*canonicalSide])width=.36f;
             }
-            if(clear&&[self verifiedWalkFrom:previous to:points[next]+trial]&&
-               [self verifiedWalkFrom:points[next]+trial to:points[next]])offset=trial;
+            // If two narrower lanes cannot be proved, only an original
+            // full-width verified lane may be used alongside a centreline.
+            // Never introduce one isolated .36m lane against center traffic.
+            if(width==0&&ownFull)width=.68f;
+            offset=width*side;
         }
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve

@@ -358,6 +358,12 @@ def pedestrian_network(square,walks,obstacles,controls,stations=(),reserved_walk
     # Verify an optional right/left passing strip, not a visual-only lateral
     # jitter. The whole convex strip has 38 cm obstacle clearance. A walker
     # may use either strip only in the direction for which it was accepted.
+    # Signal support posts are materialized from controls in write_props
+    # after this survey. They may stand .70m from a zebra centerline and
+    # invalidate its nominal .68m strip. Native collision proof at route
+    # construction is authoritative: a narrower symmetric pair is valid
+    # only if both real strips and curb merges clear the unchanged body.
+
     ordered=[(a,b,w) for (a,b),w in sorted(edges.items()) if a in remap and b in remap]
     coords=np.array(nodes,dtype=float)
     ends=np.array([(a,b) for a,b,w in ordered],dtype=int)
