@@ -129,7 +129,7 @@ static BOOL DGround(id<WorldCollisionV1> c, simd_float3 p, simd_float3 *out) {
         DDutyShift *shift=[DDutyShift new];shift.goals=goals;shift.rest=rest;shift.current=first;shift.remaining=MAX(.35f,[row[@"startAfter"] floatValue]);
         shift.preferredSpeed=MIN(1.7f,MAX(.9f,[row[@"walkSpeed"] floatValue]));
         shift.hurryGoal=row[@"hurryGoal"];shift.hurrySpeed=MIN(4.f,MAX(1.9f,[row[@"hurrySpeed"] floatValue]));
-        DPerson *npc=[DPerson new];npc.identifier=[NSString stringWithFormat:@"%@-duty-%@",interior,row[@"id"]];npc.appearance=row[@"appearance"];npc.role=row[@"role"];
+        DPerson *npc=[DPerson new];npc.identifier=[NSString stringWithFormat:@"%@-duty-%@",interior,row[@"id"]];npc.appearance=row[@"appearance"];npc.role=row[@"role"];npc.uniform=row[@"uniform"];
         npc.position=_posts[first].pos;npc.yaw=_posts[first].yaw;npc.crew=YES;npc.dutyRoom=_posts[first].room;npc.dutyDestination=first;npc.dutyState=@"working";npc.dutyVisits=1;
         shift.person=npc;[_shifts addObject:shift];
     }

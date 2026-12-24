@@ -30,6 +30,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 
 @interface DPerson : NSObject
 @property (nonatomic, copy) NSString *identifier, *appearance, *role;
+@property (nonatomic, copy, nullable) NSString *uniform;
 @property (nonatomic) simd_float3 position;
 @property (nonatomic) float yaw, speed;
 @property (nonatomic) BOOL crew;
@@ -167,8 +168,11 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 
 @interface DPeople : NSObject
 + (BOOL)runtimeReady;
-+ (nullable SCNNode *)nodeForAppearance:(NSString *)appearance;
-+ (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt;
++ (BOOL)localPackRequested;
++ (nullable SCNNode *)nodeForPerson:(DPerson *)person;
++ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible dt:(float)dt;
++ (nullable NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node;
++ (NSDictionary *)animationReceipt:(SCNNode *)node;
 @end
 
 @class WorldScene;
