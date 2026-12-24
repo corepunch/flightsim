@@ -42,3 +42,69 @@ first male-shirt-based outfits were replaced with this new female wardrobe
 sheet. Later passes added real small hair silhouette geometry without another
 material/atlas. Only final source art and runtime USDZ are tracked; the
 large preview sheets and rejected intermediate renders stay in ignored build.
+
+## Beard/stubble-only character face finish
+
+Only three affected Harbor male appearances are now revised: the player's full
+beard, Cruz's chin goatee (his actual separate moustache remains), and Rico's
+heavy stubble. The original Street, Local and Hank moustaches are retained
+byte-identical. Hoodie, Drew and the four female appearances are unchanged.
+Driftline flightdeck-v3 changes only the player; Street/Local moustaches,
+other bodies and all six approved motions are exactly the original v1 bytes.
+The earlier indiscriminately shaven study is superseded, not a default pack.
+
+This is a texture-only authoring finish using the owner's actual ImageGen face
+UV painting `rico-faces.png`, SHA256
+`1aa3199fa66c35a4980776afaab605e3f059baaad16585972e0e2a221f38cd46`.
+ImageGen was unavailable for a fresh repaint at the time, so the existing
+clean-shaven source paint was anatomically registered using nose, lip and chin
+landmarks from the same original painting and each existing UV panel. Preserve
+each identity's original upper face, ears, hairline and central lower-lip
+paint. Cruz retains the actual original moustache source pixels, with only the
+goatee chin removed; untouched moustache actors are not recooked at all. No source-game head, portrait projection, new model, skinning, generated
+brick-like shader, or downloaded EF2/GTA face is used.
+
+The finish only changes relevant facial-hair 8x8 JPEG blocks inside the existing
+head UV island. The tiny libjpeg coefficient helper preserves all other decoded
+pixels bit-exact (including hands, outfit, hair, etc.), not a lossy full-atlas
+re-encode. All four revised actual original `Actor.usdc` payloads are byte-identical:
+geometry, normals, UVs, rig, weights, bind transforms and approved motion assets
+therefore stay intact. All appearance keys and population behavior stay intact.
+The native M1 SceneKit idle comparison rendered actual assets before/after
+from front, three-quarter and profile, with identical cameras and head joint
+positions. Native wardrobe checks preserved 12 original meshes, 28 original
+motion clips and all 11 authenticated HOLD bench clips after refreshed exact
+hashes for the 2 changed civilian body packages. Actual resident-12530
+voluntarily arrived, lowered, rested and rose from fixture 7692 with exactly
+the same timeline as before, max step .038m and zero overlap.
+
+### Reproduce the frozen asset revision
+
+Use Python 3.12 with NumPy 2.5.5, SciPy 1.18.1, Pillow 13.0.0, libjpeg-turbo with
+pkg-config/cc and the system `usdzip`. Source PNG and original frozen runtime
+packages must be owner-authorized and kept outside public releases/Git when
+private. Use a new empty destination, never overwrite the existing source.
+
+```sh
+python3 games/harbor-district/tools/characters/clean_faces.py \
+  --face-sheet /path/to/owner/basemesh/textures/wardrobe/sheets/rico-faces.png \
+  --people /path/to/frozen/original/Harbor/data/people \
+  --kind harbor --output /tmp/harbor-face-finish
+
+python3 games/harbor-district/tools/characters/clean_faces.py \
+  --face-sheet /path/to/owner/basemesh/textures/wardrobe/sheets/rico-faces.png \
+  --people /path/to/owner-cache/driftline-crew/flightdeck-v1/people \
+  --kind driftline --output /tmp/driftline-face-finish
+```
+
+The measured chart applies only to the pinned original geometry/atlas. If the
+BaseMesh head topology or face chart is reauthored, survey the new chart and
+re-fit the mask rather than applying these UV landmarks blindly. Both narrow
+face-finish outputs independently reproduced the exact model and JPEG member
+hashes; USDZ archive timestamps can differ, so the exact tested output and
+its matching hash receipt must be used together. For Harbor, the optional
+existing bench manifest is refreshed only when the old body hash matches the
+original package. When no bench manifest exists do not invent one. Replace
+only the approved runtime files; authoring receipts and private art masters
+are not runtime data. For Driftline use the separately pinned private pack;
+do not commit any standalone actor bundle or Mixamo animation.
