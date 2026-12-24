@@ -212,6 +212,10 @@ def furnish(plan,survey,road,walk,bays,trees,grass,city,yards):
         for y in yards:
             if y.kind in PLANT_PROGRAMS:continue
             add_perimeter_storage(plan,y,records,city,place,existing_solid,road,walk,hulls,props,markings,report[y.key])
+    selected={r['yard'] for r in plan.get('industrialServiceOffices',())}
+    for y in yards:
+        if y.key in selected:
+            add_service_fence(y,records,city,place,existing_solid,road,walk,hulls,props,markings,report[y.key])
     return [p for p in props if p['kind']!='decoration'],[p for p in props if p['kind']=='decoration'],markings,report
 
 
@@ -301,3 +305,32 @@ def add_perimeter_storage(plan,y,records,city,place,existing_solid,road,walk,hul
     report.update(perimeterModels=dict(counts),perimeterGroups=group_count,perimeterOccupied=round(area,2))
     report['occupied']=round(report['occupied']+area,2)
     report['models']=dict(Counter(report['models'])+counts)
+
+
+def add_service_fence(y,records,city,place,existing_solid,road,walk,hulls,props,markings,report):
+    """Two contiguous frontage wings, not a gate across the working aisle."""
+    maneuver=y.clear.buffer(2.35).union(y.lane.buffer(ACCESS/2+2.35,cap_style='flat'))
+    stripe=geo.union_all([g for g,_ in markings if y.area.intersects(g)])
+    cargo=geo.union_all([container_door_access(row) for row in props
+        if row['kind']=='container' and 'deckLevel' not in row and y.area.covers(geo.Point(row['point']))])
+    proposed=[];shapes=[];inners=[]
+    for side in (-1,1):
+        outer=y.width/2-1.;count=0
+        for j in range(32):
+            x=outer-2.20-j*4.12
+            if x-2.02<ACCESS/2+2.35+.30:break
+            row=dict(kind='decoration',model='dockFence',point=list(map(float,y.at(x*side,.72))),
+                     yaw=float(y.yaw),scale=1,variant=records['dockFence']['id'],domain='industrial',district=y.district)
+            hull=prop_outline(row,records);safe=hull.buffer(.025,quad_segs=2)
+            heights=[city.elevation(p) for p in np.asarray(hull.exterior.coords)]
+            if (not y.area.covers(safe) or maneuver.intersects(safe) or stripe.intersects(safe) or cargo.intersects(safe)
+                    or road.intersects(safe) or walk.intersects(safe) or place.survey.transport.ground_reserve.intersects(safe)
+                    or place.static.query(safe,predicate='intersects').size or existing_solid.query(safe,predicate='intersects').size
+                    or any(safe.intersects(h) for h in hulls+shapes) or max(heights)-min(heights)>.12):break
+            proposed.append(row);shapes.append(hull);count+=1
+        if count<2:raise ValueError(f'No safe contiguous service fence wing: {y.key}')
+        inners.append(outer-2.20-(count-1)*4.12-2.02)
+    props.extend(proposed);hulls.extend(shapes)
+    count=len(proposed);report['serviceFence']=dict(modules=count,openWidth=round(sum(inners),2))
+    report['models']=dict(Counter(report['models'])+Counter(dockFence=count))
+    report['occupied']=round(report['occupied']+sum(p.area for p in shapes),2)

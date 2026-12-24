@@ -217,6 +217,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (void)prepareVisit:(HWalkAgenda *)agenda;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
+- (BOOL)crossingSegment:(HWalkAgenda *)agenda path:(HPatrol *)path;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 @end
@@ -677,6 +678,19 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
     return !(routeCost>310);
 }
+// Verify a crossing lane in canonical cooked orientation, including
+// the two real curb merges. Opposite travelers query exactly the same
+// segments and clearance proof rather than selecting incompatible widths.
+- (BOOL)verifiedZebra:(NSArray<NSValue *> *)cross from:(simd_float2)from to:(simd_float2)to offset:(simd_float2)offset {
+    NSUInteger end=cross.count/2;simd_float2 previous=from+offset;
+    if(![self verifiedWalkFrom:from to:previous])return NO;
+    for(NSUInteger j=1;j<=end;++j) {
+        simd_float2 point=HVec(cross[j])+offset;
+        if(![self verifiedWalkFrom:previous to:point])return NO;
+        previous=point;
+    }
+    return [self verifiedWalkFrom:previous to:to+offset]&&[self verifiedWalkFrom:to+offset to:to];
+}
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
     const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
     const HWalkEdge *via=_searchVia.bytes;
@@ -690,6 +704,33 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
+        // A single incompatible sidewalk lane must not collapse a whole
+        // bidirectional zebra to its centreline. Signal posts may stand
+        // just .70m from the stripe centre: the cooked .68m strip can
+        // then be obstructed by a real pole. Prefer the verified full
+        // right-hand lane, or fit a *symmetric* narrower pair if BOTH
+        // sides fit. .36m per side leaves .72m between centerlines,
+        // beyond the unchanged .64m pedestrian collision separation.
+        if(w>=0&&(via[next].lanes&1)) {
+            NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
+            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+            simd_float2 canonicalFrom=forward?points[last]:points[next],canonicalTo=forward?points[next]:points[last];
+            simd_float2 canonicalSide=forward?side:-side;
+            BOOL paired=(via[next].lanes&3)==3;
+            float width=0;
+            BOOL ownFull=[self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:.68f*side];
+            if(paired){
+                BOOL oppositeFull=[self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:-.68f*side];
+                if(ownFull&&oppositeFull)width=.68f;
+                else if([self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:.36f*canonicalSide]&&
+                        [self verifiedZebra:cross from:canonicalFrom to:canonicalTo offset:-.36f*canonicalSide])width=.36f;
+            }
+            // If two narrower lanes cannot be proved, only an original
+            // full-width verified lane may be used alongside a centreline.
+            // Never introduce one isolated .36m lane against center traffic.
+            if(width==0&&ownFull)width=.68f;
+            offset=width*side;
+        }
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
@@ -721,7 +762,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 // the normal bounded path finder with that one edge excluded.
 - (BOOL)trafficDetour:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
     HPatrol *path=person.patrol;
-    if(time<_nextTrafficDetour || a.dwelling || a.retreat>=0 || path.waiting || path.crossing ||
+    if(time<_nextTrafficDetour || a.dwelling || a.retreat>=0 || [self crossingSegment:a path:path] ||
        path.next<1 || path.next>=(NSInteger)path.route.count || a.lastNode==a.goal) return NO;
     NSInteger anchor=a.lastNode==a.current?0:-1, nextNode=-1;
     for(NSInteger i=1;i<(NSInteger)path.route.count;i++){
@@ -794,9 +835,28 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
+// A zebra is one surveyed graph edge, not just its first gated
+// path waypoint. Treat every part of it (also ungated crossings) as a
+// crossing for local bypass/retreat safety. The gate remains checked only
+// at entry; walkers already across must be allowed to leave on red.
+- (BOOL)crossingSegment:(HWalkAgenda *)a path:(HPatrol *)path {
+    if(path.crossing||path.waiting)return YES;
+    NSInteger from=a.lastNode,to=-1;
+    NSUInteger n=_nodes.length/sizeof(simd_float2);
+    if(from<0||(NSUInteger)from>=n||!path||path.next<1)return NO;
+    for(NSInteger j=path.next;j<(NSInteger)path.route.count;++j) {
+        NSNumber *node=a.nodesAt[@(j)];
+        if(node&&node.integerValue!=from){to=node.integerValue;break;}
+    }
+    if(to<0||(NSUInteger)to>=n)return NO;
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    for(uint32_t j=off[from];j<off[from+1];++j)
+        if(edges[j].to==to)return edges[j].crossing>=0;
+    return NO;
+}
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
-    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
+    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||[self crossingSegment:a path:path]||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
     a.pedestrianRetryAt=time+2.5f+(Mix(a.randomIdentity)%100)*.01f;
     _nextPedestrianBypass=time+.07f;
@@ -1399,7 +1459,7 @@ static int Sector(simd_float2 delta) {
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
-        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
+        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && ![self.network crossingSegment:self path:path]) {
             self.retreat=path.next-1;self.yieldTo=other;
         }
         return;

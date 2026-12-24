@@ -442,3 +442,28 @@ Port Fortune's mews, villa lanes and yard lanes omit center stripes, as do
 authored narrow residential turning-head roads. Main streets, business
 avenues, freight corridors and the signed expressway preserve their measured
 yellow/white dividers and arrows.
+
+### Low private property-edge planting
+
+Selected wide villa frontages have a single 3–5-shrub open-ended boundary
+on one flank of the actual accepted `Site.parcel`, not a speculative line at
+the curb. The district limits in `urbanDesign.privateEdgeHedges` are ceilings,
+not quotas: narrow, steep, occupied or poorly connected cuts remain open.
+The whole-city pilot is capped at 13 houses (at most 65 original shrubs).
+The existing Scener near/far bush models, photo materials and native oriented
+collision boxes are reused; no new asset or terrain material is needed.
+
+This late fitting preserves every existing entrance path, driveway, parking
+space, private garden, carport, public footway/road and old pedestrian graph,
+including dwell and passing clearance. New shrubs are appended after all
+existing world fixtures, keeping old indices and utility connections intact.
+The run ends on one side of the frontage, never across its centre. Existing
+parks, working-class lots, open villas and road frontage remain varied.
+Use `check-private-hedges.py` for geometry fixtures; `--before MAP --after MAP`
+checks the actual packed old/new map and exact unchanged routes/other files.
+
+Opt-in `[harbor-private-hedges]` cooks a matching prior map with only the hedge
+option absent, independently compares actual old/new packed world and path
+files, and renders three measured public-camera views at fixed noon. The
+shared compact helper keeps only six actual native JPGs for one day; ordinary
+CI has no artifacts.
