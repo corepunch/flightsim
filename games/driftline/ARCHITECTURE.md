@@ -167,3 +167,18 @@ make run-driftline
 ```
 
 Local working profile: see `art/STATION_GEOMETRY.md` for Andromeda noncommercial/private authoring; a normal clone, CI, or App Store build uses the independent CC0 kit. Do not commit any private originals, baked derivatives or private captures.
+
+
+### Conversations with station crews
+
+Actual authored shift assignments supply the task identifier independently of
+appearance. Existing broker and mechanic behavior still exposes the live
+market/ship context. Other staff have short, localized briefings linked to
+their real work and current station rooms; no fictional service or ledger
+reward is silently introduced. Their optional interaction requires a nearby,
+faced, visible actor on the same overlapping walk floor. The actual compiled
+BSP and local parked hull volumes block conversation across walls/ships.
+Existing terminal and boarding priorities remain stronger than ordinary crew
+talk; prompt and Confirm resolve the same actual interaction. The dedicated
+native witness walks to three distinct working roles, around the actual
+scanner partition, and into real market service while also facing its clerk.

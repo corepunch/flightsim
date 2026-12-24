@@ -8,7 +8,8 @@ class CrewDutyTests(unittest.TestCase):
     def test_graph_roles_are_connected_and_spots_exclusively_owned(self):
         doc=json.loads((GAME/'maps/crew-shifts.json').read_text()); self.assertEqual(doc['version'],1)
         self.assertEqual(set(doc['interiors']),{'ship','drift','freeport','helix','sluice','cinder'})
-        roles=set()
+        roles=set();tasks=set()
+        localized=json.loads((GAME/'strings/en.json').read_text())['strings']
         for interior,spec in doc['interiors'].items():
             posts=spec['posts']; graph={k:set() for k in posts}; owned=set()
             for k,post in posts.items():
@@ -29,9 +30,11 @@ class CrewDutyTests(unittest.TestCase):
                 # The optional authorial/local wardrobe role is metadata, not
                 # a claim that the five shipping rigs have extra protected art.
                 self.assertIn(actor['uniform'],{'captain','commander','pilot','navigation','engineer','maintenance','cargo','mechanic','medic','lab','research','service','cook','steward','security','miner'})
-                self.assertTrue(actor.get('task'))
+                self.assertTrue(actor.get('task'));tasks.add(actor['task'])
+                self.assertTrue(localized.get('driftline.duty.'+actor['task']))
 
                 if 'hurryGoal' in actor:self.assertIn(actor['hurryGoal'],actor['goals'])
+        self.assertEqual({'driftline.duty.'+t for t in tasks},{k for k in localized if k.startswith('driftline.duty.')})
         self.assertTrue({'medical','security','cargo','tech','mess','bridge','mechanic','broker'}<=roles)
         self.assertTrue({'cook','steward','janitor','lab','miner','research','dock','clerk','passenger'}<=roles)
         self.assertEqual({sid:len(r['crew']) for sid,r in doc['interiors'].items()},

@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) BOOL crew;
 @property (nonatomic) NSInteger waypoint;
 @property (nonatomic,copy) NSString *dutyRoom, *dutyDestination, *dutyState;
+@property (nonatomic,copy,nullable) NSString *dutyTask; // exact authored crew-shifts task, independent from appearance
 @property (nonatomic) NSUInteger dutyVisits;
 @end
 

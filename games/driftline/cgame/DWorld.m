@@ -945,9 +945,11 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
             if (ship) *ship=parked;
         }
         if (npc) {
-            // A passing mechanic must not hijack the helm, hatch or boarding
-            // control. Ordinary service/NPC hints compete by actual distance.
-            hints[count++]=(SandboxHint){npc.position,2.8f,6,DFootTalk};
+            // Existing broker/mechanic service prompts retain their original
+            // priority. Optional role-specific conversation never steals a
+            // terminal, helm, hatch or physical hull boarding interaction.
+            BOOL service=[npc.role isEqual:@"broker"]||[npc.role isEqual:@"mechanic"];
+            hints[count++]=(SandboxHint){npc.position,service?2.8f:2.2f,service?6:5,DFootTalk};
             if (talker) *talker=npc;
         }
     }
@@ -975,7 +977,8 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         DPerson *talker=nil;
         DFootAction choice=[self footActionTerminalOnly:NO ship:NULL talker:&talker];
         if (choice == DFootTalk) {
-            _prompt = [talker.role isEqualToString:@"broker"] ? @"driftline.prompt.broker" : @"driftline.prompt.mechanic";
+            _prompt = [talker.role isEqual:@"broker"] ? @"driftline.prompt.broker" :
+                      [talker.role isEqual:@"mechanic"] ? @"driftline.prompt.mechanic" : @"driftline.prompt.crew";
             return;
         }
         if (choice >= DFootHelm && choice <= DFootSecurity) { _prompt=prompts[choice]; return; }
@@ -1055,15 +1058,39 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     _toastAge = [latest[@"age"] floatValue];
 }
 
-- (DPerson *)nearestTalker {
-    DPerson *best = nil;
-    float bestD = 2.8f;
-    for (DPerson *npc in _crew) {
-        if (![npc.role isEqualToString:@"broker"] && ![npc.role isEqualToString:@"mechanic"]) continue;
-        float d = simd_distance(_player.position, npc.position);
-        if (d < bestD) { bestD = d; best = npc; }
+- (BOOL)clearCrewConversation:(DPerson *)npc {
+    if(!DHumanHeightOverlap(_player.position.y,npc.position.y)||!_asset.collision)return NO;
+    simd_float3 eye=_player.position+(simd_float3){0,1.05f,0},chest=npc.position+(simd_float3){0,1.05f,0};
+    WorldTrace trace=[_asset.collision traceFrom:eye to:chest mins:0 maxs:0 purpose:WorldTraceSolid];
+    if(trace.hit||trace.startSolid)return NO;
+    // The local physical ships move and aren't static BSP geometry. Their
+    // real parked hull volumes also occlude a conversation, like walking.
+    if(!_aboard)for(DCraft *craft in [self parkedCraftAt:_interior]){
+        DShipFit *fit=[_trade fitNamed:craft.identifier];simd_float3 lo,hi,p=[self localPositionForCraft:craft];
+        DRotatedHull(fit.hullMin,fit.hullMax,[self localOrientationForCraft:craft],&lo,&hi);
+        if(DParkedHullContact(eye,chest,0,0,p+lo,p+hi,NULL,NULL))return NO;
     }
-    return best;
+    return YES;
+}
+- (DPerson *)nearestTalker {
+    DPerson *service=nil,*worker=nil;float serviceD=2.8f,workerD=2.2f;
+    simd_float3 forward={sinf(_lookYaw),0,cosf(_lookYaw)};
+    for(DPerson *npc in _crew){
+        BOOL legacy=[npc.role isEqual:@"broker"]||[npc.role isEqual:@"mechanic"];
+        simd_float3 delta=npc.position-_player.position;float d=simd_length(delta);
+        if(legacy){if(d>=serviceD)continue;}
+        else {
+            // New authored tasks are optional conversation, intentionally
+            // requiring an ordinary close, facing approach. Passers-by need
+            // not interrupt player navigation just because they're nearest.
+            if(!npc.dutyTask.length||d>=workerD)continue;
+            simd_float3 horizontal={delta.x,0,delta.z};float planar=simd_length(horizontal);
+            if(planar<.01f||simd_dot(forward,horizontal)<.60f*planar)continue;
+        }
+        if(![self clearCrewConversation:npc])continue;
+        if(legacy){service=npc;serviceD=d;}else{worker=npc;workerD=d;}
+    }
+    return service?:worker;
 }
 
 - (void)say:(NSString *)line cue:(NSString *)cue {
@@ -1083,6 +1110,12 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
         else if ([remark isEqualToString:@"driftline.crew.rated"]) remark = L10n(@"driftline.crew.rated");
         else remark = L10n(@"driftline.crew.ready");
         [self say:remark cue:@"radio"];
+        return;
+    }
+    if(![npc.role isEqual:@"broker"]){
+        // The authored task names map one-to-one to ordinary localized factual
+        // briefings. No new service, stock, price, repair or reward is created.
+        if(npc.dutyTask.length)[self say:L10n([@"driftline.duty." stringByAppendingString:npc.dutyTask]) cue:@"radio"];
         return;
     }
     NSString *station = _dockedStation.length ? _dockedStation : (_interior.length ? _interior : @"drift");
