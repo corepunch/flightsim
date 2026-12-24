@@ -579,6 +579,85 @@ static void CheckHomeCarports(LCCityMap *map) {
     printf("PASS: %lu fitted residential carports: packed roof and four post collision match; fleet-sized real driveway ingress clear.\n",(unsigned long)rows.count);
 }
 
+
+// All optional parking assets are original native cars on the old physical
+// apron. Check the same body/barrier layer when leaving toward its curb.
+static void CheckFittedParking(LCCityMap *map) {
+    NSDictionary *layout=LCReadCityJSON(map.directory,@"layout.json",nil);
+    NSDictionary *activity=LCReadCityJSON(map.directory,@"activity.json",nil);
+    NSArray *homes=activity[@"fittedParking"],*witness=layout[@"fittedParking"],*curb=activity[@"parked"];
+    if(!homes.count){HCheck(!witness.count);return;}
+    HCheck(homes.count==witness.count&&homes.count==map.fittedParking.count&&map.parkingCount==curb.count+homes.count);
+    NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];
+    NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
+    NSMutableSet *addresses=[NSMutableSet set];
+    NSArray<HCarTracks *> *generic=[HCarTracks entryTracksWithError:nil];HCheck(generic.count==2);
+    NSMutableArray<HCar *> *stationary=[NSMutableArray arrayWithCapacity:map.parkingCount];
+    for(NSInteger j=0;j<map.parkingCount;++j){
+        simd_float3 p=[map parkingPose:j];HCarModel *m=byID[[map parkingModel:j]];HCheck(m);
+        [stationary addObject:[[HCar alloc]initWithID:[NSString stringWithFormat:@"survey-%ld",(long)j] position:p.xy yaw:p.z style:j+2 model:m]];
+    }
+    NSUInteger night=0,noon=0,samples=0,homesCount=0,extraCurb=0,streetNoon=0,streetNight=0,doors=0;
+    for(NSUInteger i=0;i<curb.count;++i){
+        NSArray *p=curb[i];simd_float3 native=[map parkingPose:i];
+        HCheck(native.x==[p[0] floatValue]&&native.y==[p[1] floatValue]&&native.z==[p[2] floatValue]&&
+               [[map parkingModel:i] isEqual:activity[@"parkedModels"][i]]);
+    }
+    for(NSUInteger i=0;i<homes.count;++i) {
+        NSDictionary *row=homes[i],*detail=witness[i];NSNumber *address=row[@"address"];
+        HCheck([address isEqual:detail[@"address"]]&&![addresses containsObject:address]);[addresses addObject:address];
+        HCarModel *m=byID[row[@"model"]];HCheck(m);
+        simd_float3 pose=[map parkingPose:curb.count+i];Point2 point=pose.xy;
+        BOOL home=[row[@"kind"] isEqual:@"home"];Point2 mouth=point;
+        HCheck([map parkingModel:curb.count+i]&&[[map parkingModel:curb.count+i] isEqual:row[@"model"]]);
+        if(home){
+            homesCount++;mouth=CarportPoint(detail[@"access"][2]);Point2 door=CarportPoint(detail[@"door"]);
+            HCheck(simd_distance(point,CarportPoint(detail[@"access"][1]))<.002f&&simd_dot(HForward(pose.z),simd_normalize(mouth-point))>.999f);
+            HCheck(![map blocks:door radius:.38f altitude:[map surface:door from:nil]+1 travelHeight:nil]);
+        } else {
+            HCheck([row[@"kind"] isEqual:@"curb"]);extraCurb++;
+        }
+        float length=simd_distance(point,mouth);int n=home?MAX(1,(int)ceilf(length/.20f)):1;
+        for(int k=0;k<=n;++k) {
+            Point2 p=simd_mix(point,mouth,(float)k/n);NSNumber *level=[map groundSurfaceAt:p];HCheck(level);
+            // The barrier oracle includes posts, walls, actual street fixtures
+            // and selected ground layer; a shelter roof at safe headroom is
+            // deliberately not an imaginary full-height collision box.
+            BOOL safe=YES;
+            for(NSValue *box in [map barriersNear:p radius:simd_length(m.halfSize)+.22f level:level.floatValue]){
+                HBarrier b=HBarrierUnbox(box);
+                if(HFootprintsOverlap(p,pose.z,m.halfSize,b.center,-b.yaw,b.half,0))safe=NO;
+            }
+            if(!safe)fprintf(stderr,"PRIVATE COLLISION address %s sample %d/%d at %.3f,%.3f\n",address.stringValue.UTF8String,k,n,p.x,p.y);
+            HCheck(safe);samples++;
+        }
+        HCar *car=stationary[curb.count+i];float floor=[map surface:car.position from:nil];
+        NSMutableArray<HCar *> *neighbor=[NSMutableArray array];
+        for(HCar *other in stationary)if(other!=car&&simd_distance(car.position,other.position)<9)[neighbor addObject:other];
+        HCarClear free=^BOOL(simd_float2 p){
+            if(![map contains:p margin:.38f]||[map blocks:p radius:.38f altitude:-INFINITY travelHeight:@(floor)]||[map surface:p from:@(floor)]<0)return NO;
+            for(HCar *other in neighbor)if([other bodyDistanceTo:p]<.38f)return NO;
+            return YES;
+        };
+        BOOL doorClear=NO;
+        for(HCarTracks *profile in generic){
+            HCarTracks *take=[profile fittedTo:m];
+            if(![take doorClearOn:car free:free])continue;
+            Point2 stance=[car worldPoint:take.stance],from=home?CarportPoint(detail[@"door"]):stance;
+            if(free(stance)&&free(from)&&[car approachFrom:from to:take.stance clear:free]){doorClear=YES;break;}
+        }
+        if(!doorClear)fprintf(stderr,"NO ACTUAL CAR DOOR address %s model %s at %.3f,%.3f\n",address.stringValue.UTF8String,m.identifier.UTF8String,point.x,point.y);
+        HCheck(doorClear);doors++;
+        NSArray *away=row[@"away"];float lo=away.count?[away[0] floatValue]:0,hi=away.count?[away[1] floatValue]:0;
+        BOOL nightPresent=!away.count||(lo<hi?0<lo:0>=hi),noonPresent=!away.count||(lo<hi?(12<lo||12>=hi):(12>=hi&&12<lo));
+        if(home){night+=nightPresent;noon+=noonPresent;}else{streetNight+=nightPresent;streetNoon+=noonPresent;}
+    }
+    HCheck(homesCount>0&&night>noon&&noon>0&&night<=homesCount);
+    HCheck(extraCurb>0&&streetNoon>=streetNight&&streetNoon<=extraCurb&&doors==homes.count);
+    printf("All %lu fitted cars admit an actual native vehicle-specific entry track with every old and supplemental parked body reserved.\n",(unsigned long)doors);
+    printf("PASS: %lu privately fitted addresses (%lu noon/%lu midnight) and %lu extra curb sites (%lu noon/%lu midnight); %lu actual grounded body samples; all %lu original public identities and models unchanged.\n",(unsigned long)homesCount,(unsigned long)noon,(unsigned long)night,(unsigned long)extraCurb,(unsigned long)streetNoon,(unsigned long)streetNight,(unsigned long)samples,(unsigned long)curb.count);
+}
+
 void HCheckDistrict(void) {
     CheckAxes();
     CheckFootways();
@@ -597,5 +676,6 @@ void HCheckDistrict(void) {
     CheckGround(map);
     CheckParking(world);
     CheckHomeCarports(map);
+    CheckFittedParking(map);
     puts("PASS: District bounds, street surfaces, rail and collision.");
 }
