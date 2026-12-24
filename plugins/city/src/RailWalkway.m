@@ -53,7 +53,7 @@ static BOOL BuildRim(WalkSide *s) {
             BOOL fixedX=edge<2; float sign=(edge%2)?1:-1;
             float fixed=fixedX?(sign>0?p.x1:p.x0):(sign>0?p.z1:p.z0);
             float a=fixedX?p.z0:p.x0,b=fixedX?p.z1:p.x1;
-            if(p.ground&&!fixedX&&((fabsf(fixed)==fmaxf(fabsf(p.z0),fabsf(p.z1)))))continue;
+            if(p.ground&&!fixedX&&fabsf(fixed)==fmaxf(fabsf(p.z0),fabsf(p.z1)))continue;
             float cut[20]={a,b}; int n=2;
             for(NSUInteger j=0;j<s->n;j++){
                 WalkPatch q=s->patch[j]; float ends[]={fixedX?q.z0:q.x0,fixedX?q.z1:q.x1};
@@ -103,6 +103,7 @@ static BOOL BuildRim(WalkSide *s) {
         side->patch[side->n++]=(WalkPatch){edge,inner,entry,start,LCRailMezzanine,LCRailMezzanine};
         side->patch[side->n++]=(WalkPatch){inner,outer,low,high,LCRailMezzanine,LCRailMezzanine};
         for(NSDictionary *st in station[@"stairs"]){
+            if(![st isKindOfClass:NSDictionary.class]||![st[@"width"] isKindOfClass:NSNumber.class])return nil;
             simd_float2 foot,head;
             if(!LCJSONPoint(st[@"low"],&foot)||!LCJSONPoint(st[@"high"],&head))return nil;
             foot-=_center;head-=_center;float u=simd_dot(foot,_across)*sign;

@@ -914,3 +914,13 @@ renders use `games/harbor-district/tools/capture-woodland-horizon.sh` with
 the identical cook, removing only the `woodlandHorizon` key in a disposable
 baseline layout. Ash/Briar park context and close views are compared, and
 two port and an ocean-facing control must retain their appearance.
+
+**Elevated station pedestrian contact.** The same cooked station-side fit drives
+the visible landings and guards in `RailStationArt.m` and the quantized
+foot contacts in `RailWalkway.m`. At rotated stations either upper flight
+orientation can be selected to clear the actual portal steel. A foot actor
+must enter via a street stair mouth. The rim of the joined landings enforces
+the body's radius; the track is not a floor. A vehicle still sees its original
+solid stair footprint, ordinary street and road decks. On-foot station
+checkpoints are revalidated against an actual tread or deck on cold restore.
+Train ride/boarding and ambient passenger schedules are separate systems.

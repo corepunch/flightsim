@@ -768,6 +768,31 @@ static const float StreamExit = 480, StreamCatchment = 84;
     if (!onDeck&&!isfinite(ground)) return nil;
     return @{@"position":@[@(p.x),@(p.y)],@"yaw":@(HShortAngle(yaw)),@"level":@(onDeck?upper:ground),@"deck":@(onDeck)};
 }
+// A station landing is not a drivable "deck". Mark only on-foot player
+// poses; strict readback rejects missing treads, a track coordinate or
+// a pedestrian-only pose offered as a vehicle/contact checkpoint.
+- (float)stationCheckpointAt:(simd_float2)p height:(float)height {
+    if(!_pedestrianContact||!isfinite(height)||![_city contains:p margin:.38f])return NAN;
+    float ordinary=[_city surface:p from:@(height)];
+    if(fabsf(ordinary-height)<.08f)return NAN;
+    float foot=[_city pedestrianStepFrom:p to:p height:height radius:.38f];
+    return isfinite(foot)&&fabsf(foot-height)<.035f?foot:NAN;
+}
+- (NSDictionary *)playerCheckpointPose {
+    simd_float2 p=_player.position;float y=self.playerBase;
+    if(_player.activity==HActivityOnFoot&&isfinite([self stationCheckpointAt:p height:y]))
+        return @{@"position":@[@(p.x),@(p.y)],@"yaw":@(HShortAngle(_player.yaw)),@"level":@(y),@"station":@YES};
+    return [self checkpointPose:p yaw:_player.yaw base:y];
+}
+- (BOOL)decodePlayerCheckpoint:(NSDictionary *)row position:(simd_float2 *)p yaw:(float *)yaw level:(float *)level {
+    if(![row isKindOfClass:NSDictionary.class]||!row[@"station"])
+        return [self decodeCheckpointPose:row position:p yaw:yaw level:level];
+    if(!HCheckpointKeys(row,@[@"position",@"yaw",@"level",@"station"],@[])||!HBoolean(row[@"station"])||
+       ![row[@"station"] boolValue]||!HPoint(row[@"position"],p)||!HNumber(row[@"level"])||
+       !HNumber(row[@"yaw"])||fabsf([row[@"yaw"] floatValue])>(float)M_PI+.001f)return NO;
+    *yaw=[row[@"yaw"] floatValue];*level=[self stationCheckpointAt:*p height:[row[@"level"] floatValue]];
+    return isfinite(*level);
+}
 - (BOOL)decodeCheckpointPose:(NSDictionary *)row position:(simd_float2 *)p yaw:(float *)yaw level:(float *)level {
     if (!HCheckpointKeys(row,@[@"position",@"yaw",@"level",@"deck"],@[]) || !HPoint(row[@"position"],p) ||
         !HNumber(row[@"yaw"]) || fabsf([row[@"yaw"] floatValue])>(float)M_PI+.001f ||
@@ -822,7 +847,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         if (!p.vehicleIdentifier) return nil;
         [actorIDs addObject:p.identifier];[carIDs addObject:p.vehicleIdentifier];
     }
-    NSDictionary *player=[self checkpointPose:_player.position yaw:_player.yaw base:self.playerBase];
+    NSDictionary *player=[self playerCheckpointPose];
     if (!player) return nil;
     NSMutableArray *cars=[NSMutableArray array],*actors=[NSMutableArray array];
     for (NSString *identifier in [carIDs.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
@@ -920,7 +945,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     simd_float2 playerPosition;
     HMissionLog *progress=[_missions restoredBoundary:row[@"progress"] time:time error:error];
     if (!progress) return NO;
-    if (![self decodeCheckpointPose:row[@"player"] position:&playerPosition yaw:&yaw level:&level])
+    if (![self decodePlayerCheckpoint:row[@"player"] position:&playerPosition yaw:&yaw level:&level] ||
+        (row[@"current"]&&row[@"player"][@"station"]))
         return HInvalid(error,@"Checkpoint player has no matching physical floor");
     NSMutableSet *allActors=[NSMutableSet set],*neededActors=[NSMutableSet set],*neededCars=[NSMutableSet set];
     [self collectMissionIDs:progress from:0 actors:allActors cars:nil];
@@ -952,7 +978,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         (row[@"last"]&&!last) || ![neededCars isSubsetOfSet:[NSSet setWithArray:cars.allKeys]])
         return HInvalid(error,@"Missing or inconsistent checkpoint mission car");
     if (!current) {
-        if (![self checkpointPointClear:playerPosition level:level radius:.38f])return HInvalid(error,@"Checkpoint player intersects the city");
+        if (!row[@"player"][@"station"]&&![self checkpointPointClear:playerPosition level:level radius:.38f])return HInvalid(error,@"Checkpoint player intersects the city");
         for(HCar *car in cars.allValues)
             if(fabsf(car.travelHeight.floatValue-level)<2.25f&&[car bodyDistanceTo:playerPosition]<.38f)
                 return HInvalid(error,@"Checkpoint player intersects a saved car");
