@@ -226,7 +226,7 @@ static void StationSideAccess(StationFrame f,NSDictionary *deck,NSDictionary *a,
           width=[a[@"stairWidth"] floatValue],top=f.height+1.02f;
     float in=x-width/2,out=x+width/2;
     simd_float3 (^point)(float,float,float)=^simd_float3(float xx,float y,float z){return StationPoint(f,side*xx,y,z);};
-    void (^floor)(float,float,float,float,float)=^(float u,float v,float l,float r,float y){
+    void (^accessSlab)(float,float,float,float,float)=^(float u,float v,float l,float r,float y){
         StationBox(steel,point((u+v)/2,y-.16f,(l+r)/2),f.along,
                    (simd_float3){v-u,.32f,r-l},LCRailBoards,(simd_int3){2,1,2},YES);
     };
@@ -236,8 +236,8 @@ static void StationSideAccess(StationFrame f,NSDictionary *deck,NSDictionary *a,
     // Two separated side landings, no floor under the track crossbeam.
     // The full 2m outer corridor bypasses the real center portal. The inner
     // turning landing exists only beyond that portal, ending at first tread.
-    floor(corridor,outer,low,high,Mezzanine);
-    floor(inner,corridor,entry,start,Mezzanine);
+    accessSlab(corridor,outer,low,high,Mezzanine);
+    accessSlab(inner,corridor,entry,start,Mezzanine);
     StationBox(steel,point((corridor+outer)/2,Mezzanine-.22f,(low+high)/2),f.along,
                (simd_float3){.22f,.26f,high-low},LCRailGreen,(simd_int3){1,1,2},NO);
     StationBox(steel,point((inner+corridor)/2,Mezzanine-.21f,(entry+start)/2),f.across,
@@ -268,7 +268,7 @@ static void StationSideAccess(StationFrame f,NSDictionary *deck,NSDictionary *a,
     // Genuine flat turn onto the actual existing platform deck. The rail
     // opening above uses this exact longitudinal interval, only where the
     // cooker fitted a clear canopy bay and no windscreen.
-    floor(platform,out,end,landing,top);
+    accessSlab(platform,out,end,landing,top);
     guard(out,end,out,landing,top,1.14f);
     guard(out,landing,platform-.02f,landing,top,1.14f);
     guard(platform-.02f,end,in,end,top,1.14f);
