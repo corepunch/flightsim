@@ -159,7 +159,7 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
     _steps=@[SoundVoice(_engine,format,NO),SoundVoice(_engine,format,NO)];[voices addObjectsFromArray:_steps];
     _voices=voices.copy;
     _engine.mainMixerNode.outputVolume=.90f;
-    [_engine prepare];
+    // Configure manual/real-time mode before preparing or starting the graph.
 }
 - (BOOL)canPlay {
     return _active&&!_interrupted&&!_playPaused&&_playEnabled;
@@ -174,6 +174,7 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
     AudioSessionActivate();
 #endif
     NSError *error=nil;
+    [_engine prepare];
     if(![_engine startAndReturnError:&error]){
         NSLog(@"Harbor audio: graph unavailable (%@)",error.localizedDescription);_startFailed=YES;return NO;
     }
