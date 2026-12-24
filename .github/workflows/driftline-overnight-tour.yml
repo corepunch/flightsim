@@ -1,0 +1,33 @@
+name: Driftline independent career tour and actual crew contact baseline
+on:
+  push:
+    branches: [qa/driftline-overnight-tour]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact combined candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Reproduce actual stationary crew contact
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
+      - name: Four actual stock career round trips (no isolated game fixture beyond new career)
+        run: |
+          set -ux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness WITNESS_ARGS=__stage_only__
+          fail=0
+          for station in sluice cinder helix freeport; do
+            echo "=== ACTUAL FULL STOCK TOUR $station ==="
+            build/DriftlineTourWitness/TourWitness.app/Contents/MacOS/TourWitness "$station"
+            code=$?
+            echo "TOUR_RESULT $station $code"
+            if [ "$code" -ne 0 ]; then fail=1; fi
+          done
+          exit "$fail"
