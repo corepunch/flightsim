@@ -493,7 +493,9 @@ receive open inclined-louver shutters only where both leaves fit the real
 opaque margins; folded leaves on a wide paired window use the existing painted
 or timber finish and do not enter a window. Modern porch posts and residential
 carport supports retain their verified extents with protective masonry shoes,
-graphite steel members and a genuine wood-grained soffit. The carport grain
+photo-derived charcoal iron members and a genuine wood-grained soffit. Use
+the existing iron surface rather than the very dark joint texture on broad
+structural faces so their shape remains legible in shade. The carport grain
 follows its longest existing structural edge, not the world axes.
 Exterior casing follows the real opening clearance and never covers a door,
 resizes an aperture or alters the cooked collision/route packet. The optional

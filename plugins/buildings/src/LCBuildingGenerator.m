@@ -159,7 +159,7 @@ static void LCElevationBuild(LCElevation e) {
             // same raw cast wall as an industrial shed. Split the exact fascia
             // geometry so a narrow folded dark flashing terminates the face.
             float seam=fminf(wall.top,wall.base+.10f);
-            LCPlainPanel(e,e.shell,LCMeshJoint,0,width,wall.base,seam,0);
+            LCPlainPanel(e,e.shell,LCMeshGuardCap,0,width,wall.base,seam,0);
             LCPlainPanel(e,e.shell,LCMeshPlasterTrim(),0,width,seam,wall.top,0);
         } else LCPlainPanel(e, e.shell, 8, 0, width, wall.base, wall.top, 0);
         return;
@@ -215,10 +215,10 @@ static void LCBuildSupport(LCMeshBatch *batch, LCBuildingSupport *post, LCRegion
         // footprint, subdivided only in height, with a masonry shoe and dark
         // painted steel above. No new obstacle or reduction of parking space.
         float shoe=fminf(base+.27f,plan.bottom),head=fmaxf(shoe,plan.bottom-.12f);
-        if(detail==LCBuildingDetailSkyline)block(LCMeshJoint,post.extent,base-.3f,plan.bottom,0,NO);
+        if(detail==LCBuildingDetailSkyline)block(LCMeshGuardCap,post.extent,base-.3f,plan.bottom,0,NO);
         else {
             block(LCMeshPlasterTrim(),post.extent,base-.3f,shoe,0,NO);
-            block(LCMeshJoint,post.extent,shoe,head,0,NO);
+            block(LCMeshGuardCap,post.extent,shoe,head,0,NO);
             block(LCMeshPlasterTrim(),post.extent,head,plan.bottom,0,NO);
         }
         return;

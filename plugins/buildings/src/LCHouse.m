@@ -261,7 +261,7 @@ static void Porch(LCElevation e, LCHousePorch p) {
             // exact same collision-tested support extents as before.
             float joint=fminf(base+.24f,p.soffit);
             LCPost(e,x-p.post,x+p.post,base-.18f,joint,z-p.post,z+p.post,LCMeshPlasterTrim());
-            LCPost(e,x-p.post,x+p.post,joint,p.soffit,z-p.post,z+p.post,LCMeshJoint);
+            LCPost(e,x-p.post,x+p.post,joint,p.soffit,z-p.post,z+p.post,LCMeshGuardCap);
         } else LCPost(e,x-p.post,x+p.post,base-.18f,p.soffit,z-p.post,z+p.post,slot);
         if (villa&&!modern) {
             float cap=p.post+.065f;
@@ -302,7 +302,7 @@ static void Porch(LCElevation e, LCHousePorch p) {
         return;
     }
     LCSlab(e,e.shell,modern?LCMeshWoodWalk:trim,l,r,b,0,z,LC2(.50f,.85f));
-    LCPlainPanel(e,e.shell,modern?LCMeshJoint:trim,l,r,b,t,z);
+    LCPlainPanel(e,e.shell,modern?LCMeshGuardCap:trim,l,r,b,t,z);
     PorchRoofFace(e,cap,LC3(l,t,z),LC3(l,back,0),LC3(r,back,0),LC3(r,t,z),
                   simd_normalize(LC3(0,-z,-p.rise)));
     for (int j=0;j<2;j++) {
