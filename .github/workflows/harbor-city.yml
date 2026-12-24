@@ -340,7 +340,12 @@ jobs:
           "$review" "$RUNNER_TEMP/transit-central" --schedule --bends --long > "$RUNNER_TEMP/passenger-central.log" 2>&1 & central_pid=$!
           "$review" "$RUNNER_TEMP/transit-east" --schedule --bends --long > "$RUNNER_TEMP/passenger-east.log" 2>&1 & east_pid=$!
           c=0;e=0;wait "$central_pid" || c=$?;wait "$east_pid" || e=$?
-          for region in central east; do echo "--- $region ---"; tail -40 "$RUNNER_TEMP/passenger-$region.log"; done
+          for region in central east; do
+            echo "--- $region ---"
+            grep -E '^Stage |^Real resident|^PASS: same resident|^FAULT|^UNAVAILABLE' "$RUNNER_TEMP/passenger-$region.log" || true
+            grep -E '"kind":"resident"|"kind":"bus"' "$RUNNER_TEMP/passenger-$region.log" | grep -E '"retreat":[0-9]|"exactWaiters":[1-9]|"earlyWindow":true' | head -55 || true
+            tail -40 "$RUNNER_TEMP/passenger-$region.log"
+          done
           echo "Natural ride review: Central exit=$c East exit=$e"
           if [ "$c" = 1 ] || [ "$e" = 1 ]; then exit 1; fi
           if [ "$c" != 0 ] && [ "$e" != 0 ]; then exit 2; fi

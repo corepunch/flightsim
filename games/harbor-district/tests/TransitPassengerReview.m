@@ -28,7 +28,19 @@ int main(int argc,char **argv){@autoreleasepool {
         Require(central==4&&east==4&&eastModels.count==2&&improved>=4);
         printf("PASS native physical connector preflight: %lu exact central and %lu new actual east stop/model paths, %lu total improved; no rider motion claimed\n",(unsigned long)central,(unsigned long)east,(unsigned long)improved);
     }
-    if(geometryOnly)return bends?0:2;
+    if(geometryOnly){
+        Require(bends);NSArray *legs=world.transitBoardableLegs;
+        NSUInteger wrap=0,longer=0;NSMutableSet *coaches=[NSMutableSet set];
+        for(NSDictionary *leg in legs){
+            NSUInteger i=[leg[@"fromStop"] unsignedIntegerValue],n=[leg[@"stopCount"] unsignedIntegerValue],to=[leg[@"nextStop"] unsignedIntegerValue];
+            Require(n>=2&&to==(i+1)%n&&![leg[@"origin"] isEqual:leg[@"destination"]]);
+            wrap+=(to==0);longer+=([leg[@"chord"] floatValue]>280.f);[coaches addObject:leg[@"bus"]];
+            printf("LEGAL service %s stop %lu -> %lu/%lu, anchors %ld -> %ld, chord %.1fm\n",[leg[@"bus"] UTF8String],(unsigned long)i,(unsigned long)to,(unsigned long)n,(long)[leg[@"origin"] integerValue],(long)[leg[@"destination"] integerValue],[leg[@"chord"] floatValue]);
+        }
+        Require(legs.count>4&&coaches.count>=4&&wrap>0&&longer>0);
+        printf("PASS physical service topology: %lu supported native coach/stop combinations, %lu circular seam, %lu genuine longer-than-280m, no dwell/route/actor changes\n",(unsigned long)legs.count,(unsigned long)wrap,(unsigned long)longer);
+        return 0;
+    }
     printf("Schedule opt-in %d, pole bends %d\n",world.transitSchedulePilotEnabled,world.transitBendConnectorsEnabled);
     NSUInteger originalBuses=0;NSMutableDictionary *paths=[NSMutableDictionary dictionary],*flows=[NSMutableDictionary dictionary];
     for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}

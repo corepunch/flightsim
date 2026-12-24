@@ -531,6 +531,7 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic) BOOL transitSchedulePilotEnabled; // separate opt-in, defaults off
 @property(nonatomic) BOOL transitBendConnectorsEnabled; // separately opt-in, validated short pole bypasses only
 @property(nonatomic,readonly) NSArray<NSDictionary *> *transitConnectorReview;
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitBoardableLegs;
 @property(nonatomic,readonly) NSDictionary *transitDiagnostics;
 @property(nonatomic,readonly) NSArray<NSDictionary *> *transitTrace; // actual qualifying resident and bus state, no simulation mutation
 @property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
