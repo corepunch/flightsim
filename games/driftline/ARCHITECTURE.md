@@ -167,3 +167,25 @@ make run-driftline
 ```
 
 Local working profile: see `art/STATION_GEOMETRY.md` for Andromeda noncommercial/private authoring; a normal clone, CI, or App Store build uses the independent CC0 kit. Do not commit any private originals, baked derivatives or private captures.
+
+
+### Movable ships and local irradiance
+
+Static station props occupy genuine baked Quake III draw surfaces and are not
+rendered twice. Flyable ships can change berth, yaw, owner and station, so their
+separate real meshes cannot be frozen into that map. The visible hull model's
+original imported positions/normals are transformed to the current BSP's
+metres, including the OBJ forward correction and the station/sector frame.
+Each corner receives the actual Q3 lightgrid ambient plus directional diffuse
+response (with its original vertex tint if any). This uses the same constant
+vertex-lit SceneKit representation as static props, without an extra lamp,
+camera fill or retinted texture. The true powered material emission remains
+separate from reflection/livery. The original exterior geometry/material
+pipeline is restored outside the probe domain. Ghost/remote/hidden craft do
+not sample; stationary craft cache the existing coloured mesh. A moving local
+hull updates only after actual spatial/orientation change and a bounded update
+interval. Existing static BSP shadows, actors, collision and ownership are
+unchanged. Native LightingWitness independently verifies actual geometry
+colours, source orientation, exterior restoration, stable reuse and the real
+hull glow in Metal; FleetWitness compares the same actual game camera/HUD
+against the old hull material pipeline during the ordinary dealer route.

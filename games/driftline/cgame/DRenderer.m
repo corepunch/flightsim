@@ -1,5 +1,6 @@
 #import "Driftline.h"
 #import "DWallInk.h"
+#import "DHullGridLight.h"
 #import "App.h"
 #import "Render.h"
 #import "Common.h"
@@ -461,6 +462,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     SCNNode *_hangarLights, *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
+    NSMutableArray<DHullGridLight *> *_shipLighting;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
     NSMutableArray<SCNNode *> *_shotNodes;
     NSString *_loadedInterior;
@@ -490,6 +492,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _camera = camera;
     _parent = parent;
     _ships = [NSMutableArray array];
+    _shipLighting = [NSMutableArray array];
     _people = [NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
     _shotNodes = [NSMutableArray array];
@@ -917,7 +920,8 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             copy.materials=mats;child.geometry=copy;
         }];
         view.node.name=[@"craft:" stringByAppendingString:craft.instanceID];
-        [_ships addObject:view];[_parent addChildNode:view.node];
+        [_ships addObject:view];[_shipLighting addObject:[[DHullGridLight alloc]initWithModel:view.model]];
+        [_parent addChildNode:view.node];
     }
 }
 
@@ -1037,6 +1041,14 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         if(![paint isEqual:_paintApplied[craft.instanceID]]){
             [self tintShip:node livery:paint];_paintApplied[craft.instanceID]=paint;
         }
+        DHullGridLight *grid=_shipLighting[i];
+        if(!node.hidden&&_bspReady&&_viewIllumination){
+            // Convert actual model-local corners (including the OBJ forward
+            // correction) to currently visible BSP metres, not sector-space.
+            ShipView *view=_ships[i];
+            simd_float4x4 local=simd_mul(simd_inverse(portFrame),simd_mul(node.simdTransform,view.model.simdTransform));
+            [grid updateWithWorld:_viewIllumination localTransform:local dt:dt];
+        }else [grid restoreExterior];
         i++;
     }
     if (onFoot || hangarView || sectorBerth) {_props.hidden=NO;_propContacts.hidden=NO;}
