@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "../cgame/HAction.h"
 static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
@@ -449,6 +450,7 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         }
         if (entry.progress) {
             HCarSample sample = entry.sample;
+            HCheck(!world.driverPose.seated && HCharacterActionForVehiclePose(world.driverPose,car.model).kind==HCharacterActionEnter);
             HCheck(simd_distance(world.player.position,[car worldPoint:sample.offset]) < 0.001);
             HCheck(fabsf(HShortAngle(world.player.yaw-car.yaw-M_PI_2)) < 0.001);
             opened |= sample.opening == 1;
@@ -457,7 +459,8 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         Tick(world,disruptive);
     }
     HCheck(opened && closed && world.currentCar && simd_equal(world.currentCar.position,parkedPosition));
-    HCheck(world.driverPose.progress == 1 && world.driverPose.sample.opening == 0);
+    HCheck(world.driverPose.seated && world.driverPose.progress == 1 && world.driverPose.sample.opening == 0);
+    HCheck(HCharacterActionForVehiclePose(world.driverPose,car.model).kind==HCharacterActionSeatDriver);
     Tick(world,tap);
     HCarRide *ride = [world.physics rideFor:car.identifier];
     HCheck(ride);
@@ -485,7 +488,8 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         HCarTransition *move = world.carTransition;
         if (!move) break;
         HCarPose *pose = world.driverPose;
-        HCheck(pose && pose.direction == HCarExit && pose.progress > elapsed);
+        HCheck(pose && !pose.seated && pose.direction == HCarExit && pose.progress > elapsed);
+        HCheck(HCharacterActionForVehiclePose(pose,car.model).kind==HCharacterActionExit && fabsf(HCharacterActionForVehiclePose(pose,car.model).progress-(1-pose.progress))<1e-6);
         elapsed = pose.progress;
         HCheck(world.currentCar && simd_equal(world.currentCar.position,parkedPosition) && world.currentCar.speed == 0);
         HCheck(!world.photoMode && !world.player.jumpElapsed);
@@ -513,14 +517,15 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     for (int i = 0; i < 240 && world.carTransition; i++) {
         HCarPose *pose = world.driverPose;
         if (pose) {
-            HCheck(pose.side == HCarSideRight && pose.direction == HCarEntry);
+            HCheck(!pose.seated && pose.side == HCarSideRight && pose.direction == HCarEntry);
+            HCheck(HCharacterActionForVehiclePose(pose,car.model).anchor==HCharacterAnchorDoorRight);
             HCheck(fabsf(HShortAngle(world.player.yaw-car.yaw+M_PI_2)) < 0.001);
             passengerOpened |= pose.sample.opening == 1;
         }
         Tick(world,(HarborInput){0});
     }
     HCheck(passengerOpened && [world.occupiedCar isEqual:car.identifier]);
-    HCheck(world.driverPose);
+    HCheck(world.driverPose.seated && HCharacterActionForVehiclePose(world.driverPose,car.model).anchor==HCharacterAnchorSeat);
     HCarSample seat = world.driverPose.sample, expected = leftTrack.seat;
     HCheck(simd_equal(seat.offset,expected.offset) && seat.opening == expected.opening && seat.lift == expected.lift && seat.seatBlend==1 && expected.seatBlend==1);
     world.cars = @[other,car,leftBlocker];
@@ -545,7 +550,12 @@ static void CheckCharacterPlayback(void) {
     HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
     HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
     SCNAnimationPlayer *idle = Motion(actor, @"idle");
-    HCheck(idle.speed == 1 && idle.blendFactor == 1);
+    HCheck(idle.speed == 0 && idle.blendFactor == 1);
+    // Idle has an explicit simulation-owned sample just like walk and run.
+    [actor apply:person driverTake:nil progress:0 dt:.1];
+    double idleBefore=idle.animation.timeOffset;
+    [actor apply:person driverTake:nil progress:0 dt:.2];
+    HCheck(fabs(remainder(idle.animation.timeOffset-idleBefore,idle.animation.duration)-.2)<1e-6);
     HCheck(fabs(idle.animation.duration-300.0/30)<.001);
     person.speed = 1.2;
     [actor apply:person driverTake:nil progress:0 dt:.07];

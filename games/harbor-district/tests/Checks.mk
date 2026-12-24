@@ -6,18 +6,18 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
-    HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m sources/skeletal/SkeletalCharacterMotion.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
+    HMotion.m HAction.m HCharacterAnimation.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-people := $(game)/cgame/HPeople.m sources/skeletal/Skeletal.m
+people := $(game)/cgame/HPeople.m sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m sources/skeletal/SkeletalLocalCharacterPack.m
 test_objects := $(call objects,$(checks) $(people))
 
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: audio-policy checkpoint $(groups) survey assets urban
+check: audio-policy checkpoint character-actions character-animation $(groups) survey assets urban
 
 .PHONY: checkpoint checkpoint-world
 checkpoint: $(build)/checks
@@ -48,6 +48,12 @@ delivery-world: | metal
 	@mkdir -p $(root)/DeliveryWorld
 	@python3 $(tests)/delivery-fixture.py "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json
 	@$(root)/Reviews/DeliveryWorldReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json $(root)/DeliveryWorld/poses.csv $(root)/DeliveryWorld/parser
+
+.PHONY: character-actions character-animation
+character-actions: $(build)/checks
+	@$< character-actions
+character-animation: $(build)/checks
+	@$< character-animation
 
 .PHONY: player player-grade pedestrian-traffic pedestrian-traffic-world civilian-vehicles
 civilian-vehicles: $(build)/checks | metal
@@ -149,8 +155,8 @@ $(build)/cook-vehicle-logos: $(logos)
 
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
-render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
-ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview VehicleLampReview,$(review)),)
+render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
+ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview VehicleLampReview CharacterWorldReview PlayerActionsReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
@@ -158,6 +164,10 @@ ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
 else
 review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+ifeq ($(review),CharacterWorldReview)
+review_sources += tools/review/NativeSceneMovie.m
+review_frameworks += -framework CoreMedia -framework CoreVideo
+endif
 ifeq ($(review),CrowdReview)
 review_sources += $(tests)/FacadeIdentityAudit.m
 endif
@@ -169,7 +179,7 @@ review_objects := $(call objects,$(review_sources))
 -include $(review_objects:.o=.d) $(support:.o=.d)
 $(review_dir)/review: $(review_objects) $(support) $(libraries)
 	@mkdir -p $(@D)
-	@clang $(frameworks) $^ -o $@
+	@clang $(frameworks) $(review_frameworks) $^ -o $@
 endif
 
 
@@ -187,7 +197,7 @@ $(build)/audio-policy: $(game)/cgame/HAudioPolicy.m $(tests)/AudioPolicyTest.c
 audio-graph-review: $(build)/audio-graph-review
 	@mkdir -p $(@D) $(build)/AudioReview
 	@$< $(build)/AudioReview/harbor-game-mix.caf
-$(build)/audio-graph-review: $(build)/$(tests)/AudioGraphReview.o $(build)/AudioGraphReview-HAudio.o $(build)/sources/audio/AudioSession.o $(call objects,$(people)) $(libraries)
+$(build)/audio-graph-review: $(build)/$(tests)/AudioGraphReview.o $(build)/AudioGraphReview-HAudio.o $(build)/sources/audio/AudioSession.o $(build)/$(game)/cgame/HCharacterVisual.o $(call objects,$(people)) $(libraries)
 	@clang $(frameworks) $^ -o $@
 $(build)/AudioGraphReview-HAudio.o: $(game)/cgame/HAudio.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)

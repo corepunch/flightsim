@@ -1,3 +1,6 @@
+#if HARBOR_AUDIO_REVIEW
+#import "HCharacterVisual.h"
+#endif
 #import "Harbor.h"
 #import "Audio.h"
 #import <AVFoundation/AVFoundation.h>
@@ -392,7 +395,8 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
     if(!file||!buffer){NSLog(@"Harbor audio review output: %@",error);return NO;}
     HWorld *world=[[HWorld alloc]initWithDirectory:nil content:nil error:&error];
     if(!world){NSLog(@"Harbor audio review world: %@",error);return NO;}
-    HSkinnedPerson *rig=[HSkinnedPerson make:world.player.appearance];
+    if(!HPrepareCharacterVisuals(&error))return NO;
+    id<HCharacterVisual> rig=HMakeCharacterVisual(world.player.identifier,world.player.appearance,world.player.clothVariant);
     if(!rig)return NO;
     [rig setVisible:YES];
     double energy[4]={0};NSUInteger samples[4]={0};float peak=0;int contacts=0;
@@ -442,7 +446,7 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
             HarborInput input=phase==0?(HarborInput){.move={1,0}}:(HarborInput){.gas=1};
             [world tick:input dt:1.f/60 aspect:16.f/9];
             int feet=0;
-            if(phase==0){[rig apply:world.player driverTake:nil progress:0 dt:1.f/60];feet=rig.footContacts;contacts+=feet;}
+            if(phase==0){if(![rig playAction:HCharacterActionForActor(world.player) identity:world.player.identifier player:YES deltaTime:1.f/60])return NO;feet=rig.footContacts;contacts+=feet;}
             simd_float2 p=world.player.position;
             [self updateWorld:world listener:(simd_float3){p.x,world.playerBase+1.6f,p.y} yaw:world.cameraYaw night:0
                        throttle:input.gas footContacts:feet dt:1.f/60];

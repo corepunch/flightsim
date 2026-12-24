@@ -8,6 +8,7 @@ int main(int argc, const char *argv[]) {
             return 2;
         }
         const char *group = argv[1];
+        if (!strcmp(group,"character-actions")) { HCheckCharacterActions(); return 0; }
         if (!strcmp(group, "pedestrian-traffic")) {
             HCheckPedestrianTraffic();
             return 0;
@@ -19,6 +20,10 @@ int main(int argc, const char *argv[]) {
         }
         if (!strcmp(group, "checkpoint")) {
             HCheckCheckpoints();
+            return 0;
+        }
+        if (!strcmp(group,"character-animation")) {
+            HCheckCharacterAnimation();
             return 0;
         }
         // Without a device SCNRenderer can silently leave every sedan stationary.

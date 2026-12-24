@@ -344,7 +344,6 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) float metresPerSecond;
 @property(nonatomic, readonly) NSInteger strides;
 @property(nonatomic, readonly) double leftStance;
-- (double)offsetForPhase:(double)phase duration:(double)duration;
 @end
 
 @interface HMotionSet : NSObject
@@ -357,7 +356,6 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 - (nullable HMotionSet *)motionForAppearance:(NSString *)appearance;
 - (float)heightForAppearance:(NSString *)appearance;
 - (nullable HMovement *)movement:(NSString *)slot;
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate;
 + (nullable instancetype)load:(NSURL *)directory error:(NSError **)error;
 + (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
 @end
@@ -365,6 +363,7 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 // height scaling and locomotion families, including headless world tests.
 NSArray<NSString *> *HCivilianCast(void);
 float HAppearanceHeight(NSString *appearance);
+NSString * _Nullable HAppearanceFamily(NSString *appearance);
 @interface HBenchMotion : NSObject
 @property(nonatomic, readonly, copy) NSString *take;
 @property(nonatomic, readonly) float frames,idleStart,idleEnd;
@@ -501,6 +500,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic) HCarDirection direction;
 @property(nonatomic) HCarSample sample;
 @property(nonatomic) float progress;
+@property(nonatomic) BOOL seated;
 @end
 
 @interface HCarTracks : NSObject
@@ -721,6 +721,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @class WorldScene;
 
 @interface HRenderer : NSObject
+// Read-only native witness of the actual selected skin and sampled action.
+- (nullable NSDictionary *)characterReceiptForIdentity:(NSString *)identity;
 @property(nonatomic, readonly) SCNScene *scene;
 @property(nonatomic, readonly) int playerFootContacts;
 @property(nonatomic, readonly) float soundNight;
