@@ -496,3 +496,32 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Observe opt-in actual co-presence census without rendering
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-census]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CastDiversityReview build/HarborChecks/Reviews/CastDiversityReview/review
+          mkdir -p "$RUNNER_TEMP/cast-census"
+          HARBOR_CAST_PAIR_CENSUS=full HARBOR_FIXED_HOUR=8 HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/CastDiversityReview/review "$RUNNER_TEMP/cast-census"
+          python3 - <<'PY'
+          import os,csv
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'cast-census';files=sorted(root.glob('*-pairs.csv'));assert len(files)==4
+          total=0
+          for p in files:
+              with p.open() as f:
+                  rows=list(csv.DictReader(f));assert rows and set(rows[0])=={'seed_a','seed_b','near6','near9','near16','near24'}
+                  assert all(0<=int(x['near6'])<=int(x['near9'])<=int(x['near16'])<=int(x['near24']) for x in rows)
+              total+=p.stat().st_size
+          assert total<1024*1024,total
+          PY
+      - name: Keep only compact actual fictional pair counts for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-census]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-cast-census
+          path: ${{ runner.temp }}/cast-census/*-pairs.csv
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 9

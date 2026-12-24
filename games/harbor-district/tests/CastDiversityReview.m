@@ -59,17 +59,23 @@ static void Save(SCNRenderer *renderer,NSURL *file,float time,CGSize size) {
     NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     HCheck(png.length&&[png writeToURL:file atomically:YES]);
 }
-static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNetwork *cold,NSURL *output) {
+static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNetwork *cold,NSURL *output,BOOL census) {
     HWorld *world=HTestWorld();world.checkpointingEnabled=NO;
     LCCityMap *city=(LCCityMap *)world.city;HCheck(world.ambientPopulationEnabled);
     HCheck(![city blocks:stance radius:.38f altitude:[city surface:stance from:nil] travelHeight:nil]);
     [world.player enter:HActivityOnFoot vehicle:nil at:stance];world.cameraYaw=HBearing(target-stance);
-    HRenderer *view=HTestRenderer(world);
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
-    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];
-    renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
+    HRenderer *view=nil;SCNRenderer *renderer=nil;
+    if(!census){
+        view=HTestRenderer(world);
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
+        renderer=[SCNRenderer rendererWithDevice:device options:nil];
+        renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
+    }
     CGSize size=CGSizeMake(1280,720);
     NSMutableDictionary<NSString *,NSString *> *identities=[NSMutableDictionary dictionary];
+    // Actual co-presence, not fabricated origins/visitors or image data.
+    // Same pair samples and motion digest as the regular native review.
+    NSMutableDictionary<NSNumber *,NSMutableData *> *coPresence=census?[NSMutableDictionary dictionary]:nil;
     uint64_t pairs[4]={},same[4]={},motion=1469598103934665603ULL;
     float radii[]={6,9,16,24};
     // Fixed timestamps include the earlier industrial yard01 witness (97.2s).
@@ -94,11 +100,19 @@ static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNe
             float d=simd_distance(active[a].position,active[b].position);
             BOOL duplicate=[active[a].appearance isEqualToString:active[b].appearance];
             for(int r=0;r<4;++r)if(d<radii[r]){pairs[r]++;same[r]+=duplicate;}
+            if(coPresence&&d<radii[3]){
+                uint32_t i=(uint32_t)active[a].agenda.seed,j=(uint32_t)active[b].agenda.seed;
+                NSNumber *key=@(((uint64_t)MIN(i,j)<<32)|MAX(i,j));
+                NSMutableData *record=coPresence[key];
+                if(!record){record=[NSMutableData dataWithLength:4*sizeof(uint32_t)];coPresence[key]=record;}
+                uint32_t *counts=record.mutableBytes;
+                for(int r=0;r<4;++r)if(d<radii[r])counts[r]++;
+            }
         }
         // Keep ordinary camera updates separate from the comparison sample;
         // same camera, timing, live simulation and world positions both runs.
-        [view updateWorld:world dt:(i==5832?.2f:i==5850?.3f:.5f) viewport:size];
-        for(int t=0;t<5;++t)if(i==times[t]) {
+        if(view)[view updateWorld:world dt:(i==5832?.2f:i==5850?.3f:.5f) viewport:size];
+        for(int t=0;t<5;++t)if(renderer&&i==times[t]) {
             NSString *name=[NSString stringWithFormat:@"%@-%03d.png",site,(int)lroundf(i/60.f)];
             Save(renderer,[output URLByAppendingPathComponent:name],world.elapsed,size);
             printf("CASTSHOT %s t=%.1f nearby60=%lu\n",site.UTF8String,world.elapsed,(unsigned long)active.count);
@@ -108,15 +122,32 @@ static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNe
     printf("CASTLIVE %s %lu identities, motion digest %016llx, sampled same-look pair counts ",
            site.UTF8String,(unsigned long)identities.count,(unsigned long long)motion);
     for(int r=0;r<4;++r)printf("%.0fm=%llu/%llu ",radii[r],(unsigned long long)same[r],(unsigned long long)pairs[r]);
-    puts("");fflush(stdout);
+    puts("");
+    if(coPresence){
+        NSMutableString *csv=[NSMutableString stringWithString:@"seed_a,seed_b,near6,near9,near16,near24\n"];
+        for(NSNumber *key in [coPresence.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            uint64_t pair=key.unsignedLongLongValue;const uint32_t *counts=coPresence[key].bytes;
+            [csv appendFormat:@"%u,%u,%u,%u,%u,%u\n",(uint32_t)(pair>>32),(uint32_t)pair,counts[0],counts[1],counts[2],counts[3]];
+        }
+        NSURL *file=[output URLByAppendingPathComponent:[site stringByAppendingString:@"-pairs.csv"]];
+        HCheck([csv writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+        printf("CASTPAIR %s %lu real resident pairs; %s\n",site.UTF8String,(unsigned long)coPresence.count,file.lastPathComponent.UTF8String);
+    }
+    fflush(stdout);
 }
 int main(int argc,const char *argv[]) {@autoreleasepool {
     HCheck(argc==2);
     NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
+    NSString *censusMode=NSProcessInfo.processInfo.environment[@"HARBOR_CAST_PAIR_CENSUS"];
+    BOOL census=[censusMode isEqual:@"1"]||[censusMode isEqual:@"full"];
     HWalkNetwork *cold=CheckColdIdentity(HTestCity());
     // Existing native review stance in industrial yard01; actual downtown
     // spawn as a second independent crowd without invented residents.
-    Observe(@"yard-01",LC2(-778.35f,660.513f),LC2(-801,665.03f),cold,output);
-    Observe(@"downtown",HTestSurvey().spawn,HTestSurvey().spawn+(simd_float2){20,0},cold,output);
+    Observe(@"yard-01",LC2(-778.35f,660.513f),LC2(-801,665.03f),cold,output,census);
+    Observe(@"downtown",HTestSurvey().spawn,HTestSurvey().spawn+(simd_float2){20,0},cold,output,census);
+    if([censusMode isEqual:@"full"]){
+        Observe(@"north-headland",LC2(878,-207),LC2(906,-193),cold,output,YES);
+        Observe(@"old-town",LC2(-465,75.727f),LC2(-445,75.727f),cold,output,YES);
+    }
     return 0;
 }}
