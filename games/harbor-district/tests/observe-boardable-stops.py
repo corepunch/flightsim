@@ -27,6 +27,8 @@ def main(game,exe,geometry,out):
         ls=(region/'run.log').read_text(errors='replace').splitlines()
         for l in ls:
             if l.startswith(('NORMAL WORLD','Stage ','Real resident','PASS: same resident','UNAVAILABLE','FAULT','ACTUAL street witness','No known clear')) or 'failed' in l.lower() and 'assert' in l.lower():print('BOARD '+str(node)+' '+l,flush=True)
+        for l in ls:
+            if l.startswith('CHECKPOINT 210'):print('PAIRED',node,l,flush=True)
         # Match actual interval times by the same anchor, never compare citywide counts.
         windows={};seen={};completed=[]
         for l in ls:
@@ -58,7 +60,7 @@ def main(game,exe,geometry,out):
             for l in chain[-2:]:print('PHYSICAL',node,l,flush=True)
         for l in reversed(ls):
             if l.startswith('Final diagnostic '):
-                d=json.loads(l.split('Final diagnostic ',1)[1]);print('BOARD final',node,'official coaches',origins[node],'scheduled trips/arrived/boarded',d['scheduledTrips'],d['scheduledArrivals'],d['scheduledBoarded'],'open windows',d['qualifiedEarlyBoardWindowSamples'],'waiting target samples',d['qualifyingWaitSamples'],flush=True);break
+                d=json.loads(l.split('Final diagnostic ',1)[1]);print('BOARD final',node,'official coaches',origins[node],'scheduled trips/arrived/boarded',d['scheduledTrips'],d['scheduledArrivals'],d['scheduledBoarded'],'open windows',d['qualifiedEarlyBoardWindowSamples'],'waiting target samples',d['qualifyingWaitSamples'],'short approaches',d['scheduleChoices'].get('scheduledShortApproaches'),flush=True);break
         return node,q.returncode
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:outcomes=dict(pool.map(run,sorted(origins)))
     print('All grounded observers:',len(origins),'native result codes:',outcomes,flush=True)

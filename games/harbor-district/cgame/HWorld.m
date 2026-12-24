@@ -727,6 +727,10 @@ static const float StreamExit = 480, StreamCatchment = 84;
         [walker startPatrol:path];
         [_people addObject:walker];
     }
+    if(self.ambientPopulationEnabled && self.transitPassengerPilotEnabled && self.transitSchedulePilotEnabled && !_transitStudySamples && _trafficStarted){
+        [self prepareTransitStudy];
+        [_walkNetwork updateTransitOffers:[self liveTransitOffers] time:_elapsed];
+    }
     if(self.ambientPopulationEnabled)[_walkNetwork populate:_people near:here initial:initial time:_elapsed];
     _nextPedestrians=_elapsed+3.0f;
     [self populateParking:initial];
@@ -1798,6 +1802,24 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
             @"origin":pair.origin,@"destination":pair.destination,@"chord":@(simd_distance(a.sign,b.sign))}];
     }return arcs;
 }
+// Timetables are derived exclusively from original live coaches. Population
+// may stream before the post-physics observation; let a new neighborhood see
+// the same dated offers without recording a fake door or an arrival sample.
+- (NSArray<HWalkTransitOffer *> *)liveTransitOffers {
+    if(!self.transitSchedulePilotEnabled)return @[];
+    NSMutableArray<HWalkTransitOffer *> *offers=[NSMutableArray array];
+    for(HCar *bus in _fleet){
+        HBusRun *run=bus.bus;if(!run||!bus.civilianDriver||!bus.patrol||!bus.flow||bus.damage)continue;
+        simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
+        for(NSUInteger i=0;i<run.stops.count;++i){
+            HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
+            float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
+            HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.serviceNumber=pair.serviceNumber;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
+        }
+    }
+    [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];
+    return offers;
+}
 - (void)sampleTransitStudy {
     if(!self.transitPassengerPilotEnabled||!_walkNetwork||_elapsed<_nextTransitStudy)return;
     _nextTransitStudy=_elapsed+.25f;[self prepareTransitStudy];++_transitStudySamples;
@@ -1814,7 +1836,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
             else TransitStudyAdd(row,@"invalidAtGoal");
         }
     }
-    NSMutableArray<HWalkTransitOffer *> *offers=[NSMutableArray array];NSMutableSet *openNow=[NSMutableSet set];
+    NSMutableSet *openNow=[NSMutableSet set];
     for(HCar *bus in _fleet){
         HBusRun *run=bus.bus;if(!run||!bus.civilianDriver||!bus.patrol||!bus.flow||bus.damage)continue;
         HBusStop *current=run.stops[run.next];NSNumber *anchor=[_walkNetwork transitAnchorAtSign:current.sign];
@@ -1825,16 +1847,9 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
             if(anchor){NSMutableDictionary *row=_transitStudyAnchors[anchor];TransitStudyAdd(row,@"openSamples");if(![_transitStudyOpenVisits containsObject:currentKey])TransitStudyAdd(row,@"visits");}
             if(currentPair){++_transitQualifiedOpenSamples;if(run.dwell>=4.05f){++_transitBoardWindowSamples;TransitStudyAdd(_transitStudyAnchors[anchor],@"boardWindows");}}
         }
-        if(!self.transitSchedulePilotEnabled)continue;
-        simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
-        for(NSUInteger i=0;i<run.stops.count;++i){
-            HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
-            float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
-            HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.serviceNumber=pair.serviceNumber;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
-        }
     }
     _transitStudyOpenVisits=openNow;
-    [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];
+    NSArray<HWalkTransitOffer *> *offers=[self liveTransitOffers];
     _transitOfferSamples+=offers.count;
     [_walkNetwork updateTransitOffers:offers time:_elapsed]; // empty in diagnostic-only mode
 }

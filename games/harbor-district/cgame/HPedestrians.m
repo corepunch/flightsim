@@ -242,7 +242,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
     NSArray<HWalkTransitOffer *> *_transitOffers;
     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals,_transitAdoptedWaits;
-    NSUInteger _transitAttempts,_transitNoOffer,_transitRadiusReject,_transitOccupiedReject,_transitPathReject,_transitFocusReject,_transitEarlyReject,_transitLateReject;
+    NSUInteger _transitAttempts,_transitNoOffer,_transitRadiusReject,_transitShortApproaches,_transitOccupiedReject,_transitPathReject,_transitFocusReject,_transitEarlyReject,_transitLateReject;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
@@ -461,7 +461,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (NSDictionary *)scheduledTransitDiagnostics {
     return @{@"attempts":@(_transitAttempts),@"noOffer":@(_transitNoOffer),@"radiusReject":@(_transitRadiusReject),
         @"occupiedReject":@(_transitOccupiedReject),@"pathReject":@(_transitPathReject),@"focusReject":@(_transitFocusReject),
-        @"tooEarly":@(_transitEarlyReject),@"tooLate":@(_transitLateReject),@"adoptedActualWaits":@(_transitAdoptedWaits)};
+        @"tooEarly":@(_transitEarlyReject),@"tooLate":@(_transitLateReject),@"scheduledShortApproaches":@(_transitShortApproaches),@"adoptedActualWaits":@(_transitAdoptedWaits)};
 }
 - (HWalkTransitOffer *)transitOfferForVisit:(HWalkAgenda *)a time:(float)time {
     if(!a.hasVisitStart||a.destination!=HWalkTransit||time>=a.visitStartedAt+90.f)return nil;
@@ -1053,9 +1053,15 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         if(kind==HWalkTransit&&!a.transient){
             ++_transitAttempts;if(!_transitOffers.count)++_transitNoOffer;
             for(HWalkTransitOffer *offer in _transitOffers) {
-                NSInteger candidate=offer.origin.integerValue;
-                float straight=simd_distance([self point:(int)candidate],person.position);
-                if(straight<24||straight>(focus?215:155)){++_transitRadiusReject;continue;}
+                NSInteger candidate=offer.origin.integerValue,alight=offer.destination.integerValue;
+                NSUInteger count=_nodes.length/sizeof(simd_float2);
+                if(!offer.origin||!offer.destination||candidate<0||alight<0||(NSUInteger)candidate>=count||(NSUInteger)alight>=count||candidate==alight||candidate==a.current){++_transitRadiusReject;continue;}
+                simd_float2 stop=[self point:(int)candidate];
+                float straight=simd_distance(stop,person.position),ride=simd_distance(stop,[self point:(int)alight]);
+                // A short approach plus a genuine useful ride is not a short
+                // patrol. Keep the 24m minimum on the entire trip and retain
+                // graph, occupancy, focus, real departure and timing gates.
+                if(!isfinite(straight)||!isfinite(ride)||straight+ride<24.f||straight>(focus?215:155)){++_transitRadiusReject;continue;}
                 if([self goalOccupied:candidate except:a]){++_transitOccupiedReject;continue;}
                 [gates removeAllObjects];[nodesAt removeAllObjects];
                 NSArray *candidateRoute=[self path:(int)a.current to:(int)candidate gates:gates nodesAt:nodesAt];
@@ -1067,7 +1073,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
                 float walk=distance/speed+gates.count*8.f+3.f,eta=offer.arrival-time;
                 if(eta<walk+2.f){++_transitEarlyReject;continue;}
                 if(eta>walk+65.f){++_transitLateReject;continue;}
-                goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;break;
+                goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;if(straight<24.f)++_transitShortApproaches;break;
             }
             if(route)break;
         }

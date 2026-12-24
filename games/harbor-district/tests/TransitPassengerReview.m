@@ -88,7 +88,7 @@ static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString 
 int main(int argc,char **argv){@autoreleasepool {
     if(argc<2||argc>5||!MTLCreateSystemDefaultDevice())return 2;
     NSInteger seconds=500;BOOL schedule=NO,bends=NO,geometryOnly=NO,survey=NO;
-    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=210;survey=YES;}
+    for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--schedule"))schedule=YES;else if(!strcmp(argv[i],"--long"))seconds=1200;else if(!strcmp(argv[i],"--survey")){seconds=360;survey=YES;}
         else if(!strcmp(argv[i],"--bends"))bends=YES;else if(!strcmp(argv[i],"--geometry"))geometryOnly=YES;else return 2;}
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HWorld *world=[[HWorld alloc]initWithDirectory:url content:(survey?nil:[@"[]" dataUsingEncoding:NSUTF8StringEncoding]) error:&err];Require(world);
@@ -157,6 +157,7 @@ int main(int argc,char **argv){@autoreleasepool {
     NSMutableDictionary *signatures=[NSMutableDictionary dictionary];
     for(int tick=0;tick<seconds*30;++tick) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];
+        if(survey&&tick==209*30+29){NSDictionary *at=world.transitDiagnostics;printf("CHECKPOINT 210 actual scheduled %lu arrived %lu boarded %lu; new short approaches %lu\n",(unsigned long)[at[@"scheduledTrips"] unsignedIntegerValue],(unsigned long)[at[@"scheduledArrivals"] unsignedIntegerValue],(unsigned long)[at[@"scheduledBoarded"] unsignedIntegerValue],(unsigned long)[at[@"scheduleChoices"][@"scheduledShortApproaches"] unsignedIntegerValue]);}
         NSUInteger buses=0;
         for(HCar *c in world.cars)if(c.bus){++buses;Require(c.patrol.route==paths[c.identifier]&&[c.flow isEqual:flows[c.identifier]]);}
         Require(buses==originalBuses);
@@ -169,7 +170,7 @@ int main(int argc,char **argv){@autoreleasepool {
                 Require([identity hasPrefix:@"resident-"]&&agenda.destination==HWalkTransit);
             }
             if(!observedCoach)for(HCar *b in world.cars)if([b.identifier isEqual:vehicle]){observedCoach=b;break;}Require(observedCoach);
-            if(survey&&seconds==210)seconds=900; // follow a genuine physical transfer, never extend the bus's dwell
+            if(survey&&seconds<900)seconds=900; // follow a genuine physical transfer, never extend the bus's dwell
             Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
                 agenda.completedTrips==trips&&[vehicle isEqual:world.transitPilotBus]);
             float moved=simd_distance(previous,person.position);
