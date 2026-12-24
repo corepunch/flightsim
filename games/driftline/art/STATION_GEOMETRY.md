@@ -118,3 +118,7 @@ emission: a bright bitmap alone says nothing about light on adjacent surfaces.
 Release defaults to the provenance-verified CC0 pack. Explicit development-only
 Andromeda uses the external private cache and separate authored-map receipts;
 see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.
+
+### Local berth task lights
+
+Measured dim satellite service pads use four wall-engaged convex workbanks. Each has a shielded zinc/oxide housing and a physically exposed inward/downward lens with the full source lamp UV. They are genuine q3map2 surface emitters, not hanging point lights or brighter station-wide ambient. The authored bay registry determines the four floor locations and the independent parking oracle certifies all supported fits, transfers and crew routes against the baked BSP. `test_berth_lighting.py --station <id> --before <original.bsp>` verifies the actual emitted faces and selected local floor receivers. Re-bake these stations with all four indirect bounces; do not stage a direct-only diagnostic.
