@@ -84,8 +84,7 @@ static void RefusePickup(NSDictionary *step,BOOL remote) {
     [w.player enter:HActivityDriving vehicle:car.identifier at:pickup];
     RideTick(w,(HarborInput){0});
     HCheck(w.missions.missionIndex==0&&w.missions.stepIndex==0&&rider.activity==HActivityOnFoot&&!rider.vehicleIdentifier);
-    printf("PASS: real pickup rejects %s at the otherwise valid curb marker.
-",remote?"remote passenger":"wrong car");
+    printf("PASS: real pickup rejects %s at the otherwise valid curb marker.\n",remote?"remote passenger":"wrong car");
 }
 
 static void RideWalk(HWorld *w,simd_float2 target) {
@@ -97,8 +96,7 @@ static void RideWalk(HWorld *w,simd_float2 target) {
         RideTick(w,(HarborInput){.move={simd_dot(move,r),simd_dot(move,f)}});
         HCheck(w.player.activity==HActivityOnFoot&&simd_distance(before,w.player.position)<.3f);
     }
-    fprintf(stderr,"Ride walk blocked [%.2f,%.2f] toward [%.2f,%.2f]
-",w.player.position.x,w.player.position.y,target.x,target.y);
+    fprintf(stderr,"Ride walk blocked [%.2f,%.2f] toward [%.2f,%.2f]\n",w.player.position.x,w.player.position.y,target.x,target.y);
     HCheck(NO);
 }
 
@@ -131,14 +129,12 @@ static void RideDrive(HWorld *w,NSArray<NSValue *> *points,NSInteger expected,fl
         if(fabsf(car.speed)<.25f&&simd_distance(car.position,end)<.85f){
             HCheck(w.missions.missionIndex==0&&w.missions.stepIndex==expected&&travelled>length*.86f&&travelled<length*1.18f);
             *distance+=travelled;
-            printf("PASS: actual ride drive %.1fm, expected %.1fm, stopped %.3f, error %.3fm, max tick %.3fm, tracking %.3fm.
-",
+            printf("PASS: actual ride drive %.1fm, expected %.1fm, stopped %.3f, error %.3fm, max tick %.3fm, tracking %.3fm.\n",
                    travelled,length,car.speed,simd_distance(car.position,end),peakStep,peakError);
             return;
         }
         if(!(tick%300)){
-            printf("ride t=%.1f next=%ld/%lu x=%.2f z=%.2f speed=%.2f error=%.2f step=%ld damage=%u
-",
+            printf("ride t=%.1f next=%ld/%lu x=%.2f z=%.2f speed=%.2f error=%.2f step=%ld damage=%u\n",
                    w.elapsed,(long)path.next,points.count,car.position.x,car.position.y,speed,range,(long)w.missions.stepIndex,car.damage);
             fflush(stdout);
         }
@@ -216,8 +212,7 @@ int main(int argc,const char *argv[]) {
         HPerson *after=RideActor(restored,@"walker-150");HCheck(!after||after.activity==HActivityOnFoot);
         HCheck(![restored.ridersInCurrentCar containsObject:@"walker-150"]);
         NoRideCheckpoint(restored);
-        printf("PASS: uninterrupted original ride %.1fm, blocked drop waited for actual sidewalk walker, explicit on-foot drop, cold checkpoint restored stock campaign.
-",distance);
+        printf("PASS: uninterrupted original ride %.1fm, blocked drop waited for actual sidewalk walker, explicit on-foot drop, cold checkpoint restored stock campaign.\n",distance);
     }
     return 0;
 }
