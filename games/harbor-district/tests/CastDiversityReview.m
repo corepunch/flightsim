@@ -81,9 +81,9 @@ static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNe
     // Fixed timestamps include the earlier industrial yard01 witness (97.2s).
     // No selected/staged models or camera-dependent look changes.
     int times[]={1800,3600,5832,7200,10800};
-    for(int i=1;i<=180*60;++i) @autoreleasepool {
+    for(int i=1;i<=90*60;++i) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
-        if(i%30&&i!=5832)continue;
+        if(i%90)continue;
         NSMutableArray<HPerson *> *active=[NSMutableArray array];
         for(HPerson *person in world.npcs) {
             if(person.activity!=HActivityOnFoot||!person.agenda||person.agenda.seed<0)continue;
@@ -94,7 +94,7 @@ static void Observe(NSString *site,simd_float2 stance,simd_float2 target,HWalkNe
             motion=Add(motion,(int64_t)lroundf(person.position.y*1000));motion=Add(motion,person.agenda.goal);
             motion=Add(motion,person.agenda.destination);motion=Add(motion,person.agenda.completedTrips);
             motion=Add(motion,person.patrol.next);motion=Add(motion,(int64_t)lroundf(person.speed*1000));
-            if(simd_distance(person.position,stance)<60)[active addObject:person];
+            if(simd_distance(person.position,stance)<130)[active addObject:person];
         }
         for(NSUInteger a=0;a<active.count;++a)for(NSUInteger b=a+1;b<active.count;++b) {
             float d=simd_distance(active[a].position,active[b].position);
@@ -150,14 +150,13 @@ static simd_float2 NearestFootway(LCCityMap *city,simd_float2 aim){
 }
 int main(int argc,const char *argv[]) {@autoreleasepool {
     HCheck(argc==3);
-    NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];NSInteger k=atoi(argv[2]);HCheck(k>=0&&k<10);
+    NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];NSInteger k=atoi(argv[2]);HCheck(k>=0&&k<64);
     LCCityMap *city=HTestCity();HWalkNetwork *cold=CheckColdIdentity(city);simd_float2 stance,target;NSString *site;
-    if(k==0){site=@"yard-01";stance=LC2(-778.35f,660.513f);target=LC2(-801,665.03f);}
-    else if(k==1){site=@"downtown";stance=HTestSurvey().spawn;target=stance+LC2(20,0);}
-    else if(k==2){site=@"north-headland";stance=LC2(878,-207);target=LC2(906,-193);}
-    else if(k==3){site=@"old-town";stance=LC2(-465,75.727f);target=LC2(-445,75.727f);}
-    else{int a=(int)k-4;site=[NSString stringWithFormat:@"hold-%d-%d",a%3,a/3];
-         stance=NearestFootway(city,LC2(-650+650*(a%3),-480+960*(a/3)));target=stance+LC2(20,0);}
+    // Entire 2 km district on a uniform grid. Do not select poses from any
+    // earlier paired, validation or gameplay capture. Each original campaign
+    // decides naturally who is present. No time, actor, route or capacity edit.
+    int x=(int)k%8,z=(int)k/8;site=[NSString stringWithFormat:@"survey-%02d-%02d",x,z];
+    stance=NearestFootway(city,LC2(-859+239*x,-829+233*z));target=stance+LC2(20,0);
     printf("ACTUAL OBSERVER %s %.3f,%.3f; authorized ordinary native campaign roster, agenda and movement untouched.\n",site.UTF8String,stance.x,stance.y);
     Observe(site,stance,target,cold,output,YES);return 0;
 }}
