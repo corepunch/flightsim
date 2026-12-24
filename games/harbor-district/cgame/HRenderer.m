@@ -395,10 +395,12 @@ static int HSeatCompare(const void *a,const void *b) {
         [_vehicles removeObjectForKey:identifier];
     }
     [_debris update:dt];
+    HCar *lampDriver=world.currentCar;
     for (HCar *car in cars) {
         if (!_vehicles[car.identifier]) [self addCar:car];
         HVehicleView *vehicle = _vehicles[car.identifier];
         [vehicle apply:car ride:[world.physics rideFor:car.identifier] city:world.city];
+        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
         SCNNode *chassis = vehicle.root;
         [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];

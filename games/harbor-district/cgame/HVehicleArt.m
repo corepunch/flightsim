@@ -490,6 +490,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @property(nonatomic) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readwrite) HVehicleFinish finish;
 @property uint32_t damage;
+@property BOOL lampsPowered;
 @property HVehicleDent *dent;
 @property NSMutableDictionary<NSNumber *,NSMutableArray<SCNNode *> *> *panels;
 @property NSMutableDictionary<NSNumber *,NSNumber *> *opening;
@@ -711,7 +712,11 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     SCNNode *_beacon;
     simd_float4 _lampRows,_frontBeams;
     float _night;
-    NSHashTable<SCNMaterial *> *_lampMaterials; // includes live copies for damage & opened panels
+    NSHashTable<SCNMaterial *> *_lampMaterials; // powered copies, including actual opened/damaged panels
+    NSHashTable<SCNMaterial *> *_darkLampMaterials;
+    // The cheap SCNGeometry wrappers share underlying sources and elements;
+    // only lamp-bearing materials differ. Weak variants follow live mounts.
+    NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
@@ -720,6 +725,9 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 - (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error {
     if (!(self = [super init])) return nil;
     _lampMaterials=[NSHashTable weakObjectsHashTable];
+    _darkLampMaterials=[NSHashTable weakObjectsHashTable];
+    _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
+    _lampOffVariants=[NSMapTable weakToWeakObjectsMapTable];
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
     if (!data) return nil;
     NSDictionary *mesh = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
@@ -1020,11 +1028,50 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     return simd_distance((simd_float2){pivot.x,pivot.z},model.hinge) < .001f;
 }
 
-- (void)trackNightMaterial:(SCNMaterial *)material {
-    if (![material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]) return;
-    [_lampMaterials addObject:material];
-    [material setValue:@(_night) forKey:@"vehicleNight"];
+- (BOOL)isLampMaterial:(SCNMaterial *)material {
+    return [material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"];
 }
+- (void)trackNightMaterial:(SCNMaterial *)material powered:(BOOL)powered {
+    if(![self isLampMaterial:material])return;
+    if(powered){[_darkLampMaterials removeObject:material];[_lampMaterials addObject:material];}
+    else{[_lampMaterials removeObject:material];[_darkLampMaterials addObject:material];}
+    [material setValue:@(powered?_night:0) forKey:@"vehicleNight"];
+}
+- (void)trackNightMaterial:(SCNMaterial *)material {
+    [self trackNightMaterial:material powered:YES];
+}
+// A parked and an occupied copy can share paint, topology, textures and
+// vertex/index buffers, but never share the electrical lamp uniform.
+// A geometry wrapper exists only if a lamp material actually needs another
+// state; no per-frame material creation or remount of doors/wheels.
+- (SCNGeometry *)geometry:(SCNGeometry *)source powered:(BOOL)powered {
+    BOOL differs=NO,allOpposite=YES;
+    for(SCNMaterial *m in source.materials)if([self isLampMaterial:m]){
+        BOOL active=![_darkLampMaterials containsObject:m];
+        if(active!=powered)differs=YES;else allOpposite=NO;
+    }
+    if(!differs)return source;
+    NSMapTable *cache=powered?_lampOnVariants:_lampOffVariants;
+    SCNGeometry *copy=[cache objectForKey:source];if(copy)return copy;
+    copy=[source copy];
+    NSMutableArray *materials=[source.materials mutableCopy];
+    for(NSUInteger i=0;i<materials.count;++i){
+        SCNMaterial *base=materials[i];if(![self isLampMaterial:base])continue;
+        BOOL active=![_darkLampMaterials containsObject:base];if(active==powered)continue;
+        SCNMaterial *m=[base copy];[self trackNightMaterial:m powered:powered];materials[i]=m;
+    }
+    copy.materials=materials;[cache setObject:copy forKey:source];
+    if(allOpposite)[(powered?_lampOffVariants:_lampOnVariants) setObject:source forKey:copy];
+    return copy;
+}
+- (void)setLampPower:(BOOL)powered on:(HVehicleMounted *)mounted {
+    if(mounted.lampsPowered==powered)return;
+    mounted.lampsPowered=powered;
+    for(SCNNode *root in @[mounted.near,mounted.far])
+        for(SCNNode *node in root.childNodes)if(node.geometry)
+            node.geometry=[self geometry:node.geometry powered:powered];
+}
+
 - (void)applyNightLighting:(float)amount {
     _night=amount;
     for (SCNMaterial *material in _lampMaterials) [material setValue:@(amount) forKey:@"vehicleNight"];
@@ -1241,6 +1288,7 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     HVehicleMounted *m = [HVehicleMounted new];
     finish.wear = AllowedWear(finish.wear,finish.livery);
     m.finish = finish;
+    m.lampsPowered=YES; // art-review callers retain their normal lighting; game sets actual power
     m.panels = [NSMutableDictionary dictionary];
     m.opening = [NSMutableDictionary dictionary];
     NSArray *surfaces = [self surfaces:finish];
@@ -1319,7 +1367,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
                 geometry.name = source.name;
                 SCNMaterial *material = [(key.integerValue%2 ? source.materials.lastObject : source.firstMaterial) copy];
                 material.doubleSided = YES;
-                [self trackNightMaterial:material];
+                [self trackNightMaterial:material powered:mounted.lampsPowered&&!debris];
                 geometry.firstMaterial = material;
                 SCNNode *piece = [SCNNode nodeWithGeometry:geometry];
                 piece.renderingOrder = node.renderingOrder;
@@ -1364,12 +1412,12 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
         NSArray<SCNNode *> *nodes = (lod ? mounted.far : mounted.near).childNodes;
         NSArray *geometries = pair[lod];
         for (NSUInteger i = 0; i < parts.count; i++) {
-            SCNGeometry *base = geometries[i];
+            SCNGeometry *base = [self geometry:geometries[i] powered:mounted.lampsPowered];
             if (dent) {
                 HArtPart *part = parts[i];
                 SCNGeometry *bent = [dent bend:base positions:part.positions normals:part.normals];
                 bent.materials = [dent materialsFor:base];
-                for (SCNMaterial *m in bent.materials) [self trackNightMaterial:m];
+                for (SCNMaterial *m in bent.materials) [self trackNightMaterial:m powered:mounted.lampsPowered];
                 nodes[i].geometry = bent;
             } else {
                 nodes[i].geometry = base;
@@ -1409,11 +1457,11 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
         NSArray<SCNNode *> *nodes = (lod ? mounted.far : mounted.near).childNodes;
         NSArray<SCNGeometry *> *geometries = pair[lod];
         for (NSUInteger i = 0; i < geometries.count; i++) {
-            SCNGeometry *geometry = geometries[i];
+            SCNGeometry *geometry = [self geometry:geometries[i] powered:mounted.lampsPowered];
             if (![geometry.name isEqual:@"Vehicle:body"]) continue;
             if (mounted.dent) {
                 nodes[i].geometry.materials = [mounted.dent materialsFor:geometry];
-                for (SCNMaterial *m in nodes[i].geometry.materials) [self trackNightMaterial:m];
+                for (SCNMaterial *m in nodes[i].geometry.materials) [self trackNightMaterial:m powered:mounted.lampsPowered];
             } else nodes[i].geometry = geometry;
         }
     }
