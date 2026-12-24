@@ -187,6 +187,9 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     return [self approachLimits:cars signals:signals gradeCity:nil];
 }
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city {
+    return [self approachLimits:cars signals:signals gradeCity:city diagnostics:nil];
+}
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city diagnostics:(NSMutableDictionary *)diagnostics {
     __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
     HTrafficLane *lanes = laneStorage.mutableBytes;
     NSUInteger laneCount = 0;
@@ -205,6 +208,7 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
             lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
+    if(diagnostics)for(NSString *identifier in signals)diagnostics[identifier]=[NSMutableArray arrayWithObject:@{@"kind":@"signal",@"limit":signals[identifier]}];
     for (NSUInteger i = 0; i < laneCount; ++i) {
         HTrafficLane *a = &lanes[i];
         NSString *aID = cars[a->carIndex].identifier;
@@ -235,7 +239,16 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
             HCar *yielding=[identifier isEqual:aID] ? firstCar : secondCar,*passing=yielding==firstCar ? secondCar : firstCar;
             float margin=(yielding.bus || passing.bus) ? fmaxf(5,yielding.model.halfSize.y+passing.model.halfSize.x+.6f) : 5;
             NSNumber *limit = limits[identifier];
-            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, stopIndex * (float)HTrafficSampleStep - margin)));
+            float candidate=fmaxf(0, stopIndex * (float)HTrafficSampleStep - margin),previous=limit ? limit.floatValue : INFINITY;
+            if(diagnostics&&candidate<=previous){
+                NSMutableArray *causes=diagnostics[identifier];if(!causes||candidate<previous)diagnostics[identifier]=causes=[NSMutableArray array];
+                NSUInteger passingIndex=yielding==firstCar?second:first;
+                simd_float2 crossA=a->points[first],crossB=b->points[second];
+                [causes addObject:@{@"kind":@"approachConflict",@"vehicle":passing.identifier,@"limit":@(candidate),@"stopIndex":@(stopIndex),@"passingIndex":@(passingIndex),
+                    @"margin":@(margin),@"yieldingRamp":@(yielding.patrol.yielding),@"passingRamp":@(passing.patrol.yielding),
+                    @"firstPoint":@[@(crossA.x),@(crossA.y)],@"secondPoint":@[@(crossB.x),@(crossB.y)]}];
+            }
+            limits[identifier] = @(fminf(previous,candidate));
         }
     }
     return limits;
@@ -243,9 +256,13 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 
 - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
                        approach:(NSNumber *)approach {
+    return [self trafficControls:dt player:player traffic:traffic approach:approach diagnostics:nil];
+}
+- (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
+                       approach:(NSNumber *)approach diagnostics:(NSMutableDictionary *)diagnostics {
     HPatrol *path = self.patrol;
     NSParameterAssert(path);
-    if (path.dwellUntil>0) return HControls(0,0,7.5f);
+    if (path.dwellUntil>0){if(diagnostics)diagnostics[@"journeyDwellUntil"]=@(path.dwellUntil);return HControls(0,0,7.5f);}
     simd_float2 nose = HForward(self.yaw), right = {-nose.y, nose.x};
     simd_float2 position = self.position, rear = position - nose * self.model.rearOffset;
     simd_float2 aim = [path lookAheadFrom:rear metres:3] - rear;
@@ -256,28 +273,38 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 
     const float brake = 2.25f;
     float steeringLimit = sqrtf(3.25f * self.model.wheelbase / fmaxf(0.001f, fabsf(tanf(self.steering))));
-    __block float goal = fmaxf(self.speed - brake * dt, fminf(steeringLimit, [path safeSpeedFrom:rear brake:brake]));
-    if (self.bus) goal = fminf(goal, [self.bus speedLimitFor:path rear:rear nose:nose speed:self.speed dt:dt]);
+    float pathLimit=[path safeSpeedFrom:rear brake:brake];
+    __block float goal = fmaxf(self.speed - brake * dt, fminf(steeringLimit, pathLimit));
+    if(diagnostics){diagnostics[@"steeringLimit"]=@(steeringLimit);diagnostics[@"pathLimit"]=@(pathLimit);diagnostics[@"initialGoal"]=@(goal);}
+    if (self.bus){float busLimit=[self.bus speedLimitFor:path rear:rear nose:nose speed:self.speed dt:dt];goal=fminf(goal,busLimit);if(diagnostics)diagnostics[@"busLimit"]=@(busLimit);}
     if (path.journeyDestination && simd_distance(position,HVec(path.route.lastObject))<60) {
         float metres=[path remainingFrom:rear maximum:60]-self.model.rearOffset;
-        goal=fminf(goal,sqrtf(2*brake*fmaxf(0,metres-.24f)));
+        float journeyLimit=sqrtf(2*brake*fmaxf(0,metres-.24f));goal=fminf(goal,journeyLimit);if(diagnostics)diagnostics[@"journeyLimit"]=@(journeyLimit);
     }
     __block float clearance = approach ? approach.floatValue : INFINITY;
     if (approach) goal = fminf(goal, sqrtf(2 * brake * approach.floatValue));
-    void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {
+    NSMutableArray *direct=diagnostics?[NSMutableArray array]:nil;
+    if(diagnostics){diagnostics[@"approach"]=approach?:NSNull.null;diagnostics[@"goalBeforeDirect"]=@(goal);}
+    void (^yieldTo)(simd_float2, float, float, float, NSString *, NSString *) = ^(simd_float2 point, float width, float gap, float contact,NSString *kind,NSString *identifier) {
         simd_float2 offset = point - position;
         if (simd_dot(offset, nose) <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
         float separation = simd_length(offset);
-        goal = fminf(goal, sqrtf(2 * brake * fmaxf(0, separation - gap)));
-        if (isfinite(contact)) clearance = fminf(clearance, fmaxf(0, separation - contact));
+        float candidate=sqrtf(2 * brake * fmaxf(0, separation - gap));
+        float contactGap=isfinite(contact)?fmaxf(0,separation-contact):INFINITY;
+        if(direct&&(candidate<=goal||contactGap<=clearance)){
+            [direct addObject:@{@"kind":kind,@"vehicle":identifier?:@"",@"point":@[@(point.x),@(point.y)],@"goalLimit":@(candidate),
+                @"contactGap":isfinite(contactGap)?@(contactGap):NSNull.null,@"distance":@(separation),@"ahead":@(simd_dot(offset,nose)),@"side":@(simd_dot(offset,right)),@"requestedGap":@(gap)}];
+        }
+        goal = fminf(goal, candidate);
+        if (isfinite(contact)) clearance = fminf(clearance, contactGap);
     };
     simd_float2 half = self.model.halfSize;
     float front = fmaxf(2.4f, half.y);
     float lane = half.x + (path.flow ? 0.2f : 0.7f);
     if (!traffic.driver && (!traffic.gradeCity || fabsf(traffic.playerLevel-ExpectedLevel(traffic.gradeCity,self,player))<=2.25f))
-        yieldTo(player, 2, front + 1.6f, front + 0.3f);
+        yieldTo(player, 2, front + 1.6f, front + 0.3f,@"player",nil);
     for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
+        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f,@"walker",nil);
     }
     for (NSUInteger i = 0; i < traffic.carCount; ++i) {
         const HCarObstacle *other = &traffic.cars[i];
@@ -285,8 +312,9 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
         float contact = half.y + other->halfSize.y;
         // The driven car's contact impulse handles late cut-ins.
         yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
-                other->car == traffic.driver ? INFINITY : contact);
+                other->car == traffic.driver ? INFINITY : contact,@"vehicle",other->car.identifier);
     }
+    if(diagnostics){diagnostics[@"direct"]=direct;diagnostics[@"finalGoal"]=@(goal);diagnostics[@"finalClearance"]=isfinite(clearance)?@(clearance):NSNull.null;}
     float effort = HClamp((goal - self.speed) / dt, -7.5f, 2.6f);
     return (HCarControls){self.steering, fmaxf(0, effort), fmaxf(0, -effort), clearance};
 }

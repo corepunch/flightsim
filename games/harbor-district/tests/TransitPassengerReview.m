@@ -4,13 +4,15 @@
 #import <Metal/Metal.h>
 #define Require(a) NSCAssert((a),@"TransitPassengerReview: %s",#a)
 int main(int argc,char **argv){@autoreleasepool {
-    if((argc!=2&&argc!=3&&argc!=4)||!MTLCreateSystemDefaultDevice())return 2;
+    if((argc!=2&&argc!=3&&argc!=4&&argc!=5)||!MTLCreateSystemDefaultDevice())return 2;
     NSInteger seconds=500;
-    if(argc==4){if(strcmp(argv[2],"--schedule")||strcmp(argv[3],"--long"))return 2;seconds=1200;}
+    if(argc>=4){if(strcmp(argv[2],"--schedule")||strcmp(argv[3],"--long"))return 2;seconds=1200;}
+    BOOL queue=argc==5&&!strcmp(argv[4],"--queue");if(argc==5&&!queue)return 2;
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HWorld *world=[[HWorld alloc]initWithDirectory:url content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:&err];
     Require(world);world.transitPassengerPilotEnabled=YES;world.transitSchedulePilotEnabled=argc>=3&&!strcmp(argv[2],"--schedule");
     printf("Schedule opt-in %d\n",world.transitSchedulePilotEnabled);
+    if(queue)world.trafficQueueTraceVehicles=@[@"bus-1-0",@"bus-1-1"];NSDictionary *lastQueue=nil;
     NSUInteger originalBuses=0;NSMutableDictionary *paths=[NSMutableDictionary dictionary],*flows=[NSMutableDictionary dictionary];
     for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}
     Require(originalBuses==6);
@@ -69,6 +71,10 @@ int main(int argc,char **argv){@autoreleasepool {
                 }
             }
             for(NSString *key in signatures.allKeys)if(![present containsObject:key]){printf("TRACE t=%.3f ended=%s\n",world.elapsed,key.UTF8String);[signatures removeObjectForKey:key];}
+        }
+        if(queue&&world.trafficQueueTrace&&world.trafficQueueTrace!=lastQueue){
+            lastQueue=world.trafficQueueTrace;NSData *bytes=[NSJSONSerialization dataWithJSONObject:lastQueue options:NSJSONWritingSortedKeys error:NULL];Require(bytes);
+            printf("QUEUE %s\n",[[NSString alloc]initWithData:bytes encoding:NSUTF8StringEncoding].UTF8String);
         }
         if(tick%1800==0){NSData *diagnostics=[NSJSONSerialization dataWithJSONObject:world.transitDiagnostics options:0 error:NULL];printf("Diagnostic t=%.0f %s\n",world.elapsed,[[NSString alloc]initWithData:diagnostics encoding:NSUTF8StringEncoding].UTF8String);printf("t=%.0f waits=%lu geometryReject=%lu timeReject=%lu boarded=%lu alighted=%lu\n",world.elapsed,(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);fflush(stdout);}
     }

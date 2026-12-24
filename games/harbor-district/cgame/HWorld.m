@@ -88,6 +88,8 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableSet<NSString *> *_transitStudyOpenVisits;
     NSUInteger _transitStudySamples,_transitAllAgendaSamples,_transitExactTargetSamples,_transitExactWaitSamples;
     NSUInteger _transitQualifiedTargetSamples,_transitQualifiedWaitSamples,_transitOpenSamples,_transitQualifiedOpenSamples,_transitBoardWindowSamples,_transitOfferSamples,_transitScheduledBoarded;
+    float _nextTrafficQueueTrace;
+    NSDictionary *_trafficQueueTrace;
     HPerson *_civilianExitActor;
     NSValue *_civilianDestination;
     simd_float2 _civilianPlannedStance;
@@ -1450,6 +1452,19 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 
 // MARK: - Fixed simulation tick
 
+- (NSDictionary *)trafficQueueTrace {return _trafficQueueTrace;}
+// All captured rows come from the same immutable ordinary traffic step.
+// Follow real constraint references recursively, never update car state
+// or call the bus controller a second time for diagnostic data.
+- (void)finishTrafficQueueTrace:(NSDictionary *)rows roots:(NSArray<NSString *> *)roots {
+    NSMutableArray *pending=[roots mutableCopy],*chain=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
+    while(pending.count&&seen.count<48){NSString *identifier=pending.firstObject;[pending removeObjectAtIndex:0];if([seen containsObject:identifier])continue;[seen addObject:identifier];
+        NSDictionary *row=rows[identifier];if(!row)continue;[chain addObject:row];
+        for(NSDictionary *item in row[@"approachCauses"]){NSString *other=item[@"vehicle"];if(other.length)[pending addObject:other];}
+        for(NSDictionary *item in row[@"direct"]){NSString *other=item[@"vehicle"];if(other.length&&([item[@"goalLimit"] floatValue]<=.25f||([item[@"contactGap"] isKindOfClass:NSNumber.class]&&[item[@"contactGap"] floatValue]<=.25f)))[pending addObject:other];}
+    }
+    _trafficQueueTrace=@{@"time":@(_elapsed),@"roots":roots,@"chain":chain,@"truncated":@(pending.count>0)};
+}
 - (void)stepVehicles:(HarborInput)input driver:(NSString *)driver dt:(float)dt {
     NSString *loaded = driver ?: (_carTransition.onSeat ? _carTransition.identifier : nil);
     HCar *car = [self carNamed:loaded];
@@ -1465,6 +1480,9 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
                                 .playerLevel=_gradeTraffic ? self.playerBase : 0};
     NSMutableDictionary *stops = [NSMutableDictionary dictionary];
     NSDictionary *limits = nil;
+    NSArray *traceRoots=self.trafficQueueTraceVehicles;BOOL tracing=traceRoots.count&&_elapsed>=_nextTrafficQueueTrace;
+    NSMutableDictionary *traceRows=tracing?[NSMutableDictionary dictionary]:nil,*traceCauses=tracing?[NSMutableDictionary dictionary]:nil;
+    if(tracing)_nextTrafficQueueTrace=_elapsed+5.f;
     if (_city.flowCount) {
         // Capture all positions before stepping any vehicle. Every driver sees
         // the same inputs without boxing points or fetching models per pair.
@@ -1484,7 +1502,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other,level};
             if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
         }
-        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
+        limits=tracing?[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity diagnostics:traceCauses]:[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
             walkers[traffic.walkerCount++] = p.position;
             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
@@ -1498,17 +1516,33 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
     for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
     [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {
+        NSMutableDictionary *row=nil;
+        if(tracing){HPatrol *path=c.patrol;simd_float2 next=path&&path.next>=0&&path.next<(NSInteger)path.route.count?HVec(path.route[path.next]):c.position;
+            row=[@{@"vehicle":c.identifier,@"model":c.model.identifier,@"flow":c.flow?:NSNull.null,@"position":@[@(c.position.x),@(c.position.y)],@"yaw":@(c.yaw),@"speed":@(c.speed),
+                @"routeNext":@(path?path.next:-1),@"nextPoint":@[@(next.x),@(next.y)],@"signal":stops[c.identifier]?:NSNull.null,@"approachCauses":traceCauses[c.identifier]?:@[],
+                @"busStop":@(c.bus?c.bus.next:-1),@"busDwell":@(c.bus.dwell),@"damage":@(c.damage),@"driver":c.civilianDriver.identifier?:@""} mutableCopy];traceRows[c.identifier]=row;}
         if ([driver isEqual:c.identifier]) *out = [c drive:input dt:dt];
         else if ([parked isEqual:c.identifier]) *out = HControls(0,0,0);
-        else if (!c.patrol) return NO;
+        else if (!c.patrol){if(row)row[@"parked"]=@YES;return NO;}
         else {
             HCarObstacle nearbyCars[MAX(1,traffic.carCount)];
             simd_float2 nearbyWalkers[MAX(1,traffic.walkerCount)];
             HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
-            *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+            *out = row?[c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier] diagnostics:row]:[c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+        }
+        if(row){row[@"drive"]=@(out->drive);row[@"brake"]=@(out->brake);row[@"clearance"]=isfinite(out->clearance)?@(out->clearance):NSNull.null;
+            // Identify actual walking snapshot subjects from exact points
+            // (both current and predicted), never a synthetic actor.
+            NSMutableArray *walkers=[NSMutableArray array];for(NSDictionary *constraint in row[@"direct"])if([constraint[@"kind"] isEqual:@"walker"]&&([constraint[@"goalLimit"] floatValue]<=.25f||([constraint[@"contactGap"] isKindOfClass:NSNumber.class]&&[constraint[@"contactGap"] floatValue]<=.25f))){
+                NSArray *value=constraint[@"point"];simd_float2 point={[value[0] floatValue],[value[1] floatValue]};
+                for(HPerson *p in self->_people)if(p.activity==HActivityOnFoot&&(simd_distance_squared(point,p.position)<.0001f||simd_distance_squared(point,p.position+HForward(p.yaw)*(p.speed*1.1f))<.0001f))
+                    [walkers addObject:@{@"resident":p.identifier,@"position":@[@(p.position.x),@(p.position.y)],@"speed":@(p.speed),@"yaw":@(p.yaw),@"destination":@(p.agenda?p.agenda.destination:-1)}];
+            }row[@"blockingWalkers"]=walkers;
         }
         return YES;
     }];
+    if(tracing){for(HCar *c in _fleet){NSMutableDictionary *row=traceRows[c.identifier];if(row){row[@"afterSpeed"]=@(c.speed);row[@"afterPosition"]=@[@(c.position.x),@(c.position.y)];}}
+        [self finishTrafficQueueTrace:traceRows roots:traceRoots];}
     if (_gradeTraffic) for (HCar *other in _fleet) [self updateRouteHeight:other];
     HPhysicsStrike *hit = _physics.strike;
     if (hit) [_city strike:hit.origin direction:hit.direction reach:hit.reach height:self.playerBase+1.05f time:_elapsed];

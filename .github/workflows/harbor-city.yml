@@ -146,4 +146,4 @@ jobs:
           PY
           # Earlier 500s independent base and schedule traces are retained in
           # #97. Observe the actual next circuit without changing wait caps.
-          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer" --schedule --long
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer" --schedule --long --queue

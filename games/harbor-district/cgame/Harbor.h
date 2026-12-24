@@ -434,8 +434,11 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
 - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city;
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city diagnostics:(nullable NSMutableDictionary *)diagnostics;
 - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
                        approach:(nullable NSNumber *)approach;
+- (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
+                       approach:(nullable NSNumber *)approach diagnostics:(nullable NSMutableDictionary *)diagnostics;
 @end
 
 // MARK: - Transition
@@ -527,6 +530,8 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic) BOOL transitSchedulePilotEnabled; // separate opt-in, defaults off
 @property(nonatomic,readonly) NSDictionary *transitDiagnostics;
 @property(nonatomic,readonly) NSArray<NSDictionary *> *transitTrace; // actual qualifying resident and bus state, no simulation mutation
+@property(nonatomic,copy,nullable) NSArray<NSString *> *trafficQueueTraceVehicles; // native observer only; defaults nil
+@property(nonatomic,readonly,nullable) NSDictionary *trafficQueueTrace;
 @property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
 @property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
 @property(nonatomic,readonly) NSInteger transitPilotPhase;
