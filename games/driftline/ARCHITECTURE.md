@@ -21,11 +21,12 @@ glowing beacons lead into each hangar or outpost gate.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
 docked market. Walking uses [sandbox](../../plugins/sandbox/Sandbox.h) hull
-slides against `corepunch.bsp` traces, and the follow camera blends from
-on-foot framing into ship flight. [DPeople](cgame/DPeople.m) loads the
-recolored Harbor wardrobe rigs in [data/people](data/people) and poses them
-with the shared gait helper. [DRenderer](cgame/DRenderer.m) draws the
-BSP shell, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
+slides against `corepunch.bsp` traces, and a third-person over-shoulder
+camera follows the pilot on foot before blending into ship flight.
+[DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe rigs in
+[data/people](data/people) and poses them with the shared gait helper.
+[DRenderer](cgame/DRenderer.m) draws the BSP shell with baked Quake III
+lightmaps, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
 shows credits, cargo, the market list, flight nav/radar and the on-foot
 zone plus floorplan markers. Ambient freighters, shuttles and patrols fly
 the trade lanes in [data/sector.json](data/sector.json).
@@ -89,11 +90,14 @@ Companion normal, roughness and metalness maps sit beside those copies for
 SceneKit PBR. [build_interiors.py](art/build_interiors.py) writes convex
 room brushes for walls, floors, ceilings, corridors, ramps, doorways and trim,
 compiles them with [q3map2](../../tools/bsp/compile_q3_world.py) into
-[maps](maps), and writes separate OBJ props under `models/props` for
-terminals, contract boards, consoles, crates, cranes, airlocks, helms, seats and stanchions.
-[DRenderer](cgame/DRenderer.m) loads the staged [materials.json](textures/materials.json)
-bindings and the BSP world through `corepunch.bsp`, the same world provider
-Signal Breach used for its depot. Walking uses the same brush collision.
+[maps](maps), including ceiling ribs, pillars, recessed lamps and station
+colour moods baked into the RGB lightmaps. Separate OBJ props under
+`models/props` cover terminals, contract boards, consoles, crates, cranes,
+airlocks, helms, seats and stanchions. [DRenderer](cgame/DRenderer.m) loads
+the staged [materials.json](textures/materials.json) bindings and the BSP
+world through `corepunch.bsp`, multiplying albedo by those lightmaps while
+lamps keep their emission maps. Walking uses the same brush collision, and
+the on-foot camera pulls in against walls with `SandboxPullCamera`.
 [build_hangar.py](art/build_hangar.py) still writes the legacy hangar OBJ
 used only if a BSP fails to load.
 [paint_crew.py](art/paint_crew.py) recolors Harbor District character atlases

@@ -85,6 +85,7 @@ static NSString *DRoleForMaterial(NSString *name) {
     if ([name isEqualToString:@"Vent"]) return @"industrial/grate";
     if ([name isEqualToString:@"Light"]) return @"lights/strip-cyan";
     if ([name isEqualToString:@"LightAmber"]) return @"lights/strip-amber";
+    if ([name isEqualToString:@"LightMagenta"]) return @"lights/strip-magenta";
     if ([name isEqualToString:@"Ceramic"]) return @"industrial/ceramic";
     if ([name isEqualToString:@"Ochre"]) return @"industrial/ochre";
     if ([name isEqualToString:@"Trim"]) return @"industrial/zinc";
@@ -98,8 +99,33 @@ static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
     NSString *role = name;
     if ([role hasPrefix:@"textures/"]) role = [role substringFromIndex:9];
     SCNMaterial *material = DTexture(role);
+    material.lightingModelName = SCNLightingModelLambert;
+    material.metalness.contents = @0;
     if (pixelSize) *pixelSize = CGSizeMake(256, 256);
     return material;
+}
+
+static void DLightmapWorld(SCNNode *node) {
+    for (SCNMaterial *material in node.geometry.materials) {
+        material.lightingModelName = SCNLightingModelLambert;
+        material.multiply.mappingChannel = 1;
+        material.multiply.wrapS = SCNWrapModeClamp;
+        material.multiply.wrapT = SCNWrapModeClamp;
+    }
+    for (SCNNode *child in node.childNodes) DLightmapWorld(child);
+}
+
+static simd_float3 DWalkForward(float yaw) {
+    return simd_make_float3(sinf(yaw), 0, cosf(yaw));
+}
+
+static simd_float3 DWalkCameraDesired(simd_float3 focus, float yaw, float pitch, NSString *interior, BOOL hangar) {
+    simd_float3 forward = DWalkForward(yaw);
+    simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
+    float reach = [interior isEqualToString:@"ship"] ? 2.8f : hangar ? 5.0f : 3.6f;
+    float shoulder = [interior isEqualToString:@"ship"] ? 0.38f : 0.62f;
+    float boom = 0.58f + pitch * 1.15f;
+    return focus - forward * reach + right * shoulder + simd_make_float3(0, boom, 0);
 }
 
 static void DDressHangar(SCNNode *node) {
@@ -153,6 +179,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     DWorld *_world;
     WorldScene *_worldScene;
     SCNNode *_camera, *_parent, *_hangar, *_cues, *_stars, *_props;
+    SCNNode *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
@@ -161,6 +188,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSMutableDictionary<NSString *, NSString *> *_paintApplied;
     SandboxFollowCamera _follow;
     BOOL _followReady;
+    BOOL _camReady;
     NSInteger _cargoRevision;
     float _distressPulse;
 }
@@ -219,6 +247,8 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         return DWorldMaterial(material, pixelSize);
     } error:NULL] : nil;
     _bspReady = _worldScene.renderer != nil;
+    if (_bspReady) DLightmapWorld(_worldScene.renderer.node);
+    _camReady = NO;
     [_props removeFromParentNode];
     _props = [SCNNode node];
     NSDictionary *map = FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
@@ -303,23 +333,42 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 
 - (void)buildLights:(SCNScene *)scene {
     scene.background.contents = [SKColor blackColor];
-    SCNNode *ambient = [SCNNode node];
-    ambient.light = [SCNLight light];
-    ambient.light.type = SCNLightTypeAmbient;
-    ambient.light.intensity = 170;
-    ambient.light.color = [SKColor colorWithWhite:0.55 alpha:1];
-    [_parent addChildNode:ambient];
-    SCNNode *sun = [SCNNode node];
-    sun.light = [SCNLight light];
-    sun.light.type = SCNLightTypeDirectional;
-    sun.light.intensity = 1100;
-    sun.eulerAngles = SCNVector3Make(-0.7, 0.5, 0);
-    [_parent addChildNode:sun];
+    _ambientNode = [SCNNode node];
+    _ambientNode.light = [SCNLight light];
+    _ambientNode.light.type = SCNLightTypeAmbient;
+    _ambientNode.light.intensity = 170;
+    _ambientNode.light.color = [SKColor colorWithWhite:0.55 alpha:1];
+    [_parent addChildNode:_ambientNode];
+    _sunNode = [SCNNode node];
+    _sunNode.light = [SCNLight light];
+    _sunNode.light.type = SCNLightTypeDirectional;
+    _sunNode.light.intensity = 1100;
+    _sunNode.light.castsShadow = YES;
+    _sunNode.light.shadowRadius = 4;
+    _sunNode.light.shadowSampleCount = 8;
+    _sunNode.eulerAngles = SCNVector3Make(-0.7, 0.5, 0);
+    [_parent addChildNode:_sunNode];
+    _fillNode = [SCNNode node];
+    _fillNode.light = [SCNLight light];
+    _fillNode.light.type = SCNLightTypeOmni;
+    _fillNode.light.intensity = 420;
+    _fillNode.light.color = [SKColor colorWithRed:0.92 green:0.94 blue:1 alpha:1];
+    _fillNode.light.attenuationEndDistance = 9;
+    [_parent addChildNode:_fillNode];
+    _shadowNode = [SCNNode node];
+    _shadowNode.light = [SCNLight light];
+    _shadowNode.light.type = SCNLightTypeSpot;
+    _shadowNode.light.intensity = 280;
+    _shadowNode.light.spotInnerAngle = 28;
+    _shadowNode.light.spotOuterAngle = 62;
+    _shadowNode.light.castsShadow = YES;
+    _shadowNode.light.shadowRadius = 3;
+    [_parent addChildNode:_shadowNode];
     for (NSNumber *z in @[@(-30), @(-10), @10, @30]) {
         SCNNode *lamp = [SCNNode node];
         lamp.light = [SCNLight light];
         lamp.light.type = SCNLightTypeOmni;
-        lamp.light.intensity = 980;
+        lamp.light.intensity = 420;
         lamp.light.color = [SKColor colorWithRed:0.78 green:0.9 blue:1 alpha:1];
         lamp.simdPosition = simd_make_float3(0, 14.5f, z.floatValue);
         [_parent addChildNode:lamp];
@@ -517,6 +566,18 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
     BOOL hangarView = _world.hangarVisible;
+    BOOL interiorLit = (onFoot || hangarView) && _bspReady;
+    _ambientNode.light.intensity = interiorLit ? 70 : 170;
+    _sunNode.light.intensity = interiorLit ? 160 : 1100;
+    _sunNode.light.castsShadow = interiorLit;
+    _fillNode.hidden = !onFoot;
+    _shadowNode.hidden = !onFoot;
+    if (onFoot) {
+        simd_float3 body = _world.player.position;
+        _fillNode.simdPosition = body + simd_make_float3(0, 2.35f, 0);
+        _shadowNode.simdPosition = body + simd_make_float3(0.4f, 3.4f, 0.2f);
+        _shadowNode.simdOrientation = LookRotation(simd_make_float3(-0.08f, -1, -0.04f), simd_make_float3(0, 0, 1));
+    }
     if (onFoot) {
         [self showInterior:_world.interior];
         if (_cargoRevision != _world.cargoRevision) {
@@ -648,8 +709,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         }
         simd_float3 blended = desired;
         if (_follow.blend < 0.999f) {
-            simd_float3 walkBack = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
-            simd_float3 walk = focus - walkBack * 5.2f + simd_make_float3(0, 1.35f, 0);
+            simd_float3 walk = DWalkCameraDesired(focus, _world.lookYaw, _world.lookPitch, _world.interior, YES);
             blended = walk + (desired - walk) * _follow.blend;
         }
         if (_world.settle > 0) blended.y -= 0.35f * (_world.settle / 0.45f);
@@ -657,15 +717,24 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
         float targetFov = _world.boosting ? 76.f : 68.f;
         _camera.camera.fieldOfView += (targetFov - _camera.camera.fieldOfView) * MIN(1.f, dt * 6.f);
+        _camReady = NO;
     } else {
         SandboxFollowCameraWalk(&_follow, dt, profile.duration);
         _followReady = YES;
-        simd_float3 back = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
-        float reach = [_world.interior isEqualToString:@"ship"] ? 2.6f : hangarView && onFoot ? 5.2f : 3.4f;
-        simd_float3 desired = focus - back * reach + simd_make_float3(0, 1.35f + _world.lookPitch * 1.4f, 0);
-        _camera.simdPosition = [_world pullCameraFrom:focus to:desired];
-        _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, simd_make_float3(0, 1, 0));
-        _camera.camera.fieldOfView += (62.f - _camera.camera.fieldOfView) * MIN(1.f, dt * 5.f);
+        simd_float3 desired = DWalkCameraDesired(focus, _world.lookYaw, _world.lookPitch, _world.interior, hangarView && onFoot);
+        simd_float3 pulled = [_world pullCameraFrom:focus to:desired];
+        if (_camReady) {
+            float alpha = 1.f - expf(-dt * 11.f);
+            _camera.simdPosition = _camera.simdPosition + (pulled - _camera.simdPosition) * alpha;
+        } else {
+            _camera.simdPosition = pulled;
+            _camReady = YES;
+        }
+        simd_float3 forward = DWalkForward(_world.lookYaw);
+        simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
+        simd_float3 look = focus + forward * 1.15f - right * 0.16f;
+        _camera.simdOrientation = LookRotation(look - _camera.simdPosition, simd_make_float3(0, 1, 0));
+        _camera.camera.fieldOfView += (58.f - _camera.camera.fieldOfView) * MIN(1.f, dt * 5.f);
     }
 }
 

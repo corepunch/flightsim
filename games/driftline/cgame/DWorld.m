@@ -405,7 +405,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (DCraft *)playerCraft { return [self craftNamed:_trade.ledger.ship]; }
 
 - (simd_float3)cameraFocus {
-    if (_activity == DOnFoot) return _player.position + simd_make_float3(0, 1.5f, 0);
+    if (_activity == DOnFoot) return _player.position + simd_make_float3(0, 1.45f, 0);
     return self.playerCraft.position;
 }
 - (simd_quatf)shipOrientation { return self.playerCraft.orientation; }
@@ -1043,7 +1043,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (walk.moving) {
         simd_float3 end = start + walk.wish * walk.speed * dt;
         _player.position = [self slideFrom:start to:end];
-        _player.yaw = walk.yaw;
+        float turn = atan2f(sinf(walk.yaw - _player.yaw), cosf(walk.yaw - _player.yaw));
+        _player.yaw += turn * MIN(1.f, dt * 10.f);
         _player.speed = walk.speed;
         _stepClock += dt;
         if (_stepClock >= (walk.speed > 4.f ? 0.32f : 0.42f)) {

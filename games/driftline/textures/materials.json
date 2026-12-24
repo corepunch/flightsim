@@ -29,5 +29,7 @@
   "lights/strip-amber-emit": "lights_u_lamplong1_or_blend.jpg",
   "lights/strip-cyan": "lights_u_lamplong1_blue.jpg",
   "lights/strip-cyan-emit": "lights_u_lamplong1_blue_blend.jpg",
+  "lights/strip-magenta": "lights_u_lamplong1_mg.jpg",
+  "lights/strip-magenta-emit": "lights_u_lamplong1_mg_blend.jpg",
   "texelsPerMeter": 64
 }

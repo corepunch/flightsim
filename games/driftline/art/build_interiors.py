@@ -88,12 +88,84 @@ def solid_box(material, smin, smax, detail=True):
     return solid_from_map_box(material, lo, hi, detail)
 
 
+MOODS = {
+    "drift": {
+        "lamp": "lights/strip-amber",
+        "strip": "lights/strip-cyan",
+        "fill": (1.0, 0.74, 0.38),
+        "cool": (0.62, 0.84, 1.0),
+        "ambient": 22,
+        "surface": {"lights/strip-amber": 1400, "lights/strip-cyan": 1100},
+        "wall": "industrial/oxide",
+        "trim": "industrial/zinc",
+        "floor": "industrial/foundry",
+    },
+    "sluice": {
+        "lamp": "lights/strip-cyan",
+        "strip": "lights/strip-cyan",
+        "fill": (0.32, 0.86, 0.92),
+        "cool": (0.45, 0.95, 0.88),
+        "ambient": 20,
+        "surface": {"lights/strip-cyan": 1500, "lights/strip-amber": 700},
+        "wall": "industrial/ceramic",
+        "trim": "industrial/zinc",
+        "floor": "andromeda-floor/loading-lane",
+    },
+    "cinder": {
+        "lamp": "lights/strip-amber",
+        "strip": "lights/strip-amber",
+        "fill": (1.0, 0.46, 0.16),
+        "cool": (1.0, 0.62, 0.22),
+        "ambient": 16,
+        "surface": {"lights/strip-amber": 1700, "lights/strip-cyan": 500},
+        "wall": "industrial/ochre",
+        "trim": "industrial/zinc",
+        "floor": "industrial/grate",
+    },
+    "helix": {
+        "lamp": "lights/strip-cyan",
+        "strip": "lights/strip-cyan",
+        "fill": (0.78, 0.9, 1.0),
+        "cool": (0.92, 0.96, 1.0),
+        "ambient": 26,
+        "surface": {"lights/strip-cyan": 1600, "lights/strip-amber": 400},
+        "wall": "industrial/ceramic",
+        "trim": "industrial/zinc",
+        "floor": "andromeda-floor/pressure",
+    },
+    "freeport": {
+        "lamp": "lights/strip-magenta",
+        "strip": "lights/strip-amber",
+        "fill": (0.95, 0.28, 0.72),
+        "cool": (1.0, 0.7, 0.28),
+        "ambient": 14,
+        "surface": {"lights/strip-magenta": 1500, "lights/strip-amber": 1100, "lights/strip-cyan": 400},
+        "wall": "industrial/oxide",
+        "trim": "industrial/hazard",
+        "floor": "andromeda-floor/loading-lane",
+    },
+    "ship": {
+        "lamp": "lights/strip-cyan",
+        "strip": "lights/strip-amber",
+        "fill": (0.82, 0.9, 1.0),
+        "cool": (1.0, 0.78, 0.42),
+        "ambient": 24,
+        "surface": {"lights/strip-cyan": 900, "lights/strip-amber": 800},
+        "wall": "industrial/oxide",
+        "trim": "industrial/zinc",
+        "floor": "industrial/foundry",
+    },
+}
+
+
 class World:
     def __init__(self, name, start):
         self.name = name
+        self.mood = MOODS[name]
         self.solids = []
         self.clips = []
         self.lights = []
+        self.spotlights = []
         self.start = scene_to_map(start)
         self.props = []
         self.patrols = []
@@ -121,16 +193,91 @@ class World:
         lo, hi = map_box(smin, smax)
         self.clips.append({"min": lo, "max": hi, "kind": kind})
 
-    def light(self, pos, radius=18, color=(1.0, 0.92, 0.78)):
+    def light(self, pos, radius=18, color=None, intensity=None):
         m = scene_to_map(pos)
-        self.lights.append([m[0], m[1], m[2], radius, color[0], color[1], color[2]])
+        color = color or self.mood["fill"]
+        intensity = 900 if intensity is None else intensity
+        self.lights.append([m[0], m[1], m[2], radius, color[0], color[1], color[2], intensity])
 
-    def lamp(self, smin, smax, material="lights/strip-cyan"):
+    def spot(self, origin, target, cone=70, strength=1800, color=None):
+        self.spotlights.append({
+            "origin": list(scene_to_map(origin)),
+            "target": list(scene_to_map(target)),
+            "cone": cone,
+            "strength": strength,
+            "color": list(color or self.mood["fill"]),
+        })
+
+    def lamp(self, smin, smax, material=None, intensity=1100):
+        material = material or self.mood["lamp"]
         self.box(material, smin, smax)
         cx = (smin[0] + smax[0]) / 2
         cy = (smin[1] + smax[1]) / 2
         cz = (smin[2] + smax[2]) / 2
-        self.light((cx, cy - 0.3, cz), 14, (0.78, 0.9, 1.0) if "cyan" in material else (1.0, 0.82, 0.45))
+        color = self.mood["cool"] if "cyan" in material else self.mood["fill"]
+        if "magenta" in material:
+            color = (0.95, 0.28, 0.72)
+        self.light((cx, cy - 0.55, cz), 16, color, intensity)
+
+    def pillar(self, x, z, y0, y1, half=0.38, material=None):
+        material = material or self.mood["trim"]
+        self.box(material, (x - half, y0, z - half), (x + half, y1, z + half))
+        self.box("industrial/hazard", (x - half - 0.04, y0, z - half - 0.04), (x + half + 0.04, y0 + 0.12, z + half + 0.04))
+
+    def rib_x(self, z, x0, x1, y, material=None, thick=0.22, drop=0.48):
+        material = material or self.mood["trim"]
+        self.box(material, (x0, y - drop, z - thick), (x1, y, z + thick))
+
+    def rib_z(self, x, z0, z1, y, material=None, thick=0.22, drop=0.48):
+        material = material or self.mood["trim"]
+        self.box(material, (x - thick, y - drop, z0), (x + thick, y, z1))
+
+    def recess(self, smin, smax, material=None):
+        material = material or self.mood["trim"]
+        x0, y0, z0 = smin
+        x1, y1, z1 = smax
+        t = 0.08
+        self.box(material, (x0, y1 - t, z0), (x1, y1, z1))
+        self.box(material, (x0, y0, z0), (x0 + t, y1, z1))
+        self.box(material, (x1 - t, y0, z0), (x1, y1, z1))
+        self.box(material, (x0, y0, z0), (x1, y1, z0 + t))
+        self.box(material, (x0, y0, z1 - t), (x1, y1, z1))
+
+    def alcove(self, smin, smax, wall="west"):
+        x0, y0, z0 = smin
+        x1, y1, z1 = smax
+        trim = self.mood["trim"]
+        self.box(self.mood["wall"], (x0, y0, z0), (x1, y0 + 0.18, z1))
+        if wall == "west":
+            self.box(trim, (x0, y0, z0), (x0 + 0.16, y1, z1))
+        elif wall == "east":
+            self.box(trim, (x1 - 0.16, y0, z0), (x1, y1, z1))
+        elif wall == "south":
+            self.box(trim, (x0, y0, z0), (x1, y1, z0 + 0.16))
+        else:
+            self.box(trim, (x0, y0, z1 - 0.16), (x1, y1, z1))
+
+    def dress_room(self, smin, smax, lamps=True):
+        x0, y0, z0 = smin
+        x1, y1, z1 = smax
+        inset = 0.55
+        if x1 - x0 > 5.4 and z1 - z0 > 5.4:
+            for x, z in ((x0 + inset, z0 + inset), (x1 - inset, z0 + inset), (x0 + inset, z1 - inset), (x1 - inset, z1 - inset)):
+                self.pillar(x, z, y0, y1 - 0.08, half=0.22)
+        step = 4.0 if (z1 - z0) > 10 else 3.2
+        z = z0 + 1.6
+        while z < z1 - 1.2:
+            self.rib_x(z, x0 + 0.25, x1 - 0.25, y1 - 0.02)
+            z += step
+        x = x0 + 1.8
+        while x < x1 - 1.4:
+            self.rib_z(x, z0 + 0.25, z1 - 0.25, y1 - 0.02, drop=0.28)
+            x += step
+        if lamps:
+            cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+            self.recess((cx - 1.6, y1 - 0.42, cz - 0.45), (cx + 1.6, y1 - 0.02, cz + 0.45))
+            self.lamp((cx - 1.4, y1 - 0.38, cz - 0.28), (cx + 1.4, y1 - 0.12, cz + 0.28), intensity=1300)
+            self.spot((cx, y1 - 0.5, cz), (cx, y0 + 0.2, cz), cone=78, strength=1600)
 
     def wall_x(self, x, z0, z1, y0, y1, material, doors=()):
         t = 0.2
@@ -171,7 +318,9 @@ class World:
         self.wall_x(x1, z0, z1, y0, y1, wall, doors.get("east", ()))
         self.wall_z(z0, x0, x1, y0, y1, wall, doors.get("south", ()))
         self.wall_z(z1, x0, x1, y0, y1, wall, doors.get("north", ()))
-        self.light(((x0 + x1) / 2, y1 - 0.4, (z0 + z1) / 2), radius=max(12, (x1 - x0 + z1 - z0) * 0.35))
+        self.dress_room(smin, smax)
+        self.light(((x0 + x1) / 2, y1 - 0.8, (z0 + z1) / 2), radius=max(12, (x1 - x0 + z1 - z0) * 0.35),
+                   intensity=1200)
 
     def place(self, mesh, pos, yaw=0.0, cargo=False, clip=None, sign=None):
         row = {"mesh": mesh, "pos": list(pos), "yaw": yaw}
@@ -190,8 +339,12 @@ class World:
             "solids": self.solids,
             "clip_boxes": self.clips,
             "lights": self.lights,
+            "spotlights": self.spotlights,
+            "surface_lights": self.mood["surface"],
             "start": list(self.start),
-            "ambient": 0.34,
+            "ambient": self.mood["ambient"],
+            "minlight": max(12, self.mood["ambient"] - 6),
+            "brightness": 1.15,
         }
 
     def gameplay(self):
@@ -222,11 +375,29 @@ def hangar_shell(world: World):
     for x, z in ((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)):
         world.box("andromeda-floor/lift", (x - 7, 0, z - 8), (x + 7, 0.08, z + 8))
         world.box("industrial/hazard", (x - 7.2, 0.08, z - 8.2), (x + 7.2, 0.14, z - 7.9))
+        world.recess((x - 3.4, 15.15, z - 1.1), (x + 3.4, 15.92, z + 1.1))
+        world.lamp((x - 3.1, 15.28, z - 0.7), (x + 3.1, 15.72, z + 0.7), "lights/strip-amber", intensity=2100)
+        world.spot((x, 15.1, z), (x, 0.2, z), cone=64, strength=2400, color=(1.0, 0.7, 0.32))
+        world.light((x, 8.4, z), 20, (1.0, 0.72, 0.36), 1400)
+    for z in range(-40, 41, 8):
+        world.rib_x(z, -35.4, 35.4, 15.95, thick=0.28, drop=0.7)
+        world.rib_z(-18, z - 3.6, z + 3.6, 15.55, thick=0.18, drop=0.35)
+        world.rib_z(18, z - 3.6, z + 3.6, 15.55, thick=0.18, drop=0.35)
+    for z in (-36, -20, -4, 12, 28, 42):
+        world.pillar(-33.6, z, 0, 15.9, half=0.48)
+        world.pillar(33.6, z, 0, 15.9, half=0.48)
+        world.box("industrial/zinc", (-35.6, 7.6, z - 0.18), (-32.8, 8.05, z + 0.18))
+        world.box("industrial/zinc", (32.8, 7.6, z - 0.18), (35.6, 8.05, z + 0.18))
     for z in (-30, -10, 10, 30):
-        world.lamp((-10, 15.7, z - 0.4), (10, 15.95, z + 0.4))
-        world.light((0, 14.2, z), 22, (0.75, 0.88, 1.0))
-    world.lamp((-13.6, 1.2, -47.7), (-13.2, 11.4, -47.3))
-    world.lamp((13.2, 1.2, -47.7), (13.6, 11.4, -47.3))
+        world.recess((-11.2, 15.2, z - 0.7), (11.2, 15.95, z + 0.7))
+        world.lamp((-10, 15.35, z - 0.4), (10, 15.82, z + 0.4), "lights/strip-cyan", intensity=2000)
+        world.light((0, 13.6, z), 26, (0.7, 0.86, 1.0), 1800)
+        world.spot((0, 15.1, z), (0, 0.15, z), cone=72, strength=2200, color=(0.68, 0.86, 1.0))
+    world.lamp((-13.6, 1.2, -47.7), (-13.2, 11.4, -47.3), "lights/strip-cyan", intensity=900)
+    world.lamp((13.2, 1.2, -47.7), (13.6, 11.4, -47.3), "lights/strip-cyan", intensity=900)
+    world.alcove((-35.6, 0, 40.5), (-32.4, 4.4, 46.8), "west")
+    world.alcove((32.4, 0, 40.5), (35.6, 4.4, 46.8), "east")
+    world.light((0, 4.2, 36), 18, (1.0, 0.78, 0.42), 1100)
 
 
 def build_drift():
@@ -244,7 +415,15 @@ def build_drift():
            doors={"west": ((54, 3.2, 3.2),)})
     w.room((-18, 0, 60), (18, 6.6, 86), "andromeda-floor/loading-lane", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 6.4, 3.6),)})
-    w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber")
+    w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber", intensity=1400)
+    w.alcove((-17.6, 0, 78.5), (-14.2, 3.6, 85.4), "west")
+    w.alcove((14.2, 0, 78.5), (17.6, 3.6, 85.4), "east")
+    w.box("industrial/zinc", (16.1, 1.2, 50.2), (16.35, 2.3, 75.6))
+    w.box("industrial/hazard", (16.05, 2.3, 50.2), (16.4, 2.42, 75.6))
+    w.light((0, 3.4, 54), 12, (0.7, 0.86, 1.0), 1000)
+    w.light((-16, 3.2, 63), 14, (1.0, 0.7, 0.34), 1200)
+    w.light((24, 3.6, 63), 14, (1.0, 0.78, 0.4), 1200)
+    w.light((0, 3.8, 73), 16, (1.0, 0.8, 0.46), 1400)
     w.spawns = {"start": [0, 0.05, 38], "from-ship": [0, 0.05, 32], "airlock": [0, 0.05, 50]}
     w.terminals = [
         {"id": "market", "kind": "market", "pos": [0, 0, 78]},
@@ -419,6 +598,12 @@ def outpost(name, floor, wall, spawn_z=2):
         [[crates[0][0] + 2, 0, crates[0][2]], [crates[0][0] + 6, 0, crates[0][2]],
          [crates[0][0] + 6, 0, crates[0][2] + 4], [crates[0][0] + 2, 0, crates[0][2] + 4]],
     ]
+    w.alcove((-11.6, 0, -7.4), (-8.8, 3.2, -3.2), "west")
+    w.alcove((8.8, 0, -7.4), (11.6, 3.2, -3.2), "east")
+    w.lamp((-1.8, 4.55, 1.2), (1.8, 4.9, 2.0), intensity=1200)
+    w.light((0, 2.6, 0), 12, intensity=1100)
+    w.light(market, 12, intensity=1200)
+    w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500)
     return w
 
 
@@ -433,8 +618,14 @@ def build_ship():
            doors={"south": ((0, 2.4, 2.5),), "north": ((0, 2.4, 2.5),)})
     w.room((-3.6, 0.7, 22.2), (3.6, 3.6, 30.2), "andromeda-floor/pressure", "industrial/ceramic", "industrial/oxide",
            doors={"south": ((0, 2.4, 2.5),)})
-    w.lamp((-1.2, 3.45, 9.4), (1.2, 3.7, 10.6))
-    w.lamp((-1.0, 3.25, 26.4), (1.0, 3.5, 27.6), "lights/strip-amber")
+    w.lamp((-1.2, 3.45, 9.4), (1.2, 3.7, 10.6), intensity=1000)
+    w.lamp((-1.0, 3.25, 26.4), (1.0, 3.5, 27.6), "lights/strip-amber", intensity=1000)
+    w.rib_x(8.2, -4.6, 4.6, 3.72, drop=0.22)
+    w.rib_x(12.4, -4.6, 4.6, 3.72, drop=0.22)
+    w.rib_z(-1.55, 16.0, 21.6, 3.32, drop=0.18)
+    w.rib_z(1.55, 16.0, 21.6, 3.32, drop=0.18)
+    w.light((0, 2.2, 2), 8, intensity=800)
+    w.light((0, 2.4, 18.6), 8, intensity=800)
     w.spawns = {"start": [0, 0.05, 1.2], "ramp": [0, 0.05, 1.2], "helm": [0, 0.75, 26.4], "disembark": [0, 0.05, 0.2]}
     w.terminals = [
         {"id": "helm", "kind": "helm", "pos": [0, 0.7, 27.6]},
@@ -702,6 +893,23 @@ def stage_compile_textures(dest: Path):
             shutil.copyfile(TEXTURES / emit, dest / f"{role}-emit.jpg")
 
 
+def build_mood_lamps():
+    from PIL import Image
+    import numpy as np
+    TEXTURES.mkdir(parents=True, exist_ok=True)
+    src = TEXTURES / "lights_u_lamplong1_or.jpg"
+    emit = TEXTURES / "lights_u_lamplong1_or_blend.jpg"
+    if not src.is_file():
+        return
+    color = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32)
+    glow = np.asarray(Image.open(emit).convert("RGB"), dtype=np.float32) if emit.is_file() else color
+    tint = np.array([1.15, 0.28, 0.82], dtype=np.float32)
+    lit = np.clip(color * tint, 0, 255).astype(np.uint8)
+    lit_emit = np.clip(glow * tint, 0, 255).astype(np.uint8)
+    Image.fromarray(lit).save(TEXTURES / "lights_u_lamplong1_mg.jpg", quality=90)
+    Image.fromarray(lit_emit).save(TEXTURES / "lights_u_lamplong1_mg_blend.jpg", quality=90)
+
+
 def find_q3map2(explicit: Path | None) -> Path:
     candidates = []
     if explicit:
@@ -729,7 +937,8 @@ def emit_map(world: World, q3map2: Path, textures: Path):
     (MAPS / f"{world.name}.json").write_text(json.dumps(world.gameplay(), indent=2) + "\n")
     bsp = MAPS / f"{world.name}.bsp"
     with tempfile.TemporaryDirectory() as work:
-        data = compile_world(world.world_json(), q3map2, textures, Path(work), lightmap_density=0.5)
+        density = 0.7 if world.name == "drift" else 1.0
+        data = compile_world(world.world_json(), q3map2, textures, Path(work), lightmap_density=density, bounce=4)
     bsp.write_bytes(data)
     print(f"Compiled {bsp.name} ({len(data)} bytes, {len(world.solids)} brushes)")
 
@@ -740,6 +949,7 @@ def main():
     parser.add_argument("--skip-compile", action="store_true")
     args = parser.parse_args()
     build_signs()
+    build_mood_lamps()
     build_props()
     worlds = [
         build_drift(),

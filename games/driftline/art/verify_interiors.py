@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +33,7 @@ ROLE_FILE = {
     "andromeda-floor/pressure": "floors_u_floor_pan1.jpg",
     "lights/strip-cyan": "lights_u_lamplong1_blue.jpg",
     "lights/strip-amber": "lights_u_lamplong1_or.jpg",
+    "lights/strip-magenta": "lights_u_lamplong1_mg.jpg",
     "Deck": "floors_u_floor_trimmed2.jpg",
     "Bulkhead": "walls_u_pan1_55.jpg",
     "Hazard": "trim_u_trm16_1.jpg",
@@ -76,6 +78,129 @@ def faces_of(world):
             uvs = [np.array(v[3:5], dtype=np.float32) if len(v) >= 5 else np.array([0, 0], np.float32) for v in face]
             faces.append((pts, uvs, tex, solid["material"]))
     return faces
+
+
+Q3_VERTEX = struct.Struct("<10f4B")
+Q3_FACE = struct.Struct("<12i12f2i")
+Q3_SHADER = struct.Struct("<64s2i")
+
+
+def q3_scene(p):
+    return np.array([p[0], p[2], -p[1]], dtype=np.float32)
+
+
+def load_bsp_faces(name):
+    path = MAPS / f"{name}.bsp"
+    data = path.read_bytes()
+    if data[:4] != b"IBSP" or struct.unpack_from("<i", data, 4)[0] != 46:
+        raise ValueError(f"{name} is not an IBSP v46 world")
+    lumps = [struct.unpack_from("<ii", data, 8 + i * 8) for i in range(17)]
+
+    def lump(index):
+        off, length = lumps[index]
+        return data[off:off + length]
+
+    shaders = []
+    shader_blob = lump(1)
+    for i in range(0, len(shader_blob), Q3_SHADER.size):
+        raw, flags, _contents = Q3_SHADER.unpack_from(shader_blob, i)
+        shaders.append((raw.split(b"\0", 1)[0].decode("ascii", "ignore"), flags))
+    verts = []
+    vert_blob = lump(10)
+    for i in range(0, len(vert_blob), Q3_VERTEX.size):
+        verts.append(Q3_VERTEX.unpack_from(vert_blob, i))
+    indices = list(struct.unpack_from("<" + "i" * (len(lump(11)) // 4), lump(11)))
+    light_blob = lump(14)
+    light_count = len(light_blob) // (128 * 128 * 3)
+    lightmaps = [
+        np.frombuffer(light_blob, dtype=np.uint8, count=128 * 128 * 3, offset=i * 128 * 128 * 3).reshape(128, 128, 3).astype(np.float32)
+        for i in range(light_count)
+    ]
+    faces = []
+    face_blob = lump(13)
+    model = lump(7)
+    first, count = struct.unpack_from("<2i", model, 24)
+    for i in range(first, first + count):
+        rec = Q3_FACE.unpack_from(face_blob, i * Q3_FACE.size)
+        shader, _effect, kind, first_vertex, vertex_count, first_index, index_count, lightmap = rec[:8]
+        if kind not in (1, 3) or index_count < 3:
+            continue
+        name_s, flags = shaders[shader]
+        if flags & (4 | 128) or "_sky" in name_s or "clip" in name_s or name_s.startswith("textures/depot/"):
+            continue
+        role = name_s[9:] if name_s.startswith("textures/") else name_s
+        tex = load_tex(role)
+        emit = None
+        emit_name = ROLE_FILE.get(role, "")
+        if role.startswith("lights/"):
+            emit_path = TEXTURES / emit_name.replace(".jpg", "_blend.jpg")
+            if emit_path.is_file():
+                emit = np.asarray(Image.open(emit_path).convert("RGB"), dtype=np.float32)
+        lm = lightmaps[lightmap] if 0 <= lightmap < light_count else None
+        for t in range(0, index_count, 3):
+            corners = []
+            uvs = []
+            luvs = []
+            for k in range(3):
+                v = verts[first_vertex + indices[first_index + t + k]]
+                corners.append(q3_scene(v[0:3]) / 32.0)
+                uvs.append(np.array(v[3:5], dtype=np.float32))
+                luvs.append(np.array(v[5:7], dtype=np.float32))
+            faces.append((corners, uvs, luvs, tex, emit, lm, role))
+    return faces, lightmaps
+
+
+def lightmap_atlas(lightmaps, path):
+    if not lightmaps:
+        return
+    atlas = np.concatenate(lightmaps, axis=1)
+    Image.fromarray(np.clip(atlas, 0, 255).astype(np.uint8)).save(path)
+
+
+def character_faces(pos, yaw=3.1416):
+    c, s = math.cos(yaw), math.sin(yaw)
+    rot = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]], np.float32)
+    origin = np.array(pos, np.float32)
+    parts = [
+        ((0, 0.95, 0), (0.42, 0.7, 0.28), (46, 78, 118)),
+        ((0, 1.52, 0), (0.28, 0.28, 0.28), (214, 176, 142)),
+        ((-0.28, 0.95, 0), (0.16, 0.62, 0.16), (38, 64, 98)),
+        ((0.28, 0.95, 0), (0.16, 0.62, 0.16), (38, 64, 98)),
+        ((-0.12, 0.38, 0), (0.16, 0.72, 0.16), (32, 40, 52)),
+        ((0.12, 0.38, 0), (0.16, 0.72, 0.16), (32, 40, 52)),
+        ((0, 1.18, 0.16), (0.22, 0.18, 0.08), (220, 170, 60)),
+    ]
+    faces = []
+    for (cx, cy, cz), (sx, sy, sz), color in parts:
+        tex = np.full((4, 4, 3), color, dtype=np.float32)
+        x0, x1 = cx - sx / 2, cx + sx / 2
+        y0, y1 = cy - sy / 2, cy + sy / 2
+        z0, z1 = cz - sz / 2, cz + sz / 2
+        quads = [
+            [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)],
+            [(x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0)],
+            [(x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)],
+            [(x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1)],
+            [(x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)],
+            [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)],
+        ]
+        for quad in quads:
+            pts = [rot @ np.array(p, np.float32) + origin for p in quad]
+            uvs = [np.array([0, 0], np.float32), np.array([1, 0], np.float32), np.array([1, 1], np.float32), np.array([0, 1], np.float32)]
+            faces.append((pts, uvs, tex, "pilot"))
+    return faces
+
+
+def walk_camera(player, yaw, pitch, interior):
+    focus = np.array(player, np.float32) + np.array([0, 1.45, 0], np.float32)
+    forward = np.array([math.sin(yaw), 0, math.cos(yaw)], np.float32)
+    right = np.array([forward[2], 0, -forward[0]], np.float32)
+    reach = 2.8 if interior == "ship" else 5.0 if interior == "drift" else 3.6
+    shoulder = 0.38 if interior == "ship" else 0.62
+    boom = 0.58 + pitch * 1.15
+    desired = focus - forward * reach + right * shoulder + np.array([0, boom, 0], np.float32)
+    look = focus + forward * 1.15 - right * 0.16
+    return focus, desired, look
 
 
 def sign_texture(label):
@@ -182,15 +307,107 @@ def clip_near(pts, uvs, eye, forward, near=0.18):
     return out_p, out_uv
 
 
-def render_view(faces, eye, target, size=(960, 540), fov=68):
-    img = np.zeros((size[1], size[0], 3), np.float32)
-    img[:] = (18, 22, 28)
-    depth = np.full((size[1], size[0]), 1e9, np.float32)
-    right, up, forward = camera_basis(eye, target)
+def raster_triangle(img, depth, proj, tex, shade, light=None, emit=None):
+    xs = [p[0] for p in proj]
+    ys = [p[1] for p in proj]
+    size_y, size_x = img.shape[:2]
+    minx, maxx = max(0, int(min(xs))), min(size_x - 1, int(max(xs)))
+    miny, maxy = max(0, int(min(ys))), min(size_y - 1, int(max(ys)))
+    if minx >= maxx or miny >= maxy:
+        return
+    a, b, c = [np.array(p[:2]) for p in proj]
+    denom = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    if abs(denom) < 1e-5:
+        return
+    xs = np.arange(minx, maxx + 1)
+    ys = np.arange(miny, maxy + 1)
+    grid_x, grid_y = np.meshgrid(xs, ys)
+    w1 = ((b[1] - c[1]) * (grid_x - c[0]) + (c[0] - b[0]) * (grid_y - c[1])) / denom
+    w2 = ((c[1] - a[1]) * (grid_x - c[0]) + (a[0] - c[0]) * (grid_y - c[1])) / denom
+    w3 = 1 - w1 - w2
+    mask = (w1 >= 0) & (w2 >= 0) & (w3 >= 0)
+    if not mask.any():
+        return
+    z = w1 * proj[0][2] + w2 * proj[1][2] + w3 * proj[2][2]
+    inv = w1 / proj[0][2] + w2 / proj[1][2] + w3 / proj[2][2]
+    u = (w1 * proj[0][3] / proj[0][2] + w2 * proj[1][3] / proj[1][2] + w3 * proj[2][3] / proj[2][2]) / inv
+    v = (w1 * proj[0][4] / proj[0][2] + w2 * proj[1][4] / proj[1][2] + w3 * proj[2][4] / proj[2][2]) / inv
+    sub = depth[miny:maxy + 1, minx:maxx + 1]
+    closer = mask & (z < sub)
+    if not closer.any():
+        return
+    ui = np.mod(u, 1.0)
+    vi = np.mod(v, 1.0)
+    th, tw = tex.shape[:2]
+    tx = np.clip((ui * (tw - 1)).astype(np.int32), 0, tw - 1)
+    ty = np.clip(((1 - vi) * (th - 1)).astype(np.int32), 0, th - 1)
+    sampled = tex[ty, tx] * shade
+    if light is not None and len(proj[0]) >= 7:
+        lu = (w1 * proj[0][5] / proj[0][2] + w2 * proj[1][5] / proj[1][2] + w3 * proj[2][5] / proj[2][2]) / inv
+        lv = (w1 * proj[0][6] / proj[0][2] + w2 * proj[1][6] / proj[1][2] + w3 * proj[2][6] / proj[2][2]) / inv
+        lx = np.clip((lu * 127).astype(np.int32), 0, 127)
+        ly = np.clip((lv * 127).astype(np.int32), 0, 127)
+        sampled = tex[ty, tx] * (light[ly, lx] / 255.0) * 1.35
+    if emit is not None:
+        eh, ew = emit.shape[:2]
+        ex = np.clip((ui * (ew - 1)).astype(np.int32), 0, ew - 1)
+        ey = np.clip(((1 - vi) * (eh - 1)).astype(np.int32), 0, eh - 1)
+        sampled = np.clip(sampled + emit[ey, ex] * 0.85, 0, 255)
+    region = img[miny:maxy + 1, minx:maxx + 1]
+    region[closer] = sampled[closer]
+    sub[closer] = z[closer]
+
+
+def clip_near_attrs(pts, extras, eye, forward, near=0.18):
+    depths = [float(np.dot(p - eye, forward)) for p in pts]
+    out_p, out_e = [], []
+    count = len(pts)
+    for i in range(count):
+        j = (i + 1) % count
+        di, dj = depths[i], depths[j]
+        if di >= near:
+            out_p.append(pts[i])
+            out_e.append(extras[i])
+        if (di >= near) != (dj >= near):
+            t = (near - di) / (dj - di)
+            out_p.append(pts[i] + (pts[j] - pts[i]) * t)
+            mixed = tuple(extras[i][k] + (extras[j][k] - extras[i][k]) * t for k in range(len(extras[i])))
+            out_e.append(mixed)
+    return out_p, out_e
+
+
+def project_poly(pts, extras, eye, right, up, forward, size, fov):
+    pts, extras = clip_near_attrs(pts, extras, eye, forward)
+    if len(pts) < 3:
+        return None
     f = 1 / math.tan(math.radians(fov) / 2)
     aspect = size[0] / size[1]
+    proj = []
+    for p, extra in zip(pts, extras):
+        rel = p - eye
+        x, y, z = float(np.dot(rel, right)), float(np.dot(rel, up)), float(np.dot(rel, forward))
+        sx = (x * f / aspect / z * 0.5 + 0.5) * size[0]
+        sy = (0.5 - y * f / z * 0.5) * size[1]
+        proj.append((sx, sy, z, *extra))
+    return proj
+
+
+def render_view(faces, eye, target, size=(960, 540), fov=68, bsp_faces=None):
+    img = np.zeros((size[1], size[0], 3), np.float32)
+    img[:] = (10, 12, 16)
+    depth = np.full((size[1], size[0]), 1e9, np.float32)
+    right, up, forward = camera_basis(eye, target)
     light = np.array([0.25, 0.9, 0.3], np.float32)
     light = light / np.linalg.norm(light)
+
+    if bsp_faces:
+        for pts, uvs, luvs, tex, emit, lm, _role in bsp_faces:
+            extras = [(float(uv[0]), float(uv[1]), float(luv[0]), float(luv[1])) for uv, luv in zip(uvs, luvs)]
+            proj = project_poly(pts, extras, eye, right, up, forward, size, fov)
+            if not proj:
+                continue
+            for i in range(1, len(proj) - 1):
+                raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, 1.0, lm, emit)
 
     for pts, uvs, tex, _ in faces:
         pts, uvs = clip_near(pts, uvs, eye, forward)
@@ -203,58 +420,15 @@ def render_view(faces, eye, target, size=(960, 540), fov=68):
         normal = normal / nlen
         if np.dot(normal, eye - np.mean(pts, axis=0)) < 0:
             normal = -normal
-        proj = []
-        skip = False
-        for p, uv in zip(pts, uvs):
-            rel = p - eye
-            x, y, z = float(np.dot(rel, right)), float(np.dot(rel, up)), float(np.dot(rel, forward))
-            if z < 0.12:
-                skip = True
-                break
-            sx = (x * f / aspect / z * 0.5 + 0.5) * size[0]
-            sy = (0.5 - y * f / z * 0.5) * size[1]
-            proj.append((sx, sy, z, uv[0], uv[1]))
-        if skip:
+        extras = [(float(uv[0]), float(uv[1])) for uv in uvs]
+        proj = project_poly(pts, extras, eye, right, up, forward, size, fov)
+        if not proj:
             continue
-        shade = 0.58 + 0.42 * max(0.0, float(np.dot(normal, light)))
-        th, tw = tex.shape[:2]
+        shade = 0.42 + 0.38 * max(0.0, float(np.dot(normal, light)))
+        if bsp_faces:
+            shade = 0.55 + 0.45 * max(0.0, float(np.dot(normal, light)))
         for i in range(1, len(proj) - 1):
-            tri = [proj[0], proj[i], proj[i + 1]]
-            xs = [p[0] for p in tri]
-            ys = [p[1] for p in tri]
-            minx, maxx = max(0, int(min(xs))), min(size[0] - 1, int(max(xs)))
-            miny, maxy = max(0, int(min(ys))), min(size[1] - 1, int(max(ys)))
-            if minx >= maxx or miny >= maxy:
-                continue
-            a, b, c = [np.array(p[:2]) for p in tri]
-            denom = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-            if abs(denom) < 1e-5:
-                continue
-            xs = np.arange(minx, maxx + 1)
-            ys = np.arange(miny, maxy + 1)
-            grid_x, grid_y = np.meshgrid(xs, ys)
-            w1 = ((b[1] - c[1]) * (grid_x - c[0]) + (c[0] - b[0]) * (grid_y - c[1])) / denom
-            w2 = ((c[1] - a[1]) * (grid_x - c[0]) + (a[0] - c[0]) * (grid_y - c[1])) / denom
-            w3 = 1 - w1 - w2
-            mask = (w1 >= 0) & (w2 >= 0) & (w3 >= 0)
-            if not mask.any():
-                continue
-            z = w1 * tri[0][2] + w2 * tri[1][2] + w3 * tri[2][2]
-            inv = w1 / tri[0][2] + w2 / tri[1][2] + w3 / tri[2][2]
-            u = (w1 * tri[0][3] / tri[0][2] + w2 * tri[1][3] / tri[1][2] + w3 * tri[2][3] / tri[2][2]) / inv
-            v = (w1 * tri[0][4] / tri[0][2] + w2 * tri[1][4] / tri[1][2] + w3 * tri[2][4] / tri[2][2]) / inv
-            sub = depth[miny:maxy + 1, minx:maxx + 1]
-            closer = mask & (z < sub)
-            if not closer.any():
-                continue
-            ui = np.mod(u, 1.0)
-            vi = np.mod(v, 1.0)
-            tx = np.clip((ui * (tw - 1)).astype(np.int32), 0, tw - 1)
-            ty = np.clip(((1 - vi) * (th - 1)).astype(np.int32), 0, th - 1)
-            sampled = tex[ty, tx] * shade
-            region = img[miny:maxy + 1, minx:maxx + 1]
-            region[closer] = sampled[closer]
-            sub[closer] = z[closer]
+            raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, shade)
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
 
 
@@ -390,26 +564,45 @@ def main():
             ("freeport_dock", np.array([0, 2.3, -4], np.float32), np.array([0, 1.5, 18], np.float32)),
         ],
     }
+    third = {
+        "drift": [
+            ("drift_hangar_third", [0.0, 0.05, 38.0], 3.1416, -0.12),
+            ("drift_concourse_third", [0.0, 0.05, 70.0], 0.0, -0.08),
+        ],
+        "sluice": [("sluice_dock_third", [0.0, 0.05, 2.0], 0.0, -0.1)],
+        "cinder": [("cinder_dock_third", [0.0, 0.05, 2.0], 0.0, -0.1)],
+        "helix": [("helix_dock_third", [0.0, 0.05, 2.0], 0.0, -0.1)],
+        "freeport": [("freeport_dock_third", [0.0, 0.05, 2.0], 0.0, -0.1)],
+        "ship": [("ship_hold_third", [0.0, 0.75, 8.0], 0.0, -0.08)],
+    }
     for name in ("drift", "sluice", "cinder", "helix", "freeport", "ship"):
         world = json.loads((MAPS / f"{name}.world.json").read_text())
         spec = json.loads((MAPS / f"{name}.json").read_text())
         floorplan(name, world, spec).save(OUT / f"driftline_{name}_floorplan.png")
-        faces = faces_of(world) + prop_faces(spec, cargo_fill=1.0 if name == "ship" else 0.0)
+        bsp_faces, lightmaps = load_bsp_faces(name)
+        lightmap_atlas(lightmaps, OUT / f"driftline_{name}_lightmaps.png")
+        faces = prop_faces(spec, cargo_fill=1.0 if name == "ship" else 0.0)
         for label, eye, target in views.get(name, []):
             suffix = "_v3" if "sign" in label else ""
-            render_view(faces, eye, target).save(OUT / f"driftline_{label}{suffix}.jpg", quality=88)
+            render_view(faces, eye, target, bsp_faces=bsp_faces).save(OUT / f"driftline_{label}{suffix}.jpg", quality=88)
             print("wrote", label)
+        for label, player, yaw, pitch in third.get(name, []):
+            focus, eye, look = walk_camera(player, yaw, pitch, name)
+            shot = faces + character_faces(player, yaw)
+            render_view(shot, eye, look, bsp_faces=bsp_faces).save(OUT / f"driftline_{label}.jpg", quality=90)
+            print("wrote", label, "cam", [round(float(v), 2) for v in eye], "focus", [round(float(v), 2) for v in focus])
         if name == "ship":
             hold_eye = np.array([0, 2.5, 5.6], np.float32)
             hold_target = np.array([0, 1.5, 13.2], np.float32)
             door_eye = np.array([0, 1.9, 4.4], np.float32)
             door_target = np.array([0, 1.5, 10.4], np.float32)
+            ship_bsp, _ = load_bsp_faces("ship")
             for fill, tag in ((0.0, "empty"), (0.5, "half"), (1.0, "full")):
-                hold = faces_of(world) + prop_faces(spec, cargo_fill=fill, capacity=4)
-                render_view(hold, hold_eye, hold_target).save(OUT / f"driftline_hold_{tag}_trade.jpg", quality=88)
+                hold = prop_faces(spec, cargo_fill=fill, capacity=4)
+                render_view(hold, hold_eye, hold_target, bsp_faces=ship_bsp).save(OUT / f"driftline_hold_{tag}_trade.jpg", quality=88)
                 print("wrote", f"hold_{tag}_trade")
-            full = faces_of(world) + prop_faces(spec, cargo_fill=1.0, capacity=4)
-            render_view(full, door_eye, door_target).save(OUT / "driftline_hold_full_doorway.jpg", quality=88)
+            full = prop_faces(spec, cargo_fill=1.0, capacity=4)
+            render_view(full, door_eye, door_target, bsp_faces=ship_bsp).save(OUT / "driftline_hold_full_doorway.jpg", quality=88)
             print("wrote", "hold_full_doorway")
 
 

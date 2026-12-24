@@ -1250,6 +1250,75 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("ScannerArch", renderer)
         self.assertIn("contrabandTonnes", renderer)
 
+    def test_station_lightmaps_are_baked_and_not_flat(self):
+        maps = GAME / "maps"
+        for name in ("drift", "sluice", "cinder", "helix", "freeport", "ship"):
+            data = (maps / f"{name}.bsp").read_bytes()
+            self.assertEqual(data[:4], b"IBSP", name)
+            self.assertEqual(int.from_bytes(data[4:8], "little"), 46, name)
+            offset = int.from_bytes(data[8 + 14 * 8:8 + 14 * 8 + 4], "little")
+            length = int.from_bytes(data[8 + 14 * 8 + 4:8 + 14 * 8 + 8], "little")
+            self.assertGreaterEqual(length, 128 * 128 * 3, name)
+            rgb = data[offset:offset + length]
+            samples = rgb[::17]
+            mean = sum(samples) / len(samples)
+            variance = sum((value - mean) ** 2 for value in samples) / len(samples)
+            peak = max(samples)
+            self.assertGreater(mean, 18, name)
+            self.assertGreater(variance, 400, name)
+            self.assertGreater(peak, 140, name)
+            world = json.loads((maps / f"{name}.world.json").read_text())
+            self.assertGreaterEqual(len(world["lights"]), 8, name)
+            self.assertTrue(world.get("surface_lights"), name)
+            self.assertGreaterEqual(len(world.get("spotlights", [])), 1, name)
+            self.assertGreaterEqual(len(world["solids"]), 90, name)
+
+    def test_third_person_on_foot_camera_and_wall_pull_in(self):
+        import math
+
+        def walk_camera(player, yaw, pitch, interior):
+            focus = [player[0], player[1] + 1.45, player[2]]
+            forward = [math.sin(yaw), 0.0, math.cos(yaw)]
+            right = [forward[2], 0.0, -forward[0]]
+            reach = 2.8 if interior == "ship" else 5.0 if interior == "drift" else 3.6
+            shoulder = 0.38 if interior == "ship" else 0.62
+            boom = 0.58 + pitch * 1.15
+            desired = [
+                focus[0] - forward[0] * reach + right[0] * shoulder,
+                focus[1] + boom,
+                focus[2] - forward[2] * reach + right[2] * shoulder,
+            ]
+            return focus, desired
+
+        def pull(focus, desired, wall_z):
+            span = desired[2] - focus[2]
+            if abs(span) < 1e-6:
+                return desired
+            hit = (wall_z - focus[2]) / span
+            if 0 < hit < 1:
+                t = max(0.18, hit - 0.08)
+                return [focus[i] + (desired[i] - focus[i]) * t for i in range(3)]
+            return desired
+
+        focus, desired = walk_camera([0.0, 0.05, 38.0], math.pi, -0.12, "drift")
+        self.assertGreater(desired[1], focus[1])
+        self.assertGreater(desired[2], focus[2])
+        self.assertGreater(abs(desired[0] - focus[0]), 0.4)
+        behind = math.dist(desired, focus)
+        self.assertGreater(behind, 4.2)
+        blocked = pull(focus, [focus[0], focus[1], focus[2] + 8.0], 42.0)
+        self.assertLess(blocked[2], 42.0)
+        self.assertLess(math.dist(blocked, focus), 8.0)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DWalkCameraDesired", renderer)
+        self.assertIn("pullCameraFrom:focus", renderer)
+        self.assertIn("SCNLightingModelLambert", renderer)
+        self.assertIn("DLightmapWorld", renderer)
+        self.assertIn("1.45f", world)
+        self.assertIn("SandboxPullCamera", world)
+        self.assertIn("dt * 10.f", world)
+
 
 if __name__ == "__main__":
     unittest.main()
