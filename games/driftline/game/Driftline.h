@@ -124,7 +124,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes error:(NSString **)error;
 // Per-unit FIFO acquisition prices; NSNull is an unknown legacy price.
 - (NSArray *)cargoAcquisitionCosts:(NSString *)commodity onShip:(NSString *)ship;
-- (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes acquisitionCosts:(nullable NSArray *)costs error:(NSString **)error;
+- (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes acquisitionCosts:(NSArray *)costs error:(NSString **)error;
 - (void)clearHoldOnShip:(NSString *)ship;
 - (int)rescueFee;
 - (NSArray<NSDictionary *> *)liveries;

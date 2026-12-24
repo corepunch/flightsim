@@ -63,6 +63,35 @@ static void LedgerProof(void){
     [t resetCareer];CHECK([t.ledger.ship isEqual:@"kite"] && t.ledger.owned.count==1 && t.ledger.credits==600 && t.profit==0);
     printf("PASS actual DTrade wash-sale, FIFO partial sale (%d→%d), JSON, ship transfer, jettison/recovery receipt, legacy unknown/free salvage, new-career reset\n",a,b);fflush(stdout);
 }
+static void PlaceCustomsFixture(DCraft *c,simd_float3 point){
+    c.position=point;c.orientation=LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
+    ShipMoveState move=c.move;ShipMoveReset(&move,point,c.orientation);move.velocity=0;c.move=move;
+}
+static void CustomsProof(void){
+    // Isolated input-mechanics fixture: put the actual stock craft in its
+    // real lawful Drift approach; independent of the continuous career drive.
+    NSURL *old=saveURL;saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    DWorld *w=[[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
+    DTrade *t=w.trade;NSString *good=@"radioactives";int p=Quote(t,@"drift",good).price;
+    CHECK([t buy:good tonnes:1 at:@"drift" error:NULL]);
+    DCraft *c=[w craftNamed:t.ledger.ship];w.player.position=c.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
+    w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
+    PlaceCustomsFixture(c,(simd_float3){0,6,-142});
+    Tick(w,(DInput){0});CHECK(w.scanActive);
+    Tick(w,(DInput){.sell=true});CHECK(!w.scanActive && Holds(t,good,@[]));
+    DBody *can=nil;for(DBody *b in w.bodies) if(b.canister && b.acquisitionCosts){can=b;break;}
+    CHECK(can && can.awaitsScoopSeparation && [can.acquisitionCosts isEqual:@[@(p)]] && simd_distance(c.position,can.position)<=22);
+    for(int k=0;k<15;k++){Tick(w,(DInput){0});CHECK(can.canister && Holds(t,good,@[]));}
+    // Check both sides of the physical separation threshold independently;
+    // actual DWorld gameplay, not a call to private scoop or customs methods.
+    PlaceCustomsFixture(c,can.position+(simd_float3){25,0,0});Tick(w,(DInput){0});
+    CHECK(can.canister && !can.awaitsScoopSeparation && Holds(t,good,@[]));
+    PlaceCustomsFixture(c,can.position+(simd_float3){0,0,8});Tick(w,(DInput){0});
+    CHECK(!can.canister && Holds(t,good,@[@(p)]));
+    CHECK(t.profit==0 && t.ratingPoints==0);
+    printf("PASS physical customs scan, jettison stays outside hold, separation arms actual canister, stock scoop restores paid receipt %d\n",p);
+    [NSFileManager.defaultManager removeItemAtURL:saveURL error:NULL];saveURL=old;
+}
 static void WalkTo(DWorld *w,const simd_float3 *goals,size_t n){Walk(w,goals,n);fflush(stdout);}
 #define WALK(w,...) do{const simd_float3 goals[]={__VA_ARGS__};WalkTo(w,goals,sizeof(goals)/sizeof(*goals));}while(0)
 static void Modal(DWorld *w,BOOL market,BOOL contracts){
@@ -136,12 +165,16 @@ static void Gate(DWorld *w,NSString *sid,BOOL inward){
         // Approach on the authored axis, correcting small lateral tracking errors
         // while preserving inward heading/velocity for the real dock check.
         simd_float3 lateral=d-simd_dot(d,out)*out;
-        float speed=outer?fmaxf(7,fminf(145,before*.65f)):(before>8?22:7);
+        // Reach a low touchdown speed before the four-metre valid docking window.
+        float speed=outer?fmaxf(6,fminf(145,(before-20)*.65f)):(before>8?22:7);
         DInput i=Steer(c,-out+lateral*.18f,speed/max); i.confirm=true;
         Tick(w,i);float after=simd_dot(c.position-center,out);
         if(before>=0 && after<0)crossed=YES;
+        if((k%120)==0 && after<150) printf("gate %s depth %.3f speed %.3f hull %.1f lateral %.2f facing %.4f dock %s toast %s\n",sid.UTF8String,after,Speed(c),w.hull,simd_length(lateral),-simd_dot(QuatForward(c.orientation),out),w.lastDock.UTF8String,w.toast.UTF8String);
     }
-    CHECK(crossed && w.activity==DOnFoot && [w.dockedStation isEqual:sid] && [w.lastDock isEqual:sid]);
+    if(!(crossed && w.activity==DOnFoot && [w.dockedStation isEqual:sid] && [w.lastDock isEqual:sid])){
+        fprintf(stderr,"Dock failed %s: crossed=%d activity=%ld position %.3f %.3f %.3f depth %.3f speed %.3f hull %.1f lastDock=%s toast=%s\n",sid.UTF8String,crossed,(long)w.activity,c.position.x,c.position.y,c.position.z,simd_dot(c.position-center,out),Speed(c),w.hull,w.lastDock.UTF8String,w.toast.UTF8String);exit(1);
+    }
     printf("PASS actual approached, crossed and landed at %s\n",sid.UTF8String);fflush(stdout);
 }
 static void Nav(DWorld *w,NSString *sid){
@@ -156,7 +189,7 @@ int main(void){@autoreleasepool {
     setvbuf(stdout,NULL,_IONBF,0);
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-    LedgerProof();
+    LedgerProof();CustomsProof();
     DWorld *w=[[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w && [w.interior isEqual:@"drift"] && w.trade.ledger.credits==600);
     // Stock walk from initial spawn to actual authored contract board.
     WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,70},{9.5,0,72.4});
