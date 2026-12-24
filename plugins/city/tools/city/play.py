@@ -274,6 +274,8 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         from city.traffic.bus_queue_pads import fit_queue_pads
         from city.traffic.compact_walks import certify
         people['compactWalks']=certify(people,walk,road,service_solids)
+        from city.traffic.landing_rooms import certify as landing_rooms
+        people['landingRooms']=landing_rooms(people,walk,road,service_solids,controls)
         pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
         people = pack_network(people)
         if pads:people['busQueuePads']=pads
