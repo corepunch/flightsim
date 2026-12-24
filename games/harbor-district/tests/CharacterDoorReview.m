@@ -5,6 +5,8 @@
 #import "../cgame/HCharacterVisual.h"
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#include <errno.h>
+#include <stdlib.h>
 
 static HCarSample Sample(HCarTracks *track,float frame) {
     NSUInteger lo=MIN((NSUInteger)floorf(frame),track.frameCount-1),hi=MIN(lo+1,track.frameCount-1);
@@ -48,7 +50,18 @@ static void Save(SCNRenderer *r,NSURL *out,NSString *name,double time) {
     HCheck(png.length>1000&&[png writeToURL:[out URLByAppendingPathComponent:name] atomically:YES]);
 }
 int main(int argc,char **argv){@autoreleasepool{
-    HCheck(argc>=2);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCheck(HPrepareCharacterVisuals(&error));
+    HCheck(argc==2||argc==4||argc==5);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCheck(HPrepareCharacterVisuals(&error));
+    // The default remains the real player. An explicit actual cast recipe
+    // and variant exercises the same provider/clock/vehicle track for an
+    // assigned resident; never manufacture a separate test-only model.
+    NSString *appearance=argc>=4?@(argv[2]):@"player";
+    BOOL player=[appearance isEqual:@"player"];
+    HCheck(player||[HCivilianCast() containsObject:appearance]);
+    NSUInteger variant=0;
+    if(argc>=4){char *end=NULL;errno=0;unsigned long value=strtoul(argv[3],&end,10);HCheck(!errno&&end!=argv[3]&&!*end&&value<=15);variant=value;}
+    NSString *captureProfile=argc==5?@(argv[4]):nil;
+    HCheck(!captureProfile||[HVehicleEntryProfiles() containsObject:captureProfile]);
+    NSString *identity=player?@"player":@"character-door-review";
     NSURL *out=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil]);
     BOOL capture=NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_NO_CAPTURE"]==nil;
     SCNScene *scene=SCNScene.scene;scene.background.contents=[NSColor colorWithRed:.35 green:.41 blue:.45 alpha:1];
@@ -58,9 +71,9 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];HCheck(renderer);renderer.scene=scene;renderer.pointOfView=camera;
     NSArray<HCarTracks *> *tracks=[HCarTracks entryTracksWithError:&error];HCheck(tracks.count==2);
     NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:&error];HCheck(models.count==11);
-    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=HMakeCharacterVisual(@"player",@"player",0);HCheck(actor&&actor.externalPack);
-    SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];[anchor addChildNode:actor.node];SCNNode *identity=actor.node;NSString *model=actor.animationReceipt[@"model"];
-    float height=HAppearanceHeight(@"player"),reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
+    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=HMakeCharacterVisual(identity,appearance,variant);HCheck(actor&&actor.externalPack);
+    SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];[anchor addChildNode:actor.node];SCNNode *originalNode=actor.node;NSString *model=actor.animationReceipt[@"model"];
+    float height=HAppearanceHeight(appearance),reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
     NSArray *visual=@[@"harbor-panel-sedan",@"sirocco",@"pico",@"muelle",@"cayo",@"sierra"];
     for(HCarModel *car in models)@autoreleasepool{
         HVehicleArt *art=[library required:car];HCheck(art);SCNNode *vehicle=SCNNode.node;[scene.rootNode addChildNode:vehicle];HVehicleMounted *mounted=[art mountOn:vehicle paint:0x527F8C disc:0 livery:-1 wear:0];
@@ -73,19 +86,19 @@ int main(int argc,char **argv){@autoreleasepool{
             // between adjacent adapted samples (not keys alone).
             for(NSUInteger j=0;j<=4*(track.frameCount-1);j++)@autoreleasepool{
                 float frame=.25f*j,progress=frame/(track.frameCount-1);HCarSample s=Sample(track,frame);Anchor(anchor,s,track.side,NO,height);
-                HCheck([actor playAction:HCharacterActionForTake(enter,progress) identity:@"player" player:YES deltaTime:1.f/60]);NSData *a=Positions(actor.node);
-                HCheck([actor playAction:HCharacterActionForTake(exit,1-progress) identity:@"player" player:YES deltaTime:1.f/60]);NSData *b=Positions(actor.node);
+                HCheck([actor playAction:HCharacterActionForTake(enter,progress) identity:identity player:player deltaTime:1.f/60]);NSData *a=Positions(actor.node);
+                HCheck([actor playAction:HCharacterActionForTake(exit,1-progress) identity:identity player:player deltaTime:1.f/60]);NSData *b=Positions(actor.node);
                 reverseError=fmaxf(reverseError,Difference(a,b));comparisons++;
-                HCheck(actor.node==identity&&[actor.animationReceipt[@"model"]isEqual:model]);
-                if(capture&&[visual containsObject:car.identifier]&&(j==20||j==44||j==62||j==76||j==104||j==4*(track.frameCount-1))){
+                HCheck(actor.node==originalNode&&[actor.animationReceipt[@"model"]isEqual:model]);
+                if(capture&&(!captureProfile||[car.entryProfile isEqual:captureProfile])&&[visual containsObject:car.identifier]&&(j==20||j==44||j==62||j==76||j==104||j==4*(track.frameCount-1))){
                     [art setOpening:left?s.opening:0 forPanel:HVehiclePanelFrontLeft on:mounted];[art setOpening:left?0:s.opening forPanel:HVehiclePanelFrontRight on:mounted];
                     Save(renderer,out,[NSString stringWithFormat:@"%@-%@-%03lu.png",car.identifier,left?@"left":@"right",(unsigned long)j],time+=.02);
                 }
             }
-            HCarSample seat=track.seat;Anchor(anchor,seat,track.side,NO,height);HCheck([actor playAction:HCharacterActionForTake(enter,1) identity:@"player" player:YES deltaTime:0]);NSData *a=Positions(actor.node);
-            Anchor(anchor,seat,track.side,YES,height);NSString *seated=HVehicleTake(@"seat-driver",car.seatProfile);HCheck([actor playAction:HCharacterActionForTake(seated,1) identity:@"player" player:YES deltaTime:0]);NSData *b=Positions(actor.node);seatError=fmaxf(seatError,Difference(a,b));
+            HCarSample seat=track.seat;Anchor(anchor,seat,track.side,NO,height);HCheck([actor playAction:HCharacterActionForTake(enter,1) identity:identity player:player deltaTime:0]);NSData *a=Positions(actor.node);
+            Anchor(anchor,seat,track.side,YES,height);NSString *seated=HVehicleTake(@"seat-driver",car.seatProfile);HCheck([actor playAction:HCharacterActionForTake(seated,1) identity:identity player:player deltaTime:0]);NSData *b=Positions(actor.node);seatError=fmaxf(seatError,Difference(a,b));
             [art setOpening:0 forPanel:HVehiclePanelFrontLeft on:mounted];[art setOpening:0 forPanel:HVehiclePanelFrontRight on:mounted];
-            if(capture&&[visual containsObject:car.identifier])Save(renderer,out,[NSString stringWithFormat:@"%@-%@-seated.png",car.identifier,left?@"left":@"right"],time+=.02);
+            if(capture&&(!captureProfile||[car.entryProfile isEqual:captureProfile])&&[visual containsObject:car.identifier])Save(renderer,out,[NSString stringWithFormat:@"%@-%@-seated.png",car.identifier,left?@"left":@"right"],time+=.02);
         }
         [vehicle removeFromParentNode];
     }

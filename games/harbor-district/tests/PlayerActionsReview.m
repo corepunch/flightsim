@@ -27,6 +27,7 @@ static const CGSize Viewport={960,540};
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *seen;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *receiptRows,*privatePoseRows;
 @property(nonatomic) NSUInteger frames,ticks;
+@property(nonatomic) BOOL stock;
 @property(nonatomic) double stoppedSeconds;
 @property(nonatomic,copy) NSString *previousSemantic;
 @property(nonatomic,strong) HPerson *rideActor;
@@ -41,7 +42,8 @@ static const CGSize Viewport={960,540};
 
 static PlayerWitness *Start(NSURL *map,NSURL *output,NSData *questPack) {
     PlayerWitness *q=[PlayerWitness new];q.output=output;q.seen=[NSMutableDictionary dictionary];q.receiptRows=[NSMutableArray array];
-    if(NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_TRACE_PRIVATE"])q.privatePoseRows=[NSMutableArray array];
+    q.stock=[NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_STOCK"]isEqual:@"1"];
+    if(NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_TRACE_PRIVATE"]){HCheck(!q.stock);q.privatePoseRows=[NSMutableArray array];}
     q.scene=SCNScene.scene;q.camera=SCNNode.node;[q.scene.rootNode addChildNode:q.camera];
     WorldScene *gallery=[[WorldScene alloc]initWithParent:q.scene.rootNode];
     q.session=[[HSession alloc]initWithMapDirectory:map questPack:questPack checkpoints:NO checkpointDirectory:nil scene:q.scene camera:q.camera parent:q.scene.rootNode worldScene:gallery];
@@ -57,13 +59,28 @@ static PlayerWitness *Start(NSURL *map,NSURL *output,NSData *questPack) {
     return q;
 }
 
+static BOOL HasStockSkin(SCNNode *node){
+    if(node.skinner&&node.geometry)return YES;
+    for(SCNNode *child in node.childNodes)if(HasStockSkin(child))return YES;
+    return NO;
+}
+static NSString *ModelReceipt(PlayerWitness *q,NSDictionary *receipt,SCNNode *root,NSString *appearance){
+    HCheck(root&&!root.hidden&&root.childNodes.count==1);
+    SCNNode *visual=root.childNodes.firstObject;
+    if(q.stock){
+        HCheck([receipt[@"provider"]isEqual:@"stock"]&&[receipt[@"tracks"]count]&&HasStockSkin(visual));
+        return [@"stock:" stringByAppendingString:appearance];
+    }
+    HCheck([receipt[@"provider"]isEqual:@"external"]&&[receipt[@"visible"]boolValue]&&
+           [receipt[@"worldPose"]length]&&[receipt[@"model"]length]&&visual.geometry);
+    return receipt[@"model"];
+}
 static NSDictionary *Receipt(PlayerWitness *q) {
     NSDictionary *r=[q.renderer characterReceiptForIdentity:@"player"];
-    HCheck([r[@"provider"] isEqual:@"external"]&&[r[@"visible"] boolValue]&&[r[@"worldPose"] length]);
     SCNNode *root=[q.scene.rootNode childNodeWithName:@"Harbor:pedestrian:player" recursively:YES];
-    HCheck(root&&root.childNodes.count==1&&root.childNodes.firstObject.geometry);
-    if(!q.model){q.model=r[@"model"];q.visual=root.childNodes.firstObject;}
-    HCheck([r[@"model"] isEqual:q.model]&&root.childNodes.firstObject==q.visual);
+    NSString *model=ModelReceipt(q,r,root,q.world.player.appearance);
+    if(!q.model){q.model=model;q.visual=root.childNodes.firstObject;}
+    HCheck([model isEqual:q.model]&&root.childNodes.firstObject==q.visual);
     HCarPose *vehiclePose=q.world.driverPose;
     HCharacterAction action=HCharacterActionForActor(q.world.player);
     if(vehiclePose){
@@ -81,7 +98,7 @@ static NSDictionary *Receipt(PlayerWitness *q) {
     // A one-frame simulation stop must not restart the source gait. Only the
     // same outgoing distance gait, with actual movement or within the common
     // stationary settle window, may remain during the idle request.
-    BOOL legitimateSettle=settledRequest&&sameGait&&(actualAnimationSpeed>1e-5f||q.stoppedSeconds<HCharacterTransitionSeconds+1e-6);
+    BOOL legitimateSettle=settledRequest&&sameGait&&(actualAnimationSpeed>1e-5f||q.stoppedSeconds<SkeletalMotionTransitionSeconds+1e-6);
     if(!expected||(![semantic isEqual:expected]&&!legitimateSettle))NSLog(@"Action mismatch tick=%lu world=%.3f expected=%@ actual=%@ previous=%@ simulationSpeed=%.6f actualSpeed=%.6f stopped=%.6f",(unsigned long)q.ticks,q.world.elapsed,expected,semantic,q.previousSemantic,action.speed,actualAnimationSpeed,q.stoppedSeconds);
     HCheck(expected&&([semantic isEqual:expected]||legitimateSettle));
     if(!settledRequest||!sameGait)q.stoppedSeconds=0;
@@ -108,13 +125,13 @@ static NSDictionary *Receipt(PlayerWitness *q) {
 static void RiderReceipt(PlayerWitness *q,NSDictionary *playerReceipt) {
     HPerson *p=q.rideActor;if(!p)return;
     NSDictionary *receipt=[q.renderer characterReceiptForIdentity:p.identifier];
-    if(p.activity==HActivityRiding)HCheck(receipt&&[receipt[@"visible"]boolValue]);
-    if(!receipt||![receipt[@"visible"]boolValue])return;
-    HCheck([receipt[@"provider"]isEqual:@"external"]&&[receipt[@"worldPose"]length]);
     SCNNode *root=[q.scene.rootNode childNodeWithName:[@"Harbor:pedestrian:" stringByAppendingString:p.identifier] recursively:YES];
-    HCheck(root&&root.childNodes.count==1&&root.childNodes.firstObject.geometry);
-    if(!q.rideVisual){q.rideVisual=root.childNodes.firstObject;q.rideModel=receipt[@"model"];}
-    HCheck(q.rideVisual==root.childNodes.firstObject&&[q.rideModel isEqual:receipt[@"model"]]);
+    BOOL visible=receipt&&root&&!root.hidden&&(q.stock||[receipt[@"visible"]boolValue]);
+    if(p.activity==HActivityRiding)HCheck(visible);
+    if(!visible)return;
+    NSString *model=ModelReceipt(q,receipt,root,p.appearance);
+    if(!q.rideVisual){q.rideVisual=root.childNodes.firstObject;q.rideModel=model;}
+    HCheck(q.rideVisual==root.childNodes.firstObject&&[q.rideModel isEqual:model]);
     if(p.activity==HActivityRiding){
         HCar *car=q.world.currentCar;HCheck(car&&[p.vehicleIdentifier isEqual:car.identifier]&&q.world.driverPose.seated);
         NSString *seat=HVehicleTake(@"seat-passenger",car.model.seatProfile);
@@ -149,7 +166,7 @@ static NSDictionary *Tick(PlayerWitness *q,HarborInput input,BOOL capture) {
 }
 
 static void Finish(PlayerWitness *q) {
-    NSMutableDictionary *result=[@{@"model":q.model,@"ticks":@(q.ticks),@"frames":@(q.frames),@"semantics":q.seen,@"samples":q.receiptRows} mutableCopy];
+    NSMutableDictionary *result=[@{@"model":q.model,@"provider":q.stock?@"stock":@"external",@"ticks":@(q.ticks),@"frames":@(q.frames),@"semantics":q.seen,@"samples":q.receiptRows} mutableCopy];
     if(q.rideActor)result[@"rider"]=@{@"identity":q.rideActor.identifier,@"model":q.rideModel?:@"",@"seatedTicks":@(q.rideSeatedTicks),@"groundTicks":@(q.rideGroundTicks),@"maxRelativeSeatAnchorError":@(q.rideSeatAnchorError),@"returnedToGround":@(q.rideReturned)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:nil];
     HCheck(data&&[data writeToURL:[q.output URLByAppendingPathComponent:@"receipt.json"] atomically:YES]);
