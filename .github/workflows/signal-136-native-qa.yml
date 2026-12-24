@@ -1,0 +1,30 @@
+name: Overnight Signal Breach native gameplay review
+on:
+  push:
+    branches: [qa/overnight-136-signal-native]
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD HEAD^ || true
+      - name: Existing native model, tactical rules and gait tests
+        run: |
+          make -j 4 -f tools/UnitChecks.mk check-breach-spider check-breach-models check-breach-tactics
+      - name: Build real game and run Cold Return native Metal witness
+        run: |
+          GAME=signal-breach ./build.sh
+          make -j 4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-cold-return-bsp-native
+      - name: Native gameplay images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signal-136-native-gameplay
+          path: build/**/bsp-review/*.png
+          retention-days: 7
+          if-no-files-found: warn
