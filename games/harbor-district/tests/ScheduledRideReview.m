@@ -8,6 +8,9 @@
 @property(nonatomic,readonly) NSNumber *commuteAddress;
 @property(nonatomic,readonly) HWalkTransitOffer *intendedTransitLeg;
 @end
+@interface HWalkNetwork (DiagRemoteState)
+-(HRemoteWalker)state:(NSNumber*)seed time:(float)t;
+@end
 static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
@@ -47,6 +50,34 @@ static float NativeHullGap(HCar *a,HCar *b) {
     return gap;
 }
 
+static void ObserveCoachQueue(HWorld *world,NSSet<NSString *> *watch){
+    NSMutableDictionary *stops=[NSMutableDictionary dictionary];
+    for(HCar *c in world.cars)if(c.flow&&c.patrol.next>0&&c.patrol.next<c.patrol.route.count&&world.city.hasSignals)
+        stops[c.identifier]=[c signalLimitIn:world.city time:world.elapsed];
+    NSDictionary *limits=[HCar approachLimits:world.cars signals:stops gradeCity:world.city];
+    for(HCar *c in world.cars){
+        if(!c.bus||![watch containsObject:c.identifier])continue;
+        simd_float2 front=HForward(c.yaw),right={-front.y,front.x};float bestCar=999,bestWalk=999;
+        NSString *carID=@"-",*walkerID=@"-";simd_float2 carPt={0},walkerPt={0};
+        for(HCar *other in world.cars)if(other!=c){simd_float2 d=other.position-c.position;
+            if(simd_dot(d,front)<=0||fabsf(simd_dot(d,right))>=c.model.halfSize.x+.2f+other.model.halfSize.x)continue;
+            float clear=simd_length(d)-c.model.halfSize.y-other.model.halfSize.y;
+            if(clear<bestCar){bestCar=clear;carID=other.identifier;carPt=other.position;}}
+        for(HPerson *person in world.npcs)if(person.activity==HActivityOnFoot){for(int k=0;k<2;k++){
+            simd_float2 p=person.position+HForward(person.yaw)*(person.speed*1.1f*k),d=p-c.position;
+            if(simd_dot(d,front)<=0||fabsf(simd_dot(d,right))>=c.model.halfSize.x+.65f)continue;
+            float clear=simd_length(d)-c.model.halfSize.y;
+            if(clear<bestWalk){bestWalk=clear;walkerID=person.identifier;walkerPt=p;}}}
+        simd_float2 player=world.player.position-c.position;
+        printf("PHYSICALCOACH t=%.1f %s flow%ld next%ld path%ld loc%.2f,%.2f yaw%.3f speed%.3f signal%.2f approach%.2f forwardCar=%s gap%.2f at%.1f,%.1f forwardWalker=%s gap%.2f at%.1f,%.1f observerFR=%.1f,%.1f dwell%.2f\n",world.elapsed,c.identifier.UTF8String,(long)c.flow.integerValue,(long)c.bus.next,(long)c.patrol.next,c.position.x,c.position.y,c.yaw,c.speed,stops[c.identifier]?[stops[c.identifier] floatValue]:INFINITY,limits[c.identifier]?[limits[c.identifier] floatValue]:INFINITY,carID.UTF8String,bestCar,carPt.x,carPt.y,walkerID.UTF8String,bestWalk,walkerPt.x,walkerPt.y,simd_dot(player,front),simd_dot(player,right),c.bus.dwell);
+    }
+}
+
+
+static void PrintPhysicalEnd(HWorld*w,HPerson*r,HCar*c,NSNumber*dest){
+HWalkNetwork*n=[w valueForKey:@"walkNetwork"];simd_float2 curb=[n transitAnchorPosition:dest];float gap=simd_distance(w.player.position,curb);printf("ENDPOS %.3f rider=%s registered=%d person=(%.3f %.3f) distObserverFromExit=%.2f target=%ld curb=(%.2f %.2f) next-sign=%ld stop-dwell=%.2f open=%.2f actual-speed=%.2f route-node=%ld patrol=%d walk-goal=%ld\n",w.elapsed,r.identifier.UTF8String,[w.npcs containsObject:r],r.position.x,r.position.y,gap,(long)dest.integerValue,curb.x,curb.y,(long)c.bus.next,c.bus.dwell,c.bus.opening,c.speed,(long)c.patrol.next,!!r.patrol,(long)r.agenda.goal);
+for(HPerson*o in w.npcs)if(o!=r&&o.activity==HActivityOnFoot&&simd_distance(o.position,curb)<5){printf("ENDWALK %.3f id=%s @(%.3f %.3f) fromcurb=%.2f goal%ld state%d dwell%d\n",w.elapsed,o.identifier.UTF8String,o.position.x,o.position.y,simd_distance(o.position,curb),(long)o.agenda.goal,(int)o.agenda.destination,[[o.agenda valueForKey:@"dwelling"]boolValue]);}
+}
 int main(int argc,char **argv){@autoreleasepool{
     Require(argc==3&&MTLCreateSystemDefaultDevice());FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*evidence=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
@@ -124,6 +155,7 @@ int main(int argc,char **argv){@autoreleasepool{
                 Require(destination&&![origin isEqual:destination]);previousAlights=world.transitAlightedCount;deadline=MIN(30*1800,MAX(deadline,tick+30*1000));
             }
             Require(r==actual&&r.agenda==agenda&&[r.appearance isEqual:appearance]&&[r.identifier isEqual:identity]&&[world.transitPilotBus isEqual:coach.identifier]);
+            if(tick%900==0||((tick%15)==0&&coach.bus.dwell>0&&coach.bus.next==exitStop)){ObserveCoachQueue(world,[NSSet setWithObject:coach.identifier]); PrintPhysicalEnd(world,r,coach,destination);}
             float d=simd_distance(prior,r.position);Require(d<((foot&&r.activity==HActivityOnFoot)?.09f:1.1f));travel+=d;prior=r.position;foot=r.activity==HActivityOnFoot;
             if(phase!=(int)world.transitPilotPhase){
                 phase=(int)world.transitPilotPhase;
@@ -137,7 +169,7 @@ int main(int argc,char **argv){@autoreleasepool{
                 Require(r.agenda==agenda&&[r.appearance isEqual:appearance]&&!r.transitPilot&&!r.vehicleIdentifier&&r.activity==HActivityOnFoot&&travel>40&&simd_distance(prior,r.position)<.09f);
                 simd_float2 exit=r.position;BOOL walked=NO;
                 for(int j=0;j<18*30&&!walked;j++){simd_float2 was=r.position;step();Require(simd_distance(was,r.position)<.09f);walked=simd_distance(r.position,exit)>.75f;}
-                Require(walked&&r.patrol&&[world.npcs containsObject:r]&&r.agenda==agenda);
+                PrintPhysicalEnd(world,r,coach,destination);HWalkNetwork*net=[world valueForKey:@"walkNetwork"]; HRemoteWalker st=[net state:@(agenda.seed) time:world.elapsed];printf("EGRESS-END %.3f walked%d haspatrol%d exists%d sameAgenda%d id%ld current%ld goal%ld coldnode%d coldgoal%d coldpending%d colddwell%d alreadyWalked%.3f\n",world.elapsed,walked,!!r.patrol,[world.npcs containsObject:r],r.agenda==agenda,(long)agenda.seed,[[agenda valueForKey:@"current"]integerValue],(long)agenda.goal,(int)st.node,(int)st.goal,st.pending,st.dwelling,simd_distance(exit,r.position));fflush(stdout);Require(walked&&r.patrol&&[world.npcs containsObject:r]&&r.agenda==agenda);
                 CaptureRealTransit(world,r,coach,@"resumed",evidence,&view,&renderer);
                 printf("ACTUAL complete actor=%s bus=%s service=%s from=%d/%ld to=%d/%ld distance=%.2f at=%.3f planned=%d curbPairSamples=%lu curbPassed=%d curbLowerBound=%.3f\n",identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,(long)originStop,destination.intValue,(long)exitStop,travel,world.elapsed,planned,(unsigned long)samples,passed,minGap);
                 return planned?0:3;
