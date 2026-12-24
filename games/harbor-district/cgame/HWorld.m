@@ -2,6 +2,7 @@
 #import "HCityResponse.h"
 #import "HResponseRoster.h"
 #import "HServiceDock.h"
+#import "HDelivery.h"
 
 
 static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
@@ -55,6 +56,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
     NSDictionary *_vehicleJourneys;
+    HDeliveryService *_delivery;
     NSArray<HCarModel *> *_journeyModels;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
@@ -133,6 +135,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
         [parking addObject:model];
     }
     _parkedModels = parking;
+    if ([_city respondsToSelector:@selector(yardService)] && _city.yardService) {
+        NSDictionary *record=_city.yardService;
+        _delivery=[[HDeliveryService alloc]initWithRecord:record city:_city model:byID[record[@"model"]] error:error];
+        if(!_delivery)return nil;
+    }
     if ([_city respondsToSelector:@selector(vehicleTrips)]) _vehicleJourneys=_city.vehicleTrips;
     if (_vehicleJourneys) {
         NSMutableArray *local=[NSMutableArray array];
@@ -375,6 +382,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     path.flow=@(flow);
     if (_gradeTraffic) path.heights=[_city flowHeights:flow];
     if ([_city respondsToSelector:@selector(flowSpeedProfile:)]) path.speedProfile=[_city flowSpeedProfile:flow];
+    if ([_city respondsToSelector:@selector(flowYieldScopes:)]) path.yieldScopes=[_city flowYieldScopes:flow];
     if ([_city respondsToSelector:@selector(flowYieldSegments:)]) path.yieldSegments=[_city flowYieldSegments:flow];
     return path;
 }
@@ -394,6 +402,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     [self updateRouteHeight:car];
     [car assignCivilianOccupants];
     if(_servicePilot&&[_serviceRoles containsObject:car.identifier])car.cityServiceRole=YES;
+    car.industrialDelivery=_delivery && [car.model.identifier isEqual:@"muelle"] && car.civilianDriver!=nil;
     return car;
 }
 
@@ -483,6 +492,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         slot.car=[[HCar alloc] initWithID:identifier
                                     position:(simd_float2){0,0} yaw:0 style:style model:_models[style%_models.count]];
         [slot.car assignCivilianOccupants];
+        slot.car.industrialDelivery=_delivery && [slot.car.model.identifier isEqual:@"muelle"] && slot.car.civilianDriver!=nil;
         [slots addObject:slot]; _throughSlots[slot.car.identifier]=slot;
     }
     _streams=[slots copy];
@@ -510,6 +520,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         HCar *car=slot.car;
         if (slot.active) {
             HPatrol *path=car.patrol;
+            if(car==_delivery.owner){++nearby;continue;} // whole private gate reserved until moving handoff
             // A player-owned car is never recycled, including after parking.
             if (!path.flow || [_persistent containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier]) continue;
             float distance=simd_distance(car.position,observer);
@@ -673,6 +684,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     }
     for (HCar *car in _fleet) {
         HPatrol *path = car.patrol;
+        if(car==_delivery.owner)continue;
         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
         if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
             HThroughSlot *stream=_throughSlots[car.identifier];
@@ -705,6 +717,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _arrivals = waiting;
     if (departed.count) [_fleet removeObjectsInArray:departed];
     [self updateTrafficStream];
+    if(_delivery && !_delivery.owner)for(HCar *car in _fleet){
+        if(!car.industrialDelivery || ![car.flow isEqual:@(_delivery.sourceFlow)] || [_persistent containsObject:car.identifier] || [_carIDs containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier] || [_civilianExit.identifier isEqual:car.identifier])continue;
+        if(car.patrol.next<_delivery.sourceBegin || car.patrol.next>_delivery.sourceBegin+1)continue;
+        if([_delivery consider:car city:_city path:[self flowRoute:_delivery.flow next:1] time:_elapsed])break;
+    }
 }
 
 - (void)populate:(BOOL)initial {
@@ -1493,7 +1510,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     float nearest = 4.5f,civilianDistance=4.5f;
     HCar *civilian=nil;
     for (HCar *candidate in _fleet) {
-        if (candidate.bus) continue; // public service boarding is not the sedan door take
+        if (candidate.bus || candidate==_delivery.owner) continue; // public service boarding is not the sedan door take
         float d = simd_distance(candidate.position,_player.position);
         if(d<nearest && fabsf(candidate.speed)<1.2f && [_carIDs containsObject:candidate.identifier] &&
            [self carSharesPlayerLevel:candidate]) {car=candidate;nearest=d;}
@@ -1535,6 +1552,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     }
     NSString *parked = _carTransition.needsSuspension ? _carTransition.identifier : nil;
     [self advanceTraffic];
+    HCar *serviceCar=_delivery.owner;float serviceCap=INFINITY;
+    if(serviceCar){
+        serviceCap=[_delivery speedCapIn:_city cars:_fleet people:_people player:_player playerLevel:self.playerBase dt:dt];
+        if(_delivery.readyToResume && [_delivery resumeIfReady:[self flowRoute:_delivery.sourceFlow next:_delivery.sourceRejoin+1] time:_elapsed]){serviceCap=INFINITY;serviceCar=nil;}
+    }
     HTrafficSnapshot traffic = {.driver=driver ? car : nil,.gradeCity=_gradeTraffic ? _city : nil,
                                 .playerLevel=_gradeTraffic ? self.playerBase : 0};
     NSMutableDictionary *stops = [NSMutableDictionary dictionary];
@@ -1568,7 +1590,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     int carLinks[MAX(1,traffic.carCount)], walkerLinks[MAX(1,traffic.walkerCount)];
     HIndexTraffic(trafficIndex,traffic,carLinks,walkerLinks);
     HPhysicsStreet *street = [HPhysicsStreet new];
-    street.city = _city; street.driving = driver; street.level = _travelHeight;
+    street.city = _city; street.driving = driver; street.level = _travelHeight; street.serviceVehicle=serviceCar.identifier;
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
     for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
     [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {
@@ -1580,6 +1602,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             simd_float2 nearbyWalkers[MAX(1,traffic.walkerCount)];
             HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
             *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+            if(c==serviceCar && isfinite(serviceCap)){float effort=fminf(out->drive-out->brake,HClamp((serviceCap-c.speed)/dt,-7.5f,2.6f));out->drive=fmaxf(0,effort);out->brake=fmaxf(0,-effort);}
         }
         return YES;
     }];

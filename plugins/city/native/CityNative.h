@@ -28,6 +28,14 @@ BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float * _Nullable 
                                   const simd_float2 *b, const float * _Nullable by, NSUInteger bCount,
                                   float distance, float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
 
+// Supplemental right-of-way only when the predicted opposing crossing is on the
+// surveyed lane. Existing on-ramps retain their unconditional yield semantics.
+typedef struct {
+    NSUInteger start, end;
+    simd_float2 point, direction;
+    float along, across;
+} LCYieldScope;
+
 // MARK: - Road guidance
 
 // A road route for display, not a steering trajectory or a quest event.
@@ -112,6 +120,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 // Optional scheduled, finite closed service circuits, indexed after trips.
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+// Unseeded finite private service, appended after buses.
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
 - (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
 // Optional absolute drivable surface elevations, one native float per route point.
@@ -120,6 +130,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // Expanded, validated optional posted speed zones (native float m/s per point).
 - (nullable NSData *)flowSpeedProfile:(NSInteger)flow;
 - (nullable NSIndexSet *)flowYieldSegments:(NSInteger)flow;
+- (nullable NSData *)flowYieldScopes:(NSInteger)flow; // packed LCYieldScope array
 - (nullable NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level;
 // Cheap surveyed heightfield, not contact mesh generation. Only traffic
 // separation uses this approximation; player contact still uses surface:.

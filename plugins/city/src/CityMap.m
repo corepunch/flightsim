@@ -956,6 +956,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
 - (NSArray *)serviceBays { return _routes.serviceBays; }
 - (NSArray<NSDictionary *> *)busServices { return _routes.busServices; }
+- (NSDictionary *)yardService { return _routes.yardService; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }
 - (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
@@ -965,6 +966,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)hasGradeTraffic { return _routes.hasGradeTraffic; }
 - (NSData *)flowHeights:(NSInteger)index { return [_routes heights:index]; }
 - (NSData *)flowSpeedProfile:(NSInteger)index { return [_routes speedProfile:index]; }
+- (NSData *)flowYieldScopes:(NSInteger)index { return [_routes yieldScopes:index]; }
 - (NSIndexSet *)flowYieldSegments:(NSInteger)index { return [_routes yieldSegments:index]; }
 - (NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level {
     LCTrafficSample sample;

@@ -746,7 +746,7 @@ def cook(path,output):
         raise ValueError('Unsupported district version')
     output.mkdir(parents=True,exist_ok=True)
     g = geometry(plan)
-    play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
+    obstacles,pedestrians=play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
          path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
     # Add only the newly fitted overhead structures after street activity
     # has been cooked. The roof and its four actual columns are real
@@ -769,6 +769,9 @@ def cook(path,output):
 
     write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,wear,
                   ground=GROUND_CONCRETE)
+    if plan.get('yardDelivery'):
+        from city.traffic.delivery import bake_delivery
+        bake_delivery(output,plan,fleet,obstacles,pedestrians)
 
 
 def building_compiler(g,cls=DistrictBuildings):

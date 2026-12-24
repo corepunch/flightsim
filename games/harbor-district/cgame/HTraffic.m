@@ -128,6 +128,11 @@ typedef struct {
     float levels[1 + HTrafficLookAhead / HTrafficSampleStep];
 } HTrafficLane;
 
+static simd_float2 ConflictHeading(const HTrafficLane *lane,NSUInteger sample,HCar *car){
+    NSUInteger a=sample?sample-1:0,b=MIN(sample+1,lane->count-1);
+    simd_float2 d=lane->points[b]-lane->points[a];
+    return simd_length_squared(d)>.0001f ? simd_normalize(d) : HForward(car.yaw);
+}
 static void FillLaneLevels(HTrafficLane *lane,HCar *car,id<HCity> city) {
     if (lane->levelsReady) return;
     for (NSUInteger i=0;i<lane->count;++i)
@@ -153,6 +158,29 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     float cosine = fabsf(simd_dot(a, b)), sine = fabsf(simd_dot((simd_float2){-a.y, a.x}, b));
     return HIntersects(delta, a, own, theirs, cosine, sine, margin) &&
            HIntersects(delta, b, theirs, own, cosine, sine, margin);
+}
+
+// A private route can coincide with its source lane before the atomic handback.
+// Establish that its whole real body and upcoming private rear-axle path are
+// already on the following car's public lane. Sharing a source ID or having
+// a negative dot product alone is not a completed lateral merge.
+static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
+    simd_float2 u=HForward(lead.yaw),v=HForward(follower.yaw);
+    if(simd_dot(u,v)<.995f)return NO;
+    simd_float2 delta=lead.position-follower.position;
+    if(simd_dot(delta,v)<=lead.model.halfSize.y+follower.model.halfSize.y+.15f)return NO;
+    simd_float2 rear=follower.position-v*follower.model.rearOffset;
+    HPatrol *public=[follower.patrol copy],*private=[lead.patrol copy];
+    simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
+    // Do not sample beyond the signed original-source handback of a finite leg.
+    float remaining=[private remainingFrom:leadRear maximum:6];
+    simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
+        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining))]};
+    for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
+        float forward=simd_dot(witness[i]-rear,v);
+        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward],witness[i])>.4f)return NO;
+    }
+    return YES;
 }
 
 @implementation HCar (Physics)
@@ -229,7 +257,27 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
                                                   separation,0.4f,order==NSOrderedAscending,&conflict)) continue;
             }
             NSUInteger first = conflict.first, second = conflict.second;
-            BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
+            BOOL aYields=firstCar.patrol.yielding,bYields=secondCar.patrol.yielding;
+            if(aYields && firstCar.patrol.yieldScopes)
+                aYields=[firstCar.patrol yieldsAt:b->points[second] toHeading:ConflictHeading(b,second,secondCar)];
+            if(bYields && secondCar.patrol.yieldScopes)
+                bYields=[secondCar.patrol yieldsAt:a->points[first] toHeading:ConflictHeading(a,first,firstCar)];
+            // Departing a public lane into a private driveway doesn't give a
+            // trailing car priority over the leading physical vehicle. The
+            // sidewalk has its own real reserve, while the outbound merge
+            // yields to the through flow. Preserve generic collision/signal
+            // limits and all other crossing arbitration.
+            BOOL followerB=firstCar.patrol.serviceSourceFlow &&
+                [firstCar.patrol.serviceSourceFlow isEqual:secondCar.flow] &&
+                simd_dot(secondCar.position-firstCar.position,HForward(secondCar.yaw))<0 &&
+                (!firstCar.patrol.serviceReturning || PrivateLeadEstablished(firstCar,secondCar));
+            BOOL followerA=secondCar.patrol.serviceSourceFlow &&
+                [secondCar.patrol.serviceSourceFlow isEqual:firstCar.flow] &&
+                simd_dot(firstCar.position-secondCar.position,HForward(firstCar.yaw))<0 &&
+                (!secondCar.patrol.serviceReturning || PrivateLeadEstablished(secondCar,firstCar));
+            if(followerB){aYields=NO;bYields=YES;}
+            if(followerA){aYields=YES;bYields=NO;}
+
             // A signed entry ramp must defer to the established main lane.
             // Its yielding zone ends where the car actually joins that lane.
             NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
