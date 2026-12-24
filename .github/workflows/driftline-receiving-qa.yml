@@ -1,0 +1,72 @@
+name: Driftline native receiving QA
+on:
+  push:
+    branches: [qa/driftline-receiving-native]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Mandatory native physical cargo walk and economy
+        run: |
+          set -euo pipefail
+          test "$(shasum -a 256 games/driftline/maps/drift.bsp | cut -d' ' -f1)" = '198757cae55f969f3ff3d0d7a3d11127b7e127f8c3c12559912c749dd549e1aa'
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FootWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PortalWitness.mk witness
+      - name: Matched native BSP imagery if an actual Metal device is available
+        run: |
+          set -euo pipefail
+          # Exact original CC0 surface kit; never access external owner pack.
+          app=build/DriftlineFootWitness/FootWitness.app/Contents
+          python3 -B tools/art/stage_industrial_surfaces.py --dest "$app/Resources/games/driftline/industrial-surfaces"
+          mkdir -p "$app/Resources/games/driftline/textures"
+          cp games/driftline/textures/signs_*.png "$app/Resources/games/driftline/textures/"
+          art="$RUNNER_TEMP/receiving-native"
+          mkdir -p "$art/after" "$art/before"
+          DRIFTLINE_RECEIVING_ARTIFACTS="$art/after" "$app/MacOS/FootWitness"
+          if [ ! -f "$art/after/arrival.png" ]; then
+            echo '::notice title=Metal unavailable::Actual native input/collision/economy checks passed. No native image was created on this runner.'
+            exit 0
+          fi
+          test -f "$art/after/inspection.png" && test -f "$art/after/hoist.png"
+          # Change only the isolated staged witness's BSP, never source tree.
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 297a3f95b07d5e32c284ae4c4067e972bb8d0c3e
+          git show FETCH_HEAD:games/driftline/maps/drift.bsp > "$app/Resources/games/driftline/maps/drift.bsp"
+          test "$(shasum -a 256 "$app/Resources/games/driftline/maps/drift.bsp" | cut -d' ' -f1)" = '054a313d9810e9e3735de610dd9110dddd3e7307f2f0d67ca297535d59a4a3b9'
+          DRIFTLINE_RECEIVING_ARTIFACTS="$art/before" "$app/MacOS/FootWitness"
+          test -f "$art/before/arrival.png" && test -f "$art/before/inspection.png" && test -f "$art/before/hoist.png"
+          cp games/driftline/maps/drift.bsp "$app/Resources/games/driftline/maps/drift.bsp"
+          printf '%s\n' 'Native SceneKit/Metal original and candidate actual baked BSP nodes, after physical player walk to each fixed camera. CC0 surface and actual lightmap only; no owner-only crew/HUD or substitute actors/props.' > "$art/README.txt"
+      - name: Keep only genuine native comparison images for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: receiving-native-bsp-comparison
+          path: ${{ runner.temp }}/receiving-native
+          if-no-files-found: ignore
+          retention-days: 1
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Current public data checks and all six compiled maps
+        run: |
+          python3 -m pip install numpy Pillow
+          python3 -B tools/art/test_industrial_profiles.py
+          python3 -B games/driftline/tests/test_sandbox.py
+          python3 -B games/driftline/tests/check_compiled_stations.py
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/test_surface_charts.py
+          python3 -B games/driftline/tests/check_helix_gallery.py

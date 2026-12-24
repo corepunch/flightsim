@@ -8,12 +8,14 @@
 - (NSURL *)saveURL {static NSURL *u;static dispatch_once_t once;dispatch_once(&once,^{u=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];});return u;}
 @end
 #include "StationWalkWitness.h"
+#include "ReceivingSnapshot.h"
 int main(void){@autoreleasepool {
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     DWorld *w=[[FootSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
     CHECK(w && [w.interior isEqualToString:@"drift"]);
     const simd_float3 lounge[]={{0,0,45},{0,0,54},{9,0,54},{17,1.15,54},{24,1.15,54},{24,1.15,64},{24,1.15,54},{17,1.15,54},{9,0,54},{0,0,54},{0,0,45}};
     Walk(w,lounge,sizeof(lounge)/sizeof(*lounge));
+    CaptureReceivingWalk(w);
     // Reach the receiving operator and the north freight link through the
     // authored aisle, then return to the occupied hangar by the same doors.
     const simd_float3 receiving[]={{0,0,54},{-12.5,0,54},{-15,0,54.8},
