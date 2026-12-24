@@ -145,7 +145,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position {
     const float rangeSquared = 64 * 64;
-    if (self.activity != HActivityOnFoot || simd_distance_squared(eye.xz, self.position) >= rangeSquared) return NO;
+    if ((self.activity != HActivityOnFoot && !self.transitPilot) || simd_distance_squared(eye.xz, self.position) >= rangeSquared) return NO;
     simd_float3 point = {self.position.x, height(), self.position.y};
     if (simd_distance_squared(eye, point) >= rangeSquared) return NO;
     *position = point;
