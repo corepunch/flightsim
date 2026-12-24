@@ -171,6 +171,7 @@
     "driftline.toast.escape": "Hull breached. Escape pod towed you to the last safe dock. Cargo lost, heat cleared, rescue fee taken.",
     "driftline.toast.bounty": "Bounty target marked. Hunt the named raider.",
     "driftline.toast.bountypaid": "Bounty claimed.",
+    "driftline.toast.bountylost": "Bounty target lost. No reward.",
     "driftline.market.rumor": "Rumor",
     "driftline.event.oreboom": "Cinder ore boom. Minerals are cheap at the yard.",
     "driftline.event.medshortage": "Helix med shortage. Medicine is scarce and dear.",
