@@ -994,6 +994,7 @@ static NSString *TransitSite(float x,float z) {
 - (NSDictionary *)yardService { return _routes.yardService; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }
+- (NSArray<NSDictionary *> *)fittedParking { return _routes.fittedParking; }
 - (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
 - (float)flowSpeed:(NSInteger)index { return [_routes speed:index]; }
 - (float)flowSpacing:(NSInteger)index { return [_routes spacing:index]; }

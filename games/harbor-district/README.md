@@ -324,3 +324,35 @@ A normal Harbor session now starts the original scheduled coaches with passenger
 Ordinary station trips still use the next compatible stop. A worker can take a through ride to an existing workplace after both directions and first/last-mile routes pass the travel-cost check. Known addresses are not reassigned. The original work/home goal survives the ride and continues on foot. A streamed-out commuter does not receive a free arrival at the office.
 
 [Stock native 60 Hz street witnesses](https://github.com/corepunch/flightsim/actions/runs/51618356383) measured a **162.00 m** one-stop trip and a **1,387.47 m** work trip through three intermediate stops. Both riders physically boarded, alighted at the signed destination, then walked again. The stationary origin viewpoint did not witness entering the workplace. The `[harbor-scheduled-service]` verification includes real-session passage, route signs, clear curb approaches, physical continuity and comparative CPU timings.
+
+
+### Residential and neighborhood parking
+
+The public street sample, its stable mission slots, live commuter destinations,
+bus/civic/service bays, and existing movement geometry remain original. An
+optional fitted parking appendix adds cars only to already built residential
+aprons and unusually long runs of verified vacant legal curb stalls. A fixed
+spatial address, rather than a slot's ordinal, keys finish and acquired-car
+identity. Some homes do not own a car; some cars are unavailable during an
+offscreen weekday window. Additional shopping/office cars are mostly
+available in the daytime. A streamed area's presence decision remains
+unchanged until it is genuinely outside the existing 205m retention radius:
+parking never becomes a fake visible departure/arrival. Actual public
+commuters continue to use their original directed routes and real drivers.
+
+Every added residential stall has an original driveway, complete physical
+body and ground/ingress clearance, and a clear side-door foot approach.
+Additional public stalls preserve many empty bays and reject actual bus,
+private service, turning, junction, crossing, walking and loading envelopes.
+The cooker writes counts/rejection reasons to layout rather than inventing
+new parking imagery or changing the street graph. Native checks exercise
+source validation, all fitted body poses, the original public identities
+and the actual player interaction. Real hosted input drives from a fitted
+private staging point onto the public road and immediately returns; actual
+traffic remains live: independent ordinary inputs use the real predictive
+per-step hazard gate, actual oriented body overlap, tracking and damage
+limits. A separate `--forecast` review requires the complete or outbound
+conservative projected road window from that same private staging point.
+Its possible safe refusal on a busy road is reported independently, never
+counted as a completed maneuver. Neither review changes a traffic route,
+vehicle position, speed, signal or resident after the original ingress.

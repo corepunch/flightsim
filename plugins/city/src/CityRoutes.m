@@ -350,6 +350,35 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         [parked addObject:[NSValue valueWithBytes:values objCType:@encode(float[3])]];
     }
     for (id model in _parkedModels) if (![model isKindOfClass:NSString.class]) { LCCityCorrupt(error); return nil; }
+    // A supplementary fitted site is separate metadata. Original public index/model
+    // pairs remain byte-for-byte identical and optional surveys still load.
+    id homes=activity[@"fittedParking"];
+    if(homes){
+        if(![homes isKindOfClass:NSArray.class]||[homes count]>4096||(parked.count&&!_parkedModels)){LCCityCorrupt(error);return nil;}
+        NSMutableSet *addresses=[NSMutableSet set];NSMutableArray *names=[_parkedModels mutableCopy]?:[NSMutableArray array];
+        NSMutableArray *validated=[NSMutableArray array];
+        for(id row in homes){
+            if(![row isKindOfClass:NSDictionary.class]){LCCityCorrupt(error);return nil;}
+            NSInteger address=JSONIndex(row[@"address"]);id kind=row[@"kind"],pose=row[@"pose"],model=row[@"model"],away=row[@"away"];
+            simd_float2 point;float yaw=NAN;
+            if(address==NSNotFound||address<0||[addresses containsObject:@(address)]||
+                !([kind isEqual:@"home"]||[kind isEqual:@"curb"])||
+                ![pose isKindOfClass:NSArray.class]||[pose count]!=3||!RoutePoint([pose subarrayWithRange:NSMakeRange(0,2)],limit,&point)||
+                !isfinite(yaw=JSONFloat(pose[2]))||fabsf(yaw)>(float)M_PI+.001f||
+                ![model isKindOfClass:NSString.class]||![model length]||![away isKindOfClass:NSArray.class]||([away count]&&[away count]!=2)){
+                LCCityCorrupt(error);return nil;
+            }
+            if([away count]){
+                float lo=JSONFloat(away[0]),hi=JSONFloat(away[1]);
+                if(!isfinite(lo)||!isfinite(hi)||lo<0||lo>=24||hi<0||hi>24||lo==hi){LCCityCorrupt(error);return nil;}
+            }
+            [addresses addObject:@(address)];
+            float values[]={point.x,point.y,yaw};
+            [parked addObject:[NSValue valueWithBytes:values objCType:@encode(float[3])]];
+            [names addObject:model];[validated addObject:@{@"kind":kind,@"address":@(address),@"model":model,@"away":away}];
+        }
+        _parkedModels=names.copy;_fittedParking=validated.copy;
+    }
     _flows = flows;
     _walks = walks;
     _parked = parked;
