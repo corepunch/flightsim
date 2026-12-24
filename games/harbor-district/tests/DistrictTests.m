@@ -337,7 +337,13 @@ static void CheckShoreScenes(LCCityMap *map) {
                 Point2 p=ShorePoint(plant[@"point"]);BOOL found=NO;
                 for(LCFixture *q in map.fixtures)if(q.kind==LCFixtureBush&&simd_distance(q.position.xz,p)<.01f) {
                     HCheck(q.treeModel==[plant[@"variant"] integerValue]&&fabsf(q.scale-[plant[@"scale"] floatValue])<.002f);
-                    HCheck(fabsf(q.position.y-[map surface:p from:nil])<.025f);found=YES;break;
+                    float support=[map surface:p from:nil];
+                    if(fabsf(q.position.y-support)>=.025f)
+                        fprintf(stderr,"Dune scrub (%.5f, %.5f): cooked Y %.6f, native surface %.6f, delta %.6f\n",
+                                p.x,p.y,q.position.y,support,q.position.y-support);
+                    HCheck(fabsf(q.position.y-support)<.025f);
+                    if(plant[@"groundHeight"])HCheck(fabsf(q.position.y-[plant[@"groundHeight"] floatValue])<.001f);
+                    found=YES;break;
                 }
                 HCheck(found&&[map blocks:p radius:.04f altitude:[map surface:p from:nil]+.2f travelHeight:nil]);
             }
