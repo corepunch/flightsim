@@ -55,7 +55,7 @@ jobs:
           build/HarborChecks/Reviews/ClothReloadReview/review | tee "$RUNNER_TEMP/wardrobe-pilot/reload.log"
           build/HarborChecks/checks checkpoint
           build/HarborChecks/checks checkpoint-world
-      - name: Exact original #117 physical bench positive, blocked and pin refusal
+      - name: "Exact original #117 physical bench positive, blocked and pin refusal"
         if: always() && steps.candidate_build.outcome == 'success'
         run: |
           python3 -B games/harbor-district/tests/check-wardrobe.py
@@ -76,11 +76,34 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/wardrobe-control" "$base"
           cp games/harbor-district/tests/ClothWorldReview.m "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
           cp games/harbor-district/tests/Checks.mk "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
-          # Sky is a generated resource, absent in a clean source worktree.
-          # Stage the identical candidate-cooked bytes in both runtimes; no
-          # control actor assets, behavior or source are replaced.
-          cp games/harbor-district/data/coast/sky.jpg "$RUNNER_TEMP/wardrobe-control/games/harbor-district/data/coast/sky.jpg"
-          cmp games/harbor-district/data/coast/sky.jpg "$RUNNER_TEMP/wardrobe-control/games/harbor-district/data/coast/sky.jpg"
+          # Stage only generated, not Git-tracked, game data into the
+          # untouched control worktree. This covers both pinned photographic
+          # skies, generated map resource leaves and anything else output by
+          # the same exact cook. Candidate-only tracked dyes are excluded.
+          python3 - <<'PY'
+          import hashlib,os,shutil,subprocess
+          from pathlib import Path
+          source=Path.cwd();control=Path(os.environ['RUNNER_TEMP'])/'wardrobe-control'
+          data=Path('games/harbor-district/data')
+          tracked=set(subprocess.check_output(['git','ls-files','-z','--',str(data)]).split(b'\0'))
+          staged=[]
+          for p in (source/data).rglob('*'):
+              if not p.is_file():continue
+              rel=p.relative_to(source)
+              if str(rel).encode() in tracked:continue
+              q=control/rel
+              h=hashlib.sha256(p.read_bytes()).digest()
+              if not q.exists():
+                  q.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(p,q)
+              assert q.is_file() and hashlib.sha256(q.read_bytes()).digest()==h,rel
+              staged.append(str(rel))
+          for name in ('sky.jpg','sky-overcast.jpg'):
+              rel=str(data/'coast'/name)
+              assert rel in staged,rel
+          assert not (control/data/'people/wardrobe-colors').exists()
+          print('Same generated resources staged, without changing original tracked control data:',len(staged))
+          PY
           cd "$RUNNER_TEMP/wardrobe-control"
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ClothWorldReview build/HarborChecks/Reviews/ClothWorldReview/review
