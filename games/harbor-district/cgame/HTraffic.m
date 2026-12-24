@@ -154,6 +154,29 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
            HIntersects(delta, b, theirs, own, cosine, sine, margin);
 }
 
+// A private route can coincide with its source lane before the atomic handback.
+// Establish that its whole real body and upcoming private rear-axle path are
+// already on the following car's public lane. Sharing a source ID or having
+// a negative dot product alone is not a completed lateral merge.
+static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
+    simd_float2 u=HForward(lead.yaw),v=HForward(follower.yaw);
+    if(simd_dot(u,v)<.995f)return NO;
+    simd_float2 delta=lead.position-follower.position;
+    if(simd_dot(delta,v)<=lead.model.halfSize.y+follower.model.halfSize.y+.15f)return NO;
+    simd_float2 rear=follower.position-v*follower.model.rearOffset;
+    HPatrol *public=[follower.patrol copy],*private=[lead.patrol copy];
+    simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
+    // The final six metres can stop at the finite original-source handback.
+    float remaining=[private remainingFrom:leadRear maximum:6];
+    simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
+        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining))]};
+    for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
+        float forward=simd_dot(witness[i]-rear,v);
+        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward],witness[i])>.4f)return NO;
+    }
+    return YES;
+}
+
 @implementation HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin {
     return HFootprintsOverlap(self.position,self.yaw,self.model.halfSize,
@@ -232,12 +255,14 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
             // sidewalk has its own real reserve, while the outbound merge
             // yields to the through flow. Preserve generic collision/signal
             // limits and all other crossing arbitration.
-            BOOL followerB=firstCar.patrol.serviceSourceFlow && !firstCar.patrol.serviceReturning &&
+            BOOL followerB=firstCar.patrol.serviceSourceFlow &&
                 [firstCar.patrol.serviceSourceFlow isEqual:secondCar.flow] &&
-                simd_dot(secondCar.position-firstCar.position,HForward(secondCar.yaw))<0;
-            BOOL followerA=secondCar.patrol.serviceSourceFlow && !secondCar.patrol.serviceReturning &&
+                simd_dot(secondCar.position-firstCar.position,HForward(secondCar.yaw))<0 &&
+                (!firstCar.patrol.serviceReturning || PrivateLeadEstablished(firstCar,secondCar));
+            BOOL followerA=secondCar.patrol.serviceSourceFlow &&
                 [secondCar.patrol.serviceSourceFlow isEqual:firstCar.flow] &&
-                simd_dot(firstCar.position-secondCar.position,HForward(firstCar.yaw))<0;
+                simd_dot(firstCar.position-secondCar.position,HForward(firstCar.yaw))<0 &&
+                (!secondCar.patrol.serviceReturning || PrivateLeadEstablished(secondCar,firstCar));
             if(followerB){aYields=NO;bYields=YES;}
             if(followerA){aYields=YES;bYields=NO;}
 

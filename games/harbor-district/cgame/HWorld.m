@@ -1526,6 +1526,9 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             simd_float2 nearbyWalkers[MAX(1,traffic.walkerCount)];
             HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
             *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+            if(c==serviceCar && getenv("HARBOR_FREIGHT_EVIDENCE") && floor(self->_elapsed/15)!=floor((self->_elapsed-dt)/15)){
+                fprintf(stderr,"FREIGHT CONTROL t=%.3f owner=%s next=%ld yaw=%.4f cap=%.3f signal=%.3f approach=%.3f drive=%.3f brake=%.3f clearance=%.3f\n",self->_elapsed,c.identifier.UTF8String,(long)c.patrol.next,c.yaw,serviceCap,stops[c.identifier]?[stops[c.identifier] floatValue]:INFINITY,limits[c.identifier]?[limits[c.identifier] floatValue]:INFINITY,out->drive,out->brake,out->clearance);
+            }
             if(c==serviceCar && isfinite(serviceCap)){float effort=fminf(out->drive-out->brake,HClamp((serviceCap-c.speed)/dt,-7.5f,2.6f));out->drive=fmaxf(0,effort);out->brake=fmaxf(0,-effort);}
         }
         return YES;
