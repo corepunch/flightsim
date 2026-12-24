@@ -286,6 +286,8 @@ NSString * _Nullable HCheckpointIdentity(NSArray *definitions, NSString *map);
 @interface HCheckpointStore : NSObject
 @property(nonatomic,readonly) NSString *identity;
 - (nullable instancetype)initWithIdentity:(NSString *)identity directory:(nullable NSURL *)directory;
+- (nullable instancetype)initWithIdentity:(NSString *)identity directory:(nullable NSURL *)directory
+                          strictDirectory:(BOOL)strict;
 - (nullable NSDictionary *)read:(NSError **)error; // missing record is nil without an error
 - (BOOL)write:(NSDictionary *)world error:(NSError **)error;
 - (BOOL)clear:(NSError **)error;

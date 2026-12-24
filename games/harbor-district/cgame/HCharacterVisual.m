@@ -74,6 +74,14 @@ static void Prepare(void) {
 @end
 #endif
 
+BOOL HLocalCharacterPackRequested(void) {
+#if TARGET_OS_OSX
+    Prepare();
+    return Requested;
+#else
+    return NO;
+#endif
+}
 BOOL HPrepareCharacterVisuals(NSError **error) {
 #if TARGET_OS_OSX
     Prepare();

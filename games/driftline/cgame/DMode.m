@@ -35,8 +35,23 @@
         [self failWithMessage:trade?crewProblem:L10n(@"driftline.load_failed") size:size];
         return self;
     }
-    _world = [[DWorld alloc] initWithTrade:trade];
-    if(!_world){[self failWithMessage:L10n(@"driftline.error.hangarregistry") size:size];return self;}
+    NSURL *previewSave=nil;
+    if ([DPeople localPackRequested]) {
+        // The selected pack was validated above. Keep local previews out of
+        // the normal release career even when launched from the same binary.
+        NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                              inDomains:NSUserDomainMask].firstObject;
+        previewSave=DLocalPreviewSaveDirectory(support,NSBundle.mainBundle.bundleIdentifier);
+        if (!previewSave) {
+            [self failWithMessage:@"Local character preview requires an isolated save location." size:size];
+            return self;
+        }
+    }
+    _world=[[DWorld alloc]initWithTrade:trade saveDirectory:previewSave];
+    if (!_world) {
+        [self failWithMessage:[DPeople localPackRequested]?@"Local character preview save location is unavailable.":L10n(@"driftline.error.hangarregistry") size:size];
+        return self;
+    }
     _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
                                           parent:refresh.localWorld worldScene:refresh.worldScene];
     if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:size];return self;}

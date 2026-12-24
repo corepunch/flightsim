@@ -265,8 +265,12 @@ open -n build/HarborDistrict.app --args -HarborCharacterPack "$NEW_OWNER_LOCAL_F
 ```
 
 Leaving the argument/environment unset selects the independent release cast.
-An explicit local development launch should use its own save namespace and
-never overwrite an existing user installation. `HARBOR_LOCAL_CHARACTER_PACK`
+An explicitly enabled local preview uses the separate
+`HarborDistrictLocalCharacterPreviews/<bundle identifier>/` checkpoint directory
+in Application Support, even with the release app's bundle identifier. It is
+validated before restore; an invalid or redirected location is rejected rather
+than using normal storage. Release checkpoints keep their existing paths. Use a
+unique bundle identity and never overwrite an existing user installation. `HARBOR_LOCAL_CHARACTER_PACK`
 is an equivalent explicit environment option for native tests.
 
 Native generic tests (no source-game payload) and private replay entry points:

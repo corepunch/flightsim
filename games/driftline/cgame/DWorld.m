@@ -1,3 +1,4 @@
+#import "LocalPreviewStorage.h"
 #import "Driftline.h"
 #import "World.h"
 #import "Shared.h"
@@ -201,8 +202,16 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 
 typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServiceShipyard, DServiceContracts };
 
+NSURL *DLocalPreviewSaveDirectory(NSURL *applicationSupport,NSString *bundleIdentifier) {
+    return LocalPreviewDirectory(applicationSupport,@"Driftline",bundleIdentifier);
+}
+static NSURL *DExplicitSaveURL(NSURL *directory) {
+    return LocalPreviewFileURL(directory,@"save.json");
+}
+
 @implementation DWorld {
     DServicePanel _servicePanel;
+    NSURL *_explicitSaveDirectory;
     NSMutableArray<DPerson *> *_crew;
     DCrewDuty *_crewDuty;
     NSMutableArray<DCraft *> *_craft;
@@ -254,7 +263,17 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 - (void)showServicePanel:(DServicePanel)panel { _servicePanel=panel; _marketLatch=NO; }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
+    return [self initWithTrade:trade saveDirectory:nil];
+}
+
+- (instancetype)initWithTrade:(DTrade *)trade saveDirectory:(NSURL *)directory {
     if (!(self = [super init])) return nil;
+    // Fail an explicit location before any career read. Never silently
+    // substitute the existing release save after a local-preview failure.
+    if (directory && (!DExplicitSaveURL(directory) ||
+        ![NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        !DExplicitSaveURL(directory))) return nil;
+    _explicitSaveDirectory=directory.copy;
     _trade = trade;
     _player = [DPerson new];
     _player.identifier = @"player";
@@ -2364,8 +2383,9 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (NSURL *)saveURL {
-    NSURL *root = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
-    NSURL *dir = [root URLByAppendingPathComponent:@"Driftline" isDirectory:YES];
+    if (_explicitSaveDirectory) return DExplicitSaveURL(_explicitSaveDirectory);
+    NSURL *root=[[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *dir=[root URLByAppendingPathComponent:@"Driftline" isDirectory:YES];
     [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
     return [dir URLByAppendingPathComponent:@"save.json"];
 }
@@ -2454,12 +2474,15 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 }
 
 - (void)save {
-    NSData *data = [NSJSONSerialization dataWithJSONObject:[self careerState] options:NSJSONWritingPrettyPrinted error:nil];
-    [data writeToURL:[self saveURL] atomically:YES];
+    NSURL *url=[self saveURL];
+    if (!url) return;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:[self careerState] options:NSJSONWritingPrettyPrinted error:nil];
+    [data writeToURL:url atomically:YES];
 }
 
 - (void)loadSave {
-    NSData *data = [NSData dataWithContentsOfURL:[self saveURL]];
+    NSURL *url=[self saveURL];
+    NSData *data=url?[NSData dataWithContentsOfURL:url]:nil;
     if (!data) {
         [self note:@"driftline.toast.fresh"];
         return;
