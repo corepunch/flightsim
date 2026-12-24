@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1007,5 +1007,32 @@ jobs:
         with:
           name: harbor-district-facade-review
           path: ${{ runner.temp }}/harbor-district-art/evidence
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Verify native scheduled coach service, street signs and original pedestrian trips
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-scheduled-service]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          build/HarborChecks/checks playthrough
+          build/HarborChecks/checks district
+          map=games/harbor-district/data/maps/smena
+          PYTHONPATH=plugins/city/tools python3 -B plugins/city/tests/check-queue-pads.py "$map/routes.json"
+          for r in CoachCurbControlsReview TransitOriginalCostReview TransitForecastReview TransitPassengerReview TransitStreetBoardReview ScheduledRideReview OrdinaryTransitJourneyReview; do
+            make -j 4 -f games/harbor-district/tests/Checks.mk review="$r" "build/HarborChecks/Reviews/$r/review"
+          done
+          for r in CoachCurbControlsReview TransitOriginalCostReview TransitForecastReview; do
+            HARBOR_TEST_MAP="$map" "build/HarborChecks/Reviews/$r/review"
+          done
+          build/HarborChecks/Reviews/OrdinaryTransitJourneyReview/review "$map" 839.760 -270.000
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --capacity
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --bends --geometry | tee "$RUNNER_TEMP/real-stops.log"
+          build/HarborChecks/Reviews/TransitStreetBoardReview/review "$map" "$RUNNER_TEMP/street-signs"
+          python3 -B games/harbor-district/tests/observe-scheduled-passengers.py "$map" build/HarborChecks/Reviews/ScheduledRideReview/review "$RUNNER_TEMP/real-stops.log" "$RUNNER_TEMP/scheduled-observations"
+      - name: Keep the compact actual stage photographs for one day
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-scheduled-service]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-scheduled-coach-passengers
+          path: ${{ runner.temp }}/scheduled-observations/compact
           retention-days: 1
           if-no-files-found: warn
