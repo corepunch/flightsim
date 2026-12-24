@@ -1496,6 +1496,8 @@ class DriftlineSandbox(unittest.TestCase):
         # generator guessing at where the model or standing hull might be.
         from test_station_prop_support import check
         check()
+        from test_drift_berth_lighting import check as drift_berth_lighting
+        drift_berth_lighting()
 
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"

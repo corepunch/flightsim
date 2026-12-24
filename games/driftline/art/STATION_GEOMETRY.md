@@ -118,3 +118,13 @@ emission: a bright bitmap alone says nothing about light on adjacent surfaces.
 Release defaults to the provenance-verified CC0 pack. Explicit development-only
 Andromeda uses the external private cache and separate authored-map receipts;
 see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.
+
+### Drift inspection-pad lighting
+
+Four previously underlit service pads receive steel-suspended downward work
+lenses at 12.38 m minimum height, securely mounted into the 16 m hangar roof.
+Their footprint is entirely above the actual 9 m transfer-height and maximum
+hull bounds. No new point/spot lights or global ambient change; the two rear
+berths retain the original sources. The actual four-bounce BSP is checked by
+`test_drift_berth_lighting.py` and every real parking fit/approach/crew path
+by the existing parking certificate.
