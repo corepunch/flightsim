@@ -1,0 +1,47 @@
+// Author-time only. Counterfactual travel on the original populated footway, not a
+// replacement for testing actual full HSession/vehicle/civic interactions. Uses
+// only an even lattice of the real city's occupied footway cells; no QA camera.
+#import "Checks.h"
+#import <Foundation/Foundation.h>
+#include <math.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdint.h>
+@interface HWalkNetwork (PlanningInputs)
+- (simd_float2)point:(int)node;
+@end
+// Fixed-width little-endian records on the native arm64 host. Emitted per tile
+// so authoring can estimate persistence rather than rewarding one busy frame.
+typedef struct {uint32_t a,b;uint16_t close,near,medium,seen;} Pair;
+typedef struct {uint32_t seed;uint8_t look,entry;uint16_t pad;} Vote;
+static void Count(NSMutableDictionary *records,NSArray<HPerson*> *people,simd_float2 center) {
+    enum {Max=160};uint32_t seeds[Max];simd_float2 points[Max];int n=0;
+    for(HPerson *p in people)if(p.agenda&&p.agenda.seed>=0&&simd_distance_squared(p.position,center)<=95.f*95.f){HCheck(n<Max);seeds[n]=(uint32_t)p.agenda.seed;points[n++]=p.position;}
+    for(int i=0;i<n;++i)for(int j=0;j<i;++j){float d=simd_distance_squared(points[i],points[j]);if(d>=18.f*18.f)continue;
+        uint32_t a=MIN(seeds[i],seeds[j]),b=MAX(seeds[i],seeds[j]);NSNumber *key=@(((uint64_t)a<<32)|b);NSMutableData *rec=records[key];
+        if(!rec){Pair pair={a,b};records[key]=rec=[NSMutableData dataWithBytes:&pair length:sizeof(pair)];}
+        Pair *p=rec.mutableBytes;p->close+=d<6.f*6.f;p->near+=d<9.f*9.f;p->medium+=d<14.f*14.f;p->seen++;
+    }
+}
+static void Sample(LCCityMap *city,NSDictionary *graph,int tile,simd_float2 center,const char *folder) {
+    HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:graph city:city]; HCheck(net);NSMutableArray *people=[NSMutableArray array];NSMutableDictionary *records=[NSMutableDictionary dictionary];NSMutableSet *introduced=[NSMutableSet set];NSMutableData *votes=[NSMutableData data];NSArray *palette=HCivilianCast();
+    // Two ordinary types of first enrollment, distributed independently of
+    // previous trials. Cold local residents and arrivals into a newly streamed
+    // neighborhood have different original destination/priority policies.
+    BOOL settled=(tile%2)==0;[net populate:people near:center initial:settled time:0.f];
+    NSUInteger peak=0;int samples=0;const float dt=.125f;
+    for(int i=0;i<=120*8;i++)@autoreleasepool{
+        float t=dt*i;if(i>0)for(HPerson *p in people)if(p.agenda)[p.agenda follow:p dt:dt time:t traffic:nil];
+        if(i>0&&i%24==0)[net populate:people near:center initial:NO time:t];
+        if(i%24==0){for(HPerson *p in people){NSNumber *seed=@(p.agenda.seed);if(!p.agenda||p.agenda.seed<0||[introduced containsObject:seed])continue;[introduced addObject:seed];NSUInteger k=[palette indexOfObject:p.appearance];HCheck(k!=NSNotFound&&k<16);Vote v={seed.unsignedIntValue,(uint8_t)k,(uint8_t)(settled&&!i),0};[votes appendBytes:&v length:sizeof(v)];}}
+        if(i%16==0){Count(records,people,center);samples++;}peak=MAX(peak,people.count);
+    }
+    char path[PATH_MAX];snprintf(path,sizeof(path),"%s/%04d.pairs",folder,tile);FILE *f=fopen(path,"wb");HCheck(f);for(NSMutableData *rec in records.allValues)HCheck(fwrite(rec.bytes,rec.length,1,f)==1);HCheck(fclose(f)==0);
+    snprintf(path,sizeof(path),"%s/%04d.votes",folder,tile);HCheck([votes writeToFile:@(path) atomically:YES]);
+    printf("COHORT %d %.3f %.3f settled=%d %lu original admissions %lu joint neighbors samples=%d peak=%lu\n",tile,center.x,center.y,settled,(unsigned long)introduced.count,(unsigned long)records.count,samples,(unsigned long)peak);fflush(stdout);
+}
+int main(int argc,const char *argv[]){@autoreleasepool{HCheck(argc==4);int shard=atoi(argv[2]),shards=atoi(argv[3]);HCheck(shard>=0&&shard<shards&&shards<=12);
+    LCCityMap *city=HTestCity();NSDictionary *g=city.pedestrianNetwork;HCheck(g&&!g[@"wardrobe"]);HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:g city:city];NSArray<NSNumber*> *seeds=[network valueForKey:@"seeds"];HCheck(seeds.count==network.logicalCount);NSMutableDictionary *tiles=[NSMutableDictionary dictionary];
+    for(NSNumber *seed in seeds){simd_float2 p=[network point:seed.intValue];int x=floorf(p.x/86.f),z=floorf(p.y/86.f);NSNumber *idx=@((z+100)*256+x+100);simd_float2 mid={(x+.5f)*86.f,(z+.5f)*86.f};float d=simd_distance_squared(mid,p);NSArray *old=tiles[idx];if(!old||d<[old[1] floatValue])tiles[idx]=@[seed,@(d)];}
+    NSArray *keys=[tiles.allKeys sortedArrayUsingSelector:@selector(compare:)];printf("COHORT_LAYOUT %lu occupied source cells %lu original logical origins, 86m regular lattice + both native enrollment policies.\n",(unsigned long)keys.count,(unsigned long)seeds.count);
+    for(int i=shard;i<keys.count;i+=shards)@autoreleasepool{int seed=[tiles[keys[i]][0] intValue];Sample(city,g,i,[network point:seed],argv[1]);}return 0;}}
