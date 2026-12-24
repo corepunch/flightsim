@@ -196,7 +196,46 @@ static void Observe(NSString *key,NSDictionary *visit,simd_float2 stance,simd_fl
     fflush(stdout);
 }
 
+static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
+    HWorld *world=HTestWorld();world.checkpointingEnabled=NO;id<HCity> city=world.city;
+    NSDictionary *visit=sample[@"visit"];simd_float2 target;HCheck(HPoint(visit[@"point"],&target));
+    simd_float2 eye={0};BOOL found=NO;
+    for(NSArray *xy in sample[@"candidates"]){
+        simd_float2 q;HCheck(HPoint(xy,&q));
+        if(simd_distance(q,target)<18||[city blocks:q radius:.38f altitude:[city surface:q from:nil] travelHeight:nil])continue;
+        eye=q;found=YES;break;
+    }
+    HCheck(found&&world.ambientPopulationEnabled);[world.player enter:HActivityOnFoot vehicle:nil at:eye];
+    world.cameraYaw=HBearing(target-eye);NSInteger goal=[visit[@"node"] integerValue];
+    NSMutableSet *targeters=[NSMutableSet set],*visitors=[NSMutableSet set],*trips=[NSMutableSet set];
+    float first=-1,closest=INFINITY;int peak=0;BOOL captured=NO;
+    for(int tick=0;tick<30*180;tick++) @autoreleasepool {
+        [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];int nearby=0;
+        for(HPerson *person in world.npcs){
+            if(person.activity!=HActivityOnFoot)continue;float d=simd_distance(person.position,target);if(d<60)++nearby;
+            HWalkAgenda *a=person.agenda;if(!a||a.goal!=goal||a.destination!=HWalkWork)continue;
+            [targeters addObject:person.identifier];closest=fminf(closest,d);
+            if(!a.visiting||!a.completedTrips||d>.05f||a.dwellUntil>world.elapsed+.05f)continue;
+            [visitors addObject:person.identifier];[trips addObject:[NSString stringWithFormat:@"%@/%lu",person.identifier,(unsigned long)a.completedTrips]];
+            if(first<0)first=world.elapsed;
+            if(!captured){
+                HRenderer *view=HTestRenderer(world);[view updateWorld:world dt:1.f/30 viewport:CGSizeMake(960,540)];
+                id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
+                SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
+                view.camera.simdPosition=(simd_float3){eye.x,[city surface:eye from:nil]+1.65f,eye.y};
+                [view.camera simdLookAt:(simd_float3){target.x,[city surface:target from:nil]+1.15f,target.y} up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+                Save(renderer,[out URLByAppendingPathComponent:[key stringByAppendingPathExtension:@"png"]],world.elapsed,CGSizeMake(960,540));captured=YES;
+            }
+        }
+        peak=MAX(peak,nearby);
+    }
+    printf("GATE %s 180s @30Hz; surveyed observer %.3f,%.3f; distinct targeters %lu, actual zero-dwell arrivals %lu by %lu residents; first %.2fs; closest %.3fm; nearby60 peak %d.\n",key.UTF8String,eye.x,eye.y,(unsigned long)targeters.count,(unsigned long)trips.count,(unsigned long)visitors.count,first,closest,peak);fflush(stdout);return 0;
+}
+
 int main(int argc,const char *argv[]) {@autoreleasepool {
+    if(argc==5&&!strcmp(argv[1],"--survey-gate")){
+        NSURL *spec=[NSURL fileURLWithPath:@(argv[2])];NSDictionary *samples=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:NULL];HCheck(samples[@(argv[3])]);return SurveyGate(samples[@(argv[3])],@(argv[3]),[NSURL fileURLWithPath:@(argv[4]) isDirectory:YES]);
+    }
     // Optional candidate layout lets the same observations be made on an
     // old cooked graph. Goal IDs are unchanged by this annotation pass.
     HCheck(argc==2||argc==3);
