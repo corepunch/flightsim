@@ -1272,6 +1272,24 @@ static int Sector(simd_float2 delta) {
 
 @end
 
+// The first walker at a surveyed crossing mouth cannot back out through a
+// red signal. An inbound shoulder walker that physically blocks this very
+// same directed departure should queue behind it rather than win by seed.
+static BOOL AlreadyAtSameCrossingMouth(HWalkAgenda *incoming,HPerson *walker,HPerson *front) {
+    HPatrol *path=walker.patrol,*other=front.patrol;
+    if(!front.agenda||front.agenda.dwelling||!other.waiting||!other.crossing||other.next<1||
+       other.next>=(NSInteger)other.route.count||path.next<1||path.waiting||path.crossing)return NO;
+    simd_float2 mouth=HVec(other.route[other.next-1]),depart=HVec(other.route[other.next]);
+    if(simd_distance(front.position,mouth)>.05f||simd_distance(walker.position,mouth)>1.f)return NO;
+    for(NSInteger j=path.next+1;j<=path.next+2&&j<(NSInteger)path.route.count;j++){
+        if(!incoming.gates[@(j)])continue;
+        // Match both endpoints; a perpendicular or reverse green, a second
+        // signal on the street, or a distant queue doesn't confer priority.
+        return simd_distance_squared(HVec(path.route[j-1]),mouth)<=.04f*.04f&&
+               simd_distance_squared(HVec(path.route[j]),depart)<=.04f*.04f;
+    }
+    return NO;
+}
 @implementation HWalkAgenda
 - (uint32_t)randomIdentity {return self.network?[self.network randomIdentityForSeed:self.seed]:(uint32_t)self.seed;}
 // Wait on the same surveyed route; release hysteresis prevents repeated
@@ -1400,7 +1418,7 @@ static int Sector(simd_float2 delta) {
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
-        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
+        if(self.blockedAge>.85f && opposing && (lower||AlreadyAtSameCrossingMouth(self,p,other)) && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
             self.retreat=path.next-1;self.yieldTo=other;
         }
         return;

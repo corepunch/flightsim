@@ -831,6 +831,35 @@ static void CheckCrowdPassing(void) {
     puts("PASS: verified pedestrian passing strip around a stationary body, no-room stays on original trip, and both resume to the real goal.");
 }
 
+static void CheckSignalMouthQueuePriority(void) {
+    for(int test=0;test<5;test++){
+        HWalkNetwork *net=DetourNetworkLanes(NO,0);HPerson *p=DetourWalker(net),*front=DetourWalker(net);
+        [p.agenda setValue:@3 forKey:@"seed"];[front.agenda setValue:@42 forKey:@"seed"]; // incoming has normal priority
+        simd_float2 mouth=LC2(4,0),depart=test==2?LC2(4,3):LC2(1,0);
+        HCheckCrossing *cross=[HCheckCrossing new];cross.cycle=(LCSignalCycle){2,0,10};
+        p.position=LC2(3.355f,0);p.yaw=M_PI_2;
+        p.patrol.route=@[HBox(0),HBox(LC2(3.655f,0)),HBox(mouth),HBox(depart),HBox(LC2(10,8))];p.patrol.next=1;
+        [p.agenda setValue:test==1?@{}:@{@3:cross} forKey:@"gates"];
+        front.position=test==4?LC2(4,.07f):mouth;
+        if(test==4)p.position=front.position-LC2(.645f,0);
+        front.yaw=-M_PI_2;front.patrol.route=@[HBox(mouth),HBox(LC2(1,0)),HBox(LC2(1,4))];front.patrol.next=1;
+        front.patrol.crossing=cross;front.patrol.waiting=test!=3;
+        [front.agenda setValue:@{@1:cross} forKey:@"gates"];
+        [p.agenda setValue:@.88f forKey:@"blockedAge"];
+        [net setValue:[NSMutableArray arrayWithObjects:p,front,nil] forKey:@"activePeople"];
+        simd_float2 here=p.position;[p followObjective:dt time:12.f];
+        HCheck(simd_equal(here,p.position)&&p.agenda.completedTrips==0);
+        NSInteger retreat=[[p.agenda valueForKey:@"retreat"] integerValue];
+        HCheck((test==0&&retreat==0)||(test!=0&&retreat<0));
+        if(test==0){
+            HPatrol *original=p.patrol;
+            for(int i=1;i<=75;i++){simd_float2 before=p.position;[p followObjective:dt time:12+i*dt];
+                HCheck(simd_distance(before,p.position)<=.851f*dt&&simd_distance(p.position,front.position)>=.639f);}
+            HCheck(p.position.x<here.x-.20f&&p.patrol==original&&front.patrol.waiting&&front.patrol.crossing==cross);
+        }
+    }
+    puts("PASS: actual first-in-line at this same directed signal mouth can depart; opposite entrances, nearby lookalikes and unqueued walkers retain normal priority. No gate or route skipped.");
+}
 static void CheckRetreatBlockAge(void) {
     // A real yielding walker on a narrow surveyed strip is blocked from
     // retreating by a following body. Neither collision nor goal changes;
@@ -2433,6 +2462,7 @@ void HCheckPedestrianTraffic(void) {
     CheckPedestrianYieldContinuity();
     CheckPersistentPedestrianDetour();
     CheckCrowdPassing();
+    CheckSignalMouthQueuePriority();
     CheckRetreatBlockAge();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
