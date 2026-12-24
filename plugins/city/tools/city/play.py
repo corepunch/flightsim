@@ -259,6 +259,17 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if plan: routes['navigation']=navigation_graph(sections,transport,city,plan,survey.frame)
     if people: routes['pedestrians']=people
     if living: routes['vehicleTrips']=living
+    if (plan or {}).get('urbanDesign',{}).get('serviceResponseBays'):
+        from city.traffic.service_bays import fit as fit_service_bays
+        model=next((m for m in fleet if m['id']=='regent'),None)
+        if not model: raise ValueError('Service bays require the original Regent body and axle data')
+        rows=fit_service_bays(flows,[r[0] for r in spaces],{tuple(r[0][:2]) for r in parked},
+            continuous(drive_road),obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],controls,
+            [p for s in services for p in s['stops']],[s['point'] for s in (living or {}).get('destinations',[])],
+            model,[p for p,t in parking_zones])
+        if not rows: raise ValueError('No verified existing service curb bays')
+        routes['serviceBays']=rows
+        print('Actual civic service pullouts:',len(rows),'on',len({r['flow'] for r in rows}),'unchanged through flows',flush=True)
     if services: routes['busServices']=services
     save('routes.json',routes)
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))

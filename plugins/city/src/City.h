@@ -149,6 +149,8 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;

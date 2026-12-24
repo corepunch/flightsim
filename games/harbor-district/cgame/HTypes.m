@@ -54,7 +54,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
     path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
-    path.crossing = _crossing; path.waiting = _waiting;
+    path.crossing = _crossing; path.waiting = _waiting;path.serviceDock=_serviceDock;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
     return path;

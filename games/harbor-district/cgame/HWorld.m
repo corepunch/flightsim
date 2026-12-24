@@ -2,6 +2,7 @@
 #import "HCityResponse.h"
 #import "HResponseLane.h"
 #import "HResponseRoster.h"
+#import "HServiceDock.h"
 
 
 static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
@@ -87,6 +88,9 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableSet<NSString *> *_serviceStoryPeople;
     NSUInteger _serviceContacts,_serviceUnseen,_serviceReports,_serviceDeferred,_servicePassed,_serviceReleased;
     NSDictionary *_serviceLastReport;
+    NSUInteger _serviceDockStops,_serviceDockReturns,_serviceAssignments;
+    BOOL _civicStopObserved;
+    float _nextCivicRound;
 }
 
 - (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content error:(NSError **)error {
@@ -1567,6 +1571,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     for(NSUInteger i=0;i<_fleet.count;i++){
         HCar *car=_fleet[i];
         BOOL eligible=[self serviceEligible:car];
+        if(eligible&&[_city respondsToSelector:@selector(serviceBays)]&&_city.serviceBays.count){
+            // Actual city-service beats are independent of incidents/player input.
+            BOOL served=NO;for(NSDictionary *bay in _city.serviceBays)if([bay[@"flow"] isEqual:car.flow]&&[bay[@"enter"] integerValue]>car.patrol.next){served=YES;break;}
+            eligible=served;
+        }
         NSNumber *ground=eligible?[_city groundSurfaceAt:car.position]:nil;
         BOOL groundCar=ground&&(!car.travelHeight||fabsf(car.travelHeight.floatValue-ground.floatValue)<=.5f);
         candidates[i]=(HServiceRoleCandidate){(uint64_t)car.style+1,car.position.x,car.position.y,groundCar&&eligible};
@@ -1592,7 +1601,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     }
     return @{@"enabled":@(_servicePilot),@"roles":roles,@"contacts":@(_serviceContacts),@"unseen":@(_serviceUnseen),
         @"reports":@(_serviceReports),@"deferred":@(_serviceDeferred),@"passed":@(_servicePassed),@"released":@(_serviceReleased),
-        @"level":@(_responseState.level),@"assignment":_serviceActor.identifier?:@"",@"lastReport":_serviceLastReport?:@{}};
+        @"routineBay":_serviceRoute.serviceDock?@[ @(_serviceRoute.serviceDock.destination.x),@(_serviceRoute.serviceDock.destination.y) ]:@[], @"dockStops":@(_serviceDockStops),@"dockReturns":@(_serviceDockReturns),@"assignments":@(_serviceAssignments),@"level":@(_responseState.level),@"assignment":_serviceActor.identifier?:@"",@"lastReport":_serviceLastReport?:@{}};
 }
 - (BOOL)serviceOrdinaryPerson:(HPerson *)p {
     return p && p.activity==HActivityOnFoot && p!=_ward && p!=_pike && (p.agenda||p.patrol) &&
@@ -1622,8 +1631,34 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if(_serviceActor)++_serviceReleased;
     _serviceActor=nil;_serviceRoute=nil;_servicePass=(HServicePass){0};
 }
+// Select an ordinary municipal service round before/independently of any
+// simulated incident, or a nearby public bay for a reported game event.
+// A miss simply defers: never spawn, teleport, change layers or waive traffic.
+- (BOOL)chooseServiceDock:(HResponsePoint)place routine:(BOOL)routine {
+    if(_serviceActor||![_city respondsToSelector:@selector(serviceBays)]||!_city.serviceBays.count)return NO;
+    NSInteger bestStyle=NSIntegerMax;float bestDistance=INFINITY;NSDictionary *chosen=nil;HCar *actor=nil;
+    for(NSString *identifier in _serviceRoles){
+        HCar *car=[self carNamed:identifier];if(![self serviceEligible:car]||!car.cityServiceRole||car.patrol.serviceDock)continue;
+        for(NSDictionary *bay in _city.serviceBays){
+            if(![car.flow isEqual:bay[@"flow"]])continue;simd_float2 q=HVec(bay[@"stop"]);
+            if(!routine&&(simd_distance(q,(simd_float2){place.x,place.z})>28.f||fabsf([_city trafficGround:q]-place.elevation)>1.5f||simd_distance(car.position,q)>205))continue;
+            NSInteger entry=[bay[@"enter"] integerValue],next=car.patrol.next;
+            if(next<1||entry<=next||entry+1>=car.patrol.route.count)continue;
+            float run=simd_distance(car.position,HVec(car.patrol.route[next]));
+            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HVec(car.patrol.route[j]),HVec(car.patrol.route[j+1]));
+            if(run<8||run>300||run>bestDistance+.01f||(fabsf(run-bestDistance)<.01f&&car.style>=bestStyle))continue;
+            BOOL free=YES;for(HCar *other in _fleet)if(other!=car&&simd_distance(other.position,q)<7){free=NO;break;}
+            if(!free)continue;chosen=bay;actor=car;bestDistance=run;bestStyle=car.style;
+        }
+    }
+    if(!actor)return NO;HPatrol *branch=[HServiceDock branch:actor.patrol bay:chosen];if(!branch)return NO;
+    _serviceActor=actor;_serviceRoute=branch;actor.patrol=branch;_civicStopObserved=NO;++_serviceAssignments;return YES;
+}
 - (void)chooseServicePass:(HResponsePoint)place {
-    [self releaseServicePass]; // newer accepted event supersedes previous optional beat
+    if([_city respondsToSelector:@selector(serviceBays)]&&_city.serviceBays.count){
+        if(![self chooseServiceDock:place routine:NO])++_serviceDeferred;return;
+    }
+    [self releaseServicePass]; // pre-dock observational pilot only
     HResponseLanePoint target={place,[_city trafficGround:(simd_float2){place.x,place.z}]};
     HResponseLaneMatch best={0};HCar *chosen=nil;
     for(NSString *identifier in _serviceRoles){
@@ -1652,8 +1687,18 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     _servicePass=(HServicePass){best.identity,_responseState.latestEventID,best.flow,best.next,best.fraction};
 }
 - (void)updateServicePass {
+    // Sparse background civic round, not an incident fabrication. The real
+    // selected vehicle drives its original, independently fitted curb stop.
+    if(!_serviceActor&&_elapsed>=_nextCivicRound){_nextCivicRound=_elapsed+120;[self chooseServiceDock:(HResponsePoint){0} routine:YES];}
     if(!_serviceActor)return;
     HCar *car=_serviceActor;HPatrol *path=car.patrol;
+    if(_serviceRoute.serviceDock){
+        if(path!=_serviceRoute||![self serviceEligible:car]){[self releaseServicePass];return;}
+        HServiceDock *dock=path.serviceDock;
+        if(dock.stopped&&!_civicStopObserved){++_serviceDockStops;_civicStopObserved=YES;}
+        if([dock rejoined:path car:car]){car.patrol=dock.original;++_serviceDockReturns;[self releaseServicePass];}
+        return;
+    }
     if(![self serviceEligible:car]||path!=_serviceRoute||!_responseState.level||
         path.next<1||path.next>=path.route.count||car.flow.unsignedIntegerValue!=_serviceMatch.flow){
         [self releaseServicePass];return;

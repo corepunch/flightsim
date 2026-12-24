@@ -1,5 +1,7 @@
 #import "Checks.h"
 #include <string.h>
+#import <Metal/Metal.h>
+#import <AppKit/AppKit.h>
 
 // This is a read-only city-service scene pilot. Only the player's initial
 // review start may be set to a real cooked sidewalk station before tick 0.
@@ -21,6 +23,7 @@ static void Print(NSString *label,NSDictionary *row) {
 // duplicate a subset of its ownership/driver/route rules in the review.
 @interface HWorld (ServiceRosterReview)
 - (BOOL)serviceEligible:(HCar *)car;
+- (nullable HCar *)carNamed:(nullable NSString *)name;
 @end
 static void PrintStartupRoster(HWorld *world) {
     NSMutableArray *candidates=[NSMutableArray array];
@@ -106,11 +109,47 @@ static void Run(HWorld *world) {
     }
     Print(@"AFTER",world.serviceResponseReview);
 }
+static void Evidence(HWorld *w,HRenderer *view,SCNRenderer *r,simd_float2 q,NSURL *dir,NSString *name){
+    CGSize size=CGSizeMake(1066,600);[view updateWorld:w dt:.05f viewport:size];float y=[w.city bed:q];
+    // Photography camera only: every car and pedestrian retains normal poses.
+    SCNNode *cam=r.pointOfView;cam.simdPosition=(simd_float3){q.x+5,y+4.5f,q.y+9};[cam lookAt:SCNVector3Make(q.x,y+.7,q.y)];
+    [SCNTransaction flush];NSImage *im=[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    NSData *jpg=[[[NSBitmapImageRep alloc] initWithData:im.TIFFRepresentation] representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.78}];
+    HCheck(jpg.length&&[jpg writeToURL:[dir URLByAppendingPathComponent:name] atomically:YES]);
+}
+static int Round(HWorld *w,NSURL *dir){
+    HCheck([w.city respondsToSelector:@selector(serviceBays)]&&w.city.serviceBays.count>=1);
+    HRenderer *view=HTestRenderer(w);id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
+    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=view.scene;
+    SCNNode *camera=[SCNNode node];camera.camera=[SCNCamera camera];camera.camera.fieldOfView=57;camera.camera.zFar=400;[renderer.scene.rootNode addChildNode:camera];renderer.pointOfView=camera;
+    NSString *identity=nil;HCar *observed=nil;simd_float2 position={0},bay={0};BOOL captured=NO;float lastSpeed=0,maxStep=0,total=0;NSUInteger nearStop=0,overlaps=0;
+    for(int tick=0;tick<30*300;tick++)@autoreleasepool{
+        [w tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];NSDictionary *state=w.serviceResponseReview;
+        if(!identity&&[state[@"assignment"] length]&&[state[@"routineBay"] count]==2){identity=state[@"assignment"];observed=[w carNamed:identity];HCheck(observed&&[w.cars containsObject:observed]);bay=(simd_float2){[state[@"routineBay"][0] floatValue],[state[@"routineBay"][1] floatValue]};position=observed.position;lastSpeed=observed.speed;
+            simd_float2 best={0};float distance=INFINITY;
+            for(NSInteger n=0;n<w.city.walkCount;n++)for(NSValue *node in [w.city walkPoints:n]){simd_float2 p=HVec(node);float d=simd_distance(p,bay);if(d>4.5f&&d<distance&&d<23&&[w clear:p radius:.38f]){distance=d;best=p;}}
+            HCheck(isfinite(distance));[w.player enter:HActivityOnFoot vehicle:nil at:best];w.cameraYaw=HBearing(bay-best);
+            printf("ROUTINE initial existing ID=%s selected without any incident, through=%ld target=%.3f,%.3f legal observer %.3f,%.3f\n",identity.UTF8String,(long)observed.flow.integerValue,bay.x,bay.y,best.x,best.y);fflush(stdout);
+            Evidence(w,view,renderer,bay,dir,@"before.jpg");}
+        if(!observed)continue;
+        HCheck([w carNamed:identity]==observed&&[w.cars containsObject:observed]);
+        float step=simd_distance(position,observed.position);maxStep=fmaxf(maxStep,step);total+=step;
+        HCheck(step<=fmaxf(fabsf(observed.speed),fabsf(lastSpeed))/30.f+.15f);position=observed.position;lastSpeed=observed.speed;
+        if(simd_distance(position,bay)<1.0f){for(HCar *other in w.cars)if(other!=observed&&[observed overlaps:other margin:0])++overlaps;
+            if(fabsf(observed.speed)<.10f&&simd_distance(position,bay)<.46f)++nearStop;}
+        if(!captured&&[state[@"dockStops"] unsignedIntegerValue]){Evidence(w,view,renderer,bay,dir,@"dwell.jpg");captured=YES;}
+        if([state[@"dockReturns"] unsignedIntegerValue]){Evidence(w,view,renderer,bay,dir,@"rejoin.jpg");
+            printf("ROUTINE actual ID=%s metres %.2f maximum tick %.3f stationary ticks %lu overlap samples %lu return speed %.2f incidents %lu\n",identity.UTF8String,total,maxStep,(unsigned long)nearStop,(unsigned long)overlaps,observed.speed,(unsigned long)[state[@"reports"] unsignedIntegerValue]);fflush(stdout);
+            HCheck(captured&&nearStop>=90&&!overlaps&&total>20&&observed.speed>.2f&&![state[@"reports"] unsignedIntegerValue]);return 0;}
+        if(tick%900==0){Print(@"ROUTINE progress",state);printf("pose %.3f %.3f v %.2f remaining %.2f\n",position.x,position.y,lastSpeed,simd_distance(bay,position));fflush(stdout);}
+    }Print(@"ROUTINE not proved",w.serviceResponseReview);return 2;
+}
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HWorld *stock=World(NO),*pilot=World(YES);
         CompareStartup(stock,pilot);
         PrintStartupRoster(pilot);
+        if(argc==3&&!strcmp(argv[1],"round"))return Round(pilot,[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES]);
         if(argc>1&&strcmp(argv[1],"roster")==0)return 0; // diagnostic only, never a matched-event claim
         // Actual city-area fixture from the cooked network audit. Derive
         // point from immutable route rather than bake a witness/car pose.

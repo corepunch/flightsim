@@ -63,8 +63,10 @@ static inline float HClamp(float v,float low,float high) { return fminf(high,fma
 NSArray<NSURL *> *HDataDirectories(void);
 NSURL *HDataDirectory(void);
 @class HBusRun;
+@class HServiceDock;
 @interface HPatrol : NSObject <NSCopying>
 @property(nonatomic,copy) NSArray<NSValue *> *route;
+@property(nonatomic,nullable) HServiceDock *serviceDock;
 @property(nonatomic,copy,nullable) NSData *heights; // optional absolute drivable elevations at each point
 @property(nonatomic,copy,nullable) NSData *speedProfile; // optional posted m/s at each station
 @property(nonatomic,readonly) float postedSpeed;

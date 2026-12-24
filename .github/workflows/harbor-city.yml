@@ -56,6 +56,9 @@ jobs:
       - name: Cook real city and verify source, layout and graph
         run: |
           python3 -B games/harbor-district/tests/check-compact-review.py
+          if [[ "${{ contains(github.event.head_commit.message, '[harbor-service-round]') }}" == "true" ]]; then
+            python3 -c 'import json,pathlib;p=pathlib.Path("games/harbor-district/maps/Smena.json");d=json.loads(p.read_text());d["urbanDesign"]["serviceResponseBays"]=True;p.write_text(json.dumps(d))'
+          fi
           make terrain-assets GAME=harbor-district
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Build native Harbor and run CPU checks
@@ -843,3 +846,20 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk review=ServiceResponseReview build/HarborChecks/Reviews/ServiceResponseReview/review
           HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/ServiceResponseReview/review roster
+
+      - name: Observe an existing physical city service stop and return on unchanged traffic
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-service-round]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk review=ServiceResponseReview build/HarborChecks/Reviews/ServiceResponseReview/review
+          mkdir -p "$RUNNER_TEMP/actual-service-round"
+          HARBOR_FIXED_HOUR=12 HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/ServiceResponseReview/review round "$RUNNER_TEMP/actual-service-round"
+      - name: Preserve actual before, stationary dwell and rejoin photographs only
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-service-round]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-service-round-review
+          path: ${{ runner.temp }}/actual-service-round/*.jpg
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

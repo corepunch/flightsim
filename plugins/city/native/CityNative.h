@@ -104,6 +104,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 // Optional scheduled, finite closed service circuits, indexed after trips.
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
