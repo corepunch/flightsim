@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -136,7 +136,7 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
-ifneq ($(filter NavigationReview CheckpointSessionReview,$(review)),)
+ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m) sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)

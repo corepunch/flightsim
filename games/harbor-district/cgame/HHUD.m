@@ -198,6 +198,7 @@ static NSString *const HarborLayout =
     HMapOverview *_overview;
     HLabel *_credit, *_clock, *_message, *_instruction, *_mapButton;
     NSString *_cityCredit;
+    HLabel *_civic;unsigned _civicStage;
     HarborHUDFrame _lastFrame;
     BOOL _mapOpen,_mapPanning;
     SKNode *_prompt, *_clue;
@@ -226,6 +227,8 @@ static NSString *const HarborLayout =
     _clock = [[HLabel alloc] initWithSize:27 color:Gold()];
     _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;_clock.name=@"HarborHUD:clock";
     _clockSecond = -1;
+    _civic=[[HLabel alloc]initWithSize:17 color:Gold()];_civic.name=@"HarborHUD:civic-alert";
+    _civic.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeRight;_civic.hidden=YES;[self addChild:_civic];
     _message = [[HLabel alloc] initWithSize:23 color:Ivory()];
     _message.numberOfLines = 2;
     _message.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -338,6 +341,10 @@ static NSString *const HarborLayout =
 
 - (void)updateFrame:(HarborHUDFrame)frame message:(NSString *)message prompt:(NSString *)prompt {
     [self layoutViewport:frame.viewport];_lastFrame=frame;
+    _civic.hidden=_mapOpen||frame.civicAlert==0;
+    if(!_civic.hidden){_civic.position=CGPointMake(CGRectGetMaxX(_safe)-26,CGRectGetMaxY(_safe)-104);
+        if(_civicStage!=frame.civicAlert){NSArray *labels=@[@"",@"harbor.civic.one",@"harbor.civic.two",@"harbor.civic.three"];[_civic show:L10n(labels[MIN(3,frame.civicAlert)])];}}
+    _civicStage=frame.civicAlert;
     if(_mapOpen){
         for(SKNode *n in _widgets)n.hidden=YES;
         [_overview updateFrame:frame safe:_safe brief:prompt];

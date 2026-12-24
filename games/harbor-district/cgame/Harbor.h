@@ -63,8 +63,10 @@ static inline float HClamp(float v,float low,float high) { return fminf(high,fma
 NSArray<NSURL *> *HDataDirectories(void);
 NSURL *HDataDirectory(void);
 @class HBusRun;
+@class HServiceDock;
 @interface HPatrol : NSObject <NSCopying>
 @property(nonatomic,copy) NSArray<NSValue *> *route;
+@property(nonatomic,nullable) HServiceDock *serviceDock;
 @property(nonatomic,copy,nullable) NSData *heights; // optional absolute drivable elevations at each point
 @property(nonatomic,copy,nullable) NSData *speedProfile; // optional posted m/s at each station
 @property(nonatomic,readonly) float postedSpeed;
@@ -126,6 +128,7 @@ NSURL *HDataDirectory(void);
 @property(nonatomic,readonly,nullable) NSNumber *flow;
 @property(nonatomic,strong,nullable) HVehicleOccupant *civilianDriver,*civilianPassenger;
 @property(nonatomic) uint32_t damage;
+@property(nonatomic) BOOL cityServiceRole; // opt-in stable appearance role, never inferred from paint
 - (void)assignCivilianOccupants;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw style:(NSInteger)style model:(HCarModel *)model;
 @end
@@ -360,6 +363,9 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @interface HPhysicsStrike : NSObject
 @property(nonatomic) simd_float2 origin, direction;
 @property(nonatomic) float reach;
+// Existing simulation contact, not a guessed event from position or speed alone.
+@property(nonatomic) float priorSpeed,normalLoss;
+@property(nonatomic) BOOL newBarrier,otherVehicle,damageAdvanced;
 @end
 
 @interface HCarPhysics : NSObject
@@ -531,6 +537,11 @@ typedef struct { bool flash, photoTaken; } HEffects;
 - (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content
                               deferTraffic:(BOOL)defer error:(NSError **)error;
 - (BOOL)startTraffic:(NSError **)error;
+// Experimental city-service observation only; enable before startTraffic:.
+// No traffic control, mission or save-state effects. Disabled by default.
+- (BOOL)enableServiceResponsePilot;
+@property(nonatomic,readonly) NSDictionary *serviceResponseReview;
+@property(nonatomic,readonly) unsigned civicAlert;
 @property(nonatomic) BOOL checkpointingEnabled;
 - (nullable NSDictionary *)takeCompletedCheckpoint:(BOOL *)completed;
 - (BOOL)restoreCompletedCheckpoint:(NSDictionary *)row error:(NSError **)error;
@@ -653,6 +664,7 @@ typedef struct {
     CGSize viewport;
     CGPoint position, parked, targets[3];
     int targetCount;
+    unsigned civicAlert;
     float yaw, cameraYaw, elapsed;
     bool driving, hasParked, carClue, frontPage, photoMode, shotReady;
 } HarborHUDFrame;

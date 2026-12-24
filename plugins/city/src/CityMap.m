@@ -954,6 +954,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSInteger)flowCount { return _routes.flows.count; }
 - (NSInteger)throughFlowCount { return _routes.throughCount; }
 - (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
+- (NSArray *)serviceBays { return _routes.serviceBays; }
 - (NSArray<NSDictionary *> *)busServices { return _routes.busServices; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }

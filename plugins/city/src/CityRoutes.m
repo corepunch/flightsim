@@ -242,6 +242,31 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         [stations addObject:station];
     }
     if (totalSpawns>300 || (withSpawns && withSpawns!=_throughCount)) { LCCityCorrupt(error); return nil; }
+    id mappedBays=routeData[@"serviceBays"];
+    if(mappedBays){
+        if(![mappedBays isKindOfClass:NSArray.class]||![mappedBays count]||[mappedBays count]>32){LCCityCorrupt(error);return nil;}
+        NSMutableArray *validated=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
+        for(id row in mappedBays){
+            if(![row isKindOfClass:NSDictionary.class]){LCCityCorrupt(error);return nil;}
+            NSInteger flow=JSONIndex(row[@"flow"]),a=JSONIndex(row[@"enter"]),b=JSONIndex(row[@"rejoin"]);
+            float yaw=JSONFloat(row[@"yaw"]);simd_float2 stop;
+            if(flow<0||flow>=_throughCount||a<2||a>=b||b>=[flows[flow] count]-2||_flowData[flow][@"heights"]||
+               !RoutePoint(row[@"stop"],limit,&stop)||!isfinite(yaw)||fabsf(yaw)>3.15f||
+               ![row[@"arrive"] isKindOfClass:NSArray.class]||![row[@"depart"] isKindOfClass:NSArray.class]||
+               [row[@"arrive"] count]>64||[row[@"depart"] count]>64){LCCityCorrupt(error);return nil;}
+            NSArray *paths[2];NSMutableData *length[2];
+            for(int j=0;j<2;j++){length[j]=[NSMutableData data];paths[j]=RoutePath(row[j?@"depart":@"arrive"],limit,length[j]);
+               if(!paths[j]||((float*)length[j].bytes)[paths[j].count-1]>32){LCCityCorrupt(error);return nil;}}
+            NSString *key=[NSString stringWithFormat:@"%ld/%ld",(long)flow,(long)a];
+            if([seen containsObject:key]||simd_distance(HVec(paths[0].firstObject),HVec(flows[flow][a]))>.003f||
+               simd_distance(HVec(paths[1].lastObject),HVec(flows[flow][b]))>.003f||
+               simd_distance(HVec(paths[0].lastObject),HVec(paths[1].firstObject))>.003f||
+               simd_distance(HVec(paths[0].lastObject),stop)>2.0f){LCCityCorrupt(error);return nil;}
+            [seen addObject:key];[validated addObject:@{@"flow":@(flow),@"enter":@(a),@"rejoin":@(b),@"stop":HBox(stop),@"yaw":@(yaw),
+                @"arrive":paths[0],@"depart":paths[1]}];
+        }
+        _serviceBays=[validated copy];
+    }
     for (id walk in walkData) {
         NSArray *path = RoutePath(walk,limit,nil);
         if (!path) { LCCityCorrupt(error); return nil; }

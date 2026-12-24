@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -853,3 +853,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Verify native physical municipal rounds and actual witnessed city events
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civic-service]')
+        run: |
+          bash games/harbor-district/tools/review-service-response.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/civic-service"
