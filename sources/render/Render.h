@@ -385,6 +385,9 @@ typedef struct {
 // A local game reuses the camera, effects renderer and SceneKit view without
 // creating the starfield, hundreds of flight bolts or a cockpit.
 - (void)buildLocalWorld;
+// Display-ready local BSP game: preserve existing scene/depth/stencil passes,
+// then bloom only very bright practical lights. nil is an ordinary scene pass.
+- (void)enablePracticalBloomWithScene:(nullable NSDictionary *)sceneTechnique;
 @property (nonatomic, readonly) SCNNode *localWorld;
 @property (nonatomic, readonly) WorldScene *worldScene;
 @property (nonatomic, readonly) Effects *localEffects;
@@ -405,9 +408,11 @@ typedef struct {
     float bloomKnee;    // brightness where light starts to bloom
     float vignette;     // darkening at the corners, 0 to 1
     float grade;        // strength of the colour filter, 0 to 1
+    BOOL practicals;    // narrow bright-source extraction, no scene-wide sky haze
 } PostSettings;
 
 @interface PostProcess : NSObject
 // Compiles Post.metal from the directory with the settings baked in; nil on failure.
 + (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings;
++ (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings sceneTechnique:(nullable NSDictionary *)sceneTechnique;
 @end

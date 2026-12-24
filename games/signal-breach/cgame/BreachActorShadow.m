@@ -33,6 +33,10 @@ static void AttachSilhouettes(SCNNode *source, SCNNode *marker, SCNMaterial *mat
 // Test against zero, then increment only on a depth pass. All actors and
 // both triangle windings share that one stencil for the entire frame.
 + (SCNTechnique *)deckTechnique {
+    return [SCNTechnique techniqueWithDictionary:[self deckTechniqueDescription]];
+}
+
++ (NSDictionary *)deckTechniqueDescription {
     NSDictionary *outputs = @{@"color": @"COLOR", @"depth": @"deckDepth"};
     NSDictionary *scene = @{
         @"draw": @"DRAW_SCENE", @"excludeCategoryMask": @(ShadowCategory), @"outputs": outputs,
@@ -52,11 +56,11 @@ static void AttachSilhouettes(SCNNode *source, SCNNode *marker, SCNMaterial *mat
             @"behavior": coverage, @"backFaceBehavior": coverage,
         },
     };
-    return [SCNTechnique techniqueWithDictionary:@{
+    return @{
         @"sequence": @[@"scene", @"shadows"],
         @"passes": @{@"scene": scene, @"shadows": shadows},
         @"targets": @{@"deckDepth": @{@"type": @"depth", @"format": @"depth32Float_stencil8"}},
-    }];
+    };
 }
 
 - (instancetype)initWithActor:(SCNNode *)actor excluding:(SCNNode *)marker {

@@ -26,19 +26,23 @@
 }
 
 + (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings {
+    return [self techniqueWithDevice:device shaderDirectory:directory settings:settings sceneTechnique:nil];
+}
+
++ (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings sceneTechnique:(NSDictionary *)sceneTechnique {
     NSURL *url = [directory URLByAppendingPathComponent:@"Post.metal"];
     NSString *body = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
     if (!body) { NSLog(@"Post: missing %@", url.path); return nil; }
     NSString *source = [NSString stringWithFormat:
-        @"constant bool kHDR = %@;\nconstant float kBloom = %g;\nconstant float kBloomKnee = %g;\n"
+        @"constant bool kHDR = %@;\nconstant bool kPracticals = %@;\nconstant float kBloom = %g;\nconstant float kBloomKnee = %g;\n"
          "constant float kVignette = %g;\nconstant float kGrade = %g;\n%@",
-        settings.hdr ? @"true" : @"false", settings.bloom, settings.bloomKnee, settings.vignette, settings.grade, body];
+        settings.hdr ? @"true" : @"false", settings.practicals ? @"true" : @"false", settings.bloom, settings.bloomKnee, settings.vignette, settings.grade, body];
     NSError *error = nil;
     id<MTLLibrary> library = [device newLibraryWithSource:source options:nil error:&error];
     if (!library) { NSLog(@"Post: shader compile failed: %@", error); return nil; }
 
     BOOL hdr = settings.hdr;
-    NSDictionary *passes = @{
+    NSMutableDictionary *passes = [@{
         @"scene": @{ @"draw": @"DRAW_SCENE",
                      @"outputs": @{ @"color": @"scene", @"depth": @"DEPTH" },
                      @"colorStates": @{ @"clear": @YES, @"clearColor": @"sceneBackground" } },
@@ -52,17 +56,32 @@
         @"streak": [self quadPass:@"postStreak" inputs:@{ @"bloomMap": @"veilA" } output:@"veilB"],
         @"final": [self quadPass:@"postFinal" inputs:@{ @"sceneMap": @"scene", @"glowMap": @"glowA", @"veilMap": @"veilA",
                                                          @"streakMap": hdr ? @"veilB" : @"veilA" } output:@"COLOR"],
-    };
-    NSDictionary *targets = @{
+    } mutableCopy];
+    NSMutableDictionary *targets = [@{
         @"scene": [self target:1 hdr:hdr],
         @"glowA": [self target:0.25f hdr:hdr],
         @"glowB": [self target:0.25f hdr:hdr],
         @"veilA": [self target:0.0625f hdr:hdr],
         @"veilB": [self target:0.0625f hdr:hdr],
-    };
+    } mutableCopy];
+    NSArray *sequence = @[ @"scene" ];
+    if (sceneTechnique) {
+        // Both the scene and any shadow draw use the same offscreen colour
+        // surface. Preserve the existing depth/stencil targets and states.
+        sequence = sceneTechnique[@"sequence"];
+        [targets addEntriesFromDictionary:sceneTechnique[@"targets"] ?: @{}];
+        for (NSString *name in sequence) {
+            NSMutableDictionary *pass = [sceneTechnique[@"passes"][name] mutableCopy];
+            NSMutableDictionary *output = [pass[@"outputs"] mutableCopy];
+            if ([output[@"color"] isEqual:@"COLOR"]) output[@"color"] = @"scene";
+            pass[@"outputs"] = output;
+            passes[name] = pass;
+        }
+    }
+    NSArray *post = hdr ? @[ @"bright", @"glowH", @"glowV", @"veilH", @"veilV", @"streak", @"final" ]
+                         : @[ @"bright", @"glowH", @"glowV", @"veilH", @"veilV", @"final" ];
     SCNTechnique *technique = [SCNTechnique techniqueWithDictionary:@{
-        @"sequence": hdr ? @[ @"scene", @"bright", @"glowH", @"glowV", @"veilH", @"veilV", @"streak", @"final" ]
-                         : @[ @"scene", @"bright", @"glowH", @"glowV", @"veilH", @"veilV", @"final" ],
+        @"sequence": [sequence arrayByAddingObjectsFromArray:post],
         @"passes": passes,
         @"targets": targets,
     }];

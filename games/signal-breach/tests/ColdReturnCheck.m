@@ -6,6 +6,7 @@
 #import "Render.h"
 #import "App.h"
 #import "../cgame/BreachDepot.h"
+#import "../cgame/BreachActorShadow.h"
 #import "ColdReturnMetalCheck.h"
 #define REQUIRE(p,why) do { if (!(p)) { NSLog(@"Cold Return native check: %@",(why));return 1; } } while(0)
 
@@ -16,6 +17,41 @@ static NSData *Snapshot(SCNRenderer *r, CGSize size, NSURL *out) {
     NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithCGImage:frame];
     NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     return png.length>3500 && [png writeToURL:out atomically:YES] ? png : nil;
+}
+// Render the same actual paused scene through the composed technique, original
+// depth/stencil technique and zero-strength roundtrip. Do not write Cvars or
+// alter game settings. Only our QA camera's technique differs.
+static BOOL BloomProof(SCNRenderer *r, CGSize size, NSURL *out,NSString *tag, BOOL actors){
+    SCNCamera *cam=r.pointOfView.camera;
+    NSURL *shaders=[[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"shaders"] URLByDeletingLastPathComponent];
+    if(!shaders) return NO;
+    NSDictionary *base=actors?[BreachActorShadow deckTechniqueDescription]:nil;
+    SCNTechnique *old=cam.technique;
+    SCNTechnique *b=actors?[BreachActorShadow deckTechnique]:nil;
+    PostSettings zero={.bloom=0,.bloomKnee=.92f,.practicals=YES};
+    PostSettings settings={.bloom=.18f,.bloomKnee=.92f,.practicals=YES};
+    SCNTechnique *offPost=[PostProcess techniqueWithDevice:r.device shaderDirectory:shaders settings:zero sceneTechnique:base];
+    SCNTechnique *on=[PostProcess techniqueWithDevice:r.device shaderDirectory:shaders settings:settings sceneTechnique:base];
+    if(!offPost || !on) return NO;
+    NSArray *cases=@[@"off",@"roundtrip",@"on",@"on-nosilhouette",@"off-nosilhouette"];
+    NSMutableArray<SCNNode*> *hidden=[NSMutableArray array];
+    __block NSUInteger shadowNodes=0;
+    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){
+        if([n.name isEqual:@"Deck silhouette"]){shadowNodes++;if(!n.hidden)[hidden addObject:n];}
+    }];
+    for(NSString *label in cases){
+        if(!actors && [label hasSuffix:@"nosilhouette"])continue;
+        BOOL no=[label hasSuffix:@"nosilhouette"];
+        for(SCNNode*n in hidden)n.hidden=no;
+        cam.technique=[label isEqual:@"roundtrip"]?offPost:([label hasPrefix:@"on"]?on:b);
+        [SCNTransaction flush];
+        NSString *file=[NSString stringWithFormat:@"bloom-%@-%@.png",tag,label];
+        if(!Snapshot(r,size,[out URLByAppendingPathComponent:file]))return NO;
+    }
+    for(SCNNode*n in hidden)n.hidden=NO;cam.technique=old;
+    printf("BLOOM %s actual technique library=%s actorStencilNodes=%lu\n",tag.UTF8String,on.library?"Metal compiled":"missing",(unsigned long)shadowNodes);
+    if(actors && !shadowNodes) return NO;
+    return YES;
 }
 // Optional cross-game fixture. Read six actual BSPs/units/spawns from a
 // separate Driftline checkout, never bundle it in Signal Breach. This measures
@@ -76,6 +112,7 @@ int main(int argc, const char **argv) {
         for (int i=0;i<30;i++) [mode step:1.f/60 controls:(ControlState){.hat=-1} actions:0];
         [refresh.worldScene bakeWithQueue:r.commandQueue];
         REQUIRE(Snapshot(r,size,[dir URLByAppendingPathComponent:@"cold-return-gameplay.png"]),@"gameplay screenshot empty");
+        REQUIRE(BloomProof(r,size,dir,@"gameplay",YES),@"actual actor stencil or bloom A/B failed");
         NSDictionary *meta=FSJSON(FSURL(@"environment/cold-return",@"battlefield",@"json"));
         NSDictionary *g=meta[@"tactics"];NSString *tiles=g[@"tiles"];int w=[g[@"width"] intValue];
         int floor=0, edges=0;float ox=[g[@"origin"][0] floatValue],oz=[g[@"origin"][1] floatValue];
@@ -116,6 +153,7 @@ int main(int argc, const char **argv) {
         [depot updateForCamera:camera viewport:size time:2];r.overlaySKScene=nil;r.scene=scene;r.pointOfView=camera;
         NSData *dark=Snapshot(r,size,[dir URLByAppendingPathComponent:@"cold-return-bridge.png"]);
         REQUIRE(dark,@"reactor bridge screenshot empty");
+        REQUIRE(BloomProof(r,size,dir,@"bridge",NO),@"actual reactor bloom A/B failed");
         REQUIRE(BenchRender(r,size,@"reactor"),@"native frame timing failed");
         BreachEffectLight pulse={.position=(simd_float3){30,1.3,-13},.color=(simd_float3){.5,.9,1},.radius=8,.energy=2};
         [depot updateEffectLight:pulse camera:camera.simdPosition orientation:camera.simdOrientation];

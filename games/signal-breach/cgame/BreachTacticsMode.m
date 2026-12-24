@@ -302,7 +302,7 @@ typedef struct {
         [self layout];
         return self;
     }
-    refresh.cameraNode.camera.technique=[BreachActorShadow deckTechnique];
+    [refresh enablePracticalBloomWithScene:[BreachActorShadow deckTechniqueDescription]];
     refresh.worldScene.renderer=_depot;
     _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
     [self makeOverlay];

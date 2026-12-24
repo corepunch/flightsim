@@ -77,7 +77,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     float _dt;
     SCNMaterial *_tracer;
     Cvar *_shadowSize, *_terrainGrid, *_terrainTrees, *_terrainMap, *_terrainFixed;
-    Cvar *_post, *_bloom, *_vignette, *_spaceBloom;
+    Cvar *_post, *_bloom, *_vignette, *_spaceBloom, *_practicalBloom;
     BOOL _postPending;      // the world was built on the load queue; the frame thread sets its technique
 }
 
@@ -107,6 +107,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                      help:@"Post-processes the frame: in space, high dynamic range with bloom; on terrain, bloom from the bright sky and a colour filter (applies on the next level)"];
         _bloom = [Cvar get:@"r_bloom" defaultValue:@"0.3" flags:CVAR_ARCHIVE
                       help:@"Bloom intensity in terrain levels, the share of blurred sky light added back; 0 draws none (applies on the next level)"];
+        _practicalBloom = [Cvar get:@"r_practicalBloom" defaultValue:@"0.18" flags:CVAR_ARCHIVE
+                               help:@"Soft halo from very bright BSP lamps; 0 disables bloom (applies on the next local level)"];
         _vignette = [Cvar get:@"r_vignette" defaultValue:@"0.3" flags:CVAR_ARCHIVE
                          help:@"Darkening of the frame's corners in terrain levels, 0 to 1 (applies on the next level)"];
         _spaceBloom = [Cvar get:@"r_spaceBloom" defaultValue:@"0.8" flags:CVAR_ARCHIVE
@@ -471,6 +473,19 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings];
     }
     if (technique || target.technique) target.technique = technique;
+}
+
+- (void)enablePracticalBloomWithScene:(NSDictionary *)sceneTechnique {
+    SCNTechnique *technique = nil;
+    if (_post.integer && _practicalBloom.value > 0) {
+        NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"shaders"] URLByDeletingLastPathComponent];
+        PostSettings settings = {.bloom=MIN(.6f, MAX(0,_practicalBloom.value)), .bloomKnee=.92f, .practicals=YES};
+        technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings sceneTechnique:sceneTechnique];
+    }
+    // Never lose Signal Breach's depth-tested actor silhouettes if post is
+    // disabled or the device cannot compile the post-processing shader.
+    if (!technique && sceneTechnique) technique = [SCNTechnique techniqueWithDictionary:sceneTechnique];
+    _cameraNode.camera.technique = technique;
 }
 
 - (void)clearWorld {
