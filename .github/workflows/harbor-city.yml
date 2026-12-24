@@ -261,3 +261,23 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Review opt-in photographed model-specific vehicle cabin materials
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-vehicle-cabins]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleCabinReview build/HarborChecks/Reviews/VehicleCabinReview/review
+          mkdir -p "$RUNNER_TEMP/cabin" "$RUNNER_TEMP/cabin-evidence"
+          build/HarborChecks/Reviews/VehicleCabinReview/review "$RUNNER_TEMP/cabin"
+          python3 games/harbor-district/tests/check-vehicle-cabin-captures.py "$RUNNER_TEMP/cabin"
+          cp "$RUNNER_TEMP/cabin/cabin-contact.jpg" "$RUNNER_TEMP/cabin-evidence/"
+          test "$(wc -c < "$RUNNER_TEMP/cabin-evidence/cabin-contact.jpg")" -lt 2097152
+      - name: Keep only compact actual vehicle cabin contact sheet for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-vehicle-cabins]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-vehicle-cabins-review
+          path: ${{ runner.temp }}/cabin-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
