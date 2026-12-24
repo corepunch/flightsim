@@ -31,6 +31,25 @@ static const NSInteger FirstParkingStyle = 2;
 @implementation HThroughSlot
 @end
 
+// Pilot stages are not mission rides. One existing resident is retained
+// while moving through an original scheduled vehicle's actual door.
+typedef NS_ENUM(NSInteger,HTransitPilotPhase) { HTransitPilotNone,HTransitPilotApproach,HTransitPilotBoard,
+    HTransitPilotRide,HTransitPilotExit,HTransitPilotLeave,HTransitPilotRetreat };
+@interface HTransitPassengerPilot : NSObject
+@property(nonatomic,strong) HPerson *person;
+@property(nonatomic,strong) HCar *car;
+@property(nonatomic,strong) NSArray<NSValue *> *route;
+@property(nonatomic,strong) NSNumber *flow,*origin,*destination;
+@property NSInteger boardingStop,alightingStop;
+@property HTransitPilotPhase phase;
+@property(nonatomic,strong) NSArray<NSValue *> *path;
+@property NSUInteger next;
+@property simd_float2 lastCarPosition;
+@property float lastCarYaw;
+@end
+@implementation HTransitPassengerPilot
+@end
+
 static const float StreamEntryNear = 252, StreamEntryFar = 425;
 static const float StreamExit = 480, StreamCatchment = 84;
 
@@ -59,6 +78,9 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSInteger _misses;
     HPerson *_ward, *_pike;
     HCarTransition *_civilianExit;
+    HTransitPassengerPilot *_transitPassenger;
+    NSUInteger _transitBoardedCount,_transitAlightedCount,_transitMatchedWaits,_transitRejectedGeometry,_transitRejectedTime;
+    BOOL _transitPilotFault;
     HPerson *_civilianExitActor;
     NSValue *_civilianDestination;
     simd_float2 _civilianPlannedStance;
@@ -807,7 +829,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     [self collectMissionIDs:_missions from:_missions.missionIndex actors:actorIDs cars:carIDs];
     if (self.occupiedCar) [carIDs addObject:self.occupiedCar];
     if (_lastCar) [carIDs addObject:_lastCar];
-    for (HPerson *p in _people) if (p.activity==HActivityRiding) {
+    for (HPerson *p in _people) if (p.activity==HActivityRiding && !p.transitPilot) {
         if (!p.vehicleIdentifier) return nil;
         [actorIDs addObject:p.identifier];[carIDs addObject:p.vehicleIdentifier];
     }
@@ -1074,7 +1096,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 }
 - (void)retainMissionActors {
     [_missionActors removeAllObjects];
-    for(HPerson *person in _people)if(person.activity==HActivityRiding)[_missionActors addObject:person.identifier];
+    for(HPerson *person in _people)if(person.activity==HActivityRiding&&!person.transitPilot)[_missionActors addObject:person.identifier];
     [self collectMissionIDs:_missions from:_missions.missionIndex actors:_missionActors cars:_persistent];
 }
 - (BOOL)installQuestPack:(NSData *)data error:(NSError **)error {
@@ -1488,11 +1510,207 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 // A fresh local index after physics keeps the pedestrians' decisions based
 // on actual current vehicle poses. Mission characters keep their authored
 // behavior and cold itineraries remain analytical, not part of this update.
+// Optional first passenger pilot. The only paths outside the coach are
+// short connectors from/to exact authored off-through walk anchors; every
+// sample is tested against the actual collision map and nearby actors.
+// This neither changes a bus schedule nor adds a population/traffic slot.
+static NSValue *TransitPoint(simd_float2 point,float y) {
+    return [NSValue valueWithSCNVector3:SCNVector3Make(point.x,y,point.y)];
+}
+static simd_float3 TransitPosition(NSValue *value) {
+    SCNVector3 p=value.SCNVector3Value;return (simd_float3){p.x,p.y,p.z};
+}
+static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float yaw) {
+    float seconds=0;
+    for(NSValue *value in path) {
+        simd_float3 next=TransitPosition(value),delta=next-origin;
+        if(simd_length_squared(delta.xz)>.0001f) {
+            float bearing=HBearing(delta.xz);
+            seconds+=fabsf(HShortAngle(bearing-yaw))/5.f;yaw=bearing;
+        }
+        seconds+=simd_length(delta)/1.75f;origin=next;
+    }
+    return seconds+.12f; // fixed-step margin
+}
+- (NSUInteger)transitBoardedCount {return _transitBoardedCount;}
+- (NSUInteger)transitAlightedCount {return _transitAlightedCount;}
+- (NSUInteger)transitMatchedWaits {return _transitMatchedWaits;}
+- (NSUInteger)transitRejectedGeometry {return _transitRejectedGeometry;}
+- (NSUInteger)transitRejectedTime {return _transitRejectedTime;}
+- (NSString *)transitPilotResident {return _transitPassenger.person.identifier;}
+- (NSString *)transitPilotBus {return _transitPassenger.car.identifier;}
+- (NSInteger)transitPilotPhase {return _transitPassenger.phase;}
+- (BOOL)transitPilotFault {return _transitPilotFault;}
+- (BOOL)transitClear:(simd_float3)p person:(HPerson *)person bus:(HCar *)bus outside:(BOOL)outside {
+    NSNumber *ground=[_city groundSurfaceAt:p.xz];
+    if(!ground||fabsf(p.y-ground.floatValue)>.75f||![_city contains:p.xz margin:.24f]||
+       [_city blocks:p.xz radius:.24f altitude:p.y+.25f travelHeight:ground])return NO;
+    if(outside&&[bus bodyDistanceTo:p.xz]<.31f)return NO;
+    if(_player.activity==HActivityOnFoot&&simd_distance(_player.position,p.xz)<.85f&&fabsf(self.playerBase-ground.floatValue)<1.2f)return NO;
+    for(HCar *car in _fleet)if(car!=bus&&[car bodyDistanceTo:p.xz]<.35f&&
+        fabsf([_city surface:car.position from:car.travelHeight]-ground.floatValue)<1.2f)return NO;
+    for(HPerson *other in _people)if(other!=person&&other.activity==HActivityOnFoot&&simd_distance(other.position,p.xz)<.50f&&
+        fabsf([_city surface:other.position from:nil]-ground.floatValue)<1.2f)return NO;
+    return YES;
+}
+- (BOOL)transitPathClear:(NSArray<NSValue *> *)path from:(simd_float3)origin person:(HPerson *)person bus:(HCar *)bus outside:(BOOL)outside {
+    for(NSValue *value in path) {
+        simd_float3 end=TransitPosition(value);int checks=MAX(1,(int)ceilf(simd_distance(origin,end)/.12f));
+        for(int i=1;i<=checks;++i)if(![self transitClear:simd_mix(origin,end,(float)i/checks) person:person bus:bus outside:outside])return NO;
+        origin=end;
+    }
+    return YES;
+}
+- (NSArray<NSValue *> *)transitDoorPath:(HCar *)bus sign:(simd_float2)sign {
+    // bus.py's original shell: door center along hinge+.5m, two measured
+    // tread surfaces .35/.49m and contiguous aisle floor .61m. The front
+    // right first row has no seat, leaving this exact standing vestibule.
+    if(!bus.bus||(![bus.model.identifier isEqual:@"bus1"]&&![bus.model.identifier isEqual:@"bus2"])||
+       fabsf(bus.speed)>.05f||bus.bus.opening<.96f||bus.damage)return nil;
+    float w=bus.model.halfSize.x,z=bus.model.hinge.y+.5f;
+    simd_float2 nose=HForward(bus.yaw),right={-nose.y,nose.x},door=[bus worldPoint:(simd_float2){w,z}],
+        delta=sign-door,stance=[bus worldPoint:(simd_float2){w+.36f,z}];
+    NSNumber *base=[_city groundSurfaceAt:bus.position],*kerb=[_city groundSurfaceAt:stance];
+    if(!base||!kerb||fabsf(base.floatValue-kerb.floatValue)>.25f||
+       fabsf([_city surface:bus.position from:bus.travelHeight]-base.floatValue)>.35f||
+       simd_dot(delta,right)<.25f||simd_dot(delta,right)>4.4f||fabsf(simd_dot(delta,nose))>.55f)return nil;
+    return @[TransitPoint(stance,kerb.floatValue),
+             TransitPoint([bus worldPoint:(simd_float2){w-.14f,z}],base.floatValue+.35f),
+             TransitPoint([bus worldPoint:(simd_float2){w-.37f,z}],base.floatValue+.49f),
+             TransitPoint([bus worldPoint:(simd_float2){0,z}],base.floatValue+.61f)];
+}
+- (void)transitSetPath:(NSArray<NSValue *> *)path phase:(HTransitPilotPhase)phase {
+    _transitPassenger.path=path;_transitPassenger.next=0;_transitPassenger.phase=phase;
+}
+- (simd_float3)transitPersonPoint:(HPerson *)person {
+    return (simd_float3){person.position.x,person.transitHeight?person.transitHeight.floatValue:[_city bed:person.position],person.position.y};
+}
+- (BOOL)transitStep:(float)dt outside:(BOOL)outside {
+    HTransitPassengerPilot *s=_transitPassenger;HPerson *p=s.person;
+    if(s.next>=s.path.count)return YES;
+    simd_float3 origin=[self transitPersonPoint:p],target=TransitPosition(s.path[s.next]),delta=target-origin;
+    float remain=simd_length(delta);
+    if(remain<.012f) { // terminal tolerance: <= one centimetre
+        if(![self transitClear:target person:p bus:s.car outside:outside]){p.speed=0;return NO;}
+        p.position=target.xz;p.transitHeight=@(target.y);s.next++;p.speed=0;return s.next>=s.path.count;
+    }
+    float bearing=HBearing(delta.xz);[p turnToward:bearing dt:dt];
+    if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return NO;}
+    float step=fminf(remain,1.75f*dt);simd_float3 point=origin+delta*(step/remain);
+    if(![self transitClear:point person:p bus:s.car outside:outside]){p.speed=0;return NO;}
+    p.position=point.xz;p.transitHeight=@(point.y);p.speed=step/dt;
+    return NO;
+}
+- (void)transitResumeAt:(NSNumber *)node alighted:(BOOL)alighted {
+    HTransitPassengerPilot *s=_transitPassenger;HPerson *p=s.person;
+    // Both arrival and cancelled approach rejoin the ordinary agenda only
+    // at the exact graph node physically reached through the connector.
+    if(![_walkNetwork resumeTransitPerson:p node:node time:_elapsed]){_transitPilotFault=YES;return;}
+    [p enter:HActivityOnFoot vehicle:nil at:p.position];p.transitPilot=NO;p.transitHeight=nil;
+    if(alighted)++_transitAlightedCount;
+    _transitPassenger=nil;
+}
+// A projected future door position is a static preflight, not a rider
+// spawn or a forced bus pose. The real stop must still pass dynamic checks
+// on actual arrival. Excludes through-pole connectors before boarding.
+- (BOOL)transitFutureStop:(HBusStop *)stop anchor:(NSNumber *)node model:(HCarModel *)model {
+    simd_float2 u=stop.direction,right={-u.y,u.x},stance=stop.doorLanePoint+right*(model.halfSize.x+.36f),
+        goal=[_walkNetwork transitAnchorPosition:node];
+    NSNumber *level=[_city groundSurfaceAt:stance];if(!level)return NO;
+    int checks=MAX(1,(int)ceilf(simd_distance(stance,goal)/.12f));
+    for(int i=0;i<=checks;++i){
+        simd_float2 point=simd_mix(stance,goal,(float)i/checks);NSNumber *ground=[_city groundSurfaceAt:point];
+        if(!ground||fabsf(ground.floatValue-level.floatValue)>.3f||![_city contains:point margin:.24f]||
+           [_city blocks:point radius:.24f altitude:ground.floatValue+.25f travelHeight:ground])return NO;
+    }
+    return YES;
+}
+- (void)beginTransitPassenger {
+    if(!self.transitPassengerPilotEnabled||_transitPilotFault||_transitBoardedCount||_missions.mission||!_walkNetwork||_transitPassenger)return;
+    // One resident at a time, actual bus dwell and matched original anchor.
+    // A long wait never creates a passenger or moves the bus/actor.
+    for(HCar *bus in _fleet) {
+        HBusRun *run=bus.bus;if(!run||!bus.civilianDriver||!bus.patrol||!bus.flow||run.dwell<4.05f||run.opening<.96f||run.next>=run.stops.count-1)continue;
+        if(simd_distance(bus.position,_player.position)>110)continue;
+        HBusStop *stop=run.stops[run.next],*next=run.stops[run.next+1];
+        // Bounded one-next-stop pilot. No wrap, skip or forced travel.
+        float metres=next.metres-stop.metres;if(metres<40||metres>280)continue;
+        NSNumber *destination=[_walkNetwork transitAnchorAtSign:next.sign];if(!destination||![self transitFutureStop:next anchor:destination model:bus.model])continue;
+        NSArray<NSValue *> *door=[self transitDoorPath:bus sign:stop.sign];
+        for(HPerson *p in _people) {
+            if([_missionActors containsObject:p.identifier]||![p.identifier hasPrefix:@"resident-"])continue;
+            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin)continue;
+            ++_transitMatchedWaits;if(!door){++_transitRejectedGeometry;continue;}
+            simd_float3 point=[self transitPersonPoint:p];
+            // No dwell extension/forced stop. Admit only if the entire
+            // preflight route plus turn margin fits genuine remaining dwell.
+            if(TransitPathTime(point,door,p.yaw)>run.dwell-.80f){++_transitRejectedTime;continue;}
+            if(![self transitPathClear:@[door.firstObject] from:point person:p bus:bus outside:YES]||
+               ![self transitPathClear:[door subarrayWithRange:NSMakeRange(1,door.count-1)] from:TransitPosition(door.firstObject) person:p bus:bus outside:NO]){++_transitRejectedGeometry;continue;}
+            HTransitPassengerPilot *s=[HTransitPassengerPilot new];s.person=p;s.car=bus;s.route=bus.patrol.route;s.flow=bus.flow;
+            s.origin=origin;s.destination=destination;s.boardingStop=run.next;s.alightingStop=run.next+1;
+            s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;_transitPassenger=s;
+            p.transitPilot=YES;p.transitHeight=@(point.y);[self transitSetPath:@[door.firstObject] phase:HTransitPilotApproach];return;
+        }
+    }
+}
+- (void)updateTransitPassenger:(float)dt {
+    if(!_transitPassenger){[self beginTransitPassenger];return;}
+    HTransitPassengerPilot *s=_transitPassenger;HCar *bus=s.car;HPerson *p=s.person;HBusRun *run=bus.bus;
+    if(![_fleet containsObject:bus]||![_people containsObject:p]||!run||bus.patrol.route!=s.route||![bus.flow isEqual:s.flow]) {
+        // Explicit fault, never manufacture a replacement or teleport to a
+        // distant footway. Pilot is opt-in until lifecycle review passes.
+        _transitPilotFault=YES;return;
+    }
+    BOOL moved=simd_distance(bus.position,s.lastCarPosition)>.055f||fabsf(HShortAngle(bus.yaw-s.lastCarYaw))>.035f;
+    if(s.phase==HTransitPilotApproach) {
+        NSArray *door=[self transitDoorPath:bus sign:run.stops[s.boardingStop].sign];
+        if(moved||!door||run.next!=s.boardingStop||TransitPathTime([self transitPersonPoint:p],door,p.yaw)>run.dwell-.70f) {
+            simd_float2 origin=[_walkNetwork transitAnchorPosition:s.origin];
+            [self transitSetPath:@[TransitPoint(origin,[_city bed:origin])] phase:HTransitPilotRetreat];return;
+        }
+        if([self transitStep:dt outside:YES]) {
+            [self transitSetPath:[door subarrayWithRange:NSMakeRange(1,door.count-1)] phase:HTransitPilotBoard];
+            s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
+        }
+    } else if(s.phase==HTransitPilotBoard) {
+        if(moved||run.next!=s.boardingStop||run.opening<.89f||fabsf(bus.speed)>.05f) {_transitPilotFault=YES;return;}
+        if([self transitStep:dt outside:NO]) {
+            [p enter:HActivityRiding vehicle:bus.identifier at:p.position];s.phase=HTransitPilotRide;++_transitBoardedCount;
+        }
+    } else if(s.phase==HTransitPilotRide) {
+        // Exact same resident and agenda, attached to original standing
+        // vestibule. World logical pose follows actual native vehicle.
+        p.position=[bus worldPoint:(simd_float2){0,bus.model.hinge.y+.5f}];p.yaw=bus.yaw;
+        p.transitHeight=@([_city surface:bus.position from:bus.travelHeight]+.61f);p.speed=0;
+        if(run.next==s.boardingStop||run.dwell<3.4f||run.opening<.96f)return;
+        // If a real later stop is obstructed, remain on the actual coach;
+        // no fake arrival. Try the next scheduled exact anchor next time.
+        NSNumber *anchor=[_walkNetwork transitAnchorAtSign:run.stops[run.next].sign];if(!anchor||[anchor isEqual:s.origin])return;
+        NSArray *door=[self transitDoorPath:bus sign:run.stops[run.next].sign];if(!door)return;
+        NSArray *exit=[[[door subarrayWithRange:NSMakeRange(0,door.count-1)] reverseObjectEnumerator] allObjects];
+        simd_float3 point=[self transitPersonPoint:p];simd_float2 goal=[_walkNetwork transitAnchorPosition:anchor];
+        NSArray *leave=@[TransitPoint(goal,[_city bed:goal])];
+        if(TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO]||
+           ![self transitPathClear:leave from:TransitPosition(door.firstObject) person:p bus:bus outside:YES])return;
+        s.destination=anchor;s.alightingStop=run.next;s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
+        [p enter:HActivityOnFoot vehicle:nil at:p.position];[self transitSetPath:exit phase:HTransitPilotExit];
+    } else if(s.phase==HTransitPilotExit) {
+        if(moved||run.next!=s.alightingStop||run.opening<.89f||fabsf(bus.speed)>.05f){_transitPilotFault=YES;return;}
+        if([self transitStep:dt outside:NO]) {
+            simd_float2 goal=[_walkNetwork transitAnchorPosition:s.destination];
+            [self transitSetPath:@[TransitPoint(goal,[_city bed:goal])] phase:HTransitPilotLeave];
+        }
+    } else if(s.phase==HTransitPilotLeave||s.phase==HTransitPilotRetreat) {
+        if([self transitStep:dt outside:YES]) [self transitResumeAt:s.phase==HTransitPilotLeave?s.destination:s.origin alighted:s.phase==HTransitPilotLeave];
+    }
+}
+
 - (void)updatePeople:(float)dt {
     BOOL activeAgenda=NO;
     for (HPerson *p in _people) if (p.agenda) {activeAgenda=YES;break;}
     if (!_fleet.count || !activeAgenda) {
-        for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
+        for (HPerson *p in _people) if(!p.transitPilot)[p update:dt near:_player time:_elapsed];
         return;
     }
     NSUInteger count=_fleet.count;
@@ -1509,6 +1727,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     // The block and its immutable snapshot are synchronous, never stored.
     const HTrafficIndex *local=&index;
     for (HPerson *p in _people) {
+        if(p.transitPilot)continue;
         if (!p.agenda) { [p update:dt near:_player time:_elapsed];continue; }
         HWalkTrafficCheck traffic=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *hazard) {
             return HWalkTrafficHazard(local,snapshot,from,next,NAN,crossing,hazard);
@@ -1666,6 +1885,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;
     }
     [self updatePeople:dt];
+    [self updateTransitPassenger:dt];
     if (_ward) [self updateExchange];
     if (!_carTransition) {
         NSDictionary *step = _missions.step;

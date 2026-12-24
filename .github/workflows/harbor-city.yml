@@ -126,3 +126,22 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Observe opt-in actual resident boarding and alighting
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-transit-pilot]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=TransitPassengerReview build/HarborChecks/Reviews/TransitPassengerReview/review
+          python3 - <<'PY'
+          import os,json,base64,zlib,struct,math
+          from pathlib import Path
+          src=Path('games/harbor-district/data/maps/smena').resolve();dst=Path(os.environ['RUNNER_TEMP'])/'transit-observer';dst.mkdir()
+          r=json.loads((src/'routes.json').read_text());data=zlib.decompress(base64.b64decode(r['pedestrians']['packed']),-15)
+          magic,n,_,_=struct.unpack_from('<4sIII',data);assert magic==b'PWN1'
+          point=struct.unpack_from('<ff',data,16+27805*8);assert 25<math.dist(point,(-128.445,-309.0))<45
+          for f in src.iterdir():
+              if f.name!='layout.json':(dst/f.name).symlink_to(f)
+          layout=json.loads((src/'layout.json').read_text());layout['player']={'position':list(point),'yaw':0.0};(dst/'layout.json').write_text(json.dumps(layout))
+          print('Observer only on actual graph node',point)
+          PY
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$RUNNER_TEMP/transit-observer"

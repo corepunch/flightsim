@@ -1,7 +1,7 @@
 #import "Harbor.h"
 
 @interface HBusStop ()
-@property(nonatomic) simd_float2 sign, direction;
+@property(nonatomic) simd_float2 sign, direction, doorLanePoint;
 @property(nonatomic) float metres;
 @end
 
@@ -55,6 +55,7 @@ static const float HBusDwellDuration = 5;
                 best = [HBusStop new];
                 best.sign = sign;
                 best.direction = direction;
+                best.doorLanePoint = a + direction * along;
                 best.metres = station < 0 ? station + lengths.lastObject.floatValue : station;
             }
         }

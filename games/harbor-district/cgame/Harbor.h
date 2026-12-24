@@ -146,6 +146,10 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
 @property(nonatomic) BOOL bumpedByPlayerInContact;
+// Opt-in transit pilot only. Same resident is pinned while boarding/riding/
+// alighting; the presentation height is the measured stair/floor support.
+@property(nonatomic) BOOL transitPilot;
+@property(nonatomic,nullable) NSNumber *transitHeight;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
 
@@ -169,6 +173,12 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 - (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time;
 // Plan a verified connector and ordinary walking trip for a displaced driver.
 // The actor is not admitted into the active list until its exit animation ends.
+// Exact authored off-through transit anchor whose target is the real sign.
+// A shelter target or a nearby through waypoint must not stand in for it.
+- (nullable NSNumber *)transitAnchorAtSign:(simd_float2)sign;
+- (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
+- (simd_float2)transitAnchorPosition:(NSNumber *)node;
+- (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time;
 - (BOOL)routeDisplacedPerson:(HPerson *)person destination:(nullable NSValue *)destination
                         time:(float)time clear:(BOOL (^)(simd_float2 point))clear;
 @end
@@ -472,6 +482,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 
 @interface HBusStop : NSObject
 @property(nonatomic, readonly) simd_float2 sign, direction;
+@property(nonatomic, readonly) simd_float2 doorLanePoint; // actual route projection of the sign
 @property(nonatomic, readonly) float metres;
 - (BOOL)reserves:(simd_float3)pose;
 @end
@@ -494,6 +505,12 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 typedef struct { bool flash, photoTaken; } HEffects;
 @interface HWorld : NSObject
 @property(nonatomic,readonly) id<HCity> city;
+// Native opt-in review only; ordinary shipping behavior is unchanged.
+@property(nonatomic) BOOL transitPassengerPilotEnabled;
+@property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
+@property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
+@property(nonatomic,readonly) NSInteger transitPilotPhase;
+@property(nonatomic,readonly) BOOL transitPilotFault;
 @property(nonatomic,readonly) HCarPhysics *physics;
 @property(nonatomic,readonly) NSArray<HGarageGate *> *gates;
 @property(nonatomic,readonly) NSString *credit;

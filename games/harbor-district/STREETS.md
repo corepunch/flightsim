@@ -341,3 +341,13 @@ views across rich, working residential, and port streets.
 ### Headland leisure clusters
 
 `waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.
+
+### Experimental passenger transit pilot (disabled)
+
+The opt-in native review uses a genuine resident who has reached an authored
+transit leaf, an actual scheduled bus already stopped and open, and measured
+door/step/vestibule geometry. It keeps the same actor, itinerary and agenda;
+only after a later actual stop and complete physical alighting may the real
+walk network resume. No bus movement, dwell, spawn or rider identity is
+forced. The implementation defaults off. An unavailable natural coincident
+trip or interrupted door is an explicit test failure, not a shipping feature.

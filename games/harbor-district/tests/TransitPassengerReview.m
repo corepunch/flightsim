@@ -1,0 +1,55 @@
+// Actual native review only; never inject a rider, change an actor agenda,
+// teleport a bus, force dwell, override speed or replay a manufactured case.
+#import "../cgame/Harbor.h"
+#import <Metal/Metal.h>
+#define Require(a) NSCAssert((a),@"TransitPassengerReview: %s",#a)
+int main(int argc,char **argv){@autoreleasepool {
+    if(argc!=2||!MTLCreateSystemDefaultDevice())return 2;
+    NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
+    HWorld *world=[[HWorld alloc]initWithDirectory:url content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:&err];
+    Require(world);world.transitPassengerPilotEnabled=YES;
+    NSUInteger originalBuses=0;NSMutableDictionary *paths=[NSMutableDictionary dictionary],*flows=[NSMutableDictionary dictionary];
+    for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}
+    Require(originalBuses==6);
+    HPerson *person=nil;HWalkAgenda *agenda=nil;NSString *identity=nil,*appearance=nil,*vehicle=nil;
+    NSInteger seed=0;NSUInteger trips=0;float distance=0;simd_float2 previous={0};BOOL previousFoot=NO;
+    NSUInteger lastPhase=0,previousBoarded=0;
+    for(int tick=0;tick<15000;++tick) @autoreleasepool {
+        [world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];
+        NSUInteger buses=0;
+        for(HCar *c in world.cars)if(c.bus){++buses;Require(c.patrol.route==paths[c.identifier]&&[c.flow isEqual:flows[c.identifier]]);}
+        Require(buses==originalBuses);
+        if(world.transitPilotFault){fprintf(stderr,"FAULT: real pilot failed closed at stage %ld, time %.1fs (not acceptance)\n",(long)world.transitPilotPhase,world.elapsed);return 1;}
+        if(world.transitPilotResident) {
+            HPerson *actual=nil;for(HPerson *p in world.npcs)if([p.identifier isEqual:world.transitPilotResident]){Require(!actual);actual=p;}
+            Require(actual&&actual.agenda&&actual.transitPilot);
+            if(!person){person=actual;agenda=actual.agenda;identity=actual.identifier.copy;appearance=actual.appearance.copy;
+                seed=agenda.seed;trips=agenda.completedTrips;vehicle=world.transitPilotBus.copy;previous=person.position;previousFoot=YES;
+                Require([identity hasPrefix:@"resident-"]&&agenda.destination==HWalkTransit);
+            }
+            Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
+                agenda.completedTrips==trips&&[vehicle isEqual:world.transitPilotBus]);
+            float moved=simd_distance(previous,person.position);
+            if(previousFoot&&person.activity==HActivityOnFoot)Require(moved<.09f); // no position snap at door or curb
+            else Require(moved<1.1f);
+            distance+=moved;previous=person.position;previousFoot=person.activity==HActivityOnFoot;
+            if(world.transitBoardedCount>previousBoarded){Require(person.activity==HActivityRiding&&[person.vehicleIdentifier isEqual:vehicle]);
+                previousBoarded=world.transitBoardedCount;printf("Real resident %s boarded %s at t=%.1f\n",identity.UTF8String,vehicle.UTF8String,world.elapsed);}
+            if(lastPhase!=(NSUInteger)world.transitPilotPhase){lastPhase=world.transitPilotPhase;printf("Stage %lu xz %.2f %.2f at %.1f\n",(unsigned long)lastPhase,person.position.x,person.position.y,world.elapsed);fflush(stdout);}
+        } else if(person) {
+            if(world.transitAlightedCount){Require(person.activity==HActivityOnFoot&&!person.transitPilot&&!person.vehicleIdentifier&&person.agenda==agenda&&agenda.seed==seed);
+                Require(simd_distance(previous,person.position)<.09f&&distance>40);
+                // Resumes same real network agenda; a failed individual path
+                // selection can briefly retry, but must actually walk again.
+                BOOL resumed=person.patrol!=nil;
+                for(int j=0;j<90&&!resumed;++j){[world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];resumed=person.patrol!=nil;}
+                Require(resumed);printf("PASS: same resident %s completed actual ride %.1fm, alighted, rejoined real graph\n",identity.UTF8String,distance);return 0;
+            }
+            // Cancelled pre-door approach: same resident physically returned
+            // to its anchor. Another actual waiter may later qualify.
+            person=nil;agenda=nil;identity=nil;appearance=nil;vehicle=nil;distance=0;lastPhase=0;
+        }
+        if(tick%1800==0){printf("t=%.0f waits=%lu geometryReject=%lu timeReject=%lu boarded=%lu alighted=%lu\n",world.elapsed,(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);fflush(stdout);}
+    }
+    fprintf(stderr,"UNAVAILABLE: no complete natural resident+scheduled bus+later-stop ride in 500 simulated seconds (matches=%lu geometry=%lu time=%lu boarded=%lu alighted=%lu)\n",(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);return 2;
+}}

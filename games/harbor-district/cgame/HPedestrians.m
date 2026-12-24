@@ -3,7 +3,7 @@
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
 typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
-typedef struct { int32_t node,kind; float facing; BOOL waiting; } HWalkStop;
+typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
 typedef struct { int32_t node,goal,home,work,kind; uint32_t trips; float arrival; BOOL pending,dwelling,visiting; } HRemoteWalker;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
@@ -312,6 +312,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
             if(!isfinite(distance)||distance<.20f||distance>15||![city contains:target margin:0])return nil;
             stops[index.unsignedIntegerValue].waiting=YES;
             stops[index.unsignedIntegerValue].facing=HBearing(delta);
+            stops[index.unsignedIntegerValue].target=target;
         }
     } else {
         // Legacy maps lack the clearance/target proof. Leaf endpoints
@@ -362,6 +363,39 @@ static HWalkQueue Pop(NSMutableData *heap) {
     return self;
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
+- (NSNumber *)transitAnchorAtSign:(simd_float2)sign {
+    if(!_authoredDwell)return nil;
+    const HWalkStop *stops=_places.bytes;NSNumber *match=nil;
+    for(NSUInteger i=0;i<_places.length/sizeof(*stops);++i) {
+        HWalkStop s=stops[i];
+        if(s.kind!=HWalkTransit||!s.waiting||simd_distance_squared(s.target,sign)>.15f*.15f)continue;
+        if(match)return nil; // ambiguous target cannot authorize boarding
+        match=@(s.node);
+    }
+    return match;
+}
+- (NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time {
+    HWalkAgenda *a=person.agenda;NSNumber *node=[self transitAnchorAtSign:sign];
+    if(!node||!a||a.network!=self||a.transient||person.transitPilot||person.activity!=HActivityOnFoot||
+       person.reaction!=HReactionNone||a.destination!=HWalkTransit||!a.dwelling||!a.visiting||time>=a.dwellUntil||
+       a.goal!=node.integerValue||a.current!=a.goal||a.lastNode!=a.goal||simd_distance(person.position,[self point:(int)a.goal])>.06f)return nil;
+    return node;
+}
+- (simd_float2)transitAnchorPosition:(NSNumber *)node {
+    return [self point:node.intValue];
+}
+- (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time {
+    HWalkAgenda *a=person.agenda;int i=node.intValue;
+    if(!a||a.network!=self||a.transient||i<0||i>=_nodes.length/sizeof(simd_float2)||
+       simd_distance(person.position,[self point:i])>.065f)return NO;
+    // Same agenda, real graph node reached physically; no new resident,
+    // no missed trip credit and no reset of seed/home/work/trip counter.
+    a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;
+    a.blockedAge=0;a.yieldTo=nil;a.trafficHolding=NO;a.trafficYieldUntil=0;
+    person.patrol=nil;
+    [self route:a person:person time:time]; // failed route gets ordinary retry
+    return YES;
+}
 - (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing {
     if(node<0||kind<0||kind>=HWalkStreet)return 0;
@@ -1081,6 +1115,7 @@ static int Sector(simd_float2 delta) {
             continue;
         }
         float d=simd_distance(p.position,point);
+        if(p.transitPilot){[active addObject:@(p.agenda.seed)];continue;} // one pinned existing resident, counts against cap
         if(d>154){[self retire:p time:time];[retired addObject:@(p.agenda.seed)];[people removeObjectAtIndex:j];}
         else {
             [active addObject:@(p.agenda.seed)];bands[d<64?0:d<106?1:2]++;sectors[Sector(p.position-point)]++;
