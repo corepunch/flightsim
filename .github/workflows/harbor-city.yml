@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-route-wardrobe-six]') && 58 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -942,3 +942,18 @@ jobs:
           path: ${{ runner.temp }}/identity-evidence
           retention-days: 1
           if-no-files-found: error
+      - name: Review immutable route-based clothing in six previously unused original districts
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-route-wardrobe-six]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          game=games/harbor-district
+          make -j 4 -f "$game/tests/Checks.mk" review=RouteWardrobeHoldout build/HarborChecks/Reviews/RouteWardrobeHoldout/review
+          python3 -B "$game/tests/verify-route-wardrobe.py" "$game/data/maps/smena" build/HarborChecks/Reviews/RouteWardrobeHoldout/review "$game/tests/data/original-route-wardrobe-trial.json" "$RUNNER_TEMP/actual-route-wardrobe"
+      - name: Keep matched actual native photographs and every district result even on rejection
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-route-wardrobe-six]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-six-original-route-wardrobe-comparisons
+          path: ${{ runner.temp }}/actual-route-wardrobe/compact
+          if-no-files-found: warn
+          retention-days: 1

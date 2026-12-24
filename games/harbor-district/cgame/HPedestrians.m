@@ -221,6 +221,41 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 @end
 
+// Decorative metadata is optional. A stale/corrupt outfit table must never
+// suppress pedestrians, invalidate a real footway, or change schedules.
+static NSData *DecodeWardrobe(id wardrobe, NSArray<NSNumber *> *seeds,
+        const simd_float2 *xy, NSUInteger n, NSArray<NSString *> *__autoreleasing *paletteOut) {
+    if(![wardrobe isKindOfClass:NSDictionary.class]||![wardrobe[@"version"] isEqual:@1]||
+       ![wardrobe[@"count"] isEqual:@(seeds.count)])return nil;
+    NSArray *palette=wardrobe[@"palette"];NSString *encodedSlots=wardrobe[@"packed"];
+    if(![palette isKindOfClass:NSArray.class]||palette.count<2||palette.count>16||
+       ![encodedSlots isKindOfClass:NSString.class]||encodedSlots.length>4*((seeds.count+5)/6))return nil;
+    NSSet *known=[NSSet setWithArray:HCivilianCast()];
+    if([NSSet setWithArray:palette].count!=palette.count||![[NSSet setWithArray:palette] isEqualToSet:known])return nil;
+    // The same seed COUNT is not the same population. Bind the nibble
+    // ordering to the actual sorted declaration: indices + raw float32 XY.
+    // This is a stale-cook check, not a file authenticity mechanism.
+    uint32_t layoutStamp=2166136261u;
+    for(NSNumber *seed in seeds) {
+        uint32_t node=seed.unsignedIntValue, x, z;
+        float sx=xy[node].x,sz=xy[node].y;memcpy(&x,&sx,sizeof x);memcpy(&z,&sz,sizeof z);
+        layoutStamp=(layoutStamp^node)*16777619u;
+        layoutStamp=(layoutStamp^x)*16777619u;
+        layoutStamp=(layoutStamp^z)*16777619u;
+    }
+    if(![wardrobe[@"seedLayout"] isEqual:@(layoutStamp)])return nil;
+    NSData *bytes=[[NSData alloc] initWithBase64EncodedString:encodedSlots options:0];
+    if(!bytes||bytes.length!=(seeds.count+1)/2)return nil;
+    const uint8_t *slots=bytes.bytes;NSMutableData *byNode=[NSMutableData dataWithLength:n];uint8_t *out=byNode.mutableBytes;
+    for(NSUInteger i=0;i<seeds.count;++i){
+        unsigned slot=(slots[i/2]>>(4*(i%2)))&15u;if(slot>=palette.count)return nil;
+        out[seeds[i].unsignedIntegerValue]=(uint8_t)(slot+1);
+    }
+    if((seeds.count&1)&&((slots[seeds.count/2]&0xf0)!=0))return nil;
+    *paletteOut=palette.copy;
+    return byNode.copy;
+}
+
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
@@ -237,6 +272,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
     NSMutableDictionary<NSNumber *,NSString *> *_appearances;
+    NSData *_wardrobeAtNode; // byte per walk node, zero = no logical resident
+    NSArray<NSString *> *_wardrobePalette;
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
     float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
@@ -391,10 +428,21 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     _searchClosed=[NSMutableData dataWithLength:n];
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
+    if(data[@"wardrobe"]){
+        NSArray<NSString *> *palette=nil;
+        _wardrobeAtNode=DecodeWardrobe(data[@"wardrobe"],seeds,xy,n,&palette);
+        _wardrobePalette=palette;
+        if(!_wardrobeAtNode)NSLog(@"Harbor: ignoring stale or malformed optional resident wardrobe.");
+    }
     _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
     return self;
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
+- (NSString *)appearanceForSeed:(NSNumber *)seed {
+    if(!_wardrobeAtNode||!seed||seed.integerValue<0||seed.unsignedIntegerValue>=_wardrobeAtNode.length)return nil;
+    uint8_t slot=((const uint8_t *)_wardrobeAtNode.bytes)[seed.unsignedIntegerValue];
+    return slot ? _wardrobePalette[slot-1] : nil;
+}
 - (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
 - (uint32_t)randomIdentityForSeed:(NSInteger)seed {
     // Negative transient driver IDs and compatibility fixture seeds keep
@@ -1213,14 +1261,14 @@ static int Sector(simd_float2 delta) {
         BOOL inbound=!initial&&isfinite(distanceAlong[state.node]);
         if(!initial&&!inbound&&active.count>=cap-22)continue;
         if([_city blocks:here radius:.24f altitude:[_city surface:here from:nil] travelHeight:nil])continue;
-        NSMutableSet *nearCast=[NSMutableSet set];
+        NSMutableSet *nearCast=_wardrobeAtNode?nil:[NSMutableSet set];
         for(HPerson *other in people)if(other.activity==HActivityOnFoot){
             float d=simd_distance_squared(other.position,here);
             if(d<2.1f*2.1f){occupied=YES;break;}
             if(d<9.f*9.f)[nearCast addObject:other.appearance];
         }
         if(occupied) continue;
-        NSString *appearance=_appearances[seed];uint32_t identity=[self randomIdentityForSeed:seed.integerValue],mix=Mix(identity);
+        NSString *appearance=_wardrobeAtNode?[self appearanceForSeed:seed]:_appearances[seed];uint32_t identity=[self randomIdentityForSeed:seed.integerValue],mix=Mix(identity);
         if(!appearance) {
             for(NSUInteger i=0;i<cast.count;i++){
                 NSString *candidate=cast[(mix+i)%cast.count];
@@ -1265,7 +1313,7 @@ static int Sector(simd_float2 delta) {
         }
         if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
         if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(identity+41)];
-        _appearances[seed]=appearance;
+        if(!_wardrobeAtNode)_appearances[seed]=appearance;
         [people addObject:person];[active addObject:seed];bands[selected/8]++;sectors[selected%8]++;
     }
 }
