@@ -16,6 +16,8 @@
     HNavigationGuide *_guide;
     HCheckpointStore *_checkpoints;
     BOOL _checkpointBlocked,_checkpointReset;
+    HAudio *_sound;
+    BOOL _soundEnabled;
 }
 
 - (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -71,6 +73,11 @@
 static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (SKScene *)hud { return _overlay; }
+- (void)setSoundEnabled:(BOOL)enabled {
+    _soundEnabled=enabled;
+    if(enabled&&!_sound)_sound=[HAudio new];
+    [_sound setEnabled:enabled];
+}
 - (BOOL)loadQuestPack:(NSData *)data {
     if(_checkpoints)return NO; // identity cannot change after opening a checkpoint
     NSError *error = nil;
@@ -148,10 +155,12 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         // Both opening and closing consume the frame; a Waypoint/Resume press
         // must never board a car, jump, trigger a camera or spend mission time.
         _mapPaused=_overlay.mapOpen;_scene.paused=_mapPaused;
+        [_sound setPaused:YES];
         _accumulator=0;_pending=(HarborInput){0};
         if([_overlay consumeCheckpointRestart])[self resetCheckpointForNextLaunch];
         [self updateHUD:viewport aspect:aspect];return;
     }
+    [_sound setPaused:NO];
     _accumulator += fminf(0.1f, fmaxf(0, dt));
     _pending.lookDelta += input.lookDelta;
     _pending.interact |= input.interact;
@@ -184,10 +193,11 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         elapsed += step;
     }
     [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
-    if (!full && _game.missions.fullDelivery) {
-        NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
-        [_overlay runAction:[SKAction playSoundFileNamed:whistle.path waitForCompletion:NO]];
-    }
+    HCar *car=_game.currentCar;
+    float pedal=car&&(fabsf(car.speed)<.5f||car.speed<0)?fmaxf(input.gas,input.brake):input.gas;
+    if(_soundEnabled)[_sound updateWorld:_game listener:_camera.simdWorldPosition yaw:_game.cameraYaw
+        night:_renderer.soundNight throttle:pedal footContacts:_renderer.playerFootContacts dt:elapsed];
+    if (!full && _game.missions.fullDelivery) [_sound playWhistle];
     if (capture) {
         BOOL saved = [self savePhoto:evidence];
         if (!saved || !_game.toast.length)
@@ -238,3 +248,4 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     return YES;
 }
 @end
+
