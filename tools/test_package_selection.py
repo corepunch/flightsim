@@ -217,15 +217,19 @@ class ProductSelection(unittest.TestCase):
                  "activity.json", "buildings.plan", "buildings.bin", "landcover.png",
                  "radar.jpg", "layout.json", "elevated-rail.json", "missions.json"}
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
+        poster = "data/maps/smena/shelter-posters.jpg"
+        expected.add(poster)
         expected |= {"game.json", "strings/en.json", "data/coast/sky.jpg",
                      "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
         authoring = {"maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
-                     "data/maps/smena/.DS_Store", "data/people/.DS_Store"}
+                     "data/maps/smena/.DS_Store", "data/people/.DS_Store",
+                     "data/maps/smena/shelter-posters-preview.jpg"}
         receiver_only = {"data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
-                         "maps/old-source.json", "guides/old.md"}
+                         "maps/old-source.json", "guides/old.md",
+                         "data/maps/second/shelter-posters.jpg"}
         with tempfile.TemporaryDirectory() as work:
             source, destination = Path(work)/"game", Path(work)/"bundle"
             for path in expected | authoring:
@@ -243,6 +247,13 @@ class ProductSelection(unittest.TestCase):
                 self.assertEqual((destination/path).read_bytes(), (source/path).read_bytes(), path)
             for path in authoring:
                 self.assertEqual((source/path).read_bytes(), path.encode())
+            # Optional authored artwork is preserved if present, but stale
+            # copies are removed when absent (even for an active district).
+            (source/poster).unlink()
+            expected.remove(poster)
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
             # Removing an authored district must also remove its cooked files
             # from an existing destination, not just from a clean build.
             (source/"maps/Second.json").unlink()

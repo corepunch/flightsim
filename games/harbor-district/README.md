@@ -168,7 +168,29 @@ captures have one-day retention and standard CI publishes no artifacts.
 The editable `maps/` plans, `guides/` and required authoring scripts remain
 in the source tree; unused art study masters stay local. App resources include only districts declared in `maps/`,
 with the cooker's runtime file list (including `terrain.plan`, `buildings.plan`,
-`routes.json`, `layout.json`) and the authored `missions.json`. Unknown local
+`routes.json`, `layout.json`), authored `missions.json`, and optional
+`shelter-posters.jpg` if present. Unknown local
 map previews, scratch caches and deleted districts are not staged, even when
 reusing an existing bundle. Runtime textures, geometry, animations, catalogs,
 strings, and the engine's bundled `CREDITS.md` are not filtered by this map rule.
+
+### Verified weather, city boundary and transit signage
+
+The actual native matched weather review uses existing clear and independently
+pinned CC0 overcast photographs, with exact clear/noon and a deterministic
+coastal-haze cycle. The dry industrial perimeter adds 43 textured visual-only
+warehouse silhouettes (602 triangles total, max 28 per loaded tile); the ocean
+control and playable terrain/navigation/collision remain unchanged. Actual bus
+service boards use eight shared sign triangles per coach across both LODs and
+three genuine service names; all 20 real scheduled stop references resolve to
+seven actual street names. Passenger boarding remains a separate disabled pilot.
+Native matched views: weather [51490274634](https://github.com/corepunch/flightsim/actions/runs/51490274634),
+industrial horizon [51489119587](https://github.com/corepunch/flightsim/actions/runs/51489119587),
+and bus signs [51491063558](https://github.com/corepunch/flightsim/actions/runs/51491063558).
+
+Combined native core and unsigned Harbor iPhone/Apple TV and Crosswind iPhone
+builds passed without upload artifacts in [run 51493409427](https://github.com/corepunch/flightsim/actions/runs/51493409427).
+The unchanged city produced 44 completed visits / 16.790 km dynamically and
+45 / 17.176 km at fixed noon, with zero body overlaps, static blockages or
+visible promotions. The larger-map candidate remains under separate crowd
+stability review; this checkpoint does not silently merge that regression.

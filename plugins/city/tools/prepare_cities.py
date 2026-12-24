@@ -15,6 +15,8 @@ BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
          "buildings.plan", "buildings.bin", "landcover.png",
          "radar.jpg", "layout.json", "elevated-rail.json")
+# Authored map-local runtime inputs are not produced or required by the cooker.
+OPTIONAL_RUNTIME_FILES = ("missions.json", "shelter-posters.jpg")
 
 
 def digest(path):
@@ -41,7 +43,7 @@ def bundle_filters(game):
             raise ValueError(f"Invalid city package name: {plan.stem}")
         prefix = f"/data/maps/{city}/"
         yield f"S {prefix}"
-        for name in (*FILES, "missions.json"):
+        for name in (*FILES, *OPTIONAL_RUNTIME_FILES):
             yield f"S {prefix}{name}"
     # Sender-only hiding means --delete also prunes obsolete files on receiver.
     yield "H /data/maps/***"
