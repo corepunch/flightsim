@@ -95,6 +95,24 @@ static void Review(NSString *label, HWorld *world, HRenderer *view, SCNRenderer 
     HCheck([png writeToURL:[output URLByAppendingPathComponent:[label stringByAppendingPathExtension:@"png"]] atomically:YES]);
 }
 
+// Old-town review uses a measured public pedestrian node, not an arbitrary
+// teleport into the map. Assert both views of the neutral follow boom using
+// real runtime collision/terrain (including low projections and rail fit).
+static void ValidateOldTownObserver(HWorld *world, HRenderer *view, simd_float2 position, float yaw) {
+    NSNumber *ground=[world.city groundSurfaceAt:position];
+    HCheck(ground && [world.city contains:position margin:.38f]);
+    HCheck(![world.city blocks:position radius:.38f altitude:-INFINITY travelHeight:ground]);
+    for (int i=0;i<2;++i) {
+        float heading=yaw+i*(float)M_PI;
+        simd_float3 forward={sinf(heading),0,-cosf(heading)};
+        simd_float3 base={position.x,ground.floatValue,position.y};
+        HarborCameraFrame frame=HarborFollowCameraFrame(HarborFollowCameraMake(),base,forward,0);
+        simd_float3 desired=frame.focus+frame.boom;
+        HCheck(simd_distance([view followEye:frame world:world],desired)<.02f);
+    }
+    printf("PASS old-town public observer (%.3f,%.3f), both full follow booms clear\n",position.x,position.y);
+}
+
 static void CheckIdleVariation(void) {
     HSkinnedPerson *first = [HSkinnedPerson make:@"street"], *second = [HSkinnedPerson make:@"street"];
     HCheck(first && second);
@@ -139,11 +157,16 @@ int main(int argc,const char *argv[]) {
         double clock=0;
         Review(@"start",world,view,renderer,output,world.player.position,world.cameraYaw,&clock,180);
         Review(@"downtown",world,view,renderer,output,(simd_float2){0,-12},M_PI_2,&clock,180);
-        Review(@"old-town",world,view,renderer,output,(simd_float2){-450,75},0,&clock,180);
+        // Packed pedestrian node 24587 on the public N/S footway; both
+        // 5.2m follow arms clear all original native furniture and buildings.
+        const simd_float2 oldTown={-465.f,61.f};
+        const float oldTownYaw=0;
+        ValidateOldTownObserver(world,view,oldTown,oldTownYaw);
+        Review(@"old-town",world,view,renderer,output,oldTown,oldTownYaw,&clock,180);
         // A stress teleport is intentionally different from normal streaming;
         // also review the population after a longer quiet period at the site.
         if (argc>2 && [@(argv[2]) isEqualToString:@"--settled"]) {
-            Review(@"old-town-settled",world,view,renderer,output,(simd_float2){-450,75},0,&clock,2400);
+            Review(@"old-town-settled",world,view,renderer,output,oldTown,oldTownYaw,&clock,2400);
             Review(@"downtown-settled",world,view,renderer,output,(simd_float2){0,-12},M_PI_2,&clock,2400);
         }
     }
