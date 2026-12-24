@@ -31,7 +31,7 @@ jobs:
           game=games/harbor-district
           map="$game/data/maps/smena"
           uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-bend-sites.py "$map" "$game/data/vehicles/lineup/fleet.json" "$RUNNER_TEMP/sites.json"
-          build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$RUNNER_TEMP/sites.json" "$RUNNER_TEMP/turns.csv"
+          build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$game/tests/OriginalThroughBends.json" "$RUNNER_TEMP/turns.csv"
           gzip -9 "$RUNNER_TEMP/turns.csv"
           wc -c "$RUNNER_TEMP/turns.csv.gz"
       - name: Retain compressed observation only
