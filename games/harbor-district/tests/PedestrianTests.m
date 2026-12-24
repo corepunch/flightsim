@@ -1141,6 +1141,16 @@ static uint32_t ChoiceRead(const uint8_t **p) {
 static uint32_t ChoiceMix(uint32_t x) {
     x^=x>>16;x*=0x7feb352d;x^=x>>15;x*=0x846ca68b;return x^(x>>16);
 }
+static uint32_t ChoiceSpatialKey(simd_float2 point) {
+    // Independent full-scan oracle: same documented millimetre coordinate
+    // identity, not the runtime's precomputed key array.
+    uint32_t x=(uint32_t)(int64_t)llround((double)point.x*1000),
+             z=(uint32_t)(int64_t)llround((double)point.y*1000);
+    return ChoiceMix(x^ChoiceMix(z^0x9e3779b9u));
+}
+static BOOL ChoiceSpatialBefore(simd_float2 a,simd_float2 b) {
+    return a.x<b.x||(a.x==b.x&&a.y<b.y);
+}
 static int ChoiceRoot(int *parents,int i) {
     while(parents[i]!=i){parents[i]=parents[parents[i]];i=parents[i];}return i;
 }
@@ -1161,29 +1171,29 @@ static BOOL ChoiceOccupied(NSArray<HPerson *> *people,NSInteger goal,HWalkAgenda
 }
 static NSInteger LinearTypedChoice(const simd_float2 *points,const int *roots,const HChoicePlace *places,
                                     uint32_t count,int from,HWalkPlace kind,uint32_t seed,
-                                    const simd_float2 *focus,NSArray<HPerson *> *people) {
+                                    const simd_float2 *focus,NSArray<HPerson *> *people,BOOL spatialRandom) {
     float best=INFINITY;NSInteger found=-1;simd_float2 here=points[from];
     for(uint32_t i=0;i<count;++i) {
         HChoicePlace p=places[i];if(p.kind!=kind||roots[p.node]!=roots[from])continue;
         float d=simd_distance(points[p.node],here);if(d<24||d>(focus?215:155))continue;
         float entry=focus?ChoiceWalkEntry(here,points[p.node],*focus,60):0;
         if(entry>100||ChoiceOccupied(people,p.node,nil))continue;
-        float rank=(ChoiceMix(seed^(uint32_t)p.node)%10000)/10000.f+fabsf(d-76)/105+entry/48;
-        if(rank<best){best=rank;found=p.node;}
+        float rank=(ChoiceMix(seed^(spatialRandom?ChoiceSpatialKey(points[p.node]):(uint32_t)p.node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
+        if(rank<best||(spatialRandom&&found>=0&&rank==best&&ChoiceSpatialBefore(points[p.node],points[found]))){best=rank;found=p.node;}
     }
     return found;
 }
 static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,uint32_t count,
                                      int from,simd_float2 position,uint32_t seed,const simd_float2 *focus,
-                                     NSArray<HPerson *> *people,HWalkAgenda *excluded) {
+                                     NSArray<HPerson *> *people,HWalkAgenda *excluded,BOOL spatialRandom) {
     float best=INFINITY;NSInteger found=-1;
     for(uint32_t i=0;i<count;++i)if(roots[i]==roots[from]) {
         float d=simd_distance(points[i],position);if(d<30||d>125)continue;
         if(focus&&simd_distance(points[i],*focus)>43)continue;
         if(ChoiceOccupied(people,i,excluded))continue;
-        float rank=(ChoiceMix(seed^i)%1000)/1000.f+fabsf(d-65)/65;
+        float rank=(ChoiceMix(seed^(spatialRandom?ChoiceSpatialKey(points[i]):i))%1000)/1000.f+fabsf(d-65)/65;
         if(focus)rank+=simd_distance(points[i],*focus)/50.f;
-        if(rank<best){best=rank;found=i;}
+        if(rank<best||(spatialRandom&&found>=0&&rank==best&&ChoiceSpatialBefore(points[i],points[found]))){best=rank;found=i;}
     }
     return found;
 }
@@ -1336,12 +1346,12 @@ static void CheckIndexedChoiceActual(void) {
             simd_float2 position=points[from]+(simd_float2){(float)(seed%9)-4,(float)(ChoiceMix(seed)%9)-4};
             HWalkAgenda *excluded=people.count?people[seed%people.count].agenda:nil;
             CFAbsoluteTime start=CFAbsoluteTimeGetCurrent();
-            NSInteger old=LinearTypedChoice(points,roots,places,p,from,kind,seed,f,people);
+            NSInteger old=LinearTypedChoice(points,roots,places,p,from,kind,seed,f,people,[packed[@"randomIdentity"] isEqual:@"spatial-mm-v1"]);
             typedOld+=CFAbsoluteTimeGetCurrent()-start;start=CFAbsoluteTimeGetCurrent();
             NSInteger indexed=[network choose:kind from:from seed:seed focus:f];
             typedNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);typedFound+=indexed>=0;
             start=CFAbsoluteTimeGetCurrent();
-            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded);
+            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded,[packed[@"randomIdentity"] isEqual:@"spatial-mm-v1"]);
             streetOld+=CFAbsoluteTimeGetCurrent()-start;start=CFAbsoluteTimeGetCurrent();
             indexed=[network chooseStreetFrom:from position:position seed:seed focus:f except:excluded];
             streetNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);streetFound+=indexed>=0;queries++;

@@ -450,3 +450,38 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Compare original and expanded actual city with stable spatial resident choices
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-spatial-crowd]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=StableCrowdReview build/HarborChecks/Reviews/StableCrowdReview/review
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" a7039bacf226997d563e9ba9cf67a50f6c8efdf7
+          git worktree add --detach "$RUNNER_TEMP/preceding-city-source" FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/preceding-city-map"
+          prev="$RUNNER_TEMP/preceding-city-source"
+          cp "$prev/games/harbor-district/data/maps/smena/missions.json" "$RUNNER_TEMP/preceding-city-map/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B "$prev/plugins/city/tools/cook.py" "$prev/games/harbor-district/maps/Smena.json" "$RUNNER_TEMP/preceding-city-map"
+          review=build/HarborChecks/Reviews/StableCrowdReview/review
+          for phase in old expanded; do
+            if [ "$phase" = old ]; then map="$RUNNER_TEMP/preceding-city-map"; else map=games/harbor-district/data/maps/smena; fi
+            env -u HARBOR_FIXED_HOUR HARBOR_TEST_MAP="$map" "$review" | tee "$RUNNER_TEMP/crowd-$phase-dynamic.log"
+            HARBOR_FIXED_HOUR=12 HARBOR_TEST_MAP="$map" "$review" | tee "$RUNNER_TEMP/crowd-$phase-noon.log"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          r=Path(os.environ['RUNNER_TEMP']);allrows={}
+          for phase in ('old','expanded'):
+              for hour in ('dynamic','noon'):
+                  text=(r/f'crowd-{phase}-{hour}.log').read_text()
+                  rows=re.findall(r'STABLECROWD (legacy|spatial): (\d+) logical / (\d+) initial, peak (\d+), within50 start (\d+) / moved ([\d.]+), (\d+) typed of (\d+), (\d+) completed trips; ([\d.]+)m total travel; min gap ([\d.]+)m, overlaps (\d+), blocked (\d+), visible activations (\d+), spatial-normalized digest ([0-9a-f]+)',text)
+                  assert len(rows)==2,(phase,hour,rows)
+                  allrows[phase,hour]={q[0]:q[1:] for q in rows}
+                  print(phase,hour,allrows[phase,hour])
+          for hour in ('dynamic','noon'):
+              old=allrows['old',hour]['spatial'];new=allrows['expanded',hour]['spatial']
+              assert old[10:13]==new[10:13]==('0','0','0'),(old,new)
+              print(hour,'stable actual visits',old[7],new[7],'movement metres',old[8],new[8],'coordinate digests',old[-1],new[-1])
+          PY

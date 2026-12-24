@@ -424,4 +424,5 @@ def pack_network(graph):
     payload+=b''.join(struct.pack('<IB',*row) for row in p)
     return dict(packed=base64.b64encode(pack(payload)).decode('ascii'),
                 reservedWalks=graph.get('reservedWalks',[]),
+                randomIdentity='spatial-mm-v1',
                 dwell=dict(version=1,anchors=graph.get('dwell',[])))
