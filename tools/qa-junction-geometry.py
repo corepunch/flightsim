@@ -8,6 +8,10 @@ sys.path.insert(0,str(ROOT/'plugins/city/tools'))
 from city.district import geometry
 from city.traffic.resident_colors import _seeds
 
+def json_scalar(o):
+    if isinstance(o,np.generic):return o.item()
+    raise TypeError(type(o).__name__)
+
 def snap(root,out):
     path=root/'games/harbor-district/maps/Smena.json';plan=json.loads(path.read_text())
     g=geometry(plan);actual=root/'games/harbor-district/data/maps/smena'
@@ -21,7 +25,7 @@ def snap(root,out):
         localStreet=next(x for x in plan['roads'] if x['name']=='Overlook 5'),
         low=list(g.survey.low),
     )
-    out.write_text(json.dumps(data,separators=(',',':')))
+    out.write_text(json.dumps(data,separators=(',',':'),default=json_scalar))
 def read_graph(r):
     p=r['pedestrians'];raw=zlib.decompress(base64.b64decode(p['packed']),-15)
     magic,n,e,pl=struct.unpack_from('<4sIII',raw);assert magic==b'PWN1'
@@ -92,7 +96,7 @@ def report_pair(old,new,oldg,newg,out):
       signedSameIdAndPath=sum(i in signed1 and r0['walks'][i]==r1['walks'][i] for i in signed0))
     summary['routeFieldHashes']={k:[hashlib.sha256(json.dumps(r[k],sort_keys=True,separators=(',',':')).encode()).hexdigest() for r in (r0,r1)] for k in ('flows','vehicleTrips','signals','busServices','navigation')}
     summary['runtimeFileHashes']={k:[hashlib.sha256((m/k).read_bytes()).hexdigest() for m in (m0,m1)] for k in ('terrain.plan','world.bin','traffic.bin','activity.json','buildings.bin','routes.json')}
-    out.write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+    out.write_text(json.dumps(summary,indent=2,default=json_scalar));print(json.dumps(summary,indent=2,default=json_scalar))
     # This first A/B is explicitly diagnostic until preserved identities and
     # actual access are reviewed. Never claim product acceptance from counts.
 def main():
