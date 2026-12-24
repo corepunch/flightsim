@@ -288,6 +288,24 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     return @(height);
 }
 
+// Exact retained contact-patch payload only. The independently bounded NSCache
+// is not enumerable and its backing allocations are not estimated.
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory {
+    [_contactLock lock];
+    NSUInteger count=_patches.count, faces=0, bins=0, bytes=0, curbs=0;
+    for(LCGroundPatch *tile in _patches.allValues) {
+        faces+=tile.faces.length/sizeof(GroundFace);
+        bytes+=sizeof(tile->sky)+sizeof(tile->nonAffine)+tile.faces.length+tile.axes.length+
+            tile.stamps.length+tile.ramps.length+tile.nonGround.length;
+        for(NSData *data in tile.bins) {bins+=data.length;bytes+=data.length;}
+        for(NSData *data in tile.shadows) bytes+=data.length;
+        @synchronized(tile) {curbs+=tile.curbs.length;}
+    }
+    [_contactLock unlock];
+    return @{@"contactPatches":@(count),@"contactFaces":@(faces),@"contactBinBytes":@(bins),
+        @"contactPayloadBytes":@(bytes+curbs),@"terrainPacketBytes":@(_bytes.length),
+        @"heightFieldBytes":@(_heights.length),@"terrainCacheCountLimit":@(_tiles.countLimit)};
+}
 - (float)bed:(simd_float2)point {
     simd_float2 p = simd_clamp(point,_low,_high);
     simd_int2 cell = [self cell:p];

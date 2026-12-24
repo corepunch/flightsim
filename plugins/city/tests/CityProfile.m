@@ -23,6 +23,8 @@ static double ResidentMiB(void) {
     return info.resident_size/1048576.0;
 }
 
+#import "CityMemoryCensus.h"
+
 static int Compare(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
     return (x>y)-(x<y);
@@ -38,7 +40,8 @@ static void CheckFrame(id<MTLTexture> texture, const char *route) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        int frames = 180, width = 1280, height = 720;
+        int frames = 180, width = 1280, height = 720, passes=1;
+        BOOL census=NO;
         NSURL *directory=nil;
         NSString *selection=@"all";
         for (int i=1; i<argc; i+=2) {
@@ -49,6 +52,11 @@ int main(int argc, const char *argv[]) {
             } else if (!strcmp(argv[i],"--resolution")) {
                 if (sscanf(argv[i+1],"%dx%d%c",&width,&height,&extra) != 2 ||
                     width<320 || width>2560 || height<240 || height>1600) return 2;
+            } else if (!strcmp(argv[i],"--passes")) {
+                if(sscanf(argv[i+1],"%d%c",&passes,&extra)!=1||passes<1||passes>2)return 2;
+            } else if (!strcmp(argv[i],"--memory-census")) {
+                if(strcmp(argv[i+1],"yes"))return 2;
+                census=YES;
             } else if (!strcmp(argv[i],"--map")) {
                 directory=[NSURL fileURLWithPath:@(argv[i+1]) isDirectory:YES];
             } else if (!strcmp(argv[i],"--routes")) {
@@ -56,6 +64,7 @@ int main(int argc, const char *argv[]) {
                 if (![@[@"all",@"core",@"regional"] containsObject:selection]) return 2;
             } else return 2;
         }
+        if(passes>1&&(!census||frames>60||![selection isEqual:@"core"]))return 2;
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         id<MTLCommandQueue> queue = [device newCommandQueue];
         MTLTextureDescriptor *target = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
@@ -68,7 +77,9 @@ int main(int argc, const char *argv[]) {
         pass.colorAttachments[0].loadAction = MTLLoadActionClear;
         pass.colorAttachments[0].storeAction = MTLStoreActionStore;
         HWorld *world = ReviewWorld(directory);
-        HRenderer *view = ReviewRenderer(world,NULL);
+        WorldScene *worldScene=nil;
+        HRenderer *view = ReviewRenderer(world,&worldScene);
+        LCCityScenery *scenery=(LCCityScenery *)worldScene.renderer;
         SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
         renderer.playing = YES;
         renderer.scene = view.scene;
@@ -80,7 +91,8 @@ int main(int argc, const char *argv[]) {
         if ([selection isEqual:@"regional"] && !regionalMap) return 2;
         printf("device=%s map_width_m=%.0f resolution=%dx%d warmup=%d frames=%d\n",device.name.UTF8String,
                world.city.high.x-world.city.low.x,width,height,Warmup,frames);
-        for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
+        if(census)PrintMemoryCensus("boot",0,world,view,scenery,device);
+        for(int pass=1;pass<=passes;pass++) for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
             const Route *route = &routes[r];
             BOOL regional=fmaxf(fabsf(route->points[0].eye.x),fabsf(route->points[0].eye.z))>500;
             if ((regional && (!regionalMap || [selection isEqual:@"core"])) ||
@@ -122,6 +134,7 @@ int main(int argc, const char *argv[]) {
             printf("route=%s update_ms p50=%.3f p95=%.3f render_ms p50=%.3f p95=%.3f resident_MiB start=%.1f peak=%.1f end=%.1f sim_ms p50=%.3f p95=%.3f\n",
                    route->name,update[p50],update[p95],draw[p50],draw[p95],start,peak,ResidentMiB(),simulation[p50],simulation[p95]);
             fflush(stdout);
+            if(census)PrintMemoryCensus(route->name,pass,world,view,scenery,device);
         }
     }
 }

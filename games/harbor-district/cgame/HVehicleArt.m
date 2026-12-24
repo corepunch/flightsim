@@ -510,6 +510,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 - (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error;
 - (BOOL)matches:(HCarModel *)model;
 - (void)applyNightLighting:(float)amount;
+- (NSUInteger)reviewFinishCount;
 @end
 
 @implementation HVehicleArtLibrary
@@ -519,6 +520,12 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
         _images = [NSMutableDictionary dictionary];
     }
     return self;
+}
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory {
+    NSUInteger finishes=0;
+    for(HVehicleArt *art in _models.allValues) finishes+=[art reviewFinishCount];
+    return @{@"vehicleArtModels":@(_models.count),@"vehicleArtImages":@(_images.count),
+        @"vehicleFinishEntries":@(finishes)};
 }
 - (void)applyNightLighting:(float)amount {
     if (fabsf(amount-_currentNight)<.001f) return;
@@ -712,6 +719,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     float _night;
     NSHashTable<SCNMaterial *> *_lampMaterials; // includes live copies for damage & opened panels
 }
+- (NSUInteger)reviewFinishCount { return _finishes.count; }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
     return [self initWithURL:model directory:materials library:[HVehicleArtLibrary new] error:error];

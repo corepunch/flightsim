@@ -597,6 +597,7 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @end
 
 @interface HVehicleArtLibrary : NSObject
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory;
 - (void)applyNightLighting:(float)amount;
 - (HVehicleArt *)required:(HCarModel *)model;
 - (nullable HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error;
@@ -623,6 +624,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @class WorldScene;
 
 @interface HRenderer : NSObject
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory;
 @property(nonatomic, readonly) SCNScene *scene;
 @property(nonatomic, readonly) SCNNode *camera;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera

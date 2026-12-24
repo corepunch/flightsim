@@ -984,6 +984,13 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     }
     return fixtures;
 }
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory {
+    NSMutableDictionary *metrics=[[_terrain reviewMemory] mutableCopy];
+    [metrics addEntriesFromDictionary:@{@"staticFixtures":@(_allFixtures.count),
+        @"staticSolids":@(_allSolids.count),@"collisionCells":@(_cells.count),
+        @"garages":@(_garages.count),@"parking":@(self.parkingCount)}];
+    return metrics;
+}
 - (LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error { return [_terrain mesh:key detail:detail error:error]; }
 - (float)hourAtSimulationTime:(double)seconds { return HCityClockHour(_clock,seconds); }
 - (float)bed:(simd_float2)p { return [_terrain bed:p]; }

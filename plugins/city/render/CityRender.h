@@ -78,6 +78,7 @@ void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NS
 @interface LCCityScenery : NSObject <WorldRenderer>
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
 - (void)updateSignals:(float)time;

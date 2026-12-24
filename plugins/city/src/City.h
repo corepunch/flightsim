@@ -47,6 +47,8 @@ float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float fron
 @property(nonatomic, readonly) LCTrafficRules *traffic;
 @property(nonatomic, readonly) LCSurveyGrid grid;
 @property(nonatomic, readonly) NSArray<LCCitySolid *> *buildings, *railSupports;
+// Explicit review-only snapshot; never called by the gameplay loop.
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory;
 @property(nonatomic, readonly) NSArray<LCFixture *> *fixtures;
 + (nullable instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error;
 - (simd_int2)cell:(simd_float2)point;
@@ -119,6 +121,7 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError **)error;
 - (simd_int2)cell:(simd_float2)point;
 - (float)relief:(simd_float2)point;
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory;
 - (float)bed:(simd_float2)point;
 - (nullable NSNumber *)playableGroundAt:(simd_float2)point;
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key;

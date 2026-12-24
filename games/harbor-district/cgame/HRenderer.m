@@ -190,6 +190,13 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     return self;
 }
 
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory {
+    NSMutableDictionary *stats=[[_vehicleArt reviewMemory] mutableCopy];
+    [stats addEntriesFromDictionary:@{@"mountedPeople":@(_people.count),
+        @"mountedOccupants":@(_occupants.count),@"mountedVehicles":@(_vehicles.count),
+        @"movingRoots":@(_moving.childNodes.count)}];
+    return stats;
+}
 - (void)addPerson:(HPerson *)actor {
     HPersonView *model = [[HPersonView alloc] initWithActor:actor];
     _people[actor.identifier] = model;

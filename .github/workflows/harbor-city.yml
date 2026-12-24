@@ -666,3 +666,23 @@ jobs:
               print(f'HOST PROFILE {n}: simulation p95 {a[8]:.3f}->{b[8]:.3f}ms; scene-update p95 {a[1]:.3f}->{b[1]:.3f}ms; synchronous render p95 {a[3]:.3f}->{b[3]:.3f}ms; resident peak {a[5]:.1f}->{b[5]:.1f}MiB')
           print('Hosted virtual-Metal offscreen profile only; not iPhone/Apple TV FPS or residency.')
           PY
+
+      - name: Review opt-in native streaming and cache residency ABBA
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-memory-census]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CityProfile build/HarborChecks/Reviews/CityProfile/review
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" b5a301ac61cd9620a4beee6562e681c30c76432c
+          git worktree add --detach "$RUNNER_TEMP/preceding-memory-source" FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/preceding-memory-map"
+          prev="$RUNNER_TEMP/preceding-memory-source"
+          cp "$prev/games/harbor-district/data/maps/smena/missions.json" "$RUNNER_TEMP/preceding-memory-map/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B "$prev/plugins/city/tools/cook.py" "$prev/games/harbor-district/maps/Smena.json" "$RUNNER_TEMP/preceding-memory-map"
+          review=build/HarborChecks/Reviews/CityProfile/review
+          for phase in A1 B1 B2 A2; do
+            case "$phase" in A*) map="$RUNNER_TEMP/preceding-memory-map";; B*) map=games/harbor-district/data/maps/smena;; esac
+            HARBOR_FIXED_HOUR=12 "$review" --map "$map" --frames 60 --resolution 960x540 --routes core --passes 2 --memory-census yes | tee "$RUNNER_TEMP/memory-$phase.log"
+          done
+          python3 -B plugins/city/tests/report-memory-profile.py "$RUNNER_TEMP"

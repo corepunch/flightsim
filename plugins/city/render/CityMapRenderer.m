@@ -304,6 +304,40 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 }
 
 - (SCNNode *)node { return _node; }
+static NSUInteger ReviewMeshPayload(LCMesh *mesh) {
+    NSUInteger bytes=mesh.vertices.length+mesh.colors.length;
+    for(LCMeshGroup *group in mesh.groups) bytes+=group.indices.length;
+    return bytes;
+}
+// Snapshot the explicit ownership dictionaries and completed worker products
+// only; never wait on, decode or mutate a pending operation.
+- (NSDictionary<NSString *,NSNumber *> *)reviewMemory {
+    NSUInteger levels[3]={0},streetsDone=0,streetBytes=0,housingDone=0,housingBytes=0;
+    for(LCStreetJob *job in _streetJobs.allValues) if(job.finished) {
+        ++streetsDone;streetBytes+=ReviewMeshPayload(job.mesh);
+    }
+    for(LCHousingCell *cell in _housing.allValues) {
+        for(NSNumber *level in cell.levels) {
+            NSInteger index=level.integerValue;
+            if(index>=0&&index<3)++levels[index];
+        }
+        LCHousingJob *job=cell.job;
+        if(job.finished) {
+            ++housingDone;LCBuildingOutput *o=job.geometry;
+            housingBytes+=ReviewMeshPayload(o.shell)+ReviewMeshPayload(o.upper)+
+                ReviewMeshPayload(o.street)+ReviewMeshPayload(o.balconies);
+        }
+    }
+    return @{@"loadedCells":@(_loaded.count),@"closeCells":@(_close.count),
+        @"housingCells":@(_housing.count),@"skylineBuildings":@(levels[0]),
+        @"flatBuildings":@(levels[1]),@"closeBuildings":@(levels[2]),
+        @"damageCells":@(_damage.count),@"pendingHousing":@(_pending.count),
+        @"streetJobs":@(_streetJobs.count),@"streetQueue":@(_streetQueue.operationCount),
+        @"housingQueue":@(_housingQueue.operationCount),@"completedStreetJobs":@(streetsDone),
+        @"completedHousingJobs":@(housingDone),@"readyStreetPayloadBytes":@(streetBytes),
+        @"readyHousingPayloadBytes":@(housingBytes),@"kitGeometry":@(_kit.count),
+        @"foliageFinishes":@(_foliageFinishes.count),@"signalBanks":@(_banks.count)};
+}
 - (BOOL)buildingsReady { return _pending.count==0; }
 
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
