@@ -400,8 +400,17 @@ static int HSeatCompare(const void *a,const void *b) {
         if (!_people[actor.identifier]) [self addPerson:actor];
         simd_float3 point;
         BOOL visible = [actor visibleFrom:eye height:^float{
-            return [world.city bed:actor.position];
+            return actor.transitHeight ? actor.transitHeight.floatValue : [world.city bed:actor.position];
         } position:&point];
+        if(visible && actor.transitPilot && actor.activity==HActivityRiding) {
+            HVehicleView *coach=_vehicles[actor.vehicleIdentifier];
+            if(coach) {
+                // Same standing resident, actual fitted bus body transform
+                // and authored vestibule floor, including suspension pitch.
+                simd_float4 foot=simd_mul(coach.bodyPose,(simd_float4){0,.61f,coach.model.hinge.y+.5f,1});
+                point=foot.xyz;
+            } else visible=NO;
+        }
         [_people[actor.identifier] apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;

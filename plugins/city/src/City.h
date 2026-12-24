@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
 @property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
 @property(nonatomic, readonly, nullable) NSString *decorationName;
+@property(nonatomic, readonly, nullable) NSString *transitLabel; // real service IDs only; nil on ordinary/unserved fixtures
 @property(nonatomic, readonly) simd_float3 position;
 @property(nonatomic, readonly) simd_float2 canopy;
 @property(nonatomic, readonly) float yaw, scale;
@@ -180,6 +181,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (nullable NSData *)yieldScopes:(NSInteger)flow; // packed LCYieldScope array
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
 @end
 

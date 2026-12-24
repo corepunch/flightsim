@@ -54,6 +54,9 @@
     if(packOK&&[_game.city respondsToSelector:@selector(serviceBays)]&&_game.city.serviceBays.count)
         [_game enableServiceResponsePilot];
     if(![_game startTraffic:&error]){NSLog(@"Harbor District: %@",error.localizedDescription);return nil;}
+    // The session has restored its real checkpoint/quest and seeded the
+    // complete authored fleet. No passengers or stops are created here.
+    if(packOK)[_game startScheduledPassengers];
     CGImageRef chart = HCityChart(_game.city);
     if (!chart) return nil;
     _scene = scene;
