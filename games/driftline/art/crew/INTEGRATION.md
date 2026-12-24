@@ -129,7 +129,9 @@ The actual ordinary character root and crew duty movement remain owned by
 [character animation engine](../../../../sources/skeletal/CHARACTER_MOTION.md)
 for both ordinary USD playback and an explicit local exact-offset preview.
 In particular, its phase follows measured published movement, not desired
-speed, and a one-tick stop does not reset a walk. The same stable actor node
+speed, and a one-tick stop does not reset a walk. A real interior/spawn
+coordinate change increments the world coordinate revision; it consumes zero
+locomotion travel without resetting the model or source timeline. The same stable actor node
 keeps its material instances for actual BSP light-grid sampling.
 
 The tiny public `maps/crew-gait-timing.json` is measured physical metadata

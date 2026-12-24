@@ -1090,7 +1090,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         node.hidden = !show;
         node.simdPosition = person.position;
         node.simdEulerAngles = (simd_float3){0, person.yaw + (float)M_PI, 0};
-        BOOL animated=[DPeople pose:node person:person visible:show dt:dt];
+        BOOL animated=[DPeople pose:node person:person visible:show interiorRevision:_world.interiorRevision dt:dt];
         if (!animated && [DPeople localPackRequested]) {
             _characterLoadError=[NSString stringWithFormat:@"Local crew pose failed: %@",person.identifier];
             node.hidden=YES;

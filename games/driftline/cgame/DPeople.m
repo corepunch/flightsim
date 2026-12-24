@@ -45,6 +45,8 @@ static float DRunThreshold(NSString *family) {
 @property(nonatomic) simd_float3 previousPosition;
 @property(nonatomic,weak) DPerson *previousPerson;
 @property(nonatomic) BOOL hasPosition;
+@property(nonatomic) NSUInteger interiorRevision;
+@property(nonatomic) double sampleTravelMetres;
 @end
 @implementation DPlayback @end
 
@@ -282,20 +284,25 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
     if (node && !DApply([DPlaybacks objectForKey:node],0,0)) return nil;
     return node;
 }
-+ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible dt:(float)dt {
++ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
+        interiorRevision:(NSUInteger)revision dt:(float)dt {
     DPlayback *playback=[DPlaybacks objectForKey:node];
     if (!playback) return NO;
-    float speed=0;
-    if (visible && playback.hasPosition && playback.previousPerson==person && dt>0) {
+    float travel=0;
+    if (visible && playback.hasPosition && playback.previousPerson==person &&
+        playback.interiorRevision==revision && dt>0) {
         simd_float3 delta=person.position-playback.previousPosition;
-        speed=hypotf(delta.x,delta.z)/dt;
+        travel=hypotf(delta.x,delta.z);
     }
-    // A teleported/new interior root cannot be interpreted as a stride.
-    // Motion is the measured published horizontal travel, not desired or
-    // stale command speed; hidden actors retain no displacement debt.
+    // Board/airlock/disembark may retain the actor and visible node while
+    // changing the spawn coordinate frame. Do not count that reset as
+    // locomotion. The timeline and the current whole source model survive.
     playback.previousPerson=person;
     playback.previousPosition=person.position;
+    playback.interiorRevision=revision;
     playback.hasPosition=visible;
+    playback.sampleTravelMetres=travel;
+    float speed=dt>0?travel/dt:0;
 #if TARGET_OS_OSX
     [playback.localCharacter setVisible:visible];
 #endif
@@ -311,9 +318,15 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
 }
 + (NSDictionary *)animationReceipt:(SCNNode *)node {
     DPlayback *playback=[DPlaybacks objectForKey:node];
+    if (!playback) return @{};
+    NSDictionary *receipt=playback.stockMotion.animationReceipt;
 #if TARGET_OS_OSX
-    if (playback.localCharacter) return playback.localCharacter.animationReceipt;
+    if (playback.localCharacter) receipt=playback.localCharacter.animationReceipt;
 #endif
-    return playback.stockMotion.animationReceipt?:@{};
+    NSMutableDictionary *result=[receipt mutableCopy];
+    if (!result) return @{};
+    result[@"interiorRevision"]=@(playback.interiorRevision);
+    result[@"sampleTravelMetres"]=@(playback.sampleTravelMetres);
+    return result;
 }
 @end
