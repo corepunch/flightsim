@@ -2212,6 +2212,11 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
             // pad. Keep the ticket's stop/route canonical. No alternate station,
             // through-walk waypoint, occupied pad or synthesized curb is legal.
             NSNumber *other=[_walkNetwork availableLandingForStop:anchor except:p];
+            if(!other&&((int)lrintf(_elapsed*60))%8==0){
+                NSNumber *pad=[_walkNetwork reservePadAtStop:anchor];simd_float2 pp=[_walkNetwork transitAnchorPosition:pad];
+                fprintf(stderr,"EXACT-ALIGHT %.3f passenger %s owner%s signed%ld pad%ld canonicalOutside%d landing-blocked%d dwell%.3f\n",_elapsed,p.identifier.UTF8String,bus.identifier.UTF8String,(long)anchor.integerValue,(long)pad.integerValue,!!leave,!other,run.dwell);
+                for(HPerson *b in _people)if(b!=p&&b.agenda){NSInteger g=[[b.agenda valueForKey:@"goal"] integerValue];if(g==pad.integerValue||b.transitLanding||simd_distance(b.position,pp)<5)fprintf(stderr,"  ACTUAL-AT-DOOR %s xy%.2f,%.2f goal%ld sp%.3f dPad%.3f current%ld far%d commute%ld waiting%d walking%d own%ld\n",b.identifier.UTF8String,b.position.x,b.position.y,(long)g,b.speed,simd_distance(b.position,pp),(long)[[b.agenda valueForKey:@"current"] integerValue],[[b.agenda valueForKey:@"farStation"] boolValue],(long)[[b.agenda valueForKey:@"commutePhase"] integerValue],[[b.agenda valueForKey:@"dwelling"] boolValue],b.activity==HActivityOnFoot,b.transitLanding?(long)b.transitLanding.integerValue:-1L);}
+            }
             if(!other)return;
             simd_float2 alt=[_walkNetwork transitAnchorPosition:other];
             leave=[self transitOutsideFrom:stance to:(simd_float3){alt.x,[_city bed:alt],alt.y} level:stance.y person:p bus:bus];
