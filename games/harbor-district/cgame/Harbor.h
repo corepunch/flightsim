@@ -126,6 +126,7 @@ NSURL *HDataDirectory(void);
 @property(nonatomic,readonly,nullable) NSNumber *flow;
 @property(nonatomic,strong,nullable) HVehicleOccupant *civilianDriver,*civilianPassenger;
 @property(nonatomic) uint32_t damage;
+@property(nonatomic) BOOL cityServiceRole; // opt-in stable appearance role, never inferred from paint
 - (void)assignCivilianOccupants;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw style:(NSInteger)style model:(HCarModel *)model;
 @end
@@ -531,6 +532,10 @@ typedef struct { bool flash, photoTaken; } HEffects;
 - (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content
                               deferTraffic:(BOOL)defer error:(NSError **)error;
 - (BOOL)startTraffic:(NSError **)error;
+// Experimental city-service observation only; enable before startTraffic:.
+// No traffic control, mission or save-state effects. Disabled by default.
+- (BOOL)enableServiceResponsePilot;
+@property(nonatomic,readonly) NSDictionary *serviceResponseReview;
 @property(nonatomic) BOOL checkpointingEnabled;
 - (nullable NSDictionary *)takeCompletedCheckpoint:(BOOL *)completed;
 - (BOOL)restoreCompletedCheckpoint:(NSDictionary *)row error:(NSError **)error;

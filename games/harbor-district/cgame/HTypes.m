@@ -44,7 +44,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
     HCar *car = [[HCar alloc] initWithID:_identifier position:_position yaw:_yaw style:_style model:_model];
     car.speed = _speed; car.steering = _steering; car.travelHeight = _travelHeight;
     car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
-    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;
+    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;car.cityServiceRole=_cityServiceRole;
     return car;
 }
 @end
