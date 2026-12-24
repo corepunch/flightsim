@@ -226,3 +226,24 @@ The optional authoring-only taxi pickup/drop-off has measured actual vehicle
 and curb conditions; the stock campaign is unchanged. Physically fitting
 real passenger bus journeys and natural private industrial arrivals remains
 open, as does sustained performance on physical iPhone/Apple TV hardware.
+
+### Secondary facades and nighttime storefronts
+
+25 genuinely exposed street-facing return wall runs now use the existing
+calibrated photo/window model (221 measured windows, 3,578 additional
+close-detail triangles across 18 plans). True party walls and recessed
+returns are retained, and the complete city recook differs only in the
+building plan (111 bytes), not collision, streets, traffic or navigation.
+Actual matched native evidence: [run 51496166928](https://github.com/corepunch/flightsim/actions/runs/51496166928).
+
+Two measured, dark storefront marquee photo records gain bounded cream-glyph
+night emission driven by the existing city clock; no new textures, extra
+triangles, light objects or daytime changes. Real midnight comparison brightens
+only the sign glyphs, fixed noon is pixel-identical. Three closer physical
+yard captures verify existing new paint/concrete around actual cargo perimeter
+assets while keeping the old freight maneuvering asphalt.
+[Combined actual matched visual review](https://github.com/corepunch/flightsim/actions/runs/51498090992).
+
+The expanded facade and night integration passed complete native core/Metal
+and unsigned Apple targets in [run 51499547070](https://github.com/corepunch/flightsim/actions/runs/51499547070),
+with the same 47 dynamic /43 noon visits and zero overlap/blocked/visible jumps.
