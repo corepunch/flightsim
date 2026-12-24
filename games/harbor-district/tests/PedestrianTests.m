@@ -1403,6 +1403,16 @@ static HPerson *ZebraWalker(HWalkNetwork *network,LCCityMap *city,int from,int g
     path.crossing=gates[@1];path.waiting=path.crossing!=nil;
     p.agenda=agenda;p.patrol=path;return p;
 }
+// World coordinates near ±800m are float32. A nominal 1.5/60m step
+// rounds to the nearest representable position; bound that rounding by
+// one coordinate ULP in each axis, not a looser physical speed allowance.
+static float ZebraStepRoundoff(simd_float2 point) {
+    simd_float2 ulp={
+        fmaxf(nextafterf(point.x,INFINITY)-point.x,point.x-nextafterf(point.x,-INFINITY)),
+        fmaxf(nextafterf(point.y,INFINITY)-point.y,point.y-nextafterf(point.y,-INFINITY))
+    };
+    return simd_length(ulp);
+}
 static void CheckActualZebraFallback(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     // Look up actual crossing endpoints geometrically: PWN IDs can shift
@@ -1420,13 +1430,18 @@ static void CheckActualZebraFallback(void) {
                 *b=ZebraWalker(network,city,ids[1],ids[0],xy[ids[1]],xy[ids[0]],43);
         NSMutableArray *people=[NSMutableArray arrayWithObjects:a,b,nil];
         [network setValue:people forKey:@"activePeople"];
-        NSUInteger interior=0;float minimum=INFINITY;
+        NSUInteger interior=0;float minimum=INFINITY,maxStep=0,maxRoundoff=0;
         for(int i=1;i<=180*60 && (!a.agenda.completedTrips||!b.agenda.completedTrips);++i) {
             for(HPerson *p in people)if(!p.agenda.completedTrips) {
                 BOOL zebra=[network crossingSegment:p.agenda path:p.patrol];
                 simd_float2 before=p.position;
                 [p followObjective:dt time:i*dt];
-                HCheck(simd_distance(before,p.position)<=1.501f*dt);
+                float moved=simd_distance(before,p.position),roundoff=ZebraStepRoundoff(before);
+                maxStep=fmaxf(maxStep,moved);maxRoundoff=fmaxf(maxRoundoff,roundoff);
+                float bound=1.5f*dt+roundoff+1.e-6f;
+                if(moved>bound)printf("ZEBRA unexpected step %.8fm > %.8fm at (%.4f,%.4f) t %.3f\n",
+                                      moved,bound,before.x,before.y,i*dt);
+                HCheck(moved<=bound);
                 HCheck(![city blocks:p.position radius:.24f altitude:[city surface:p.position from:nil] travelHeight:nil]);
                 simd_float2 dir=simd_normalize(sites[k][1]-sites[k][0]);
                 float along=simd_dot(p.position-sites[k][0],dir);
@@ -1437,7 +1452,8 @@ static void CheckActualZebraFallback(void) {
         }
         HCheck(interior>0&&minimum>=.639f&&a.agenda.completedTrips==1&&b.agenda.completedTrips==1&&
                simd_distance(a.position,xy[ids[1]])<.04f&&simd_distance(b.position,xy[ids[0]])<.04f);
-        printf("PASS: actual #94 zebra %.1f,%.1f opposite verified fallback lanes; both traverse full real signal, min gap %.3fm.\n",sites[k][0].x,sites[k][0].y,minimum);
+        printf("PASS: actual #94 zebra %.1f,%.1f opposite verified fallback lanes; both traverse full real signal, min gap %.3fm, max step %.8fm, float coordinate bound %.8fm.\n",
+               sites[k][0].x,sites[k][0].y,minimum,maxStep,1.5f*dt+maxRoundoff+1.e-6f);
         witnesses++;
     }
     if([city pedestrianNetwork][@"dwell"]&&n>49000)HCheck(witnesses==2);
