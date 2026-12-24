@@ -220,6 +220,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
         reserved_walks=sorted(map(int,anchors.get('walks',{})))
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
+        # The complete graph includes legal sidewalk joins not present in the
+        # input patrols. Locate physical WALK posts only once that graph exists.
+        from city.traffic.walk_supports import fit_walk_supports
+        fit_walk_supports(square,patrols,obstacles+[body]+garage_clearances,controls,people)
         people['reservedWalks'] = reserved_walks
         yard_work_visits = people.pop('industrialWorkVisits',{})
         industrial_service_visits = people.pop('industrialServiceVisits',{})
@@ -253,12 +257,28 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
     patches.extend(civic_patches)
+    service_solids=[]
+    if (people and services) or (plan or {}).get("yardDelivery"):
+        records=decoration_catalog()
+        service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
+        service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
+        for item in [*shore,*court_props,*hedges,*walk_greens,*civic,*getattr(getattr(survey,'transport',None),'lamps',[])]:
+            kind=item['kind']
+            if 'deckLevel' in item and abs(item['deckLevel']-city.elevation(item['point']))>3.5:continue
+            if kind in ('palm','bush'):shape=foliage_outline(item)
+            elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
+            else:shape=decoration_outline(item,records)
+            service_solids.append(shape)
     unpacked_people=people
     if people:
+        from city.traffic.bus_queue_pads import fit_queue_pads
+        pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
         people = pack_network(people)
+        if pads:people['busQueuePads']=pads
         if plan and 'residentClothColors' in plan:
             from city.traffic.resident_colors import compile_colors
             people['clothColors']=compile_colors(people,survey.low,plan['residentClothColors'])
+        if services:print('Additional physically separate waiting places:',len(pads),flush=True)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
@@ -331,14 +351,4 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         return [],None
     # Late streetscape fittings must constrain a delivery too. These are
     # current footprints, not route buffers: the public lane stays usable.
-    records=decoration_catalog()
-    service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
-    service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
-    for item in [*shore,*court_props,*hedges,*walk_greens,*civic,*getattr(getattr(survey,'transport',None),'lamps',[])]:
-        kind=item['kind']
-        if 'deckLevel' in item and abs(item['deckLevel']-city.elevation(item['point']))>3.5:continue
-        if kind in ('palm','bush'):shape=foliage_outline(item)
-        elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
-        else:shape=decoration_outline(item,records)
-        service_solids.append(shape)
     return service_solids,unpacked_people
