@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-route-wardrobe]') && 75 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -927,3 +927,36 @@ jobs:
           path: ${{ runner.temp }}/identity-evidence
           retention-days: 1
           if-no-files-found: error
+
+      - name: Record scene-independent native route footprints for every logical resident
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-route-wardrobe]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=ResidentRouteFootprints build/HarborChecks/Reviews/ResidentRouteFootprints/review
+          export dir="$RUNNER_TEMP/native-planner-catchments" HARBOR_TEST_MAP=games/harbor-district/data/maps/smena HARBOR_FIXED_HOUR=12
+          mkdir -p "$dir"
+          seq 0 14 | xargs -P 3 -I '{}' sh -euc 'k=$1; variation=$((k/3)); shard=$((k%3)); dest="$dir/paths-$variation-$shard.bin"; build/HarborChecks/Reviews/ResidentRouteFootprints/review "$variation" "$shard" "$dest"; gzip -9 "$dest"' _ '{}'
+          python3 - "$dir" <<'PY'
+          import sys,gzip,struct
+          from pathlib import Path
+          files=list(Path(sys.argv[1]).glob('paths*.gz'));assert len(files)==15
+          for variant in range(5):
+              keys=set()
+              for i in range(3):
+                  raw=gzip.open(Path(sys.argv[1])/f'paths-{variant}-{i}.bin.gz','rb').read()
+                  assert len(raw)%128==0
+                  sub={struct.unpack_from('<I',raw,n)[0]for n in range(0,len(raw),128)}
+                  assert len(sub)==len(raw)//128 and not sub.intersection(keys)
+                  keys.update(sub)
+              assert len(keys)==24893
+          total=sum(f.stat().st_size for f in files);assert total<7*1024*1024;print('All 24893 stable origins in all five proposal contexts; compressed analysis cache bytes',total)
+          PY
+      - name: Keep only compact planned walk cells, not city or art files
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-route-wardrobe]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-whole-network-wardrobe-plans
+          path: ${{ runner.temp }}/native-planner-catchments/*.gz
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

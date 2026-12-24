@@ -395,6 +395,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     return self;
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
+// Authoring-only query on this diagnostic branch; does not enroll anybody.
+- (NSArray<NSNumber *> *)offlineLogicalOrigins {return _seeds;}
 - (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
 - (uint32_t)randomIdentityForSeed:(NSInteger)seed {
     // Negative transient driver IDs and compatibility fixture seeds keep
