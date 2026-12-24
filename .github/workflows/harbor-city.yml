@@ -76,6 +76,11 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/wardrobe-control" "$base"
           cp games/harbor-district/tests/ClothWorldReview.m "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
           cp games/harbor-district/tests/Checks.mk "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
+          # Sky is a generated resource, absent in a clean source worktree.
+          # Stage the identical candidate-cooked bytes in both runtimes; no
+          # control actor assets, behavior or source are replaced.
+          cp games/harbor-district/data/coast/sky.jpg "$RUNNER_TEMP/wardrobe-control/games/harbor-district/data/coast/sky.jpg"
+          cmp games/harbor-district/data/coast/sky.jpg "$RUNNER_TEMP/wardrobe-control/games/harbor-district/data/coast/sky.jpg"
           cd "$RUNNER_TEMP/wardrobe-control"
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ClothWorldReview build/HarborChecks/Reviews/ClothWorldReview/review
