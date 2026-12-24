@@ -2072,6 +2072,36 @@ static int Sector(simd_float2 delta) {
 
 @end
 
+// Two walkers on distinct surveyed approaches may be trying to enter the
+// *same* signed crossing strip. Unlike opposing single-file traffic they
+// face the same eventual direction, so the existing opposing-yield rule
+// cannot break a real merge conflict. Compare remaining legal approach
+// length, not global seed rank alone or current heading at the bend.
+typedef struct {simd_float2 start,direction;float distance;BOOL valid;} HCrossMouth;
+static HCrossMouth HApproachingCrossing(HPerson *person,HWalkAgenda *agenda) {
+    HCrossMouth result={0};HPatrol *path=person.patrol;
+    if(!agenda||!path||agenda.dwelling||agenda.retreat>=0||path.next<1||path.next>=(NSInteger)path.route.count)return result;
+    NSInteger gate=path.route.count;for(NSNumber *key in agenda.gates)if(key.integerValue>=path.next&&key.integerValue<gate)gate=key.integerValue;
+    if(gate<1||gate>=(NSInteger)path.route.count)return result;
+    simd_float2 previous=person.position;float distance=0;
+    for(NSInteger j=path.next;j<gate;++j){
+        simd_float2 q=HVec(path.route[j]);distance+=simd_distance(previous,q);previous=q;
+        // The same existing pedestrian retreat separation distance is the
+        // physical merge neighborhood, not an arbitrary route-wide priority.
+        if(distance>2.35f)return result;
+    }
+    simd_float2 start=HVec(path.route[gate-1]),into=HVec(path.route[gate])-start;
+    float length=simd_length(into);if(length<.1f)return result;
+    result=(HCrossMouth){start,into/length,distance,YES};return result;
+}
+static BOOL HCrossingMergeYield(HPerson *person,HWalkAgenda *self,HPerson *other) {
+    HCrossMouth a=HApproachingCrossing(person,self),b=HApproachingCrossing(other,other.agenda);
+    if(!a.valid||!b.valid||simd_dot(a.direction,b.direction)<.98f||simd_distance(a.start,b.start)>.75f)return NO;
+    if(a.distance>b.distance+.025f)return YES;
+    if(b.distance>a.distance+.025f)return NO;
+    return self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed;
+}
+
 @implementation HWalkAgenda
 - (uint32_t)randomIdentity {return self.network?[self.network randomIdentityForSeed:self.seed]:(uint32_t)self.seed;}
 - (BOOL)plannedTransit {return _transitOffer!=nil;}
@@ -2223,8 +2253,16 @@ static int Sector(simd_float2 delta) {
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
-        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
-            self.retreat=path.next-1;self.yieldTo=other;
+        BOOL mergeLower=HCrossingMergeYield(p,self,other);
+        if(self.blockedAge>.85f && ((opposing&&lower)||mergeLower) && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
+            // Yield only along the current already traversed route. For
+            // a merge (rather than an opposing single file), require a
+            // genuinely available first retreat step, not a futile retreat
+            // into a third body at the nominal crossing vertex.
+            simd_float2 back=HVec(path.route[path.next-1])-p.position;float remain=simd_length(back);
+            if(!mergeLower||(remain>.06f&&![self.network blocker:p at:p.position+back/remain*fminf(remain,.85f*dt)])){
+                self.retreat=path.next-1;self.yieldTo=other;
+            }
         }
         return;
     }
