@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: candidate
-          ref: 597645af3e367da7aedf50cee4be47f814032460
+          ref: bce18542ee54112093c24e7bcfd4712493557e6c
           persist-credentials: false
       - name: Prepare city tools
         run: |
@@ -33,7 +33,7 @@ jobs:
           echo "$RUNNER_TEMP/boot/bin" >> "$GITHUB_PATH"
       - name: Cook stock production city, build and run native playthrough
         run: |
-          test "$(git rev-parse HEAD)" = "597645af3e367da7aedf50cee4be47f814032460"
+          test "$(git rev-parse HEAD)" = "bce18542ee54112093c24e7bcfd4712493557e6c"
           for probe in games/harbor-district/tests/ThroughBendProbe.m games/harbor-district/tests/OriginalThroughBends.json plugins/city/tests/check-through-bend-sites.py; do test ! -f "$probe" && cp "../harness/$probe" "$probe"; done
           test -z "$(git diff --name-only)"
           make terrain-assets GAME=harbor-district
@@ -51,7 +51,7 @@ jobs:
           uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-left-yields.py "$map"
           build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$game/tests/OriginalThroughBends.json" "$RUNNER_TEMP/turns.csv"
           gzip -9 "$RUNNER_TEMP/turns.csv"
-          tar -C "$map" -czf "$RUNNER_TEMP/packed-for-collision.tar.gz" terrain.plan world.bin buildings.bin routes.json
+          tar -C "$map" -czf "$RUNNER_TEMP/packed-for-collision.tar.gz" terrain.plan world.bin buildings.bin routes.json activity.json
           wc -c "$RUNNER_TEMP/turns.csv.gz" "$RUNNER_TEMP/packed-for-collision.tar.gz"
       - name: Retain compressed observation only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
