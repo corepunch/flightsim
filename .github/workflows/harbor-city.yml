@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - name: Checkout exact source
         run: |
@@ -62,19 +62,17 @@ jobs:
           make -j4 -f "$g/tests/Checks.mk" review=OrdinaryCommuteReview build/HarborChecks/Reviews/OrdinaryCommuteReview/review
           EXE=build/HarborChecks/Reviews/OrdinaryCommuteReview/review
           mkdir -p "$RUNNER_TEMP/actual"
-          pids=""
-          for row in '49901 [-109.000,-319.989]' '49925 [839.760,-270.000]' '49904 [-109.000,83.091]'; do
-            set -- $row
-            "$EXE" "$g/data/maps/smena" "$1" "$2" > "$RUNNER_TEMP/actual/$1.log" 2>&1 &
-            pids="$pids $!"
-          done
-          bad=0; for p in $pids; do wait $p || bad=1; done
-          for p in "$RUNNER_TEMP"/actual/*.log; do grep -E '^RESULT|^ACTUAL|^GENUINE|failed' "$p" | tail -12 || :; gzip "$p"; done
+          target="$RUNNER_TEMP/actual"
+          HARBOR_SECONDS=540 HARBOR_BOARD_SHOTS="$target/east" "$EXE" "$g/data/maps/smena" 49925 '[839.760,-270.000]' > "$target/east.log" 2>&1 & e=$!
+          HARBOR_SECONDS=1500 HARBOR_BOARD_SHOTS="$target/central" "$EXE" "$g/data/maps/smena" 49901 '[-109.000,-319.989]' > "$target/central.log" 2>&1 & c=$!
+          HARBOR_SECONDS=950 HARBOR_NO_INTERACTION=1 "$EXE" "$g/data/maps/smena" 49901 '[-109.000,-319.989]' > "$target/control.log" 2>&1 & t=$!
+          bad=0; for p in $e $c $t; do wait $p || bad=1; done
+          for p in "$target"/*.log; do grep -E '^RESULT|^ACTUAL|^GENUINE|^TICKET|^VERIFIED|^WALKED|^STOP |failed' "$p" | tail -38 || :; gzip "$p"; done
           exit "$bad"
       - name: Save actual unchanged population traces
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: harbor-ordinary-home-work-bus-commutes
-          path: ${{ runner.temp }}/actual/*.log.gz
+          name: harbor-actual-stock-commute-and-witness
+          path: ${{ runner.temp }}/actual/
           retention-days: 2
