@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-cast-frozen-74]') && 55 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -927,3 +927,18 @@ jobs:
           path: ${{ runner.temp }}/identity-evidence
           retention-days: 1
           if-no-files-found: error
+      - name: Compare one frozen logical wardrobe in four untouched original city campaigns
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-frozen-74]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          game=games/harbor-district
+          make -j4 -f "$game/tests/Checks.mk" review=UntouchedBetweenGridReview build/HarborChecks/Reviews/UntouchedBetweenGridReview/review
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B "$game/tests/verify-frozen-looks.py" "$game/data/maps/smena" build/HarborChecks/Reviews/UntouchedBetweenGridReview/review "$game/tests/data/frozen-wardrobe-study.json" "$RUNNER_TEMP/actual-blind-wardrobe"
+      - name: Keep the four paired original photographs and all real cast outcomes, even if worse
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-cast-frozen-74]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-blind-wardrobe-four-actual-campaigns
+          path: ${{ runner.temp }}/actual-blind-wardrobe/compact
+          retention-days: 1
+          if-no-files-found: warn
