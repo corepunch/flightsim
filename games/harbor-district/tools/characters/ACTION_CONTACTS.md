@@ -89,14 +89,19 @@ manifest; absent that option the independent release path remains intact.
   player and passenger model/node through a genuine board, continuous drive
   and actual drop. Relative passenger anchor is measured from the real
   driver and passenger world matrices.
-* `CharacterDoorReview <out>` verifies each actual vehicle entry/exit pose
-  and the seat anchor with the same model geometry, including quarter
+* `CharacterDoorReview <out> [appearance variant [capture-profile]]` verifies
+  each actual vehicle entry/exit pose (the player by default, or an explicit
+  existing cast recipe and its assigned clothing variant). The optional
+  capture profile limits images only, not the native numeric gate.
+  It checks the seat anchor with the same model geometry, including quarter
   samples of the original physical track (true interpolation between
   adjacent adapted keys). Renderer-only studio views are separate from
   gameplay footage.
 * `BenchSeatingReview <out> <seconds> --render <fixture>` follows a natural
-  park visitor; the exact-offset provider verifies published geometry and
-  source phase without requiring a legacy SceneKit skeleton node.
+  park visitor. Both providers verify the same model node and source phase;
+  the exact-offset provider also measures its actual published sole contact
+  without requiring a legacy SceneKit skeleton node. `--native` runs the
+  same numeric renderer witness without making diagnostic images.
 
 `HARBOR_ACTIONS_NO_CAPTURE=1` suppresses optional images; real simulation and
 native numeric assertions still run. `HARBOR_ACTIONS_TRACE_PRIVATE=1` opts into
@@ -110,3 +115,10 @@ excludes the same measured swept edges. Only visited states are evaluated;
 all selected states still require actual geometry feasibility and the caller
 must audit real interpolated poses. This is purely an authoring optimization,
 not a runtime animation correction or model-specific rule.
+
+For the independently licensed shipping fallback, run `PlayerActionsReview`
+with `HARBOR_ACTIONS_STOCK=1` and no local pack selected. The witness checks
+that the actual selected provider is stock with a real skinned geometry,
+retains the same node, and executes the same simulation/action assertions.
+The ordinary private external review continues to require exact nonlegacy
+geometry and world-pose buffers. Stock review cannot export private traces.
