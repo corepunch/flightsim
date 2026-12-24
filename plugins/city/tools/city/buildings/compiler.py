@@ -672,10 +672,13 @@ class BuildingCompiler:
                 use = home.code
             elif kind in ('apartments','condominium','residential'):
                 use = APARTMENTS
+        art = tags.get('district_art',0)
         data.extend(struct.pack('<fffIBBBBHH',bottom,top,street,seed,
                                 style,floors,plan.upkeep if plan else 0,
-                                use | (32 if extra else 0) | (64 if facade else 0),
+                                use | (32 if extra else 0) | (64 if facade else 0) | (128 if art else 0),
                                 len(contours),len(edges)+len(solid)))
+        if art:
+            data.append(art)
         data.extend(extra)
         data.extend(facade)
         for ring in contours:

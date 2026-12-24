@@ -295,7 +295,7 @@ def frontages(plan,road=None,walk=None,reserved=None,*,frame=FRAME):
                 corners = geo.extract_unique_points(geo.GeometryCollection(shapes))
                 shapes = geo.snap(shapes,geo.set_precision(corners,1e-8),1e-7)
             for shape,slot in zip(shapes,slots):
-                yield shape,use,rng.randint(*levels),roof,storey,slot
+                yield shape,use,rng.randint(*levels),roof,storey,district,slot
 
 
 def buildings(plan,survey,streets,road,walk,transport_lots=None):
@@ -303,6 +303,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
     objects,doors = [],[]
     addresses = []
     design = plan.get("urbanDesign", {})
+    from city.buildings.art_direction import district_styles
+    art = district_styles(plan)
     survey.entrance_paths, survey.corner_plazas, survey.corner_treatments = [],[],[]
     survey.addresses = []
     axes = geo.union_all([g for g,_ in streets])
@@ -321,7 +323,7 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
     excluded=[p for p,k in survey.cover if k!='grass']
     public = geo.union_all([road,walk,*parks,*excluded])
     geo.prepare(public)
-    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT,district=None):
+    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT,district=None,facade_district=None):
         if not isinstance(levels,int) or not 1<=levels<=60:
             raise ValueError('Expected 1 to 60 floors')
         if use not in ('apartments','office','retail','industrial','hotel','villa','bungalow','cottage','shack'):
@@ -338,6 +340,11 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
         tags = {'building':use,'building:levels':str(levels),'height':levels*storey}
         if district is not None:
             tags['district']=district
+        if art:
+            name=facade_district or district
+            if name not in art:
+                raise ValueError(f'Missing facade district for authored building {shape.bounds}')
+            tags['district_art']=art[name]
         if design.get('addresses'):
             tags['authored_address'] = True
         if platted:
@@ -359,7 +366,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             if court.is_empty or not shape.contains_properly(court):
                 raise ValueError('Invalid courtyard inset')
             shape = shape.difference(court)
-        add(shape,row['floors'],row['use'],row.get('garages',[]),district=row.get('district'))
+        add(shape,row['floors'],row['use'],row.get('garages',[]),district=row.get('district'),
+            facade_district=row.get('facadeDistrict'))
         for xy in row.get('garages',[]):
             entry = geo.Point(xy)
             if shape.exterior.distance(entry)>.01:
@@ -368,8 +376,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             survey.ways.append((None,geo.shortest_line(axes,entry),dict(highway='service',width='4')))
     alleys = []
     reserved = geo.union_all([*parks,*(shape for shape,_ in objects)])
-    for shape,use,levels,roof,storey,slot in frontages(plan,road,walk,reserved,frame=survey.frame):
-        add(shape,levels,use,platted=True,roof=roof,storey=storey)
+    for shape,use,levels,roof,storey,district,slot in frontages(plan,road,walk,reserved,frame=survey.frame):
+        add(shape,levels,use,platted=True,roof=roof,storey=storey,facade_district=district)
         if slot is not None:
             alleys.append(slot)
     reserved = geo.union_all([*parks,*excluded,*(shape for shape,_ in objects)])

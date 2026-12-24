@@ -24,6 +24,14 @@ for region in regions:
     assert magic == b'VBP6' and (x,z) == (-extent//2,-extent//2)
     assert len(plans) == 12+4*count+sum(sizes) and sum(s>0 for s in sizes)>50
 architecture = root.parents[2]/'plugins/buildings/textures'
+# All district portfolios consume already calibrated source materials.
+import sys
+sys.path.insert(0,str(plugin/'tools'))
+from city.buildings.art_direction import profiles,district_styles
+profile_ids=profiles(architecture)
+art_plan=json.loads((root.parent/'maps/Smena.json').read_text())
+assigned=district_styles(art_plan)
+assert len(assigned)==25 and len(set(assigned.values()))==25 and set(assigned.values())==set(profile_ids.values())
 assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
 assert not any((root.parent/'art/facades').rglob('*.png')), "Loose façade sources belong in the texture cache"

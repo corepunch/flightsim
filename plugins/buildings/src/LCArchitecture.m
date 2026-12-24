@@ -54,6 +54,54 @@ NSDictionary *LCArchitectureCatalog(void) {
     return catalog;
 }
 
+static NSDictionary *LCDistrictArtLibrary(void) {
+    static NSDictionary *library;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSData *bytes=[NSData dataWithContentsOfURL:LCBuildingTextureFile(@"district-art.json")];
+        // A non-city viewer may have no optional library. An explicit nonzero
+        // plan ID will then be rejected by the packet reader, never randomized.
+        if (!bytes) {library=@{};return;}
+        NSError *error=nil;
+        NSDictionary *data=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:&error];
+        if (![data isKindOfClass:NSDictionary.class] || [data[@"version"] intValue]!=1 ||
+            ![data[@"profiles"] isKindOfClass:NSArray.class] || ![data[@"familyBlind"] isKindOfClass:NSDictionary.class])
+            [NSException raise:NSInternalInconsistencyException format:@"Invalid district facade library: %@",error];
+        NSMutableDictionary *profiles=[NSMutableDictionary dictionary];
+        for (NSDictionary *profile in data[@"profiles"]) {
+            NSNumber *key=profile[@"id"];
+            if(!key || key.integerValue<1 || key.integerValue>255 || profiles[key])
+                [NSException raise:NSInternalInconsistencyException format:@"Invalid district facade identifier %@",key];
+            profiles[key]=profile;
+        }
+        library=@{@"profiles":[profiles copy],@"familyBlind":data[@"familyBlind"]};
+    });
+    return library;
+}
+
+NSDictionary *LCDistrictArtProfile(uint8_t identifier) {
+    return identifier ? LCDistrictArtLibrary()[@"profiles"][@(identifier)] : nil;
+}
+
+NSString *LCDistrictArtFamilyBlind(NSString *family) {
+    return LCDistrictArtLibrary()[@"familyBlind"][family];
+}
+
+NSInteger LCArchitecturePanelNamed(NSString *name) {
+    static NSDictionary *indices;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *map=[NSMutableDictionary dictionary];
+        [LCArchitectureCatalog()[@"panels"] enumerateObjectsUsingBlock:^(NSDictionary *panel,NSUInteger i,BOOL *stop){
+            (void)stop;map[panel[@"name"]]=@(LCMeshPanelStart()+i);
+        }];
+        indices=[map copy];
+    });
+    NSNumber *slot=indices[name];
+    if(!slot) [NSException raise:NSInternalInconsistencyException format:@"Unknown panel %@",name];
+    return slot.integerValue;
+}
+
 // Repeating grids occupy paired wall/glazing slots. Complete elevations
 // use their own materials, while both come from the same facade list.
 NSArray<NSDictionary *> *LCFittedFacades(void) {
@@ -169,6 +217,9 @@ BOOL LCMeshIsElevation(NSInteger slot) { return slot >= LCMeshElevationStart() &
 
 
 static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
+    NSArray *authored=LCDistrictArtProfile(plan.districtArt)[@"industrialPanels"];
+    if(plan.style==LCBuildingStyleFactory && plan.facade.profile==LCBuildingFacadeStandard && authored.count)
+        return LCArchitecturePanelNamed(authored[((uint64_t)LCFacadeMix(plan.seed ^ 0x1ccb72u)*authored.count)>>32]);
     NSString *finish = plan.facade.profile == LCBuildingFacadeMetal || plan.style == LCBuildingStyleFactory ? @"metal" : @"mineral";
     NSArray *panels = LCArchitectureCatalog()[@"panels"];
     NSMutableArray<NSNumber *> *options = [NSMutableArray array];
@@ -184,12 +235,24 @@ NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
         case LCBuildingFacadeMetal: return LCPanelSlot(plan);
         case LCBuildingFacadeMasonry: return LCMeshBrick;
         case LCBuildingFacadePaint: return LCMeshWeatheredPlaster();
-        case LCBuildingFacadeStandard:
-            if (plan.style == LCBuildingStyleFactory || plan.style == LCBuildingStyleModern) return LCPanelSlot(plan);
+        case LCBuildingFacadeStandard: {
+            if (plan.style==LCBuildingStyleFactory) return LCPanelSlot(plan);
+            NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
+            if(art && !plan.open && plan.use!=LCBuildingUseGarage && plan.use!=LCBuildingUseSkybridge) {
+                // The photograph and opaque walls use the same material family;
+                // a glass curtain wall still needs solid concrete party walls.
+                NSString *finish=art[@"blind"];
+                if(plan.floors>1) finish=LCDistrictArtFamilyBlind(LCPhotoSeries(plan.photographicSource.record.name)) ?: finish;
+                if([finish isEqual:@"brick"]) return LCMeshBrick;
+                if([finish isEqual:@"plaster"]) return LCMeshWeatheredPlaster();
+                if([finish isEqual:@"concrete"]) return 8;
+            }
+            if (plan.style == LCBuildingStyleModern) return LCPanelSlot(plan);
             if (plan.use == LCBuildingUseGarage) return 8;
             if (plan.usesHistoricBrick) return LCMeshBrick;
             if (plan.style == LCBuildingStyleStucco || plan.style == LCBuildingStyleVilla) return LCMeshWeatheredPlaster();
             return 8;
+        }
     }
 }
 
@@ -210,6 +273,12 @@ NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan) {
 }
 
 NSInteger LCPlanFacadeImage(LCRegionalBuilding *plan) {
+    NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
+    NSArray *local=art[plan.style==LCBuildingStyleFactory?@"industrialBase":@"base"];
+    // Real shop photos and entrance/garage fitting are independent of these
+    // sashes; industry draws from its own measured industrial vocabulary.
+    if(local.count && !plan.open && plan.use!=LCBuildingUseGarage && plan.use!=LCBuildingUseSkybridge)
+        return LCFacadeNamed(local[((uint64_t)LCFacadeMix(plan.seed ^ 0xe7154u)*local.count)>>32]);
     NSArray<NSNumber *> *options = LCFacadeRow(LCPlanBaseSkyline(plan), plan.floors);
     return options[LCFacadeMix(plan.seed) % options.count].integerValue;
 }

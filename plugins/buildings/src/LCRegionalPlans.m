@@ -260,7 +260,19 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 @property(nonatomic,readwrite) uint32_t facadeVariation;
 @end
 
-@implementation LCRegionalBuilding
+@implementation LCRegionalBuilding {
+    LCPhotoSource *_photographicSource;
+}
+@synthesize facadeVariation=_facadeVariation;
+- (LCPhotoSource *)photographicSource {
+    @synchronized(self) {
+        if(!_photographicSource)_photographicSource=LCSelectPhotoElevationSource(self);
+        return _photographicSource;
+    }
+}
+- (void)setFacadeVariation:(uint32_t)variation {
+    @synchronized(self) {_facadeVariation=variation;_photographicSource=nil;}
+}
 - (instancetype)initWithReader:(LCMeshReader *)reader {
     if (!(self = [super init])) return nil;
     _bottom = LCReadMeshMeters(reader);
@@ -273,8 +285,12 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     uint8_t code = LCReadMeshByte(reader);
     _use = code & 31;
     NSUInteger contours = LCReadMeshShort(reader), sides = LCReadMeshShort(reader);
-    if (reader->failed || _style > LCBuildingStyleHistoric || (code & 128) || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
+    if (reader->failed || _style > LCBuildingStyleHistoric || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
         _top <= _street || _top <= _bottom) return LCInvalidPlan(reader);
+    if (code & 128) {
+        _districtArt=LCReadMeshByte(reader);
+        if (!_districtArt || !LCDistrictArtProfile(_districtArt)) return LCInvalidPlan(reader);
+    }
     if (code & 32) _roofDetails = [[LCBuildingRoof alloc] initWithReader:reader];
     if (code & 64) _facade = [[LCBuildingFacade alloc] initWithReader:reader];
     if (reader->failed) return nil;
@@ -418,7 +434,7 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
         for(LCRegionalBuilding *n in done) {
             BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern;
             BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern;
-            if(office!=other)continue;
+            if(office!=other || p.districtArt!=n.districtArt)continue;
             simd_float2 gap=simd_max((simd_float2){0},simd_max(p.low.xz-n.high.xz,n.low.xz-p.high.xz));
             float d=simd_length(gap); if(d>=45)continue;
             for(unsigned k=0;k<8;k++) {
