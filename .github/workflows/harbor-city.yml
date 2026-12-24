@@ -60,17 +60,17 @@ jobs:
           G=games/harbor-district
           make terrain-assets GAME=harbor-district > "$RUNNER_TEMP/cook.log" 2>&1 || { tail -30 "$RUNNER_TEMP/cook.log";exit 1; }
           make -j3 -f "$G/tests/Checks.mk" review=IndustrialWorkCrowdReview build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log";exit 1; }
-          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/square-merge" > "$RUNNER_TEMP/local.log" 2>&1 & l=$!
-          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 HARBOR_QA_TAPER_COMPACT_MERGES=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/taper-merge" > "$RUNNER_TEMP/walk.log" 2>&1 & w=$!
+          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/normal" > "$RUNNER_TEMP/local.log" 2>&1 & l=$!
+          HARBOR_QA_NORMAL_COMPACT_STRIPS=1 HARBOR_QA_COMPACT_ZIPPER=1 python3 -B "$G/tests/observe-all-gates.py" "$G/data/maps/smena" build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/zipper" > "$RUNNER_TEMP/walk.log" 2>&1 & w=$!
           bad=0; wait "$l" || bad=1; wait "$w" || bad=1
-          for kind in square-merge taper-merge;do echo "---------$kind";grep -hE '^(NEW-WORK|REAL-WORK|GATE )' "$RUNNER_TEMP/$kind/"*.txt;gzip "$RUNNER_TEMP/$kind/"*.txt;done
+          for kind in normal zipper;do echo "---------$kind";grep -hE '^(NEW-WORK|REAL-WORK|GATE )' "$RUNNER_TEMP/$kind/"*.txt;gzip "$RUNNER_TEMP/$kind/"*.txt;done
           exit "$bad"
       - name: Preserve the actual physical industrial comparisons
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: actual-footway-merge-at-bottlenecks
+          name: actual-exclusive-passing-merge
           path: |
-            ${{ runner.temp }}/square-merge/*.txt.gz
-            ${{ runner.temp }}/taper-merge/*.txt.gz
+            ${{ runner.temp }}/normal/*.txt.gz
+            ${{ runner.temp }}/zipper/*.txt.gz
           retention-days: 1

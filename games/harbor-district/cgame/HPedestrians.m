@@ -280,6 +280,7 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
+- (BOOL)yieldAtCompactMerge:(HWalkAgenda *)a person:(HPerson *)person next:(simd_float2)step;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 - (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)advanceBench:(HBenchVisit *)visit person:(HPerson *)person dt:(float)dt time:(float)time until:(float)until traffic:(HWalkTrafficCheck)traffic;
@@ -1070,22 +1071,13 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     void (^append)(simd_float2)=^(simd_float2 v){
         if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
     };
-    int last=from;NSInteger reverseIndex=(NSInteger)back.count-1;
+    int last=from;
     for(NSNumber *step in back.reverseObjectEnumerator){
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
         if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4)&&getenv("HARBOR_QA_NORMAL_COMPACT_STRIPS"))offset=.60f*side;
-        int successor=reverseIndex>0?[back[reverseIndex-1] intValue]:-1;--reverseIndex;
-        BOOL compact=lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4)&&getenv("HARBOR_QA_NORMAL_COMPACT_STRIPS");
-        BOOL taper=compact&&getenv("HARBOR_QA_TAPER_COMPACT_MERGES");
-        BOOL taperIn=taper&&last!=from&&via[last].crossing<0&&!(via[last].lanes&5);
-        BOOL taperOut=taper&&successor>=0&&via[successor].crossing<0&&!(via[successor].lanes&5);
-        // Both diagonal transitions stay inside this edge's convex surveyed
-        // passing strip. Keep the actual shared graph node and signal boundary;
-        // never turn sideways across a close follower just before a bottleneck.
-        float blend=fminf(1.6f,.36f*simd_distance(points[next],points[last]));
-        simd_float2 start=points[last]+offset+(taperIn?along*blend:(simd_float2){0,0});
+        simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
         // include that node), never a shortcut across private ground.
@@ -1096,9 +1088,7 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
             id<HSignal> signal=[_city crossing:w];if(signal)gates[@(route.count)]=signal;
             for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
         }
-        if(taperOut){append(points[next]-along*blend+offset);append(points[next]);}
-        else append(points[next]+offset);
-        nodesAt[@(route.count-1)]=@(next);
+        append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
         last=next;
     }
     append(points[goal]);nodesAt[@(route.count-1)]=@(goal);
@@ -1846,6 +1836,44 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     }
     return NO;
 }
+// A compact approach may merge into a genuinely single-file ordinary
+// connector. Its leading walker is still rounding the physical corner
+// after reaching its surveyed node. A follower must not take away the
+// clearance the leader needs for the last metre of that same turn.
+- (BOOL)yieldAtCompactMerge:(HWalkAgenda *)a person:(HPerson *)person next:(simd_float2)step {
+    HPatrol *path=person.patrol;if(!path||a.retreat>=0||path.crossing||path.waiting||path.next<1||a.lastNode<0)return NO;
+    const simd_float2 *xy=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *ed=_edges.bytes;
+    int join=-1,beyond=-1;
+    for(NSInteger j=path.next;j<MIN(path.next+9,(NSInteger)path.route.count);j++){
+        if(a.gates[@(j)])return NO;
+        NSNumber *u=a.nodesAt[@(j)];if(!u||u.intValue==a.lastNode||u.intValue==join)continue;
+        if(join<0)join=u.intValue;else{beyond=u.intValue;break;}
+    }
+    if(join<0||beyond<0||simd_distance_squared(person.position,xy[join])>2.2f*2.2f)return NO;
+    BOOL compact=NO,narrow=NO;for(uint32_t j=off[a.lastNode];j<off[a.lastNode+1];j++)
+        if(ed[j].to==join&&ed[j].crossing<0&&(ed[j].lanes&4))compact=YES;
+    if(!compact)return NO;
+    for(uint32_t j=off[join];j<off[join+1];j++)if(ed[j].to==beyond&&ed[j].crossing<0&&!(ed[j].lanes&5))narrow=YES;
+    if(!narrow)return NO;
+    for(HPerson *lead in _activePeople){HWalkAgenda *b=lead.agenda;HPatrol *run=lead.patrol;
+        if(lead==person||lead.activity!=HActivityOnFoot||!b||b.dwelling||b.retreat>=0||b.lastNode!=join||
+           !run||run.next<1||run.crossing||run.waiting||simd_distance_squared(lead.position,person.position)>2.4f*2.4f)continue;
+        simd_float2 p=lead.position;float before=INFINITY,after=INFINITY,length=0;
+        BOOL shared=NO;
+        for(NSInteger k=run.next;k<MIN(run.next+8,(NSInteger)run.route.count);k++){
+            if(b.gates[@(k)])break;simd_float2 end=HVec(run.route[k]),d=end-p;float d2=simd_length_squared(d);
+            if(d2>.000001f){length+=sqrtf(d2);if(length>3.2f)break;
+                float t=HClamp(simd_dot(person.position-p,d)/d2,0,1),v=HClamp(simd_dot(step-p,d)/d2,0,1);
+                before=fminf(before,simd_distance_squared(person.position,p+t*d));after=fminf(after,simd_distance_squared(step,p+v*d));}
+            p=end;NSNumber *u=b.nodesAt[@(k)];
+            if(u&&u.intValue!=join){shared=u.intValue==beyond;break;}
+        }
+        // Only approaching the leader's actual swept path counts; every
+        // separating step is allowed. No actor, node, clock or station IDs.
+        if(shared&&after<.78f*.78f&&after+1e-6f<before)return YES;
+    }
+    return NO;
+}
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point {
     float best=.64f*.64f;HPerson *result=nil;
     for(HPerson *other in _activePeople) {
@@ -2191,6 +2219,7 @@ static int Sector(simd_float2 delta) {
     [p turnToward:bearing dt:dt];
     if(path.waiting&&![path.crossing allowsWalkingAt:time]) {p.speed=0;return;}
     if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return;}
+    if(getenv("HARBOR_QA_COMPACT_ZIPPER")&&[self.network yieldAtCompactMerge:self person:p next:next]){p.speed=0;return;}
     HPerson *other=[self.network blocker:p at:next];
     if(other) {
         p.speed=0;self.blockedAge+=dt;
