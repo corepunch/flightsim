@@ -58,6 +58,8 @@ jobs:
         run: |
           python3 -B games/harbor-district/tests/check-compact-review.py
           python3 -B games/harbor-district/tests/check-resident-colors.py
+          mkdir -p "$RUNNER_TEMP/harbor-layered-footing"
+          export HARBOR_LAYERED_DIAGNOSTIC_OUT="$RUNNER_TEMP/harbor-layered-footing"
           make terrain-assets GAME=harbor-district
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Verify actual layered pedestrian footing against exact rendered terrain cuts

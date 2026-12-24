@@ -48,11 +48,15 @@ def _approaches(line,right,transport,flow_index,flows,solids):
             accepted.append(dict(flow=int(i),speed=round(float(v),3),brakingSight=round(float(need),3),approach=q.round(3).tolist()))
     return accepted or None
 
-def candidates(transport,boundary,safe,walk,road,obstacles,flows):
+def candidates(transport,boundary,safe,walk,road,obstacles,flows,diagnostic=None):
     """Yield physically legal perpendicular curb-to-curb paths near a disrupted footway."""
     vicinity=geo.MultiPoint(boundary).buffer(32)
     solids=geo.STRtree(obstacles)
     rejected=Counter()
+    details=[]
+    def reject(k,way,station,center,**extra):
+        rejected[k]+=1
+        details.append(dict(reason=k,way=way['name'],station=round(float(station),3),center=np.asarray(center).round(3).tolist(),**extra))
     flow_index=geo.STRtree([geo.LineString(f['points']) for f in flows])
     for way,rows in transport.ways:
         if way['lanes']!=1 or way.get('trafficDirection','both') not in ('forward','backward') or way.get('speed',20)>10:continue
@@ -76,16 +80,16 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                     for lateral in (-1,0,1):
                         p=row[:2]+row[3:5]*way['width']*row[5]*.5*lateral
                         grade.append(float(row[2]-transport.city.elevation(p)))
-                if max(map(abs,grade))>MAX_DECK_RISE:rejected['not_at_grade']+=1;continue
+                if max(map(abs,grade))>MAX_DECK_RISE:reject('not_at_grade',way,s,c,rise=max(map(abs,grade)));continue
                 if float(profile.sample(s-1.25)[3:5]@profile.sample(s+1.25)[3:5])<.95:
-                    rejected['sharp_curve']+=1;continue
+                    reject('sharp_curve',way,s,c);continue
                 # Sightline through the actual approachable lane, excluding
                 # fixtures/buildings that obscure a low-speed driver or curb.
                 inbound=s if way['trafficDirection']=='forward' else profile.length-s
                 approach=min(way.get('speed',10)**2/(2*2.25)+3,inbound)
                 step=-1 if way['trafficDirection']=='forward' else 1
                 sight=geo.LineString([profile.sample(s+step*t)[:2] for t in np.linspace(0,approach,9)]).buffer(1.0,cap_style='flat')
-                if solids.query(sight,predicate='intersects').size:rejected['sightline']+=1;continue
+                if solids.query(sight,predicate='intersects').size:reject('sightline',way,s,c);continue
                 # Curb endpoints are inside the actual old safe walking area
                 # on each side, not at an arbitrary point on the road edge.
                 endpoint=[]
@@ -97,7 +101,7 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                             q=pos.tolist();break
                     if q is None:break
                     endpoint.append(q)
-                if len(endpoint)!=2:rejected['missing_curb']+=1;continue
+                if len(endpoint)!=2:reject('missing_curb',way,s,c,half=half,endpoints=endpoint);continue
                 line=geo.LineString(endpoint)
                 corridor=line.buffer(WALK_MARGIN,cap_style='flat')
                 deck_part=corridor.intersection(profile.cover)
@@ -107,31 +111,33 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                 if (line.length>way['width']+8 or deck_part.area<way['width']*.50 or
                     not walk.buffer(.003).covers(outside) or road.intersection(outside).area>.005 or
                     solids.query(corridor,predicate='intersects').size):
-                    rejected['curb_or_road_conflict']+=1;continue
+                    reject('curb_or_road_conflict',way,s,c,outsideWalk=outside.difference(walk.buffer(.003)).area,outsideRoad=road.intersection(outside).area,blockers=int(solids.query(corridor,predicate='intersects').size),endpoints=endpoint);continue
                 approaches=_approaches(line,right,transport,flow_index,flows,solids)
-                if approaches is None:rejected['actual_vehicle_approach']+=1;continue
+                if approaches is None:reject('actual_vehicle_approach',way,s,c,endpoints=endpoint);continue
                 # A perpendicular full-width visible zebra in the real deck.
                 paint_area=line.buffer(PAINT_HALF_WIDTH,cap_style='flat').intersection(profile.cover)
-                if paint_area.area<way['width']*1.6:rejected['paint_width']+=1;continue
+                if paint_area.area<way['width']*1.6:reject('paint_width',way,s,c);continue
                 paint=[]
                 for stripe in zebra(paint_area,right):
                     for polygon in geo.get_parts(stripe):
                         if polygon.geom_type!='Polygon' or polygon.area<1e-6:continue
                         for piece in triangles(polygon):
                             for clipped in profile.clip_paint(piece):paint.extend(clipped)
-                if not paint or len(paint)>1536:rejected['paint_geometry']+=1;continue
+                if not paint or len(paint)>1536:reject('paint_geometry',way,s,c);continue
                 yield dict(way=way['name'],join=join['street'],station=round(s,3),
                            endpoints=endpoint,width=float(half*2),maxDeckRise=round(max(map(abs,grade)),4),
                            sightline=round(float(approach),3),center=c.round(3).tolist(),actualApproaches=approaches,vertices=paint)
+    if diagnostic is not None:diagnostic.update(rejections=dict(rejected),details=details)
     # This generator intentionally does not create fallback crossings on
     # other transport modes when the physical local curb constraints fail.
 
-def fit(transport,boundary,roots,nodes,safe,walk,road,obstacles,flows,physical_path):
+def fit(transport,boundary,roots,nodes,safe,walk,road,obstacles,flows,physical_path,diagnostic=None):
     """Find a genuine local ramp crossing connecting two original components."""
     if transport is None:return None
     best=None
+    feasible=[]
     existing={tuple(map(float,p)) for p in nodes}
-    for crossing in candidates(transport,[nodes[i] for i in boundary],safe,walk,road,obstacles,flows):
+    for crossing in candidates(transport,[nodes[i] for i in boundary],safe,walk,road,obstacles,flows,diagnostic):
         if any(tuple(map(float,p)) in existing for p in crossing['endpoints']):continue
         a,b=crossing['endpoints'];a_group=sorted(boundary,key=lambda i:(math.dist(a,nodes[i]),i));b_group=sorted(boundary,key=lambda i:(math.dist(b,nodes[i]),i))
         paths_a=[];paths_b=[]
@@ -144,10 +150,12 @@ def fit(transport,boundary,roots,nodes,safe,walk,road,obstacles,flows,physical_p
                 if distance<.05:continue
                 p=physical_path(nodes[i],point,safe,obstacles)
                 if p:paths.append((geo.LineString(p).length,i,p))
+        feasible.append(dict(center=crossing['center'],endpoints=crossing['endpoints'],connectedA=[int(i) for _,i,_ in paths_a],connectedB=[int(i) for _,i,_ in paths_b]))
         for da,u,pa in paths_a:
             for db,v,pb in paths_b:
                 if roots[u]==roots[v]:continue
                 score=da+db+geo.LineString(crossing['endpoints']).length
                 item=(score,u,v,pa,pb,crossing)
                 if best is None or (score,u,v)<(best[0],best[1],best[2]):best=item
+    if diagnostic is not None:diagnostic['physicalCandidates']=feasible
     return best

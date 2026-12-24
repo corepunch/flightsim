@@ -221,10 +221,11 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
                 # This uses ordinary crossing graph metadata and real deck
                 # triangle paint, never a generic mask exception.
                 from city.traffic.layered_crossings import fit
-                cross=fit(transport,boundary,roots,nodes,safe_surface,walk,road,obstacles,flows,_physical_path)
+                diag={}
+                cross=fit(transport,boundary,roots,nodes,safe_surface,walk,road,obstacles,flows,_physical_path,diag)
                 if cross is None:
                     failures.append(dict(boundary=[(v,nodes[v]) for v in boundary],
-                      components=[int(roots[v]) for v in boundary]))
+                      components=[int(roots[v]) for v in boundary],diagnostic=diag))
                     break
                 score,a,b,pa,pb,row=cross
                 curb=[]
@@ -244,8 +245,31 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
         a,b=max(((u,v) for i,u in enumerate(boundary) for v in boundary[i+1:]),key=lambda row:math.dist(nodes[row[0]],nodes[row[1]]))
         receipt['safeBoundaryGroups'][-1].update(fromNode=a,toNode=b,originalDistance=round(_path_length(graph['nodes'],old_edges,patrols,a,b),3),repairedDistance=round(_path_length(nodes,kept,new_patrols,a,b),3))
     if failures:
+        # Diagnostic branch only: compact reproduction packet, no media/map
+        # assets or production change. Preserve the actual proof on failure.
+        import os,json
+        from pathlib import Path
+        out=os.environ.get('HARBOR_LAYERED_DIAGNOSTIC_OUT')
+        if out:
+            result=[]
+            for failure in failures:
+                region=geo.MultiPoint([point for _,point in failure['boundary']]).buffer(55).envelope
+                lo,la,hi,ha=region.bounds;xs=np.arange(math.floor(lo),math.ceil(hi)+1);zs=np.arange(math.floor(la),math.ceil(ha)+1)
+                grid=np.array(np.meshgrid(xs,zs)).transpose(1,2,0)
+                data=dict(failure=failure,bounds=region.bounds,
+                    occupation=geo.to_wkb(occupation.intersection(region),hex=True),walk=geo.to_wkb(walk.intersection(region),hex=True),
+                    road=geo.to_wkb(road.intersection(region),hex=True),safe=geo.to_wkb(safe_surface.intersection(region),hex=True),
+                    obstacles=[geo.to_wkb(p.intersection(region),hex=True) for p in obstacles if p.intersects(region)],
+                    localNodes=[(i,p) for i,p in enumerate(nodes) if region.covers(geo.Point(p))],
+                    localEdges=[e for e in kept if geo.LineString([nodes[e[0]],nodes[e[1]]]).intersects(region)],
+                    actualFlows=[(i,f) for i,f in enumerate(flows) if geo.LineString(f['points']).intersects(region)],
+                    terrain=dict(xs=xs.tolist(),zs=zs.tolist(),heights=transport.city.elevation(grid.reshape(-1,2)).reshape(grid.shape[:2]).tolist()),
+                    ways=[dict(way=w,rows=r.tolist(),spans=[dict(mode=sp.mode,width=sp.width,lanes=sp.lanes,samples=sp.samples.tolist()) for sp in transport.spans if sp.owner==w['name']]) for w,r in transport.ways if geo.LineString(r[:,:2]).intersects(region)])
+                result.append(data)
+            destination=Path(out);destination.mkdir(parents=True,exist_ok=True)
+            (destination/'failed-civil-continuity.json').write_text(json.dumps(result,separators=(',',':')))
         crosses=[{k:v for k,v in row.items() if k!='vertices'} for row in receipt['layeredCrossings']]
-        raise ValueError(f'Layered footing requires physical continuation: {failures}; feasible real local crossings: {crosses}; verified alternate clusters: {receipt["safeBoundaryGroups"]}')
+        raise ValueError(f'Layered footing requires physical continuation: {[dict(boundary=f["boundary"],components=f["components"],rejections=f["diagnostic"].get("rejections"),physicalCandidates=len(f["diagnostic"].get("physicalCandidates",[]))) for f in failures]}; feasible real local crossings: {crosses}; verified alternate clusters: {receipt["safeBoundaryGroups"]}')
     old_degree=Counter(v for a,b,*_ in old_edges for v in (a,b));degree=Counter(v for a,b,*_ in kept for v in (a,b))
     # A safe node whose one former connection is physically destroyed may
     # need an actual new connector; don't quietly remove it from circulation.
