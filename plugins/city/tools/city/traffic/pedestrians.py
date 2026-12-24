@@ -429,7 +429,12 @@ def pack_network(graph):
     payload+=b''.join(struct.pack('<ff',*row) for row in n)
     payload+=b''.join(struct.pack('<IIiB',*row,0) if len(row)==3 else struct.pack('<IIiB',*row) for row in e)
     payload+=b''.join(struct.pack('<IB',*row) for row in p)
-    return dict(packed=base64.b64encode(pack(payload)).decode('ascii'),
+    packet=dict(packed=base64.b64encode(pack(payload)).decode('ascii'),
                 reservedWalks=graph.get('reservedWalks',[]),
                 randomIdentity='spatial-mm-v1',
                 dwell=dict(version=1,anchors=graph.get('dwell',[])))
+    if 'compactWalks' in graph:
+        from city.traffic.compact_walks import encode
+        sidecar=encode(graph['compactWalks'],payload)
+        if sidecar:packet['compactWalks']=sidecar
+    return packet

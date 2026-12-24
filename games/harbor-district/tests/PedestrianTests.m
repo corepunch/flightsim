@@ -863,15 +863,12 @@ static void CheckRetreatBlockAge(void) {
 
 // These are test-only declarations of the existing native graph methods;
 // neither the production game nor UI depends on the packed graph internals.
-typedef struct {
-    int32_t node,goal,home,work,kind;uint32_t trips;float arrival;
-    BOOL pending,dwelling,visiting;
-} HTestRemoteWalker;
+
 @interface HWalkNetwork (DwellFixture)
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt;
 - (void)retire:(HPerson *)person time:(float)time;
-- (HTestRemoteWalker)state:(NSNumber *)seed time:(float)time;
+- (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
 @end
 
 static NSDictionary *DwellGraph(id dwell) {
@@ -947,7 +944,7 @@ static void CheckPlaceDwell(void) {
     // must use exactly the same duration, without creating a new identity.
     HPerson *remote=DetourWalker(network);[remote.agenda setValue:@(HWalkPark) forKey:@"destination"];
     [network retire:remote time:0];
-    HTestRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
+    HRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
     HCheck(latent.node==2&&latent.trips==1&&!latent.pending&&latent.dwelling&&latent.visiting&&
            fabsf(latent.arrival-10-duration)<.001f);
     latent=[network state:@42 time:10+duration+.01f];
@@ -1291,11 +1288,101 @@ static int OraclePop(NSMutableData *heap) {
     if(n)q[i]=last;
     heap.length=n*sizeof(*q);return out.node;
 }
+static uint32_t WalkPacketStamp(NSData *data) {
+    const uint8_t *b=data.bytes;uint32_t h=2166136261u;
+    for(NSUInteger i=0;i<data.length;i++)h=(h^b[i])*16777619u;
+    return h;
+}
+static void CheckCompactFootwaySidecar(void) {
+    NSMutableDictionary *g=[DwellGraph(nil) mutableCopy];
+    NSData *encoded=[[NSData alloc] initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw);
+    NSDictionary *valid=@{@"version":@1,@"edgeCount":@3,@"sourceStamp":@(WalkPacketStamp(raw)),@"bits":@"AQ=="};
+    for(int test=0;test<5;test++){
+        NSMutableDictionary *side=[valid mutableCopy];
+        if(test==1)side[@"sourceStamp"]=@0;if(test==2)side[@"edgeCount"]=@4;
+        if(test==3)side[@"bits"]=@"gQ==";if(test==4)side[@"bits"]=@"AAEA";
+        g[@"compactWalks"]=side;
+        HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:g city:(id<HCity>)[HDetourCityFixture new]];HCheck(net);
+        NSData *info=[net valueForKey:@"edges"],*offData=[net valueForKey:@"offsets"];
+        const uint32_t *off=offData.bytes;const HSearchOracleEdge *edges=info.bytes;int correct=0;
+        for(int a=0;a<4;a++)for(uint32_t j=off[a];j<off[a+1];j++){
+            uint8_t expected=(test||!((a==0&&edges[j].to==1)||(a==1&&edges[j].to==0)))?0:a==0?4:8;
+            HCheck(edges[j].lanes==expected);correct++;
+        }
+        HCheck(correct==6);
+    }
+}
+// Independent base-game oracle. A signed-stop waiting leaf is not a public
+// street destination. Reconstruct the entire pre-extension PWN1 from its
+// authenticated-by-structure immutable prefix; do not compare a second copy
+// of the new public/private filter against itself or silently skip queries.
+static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
+    NSArray *pads=g[@"busQueuePads"];if(!pads.count){
+        if(!g[@"compactWalks"])return g;
+        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];return base.copy;
+    }
+    NSData *encoded=[[NSData alloc]initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw.length>=16);
+    const uint8_t *base=raw.bytes,*p=base+4;HCheck(!memcmp(base,"PWN1",4));
+    uint32_t n=ChoiceRead(&p),e=ChoiceRead(&p),k=ChoiceRead(&p),extra=(uint32_t)pads.count;HCheck(n>extra&&e>extra);
+    uint32_t oldN=n-extra,oldE=e-extra;HCheck(raw.length==16+8ull*n+13ull*e+5ull*k);
+    const uint8_t *points=p,*edges=points+8ull*n,*places=edges+13ull*e;
+    p=edges;for(uint32_t i=0;i<e;i++){
+        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p),sig=ChoiceRead(&p);uint8_t flags=*p++;
+        if(i<oldE){HCheck(a<oldN&&b<oldN);continue;}
+        NSArray *row=pads[i-oldE];HCheck(row.count==2&&[row[0] unsignedIntValue]<oldN&&[row[1] unsignedIntValue]==oldN+i-oldE);
+        HCheck(a<oldN&&b==[row[1] unsignedIntValue]&&sig==UINT32_MAX&&flags==0);
+    }
+    p=places;for(uint32_t i=0;i<k;i++){HCheck(ChoiceRead(&p)<oldN);++p;}
+    uint32_t header[]={CFSwapInt32HostToLittle(oldN),CFSwapInt32HostToLittle(oldE),CFSwapInt32HostToLittle(k)};
+    NSMutableData *public=[NSMutableData data];[public appendBytes:base length:4];[public appendBytes:header length:sizeof(header)];
+    [public appendBytes:points length:8ull*oldN];[public appendBytes:edges length:13ull*oldE];[public appendBytes:places length:5ull*k];
+    NSData *compressed=[public compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(compressed.length>0);
+    NSMutableDictionary *actual=[g mutableCopy];actual[@"packed"]=[compressed base64EncodedStringWithOptions:0];[actual removeObjectForKey:@"busQueuePads"];
+    // The full independent A* oracle below must see the *original* edge
+    // cost bits, not the geometry-only shortcut packet under test.
+    [actual removeObjectForKey:@"compactWalks"];return actual.copy;
+}
+static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
+    NSDictionary *side=g[@"compactWalks"];if(!side)return;
+    NSData *enc=[[NSData alloc] initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[enc decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw);
+    const uint8_t *p=(const uint8_t *)raw.bytes+4;uint32_t n=ChoiceRead(&p),e=ChoiceRead(&p);(void)ChoiceRead(&p);p+=8ull*n;
+    NSData *data=[[NSData alloc] initWithBase64EncodedString:side[@"bits"] options:0];
+    HCheck(data.length==(e+3)/4&&[side[@"sourceStamp"] isEqual:@(WalkPacketStamp(raw))]);
+    const uint8_t *mask=data.bytes;NSData *edgesData=[net valueForKey:@"edges"],*offData=[net valueForKey:@"offsets"];
+    const HSearchOracleEdge *edges=edgesData.bytes;const uint32_t *off=offData.bytes;
+    NSUInteger compact=0;
+    for(uint32_t i=0;i<e;i++){
+        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p),signal=ChoiceRead(&p);uint8_t orig=*p++;
+        unsigned extra=(mask[i>>2]>>(2*(i&3)))&3u;
+        HCheck(!(orig&extra)&&(!extra||signal==UINT32_MAX));compact+=extra!=0;
+        uint8_t forward=orig|(extra<<2);
+        // Parse the original and additional masks independently: on the
+        // reverse adjacency a left becomes a right at each physical width.
+        uint8_t reverse=((orig&1u)<<1)|((orig&2u)>>1)|((extra&1u)<<3)|((extra&2u)<<1);
+        int matches=0;for(uint32_t k=off[a];k<off[a+1];k++)if(edges[k].to==b){HCheck(edges[k].lanes==forward);matches++;}
+        for(uint32_t k=off[b];k<off[b+1];k++)if(edges[k].to==a){HCheck(edges[k].lanes==reverse);matches++;}
+        HCheck(matches==2);
+    }
+    HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every original and supplementary directed mask verified against the actual cooked record.\n",(unsigned long)compact,e);
+}
 static void CheckSearchActual(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
-    NSData *nodeData=[network valueForKey:@"nodes"],*edgeData=[network valueForKey:@"edges"],
-        *offData=[network valueForKey:@"offsets"],*rootData=[network valueForKey:@"components"];
+    ValidateActualCompactWalkEdges(network,city.pedestrianNetwork);
+    NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
+    HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
+    NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=[reference valueForKey:@"edges"],
+        *offData=[reference valueForKey:@"offsets"],*rootData=[reference valueForKey:@"components"];
+    // Every extra terminal really connects in both directions. The original
+    // 768 searches below run on exactly the old streets/indices, and the
+    // independent heap must match the new runtime on every original node.
+    for(NSArray *pair in city.pedestrianNetwork[@"busQueuePads"]) {
+        int canonical=[pair[0] intValue],pad=[pair[1] intValue];simd_int2 no={-1,-1};
+        HCheck([network searchFrom:canonical to:pad avoid:no]&&[network searchFrom:pad to:canonical avoid:no]);
+    }
     const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
     float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
@@ -1358,7 +1445,7 @@ static void CheckSearchActual(void) {
         HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
         const int *ap=actualPrev.bytes;const HSearchOracleEdge *av=actualVia.bytes;
         for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i]))
-            HCheck(ap[i]==prev[i]&&av[i].to==via[i].to&&av[i].crossing==via[i].crossing&&av[i].cost==via[i].cost&&av[i].lanes==via[i].lanes);
+            HCheck(ap[i]==prev[i]&&av[i].to==via[i].to&&av[i].crossing==via[i].crossing&&av[i].cost==via[i].cost&&(av[i].lanes&3u)==via[i].lanes);
         queries++;failures+=!found;caps+=expanded==3500;
         candidateWork+=expanded;legacyWork+=expanded*(found?1:2);
     }
@@ -1373,6 +1460,7 @@ static void CheckIndexedChoiceActual(void) {
     LCCityMap *city=HTestCity();NSDictionary *packed=city.pedestrianNetwork;
     if(!packed)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:packed city:city];HCheck(network);
+    packed=BaselinePublicWalkGraph(packed); // independent actual old road/goal/lookup oracle; candidate remains full
     NSData *encoded=[[NSData alloc]initWithBase64EncodedString:packed[@"packed"] options:0];
     NSData *data=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
     HCheck(data.length>=16&&!memcmp(data.bytes,"PWN1",4));
@@ -2450,6 +2538,7 @@ void HCheckPedestrianTraffic(void) {
     CheckSpatialIdentityReindex();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();
+    CheckCompactFootwaySidecar();
     CheckSearchActual();
     CheckActualDwellAnchors();
     CheckActualIndustrialWorkVisits();
