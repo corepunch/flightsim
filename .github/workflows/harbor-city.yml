@@ -38,7 +38,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 37
     steps:
       - name: Checkout exact source
         run: |
@@ -321,6 +321,17 @@ jobs:
           bash games/harbor-district/tools/capture-industrial-work.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/work-visits-raw"
           python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/work-visits-evidence" --size 1280 720 --max-mib 1.5 \
             --group "$RUNNER_TEMP/work-visits-raw" 3
+      - name: Read-only census across all other authored industrial gates
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-census]')
+        run: |
+          python3 -B games/harbor-district/tests/observe-all-gates.py games/harbor-district/data/maps/smena build/HarborChecks/Reviews/IndustrialWorkCrowdReview/review "$RUNNER_TEMP/work-gates"
+          python3 - "$RUNNER_TEMP/work-gates" "$RUNNER_TEMP/work-visits-evidence" <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import sys
+          for p in Path(sys.argv[1]).glob('*.png'):
+              with Image.open(p) as im: im.convert('RGB').save(Path(sys.argv[2])/(p.stem+'-actual-arrival.jpg'),quality=75,optimize=True)
+          PY
       - name: Keep only compact actual industrial work screenshots for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -837,3 +848,4 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
