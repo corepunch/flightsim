@@ -183,7 +183,8 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
 - (void)suspend {
     for(HSoundVoice *v in _voices)SoundStop(v);
     [_whistle stop];_whistle.currentTime=0;
-    [_engine pause];_hasMixTime=NO;
+    // Stop hardware/output and reset every node so a later resume cannot replay a buffered pitch/delay tail.
+    [_engine stop];[_engine reset];_hasMixTime=NO;
     @synchronized(self){_pending=nil;_pendingFeet=0;_pendingFootGain=0;}
 }
 - (void)setPaused:(BOOL)paused {
@@ -394,7 +395,7 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
     HSkinnedPerson *rig=[HSkinnedPerson make:world.player.appearance];
     if(!rig)return NO;
     [rig setVisible:YES];
-    double energy[3]={0};NSUInteger samples[3]={0};float peak=0;int contacts=0;
+    double energy[4]={0};NSUInteger samples[4]={0};float peak=0;int contacts=0;
     simd_float2 walkStart=world.player.position,driveStart={0,0};
     float driveDistance=0,walkDistance=0; HCar *car=nil;
     BOOL (^render)(int)=^BOOL(int phase){
@@ -408,8 +409,8 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
         }
         return YES;
     };
-    for(int tick=0;tick<450;tick++)@autoreleasepool{
-        int phase=tick<180?0:tick<360?1:2;
+    for(int tick=0;tick<510;tick++)@autoreleasepool{
+        int phase=tick<180?0:tick<360?1:tick<450?2:3;
         if(tick==180){
             walkDistance=simd_distance(walkStart,world.player.position);
             // Set up the driving review in a real, currently stopped,
@@ -431,9 +432,13 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
             if(_engine.isRunning)return NO;
             // Re-start the manual-rendering engine with no scheduled sources
             // to verify that silencing the pool left no audible buffers.
-            if(![_engine startAndReturnError:&error])return NO;
+            [_engine prepare];if(![_engine startAndReturnError:&error])return NO;
         }
-        if(phase<2){
+        if(tick==450){
+            [_engine stop];
+            [self setPaused:NO];dispatch_sync(_queue,^{});
+        }
+        if(phase<2||phase==3){
             HarborInput input=phase==0?(HarborInput){.move={1,0}}:(HarborInput){.gas=1};
             [world tick:input dt:1.f/60 aspect:16.f/9];
             int feet=0;
@@ -457,10 +462,10 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
         if(![file writeFromBuffer:buffer error:&error]){NSLog(@"Harbor audio write: %@",error);return NO;}
     }
     [_engine stop];
-    double walk=sqrt(energy[0]/samples[0]),drive=sqrt(energy[1]/samples[1]),paused=sqrt(energy[2]/samples[2]);
-    printf("Actual world audio offline: walk %.2fm, %d rendered foot contacts, drive %.2fm, RMS walk %.6f drive %.6f silent %.9f peak %.4f, nine voices, 15 decoded buffers.\n",
-           walkDistance,contacts,driveDistance,walk,drive,paused,peak);
-    return walkDistance>.5&&contacts>0&&driveDistance>.5&&walk>.0001&&drive>.0001&&paused<.00001&&peak<.95f;
+    double walk=sqrt(energy[0]/samples[0]),drive=sqrt(energy[1]/samples[1]),paused=sqrt(energy[2]/samples[2]),resumed=sqrt(energy[3]/samples[3]);
+    printf("Actual world audio offline: walk %.2fm, %d rendered foot contacts, drive %.2fm, RMS walk %.6f drive %.6f silent %.9f resumed %.6f peak %.4f, nine voices, 15 decoded buffers.\n",
+           walkDistance,contacts,driveDistance,walk,drive,paused,resumed,peak);
+    return walkDistance>.5&&contacts>0&&driveDistance>.5&&walk>.0001&&drive>.0001&&paused<.00001&&resumed>.0001&&peak<.95f;
 }
 #endif
 @end
