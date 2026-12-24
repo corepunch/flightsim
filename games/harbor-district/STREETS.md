@@ -341,3 +341,15 @@ views across rich, working residential, and port streets.
 ### Headland leisure clusters
 
 `waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.
+
+### Western working-class courts
+
+Ash Extension and Briar Extension take the opposite branch at the two
+existing West Belt court intersections. Their smaller one-storey houses,
+short approaches, driveable 10m turning heads and local street wear are
+ordinary authored road/district recipes. No old home, yard or collision
+packet is replaced. Both 19-home sites are evaluated against the actual
+packed typed pedestrian graph, not merely a nearest road coordinate.
+The two retained signalized crossings move their stop/head locations by
+at most half a metre for the wider cross-street envelope; remote signals
+and existing fitted flow point arrays remain unchanged.

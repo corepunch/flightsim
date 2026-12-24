@@ -193,7 +193,9 @@
     {"name":"Glen Close","profile":"villaLane","points":[[-530,-530],[-552,-507],[-682,-472]],"culdesac":10},
     {"name":"North Vista","profile":"villaLane","points":[[335,-953],[380,-940],[535,-900]],"culdesac":10},
     {"name":"Ridge Mews","profile":"villaLane","points":[[-610,-790],[-610,-739],[-560,-665]],"culdesac":10},
-    {"name":"Willow Green","profile":"villaLane","points":[[-25,-500],[25,-514],[166,-487]],"culdesac":10}
+    {"name":"Willow Green","profile":"villaLane","points":[[-25,-500],[25,-514],[166,-487]],"culdesac":10},
+    {"name":"Ash Extension","profile":"lane","points":[[-790.0,60.0],[-832.0,60.0],[-965.0,60.0]],"culdesac":10},
+    {"name":"Briar Extension","profile":"lane","points":[[-790,-78],[-832,-78],[-960,-110]],"culdesac":10}
   ],
   "parks": [
     [22,-380,142,-332],
@@ -849,7 +851,9 @@
   "Glen Gardens":{"bounds":[-760,-600,-425,-410],"mix":{"villa":3,"bungalow":5,"cottage":2},"streets":["Glen Close"],"roadWear":{"dust":0.7,"repair":0.58}},
   "Willow Gardens":{"bounds":[-80,-610,250,-420],"mix":{"villa":2,"bungalow":4,"cottage":4},"streets":["Willow Green"],"roadWear":{"dust":0.72,"repair":0.6}},
   "North Vista":{"bounds":[300,-985,600,-820],"mix":{"villa":6,"bungalow":4,"cottage":1},"streets":["North Vista"],"roadWear":{"dust":0.42,"repair":0.34}},
-  "Ridge Mews":{"bounds":[-700,-805,-470,-610],"mix":{"villa":5,"bungalow":4,"cottage":1},"streets":["Ridge Mews"],"roadWear":{"dust":0.42,"repair":0.34}}
+  "Ridge Mews":{"bounds":[-700,-805,-470,-610],"mix":{"villa":5,"bungalow":4,"cottage":1},"streets":["Ridge Mews"],"roadWear":{"dust":0.42,"repair":0.34}},
+  "Ash Extension":{"bounds":[-985,-5,-780,140],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Ash Extension"],"roadWear":{"dust":1.55,"repair":1.65}},
+  "Briar Extension":{"bounds":[-985,-185,-780,-20],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Briar Extension"],"roadWear":{"dust":1.55,"repair":1.65}}
 } ,
   "greenDistricts": ["Beverly Ridge", "West Gardens", "Mill Courts", "Ocean Heights"],
   "surfaces": [
