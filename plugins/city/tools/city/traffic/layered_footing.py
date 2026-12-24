@@ -262,7 +262,12 @@ def repair(graph,patrols,controls,reserved,occupation,walk,road,obstacles,protec
                 pts=geo.get_coordinates(geo.segmentize(geo.LineString(row['endpoints']),2.5)).round(3)
                 w=len(new_patrols);new_patrols.append(np.concatenate([pts,pts[-2:0:-1]]).tolist())
                 kept.append([curb[0],curb[1],w,0]);existing.add(tuple(curb))
-                receipt['layeredCrossings'].append(dict(row,walk=w,curbNodes=curb,connectedOldNodes=[a,b]))
+                # Native priority is limited to occupancy of this actual
+                # painted physical crossing and people on its certified
+                # existing approach paths whose route enters that crossing.
+                access=[geo.get_coordinates(geo.segmentize(geo.LineString(path),2.5)).round(3).tolist()
+                        for path in (pa,pb)]
+                receipt['layeredCrossings'].append(dict(row,walk=w,curbNodes=curb,connectedOldNodes=[a,b],curbApproaches=access))
             roots=_components(len(nodes),kept);groups={roots[v] for v in boundary}
         if len(groups)>1:continue
         # Existing genuine network continuation after exclusion. Quantify a

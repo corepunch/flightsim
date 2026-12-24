@@ -225,6 +225,39 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway;
 @end
 
+@interface LCLocalZebraApproach ()
+@property(nonatomic) NSInteger flow,stopSegment;
+@property(nonatomic) float stopOffset,sight;
+@property(nonatomic) simd_float2 stopPoint,normal;
+@end
+@implementation LCLocalZebraApproach
+@end
+@interface LCLocalZebraCrossing ()
+@property(nonatomic) NSInteger walk;
+@property(nonatomic) simd_float2 first,last,direction,normal;
+@property(nonatomic) float length,deckMin,deckMax,paintHalfWidth,level;
+@property(nonatomic,copy) NSArray<NSArray<NSValue *> *> *curbApproaches;
+@property(nonatomic,copy) NSArray<LCLocalZebraApproach *> *approaches;
+@end
+@implementation LCLocalZebraCrossing
+@end
+
+static BOOL ZebraNumber(id value,float *out) {
+    if(![value isKindOfClass:NSNumber.class])return NO;
+    float x=[value floatValue];if(!isfinite(x))return NO;
+    *out=x;return YES;
+}
+static BOOL ZebraIndex(id value,NSInteger count,NSInteger *out) {
+    float x;if(!ZebraNumber(value,&x)||x<0||x>=count||floorf(x)!=x)return NO;
+    *out=(NSInteger)x;return YES;
+}
+static BOOL ZebraPoint(id value,simd_float2 *out) {
+    float x,z;
+    if(![value isKindOfClass:NSArray.class]||[value count]!=2||
+       !ZebraNumber(value[0],&x)||!ZebraNumber(value[1],&z))return NO;
+    *out=(simd_float2){x,z};return YES;
+}
+
 @implementation LCCityMap {
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
     NSMutableData *_hits;
@@ -239,6 +272,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableData *_suspensions,*_tunnelLamps;
     NSMutableDictionary<NSNumber *,NSMutableArray<LCWayfinding *> *> *_wayfinding;
     NSMutableDictionary<NSNumber *,NSMutableData *> *_wayfindingPaint;
+    NSArray<LCLocalZebraCrossing *> *_localYieldCrossings;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
@@ -284,6 +318,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         map->_tunnelLamps = packaged->_tunnelLamps;
         map->_wayfinding = packaged->_wayfinding;
         map->_wayfindingPaint = packaged->_wayfindingPaint;
+        map->_localYieldCrossings=packaged->_localYieldCrossings;
         map->_allFixtures = packaged->_allFixtures;
         map->_allSolids = packaged->_allSolids;
         map->_railSupports = packaged->_railSupports;
@@ -330,7 +365,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _wayfindingPaint = [NSMutableDictionary dictionary];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
+    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
     if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
@@ -1009,6 +1044,106 @@ static NSString *TransitSite(float x,float z) {
     return @{@"name":[_traffic nameForSample:sample],@"limitKph":@(sample.limit),@"direction":@(sample.direction),@"lanes":@(sample.lanes)};
 }
 - (float)trafficGround:(simd_float2)point { return [_terrain relief:point]; }
+// Validate the source-fitted stop plane against ACTUAL native deck paint and
+// the exact indexed directed lane. No signal clock or arbitrary world point
+// can be substituted for an occupied local zebra.
+- (BOOL)loadLocalYieldCrossings:(NSDictionary *)wayfinding {
+    id rows=wayfinding[@"crossings"];
+    _localYieldCrossings=@[];
+    if(!rows)return YES;
+    if(![rows isKindOfClass:NSArray.class]||[rows count]>64)return NO;
+    NSArray *markings=wayfinding[@"markings"];
+    if(![markings isKindOfClass:NSArray.class])return NO;
+    NSMutableIndexSet *seen=[NSMutableIndexSet indexSet];
+    NSMutableArray *validated=[NSMutableArray array];
+    for(id item in rows){
+        if(![item isKindOfClass:NSDictionary.class])return NO;
+        NSDictionary *row=item;NSInteger w,mark;
+        if(!ZebraIndex(row[@"walk"],self.walkCount,&w)||[seen containsIndex:w]||[self crossing:w]||
+           !ZebraIndex(row[@"markingIndex"],markings.count,&mark))return NO;
+        NSArray<NSValue *> *walk=[self walkPoints:w];
+        if(walk.count<4||walk.count%2)return NO;
+        NSArray *ends=row[@"endpoints"];simd_float2 a,b;
+        if(![ends isKindOfClass:NSArray.class]||ends.count!=2||!ZebraPoint(ends[0],&a)||!ZebraPoint(ends[1],&b)||
+           simd_distance(a,HVec(walk.firstObject))>.003f||simd_distance(b,HVec(walk[walk.count/2]))>.003f)return NO;
+        float length=simd_distance(a,b),half;
+        if(length<3||length>14||!ZebraNumber(row[@"paintHalfWidth"],&half)||half<.5f||half>2.f)return NO;
+        simd_float2 direction=(b-a)/length,normal={-direction.y,direction.x};
+        NSData *paint=LCWayfindingPaintRead(markings[mark]);
+        if(!paint.length||paint.length%sizeof(LCCityTriangle))return NO;
+        const LCCityTriangle *faces=paint.bytes;
+        float deckMin=INFINITY,deckMax=-INFINITY,normalMin=INFINITY,normalMax=-INFINITY,minLevel=INFINITY,maxLevel=-INFINITY;
+        for(NSUInteger i=0;i<paint.length/sizeof(*faces);i++){
+            simd_float3 points[]={faces[i].a,faces[i].b,faces[i].c};
+            for(int j=0;j<3;j++){
+                simd_float3 p=points[j];
+                simd_float2 q=LCXZ(p),delta=q-a;
+                NSNumber *surface=[self deckSurfaceAt:q elevation:p.y-.021f tolerance:.035f];
+                if(!surface||fabsf(p.y-surface.floatValue-.021f)>.035f)return NO;
+                float axial=simd_dot(delta,direction),side=simd_dot(delta,normal);
+                deckMin=fminf(deckMin,axial);deckMax=fmaxf(deckMax,axial);
+                normalMin=fminf(normalMin,side);normalMax=fmaxf(normalMax,side);
+                minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
+            }
+        }
+        if(maxLevel-minLevel>.22f||deckMin<-.02f||deckMax>length+.02f||deckMax-deckMin<3.f||
+           fabsf(normalMin+half)>.015f||fabsf(normalMax-half)>.015f)return NO;
+        id rawAccess=row[@"curbApproaches"];
+        if(![rawAccess isKindOfClass:NSArray.class]||[rawAccess count]!=2)return NO;
+        NSMutableArray *access=[NSMutableArray array];
+        for(NSUInteger side=0;side<2;side++){
+            id path=rawAccess[side];
+            if(![path isKindOfClass:NSArray.class]||[path count]<2||[path count]>64)return NO;
+            NSMutableArray *points=[NSMutableArray array];float span=0;simd_float2 prior=0;
+            for(id value in path){
+                simd_float2 p;if(!ZebraPoint(value,&p)||![self contains:p margin:.38f]||![self groundSurfaceAt:p])return NO;
+                if(points.count){float d=simd_distance(prior,p);if(d<.015f||d>2.51f)return NO;span+=d;}
+                [points addObject:HBox(p)];prior=p;
+            }
+            if(span<.05f||span>32.1f||simd_distance(prior,side?b:a)>.003f)return NO;
+            [access addObject:points.copy];
+        }
+        id rawApproaches=row[@"actualApproaches"];
+        if(![rawApproaches isKindOfClass:NSArray.class]||![rawApproaches count]||[rawApproaches count]>16)return NO;
+        NSMutableArray *approaches=[NSMutableArray array];NSMutableIndexSet *flows=[NSMutableIndexSet indexSet];
+        for(id value in rawApproaches){
+            if(![value isKindOfClass:NSDictionary.class])return NO;
+            NSDictionary *r=value;NSInteger flow;float stop,center,leave,sight,speed;simd_float2 stopPoint;
+            if(!ZebraIndex(r[@"flow"],self.flowCount,&flow)||[flows containsIndex:flow]||
+               !ZebraNumber(r[@"stopAt"],&stop)||!ZebraNumber(r[@"centerAt"],&center)||!ZebraNumber(r[@"exitAt"],&leave)||
+               !ZebraNumber(r[@"brakingSight"],&sight)||!ZebraNumber(r[@"speed"],&speed)||!ZebraPoint(r[@"stopPoint"],&stopPoint)||
+               speed<=0||speed>10.05f||sight<speed*speed/4.5f+2.99f||sight>45||
+               stop<=0||center-stop<.6f||center-stop>3.f||leave-center<.6f||leave-center>3.f)return NO;
+            NSArray<NSValue *> *line=[self flowPoints:flow];double at=0;
+            NSInteger segment=-1;float offset=0;simd_float2 lane=0,actual=0;
+            for(NSUInteger i=0;i+1<line.count;i++){
+                simd_float2 from=HVec(line[i]),v=HVec(line[i+1])-from;float d=simd_length(v);
+                if(d<.015f||!isfinite(d))return NO;
+                if(segment<0&&stop<=at+d+.001f){
+                    segment=i;offset=(float)fmax(0.,fmin((double)d,stop-at));lane=v/d;actual=from+lane*offset;
+                }
+                at+=d;
+            }
+            if(segment<0||leave>=at||simd_distance(actual,stopPoint)>.018f||fabsf(simd_dot(lane,normal))<.5f)return NO;
+            simd_float2 travelNormal=simd_dot(lane,normal)>0?normal:-normal;
+            // Source stop lies on the upstream edge of the very same paint.
+            float axial=simd_dot(actual-a,direction);
+            if(fabsf(simd_dot(actual-a,travelNormal)+half)>.025f||axial<deckMin-.02f||axial>deckMax+.02f)return NO;
+            LCLocalZebraApproach *approach=[LCLocalZebraApproach new];
+            approach.flow=flow;approach.stopSegment=segment;approach.stopOffset=offset;approach.sight=sight;
+            approach.stopPoint=actual;approach.normal=travelNormal;
+            [approaches addObject:approach];[flows addIndex:flow];
+        }
+        LCLocalZebraCrossing *cross=[LCLocalZebraCrossing new];
+        cross.walk=w;cross.first=a;cross.last=b;cross.direction=direction;cross.normal=normal;
+        cross.length=length;cross.deckMin=deckMin;cross.deckMax=deckMax;cross.paintHalfWidth=half;
+        cross.level=(minLevel+maxLevel)*.5f;cross.curbApproaches=access.copy;cross.approaches=approaches.copy;
+        [validated addObject:cross];[seen addIndex:w];
+    }
+    _localYieldCrossings=validated.copy;return YES;
+}
+- (NSArray<LCLocalZebraCrossing *> *)localYieldCrossings {return _localYieldCrossings;}
+
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
 - (NSDictionary *)pedestrianNetwork { return _routes.pedestrianNetwork; }
 - (id<HSignal>)crossing:(NSInteger)index { return [_routes crossing:index]; }
