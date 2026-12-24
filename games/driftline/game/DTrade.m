@@ -733,14 +733,33 @@ static BOOL DCargoCostValid(id value) {
     return YES;
 }
 
+- (BOOL)claimBountyContract:(NSString *)identifier error:(NSString **)error {
+    if (!identifier.length || ![_activeContract[@"type"] isEqualToString:@"bounty"] ||
+        ![_activeContract[@"id"] isEqualToString:identifier] || _contractLeft <= 0)
+        return [self fail:error message:@"driftline.error.contract"];
+    int reward=[_activeContract[@"reward"] intValue];
+    if (reward < 0 || (int64_t)_ledger.credits+reward>INT_MAX)
+        return [self fail:error message:@"driftline.error.lot"];
+    _ledger.credits+=reward;
+    _profit=DLedgerInt((int64_t)_profit+reward);
+    _bountiesClaimed++;_contractsDone++;
+    // A normal verified player kill supplies 8 points; keep the existing
+    // total of 28 for a successful bounty, without granting NPC kill credit.
+    [self addRating:20];
+    [self cancelContract];
+    return YES;
+}
+
 - (BOOL)contractCompletableAt:(NSString *)station waypointReady:(BOOL)waypointReady {
     if (!_activeContract || !station.length) return NO;
     NSString *type = _activeContract[@"type"];
     NSString *dest = _activeContract[@"to"];
     if ([type isEqualToString:@"patrol"])
         return waypointReady && [station isEqualToString:_activeContract[@"from"]];
+    // Bounties settle through a verified sector encounter, never a generic
+    // board turn-in or a stale saved waypoint flag.
     if ([type isEqualToString:@"bounty"])
-        return waypointReady;
+        return NO;
     if (![station isEqualToString:dest]) return NO;
     if ([type isEqualToString:@"courier"]) return YES;
     NSString *commodity = _activeContract[@"commodity"];
