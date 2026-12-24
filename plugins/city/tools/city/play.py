@@ -208,6 +208,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if turn_fits:
         from city.traffic.turn_fits import fit_through_turns
         fit_through_turns(flows,turn_fits,continuous(drive_road),obstacles+[body]+garage_clearances,fleet,controls)
+    left_yields=(plan or {}).get('urbanDesign',{}).get('unprotectedLeftTurns',())
+    if left_yields:
+        from city.traffic.left_yields import fit_left_yields
+        fit_left_yields(flows,left_yields,fleet,controls)
     people = None
     yard_work_visits = {}
     industrial_service_visits = {}
