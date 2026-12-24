@@ -204,6 +204,7 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 - (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
 // Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
 // 3 = reached but not eligible (e.g. expired or blocked physical pose).
+- (void)publishTransitLegs:(NSArray<HWalkTransitOffer *> *)legs;
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
 - (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg;
 @property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;

@@ -227,7 +227,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 @property(nonatomic) BOOL dwelling, transient, visiting;
 @property(nonatomic) BOOL benchAttempted;
 @property(nonatomic,strong) HBenchVisit *benchVisit;
-@property(nonatomic,strong,nullable) HWalkTransitOffer *transitOffer;
+@property(nonatomic,strong,nullable) HWalkTransitOffer *transitOffer,*intendedTransitLeg; // intent is not a forecast or a seat
 @property(nonatomic) float visitStartedAt;
 @property(nonatomic) BOOL hasVisitStart;
 @property(nonatomic) float visitDuration,visitFacing;
@@ -269,7 +269,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
-    NSArray<HWalkTransitOffer *> *_transitOffers;
+    NSArray<HWalkTransitOffer *> *_transitOffers,*_publishedTransitLegs;
     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
@@ -516,8 +516,19 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     NSNumber *origin=_canonicalStopAtPad[@(a.goal)]?:@(a.goal);
     for(HWalkTransitOffer *offer in _transitOffers)if([offer.origin isEqual:origin]&&
         (!a.transitOffer||[offer servesSameLegAs:a.transitOffer])&&
+        (!a.intendedTransitLeg||[offer servesSameLegAs:a.intendedTransitLeg])&&
         offer.arrival>=time-.75f&&offer.arrival<=a.visitStartedAt+75.f)return offer;
     return nil;
+}
+- (void)publishTransitLegs:(NSArray<HWalkTransitOffer *> *)legs {
+    // Public, dated-independent service topology. Two physical coaches can
+    // use the same sign; tie breaks must not depend on dictionary hash order.
+    _publishedTransitLegs=[legs sortedArrayUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b) {
+        NSComparisonResult c=[a.origin compare:b.origin];if(c)return c;
+        c=[a.destination compare:b.destination];if(c)return c;
+        c=[(a.serviceNumber?:@"") compare:b.serviceNumber?:@""];if(c)return c;
+        return [a.vehicle compare:b.vehicle];
+    }];
 }
 - (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time {
     _transitOffers=offers.copy;
@@ -540,7 +551,8 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 - (NSUInteger)scheduledTransitTrips { return _scheduledTransitTrips; }
 - (NSUInteger)scheduledTransitArrivals { return _scheduledTransitArrivals; }
 - (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg {
-    return !person.agenda.transitOffer || [person.agenda.transitOffer servesSameLegAs:leg];
+    HWalkAgenda *a=person.agenda;
+    return (!a.transitOffer||[a.transitOffer servesSameLegAs:leg])&&(!a.intendedTransitLeg||[a.intendedTransitLeg servesSameLegAs:leg]);
 }
 - (simd_float2)transitAnchorPosition:(NSNumber *)node {
     return [self point:node.intValue];
@@ -551,7 +563,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
        simd_distance(person.position,[self point:i])>.065f)return NO;
     // Same agenda, real graph node reached physically; no new resident,
     // no missed trip credit and no reset of seed/home/work/trip counter.
-    a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.transitOffer=nil;a.hasVisitStart=NO;
+    a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.transitOffer=nil;a.intendedTransitLeg=nil;a.hasVisitStart=NO;
     a.blockedAge=0;a.yieldTo=nil;a.trafficHolding=NO;a.trafficYieldUntil=0;
     person.patrol=nil;
     [self route:a person:person time:time]; // failed route gets ordinary retry
@@ -1127,7 +1139,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     uint32_t seed=Mix(identity+a.completedTrips*7919+(uint32_t)(time/90));
     HWalkPlan plan=HWalkPlanKinds(identity,(uint32_t)a.completedTrips,seed,hour,focus!=NULL);
     NSInteger goal=-1;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
-    HWalkTransitOffer *nextOffer=nil;
+    HWalkTransitOffer *nextOffer=nil,*intendedLeg=nil;
     for(int attempt=0;attempt<plan.count&&!route;attempt++){
         HWalkPlace kind=plan.kinds[attempt];
         // Only a genuine agenda transit preference may take a scheduled
@@ -1169,6 +1181,35 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
                 goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;break;
             }
             if(route)break;
+            // A local resident can intend to use a real line before a live
+            // arrival comes into forecast range. This is a distinction between
+            // published service and a dated bus: no seat, door, time or dwell
+            // is granted. Only one third of pre-existing transit preferences
+            // consider this short catchment. No other activity is converted.
+            if(_publishedTransitLegs.count&&Mix(identity+(uint32_t)a.completedTrips*7919u+0xd12c41u)%3u==0) {
+                float best=60.f+1e-4f;
+                for(HWalkTransitOffer *line in _publishedTransitLegs) {
+                    int n=line.origin.intValue;simd_float2 anchor=[self point:n];
+                    if(simd_distance_squared(anchor,person.position)>52.05f*52.05f)continue;
+                    if([self goalOccupied:n except:a]){
+                        if(!line.alternateOrigin||![_reservePadAtStop[line.origin] isEqual:line.alternateOrigin])continue;
+                        n=line.alternateOrigin.intValue;if([self goalOccupied:n except:a])continue;
+                    }
+                    if(n==a.current)continue;
+                    anchor=[self point:n];float d=simd_distance(anchor,person.position);
+                    if(d<.75f||d>50.f||d+simd_distance(anchor,[self point:line.destination.intValue])<24.f)continue;
+                    if(intendedLeg&&[intendedLeg servesSameLegAs:line]&&n==goal)continue;
+                    NSMutableDictionary *cg=[NSMutableDictionary dictionary],*cn=[NSMutableDictionary dictionary];
+                    NSArray *cr=[self path:(int)a.current to:n gates:cg nodesAt:cn];
+                    if(!cr||(focus&&!NeighborhoodTrip(cr,1,person.position,*focus)))continue;
+                    float walked=0;simd_float2 prev=person.position;
+                    for(NSUInteger i=1;i<cr.count;i++){simd_float2 q=HVec(cr[i]);walked+=simd_distance(prev,q);prev=q;}
+                    float access=walked/(1.28f+(Mix(a.randomIdentity)%7)*.09f)+cg.count*8.f+3.f;
+                    if(access>=best)continue;
+                    goal=n;route=cr;gates=cg;nodesAt=cn;best=access;intendedLeg=line;
+                }
+                if(route){a.destination=HWalkTransit;break;}
+            }
         }
         goal=kind==HWalkHome?a.home:kind==HWalkWork?a.work:-1;
         float distance=goal>=0?simd_distance([self point:(int)goal],person.position):0;
@@ -1201,7 +1242,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         if(route)a.destination=HWalkStreet;
     }
     if(!route){a.dwelling=YES;a.visiting=NO;a.dwellUntil=time+.7f+(seed%9)*.1f;person.speed=0;return NO;}
-    a.transitOffer=nextOffer;a.hasVisitStart=NO;
+    a.transitOffer=nextOffer;a.intendedTransitLeg=intendedLeg;a.hasVisitStart=NO;
     a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
     HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
     path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];person.patrol=path;

@@ -2025,6 +2025,7 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         if(reserve&&[self transitFutureStop:stop anchor:reserve model:bus.model])pair.alternateOrigin=reserve;
         _transitLegs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]]=pair;
     }
+    if(self.transitSchedulePilotEnabled) [_walkNetwork publishTransitLegs:_transitLegs.allValues];
 }
 - (NSArray<NSDictionary *> *)transitBoardableLegs {
     [self prepareTransitLegs];NSMutableArray *arcs=[NSMutableArray array];
