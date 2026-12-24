@@ -32,11 +32,14 @@ def world_props(walk,trees,fixtures,tree_traits=None):
         yield (KINDS.index(kind),x,y,z,item['yaw'],item.get('scale',1),item.get('size',item.get('variant',0)))
 
 
-def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,transport=None):
+def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,transport=None,extras=()):
     from city.terrain.mesh import ramp_rise, ramp_index
     index = ramp_index(ramps)
     props.extend((7,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,0)
                  for c in controls for x,z in (h['point'] for h in c['heads']))
+    # Preserve all old fixture ordinals, including signal heads and
+    # utility cable references. Optional late scenic objects append only.
+    props.extend(extras)
     world=[]
     for kind,x,y,z,yaw,scale,variant in props:
         if not isinstance(y,DeckLevel):

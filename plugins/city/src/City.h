@@ -160,7 +160,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @end
 
 // Reserved city material holes: keep all existing palette indices stable.
-enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77 };
+enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77, LCMeshCourtTape=83 };
 static inline BOOL LCRoadStampIsHardware(NSInteger slot) {
     return slot==LCMeshManholeA || slot==LCMeshManholeB || slot==LCMeshStormDrain;
 }

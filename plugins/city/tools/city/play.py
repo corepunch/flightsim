@@ -213,12 +213,18 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
         spaces,people,patrols,fleet)
+    # Fit dry-sand scenes after original activity and carport geometry.
+    from city.shore_scenes import furnish as furnish_shore
+    shore,shore_surfaces,shore_stats=furnish_shore(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances,people,patrols,controls)
+    patches.extend(shore_surfaces)
     if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -247,6 +253,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['carports']=[c.layout() for c in survey.carports]
         layout['carportFit']=survey.carport_stats
         print('Residential carports:',survey.carport_stats,flush=True)
+    if shore_stats:
+        layout['headlandScenes']=shore_stats
+        print('Shore scenes:',shore_stats,flush=True)
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

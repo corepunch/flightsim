@@ -1077,6 +1077,10 @@
     {"name":"North Headland","facilities":[{"kind":"parkPergola","point":[895,-191],"yaw":3.141592653589793},{"kind":"picnicTable","point":[889,-185],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[897,-180],"yaw":1.5707963267948966},{"kind":"beachShower","point":[900,-174],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[949,-193],"yaw":1.5707963267948966},{"kind":"pierBin","point":[891,-190],"yaw":0.0}],"shadeSeats":[[902,-188],[909,-186],[918,-184],[929,-186]]},
     {"name":"South Headland","facilities":[{"kind":"parkPergola","point":[889,114],"yaw":3.141592653589793},{"kind":"picnicTable","point":[895,119],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[901,118],"yaw":1.5707963267948966},{"kind":"beachChanging","point":[877,110],"yaw":3.141592653589793},{"kind":"beachShower","point":[882,117],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[953,142],"yaw":1.5707963267948966},{"kind":"pierBin","point":[890,120],"yaw":0.0}],"shadeSeats":[[905,128],[914,132],[924,135],[933,137]]}
   ],
+  "headlandScenes": [
+    {"name":"North Beach Court","kind":"volleyball","point":[910,-218],"yaw":0.0},
+    {"name":"South Headland Dune","kind":"dune","point":[920,90],"radii":[12,7],"height":0.85,"scrub":13}
+  ],
   "cargoYards": [
     [
       856,

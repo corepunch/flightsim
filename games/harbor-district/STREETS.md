@@ -160,6 +160,20 @@ furniture that intersects a road, walkway, building, tree or water, and
 keeps the dock boarding paths clear. Land-side deck endpoints must touch a
 walk; sea endpoints must be over water.
 
+`waterfront.headlandScenes` fits distinct dry-sand scenery after the
+existing city activity and furniture have been cooked. A `volleyball`
+site uses the actual Scener net and a flush 8 × 16 m textile boundary
+in the existing CC0 fabric photo, with a measured runout and unobstructed
+sand approach from a promenade. It does not create an invisible collider
+or a fabricated pedestrian goal. A `dune` site raises only the validated
+five-metre relief samples and adds the existing low shrub variants in
+loose tufts; the entire influence envelope must be dry sand and clear of
+old routes, fixtures and the shoreline. Neither feature moves old props,
+changes old waiting leaves, or shifts their fixture ordinals. Actual
+fitted centers, relief and vegetation are recorded in `layout.json`.
+Use the district check and `plugins/city/tests/check-shore-scenes.py` to
+validate new sites before committing the plan.
+
 ## Elevated rail
 
 Set `metro.road` to a street name. The two tracks follow its axis in opposite

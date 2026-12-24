@@ -450,3 +450,35 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in actual coastal sports and dune scenery
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-shore-scenes]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/shore-scenes-raw" "$RUNNER_TEMP/shore-scenes-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/shore-scenes-raw" \
+            volleyball-detail 902.500 1.800 -205.010 910 1.150 -218 \
+            volleyball-context 900.816 1.930 -195.827 910 1.150 -218 \
+            dune-detail 918.042 1.800 104.872 920 1.350 90 \
+            dune-context 913.788 1.930 113.182 920 1.350 90
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'shore-scenes-raw').glob('*.png'));assert len(files)==4
+          for file in files:
+              with Image.open(file) as src:
+                  im=src.convert('RGB');assert im.size==(1600,960) and max(ImageStat.Stat(im).stddev)>10,file
+                  im.save(root/'shore-scenes-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'shore-scenes-evidence').glob('*.jpg'))<1.5*1024*1024
+          PY
+      - name: Keep only compact actual shore scenery screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-shore-scenes]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-shore-scenes-review
+          path: ${{ runner.temp }}/shore-scenes-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

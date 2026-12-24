@@ -266,7 +266,71 @@ static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
     return NO;
 }
 
+// The shore scenes keep the old promenade graph. Verify new physical
+// net and shrub collision and the actual unraised textile terrain faces.
+static Point2 ShorePoint(NSArray *row) {
+    HCheck([row isKindOfClass:NSArray.class]&&row.count==2);
+    return LC2([row[0] floatValue],[row[1] floatValue]);
+}
+static void CheckShoreScenes(LCCityMap *map) {
+    NSData *data=[NSData dataWithContentsOfURL:[map.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *rows=layout[@"headlandScenes"];if(!rows)return;
+    HCheck(rows.count>0);
+    for(NSDictionary *row in rows) {
+        Point2 center=ShorePoint(row[@"center"]);float bed=[map surface:center from:nil];
+        if([row[@"kind"] isEqual:@"volleyball"]) {
+            float yaw=[row[@"yaw"] floatValue];Point2 half=ShorePoint(row[@"half"]);
+            Point2 x=LC2(cosf(yaw),-sinf(yaw)),z=LC2(sinf(yaw),cosf(yaw));
+            BOOL net=NO;
+            for(LCFixture *q in map.fixtures)if([q.decorationName isEqual:@"beachNet"]&&simd_distance(q.position.xz,center)<.01f)net=YES;
+            HCheck(net&&fabsf(half.x-4)<.001f&&fabsf(half.y-8)<.001f);
+            HCheck(![map blocks:center radius:.24f altitude:bed+.2f travelHeight:nil]);
+            HCheck([map blocks:center radius:.05f altitude:bed+1.9f travelHeight:nil]);
+            for(int sign=-1;sign<=1;sign+=2) {
+                Point2 post=center+x*(4.30f*sign);
+                HCheck([map blocks:post radius:.04f altitude:[map surface:post from:nil]+1 travelHeight:nil]);
+                // Both playing halves are clear, and the marker itself
+                // is cloth on the terrain, not a shallow collision wall.
+                Point2 end=center+z*(half.y*sign);
+                HCheck(![map blocks:end radius:.24f altitude:[map surface:end from:nil] travelHeight:nil]);
+            }
+            float tape=0;
+            simd_int2 lo=[map cell:center-15],hi=[map cell:center+15];
+            for(int iz=lo.y;iz<=hi.y;iz++)for(int ix=lo.x;ix<=hi.x;ix++){
+                LCMesh *mesh=Ground(map,LCSurveyGridKey(map.grid,ix,iz));
+                const float *vertices=mesh.vertices.bytes;
+                for(LCMeshGroup *group in mesh.groups)if(group.slot==LCMeshCourtTape){
+                    const uint32_t *idx=group.indices.bytes;
+                    for(NSUInteger i=0;i<group.indices.length/sizeof(*idx);i+=3){
+                        Point3 a=Vertex(vertices,idx[i]),b=Vertex(vertices,idx[i+1]),c=Vertex(vertices,idx[i+2]);
+                        if(simd_distance((a.xz+b.xz+c.xz)/3,center)>10)continue;
+                        Point2 u=b.xz-a.xz,v=c.xz-a.xz;
+                        tape+=fabsf(u.x*v.y-u.y*v.x)*.5f;
+                        HCheck(fabsf(a.y-[map surface:a.xz from:nil])<.025f);
+                    }
+                }
+            }
+            float expected=[row[@"lineWidth"] floatValue]*4*(half.x+half.y);
+            HCheck(fabsf(tape-expected)<.15f&&!LCTerrainRaised(LCMeshCourtTape));
+        } else if([row[@"kind"] isEqual:@"dune"]) {
+            HCheck(fabsf(bed-[row[@"centerHeight"] floatValue])<.025f&&bed>[row[@"baseHeight"] floatValue]+.20f);
+            NSArray *plants=row[@"plants"];HCheck(plants.count==[row[@"scrub"] unsignedIntegerValue]&&plants.count>=6);
+            for(NSDictionary *plant in plants){
+                Point2 p=ShorePoint(plant[@"point"]);BOOL found=NO;
+                for(LCFixture *q in map.fixtures)if(q.kind==LCFixtureBush&&simd_distance(q.position.xz,p)<.01f) {
+                    HCheck(q.treeModel==[plant[@"variant"] integerValue]&&fabsf(q.scale-[plant[@"scale"] floatValue])<.002f);
+                    HCheck(fabsf(q.position.y-[map surface:p from:nil])<.025f);found=YES;break;
+                }
+                HCheck(found&&[map blocks:p radius:.04f altitude:[map surface:p from:nil]+.2f travelHeight:nil]);
+            }
+        } else HCheck(NO);
+    }
+    puts("PASS: actual dry-sand volleyball net, flush photo-textile court lines and physical dune scrub.");
+}
+
 static void CheckGround(LCCityMap *map) {
+    CheckShoreScenes(map);
     NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
     // Include the park paths and slab aprons north of the central street cells.
     const Point2 samples[]={{50,-350},{-50,-50},{50,-50},{-50,50},{50,50},{450,50}};
