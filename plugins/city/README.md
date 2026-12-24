@@ -27,8 +27,30 @@ map selection, garage rules, clock, missions and HUD.
 compiles its `maps/*.json` plans into `data/maps/<plan>`. The
 [district compiler](tools/city/district.py) reads the game title and fleet
 from that directory. [prepare_sky.py](tools/prepare_sky.py) takes the same
-argument. The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
+argument. It prepares the two independently checksum-pinned CC0 photographs,
+`data/coast/sky.jpg` and `sky-overcast.jpg` (2048×512 upper hemispheres),
+using separate public-source cache locks/stamps. No original 8K image or
+packed generated scene data belongs in Git. The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
 covers the plan format and the small offline examples.
+
+### Visual weather
+The native presentation overlays weather on the existing day/night cycle.
+Simulation elapsed (not wall clock, RNG, camera or world recreation) selects
+clear → overcast → coastal haze → clear across a 720-second smooth cycle.
+Weather returns exact clear at elapsed zero and cycle wrap; the old light
+palette remains exact whenever weather is clear. Overcast softens the direct sun and its shadows while retaining
+ambient fill and photographic sky structure; haze narrows only the distant
+view and matches the installed photograph's horizon. No traffic, physics,
+quest, AI or clock changes. Street/window light timing stays unchanged.
+
+For matched native QA, set `HARBOR_FIXED_HOUR=12` with
+`HARBOR_FIXED_WEATHER=clear`, `overcast`, or `haze`. A valid fixed hour without
+an explicit weather mode preserves the old clear day/night QA. To exercise
+the weather cycle with a fixed sun, use `HARBOR_FIXED_WEATHER=cycle`.
+The [WeatherPolicyTests.c](tests/WeatherPolicyTests.c) portable test is the
+same policy header used by SceneKit. `WeatherReview` tests actual photos,
+asynchronous blends and real matched downtown/residential/bridge/tunnel
+captures on macOS.
 
 [Prop packers](tools/props/STREET_PROPS.md) read [Scener sources](tools/scener).
 [Texture tools](tools/textures) prepare building sheets, signs, street surfaces

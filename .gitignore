@@ -19,6 +19,7 @@ games/*/art/kit/*.blend
 
 # Harbor runtime maps from district plans and the generated sky texture.
 /games/harbor-district/data/coast/sky.jpg
+/games/harbor-district/data/coast/sky-overcast.jpg
 /games/harbor-district/data/maps/**/*
 !/games/harbor-district/data/maps/*/
 !/games/harbor-district/data/maps/*/missions.json

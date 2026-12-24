@@ -219,21 +219,9 @@ class Bus:
                         for a,b,y0,y1 in [(.15,.55,sill+.025,sill+.16),(.27,.83,sill+.095,sill+.24)]:
                             m.polygon('rubber',[(sign*u,v,z-.015) for u,v in
                                       [(a,y0),(b,y1),(b,y1+.026),(a,y0+.026)]],(0,0,-1))
-                # Amber segment display reads from the street on either end.
-                def segment(a,b,c,d):
-                    end('amber',direction*sign*a,direction*sign*b,glass+c,glass+d,.01)
-                if sign==1:
-                    for y in (.042,.222):
-                        segment(-.24,-.08,y,y+.03)
-                    for a in (-.24,-.11):
-                        segment(a,a+.03,.07,.224)
-                elif self.number==1:
-                    segment(.14,.18,.042,.252)
-                else:
-                    for y in (.042,.132,.222):
-                        segment(.08,.24,y,y+.03)
-                    segment(.08,.11,.07,.134)
-                    segment(.21,.24,.16,.225)
+                # Destination fascia stays a real dark panel. Number/name
+                # now come from the scheduled service, not baked 01/02
+                # amber segments tied to the coach model.
 
         for s in (-1,1):
             m.prism('rubber',0,.44,s*e,w*2-.12,.18,.14,0 if distant else .03)
@@ -273,6 +261,15 @@ class Bus:
         near,far = self.shell(False),self.shell(True)
         hinge = dict(name='frontRight',pivot=self.hinge,axis=[0,1,0],radians=-1.52)
         asset = vehicle_asset([hinge],self.centers,self.radius,self.tire,near,far)
+        # Four flush sign faces fitted to the actual existing header bands.
+        # Both LODs share this one physical sign group (8 triangles total).
+        # End fascia is glass..glass+.30, side ivory header glass+.14..+.30.
+        glass=self.top-.62
+        asset['transitSigns']=[
+            dict(face='front',center=[0,round(glass+.15,3),round(-self.end-.006,3)],normal=[0,0,-1],size=[round(2*(self.side-self.corner-.20)-.08,3),.24]),
+            dict(face='rear',center=[0,round(glass+.15,3),round(self.end+.006,3)],normal=[0,0,1],size=[round(2*(self.side-self.corner-.20)-.08,3),.24]),
+            *[dict(face=face,center=[round(sign*(self.side+.006),3),round(glass+.22,3),round(-self.end+1.50,3)],normal=[sign,0,0],size=[2.05,.126])
+              for sign,face in ((-1,'left'),(1,'right'))]]
         (folder/(name+'.json')).write_text(json.dumps(asset,separators=(',',':'))+'\n')
         print(name,*(sum(len(p['indices']) for p in lod)//3 for lod in (near,far)))
         return dict(id=name,centers=self.centers,radius=self.radius,halfSize=[self.side,round(self.end+.07,3)],

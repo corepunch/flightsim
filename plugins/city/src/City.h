@@ -129,6 +129,9 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 LCMesh * _Nullable LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
 /// Visual continuation of the surveyed dry edge; never used by collision.
 LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
+NSDictionary * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);

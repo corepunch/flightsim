@@ -400,6 +400,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             if (!model) {HInvalid(error,@"Unknown scheduled bus model");return NO;}
             HBusRun *run=[[HBusRun alloc] initWithRoute:points signs:signs model:model error:error];
             if (!run) return NO;
+            [run configureServiceNumber:row[@"id"] name:row[@"name"] city:_city];
             NSInteger preferred=[starts[ordinal] integerValue],start=-1,count=points.count-1;simd_float2 at=0;float yaw=0;
             // Try real adjacent stations, never a new artificial spawn pose.
             // All service vehicles seed once at load, after ordinary traffic.

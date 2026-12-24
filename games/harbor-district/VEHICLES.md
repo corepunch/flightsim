@@ -273,3 +273,12 @@ body has weaker highlights and reflections, with additional attenuation
 under grit. Signs fade and chip with age under the road film. New signs
 retain their original ink. Road wear and signs share the paint pass. The police variant draws the
 white cabin separately and adds the beacon above the roof crown.
+
+### Bus destination boards
+
+The two low-poly coach models use four fitted destination sign faces (eight
+triangles shared by both body LODs). Native display text is cached per real
+service label and next-stop street. All three original circuits and all
+20 scheduled stop references are unchanged; old generic baked amber digits
+are removed. The native review inspects the actual six coaches, both near/far
+LODs and opening doors. Passenger boarding is a separate opt-in experiment.

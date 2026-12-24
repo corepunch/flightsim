@@ -233,6 +233,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                                       'groves':len(row['groves']),'beds':len(row['beds'])} for row in stats['parks']]
     yards=getattr(survey,'industrial_yard_stats',None)
     if yards:layout['industrialYards']=yards
+    from city.horizon import industrial_horizon
+    horizon=industrial_horizon(plan or {},survey.frame)
+    if horizon: layout['industrialHorizon']=horizon
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

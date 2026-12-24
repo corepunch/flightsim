@@ -308,3 +308,33 @@ shrubs in 112 beds. Every park retains 30–34% explicitly open central lawn.
 Whole-map foliage triangles **decrease** from 715,608 to 695,992 near and
 248,400 to 242,648 far, even with 170 additional vegetation fixture nodes.
 Native collision tests verified all 411 shrubs at ground and clear above.
+
+### Visual-only industrial survey edge
+
+The finite playable area does not pretend to contain another drivable town.
+The optional `urbanDesign.industrialHorizon` recipe extends only the
+appearance of dominant industrial districts within 35 m of the survey edge.
+[The cooker](../../plugins/city/tools/city/horizon.py) writes compact rows in
+`layout.json` using an independent deterministic seed; every candidate stays
+within a 100 m perimeter cell and avoids the corner tiles. The
+[renderer](../../plugins/city/src/CityHorizon.m) requires continuous actual
+dry edge frontage under the entire projected silhouette and rejects steep
+or wet gaps. The near apron changes from the source edge finish to unmarked
+photographed pavement after 24 m, then soil in the distance; the source
+painted road does not run into a fictitious inaccessible town.
+
+Each factory silhouette uses 14 triangles: four walls and a real pitched
+roof with photographed industrial façade and metal finishes from the
+existing palette. They are batched by the existing streamed perimeter tile,
+not separate movable objects, and cast no shadows onto the playable scene.
+The original sea horizon is untouched. The recipe never contributes to
+buildings.plan, collision, radar, routing, traffic, gameplay terrain or any
+new bitmap. The isolated 2 km packed-map probe identified 43 silhouettes
+(602 triangles whole perimeter, at most 28 per loaded boundary tile).
+The native `LandHorizonReview` tests outside-frame/wet/partial and budget
+invariants. For matched real images, use
+`tools/capture-industrial-horizon.sh MAP_DIRECTORY OUTPUT_DIRECTORY`
+at the same fixed hour on an original map and a copy with the recipe.
+The three views cover the southern workshop, outward West Freight yard,
+and a seaward negative control. Do not treat the portable placement proof
+as a native screenshot or visual acceptance.
