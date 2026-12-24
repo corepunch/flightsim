@@ -34,16 +34,26 @@ NSInteger LCHouseWallSlot(LCRegionalBuilding *plan) {
     }
 }
 
+// A fitted building chooses one physically coherent roof covering. Sheet
+// roofing on zinc/worker shacks and membrane on flat decks are deliberate;
+// tile and slate are reserved for pitched residential roofs.
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan) {
+    if (plan.use==LCBuildingUseShack || plan.roofDetails.finish==LCBuildingRoofZinc)
+        return Panel(@"roof-zinc-seam");
+    if (!plan.roofDetails.vertices.length) return 4; // existing bitumen deck
     uint32_t choice = LCFacadeMix(plan.seed ^ 0x184b9);
-    switch (plan.use) {
-        case LCBuildingUseVilla: return Panel(VillaFamily(plan)==LCVillaBrickTraditional && choice%2 ? @"slate-roof" : @"villa-roof");
-        case LCBuildingUseBungalow: return Panel(choice%4 ? @"slate-roof" : @"villa-roof");
-        case LCBuildingUseCottage: return Panel(choice%3 ? @"slate-roof" : @"villa-roof");
-        default: return Panel(!plan.roofDetails.vertices.length || choice%3 ? @"photo_corrugated" : @"slate-roof");
+    if (plan.use==LCBuildingUseVilla) {
+        switch (VillaFamily(plan)) {
+            case LCVillaMediterranean: return Panel(@"villa-roof");
+            case LCVillaBrickTraditional: return Panel(choice%2 ? @"slate-roof" : @"roof-weathered-tile");
+            case LCVillaModern: return Panel(@"roof-modern-tile");
+        }
     }
+    NSString *use=plan.use==LCBuildingUseBungalow?@"bungalow":@"cottage";
+    NSArray *options=LCDistrictArtProfile(plan.districtArt)[@"houseRoofs"][use];
+    if (!options.count) options=@[@"roof-weathered-tile",@"slate-roof",@"roof-modern-tile"];
+    return Panel(options[((uint64_t)choice*options.count)>>32]);
 }
-
 // A painted or masonry casing is its own architectural finish; it is not raw
 // pavement timber or an exterior warehouse sheet. Retain visibly aged frames
 // for weathered dwellings, and more restrained stone on brick cottages.
@@ -172,6 +182,21 @@ static void LoggiaArch(LCElevation e,float l,float r,float y,float front,float d
     }
 }
 
+// The actual porch roof uses the same slope-aligned metre mapping as its
+// parent roof. In particular a gabled porch has descending, not reversed,
+// tile courses on both slopes. Geometry and support extents stay unchanged.
+static void PorchRoofFace(LCElevation e,NSInteger slot,vector_float3 a,vector_float3 b,
+                          vector_float3 c,vector_float3 d,vector_float3 n) {
+    vector_float3 points[]={a,b,c,d};
+    vector_float3 normal=LCWorld(e,n),offset=LCOrigin(e);
+    for (int j=0;j<4;j++) {
+        vector_float3 p=offset+LCWorld(e,points[j]);
+        vector_float3 local=p;local.y-=e.plan.top;
+        [e.shell vertex:p normal:normal uv:LCHouseRoofUV(e.plan,local,normal) light:LCShade(e,points[j],n)];
+    }
+    [e.shell quad:slot];
+}
+
 // Mesh and collision both use the same fitted canopy extents, ground heights and post radius.
 static void Porch(LCElevation e, LCHousePorch p) {
     NSInteger cap=LCHouseRoofSlot(e.plan), trim=LCHouseTrimSlot(e.plan);
@@ -212,8 +237,7 @@ static void Porch(LCElevation e, LCHousePorch p) {
         [e.shell triangle:trim];
         for (int j=0;j<2;j++) {
             vector_float3 a=face[j],c=face[j+1],d=LC3(0,0,p.depth);
-            LCEmitFace(e,e.shell,cap,a,a+d,c+d,c,simd_normalize(LC3(j?p.rise:-p.rise,m-l,0)),
-                       LC2(p.depth,hypotf(m-l,p.rise)),LCZERO,LCWHITE);
+            PorchRoofFace(e,cap,a,a+d,c+d,c,simd_normalize(LC3(j?p.rise:-p.rise,m-l,0)));
         }
         LCEmitSide(e,e.shell,trim,l,b,t,0,z,LCUNIT);
         LCEmitSide(e,e.shell,trim,r,b,t,z,0,LCUNIT);
@@ -221,8 +245,8 @@ static void Porch(LCElevation e, LCHousePorch p) {
     }
     LCSlab(e,e.shell,trim,l,r,b,0,z,LC2(.50f,.85f));
     LCPlainPanel(e,e.shell,trim,l,r,b,t,z);
-    LCEmitFace(e,e.shell,cap,LC3(l,t,z),LC3(l,back,0),LC3(r,back,0),LC3(r,t,z),
-               simd_normalize(LC3(0,-z,-p.rise)),LC2(r-l,hypotf(z,p.rise)),LCZERO,LCWHITE);
+    PorchRoofFace(e,cap,LC3(l,t,z),LC3(l,back,0),LC3(r,back,0),LC3(r,t,z),
+                  simd_normalize(LC3(0,-z,-p.rise)));
     for (int j=0;j<2;j++) {
         float x=j?r:l;
         vector_float3 a=LC3(x,b,0), c=LC3(x,back,0), d=LC3(x,t,z), f=LC3(x,b,z);

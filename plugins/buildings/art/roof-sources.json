@@ -1,0 +1,146 @@
+{
+  "format": 1,
+  "licensePolicy": "Only original CC0 Poly Haven photographic maps. Resized whole images, no baked AO, no source archives. Normal GL separate for shadow-aware actual lighting.",
+  "roofs": {
+    "villa-roof": {
+      "tileMeters": 2.5,
+      "roofKind": "terracotta",
+      "normalMap": "villa-roof-normal.jpg",
+      "normalIntensity": 0.55,
+      "source": {
+        "asset": "clay_roof_tiles_02",
+        "author": "Amal Kumar",
+        "license": "CC0-1.0",
+        "url": "https://polyhaven.com/a/clay_roof_tiles_02",
+        "files": {
+          "diff": {
+            "file": "villa-roof.jpg",
+            "sourceSha256": "227a062b38b170e02c27eaa513dae45dc8bc893a62cbd8d0c08e2c32b381fc25",
+            "sha256": "18099433d83e51592fde11436f8a6a01d36c782c605931e11b63a05fd4a3d928",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_diff_1k.jpg"
+          },
+          "nor_gl": {
+            "file": "villa-roof-normal.jpg",
+            "sourceSha256": "1548d3ebce335a4590d9e421556c4189a7b63852c793a568c71b9e533f8b62d5",
+            "sha256": "480634a5b5ae116ea15fcd8678cb9225634f53d2e2d4c356e849eff649bad494",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_nor_gl_1k.jpg"
+          }
+        }
+      }
+    },
+    "slate-roof": {
+      "tileMeters": 3.0,
+      "roofKind": "slate",
+      "normalMap": "slate-roof-normal.jpg",
+      "normalIntensity": 0.42,
+      "source": {
+        "asset": "roof_slates_02",
+        "author": "Rob Tuytel",
+        "license": "CC0-1.0",
+        "url": "https://polyhaven.com/a/roof_slates_02",
+        "files": {
+          "diff": {
+            "file": "slate-roof.jpg",
+            "sourceSha256": "de3d2729ab385c5f7dd7106d3b435c737f6d2c3ea8883cea37de53cec2a34867",
+            "sha256": "eae5df841a3b83033e1343897df2c4bfc66e32af0b6b1ab6944656c4f866e246",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_slates_02/roof_slates_02_diff_1k.jpg"
+          },
+          "nor_gl": {
+            "file": "slate-roof-normal.jpg",
+            "sourceSha256": "32be0c0ba1565856156a315dc98a773d72f1a03415930657b8a8ad62bf60c1bf",
+            "sha256": "99b2c7a256b649a9ca9d95fb20668d57979f27ed806aa46b05fdd3fbc1f8eac5",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_slates_02/roof_slates_02_nor_gl_1k.jpg"
+          }
+        }
+      }
+    },
+    "roof-weathered-tile": {
+      "tileMeters": 3.0,
+      "roofKind": "weathered ceramic",
+      "normalMap": "roof-weathered-tile-normal.jpg",
+      "normalIntensity": 0.5,
+      "source": {
+        "asset": "grey_roof_tiles",
+        "author": "Rob Tuytel",
+        "license": "CC0-1.0",
+        "url": "https://polyhaven.com/a/grey_roof_tiles",
+        "files": {
+          "diff": {
+            "file": "roof-weathered-tile.jpg",
+            "sourceSha256": "f61107b70cf56074c9db09384a332620c94c678ed2baabfae78029a8242e49a3",
+            "sha256": "b1f962add27bc84881c6ce61513fedae53e4e080fdc205b8479201bdf4c546ce",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_tiles/grey_roof_tiles_diff_1k.jpg"
+          },
+          "nor_gl": {
+            "file": "roof-weathered-tile-normal.jpg",
+            "sourceSha256": "99546fdc2978d0950a2c61fe94dbd4230bb7825944bb4e4e7ad586839fdc721d",
+            "sha256": "bc8f4823a1a409344354112ee560b74a9140431db3ff15695a461f69015351d9",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_tiles/grey_roof_tiles_nor_gl_1k.jpg"
+          }
+        }
+      }
+    },
+    "roof-modern-tile": {
+      "tileMeters": 8.0,
+      "roofKind": "dark ceramic",
+      "normalMap": "roof-modern-tile-normal.jpg",
+      "normalIntensity": 0.45,
+      "source": {
+        "asset": "grey_roof_01",
+        "author": "Rob Tuytel",
+        "license": "CC0-1.0",
+        "url": "https://polyhaven.com/a/grey_roof_01",
+        "files": {
+          "diff": {
+            "file": "roof-modern-tile.jpg",
+            "sourceSha256": "d988fc8e8dcf3d817d15d84e1cb1d9131095184c74c5f7b18b6491103489c2bd",
+            "sha256": "22cf48b9aaf4f570191d62687076027b68729fade7f765ed7e7b6e2ecc747fae",
+            "size": 512,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_01/grey_roof_01_diff_1k.jpg"
+          },
+          "nor_gl": {
+            "file": "roof-modern-tile-normal.jpg",
+            "sourceSha256": "2d37930361e93495706b43b9406744c43c9c86eb1b813562e787f9ead2c429cd",
+            "sha256": "77975215458c846bb7108e16b46bb22570786c0548b5f7f41e63eb886d9f5198",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_01/grey_roof_01_nor_gl_1k.jpg"
+          }
+        }
+      }
+    },
+    "roof-zinc-seam": {
+      "tileMeters": 2.7,
+      "roofKind": "galvanized zinc",
+      "normalMap": "roof-zinc-seam-normal.jpg",
+      "normalIntensity": 0.4,
+      "source": {
+        "asset": "corrugated_iron_02",
+        "author": "Sergej Majboroda; Jenelle van Heerden",
+        "license": "CC0-1.0",
+        "url": "https://polyhaven.com/a/corrugated_iron_02",
+        "files": {
+          "diff": {
+            "file": "roof-zinc-seam.jpg",
+            "sourceSha256": "7a7b43099d015c1b08ebb175da5965caeae44b86de65a727b3fffa20a7c69a93",
+            "sha256": "0da5155cee43c517713a2aeeb478efeb495f8df407bf3c99174423a5e2b3587a",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_diff_1k.jpg"
+          },
+          "nor_gl": {
+            "file": "roof-zinc-seam-normal.jpg",
+            "sourceSha256": "9743c93668689c36a67e9c4dc8d6a0870fe91202f82dcdaf70ddc330c12f9ecb",
+            "sha256": "b060ee9666b3ce127b01b79c4853d9c2c292c8a29210620389246f4c00f81a99",
+            "size": 256,
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_nor_gl_1k.jpg"
+          }
+        }
+      }
+    }
+  }
+}

@@ -938,6 +938,7 @@ void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDe
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
 NSInteger LCHouseVillaFamily(LCRegionalBuilding *plan);
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan);
+vector_float2 LCHouseRoofUV(LCRegionalBuilding *plan,vector_float3 p,vector_float3 n);
 NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);
 void LCHouseElevation(LCElevation e);

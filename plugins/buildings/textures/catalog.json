@@ -181,11 +181,14 @@
     {"name": "photo_stucco", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"name": "photo_stone", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal", "role": "ind-side", "rows": 1, "tileMeters": 3.2, "features": []},
-    {"name": "villa-roof", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 2.5},
+    {"name": "villa-roof", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 2.5, "roofKind": "terracotta", "normalMap": "villa-roof-normal.jpg", "normalIntensity": 0.55},
     {"name": "bungalow-siding", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 1.57},
     {"name": "painted-weatherboard", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 1.8},
     {"name": "weathered-blue-siding", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 1.0},
-    {"name": "slate-roof", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 3.0}
+    {"name": "slate-roof", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 3.0, "roofKind": "slate", "normalMap": "slate-roof-normal.jpg", "normalIntensity": 0.42},
+    {"name": "roof-weathered-tile", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 3.0, "roofKind": "weathered ceramic", "normalMap": "roof-weathered-tile-normal.jpg", "normalIntensity": 0.5},
+    {"name": "roof-modern-tile", "size": [512, 512], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 8.0, "roofKind": "dark ceramic", "normalMap": "roof-modern-tile-normal.jpg", "normalIntensity": 0.45},
+    {"name": "roof-zinc-seam", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 2.7, "roofKind": "galvanized zinc", "normalMap": "roof-zinc-seam-normal.jpg", "normalIntensity": 0.4}
   ],
   "shared": [
     {"name": "concrete_floor_02", "size": [512, 512], "quality": 90, "loadedSize": [256, 256]},

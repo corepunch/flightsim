@@ -151,9 +151,33 @@ assert {r['finish'] for r in street} == {'metal','mineral','residential'}
 # Physical scans opt into the house palette only; they are not random civic/industrial panels.
 assert {p['name']:p['tileMeters'] for p in catalog['panels'] if p['finish']=='residential'} == {
     'villa-roof':2.5, 'bungalow-siding':1.57,
-    'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0}
-
-assert all(p['size']==[256,256] for p in catalog['panels'])
+    'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0,
+    'roof-weathered-tile':3.0,'roof-modern-tile':8.0,'roof-zinc-seam':2.7}
+assert all(p['size']==([512,512] if p['name']=='roof-modern-tile' else [256,256]) for p in catalog['panels'])
+# Runtime roofing maps: exact CC0 provenance, physically measured size,
+# paired color and GL normal, and measured repeat boundaries. Reject the old
+# Roof Slates 03 scan whose top/bottom mean discontinuity was ~82 levels.
+roof_receipt=json.loads((architecture.parent/'art/roof-sources.json').read_text())
+roof_panels={p['name']:p for p in catalog['panels'] if p.get('roofKind')}
+assert len(roof_panels)==5 and set(roof_panels)==set(roof_receipt['roofs'])
+for name,panel in roof_panels.items():
+    record=roof_receipt['roofs'][name]
+    for key in ('tileMeters','roofKind','normalMap','normalIntensity'):
+        assert record[key]==panel[key],(name,key)
+    assert record['source']['license']=='CC0-1.0' and record['source']['url'].startswith('https://polyhaven.com/a/')
+    assert 0<panel['normalIntensity']<=.6
+    for channel,f in record['source']['files'].items():
+        path=architecture/f['file'];assert hashlib.sha256(path.read_bytes()).hexdigest()==f['sha256']
+        with Image.open(path) as im:
+            assert im.mode=='RGB' and list(im.size)==[f['size']]*2
+            # A tileable scan may have actual edge detail, but a seam must not
+            # jump dramatically above local adjacent-texel gradients.
+            for axis in (im,im.transpose(Image.Transpose.TRANSPOSE)):
+                w,h=axis.size
+                edge=sum(ImageStat.Stat(ImageChops.difference(axis.crop((0,0,w,1)),axis.crop((0,h-1,w,h)))).mean)/3
+                adjacent=sum(ImageStat.Stat(ImageChops.difference(axis.crop((0,0,w,h-1)),axis.crop((0,1,w,h)))).mean)/3
+                assert edge<=max(4.,2.6*adjacent),(name,channel,edge,adjacent)
+print('PASS: five CC0 calibrated roof coverings and corresponding normal maps have continuous measured repeats.')
 bays = []
 trades = set()
 for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024)),

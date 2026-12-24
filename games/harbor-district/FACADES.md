@@ -72,22 +72,25 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 For detached houses, share the plaster, window and entrance library, but use
 roof tile and horizontal siding at their physical scale. These albedos are
 [CC0](https://polyhaven.com/license) scans from Poly Haven, with no logos,
-baked scene shadows or GTA pixels. Only five 256 × 256 RGB JPEGs ship.
+baked scene shadows or GTA pixels. Roof and siding photos are compact RGB JPEGs; the large 8m roof repeat uses 512px.
 These are dedicated `residential` catalog panels, not candidates in the
 metal/mineral blind-wall pools used by the rest of the city.
 
 | Runtime file | Source scan | Repeat | Orientation |
 | --- | --- | ---: | --- |
-| `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels run up/down the image; align them with the roof slope. |
+| `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels follow the actual descending pitch. |
 | `bungalow-siding.jpg` | [Weathered Plank Siding](https://polyhaven.com/a/weathered_plank_siding), Dimitrios Savva | 1.57 m | Boards run horizontally across the image. |
 | `painted-weatherboard.jpg` | [White Planks Clean](https://polyhaven.com/a/white_planks_clean), Rob Tuytel | 1.80 m | Rotate the source 90° for horizontal painted boards. |
 | `weathered-blue-siding.jpg` | [Blue Painted Planks](https://polyhaven.com/a/blue_painted_planks), Rob Tuytel | 1.00 m | Naturally weathered paint and horizontal courses. |
-| `slate-roof.jpg` | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03), Rob Tuytel | 3.00 m | Courses run across the slope. |
+| `slate-roof.jpg` | [Roof Slates 02](https://polyhaven.com/a/roof_slates_02), Rob Tuytel | 3.00 m | Tileable slate scan replaces the non-tileable Roof Slates 03 (visible 3m seam). |
+| `roof-weathered-tile.jpg` | [Grey Roof Tiles](https://polyhaven.com/a/grey_roof_tiles), Rob Tuytel | 3.00 m | Larger weathered ceramic courses, workers' and garden cottages. |
+| `roof-modern-tile.jpg` | [Grey Roof 01](https://polyhaven.com/a/grey_roof_01), Rob Tuytel | 8.00 m | Dark interlocking tiles, 512px for the large repeat. |
+| `roof-zinc-seam.jpg` | [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02), Sergej Majboroda / Jenelle van Heerden | 2.70 m | Galvanized sheet channels follow real drainage. |
 
 Use the source asset's **1K JPG diffuse** (not its shaded sphere preview):
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`.
 The IDs are `clay_roof_tiles_02`, `weathered_plank_siding`,
-`white_planks_clean`, `blue_painted_planks`, and `roof_slates_03`. Convert to
+`white_planks_clean`, `blue_painted_planks`, and the rooftop donor IDs in `plugins/buildings/art/roof-sources.json`. Convert to
 RGB, rotate as listed, resize the complete image with Lanczos, save JPEG quality 96, 4:4:4.
 Keep the 1K originals in a local cache; the catalog-only command below
 refreshes metadata without another JPEG encode. The dock reuses the corrugated
@@ -448,3 +451,28 @@ leases and sign relief, industrial service panels, existing villa families and
 physical roof details remain authoritative. New image bytes: zero. This uses the
 existing licensed photographic and original art catalogue; it does not claim
 that older legacy images have new licenses or attribution.
+
+
+### Dedicated low-rise roofs
+Five pitched roof finishes have measured complete periodic repeats and separate
+restrained GL normal maps from the same CC0 scan, not pre-lit sphere previews
+nor baked diffuse occlusion. Source/download and runtime SHA-256, exact repeat distances
+and normal intensity are in `plugins/buildings/art/roof-sources.json`. Resize
+the 1K color to the declared dimensions with Lanczos, JPEG96 4:4:4; resize
+paired normal data to 256px with JPEG88 4:4:4. No source scan archive ships. The independent reproducible cooker is
+`python3 plugins/city/tools/textures/pack-roof-materials.py LOCAL_CACHE --verify-only`.
+The main facade packer fails closed if any pinned roof file differs; it never
+reinstates retired roof PNGs from its old material cache.
+The explicit district roof portfolios select from actual tiled/slate photos;
+zinc housing uses real corrugated sheets, flat non-zinc decks use existing
+roof membrane. Villa architectural families correlate with roof finish.
+Roof and porch/eave UVs are measured along level courses and down the actual
+pitch; flat roofing follows lot axes. Only genuine convex shared roof edges
+receive a narrow joined ridge cap fitted inside the roof triangles, with no
+change to parcel geometry, collision or height-bearing map data; no caps on
+valleys, eaves, coplanar triangulation seams, flat-top bevels or distant LODs.
+
+Review: `[harbor-roofs]` compares native actual roofs on an identical cooked
+city, native street and roof-level survey cameras. The matched review also
+checks every one-storey home, real roof face/UV correspondence, texture role
+and material sampling, and added triangle budget, before/after.

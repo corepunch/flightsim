@@ -172,6 +172,7 @@ expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','sto
 photos = {record['file'] for record in records}
 assert len(photos)==len(records) and expected.isdisjoint(photos)
 expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}
+expected |= {p['normalMap'] for p in catalog['panels'] if p.get('roofKind')}
 faces = ('px','nx','py','ny','pz','nz')
 expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.png','Side.png'}
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}

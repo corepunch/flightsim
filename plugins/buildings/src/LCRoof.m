@@ -2,13 +2,33 @@
 
 // MARK: - Horizontal decks and pitched surfaces
 
+// A roof texture is measured in metres on the actual plane, never the XY
+// facade or plan's projected rectangle. U follows a level course; V runs
+// downhill along the pitch (RHS). Flat sheets follow the longest lot edge.
+vector_float2 LCHouseRoofUV(LCRegionalBuilding *plan,vector_float3 p,vector_float3 n) {
+    if (simd_length_squared(n.xz)>.0001f) {
+        vector_float3 course=simd_normalize(LC3(n.z,0,-n.x));
+        return LC2(simd_dot(p,course),simd_dot(p,simd_cross(course,n)));
+    }
+    vector_float2 along=LC2(1,0);float width=0;
+    for (LCBuildingWall *wall in plan.walls) if (wall.width>width) {
+        along=wall.along;width=wall.width;
+    }
+    if (along.x<-.001f || (fabsf(along.x)<=.001f && along.y<0)) along=-along;
+    return LC2(simd_dot(p.xz,along),simd_dot(p.xz,LC2(-along.y,along.x)));
+}
+
+
+
 static void Deck(LCMeshBatch *batch, LCRegionalBuilding *plan, float y, NSInteger slot, vector_float4 color, BOOL under) {
     uint32_t start = batch.vertexCount;
     vector_float3 normal = {0,under ? -1.f : 1.f,0};
     const vector_float2 *points = plan.outline.bytes;
     for (NSUInteger i=0; i<plan.outline.length/sizeof(*points); i++) {
         vector_float2 p = points[i];
-        [batch vertex:(vector_float3){p.x,y,p.y} normal:normal uv:p color:color];
+        vector_float3 v=LC3(p.x,y,p.y);
+        [batch vertex:v normal:normal uv:(!under&&LCDetachedUse(plan.use)?
+                       LCHouseRoofUV(plan,v,normal):p) color:color];
     }
     if (!under) {
         [batch appendTriangles:plan.roof slot:slot offset:start];
@@ -96,19 +116,82 @@ static void HouseEave(LCMeshBatch *batch,LCRegionalBuilding *p,vector_float3 a,v
         BOOL flat=!p.roofDetails.vertices.length;
         vector_float3 down=LC3(0,-(flat?p.parapetHeight+.025f:.14f),0);
         NSInteger fascia=LCHouseTrimSlot(p);
-        vector_float3 course=simd_length_squared(n.xz)>.0001f?simd_normalize(LC3(n.z,0,-n.x)):LC3(1,0,0);
         vector_float3 quads[][4]={{A,a,b,B},{A+down,A,B,B+down},{a+down,A+down,B+down,b+down}};
         vector_float3 normals[]={n,LC3(out.x,0,out.y),-n};
         for(int face=0;face<3;face++) {
             for(int j=0;j<4;j++) {
                 vector_float3 v=quads[face][j]; vector_float2 uv=face ?
                     LC2(simd_dot(v.xz,axis),face==1?-v.y:simd_dot(v.xz,out)) :
-                    LC2(simd_dot(v,course),simd_dot(v,simd_cross(course,n)));
+                    LCHouseRoofUV(p,v,n);
                 v.y+=p.top;
                 [batch vertex:v normal:normals[face] uv:uv light:face==2?.61f:face==1?.86f:1];
             }
             [batch quad:face?fascia:roofSlot];
         }
+        break;
+    }
+}
+
+typedef struct {vector_float3 a,b,c,n;} LCRoofEdge;
+static BOOL SameRoofPoint(vector_float3 a,vector_float3 b) {
+    return simd_distance_squared(a,b)<.00001f;
+}
+
+// Half of a real folded ridge cap or hip tile strip. Both outer points lie
+// strictly inside the source triangle, tapering at the actual roof endpoints.
+// The shared raised crest and material coordinates are identical on both sides.
+static void RidgeSide(LCMeshBatch *batch,LCRegionalBuilding *plan,LCRoofEdge edge,
+                      vector_float3 a,vector_float3 b,NSInteger slot) {
+    vector_float3 direction=simd_normalize(b-a),cross=edge.c-a-direction*simd_dot(edge.c-a,direction);
+    float h=simd_length(cross);
+    if (h<.04f) return;
+    float t=fminf(.3f,.145f/h), width=h*t;
+    vector_float3 lift=LC3(0,.026f,0),off=edge.n*.009f;
+    vector_float3 vs[]={a+lift,b+lift,b+(edge.c-b)*t+off,a+(edge.c-a)*t+off};
+    vector_float3 raw=simd_cross(vs[1]-vs[0],vs[3]-vs[0]);
+    if (simd_length_squared(raw)<1e-10f) return;
+    BOOL reverse=simd_dot(raw,edge.n)<0;
+    vector_float3 n=simd_normalize(reverse?-raw:raw);
+    for (int k=0;k<4;k++) {
+        int j=reverse?(4-k)%4:k;
+        vector_float3 p=vs[j];float u=simd_dot(p,direction);
+        vector_float2 uv=LC2(u,j>=2?width:0);
+        p.y+=plan.top;
+        [batch vertex:p normal:n uv:uv light:1];
+    }
+    [batch quad:slot];
+}
+
+static void HouseRidgeCaps(LCMeshBatch *batch,LCRegionalBuilding *plan,NSInteger slot) {
+    if (slot==4) return; // a flat membrane has no hip tiles
+    const vector_float3 *v=plan.roofDetails.vertices.bytes;
+    NSUInteger nv=plan.roofDetails.vertices.length/sizeof(*v);
+    // Detached roof rings are small. Search exact paired triangle edges;
+    // coplanar triangulation seams, gable walls, open eaves and valleys are excluded.
+    NSMutableData *edges=[NSMutableData data];
+    for (NSUInteger i=0;i+2<nv;i+=3) {
+        vector_float3 p[]={v[i],v[i+2],v[i+1]};
+        vector_float3 raw=simd_cross(p[1]-p[0],p[2]-p[0]);
+        if (simd_length_squared(raw)<1e-10f) continue;
+        vector_float3 n=simd_normalize(raw);
+        if(n.y<=.01f)continue;
+        for(int j=0;j<3;j++){
+            LCRoofEdge e={p[j],p[(j+1)%3],p[(j+2)%3],n};
+            [edges appendBytes:&e length:sizeof(e)];
+        }
+    }
+    const LCRoofEdge *e=edges.bytes;NSUInteger count=edges.length/sizeof(*e);
+    for (NSUInteger i=0;i<count;i++) for (NSUInteger j=i+1;j<count;j++) {
+        if (!SameRoofPoint(e[i].a,e[j].b)||!SameRoofPoint(e[i].b,e[j].a))continue;
+        vector_float3 a=e[i].a,b=e[i].b;
+        // A flat top meeting a bevel is a roof-plane transition, not a
+        // pitched ridge. Only genuinely sloping neighbours need the cap.
+        if (e[i].n.y>=.9999f || e[j].n.y>=.9999f) continue;
+        if(simd_distance_squared(a,b)<.12f*.12f || simd_dot(e[i].n,e[j].n)>.999f)continue;
+        // A convex crease lies above both extended adjacent planes. A valley
+        // has the opposite sign, and cannot have a raised ridge tile cap.
+        if (simd_dot(e[j].n,e[i].c-a)>=-.003f || simd_dot(e[i].n,e[j].c-a)>=-.003f)continue;
+        RidgeSide(batch,plan,e[i],a,b,slot);RidgeSide(batch,plan,e[j],a,b,slot);
         break;
     }
 }
@@ -122,7 +205,6 @@ void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDeta
         // Flat-roof homes have a low, physically joined board/folded-metal
         // cap rather than a city parapet surrounding an exposed tar deck.
         float rise=plan.parapetHeight;
-        if (plan.use==LCBuildingUseVilla) roofSlot=4;
         Deck(batch,plan,plan.top+rise,roofSlot,white,NO);
         for (LCBuildingWall *w in plan.walls) if (w.top==plan.top) {
             vector_float2 a=w.start,b=a+w.along*w.width;
@@ -146,16 +228,13 @@ void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDeta
         if (home && detail!=LCBuildingDetailSkyline && n.y>.01f) for(int j=0;j<3;j++) HouseEave(batch,plan,p[j],p[(j+1)%3],n,roofSlot);
         for (int j=0; j<3; j++) {
             vector_float2 uv = gable ? (vector_float2){simd_dot(p[j].xz,along),-p[j].y} : p[j].xz;
-            if (home && !gable && simd_length_squared(n.xz)>.0001f) {
-                // Courses stay horizontal and run down the actual pitch, including rotated lots.
-                vector_float3 course = simd_normalize(LC3(n.z,0,-n.x));
-                uv = LC2(simd_dot(p[j],course),simd_dot(p[j],simd_cross(course,n)));
-            }
+            if (home && !gable) uv=LCHouseRoofUV(plan,p[j],n);
             p[j].y += plan.top;
             [batch vertex:p[j] normal:n uv:uv color:gable || home ? white : color];
         }
         [batch triangle:gable ? LCBlindWallSlot(plan) : roofSlot];
     }
+    if (home && detail==LCBuildingDetailClose && vertices.length) HouseRidgeCaps(batch,plan,roofSlot);
     if (plan.use == LCBuildingUseGarage) {
         vector_float4 concrete = {.34f,.34f,.34f,1};
         Deck(batch,plan,plan.street,7,concrete,NO);

@@ -13,6 +13,7 @@ def profiles(directory=TEXTURES):
     names = {re.sub(r'_[a-z]$', '', f['name']) for f in catalog['facades'] if f.get('floorStrips')}
     sashes = {f['name'][:-7] for f in catalog['facades'] if f.get('columns') and f['name'].endswith('-facade')}
     panels = {p['name']:p['finish'] for p in catalog['panels']}
+    roofs = {p['name'] for p in catalog['panels'] if p.get('roofKind')}
     surfaces = {'brick','concrete','plaster'}
     if definition.get('version')!=1 or set(definition['familyBlind']) != names or not set(definition['familyBlind'].values()) <= surfaces:
         raise ValueError('District material families must refer to the measured photo catalogue')
@@ -28,8 +29,12 @@ def profiles(directory=TEXTURES):
             if not isinstance(choices,list) or not choices or len(set(choices))!=len(choices) or not set(choices) <= (sashes if field=='base' else names):
                 raise ValueError(f'Invalid {field} choices in {name}: {choices}')
         for use,options in style.get('houseWalls',{}).items():
-            if use not in ('bungalow','cottage','shack') or not options or not set(options)<=panels.keys() or any(panels[p] not in ('residential','mineral') for p in options):
+            if use not in ('bungalow','cottage','shack') or not options or not set(options)<=panels.keys() or set(options)&roofs or any(panels[p] not in ('residential','mineral') for p in options):
                 raise ValueError(f'Invalid detached material palette {name}:{use}')
+        roof_rows=style.get('houseRoofs')
+        if roofs and (not isinstance(roof_rows,dict) or set(roof_rows)!={'bungalow','cottage'} or
+                      any(not isinstance(options,list) or not options or not set(options)<=roofs-{'roof-zinc-seam'} for options in roof_rows.values())):
+            raise ValueError(f'Invalid pitched house roof palette {name}')
         industrial=style.get('industrialBase',[])
         if bool(industrial)!=bool(style.get('industrialPanels')) or not set(industrial)<=sashes:
             raise ValueError(f'Invalid industrial sash vocabulary in {name}')

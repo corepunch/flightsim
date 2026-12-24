@@ -210,9 +210,17 @@ def street_photo(tile, row, output):
 
 def wall_panels(output, source):
     # Measurements use a 128 px reference square for the full source image.
+    roofs = json.loads((kit/'art/roof-sources.json').read_text())['roofs']
     for row in records(tools/'urban-street.csv'):
         name = row['file']
-        src_path = source/(name+'.png') if source else None
+        # The measured roofs have a separate exact CC0 cooker. A retired
+        # cached slate/roof PNG must not accidentally overwrite their maps.
+        if name in roofs:
+            for f in roofs[name]['source']['files'].values():
+                path=output/f['file']
+                if hashlib.sha256(path.read_bytes()).hexdigest()!=f['sha256']:
+                    raise ValueError(f'Run pinned pack-roof-materials.py first: {path}')
+        src_path = source/(name+'.png') if source and name not in roofs else None
         if src_path is not None and src_path.exists():
             with Image.open(src_path) as image:
                 box = tuple(int(v)*image.size[i%2]/128 for i,v in enumerate(row['outer'].split(':')))

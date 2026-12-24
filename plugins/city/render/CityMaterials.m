@@ -636,6 +636,18 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;
         NSCAssert(tileMeters > 0, @"Invalid panel dimensions: %@", name);
         material.diffuse.contentsTransform = SCNMatrix4MakeScale(1.f/tileMeters,1.f/tileMeters,1);
+        if (panel[@"roofKind"]) {
+            // Keep the genuine photographed roof color rather than warming
+            // slate into muddy olive. Separate restrained tangent normals
+            // provide actual relief under the existing day/night lighting.
+            material.multiply.contents=[LCPaint colorWithRed:.98f green:.98f blue:.98f alpha:1];
+            material.normal.contents=ArchitectureImage(panel[@"normalMap"],0,NO);
+            material.normal.contentsTransform=material.diffuse.contentsTransform;
+            material.normal.wrapS=material.normal.wrapT=SCNWrapModeRepeat;
+            material.normal.minificationFilter=material.normal.magnificationFilter=material.normal.mipFilter=SCNFilterModeLinear;
+            material.normal.maxAnisotropy=8;
+            material.normal.intensity=[panel[@"normalIntensity"] floatValue];
+        }
         panels[name] = material;
         [slots addObject:material];
     }
