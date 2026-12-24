@@ -313,7 +313,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      - name: Observe actual scheduled passenger journeys on two real lines
+      - name: Recheck the original central and east control viewpoints
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-true-passengers]')
         run: |
           build/HarborChecks/checks --check-metal
@@ -349,7 +349,7 @@ jobs:
           echo "Natural ride review: Central exit=$c East exit=$e"
           if [ "$c" = 1 ] || [ "$e" = 1 ]; then exit 1; fi
           if [ "$c" != 0 ] && [ "$e" != 0 ]; then exit 2; fi
-      - name: Observe every supported native bus origin during the original campaign
+      - name: Trace the originally boarded downtown resident and coach through the next real stop
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-board-census]')
         run: |
           build/HarborChecks/checks --check-metal
