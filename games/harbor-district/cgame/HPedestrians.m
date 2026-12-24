@@ -190,6 +190,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 @property(nonatomic) BOOL dwelling, transient, visiting;
 @property(nonatomic) float visitDuration,visitFacing;
 @property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt;
+@property(nonatomic) float crossingPassRetryAt;
 @property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
 @property(nonatomic) BOOL trafficHolding;
 @property(nonatomic) simd_float2 trafficPoint;
@@ -216,6 +217,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (void)prepareVisit:(HWalkAgenda *)agenda;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (BOOL)interiorPassFor:(HWalkAgenda *)a person:(HPerson *)p blocker:(HPerson *)other time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
@@ -239,7 +241,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     NSMutableDictionary<NSNumber *,NSString *> *_appearances;
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
-    float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
+    float _populationTime, _nextTrafficDetour, _nextPedestrianBypass, _nextCrossingPass;
     NSInteger _nextDisplacedSeed;
     BOOL _hasPopulationFocus;
 }
@@ -794,6 +796,85 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
+
+// Resolve a real head-on deadlock within a surveyed zebra without changing
+// healthy routes. The two signal gates and the graph endpoints remain intact.
+// A proof for an entire +/-68 cm lane is deliberately NOT required: a pole
+// near one curb need not make a short clear passing bay mid-crossing unusable.
+- (BOOL)interiorPassFor:(HWalkAgenda *)a person:(HPerson *)p blocker:(HPerson *)other time:(float)time {
+    HPatrol *path=p.patrol,*opp=other.patrol;
+    if(!other.agenda||other.activity!=HActivityOnFoot||!path||!opp||path.waiting||path.crossing||
+       a.dwelling||time<a.crossingPassRetryAt||time<_nextCrossingPass||path.next<1)return NO;
+    a.crossingPassRetryAt=time+1.75f;
+    NSInteger src=a.lastNode,end=-1,joinLimit=-1;
+    NSUInteger n=_nodes.length/sizeof(simd_float2);if(src<0||(NSUInteger)src>=n)return NO;
+    for(NSInteger j=path.next;j<(NSInteger)path.route.count;j++){
+        if(a.gates[@(j)])return NO;
+        NSNumber *node=a.nodesAt[@(j)];if(node&&node.integerValue!=src){end=node.integerValue;joinLimit=j;break;}
+    }
+    if(end<0||(NSUInteger)end>=n||other.agenda.lastNode!=end)return NO;
+    NSInteger theirEnd=-1;
+    for(NSInteger j=opp.next;j>=0&&j<(NSInteger)opp.route.count;j++){
+        if(other.agenda.gates[@(j)])return NO;
+        NSNumber *node=other.agenda.nodesAt[@(j)];if(node&&node.integerValue!=end){theirEnd=node.integerValue;break;}
+    }
+    if(theirEnd!=src)return NO;
+    const HWalkEdge *edges=_edges.bytes;const uint32_t *offset=_offsets.bytes;
+    int walk=-1;uint8_t flags=0;
+    for(uint32_t j=offset[src];j<offset[src+1];j++)if(edges[j].to==end){walk=edges[j].crossing;flags=edges[j].lanes;break;}
+    if(walk<0||!(flags&3))return NO;
+    _nextCrossingPass=time+.045f;
+    simd_float2 from=[self point:(int)src],to=[self point:(int)end],axis=to-from;
+    float length=simd_length(axis);if(length<3)return NO;
+    axis/=length;simd_float2 side={-axis.y,axis.x},origin=p.position;
+    float start=simd_dot(origin-from,axis),lateral=simd_dot(origin-from,side);
+    if(start<.85f||start>length-1.6f||fabsf(lateral)>.12f)return NO;
+    // The true surveyed stripe must be straight, not just its A/B chord.
+    NSArray<NSValue *> *survey=[_city walkPoints:walk];if(survey.count<3)return NO;
+    for(NSUInteger k=0;k<=survey.count/2;k++)if(fabsf(simd_dot(HVec(survey[k])-from,side))>.05f)return NO;
+    // Analytic swept-circle test against the actual live positions. Never
+    // "pass through" a blocker between samples, including the first step.
+    BOOL (^clear)(simd_float2,simd_float2)=^BOOL(simd_float2 x,simd_float2 y){
+        simd_float2 v=y-x;float vv=simd_length_squared(v);if(vv<.000001f)return NO;
+        for(HPerson *b in self->_activePeople)if(b!=p&&b.activity==HActivityOnFoot){
+            float along=HClamp(simd_dot(b.position-x,v)/vv,0,1);
+            if(simd_distance_squared(x+along*v,b.position)<.64f*.64f)return NO;
+        }
+        // Uncached dynamic endpoints; a tight sample bounds progress
+        // inside the original walk strip and real 24cm obstacle hull.
+        int cuts=MAX(1,(int)ceilf(sqrtf(vv)/.075f));
+        for(int k=0;k<=cuts;k++){simd_float2 q=simd_mix(x,y,(float)k/cuts);
+            if([self->_city blocks:q radius:.24f altitude:[self->_city surface:q from:nil] travelHeight:nil])return NO;}
+        return YES;
+    };
+    for(int s=0;s<2;s++){
+        if(!(flags&(1<<s)))continue;
+        float width=s?-.68f:.68f;simd_float2 rail=from+start*axis+width*side;
+        if(!clear(origin,rail))continue;
+        for(NSInteger j=path.next;j<joinLimit;j++){
+            simd_float2 goal=HVec(path.route[j]);float ahead=simd_dot(goal-origin,axis);
+            if(ahead<1.38f)continue;
+            if(ahead>7||start+ahead>length-.65f)break;
+            if(fabsf(simd_dot(goal-from,side))>.12f||a.nodesAt[@(j)])continue;
+            simd_float2 exit=from+(start+ahead)*axis+width*side;
+            if(!clear(rail,exit)||!clear(exit,goal))continue;
+            // Keep the entire prefix and indices that follow the join,
+            // including the already-consumed green entry (and every future
+            // gate). Insert the actual position as a new physical segment.
+            NSMutableArray *r=[NSMutableArray arrayWithArray:[path.route subarrayWithRange:NSMakeRange(0,path.next)]];
+            NSInteger k=(NSInteger)r.count;[r addObjectsFromArray:@[HBox(origin),HBox(rail),HBox(exit)]];
+            [r addObjectsFromArray:[path.route subarrayWithRange:NSMakeRange(j,path.route.count-j)]];
+            NSInteger shift=k+3-j;NSMutableDictionary *g=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+            for(NSNumber *idx in a.gates){NSInteger at=idx.integerValue;if(at<k||at>=j)g[@(at<k?at:at+shift)]=a.gates[idx];}
+            for(NSNumber *idx in a.nodesAt){NSInteger at=idx.integerValue;if(at<k||at>=j)nodes[@(at<k?at:at+shift)]=a.nodesAt[idx];}
+            HPatrol *newPath=[HPatrol new];newPath.route=r.copy;newPath.speed=path.speed;newPath.next=k+1;
+            a.gates=g.copy;a.nodesAt=nodes.copy;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;p.patrol=newPath;
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
     if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
@@ -1354,11 +1435,13 @@ static int Sector(simd_float2 delta) {
         if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
         [p turnToward:turn dt:dt];
         if(fabsf(HShortAngle(turn-p.yaw))>.25f){p.speed=0;return;}
-        if([self.network blocker:p at:next]) {
+        HPerson *retreatBlocker=[self.network blocker:p at:next];
+        if(retreatBlocker) {
             // The retreat may itself encounter a following walker. Age
             // that real body blockage; previously the initial .85s timer
             // froze forever and the existing 1.5s bypass retry never ran.
             p.speed=0;self.blockedAge+=dt;
+            if(self.blockedAge>1.5f&&self.yieldTo&&[self.network interiorPassFor:self person:p blocker:self.yieldTo time:time])return;
             if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];
             return;
         }
@@ -1388,6 +1471,7 @@ static int Sector(simd_float2 delta) {
     HPerson *other=[self.network blocker:p at:next];
     if(other) {
         p.speed=0;self.blockedAge+=dt;
+        if(self.blockedAge>.85f&&[self.network interiorPassFor:self person:p blocker:other time:time])return;
         if(self.blockedAge>.85f&&[self.network passBlockage:self person:p time:time])return;
         if(self.blockedAge>4 && time>=self.pedestrianRerouteAt) {
             simd_float2 back=HVec(path.route[path.next-1])-p.position;
