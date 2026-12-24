@@ -301,7 +301,8 @@ static SCNMaterial *DPropMaterial(NSString *name) {
     }else if([name isEqual:@"PropScanStatus"]){
         m=DTexture(@"lights/strip-amber");
     }else if([name hasPrefix:@"PropScreen"]){
-        PlatformImage *display=DImage(FSURL(@"textures",@"prop-screens",@"png"));
+        NSString *asset=[name isEqual:@"PropScreenFoundry"]?@"prop-screen-foundry":@"prop-screens";
+        PlatformImage *display=DImage(FSURL(@"textures",asset,@"png"));
         m.diffuse.contents=display;m.emission.contents=display;m.emission.intensity=.72;
         DSample(m.diffuse,YES,YES);DSample(m.emission,YES,YES);
     }else if([@[@"PropVent",@"PropHazard"] containsObject:name]){
