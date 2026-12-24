@@ -23,6 +23,7 @@
 @property(nonatomic,readonly,weak) HPerson *yieldTo;
 @end
 @interface HWalkNetwork (ActualPassengerBlockerReview)
+- (NSDictionary *)scheduledTransitDiagnostics;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 @end
 
