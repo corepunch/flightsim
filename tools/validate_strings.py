@@ -25,6 +25,9 @@ AREAS = ("app", "audio", "briefing", "browser", "cockpit", "combat", "controls",
          "input", "invite", "loading", "match", "menu", "mission", "missions", "net", "part", "pause", "score", "store", "story", "units")
 KEY = re.compile(r'@"((?:%s)(?:\.[a-z0-9_]+)+)"' % "|".join(AREAS))
 FILES = (".dylib", ".json", ".png", ".jpg", ".cfg")   # file names that look like keys
+# Stable non-UI identifiers used by native game code; the one exact fallback
+# is the checkpoint application-support namespace, never displayed to users.
+CONTENT_IDENTIFIERS = frozenset({"com.corepunch.flightsim"})
 # Keys built at run time from a prefix: the catalog must hold these.
 DYNAMIC = {"briefing.subsystem.": ["core", "engine", "shield", "turret"]}
 SPEC = re.compile(r"%(?:\d+\$)?[-+ #0']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?([@dDiuUxXoOfFeEgGcCsSpaA%])")
@@ -112,7 +115,7 @@ def main():
         for source in (game / "cgame").rglob("*.m"):
             # Mode-local keys also occur in ternaries and string arrays.
             literals = re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8"))
-            content_used.update(key for key in literals if not key.endswith(FILES))
+            content_used.update(key for key in literals if not key.endswith(FILES) and key not in CONTENT_IDENTIFIERS)
         assert content_used <= game_english.keys(), f"{locale}: missing content keys {content_used - game_english.keys()}"
         strings = json.loads(path.read_text(encoding="utf-8")).get("strings")
         assert isinstance(strings, dict), f"{locale}: no strings"
