@@ -1,5 +1,6 @@
 #import "Review.h"
 #import "../../../games/harbor-district/tests/HDeviceDrive.h"
+extern void HPRouteTraceSnapshot(BOOL active);
 // Host-only read-only evidence: use the real world's exact collision-level
 // predicates, never a new traffic rule, route, extra actor, or teleport.
 @interface HWorld (HPNoonStallDiagnostic)
@@ -54,9 +55,11 @@ int main(int argc,char **argv){
     if(cars<=1||!people){fprintf(stderr,"Missing ordinary population at route start.\n");return 2;}
     for(int tick=0;tick<60*900;tick++) @autoreleasepool {
       [test frame];HarborInput input=[test controls];
-      if(tick%300==0 && test.checkpointCount==1 && fabsf(world.currentCar.speed)<.25f)
-          HPNoonStallSnapshot(world,input,tick/60.f);
+      BOOL trace=tick>0 && tick%300==0 && test.checkpointCount<4 && fabsf(world.currentCar.speed)<.25f;
+      if(trace)HPNoonStallSnapshot(world,input,tick/60.f);
+      HPRouteTraceSnapshot(trace);
       [world tick:input dt:1.f/60 aspect:16.f/9];
+      HPRouteTraceSnapshot(NO);
       if(tick%300==0 || test.checkpointCount!=last){
          printf("native-input-route t=%.1f passed=%ld xy=(%.2f,%.2f) drivenM=%.1f speed=%.1f vehicles=%lu peds=%lu damage=%u\n",
          tick/60.,(long)test.checkpointCount,world.player.position.x,world.player.position.y,test.drivenMetres,world.currentCar.speed,(unsigned long)world.cars.count,(unsigned long)world.npcs.count,world.currentCar.damage);fflush(stdout);
