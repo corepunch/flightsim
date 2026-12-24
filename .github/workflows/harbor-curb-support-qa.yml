@@ -1,0 +1,56 @@
+name: Harbor actual independent native deck lowered-curb support (QA only)
+on:
+  push:
+    branches: ['qa/harbor-127-v6-native-lowered-curb-support']
+permissions:
+  contents: read
+jobs:
+  native-curb:
+    runs-on: macos-15
+    timeout-minutes: 26
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook exact real lowered-curb map, no traffic policy change
+        run: |
+          mkdir -p "$RUNNER_TEMP/harbor-curb-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/harbor-curb-evidence/source-revision.txt"
+          make terrain-assets GAME=harbor-district
+          python3 -B - <<'PY' | tee "$RUNNER_TEMP/harbor-curb-evidence/map-receipt.txt"
+          import runpy
+          from pathlib import Path
+          p=Path.cwd();r=runpy.run_path("games/harbor-district/tests/sign_physical_check.py")["receipt"](p,p/"games/harbor-district/data/maps/smena")
+          assert r=="72003c2d0a0a4c4cdec1fb1e5a85f339f222392dfd8391774fc3e94045eda729",r
+          print(r)
+          PY
+      - name: Exact actual native deck and sidewalk support at full foot width
+        run: |
+          set -o pipefail
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = b24ee379d1eb1c19fd066d5116ba5077b427fcdc
+          git apply --check tools/qa-native-curb-support.patch
+          git apply tools/qa-native-curb-support.patch
+          test "$(git hash-object games/harbor-district/tests/PedestrianTests.m)" = ec279b2f6846ae5a80b51a96eb4772433b28acc8
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
+          build/HarborChecks/checks --check-metal
+          HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena" build/HarborChecks/checks pedestrian-traffic-world 2>&1 | tee "$RUNNER_TEMP/harbor-curb-evidence/native-support.log"
+      - name: Keep compact actual native support evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-real-lowered-curb-native
+          path: ${{ runner.temp }}/harbor-curb-evidence
+          retention-days: 1
+          if-no-files-found: warn

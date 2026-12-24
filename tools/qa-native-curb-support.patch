@@ -1,0 +1,77 @@
+--- a/games/harbor-district/tests/PedestrianTests.m
++++ b/games/harbor-district/tests/PedestrianTests.m
+@@ -2429,6 +2429,66 @@
+     printf("PASS: actual flow %ld yields on its green pedestrian zebra and both resume naturally; min body gap %.2fm.\n",(long)flow,minGap);
+ }
+ 
++// Actual authored deck-edge lowered curbs must be real physical mesh
++// support, not merely a graph/paint record. Probe both foot-width edges.
++static void CheckNativeLocalRampCurbSupport(void) {
++    NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",NULL);
++    NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
++    HCheck(rows.count>0);
++    LCCityMap *city=HTestCity();
++    for(NSDictionary *row in rows){
++        NSArray *slopes=row[@"curbRamps"];HCheck(slopes.count==2);
++        NSInteger w=[row[@"walk"] integerValue];
++        HCheck(w>=0&&w<city.walkCount&&![city crossing:w]);
++        NSArray<NSValue *> *loop=[city walkPoints:w];HCheck(loop.count>=4&&loop.count%2==0);
++        NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
++        float maxStep=0;NSUInteger deckOnly=0,probes=0;
++        simd_float2 dir=simd_normalize(HVec(zebra.lastObject)-HVec(zebra.firstObject)),across={-dir.y,dir.x};
++        for(int lateral=-1;lateral<=1;lateral++){
++            float prev=NAN;
++            for(NSUInteger i=0;i+1<zebra.count;i++){
++                simd_float2 a=HVec(zebra[i])+across*(.35f*lateral),b=HVec(zebra[i+1])+across*(.35f*lateral);
++                int steps=MAX(1,(int)ceilf(simd_distance(a,b)/.10f));
++                for(int j=0;j<=steps;j++){
++                    simd_float2 p=a+(b-a)*((float)j/steps);
++                    NSNumber *ground=[city groundSurfaceAt:p],*deck=[city deckSurfaceAt:p elevation:[city bed:p] tolerance:.22f];
++                    HCheck(ground||deck);
++                    float y=[city surface:p from:nil];
++                    HCheck((deck&&fabsf(y-deck.floatValue)<.025f)||(ground&&fabsf(y-ground.floatValue)<.025f));
++                    HCheck(![city blocks:p radius:lateral==0?.38f:.038f altitude:-INFINITY travelHeight:@(y)]);
++                    if(!ground&&deck)deckOnly++;
++                    if(isfinite(prev))maxStep=fmaxf(maxStep,fabsf(y-prev));
++                    prev=y;probes++;
++                }
++            }
++        }
++        HCheck(deckOnly>45);
++        for(NSArray *slope in slopes){
++            HCheck(slope.count==5&&fabsf([slope[4] floatValue]-.78f)<.001f);
++            simd_float2 edge={[slope[0] floatValue],[slope[1] floatValue]},v={[slope[2] floatValue],[slope[3] floatValue]},side={-v.y,v.x};
++            HCheck(fabsf(simd_length(v)-1.f)<.001f);
++            NSNumber *d=[city deckSurfaceAt:edge elevation:[city bed:edge] tolerance:.22f];
++            // Quantized boundary can fall a millimetre outside the triangle.
++            if(!d)d=[city deckSurfaceAt:edge-v*.012f elevation:[city bed:edge] tolerance:.22f];
++            HCheck(d!=nil);
++            for(int lateral=-1;lateral<=1;lateral++){
++                float previous=d.floatValue,first=NAN,last=NAN,firstRise=NAN,lastRise=NAN,step=0;
++                for(int i=1;i<=16;i++){
++                    simd_float2 p=edge+v*(1.56f*i/16.f)+side*(.35f*lateral);
++                    NSNumber *ground=[city groundSurfaceAt:p];HCheck(ground);
++                    float y=ground.floatValue;
++                    HCheck(![city blocks:p radius:lateral==0?.38f:.038f altitude:-INFINITY travelHeight:@(y)]);
++                    if(!isfinite(first)){first=y;firstRise=y-[city trafficGround:p];}last=y;lastRise=y-[city trafficGround:p];step=fmaxf(step,fabsf(y-previous));previous=y;
++                }
++                printf("ACTUAL_NATIVE_CURB edge=(%.3f,%.3f) lateral=%d deck=%.4f firstWalk=%.4f farWalk=%.4f maxPhysicalStep=%.4fm.\n",edge.x,edge.y,lateral,d.floatValue,first,last,step);
++                HCheck(step<=.12f&&lastRise-firstRise>.045f);
++            }
++        }
++        printf("ACTUAL_LOWERED_RAMP_SUPPORT walk=%ld probes=%lu deckOnly=%lu maxPhysicalStep=%.4fm.\n",(long)w,(unsigned long)probes,(unsigned long)deckOnly,maxStep);fflush(stdout);
++        HCheck(maxStep<=.12f);
++    }
++}
++
+ void HCheckPedestrianTrafficWorld(void) {
+     // Select a real authored crosswalk from the active native pedestrian
+     // graph. The fixture uses a real car, patrol, physics and world tick.
+@@ -2474,6 +2534,7 @@
+     HCheck(simd_distance(start,walker.position)>.15f && walker.patrol==route);
+     puts("PASS: actual surveyed crossing, native approaching car advances, pedestrian waits and resumes the same route when passage clears.");
+     CheckRealLaneCrossing();
++    CheckNativeLocalRampCurbSupport();
+ }
+ 
+ static void CheckPedestrianTrafficBudget(void) {
