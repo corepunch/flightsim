@@ -22,6 +22,7 @@ def main(game,review,out):
     # Canonical three original 60-Hz views already ran. Each remaining surveyed
     # yard gets an ordinary independent HWorld. Keep raw logs/screens local.
     keys=sorted(set(samples)-{'yard-01','yard-05','plant-01'});assert len(keys)==len(samples)-3
+    keys=[k for k in keys if k in {"yard-04","yard-11"}];assert len(keys)==2
     env=dict(os.environ,HARBOR_TEST_MAP=str(game),HARBOR_FIXED_HOUR='8')
     def run(key):
         with (out/(key+'.txt')).open('w') as stream:

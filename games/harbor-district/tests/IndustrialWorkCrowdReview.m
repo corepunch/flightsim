@@ -246,7 +246,11 @@ static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
         [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];int nearby=0;
         for(HPerson *person in world.npcs){
             if(person.activity!=HActivityOnFoot)continue;float d=simd_distance(person.position,target);if(d<60)++nearby;
-            HWalkAgenda *a=person.agenda;if(!a||a.goal!=goal||a.destination!=HWalkWork)continue;
+            HWalkAgenda *a=person.agenda;
+            if(a&&tick%60==0)printf("WHO %.2f %s %.3f %.3f %ld %ld %ld %ld %ld %d %.2f\n",world.elapsed,person.identifier.UTF8String,person.position.x,person.position.y,(long)a.goal,(long)a.destination,(long)a.work,(long)a.home,(long)a.lastNode,a.dwelling,a.blockedAge);
+            if(!a||a.goal!=goal||a.destination!=HWalkWork)continue;
+            if(![targeters containsObject:person.identifier])printf("NEW-WORK %s %s %.2f home%ld work%ld\n",key.UTF8String,person.identifier.UTF8String,world.elapsed,(long)a.home,(long)a.work);
+            if(a.visiting&&a.completedTrips&&d<=.05f&&a.dwellUntil<=world.elapsed+.05f&&![visitors containsObject:person.identifier])printf("REAL-WORK %s %s %.2f\n",key.UTF8String,person.identifier.UTF8String,world.elapsed);
             [targeters addObject:person.identifier];closest=fminf(closest,d);
             if(!a.visiting||!a.completedTrips||d>.05f||a.dwellUntil>world.elapsed+.05f)continue;
             [visitors addObject:person.identifier];[trips addObject:[NSString stringWithFormat:@"%@/%lu",person.identifier,(unsigned long)a.completedTrips]];
