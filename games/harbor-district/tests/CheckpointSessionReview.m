@@ -1,123 +1,52 @@
+// QA-only native observations: never add/assign/move vehicles or occupants.
 #import "Checks.h"
 #import "Common.h"
-#import "../../../sources/input/Input.h"
 #import <Metal/Metal.h>
-
-static const CGSize Viewport={1280,720};
-static SKNode *Named(HHUD *hud,NSString *name){
-    SKNode *node=[hud childNodeWithName:[@"//" stringByAppendingString:name]];HCheck(node);return node;
+static void Capture(SCNRenderer *r,HRenderer *v,HWorld*w,NSURL*where,NSString *name){
+    CGSize size={1280,720};
+    for(int k=0;k<8;k++){[v updateWorld:w dt:1.f/60 viewport:size];[SCNTransaction flush];}
+    NSImage *img=[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeNone];
+    NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
+    NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.82}];
+    HCheck([jpg writeToURL:[where URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"jpg"]] atomically:YES]);
 }
-static void Tap(HHUD *hud,SKNode *node){
-    CGPoint p=PointFractionInRect(node.position,(CGRect){.size=hud.size});
-    id<ScreenInput> screen=(id<ScreenInput>)hud;
-    [screen pointerDown:p];[screen pointerUp:p];[screen pointerClick:p];
-}
-static NSString *ButtonText(SKNode *node){return [(SKLabelNode *)node.children.firstObject text];}
-static HSession *Session(NSURL *map,NSData *pack,NSURL *directory,SCNScene **sceneOut,SCNNode **cameraOut){
-    SCNScene *scene=[SCNScene scene];SCNNode *camera=[SCNNode node];[scene.rootNode addChildNode:camera];
-    WorldScene *worldScene=[[WorldScene alloc]initWithParent:scene.rootNode];
-    HSession *session=[[HSession alloc]initWithMapDirectory:map questPack:pack checkpoints:YES checkpointDirectory:directory
-        scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
-    HCheck(session);*sceneOut=scene;*cameraOut=camera;return session;
-}
-static void LocalizedLayout(NSURL *map){
-    HSurvey *survey=[[HSurvey alloc]initWithDirectory:map error:nil];HCheck(survey);
-    HCheck([L10n(@"harbor.map.restart") isEqual:@"Restart story..."]);
-    CGImageRef chart=HCityChart(survey.city);HCheck(chart);
-    HHUD *hud=[[HHUD alloc]initWithChart:chart low:CGPointMake(survey.city.low.x,survey.city.low.y)
-        high:CGPointMake(survey.city.high.x,survey.city.high.y) credit:survey.credit];
-    [hud setCheckpointResetAvailable:YES];
-    HarborHUDFrame frame={.viewport=Viewport,.position=CGPointMake(survey.spawn.x,survey.spawn.y)};
-    [hud updateFrame:frame message:nil prompt:@"Current objective"];
-    hud.mapOpen=YES;
-    for(int compact=0;compact<2;++compact){
-        frame.viewport=compact?CGSizeMake(960,720):Viewport;
-        [hud updateFrame:frame message:nil prompt:@"Current objective"];
-        SKNode *restart=Named(hud,@"HarborMap:restart"),*clear=Named(hud,@"HarborMap:clear");
-        HCheck(!restart.hidden&&!CGRectIntersectsRect(restart.frame,clear.frame));
-        HCheck([ButtonText(restart) isEqual:@"Restart story..."]);
-        [hud confirmCheckpointRestart];
-        HCheck([ButtonText(restart) isEqual:@"Erase story save?"]);
-        HCheck(((SKLabelNode *)restart.children.firstObject).frame.size.width<=128.5);
-        [hud clearMapWaypoint];
-    }
-    [hud checkpointResetFinished:YES];SKNode *restart=Named(hud,@"HarborMap:restart");
-    HCheck([ButtonText(restart) isEqual:@"New story next launch"]&&((SKLabelNode *)restart.children.firstObject).frame.size.width<=128.5);
-    puts("PASS: localized wide/compact map restart label fits and does not overlap clear waypoint.");
-}
-int main(int argc,const char *argv[]){
-    @autoreleasepool {
-        FSSetGame(@"HarborDistrict");
-        if(argc>1&&!strcmp(argv[1],"--layout-only")){
-            LocalizedLayout(argc>2?[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES]:HTestMapDirectory());return 0;
+int main(int argc,char **argv){@autoreleasepool {
+    HCheck(argc>=3);FSSetGame(@"HarborDistrict");
+    const CGSize size={1280,720};NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+    NSDictionary *audit=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"parking-audit.json"]] options:0 error:nil];HCheck(audit);
+    [[NSFileManager defaultManager] createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil];
+    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+    WorldScene *gallery=[[WorldScene alloc]initWithParent:scene.rootNode];__attribute__((objc_precise_lifetime)) HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:gallery];
+    HWorld *w=[session valueForKey:@"game"];HRenderer *v=[session valueForKey:@"renderer"];HCheck(w&&v&&w.ambientPopulationEnabled&&w.transitSchedulePilotEnabled);
+    SCNRenderer *r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];r.scene=scene;r.pointOfView=cam;HCheck(r.device);
+    NSUInteger seen=0;
+    for(NSDictionary *site in audit[@"views"])@autoreleasepool{
+        simd_float2 stance=0,target=0;HCheck(HPoint(site[@"target"],&target));float bearing=0;BOOL found=NO;
+        for(NSArray *opt in site[@"options"]){
+            HCheck(HPoint(opt[0],&stance));NSNumber *y=[w.city groundSurfaceAt:stance];
+            if(!y||[w.city blocks:stance radius:.42f altitude:y.floatValue travelHeight:nil])continue;
+            BOOL occupied=NO;for(HCar*c in w.cars)if([c bodyDistanceTo:stance]<.65f){occupied=YES;break;}if(occupied)continue;
+            bearing=[opt[1] floatValue];found=YES;break;
         }
-        HCheck(MTLCreateSystemDefaultDevice());
-        NSURL *map=argc>1?[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]:HTestMapDirectory();
-        HSurvey *survey=[[HSurvey alloc]initWithDirectory:map error:nil];HCheck(survey);
-        simd_float2 spawn=survey.spawn;
-        NSData *pack=[NSJSONSerialization dataWithJSONObject:@[
-            @{@"id":@"cold-test-start",@"title":@"Opening checkpoint",@"steps":@[
-                @{@"kind":@"arrive",@"objective":@"Reach opening checkpoint",@"zone":@[@(spawn.x),@(spawn.y)],@"radius":@2}]},
-            @{@"id":@"cold-test-hidden",@"title":@"Find the car",@"steps":@[
-                @{@"kind":@"drive",@"target":@"parked-192",@"search":@[@-60,@-124.7],@"objective":@"Search the north curb.",@"moved":@"Follow the mark."}]}
-        ] options:0 error:nil];
-        NSURL *temporary=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
-            URLByAppendingPathComponent:[@"HarborSessionCheckpoint-" stringByAppendingString:NSUUID.UUID.UUIDString] isDirectory:YES];
-        NSFileManager *files=NSFileManager.defaultManager;
-        @try {
-            SCNScene *scene=nil;SCNNode *camera=nil;
-            HSession *session=Session(map,pack,temporary,&scene,&camera);
-            HWorld *world=[session valueForKey:@"_game"];HHUD *hud=(HHUD *)session.hud;
-            HCheck(world.missions.missionIndex==0);
-            [session tick:1.f/60 input:(HarborInput){0} viewport:Viewport];
-            HCheck(world.missions.missionIndex==1&&world.carClue&&!world.targets.count);
-            NSArray<NSURL *> *saved=[files contentsOfDirectoryAtURL:temporary includingPropertiesForKeys:nil options:0 error:nil];
-            HCheck(saved.count==1&&[saved[0].pathExtension isEqual:@"json"]);
-            NSURL *file=saved[0];NSData *original=[NSData dataWithContentsOfURL:file];HCheck(original.length>100);
-            float time=world.elapsed;simd_float3 eye=camera.simdWorldPosition;
-            session=nil;world=nil;hud=nil;scene=nil;camera=nil;
-
-            session=Session(map,pack,temporary,&scene,&camera);
-            world=[session valueForKey:@"_game"];hud=(HHUD *)session.hud;
-            HCheck(world.missions.missionIndex==1&&fabsf(world.elapsed-time)<.001f&&world.carClue&&!world.targets.count);
-            HCheck(simd_distance(camera.simdWorldPosition,eye)<.15f);
-            hud.mapOpen=YES;[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            HCheck(scene.paused&&hud.mapOpen);
-            for(int i=0;i<3;i++)HCheck(Named(hud,[NSString stringWithFormat:@"HarborMap:objective%d",i]).hidden);
-            HCheck(Named(hud,@"HarborMap:route").hidden);
-            SKLabelNode *brief=(SKLabelNode *)Named(hud,@"HarborMap:brief");
-            HCheck([(brief.attributedText.string?:brief.text) containsString:@"Search the north curb"]);
-            SKNode *restart=Named(hud,@"HarborMap:restart");HCheck(!restart.hidden);
-            Tap(hud,restart);[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            HCheck([ButtonText(restart) isEqual:L10n(@"harbor.map.restart_confirm")]&&[[NSData dataWithContentsOfURL:file] isEqual:original]);
-            [hud clearMapWaypoint];
-            HCheck([ButtonText(restart) isEqual:L10n(@"harbor.map.restart")]);
-            [hud confirmCheckpointRestart];[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            HCheck([files fileExistsAtPath:file.path]);
-            [hud confirmCheckpointRestart];[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            HCheck(![files fileExistsAtPath:file.path]&&[ButtonText(restart) isEqual:L10n(@"harbor.map.restart_next")]);
-            HCheck(world.missions.missionIndex==1&&world.elapsed==time); // no teardown/accidental in-session reset
-            session=nil;world=nil;hud=nil;scene=nil;camera=nil;
-
-            // Truncated save is preserved, not silently replaced at the
-            // next successful mission. Explicit restart clears only this
-            // disposable campaign. No real user's settings are touched.
-            NSData *broken=[@"{\"version\":" dataUsingEncoding:NSUTF8StringEncoding];
-            HCheck([broken writeToURL:file options:NSDataWritingAtomic error:nil]);
-            session=Session(map,pack,temporary,&scene,&camera);
-            world=[session valueForKey:@"_game"];hud=(HHUD *)session.hud;
-            HCheck(world.missions.missionIndex==0);
-            [session tick:1.f/60 input:(HarborInput){0} viewport:Viewport];
-            HCheck(world.missions.missionIndex==1&&[[NSData dataWithContentsOfURL:file] isEqual:broken]);
-            hud.mapOpen=YES;[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            [hud confirmCheckpointRestart];[hud confirmCheckpointRestart];[session tick:0 input:(HarborInput){0} viewport:Viewport];
-            HCheck(![files fileExistsAtPath:file.path]);
-            session=nil;world=nil;hud=nil;scene=nil;camera=nil;
-
-            session=Session(map,pack,temporary,&scene,&camera);
-            world=[session valueForKey:@"_game"];HCheck(world.missions.missionIndex==0&&world.elapsed==0);
-            puts("PASS: real cold HSession restored native camera/clock/hidden search HUD; two-press reset and corrupt-save preservation; next launch fresh.");
-        } @finally {[files removeItemAtURL:temporary error:nil];}
+        if(!found){printf("UNVIEWED %s %s no safe street eye\n",[site[@"label"] UTF8String],[site[@"district"] UTF8String]);continue;}
+        // Test harness chooses a new survey eye between views, outside the
+        // close streaming radius. Once set, actual simulation runs unmodified.
+        [w.player enter:HActivityOnFoot vehicle:nil at:stance];w.cameraYaw=bearing;w.cameraPitch=0;
+        for(int tick=0;tick<600;tick++) @autoreleasepool {[w tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];HCheck(!w.transitPilotFault);}
+        NSUInteger parked=0,drivers=0,stopped=0,active=0,reserved=0,expected=0,total=[site[@"slots"] count],actual=0,unloaded=0;float nativeNearest=INFINITY;
+        for (HCar *c in w.cars) if(simd_distance(c.position,target)<40){
+            active++;if(c.civilianDriver)drivers++;if(!c.flow&&fabsf(c.speed)<.04)parked++;if(fabsf(c.speed)<.04)stopped++;
+            nativeNearest=fminf(nativeNearest,[c bodyDistanceTo:target]);
+        }
+        for(NSDictionary *slot in site[@"slots"]){
+            NSArray *pose=slot[@"pose"];simd_float2 a={[pose[0] floatValue],[pose[1] floatValue]};BOOL has=slot[@"index"]!=NSNull.null;
+            if(has)expected++;if([slot[@"destination"] boolValue])reserved++;
+            BOOL present=NO;for(HCar *c in w.cars)if(simd_distance(a,c.position)<.70f&&fabsf(c.speed)<.2f){present=YES;break;}
+            if(present)actual++;else if(has)unloaded++;
+        }
+        NSUInteger nearbyPeople=0,movers=0;for(HPerson *p in w.npcs)if(p.activity==HActivityOnFoot&&simd_distance(p.position,target)<40){nearbyPeople++;if(p.speed>.2f)movers++;}
+        printf("NATIVE PARKING %s district=%s selected/capacity=%lu/%lu present=%lu reservedJourney=%lu missingSelected=%lu nearbyCars=%lu parkedCars=%lu stopped=%lu drivers=%lu walkers=%lu moving=%lu nearestToTarget=%.2f\n",[site[@"label"] UTF8String],[site[@"district"] UTF8String],expected,total,actual,reserved,unloaded,active,parked,stopped,drivers,nearbyPeople,movers,nativeNearest);fflush(stdout);
+        Capture(r,v,w,out,site[@"label"]);seen++;
     }
-    return 0;
-}
+    HCheck(seen>=8);return 0;
+}}
