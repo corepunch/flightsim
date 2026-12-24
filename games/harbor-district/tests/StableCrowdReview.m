@@ -13,13 +13,13 @@ static uint64_t Add(uint64_t hash,uint64_t value) {
     for(int i=0;i<8;i++){hash^=(value>>(i*8))&255;hash*=1099511628211ULL;}
     return hash;
 }
-static uint64_t Point(uint64_t hash,simd_float2 p) {
+static uint64_t CrowdPointDigest(uint64_t hash,simd_float2 p) {
     hash=Add(hash,(uint64_t)(int64_t)llround((double)p.x*1000));
     return Add(hash,(uint64_t)(int64_t)llround((double)p.y*1000));
 }
 static uint64_t Node(uint64_t hash,HWalkNetwork *network,NSInteger node) {
     if(node<0)return Add(hash,UINT64_MAX);
-    return Point(hash,[network point:(int)node]);
+    return CrowdPointDigest(hash,[network point:(int)node]);
 }
 static void Observe(LCCityMap *map,BOOL stable) {
     NSMutableDictionary *packed=[map.pedestrianNetwork mutableCopy];
@@ -70,7 +70,7 @@ static void Observe(LCCityMap *map,BOOL stable) {
             // Do not hash transient node IDs or clothing. Physical origin,
             // actual position, declared destination and completed trips
             // witness the same journey across recooked index layouts.
-            digest=Node(digest,network,a.seed);digest=Point(digest,p.position);
+            digest=Node(digest,network,a.seed);digest=CrowdPointDigest(digest,p.position);
             digest=Node(digest,network,a.goal);digest=Node(digest,network,a.home);
             digest=Node(digest,network,a.work);digest=Node(digest,network,a.current);
             digest=Add(digest,a.destination);digest=Add(digest,a.completedTrips);

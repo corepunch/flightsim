@@ -1151,6 +1151,51 @@ static uint32_t ChoiceSpatialKey(simd_float2 point) {
 static BOOL ChoiceSpatialBefore(simd_float2 a,simd_float2 b) {
     return a.x<b.x||(a.x==b.x&&a.y<b.y);
 }
+@interface HWalkNetwork (SpatialIdentityFixture)
+- (uint32_t)randomIdentityForSeed:(NSInteger)seed;
+@end
+static HWalkNetwork *SpatialIdentityNetwork(const int *remap,NSString *version) {
+    simd_float2 points[]={LC2(0,0),LC2(-76,0),LC2(76,0),LC2(-19,0),
+        LC2(-38,0),LC2(-57,0),LC2(19,0),LC2(38,0),LC2(57,0)};
+    const int edges[][2]={{0,3},{3,4},{4,5},{5,1},{0,6},{6,7},{7,8},{8,2}};
+    simd_float2 packedPoints[9];for(int i=0;i<9;++i)packedPoints[remap[i]]=points[i];
+    NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
+    DetourWord(data,9);DetourWord(data,8);DetourWord(data,2);
+    for(int i=0;i<9;++i)for(int axis=0;axis<2;++axis) {
+        float f=packedPoints[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(data,bits);
+    }
+    uint8_t zero=0;
+    for(int i=0;i<8;++i){DetourWord(data,remap[edges[i][0]]);DetourWord(data,remap[edges[i][1]]);DetourWord(data,UINT32_MAX);[data appendBytes:&zero length:1];}
+    // Deliberately reverse the typed-record order when remapping the graph;
+    // equal rank must resolve by physical coordinate, not row ordering.
+    BOOL reversed=remap[0]!=0;
+    DetourWord(data,remap[reversed?1:2]);[data appendBytes:&zero length:1];
+    DetourWord(data,remap[reversed?2:1]);[data appendBytes:&zero length:1];
+    NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    return [[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0],@"randomIdentity":version}
+                                        city:(id<HCity>)[HChoiceCityFixture new]];
+}
+static void CheckSpatialIdentityReindex(void) {
+    const int original[]={0,1,2,3,4,5,6,7,8},permuted[]={7,3,8,1,6,0,4,2,5};
+    HWalkNetwork *a=SpatialIdentityNetwork(original,@"spatial-mm-v1"),*b=SpatialIdentityNetwork(permuted,@"spatial-mm-v1");
+    HCheck(a&&b&&a.logicalCount==b.logicalCount);
+    const simd_float2 *points=((NSData *)[a valueForKey:@"nodes"]).bytes;
+    for(int i=0;i<9;++i){
+        uint32_t key=[a randomIdentityForSeed:i];
+        HCheck(key==ChoiceSpatialKey(points[i])&&key==[b randomIdentityForSeed:permuted[i]]);
+    }
+    HCheck([a randomIdentityForSeed:-1]==UINT32_MAX&&[b randomIdentityForSeed:-1]==UINT32_MAX);
+    for(uint32_t seed=0;seed<4096;++seed) {
+        NSInteger first=[a choose:HWalkHome from:0 seed:seed focus:NULL],
+                  second=[b choose:HWalkHome from:permuted[0] seed:seed focus:NULL];
+        HCheck(first>=0&&second==permuted[first]);
+        first=[a chooseStreetFrom:0 position:LC2(0,0) seed:seed focus:NULL except:nil];
+        second=[b chooseStreetFrom:permuted[0] position:LC2(0,0) seed:seed focus:NULL except:nil];
+        HCheck(first>=0&&second==permuted[first]);
+    }
+    HCheck(!SpatialIdentityNetwork(original,@"unknown-version"));
+    puts("PASS: 4,096 stable typed/street scores, coordinate ties and all keys unchanged under independent graph/record reindex; graph IDs remain distinct.");
+}
 static int ChoiceRoot(int *parents,int i) {
     while(parents[i]!=i){parents[i]=parents[parents[i]];i=parents[i];}return i;
 }
@@ -2283,6 +2328,7 @@ void HCheckPedestrianTraffic(void) {
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
     CheckIndexedPlaceChoice();
+    CheckSpatialIdentityReindex();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();
     CheckSearchActual();
