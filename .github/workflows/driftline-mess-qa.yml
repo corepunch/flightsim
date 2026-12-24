@@ -1,0 +1,78 @@
+name: Driftline native Freeport mess QA
+on:
+  push:
+    branches: [qa/driftline-freeport-mess-native]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Mandatory native career, all five station hulls and real public outpost walks
+        run: |
+          set -euo pipefail
+          test "$(shasum -a 256 games/driftline/maps/freeport.bsp | cut -d' ' -f1)" = '1156df47312cdcbeb28b60de14f20f98e147334aa090be7f6441c06c453d254f'
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PortalWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FootWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PublicOutpostWitness.mk witness
+      - name: Matched native mess BSP images if Metal is actually available
+        id: pictures
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app=build/DriftlinePublicOutpostWitness/PublicOutpostWitness.app/Contents
+          python3 -B tools/art/stage_industrial_surfaces.py --dest "$app/Resources/games/driftline/industrial-surfaces"
+          mkdir -p "$app/Resources/games/driftline/textures"
+          cp games/driftline/textures/signs_*.png "$app/Resources/games/driftline/textures/"
+          art="$RUNNER_TEMP/freeport-mess-native"
+          mkdir -p "$art/after" "$art/before"
+          FREEPORT_MESS_NATIVE_ARTIFACTS="$art/after" "$app/MacOS/PublicOutpostWitness"
+          if [ ! -f "$art/after/galley.png" ]; then
+            echo '::notice title=Metal unavailable::Actual native public outpost/career and normal-input Freeport room checks passed; no native image created.'
+            exit 0
+          fi
+          for pose in arrival galley dining return; do test -f "$art/after/$pose.png"; done
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 056f94c4bd1ddcd3d9ff730611e28da8186bd7d7
+          git show FETCH_HEAD:games/driftline/maps/freeport.bsp > "$app/Resources/games/driftline/maps/freeport.bsp"
+          test "$(shasum -a 256 "$app/Resources/games/driftline/maps/freeport.bsp" | cut -d' ' -f1)" = 'cd19159016f6b171a506ac6d56259066f4d7aeb198de631bc6576c0f8174bda5'
+          FREEPORT_MESS_NATIVE_ARTIFACTS="$art/before" "$app/MacOS/PublicOutpostWitness"
+          for pose in arrival galley dining return; do test -f "$art/before/$pose.png"; done
+          cp games/driftline/maps/freeport.bsp "$app/Resources/games/driftline/maps/freeport.bsp"
+          printf '%s\n' 'Native SceneKit/Metal actual original and candidate Freeport baked BSP nodes, after physical Freeport arrival and walking to each fixed camera. CC0 surface and actual lightmap only; no owner-only crew/HUD or substitute actors/props.' > "$art/README.txt"
+      - name: Keep only true matched native images for one day
+        if: steps.pictures.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: freeport-mess-native-bsp-comparison
+          path: ${{ runner.temp }}/freeport-mess-native
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: State any optional capture failure honestly
+        if: steps.pictures.outcome == 'failure'
+        run: echo '::warning title=Native image witness unavailable::Mandatory real native movement/economy passed; optional actual images failed and are not published.'
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Current public data checks and all six compiled maps
+        run: |
+          python3 -m pip install numpy Pillow
+          python3 -B tools/art/test_industrial_profiles.py
+          python3 -B games/driftline/tests/test_sandbox.py
+          python3 -B games/driftline/tests/check_compiled_stations.py
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/test_surface_charts.py
+          python3 -B games/driftline/tests/check_helix_gallery.py
+          python3 -B games/driftline/tests/check_mess_function.py
