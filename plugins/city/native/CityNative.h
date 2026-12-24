@@ -89,6 +89,9 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @end
 @protocol HSignal <NSObject>
 - (BOOL)allowsWalkingAt:(float)time;
+@optional
+// Earliest legal entry at or after this simulation time (not time to clear).
+- (float)nextWalkingTimeAt:(float)time;
 @end
 @protocol HCity <NSObject>
 @property(nonatomic, readonly) simd_float2 low, high;
