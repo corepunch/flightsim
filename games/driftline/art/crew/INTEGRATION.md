@@ -74,20 +74,33 @@ CI runs source-only structure and staging-contract tests. It never fetches
 private files or pretends to validate a playable private game.
 
 To package or launch the actual game, the owner must put the separately provided
-`flightdeck-v1` folder in an external owner-authorized working asset cache:
+`flightdeck-v3` folder in an external owner-authorized working asset cache:
 
 ```
-$FLIGHT_PRIVATE_ASSET_CACHE/driftline-crew/flightdeck-v1/
-  manifest.json               # exact runtime-pack-v1.json receipt
+$FLIGHT_PRIVATE_ASSET_CACHE/driftline-crew/flightdeck-v3/
+  manifest.json               # exact runtime-pack-v3.json receipt
   people/                     # only the 12 files listed in the receipt
 ```
 
 ```
-export FLIGHT_CREW_PACK=flightdeck-v1
+export FLIGHT_CREW_PACK=flightdeck-v3
 export FLIGHT_PRIVATE_ASSET_CACHE="$HOME/Library/Caches/CorePunch/FlightSimPrivate"
 python3 tools/art/stage_driftline_crew.py --check
 make run-driftline
 ```
+
+The v3 pack is the face-only full-beard correction of the five original
+flightdeck looks. Only the player body package changed. Its original
+Actor.usdc member, non-face material, the four other body packages
+(including the street/local moustaches), and all six approved Mixamo runtime
+motions are unchanged. The face finish uses owner-authored original registered
+UV paint from the same BaseMesh master, never an EF2 or GTA texture. Native M1
+SceneKit compared the actual actor at identical idle pose, camera and three
+angles; the geometry and 22-joint binding stayed identical. The checked-in
+v1 manifest remains a separately pinned explicit rollback (use
+`FLIGHT_CREW_PACK=flightdeck-v1` deliberately); no automatic fallback is
+allowed, and the superseded v2 pack is not accepted. The owner-only v3 cache
+receipt pins the exact reviewed runtime products.
 
 A missing or mismatched pack aborts packaging before replacing an app; source
 compilation remains available. The runtime has no source-tree search or

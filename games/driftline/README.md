@@ -15,7 +15,7 @@ pack. Keep it outside the repository; see
 [crew installation and provenance](art/crew/INTEGRATION.md).
 
 ```sh
-export FLIGHT_CREW_PACK=flightdeck-v1
+export FLIGHT_CREW_PACK=flightdeck-v3
 export FLIGHT_PRIVATE_ASSET_CACHE="$HOME/Library/Caches/CorePunch/FlightSimPrivate"
 python3 tools/art/stage_driftline_crew.py --check
 make run-driftline

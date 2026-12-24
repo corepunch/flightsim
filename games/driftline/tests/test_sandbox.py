@@ -539,7 +539,7 @@ class DriftlineSandbox(unittest.TestCase):
         # Public source builds contain no model/take payload. Require the exact
         # authenticated owner-cache build when this runtime check is selected.
         if not os.getenv("FLIGHT_CREW_PACK"):
-            self.skipTest("Runtime asset check requires explicitly selected owner flightdeck-v1 cache")
+            self.skipTest("Runtime asset check requires explicitly selected owner flightdeck-v3 cache (v1 is explicit rollback)")
         module = importlib.util.spec_from_file_location("crew_pack", ROOT / "tools/art/stage_driftline_crew.py")
         crew_pack = importlib.util.module_from_spec(module)
         module.loader.exec_module(crew_pack)

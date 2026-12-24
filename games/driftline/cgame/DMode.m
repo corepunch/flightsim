@@ -24,10 +24,10 @@
     DTrade *trade = [DTrade loadDefault:&error];
     BOOL crewReady = trade && [DPeople runtimeReady];
     if (!trade || !crewReady) {
-        NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v1 bundled crew runtime pack" : error.localizedDescription);
+        NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v3 bundled crew runtime pack" : error.localizedDescription);
         SKScene *problem = [[SKScene alloc] initWithSize:size];
         problem.backgroundColor = SKColor.blackColor;
-        SKLabelNode *message = [SKLabelNode labelNodeWithText:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v1." : L10n(@"driftline.load_failed")];
+        SKLabelNode *message = [SKLabelNode labelNodeWithText:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3." : L10n(@"driftline.load_failed")];
         message.fontSize = 17;
         message.position = CGPointMake(size.width * 0.5, size.height * 0.5);
         [problem addChild:message];

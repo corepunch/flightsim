@@ -13,10 +13,17 @@ class CrewStaging(unittest.TestCase):
     def test_public_manifest_has_exact_runtime_allowlist(self):
         _,manifest=crew.pinned()
         self.assertEqual(len(manifest['files']),12)
-        self.assertEqual(sum(f['bytes'] for f in manifest['files'].values()),1_951_746)
+        self.assertEqual(sum(f['bytes'] for f in manifest['files'].values()),1_938_208)
         self.assertFalse(any('mixamo-' in x or 'run-civi' in x or '.png' in x or '.fbx' in x for x in manifest['files']))
         self.assertEqual(manifest['jointCount'],22)
-        self.assertEqual(crew.ROOT.joinpath('games/driftline/art/crew/runtime-pack-v1.json'),crew.PINNED)
+        self.assertEqual(crew.ROOT.joinpath('games/driftline/art/crew/runtime-pack-v3.json'),crew.PINNED)
+        old_raw,old=crew.pinned(crew.LEGACY_VERSION)
+        self.assertEqual(hashlib.sha256(old_raw).hexdigest(),'46a3927fc9ebbd68073ecfab8fd4dfb2b5ac74384b0716428bc4acd99ee2278c')
+        self.assertEqual(manifest['provenance']['priorManifestSha256'],hashlib.sha256(old_raw).hexdigest())
+        self.assertEqual(set(old['files']),set(manifest['files']))
+        changed={k for k in old['files'] if old['files'][k]!=manifest['files'][k]}
+        self.assertEqual(changed,{'people/player.usdz'})
+        self.assertLess(sum(f['bytes'] for f in manifest['files'].values()),sum(f['bytes'] for f in old['files'].values()))
 
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(prefix='crew-public-source-test-')
@@ -48,6 +55,19 @@ class CrewStaging(unittest.TestCase):
         with patch.dict(os.environ,{'FLIGHT_CREW_PACK':crew.VERSION,'FLIGHT_PRIVATE_ASSET_CACHE':str(crew.ROOT/'build')},clear=True):
             with self.assertRaisesRegex(ValueError,'outside'):
                 crew.cache_root()
+
+    def test_explicit_legacy_rollback_never_silent_fallback(self):
+        legacy=self.pack.with_name(crew.LEGACY_VERSION)
+        self.pack.rename(legacy)
+        receipt=legacy/'manifest.json'
+        manifest=dict(self.manifest,version=crew.LEGACY_VERSION)
+        raw=json.dumps(manifest,sort_keys=True).encode()
+        receipt.write_bytes(raw);self.oracle.write_bytes(raw)
+        with patch.object(crew,'LEGACY_PINNED',self.oracle),patch.dict(os.environ,self.env,clear=True):
+            with self.assertRaisesRegex(ValueError,'No valid'):crew.verified_pack()
+            os.environ['FLIGHT_CREW_PACK']=crew.LEGACY_VERSION
+            selected,payload,loaded=crew.verified_pack()
+            self.assertEqual(selected,legacy);self.assertEqual(payload,self.payload);self.assertEqual(loaded,manifest)
 
     def test_exact_replacement_and_no_scope_leak(self):
         with patch.object(crew,'PINNED',self.oracle),patch.dict(os.environ,self.env,clear=True):

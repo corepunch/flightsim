@@ -9,17 +9,21 @@ from pathlib import Path
 import argparse, hashlib, json, os, re, tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PINNED = ROOT / 'games/driftline/art/crew/runtime-pack-v1.json'
-VERSION = 'flightdeck-v1'
+VERSION = 'flightdeck-v3'
+PINNED = ROOT / 'games/driftline/art/crew/runtime-pack-v3.json'
+LEGACY_VERSION = 'flightdeck-v1'
+LEGACY_PINNED = ROOT / 'games/driftline/art/crew/runtime-pack-v1.json'
 MODELS = {'player', 'street', 'woman', 'hoodie', 'local'}
 CLIPS = {'idle', 'walk', 'run', 'idle-female', 'walk-female', 'run-female'}
 FILES = {f'people/{name}.usdz' for name in MODELS | CLIPS} | {'people/motions.json'}
 
 
-def pinned():
-    raw = PINNED.read_bytes()
+def pinned(version=VERSION):
+    if version not in {VERSION, LEGACY_VERSION}:
+        raise ValueError('invalid pinned Driftline wardrobe version')
+    raw = (PINNED if version == VERSION else LEGACY_PINNED).read_bytes()
     manifest = json.loads(raw)
-    if manifest.get('schema') != 1 or manifest.get('version') != VERSION or manifest.get('jointCount') != 22 or set(manifest.get('files', {})) != FILES:
+    if manifest.get('schema') != 1 or manifest.get('version') != version or manifest.get('jointCount') != 22 or set(manifest.get('files', {})) != FILES:
         raise ValueError('invalid pinned Driftline wardrobe manifest')
     rows = manifest['files']
     for key, row in rows.items():
@@ -29,19 +33,20 @@ def pinned():
 
 
 def cache_root():
-    if os.getenv('FLIGHT_CREW_PACK') != VERSION:
-        raise ValueError(f'Driftline requires explicit FLIGHT_CREW_PACK={VERSION} for playable app packaging (compile-only/static tests need no pack)')
+    version = os.getenv('FLIGHT_CREW_PACK')
+    if version not in {VERSION, LEGACY_VERSION}:
+        raise ValueError(f'Driftline requires explicit FLIGHT_CREW_PACK={VERSION} (or the explicit legacy rollback) for playable app packaging; compile-only/static tests need no pack')
     value = os.getenv('FLIGHT_PRIVATE_ASSET_CACHE')
     if not value:
         raise ValueError('Set FLIGHT_PRIVATE_ASSET_CACHE to the external owner-authorized asset cache')
     root = Path(value).expanduser().resolve()
     if root == ROOT or ROOT in root.parents:
         raise ValueError('Private cache must be outside the source checkout')
-    pack = root / 'driftline-crew' / VERSION
+    pack = root / 'driftline-crew' / version
     # Reject redirected subdirectories; the configured cache itself may be a
     # mounted owner volume but its resolved contents must stay inside it.
     if pack.resolve() != pack or not pack.is_dir():
-        raise ValueError(f'No valid {VERSION} directory in the configured owner cache')
+        raise ValueError(f'No valid {version} directory in the configured owner cache')
     return pack
 
 
@@ -55,8 +60,8 @@ def read_file(path, row):
 
 
 def verified_pack():
-    raw, manifest = pinned()
     pack = cache_root()
+    raw, manifest = pinned(pack.name)
     receipt = pack / 'manifest.json'
     people = pack / 'people'
     if set(x.name for x in pack.iterdir()) != {'manifest.json','people'} or receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size != len(raw) or receipt.read_bytes() != raw or people.is_symlink() or not people.is_dir():
@@ -102,7 +107,7 @@ def stage(dest):
     if {p.name for p in out.iterdir()} != {Path(f).name for f in FILES}:
         raise ValueError('staged crew file set mismatch')
     for path,spec in manifest['files'].items():read_file(out/Path(path).name,spec)
-    print(f'Driftline {VERSION}: exact {len(payload)} runtime files, {sum(map(len,payload.values()))} bytes, no private masters')
+    print(f"Driftline {manifest['version']}: exact {len(payload)} runtime files, {sum(map(len,payload.values()))} bytes, no private masters")
     return out
 
 
@@ -114,8 +119,8 @@ if __name__ == '__main__':
     args=parser.parse_args()
     try:
         if args.check:
-            _,files,_=verified_pack()
-            print(f'Driftline {VERSION}: verified {len(files)} owner-authorized runtime files')
+            _,files,manifest=verified_pack()
+            print(f"Driftline {manifest['version']}: verified {len(files)} owner-authorized runtime files")
         else:stage(args.dest)
     except (OSError,ValueError,TypeError,KeyError) as error:
         parser.error(str(error))
