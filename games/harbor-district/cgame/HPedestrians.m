@@ -1692,6 +1692,56 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     return NO;
 }
 
+// A retreat on the interior of a legal zebra can itself meet a follower.
+// Recover only this three-person knot, on an original *certified* right-hand
+// strip of a straight crossing. No fresh road entry, signal, journey goal or
+// actor moves on replanning; ordinary contact and car tests govern each step.
+- (BOOL)clearBlockedCrossingRetreat:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
+    HPatrol *rp=p.patrol;NSInteger h=rp.next;BOOL probe=p.position.x>833&&p.position.x<837&&fabsf(p.position.y+140.9f)<1&&time>80&&time<95;
+    if(probe&&time>=a.pedestrianRetryAt)printf("CORCERT %.3f %s anchor%ld h%ld ret%ld wp%ld pos%.3f %.3f yielding%s\n",time,p.identifier.UTF8String,(long)a.lastNode,(long)h,(long)a.retreat,(long)a.work,p.position.x,p.position.y,a.yieldTo.identifier.UTF8String?:"-");
+    if(time<a.pedestrianRetryAt||a.retreat<0||!a.yieldTo||a.lastNode<0||!rp||rp.waiting||rp.crossing||h<1||h>=(NSInteger)rp.route.count)return NO;
+    NSInteger end=h;while(end<(NSInteger)rp.route.count&&!a.nodesAt[@(end)])++end;
+    if(end>=(NSInteger)rp.route.count)return NO;
+    int start=(int)a.lastNode,finish=[a.nodesAt[@(end)] intValue];const uint32_t *off=_offsets.bytes;const HWalkEdge *links=_edges.bytes;
+    int zebra=-1;for(uint32_t i=off[start];i<off[start+1];i++)if(links[i].to==finish&&(links[i].lanes&1)&&links[i].crossing>=0){zebra=links[i].crossing;break;}
+    if(probe)printf("CORZEBRA %d->%d w%d end%ld\n",start,finish,zebra,(long)end);if(zebra<0)return NO;
+    simd_float2 left=[self point:start],right=[self point:finish],axis=right-left;
+    float length=simd_length(axis);if(length<3)return NO;axis/=length;simd_float2 side={-axis.y,axis.x};
+    float progress=simd_dot(p.position-left,axis),lateral=simd_dot(p.position-left,side);
+    if(progress<.7f||progress>length-1.6f||fabsf(lateral)>.16f)return NO;
+    NSArray *marked=[_city walkPoints:zebra];for(NSUInteger i=0;i<=marked.count/2;++i)if(fabsf(simd_dot(HVec(marked[i])-left,side))>.05f)return NO;
+    // Do not infer curb width from its texture. Both the packed permission
+    // above and the final exact city's swept 24 cm body must be clear.
+    a.pedestrianRetryAt=time+2.5f;
+    simd_float2 origin=p.position,edge=left+axis*progress+side*.68f;
+    BOOL (^clear)(simd_float2,simd_float2)=^BOOL(simd_float2 a0,simd_float2 b){
+        if(![self verifiedWalkFrom:a0 to:b]){if(probe)printf("CORSOLID %.2f %.2f->%.2f %.2f\n",a0.x,a0.y,b.x,b.y);return NO;}
+        simd_float2 d=b-a0;float m=simd_length_squared(d);
+        for(HPerson *o in self->_activePeople)if(o!=p&&o.activity==HActivityOnFoot){
+            float f=m>.00001f?HClamp(simd_dot(o.position-a0,d)/m,0,1):0;
+            if(simd_distance_squared(o.position,a0+f*d)<.64f*.64f){if(probe)printf("CORBODY %s %.3f,%.3f versus %.3f,%.3f -> %.3f,%.3f gap%.3f\n",o.identifier.UTF8String,o.position.x,o.position.y,a0.x,a0.y,b.x,b.y,simd_distance(o.position,a0+f*d));return NO;}
+        }
+        return YES;
+    };
+    if(probe)printf("CORSPAN %.2f room%.2f lateral%.3f target%.3f,%.3f\n",progress,length-progress,lateral,edge.x,edge.y);if(!clear(origin,edge))return NO;
+    for(NSInteger j=h;j<end;++j){
+        if(a.gates[@(j)]||a.nodesAt[@(j)])return NO;
+        simd_float2 q=HVec(rp.route[j]);float t=simd_dot(q-left,axis);
+        if(t-progress<1.6f)continue;
+        if(t-progress>6.5f||length-t<.45f||fabsf(simd_dot(q-left,side))>.16f)break;
+        simd_float2 parallel=left+axis*t+side*.68f;
+        if(probe)printf("CORJOIN j%ld target%.3f,%.3f onto%.3f,%.3f\n",(long)j,parallel.x,parallel.y,q.x,q.y);if(!clear(edge,parallel)||!clear(parallel,q))continue;
+        NSMutableArray *route=[[rp.route subarrayWithRange:NSMakeRange(0,h)] mutableCopy];
+        [route addObject:HBox(origin)];NSInteger next=route.count;
+        [route addObject:HBox(edge)];[route addObject:HBox(parallel)];NSInteger knot=route.count;
+        [route addObjectsFromArray:[rp.route subarrayWithRange:NSMakeRange(j,rp.route.count-j)]];
+        NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+        for(NSNumber *k in a.gates){NSInteger v=k.integerValue;if(v<h||v>=j)gates[@(v<h?v:knot+v-j)]=a.gates[k];}
+        for(NSNumber *k in a.nodesAt){NSInteger v=k.integerValue;if(v<h||v>=j)nodes[@(v<h?v:knot+v-j)]=a.nodesAt[k];}
+        rp.route=route;rp.next=next;a.gates=gates.copy;a.nodesAt=nodes.copy;a.retreat=-1;a.yieldTo=nil;a.blockedAge=0;return YES;
+    }
+    return NO;
+}
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point {
     float best=.64f*.64f;HPerson *result=nil;
     for(HPerson *other in _activePeople) {
@@ -2010,7 +2060,7 @@ static int Sector(simd_float2 delta) {
             // that real body blockage; previously the initial .85s timer
             // froze forever and the existing 1.5s bypass retry never ran.
             p.speed=0;self.blockedAge+=dt;
-            if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];
+            if(self.blockedAge>1.5f&&![self.network clearBlockedCrossingRetreat:self person:p time:time])[self.network passBlockage:self person:p time:time];
             return;
         }
         self.blockedAge=0;p.speed=step/dt;p.position=next;return;
