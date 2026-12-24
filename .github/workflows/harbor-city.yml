@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-transit-cost]') && 32 || contains(github.event.head_commit.message, '[harbor-board-census]') && 55 || contains(github.event.head_commit.message, '[harbor-true-passengers]') && 30 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -927,3 +927,91 @@ jobs:
           path: ${{ runner.temp }}/identity-evidence
           retention-days: 1
           if-no-files-found: error
+      - name: Observe actual scheduled passenger journeys on two real lines
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-true-passengers]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=TransitForecastReview build/HarborChecks/Reviews/TransitForecastReview/review
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/TransitForecastReview/review
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=TransitPassengerReview build/HarborChecks/Reviews/TransitPassengerReview/review
+          python3 - <<'EOPY'
+          import os,json,base64,zlib,struct,math
+          from pathlib import Path
+          src=Path('games/harbor-district/data/maps/smena').resolve()
+          packed=zlib.decompress(base64.b64decode(json.loads((src/'routes.json').read_text())['pedestrians']['packed']),-15)
+          magic,n,e,places=struct.unpack_from('<4sIII',packed);assert magic==b'PWN1'
+          xy=list(struct.iter_unpack('<ff',packed[16:16+8*n]))
+          for tag,wanted in [('central',(-131,-273.882)),('east',(841,-165.986))]:
+              node=min(range(n),key=lambda j:math.dist(xy[j],wanted));assert math.dist(xy[node],wanted)<.05
+              dst=Path(os.environ['RUNNER_TEMP'])/('transit-'+tag);dst.mkdir()
+              for f in src.iterdir():
+                  if f.name!='layout.json':(dst/f.name).symlink_to(f)
+              layout=json.loads((src/'layout.json').read_text());layout['player']={'position':list(xy[node]),'yaw':0.0};(dst/'layout.json').write_text(json.dumps(layout))
+              print(tag, 'observer only on original walk node',node,xy[node])
+          EOPY
+          review=build/HarborChecks/Reviews/TransitPassengerReview/review
+          "$review" "$RUNNER_TEMP/transit-east" --bends --geometry
+          "$review" "$RUNNER_TEMP/transit-central" --schedule --bends --long > "$RUNNER_TEMP/passenger-central.log" 2>&1 & central_pid=$!
+          "$review" "$RUNNER_TEMP/transit-east" --schedule --bends --long > "$RUNNER_TEMP/passenger-east.log" 2>&1 & east_pid=$!
+          c=0;e=0;wait "$central_pid" || c=$?;wait "$east_pid" || e=$?
+          for region in central east; do
+            echo "--- $region ---"
+            grep -E '^Stage |^Real resident|^PASS: same resident|^FAULT|^UNAVAILABLE' "$RUNNER_TEMP/passenger-$region.log" || true
+            grep -E '"kind":"resident"|"kind":"bus"' "$RUNNER_TEMP/passenger-$region.log" | grep -E '"retreat":[0-9]|"exactWaiters":[1-9]|"earlyWindow":true' | head -55 || true
+            tail -40 "$RUNNER_TEMP/passenger-$region.log"
+          done
+          echo "Natural ride review: Central exit=$c East exit=$e"
+          if [ "$c" = 1 ] || [ "$e" = 1 ]; then exit 1; fi
+          if [ "$c" != 0 ] && [ "$e" != 0 ]; then exit 2; fi
+      - name: Observe every supported native bus origin during the original campaign
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-board-census]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          check=games/harbor-district/tests/Checks.mk
+          make -j 4 -f "$check" review=TransitForecastReview build/HarborChecks/Reviews/TransitForecastReview/review
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/TransitForecastReview/review
+          make -j 4 -f "$check" review=TransitPassengerReview build/HarborChecks/Reviews/TransitPassengerReview/review
+          exe=build/HarborChecks/Reviews/TransitPassengerReview/review
+          game=games/harbor-district/data/maps/smena
+          "$exe" "$game" --bends --geometry | tee "$RUNNER_TEMP/real-boardable-stops.log"
+          python3 -B games/harbor-district/tests/observe-boardable-stops.py "$game" "$exe" "$RUNNER_TEMP/real-boardable-stops.log" "$RUNNER_TEMP/true-transit"
+      - name: Preserve only compact genuine boarding/ride evidence when any occurred
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-board-census]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-authentic-passengers
+          path: ${{ runner.temp }}/true-transit/compact/*.jpg
+          if-no-files-found: ignore
+          retention-days: 1
+          compression-level: 0
+      - name: Review original public service stops and paired shelter boards
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-street-transit-boards]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-bus-services.py --map "$map"
+          make -j4 -f "$game/tests/Checks.mk" review=TransitStreetBoardReview build/HarborChecks/Reviews/TransitStreetBoardReview/review
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/TransitStreetBoardReview/review "$map" "$RUNNER_TEMP/transit-street-boards"
+      - name: Keep four compact native curb photographs for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-street-transit-boards]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-street-transit-boards
+          path: ${{ runner.temp }}/transit-street-boards/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Check occupied scheduled doorway and compare uncaptured original campaign frame costs
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-transit-cost]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          for r in TransitPassengerReview TransitForecastReview TransitOriginalCostReview; do
+            make -j4 -f "$game/tests/Checks.mk" review="$r" "build/HarborChecks/Reviews/$r/review"
+          done
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --capacity
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --bends --geometry
+          HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/TransitForecastReview/review
+          HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/TransitOriginalCostReview/review
