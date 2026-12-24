@@ -40,3 +40,25 @@ root to check textures, existing map images and preparation caching.
 [Checks.mk](../../games/harbor-district/tests/Checks.mk) also selects the
 survey sources for simulation and quest tools. [City reviews](tests) use
 Harbor as their host. See [review commands](../../games/harbor-district/ARCHITECTURE.md#checks-and-previews).
+
+### Industrial compound perimeter storage
+
+`urbanDesign.industrialPerimeterStorage` enables a second, local placement
+pass over authored `industrialYards` only. It never relocates the primary
+storage, loading stands or fences. Each new complete material/waste/spares
+group uses the existing Scener-derived prop catalog; rear cargo units occupy
+only validated spare edge space with a clear 2.2m working gap at their actual
+mesh doors, without blocking the existing cargo door working zones. The old yard turning reservation and private
+driveway both gain 2.35m of clearance, and every new hull avoids paint, all
+previous hulls, surveyed roads/footways, protected geometry and unsuitable
+ground gradients. A group that cannot fit is skipped as a unit, not forced
+into a loading aisle. The tank and silo compounds retain their clear service
+aprons. No driving route, parked service vehicle, texture or mesh is added.
+
+For matched native art review, run
+
+`bash games/harbor-district/tools/capture-yard-perimeters.sh MAP OUTPUT`
+
+on the old and new cooked maps. The three fixed ground-height cameras are
+inside the clear working aprons; fixture positions and road/footway clearance
+are tested independently of the images.

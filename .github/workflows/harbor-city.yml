@@ -126,3 +126,44 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in working-yard storage comparison
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-yard-storage]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/yard-before" "$RUNNER_TEMP/yard-after" "$RUNNER_TEMP/yard-no-storage" "$RUNNER_TEMP/yard-evidence"
+          bash games/harbor-district/tools/capture-yard-perimeters.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/yard-after"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/yard-plan.json"
+          trap 'cp "$RUNNER_TEMP/yard-plan.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text());data['urbanDesign'].pop('industrialPerimeterStorage');p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/yard-no-storage/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/yard-no-storage"
+          cp "$RUNNER_TEMP/yard-plan.json" "$plan"
+          bash games/harbor-district/tools/capture-yard-perimeters.sh "$RUNNER_TEMP/yard-no-storage" "$RUNNER_TEMP/yard-before"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for folder in ('yard-before','yard-after'):
+              files=sorted((root/folder).glob('*.png'));assert len(files)==3
+              for file in files:
+                  with Image.open(file) as source:
+                      image=source.convert('RGB')
+                      assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                      image.save(root/'yard-evidence'/(file.stem+'-'+folder+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'yard-evidence').glob('*.jpg'))<3*1024*1024
+          PY
+      - name: Keep only compact yard comparison screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-yard-storage]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-yard-review
+          path: ${{ runner.temp }}/yard-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
