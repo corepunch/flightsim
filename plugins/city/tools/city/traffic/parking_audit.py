@@ -95,5 +95,5 @@ def dump(output,square,spaces,parked,living,survey,plan,solids,people,patrols,fl
         views.append(dict(label='home-%02d'%j,district=name,kind='home',target=p,options=opts,slots=[{'pose':[*p,0.],'index':None,'destination':False}]))
     result=dict(stats=stats,spaces=[dict(district=k,**q) for k,rows in d.items() for q in rows],drives=drives,views=views)
     path=Path(os.environ['HARBOR_PARKING_AUDIT_DIR']);path.mkdir(exist_ok=True,parents=True)
-    (path/(plan['name'].lower()+'-parking-audit.json')).write_text(json.dumps(result,separators=(',',':')))
+    (path/'smena-parking-audit.json').write_text(json.dumps(result,separators=(',',':')))
     print('PARKING REVIEW unique public/home eye views',len(views),flush=True)

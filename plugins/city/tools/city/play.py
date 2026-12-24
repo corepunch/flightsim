@@ -307,7 +307,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         print('Actual civic service pullouts:',len(rows),'on',len({r['flow'] for r in rows}),'unchanged through flows',flush=True)
     if services: routes['busServices']=services
     import os
-    if os.environ.get("HARBOR_PARKING_AUDIT_DIR") and plan and plan.get("name")=="Smena":
+    if os.environ.get("HARBOR_PARKING_AUDIT_DIR") and plan and plan.get("name")=="Port Fortune":
         from city.traffic.parking_audit import dump as audit_parking
         audit_parking(output,square,spaces,parked,living,survey,plan,service_solids,unpacked_people,patrols,fleet)
     save('routes.json',routes)
