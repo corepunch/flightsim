@@ -269,12 +269,40 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
             else:shape=decoration_outline(item,records)
             service_solids.append(shape)
+    # Retain original surveyed walk/node IDs, then reconcile actual ground
+    # footing with the transport compiler's existing physical terrain holes.
+    # This is not a projected-deck exclusion: clear elevated underpasses remain.
+    pedestrian_walk,pedestrian_road=walk,road
+    if graded and not transport.render_cut.is_empty:
+        from city.traffic.layered_footing import repair,RADIUS
+        from city.traffic.resident_colors import _seeds
+        before_ids,before_xy,_=_seeds(pack_network(people),survey.low) if people else ([],[],None)
+        before={int(i):tuple(map(float,p)) for i,p in zip(before_ids,before_xy)}
+        reserved_walks=sorted(map(int,anchors.get('walks',{})))
+        protected_nodes={int(row[key]) for group in (yard_work_visits,industrial_service_visits)
+                         for row in group.values() for key in ('node','joinedNode') if key in row}
+        people,patrols,footing=repair(people,patrols,controls,reserved_walks,transport.render_cut,
+            geo.union_all([walk,court_walk,civic_walk]),road,service_solids,protected_nodes)
+        # Use the same physical surface for all subsequent lane/queue fits.
+        pedestrian_walk=walk.difference(transport.render_cut)
+        pedestrian_road=road.union(transport.render_cut)
+        after_ids,after_xy,_=_seeds(pack_network(people),survey.low) if people else ([],[],None)
+        after={int(i):tuple(map(float,p)) for i,p in zip(after_ids,after_xy)}
+        lost=sorted(set(before)-set(after));added=sorted(set(after)-set(before))
+        if any(before[i]!=after[i] for i in set(before)&set(after)):
+            raise ValueError('Layered footing moved an unaffected existing resident address')
+        if any(geo.Point(before[i]).distance(transport.render_cut)>RADIUS+.011 for i in lost):
+            raise ValueError('Layered footing retired a formerly safe resident origin')
+        footing.update(logicalResidentsBefore=len(before),logicalResidentsAfter=len(after),
+                       retiredInvalidResidentOrigins=[(i,before[i]) for i in lost],
+                       newSafeResidentOrigins=[(i,after[i]) for i in added])
+        print('Layered ground footing',json.dumps(footing,separators=(',',':')),flush=True)
     unpacked_people=people
     if people:
         from city.traffic.bus_queue_pads import fit_queue_pads
         from city.traffic.compact_walks import certify
-        people['compactWalks']=certify(people,walk,road,service_solids)
-        pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
+        people['compactWalks']=certify(people,pedestrian_walk,pedestrian_road,service_solids)
+        pads=fit_queue_pads(people,services,pedestrian_walk,pedestrian_road,service_solids,city.low)
         people = pack_network(people)
         if pads:people['busQueuePads']=pads
         if plan and 'residentClothColors' in plan:
