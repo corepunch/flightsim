@@ -231,7 +231,10 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
 @property(nonatomic) float visitStartedAt;
 @property(nonatomic) BOOL hasVisitStart;
 @property(nonatomic) float visitDuration,visitFacing;
-@property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt;
+@property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt, crossingExitRetryAt, crossingExitDeadline;
+@property(nonatomic) BOOL hasCrossingRelease;
+@property(nonatomic) NSInteger crossingReleaseIndex;
+@property(nonatomic) simd_float2 crossingReleasePoint;
 @property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
 @property(nonatomic) BOOL trafficHolding;
 @property(nonatomic) simd_float2 trafficPoint;
@@ -964,7 +967,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     replacement.route=combined.copy;replacement.next=1;replacement.speed=path.speed;
     replacement.crossing=remappedGates[@1];replacement.waiting=replacement.crossing!=nil;
     a.gates=remappedGates.copy;a.nodesAt=remappedNodes.copy;
-    a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
+    a.hasCrossingRelease=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
     person.patrol=replacement;
     return YES;
 }
@@ -1124,8 +1127,44 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     for(NSNumber *k in a.gates)if(k.integerValue>join)gates[@(seam+k.integerValue-join)]=a.gates[k];
     for(NSNumber *k in a.nodesAt)if(k.integerValue>=join)nodesAt[@(seam+k.integerValue-join)]=a.nodesAt[k];
     HPatrol *revised=[HPatrol new];revised.route=replacement.copy;revised.next=1;revised.speed=path.speed;
-    a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;p.patrol=revised;
+    a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.hasCrossingRelease=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;p.patrol=revised;
     return YES;
+}
+
+// A body already *leaving* a marked crossing cannot adjust its surveyed
+// zebra to dodge a stationary person on the sidewalk. Give it space only
+// when this conflict is reciprocal and the yielding resident has actually
+// walked an unobstructed, ungated prefix back to a safe passing position.
+- (BOOL)canYieldCrossingExit:(HWalkAgenda *)a person:(HPerson *)p to:(HPerson *)crossing {
+    HPatrol *ours=p.patrol,*theirs=crossing.patrol;
+    if(!a||!ours||ours.waiting||ours.crossing||a.retreat>=0||!theirs.crossing||
+       theirs.waiting||!crossing.agenda||crossing.agenda.retreat>=0||a.dwelling||
+       ours.next<1||ours.next>=(NSInteger)ours.route.count||theirs.next<1||theirs.next>=(NSInteger)theirs.route.count)return NO;
+    simd_float2 begin=crossing.position,end=HVec(theirs.route[theirs.next]),exit=end-begin;
+    float len=simd_length(exit);if(len<.08f||len>1.55f)return NO;
+    simd_float2 dir=exit/len;
+    float along=simd_dot(p.position-begin,dir);
+    if(along<.05f||along>len+.36f||simd_distance(begin+HClamp(along,0,len)*dir,p.position)>.60f)return NO;
+    // The conflict is real on the very next 60 Hz locomotion sample, not a
+    // prediction about another unfinished leg or a nearby red-light waiter.
+    if([self blocker:crossing at:begin+dir*fminf(len,theirs.speed/60.f)]!=p)return NO;
+    simd_float2 from=p.position;float walked=0,startClear=simd_distance(from,begin);
+    for(NSInteger j=ours.next-1;j>=0&&walked<2.8f;--j) {
+        if(a.gates[@(j+1)])return NO; // never take a zebra backward
+        simd_float2 target=HVec(ours.route[j]),d=target-from;float l=simd_length(d);
+        if(l<.015f){from=target;continue;}
+        float limit=fminf(l,2.8f-walked);int samples=MAX(1,(int)ceilf(limit/.10f));
+        for(int k=1;k<=samples;k++){
+            float distance=limit*k/samples;simd_float2 q=from+d*(distance/l);
+            if(simd_distance(q,begin)<fminf(.66f,startClear)-.0001f||
+               [_city blocks:q radius:.24f altitude:[_city surface:q from:nil] travelHeight:nil])return NO;
+            for(HPerson *person in _activePeople)if(person!=p&&person!=crossing&&person.activity==HActivityOnFoot&&simd_distance_squared(q,person.position)<.66f*.66f)return NO;
+            float t=HClamp(simd_dot(q-begin,dir),0,len);
+            if(walked+distance>=.55f&&simd_distance(q,begin+t*dir)>=.79f&&simd_distance(q,end)>=.90f){a.crossingReleaseIndex=j;a.crossingReleasePoint=q;return YES;}
+        }
+        walked+=limit;from=target;
+    }
+    return NO;
 }
 
 - (BOOL)route:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
@@ -1243,7 +1282,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     if(!route){a.dwelling=YES;a.visiting=NO;a.dwellUntil=time+.7f+(seed%9)*.1f;person.speed=0;return NO;}
     a.transitOffer=nextOffer;a.intendedTransitLeg=intendedLeg;a.hasVisitStart=NO;
-    a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
+    a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.visiting=NO;a.hasCrossingRelease=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
     HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
     path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];person.patrol=path;
     return YES;
@@ -1703,14 +1742,18 @@ static int Sector(simd_float2 delta) {
     // on an isolated narrow segment. This never steps into an untested lane.
     if(self.retreat>=0) {
         HPerson *other=self.yieldTo;
-        simd_float2 target=HVec(path.route[self.retreat]),delta=target-p.position;
+        BOOL atLimit=self.hasCrossingRelease&&self.retreat==self.crossingReleaseIndex;
+        simd_float2 target=atLimit?self.crossingReleasePoint:HVec(path.route[self.retreat]),delta=target-p.position;
         float remain=simd_length(delta);
         if(remain<.06f){
-            if(!other||simd_distance(other.position,p.position)>2.35f) {
+            BOOL release=self.hasCrossingRelease&&(!other.patrol.crossing||other.patrol.waiting||time>=self.crossingExitDeadline);
+            if(!other||release||simd_distance(other.position,p.position)>2.35f) {
+                self.hasCrossingRelease=NO;
                 path.next=MIN(self.retreat+1,(NSInteger)path.route.count-1);
                 path.crossing=self.gates[@(path.next)];path.waiting=path.crossing!=nil;
                 self.retreat=-1;self.blockedAge=0;self.yieldTo=nil;return;
             }
+            if(atLimit){p.speed=0;return;} // a measured passing place, not permission to backtrack farther
             if(self.retreat==0||self.gates[@(self.retreat)]!=nil){
                 // No passing bay remains. Wait at this exact verified
                 // point; it may be a mid-edge bypass origin, not a graph
@@ -1770,12 +1813,18 @@ static int Sector(simd_float2 delta) {
                 if([self.network trafficDetour:self person:p time:time])return;
             }
         }
+        if(self.blockedAge>2.5f&&time>=self.crossingExitRetryAt&&other.patrol.crossing&&!other.patrol.waiting&&!path.crossing&&!path.waiting) {
+            self.crossingExitRetryAt=time+2.5f;
+            if([self.network canYieldCrossingExit:self person:p to:other]) {
+                self.hasCrossingRelease=YES;self.crossingExitDeadline=time+8.f;self.retreat=path.next-1;self.yieldTo=other;return;
+            }
+        }
         BOOL opposing=simd_dot(HForward(other.yaw),HForward(p.yaw))<-.4f;
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
         if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
-            self.retreat=path.next-1;self.yieldTo=other;
+            self.hasCrossingRelease=NO;self.retreat=path.next-1;self.yieldTo=other;
         }
         return;
     }
