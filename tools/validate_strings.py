@@ -51,6 +51,23 @@ def check_translation(locale, key, value, reference):
             f"{locale}: {key} has format {specifiers(item)}, English has {specifiers(source)}"
 
 
+def dynamic_content_keys(game):
+    if game.name != "driftline":
+        return set()
+    # DWorld's crew dialogue requests driftline.duty.<task> for the actual
+    # DCrewDuty assignment. Resolve this from the same authored rows so new,
+    # missing or retired tasks are checked by the ordinary catalog contract.
+    shifts = json.loads((game / "maps/crew-shifts.json").read_text(encoding="utf-8"))
+    tasks = set()
+    for interior, definition in shifts["interiors"].items():
+        for row in definition["crew"]:
+            task = row.get("task")
+            assert isinstance(task, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", task), \
+                f"{game.name}/{interior}/{row.get('id')}: invalid dialogue task {task!r}"
+            tasks.add("driftline.duty." + task)
+    return tasks
+
+
 def main():
     catalogs = {}
     for path in sorted(STRINGS.glob("*.json")):
@@ -104,7 +121,7 @@ def main():
         game = path.parent.parent
         own_english = json.loads((path.parent / "en.json").read_text())["strings"]
         game_english = {**english, **own_english}
-        content_used = set()
+        content_used = dynamic_content_keys(game)
         for content in game.rglob("*.json"):
             if "strings" not in content.relative_to(game).parts:
                 text = content.read_text(encoding="utf-8")
