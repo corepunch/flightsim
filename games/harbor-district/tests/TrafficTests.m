@@ -235,6 +235,18 @@ static void CheckSpeedAndYieldLoader(void) {
             HCheck([[routes yieldSegments:0] containsIndex:0] && ![[routes yieldSegments:0] containsIndex:1]);
         }
     }
+    NSDictionary *scope=@{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@3};
+    NSArray *cases=@[scope,@{@"point":@[@8,@0],@"direction":@[@4,@0],@"along":@6,@"across":@3},
+                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@0,@"across":@3},
+                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@YES}];
+    for(NSDictionary *candidate in cases){
+        NSDictionary *flow=@{@"points":points,@"speed":@10,@"spacing":@30,@"yieldZones":@[@[@0,@1,candidate]]};
+        NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[flow],@"walks":@[points],@"signals":@[]} options:0 error:NULL];
+        HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:NULL];
+        HCheck((routes!=nil)==(candidate==scope));
+        if(routes)HCheck([routes yieldScopes:0].length==sizeof(LCYieldScope) && [[routes yieldSegments:0] containsIndex:0]);
+    }
     HCheck([fm removeItemAtURL:directory error:NULL]);
 }
 
@@ -271,6 +283,23 @@ static void CheckSpeedAndYield(void) {
     ramp.patrol.yieldSegments=[NSIndexSet indexSetWithIndex:0];HCheck(ramp.patrol.yielding);
     priority=[HCar approachLimits:@[main,ramp] signals:@{}];
     HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil && [priority[@"ramp"] floatValue]==0);
+    // A turn yields to the surveyed direction inside the actual crossing, not
+    // the same-direction physical queue at its back, nor a different junction.
+    LCYieldScope scope={.start=0,.end=1,.point={0,0},.direction={1,0},.along=7,.across=3};
+    ramp.patrol.yieldScopes=[NSData dataWithBytes:&scope length:sizeof(scope)];
+    HCheck([ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){-1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){0,1}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){8,0} toHeading:(simd_float2){1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,4} toHeading:(simd_float2){1,0}]);
+    HCheck([ramp.patrol.copy yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
+    priority=[HCar approachLimits:@[main,ramp] signals:@{}];
+    HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil);
+    HCar *behind=TrafficCar(@"following",(simd_float2){0,-12},M_PI,0,[HCarModel sedan]);
+    behind.patrol=TrafficPatrol(@[HBox(behind.position),HBox((simd_float2){0,0}),HBox((simd_float2){0,30})],10);
+    behind.patrol.flow=@2; // deliberately a different trip that uses the same physical lane
+    priority=[HCar approachLimits:@[ramp,behind] signals:@{}];
+    HCheck(priority[@"ramp"]==nil && priority[@"following"]!=nil);
     ramp.patrol.next=2;HCheck(!ramp.patrol.yielding);
 
     // Two named roads at identical x/z have different legal limits.

@@ -165,6 +165,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 // Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
@@ -176,6 +177,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (nullable NSData *)heights:(NSInteger)flow;
 - (nullable NSData *)speedProfile:(NSInteger)flow;
 - (nullable NSIndexSet *)yieldSegments:(NSInteger)flow;
+- (nullable NSData *)yieldScopes:(NSInteger)flow; // packed LCYieldScope array
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;

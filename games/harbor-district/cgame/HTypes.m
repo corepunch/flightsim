@@ -43,7 +43,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (id)copyWithZone:(NSZone *)zone {
     HCar *car = [[HCar alloc] initWithID:_identifier position:_position yaw:_yaw style:_style model:_model];
     car.speed = _speed; car.steering = _steering; car.travelHeight = _travelHeight;
-    car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
+    car.industrialDelivery=_industrialDelivery; car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
     car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;car.cityServiceRole=_cityServiceRole;
     return car;
 }
@@ -53,7 +53,8 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (id)copyWithZone:(NSZone *)zone {
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
-    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
+    path.serviceSourceFlow=_serviceSourceFlow;path.serviceReturning=_serviceReturning;
+    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;path.yieldScopes=_yieldScopes;
     path.crossing = _crossing; path.waiting = _waiting;path.serviceDock=_serviceDock;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
@@ -94,6 +95,18 @@ static uint32_t HCivilianSeed(NSString *identity) {
     return fminf(maximum,total);
 }
 - (BOOL)yielding { return _next>0 && [_yieldSegments containsIndex:_next-1]; }
+- (BOOL)yieldsAt:(simd_float2)point toHeading:(simd_float2)heading {
+    if(!self.yielding)return NO;
+    NSUInteger segment=(NSUInteger)_next-1, n=_yieldScopes.length/sizeof(LCYieldScope);
+    const LCYieldScope *rules=_yieldScopes.bytes;
+    for(NSUInteger i=0;i<n;++i){
+        LCYieldScope gate=rules[i];if(segment<gate.start||segment>=gate.end)continue;
+        simd_float2 d=point-gate.point,cross=(simd_float2){-gate.direction.y,gate.direction.x};
+        return simd_dot(heading,gate.direction)>.7071f && fabsf(simd_dot(d,gate.direction))<=gate.along &&
+               fabsf(simd_dot(d,cross))<=gate.across;
+    }
+    return YES; // Unscoped two-index yield remains compatible with every previous map.
+}
 - (float)postedSpeed {
     if (!_speedProfile || _speedProfile.length!=_route.count*sizeof(float) || _next<=0 || _next>=_route.count) return _speed;
     const float *v=_speedProfile.bytes;

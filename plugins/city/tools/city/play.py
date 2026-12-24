@@ -208,6 +208,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if turn_fits:
         from city.traffic.turn_fits import fit_through_turns
         fit_through_turns(flows,turn_fits,continuous(drive_road),obstacles+[body]+garage_clearances,fleet,controls)
+    left_yields=(plan or {}).get('urbanDesign',{}).get('unprotectedLeftTurns',())
+    if left_yields:
+        from city.traffic.left_yields import fit_left_yields
+        fit_left_yields(flows,left_yields,fleet,controls)
     people = None
     yard_work_visits = {}
     industrial_service_visits = {}
@@ -249,6 +253,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
     patches.extend(civic_patches)
+    unpacked_people=people
     if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
@@ -319,3 +324,18 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     chart(output,[road],[walk.union(civic_walk) if civic_stats else walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)
+    if not (plan or {}).get('yardDelivery'):
+        return [],None
+    # Late streetscape fittings must constrain a delivery too. These are
+    # current footprints, not route buffers: the public lane stays usable.
+    records=decoration_catalog()
+    service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
+    service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
+    for item in [*shore,*court_props,*hedges,*walk_greens,*civic,*getattr(getattr(survey,'transport',None),'lamps',[])]:
+        kind=item['kind']
+        if 'deckLevel' in item and abs(item['deckLevel']-city.elevation(item['point']))>3.5:continue
+        if kind in ('palm','bush'):shape=foliage_outline(item)
+        elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
+        else:shape=decoration_outline(item,records)
+        service_solids.append(shape)
+    return service_solids,unpacked_people
