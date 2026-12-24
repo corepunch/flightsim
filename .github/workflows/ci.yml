@@ -15,6 +15,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
         game: [kestrel-frontier, crosswind-1944, signal-breach, driftline]
     steps:
