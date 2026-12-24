@@ -50,7 +50,7 @@ class StationProps(unittest.TestCase):
     self.assertEqual(len(row['scenerOBJ_SHA256']),64)
    self.assertLessEqual(len(faces),1400 if name in HERO else 1200)
    total+=len(faces)
-  self.assertLess(total,28000)
+  self.assertLess(total,30000)
  def test_independent_purpose_specific_display_charts(self):
   expected={'BridgeConsole':{'NAV'},'CargoLoader':{'PWR'},'ReceivingDeskControls':{'SCAN'},
     'Console':{'PWR','AUX'},'Helm':{'NAV','AUX'},'TradeTerminal':{'CARGO','AUX'},
@@ -68,6 +68,22 @@ class StationProps(unittest.TestCase):
      self.assertEqual(len(set(xy)),1,name)
      x,y=xy[0];seen.add(SCREENS[y*2+x])
    self.assertEqual(seen,roles,name)
+  # The foundry's dedicated control display is a distinct original full
+  # image, not another navigation/power atlas tile disguised as furnace UI.
+  name='FurnaceServicePanel';material='';uv=[];seen=[]
+  for line in (G/'models/props'/(name+'.obj')).read_text().splitlines():
+   a=line.split()
+   if not a:continue
+   if a[0]=='vt':uv.append(tuple(map(float,a[1:])))
+   elif a[0]=='usemtl':material=a[1]
+   elif a[0]=='f' and material.startswith('PropScreen'):
+    self.assertEqual(material,'PropScreenFoundry');seen.extend(uv[int(i.split('/')[1])-1] for i in a[1:])
+  self.assertTrue(len(seen)>=6)
+  self.assertGreater(max(u for u,v in seen)-min(u for u,v in seen),.88)
+  self.assertGreater(max(v for u,v in seen)-min(v for u,v in seen),.88)
+  self.assertIn('map_Kd ../../textures/prop-screen-foundry.png',(G/'models/props'/(name+'.mtl')).read_text())
+  from PIL import Image
+  self.assertEqual(Image.open(G/'textures/prop-screen-foundry.png').size,(256,128))
  def test_appliance_specific_uv_charts(self):
   expected={'GalleyWashKit':{'WASH-L','WASH-R'},'GalleyHotLine':{'OVEN-DOOR','COOKER-CONTROL'},
     'GalleyChiller':{'CHILLER-DOOR','CHILLER-ID'},'GalleyMealTray':{'MEAL-ID'},'TrayReturnBadge':{'TRAY-RETURN'}}

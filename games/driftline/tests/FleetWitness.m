@@ -4,6 +4,7 @@
 #import "../cgame/Driftline.h"
 #import "../cgame/DGate.h"
 #import "../cgame/DParking.h"
+#import "../cgame/DHullGridLight.h"
 #import "World.h"
 #import "Common.h"
 #import <Cocoa/Cocoa.h>
@@ -68,12 +69,25 @@ static void Aim(DWorld *w,simd_float3 p){
     return self;
 }
 - (void)sync:(float)dt{[_renderer sync:dt viewport:CGSizeMake(1280,720)];[_hud refresh];CHECK(!_renderer.stationLoadError);}
-- (void)frame:(NSString *)name{
-    [self sync:1.f/30];
+- (void)rawFrame:(NSString *)name{
+    [SCNTransaction flush];
     NSImage *img=[_metal snapshotAtTime:1 withSize:NSMakeSize(1280,720) antialiasingMode:SCNAntialiasingModeMultisampling2X];
     CHECK(img);NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
     NSData *png=[bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}];CHECK(png.length>10000);
     CHECK([png writeToURL:[_out URLByAppendingPathComponent:name] atomically:YES]);
+}
+- (void)frame:(NSString *)name{[self sync:1.f/30];[self rawFrame:name];}
+- (void)compareHullGrid:(NSString *)name {
+    // The production game state, camera, HUD and all BSP illumination stay
+    // fixed. Only the actual visible models' original exterior materials
+    // replace their local grid-lit geometry for the single control capture.
+    [self sync:0];NSArray<DHullGridLight *> *lights=[_renderer valueForKey:@"shipLighting"];NSUInteger active=0;
+    for(DHullGridLight *g in lights)active+=g.active;CHECK(active>0);
+    [self rawFrame:[name stringByAppendingString:@"-grid.png"]];
+    for(DHullGridLight *g in lights)[g restoreExterior];
+    [self rawFrame:[name stringByAppendingString:@"-prior.png"]];
+    [self sync:0];NSUInteger restored=0;for(DHullGridLight *g in lights)restored+=g.active;CHECK(restored==active);
+    printf("PASS identical actual native camera/HUD %lu grid-lit hulls vs original material pipeline only\n",(unsigned long)active);
 }
 - (void)checkLayout:(DWorld *)w {
     // Measure real SpriteKit text rectangles, not a string-length estimate.
@@ -173,7 +187,7 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     // Real main hangar walking path, not seed positions.
     DCraft *kite=[w craftNamed:@"kite"];simd_float3 kp=[w boardingPointForCraft:kite];
     WALK(w,{0,0,61},{0,0,54},{0,0,45},{0,0,20},{0,0,kp.z},kp);
-    Aim(w,[w localPositionForCraft:kite]);[v frame:@"01-owned-kite.png"];[v checkLayout:w];VerifyFootHull(w,kite);
+    Aim(w,[w localPositionForCraft:kite]);[v frame:@"01-owned-kite.png"];[v compareHullGrid:@"grid-compare-drift-kite"];[v checkLayout:w];VerifyFootHull(w,kite);
     Confirm(w);CHECK(w.aboard);[v checkWorld:w];WalkHelm(w);TransferFrames(w,v,@"02-launch");
     Gate(w,@"drift",NO);Nav(w,@"cinder");Gate(w,@"cinder",YES);
     CHECK([w.interior isEqual:@"cinder"]&&[w parkedCraftAt:@"cinder"].count==2);[v checkWorld:w];[v frame:@"03-cinder-arrival.png"];
@@ -187,7 +201,7 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     simd_float3 dp=[w boardingPointForCraft:deal];
     // Leave the center berth marshal's working lane clear; the certified
     // parallel foot lane remains within the actual parked-hull clearance.
-    WALK(w,{0,0,-10},{-1.25,0,-11},{-1.25,0,dp.z},dp);Aim(w,[w localPositionForCraft:deal]);[v frame:@"04-real-local-dealer.png"];
+    WALK(w,{0,0,-10},{-1.25,0,-11},{-1.25,0,dp.z},dp);Aim(w,[w localPositionForCraft:deal]);[v frame:@"04-real-local-dealer.png"];[v compareHullGrid:@"grid-compare-cinder-dealer"];
     VerifyFootHull(w,deal);Confirm(w);CHECK(w.shipyardOpen);SelectFit(w,@"osprey");
     int cost=[w.trade fitNamed:@"osprey"].price,before=w.trade.ledger.credits;
     [v frame:@"05-order-local-stock.png"];[v checkLayout:w];Confirm(w);

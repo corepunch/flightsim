@@ -80,7 +80,8 @@ STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
             'Seat': 1,
             'Stanchion': 2,
             'TradeTerminal': 1,
-            'ValvePanel': 1,
+            'FurnaceCrucible': 3,
+            'FurnaceServicePanel': 1,
             'WallInk': 7,
             'WallToolBoard': 1},
  'helix': {'Airlock': 1,
@@ -1496,6 +1497,8 @@ class DriftlineSandbox(unittest.TestCase):
         # generator guessing at where the model or standing hull might be.
         from test_station_prop_support import check
         check()
+        from test_berth_lighting import check as bay_lighting
+        bay_lighting()
 
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"
