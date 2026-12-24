@@ -185,10 +185,14 @@ static void Gate(DWorld *w,NSString *sid,BOOL inward){
         simd_float3 lateral=d-simd_dot(d,out)*out;
         // Reach a low touchdown speed before the four-metre valid docking window.
         float speed=outer?fmaxf(6,fminf(145,(before-20)*.65f)):(before>8?22:7);
-        DInput i=Steer(c,-out+lateral*.18f,speed/max); i.confirm=true;
+        // A look-ahead proportional to actual speed avoids oversteering at
+        // cruise (the old 5.5m lookahead oscillated and slowed into pirates).
+        // This is the witness driver only, not a change to ShipMove/game AI.
+        float lookAhead=fmaxf(12.f,2.f*Speed(c));
+        DInput i=Steer(c,-out+lateral/lookAhead,speed/max); i.confirm=true;
         Tick(w,i);float after=simd_dot(c.position-center,out);
         if(before>=0 && after<0)crossed=YES;
-        if((k%120)==0 && after<150) printf("gate %s depth %.3f speed %.3f hull %.1f lateral %.2f facing %.4f dock %s toast %s\n",sid.UTF8String,after,Speed(c),w.hull,simd_length(lateral),-simd_dot(QuatForward(c.orientation),out),w.lastDock.UTF8String,w.toast.UTF8String);
+        if((k%60)==0) printf("gate %s depth %.3f speed %.3f hull %.1f lateral %.2f facing %.4f dock %s toast %s\n",sid.UTF8String,after,Speed(c),w.hull,simd_length(lateral),-simd_dot(QuatForward(c.orientation),out),w.lastDock.UTF8String,w.toast.UTF8String);
     }
     if(!(crossed && w.activity==DOnFoot && [w.dockedStation isEqual:sid] && [w.lastDock isEqual:sid])){
         fprintf(stderr,"Dock failed %s: crossed=%d activity=%ld position %.3f %.3f %.3f depth %.3f speed %.3f hull %.1f lastDock=%s toast=%s\n",sid.UTF8String,crossed,(long)w.activity,c.position.x,c.position.y,c.position.z,simd_dot(c.position-center,out),Speed(c),w.hull,w.lastDock.UTF8String,w.toast.UTF8String);exit(1);
