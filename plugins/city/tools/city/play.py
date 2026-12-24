@@ -282,7 +282,19 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         protected_nodes={int(row[key]) for group in (yard_work_visits,industrial_service_visits)
                          for row in group.values() for key in ('node','joinedNode') if key in row}
         people,patrols,footing=repair(people,patrols,controls,reserved_walks,transport.render_cut,
-            geo.union_all([walk,court_walk,civic_walk]),road,service_solids,protected_nodes)
+            geo.union_all([walk,court_walk,civic_walk]),road,service_solids,protected_nodes,
+            transport=transport,flows=flows+(living['journeys'] if living else [])+services)
+        if footing.get('layeredCrossings'):
+            # Existing native wayfinding paint already validates every
+            # triangle against its actual rendered deck surface.
+            authored=survey.transport_wayfinding or dict(boards=[],markings=[])
+            crossings=[]
+            for row in footing['layeredCrossings']:
+                row['markingIndex']=len(authored['markings'])
+                authored['markings'].append(dict(vertices=row.pop('vertices')))
+                crossings.append(dict(row))
+            authored['crossings']=crossings
+            survey.transport_wayfinding=authored
         # Use the same physical surface for all subsequent lane/queue fits.
         pedestrian_walk=walk.difference(transport.render_cut)
         pedestrian_road=road.union(transport.render_cut)

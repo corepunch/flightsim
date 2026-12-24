@@ -70,7 +70,7 @@ jobs:
           python3 - "$RUNNER_TEMP/harbor-layered-footing/summary.json" <<'PY'
           import json,sys
           p=json.load(open(sys.argv[1]))
-          for key in ('ordinaryTouchesGroundFootMask','ordinaryActualGroundFootOverlap','groundMaskCrossingEdges','groundMaskSignedCrossingEdges','legacyUnsafeWalkCount','passingStripOnly','compactPassingStripOnly'):
+          for key in ('ordinaryTouchesGroundFootMask','ordinaryActualGroundFootOverlap','unsafeGroundCrossingEdges','groundMaskSignedCrossingEdges','uncertifiedLegacyUnsafeWalkCount','passingStripOnly','compactPassingStripOnly'):
               assert p[key]==0,(key,p[key])
           print("PASS: actual packed walks, ordinary/signed crossings and both passing strip schemes outside actual missing ground.")
           PY
