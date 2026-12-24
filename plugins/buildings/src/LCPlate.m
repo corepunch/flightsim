@@ -217,6 +217,13 @@ void LCPlateMarquee(LCElevation e, LCPlateSign sign) {
     uint32_t rgb = sign.edgeRGB;
     vector_float3 paint = LC3(LCLinearPaint(rgb >> 16), LCLinearPaint(rgb >> 8), LCLinearPaint(rgb));
     LCLedgeAO(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, NO, &paint, sign.miter, ^{
-        LCPlatePanel(e, e.upper, r, -sign.depth, sign.print);
+        // A true projected public-facing print gets a separate city material.
+        // Gallery/Buildings viewer plates use their own material-slot space.
+        // Sides, top, bottom, flat source infill and distant photographs keep
+        // the ordinary material; nothing but the sign front can emit.
+        LCPlatePhoto face=sign.print;
+        if (!e.wall.plate && e.wall.streetFront && e.detail!=LCBuildingDetailSkyline)
+            face.slot=LCNightMarqueeSlot(face.slot);
+        LCPlatePanel(e, e.upper, r, -sign.depth, face);
     });
 }

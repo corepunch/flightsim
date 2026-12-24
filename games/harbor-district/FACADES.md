@@ -333,3 +333,23 @@ projecting sills and fitted window crops keep visible material scale. No new
 texture is required. Native geometry checks cover the actual villas and all
 three detail levels; `[harbor-villa]` explicitly requests four matched native
 photos (including a working-class control), not an ordinary CI artifact.
+
+### Selectively illuminated marquee lettering
+
+Two existing CC0-photographic storefront variants (`cc0-furniture-gallery` and
+`cc0-boardwalk-gifts`, Jleewriter208 source, same original recorded SHA-256) carry
+an explicit `nightEmission` value of 0.55 on their measured fascia rectangles.
+Only the projected front panel of a surveyed public marquee receives the
+appended shared material; its original diffuse photograph, UVs and vertex
+visibility remain unchanged. The high-contrast bright lettering alone emits,
+masked by the measured crop and a bounded photo-luminance threshold. The dark
+panel, metal returns, windows, shutters, painted signs, distant whole-photo
+LODs and industrial ghost signs are unaffected. No new texture, light node or
+polygon; no new branding. The same city street-light clock drives the emission,
+exactly zero at noon. Ambient-only AO and other existing shader layers remain.
+
+This is a narrow physically plausible illuminated-letter pilot, not a claim
+that the original photographed signs were powered at a specific time. Verify it
+with `check-night-marquees.py` and the real-map `NightMarqueeReview` at fixed
+hour 0 and 12, comparing `before.png` and `after.png` in each independent output
+directory. The review toggles only the actual sign shader on a frozen scene.

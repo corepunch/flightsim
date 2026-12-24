@@ -32,6 +32,7 @@ storefronts:
 	@python3 -B $(city)/tests/check-storefront-relief.py
 architecture:
 	@python3 -B $(city)/tests/check-architecture.py
+	@python3 -B $(city)/tests/check-night-marquees.py
 facades:
 	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
 

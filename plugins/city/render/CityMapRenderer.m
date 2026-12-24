@@ -294,7 +294,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     SCNNode *_fragments,*_node;
     NSMutableArray<SCNNode *> *_tunnelLights;
     SCNMaterial *_streetLampLens;
-    NSArray<SCNMaterial *> *_nightWindows,*_skyReflection;
+    NSArray<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
     NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
     float _streetGlow,_foliageNight;
     simd_float3 _lastEye;
@@ -339,12 +339,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
-    NSMutableSet *windows=[NSMutableSet set],*glass=[NSMutableSet set];
+    NSMutableSet *windows=[NSMutableSet set],*marquees=[NSMutableSet set],*glass=[NSMutableSet set];
     for (NSArray<SCNMaterial *> *palette in @[_streetPalette,_buildingPalette]) for (SCNMaterial *material in palette) {
         if ([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightWindows"]) [windows addObject:material];
+        if ([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightMarquee"]) [marquees addObject:material];
         if ([material.shaderModifiers[SCNShaderModifierEntryPointFragment] containsString:@"skyReflection"]) [glass addObject:material];
     }
-    _nightWindows=windows.allObjects;_skyReflection=glass.allObjects;
+    _nightWindows=windows.allObjects;_nightMarquees=marquees.allObjects;_skyReflection=glass.allObjects;
     [self installSignals];
     return self;
 }
@@ -568,6 +569,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
     _streetLampLens.emission.intensity=_streetGlow;
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
+    for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
 }
 
