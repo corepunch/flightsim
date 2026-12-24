@@ -192,5 +192,37 @@ Combined native core and unsigned Harbor iPhone/Apple TV and Crosswind iPhone
 builds passed without upload artifacts in [run 51493409427](https://github.com/corepunch/flightsim/actions/runs/51493409427).
 The unchanged city produced 44 completed visits / 16.790 km dynamically and
 45 / 17.176 km at fixed noon, with zero body overlaps, static blockages or
-visible promotions. The larger-map candidate remains under separate crowd
-stability review; this checkpoint does not silently merge that regression.
+visible promotions. The historical larger-map regression was investigated separately before integrating
+the following validated expansion.
+
+
+### Expanded Port Fortune city checkpoint
+
+The integrated 2 × 2 km map has 1,444 building volumes in 25 districts,
+including 67 additional volumes, two new local residential extensions, 29
+fitted carports, 150 measured working-yard storage props, 14 legal sidewalk
+work goals, and distinct quiet-road paint, court greens, dry beach sports
+and scrub, concrete yard hardstands, and far dry woodland. Actual standard
+map output plus authored missions is 8,068,053 bytes uncompressed; generated
+maps, screenshot reviews and unused art masters are not committed.
+
+The expanded native pedestrian graph contains 50,080 nodes, 98,724 links,
+1,642 typed places (including 14 public work goals), and two connected areas.
+The original legacy draw changed when point indices shifted. The opt-in
+`spatial-mm-v1` coordinate identity schema retains immutable graph IDs and
+unchanged local scores under reindexing; the earlier and expanded actual maps
+return identical matched spatial native 210-second movement/visit digests
+(31/31 visits dynamically; 36/36 at fixed noon) in
+[run 51494529349](https://github.com/corepunch/flightsim/actions/runs/51494529349).
+The full integrated standard native simulations, including the independent
+body-blocked retreat recovery, now give **47 visits / 17,938.6 m** dynamically
+and **43 visits / 16,956.5 m** at fixed noon, with zero body overlaps, blocked
+positions or visible activations. Real route and collision gates are retained.
+
+The complete integrated CPU/actual Metal and unsigned Harbor iPhone/Apple TV
+and Crosswind iPhone executable checks passed in
+[run 51497868526](https://github.com/corepunch/flightsim/actions/runs/51497868526).
+The optional authoring-only taxi pickup/drop-off has measured actual vehicle
+and curb conditions; the stock campaign is unchanged. Physically fitting
+real passenger bus journeys and natural private industrial arrivals remains
+open, as does sustained performance on physical iPhone/Apple TV hardware.
