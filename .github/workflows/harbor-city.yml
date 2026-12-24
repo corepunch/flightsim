@@ -70,7 +70,7 @@ jobs:
         run: |
           checks=build/HarborChecks/checks
           if "$checks" --check-metal; then
-            for group in district simulation playthrough player player-grade civilian-vehicles pedestrian-traffic-world checkpoint-world; do
+            for group in district buildings simulation playthrough player player-grade civilian-vehicles pedestrian-traffic-world checkpoint-world; do
               "$checks" "$group"
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation

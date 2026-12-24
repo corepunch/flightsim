@@ -10,7 +10,7 @@ static BOOL (^const GroundContact)(NSDictionary *)=^BOOL(NSDictionary *zone){
     HQuestSurface surface; return HQuestSurfaceDecode(zone,&surface)&&surface.layer==HQuestGround;
 };
 
-static simd_float2 Point(id row) {
+static simd_float2 SaltPoint(id row) {
     simd_float2 p;
     HCheck(HPoint(row,&p));return p;
 }
@@ -27,7 +27,7 @@ static HWorld *World(NSData *pack) {
 
 static NSArray<NSValue *> *Boxes(NSArray *rows) {
     NSMutableArray *out=[NSMutableArray array];
-    for(id row in rows)[out addObject:HBox(Point(row))];
+    for(id row in rows)[out addObject:HBox(SaltPoint(row))];
     return out;
 }
 
@@ -180,7 +180,7 @@ static void ExitAndWalk(HWorld *w,NSArray<NSDictionary *> *waypoints,simd_float2
         float flank=car.model.halfSize.x+.85f;
         WalkTo(w,nose-r*flank,&distance);WalkTo(w,nose+r*flank,&distance);
     }
-    HCheck(simd_distance(w.player.position,Point(waypoints[0][@"point"]))<10);
+    HCheck(simd_distance(w.player.position,SaltPoint(waypoints[0][@"point"]))<10);
     for(NSDictionary *row in waypoints){
         NSNumber *index=row[@"crossing"];
         if(index){
@@ -190,7 +190,7 @@ static void ExitAndWalk(HWorld *w,NSArray<NSDictionary *> *waypoints,simd_float2
             }
             HCheck(!signal||[signal allowsWalkingAt:w.elapsed]);
         }
-        simd_float2 point=Point(row[@"point"]);
+        simd_float2 point=SaltPoint(row[@"point"]);
         // Stop within actual interaction range, not on/through the contact.
         if(simd_distance(w.player.position,contact)<2.4f)break;
         WalkTo(w,point,&distance);
@@ -210,7 +210,7 @@ int main(int argc,const char *argv[]) {
         NSArray *defs=[NSJSONSerialization JSONObjectWithData:pack options:0 error:nil];
         HCheck(defs.count==1&&[defs[0][@"id"] isEqual:@"salt-air"]&&fixtures);
         NSArray *steps=defs[0][@"steps"];HCheck(steps.count==3);
-        simd_float2 a=Point(steps[0][@"zone"]),b=Point(steps[1][@"zone"]),c=Point(steps[2][@"place"]);
+        simd_float2 a=SaltPoint(steps[0][@"zone"]),b=SaltPoint(steps[1][@"zone"]),c=SaltPoint(steps[2][@"place"]);
         NSString *stockFirst;
         @autoreleasepool {
             HWorld *world=World(pack);
