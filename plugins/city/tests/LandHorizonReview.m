@@ -49,6 +49,27 @@ static void Synthetic(void) {
     LCMesh *water=Patch(0,-100,50,LCMeshWater);
     ReviewRequire(!LCLandHorizon(water,low,high) && LCCoastHorizon(water,low,high),
                   @"Dry extension altered the existing water path");
+    simd_float2 outerLow={-300,-300},outerHigh={300,300};
+    NSDictionary *recipe=LCIndustrialHorizonRecipe(@{@"regions":@[@[@3,@-200,@200]],
+        @"warehouses":@[@[@3,@0,@45,@26,@22,@11,@3,@0]]},outerLow,outerHigh);
+    LCMesh *shed=LCIndustrialHorizonBuildings(Patch(-50,200,100,1),outerLow,outerHigh,recipe);
+    ReviewRequire(shed!=nil,@"Actual complete industrial dry frontage lost its backdrop");
+    CheckOutside(shed,outerLow,outerHigh);
+    NSUInteger tris=0;for(LCMeshGroup *g in shed.groups){
+        ReviewRequire(g.slot==11||LCMeshIsFittedFacade(g.slot),@"Industrial horizon uses untextured material");
+        tris+=g.indices.length/sizeof(uint32_t)/3;
+    }
+    ReviewRequire(tris==14,@"Industrial warehouse exceeds its 14-triangle envelope");
+    ReviewRequire(!LCIndustrialHorizonBuildings(Patch(-50,200,100,LCMeshWater),outerLow,outerHigh,recipe)&&
+                  !LCIndustrialHorizonBuildings(Patch(-50,250,50,1),outerLow,outerHigh,recipe),
+                  @"Warehouse placed on wet or partial frontage");
+    LCMesh *backdrop=LCIndustrialLandHorizon(Patch(-50,200,100,1),outerLow,outerHigh,recipe);
+    for(LCMeshGroup *g in backdrop.groups)if(g.slot==1){
+        const uint32_t *ids=g.indices.bytes;const float *v=backdrop.vertices.bytes;
+        for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);++i)
+            ReviewRequire(v[8*ids[i]+2]<=324.01f,@"Fictional road pavement continues into industrial background");
+    }
+    puts("PASS: industrial horizon warehouse 14 textured triangles; wet/partial frontage rejected; fictional road strip ends at 24m.");
     puts("PASS: exact source edge, cross-tile seam, corner, dry/wet skirt, water-only and interior margins.");
 }
 int main(int argc,const char *argv[]) {
@@ -58,7 +79,8 @@ int main(int argc,const char *argv[]) {
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
         LCSurveyGrid grid=city.grid;
-        NSInteger tiles=0,triangles=0,maxTriangles=0;
+        NSDictionary *recipe=LCIndustrialHorizonRecipe(LCReadCityJSON(city.directory,@"layout.json",nil)[@"industrialHorizon"],city.low,city.high);
+        NSInteger tiles=0,triangles=0,maxTriangles=0,industrial=0,industrialTiles=0,maxIndustrial=0;
         for (NSInteger z=0;z<grid.rows;++z) for (NSInteger x=0;x<grid.columns;++x) {
             if (x && z && x+1<grid.columns && z+1<grid.rows) continue;
             NSError *error=nil;
@@ -70,10 +92,27 @@ int main(int argc,const char *argv[]) {
             NSInteger count=0;
             for (LCMeshGroup *g in outside.groups) count+=g.indices.length/sizeof(uint32_t)/3;
             maxTriangles=MAX(maxTriangles,count);triangles+=count;++tiles;
+            LCMesh *sheds=LCIndustrialHorizonBuildings(base,city.low,city.high,recipe);
+            if(sheds){
+                CheckOutside(sheds,city.low,city.high);
+                NSInteger n=0;for(LCMeshGroup *g in sheds.groups){
+                    ReviewRequire(g.slot==11||LCMeshIsFittedFacade(g.slot),@"Backdrop lacks photo material");
+                    n+=g.indices.length/sizeof(uint32_t)/3;
+                }
+                industrial+=n;++industrialTiles;maxIndustrial=MAX(maxIndustrial,n);
+                LCMesh *again=LCIndustrialHorizonBuildings(base,city.low,city.high,recipe);
+                ReviewRequire([sheds.vertices isEqualToData:again.vertices],@"Backdrop changed across identical tile loads");
+            }
         }
         printf("Actual dry margin: %ld tiles, %ld visual triangles, max %ld/tile. No playable geometry.\n",
                (long)tiles,(long)triangles,(long)maxTriangles);
         ReviewRequire(tiles>0 && maxTriangles<3000,@"Excessive boundary geometry");
+        if(recipe){
+            printf("Actual industrial visual extension: %ld tiles, %ld triangles, max %ld/tile. No gameplay geometry.\n",
+                   (long)industrialTiles,(long)industrial,(long)maxIndustrial);
+            ReviewRequire(industrial>200&&industrial<=14*[recipe[@"warehouses"] count]&&maxIndustrial<=28,
+                          @"Missing industrial silhouette or excessive geometry");
+        }
     }
     return 0;
 }

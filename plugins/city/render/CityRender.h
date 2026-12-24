@@ -2,6 +2,7 @@
 #import <SceneKit/SceneKit.h>
 #import <Metal/Metal.h>
 #import <simd/simd.h>
+#include "CityWeather.h"
 
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -92,12 +93,18 @@ typedef struct {
     float fogStart,fogEnd,fogExponent,sunPitch,sunYaw,fillYaw;
 } LCDayState;
 LCDayState LCCityDayState(float hour);
+LCDayState LCCityWeatherDayState(LCDayState day,LCWeatherState weather);
 simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight);
 
-// Retains the one existing photographed panorama. Grade steps are small,
-// coalesced and computed off the renderer thread; day remains the original.
+// Retains the actual photographed panoramas. Blend/grade steps are small,
+// coalesced and computed off the renderer thread; clear day remains original.
+// Returned appearance is the one actually installed so fog/lighting follows
+// the photograph, not an asynchronous request still being built.
+typedef struct { LCSkyGrade grade; LCWeatherState weather; } LCSkyAppearance;
 @interface LCPhotoSky : NSObject
 - (instancetype)initWithPhoto:(CGImageRef)photo;
+- (instancetype)initWithPhoto:(CGImageRef)photo overcast:(CGImageRef)overcast;
+- (LCSkyAppearance)applyAppearance:(LCSkyAppearance)appearance toScene:(SCNScene *)scene initial:(BOOL)initial;
 - (LCSkyGrade)apply:(LCSkyGrade)grade toScene:(SCNScene *)scene initial:(BOOL)initial;
 @end
 

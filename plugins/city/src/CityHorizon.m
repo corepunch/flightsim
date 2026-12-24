@@ -71,12 +71,11 @@ static NSData *BorderKey(LCBorderPoint p,NSInteger side) {
     return [NSData dataWithBytes:value length:sizeof(value)];
 }
 
-LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
+static NSData *LandEdges(LCMesh *terrain,simd_float2 low,simd_float2 high,NSMutableDictionary<NSData *,NSNumber *> *ends) {
     const float *v=terrain.vertices.bytes;
     const simd_float4 *colors=terrain.colors.bytes;
     if (!v || !colors) return nil;
     NSMutableData *edges=[NSMutableData data];
-    NSMutableDictionary<NSData *,NSNumber *> *ends=[NSMutableDictionary dictionary];
     for (LCMeshGroup *group in terrain.groups) {
         if (!LandSlot(group.slot)) continue;
         const uint32_t *ids=group.indices.bytes;
@@ -98,11 +97,26 @@ LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
             }
         }
     }
+    return edges;
+}
+
+static float Along(simd_float3 p, NSInteger side) { return side<2 ? p.z:p.x; }
+
+static BOOL IndustryAt(NSDictionary *recipe, NSInteger side,float along) {
+    for (NSArray *row in recipe[@"regions"])
+        if ([row[0] integerValue]==side && along>=[row[1] floatValue] && along<=[row[2] floatValue]) return YES;
+    return NO;
+}
+
+LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+    NSMutableDictionary<NSData *,NSNumber *> *ends=[NSMutableDictionary dictionary];
+    NSData *edges=LandEdges(terrain,low,high,ends);
     if (!edges.length) return nil;
     LCMeshBatch *batch=[LCMeshBatch new];
     const LCBorderEdge *rows=edges.bytes;
     for (NSUInteger i=0;i<edges.length/sizeof(*rows);++i) {
         LCBorderEdge e=rows[i];
+        BOOL industrial=IndustryAt(recipe,e.side,(Along(e.a.point,e.side)+Along(e.b.point,e.side))*.5f);
         for (NSUInteger ring=1;ring<sizeof(rings)/sizeof(*rings);++ring) {
             float a=rings[ring-1],b=rings[ring];
             simd_float3 p=LandPoint(e.a,a,low,high),q=LandPoint(e.b,a,low,high);
@@ -110,11 +124,22 @@ LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
             simd_float3 n=simd_normalize(simd_cross(p-q,r-q));
             if (n.y<0) n=-n;
             // Match source triangle winding, then continue its outside strip.
-            LandVertex(batch,e.b,n,a,e.slot,low,high);
-            LandVertex(batch,e.a,n,a,e.slot,low,high);
-            LandVertex(batch,e.a,n,b,e.slot,low,high);
-            LandVertex(batch,e.b,n,b,e.slot,low,high);
-            [batch quad:e.slot];
+            // The authored industrial edge transitions to unmarked pavement
+            // and then soil instead of extending a fictional painted road or
+            // striped parking lot to the visible horizon.
+            NSInteger slot=industrial && a>=24 ? (a<270 ? LCMeshGroundConcrete:LCMeshSoil):e.slot;
+            if (slot==e.slot) {
+                LandVertex(batch,e.b,n,a,slot,low,high);
+                LandVertex(batch,e.a,n,a,slot,low,high);
+                LandVertex(batch,e.a,n,b,slot,low,high);
+                LandVertex(batch,e.b,n,b,slot,low,high);
+            } else {
+                for (int k=0;k<4;++k) {
+                    simd_float3 v[]={q,p,r,s};
+                    [batch vertex:v[k] normal:n uv:v[k].xz light:1];
+                }
+            }
+            [batch quad:slot];
             // Close a dry/wet or tile-end gap. Internal coincident end caps
             // are hidden by the neighbouring strip; real coastline ends show
             // a photographed earth/gravel face, not sky below the ground.
@@ -133,6 +158,150 @@ LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
                 [batch quad:LCMeshSoil];
             }
         }
+    }
+    return batch.mesh;
+}
+
+LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
+    return LCIndustrialLandHorizon(terrain,low,high,nil);
+}
+
+// The optional layout recipe is visual only, parsed in the renderer. Refuse
+// malformed rows rather than adding arbitrary geometry outside the survey.
+NSDictionary *LCIndustrialHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
+    if (![data isKindOfClass:NSDictionary.class]) return nil;
+    NSArray *regions=data[@"regions"],*warehouses=data[@"warehouses"];
+    if (![regions isKindOfClass:NSArray.class]||![warehouses isKindOfClass:NSArray.class]||
+        regions.count>16||warehouses.count>256) return nil;
+    for (NSArray *rows in @[regions,warehouses]) {
+        BOOL building=rows==warehouses;
+        for (NSArray *row in rows) {
+            if (![row isKindOfClass:NSArray.class]||row.count!=(building?8:3)) return nil;
+            for (id v in row) if (![v isKindOfClass:NSNumber.class]||!isfinite([v floatValue])) return nil;
+            NSInteger side=[row[0] integerValue];if(side<0||side>3||[row[0] floatValue]!=side)return nil;
+            float a=side<2?low.y:low.x,b=side<2?high.y:high.x,c=[row[1] floatValue];
+            if (building) {
+                float w=[row[2] floatValue],d=[row[3] floatValue],setback=[row[4] floatValue],
+                      h=[row[5] floatValue],rise=[row[6] floatValue];
+                NSInteger finish=[row[7] integerValue];
+                if(w<20||w>70||d<15||d>40||setback<18||setback>110||h<6||h>22||rise<1||rise>6||
+                   finish<0||finish>3||c-w*.5f<a+100||c+w*.5f>b-100||
+                   !IndustryAt(data,side,c-w*.5f)||!IndustryAt(data,side,c+w*.5f)) return nil;
+            } else if(c<a||[row[2] floatValue]>b||c>=[row[2] floatValue]) return nil;
+        }
+    }
+    return data;
+}
+
+static BOOL HeightAt(const LCBorderEdge *rows,NSUInteger count,NSInteger side,float along,float *height) {
+    BOOL found=NO;
+    float floor=INFINITY;
+    for (NSUInteger i=0;i<count;++i) {
+        LCBorderEdge e=rows[i];if (e.side!=side) continue;
+        float a=Along(e.a.point,side),b=Along(e.b.point,side);
+        if (fabsf(a-b)<.00001f || along<fminf(a,b)-.001f || along>fmaxf(a,b)+.001f) continue;
+        float h=e.a.point.y+(e.b.point.y-e.a.point.y)*simd_clamp((along-a)/(b-a),0.f,1.f);
+        floor=fminf(floor,h);found=YES;
+    }
+    if(found)*height=floor;return found;
+}
+
+static BOOL FullDrySpan(const LCBorderEdge *rows,NSUInteger count,NSInteger side,float low,float high) {
+    // Exact interval coverage, including narrow interruptions: merely
+    // sampling the frontage could skip a small wet inlet.
+    float cursor=low;
+    for(NSUInteger attempt=0;attempt<=count && cursor<high-.0001f;++attempt) {
+        float next=cursor;
+        for(NSUInteger i=0;i<count;++i) {
+            LCBorderEdge e=rows[i];if(e.side!=side)continue;
+            float a=Along(e.a.point,side),b=Along(e.b.point,side);
+            if(fminf(a,b)<=cursor+.0001f)next=fmaxf(next,fmaxf(a,b));
+        }
+        if(next<=cursor+.0001f)return NO;
+        cursor=next;
+    }
+    return cursor>=high-.0001f;
+}
+
+static simd_float2 HorizonXZ(NSInteger side,float along,float distance,simd_float2 low,simd_float2 high) {
+    if(side==0)return(simd_float2){low.x-distance,along};
+    if(side==1)return(simd_float2){high.x+distance,along};
+    if(side==2)return(simd_float2){along,low.y-distance};
+    return(simd_float2){along,high.y+distance};
+}
+
+static simd_float3 HorizonXYZ(NSInteger side,float along,float distance,float y,simd_float2 low,simd_float2 high) {
+    simd_float2 p=HorizonXZ(side,along,distance,low,high);return(simd_float3){p.x,y,p.y};
+}
+
+static void HorizonFace(LCMeshBatch *batch,simd_float3 *p,simd_float2 *uv,NSUInteger count,simd_float3 outward,NSInteger slot) {
+    simd_float3 n=simd_normalize(simd_cross(p[1]-p[0],p[2]-p[0]));
+    BOOL reverse=simd_dot(n,outward)<0;if(reverse)n=-n;
+    for (NSUInteger j=0;j<count;++j) {
+        NSUInteger i=reverse?count-1-j:j;
+        [batch vertex:p[i] normal:n uv:uv[i] light:.94f];
+    }
+    if(count==4)[batch quad:slot];else [batch triangle:slot];
+}
+
+static void Warehouse(LCMeshBatch *batch,NSInteger side,float center,float width,float depth,float setback,
+                      float base,float eave,float rise,NSInteger finish,simd_float2 low,simd_float2 high) {
+    float a=center-width*.5f,b=center+width*.5f,f=setback,g=setback+depth,y=base+eave;
+    simd_float3 p[4]={HorizonXYZ(side,a,f,base,low,high),HorizonXYZ(side,b,f,base,low,high),
+                      HorizonXYZ(side,b,g,base,low,high),HorizonXYZ(side,a,g,base,low,high)};
+    simd_float3 centerPoint=(p[0]+p[2])*.5f;
+    NSArray *finishes=@[@"works",@"quay",@"mill",@"graphite"];
+    NSInteger facade=LCMeshFittedFacadeStart+LCFacadeNamed(finishes[finish]);
+    for(int i=0;i<4;i++) {
+        simd_float3 v=p[i],q=p[(i+1)%4],up={0,eave,0};
+        simd_float3 corners[]={v,q,q+up,v+up};
+        float u=simd_distance(v,q)/(i%2?3.f:8.f),vt=i%2?eave/3.f:1.f;
+        simd_float2 uv[]={{0,0},{u,0},{u,vt},{0,vt}};
+        HorizonFace(batch,corners,uv,4,(v+q)*.5f-centerPoint,i%2?11:facade);
+    }
+    // Genuine pitched roof planes and triangular end walls. The existing
+    // photographed metal plate material covers every exposed roof/side.
+    simd_float3 ridgeA=HorizonXYZ(side,a,(f+g)*.5f,y+rise,low,high),ridgeB=HorizonXYZ(side,b,(f+g)*.5f,y+rise,low,high);
+    simd_float3 t[4];for(int i=0;i<4;i++)t[i]=p[i]+(simd_float3){0,eave,0};
+    for(int i=0;i<2;i++) {
+        simd_float3 q[]={t[i?3:0],t[i?2:1],ridgeB,ridgeA};
+        simd_float2 uv[]={{0,0},{width/3,0},{width/3,depth/6},{0,depth/6}};
+        HorizonFace(batch,q,uv,4,(simd_float3){0,1,0},11);
+    }
+    for(int i=0;i<2;i++) {
+        simd_float3 q[]={t[i?1:0],t[i?2:3],i?ridgeB:ridgeA};
+        simd_float2 uv[]={{0,0},{depth/3,0},{depth/6,rise/3}};
+        HorizonFace(batch,q,uv,3,(q[0]+q[1])*.5f-centerPoint,11);
+    }
+}
+
+LCMesh *LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+    if (!recipe) return nil;
+    NSData *edges=LandEdges(terrain,low,high,nil);
+    const LCBorderEdge *rows=edges.bytes;NSUInteger count=edges.length/sizeof(*rows);
+    if (!count) return nil;
+    LCMeshBatch *batch=[LCMeshBatch new];
+    for (NSArray *row in recipe[@"warehouses"]) {
+        NSInteger side=[row[0] integerValue];
+        float center=[row[1] floatValue],width=[row[2] floatValue],depth=[row[3] floatValue],setback=[row[4] floatValue];
+        if(!FullDrySpan(rows,count,side,center-width*.5f,center+width*.5f))continue;
+        float minY=INFINITY,maxY=-INFINITY;
+        // Exact dry edge support, not a district-name guess. Require the
+        // projected full frontage on this tile; wet or shared seam rejects.
+        BOOL valid=YES;
+        for (int i=0;i<=ceilf(width);i++) {
+            float along=center-width*.5f+width*i/ceilf(width),height;
+            if(!HeightAt(rows,count,side,along,&height)){valid=NO;break;}
+            for(int j=0;j<2;j++) {
+                float distance=setback+j*depth;
+                float floor=height+LandLift(HorizonXZ(side,along,distance,low,high),distance);
+                minY=fminf(minY,floor);maxY=fmaxf(maxY,floor);
+            }
+        }
+        // Reject abrupt edge cliffs and straddling a wet inlet.
+        if(!valid||maxY-minY>5.f||minY<0)continue;
+        Warehouse(batch,side,center,width,depth,setback,minY-1.6f,[row[5] floatValue]+1.6f,
+                  [row[6] floatValue],[row[7] integerValue],low,high);
     }
     return batch.mesh;
 }

@@ -4,10 +4,56 @@
 // Native private QA only: a real compact vehicle, ordinary player controls,
 // no scripted positions in the loop. Static world stays fully active. The
 // route and each emitted real body pose are verified by the cooker oracle.
+// The local pocket must have real, grounded props and a usable pad
+// before the existing real-physics compact turn is driven unchanged.
+static void CheckCourtGreen(HWorld *w,NSString *name) {
+    LCCityMap *city=(LCCityMap *)w.city;
+    NSData *data=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *greens=layout[@"courtGreens"];if(!greens)return;
+    NSDictionary *site=nil;
+    for(NSDictionary *q in greens)if([q[@"street"] isEqual:name])site=q;
+    HCheck(site&&[site[@"fixtures"] count]>0);
+    simd_float2 endpoint;HCheck(HPoint(site[@"endpoint"],&endpoint));
+    NSNumber *level=[city groundSurfaceAt:endpoint];HCheck(level);
+    HCheck(![city blocks:endpoint radius:1.0f altitude:-INFINITY travelHeight:level]);
+    NSArray *outline=site[@"pad"];simd_float2 center=0;
+    HCheck(outline.count>=5);
+    for(NSUInteger i=0;i<outline.count-1;i++){simd_float2 p;HCheck(HPoint(outline[i],&p));center+=p;}
+    center/=outline.count-1;level=[city groundSurfaceAt:center];
+    HCheck(level&&![city blocks:center radius:.30f altitude:level.floatValue travelHeight:nil]);
+    NSUInteger benches=0,trees=0,bushes=0,utility=0,fence=0;
+    for(NSDictionary *row in site[@"fixtures"]) {
+        simd_float2 p;HCheck(HPoint(row[@"point"],&p));NSString *kind=row[@"kind"];
+        LCFixture *actual=nil;
+        for(LCFixture *q in city.fixtures) {
+            if(simd_distance(q.position.xz,p)>.01f)continue;
+            BOOL same=([kind isEqual:@"bench"]&&q.kind==LCFixtureBench)||
+                ([kind isEqual:@"tree"]&&q.kind==LCFixtureTree)||
+                ([kind isEqual:@"bush"]&&q.kind==LCFixtureBush)||
+                ([kind isEqual:@"decoration"]&&[q.decorationName isEqual:row[@"model"]]);
+            if(same){actual=q;break;}
+        }
+        HCheck(actual&&fabsf(actual.scale-[row[@"scale"] floatValue])<.002f);
+        level=[city groundSurfaceAt:p];HCheck(level&&fabsf(actual.position.y-level.floatValue)<.028f);
+        HCheck([city blocks:p radius:.04f altitude:level.floatValue+.20f travelHeight:nil]);
+        if(actual.kind==LCFixtureBench)benches++;
+        else if(actual.kind==LCFixtureTree)trees++;
+        else if(actual.kind==LCFixtureBush)bushes++;
+        else if([actual.decorationName isEqual:@"utility"])utility++;
+        else if([actual.decorationName isEqual:@"dockFence"])fence++;
+    }
+    HCheck(trees>0&&bushes>0);
+    if([site[@"kind"] isEqual:@"pocket"])HCheck(benches==2&&utility==0&&fence==0);
+    else HCheck(utility==2&&fence==2&&benches==0);
+    printf("%s actual green props grounded/solid with clear pad and turning center; starting real driving proof.\n",name.UTF8String);
+}
+
 static NSArray *Drive(NSString *name,NSArray *rows) {
     NSError *error=nil;
     HWorld *w=[[HWorld alloc]initWithDirectory:HTestMapDirectory() content:nil deferTraffic:YES error:&error];
     HCheck(w&&rows.count>1000);
+    CheckCourtGreen(w,name);
     HCarModel *compact=nil;
     for(HCarModel *m in [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil])if([m.identifier isEqual:@"pico"]){compact=m;break;}
     HCheck(compact);

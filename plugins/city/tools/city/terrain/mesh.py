@@ -165,7 +165,7 @@ def lot_axes(shape):
 def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
     """Only boundary squares need outlines. Interior squares have one land-use byte."""
     from city.terrain.finishes import (WALK_PAVERS, WOOD, EXPOSED, JOINT, WALK_ASPHALT,
-                               WALK_SLAB, LOT_ASPHALT, NATURAL, BRICK)
+                               WALK_SLAB, LOT_ASPHALT, NATURAL, BRICK, COURT_TAPE)
     from city.streets.network import CYCLE, PAVERS, GRAVEL
     # A wide apron can reach a neighbouring tile even when its centre
     # is several metres away. Both tiles must sample the same profile.
@@ -195,7 +195,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
         for slope in slopes:
             lines.extend(g.intersection(boundary) for g in ramp_contours(slope))
         sections = []
-        for kind in (VOID,STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
+        for kind in (VOID,COURT_TAPE,STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
                      DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,SAND,WATER,VERGE,LAWN):
             if groups[kind]:
                 # Exact overlay preserves islands that touch the tile edge.

@@ -3,7 +3,7 @@
   "name": "Port Fortune",
   "seed": 3871,
   "sizeMeters": 2000,
-  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true,"localDecorationSeeds":true,"privateGardens":true,"homeCarports":true,"industrialPerimeterStorage":true,"industrialWorkVisits":true},
+  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true,"localDecorationSeeds":true,"privateGardens":true,"homeCarports":true,"industrialPerimeterStorage":true,"industrialGroundFinishes":true,"industrialWorkVisits":true,"industrialHorizon":true},
   "missionAnchors": {
     "walks": {
       "125":[[-84.75,-128],[-30.75,-128]],
@@ -855,6 +855,10 @@
   "Ash Extension":{"bounds":[-985,-5,-780,140],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Ash Extension"],"roadWear":{"dust":1.55,"repair":1.65}},
   "Briar Extension":{"bounds":[-985,-185,-780,-20],"mix":{"shack":7,"cottage":4,"bungalow":1},"streets":["Briar Extension"],"roadWear":{"dust":1.55,"repair":1.65}}
 } ,
+  "courtGreens": [
+    {"street":"Ash Extension","kind":"pocket","center":[16.9,0],"half":[2.65,2.55],"planting":[{"kind":"tree","at":[21,-9],"count":1,"radius":1.0},{"kind":"tree","at":[21,8],"count":1,"radius":1.0},{"kind":"bush","at":[16,5.6],"count":4,"radius":2.1},{"kind":"bush","at":[19,-5.7],"count":4,"radius":2.0},{"kind":"bush","at":[24,1],"count":5,"radius":2.7}]},
+    {"street":"Briar Extension","kind":"service","center":[16.7,3],"half":[1.75,2.55],"planting":[{"kind":"tree","at":[21,-10],"count":1,"radius":1.3},{"kind":"tree","at":[22,10],"count":1,"radius":1.1},{"kind":"bush","at":[15,9],"count":4,"radius":2.2},{"kind":"bush","at":[20.8,-1],"count":3,"radius":1.9},{"kind":"bush","at":[21.5,6],"count":4,"radius":2.2}]}
+  ],
   "greenDistricts": ["Beverly Ridge", "West Gardens", "Mill Courts", "Ocean Heights"],
   "surfaces": [
     {"kind":"water","points":[[960,-1000],[1000,-1000],[1000,-505],[924,-505],[950,-575],[969,-680],[970,-820],[964,-915]]},
@@ -1076,6 +1080,10 @@
   "headlandAmenities": [
     {"name":"North Headland","facilities":[{"kind":"parkPergola","point":[895,-191],"yaw":3.141592653589793},{"kind":"picnicTable","point":[889,-185],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[897,-180],"yaw":1.5707963267948966},{"kind":"beachShower","point":[900,-174],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[949,-193],"yaw":1.5707963267948966},{"kind":"pierBin","point":[891,-190],"yaw":0.0}],"shadeSeats":[[902,-188],[909,-186],[918,-184],[929,-186]]},
     {"name":"South Headland","facilities":[{"kind":"parkPergola","point":[889,114],"yaw":3.141592653589793},{"kind":"picnicTable","point":[895,119],"yaw":1.5707963267948966},{"kind":"picnicTable","point":[901,118],"yaw":1.5707963267948966},{"kind":"beachChanging","point":[877,110],"yaw":3.141592653589793},{"kind":"beachShower","point":[882,117],"yaw":3.141592653589793},{"kind":"lifeguardStand","point":[953,142],"yaw":1.5707963267948966},{"kind":"pierBin","point":[890,120],"yaw":0.0}],"shadeSeats":[[905,128],[914,132],[924,135],[933,137]]}
+  ],
+  "headlandScenes": [
+    {"name":"North Beach Court","kind":"volleyball","point":[910,-218],"yaw":0.0},
+    {"name":"South Headland Dune","kind":"dune","point":[920,90],"radii":[12,7],"height":0.85,"scrub":13}
   ],
   "cargoYards": [
     [

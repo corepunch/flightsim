@@ -47,10 +47,10 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
     }
 }
 
-static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor,simd_float3 *horizonRGB) {
+static id PreviewSky(NSArray<NSURL *> *roots,NSString *path,BOOL clearStyle,LCPaint **horizonColor,simd_float3 *horizonRGB) {
     *horizonColor=LCCityPaint(0x9aafc4,1);
     *horizonRGB=(simd_float3){154,175,196}/255.f;
-    id upper = LCCityImage(roots,@"coast/sky.jpg",0);
+    id upper = LCCityImage(roots,path,0);
     CGImageRef panorama = SkyPanoramaCreate((__bridge CGImageRef)upper);
     NSCAssert(panorama,@"Expected a 4:1 upper sky");
     if (!panorama) return upper;
@@ -63,7 +63,9 @@ static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor,simd_float3 
     CGContextDrawImage(context,CGRectMake(0,0,width,height),panorama);
     uint8_t *pixels = CGBitmapContextGetData(context);
     const simd_float3 target = {154,183,207};
-    for (size_t i=0;i<width*height;++i) {
+    // Keep the approved clear palette exactly. The new photographed
+    // overcast is already display-toned; preserve its own cloud contrast.
+    if(clearStyle) for (size_t i=0;i<width*height;++i) {
         uint8_t *p = pixels+4*i;
         if (!p[3]) continue;
         float scale = p[3]/255.f;
@@ -129,8 +131,11 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     LCPhotoSky *_photoSky;
     LCStreetLighting *_streetLighting;
     LCPaint *_dayFog;
-    simd_float3 _horizonRGB;
+    simd_float3 _horizonRGB,_overcastHorizonRGB;
     LCDayState _day;
+    LCWeatherMode _weatherMode;
+    LCWeatherState _weather;
+    LCSkyGrade _actualSky;
     LCCityMap *_city;
 }
 
@@ -141,11 +146,16 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     _city = city;
     _scene=scene;
     LCPaint *horizonColor;
-    id photo=PreviewSky(city.roots,&horizonColor,&_horizonRGB);
+    id photo=PreviewSky(city.roots,@"coast/sky.jpg",YES,&horizonColor,&_horizonRGB);
+    LCPaint *overcastColor;
+    id overcast=PreviewSky(city.roots,@"coast/sky-overcast.jpg",NO,&overcastColor,&_overcastHorizonRGB);
+    NSString *override=NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_WEATHER"];
+    _weatherMode=LCWeatherModeForOverride(override.UTF8String,HCityClockForRoots(city.roots).fixedHour>=0);
     scene.background.contents = photo;
     scene.fogColor = horizonColor;
     _dayFog=horizonColor;
-    _photoSky=[[LCPhotoSky alloc] initWithPhoto:(__bridge CGImageRef)photo];
+    _photoSky=[[LCPhotoSky alloc] initWithPhoto:(__bridge CGImageRef)photo overcast:(__bridge CGImageRef)overcast];
+    if(!_photoSky)return nil;
     // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
     // Keep that architecture readable rather than making it opaque haze. Fully
     // converge to the horizon before the nearest absent 100 m streaming cell
@@ -196,17 +206,33 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 
 - (void)updateClock:(float)time initial:(BOOL)initial {
     float hour=[_city hourAtSimulationTime:time];
-    if (!initial && fabsf(hour-_day.hour)<.001f) return;
-    _day=LCCityDayState(hour);
+    LCDayState baseline=LCCityDayState(hour);
+    LCWeatherState desired=LCWeatherAt(time,_weatherMode);
+    LCDayState requested=LCCityWeatherDayState(baseline,desired);
+    // Poll a pending photo even on a fixed clock; only apply fog/lighting
+    // for the exact real-photo blend currently installed by the worker.
+    LCSkyAppearance actual=[_photoSky applyAppearance:(LCSkyAppearance){requested.sky,desired} toScene:_scene initial:initial];
+    if(!initial&&fabsf(hour-_day.hour)<.001f&&LCWeatherDelta(actual.weather,_weather)==0&&
+       simd_distance_squared(actual.grade.scale,_actualSky.scale)<1e-8f&&
+       simd_distance_squared(actual.grade.horizonLift,_actualSky.horizonLift)<1e-8f)return;
+    BOOL weatherChanged=initial||LCWeatherDelta(actual.weather,_weather)>0;
+    _weather=actual.weather;_actualSky=actual.grade;
+    _day=LCCityWeatherDayState(baseline,_weather);
     _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
     _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
     _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
     _sun.light.castsShadow=_day.sun>2;
+    LCWeatherFactors f=LCWeatherFactorsAt(_weather,1-baseline.street);
+    BOOL clear=_weather.clouds==0&&_weather.haze==0;
+    if(weatherChanged){
+        _sun.light.shadowRadius=clear?1.1:f.shadowRadius;
+        _sun.light.shadowColor=LCCityPaint(0,clear?.95:f.shadowOpacity);
+    }
     _fill.light.intensity=_day.fill;_fill.light.color=ClockColor(_day.fillColor);
     _fill.eulerAngles=SCNVector3Make(-.35f,_day.fillYaw,0);
-    LCSkyGrade actual=_photoSky ? [_photoSky apply:_day.sky toScene:_scene initial:initial] : (LCSkyGrade){{1,1,1},{0,0,0}};
-    BOOL original=simd_distance_squared(actual.scale,(simd_float3){1,1,1})<1e-8f && simd_length_squared(actual.horizonLift)<1e-8f;
-    _scene.fogColor=original ? _dayFog : ClockColor(LCGradeSkyColor(actual,_horizonRGB,1));
+    BOOL original=clear&&simd_distance_squared(actual.grade.scale,(simd_float3){1,1,1})<1e-8f&&simd_length_squared(actual.grade.horizonLift)<1e-8f;
+    simd_float3 horizon=simd_mix(_horizonRGB,_overcastHorizonRGB,_weather.clouds);
+    _scene.fogColor=original?_dayFog:ClockColor(LCGradeSkyColor(actual.grade,horizon,1));
     _scene.fogStartDistance=_day.fogStart;_scene.fogEndDistance=_day.fogEnd;_scene.fogDensityExponent=_day.fogExponent;
     [_scenery updateNight:_day.street reflection:_day.reflection windows:_day.windows];
 }

@@ -696,6 +696,13 @@ def geometry(plan):
     from city.industrial_yards import furnish as furnish_industrial_yards
     cargo,workyard_decor,markings,survey.industrial_yard_stats=furnish_industrial_yards(plan,survey,road,walk,bays,trees,grass,city,industrial_yards)
     survey.waterfront_props.extend(cargo);survey.decorations.extend(workyard_decor);patches.extend(markings)
+    if industrial_yards and plan.get('urbanDesign',{}).get('industrialGroundFinishes'):
+        from city.yard_finishes import ground_policy
+        patches,survey.industrial_ground_marks,finishes,_=ground_policy(
+            plan,industrial_yards,cargo,workyard_decor,markings,patches,road,walk,city,
+            fixtures=[*survey.waterfront_props,*survey.decorations])
+        for key,finish in finishes.items():survey.industrial_yard_stats[key]['groundFinish']=finish
+
     if any(plan.get('urbanDesign',{}).get(k) for k in ('parks','privateGardens')):
         from city.landscape import populate as landscape
         survey.tree_traits,survey.landscape_props,wear,survey.landscape_stats=landscape(
@@ -732,6 +739,9 @@ def cook(path,output):
                                             g.survey.private_driveways,g.survey.transport,g.road)
         fittings=place_hardware(wear,g.sections,g.road,g.walk,g.city.elevation,forbidden,plan['seed'])
         print('Road fittings:',len(fittings),flush=True)
+    from city.yard_finishes import append_marks
+    append_marks(wear,getattr(g.survey,'industrial_ground_marks',()))
+
     write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,wear,
                   ground=GROUND_CONCRETE)
 

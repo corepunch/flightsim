@@ -160,6 +160,20 @@ furniture that intersects a road, walkway, building, tree or water, and
 keeps the dock boarding paths clear. Land-side deck endpoints must touch a
 walk; sea endpoints must be over water.
 
+`waterfront.headlandScenes` fits distinct dry-sand scenery after the
+existing city activity and furniture have been cooked. A `volleyball`
+site uses the actual Scener net and a flush 8 × 16 m textile boundary
+in the existing CC0 fabric photo, with a measured runout and unobstructed
+sand approach from a promenade. It does not create an invisible collider
+or a fabricated pedestrian goal. A `dune` site raises only the validated
+five-metre relief samples and adds the existing low shrub variants in
+loose tufts; the entire influence envelope must be dry sand and clear of
+old routes, fixtures and the shoreline. Neither feature moves old props,
+changes old waiting leaves, or shifts their fixture ordinals. Actual
+fitted centers, relief and vegetation are recorded in `layout.json`.
+Use the district check and `plugins/city/tests/check-shore-scenes.py` to
+validate new sites before committing the plan.
+
 ## Elevated rail
 
 Set `metro.road` to a street name. The two tracks follow its axis in opposite
@@ -332,6 +346,17 @@ The shared photographs in `data/coast` use the [Poly Haven CC0 license](https://
 | grass.jpg | [Leafy Grass](https://polyhaven.com/a/leafy_grass) by Charlotte Baglioni | 256 px diffuse JPEG shared by lawns, verges and the trail cooker |
 | sand.jpg | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel | 512 px diffuse JPEG |
 | sky.jpg | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest | The [build](../../plugins/city/tools/prepare_sky.py) caches the verified 8K photograph in `build/TerrainCache` and packs its upper half as a 2048 × 512 JPEG at quality 90. The renderer mirrors it once at load time. |
+| sky-overcast.jpg | [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) (Poly Haven, CC0) | Same pinned-source upper hemisphere pack, 2048 × 512 JPEG quality 90. Read from independent cache verified SHA256 `8c43b53c187c8b2fa7c492fb2c40743f1d460fb47935456ea701c740a35d4ce7`. Raw panorama stays local; runtime coalesced blend with clear sky, not a generated texture or monotone tint. |
+
+Visual weather follows simulation elapsed only: clear 0–90s, overcast ramp
+90–165s, overcast until 285s, transition to coastal haze 285–375s, haze until
+480s, clear transition 480–570s, clear until wrap at 720s. The same day/night
+schedule and lamp timing remain intact. Fixed-hour QA defaults to the
+original clear state; independent `HARBOR_FIXED_WEATHER=clear|overcast|haze`
+selects matched native views (or `cycle` to test the time evolution with a
+fixed clock). Actual photo horizon determines the fog colour; no bright
+distant silhouette overlay. Direct sun and shadow hardness are reduced under
+cloud, while nearby facade material detail remains readable.
 
 To recook the trail, resize the Dirt and Dry Ground Rocks diffuse photos
 to 256 × 256 and save them outside the game as `dirt.jpg` and `grit.jpg`.
@@ -391,6 +416,21 @@ packed typed pedestrian graph, not merely a nearest road coordinate.
 The two retained signalized crossings move their stop/head locations by
 at most half a metre for the wider cross-street envelope; remote signals
 and existing fitted flow point arrays remain unchanged.
+
+`courtGreens` defines optional small spaces on the real lawn behind an
+existing `culdesac` head. Offsets are measured in metres from the final
+road endpoint, along its outward bearing and transverse axis. Ash has
+a raised sitting spur joined to the original sidewalk with two benches
+and shade planting; Briar has an open maintenance hardstand, two utility
+cabinets, a short rear screen and modest planting. Every new fixture is
+fitted after original entrances, paths, parking, full turning pavement
+and old fixtures are known. The original annulus and all driving and
+pedestrian routes remain unchanged; no existing object is removed.
+Actual fitted fixtures retain their measured collision and are appended
+after previous fixture IDs. Review the real compact-family swept body
+with `court-drive-plan.py` and the native `CourtDriveReview`. The
+`capture-city-review.sh ... court-greens` mode uses street-level fixed
+cameras clear of cottage eaves and old trees.
 
 ### Local streets and carriageway paint
 

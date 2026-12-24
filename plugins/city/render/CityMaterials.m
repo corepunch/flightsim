@@ -546,6 +546,22 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     poster.diffuse.maxAnisotropy = 4;
     [slots addObjectsFromArray:@[trim,concrete,concrete,poster,LCCityMaterial(0xfff3cf,YES)]];
     while (slots.count < LCMeshHotelSkyline) [slots addObject:concrete];
+    // Flush blue textile court markers share the already shipped CC0
+    // Fabric Pattern 07 photo. No asphalt shader or generated color field
+    // on sand; this reserved slot adds no collider or raised walkway.
+    SCNMaterial *courtTape=[SCNMaterial material];
+    courtTape.lightingModelName=SCNLightingModelLambert;
+    courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
+    LCSurfaceTile(courtTape,(simd_float2){1,1});
+    slots[LCMeshCourtTape]=courtTape;
+    // Reserved city detail slots reuse verified street photo assets.
+    // The packed stamp kind controls where each material may be clipped.
+    slots[LCMeshYardRepair]=street[@"repair"];
+    slots[LCMeshYardDust]=street[@"dust"];
+    slots[LCMeshYardWhitePaint]=street[@"yardMarking"];
+    SCNMaterial *yardYellow=CityTint(street[@"yardMarking"],0xf6c84a);
+    yardYellow.name=@"StreetBlock:yard-yellow-marking";
+    slots[LCMeshYardYellowPaint]=yardYellow;
     [slots addObjectsFromArray:@[plaster,street[@"bikeLane"],concrete,concrete,concrete,concrete,trim,
                                  concrete,Iron(steel,NO),concrete,concrete,plaster,concrete,concrete,plaster]];
     NSCAssert(slots.count==LCMeshFittedFacadeStart,@"City material indices changed");
