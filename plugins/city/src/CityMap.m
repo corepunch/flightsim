@@ -14,6 +14,7 @@
 
 @interface LCCitySolid ()
 @property(nonatomic) NSData *points, *ends;
+@property(nonatomic) LCRailWalkway *walkway; // lower stair solid: kept for wheels and street walkers only
 @property(nonatomic) simd_float2 low, high;
 @property(nonatomic) float bottom, top;
 @end
@@ -30,6 +31,7 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
 @property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
 @property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
 @property(nonatomic) NSMutableData *decks, *rails, *underways;
+@property(nonatomic) NSMutableArray<LCRailWalkway *> *walkways;
 @end
 @implementation LCCityBlock
 - (instancetype)init {
@@ -218,6 +220,10 @@ static void AddSegmentBarrier(NSMutableSet *result, simd_float2 p, float radius,
 @end
 
 typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float time; } WindowHit;
+
+@interface LCCityMap (WalkingContact)
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway;
+@end
 
 @implementation LCCityMap {
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
@@ -908,6 +914,17 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             if (!(start<0 && end>0 && end-start<=simd_distance(self.high,self.low) && width>=1 && fabsf(offset)>width/2))
                 return LCCityCorrupt(error);
         }
+        LCRailWalkway *walkway=nil;
+        if(station[@"sideAccess"]){
+            walkway=[[LCRailWalkway alloc] initWithStation:station height:height];
+            if(!walkway)return LCCityCorrupt(error);
+            simd_int2 lo=CollisionCell(walkway.low-1),hi=CollisionCell(walkway.high+1);
+            for(int x=lo.x;x<=hi.x;x++)for(int z=lo.y;z<=hi.y;z++){
+                LCCityBlock *block=[self block:x z:z create:YES];
+                if(!block.walkways)block.walkways=[NSMutableArray array];
+                [block.walkways addObject:walkway];
+            }
+        }
         for (NSDictionary *stair in stairs) {
             if (![stair isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
             simd_float2 a,b;
@@ -919,7 +936,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             if (extent < 5 || extent > 14) return LCCityCorrupt(error);
             simd_float2 u = (b-a)/extent, v = (simd_float2){-u.y,u.x}*(width.floatValue/2);
             simd_float2 corners[] = {a-v,b-v,b+v,a+v};
-            [self indexSolid:Solid(corners,4,nil,0,4.66f)];
+            LCCitySolid *solid=Solid(corners,4,nil,0,LCRailMezzanine);
+            solid.walkway=walkway;[self indexSolid:solid];
         }
     }
     _elevatedRail = rail;
@@ -1015,13 +1033,49 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)contains:(simd_float2)p margin:(float)margin { return LCInside(p,self.low+margin,self.high-margin); }
 // Building damage is visual; surveyed collision solids, rails and fixtures remain immutable.
 - (BOOL)staticWalkCollision { return YES; }
+- (NSArray<LCRailWalkway *> *)walkwaysAt:(simd_float2)p {
+    simd_int2 c=CollisionCell(p);
+    return [self block:c.x z:c.y create:NO].walkways;
+}
+- (float)pedestrianSurface:(simd_float2)p from:(NSNumber *)height {
+    if(height)for(LCRailWalkway *walk in [self walkwaysAt:p]){
+        float y=[walk floorAt:p ground:[self bed:p] reference:height.floatValue radius:.38f];
+        if(isfinite(y))return y;
+    }
+    return [self surface:p from:height];
+}
+- (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)p height:(float)height radius:(float)radius {
+    if(![self contains:p margin:radius])return NAN;
+    for(LCRailWalkway *walk in [self walkwaysAt:p]){
+        float ground=[self bed:p],y=[walk floorAt:p ground:ground reference:height radius:radius];
+        if(isfinite(y)){
+            // Do not jump between disjoint patches even if their heights
+            // match. Raised contact must be reached through the actual toe.
+            float fromGround=[self bed:from];
+            float old=[walk floorAt:from ground:fromGround reference:height radius:radius];
+            if(isfinite(old)||fabsf(y-ground)<.03f){
+                return [self blocks:p radius:radius altitude:-INFINITY travelHeight:@(y) onWalkway:walk]?NAN:y;
+            }
+        }
+        // A ground actor may cross underneath a landing; a rider on that
+        // landing cannot leave its footprint by snapping to the street.
+        float fromGround=[self bed:from];
+        if(height>fromGround+.08f&&isfinite([walk floorAt:from ground:fromGround reference:height radius:radius]))return NAN;
+    }
+    float y=[self surface:p from:@(height)];
+    return y>=0&&![self blocks:p radius:radius altitude:-INFINITY travelHeight:@(height)]?y:NAN;
+}
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:nil];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway {
     simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
     float level = height ? height.floatValue : altitude;
     for (int x = a.x; x <= b.x; ++x) {
         for (int z = a.y; z <= b.y; ++z) {
             LCCityBlock *block = [self block:x z:z create:NO];
             for (LCCitySolid *solid in block.solids) {
+                if(walkway && walkway==solid.walkway)continue;
                 if (solid.top+radius <= altitude || (isfinite(altitude) && altitude+radius<solid.bottom)) continue;
                 if (!SolidBlocks(solid,p,radius)) continue;
                 if (isfinite(altitude)) return YES;

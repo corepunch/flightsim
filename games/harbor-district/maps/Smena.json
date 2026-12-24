@@ -1127,7 +1127,7 @@
     "height": 6.7,
     "speed": 10,
     "headway": 42,
-    "stations": [{"name":"Market","at":160,"sideAccess":true},{"name":"Central","at":440},{"name":"Depot","at":810}]
+    "stations": [{"name":"Market","at":160,"sideAccess":true},{"name":"Central","at":440,"sideAccess":true},{"name":"Depot","at":810,"sideAccess":true}]
   },
   "industrialYards":[
     {"id":"yard-01","kind":"freight","district":"West Port","street":"West Belt","points":[[-806.0,650.0],[-806.0,694.0],[-858.0,694.0],[-858.0,650.0]],"access":[[-797.5,672.0],[-811.0,672.0]]},

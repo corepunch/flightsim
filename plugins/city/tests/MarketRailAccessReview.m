@@ -1,8 +1,10 @@
 #import "Review.h"
 
-// Physical visual geometry audit only. Do not authorize player navigation
-// on these stairs yet: the world collision and PWN graph remain unchanged.
+// Native player input and actual rendered station steel, on the same cooked map.
 static const float AccessMezz=4.66f;
+@interface HWorld (StationCheckpointReview)
+- (NSDictionary *)makeCompletedCheckpoint;
+@end
 
 typedef struct {
     simd_float2 center,along,across;
@@ -93,6 +95,78 @@ static NSInteger CountTriangles(SCNNode *node) {
     return count;
 }
 
+// Drive the game fixed tick with analog movement; never set an elevation or
+// warp between waypoints. The sole spawn override places us on the street.
+static void WalkTo(HWorld *world,simd_float2 target,NSString *leg) {
+    for(int tick=0;tick<650;tick++) @autoreleasepool {
+        simd_float2 d=target-world.player.position;float distance=simd_length(d);
+        if(distance<.045f)return;
+        float angle=world.cameraYaw;simd_float2 f=HForward(angle),r={-f.y,f.x};
+        simd_float2 move=d/distance*fminf(.65f,distance*1.35f);
+        HarborInput input={0};input.move=(simd_float2){simd_dot(move,r),simd_dot(move,f)};
+        float before=world.playerBase;
+        [world tick:input dt:1.f/60 aspect:1.6f];
+        ReviewRequire(fabsf(world.playerBase-before)<=.341f,@"Wrong-layer teleport while walking stairs");
+    }
+    ReviewRequire(NO,[NSString stringWithFormat:@"%@ blocked at (%.2f,%.2f), Y %.2f; expected (%.2f,%.2f)",leg,
+        world.player.position.x,world.player.position.y,world.playerBase,target.x,target.y]);
+}
+static void CheckStationRestore(HWorld *world,LCCityMap *city,NSData *pack,simd_float2 underTrack) {
+    NSError *error=nil;NSDictionary *row=[world makeCompletedCheckpoint];
+    ReviewRequire([row[@"player"][@"station"] boolValue],@"Missing real foot-contact checkpoint");
+    HWorld *cold=[[HWorld alloc]initWithDirectory:city.directory content:nil deferTraffic:YES error:&error];
+    // installQuestPack prepends to the shipping missions; recreate that
+    // same ordered full campaign, including its mission contacts, on resume.
+    ReviewRequire(cold && [cold installQuestPack:pack error:&error],error.localizedDescription?:@"Cannot rebuild the checkpoint campaign");
+    NSMutableDictionary *invalid=[row mutableCopy],*pose=[row[@"player"] mutableCopy];
+    pose[@"position"]=@[@(underTrack.x),@(underTrack.y)];invalid[@"player"]=pose;
+    ReviewRequire(![cold restoreCompletedCheckpoint:invalid error:nil],@"Restored nonexistent platform above tracks");
+    ReviewRequire([cold restoreCompletedCheckpoint:row error:&error],error.localizedDescription?:@"Cannot resume on station floor");
+    ReviewRequire(simd_distance(cold.player.position,world.player.position)<.02f&&fabsf(cold.playerBase-world.playerBase)<.02f,
+                  @"Cold resume snapped player to the street");
+    ReviewRequire([cold startTraffic:&error],error.localizedDescription?:@"Cannot restart traffic safely");
+    [cold tick:(HarborInput){0} dt:1.f/60 aspect:1.6f];
+    ReviewRequire(fabsf(cold.playerBase-world.playerBase)<.02f,@"First resumed tick lost station support");
+}
+static void WalkStation(HWorld *world,LCCityMap *city,NSDictionary *station,NSDictionary *rail,AccessFrame f,NSData *pack) {
+    NSDictionary *a=station[@"sideAccess"];float top=[rail[@"height"] floatValue]+1.02f;
+    float turn=([a[@"upperStart"] floatValue]+[a[@"entry"] floatValue])*.5f;
+    float finish=([a[@"upperEnd"] floatValue]+[a[@"landingEnd"] floatValue])*.5f;
+    for(NSDictionary *stair in station[@"stairs"]){
+        simd_float2 low=LCJSONRenderPoint(stair[@"low"]),high=LCJSONRenderPoint(stair[@"high"]),u=simd_normalize(high-low);
+        simd_float2 spawn=low-u*1.4f;world.player.position=spawn;
+        world.player.yaw=HBearing(u);world.cameraYaw=world.player.yaw;
+        float ground=[city bed:spawn],x=simd_dot(high-f.center,f.across),sign=x>0?1:-1;
+        float sx=sign*[a[@"stairCenter"] floatValue];
+        simd_float2 pts[]={high, AccessWorld(f,(simd_float2){x,turn}),AccessWorld(f,(simd_float2){sx,turn}),
+            AccessWorld(f,(simd_float2){sx,finish}),AccessWorld(f,(simd_float2){sign*5,finish}),
+            AccessWorld(f,(simd_float2){sign*5,finish+8})};
+        for(int i=0;i<6;i++) {
+            WalkTo(world,pts[i],station[@"name"]);
+            float wanted=i<3?AccessMezz:top;
+            ReviewRequire(fabsf(world.playerBase-wanted)<.03f,@"Player missed an actual stair landing");
+        }
+        // Attempt to walk onto the moving train envelope: the visible
+        // platform is the only support. Wheels and street-level walkers below
+        // must not acquire it, and at least the player's radius stays onboard.
+        simd_float2 start=world.player.position,delta=-sign*f.across;
+        world.cameraYaw=HBearing(delta);HarborInput push={0};push.move=(simd_float2){0,1};
+        for(int tick=0;tick<100;tick++)@autoreleasepool{[world tick:push dt:1.f/60 aspect:1.6f];}
+        float offset=fabsf(simd_dot(world.player.position-f.center,f.across));
+        ReviewRequire(offset>=3.88f&&offset<4.2f&&simd_distance(start,world.player.position)>.5f&&
+                      fabsf(world.playerBase-top)<.02f,@"Player crossed platform edge/lost contact");
+        simd_float2 under=world.player.position;
+        ReviewRequire(fabsf([city pedestrianSurface:under from:@([city bed:under])]-[city bed:under])<.03f&&
+                      ![city deckSurfaceAt:under elevation:top tolerance:.25f]&&
+                      fabsf([city surface:under from:nil]-[city bed:under])<.03f,
+                      @"Street or vehicle selected a pedestrian deck");
+        if(stair==[station[@"stairs"] firstObject])CheckStationRestore(world,city,pack,f.center);
+        for(int i=5;i>=0;i--)WalkTo(world,pts[i],station[@"name"]);
+        WalkTo(world,spawn,station[@"name"]);
+        ReviewRequire(fabsf(world.playerBase-ground)<.03f,@"Player did not walk back to the street");
+    }
+}
+
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         ReviewRequire(argc==2&&MTLCreateSystemDefaultDevice(),@"Expected cooked map and native Metal");
@@ -100,9 +174,17 @@ int main(int argc,const char *argv[]) {
         LCCityMap *city=(LCCityMap *)world.city;
         NSDictionary *rail=city.elevatedRail;
         NSArray *stations=rail[@"stations"];
-        NSDictionary *station=stations.firstObject,*a=station[@"sideAccess"];
-        ReviewRequire([station[@"name"] isEqual:@"Market"]&&a&&stations.count==3,@"Missing Market pilot");
-        for(NSUInteger i=1;i<stations.count;i++)ReviewRequire(!stations[i][@"sideAccess"],@"Changed unrelated station");
+        simd_float2 spawn=world.player.position;
+        // A genuine completed boundary without mission vehicles, to test
+        // physical cold restoration independently of the player's train ride.
+        NSArray *campaign=@[@{@"id":@"rail-approach",@"title":@"Station approach",@"steps":@[
+            @{@"kind":@"arrive",@"objective":@"Reach the station",@"zone":@[@(spawn.x),@(spawn.y)],@"radius":@2}]}];
+        NSData *pack=[NSJSONSerialization dataWithJSONObject:campaign options:0 error:nil];
+        NSError *questError=nil;
+        ReviewRequire([world installQuestPack:pack error:&questError],questError.localizedDescription?:@"Cannot load rail QA mission");
+        [world tick:(HarborInput){0} dt:1.f/60 aspect:1.6f];
+        ReviewRequire(world.missions.completedBoundary!=nil,@"QA walk needs a genuine completed mission boundary");
+        ReviewRequire(stations.count==3,@"Missing actual rail stations");
         NSError *error=nil;
         LCRailCoach *coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&error];
         ReviewRequire(coach!=nil,error.localizedDescription);
@@ -110,8 +192,11 @@ int main(int argc,const char *argv[]) {
         LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach];
         SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];
         ReviewRequire(steel!=nil,@"Cannot inspect actual generated portal, tracks and station geometry");
+        for(NSDictionary *station in stations){
+        NSDictionary *a=station[@"sideAccess"];ReviewRequire(a!=nil,@"No stairs on this station");
         simd_float2 along=LCJSONRenderPoint(station[@"along"]);
         AccessFrame f={LCJSONRenderPoint(station[@"center"]),along,{along.y,-along.x}};
+        if([a[@"direction"] integerValue]<0) f.along=-f.along;
         NSData *mesh=AccessTriangles(steel,f);
         ReviewRequire(mesh.length>0,@"No local actual steel triangles");
         float top=[rail[@"height"] floatValue]+1.02f,x=[a[@"stairCenter"] floatValue],width=[a[@"stairWidth"] floatValue],
@@ -188,8 +273,10 @@ int main(int argc,const char *argv[]) {
                                                         (simd_float3){xroad,4.30f,zr})),@"New station geometry obstructs the road");
         ReviewRequire([oldSigns.mesh.vertices isEqualToData:newSigns.mesh.vertices]&&c>b&&c-b<=2000,
                       @"Station changed accurate sign art or excessive triangle cost");
-        printf("PASS: Market pilot real steel geometry; 34 upper treads, %.3fm riser, %.3fm tread, 2.10m sampled headroom, continuous handrails, correct platform openings; %ld to %ld triangles, +%ld. Visual only, no gameplay deck.\n",
-               rise,tread,(long)b,(long)c,(long)(c-b));
+        WalkStation(world,city,station,rail,f,pack);
+        printf("PASS: %s: four player round trips, deck Y %.2f, track-edge stop; 34 upper treads, %.3fm riser, %.3fm tread, 2.10m sampled headroom; %ld to %ld triangles.\n",
+               [station[@"name"] UTF8String],top,rise,tread,(long)b,(long)c);
+        }
     }
     return 0;
 }

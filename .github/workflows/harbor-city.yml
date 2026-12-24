@@ -38,7 +38,8 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 18
+    # Twelve fully populated player round trips plus paired native captures.
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -752,7 +753,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: Review opt-in genuine Market elevated station stair geometry
+      - name: Review actual player traversals and physical geometry at all elevated stations
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-market-rail-access]')
         run: |
           build/HarborChecks/checks --check-metal
@@ -766,8 +767,7 @@ jobs:
           import json,sys
           from pathlib import Path
           p=Path(sys.argv[1]);data=json.loads(p.read_text())
-          market,=[s for s in data['metro']['stations'] if s['name']=='Market']
-          assert market.pop('sideAccess') is True
+          for station in data['metro']['stations']: assert station.pop('sideAccess') is True
           assert all('sideAccess' not in s for s in data['metro']['stations'])
           p.write_text(json.dumps(data))
           PY
