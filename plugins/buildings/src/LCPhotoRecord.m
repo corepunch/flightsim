@@ -68,6 +68,7 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
         _tileMeters = tileMeters;
         _rows = rows < 1 ? 1 : rows;
         _featureData = features ?: [NSData data];
+        _floorStrips = @[];
     }
     return self;
 }
@@ -82,13 +83,14 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
         NSArray *size = entry[@"size"];
         _pixelSize = LC2([size[0] floatValue], [size[1] floatValue]);
     }
+    if (self) _floorStrips = [entry[@"floorStrips"] copy] ?: @[];
     return self;
 }
 
 - (instancetype)initWithRecord:(LCPhotoRecord *)record {
     self = [self initWithPath:record.path role:record.role tileMeters:record.tileMeters
                          rows:record.rows features:record->_featureData];
-    if (self) _pixelSize = record.pixelSize;
+    if (self) { _pixelSize = record.pixelSize; _floorStrips = record.floorStrips; }
     return self;
 }
 

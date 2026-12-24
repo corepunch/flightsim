@@ -246,6 +246,8 @@ typedef struct {
 @property (nonatomic, readonly) float tileMeters;
 /// Shop and garage atlases stack this many strips. 1 means the whole picture.
 @property (nonatomic, readonly) int rows;
+/// Explicit photographed floor rectangles (pixel edges) and exact feature indices, top to bottom.
+@property (nonatomic, readonly, copy) NSArray<NSDictionary *> *floorStrips;
 @property (nonatomic, readonly) int featureCount;
 - (LCFeatureMark)featureAtIndex:(int)index;
 - (BOOL)hasFeatureKind:(LCFeatureKind)kind;
@@ -719,6 +721,8 @@ typedef struct {
 @end
 
 @interface LCRegionalBuilding : NSObject
+/// The standalone catalog viewer adds its own surveyed crown, vents and HVAC.
+@property(nonatomic) BOOL suppliesRoofEquipment;
 - (nullable instancetype)initWithReader:(LCMeshReader *)reader;
 @property(nonatomic, readonly, nullable) LCBuildingRoof *roofDetails;
 @property(nonatomic, readonly, nullable) LCBuildingFacade *facade;
@@ -807,6 +811,8 @@ NSInteger LCMeshWeatheredPlaster(void);
 NSInteger LCMeshCleanPlaster(void);
 NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
+NSInteger LCMeshPhotoPierStart(void);
+BOOL LCMeshIsPhotoPier(NSInteger slot);
 NSInteger LCMeshMaterialCount(void);
 // Additional materials are only for the actual front of an authored illuminated fascia.
 NSArray<NSNumber *> *LCNightMarqueeSources(void);
@@ -819,17 +825,19 @@ BOOL LCMeshIsElevation(NSInteger slot);
 
 @interface LCPhotoSource : NSObject
 @property(nonatomic, readonly) LCPhotoRecord *record;
-@property(nonatomic, readonly) NSInteger levels, slot;
+@property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
+@property(nonatomic, readonly) SCNMaterial *masonryMaterial;
 @property(nonatomic, readonly) float aspect;
 @end
 @interface LCPhotoTile : NSObject
 @property(nonatomic, readonly) LCPhotoSource *source;
 @property(nonatomic, readonly) LCFacadeRect area;
-@property(nonatomic, readonly) float coverage, anchor, vertical;
+@property(nonatomic, readonly) float coverage, anchor, vertical, verticalOrigin;
+@property(nonatomic, readonly) NSInteger floorStrip;
+@property(nonatomic, readonly) BOOL masonry;
 @end
 NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void);
 NSString *LCPhotoSeries(NSString *name);
-NSArray<LCPhotoSource *> *LCPhotoRhythm(NSArray<LCPhotoSource *> *family);
 NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
 LCPlate *LCPhotoElevationPlate(LCPhotoTile *tile, LCBuildingDetail detail);
@@ -840,7 +848,7 @@ typedef struct { LCWindowBay bay; LCPlatePhoto photo; NSInteger lining; BOOL thr
 typedef struct { LCFacadeRect door; float depth; } LCPlateBalcony;
 typedef struct { LCFacadeRect rect; float depth; LCPlatePhoto print; NSInteger paint; uint32_t edgeRGB; vector_float2 miter; } LCPlateSign;
 typedef struct {
-    NSInteger slot, lining, row;
+    NSInteger slot, lining, row, floorStrip;
     float tile, coverage, anchor, vertical;
     NSInteger signPaint;
     BOOL replaceDoors, replaceGarage, signsOnly, skyline;
