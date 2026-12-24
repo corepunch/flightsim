@@ -2205,7 +2205,15 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         simd_float3 point=[self transitPersonPoint:p];simd_float2 goal=[_walkNetwork transitAnchorPosition:anchor];
         simd_float3 stance=TransitPosition(door.firstObject),target={goal.x,[_city bed:goal],goal.y};
         NSArray *leave=[self transitOutsideFrom:stance to:target level:stance.y person:p bus:bus];
-        if(!leave||TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO])return;
+        if(!leave||TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO]){
+            if(((int)lrintf(_elapsed*60))%8==0){
+                NSNumber *other=[_walkNetwork reservePadAtStop:anchor];NSArray *alt=nil;simd_float2 altPoint=0;
+                if(other){altPoint=[_walkNetwork transitAnchorPosition:other];alt=[self transitOutsideFrom:stance to:(simd_float3){altPoint.x,[_city bed:altPoint],altPoint.y} level:stance.y person:p bus:bus];}
+                fprintf(stderr,"EXACT-ALIGHT %.3f passenger %s owner%s signed%ld pad%ld canonicalOutside%d otherOutside%d inside%d exitTime%.3f dwell%.3f open%.3f\n",_elapsed,p.identifier.UTF8String,bus.identifier.UTF8String,(long)anchor.integerValue,(long)other.integerValue,!!leave,!!alt,[self transitPathClear:exit from:point person:p bus:bus outside:NO],TransitPathTime(point,exit,p.yaw),run.dwell,run.opening);
+                for(HPerson *b in _people)if(b!=p&&b.activity==HActivityOnFoot&&simd_distance(b.position,stance.xz)<3.5f)fprintf(stderr,"  ACTUAL-AT-DOOR %s xy%.2f,%.2f goal%ld sp%.3f dStance%.3f dMain%.3f dPad%.3f\n",b.identifier.UTF8String,b.position.x,b.position.y,(long)[[b.agenda valueForKey:@"goal"] integerValue],b.speed,simd_distance(b.position,stance.xz),simd_distance(b.position,goal),simd_distance(b.position,altPoint));
+            }
+            return;
+        }
         s.leave=leave;
         s.destination=anchor;s.alightingStop=run.next;s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
         [p enter:HActivityOnFoot vehicle:nil at:p.position];[self transitSetPath:exit phase:HTransitPilotExit];
