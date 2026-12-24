@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Render Driftline interior floorplans and textured views of brushes plus props.
 
-Reads the same brush sources, gameplay JSON and OBJ props the runtime uses.
-Writes annotated floorplans and perspective views for visual review.
+Reads the actual compiled world, original material charts and gameplay
+sidecar. This software diagnostic uses baked linear lightmaps/vertex colors
+and actual geometry; it is not a native SceneKit gameplay screenshot.
 """
 from __future__ import annotations
 
@@ -30,7 +31,61 @@ if _profile.profile()=='andromeda-wip':
 ROLE_FILE=json.loads((TEXTURES/'materials.json').read_text())
 ROLE_FILE.update({name:ROLE_FILE[role] for name,role in ROLE_FILE['hangar'].items()})
 _TEX={}
+_PROP_MATERIALS=None
 
+def prop_materials():
+    global _PROP_MATERIALS
+    if _PROP_MATERIALS is None:
+        entries={}
+        for path in sorted(PROPS.glob("*.mtl")):
+            name=None;tint=(1.,1.,1.)
+            for line in path.read_text().splitlines():
+                p=line.split()
+                if not p:continue
+                if p[0]=="newmtl":name=p[1];tint=(1.,1.,1.)
+                elif p[0]=="Kd":tint=tuple(map(float,p[1:4]))
+                elif p[0]=="map_Kd":
+                    rel=Path(p[1])
+                    if rel.parts[:-1]==("..","..","textures"):file=GAME/"textures"/rel.name
+                    elif rel.parts[:-1]==("..","..","..","..","resources","industrial-surfaces"):file=TEXTURES/rel.name
+                    else:raise ValueError(f"{path}: unknown source prop texture {rel}")
+                    entries[name.lower()]=(name,file,tint)
+        _PROP_MATERIALS=entries
+    return _PROP_MATERIALS
+
+def prop_entry(role):
+    return prop_materials().get(role.removeprefix("drift-props/").lower())
+
+def file_rgb(path):
+    with Image.open(path)as im:return np.asarray(im.convert("RGB"),dtype=np.float32)
+
+def emitter(role,tex):
+    entry=prop_entry(role)
+    if entry:
+        name=entry[0]
+        if name.startswith("PropScreen"):return tex,.72
+        role={"Light":"lights/strip-cyan","LightAmber":"lights/strip-amber",
+              "LightMagenta":"lights/strip-magenta","PropScanStatus":"lights/strip-amber"}.get(name,"")
+    file=ROLE_FILE.get(role+"-emit")
+    return (file_rgb(TEXTURES/file),2.1 if role.startswith("lights/strip-")else 1.4)if file else None
+
+def sampling(role):
+    entry=prop_entry(role)
+    if entry:
+        m=entry[0]
+        both=m.startswith(("PropHero","PropScreen","Light"))or m in {
+            "PropLabel","PropDetail","PropPanel","PropGalley","PropMess","PropClinic","PropScanStatus","PropVent","PropHazard"}
+        return both,both or m.startswith("PropShell")
+    sampler=ROLE_FILE.get("samplers",{}).get(role,["repeat","repeat"])
+    return sampler[0]=="clamp",sampler[1]=="clamp"
+
+def srgb_linear(x):
+    x=np.clip(x/255.,0,1)
+    return np.where(x<=.04045,x/12.92,((x+.055)/1.055)**2.4)
+
+def srgb_encode(x):
+    x=np.clip(x,0,1)
+    return np.where(x<=.0031308,12.92*x,1.055*x**(1/2.4)-.055)*255
 
 def map_to_scene(p):
     x, y, z = p[:3]
@@ -40,12 +95,18 @@ def map_to_scene(p):
 def load_tex(role):
     if role in _TEX:
         return _TEX[role]
-    name = ROLE_FILE.get(role)
-    path = TEXTURES / name if name else None
-    if path and path.is_file():
-        tex = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    prop=prop_entry(role)
+    if prop:
+        _,path,tint=prop
+        if not path.is_file():raise FileNotFoundError(path)
+        # Exact authored material, no anonymous grey fallback for props.
+        tex=srgb_encode(srgb_linear(file_rgb(path))*np.asarray(tint,np.float32))
     else:
-        tex = np.full((8, 8, 3), 90, dtype=np.float32)
+        name = ROLE_FILE.get(role)
+        path = TEXTURES / name if name else None
+        if path and path.is_file():tex=file_rgb(path)
+        elif role.startswith("drift-props/"):raise ValueError(f"Unknown original prop material {role}")
+        else:tex=np.full((8,8,3),90,dtype=np.float32)
     _TEX[role] = tex
     return tex
 
@@ -111,10 +172,7 @@ def load_bsp_faces(name):
             continue
         role = name_s[9:] if name_s.startswith("textures/") else name_s
         tex = load_tex(role)
-        emit = None
-        emit_name = ROLE_FILE.get(role+"-emit")
-        if emit_name:
-            emit = np.asarray(Image.open(TEXTURES / emit_name).convert("RGB"), dtype=np.float32)
+        emit = emitter(role,tex)
         lm = lightmaps[lightmap] if 0 <= lightmap < light_count else None
         for t in range(0, index_count, 3):
             corners = []
@@ -123,8 +181,13 @@ def load_bsp_faces(name):
             for k in range(3):
                 v = verts[first_vertex + indices[first_index + t + k]]
                 corners.append(q3_scene(v[0:3]) / 32.0)
-                uvs.append(np.array(v[3:5], dtype=np.float32))
-                luvs.append(np.array(v[5:7], dtype=np.float32))
+                # Q3 misc_model stores already top-origin texture coordinates,
+                # matching the native ObjLoader. The diagnostic rasterizer's
+                # independent OBJ path consumes original bottom-origin UVs.
+                uvs.append(np.array((v[3],1-v[4]) if role.startswith("drift-props/") else v[3:5],dtype=np.float32))
+                # Real Q3 static vertex-lit mesh has no UV1 lightmap. Carry
+                # all three baked linear components for perspective interpolation.
+                luvs.append(np.array(v[5:7] if lm is not None else v[10:13],dtype=np.float32))
             faces.append((corners, uvs, luvs, tex, emit, lm, role))
     return faces, lightmaps
 
@@ -232,6 +295,7 @@ def prop_faces(spec, cargo_fill=1.0, capacity=4):
     visible = cargo_slots(int(round(cargo_fill * capacity)), capacity, len(cargo_props))
     shown = 0
     for prop in spec.get("props", []):
+        if prop.get("baked") and not prop.get("cargo"):continue
         if prop.get("cargo"):
             if shown >= visible:
                 shown += 1
@@ -279,7 +343,7 @@ def clip_near(pts, uvs, eye, forward, near=0.18):
     return out_p, out_uv
 
 
-def raster_triangle(img, depth, proj, tex, shade, light=None, emit=None):
+def raster_triangle(img, depth, proj, tex, shade, light=None, emit=None, role=""):
     xs = [p[0] for p in proj]
     ys = [p[1] for p in proj]
     size_y, size_x = img.shape[:2]
@@ -308,23 +372,32 @@ def raster_triangle(img, depth, proj, tex, shade, light=None, emit=None):
     closer = mask & (z < sub)
     if not closer.any():
         return
-    ui = np.mod(u, 1.0)
-    vi = np.mod(v, 1.0)
+    clamp_u,clamp_v=sampling(role)
+    ui=np.clip(u,0,1) if clamp_u else np.mod(u,1.0)
+    vi=np.clip(v,0,1) if clamp_v else np.mod(v,1.0)
     th, tw = tex.shape[:2]
     tx = np.clip((ui * (tw - 1)).astype(np.int32), 0, tw - 1)
     ty = np.clip(((1 - vi) * (th - 1)).astype(np.int32), 0, th - 1)
-    sampled = tex[ty, tx] * shade
-    if light is not None and len(proj[0]) >= 7:
-        lu = (w1 * proj[0][5] / proj[0][2] + w2 * proj[1][5] / proj[1][2] + w3 * proj[2][5] / proj[2][2]) / inv
-        lv = (w1 * proj[0][6] / proj[0][2] + w2 * proj[1][6] / proj[1][2] + w3 * proj[2][6] / proj[2][2]) / inv
-        lx = np.clip((lu * 127).astype(np.int32), 0, 127)
-        ly = np.clip((lv * 127).astype(np.int32), 0, 127)
-        sampled = tex[ty, tx] * (light[ly, lx] / 255.0) * 1.35
-    if emit is not None:
-        eh, ew = emit.shape[:2]
-        ex = np.clip((ui * (ew - 1)).astype(np.int32), 0, ew - 1)
-        ey = np.clip(((1 - vi) * (eh - 1)).astype(np.int32), 0, eh - 1)
-        sampled = np.clip(sampled + emit[ey, ex] * 0.85, 0, 255)
+    irradiance=None
+    if light is not None and len(proj[0])>=7:
+        lu=(w1*proj[0][5]/proj[0][2]+w2*proj[1][5]/proj[1][2]+w3*proj[2][5]/proj[2][2])/inv
+        lv=(w1*proj[0][6]/proj[0][2]+w2*proj[1][6]/proj[1][2]+w3*proj[2][6]/proj[2][2])/inv
+        lx=np.clip((lu*127).astype(np.int32),0,127);ly=np.clip((lv*127).astype(np.int32),0,127)
+        irradiance=light[ly,lx]/255.
+    elif len(proj[0])>=8:
+        irradiance=np.stack([(w1*proj[0][k]/proj[0][2]+w2*proj[1][k]/proj[1][2]+w3*proj[2][k]/proj[2][2])/inv/255.
+                             for k in (5,6,7)],axis=-1)
+    if irradiance is not None:
+        # Same logical construction as the native Q3 renderer: linear
+        # irradiance * linear albedo; add independently emitted radiance.
+        shaded=srgb_linear(tex[ty,tx])*irradiance
+        if emit is not None:
+            image,strength=emit;eh,ew=image.shape[:2]
+            ex=np.clip((ui*(ew-1)).astype(np.int32),0,ew-1);ey=np.clip(((1-vi)*(eh-1)).astype(np.int32),0,eh-1)
+            shaded+=srgb_linear(image[ey,ex])*strength
+        sampled=srgb_encode(shaded)
+    else:
+        sampled=tex[ty,tx]*shade
     region = img[miny:maxy + 1, minx:maxx + 1]
     region[closer] = sampled[closer]
     sub[closer] = z[closer]
@@ -373,15 +446,15 @@ def render_view(faces, eye, target, size=(960, 540), fov=68, bsp_faces=None):
     light = light / np.linalg.norm(light)
 
     if bsp_faces:
-        for pts, uvs, luvs, tex, emit, lm, _role in bsp_faces:
-            extras = [(float(uv[0]), float(uv[1]), float(luv[0]), float(luv[1])) for uv, luv in zip(uvs, luvs)]
+        for pts, uvs, luvs, tex, emit, lm, role in bsp_faces:
+            extras=[(float(uv[0]),float(uv[1]),*map(float,luv))for uv,luv in zip(uvs,luvs)]
             proj = project_poly(pts, extras, eye, right, up, forward, size, fov)
             if not proj:
                 continue
             for i in range(1, len(proj) - 1):
-                raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, 1.0, lm, emit)
+                raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, 1.0, lm, emit, role)
 
-    for pts, uvs, tex, _ in faces:
+    for pts, uvs, tex, role in faces:
         pts, uvs = clip_near(pts, uvs, eye, forward)
         if len(pts) < 3:
             continue
@@ -400,7 +473,7 @@ def render_view(faces, eye, target, size=(960, 540), fov=68, bsp_faces=None):
         if bsp_faces:
             shade = 0.55 + 0.45 * max(0.0, float(np.dot(normal, light)))
         for i in range(1, len(proj) - 1):
-            raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, shade)
+            raster_triangle(img, depth, [proj[0], proj[i], proj[i + 1]], tex, shade, role=role)
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
 
 

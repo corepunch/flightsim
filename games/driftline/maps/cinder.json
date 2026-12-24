@@ -32,7 +32,8 @@
         0,
         18
       ],
-      "yaw": 3.1416
+      "yaw": 3.1416,
+      "baked": true
     },
     {
       "mesh": "ContractTerminal",
@@ -41,7 +42,8 @@
         0,
         14.4
       ],
-      "yaw": -1.57
+      "yaw": -1.57,
+      "baked": true
     },
     {
       "mesh": "Console",
@@ -50,7 +52,8 @@
         0,
         14.4
       ],
-      "yaw": 1.57
+      "yaw": 1.57,
+      "baked": true
     },
     {
       "mesh": "Airlock",
@@ -59,7 +62,8 @@
         0,
         -7.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "ScannerArch",
@@ -68,7 +72,8 @@
         0,
         -4.4
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "CargoLoader",
@@ -77,7 +82,8 @@
         0,
         15.6
       ],
-      "yaw": 0.4
+      "yaw": 0.4,
+      "baked": true
     },
     {
       "mesh": "HoloTable",
@@ -86,7 +92,8 @@
         0,
         15.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "BarCounter",
@@ -95,7 +102,8 @@
         0,
         19.4
       ],
-      "yaw": 3.14
+      "yaw": 3.14,
+      "baked": true
     },
     {
       "mesh": "FreightCase",
@@ -104,7 +112,8 @@
         0,
         14
       ],
-      "yaw": -0.2
+      "yaw": -0.2,
+      "baked": true
     },
     {
       "mesh": "CryoCanister",
@@ -113,7 +122,8 @@
         0,
         16
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -122,7 +132,8 @@
         0,
         20
       ],
-      "yaw": 0.2
+      "yaw": 0.2,
+      "baked": true
     },
     {
       "mesh": "MedSupply",
@@ -131,7 +142,8 @@
         0,
         22
       ],
-      "yaw": 0.4
+      "yaw": 0.4,
+      "baked": true
     },
     {
       "mesh": "Seat",
@@ -140,7 +152,8 @@
         0,
         18
       ],
-      "yaw": 3.14
+      "yaw": 3.14,
+      "baked": true
     },
     {
       "mesh": "Stanchion",
@@ -149,7 +162,8 @@
         0,
         12
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Stanchion",
@@ -158,7 +172,8 @@
         0,
         12
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Console",
@@ -167,7 +182,8 @@
         0,
         13
       ],
-      "yaw": -1.57
+      "yaw": -1.57,
+      "baked": true
     },
     {
       "mesh": "Crane",
@@ -176,7 +192,8 @@
         0,
         22
       ],
-      "yaw": 0
+      "yaw": 0,
+      "baked": true
     },
     {
       "mesh": "WallInk",
@@ -263,6 +280,36 @@
       ]
     },
     {
+      "mesh": "FurnaceCrucible",
+      "pos": [
+        -11.72,
+        -2,
+        28.4
+      ],
+      "yaw": -1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "FurnaceCrucible",
+      "pos": [
+        -11.72,
+        -2,
+        32.0
+      ],
+      "yaw": -1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "FurnaceCrucible",
+      "pos": [
+        -11.72,
+        -2,
+        35.6
+      ],
+      "yaw": -1.5707963267948966,
+      "baked": true
+    },
+    {
       "mesh": "WallInk",
       "sign": "FURNACE FLOOR",
       "pos": [
@@ -284,7 +331,8 @@
         19.451433
       ],
       "yaw": 3.14,
-      "mount": "bar-counter"
+      "mount": "bar-counter",
+      "baked": true
     },
     {
       "mesh": "MugTray",
@@ -294,17 +342,19 @@
         19.358917
       ],
       "yaw": 3.14,
-      "mount": "bar-counter"
+      "mount": "bar-counter",
+      "baked": true
     },
     {
-      "mesh": "ValvePanel",
+      "mesh": "FurnaceServicePanel",
       "pos": [
         -23.795,
         1.24,
         30.5
       ],
       "yaw": 1.5707963267948966,
-      "mount": "foundry-west-wall"
+      "mount": "foundry-west-wall",
+      "baked": true
     },
     {
       "mesh": "WallToolBoard",
@@ -314,7 +364,8 @@
         35.0
       ],
       "yaw": 1.5707963267948966,
-      "mount": "foundry-west-wall"
+      "mount": "foundry-west-wall",
+      "baked": true
     }
   ],
   "patrols": [

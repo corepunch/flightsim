@@ -1,13 +1,14 @@
 override GAME := driftline
 include Makefile
+include games/driftline/tests/WitnessAssets.mk
 ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost Foot Lighting Career Prop),)
 $(error Unknown Driftline witness)
 endif
 camdir := build/Driftline$(DRIFT_WITNESS)Witness/$(DRIFT_WITNESS)Witness.app/Contents
 witnesses := $(filter-out $(NATIVE)/engine/sources/app/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS)
 .PHONY: witness
-witness: $(camdir)/MacOS/$(DRIFT_WITNESS)Witness
-	@python3 games/driftline/tests/stage_witness.py "$(camdir)/Resources"
+witness: $(camdir)/MacOS/$(DRIFT_WITNESS)Witness $(WITNESS_MODEL_BAKER)
+	@python3 games/driftline/tests/stage_witness.py "$(camdir)/Resources" --baker "$(WITNESS_MODEL_BAKER)" --cache "$(WITNESS_MODEL_CACHE)"
 	@$<
 $(camdir)/MacOS/$(DRIFT_WITNESS)Witness: games/driftline/tests/$(DRIFT_WITNESS)Witness.m $(witnesses) $(ENGINE_PCH)
 	@mkdir -p $(@D) $(camdir)/Resources

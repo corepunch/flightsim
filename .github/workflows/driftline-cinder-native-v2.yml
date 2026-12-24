@@ -1,0 +1,101 @@
+name: Driftline Cinder exact native next art same-camera QA
+on:
+  push:
+    branches: [qa/driftline-cinder-native-v2]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          export OPENBLAS_NUM_THREADS=1
+          git fetch --no-tags --depth=1 origin c4f71f09e703478aa9059fb24e7b8270bcb5864d
+          git show c4f71f09e703478aa9059fb24e7b8270bcb5864d:games/driftline/maps/cinder.bsp > "$RUNNER_TEMP/Cinder-before.bsp"
+          "$py" -B games/driftline/tests/test_foundry_furniture.py --before "$RUNNER_TEMP/Cinder-before.bsp"
+          "$py" -B - <<'PY'
+          import sys
+          from pathlib import Path
+          g=Path('games/driftline');sys.path.insert(0,str(g/'tests'));from test_static_prop_bsp import check
+          check(g/'maps/cinder.bsp',g/'maps/cinder.json')
+          PY
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/test_station_prop_support.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual native source, same current static renderer and real player route
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/PropWitness.mk build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness
+          baker="$RUNNER_TEMP/BakeModels"
+          clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          python3 games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache "$RUNNER_TEMP/witness-model-cache"
+          zsh -euc 'source tools/flight-packs.sh; bundle_game_sources Driftline games/driftline "$@"' -- "$res/games/driftline"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$baker" --runtime-only
+          test -z "$(find "$res/games/driftline/models/props" -name 'Furnace*.scn' -print)"
+          test -z "$(find "$res/games/driftline/maps" -name '*.world.json' -print)"
+          printf 'o legacy\nv 0 0 0 .1 .1 .1\nv 1 0 0 .1 .1 .1\nv 0 0 1 .1 .1 .1\nvt .125 .2\nvt .875 .4\nvt .25 .9\nusemtl Default\nf 1/1 2/2 3/3\n' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$res" "$RUNNER_TEMP/legacy-no-color.obj"
+          mkdir -p "$RUNNER_TEMP/cinder-native/after"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/cinder-native/after"
+      - name: Exact previous baked Cinder + same ordinary player route and camera
+        run: |
+          set -eux
+          base=c4f71f09e703478aa9059fb24e7b8270bcb5864d
+          git fetch --no-tags --depth=1 origin "$base"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          for file in maps/cinder.bsp maps/cinder.json data/station-props.json textures/prop-shadows.png; do
+            git show "$base:games/driftline/$file" > "$res/games/driftline/$file"
+          done
+          mkdir -p "$RUNNER_TEMP/cinder-native/before"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/cinder-native/before" before
+          make -j3 -f games/driftline/tests/OutpostWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/CareerWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+          make -j3 -f games/driftline/tests/PortalWitness.mk witness WITNESS_MODEL_BAKER="$RUNNER_TEMP/BakeModels" WITNESS_MODEL_CACHE="$RUNNER_TEMP/witness-model-cache"
+      - name: Actual original before-after native image receipt
+        if: success()
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/visual-receipt"
+          "$RUNNER_TEMP/visual-receipt/bin/python" -m pip install 'Pillow==11.3.0'
+          cd "$RUNNER_TEMP/cinder-native"
+          "$RUNNER_TEMP/visual-receipt/bin/python" - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          from pathlib import Path
+          bg=(17,22,29);font=ImageFont.load_default(size=20);small=ImageFont.load_default(size=16)
+          names=[('foundry-reveal','Original catwalk entry; unchanged practical emitters'),('foundry-crucible','Same player camera on furnace bank'),('foundry-pressure-panel','Same physical west-wall controls'),('foundry-service-deck','Original reachable opposite service deck')]
+          out=Image.new('RGB',(1536,64+4*(432+29)),bg);d=ImageDraw.Draw(out)
+          d.text((14,10),'CINDER · actual native gameplay · same cameras, unchanged physical hulls',font=font,fill='white')
+          d.text((14,39),'BEFORE · original already-baked station, simple BSP vessels',font=small,fill=(229,189,143))
+          d.text((782,39),'AFTER · original Scener hard-surface models, actual Q3 vertex lighting',font=small,fill=(136,213,181))
+          for i,(name,caption) in enumerate(names):
+              y=64+i*(432+29)
+              for k,side in enumerate(('before','after')):
+                  im=Image.open(Path(side)/(name+'.png')).convert('RGB');assert im.size==(1280,720)
+                  out.paste(im.resize((768,432),Image.Resampling.LANCZOS),(k*768,y))
+              d.text((14,y+435),caption,font=small,fill='white')
+          out.save('cinder-native-foundry.jpg',quality=84,optimize=True)
+          PY
+          shasum -a 256 cinder-native-foundry.jpg
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          data=base64.b64encode(Path('cinder-native-foundry.jpg').read_bytes()).decode()
+          for offset in range(0,len(data),2048):print('CINDER_NATIVE_RECEIPT:'+data[offset:offset+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-cinder-native-foundry
+          path: ${{ runner.temp }}/cinder-native/
+          retention-days: 7

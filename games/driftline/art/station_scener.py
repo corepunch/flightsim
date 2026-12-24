@@ -13,7 +13,7 @@ from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'plugins/city/tools/props'))
 from prop_geometry import objects,islands,turned,faceted_panels,cross,dot,sub,unit
-HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer')
+HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel')
 PIXELS=512
 def geometric(tri):
     a,b,c=(v[0] for v in tri)
@@ -119,7 +119,7 @@ def detail_paint(image,product,density):
     wall-like rectangle projected indiscriminately over shapes.
     """
     group=defaultdict(list)
-    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame','table_spine','pedestal_end_cap','bench_pressed_shell','sorter_welded_body','sorter_service_door','bed_lift_shell','bed_service_cover','bedside_casing','prep_cabinet_shell','prep_door','analyzer_main_body','analyzer_screen_bezel'}
+    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame','table_spine','pedestal_end_cap','bench_pressed_shell','sorter_welded_body','sorter_service_door','bed_lift_shell','bed_service_cover','bedside_casing','prep_cabinet_shell','prep_door','analyzer_main_body','analyzer_screen_bezel','furnace_cast','furnace_service_cover','lower_thermal_plate','flange_hex_fastener'}
     for _,c,t,_ in product:
         role=c['name'].split('_',1)[1]
         if role not in roles:continue
@@ -186,7 +186,7 @@ def cook_export(path,textures,baker):
     mesh,charts,raw,removed=read_export(path)
     # Large overhead machinery can use two atlases, retaining useful detail
     # at sane object scale. Small hero props target close-up 160–240px/m.
-    for density in (240,210,180,160,140,120,100,80,70,60):
+    for density in (240,210,180,160,140,120,100,80,70,60,55,50,45,38) if mesh.name=="FurnaceCrucible" else (240,210,180,160,140,120,100,80,70,60):
         packed=layout(charts,density)
         if packed and packed[0]<=3:break
     else:raise ValueError(f'{path.stem}: chart budget')

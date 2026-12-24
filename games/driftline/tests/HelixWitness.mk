@@ -1,11 +1,12 @@
 # make -f games/driftline/tests/HelixWitness.mk witness
 override GAME := driftline
 include Makefile
+include games/driftline/tests/WitnessAssets.mk
 camdir := build/DriftlineHelixWitness/HelixWitness.app/Contents
 witnesses := $(filter-out $(NATIVE)/engine/sources/app/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS)
 .PHONY: witness
-witness: $(camdir)/MacOS/HelixWitness
-	@python3 games/driftline/tests/stage_witness.py $(camdir)/Resources
+witness: $(camdir)/MacOS/HelixWitness $(WITNESS_MODEL_BAKER)
+	@python3 games/driftline/tests/stage_witness.py "$(camdir)/Resources" --baker "$(WITNESS_MODEL_BAKER)" --cache "$(WITNESS_MODEL_CACHE)"
 	@$<
 $(camdir)/MacOS/HelixWitness: games/driftline/tests/HelixWitness.m $(witnesses) $(ENGINE_PCH)
 	@mkdir -p $(@D) $(camdir)/Resources

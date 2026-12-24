@@ -1,0 +1,24 @@
+newmtl PropScreen
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-screens.png
+
+newmtl PropDetail
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-details.png
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl LightAmber
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-amber.jpg
+
+newmtl Light
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+
+newmtl PropHeroFurnaceServicePanel0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofurnaceservicepanel0.jpg
+

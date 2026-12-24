@@ -40,6 +40,22 @@ class ProfileTests(unittest.TestCase):
             self.assertNotEqual(before['drift'],stale(inputs['drift']))
             for name,table in inputs.items():
                 self.assertIn(a.ROOT/'tools/bsp/compile_world.py',table.values(),name)
+    def test_static_prop_source_and_texture_invalidates_drift_not_cold(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(a,'ROOT',Path(work)/'repo'):
+            game=a.ROOT/'games/driftline';maps=game/'maps';maps.mkdir(parents=True)
+            side=maps/'helix.json'
+            side.write_text(json.dumps({'props':[{'mesh':'TestStatic','baked':True},
+                                                {'mesh':'DynamicCargo','cargo':True},
+                                                {'mesh':'WallInk','sign':'TEST'}]}))
+            obj=game/'models/props/TestStatic.obj';obj.parent.mkdir(parents=True);obj.write_text('fixture')
+            obj.with_suffix('.mtl').write_text('newmtl Fixture\nmap_Kd ../../textures/fixture.png\n')
+            tex=game/'textures/fixture.png';tex.parent.mkdir();tex.write_bytes(b'initial')
+            inputs=a.drift_inputs('helix',maps)
+            self.assertIn(obj,inputs.values());self.assertIn(obj.with_suffix('.mtl'),inputs.values());self.assertIn(tex,inputs.values())
+            self.assertFalse(any('DynamicCargo' in str(p)for p in inputs.values()))
+            self.assertIn(a.ROOT/'tools/bsp/static_model_obj.py',inputs.values())
+            self.assertNotIn(obj,a.cold_inputs(None).values())
+            old=a.sha(tex);tex.write_bytes(b'changed');self.assertNotEqual(old,a.sha(tex))
     def test_unknown_profile_and_partial_receipt_refused(self):
         with patch.dict(os.environ,{'FLIGHT_SURFACE_PROFILE':'dev'}):
             with self.assertRaisesRegex(ValueError,'unknown'):a.profile()
@@ -47,3 +63,4 @@ class ProfileTests(unittest.TestCase):
             p=Path(t)/'x.bsp'; p.write_bytes(b'IBSP'+struct.pack('<i',46)+bytes(8*17))
             with self.assertRaisesRegex(ValueError,'Missing light/visibility'):a.stamp_world(p,Path(t),{})
 if __name__=='__main__':unittest.main()
+

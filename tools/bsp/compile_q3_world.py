@@ -88,7 +88,7 @@ def write_map(world, path):
             lines.extend(side(face, 'textures/depot/_sky') for face in box_faces(a, b))
             lines.extend(['}', '}'])
     for solid in world['solids']:
-        shader = material_name(solid['material'])
+        shader = 'textures/depot/_solidclip' if solid.get('collisionOnly') else material_name(solid['material'])
         points = [v[:3] for face in solid['faces'] for v in face]
         center = tuple(sum(axis) / len(axis) for axis in zip(*points))
         lo, hi = bounds(points)
@@ -165,6 +165,17 @@ def write_map(world, path):
         # q3map2 bakes this into model zero, with independent UV1 lightmaps.
         lines.extend(['{','"classname" "misc_model"',f'"model" "{model}"','"origin" "0 0 0"',
                       '"spawnflags" "4"','"_castShadows" "1"','"_receiveShadows" "1"','}'])
+    for item in world.get('vertexModelEntities', ()):
+        model=item['model'];origin=item['origin'];angle=item['angle']
+        if not re.fullmatch(r'models/[A-Za-z0-9_-]+\.obj',model) or len(origin)!=3 or not all(math.isfinite(x)for x in (*origin,angle)):
+            raise ValueError(f'Invalid compiled static model instance: {item}')
+        # Q3 misc_model: actual visible triangle soup, vertex-lit, with cast
+        # and receive shadows. Flag 64 preserves authored loader normals.
+        # Per-instance placement retains local PVS surfaces; explicit world
+        # brushes remain the only collision geometry.
+        position=' '.join(f'{v*UNITS:.9g}'for v in origin)
+        lines.extend(['{','"classname" "misc_model"',f'"model" "{model}"',f'"origin" "{position}"',
+                      f'"angle" "{angle:.9g}"','"spawnflags" "64"','"_castShadows" "1"','"_receiveShadows" "1"','}'])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('\n'.join(lines) + '\n')
 
@@ -174,6 +185,8 @@ def stage_game(world, textures, game):
     scripts.mkdir(parents=True, exist_ok=True)
     names = {s['material'] for s in world['solids']} | {p['material'] for p in world.get('patches', [])}
     names.update(world.get('modelNames', ()))
+    vertex_names = set(world.get('vertexModelNames', ()))
+    names.update(vertex_names)
     shaders = {'depot': []}
     surface_lights = world.get('surface_lights', {})
     for name in sorted(names):
@@ -209,6 +222,15 @@ def stage_game(world, textures, game):
         elif name in surface_lights:
             raise ValueError(f'Surface light {name!r} requires an emission texture')
         shader_set = shader.split('/')[1]
+        if name in vertex_names:
+            if not (png.is_file() or jpg.is_file()):
+                raise ValueError(f'Vertex-lit model requires actual albedo: {name}')
+            shaders.setdefault(shader_set, []).append(
+                f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n'
+                '  surfaceparm nonsolid\n  surfaceparm nolightmap\n'
+                '  q3map_noClip\n  q3map_noTJunc\n  q3map_vertexShadows\n'
+                f'{radiance}  {{\n    map {shader}{extension}\n    rgbGen vertex\n  }}\n{glow}}}\n')
+            continue
         shaders.setdefault(shader_set, []).append(f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n{radiance}  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}{extension}\n    blendFunc filter\n  }}\n{glow}}}\n')
     sun = world.get('sun')
     sunlight = ''
@@ -221,7 +243,7 @@ def stage_game(world, textures, game):
     sky.parent.mkdir(parents=True, exist_ok=True)
     Image.new('RGB', (16, 16), '#808080').save(sky)
     shaders['depot'].append('textures/depot/_sky\n{\n  qer_editorimage textures/depot/_sky.tga\n  surfaceparm sky\n  surfaceparm noimpact\n  surfaceparm nolightmap\n' + sunlight + '  skyparms - 512 -\n}\n')
-    if world.get('clip_boxes'):
+    if world.get('clip_boxes') or any(s.get('collisionOnly')for s in world['solids']):
         for kind, color in [('playerclip', (194, 66, 197)), ('solidclip', (218, 112, 33))]:
             shader = 'textures/depot/_' + kind
             Image.new('RGB', (16, 16), color).save(game/(shader + '.tga'))
