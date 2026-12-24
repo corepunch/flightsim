@@ -42,7 +42,7 @@ static void CheckFrame(id<MTLTexture> texture, const char *route) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         int frames = 180, width = 1280, height = 720, passes=1;
-        BOOL census=NO,coldTrace=NO;
+        BOOL census=NO,coldTrace=NO,vehicleTrace=NO;
         NSURL *directory=nil;
         NSString *selection=@"all";
         for (int i=1; i<argc; i+=2) {
@@ -61,6 +61,9 @@ int main(int argc, const char *argv[]) {
             } else if (!strcmp(argv[i],"--cold-trace")) {
                 if(strcmp(argv[i+1],"yes"))return 2;
                 coldTrace=YES;
+            } else if (!strcmp(argv[i],"--vehicle-trace")) {
+                if(strcmp(argv[i+1],"yes"))return 2;
+                vehicleTrace=YES;
             } else if (!strcmp(argv[i],"--map")) {
                 directory=[NSURL fileURLWithPath:@(argv[i+1]) isDirectory:YES];
             } else if (!strcmp(argv[i],"--routes")) {
@@ -68,6 +71,7 @@ int main(int argc, const char *argv[]) {
                 if (![@[@"all",@"core",@"regional"] containsObject:selection]) return 2;
             } else return 2;
         }
+        if(vehicleTrace&&!coldTrace)return 2;
         if((passes>1||coldTrace)&&((!census&&!coldTrace)||frames>60||![selection isEqual:@"core"]))return 2;
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         id<MTLCommandQueue> queue = [device newCommandQueue];
@@ -97,6 +101,7 @@ int main(int argc, const char *argv[]) {
                world.city.high.x-world.city.low.x,width,height,Warmup,frames);
         if(census)PrintMemoryCensus("boot",0,world,view,scenery,device);
         if(coldTrace)ColdInstall();
+        if(vehicleTrace)VehicleInstall();
         for(int tour=1;tour<=passes;tour++) for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
             const Route *route = &routes[r];
             BOOL regional=fmaxf(fabsf(route->points[0].eye.x),fabsf(route->points[0].eye.z))>500;
@@ -146,7 +151,9 @@ int main(int argc, const char *argv[]) {
             fflush(stdout);
             if(census)PrintMemoryCensus(route->name,tour,world,view,scenery,device);
             if(coldTrace)ColdPrint(route->name,tour,trace,frames,Warmup);
+            if(vehicleTrace)VehiclePrint(route->name,tour,trace,frames,Warmup);
         }
+        if(vehicleTrace)VehicleRemove();
         if(coldTrace)ColdRemove();
     }
 }

@@ -7,16 +7,24 @@
 
 typedef struct { unsigned calls,failed; double ms; } ColdCounter;
 typedef struct {
+    ColdCounter advance,stream,height,gates,signal,approach,control,physics,participants,barriers,
+        pre,post,delegateGap,surface,ground,bed,tile,blocks;
+    double preFinished;unsigned participating,barrierChanged;
+} VehicleStages;
+typedef struct {
     int index;simd_float2 position;double sim;
     NSUInteger people,cars;
     ColdCounter worldPopulate,parking,vehicles,peopleStep,walkPopulate,neighborhood,path,search,geometry;
     unsigned laneGeometry,centerGeometry,proof,proofFailed,proofBlocks,pathPoints;
+    VehicleStages vehicle;
 } ColdFrame;
 static _Thread_local ColdFrame *ColdActive;
 static _Thread_local unsigned ColdProofDepth;
 static void ColdRecord(ColdCounter *c,double start,BOOL failed) {
     ++c->calls;c->failed+=failed;c->ms+=(CACurrentMediaTime()-start)*1000;
 }
+#import "CityVehicleTrace.h"
+
 typedef void (*ColdBoolIMP)(id,SEL,BOOL);
 typedef void (*ColdFloatIMP)(id,SEL,float);
 typedef void (*ColdVehicleIMP)(id,SEL,HarborInput,NSString *,float);
@@ -48,7 +56,8 @@ static void ColdParking(id self,SEL cmd,BOOL initial) {
 }
 static void ColdVehicles(id self,SEL cmd,HarborInput input,NSString *driver,float dt) {
     ColdFrame *f=ColdActive;if(!f){oldVehicles(self,cmd,input,driver,dt);return;}
-    double start=CACurrentMediaTime();oldVehicles(self,cmd,input,driver,dt);ColdRecord(&f->vehicles,start,NO);
+    double start=CACurrentMediaTime();if(VehicleTraceEnabled)VehicleTraceOwner=f;
+    oldVehicles(self,cmd,input,driver,dt);VehicleTraceOwner=NULL;ColdRecord(&f->vehicles,start,NO);
 }
 static void ColdPeopleStep(id self,SEL cmd,float dt) {
     ColdFrame *f=ColdActive;if(!f){oldPeopleStep(self,cmd,dt);return;}
@@ -85,7 +94,9 @@ static BOOL ColdProof(id self,SEL cmd,simd_float2 a,simd_float2 b) {
 }
 static BOOL ColdBlocks(id self,SEL cmd,simd_float2 p,float radius,float altitude,NSNumber *height) {
     if(ColdActive&&ColdProofDepth)++ColdActive->proofBlocks;
-    return oldBlocks(self,cmd,p,radius,altitude,height);
+    ColdFrame *f=VehicleTraceOwner;if(!f)return oldBlocks(self,cmd,p,radius,altitude,height);
+    double start=CACurrentMediaTime();BOOL result=oldBlocks(self,cmd,p,radius,altitude,height);
+    ColdRecord(&f->vehicle.blocks,start,NO);return result;
 }
 // The review process explicitly installs and removes only these typed
 // wrappers. Worker threads never see an active frame; no per-call log.

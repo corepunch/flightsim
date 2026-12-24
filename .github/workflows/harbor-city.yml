@@ -706,3 +706,23 @@ jobs:
             HARBOR_FIXED_HOUR=12 "$review" --map "$map" --frames 60 --resolution 960x540 --routes core --passes 2 --cold-trace yes > "$RUNNER_TEMP/cold-$phase.log"
           done
           python3 -B plugins/city/tests/report-cold-trace.py "$RUNNER_TEMP"
+
+      - name: Review opt-in native vehicle simulation nested timing ABBA
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-vehicle-timing]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CityProfile build/HarborChecks/Reviews/CityProfile/review
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" b5a301ac61cd9620a4beee6562e681c30c76432c
+          git worktree add --detach "$RUNNER_TEMP/preceding-vehicle-source" FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/preceding-vehicle-map"
+          prev="$RUNNER_TEMP/preceding-vehicle-source"
+          cp "$prev/games/harbor-district/data/maps/smena/missions.json" "$RUNNER_TEMP/preceding-vehicle-map/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B "$prev/plugins/city/tools/cook.py" "$prev/games/harbor-district/maps/Smena.json" "$RUNNER_TEMP/preceding-vehicle-map"
+          review=build/HarborChecks/Reviews/CityProfile/review
+          for phase in A1 B1 B2 A2; do
+            case "$phase" in A*) map="$RUNNER_TEMP/preceding-vehicle-map";; B*) map=games/harbor-district/data/maps/smena;; esac
+            HARBOR_FIXED_HOUR=12 "$review" --map "$map" --frames 60 --resolution 960x540 --routes core --passes 1 --cold-trace yes --vehicle-trace yes > "$RUNNER_TEMP/vehicle-$phase.log"
+          done
+          python3 -B plugins/city/tests/report-vehicle-trace.py "$RUNNER_TEMP"
