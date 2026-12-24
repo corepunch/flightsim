@@ -1,22 +1,16 @@
-name: Harbor stable canonical wardrobe native 82-site gate
+name: Harbor original physical bench and corrupted-body refusal
 on:
   push:
-    branches: [qa/harbor-canonical-wardrobe-dec24]
+    branches: [qa/harbor-canonical-wardrobe-bench-dec24]
 permissions:
   contents: read
 concurrency:
-  group: wardrobe-canonical-${{ github.ref }}
+  group: wardrobe-bench-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  native-shard:
+  native-bench:
     runs-on: macos-15
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    env:
-      WARDROBE_SHARD: ${{ matrix.shard }}
+    timeout-minutes: 55
     steps:
       - name: Checkout exact candidate
         run: |
@@ -43,153 +37,21 @@ jobs:
           assert hashlib.sha256(base64.b64decode(c['packed'])).hexdigest()=='20dbf63d444045eb998d57a258082baedd61f6039ba84af70c0aad734dff3f64'
           print('exact cooked source layout',hex(c['seedLayout']),c['count'],'color bytes',len(base64.b64decode(c['packed'])),'packed SHA256',hashlib.sha256(base64.b64decode(c['packed'])).hexdigest())
           PY
-      - name: Build native candidate checks and actual world/bench/reload observers
-        id: candidate_build
+      - name: Build exact native bench and original wardrobe checks
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ClothWorldReview build/HarborChecks/Reviews/ClothWorldReview/review
-          if [ "$WARDROBE_SHARD" = 0 ]; then
-            make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
-            for review in ClothReloadReview BenchSeatingReview WardrobeDyeReview; do
-              make -j "$jobs" -f games/harbor-district/tests/Checks.mk review="$review" "build/HarborChecks/Reviews/$review/review"
-            done
-            build/HarborChecks/checks --check-metal
-          fi
-      - name: Actual original save/reload and existing checkpoint validation
-        if: always() && steps.candidate_build.outcome == 'success' && matrix.shard == 0
-        run: |
-          set -euo pipefail
-          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
-          mkdir -p "$RUNNER_TEMP/wardrobe-pilot"
-          build/HarborChecks/Reviews/ClothReloadReview/review | tee "$RUNNER_TEMP/wardrobe-pilot/reload.log"
-          build/HarborChecks/checks checkpoint
-          build/HarborChecks/checks checkpoint-world
-      - name: "Exact original #117 physical bench positive, blocked and pin refusal"
-        if: always() && steps.candidate_build.outcome == 'success' && matrix.shard == 0
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=BenchSeatingReview build/HarborChecks/Reviews/BenchSeatingReview/review
+          build/HarborChecks/checks --check-metal
+      - name: Original physical bench, blocked approach and corrupt archive refusal
         run: |
           python3 -B games/harbor-district/tests/check-wardrobe.py
           mkdir -p "$RUNNER_TEMP/harbor-cloth-bench"
           python3 -B games/harbor-district/tests/check-cloth-bench.py "$RUNNER_TEMP/harbor-cloth-bench"
-      - name: Same native material and color correctness on canonical runtime
-        if: always() && steps.candidate_build.outcome == 'success' && matrix.shard == 0
-        run: |
-          mkdir -p "$RUNNER_TEMP/dye-pilot-frames" "$RUNNER_TEMP/wardrobe-pilot/dye-proof"
-          build/HarborChecks/Reviews/WardrobeDyeReview/review "$RUNNER_TEMP/dye-pilot-frames"
-          python3 -B games/harbor-district/tests/check-wardrobe-dyes-native.py "$RUNNER_TEMP/dye-pilot-frames" --out "$RUNNER_TEMP/wardrobe-pilot/dye-proof"
-      - name: Build exact untouched stock control on the same cooked city
-        id: stock_build
-        if: always() && steps.candidate_build.outcome == 'success'
-        run: |
-          base=9cca32fb2fca9cf93109f88038970216a3fbfa4b
-          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$base"
-          git worktree add --detach "$RUNNER_TEMP/wardrobe-control" "$base"
-          cp games/harbor-district/tests/ClothWorldReview.m "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
-          cp games/harbor-district/tests/Checks.mk "$RUNNER_TEMP/wardrobe-control/games/harbor-district/tests/"
-          # An independently cooked untouched stock source must yield the
-          # same physical city. Shard zero cooks both. Other shards use the
-          # candidate cook only after removing the single decorated packet.
-          if [ "$WARDROBE_SHARD" = 0 ]; then
-            (cd "$RUNNER_TEMP/wardrobe-control"; make terrain-assets GAME=harbor-district)
-          fi
-          python3 - <<'PY'
-          import hashlib,json,os,shutil,subprocess
-          from pathlib import Path
-          source=Path.cwd();control=Path(os.environ['RUNNER_TEMP'])/'wardrobe-control'
-          data=Path('games/harbor-district/data');independent=os.environ['WARDROBE_SHARD']=='0'
-          tracked=set(subprocess.check_output(['git','ls-files','-z','--',str(data)]).split(b'\0'))
-          stockTracked=set(subprocess.check_output(['git','-C',str(control),'ls-files','-z','--',str(data)]).split(b'\0'))
-          staged=set()
-          onlyDecor=data/'maps/smena/routes.json'
-          for p in (source/data).rglob('*'):
-              if not p.is_file():continue
-              rel=p.relative_to(source)
-              if str(rel).encode() in tracked:continue
-              q=control/rel
-              if rel==onlyDecor:
-                  doc=json.loads(p.read_bytes())
-                  packet=doc['pedestrians'].pop('clothColors')
-                  assert packet['seedLayout']==0xfe248a34 and packet['count']==24893
-                  if not q.exists():
-                      assert not independent,rel
-                      q.parent.mkdir(parents=True,exist_ok=True)
-                      q.write_text(json.dumps(doc,separators=(',',':'),ensure_ascii=False))
-                  assert json.loads(q.read_bytes())==doc,rel
-              else:
-                  h=hashlib.sha256(p.read_bytes()).digest()
-                  if not q.exists():
-                      assert not independent,rel
-                      q.parent.mkdir(parents=True,exist_ok=True)
-                      shutil.copy2(p,q)
-                  assert q.is_file() and hashlib.sha256(q.read_bytes()).digest()==h,rel
-              staged.add(str(rel))
-          stockGenerated={str(p.relative_to(control)) for p in (control/data).rglob('*')
-                          if p.is_file() and str(p.relative_to(control)).encode() not in stockTracked}
-          assert stockGenerated==staged,(stockGenerated-staged,staged-stockGenerated)
-          for name in ('sky.jpg','sky-overcast.jpg'):
-              assert str(data/'coast'/name) in staged,name
-          assert not (control/data/'people/wardrobe-colors').exists()
-          print('Same generated physical city; sole new decoration absent from control:',len(staged),'independent stock cook:',independent)
-          PY
-          cd "$RUNNER_TEMP/wardrobe-control"
-          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=ClothWorldReview build/HarborChecks/Reviews/ClothWorldReview/review
-      - name: Actual paired original 74 and fresh 8 on fixed geometric strata
-        if: always() && steps.candidate_build.outcome == 'success' && steps.stock_build.outcome == 'success'
-        run: |
-          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
-          mkdir -p "$RUNNER_TEMP/wardrobe-pilot/stock" "$RUNNER_TEMP/wardrobe-pilot/candidate"
-          failed=0
-          for ((site=WARDROBE_SHARD; site<82; site+=8)); do
-            (cd "$RUNNER_TEMP/wardrobe-control"; HARBOR_TEST_MAP="$RUNNER_TEMP/wardrobe-control/games/harbor-district/data/maps/smena" build/HarborChecks/Reviews/ClothWorldReview/review "$RUNNER_TEMP/wardrobe-pilot/stock" "$site" --control) || failed=1
-            build/HarborChecks/Reviews/ClothWorldReview/review "$RUNNER_TEMP/wardrobe-pilot/candidate" "$site" --candidate || failed=1
-          done
-          test "$failed" = 0
-      - name: Keep compact actual native paired evidence
+      - name: Keep actual native bench frames
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: harbor-stable-native-shard-${{ matrix.shard }}
+          name: harbor-stable-canonical-original-bench
           retention-days: 1
-          path: |
-            ${{ runner.temp }}/wardrobe-pilot/
-            ${{ runner.temp }}/harbor-cloth-bench/*.png
-  exact-gate:
-    needs: native-shard
-    if: always() && !cancelled()
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - name: Checkout exact comparison oracle
-        run: |
-          git init
-          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
-          git checkout --detach FETCH_HEAD
-          python3 -m venv "$RUNNER_TEMP/gate"
-          "$RUNNER_TEMP/gate/bin/python" -m pip install numpy
-      - name: Download all independent native witnesses
-        uses: actions/download-artifact@v4
-        with:
-          pattern: harbor-stable-native-shard-*
-          path: ${{ runner.temp }}/wardrobe-shards
-      - name: Compare exact all 82 native pairs without local exceptions
-        run: |
-          mkdir -p "$RUNNER_TEMP/wardrobe-gate/stock" "$RUNNER_TEMP/wardrobe-gate/candidate"
-          "$RUNNER_TEMP/gate/bin/python" - <<'PY'
-          import os,shutil
-          from pathlib import Path
-          temp=Path(os.environ['RUNNER_TEMP']);src=temp/'wardrobe-shards';dst=temp/'wardrobe-gate'
-          for part in ('stock','candidate'):
-              for p in src.rglob('*.json'):
-                  if p.parent.name!=part:continue
-                  q=dst/part/p.name
-                  assert not q.exists(),('duplicate witness',p)
-                  shutil.copy2(p,q)
-          PY
-          "$RUNNER_TEMP/gate/bin/python" games/harbor-district/tests/compare-cloth-world.py "$RUNNER_TEMP/wardrobe-gate/stock" "$RUNNER_TEMP/wardrobe-gate/candidate" --out "$RUNNER_TEMP/wardrobe-gate/pair-gate.json"
-      - name: Keep the exact gate record
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: harbor-stable-canonical-82-site-gate
-          retention-days: 1
-          path: ${{ runner.temp }}/wardrobe-gate/pair-gate.json
+          path: ${{ runner.temp }}/harbor-cloth-bench/*.png

@@ -28,6 +28,14 @@ assert f'BLOCK PASS natural visitor {identity} ' in blocked
 bad=output/'bad-body-root'
 data=bad/'games/harbor-district/data'
 people=data/'people';people.mkdir(parents=True)
+# Real regional building definitions now require the shared plugin
+# catalogue even on the CPU-only city path. Keep the existing source
+# resource intact in this isolated hash-refusal checkout. The sole
+# changed file remains the one approved body archive below.
+plugins=bad/'plugins';plugins.mkdir()
+(plugins/'buildings').symlink_to(root/'plugins/buildings',target_is_directory=True)
+assert (plugins/'buildings/textures/catalog.json').resolve()==(root/'plugins/buildings/textures/catalog.json').resolve()
+assert (plugins/'buildings/textures/catalog.json').is_file()
 for f in original.iterdir():
     if f.name!='people': (data/f.name).symlink_to(f)
 for f in (original/'people').iterdir():
