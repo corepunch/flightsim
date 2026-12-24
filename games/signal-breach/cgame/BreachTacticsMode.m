@@ -868,15 +868,12 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     BreachBullet bullet=BreachBulletLaunch(origin,aim,miss);
     if (miss) {
         simd_float3 end=origin+bullet.travel;
-        SCNHitTestResult *contact=[_depot.node hitTestWithSegmentFromPoint:SCNVector3FromFloat3(origin)
-            toPoint:SCNVector3FromFloat3(end) options:@{SCNHitTestBackFaceCullingKey:@NO,
-            SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)}].firstObject;
-        if (contact) {
-            simd_float3 p=[_board simdConvertPosition:SCNVector3ToFloat3(contact.worldCoordinates) fromNode:nil];
-            simd_float3 n=[_board simdConvertVector:SCNVector3ToFloat3(contact.worldNormal) fromNode:nil];
+        WorldTrace contact=[_depot.collision traceFrom:origin to:end mins:(simd_float3){0}
+                                          maxs:(simd_float3){0} purpose:WorldTraceSolid];
+        if (contact.hit && !contact.startSolid && contact.fraction>0 && contact.fraction<1) {
+            simd_float3 p=origin+(end-origin)*contact.fraction, n=contact.normal;
             if (simd_dot(n,bullet.travel)>0) n=-n;
-            if (simd_distance_squared(origin,p)>.0001f && simd_length_squared(n)>.0001f)
-                BreachBulletWallImpact(&bullet,p,simd_normalize(n));
+            if (simd_length_squared(n)>.0001f) BreachBulletWallImpact(&bullet,p,simd_normalize(n));
         }
     }
     round->flight=bullet;

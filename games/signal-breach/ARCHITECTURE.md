@@ -41,33 +41,28 @@ Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
 The [iOS controller](../../sources/app/mainIOS.m) reads the resulting bundle
 mask in `supportedInterfaceOrientations`. Signal Breach uses portrait.
 
-The [device targets](tools/ios-install.mk) mark the private iPhone build.
-[install_cold_return.py](tools/install_cold_return.py) updates the existing
-developer app and verifies its private data after installation. With
-`make ios GAME=signal-breach`, it reads the installed build number, builds
-the next version and signs it with a matching development profile. Use
-`TEAM` or `PROFILE` to narrow the selection. For a prebuilt bundle, pass
-`--app`, the exact iPhone UDID with `--device` and the signing team with
-`--team` to the installer.
-[stage()](tools/andromeda_wip.py) expands the [deck plan](tools/cold-return.json),
-runs [compile_grid()](tools/cold_return_tactics.py) and [bake()](tools/cold_return_radiosity.py)
-and publishes the material manifest last. Private files stay outside the bundle.
+The shipped battlefield uses the [common BSP provider](../../plugins/bsp/BSP.m).
+The [cook](tools/cook_cold_return_bsp.py) expands the original S-shaped [Cold
+Return plan](tools/cold-return.json), not the retired Relay deck. In the editable
+.map, major solids form the structural shell, authored movement/cover volumes
+are invisible brushes, and fitted detail with explicit per-corner UVs is compiled
+into the static world model. Q3 coordinates are 32 map units per metre:
+`(x,-z,y)*32`. The app requests version 1 of `WorldLoaderV1`, renders the IBSP
+v46 surfaces with PVS, and traces misses against `WorldCollisionV1`.
+q3map2's BSP, VIS and LIGHT passes generate real cluster visibility and embedded
+RGB lightmaps with eight diffuse bounces. Diffuse UV0 is independent of baked UV1.
+Clean original/CC0 surface roles, wrap modes and emission masks come from
+the [shared industrial library](../../resources/industrial-surfaces/materials.json).
+Historical `andromeda-*` strings in the level source are identifiers, not image
+paths. No game code reads the old private study, which is not a distributable asset.
 
-[BreachDepot](cgame/BreachDepot.m) loads Cold Return on every platform.
-The macOS build looks beside the app in `SignalBreach/Private/Andromeda-v1`.
-An explicit `--breach-study <directory>` overrides that location.
-The simulator uses Application Support and the private iPhone build uses
-Library for the Andromeda-v1 directory. `initWithColdReturnMap:storage:`
-loads the deck, its material bindings and the tactical grid together.
-Missing or invalid data leaves the board unavailable.
-[Cold Return](tools/cold_return.py) aims angled downlights across each bay and
-uses the Andromeda emission maps for guide lights, gates and the lift.
-The [baker](tools/cold_return_radiosity.py) stores linear light in the atlas
-and records its range in the map. Drums cast cylindrical shadows and use
-one chart per side followed by the top and bottom caps in
-[mesh order](cgame/BreachDepotMesh.m). Older single-sample drums still load.
-[BreachBakedSurfaceShader](cgame/BreachEffectLight.m)
-restores that range before adding the current shot pulse.
+The compact sidecar retains [compile_grid()](tools/cold_return_tactics.py):
+1.5 m cells, separate movement/sight masks, exact squad and enemy placements,
+four ordered objectives and the exit. It is not a second render mesh or a
+different collision world. The bridge crosses a real pit. The recovery cradle
+is the authored extraction lift on this deck, not a fabricated second floor.
+The shot pulse still acts on the actual batched surface materials; guides remain
+emissive, moving-unit lights and the squad's shadow pass are separate.
 
 The [equipment builder](tools/cold_return_props.py) uses the character
 lofts and UV charts for [freight cases, winches and control desks](tools/prop_freight.py),
@@ -86,14 +81,10 @@ full-height cover. For a narrow tower on a low base, `upright` gives the
 left, far, right and near bounds in deck coordinates followed by the top
 height. Only this upper box blocks sight over the base. It folds with the
 deck and adds no movement obstacles.
-The baker traces shadows through the actual prop triangles, including gaps
-between spokes. It evaluates direct lighting and one diffuse bounce from
-the room at every painted vertex. Broad faces are split at half-metre
-intervals or less. Short rays darken recesses and deck contacts. Bright
-paint rolls off before interpolation. Lenses keep their emission.
-The meshes store lit RGB,
-normals and one set of UVs for a shared 256 × 256 detail texture. Only the
-deck geometry uses lightmap charts. Restage after editing a model or lamp.
+Equipment geometry also enters the static BSP; color-coded equipment finishes
+share one detail atlas and lens colors. Their actual colored reflectance is
+included during the light bake without duplicating texture files in the app.
+Rebuild the BSP after editing a prop or lamp.
 
 [BreachDepot](cgame/BreachDepot.m) lights units separately.
 [BreachActorShadow](cgame/BreachActorShadow.m) projects every character’s
@@ -109,26 +100,12 @@ graphics session to check overlap, depth occlusion and frame reset.
 Run `python3 -B -m unittest discover -s games/signal-breach/tests` for the
 headless deck, lighting, staging and installer checks.
 
-### Check the baked lightmap
+### Verify a cooked battlefield
 
-Run `python3 -B games/signal-breach/tools/cold_return_readability.py --verify`
-after staging. Append a different stage directory to inspect another bake.
-Use `--verify --json` for every measured surface, including those that pass.
-Without `--verify`, the tool reports dark floor coverage in linear atlas bytes.
-
-The [reader](tools/cold_return_readability.py) decodes the atlas range and
-checks exposed tops of boxes, fitted panels and deck trim, plus floor area by
-bay. It skips lamps and approximates top-down coverage from boxes and drums.
-Each result covers at least 2 m² and four samples. Art and deck indices refer
-to the staged JSON. Positions are in metres. P10 and P90 are area-weighted
-percentiles of linear light before textures, shot flashes and display effects.
-
-- **White clipping** means all three channels hit 255 on at least 10% of the area.
-- **Overlit** means at least 60% of the area receives 2× unit light or more.
-- **Flat** means P10 is at least 0.9 and P90 is within 20% of P10.
-
-Exit codes are 0 for a clean report, 1 for review findings and 2 for input
-errors. Bright fixtures can intentionally light nearby surfaces this strongly.
+`tests/test_cold_return_bsp.py` opens the actual IBSP and compares the embedded
+collision, materials, UVs and lightmap pages with the shipped grid. The native
+review also exercises the provider, loads the real tactical mode and captures
+gameplay in SceneKit/Metal. See the [build instructions](README.md#build-and-play).
 
 ## Tactical orders
 

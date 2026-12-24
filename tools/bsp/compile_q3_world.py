@@ -56,6 +56,10 @@ def side(points, shader, detail=False, face=None):
 def write_map(world, path):
     lines = ['{', '"classname" "worldspawn"']
     lo, hi = bounds(v[:3] for solid in world['solids'] for face in solid['faces'] for v in face)
+    if extra := world.get('extraBounds'):
+        # Imported detail meshes and light target entities must also be inside
+        # the sealed region. An entity in the void makes VIS silently impossible.
+        lo, hi = bounds([lo,hi,*extra])
     sky_min = [x - 1 for x in lo]
     sky_max = [x + 1 for x in hi]
     sky_max[2] += 16
@@ -129,6 +133,12 @@ def write_map(world, path):
         lines.extend(['{', '"classname" "light"', f'"origin" "{position}"', f'"target" "{aim}"',
                       f'"light" "{spot["strength"]:g}"', f'"radius" "{radius:g}"', f'"_color" "{color}"', '}',
                       '{', '"classname" "target_position"', f'"targetname" "{aim}"', f'"origin" "{destination}"', '}'])
+    if model := world.get('modelEntity'):
+        if not re.fullmatch(r'models/[A-Za-z0-9_-]+\.ase',model):
+            raise ValueError(f'Invalid compiled detail mesh: {model}')
+        # q3map2 bakes this into model zero, with independent UV1 lightmaps.
+        lines.extend(['{','"classname" "misc_model"',f'"model" "{model}"','"origin" "0 0 0"',
+                      '"spawnflags" "4"','"_castShadows" "1"','"_receiveShadows" "1"','}'])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('\n'.join(lines) + '\n')
 
@@ -137,6 +147,7 @@ def stage_game(world, textures, game):
     scripts = game/'scripts'
     scripts.mkdir(parents=True, exist_ok=True)
     names = {s['material'] for s in world['solids']} | {p['material'] for p in world.get('patches', [])}
+    names.update(world.get('modelNames', ()))
     shaders = {'depot': []}
     surface_lights = world.get('surface_lights', {})
     for name in sorted(names):
@@ -202,7 +213,7 @@ def compile_world(world, q3map2, textures, folder, lightmap_density=1.0):
     write_map(world, path)
     stage_game(world, textures, game)
     common = [str(q3map2.resolve()), '-game', 'quake3', '-fs_basepath', str(folder.resolve())]
-    for mode, options in [('bsp', []), ('vis', []), ('light', ['-samplesize', str(8 / lightmap_density), '-bounce', '8'])]:
+    for mode, options in [('bsp', ['-meta'] if world.get('modelEntity') else []), ('vis', []), ('light', ['-samplesize', str(8 / lightmap_density), '-bounce', '8'])]:
         start = time.monotonic()
         subprocess.run([*common, '-' + mode, *options, str(path)], check=True)
         print(f'q3map2 {mode} {time.monotonic()-start:.2f}s', flush=True)

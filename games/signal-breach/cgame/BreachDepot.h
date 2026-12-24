@@ -6,6 +6,7 @@
 
 @interface BreachDepot : NSObject <WorldRenderer>
 @property(nonatomic, readonly) SCNNode *node;
+@property(nonatomic, readonly) id<WorldCollisionV1> collision;
 - (void)updateEffectLight:(BreachEffectLight)light
                      camera:(simd_float3)camera orientation:(simd_quatf)orientation;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
