@@ -455,6 +455,26 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     model.levelsOfDetail=levels;_kit[key]=model;return model;
 }
 
+// Broad industrial landmarks belong to every visible terrain cell, not
+// just the close street-furniture ring. Their own distant meshes preserve
+// the silhouette when approaching the industrial district by road.
+- (void)industrialLandmarks:(NSInteger)key parent:(SCNNode *)parent {
+    for (LCFixture *f in [_city fixturesForKey:key]) {
+        if (f.kind!=LCFixtureDecoration || ![f.decorationName hasPrefix:@"industrial"]) continue;
+        SCNGeometry *model=_kit[f.decorationName];
+        if (!model) {
+            model=LCStreetProp(_city.roots,f.decorationName);
+            _kit[f.decorationName]=model;
+        }
+        SCNNode *node=[SCNNode nodeWithGeometry:model];
+        node.name=@"CityMap:industrial-landmark";
+        node.simdPosition=f.position;
+        node.eulerAngles=SCNVector3Make(0,f.yaw,0);
+        node.simdScale=(simd_float3){f.scale,f.scale,f.scale};
+        [parent addChildNode:node];
+    }
+}
+
 - (void)fixtures:(NSInteger)key parent:(SCNNode *)parent {
     NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter",
                       @"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
@@ -463,7 +483,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSArray<LCFixture *> *fixtures = [[_city fixturesForKey:key] arrayByAddingObjectsFromArray:[_city streetlightsForKey:key]];
     for (LCFixture *fixture in fixtures) {
         LCFixtureKind kind = fixture.kind;
-        if (kind==LCFixturePost) continue;
+        if (kind==LCFixturePost || (kind==LCFixtureDecoration && [fixture.decorationName hasPrefix:@"industrial"])) continue;
         if (kind==LCFixtureBollard) {
             LCRenderMember(furniture,fixture.position,fixture.position+(simd_float3){0,.9f,0},.1f*fixture.scale,7,YES);
             continue;
@@ -686,6 +706,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 }
                 LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
                 if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
+                [self industrialLandmarks:key parent:terrain];
                 [self loadHousing:box parent:terrain eye:eye];
                 [_node addChildNode:terrain];
                 _loaded[box] = terrain;

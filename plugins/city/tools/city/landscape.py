@@ -229,6 +229,57 @@ class Landscape:
         best=max(runs,key=len,default=[])
         return best if len(best)>=3 else []
 
+    def garden(self,site,other):
+        """Plant a short bounded bed in the actual private frontage, or leave it open.
+
+        The house's accepted edge is the frontage. Respect parcel bounds, shared
+        door/driveway/pavement/mission exclusions and the actual native shrub box.
+        Every decision has its own position seed; no remote vegetation is shuffled.
+        """
+        role=site.use
+        if role not in ('villa','bungalow','cottage','shack'):return []
+        a,b=np.asarray(site.shape.exterior.coords[:2]);length=np.linalg.norm(b-a)
+        if length<5.5:return []
+        tangent=(b-a)/length;out=np.array([tangent[1],-tangent[0]])
+        rng=random.Random(f"{self.plan['seed']}:private-garden-v1:{a[0]:.4f}:{a[1]:.4f}:{b[0]:.4f}:{b[1]:.4f}")
+        # Do not homogenize houses. A bare working yard is a valid yard; some
+        # detached villas retain open lawns in front rather than a full hedge.
+        prob={'villa':.83,'bungalow':.60,'cottage':.37,'shack':.18}[role]
+        if rng.random()>=prob:return []
+        style='manicured' if role=='villa' else 'working' if role in ('cottage','shack') else 'city'
+        area=site.parcel.intersection(self.grass).difference(site.shape)
+        geo.prepare(area)
+        if area.area<10:return []
+        sides=[.22,.78];rng.shuffle(sides)
+        result=[];beds=[];candidate_count=4 if role=='villa' else 3
+        # Scope the comparison set to nearby private planting only. Every
+        # accepted plant is geographically separated from other fitted houses.
+        local=[p for p in other if geo.Point(p.point).distance(site.parcel)<3.]
+        for frac in sides[:2 if role=='villa' else 1]:
+            at=a+tangent*(length*frac)
+            if role in ('villa','bungalow'):
+                for offset in ((3.4,2.4,4.5,1.9) if role=='villa' else (1.55,1.65,1.80,1.42)):
+                    group=self.bed(at+out*offset,tangent,style,area,None,rng,local+result,candidate_count)
+                    if group:
+                        result.extend(group);beds.append(group);break
+            else:
+                # A cottage/shack gets an irregular single or paired shrub,
+                # not the groomed estate row. Try flank just inside plot.
+                for edge in (at,a if frac<.5 else b):
+                    for offset in (.90,.95,.85,1.02):
+                        item=plant_at(edge+out*offset,'bush',rng,style,size=rng.uniform(.50,.55))
+                        item=Plant(item.point,item.kind,item.variant,item.scale,math.atan2(-tangent[1],tangent[0]),item.radius,0.)
+                        if self.fit(item,area,local+result):
+                            result.append(item);beds.append([item]);break
+                    if result:break
+        for bed in beds:
+            if len(bed)==1:soil=geo.Point(bed[0].point).buffer(bed[0].radius*.83,quad_segs=5)
+            else:soil=geo.LineString([p.point for p in bed]).buffer(max(p.radius for p in bed)*.83,quad_segs=5)
+            self.wear.append(soil.intersection(area))
+        label=f"garden:{a[0]:.4f}:{a[1]:.4f}"
+        for p in result:self.plants.append(p.fixture(site.district,label))
+        return result
+
     def park(self,index,park):
         rng=random.Random(f"{self.plan['seed']}:park-landscape-v2:{index}:{park.bounds}")
         area=park.intersection(self.grass);geo.prepare(area)
@@ -333,15 +384,17 @@ class Landscape:
 
 def populate(plan,survey,road,walk,bays,trees,grass,fixtures,metro,elevation,grid_trees):
     """Replace only previously grid-grown park trees; retain verified prop coordinates."""
-    parks=list(getattr(survey,'public_parks',()))
-    if not parks:return {},[],geo.Polygon(),{}
+    settings=plan.get('urbanDesign',{})
+    parks=list(getattr(survey,'public_parks',())) if settings.get('parks',True) else []
+    private=bool(settings.get('privateGardens',False))
+    if not parks and not private:return {},[],geo.Polygon(),{}
     park_index=geo.STRtree(parks)
     grid=set(map(key,grid_trees));removed=[p for p in trees if key(p) in grid and park_index.query(geo.Point(p),predicate='intersects').size]
     removed_keys=set(map(key,removed));trees[:]=[p for p in trees if key(p) not in removed_keys]
     layout=Landscape(plan,survey,road,walk,bays,trees,grass,fixtures,metro,elevation)
     # Modest variation in existing garden/lawn sites outside parks. Never
     # move an accepted site or alter the authored curb/path tree inventory.
-    for pos in trees:
+    for pos in (trees if parks else []):
         k=key(pos)
         if k not in grid:continue
         rng=random.Random(f"{plan['seed']}:garden-tree:{k[0]:.4f}:{k[1]:.4f}")
@@ -350,8 +403,22 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures,metro,elevation,gri
         if layout.fit(item,grass,[],ignore=k):layout.traits[k]=(item.yaw,item.scale,item.variant)
     for i,park in enumerate(parks):
         if not park.is_empty:layout.park(i,park)
+    gardens=[];garden_counts=Counter();before_gardens=len(layout.plants)
+    park_plants=[]
+    for row in layout.plants:
+        kind=row['kind'];variant=row['variant']-1 if kind=='palm' else row['variant'];size=row['scale']
+        radius=PALM_RADIUS[variant]*size if kind=='palm' else math.hypot(*BUSH_HALF[variant])*size
+        park_plants.append(Plant(key(row['point']),kind,variant,size,row['yaw'],radius,PALM_LEAF[variant]*size if kind=='palm' else 0.))
+    for point in layout.new:
+        yaw,size,variant=layout.traits[key(point)]
+        park_plants.append(Plant(key(point),'tree',variant,size,yaw,TREE_RADIUS[variant]*size,TREE_LEAF[variant]*size))
+    for site in (getattr(survey,'infill_sites',[]) if private else []):
+        planted=layout.garden(site,park_plants+gardens)
+        if planted:garden_counts[site.use]+=1;gardens.extend(planted)
     trees.extend(layout.new)
     wear=geo.union_all(layout.wear).intersection(grass).difference(road.union(walk)) if layout.wear else geo.Polygon()
-    return layout.traits,layout.plants,wear,dict(removedGridTrees=len(removed),newParkTrees=len(layout.new),
-        variedGardenTrees=len(layout.traits)-len(layout.new),parkFixtures=len(layout.plants),wearArea=round(wear.area,1),
+    stats=dict(removedGridTrees=len(removed),newParkTrees=len(layout.new),
+        variedGardenTrees=len(layout.traits)-len(layout.new),parkFixtures=before_gardens,wearArea=round(wear.area,1),
         parks=layout.park_rows,rejected=dict(layout.rejections))
+    if private:stats.update(privateGardenFixtures=len(gardens),privateGardenLots=dict(garden_counts))
+    return layout.traits,layout.plants,wear,stats

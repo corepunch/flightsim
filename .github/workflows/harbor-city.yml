@@ -1,0 +1,128 @@
+name: Harbor city verification
+
+on:
+  push:
+    paths:
+      - '.github/workflows/harbor-city.yml'
+      - 'games/harbor-district/**'
+      - 'plugins/city/**'
+      - 'plugins/buildings/**'
+      - 'plugins/vehicle/**'
+      - 'plugins/vehicle-damage/**'
+      - 'plugins/locomotion/**'
+      - 'sources/**'
+      - 'tools/terrain-assets.py'
+      - 'tools/packages.py'
+      - 'Makefile'
+  pull_request:
+    paths:
+      - '.github/workflows/harbor-city.yml'
+      - 'games/harbor-district/**'
+      - 'plugins/city/**'
+      - 'plugins/buildings/**'
+      - 'plugins/vehicle/**'
+      - 'plugins/vehicle-damage/**'
+      - 'plugins/locomotion/**'
+      - 'sources/**'
+      - 'tools/terrain-assets.py'
+      - 'tools/packages.py'
+      - 'Makefile'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harbor-city-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cook-and-check:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook real city and verify source, layout and graph
+        run: |
+          make terrain-assets GAME=harbor-district
+          make -f games/harbor-district/tests/Checks.mk urban navigation assets
+      - name: Build native Harbor and run CPU checks
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
+          build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
+          build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
+          cmp "$RUNNER_TEMP/finish-a.txt" "$RUNNER_TEMP/finish-b.txt"
+      - name: Native gameplay checks when Metal is available
+        run: |
+          checks=build/HarborChecks/checks
+          if "$checks" --check-metal; then
+            for group in district simulation playthrough player player-grade civilian-vehicles pedestrian-traffic-world checkpoint-world; do
+              "$checks" "$group"
+            done
+            HARBOR_FIXED_HOUR=12 "$checks" simulation
+          else
+            echo "::notice title=Metal unavailable::Native CPU/build and cooked map checks ran; physical gameplay and screenshot checks are not verified on this runner."
+          fi
+          # Runner outputs are ephemeral. Never upload unsigned apps, cooked
+          # maps, raw assets or temporary captures into Actions storage.
+      - name: Capture explicitly requested native visual evidence
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-capture]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/harbor-current" "$RUNNER_TEMP/harbor-before" "$RUNNER_TEMP/harbor-no-wear" "$RUNNER_TEMP/harbor-evidence"
+          bash games/harbor-district/tools/capture-city-review.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/harbor-current"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/harbor-plan-original.json"
+          trap 'cp "$RUNNER_TEMP/harbor-plan-original.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text())
+          for zone in data['autoDistricts'].values():zone.pop('roadWear',None)
+          p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/harbor-no-wear/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/harbor-no-wear"
+          cp "$RUNNER_TEMP/harbor-plan-original.json" "$plan"
+          bash games/harbor-district/tools/capture-city-review.sh "$RUNNER_TEMP/harbor-no-wear" "$RUNNER_TEMP/harbor-before" wear
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          output=root/'harbor-evidence'
+          for directory,suffix,count in [('harbor-current','-current',8),('harbor-before','-before',3)]:
+              paths=sorted((root/directory).glob('*.png'));assert len(paths)==count,(directory,len(paths))
+              for p in paths:
+                  with Image.open(p) as source:
+                      im=source.convert('RGB')
+                      assert im.size==(1600,960) and max(ImageStat.Stat(im).stddev)>10,p
+                      dst=output/(p.stem+suffix+'.jpg')
+                      im.save(dst,quality=83,optimize=True)
+          total=sum(p.stat().st_size for p in output.glob('*.jpg'))
+          assert total<3*1024*1024,total
+          print('Verified 11 genuine native review images, total',total,'bytes')
+          PY
+      - name: Keep only explicitly requested compact screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-capture]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-native-review
+          path: ${{ runner.temp }}/harbor-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

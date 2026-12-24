@@ -324,3 +324,20 @@ From the Harbor District directory, run
 `make -C ../.. build/tools/cook-trail && ../../build/tools/cook-trail /path/to/inputs data/coast`. The cooker
 uses the shipped lawn photo for both edges. Only the finished strip and
 the shared lawn tile ship with the game.
+
+### District maintenance and photographic road wear
+
+An authored district may specify roadWear dust and repair density multipliers
+in [0,2] (default 1). The photo decal placement retains the original RNG
+sequence; less wear selects a stable subset, and more wear inserts independently
+seeded stamps between existing ones. The full stamp footprint must remain
+inside the selected district and influence feathers over 32 m; overlapping
+authored regions blend without insertion-order dependence. The old core is
+neutral unless explicitly authored. The existing CC0 photographic asphalt
+detail atlas stays the authority: no new bitmaps, collision or lane/paint
+geometry. Check both actual packed stamp lists and native matched driver-height
+views across rich, working residential, and port streets.
+
+### Headland leisure clusters
+
+`waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.

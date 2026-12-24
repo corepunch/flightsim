@@ -113,6 +113,16 @@ def serves_shop(point,tangent,outward,half,width,shops,road):
 
 def bearing(v):return math.atan2(v[0],v[1])
 
+def local_seeds(plan):
+    return plan.get('urbanDesign',{}).get('localDecorationSeeds',False)
+
+def entity_rng(plan,purpose,*identity):
+    # Separate stochastic decisions from unrelated entity iteration order.
+    # Geometry is canonicalized at the caller; street stations are measured
+    # in the named authored line and therefore don't shift on a new street.
+    return random.Random(json.dumps([plan['seed'],'decorations-v2',purpose,*identity],separators=(',',':'),sort_keys=True))
+
+
 
 def waste_furnishings(plan,place,dry,green,district):
     """Furnish side and service yards, never a main address, curb or travel aisle.
@@ -122,6 +132,7 @@ def waste_furnishings(plan,place,dry,green,district):
     """
     survey=place.survey
     rng=random.Random(f"{plan['seed']}:waste-v1")
+    localized=local_seeds(plan)
     access=geo.union_all([place.road,*[g.buffer(w,cap_style='flat') for g,w in service_lanes(survey)]])
     hard=dry.difference(place.grass);geo.prepare(hard)
 
@@ -155,6 +166,7 @@ def waste_furnishings(plan,place,dry,green,district):
     # Individual household wheeled bins tuck against side or rear walls.
     for site in getattr(survey,'infill_sites',[]):
         if site.use not in ('villa','bungalow','cottage','shack'):continue
+        if localized:rng=entity_rng(plan,'house-waste',site.district,site.use,site.shape.normalize().wkb_hex)
         if rng.random()>(.45 if site.use in ('villa','bungalow') else .70):continue
         domain='estate' if site.use=='villa' else 'residential' if site.use=='bungalow' else 'working-class'
         for at,yaw,_ in candidates(site.shape,'wheelieBin',rear_only=True):
@@ -169,7 +181,9 @@ def waste_furnishings(plan,place,dry,green,district):
         use=tags.get('building')
         chance={'industrial':.75,'warehouse':.70,'retail':.35,'commercial':.35,
                 'apartments':.32,'office':.16,'hotel':.20}.get(use,0)
-        if not chance or shape.geom_type!='Polygon' or shape.area<55 or rng.random()>=chance:continue
+        if not chance or shape.geom_type!='Polygon' or shape.area<55:continue
+        if localized:rng=entity_rng(plan,'building-waste',use,shape.normalize().wkb_hex)
+        if rng.random()>=chance:continue
         zone=district(shape.centroid.coords[0])
         domain='industrial' if use in ('industrial','warehouse') else 'residential' if use=='apartments' else 'commercial'
         name=rng.choice(('dumpster','recycleDumpster'))
@@ -196,30 +210,46 @@ def waste_furnishings(plan,place,dry,green,district):
                     break
 
 
+def coastal_tree_sites(trees,grass,sand):
+    """Return original palm placements and kept ordinary tree locations.
+
+    Sand-grown palms are a material decision, not an X/Z-specific placement.
+    The existing coastal verge policy is retained for compatibility.
+    """
+    # Convert some existing valid coastal tree sites; use the same trunk
+    # location, never add a palm on top of a deciduous tree.
+    candidates=[]; tree_points=geo.STRtree([geo.Point(p) for p in trees]); last=[]
+    # Path furnishing proposes temperate trees. On actual sand, retain only
+    # suitably separated palm sites, leaving open recreation and views.
+    sand_sites={i for i,p in enumerate(trees) if sand.covers(geo.Point(p))}
+    for i,(x,z) in sorted(enumerate(trees),key=lambda row:(row[1][1],row[1][0])):
+        if i not in sand_sites and not (815<x<865 and -500<z<500):continue
+        p=geo.Point(x,z); at=np.array([x,z])
+        if any(np.linalg.norm(at-q)<17 for q in last):continue
+        area=sand if i in sand_sites else grass
+        if not area.covers(p.buffer(2.5)) or tree_points.query(p,predicate='dwithin',distance=3.0).size>1:continue
+        candidates.append(i);last.append(at)
+    converted=[]
+    removed=set(candidates)|sand_sites
+    for i in candidates:
+        converted.append(dict(kind='palm',model='palm',point=list(map(float,trees[i])),yaw=0.,scale=1,domain='seaside',district='Beachfront'))
+    return converted,[p for i,p in enumerate(trees) if i not in removed]
+
+
 def populate(plan,survey,road,walk,bays,trees,grass,fixtures=(),*,elevation=None):
     """Use actual lots/park bounds and curb geometry, not a random grid of clutter."""
     if 'autoDistricts' not in plan or not plan.get('decorations',True):return [],{}
     records=catalog()
-    # Convert some existing valid coastal tree sites; use the same trunk
-    # location, never add a palm on top of a deciduous tree.
-    candidates=[]; tree_points=geo.STRtree([geo.Point(p) for p in trees]); last=[]
-    for i,(x,z) in sorted(enumerate(trees),key=lambda row:(row[1][1],row[1][0])):
-        if not (815<x<865 and -500<z<500):continue
-        p=geo.Point(x,z); at=np.array([x,z])
-        if any(np.linalg.norm(at-q)<17 for q in last):continue
-        if not grass.covers(p.buffer(2.5)) or tree_points.query(p,predicate='dwithin',distance=3.0).size>1:continue
-        candidates.append(i);last.append(at)
-    converted=[]
-    removed=set(candidates)
-    for i in candidates:
-        converted.append(dict(kind='palm',model='palm',point=list(map(float,trees[i])),yaw=0.,scale=1,domain='seaside',district='Beachfront'))
-    trees[:]=[p for i,p in enumerate(trees) if i not in removed]
+    sand=geo.union_all([shape for shape,kind in survey.cover if kind=='sand'])
+    converted,ordinary=coastal_tree_sites(trees,grass,sand)
+    trees[:]=ordinary
     place=Placement(survey,road,walk,bays,trees,grass,[*fixtures,*converted],records,plan.get('missionAnchors',{}))
     place.props.extend(converted); place.stats['seaside']['palm']+=len(converted); place.district_stats['Beachfront']['palm']+=len(converted)
     place.positions['palm'].extend(np.array(p['point']) for p in converted)
     crossroads=geo.STRtree([g for _,g,t in survey.ways if t.get('footway')=='crossing'])
     shops=geo.STRtree([p for p,t in survey.uses if t.get('shop')])
     seed=plan['seed'];rng=random.Random(f'{seed}:decorations-v1')
+    localized=local_seeds(plan)
     zones=[(name,geo.box(*d['bounds'])) for name,d in plan['autoDistricts'].items()]
     def district(p):return next((name for name,g in zones if g.covers(geo.Point(p))),'Original core')
     def use_at(p):
@@ -231,6 +261,7 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=(),*,elevation=None
     for site in getattr(survey,'infill_sites',[]):
         role=site.use
         if role not in ('villa','bungalow','cottage','shack','industrial'):continue
+        if localized:rng=entity_rng(plan,'premises',site.district,role,site.shape.normalize().wkb_hex)
         a,b=np.asarray(site.shape.exterior.coords[:2]);t=(b-a)/np.linalg.norm(b-a);out=-right(t)
         front=(a+b)/2; yaw=bearing(out);zone=site.district
         if role in ('villa','bungalow'):
@@ -293,6 +324,7 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=(),*,elevation=None
         for sign,w in ((-1,rule['sidewalks'][0]),(1,rule['sidewalks'][1])):
             if w<2.8:continue
             for d in np.arange(11,line.length-6,18):
+                if localized:rng=entity_rng(plan,'street',row['name'],sign,round(float(d),3))
                 p=np.asarray(line.interpolate(d).coords[0]);u=axis(line,d);out=right(u)*sign
                 if abs(axis(line,d-2)@axis(line,d+2))<.96:continue
                 q=p+out*(half+w/2);zone=district(q);use=use_at(p+out*(half+w+6))
@@ -331,6 +363,7 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=(),*,elevation=None
                 place.propose(name,at,angle,domain,zone,walk,size=size,behind=lane,spacing=spacing,half_clear=.10)
     # Parks and seaside have an identifiable destination off the main footway.
     for bounds in plan.get('parks',[]):
+        if localized:rng=entity_rng(plan,'park',bounds)
         park=geo.box(*bounds);zone=district(park.centroid.coords[0]);area=green.intersection(park);geo.prepare(area)
         path=walk.intersection(park)
         if path.is_empty:continue

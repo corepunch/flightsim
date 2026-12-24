@@ -145,7 +145,9 @@ class PublicSpaces:
                     if self.add('vendorCart',at,_bearing(forward),'commercial',zone,path,clear=.10,relief=.11,spacing=85,behind=lane):return
 
     def parks(self):
+        from city.decorations import local_seeds,entity_rng
         for bounds in self.plan.get('parks',[]):
+            if local_seeds(self.plan):self.rng=entity_rng(self.plan,'public-space',bounds)
             park=geo.box(*bounds);zone=self.district(park.centroid.coords[0])
             path=self.place.walk.intersection(park)
             area=self.green.intersection(park)
@@ -181,6 +183,47 @@ class PublicSpaces:
                         for cell in _cells(court):self.place.hulls[cell].append(court)
                         found=True;break
                 if found:break
+
+    def headlands(self):
+        """Explicit leisure pockets at real promenade shoulders, added last.
+
+        All props reuse existing physical assets. Keep a full canopy/access
+        envelope on sand and both metres of clear space off the walking path.
+        Invalid authored placements fail rather than losing part of a cluster.
+        The independent input never consumes an earlier decoration seed.
+        """
+        sites=self.plan.get('waterfront',{}).get('headlandAmenities',[])
+        if not sites:return
+        area=geo.union_all([g for g,k in self.place.survey.cover if k=='sand']).difference(self.place.walk)
+        geo.prepare(area)
+        allowed={'parkPergola','picnicTable','beachShower','lifeguardStand','pierBin','beachChanging'}
+        names=set()
+        def fit(shape,site):
+            clear=shape.buffer(.35,quad_segs=8)
+            if not self.free(clear,area) or not self.flat(shape,.14) or clear.dwithin(self.place.walk,1.5) or clear.dwithin(self.place.water,1.5) or shape.distance(self.place.walk)>16:
+                raise ValueError(f'Headland amenity lacks clear sand/promenade space: {site}')
+        for site in sites:
+            name=site['name']
+            if not isinstance(name,str) or not name.strip() or name in names:raise ValueError(f'Invalid headland name: {name}')
+            names.add(name)
+            for item in site.get('facilities',[]):
+                kind=item['kind']; at=np.asarray(item['point'],float); yaw=float(item['yaw'])
+                if kind not in allowed or at.shape!=(2,) or not np.isfinite(at).all() or not math.isfinite(yaw):raise ValueError(f'Invalid headland facility: {item}')
+                fit(self.envelope(kind,at,yaw),item)
+                if not self.add(kind,at,yaw,'seaside','Beachfront',area,clear=.25,relief=.14):raise ValueError(f'Could not place headland facility: {item}')
+            # Chairs face the open east-coast water. The mast alone is a
+            # collider in the existing kit; reserve the actual 3.32m canopy
+            # and both lounger footprints before accepting all three props.
+            yaw=math.pi/2
+            for at in site.get('shadeSeats',[]):
+                at=np.asarray(at,float)
+                if at.shape!=(2,) or not np.isfinite(at).all():raise ValueError(f'Invalid headland seat group: {at}')
+                seats=[('parasol',at),('loungerRaised',at+[0,1.03]),('lounger',at-[0,1.03])]
+                footprint=geo.union_all([geo.Point(at).buffer(1.70,quad_segs=12),*[self.envelope(kind,pt,yaw) for kind,pt in seats]])
+                fit(footprint,at)
+                for kind,pt in seats:
+                    if not self.add(kind,pt,yaw,'seaside','Beachfront',area,clear=.10,relief=.14):raise ValueError(f'Incomplete headland shade group: {at}')
+                for cell in _cells(footprint):self.place.hulls[cell].append(footprint)
 
     def dock(self):
         for bounds in self.plan.get('waterfront',{}).get('cargoYards',[]):
@@ -230,5 +273,5 @@ class PublicSpaces:
 
 def populate_public_spaces(plan,place,green,district,*,elevation=None):
     public=PublicSpaces(plan,place,green,district,elevation=elevation)
-    public.parks();public.beach();public.dock();public.commercial()
+    public.parks();public.beach();public.dock();public.commercial();public.headlands()
     return dict(public.stats)

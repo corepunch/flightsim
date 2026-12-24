@@ -995,12 +995,48 @@ static void HCheckBluePlateRelief(void) {
 
 static void HCheckStorefronts(void) {
     HCheckBluePlateRelief();
+    // Keep the 84 original material IDs and the 78 generic choices in
+    // exactly their historical order. New individual photographs are scoped
+    // to their declared trades; generic plus shutter/service is no longer
+    // intended to cover those new category-only materials.
+    NSArray *bays = LCArchitectureCatalog()[@"bays"];
+    NSArray *legacy = [@"market,bakery,retail,books,boutique,lobby,loading,service,diner,pharmacy,bookshop,videos,pizza,burgers,takeout,chicken,bodega,produce,deli,bread,laundromat,barber,salon,cleaners,tavern,donuts,taqueria,icecream,drugstore,newsstand,records,videoclub,hardware,tvrepair,thrift,flowers,liquor,usedbooks,exchange,pawn,volt,willow,bookloft,echo,lupo,lantern,citynews,deluxe,ruby,kite,paper,mias,happycone,sidestreet,aster,ricos,jacks,bite,freshmart,basket,copyquick,uniontap,breadbox,careplus,hollis,arcade,fulton,bennys,wexlers,blueplate,subcity,pats,soap,boxed,radio,lane,vacant,owl,cuts,lock,roller,bluebay,greenbay,rusted" componentsSeparatedByString:@","];
+    HCheck(legacy.count == 84 && bays.count >= legacy.count);
+    for (NSUInteger i=0; i<legacy.count; i++) {
+        HCheck([bays[i][@"name"] isEqual:legacy[i]] && ![bays[i][@"tradeOnly"] boolValue]);
+    }
     NSMutableIndexSet *slots = [NSMutableIndexSet indexSet];
+    NSArray *generic = LCStorefronts(@"");
+    HCheck(generic.count == 78);
+    NSUInteger shopIndex=0;
+    for (NSUInteger i=0; i<legacy.count; i++) {
+        if (![bays[i][@"kind"] isEqual:@"shop"]) continue;
+        HCheck(shopIndex < generic.count);
+        LCStorefrontPhoto *photo = generic[shopIndex++];
+        HCheck(photo.slot == LCMeshBayStart()+i && [photo.name isEqual:legacy[i]]);
+    }
+    HCheck(shopIndex == generic.count);
     for (NSString *kind in @[@"",@"shutter",@"service"]) {
         for (LCStorefrontPhoto *photo in LCStorefronts(kind)) {
             HCheck(photo.sourceAspect > 0 && ![slots containsIndex:photo.slot]);
             [slots addIndex:photo.slot];
         }
+    }
+    HCheck([slots isEqualToIndexSet:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(LCMeshBayStart(),legacy.count)]]);
+    for (NSUInteger i=legacy.count;i<bays.count;i++) {
+        NSDictionary *record=bays[i];
+        NSInteger slot=LCMeshBayStart()+i;
+        HCheck([record[@"kind"] isEqual:@"shop"] && [record[@"tradeOnly"] boolValue] && [record[@"trades"] count]>0);
+        HCheck(![slots containsIndex:slot]);
+        for (NSString *trade in record[@"trades"]) {
+            NSUInteger matching=0;
+            for (LCStorefrontPhoto *photo in LCStorefronts(trade)) if (photo.slot==slot) {
+                HCheck(photo.sourceAspect>0 && [photo.name isEqual:record[@"name"]]);
+                matching++;
+            }
+            HCheck(matching==1);
+        }
+        [slots addIndex:slot];
     }
     HCheck([slots isEqualToIndexSet:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(LCMeshBayStart(),LCMeshPanelStart()-LCMeshBayStart())]]);
     for (NSUInteger example = HCinema; example <= HMarket; example++) {
@@ -1289,6 +1325,17 @@ void HCheckGeometry(void) {
     puts("PASS: wall contacts, whole street photographs and detail transitions.");
 }
 
+static BOOL HStreetCroppedPhoto(LCStreetTile tile) {
+    return LCMeshIsStorefront(tile.slot) && (fabsf(tile.uvSize.x+1)>.0001f || fabsf(tile.uvSize.y-1)>.0001f);
+}
+
+static BOOL HStreetDoorTile(LCStreetTile tile,LCRegionalBuilding *plan,LCBuildingWall *wall,LCBuildingOpening *entry) {
+    BOOL cropped = HStreetCroppedPhoto(tile) && plan.floors==1 && plan.use==LCBuildingUseRetail &&
+                   !tile.window.measured && !tile.marquee.depth && fabsf(tile.area.t-wall.front.lintel)<.001f;
+    return (tile.slot==LCMeshEntrance || cropped) && fabsf(tile.area.l-entry.left)<.001f &&
+           fabsf(tile.area.r-entry.right)<.001f && fabsf(tile.area.b-entry.sill)<.001f;
+}
+
 void HCheckBuildings(void) {
     LCCityMap *map = HTestCity();
     HWorld *world = HTestWorld();
@@ -1298,6 +1345,8 @@ void HCheckBuildings(void) {
     for (NSInteger i = 0; i < map.walkCount; i++) crossing |= [map crossing:i] != nil;
     HCheck(map.hasSignals && crossing);
     NSUInteger shops = 0, boards = 0, thin = 0, corners = 0;
+    NSUInteger legacyShops=0, legacyBoards=0, expectedBoards=0, pavilionFaces=0, pavilionBoards=0;
+    NSArray *bays=LCArchitectureCatalog()[@"bays"];
     NSUInteger addresses = 0, doorless = 0, topless = 0;
     for (NSInteger key = 0; key < LCSurveyGridCount(map.grid); key++) {
         NSArray *plans = [map.architecture plansForKey:key error:NULL];
@@ -1315,8 +1364,7 @@ void HCheckBuildings(void) {
                     const LCStreetTile *tiles = row.bytes;
                     for (NSUInteger i=0;i<row.length/sizeof(*tiles);i++) {
                         LCStreetTile tile=tiles[i];
-                        matched |= tile.slot==LCMeshEntrance && fabsf(tile.area.l-entry.left)<.001f &&
-                                   fabsf(tile.area.r-entry.right)<.001f && fabsf(tile.area.b-entry.sill)<.001f;
+                        matched |= HStreetDoorTile(tile,plan,wall,entry);
                     }
                 }
                 if (upper || !wall.runs.count) continue;
@@ -1337,10 +1385,36 @@ void HCheckBuildings(void) {
             if (!wall.streetFront || ![wall hasBase:plan] || plan.style == LCBuildingStyleFactory) continue;
             NSData *data = LCStreetTiles(plan, wall);
             const LCStreetTile *tiles = data.bytes;
-            for (NSUInteger i = 0; i < data.length/sizeof(*tiles); i++) {
+            NSUInteger tileCount=data.length/sizeof(*tiles), cropped=0, signs=0, doors=0;
+            for (NSUInteger i = 0; i < tileCount; i++) {
                 LCStreetTile tile = tiles[i];
+                if (HStreetCroppedPhoto(tile)) {
+                    HCheck(plan.floors==1 && plan.use==LCBuildingUseRetail && wall.front.openings.count==1);
+                    cropped++;
+                    NSDictionary *record=bays[tile.slot-LCMeshBayStart()];
+                    float source=[record[@"aspect"] floatValue]*fabsf(tile.uvSize.x)/tile.uvSize.y;
+                    float target=LCFacadeRectWidth(tile.area)/LCFacadeRectHeight(tile.area);
+                    HCheck(source>0 && fabsf(target/source-1)<.01f);
+                    HCheck(tile.uvOrigin.x+tile.uvSize.x>=-.001f && tile.uvOrigin.x<=1.001f &&
+                           tile.uvOrigin.y>=-.001f && tile.uvOrigin.y+tile.uvSize.y<=1.001f);
+                    if (tile.marquee.depth>0) {
+                        HCheck(!tile.window.measured && tile.area.b>=wall.front.lintel && tile.marquee.print.slot==tile.slot);
+                        signs++;
+                    }
+                    doors+=HStreetDoorTile(tile,plan,wall,wall.front.openings.firstObject);
+                    for(NSUInteger j=0;j<i;j++) {
+                        LCFacadeRect a=tiles[j].area,b=tile.area;
+                        HCheck(fminf(a.r,b.r)<=fmaxf(a.l,b.l)+.001f || fminf(a.t,b.t)<=fmaxf(a.b,b.b)+.001f);
+                    }
+                    continue;
+                }
                 if (!tile.window.measured || !LCMeshIsStorefront(tile.slot)) continue;
                 HCheckStreetSign(tile);
+                NSDictionary *record=bays[tile.slot-LCMeshBayStart()];
+                BOOL expects=NO;
+                for(NSDictionary *feature in record[@"features"]) expects |= [feature[@"kind"] isEqual:@"marquee"] && [feature[@"depth"] floatValue]>0;
+                expectedBoards+=expects;
+                if (![record[@"tradeOnly"] boolValue]) {legacyShops++;legacyBoards+=tile.marquee.depth>0;}
                 shops++;
                 boards += tile.marquee.depth > 0;
                 thin += tile.marquee.depth >= .05f && tile.marquee.depth <= .10f;
@@ -1360,13 +1434,15 @@ void HCheckBuildings(void) {
                     corners++;
                 }
             }
+            if(cropped) {HCheck(cropped==tileCount && signs==1 && doors==1);pavilionFaces++;pavilionBoards+=signs;}
         }
     }
     printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
     HCheck(addresses>=400 && !doorless && !topless);
-    HCheck(boards == shops && thin && thin < boards && corners);
-    printf("PASS: %lu shop marquees, %lu slim boards, %lu joined corners.\n",
-           (unsigned long)boards, (unsigned long)thin, (unsigned long)corners);
+    HCheck(legacyBoards==legacyShops && boards==expectedBoards && thin && thin<boards && corners);
+    HCheck(pavilionFaces>=6 && pavilionBoards==pavilionFaces);
+    printf("PASS: %lu whole shop photos, %lu measured marquees (%lu legacy), %lu slim boards, %lu joined corners; %lu single-sign cropped fronts.\n",
+           (unsigned long)shops,(unsigned long)boards,(unsigned long)legacyBoards,(unsigned long)thin,(unsigned long)corners,(unsigned long)pavilionFaces);
     const simd_float2 centerBlocks[]={{-50,-50},{50,50},{150,50}};
     for (NSUInteger i=0;i<sizeof(centerBlocks)/sizeof(*centerBlocks);i++) {
         // Original urban centre, independent of the survey grid's extent.
