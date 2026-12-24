@@ -120,3 +120,74 @@ success is not evidence that private models have run in a game; the separate
 native review requires the exact staged wardrobe, matching compiled maps, and
 an isolated actual game app. Do not copy any standalone animation files,
 project-private art sources or generated outfit packages into a public repo.
+
+## Shared semantic playback and explicit local wardrobe
+
+The normal 22-joint release package still uses the pinned independent USDZs.
+The actual ordinary character root and crew duty movement remain owned by
+`DWorld` and `DCrewDuty`. `DPeople` uses the common
+[character animation engine](../../../../sources/skeletal/CHARACTER_MOTION.md)
+for both ordinary USD playback and an explicit local exact-offset preview.
+In particular, its phase follows measured published movement, not desired
+speed, and a one-tick stop does not reset a walk. The same stable actor node
+keeps its material instances for actual BSP light-grid sampling.
+
+The tiny public `maps/crew-gait-timing.json` is measured physical metadata
+from the actual pinned stock skin and four licensed authored gait clips
+(the previous stock declared reference speeds are unchanged). All contact
+phases and clip hashes verify against both pinned release revisions; the
+female run contains three complete measured strides. This does not edit or
+redistribute a clip. Reproduce the metadata from the owner-authorized
+`people` directory with the shared source tool (NumPy and official usdcat):
+
+```sh
+python3 tools/characters/measure_usd_gait.py "$OWNER_PEOPLE" "$NEW_TIMING_FILE" \
+  --representative male=player female=woman \
+  --left-foot LeftFoot LeftToeBase --right-foot RightFoot RightToeBase --height 1.88 \
+  --provenance 'Measured actual original project-owned stock flightdeck-v3 skin and licensed authored clips; only physical gait timing metadata, no pose or geometry changes.'
+cmp "$NEW_TIMING_FILE" games/driftline/maps/crew-gait-timing.json
+```
+
+For an owner-local macOS preview, stage the explicit compatible rigs and
+profiles with `tools/characters/stage_local_character_pack.py` exactly as
+described in the shared animation contract. Each authored crew row has
+separate `appearance`, `uniform` and `role` fields. The manifest's
+appearance key is `<appearance>-<uniform>`, and the player's key is
+`player`. Each binding declares the same family as the stock look and an
+actual valid profile. Logical identities, roles, routes, height and physical
+contacts remain authoritative in the game. The game validates all authored
+bindings before starting; no missing local body or animation may silently
+fall back to stock art. The local pack is excluded from distributable
+bundles and public CI. The option never reads an arbitrary retail directory.
+
+```sh
+python3 tools/characters/stage_local_character_pack.py "$OWNER_LOCAL_PLAN" "$NEW_OWNER_LOCAL_FOLDER"
+FLIGHT_CREW_PACK=flightdeck-v3 GAME=driftline ./build.sh
+open -n build/Driftline.app --args -DriftlineCharacterPack "$NEW_OWNER_LOCAL_FOLDER/manifest.json"
+```
+
+The equivalent explicit environment option is
+`DRIFTLINE_LOCAL_CHARACTER_PACK`. Leave it unset for normal release art.
+An enabled local development app must have a separate save namespace; do
+not replace an existing user installation.
+
+Actual native owner-local reviews (the public map witnesses remain without
+private art) can build the shared witness targets:
+
+```sh
+make -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewDuty \
+  build/DriftlineCrewDutyWitness/CrewDutyWitness.app/Contents/MacOS/CrewDutyWitness
+make -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewWorld \
+  build/DriftlineCrewWorldWitness/CrewWorldWitness.app/Contents/MacOS/CrewWorldWitness
+```
+
+Stage the normal app's exact authorized Resources into each **isolated**
+witness bundle, not into source control. `CrewDutyWitness` uses real
+120-second DWorld routes in all six interiors and checks stable material
+and semantic playback. Run stock and explicit local to compare the actual
+world motion digest. `CrewWorldWitness <route.json> <output-directory>`
+uses normal DMode input, existing real contact-aware station walker,
+actual native SceneKit/HUD and optional silent game movie. The route object
+declares `station`, physical `goals` (metres), `cameraDegrees` (yaw/pitch),
+and optional boolean `record`; no actor/geometry/animation injection.
+All local character source packets, receipts and captures remain owner-local.

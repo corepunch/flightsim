@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "provenance": "Measured actual original project-owned stock flightdeck-v3 skin and licensed authored clips; only physical gait timing metadata, no pose or geometry changes.",
+  "families": {
+    "male": {
+      "walk": {
+        "take": "walk",
+        "clipSHA256": "c4c710806bcdd284b0111a0ad1d6df69b86ea57837c1f4d849bc27a572c8613b",
+        "duration": 1.2333333333333334,
+        "strides": 1,
+        "leftStance": 0.1891891891891892,
+        "contacts": [
+          0.1891891891891892,
+          0.6756756756756757
+        ],
+        "declaredMetresPerSecond": 1.09092,
+        "measuredMetresPerSecond": 1.0861622133876296
+      },
+      "run": {
+        "take": "run",
+        "clipSHA256": "20d8574f0c1ad7763b86e85686773c4f974ad479685526d3433d85852a3a043c",
+        "duration": 0.7333333333333333,
+        "strides": 1,
+        "leftStance": 0.2727272727272727,
+        "contacts": [
+          0.2727272727272727,
+          0.8181818181818182
+        ],
+        "declaredMetresPerSecond": 4.34488,
+        "measuredMetresPerSecond": 4.416838884073156
+      }
+    },
+    "female": {
+      "walk": {
+        "take": "walk-female",
+        "clipSHA256": "ddc34914b6d93cdd5caacf2752121699407a85750ed6087911d68354fb2099bd",
+        "duration": 1.3666666666666667,
+        "strides": 1,
+        "leftStance": 0.17073170731707318,
+        "contacts": [
+          0.17073170731707318,
+          0.7073170731707317
+        ],
+        "declaredMetresPerSecond": 1.00309,
+        "measuredMetresPerSecond": 0.9924751246871211
+      },
+      "run": {
+        "take": "run-female",
+        "clipSHA256": "b7b7284dc86f41d5449929af947cf73494036a3a4f6048e67b7b3f6d2ab58eea",
+        "duration": 2.566666666666667,
+        "strides": 3,
+        "leftStance": 0.07792207792207792,
+        "contacts": [
+          0.07792207792207792,
+          0.24675324675324675,
+          0.4155844155844156,
+          0.5714285714285714,
+          0.7402597402597403,
+          0.9090909090909091
+        ],
+        "declaredMetresPerSecond": 1.92131,
+        "measuredMetresPerSecond": 1.828010487320672
+      }
+    }
+  }
+}

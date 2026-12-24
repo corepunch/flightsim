@@ -30,8 +30,9 @@
     DTrade *trade = [DTrade loadDefault:&error];
     BOOL crewReady = trade && [DPeople runtimeReady];
     if (!trade || !crewReady) {
-        NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v3 bundled crew runtime pack" : error.localizedDescription);
-        [self failWithMessage:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3." : L10n(@"driftline.load_failed") size:size];
+        NSString *crewProblem=[DPeople localPackRequested] ? @"Invalid explicitly selected local character pack. No fallback cast was loaded." : @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3.";
+        NSLog(@"Driftline: %@",trade?crewProblem:error.localizedDescription);
+        [self failWithMessage:trade?crewProblem:L10n(@"driftline.load_failed") size:size];
         return self;
     }
     _world = [[DWorld alloc] initWithTrade:trade];

@@ -2,14 +2,15 @@
 #import "World.h"
 #import "../cgame/DHumanContact.h"
 
-static void Walk(DWorld *w,const simd_float3 *goals,size_t count) {
+typedef void (^StationWalkStep)(DInput input,size_t goalIndex);
+static float WalkWithStep(DWorld *w,const simd_float3 *goals,size_t count,StationWalkStep step) {
     NSString *station=w.interior;float metres=0,lo=w.player.position.y,hi=lo;
     for(size_t n=0;n<count;n++){
         simd_float3 goal=goals[n],detour=0;float best=1.e7f;int stagnant=0,attempt=0,wait=0;BOOL sidestepping=NO;
         for(int tick=0;tick<6000;tick++){
             simd_float3 from=w.player.position,delta=goal-from;float rem=hypotf(delta.x,delta.z);
             if(rem<.145f)break;
-            if(wait>0){[w step:1.f/60 input:(DInput){0}];wait--;continue;}
+            if(wait>0){step((DInput){0},n);wait--;continue;}
             if(sidestepping){delta=detour-from;rem=hypotf(delta.x,delta.z);
                 if(rem<.145f){sidestepping=NO;stagnant=0;best=1.e7f;wait=45;continue;}
             }
@@ -46,7 +47,7 @@ static void Walk(DWorld *w,const simd_float3 *goals,size_t count) {
             }
             float a=w.lookYaw;
             simd_float2 input={delta.x*cosf(a)-delta.z*sinf(a),delta.x*sinf(a)+delta.z*cosf(a)};
-            [w step:1.f/60 input:(DInput){.move=input*.74f/rem}];
+            step((DInput){.move=input*.74f/rem},n);
             CHECK([w.interior isEqualToString:station]);float stride=simd_distance(w.player.position,from);
             CHECK(stride<.43f);metres+=stride;lo=fminf(lo,w.player.position.y);hi=fmaxf(hi,w.player.position.y);
         }
@@ -63,4 +64,10 @@ static void Walk(DWorld *w,const simd_float3 *goals,size_t count) {
 
     }
     printf("PASS physical %s: %zu walking goals, %.2fm, %.2fm elevation change, no intermediate pose overrides\n",station.UTF8String,count,metres,hi-lo);
+    return metres;
+}
+static void Walk(DWorld *w,const simd_float3 *goals,size_t count) {
+    WalkWithStep(w,goals,count,^(DInput input,size_t goalIndex){
+        (void)goalIndex;[w step:1.f/60 input:input];
+    });
 }
