@@ -73,10 +73,10 @@
       {"kind":"cut","stations":[[260,-972,12.5],[350,-972,13.8],[425,-972,null],[500,-972,null],[650,-972,null],[830,-972,null]]}
     ]},
     {"name":"East Local Exit","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","joins":{"start":{"way":"North Ridge Expressway","at":[525,-972]},"end":{"street":"East Local"}},"sections":[
-      {"kind":"cut","stations":[[525,-963.6,"North Ridge Expressway",0.12],[550,-962.1,"North Ridge Expressway",3.8],[575,-961.0,"North Ridge Expressway",5.8],[600,-950,null],[625,-934,null],[644,-916,null],[650,-902,null]]}
+      {"kind":"cut","stations":[[525,-963.6,"North Ridge Expressway",0.12],[550,-962.1,"North Ridge Expressway",3.8],[575,-961.0,"North Ridge Expressway",5.8],[600,-950,null],[625,-934,null],[635,-924,null],[639,-915,null],[643,-909,null],[647,-906,null],[649,-904.5,null],[650,-902,null]]}
     ]},
     {"name":"East Local Entrance","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","yieldAt":[737.4,-959.3],"joins":{"start":{"street":"East Local"},"end":{"way":"North Ridge Expressway","at":[790,-972]}},"sections":[
-      {"kind":"cut","stations":[[650,-890,null],[656,-909,null],[674,-931,null],[698,-947,null],[723,-957,null],[747,-960.8,"North Ridge Expressway",5.8],[770,-962.0,"North Ridge Expressway",3.2],[790,-963.6,"North Ridge Expressway",0.12]]}
+      {"kind":"cut","stations":[[650,-890,null],[651,-894,null],[655,-897,null],[662,-899,null],[670,-902,null],[676,-909,null],[680,-919,null],[687,-933,null],[698,-947,null],[723,-957,null],[747,-960.8,"North Ridge Expressway",5.8],[770,-962.0,"North Ridge Expressway",3.2],[790,-963.6,"North Ridge Expressway",0.12]]}
     ]},
     {"name":"Atlantic Suspension Crossing","width":18,"lanes":4,"speed":18,"joins":{"start":{"way":"North Ridge Expressway","at":[830,-972]},"end":{"street":"Ocean Drive"}},"sections":[
       {"kind":"viaduct","stations":[[830,-972,null],[842,-972,6.47],[855,-970,6.6],[877,-960,7.3],[896,-943,8],[909,-921,8.7],[917,-891,9.3],[920,-855,10.0],[920,-815,10.5]]},
@@ -168,7 +168,7 @@
     {"name":"Overlook 2","profile":"villaLane","points":[[-245,-805],[-275.5,-878.0],[-282,-951]],"culdesac":9},
     {"name":"Overlook 3","profile":"villaLane","points":[[60,-830],[62.0,-883.0],[88,-936]],"culdesac":11},
     {"name":"Overlook 4","profile":"villaLane","points":[[380,-775],[345.5,-864.0],[335,-953]],"culdesac":9},
-    {"name":"Overlook 5","profile":"villaLane","points":[[620,-750],[626.5,-834.0],[637,-863],[642,-872],[650,-875]]},
+    {"name":"Overlook 5","profile":"villaLane","points":[[620,-750],[626.5,-834.0],[657,-918]],"culdesac":10},
     {"name":"Skyline West","profile":"street","points":[[-500,-385],[-645,-385],[-790,-385]]},
     {"name":"Garden West","profile":"street","points":[[-500,-240],[-645,-240],[-790,-240]]},
     {"name":"Market West","profile":"street","points":[[-500,-145],[-645,-145],[-790,-145]]},
