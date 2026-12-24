@@ -118,3 +118,31 @@ emission: a bright bitmap alone says nothing about light on adjacent surfaces.
 Release defaults to the provenance-verified CC0 pack. Explicit development-only
 Andromeda uses the external private cache and separate authored-map receipts;
 see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.
+
+Cinder's actual three furnace vessels are separate original Scener pressure
+shells, not wall-textured octagonal BSP cylinders. The exact fifteen original
+convex band solids remain true invisible solid brushes; no new player-only
+collision or fake hull. All nine original amber inspection practicals retain
+their actual geometry and power. Four new shielded, physically suspended
+work-lens sources light the reachable catwalk and the original west-wall
+controls; global ambient/minlight/brightness and the other stations are
+unchanged. The west service strip is the exact original structural wall with
+an authored washable lower finish, not an overlapping face. The detailed
+pressure control is mounted at the existing accessible rear service deck
+(z37.3) next to the real furnace operator's working post, rather than across
+the open pit at the former decorative valve position (z30.5). Its actual
+shielded local work hood follows the controls. Both the existing floor
+support and the operator/ordinary player sightline are certified. The
+separate compiled support oracle checks each model triangle piece against its
+physical bands, the nine exposed luminous faces and all original work paths.
+
+
+The Cinder berth's four actual side workbanks are offset from the same
+physical service/outer Z pads in the existing hangar registry. Each 2.8m
+luminous tilted face has its own UV, a physical wall-engaged convex casing and
+zinc hood that shields backward/upward spill. The inboard housing maximum
+is 1.35m from the original side wall, clear of the actual six-hull parked
+and above-transfer envelopes. They emit into the real Q3 bake and lightgrid;
+no unmounted light, duplicated visible model, camera fill, or global ambient
+boost. The separate compiled gate measures exposed luminous front faces and
+local floor pools and retains the actual all-six parking/crew certificate.
