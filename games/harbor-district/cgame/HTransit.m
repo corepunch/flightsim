@@ -116,6 +116,30 @@ static const float HBusDwellDuration = 5;
     return run;
 }
 
+// Estimate from actual immutable path station and current run state; no
+// physical speed, dwell or index is changed. Delays remain possible.
+- (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear {
+    if(stop<0||stop>=_stops.count||!path||path.route.count<3||!isfinite(path.speed)||path.speed<=0)return INFINITY;
+    if(stop==_next&&_dwell>0)return 0;
+    NSInteger i=path.next==0?path.route.count:path.next;
+    if(i<1||i>_stations.count-1)return INFINITY;
+    simd_float2 a=HVec(path.route[i-1]),b=HVec(path.route[path.next]);
+    float length=simd_distance(a,b);if(length<.01f)return INFINITY;
+    float along=HClamp(simd_dot(rear-a,(b-a)/length),0,length);
+    float at=_stations[i-1].floatValue+along,total=_stations.lastObject.floatValue;
+    float distance=_stops[stop].metres-at;
+    // Current stop alignment (the native controller allows up to 8m of
+    // station overshoot before interpreting wrap) is still this arrival.
+    if(stop==_next&&distance<0&&distance>=-8.f)distance=0;
+    else if(distance<0)distance+=total;
+    NSInteger count=(NSInteger)_stops.count,before=(stop-_next+count)%count;
+    // When the current stop is already being served its remaining dwell is
+    // real; future stops use ordinary dwell. Conservative travel estimate,
+    // not a promised timetable or a way to override normal road controls.
+    float delay=before*HBusDwellDuration;
+    if(_dwell>0&&before>0)delay+=_dwell-HBusDwellDuration;
+    return distance/fmaxf(1,path.speed*.68f)+fmaxf(0,delay)+2*before;
+}
 - (float)opening {
     return HClamp(fminf(_dwell, HBusDwellDuration - _dwell) / 0.65f, 0, 1);
 }

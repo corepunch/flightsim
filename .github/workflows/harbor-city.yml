@@ -38,7 +38,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - name: Checkout exact source
         run: |
@@ -313,6 +313,35 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Observe actual scheduled passenger journeys on two real lines
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-true-passengers]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=TransitPassengerReview build/HarborChecks/Reviews/TransitPassengerReview/review
+          python3 - <<'EOPY'
+          import os,json,base64,zlib,struct,math
+          from pathlib import Path
+          src=Path('games/harbor-district/data/maps/smena').resolve()
+          packed=zlib.decompress(base64.b64decode(json.loads((src/'routes.json').read_text())['pedestrians']['packed']),-15)
+          magic,n,e,places=struct.unpack_from('<4sIII',packed);assert magic==b'PWN1'
+          xy=list(struct.iter_unpack('<ff',packed[16:16+8*n]))
+          for tag,wanted in [('central',(-131,-273.882)),('east',(841,-165.986))]:
+              node=min(range(n),key=lambda j:math.dist(xy[j],wanted));assert math.dist(xy[node],wanted)<.05
+              dst=Path(os.environ['RUNNER_TEMP'])/('transit-'+tag);dst.mkdir()
+              for f in src.iterdir():
+                  if f.name!='layout.json':(dst/f.name).symlink_to(f)
+              layout=json.loads((src/'layout.json').read_text());layout['player']={'position':list(xy[node]),'yaw':0.0};(dst/'layout.json').write_text(json.dumps(layout))
+              print(tag, 'observer only on original walk node',node,xy[node])
+          EOPY
+          review=build/HarborChecks/Reviews/TransitPassengerReview/review
+          "$review" "$RUNNER_TEMP/transit-east" --bends --geometry
+          "$review" "$RUNNER_TEMP/transit-central" --schedule --bends --long > "$RUNNER_TEMP/passenger-central.log" 2>&1 & central_pid=$!
+          "$review" "$RUNNER_TEMP/transit-east" --schedule --bends --long > "$RUNNER_TEMP/passenger-east.log" 2>&1 & east_pid=$!
+          c=0;e=0;wait "$central_pid" || c=$?;wait "$east_pid" || e=$?
+          for region in central east; do echo "--- $region ---"; tail -40 "$RUNNER_TEMP/passenger-$region.log"; done
+          echo "Natural ride review: Central exit=$c East exit=$e"
+          if [ "$c" = 1 ] || [ "$e" = 1 ]; then exit 1; fi
+          if [ "$c" != 0 ] && [ "$e" != 0 ]; then exit 2; fi
       - name: Observe opt-in native industrial work arrivals
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-work-visits]')
         run: |
@@ -837,3 +866,4 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
