@@ -32,7 +32,8 @@
         0,
         20
       ],
-      "yaw": 3.1416
+      "yaw": 3.1416,
+      "baked": true
     },
     {
       "mesh": "ContractTerminal",
@@ -41,7 +42,8 @@
         0,
         16.2
       ],
-      "yaw": -1.57
+      "yaw": -1.57,
+      "baked": true
     },
     {
       "mesh": "Console",
@@ -50,7 +52,8 @@
         0,
         16.2
       ],
-      "yaw": 1.57
+      "yaw": 1.57,
+      "baked": true
     },
     {
       "mesh": "Airlock",
@@ -59,7 +62,8 @@
         0,
         -7.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "ScannerArch",
@@ -68,7 +72,8 @@
         0,
         -4.4
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "CargoLoader",
@@ -77,7 +82,8 @@
         0,
         17.6
       ],
-      "yaw": 0.4
+      "yaw": 0.4,
+      "baked": true
     },
     {
       "mesh": "HoloTable",
@@ -86,7 +92,8 @@
         0,
         17.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "BarCounter",
@@ -95,7 +102,8 @@
         0,
         21.4
       ],
-      "yaw": 3.14
+      "yaw": 3.14,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -104,7 +112,8 @@
         0,
         16
       ],
-      "yaw": -0.2
+      "yaw": -0.2,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -113,7 +122,8 @@
         0,
         18
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -122,7 +132,8 @@
         0,
         21
       ],
-      "yaw": 0.2
+      "yaw": 0.2,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -131,7 +142,8 @@
         0,
         16
       ],
-      "yaw": 0.4
+      "yaw": 0.4,
+      "baked": true
     },
     {
       "mesh": "Seat",
@@ -140,7 +152,8 @@
         0,
         20
       ],
-      "yaw": 3.14
+      "yaw": 3.14,
+      "baked": true
     },
     {
       "mesh": "Seat",
@@ -149,7 +162,8 @@
         0,
         20
       ],
-      "yaw": 3.14
+      "yaw": 3.14,
+      "baked": true
     },
     {
       "mesh": "Stanchion",
@@ -158,7 +172,8 @@
         0,
         12
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Stanchion",
@@ -167,7 +182,8 @@
         0,
         12
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Console",
@@ -176,7 +192,8 @@
         0,
         14
       ],
-      "yaw": -1.57
+      "yaw": -1.57,
+      "baked": true
     },
     {
       "mesh": "Crane",
@@ -185,7 +202,8 @@
         0,
         21
       ],
-      "yaw": 0.4
+      "yaw": 0.4,
+      "baked": true
     },
     {
       "mesh": "WallInk",
@@ -278,7 +296,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -287,7 +306,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -296,7 +316,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessTable",
@@ -305,7 +326,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -314,7 +336,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -323,7 +346,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessTable",
@@ -332,7 +356,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -341,7 +366,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -350,7 +376,8 @@
         0,
         29
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessTable",
@@ -359,7 +386,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -368,7 +396,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "MessBench",
@@ -377,7 +406,8 @@
         0,
         32.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "WallInk",
@@ -415,7 +445,8 @@
         28
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-wash-fitted"
+      "mount": "galley-wash-fitted",
+      "baked": true
     },
     {
       "mesh": "GalleyDishRack",
@@ -425,7 +456,8 @@
         28
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-wash-counter"
+      "mount": "galley-wash-counter",
+      "baked": true
     },
     {
       "mesh": "GalleyHotLine",
@@ -435,7 +467,8 @@
         31.25
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-hot-fitted"
+      "mount": "galley-hot-fitted",
+      "baked": true
     },
     {
       "mesh": "GalleyCookware",
@@ -445,7 +478,8 @@
         31.25
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-hot-counter"
+      "mount": "galley-hot-counter",
+      "baked": true
     },
     {
       "mesh": "GalleyChiller",
@@ -455,7 +489,8 @@
         29.61
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-chiller-fitted"
+      "mount": "galley-chiller-fitted",
+      "baked": true
     },
     {
       "mesh": "GalleyUrn",
@@ -465,7 +500,8 @@
         34.07
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-top"
+      "mount": "galley-serving-top",
+      "baked": true
     },
     {
       "mesh": "MugTray",
@@ -475,7 +511,8 @@
         34.4
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-high-shelf"
+      "mount": "galley-serving-high-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -485,7 +522,8 @@
         33.99
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-shelf"
+      "mount": "galley-serving-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -495,7 +533,8 @@
         34.57
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-shelf"
+      "mount": "galley-serving-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -505,7 +544,8 @@
         33.96
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-shelf"
+      "mount": "galley-serving-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyMealTray",
@@ -515,7 +555,8 @@
         34.77
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-serving-shelf"
+      "mount": "galley-serving-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -525,7 +566,8 @@
         32.85
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-pantry-shelf"
+      "mount": "galley-pantry-shelf",
+      "baked": true
     },
     {
       "mesh": "MugTray",
@@ -535,7 +577,8 @@
         32.85
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-pantry-shelf"
+      "mount": "galley-pantry-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -545,7 +588,8 @@
         32.85
       ],
       "yaw": -1.5707963267948966,
-      "mount": "galley-pantry-shelf"
+      "mount": "galley-pantry-shelf",
+      "baked": true
     },
     {
       "mesh": "GalleyMealTray",
@@ -555,7 +599,8 @@
         32.54
       ],
       "yaw": 0.18,
-      "mount": "galley-table"
+      "mount": "galley-table",
+      "baked": true
     },
     {
       "mesh": "GalleyMealTray",
@@ -565,7 +610,8 @@
         32.96
       ],
       "yaw": -2.85,
-      "mount": "galley-table"
+      "mount": "galley-table",
+      "baked": true
     },
     {
       "mesh": "MugTray",
@@ -575,7 +621,8 @@
         33.42
       ],
       "yaw": 0,
-      "mount": "galley-table"
+      "mount": "galley-table",
+      "baked": true
     },
     {
       "mesh": "GalleyTrayStack",
@@ -585,7 +632,8 @@
         28.76
       ],
       "yaw": -0.12,
-      "mount": "galley-table"
+      "mount": "galley-table",
+      "baked": true
     },
     {
       "mesh": "GalleyUrn",
@@ -595,7 +643,8 @@
         29.24
       ],
       "yaw": 3.141592653589793,
-      "mount": "galley-table"
+      "mount": "galley-table",
+      "baked": true
     },
     {
       "mesh": "TrayReturnBadge",
@@ -605,7 +654,8 @@
         34.9
       ],
       "yaw": 3.141592653589793,
-      "mount": "galley-tray-return"
+      "mount": "galley-tray-return",
+      "baked": true
     },
     {
       "mesh": "MessNotice",
@@ -615,7 +665,8 @@
         35.795
       ],
       "yaw": 3.141592653589793,
-      "mount": "mess-north-wall"
+      "mount": "mess-north-wall",
+      "baked": true
     },
     {
       "mesh": "MessWasteSort",
@@ -625,7 +676,8 @@
         35.27
       ],
       "yaw": 3.141592653589793,
-      "mount": "mess-return-trunk"
+      "mount": "mess-return-trunk",
+      "baked": true
     }
   ],
   "patrols": [

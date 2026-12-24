@@ -1,8 +1,10 @@
 # Original station fixture kit
 
-Driftline uses separate low-poly authored props, not additional BSP decoration
-brushes. Twelve hero assemblies (cargo tug, dock crane, pressure-cassette pallet,
-avionics pedestal, fitted receiving desk and seven functional Freeport galley fixtures) are editable centimetre Scener `.blk` files in `scener/`:
+Driftline uses independently editable low-poly authored model sources rather
+than hundreds of decorative convex brushes. Twenty hero assemblies (cargo tug,
+dock crane, pressure cassette, avionics pedestal, fitted receiving desk,
+Freeport galley and dining, and Helix clinical fixtures) are editable
+centimetre Scener `.blk` files in `scener/`:
 named cast profiles, real lathes and smooth curved surfaces, purposeful open
 trusses, braces, collars, boots, seals and independent emissive lenses.
 The remaining supporting fixtures are independent Signal Breach-style
@@ -15,7 +17,7 @@ To rebuild only the models/art:
 
 Use the real Scener OBJ plugin; the verified canonical source revision is
 `70defd25072dbd2c460cbb8379e2246b66f22523` in corepunch/orion-ui.
-The normal map cooker deliberately does not rebuild separate models.
+The normal map cooker deliberately does not regenerate the editable model art; it inserts the original cooked OBJ geometry as Quake III static model instances.
 Verified headless canonical exporter output (twenty original prefabs, zero checker
 warnings/errors, repeated exports byte-identical) can also be supplied by
 `--exports`, with SHA256SUMS + original check JSONs of the exact source run.
@@ -35,17 +37,23 @@ maintenance and a deck plan; the small instrument artwork is illustrative
 UI, not a second live simulation or trade interface.
 No commercial-game mesh, DDS, texture derivation or WIP material pack is used.
 
-Driftline props select the existing default parts/ObjLoader baker, not Apple's built-in OBJ importer. The common OBJ baker now accepts explicitly opted-in XYZRGB linear vertex color (\`# vertex-colors linear-rgb\`) while
-preserving the old uncolored OBJ contract and default normal. Every production
-prop includes explicit authored normals and per-corner UVs; the runtime samples
-BSP lightgrid, reuses material templates per model, and adds a bounded atlas of
-actual projected geometric contact occlusion for floor-standing fixtures.
-This contact receiver does not replace the independently baked Q3 lightmap.
-Only the scanner status lenses change alert emission, never its entire housing.
+For the actual stationary fixtures, `station_static_models.py` inserts each
+original local-space OBJ as its own q3map2 `misc_model`, retaining normal/UV
+corners (the ordinary Q3 OBJ importer maps V to `1-sourceV`, the same as
+the native independent `ObjLoader`). The genuine static triangles are part of the BSP, lit by the
+compiler's vertex RGB and included in its direct and bounced shadow rays.
+No second static SceneKit model, no per-prop probe softening, and no contact
+card substitutes for those shadows. Q3 lighting replaces the source vertex
+AO for these static meshes; the authored metal/paint texture remains. Only
+the scanner status lens changes its dynamic emission, never its entire
+housing. Movable cargo still uses the default parts/ObjLoader baker (explicit
+normal, tangent, UV and opted-in XYZRGB linear color), the local BSP lightgrid
+and its separate independent model/contact receiver. The old uncolored OBJ
+contract is preserved for other games.
 
-`station_dressing.py` has explicit station-local support assignments. Outside Freeport and Helix the existing BSP solids and lightmaps are unchanged.
-Each individually recompiled Freeport/Helix world uses four RGB radiosity
-bounces. All original door routes, gameplay terminals and ten ship inventory
+`station_dressing.py` has explicit station-local support assignments. The actual original collision volumes and all six room recipes stay intact.
+Every station and the ship use four Q3 RGB radiosity bounces, including the
+authored static model occluders and vertex illumination. All original door routes, gameplay terminals and ten ship inventory
 slots remain unchanged. New accessories stand on actual worktops, shelves
 or wall mounts rather than occupying player routes. Freeport keeps a real 23cm wash basin, open shelf supports, extraction hood,
 chiller body, rear return opening and all practical area lights in the BSP.

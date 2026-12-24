@@ -37,7 +37,8 @@
         0,
         -0.8
       ],
-      "yaw": 0.0
+      "yaw": 0.0,
+      "baked": true
     },
     {
       "mesh": "Helm",
@@ -46,7 +47,8 @@
         0.7,
         27.8
       ],
-      "yaw": 3.1416
+      "yaw": 3.1416,
+      "baked": true
     },
     {
       "mesh": "Seat",
@@ -55,7 +57,8 @@
         0.7,
         26.2
       ],
-      "yaw": 3.1416
+      "yaw": 3.1416,
+      "baked": true
     },
     {
       "mesh": "Seat",
@@ -64,7 +67,8 @@
         0.7,
         26.2
       ],
-      "yaw": 3.1416
+      "yaw": 3.1416,
+      "baked": true
     },
     {
       "mesh": "BridgeConsole",
@@ -73,7 +77,8 @@
         0.7,
         24.4
       ],
-      "yaw": 1.57
+      "yaw": 1.57,
+      "baked": true
     },
     {
       "mesh": "Crate",
@@ -197,7 +202,8 @@
         9.7
       ],
       "yaw": 1.5707963267948966,
-      "mount": "hold-west-wall"
+      "mount": "hold-west-wall",
+      "baked": true
     },
     {
       "mesh": "Extinguisher",
@@ -207,7 +213,8 @@
         13.65
       ],
       "yaw": -1.5707963267948966,
-      "mount": "hold-east-wall"
+      "mount": "hold-east-wall",
+      "baked": true
     },
     {
       "mesh": "ServiceJunction",
@@ -217,7 +224,8 @@
         25.15
       ],
       "yaw": -1.5707963267948966,
-      "mount": "bridge-east-wall"
+      "mount": "bridge-east-wall",
+      "baked": true
     }
   ],
   "patrols": [

@@ -9,11 +9,47 @@
 * Drift's south freight receiving strip has a raised roller line, shielded inspection throat and an accessible operator panel, a three-tier rack, and a mounted overhead trolley carrying a cassette. Conveyors and cranes are scenery rather than simulated cargo transactions; their solid geometry, localized emitting lenses and real support structure are part of the BSP. The freight aisle at z=54.8/57.2 and the west-to-north turn remain open for crew and player; terminals and inventory are unchanged.
 * Two 4.5 m passages at opposite sides of the exchange lead through chamfered portals onto an upper service gallery. Landing, left turn, 15.5 m transverse bridge, right turn, return through a different exhibition door. The deck is a structural brush between actual landings; there is a 2.8 m lower plant floor, with two pairs of sleeved machinery and task lamps. It is not a pit painted on a flat plane.
 
+## Static authored models, Q3 vertex lighting and shadows
+
+Scener files/models remain independently editable; `World.place` positions and
+angles in the gameplay sidecar are the authoritative placement data. At cook
+time each non-movable, non-WallInk placement becomes an ordinary Quake
+`misc_model` instance. Reused local-space Wavefront OBJ/MTL material groups
+preserve the original explicit corner normals and UV charts. The NetRadiant
+OBJ importer converts +Y-up to Q3 +Z-up and original bottom-origin
+Wavefront V to the same top-origin V used by `ObjLoader`; spawn flag 64
+preserves authored normals. There is deliberately no extra V inversion. The source vertices are scaled by 32 units/metre. This is separate
+per-placement model insertion, not one huge same-material station mesh.
+
+The static model shader roles `textures/drift-props/*` resolve original model
+albedo (or the selected explicit industrial profile). They are nonsolid,
+vertex-lit triangle surfaces, cast/receive real Q3 shadow rays and keep the
+same visible geometry in model zero. The room's real lights and four-bounce
+lightmap bake include their occlusion. No shadow cards for static fixtures,
+no per-object camera fill or double lighting. Collision remains the existing
+explicit convex brush set; render-only model triangles do not add solid
+brushes. Wall lettering still projects only onto the room's lightmapped
+geometry.
+
+The runtime imports real Q3 vertex RGB in its existing linear color stream
+and uses the original material in Constant mode; emissive lens/terminal
+output stays separate. Static sidecar rows have `baked:true`, meaning the
+BSP holds the only visible instance. Movable cargo and people still use the
+existing runtime model/illumination path (including changed cargo inventory).
+Scanner warning lenses retain their real asynchronous emissive state without
+duplicating the scanner mesh. Shipping omits the unused independent static
+SCN files and the convex authoring JSON; source and regeneration stay in Git.
+
+The private profile's source receipt now includes original model/MTL/texture
+inputs, and therefore requires a genuine new cook. It must not be resealed
+against an old model-free BSP. Use the same supported NetRadiant q3map2
+version as the clean compiler and run the actual corner verification below.
+
 ## Rebuild and verify
 
 1. Read the common kit provenance. Run `python3 tools/art/test_industrial_surfaces.py`. Never use the private art pack for a clean install.
 2. Run `python3 games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2`. This cooks BSP, VIS and four-bounce RGB lighting. The legacy `--skip-compile` creates no BSP and does not qualify as a gameplay check.
-3. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
+3. Run `python3 games/driftline/tests/test_static_prop_bsp.py` to check every compiled original triangle/corner UV and normal, actual color range, PVS membership and no additional collision. Run `test_static_prop_shadows.py --before /path/to/old/cooked/maps` to compare real shadow luxels and exact physical collision. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
 4. For interactive acceptance, capture genuine game views from both sides of the main bridge, on a dark-to-lit passage, at the uphill endpoint, and looking into an outpost from the approach. Python BSP visualizations are diagnostic previews, **not** native screenshots.
 
 ## Local Andromeda WIP, never for distribution
@@ -43,8 +79,8 @@ replacement level. The main port's customs forks toward the passenger lounge
 across a 2.8 m equipment pit. Sluice's two entrances surround waste-water
 settling tanks and lead to a real cross-deck. Cinder has a lateral turn into a
 tall furnace bay; three hearths are inspected from an L-shaped service catwalk.
-Freeport has four tables, paired booths, a real galley queue, a 23cm-deep wash basin, a tapered extraction hood over the induction worktop, open supported serving shelves, chilled storage and a real rear tray-return opening. Separate Scener appliance hardware and utensils sit on their exact baked supports, with a warm local dining practical and distinct neutral work lamps. The four dining tables and eight divided, fabric-padded benches are now independent Scener models: their original 32 physical component volumes remain solid, invisible Q3 brushes (not player-only clips). The lower rear/west dining wall uses a dark cool-slate metal liner with oxide bands beneath the oxide wall, all in the old wall envelope. An original three-card crew notice and two-pocket sorting unit are mounted to the existing wall and return trunk. There is no duplicate visible solid furniture, altered public doorway, or steward route. An independent compiled oracle compares the original and new camera, standing collision and point traces at 2,100 deterministic segments in the mess; all are identical. Helix's decontamination arrivals lead to the
-exchange, sample receiving, containment gallery and isolation infirmary. Two independently detailed, upholstered treatment beds, bedside gas/monitor cabinets and a sample preparation worktop have replaced the original visible opaque boxes by true-solid collision clips and separate Scener models. Every old physical component volume, the original specimen case/diagnostic worktop mounts and the original actual bedside/exam/door lamp geometry, powers, aisles and med-tech posts remain unchanged. The clinical deck retains its separate clinical material palette and localized practical pools. The original/witness compiled hull comparison gives zero difference in 2,100 traces; gallery and isolation-room walking routes remain open.
+Freeport has four tables, paired booths, a real galley queue, a 23cm-deep wash basin, a tapered extraction hood over the induction worktop, open supported serving shelves, chilled storage and a real rear tray-return opening. Original Scener appliance hardware and utensils sit on their exact physical supports, with a warm local dining practical and distinct neutral work lamps. The four dining tables and eight divided, fabric-padded benches are editable independent Scener models, baked into the static BSP draw geometry: their original 32 physical component volumes remain solid, invisible Q3 brushes (not player-only clips). The lower rear/west dining wall uses a dark cool-slate metal liner with oxide bands beneath the oxide wall, all in the old wall envelope. An original three-card crew notice and two-pocket sorting unit are mounted to the existing wall and return trunk. There is no duplicate visible solid furniture, altered public doorway, or steward route. An independent compiled oracle compares the original and new camera, standing collision and point traces at 2,100 deterministic segments in the mess; all are identical. Helix's decontamination arrivals lead to the
+exchange, sample receiving, containment gallery and isolation infirmary. Two independently detailed, upholstered treatment beds, bedside gas/monitor cabinets and a sample preparation worktop have replaced the original visible opaque boxes by true-solid collision clips and separately authored Scener models compiled into the BSP. Every old physical component volume, the original specimen case/diagnostic worktop mounts and the original actual bedside/exam/door lamp geometry, powers, aisles and med-tech posts remain unchanged. The clinical deck retains its separate clinical material palette and localized practical pools. The original/witness compiled hull comparison gives zero difference in 2,100 traces; gallery and isolation-room walking routes remain open.
 The freighter is deliberately smaller: boarding ramp, working cargo hold,
 narrow avionics run, then helm. Zone labels and signs name actual accessible
 rooms; they are not a substitute for portal geometry or floor collision.

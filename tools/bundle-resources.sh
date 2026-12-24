@@ -110,14 +110,27 @@ for game in $games; do
         mkdir -p "$output_dir/textures"
         rsync -a --delete --exclude '/.generator-sha256' "$texture_cache/" "$output_dir/textures/"
     fi
+    # Static Driftline fixtures are already vertices inside the selected
+    # cooked BSP. Keep only the meshes which a staged level actually requests
+    # separately (movable cargo, or a legacy unbaked development map).
+    drift_runtime_props=()
+    if [[ $game == Driftline ]]; then
+        runtime_list=$(python3 -B "$source_dir/art/station_static_models.py" --runtime "$output_dir/maps")
+        drift_runtime_props=("${(@f)runtime_list}")
+    fi
     for existing in $output_dir/models/**/*.scn(N) $output_dir/terrain/**/*.scn(N) $output_dir/models/capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}
         if [[ ! -f $source_dir/${relative:r}.obj || $relative == models/capital/*.scn ]]; then
+            rm -- "$existing"
+        elif [[ $game == Driftline && $relative == models/props/*.scn ]] && (( ! ${drift_runtime_props[(Ie)${relative:t:r}]} )); then
             rm -- "$existing"
         fi
     done
     for obj in $source_dir/models/**/*.obj(N) $source_dir/terrain/*/{terrain,buildings}.obj(N); do
         relative=${obj#$source_dir/}
+        if [[ $game == Driftline && $relative == models/props/*.obj ]] && (( ! ${drift_runtime_props[(Ie)${relative:t:r}]} )); then
+            continue
+        fi
         mode=(--scenekit)
         extension=scn
         case "$relative" in

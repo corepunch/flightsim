@@ -130,6 +130,28 @@ def drift_inputs(name,maps):
     # Each station_ module is an authoring input even when its changes leave
     # terminals/sidecars untouched. New station programs are picked up by name.
     inputs.update({p.name:p for p in sorted(base.glob('station_*.py'))})
+    inputs['modelInterchange']=ROOT/'tools/bsp/static_model_obj.py'
+    # Actual vertex-lit model corners and albedo affect the Q3 shadow and
+    # irradiance bake. Bind these original source inputs as well as brushes.
+    # Shared industrial albedo hashes are already part of stamp_world(art).
+    side=inputs['gameplay']
+    if side.is_file():
+        game=base.parent
+        for mesh in sorted({p['mesh'] for p in json.loads(side.read_text())['props']
+                            if not p.get('sign') and not p.get('cargo')}):
+            if not isinstance(mesh,str) or not mesh or Path(mesh).name!=mesh:
+                raise ValueError('invalid static model name')
+            for ext in ('.obj','.mtl'):
+                path=game/'models/props'/(mesh+ext)
+                inputs[str(path.relative_to(ROOT))]=path
+            for line in path.read_text().splitlines():
+                parts=line.split()
+                if parts[:1]!=['map_Kd']:continue
+                if len(parts)!=2:raise ValueError('invalid model material path')
+                rel=Path(parts[1])
+                if rel.parts[:3]==('..','..','textures'):
+                    texture=game/'textures'/rel.name
+                    inputs[str(texture.relative_to(ROOT))]=texture
     return inputs
 
 def sign_world(path,art,inputs):
@@ -176,3 +198,4 @@ if __name__=='__main__':
         if a.game:stage_worlds(a.dest,a.game)
         else:stage_materials(a.dest)
     else:print(prepare())
+

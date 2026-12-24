@@ -34,7 +34,8 @@ NSUInteger DPaintWall(SCNNode *bsp, id diffuseImage, NSString *label,
     // use source BSP batches, not already-projected ink nodes or movers.
     NSMutableArray<SCNNode *> *backings=[NSMutableArray array];
     [bsp enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-        if(n.geometry && ![n.name hasPrefix:@"wall-ink:"] && n.geometry.firstMaterial.multiply.mappingChannel==1 &&
+        if(n.geometry && ![n.name hasPrefix:@"wall-ink:"] && ![n.name hasPrefix:@"textures/drift-props/"] &&
+           n.geometry.firstMaterial.multiply.mappingChannel==1 &&
            n.geometry.firstMaterial.multiply.contents) [backings addObject:n];
     }];
     NSUInteger total=0;

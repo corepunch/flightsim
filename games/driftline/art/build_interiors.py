@@ -3,7 +3,8 @@
 
 Room shells, corridors, ramps, doorways and trim are convex brushes compiled
 with tools/bsp/compile_q3_world.py, following the Signal Breach depot bake.
-Consoles, crates, helms and other fittings are separate OBJ props.
+Editable static OBJ fittings are compiled into the BSP as vertex-lit models.
+Only movable cargo retains an independent runtime model.
 
 Gameplay JSON uses SceneKit metres (+Y up). Brush sources use the compiler's
 +Z-up map metres.
@@ -32,6 +33,7 @@ import station_lighting as lighting
 from station_helix import build_helix_shells,dress_helix
 sys.path.insert(0, str(REPO / "tools" / "bsp"))
 from compile_q3_world import compile_world  # noqa: E402
+from station_static_models import is_static,stage as stage_static_models
 
 UNITS_PER_METER = 32
 TILE = 4.0  # 256 px at 64 texels/m
@@ -375,7 +377,7 @@ class World:
             "unitsPerMeter": UNITS_PER_METER,
             "spawn": self.spawns.get("start"),
             "spawns": self.spawns,
-            "props": self.props,
+            "props": [dict(p,baked=True) if is_static(p) else p for p in self.props],
             "patrols": self.patrols,
             "terminals": self.terminals,
             "zones": self.zones,
@@ -715,11 +717,12 @@ def sign_filename(label):
     return "signs_" + label.lower().replace(" ", "_") + ".png"
 
 
-def build_signs():
+def build_signs(force=False):
     from station_signage import sign
     (GAME / "textures").mkdir(parents=True,exist_ok=True)
     for label in SIGN_LABELS:
-        sign(label).save(GAME/"textures"/sign_filename(label),optimize=True)
+        path=GAME/"textures"/sign_filename(label)
+        if force or not path.is_file():sign(label).save(path,optimize=True)
 
 
 def build_props(scener):
@@ -766,7 +769,12 @@ def emit_map(world: World, q3map2: Path, textures: Path):
     bsp = MAPS / f"{world.name}.bsp"
     with tempfile.TemporaryDirectory() as work:
         density = 0.7 if world.name in ("drift","helix") else 1.0
-        data = compile_world(world.world_json(), q3map2, textures, Path(work), lightmap_density=density, bounce=4)
+        spec=world.world_json()
+        model=stage_static_models(world.props,PROPS,TEXTURES,textures,Path(work)/'baseq3/models')
+        if model:
+            spec.update({key:model[key]for key in ('vertexModelEntities','vertexModelNames')})
+            print(f"{world.name}: {model['instances']} static props, {model['triangles']} authored triangles",flush=True)
+        data = compile_world(spec, q3map2, textures, Path(work), lightmap_density=density, bounce=4)
     bsp.write_bytes(data)
     print(f"Compiled {bsp.name} ({len(data)} bytes, {len(world.solids)} brushes)")
 
@@ -778,15 +786,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--q3map2", type=Path)
     parser.add_argument("--skip-compile", action="store_true")
-    parser.add_argument("--scener",type=Path,help="optionally regenerate separate props from canonical Scener; ordinary BSP cooks do not rebuild them")
+    parser.add_argument("--signs",action="store_true",help="explicitly regenerate existing authored lettering; ordinary lighting cooks preserve it")
+    parser.add_argument("--scener",type=Path,help="optionally regenerate editable props from canonical Scener before the static BSP cook")
     parser.add_argument('--world',choices=profile.NAMES,help='optional single station or ship')
     args = parser.parse_args()
     wip=profile.profile()=='andromeda-wip'
     if wip:
+        if args.signs:raise ValueError("private development cook cannot overwrite checked-in lettering")
         TEXTURES=profile.prepare()
         MAPS=profile.world_dir('driftline')
     else:
-        build_signs()
+        build_signs(args.signs)
         if args.scener:build_props(args.scener)
     worlds = [
         build_drift(),
