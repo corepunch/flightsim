@@ -26,8 +26,17 @@ class CrewDutyTests(unittest.TestCase):
                     for v in graph[todo.pop()]-seen:seen.add(v);todo.append(v)
                 self.assertTrue(set(actor['goals'])<=seen)
                 self.assertIn(actor['appearance'],{'player','street','woman','hoodie','local'})
+                # The optional authorial/local wardrobe role is metadata, not
+                # a claim that the five shipping rigs have extra protected art.
+                self.assertIn(actor['uniform'],{'captain','commander','pilot','navigation','engineer','maintenance','cargo','mechanic','medic','lab','research','service','cook','steward','security','miner'})
+                self.assertTrue(actor.get('task'))
+
                 if 'hurryGoal' in actor:self.assertIn(actor['hurryGoal'],actor['goals'])
         self.assertTrue({'medical','security','cargo','tech','mess','bridge','mechanic','broker'}<=roles)
+        self.assertTrue({'cook','steward','janitor','lab','miner','research','dock','clerk','passenger'}<=roles)
+        self.assertEqual({sid:len(r['crew']) for sid,r in doc['interiors'].items()},
+                         {'drift':16,'sluice':11,'cinder':11,'helix':13,'freeport':13,'ship':3})
+
     def test_source_has_floor_collision_and_real_dwell(self):
         src=(GAME/'cgame/DCrewDuty.m').read_text();world=(GAME/'cgame/DWorld.m').read_text()
         for x in ['DGround','DHull','WorldTraceMovement','pathFrom','dutyVisits','working','gapAt','yielding']:self.assertIn(x,src)

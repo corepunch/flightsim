@@ -3,183 +3,2604 @@
   "interiors": {
     "ship": {
       "posts": {
-        "cargo-check": {"pos": [-1.8, 0.7, 10], "room": "cargo", "yaw": 270},
-        "cargo-manifest": {"pos": [-1.6, 0.7, 13.2], "room": "cargo", "yaw": 270},
-        "cargo-cross": {"pos": [1.25, 0.7, 13.6], "room": "cargo", "yaw": 0},
-        "cargo-work": {"pos": [1.8, 0.7, 11.8], "room": "cargo", "yaw": 90},
-        "cargo-pass": {"pos": [0, 0.7, 14.4], "room": "cargo", "yaw": 0},
-        "trunk-in": {"pos": [0, 0.7, 16.0], "room": "avionics", "yaw": 0},
-        "trunk-mid": {"pos": [0, 0.7, 19], "room": "avionics", "yaw": 0},
-        "trunk-out": {"pos": [0, 0.7, 21.8], "room": "avionics", "yaw": 0},
-        "bridge-mouth": {"pos": [0, 0.7, 23.2], "room": "bridge", "yaw": 0},
-        "bridge-console": {"pos": [-1.4, 0.7, 24.3], "room": "bridge", "yaw": 270},
-        "bridge-work": {"pos": [2.4, 0.7, 24.7], "room": "bridge", "yaw": 90}
+        "cargo-check": {
+          "pos": [
+            -1.8,
+            0.7,
+            10
+          ],
+          "room": "cargo",
+          "yaw": 270
+        },
+        "cargo-manifest": {
+          "pos": [
+            -1.6,
+            0.7,
+            13.2
+          ],
+          "room": "cargo",
+          "yaw": 270
+        },
+        "cargo-cross": {
+          "pos": [
+            1.25,
+            0.7,
+            13.6
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-work": {
+          "pos": [
+            1.8,
+            0.7,
+            11.8
+          ],
+          "room": "cargo",
+          "yaw": 90
+        },
+        "cargo-pass": {
+          "pos": [
+            0,
+            0.7,
+            14.4
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "trunk-in": {
+          "pos": [
+            0,
+            0.7,
+            16.0
+          ],
+          "room": "avionics",
+          "yaw": 0
+        },
+        "trunk-mid": {
+          "pos": [
+            0,
+            0.7,
+            19
+          ],
+          "room": "avionics",
+          "yaw": 0
+        },
+        "trunk-out": {
+          "pos": [
+            0,
+            0.7,
+            21.8
+          ],
+          "room": "avionics",
+          "yaw": 0
+        },
+        "bridge-mouth": {
+          "pos": [
+            0,
+            0.7,
+            23.2
+          ],
+          "room": "bridge",
+          "yaw": 0
+        },
+        "bridge-console": {
+          "pos": [
+            -1.4,
+            0.7,
+            24.3
+          ],
+          "room": "bridge",
+          "yaw": 270
+        },
+        "bridge-work": {
+          "pos": [
+            2.4,
+            0.7,
+            24.7
+          ],
+          "room": "bridge",
+          "yaw": 90
+        }
       },
       "links": [
-        ["cargo-check", "cargo-manifest"],
-        ["cargo-work", "cargo-cross"],
-        ["cargo-cross", "cargo-pass"],
-        ["cargo-pass", "trunk-in"],
-        ["trunk-in", "trunk-mid"],
-        ["trunk-mid", "trunk-out"],
-        ["trunk-out", "bridge-mouth"],
-        ["bridge-mouth", "bridge-console"],
-        ["bridge-mouth", "bridge-work"]
+        [
+          "cargo-check",
+          "cargo-manifest"
+        ],
+        [
+          "cargo-work",
+          "cargo-cross"
+        ],
+        [
+          "cargo-cross",
+          "cargo-pass"
+        ],
+        [
+          "cargo-pass",
+          "trunk-in"
+        ],
+        [
+          "trunk-in",
+          "trunk-mid"
+        ],
+        [
+          "trunk-mid",
+          "trunk-out"
+        ],
+        [
+          "trunk-out",
+          "bridge-mouth"
+        ],
+        [
+          "bridge-mouth",
+          "bridge-console"
+        ],
+        [
+          "bridge-mouth",
+          "bridge-work"
+        ]
       ],
       "crew": [
-        {"id": "cargo-steward", "role": "cargo", "appearance": "street", "goals": ["cargo-check", "cargo-manifest"], "wait": [11, 7], "startAfter": 3.2, "walkSpeed": 1.1},
-        {"id": "systems", "role": "mechanic", "appearance": "woman", "goals": ["cargo-work", "bridge-console"], "wait": [12, 11], "startAfter": 5.0, "walkSpeed": 1.2},
-        {"id": "deck-pilot", "role": "bridge", "appearance": "player", "goals": ["bridge-work"], "wait": [25], "startAfter": 1, "walkSpeed": 1.15}
+        {
+          "id": "cargo-steward",
+          "role": "cargo",
+          "appearance": "street",
+          "goals": [
+            "cargo-check",
+            "cargo-manifest"
+          ],
+          "wait": [
+            11,
+            7
+          ],
+          "startAfter": 3.2,
+          "walkSpeed": 1.1,
+          "uniform": "cargo",
+          "task": "manifest-check"
+        },
+        {
+          "id": "systems",
+          "role": "mechanic",
+          "appearance": "woman",
+          "goals": [
+            "cargo-work",
+            "bridge-console"
+          ],
+          "wait": [
+            12,
+            11
+          ],
+          "startAfter": 5.0,
+          "walkSpeed": 1.2,
+          "uniform": "engineer",
+          "task": "systems-check"
+        },
+        {
+          "id": "deck-pilot",
+          "role": "bridge",
+          "appearance": "player",
+          "goals": [
+            "bridge-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 1,
+          "walkSpeed": 1.15,
+          "uniform": "pilot",
+          "task": "flight-watch"
+        }
       ]
     },
     "freeport": {
       "posts": {
-        "mess-floor": {"pos": [-3.55, 0, 30.6], "room": "crew-mess", "yaw": 270},
-        "mess-mouth": {"pos": [-3.55, 0, 26.6], "room": "crew-mess", "yaw": 0},
-        "mess-portal": {"pos": [-5.7, 0, 25.1], "room": "crew-mess", "yaw": 0},
-        "galley-mouth": {"pos": [4, 0, 26.6], "room": "galley", "yaw": 0},
-        "galley-work": {"pos": [4, 0, 32], "room": "galley", "yaw": 90},
-        "galley-portal": {"pos": [5.7, 0, 25.7], "room": "galley", "yaw": 0},
-        "public-pre": {"pos": [5.7, 0, 23], "room": "exchange", "yaw": 0},
-        "broker-desk": {"pos": [12.1, 0, 23.1], "room": "exchange", "yaw": 180},
-        "cargo-dock": {"pos": [-16, 0, 16], "room": "cargo", "yaw": 270},
-        "cargo-count": {"pos": [-12, 0, 16], "room": "cargo", "yaw": 180},
-        "cargo-check": {"pos": [-12, 0, 20], "room": "cargo", "yaw": 270}
+        "mess-floor": {
+          "pos": [
+            -3.55,
+            0,
+            30.6
+          ],
+          "room": "crew-mess",
+          "yaw": 270
+        },
+        "mess-mouth": {
+          "pos": [
+            -3.55,
+            0,
+            26.6
+          ],
+          "room": "crew-mess",
+          "yaw": 0
+        },
+        "mess-portal": {
+          "pos": [
+            -5.7,
+            0,
+            25.1
+          ],
+          "room": "crew-mess",
+          "yaw": 0
+        },
+        "galley-mouth": {
+          "pos": [
+            4,
+            0,
+            26.6
+          ],
+          "room": "galley",
+          "yaw": 0
+        },
+        "galley-work": {
+          "pos": [
+            4,
+            0,
+            32
+          ],
+          "room": "galley",
+          "yaw": 90
+        },
+        "galley-portal": {
+          "pos": [
+            5.7,
+            0,
+            25.7
+          ],
+          "room": "galley",
+          "yaw": 0
+        },
+        "public-pre": {
+          "pos": [
+            5.7,
+            0,
+            23
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "broker-desk": {
+          "pos": [
+            12.1,
+            0,
+            23.1
+          ],
+          "room": "exchange",
+          "yaw": 180
+        },
+        "cargo-dock": {
+          "pos": [
+            -16,
+            0,
+            16
+          ],
+          "room": "cargo",
+          "yaw": 270
+        },
+        "cargo-count": {
+          "pos": [
+            -12,
+            0,
+            16
+          ],
+          "room": "cargo",
+          "yaw": 180
+        },
+        "cargo-check": {
+          "pos": [
+            -12,
+            0,
+            20
+          ],
+          "room": "cargo",
+          "yaw": 270
+        },
+        "galley-service-south": {
+          "pos": [
+            3.1,
+            0,
+            27.7
+          ],
+          "room": "galley",
+          "yaw": 0
+        },
+        "galley-service-north": {
+          "pos": [
+            3.1,
+            0,
+            31.0
+          ],
+          "room": "galley",
+          "yaw": 0
+        },
+        "cook-work": {
+          "pos": [
+            4.9,
+            0.0,
+            31.25
+          ],
+          "room": "galley",
+          "yaw": 90
+        },
+        "dishwasher-work": {
+          "pos": [
+            4.65,
+            0.0,
+            28.0
+          ],
+          "room": "galley",
+          "yaw": 90
+        },
+        "server-work": {
+          "pos": [
+            0.88,
+            0.0,
+            33.5
+          ],
+          "room": "crew-mess",
+          "yaw": 0
+        },
+        "meal-visitor-work": {
+          "pos": [
+            -5.65,
+            0.0,
+            30.7
+          ],
+          "room": "crew-mess",
+          "yaw": 180
+        },
+        "mess-cleaner-work": {
+          "pos": [
+            -7.0,
+            0.0,
+            34.4
+          ],
+          "room": "crew-mess",
+          "yaw": 0
+        },
+        "security-clerk-work": {
+          "pos": [
+            -4.4,
+            0.0,
+            16.2
+          ],
+          "room": "exchange",
+          "yaw": 270
+        },
+        "market-clerk-work": {
+          "pos": [
+            2.0,
+            0.0,
+            18.5
+          ],
+          "room": "exchange",
+          "yaw": 315
+        },
+        "yard-mechanic-work": {
+          "pos": [
+            16.2,
+            0.0,
+            14.0
+          ],
+          "room": "lounge",
+          "yaw": 90
+        },
+        "counter-steward-work": {
+          "pos": [
+            15.8,
+            0.0,
+            23.2
+          ],
+          "room": "lounge",
+          "yaw": 180
+        },
+        "berth-marshal-work": {
+          "pos": [
+            0.0,
+            0.0,
+            -15.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "berth-marshal-aisle-1": {
+          "pos": [
+            0.1,
+            0.0,
+            -22.9
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "berth-marshal-end": {
+          "pos": [
+            0.0,
+            0.0,
+            -33.0
+          ],
+          "room": "hangar",
+          "yaw": 90
+        }
       },
       "links": [
-        ["mess-floor", "mess-mouth"],
-        ["mess-mouth", "galley-mouth"],
-        ["galley-mouth", "galley-work"],
-        ["mess-mouth", "mess-portal"],
-        ["galley-mouth", "galley-portal"],
-        ["galley-portal", "public-pre"],
-        ["cargo-dock", "cargo-count"],
-        ["cargo-count", "cargo-check"]
+        [
+          "mess-floor",
+          "mess-mouth"
+        ],
+        [
+          "mess-mouth",
+          "galley-mouth"
+        ],
+        [
+          "mess-mouth",
+          "mess-portal"
+        ],
+        [
+          "galley-mouth",
+          "galley-portal"
+        ],
+        [
+          "galley-portal",
+          "public-pre"
+        ],
+        [
+          "cargo-dock",
+          "cargo-count"
+        ],
+        [
+          "cargo-count",
+          "cargo-check"
+        ],
+        [
+          "galley-mouth",
+          "galley-service-south"
+        ],
+        [
+          "galley-service-south",
+          "galley-service-north"
+        ],
+        [
+          "galley-service-north",
+          "galley-work"
+        ],
+        [
+          "berth-marshal-work",
+          "berth-marshal-aisle-1"
+        ],
+        [
+          "berth-marshal-aisle-1",
+          "berth-marshal-end"
+        ]
       ],
       "crew": [
-        {"id": "steward", "role": "mess", "appearance": "local", "goals": ["mess-floor", "galley-work"], "wait": [9, 15], "startAfter": 2.2, "walkSpeed": 1.05},
-        {"id": "loader", "role": "mechanic", "appearance": "street", "goals": ["cargo-dock", "cargo-check"], "wait": [12, 6], "startAfter": 3.4, "walkSpeed": 1.25},
-        {"id": "factor", "role": "broker", "appearance": "hoodie", "goals": ["broker-desk"], "wait": [25], "startAfter": 1.5, "walkSpeed": 1.15}
+        {
+          "id": "steward",
+          "role": "mess",
+          "appearance": "local",
+          "goals": [
+            "mess-floor",
+            "galley-work"
+          ],
+          "wait": [
+            9,
+            15
+          ],
+          "startAfter": 2.2,
+          "walkSpeed": 1.05,
+          "uniform": "steward",
+          "task": "meal-service"
+        },
+        {
+          "id": "loader",
+          "role": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "cargo-dock",
+            "cargo-check"
+          ],
+          "wait": [
+            12,
+            6
+          ],
+          "startAfter": 3.4,
+          "walkSpeed": 1.25,
+          "uniform": "mechanic",
+          "task": "freight-count"
+        },
+        {
+          "id": "factor",
+          "role": "broker",
+          "appearance": "hoodie",
+          "goals": [
+            "broker-desk"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.15,
+          "uniform": "commander",
+          "task": "trade-advice"
+        },
+        {
+          "id": "cook",
+          "role": "cook",
+          "uniform": "cook",
+          "appearance": "local",
+          "goals": [
+            "cook-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "hot-line"
+        },
+        {
+          "id": "dishwasher",
+          "role": "service",
+          "uniform": "service",
+          "appearance": "woman",
+          "goals": [
+            "dishwasher-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "wash-station"
+        },
+        {
+          "id": "server",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "woman",
+          "goals": [
+            "server-work"
+          ],
+          "wait": [
+            21
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "tray-return"
+        },
+        {
+          "id": "meal-visitor",
+          "role": "visitor",
+          "uniform": "service",
+          "appearance": "local",
+          "goals": [
+            "meal-visitor-work"
+          ],
+          "wait": [
+            30
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "meal-break"
+        },
+        {
+          "id": "mess-cleaner",
+          "role": "janitor",
+          "uniform": "maintenance",
+          "appearance": "street",
+          "goals": [
+            "mess-cleaner-work"
+          ],
+          "wait": [
+            18
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "waste-sort"
+        },
+        {
+          "id": "security-clerk",
+          "role": "security",
+          "uniform": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "security-clerk-work"
+          ],
+          "wait": [
+            26
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "security-desk"
+        },
+        {
+          "id": "market-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "woman",
+          "goals": [
+            "market-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "trade-assistance"
+        },
+        {
+          "id": "yard-mechanic",
+          "role": "mechanic",
+          "uniform": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "yard-mechanic-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "ship-service"
+        },
+        {
+          "id": "counter-steward",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "local",
+          "goals": [
+            "counter-steward-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "beverage-service"
+        },
+        {
+          "id": "berth-marshal",
+          "role": "dock",
+          "uniform": "pilot",
+          "appearance": "player",
+          "goals": [
+            "berth-marshal-work",
+            "berth-marshal-end"
+          ],
+          "wait": [
+            12,
+            12
+          ],
+          "startAfter": 8,
+          "walkSpeed": 1.15,
+          "task": "dock-rounds"
+        }
       ]
     },
     "helix": {
       "posts": {
-        "sample-receive": {"pos": [-15.9, 0, 16.75], "room": "sample-receiving", "yaw": 90},
-        "infirmary-door": {"pos": [-16.5, 0, 18.9], "room": "infirmary-entry", "yaw": 0},
-        "isolation-aisle": {"pos": [-22, 0, 18.9], "room": "medical", "yaw": 0},
-        "check-bed": {"pos": [-22, 0, 16], "room": "medical", "yaw": 180},
-        "check-bed2": {"pos": [-22, 0, 21.5], "room": "medical", "yaw": 0},
-        "sample-main": {"pos": [-7, 0, 17], "room": "exchange", "yaw": 0},
-        "tech-south": {"pos": [4.6, 0, 23], "room": "exchange", "yaw": 0},
-        "tech-entrance": {"pos": [4.6, 0, 25.6], "room": "research-gallery", "yaw": 0},
-        "tech-deck": {"pos": [8.05, 0, 27.8], "room": "research-gallery", "yaw": 270},
-        "tech-rail": {"pos": [8.05, 0, 33.4], "room": "research-gallery", "yaw": 270},
-        "tech-north": {"pos": [8.05, 0, 39.0], "room": "research-gallery", "yaw": 270},
-        "cargo-dock": {"pos": [-12, 0, 18], "room": "cargo", "yaw": 270},
-        "cargo-check": {"pos": [-8, 0, 18], "room": "cargo", "yaw": 90},
-        "broker-desk": {"pos": [12.1, 0, 23.0], "room": "exchange", "yaw": 180},
-        "tech-ramp-foot": {"pos": [6.8, 0, 40], "room": "research-control", "yaw": 0},
-        "tech-ramp-low": {"pos": [5.9, 0.3, 40], "room": "research-control", "yaw": 0},
-        "tech-ramp-upper": {"pos": [4.7, 0.7, 40], "room": "research-control", "yaw": 0},
-        "tech-ramp-top": {"pos": [3.6, 1, 40], "room": "research-control", "yaw": 0},
-        "tech-control": {"pos": [1.9, 1, 39.7], "room": "research-control", "yaw": 0}
+        "sample-receive": {
+          "pos": [
+            -15.9,
+            0,
+            16.75
+          ],
+          "room": "sample-receiving",
+          "yaw": 90
+        },
+        "infirmary-door": {
+          "pos": [
+            -16.5,
+            0,
+            18.9
+          ],
+          "room": "infirmary-entry",
+          "yaw": 0
+        },
+        "isolation-aisle": {
+          "pos": [
+            -22,
+            0,
+            18.9
+          ],
+          "room": "medical",
+          "yaw": 0
+        },
+        "check-bed": {
+          "pos": [
+            -22,
+            0,
+            16
+          ],
+          "room": "medical",
+          "yaw": 180
+        },
+        "check-bed2": {
+          "pos": [
+            -22,
+            0,
+            21.5
+          ],
+          "room": "medical",
+          "yaw": 0
+        },
+        "sample-main": {
+          "pos": [
+            -7,
+            0,
+            17
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "tech-south": {
+          "pos": [
+            4.6,
+            0,
+            23
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "tech-entrance": {
+          "pos": [
+            4.6,
+            0,
+            25.6
+          ],
+          "room": "research-gallery",
+          "yaw": 0
+        },
+        "tech-deck": {
+          "pos": [
+            8.05,
+            0,
+            27.8
+          ],
+          "room": "research-gallery",
+          "yaw": 270
+        },
+        "tech-rail": {
+          "pos": [
+            8.05,
+            0,
+            33.4
+          ],
+          "room": "research-gallery",
+          "yaw": 270
+        },
+        "tech-north": {
+          "pos": [
+            8.05,
+            0,
+            39.0
+          ],
+          "room": "research-gallery",
+          "yaw": 270
+        },
+        "cargo-dock": {
+          "pos": [
+            -12,
+            0,
+            18
+          ],
+          "room": "cargo",
+          "yaw": 270
+        },
+        "cargo-check": {
+          "pos": [
+            -8,
+            0,
+            18
+          ],
+          "room": "cargo",
+          "yaw": 90
+        },
+        "broker-desk": {
+          "pos": [
+            12.1,
+            0,
+            23.0
+          ],
+          "room": "exchange",
+          "yaw": 180
+        },
+        "tech-ramp-foot": {
+          "pos": [
+            6.8,
+            0,
+            40
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "tech-ramp-low": {
+          "pos": [
+            5.9,
+            0.3,
+            40
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "tech-ramp-upper": {
+          "pos": [
+            4.7,
+            0.7,
+            40
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "tech-ramp-top": {
+          "pos": [
+            3.6,
+            1,
+            40
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "tech-control": {
+          "pos": [
+            1.9,
+            1,
+            39.7
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "lab-assistant-work": {
+          "pos": [
+            -19.8,
+            0.0,
+            15.5
+          ],
+          "room": "medical",
+          "yaw": 180
+        },
+        "doctor-work": {
+          "pos": [
+            -20.8,
+            0.0,
+            22.3
+          ],
+          "room": "medical",
+          "yaw": 90
+        },
+        "control-operator-work": {
+          "pos": [
+            -1.9,
+            1.0,
+            39.6
+          ],
+          "room": "research-control",
+          "yaw": 0
+        },
+        "sample-clerk-work": {
+          "pos": [
+            -13.5,
+            0.0,
+            15.0
+          ],
+          "room": "sample-receiving",
+          "yaw": 270
+        },
+        "security-clerk-work": {
+          "pos": [
+            -3.2,
+            0.0,
+            16.0
+          ],
+          "room": "exchange",
+          "yaw": 270
+        },
+        "market-clerk-work": {
+          "pos": [
+            1.9,
+            0.0,
+            18.5
+          ],
+          "room": "exchange",
+          "yaw": 315
+        },
+        "yard-engineer-work": {
+          "pos": [
+            15.2,
+            0.0,
+            15.0
+          ],
+          "room": "lounge",
+          "yaw": 90
+        },
+        "counter-steward-work": {
+          "pos": [
+            15.8,
+            0.0,
+            21.2
+          ],
+          "room": "lounge",
+          "yaw": 180
+        },
+        "berth-marshal-work": {
+          "pos": [
+            0.0,
+            0.0,
+            -15.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "berth-marshal-aisle-1": {
+          "pos": [
+            0.1,
+            0.0,
+            -22.9
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "berth-marshal-end": {
+          "pos": [
+            0.0,
+            0.0,
+            -33.0
+          ],
+          "room": "hangar",
+          "yaw": 90
+        }
       },
       "links": [
-        ["sample-main", "sample-receive"],
-        ["sample-receive", "infirmary-door"],
-        ["infirmary-door", "isolation-aisle"],
-        ["isolation-aisle", "check-bed"],
-        ["isolation-aisle", "check-bed2"],
-        ["tech-south", "tech-entrance"],
-        ["tech-entrance", "tech-deck"],
-        ["tech-deck", "tech-rail"],
-        ["tech-rail", "tech-north"],
-        ["cargo-dock", "cargo-check"],
-        ["tech-north", "tech-ramp-foot"],
-        ["tech-ramp-foot", "tech-ramp-low"],
-        ["tech-ramp-low", "tech-ramp-upper"],
-        ["tech-ramp-upper", "tech-ramp-top"],
-        ["tech-ramp-top", "tech-control"]
+        [
+          "sample-main",
+          "sample-receive"
+        ],
+        [
+          "sample-receive",
+          "infirmary-door"
+        ],
+        [
+          "infirmary-door",
+          "isolation-aisle"
+        ],
+        [
+          "isolation-aisle",
+          "check-bed"
+        ],
+        [
+          "isolation-aisle",
+          "check-bed2"
+        ],
+        [
+          "tech-south",
+          "tech-entrance"
+        ],
+        [
+          "tech-entrance",
+          "tech-deck"
+        ],
+        [
+          "tech-deck",
+          "tech-rail"
+        ],
+        [
+          "tech-rail",
+          "tech-north"
+        ],
+        [
+          "cargo-dock",
+          "cargo-check"
+        ],
+        [
+          "tech-north",
+          "tech-ramp-foot"
+        ],
+        [
+          "tech-ramp-foot",
+          "tech-ramp-low"
+        ],
+        [
+          "tech-ramp-low",
+          "tech-ramp-upper"
+        ],
+        [
+          "tech-ramp-upper",
+          "tech-ramp-top"
+        ],
+        [
+          "tech-ramp-top",
+          "tech-control"
+        ],
+        [
+          "berth-marshal-work",
+          "berth-marshal-aisle-1"
+        ],
+        [
+          "berth-marshal-aisle-1",
+          "berth-marshal-end"
+        ]
       ],
       "crew": [
-        {"id": "med-tech", "role": "medical", "appearance": "woman", "goals": ["check-bed", "sample-receive", "check-bed2"], "wait": [12, 8, 7], "startAfter": 1.9, "walkSpeed": 1.15},
-        {"id": "gallery-tech", "role": "tech", "appearance": "hoodie", "goals": ["tech-south", "tech-control"], "wait": [15, 9], "startAfter": 4.1, "walkSpeed": 1.3, "hurryGoal": "tech-control", "hurrySpeed": 3.65},
-        {"id": "cargo-specialist", "role": "mechanic", "appearance": "street", "goals": ["cargo-dock", "cargo-check"], "wait": [12, 8], "startAfter": 3.7, "walkSpeed": 1.1},
-        {"id": "broker", "role": "broker", "appearance": "local", "goals": ["broker-desk"], "wait": [30], "startAfter": 1.5, "walkSpeed": 1.15}
+        {
+          "id": "med-tech",
+          "role": "medical",
+          "appearance": "woman",
+          "goals": [
+            "check-bed",
+            "sample-receive",
+            "check-bed2"
+          ],
+          "wait": [
+            12,
+            8,
+            7
+          ],
+          "startAfter": 1.9,
+          "walkSpeed": 1.15,
+          "uniform": "medic",
+          "task": "clinical-rounds"
+        },
+        {
+          "id": "gallery-tech",
+          "role": "tech",
+          "appearance": "hoodie",
+          "goals": [
+            "tech-south",
+            "tech-control"
+          ],
+          "wait": [
+            15,
+            9
+          ],
+          "startAfter": 4.1,
+          "walkSpeed": 1.3,
+          "hurryGoal": "tech-control",
+          "hurrySpeed": 3.65,
+          "uniform": "research",
+          "task": "research-control"
+        },
+        {
+          "id": "cargo-specialist",
+          "role": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "cargo-dock",
+            "cargo-check"
+          ],
+          "wait": [
+            12,
+            8
+          ],
+          "startAfter": 3.7,
+          "walkSpeed": 1.1,
+          "uniform": "lab",
+          "task": "sample-logistics"
+        },
+        {
+          "id": "broker",
+          "role": "broker",
+          "appearance": "local",
+          "goals": [
+            "broker-desk"
+          ],
+          "wait": [
+            30
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.15,
+          "uniform": "commander",
+          "task": "trade-advice"
+        },
+        {
+          "id": "lab-assistant",
+          "role": "lab",
+          "uniform": "lab",
+          "appearance": "woman",
+          "goals": [
+            "lab-assistant-work"
+          ],
+          "wait": [
+            21
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "sample-preparation"
+        },
+        {
+          "id": "doctor",
+          "role": "medical",
+          "uniform": "medic",
+          "appearance": "local",
+          "goals": [
+            "doctor-work"
+          ],
+          "wait": [
+            26
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "clinical-watch"
+        },
+        {
+          "id": "control-operator",
+          "role": "research",
+          "uniform": "research",
+          "appearance": "hoodie",
+          "goals": [
+            "control-operator-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "research-control"
+        },
+        {
+          "id": "sample-clerk",
+          "role": "clerk",
+          "uniform": "lab",
+          "appearance": "woman",
+          "goals": [
+            "sample-clerk-work"
+          ],
+          "wait": [
+            22
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "sample-receiving"
+        },
+        {
+          "id": "security-clerk",
+          "role": "security",
+          "uniform": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "security-clerk-work"
+          ],
+          "wait": [
+            26
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "security-desk"
+        },
+        {
+          "id": "market-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "local",
+          "goals": [
+            "market-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "trade-assistance"
+        },
+        {
+          "id": "yard-engineer",
+          "role": "engineer",
+          "uniform": "engineer",
+          "appearance": "street",
+          "goals": [
+            "yard-engineer-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "ship-service"
+        },
+        {
+          "id": "counter-steward",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "woman",
+          "goals": [
+            "counter-steward-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "beverage-service"
+        },
+        {
+          "id": "berth-marshal",
+          "role": "dock",
+          "uniform": "pilot",
+          "appearance": "player",
+          "goals": [
+            "berth-marshal-work",
+            "berth-marshal-end"
+          ],
+          "wait": [
+            12,
+            12
+          ],
+          "startAfter": 8,
+          "walkSpeed": 1.15,
+          "task": "dock-rounds"
+        }
       ]
     },
     "drift": {
       "posts": {
-        "security-console": {"pos": [-10.6, 0, 72.4], "room": "security", "yaw": 270},
-        "security-check": {"pos": [-9.9, 0, 66.0], "room": "exchange", "yaw": 0},
-        "security-aisle": {"pos": [-4.8, 0, 66.0], "room": "exchange", "yaw": 0},
-        "customs-aisle": {"pos": [0, 0, 69.2], "room": "exchange", "yaw": 0},
-        "customs-wait": {"pos": [-3.8, 0, 70.2], "room": "customs", "yaw": 90},
-        "cargo-1": {"pos": [-12.5, 0, 57.2], "room": "cargo", "yaw": 0},
-        "cargo-lane": {"pos": [-24.8, 0, 57.2], "room": "cargo", "yaw": 0},
-        "cargo-corner": {"pos": [-24.8, 0, 61.0], "room": "cargo", "yaw": 0},
-        "cargo-2": {"pos": [-24.8, 0, 66.8], "room": "cargo", "yaw": 0},
-        "bay-console": {"pos": [31.6, 0, 36.4], "room": "apron", "yaw": 90},
-        "bay-aisle": {"pos": [28.8, 0, 38], "room": "apron", "yaw": 0},
-        "bay-check": {"pos": [28.8, 0, 44.1], "room": "apron", "yaw": 180},
-        "broker-desk": {"pos": [24, 1.2, 63], "room": "crew-lounge", "yaw": 180}
+        "security-console": {
+          "pos": [
+            -10.6,
+            0,
+            72.4
+          ],
+          "room": "security",
+          "yaw": 270
+        },
+        "security-check": {
+          "pos": [
+            -9.9,
+            0,
+            66.0
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "security-aisle": {
+          "pos": [
+            -4.8,
+            0,
+            66.0
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "customs-aisle": {
+          "pos": [
+            0,
+            0,
+            69.2
+          ],
+          "room": "exchange",
+          "yaw": 0
+        },
+        "customs-wait": {
+          "pos": [
+            -3.8,
+            0,
+            70.2
+          ],
+          "room": "customs",
+          "yaw": 90
+        },
+        "cargo-1": {
+          "pos": [
+            -12.5,
+            0,
+            57.2
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-lane": {
+          "pos": [
+            -24.8,
+            0,
+            57.2
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-corner": {
+          "pos": [
+            -24.8,
+            0,
+            61.0
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-2": {
+          "pos": [
+            -24.8,
+            0,
+            66.8
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "bay-console": {
+          "pos": [
+            31.6,
+            0,
+            36.4
+          ],
+          "room": "apron",
+          "yaw": 90
+        },
+        "bay-aisle": {
+          "pos": [
+            28.8,
+            0,
+            38
+          ],
+          "room": "apron",
+          "yaw": 0
+        },
+        "bay-check": {
+          "pos": [
+            28.8,
+            0,
+            44.1
+          ],
+          "room": "apron",
+          "yaw": 180
+        },
+        "broker-desk": {
+          "pos": [
+            24,
+            1.2,
+            63
+          ],
+          "room": "crew-lounge",
+          "yaw": 180
+        },
+        "berth-chief-work": {
+          "pos": [
+            -8.5,
+            0.0,
+            35.0
+          ],
+          "room": "hangar",
+          "yaw": 180
+        },
+        "west-crane-tech-work": {
+          "pos": [
+            -30.0,
+            0.0,
+            -40.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "west-crane-tech-end": {
+          "pos": [
+            -29.5,
+            0.0,
+            -35.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "east-loader-work": {
+          "pos": [
+            29.8,
+            0.0,
+            12.5
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "east-loader-end": {
+          "pos": [
+            30.0,
+            0.0,
+            7.2
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "receiving-clerk-work": {
+          "pos": [
+            -14.8,
+            0.0,
+            54.4
+          ],
+          "room": "receiving",
+          "yaw": 180
+        },
+        "contracts-clerk-work": {
+          "pos": [
+            10.3,
+            0.0,
+            72.4
+          ],
+          "room": "exchange",
+          "yaw": 90
+        },
+        "market-clerk-work": {
+          "pos": [
+            -2.2,
+            0.0,
+            76.8
+          ],
+          "room": "exchange",
+          "yaw": 40
+        },
+        "scanner-watch-work": {
+          "pos": [
+            2.8,
+            0.0,
+            56.2
+          ],
+          "room": "customs",
+          "yaw": 180
+        },
+        "lounge-steward-work": {
+          "pos": [
+            26.9,
+            1.2,
+            70.8
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "lounge-visitor-work": {
+          "pos": [
+            22.1,
+            1.2,
+            61.6
+          ],
+          "room": "crew-lounge",
+          "yaw": 270
+        },
+        "lounge-visitor-aisle-1": {
+          "pos": [
+            23.2,
+            1.2,
+            66.1
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "lounge-visitor-end": {
+          "pos": [
+            25.8,
+            1.2,
+            72.5
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "lounge-cleaner-work": {
+          "pos": [
+            30.0,
+            1.2,
+            64.0
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "lounge-cleaner-aisle-1": {
+          "pos": [
+            30.9,
+            1.2,
+            69.6
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "lounge-cleaner-end": {
+          "pos": [
+            30.0,
+            1.2,
+            74.0
+          ],
+          "room": "crew-lounge",
+          "yaw": 90
+        },
+        "passenger-west-work": {
+          "pos": [
+            -8.5,
+            0.0,
+            44.5
+          ],
+          "room": "hangar",
+          "yaw": 0
+        },
+        "passenger-east-work": {
+          "pos": [
+            8.8,
+            0.0,
+            44.5
+          ],
+          "room": "hangar",
+          "yaw": 180
+        }
       },
       "links": [
-        ["security-console", "security-check"],
-        ["security-check", "security-aisle"],
-        ["security-aisle", "customs-aisle"],
-        ["customs-aisle", "customs-wait"],
-        ["cargo-1", "cargo-lane"],
-        ["cargo-lane", "cargo-corner"],
-        ["cargo-corner", "cargo-2"],
-        ["bay-console", "bay-aisle"],
-        ["bay-aisle", "bay-check"]
+        [
+          "security-console",
+          "security-check"
+        ],
+        [
+          "security-check",
+          "security-aisle"
+        ],
+        [
+          "security-aisle",
+          "customs-aisle"
+        ],
+        [
+          "customs-aisle",
+          "customs-wait"
+        ],
+        [
+          "cargo-1",
+          "cargo-lane"
+        ],
+        [
+          "cargo-lane",
+          "cargo-corner"
+        ],
+        [
+          "cargo-corner",
+          "cargo-2"
+        ],
+        [
+          "bay-console",
+          "bay-aisle"
+        ],
+        [
+          "bay-aisle",
+          "bay-check"
+        ],
+        [
+          "west-crane-tech-work",
+          "west-crane-tech-end"
+        ],
+        [
+          "east-loader-work",
+          "east-loader-end"
+        ],
+        [
+          "lounge-visitor-work",
+          "lounge-visitor-aisle-1"
+        ],
+        [
+          "lounge-visitor-aisle-1",
+          "lounge-visitor-end"
+        ],
+        [
+          "lounge-cleaner-work",
+          "lounge-cleaner-aisle-1"
+        ],
+        [
+          "lounge-cleaner-aisle-1",
+          "lounge-cleaner-end"
+        ]
       ],
       "crew": [
-        {"id": "customs-officer", "role": "security", "appearance": "hoodie", "goals": ["security-console", "customs-wait"], "wait": [9, 12], "startAfter": 1.5, "walkSpeed": 1.25},
-        {"id": "cargo-shift", "role": "cargo", "appearance": "street", "goals": ["cargo-1", "cargo-2"], "wait": [10, 12], "startAfter": 3.4, "walkSpeed": 1.3},
-        {"id": "apron-engineer", "role": "mechanic", "appearance": "player", "goals": ["bay-console", "bay-check"], "wait": [12, 15], "startAfter": 2.5, "walkSpeed": 1.4, "hurryGoal": "bay-check", "hurrySpeed": 3.7},
-        {"id": "broker", "role": "broker", "appearance": "local", "goals": ["broker-desk"], "wait": [25], "startAfter": 1.5, "walkSpeed": 1.15}
+        {
+          "id": "customs-officer",
+          "role": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "security-console",
+            "customs-wait"
+          ],
+          "wait": [
+            9,
+            12
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.25,
+          "uniform": "security",
+          "task": "customs-rounds"
+        },
+        {
+          "id": "cargo-shift",
+          "role": "cargo",
+          "appearance": "street",
+          "goals": [
+            "cargo-1",
+            "cargo-2"
+          ],
+          "wait": [
+            10,
+            12
+          ],
+          "startAfter": 3.4,
+          "walkSpeed": 1.3,
+          "uniform": "cargo",
+          "task": "freight-count"
+        },
+        {
+          "id": "apron-engineer",
+          "role": "mechanic",
+          "appearance": "player",
+          "goals": [
+            "bay-console",
+            "bay-check"
+          ],
+          "wait": [
+            12,
+            15
+          ],
+          "startAfter": 2.5,
+          "walkSpeed": 1.4,
+          "hurryGoal": "bay-check",
+          "hurrySpeed": 3.7,
+          "uniform": "engineer",
+          "task": "berth-maintenance"
+        },
+        {
+          "id": "broker",
+          "role": "broker",
+          "appearance": "local",
+          "goals": [
+            "broker-desk"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.15,
+          "uniform": "commander",
+          "task": "trade-advice"
+        },
+        {
+          "id": "berth-chief",
+          "role": "dock",
+          "uniform": "pilot",
+          "appearance": "player",
+          "goals": [
+            "berth-chief-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2,
+          "walkSpeed": 1.15,
+          "task": "berth-supervision"
+        },
+        {
+          "id": "west-crane-tech",
+          "role": "maintenance",
+          "uniform": "maintenance",
+          "appearance": "street",
+          "goals": [
+            "west-crane-tech-work",
+            "west-crane-tech-end"
+          ],
+          "wait": [
+            14,
+            9
+          ],
+          "startAfter": 4,
+          "walkSpeed": 1.15,
+          "task": "crane-check"
+        },
+        {
+          "id": "east-loader",
+          "role": "cargo",
+          "uniform": "cargo",
+          "appearance": "street",
+          "goals": [
+            "east-loader-work",
+            "east-loader-end"
+          ],
+          "wait": [
+            9,
+            12
+          ],
+          "startAfter": 3.1,
+          "walkSpeed": 1.15,
+          "task": "freight-loading"
+        },
+        {
+          "id": "receiving-clerk",
+          "role": "clerk",
+          "uniform": "cargo",
+          "appearance": "woman",
+          "goals": [
+            "receiving-clerk-work"
+          ],
+          "wait": [
+            22
+          ],
+          "startAfter": 1,
+          "walkSpeed": 1.15,
+          "task": "manifest-check"
+        },
+        {
+          "id": "contracts-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "local",
+          "goals": [
+            "contracts-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "contract-assistance"
+        },
+        {
+          "id": "market-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "woman",
+          "goals": [
+            "market-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "trade-assistance"
+        },
+        {
+          "id": "scanner-watch",
+          "role": "security",
+          "uniform": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "scanner-watch-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "customs-watch"
+        },
+        {
+          "id": "lounge-steward",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "woman",
+          "goals": [
+            "lounge-steward-work"
+          ],
+          "wait": [
+            17
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "beverage-service"
+        },
+        {
+          "id": "lounge-visitor",
+          "role": "visitor",
+          "uniform": "service",
+          "appearance": "local",
+          "goals": [
+            "lounge-visitor-work",
+            "lounge-visitor-end"
+          ],
+          "wait": [
+            18,
+            26
+          ],
+          "startAfter": 12,
+          "walkSpeed": 1.15,
+          "task": "meal-break"
+        },
+        {
+          "id": "lounge-cleaner",
+          "role": "janitor",
+          "uniform": "maintenance",
+          "appearance": "street",
+          "goals": [
+            "lounge-cleaner-work",
+            "lounge-cleaner-end"
+          ],
+          "wait": [
+            8,
+            14
+          ],
+          "startAfter": 8,
+          "walkSpeed": 1.15,
+          "task": "cleaning"
+        },
+        {
+          "id": "passenger-west",
+          "role": "passenger",
+          "uniform": "service",
+          "appearance": "local",
+          "goals": [
+            "passenger-west-work"
+          ],
+          "wait": [
+            30
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "departure-wait"
+        },
+        {
+          "id": "passenger-east",
+          "role": "passenger",
+          "uniform": "navigation",
+          "appearance": "woman",
+          "goals": [
+            "passenger-east-work"
+          ],
+          "wait": [
+            30
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "departure-wait"
+        }
       ]
     },
     "cinder": {
       "posts": {
-        "cargo-check": {"pos": [-18, 0, 14], "room": "ore-loading", "yaw": 270},
-        "cargo-corner": {"pos": [-14, 0, 14], "room": "cargo", "yaw": 0},
-        "cargo-count": {"pos": [-14, 0, 18], "room": "cargo", "yaw": 90},
-        "broker-desk": {"pos": [15, 0, 18], "room": "exchange", "yaw": 180},
-        "dock-a": {"pos": [-5, 0, 1], "room": "dock", "yaw": 180},
-        "dock-b": {"pos": [-4.1, 0, 7], "room": "dock", "yaw": 90}
+        "cargo-check": {
+          "pos": [
+            -18,
+            0,
+            14
+          ],
+          "room": "ore-loading",
+          "yaw": 270
+        },
+        "cargo-corner": {
+          "pos": [
+            -14,
+            0,
+            14
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-count": {
+          "pos": [
+            -14,
+            0,
+            18
+          ],
+          "room": "cargo",
+          "yaw": 90
+        },
+        "broker-desk": {
+          "pos": [
+            15,
+            0,
+            18
+          ],
+          "room": "exchange",
+          "yaw": 180
+        },
+        "dock-a": {
+          "pos": [
+            -5,
+            0,
+            1
+          ],
+          "room": "dock",
+          "yaw": 180
+        },
+        "dock-b": {
+          "pos": [
+            -4.1,
+            0,
+            7
+          ],
+          "room": "dock",
+          "yaw": 90
+        },
+        "furnace-operator-work": {
+          "pos": [
+            -22.5,
+            0.0,
+            36.4
+          ],
+          "room": "furnace",
+          "yaw": 270
+        },
+        "furnace-operator-end": {
+          "pos": [
+            -20.0,
+            0.0,
+            37.5
+          ],
+          "room": "furnace",
+          "yaw": 270
+        },
+        "furnace-foreman-work": {
+          "pos": [
+            -13.8,
+            0.0,
+            37.25
+          ],
+          "room": "furnace",
+          "yaw": 180
+        },
+        "security-clerk-work": {
+          "pos": [
+            -3.2,
+            0.0,
+            14.4
+          ],
+          "room": "exchange",
+          "yaw": 270
+        },
+        "market-clerk-work": {
+          "pos": [
+            2.0,
+            0.0,
+            17.1
+          ],
+          "room": "exchange",
+          "yaw": 315
+        },
+        "yard-mechanic-work": {
+          "pos": [
+            13.0,
+            0.0,
+            13.0
+          ],
+          "room": "lounge",
+          "yaw": 90
+        },
+        "counter-steward-work": {
+          "pos": [
+            14.8,
+            0.0,
+            21.2
+          ],
+          "room": "lounge",
+          "yaw": 180
+        },
+        "berth-marshal-work": {
+          "pos": [
+            0.0,
+            0.0,
+            -15.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "berth-marshal-aisle-1": {
+          "pos": [
+            0.1,
+            0.0,
+            -22.9
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "berth-marshal-end": {
+          "pos": [
+            0.0,
+            0.0,
+            -33.0
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "entry-cleaner-work": {
+          "pos": [
+            3.5,
+            0.0,
+            2.0
+          ],
+          "room": "dock",
+          "yaw": 90
+        },
+        "entry-cleaner-end": {
+          "pos": [
+            3.5,
+            0.0,
+            6.5
+          ],
+          "room": "dock",
+          "yaw": 90
+        }
       },
       "links": [
-        ["cargo-check", "cargo-corner"],
-        ["cargo-corner", "cargo-count"],
-        ["dock-a", "dock-b"]
+        [
+          "cargo-check",
+          "cargo-corner"
+        ],
+        [
+          "cargo-corner",
+          "cargo-count"
+        ],
+        [
+          "dock-a",
+          "dock-b"
+        ],
+        [
+          "furnace-operator-work",
+          "furnace-operator-end"
+        ],
+        [
+          "berth-marshal-work",
+          "berth-marshal-aisle-1"
+        ],
+        [
+          "berth-marshal-aisle-1",
+          "berth-marshal-end"
+        ],
+        [
+          "entry-cleaner-work",
+          "entry-cleaner-end"
+        ]
       ],
       "crew": [
-        {"id": "cargo-technician", "role": "mechanic", "appearance": "street", "goals": ["cargo-check", "cargo-count"], "wait": [11, 14], "startAfter": 1.3, "walkSpeed": 1.25},
-        {"id": "dock-crew", "role": "dock", "appearance": "woman", "goals": ["dock-a", "dock-b"], "wait": [13, 10], "startAfter": 4.1, "walkSpeed": 1.05},
-        {"id": "broker", "role": "broker", "appearance": "local", "goals": ["broker-desk"], "wait": [25], "startAfter": 1.5, "walkSpeed": 1.15}
+        {
+          "id": "cargo-technician",
+          "role": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "cargo-check",
+            "cargo-count"
+          ],
+          "wait": [
+            11,
+            14
+          ],
+          "startAfter": 1.3,
+          "walkSpeed": 1.25,
+          "uniform": "miner",
+          "task": "freight-count"
+        },
+        {
+          "id": "dock-crew",
+          "role": "dock",
+          "appearance": "woman",
+          "goals": [
+            "dock-a",
+            "dock-b"
+          ],
+          "wait": [
+            13,
+            10
+          ],
+          "startAfter": 4.1,
+          "walkSpeed": 1.05,
+          "uniform": "pilot",
+          "task": "arrival-check"
+        },
+        {
+          "id": "broker",
+          "role": "broker",
+          "appearance": "local",
+          "goals": [
+            "broker-desk"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.15,
+          "uniform": "commander",
+          "task": "trade-advice"
+        },
+        {
+          "id": "furnace-operator",
+          "role": "miner",
+          "uniform": "miner",
+          "appearance": "street",
+          "goals": [
+            "furnace-operator-work",
+            "furnace-operator-end"
+          ],
+          "wait": [
+            14,
+            12
+          ],
+          "startAfter": 4,
+          "walkSpeed": 1.15,
+          "task": "furnace-inspection"
+        },
+        {
+          "id": "furnace-foreman",
+          "role": "foreman",
+          "uniform": "engineer",
+          "appearance": "hoodie",
+          "goals": [
+            "furnace-foreman-work"
+          ],
+          "wait": [
+            28
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "foundry-supervision"
+        },
+        {
+          "id": "security-clerk",
+          "role": "security",
+          "uniform": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "security-clerk-work"
+          ],
+          "wait": [
+            26
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "security-desk"
+        },
+        {
+          "id": "market-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "woman",
+          "goals": [
+            "market-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "trade-assistance"
+        },
+        {
+          "id": "yard-mechanic",
+          "role": "mechanic",
+          "uniform": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "yard-mechanic-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "ship-service"
+        },
+        {
+          "id": "counter-steward",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "local",
+          "goals": [
+            "counter-steward-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "beverage-service"
+        },
+        {
+          "id": "berth-marshal",
+          "role": "dock",
+          "uniform": "pilot",
+          "appearance": "player",
+          "goals": [
+            "berth-marshal-work",
+            "berth-marshal-end"
+          ],
+          "wait": [
+            12,
+            12
+          ],
+          "startAfter": 8,
+          "walkSpeed": 1.15,
+          "task": "dock-rounds"
+        },
+        {
+          "id": "entry-cleaner",
+          "role": "janitor",
+          "uniform": "maintenance",
+          "appearance": "woman",
+          "goals": [
+            "entry-cleaner-work",
+            "entry-cleaner-end"
+          ],
+          "wait": [
+            8,
+            12
+          ],
+          "startAfter": 6,
+          "walkSpeed": 1.15,
+          "task": "cleaning"
+        }
       ]
     },
     "sluice": {
       "posts": {
-        "cargo-check": {"pos": [-16, 0, 16], "room": "refinery-stores", "yaw": 270},
-        "cargo-corner": {"pos": [-12, 0, 16], "room": "cargo", "yaw": 0},
-        "cargo-count": {"pos": [-12, 0, 20], "room": "cargo", "yaw": 90},
-        "broker-desk": {"pos": [12, 0, 23], "room": "exchange", "yaw": 180},
-        "dock-a": {"pos": [-5, 0, 1], "room": "dock", "yaw": 180},
-        "dock-b": {"pos": [-5, 0, 8], "room": "dock", "yaw": 90}
+        "cargo-check": {
+          "pos": [
+            -16,
+            0,
+            16
+          ],
+          "room": "refinery-stores",
+          "yaw": 270
+        },
+        "cargo-corner": {
+          "pos": [
+            -12,
+            0,
+            16
+          ],
+          "room": "cargo",
+          "yaw": 0
+        },
+        "cargo-count": {
+          "pos": [
+            -12,
+            0,
+            20
+          ],
+          "room": "cargo",
+          "yaw": 90
+        },
+        "broker-desk": {
+          "pos": [
+            12,
+            0,
+            23
+          ],
+          "room": "exchange",
+          "yaw": 180
+        },
+        "dock-a": {
+          "pos": [
+            -5,
+            0,
+            1
+          ],
+          "room": "dock",
+          "yaw": 180
+        },
+        "dock-b": {
+          "pos": [
+            -5,
+            0,
+            8
+          ],
+          "room": "dock",
+          "yaw": 90
+        },
+        "filter-operator-work": {
+          "pos": [
+            -6.0,
+            0.0,
+            36.6
+          ],
+          "room": "filter",
+          "yaw": 0
+        },
+        "filter-operator-aisle-1": {
+          "pos": [
+            -5.9,
+            0.0,
+            34.9
+          ],
+          "room": "filter",
+          "yaw": 0
+        },
+        "filter-operator-aisle-2": {
+          "pos": [
+            6.1,
+            0.0,
+            34.9
+          ],
+          "room": "filter",
+          "yaw": 0
+        },
+        "filter-operator-end": {
+          "pos": [
+            6.0,
+            0.0,
+            36.6
+          ],
+          "room": "filter",
+          "yaw": 0
+        },
+        "filter-watch-work": {
+          "pos": [
+            7.0,
+            0.0,
+            31.5
+          ],
+          "room": "filter",
+          "yaw": 270
+        },
+        "security-clerk-work": {
+          "pos": [
+            -4.4,
+            0.0,
+            16.2
+          ],
+          "room": "exchange",
+          "yaw": 270
+        },
+        "market-clerk-work": {
+          "pos": [
+            2.2,
+            0.0,
+            20.7
+          ],
+          "room": "exchange",
+          "yaw": 315
+        },
+        "yard-mechanic-work": {
+          "pos": [
+            16.2,
+            0.0,
+            15.0
+          ],
+          "room": "lounge",
+          "yaw": 90
+        },
+        "counter-steward-work": {
+          "pos": [
+            17.8,
+            0.0,
+            23.2
+          ],
+          "room": "lounge",
+          "yaw": 180
+        },
+        "berth-marshal-work": {
+          "pos": [
+            0.0,
+            0.0,
+            -15.0
+          ],
+          "room": "hangar",
+          "yaw": 270
+        },
+        "berth-marshal-aisle-1": {
+          "pos": [
+            0.1,
+            0.0,
+            -22.9
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "berth-marshal-end": {
+          "pos": [
+            0.0,
+            0.0,
+            -33.0
+          ],
+          "room": "hangar",
+          "yaw": 90
+        },
+        "entry-cleaner-work": {
+          "pos": [
+            4.0,
+            0.0,
+            3.0
+          ],
+          "room": "dock",
+          "yaw": 90
+        },
+        "entry-cleaner-end": {
+          "pos": [
+            3.75,
+            0.0,
+            9.0
+          ],
+          "room": "dock",
+          "yaw": 90
+        }
       },
       "links": [
-        ["cargo-check", "cargo-corner"],
-        ["cargo-corner", "cargo-count"],
-        ["dock-a", "dock-b"]
+        [
+          "cargo-check",
+          "cargo-corner"
+        ],
+        [
+          "cargo-corner",
+          "cargo-count"
+        ],
+        [
+          "dock-a",
+          "dock-b"
+        ],
+        [
+          "filter-operator-work",
+          "filter-operator-aisle-1"
+        ],
+        [
+          "filter-operator-aisle-1",
+          "filter-operator-aisle-2"
+        ],
+        [
+          "filter-operator-aisle-2",
+          "filter-operator-end"
+        ],
+        [
+          "berth-marshal-work",
+          "berth-marshal-aisle-1"
+        ],
+        [
+          "berth-marshal-aisle-1",
+          "berth-marshal-end"
+        ],
+        [
+          "entry-cleaner-work",
+          "entry-cleaner-end"
+        ]
       ],
       "crew": [
-        {"id": "cargo-technician", "role": "mechanic", "appearance": "street", "goals": ["cargo-check", "cargo-count"], "wait": [11, 14], "startAfter": 1.3, "walkSpeed": 1.25},
-        {"id": "dock-crew", "role": "dock", "appearance": "woman", "goals": ["dock-a", "dock-b"], "wait": [13, 10], "startAfter": 4.1, "walkSpeed": 1.05},
-        {"id": "broker", "role": "broker", "appearance": "local", "goals": ["broker-desk"], "wait": [25], "startAfter": 1.5, "walkSpeed": 1.15}
+        {
+          "id": "cargo-technician",
+          "role": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "cargo-check",
+            "cargo-count"
+          ],
+          "wait": [
+            11,
+            14
+          ],
+          "startAfter": 1.3,
+          "walkSpeed": 1.25,
+          "uniform": "maintenance",
+          "task": "freight-count"
+        },
+        {
+          "id": "dock-crew",
+          "role": "dock",
+          "appearance": "woman",
+          "goals": [
+            "dock-a",
+            "dock-b"
+          ],
+          "wait": [
+            13,
+            10
+          ],
+          "startAfter": 4.1,
+          "walkSpeed": 1.05,
+          "uniform": "pilot",
+          "task": "arrival-check"
+        },
+        {
+          "id": "broker",
+          "role": "broker",
+          "appearance": "local",
+          "goals": [
+            "broker-desk"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 1.5,
+          "walkSpeed": 1.15,
+          "uniform": "commander",
+          "task": "trade-advice"
+        },
+        {
+          "id": "filter-operator",
+          "role": "engineer",
+          "uniform": "engineer",
+          "appearance": "street",
+          "goals": [
+            "filter-operator-work",
+            "filter-operator-end"
+          ],
+          "wait": [
+            12,
+            13
+          ],
+          "startAfter": 3,
+          "walkSpeed": 1.15,
+          "task": "filtration-rounds"
+        },
+        {
+          "id": "filter-watch",
+          "role": "tech",
+          "uniform": "maintenance",
+          "appearance": "hoodie",
+          "goals": [
+            "filter-watch-work"
+          ],
+          "wait": [
+            28
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "filter-supervision"
+        },
+        {
+          "id": "security-clerk",
+          "role": "security",
+          "uniform": "security",
+          "appearance": "hoodie",
+          "goals": [
+            "security-clerk-work"
+          ],
+          "wait": [
+            26
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "security-desk"
+        },
+        {
+          "id": "market-clerk",
+          "role": "clerk",
+          "uniform": "service",
+          "appearance": "woman",
+          "goals": [
+            "market-clerk-work"
+          ],
+          "wait": [
+            24
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "trade-assistance"
+        },
+        {
+          "id": "yard-mechanic",
+          "role": "mechanic",
+          "uniform": "mechanic",
+          "appearance": "street",
+          "goals": [
+            "yard-mechanic-work"
+          ],
+          "wait": [
+            23
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "ship-service"
+        },
+        {
+          "id": "counter-steward",
+          "role": "steward",
+          "uniform": "steward",
+          "appearance": "local",
+          "goals": [
+            "counter-steward-work"
+          ],
+          "wait": [
+            25
+          ],
+          "startAfter": 2.0,
+          "walkSpeed": 1.15,
+          "task": "beverage-service"
+        },
+        {
+          "id": "berth-marshal",
+          "role": "dock",
+          "uniform": "pilot",
+          "appearance": "player",
+          "goals": [
+            "berth-marshal-work",
+            "berth-marshal-end"
+          ],
+          "wait": [
+            12,
+            12
+          ],
+          "startAfter": 8,
+          "walkSpeed": 1.15,
+          "task": "dock-rounds"
+        },
+        {
+          "id": "entry-cleaner",
+          "role": "janitor",
+          "uniform": "maintenance",
+          "appearance": "street",
+          "goals": [
+            "entry-cleaner-work",
+            "entry-cleaner-end"
+          ],
+          "wait": [
+            8,
+            12
+          ],
+          "startAfter": 6,
+          "walkSpeed": 1.15,
+          "task": "cleaning"
+        }
       ]
     }
   }
