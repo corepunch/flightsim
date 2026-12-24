@@ -131,6 +131,9 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, readonly) NSString *dialogue;
 @property (nonatomic, readonly) float dialogueAge;
 - (instancetype)initWithTrade:(DTrade *)trade;
+// The optional explicit directory is for isolated validated local previews
+// and disposable native tests. Nil retains the existing release career.
+- (nullable instancetype)initWithTrade:(DTrade *)trade saveDirectory:(nullable NSURL *)directory;
 - (void)step:(float)dt input:(DInput)input;
 // An owned instance or physically local dealership stock, never a remote unowned fit.
 - (nullable DCraft *)craftNamed:(NSString *)identifier;
@@ -163,6 +166,8 @@ FOUNDATION_EXPORT BOOL DCustomsScanTriggered(float patrolDistance, BOOL inLawful
 FOUNDATION_EXPORT float DCustomsScanAdvance(float progress, BOOL inRange, float dt);
 FOUNDATION_EXPORT BOOL DLawfulDockRefused(int heat, BOOL lawful);
 FOUNDATION_EXPORT BOOL DSegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 center, float radius);
+// Pure path selection; no directory creation or career access.
+FOUNDATION_EXPORT NSURL * _Nullable DLocalPreviewSaveDirectory(NSURL * _Nullable applicationSupport, NSString * _Nullable bundleIdentifier);
 FOUNDATION_EXPORT BOOL DCanScoop(float distance, float speed);
 FOUNDATION_EXPORT int DRepairCost(float hull, float maxHull);
 FOUNDATION_EXPORT int DRescueFee(int credits);

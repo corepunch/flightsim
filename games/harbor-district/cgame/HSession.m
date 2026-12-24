@@ -1,4 +1,6 @@
 #import "Harbor.h"
+#import "HCharacterVisual.h"
+#import "LocalPreviewStorage.h"
 #import "World.h"
 #import "Common.h"
 #import <Metal/Metal.h>
@@ -29,6 +31,15 @@
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
+    // Validate an explicit local pack before even considering checkpoint
+    // restore. The normal stock path remains the original release store.
+    if (!HPrepareCharacterVisuals(&error)) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
+    BOOL localPreview=HLocalCharacterPackRequested();
+    if (enabled&&localPreview&&!checkpointDirectory) {
+        NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        checkpointDirectory=LocalPreviewDirectory(support,@"HarborDistrict",NSBundle.mainBundle.bundleIdentifier);
+        if (!checkpointDirectory) { NSLog(@"Harbor District: local preview checkpoint directory unavailable");return nil; }
+    }
     _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:YES error:&error];
     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
     BOOL packOK=!pack||[self loadQuestPack:pack];
@@ -38,7 +49,8 @@
         // repeated against the actual installed map on every restore.
         NSString *mapID=map?[@"survey:" stringByAppendingString:map.URLByResolvingSymlinksInPath.URLByStandardizingPath.path]:@"smena";
         NSString *identity=HCheckpointIdentity(_game.missions.definitions,mapID);
-        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory];
+        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory strictDirectory:localPreview];
+        if(localPreview&&!_checkpoints) { NSLog(@"Harbor District: refused invalid local preview checkpoint location");return nil; }
         _game.checkpointingEnabled=_checkpoints!=nil;
         NSError *readError=nil;NSDictionary *record=[_checkpoints read:&readError];
         if(!readError&&record&&![_game restoreCompletedCheckpoint:record error:&readError]&&!readError)

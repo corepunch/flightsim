@@ -1,3 +1,4 @@
+#import "LocalPreviewStorage.h"
 #import "Harbor.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <errno.h>
@@ -38,15 +39,20 @@ NSString *HCheckpointIdentity(NSArray *definitions, NSString *map) {
 // The save remains local to this game and exact campaign. On tvOS, only
 // the small defaults database is persistent (ordinary files are purgeable).
 // On Mac/iOS use an atomic file so a failed I/O never truncates the previous
-// save. The optional directory is exclusively for disposable review tests.
+// save. Explicit directories serve disposable reviews and validated local previews.
 @implementation HCheckpointStore {
     NSURL *_file;
+    BOOL _strictDirectory;
 #if TARGET_OS_TV
     NSString *_defaultsKey;
 #endif
 }
 - (instancetype)initWithIdentity:(NSString *)identity directory:(NSURL *)directory {
-    if (!(self=[super init])) return nil;
+    return [self initWithIdentity:identity directory:directory strictDirectory:NO];
+}
+- (instancetype)initWithIdentity:(NSString *)identity directory:(NSURL *)directory strictDirectory:(BOOL)strict {
+    if (!(self=[super init]) || (strict&&!directory)) return nil;
+    _strictDirectory=strict;
     if (identity.length != 64 || [identity rangeOfCharacterFromSet:
         [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location != NSNotFound) return nil;
     _identity=[identity copy];
@@ -63,10 +69,21 @@ NSString *HCheckpointIdentity(NSArray *definitions, NSString *map) {
         root=[[root URLByAppendingPathComponent:bundle isDirectory:YES] URLByAppendingPathComponent:@"HarborDistrict" isDirectory:YES];
     }
     if (!root) return nil;
-    _file=[root URLByAppendingPathComponent:[_identity stringByAppendingPathExtension:@"json"]];
+    NSString *filename=[_identity stringByAppendingPathExtension:@"json"];
+    if (_strictDirectory) {
+        _file=LocalPreviewFileURL(root,filename);
+        if (!_file || ![NSFileManager.defaultManager createDirectoryAtURL:root
+            withIntermediateDirectories:YES attributes:nil error:NULL] ||
+            !LocalPreviewFileURL(root,filename)) return nil;
+    } else _file=[root URLByAppendingPathComponent:filename];
     return self;
 }
+- (BOOL)strictPathValid:(NSError **)error {
+    if (!_strictDirectory || LocalPreviewFileURL(_file.URLByDeletingLastPathComponent,_file.lastPathComponent)) return YES;
+    return HInvalid(error,@"Local preview checkpoint path is redirected or unavailable");
+}
 - (NSDictionary *)read:(NSError **)error {
+    if (![self strictPathValid:error]) return nil;
     NSData *data=nil;
 #if TARGET_OS_TV
     if (_defaultsKey) {
@@ -104,6 +121,7 @@ NSString *HCheckpointIdentity(NSArray *definitions, NSString *map) {
     return root[@"world"];
 }
 - (BOOL)write:(NSDictionary *)world error:(NSError **)error {
+    if (![self strictPathValid:error]) return NO;
     if (![world isKindOfClass:NSDictionary.class]) return HInvalid(error,@"Expected validated checkpoint world");
     NSDictionary *root=@{@"version":@1,@"identity":_identity,@"world":world};
     if (![NSJSONSerialization isValidJSONObject:root]) return HInvalid(error,@"Checkpoint contains invalid values");
@@ -127,6 +145,7 @@ NSString *HCheckpointIdentity(NSArray *definitions, NSString *map) {
     return [data writeToURL:_file options:NSDataWritingAtomic error:error];
 }
 - (BOOL)clear:(NSError **)error {
+    if (![self strictPathValid:error]) return NO;
 #if TARGET_OS_TV
     if (_defaultsKey) {[NSUserDefaults.standardUserDefaults removeObjectForKey:_defaultsKey];return YES;}
 #endif

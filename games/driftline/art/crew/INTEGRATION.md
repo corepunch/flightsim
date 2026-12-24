@@ -170,8 +170,7 @@ open -n build/Driftline.app --args -DriftlineCharacterPack "$NEW_OWNER_LOCAL_FOL
 
 The equivalent explicit environment option is
 `DRIFTLINE_LOCAL_CHARACTER_PACK`. Leave it unset for normal release art.
-An enabled local development app must have a separate save namespace; do
-not replace an existing user installation.
+A validated explicit local preview uses the separate DriftlineLocalCharacterPreviews/<bundle identifier>/save.json in Application Support. The normal release Driftline/save.json is unchanged and is not read or written by the preview. Use a unique bundle identity and do not replace an existing user installation.
 
 Actual native owner-local reviews (the public map witnesses remain without
 private art) can build the shared witness targets:

@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 // explicitly selected external pack is validated before any actor is created.
 // Invalid external input fails the preview; never silently mix old bodies.
 BOOL HPrepareCharacterVisuals(NSError **error);
+BOOL HLocalCharacterPackRequested(void);
 id<HCharacterVisual> _Nullable HMakeCharacterVisual(NSString *identity, NSString *appearance,
                                                    NSUInteger clothVariant);
 NS_ASSUME_NONNULL_END
