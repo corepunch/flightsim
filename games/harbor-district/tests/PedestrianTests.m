@@ -1459,6 +1459,85 @@ static void CheckActualZebraFallback(void) {
     if([city pedestrianNetwork][@"dwell"]&&n>49000)HCheck(witnesses==2);
 }
 
+@interface HWalkNetwork (CurbMergeFixture)
+- (NSInteger)entryGateForCrossing:(HWalkAgenda *)agenda path:(HPatrol *)path;
+- (BOOL)verifiedCurbSidewalk:(HWalkAgenda *)agenda path:(HPatrol *)path from:(simd_float2)from to:(simd_float2)to;
+@end
+static void CheckActualCurbMerge(void) {
+    LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
+    NSData *pointData=[network valueForKey:@"nodes"],*edgeData=[network valueForKey:@"edges"],*offData=[network valueForKey:@"offsets"];
+    const simd_float2 *points=pointData.bytes;const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;
+    NSUInteger n=pointData.length/sizeof(*points);
+    int from=-1,to=-1;
+    for(NSUInteger i=0;i<n;++i){
+        if(simd_distance(points[i],LC2(-777,631.1f))<.015f)from=(int)i;
+        if(simd_distance(points[i],LC2(-803,631.1f))<.015f)to=(int)i;
+    }
+    if(from<0||to<0)return; // old compatibility map
+    simd_float2 begin=points[from],end=points[to],dir=simd_normalize(end-begin),right={-dir.y,dir.x};
+    // Reproduce the actual yard01 reciprocal blocker chain at the curb:
+    // one walker moves from the centre toward the .36m zebra lane, the
+    // other is on the original .68m approaching sidewalk strip trying
+    // to return to the same centre. Both graph routes are real and
+    // collision-verified; this controlled fixture is not a natural visit.
+    HPerson *enter=ZebraWalker(network,city,from,to,begin,end,-2);
+    enter.position=begin+.018f*right;
+    HCheck([network entryGateForCrossing:enter.agenda path:enter.patrol]>enter.patrol.next);
+    HCheck([network verifiedCurbSidewalk:enter.agenda path:enter.patrol from:enter.position to:begin]);
+    HPerson *other=nil;
+    for(uint32_t j=off[from];j<off[from+1]&&!other;++j){
+        if(edges[j].crossing>=0)continue;
+        int previous=edges[j].to;
+        NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+        NSArray *route=[network path:previous to:to gates:gates nodesAt:nodes];
+        if(!route||!gates.count)continue;
+        NSInteger g=NSIntegerMax;for(NSNumber *index in gates)g=MIN(g,index.integerValue);
+        if(g<3||g>=(NSInteger)route.count)continue;
+        simd_float2 center=HVec(route[g-2]),incoming=HVec(route[g-3]);
+        if(simd_distance(center,begin)>.03f||fabsf(simd_dot(incoming-begin,right)-.68f)>.04f||
+           simd_distance(incoming,enter.position)<.639f)continue;
+        other=Person(@"curb-proof-opposing",incoming,HBearing(center-incoming),@"local");
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"seed"];
+        [agenda setValue:@(previous) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
+        [agenda setValue:@(to) forKey:@"goal"];[agenda setValue:@(HWalkStreet) forKey:@"destination"];
+        [agenda setValue:@(-1) forKey:@"retreat"];[agenda setValue:gates forKey:@"gates"];[agenda setValue:nodes forKey:@"nodesAt"];
+        HPatrol *path=[HPatrol new];path.route=route;path.next=g-2;path.speed=1.5f;
+        path.crossing=gates[@(g-2)];path.waiting=path.crossing!=nil;
+        other.agenda=agenda;other.patrol=path;
+    }
+    HCheck(other&&[network entryGateForCrossing:other.agenda path:other.patrol]>other.patrol.next);
+    printf("CURB real opposing merge fixture enter=(%.3f,%.3f) other=(%.3f,%.3f), both gates ahead.\n",
+           enter.position.x,enter.position.y,other.position.x,other.position.y);fflush(stdout);
+    NSMutableArray *people=[NSMutableArray arrayWithObjects:enter,other,nil];
+    [network setValue:people forKey:@"activePeople"];
+    BOOL crossed[2]={},resolved=NO;float minimum=INFINITY;
+    for(int tick=1;tick<=180*60&&!(crossed[0]&&crossed[1]);++tick){
+        for(int i=0;i<2;++i){
+            HPerson *p=people[i];simd_float2 before=p.position;HPatrol *path=p.patrol;
+            BOOL red=path.waiting&&path.crossing&&![path.crossing allowsWalkingAt:tick*dt]&&[[p.agenda valueForKey:@"retreat"] integerValue]<0;
+            [p followObjective:dt time:tick*dt];
+            if(red)HCheck(simd_distance(before,p.position)<.001f);
+
+            HCheck(simd_distance(before,p.position)<=1.5f*dt+ZebraStepRoundoff(before)+1.e-6f);
+            HCheck(![city blocks:p.position radius:.24f altitude:[city surface:p.position from:nil] travelHeight:nil]);
+            HCheck([[p.agenda valueForKey:@"goal"] integerValue]==to);
+            resolved|=path!=p.patrol||[[p.agenda valueForKey:@"retreat"] integerValue]>=0;
+            float along=simd_dot(p.position-begin,dir);
+            if(along>6&&along<20){
+                crossed[i]=YES;
+                HCheck([network entryGateForCrossing:p.agenda path:p.patrol]<0);
+                HCheck(![network verifiedCurbSidewalk:p.agenda path:p.patrol from:p.position to:p.position]);
+                HCheck([[p.agenda valueForKey:@"retreat"] integerValue]<0);
+            }
+        }
+        minimum=fminf(minimum,simd_distance(enter.position,other.position));HCheck(minimum>=.639f);
+    }
+    printf("CURB observed controlled real merge resolved=%d crossed=%d/%d minGap=%.3f\n",resolved,crossed[0],crossed[1],minimum);fflush(stdout);
+    HCheck(resolved&&crossed[0]&&crossed[1]&&minimum>=.639f);
+}
+
 static void CheckIndexedChoiceActual(void) {
     LCCityMap *city=HTestCity();NSDictionary *packed=city.pedestrianNetwork;
     if(!packed)return;
@@ -2449,6 +2528,7 @@ void HCheckPedestrianTraffic(void) {
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
     CheckActualZebraFallback();
+    CheckActualCurbMerge();
     CheckIndexedPlaceChoice();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();

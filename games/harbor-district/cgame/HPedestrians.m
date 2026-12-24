@@ -205,6 +205,8 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
 - (BOOL)crossingSegment:(HWalkAgenda *)agenda path:(HPatrol *)path;
+- (NSInteger)entryGateForCrossing:(HWalkAgenda *)agenda path:(HPatrol *)path;
+- (BOOL)verifiedCurbSidewalk:(HWalkAgenda *)agenda path:(HPatrol *)path from:(simd_float2)from to:(simd_float2)to;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 @end
@@ -816,10 +818,60 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         if(edges[j].to==to)return edges[j].crossing>=0;
     return NO;
 }
+// The whole zebra is one graph edge, but the verified sidewalk
+// approach to its first signal waypoint is not the roadway. Locate only
+// the gate of the current surveyed edge, never a later crossing.
+- (NSInteger)entryGateForCrossing:(HWalkAgenda *)a path:(HPatrol *)path {
+    if(![self crossingSegment:a path:path])return -1;
+    NSInteger end=-1;
+    for(NSInteger j=path.next;j<(NSInteger)path.route.count;++j) {
+        NSNumber *node=a.nodesAt[@(j)];
+        if(node&&node.integerValue!=a.lastNode){end=j;break;}
+    }
+    if(end<0)return -1;
+    for(NSInteger j=path.next;j<=end;++j)if(a.gates[@(j)])return j;
+    return -1; // already inside zebra or ungated: retain conservative rule
+}
+// Prove an exact local curb reverse/side step lies entirely inside the
+// existing *non-zebra* surveyed strips, and over actual static clearance.
+// No road/paint geometry is ever admitted to this proof; a crossing gate
+// cannot be bypassed merely because the graph endpoint is nearby.
+- (BOOL)verifiedCurbSidewalk:(HWalkAgenda *)a path:(HPatrol *)path from:(simd_float2)from to:(simd_float2)to {
+    const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    NSUInteger n=_nodes.length/sizeof(*points);
+    NSMutableIndexSet *nodes=[NSMutableIndexSet indexSet];
+    if(a.lastNode>=0&&(NSUInteger)a.lastNode<n)[nodes addIndex:a.lastNode];
+    NSInteger anchor=a.retreat>=0?a.retreat:path.next;
+    for(NSInteger i=MAX(0,anchor-4);i<=MIN((NSInteger)path.route.count-1,anchor+3);++i){
+        NSNumber *node=a.nodesAt[@(i)];if(node&&node.unsignedIntegerValue<n)[nodes addIndex:node.unsignedIntegerValue];
+    }
+    HLocalStrip strips[96];int count=0;
+    for(NSUInteger node=nodes.firstIndex;node!=NSNotFound&&count<96;node=[nodes indexGreaterThanIndex:node]) {
+        for(uint32_t j=off[node];j<off[node+1]&&count<96;++j){
+            HWalkEdge e=edges[j];if(e.crossing>=0)continue;
+            simd_float2 delta=points[e.to]-points[node];float length=simd_length(delta);
+            if(length<.015f)continue;
+            float t=HClamp(simd_dot(from-points[node],delta)/(length*length),0,1);
+            if(simd_distance_squared(from,points[node]+delta*t)>16)continue;
+            strips[count++]=(HLocalStrip){points[node],delta/length,length,e.lanes};
+        }
+    }
+    if(!count)return NO;
+    int samples=MAX(1,(int)ceilf(simd_distance(from,to)/.12f));
+    for(int j=0;j<=samples;++j)if(!HInLocalStrips(simd_mix(from,to,(float)j/samples),strips,count))return NO;
+    return [self verifiedWalkFrom:from to:to];
+}
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
-    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||[self crossingSegment:a path:path]||a.dwelling||
+    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
+    if([self crossingSegment:a path:path]){
+        NSInteger gate=[self entryGateForCrossing:a path:path];
+        // Local passing may rejoin only a verified sidewalk approach
+        // before the gate. If first crossing step already started, never
+        // skip its signal; the separately verified retreat can reset it.
+        if(gate<=path.next||![self verifiedCurbSidewalk:a path:path from:p.position to:p.position])return NO;
+    }
     a.pedestrianRetryAt=time+2.5f+(Mix((uint32_t)a.seed)%100)*.01f;
     _nextPedestrianBypass=time+.07f;
     // Include each nearby route node and its adjacent non-zebra edges.
@@ -878,7 +930,7 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         // Long straight graph edges may have no route vertex in the
         // small search window. Rejoin a point on the *existing* segment,
         // beyond the obstacle, without skipping its real endpoint.
-        if(join<0) {
+        if(join<0&&last>=path.next) {
             simd_float2 delta=HVec(path.route[path.next])-origin;
             float length=simd_length(delta);
             for(float distance=2.7f;distance>=1.15f;distance-=.5f) {
@@ -1368,6 +1420,8 @@ static int Sector(simd_float2 delta) {
         }
         float turn=HBearing(delta);
         float step=fminf(remain,.85f*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
+        if([self.network crossingSegment:self path:path]&&
+           ![self.network verifiedCurbSidewalk:self path:path from:p.position to:next]){p.speed=0;return;}
         if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
         [p turnToward:turn dt:dt];
         if(fabsf(HShortAngle(turn-p.yaw))>.25f){p.speed=0;return;}
@@ -1417,8 +1471,15 @@ static int Sector(simd_float2 delta) {
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || self.seed>other.agenda.seed);
-        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && ![self.network crossingSegment:self path:path]) {
-            self.retreat=path.next-1;self.yieldTo=other;
+        if(self.blockedAge>.85f&&opposing&&lower&&!other.agenda.yieldTo){
+            BOOL zebra=[self.network crossingSegment:self path:path];
+            if(!zebra||([self.network entryGateForCrossing:self path:path]>=path.next&&
+               [self.network verifiedCurbSidewalk:self path:path from:p.position to:HVec(path.route[path.next-1])])) {
+                // Retreat only along the verified sidewalk connector. On
+                // resuming, the existing gates mapping re-arms the real
+                // signal; no retreat is introduced in the road interior.
+                self.retreat=path.next-1;self.yieldTo=other;
+            }
         }
         return;
     }
