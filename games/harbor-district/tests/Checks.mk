@@ -144,6 +144,9 @@ ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
 else
 review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+ifeq ($(review),CrowdReview)
+review_sources += $(tests)/FacadeIdentityAudit.m
+endif
 ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
 review_sources += $(tests)/VehicleBudget.m
 endif

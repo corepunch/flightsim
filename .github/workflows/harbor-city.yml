@@ -857,3 +857,31 @@ jobs:
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civic-service]')
         run: |
           bash games/harbor-district/tools/review-service-response.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/civic-service"
+
+      - name: Review photographic frontage identities through the actual native camera
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-facade-identities]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk review=CrowdReview build/HarborChecks/Reviews/CrowdReview/review
+          raw="$RUNNER_TEMP/identity-raw"
+          evidence="$RUNNER_TEMP/identity-evidence"
+          mkdir -p "$raw" "$evidence"
+          HARBOR_FACADE_AUDIT=1 HARBOR_FIXED_HOUR=12 HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/CrowdReview/review "$raw" --settled
+          python3 -B games/harbor-district/tools/compact-review.py --output "$evidence" --size 1280 720 --max-mib 2 --group "$raw" start,downtown,old-town,old-town-settled,downtown-settled
+          cp "$raw"/*.json "$evidence/"
+          python3 - "$raw" <<'PY'
+          import json,glob,sys,collections
+          for p in sorted(glob.glob(sys.argv[1]+'/*.json')):
+              rows=json.load(open(p))
+              print(p.split('/')[-1],collections.Counter((r['kind'],r['photo']) for r in rows))
+              for r in rows:
+                  if r['kind']=='sign' and r['photo']=='lobby': print('BANK',r)
+          PY
+      - name: Keep compact frontage images and native identity diagnostics for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-facade-identities]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-facade-identities
+          path: ${{ runner.temp }}/identity-evidence
+          retention-days: 1
+          if-no-files-found: error

@@ -76,7 +76,32 @@ def same_address(tenant,entry):
             and (not tenant.get('addr:street') or entry.get('addr:street')==tenant['addr:street']))
 
 
+HOTEL_FRONTS = ('hotel:arcade','hotel:court','hotel:marble','hotel:canopy')
+
+
+def lodging_identity(placed,center,seed,radius=120.0):
+    """Reuse distant chain identities, separating neighbors across cell edges."""
+    x,y=center
+    start=(int(seed) ^ (int(seed)>>13))%len(HOTEL_FRONTS)
+    candidates=HOTEL_FRONTS[start:]+HOTEL_FRONTS[:start]
+    def clearance(name):
+        return min([radius*radius]+[(x-a)**2+(y-b)**2 for (a,b),n in placed if n==name])
+    return max(candidates,key=clearance)
+
+
 class SurveyBuildings(BuildingCompiler):
+    def build_lot(self,poly,h,minimum,bottom,top,walls,tags,seed,**kwargs):
+        if not minimum and tags.get('hotel_sign')=='Hotel':
+            # Final parcels, after splitting surveyed volumes, in stable cook
+            # order: both faces of one corner lease inherit one identity.
+            if not hasattr(self,'lodging_fronts'):
+                self.lodging_fronts=[]
+            center=tuple(poly.centroid.coords[0][:2])
+            name=lodging_identity(self.lodging_fronts,center,seed)
+            self.lodging_fronts.append((center,name))
+            tags=dict(tags,hotel_sign=name)
+        return super().build_lot(poly,h,minimum,bottom,top,walls,tags,seed,**kwargs)
+
     @staticmethod
     def profile(tags):
         if Survey.garage(tags):

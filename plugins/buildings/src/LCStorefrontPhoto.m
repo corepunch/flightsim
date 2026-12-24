@@ -55,17 +55,30 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
     return matches ?: groups[@""];
 }
 
+static NSString *LCHotelPhotoTrade(LCBuildingShop *shop) {
+    NSString *name = shop.name.lowercaseString;
+    // The map stores a photographic preset per hotel lease. Legacy maps
+    // called every hotel "Hotel"; never interpret that as a bank entrance.
+    return [@[@"hotel:arcade", @"hotel:court", @"hotel:marble", @"hotel:canopy"] containsObject:name ?: @""] ? name : @"hotel lobby";
+}
+
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade) {
     // A lobby belongs to a single bay. Neighbouring shops use the full collection.
     BOOL office = plan.use == LCBuildingUseEnclosed &&
         (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern);
     if (!index && !trade.length && (office || plan.use == LCBuildingUseHotel ||
         plan.style == LCBuildingStyleVilla || plan.use == LCBuildingUseApartments)) trade = @"entrance";
+    if ([trade.lowercaseString isEqual:@"lobby"]) trade = @"hotel lobby";
     NSArray *photos = LCStorefronts(trade);
     // Stride across the source sheets instead of walking a single sheet in order.
     NSUInteger step = trade.length ? 1 : 17 % photos.count;
     if (plan.seed & 1) step = photos.count - step;
-    return photos[((plan.seed >> 1) + index * step) % photos.count];
+    LCStorefrontPhoto *photo = photos[((plan.seed >> 1) + index * step) % photos.count];
+    // This existing shot explicitly says PORT FORTUNE BANK. Keep its old
+    // slot (and thus all unrelated seeded selections); only real banks use it.
+    if ([photo.name isEqual:@"lobby"] && ![trade.lowercaseString isEqual:@"bank"])
+        return LCStorefronts(@"neutral entrance").firstObject;
+    return photo;
 }
 
 // Current address plans carry actual doors, not the legacy facade-window
@@ -159,7 +172,7 @@ static void LCStreetSpan(NSMutableData *tiles, LCRegionalBuilding *plan, float l
     NSMutableArray<LCStorefrontPhoto *> *row = [NSMutableArray array];
     float natural = 0;
     while (natural < width) {
-        NSString *selection = row.count && [trade isEqual:@"lobby"] ? @"" : trade;
+        NSString *selection = row.count && ([trade isEqual:@"hotel lobby"] || [trade hasPrefix:@"hotel:"]) ? @"" : trade;
         LCStorefrontPhoto *photo = LCStorefrontSelect(plan, offset + first + row.count, selection);
         float span = photo.sourceAspect * height;
         if (row.count && natural + span / 2 > width) break;
@@ -241,7 +254,7 @@ static void LCStreetTenants(NSMutableData *tiles, LCRegionalBuilding *plan, LCBu
         LCBuildingShop *shop = shops.count ? shops[i] : nil;
         float end = i+1==shops.count || !shop ? wall.width : shop.end*wall.width;
         float a = fmaxf(left,previous), b = fminf(right,end);
-        NSString *trade = shop.kind==LCBuildingShopHotel ? @"lobby" : shop.name ?: @"";
+        NSString *trade = shop.kind==LCBuildingShopHotel ? LCHotelPhotoTrade(shop) : shop.name ?: @"";
         if (b-a>=1.4f) LCStreetSpan(tiles,plan,a,b,trade,wall);
         previous = end;
     }
@@ -386,7 +399,7 @@ static NSMutableData *LCStreetIndependentTiles(LCRegionalBuilding *plan, LCBuild
         LCBuildingShop *shop = shops.count ? shops[i] : nil;
         float right = i + 1 == shops.count || !shop ? wall.width : shop.end * wall.width;
         NSString *trade = shop.name ?: @"";
-        if (shop.kind == LCBuildingShopHotel) trade = @"lobby";
+        if (shop.kind == LCBuildingShopHotel) trade = LCHotelPhotoTrade(shop);
         if (!shop && (plan.use == LCBuildingUseGarage || plan.style == LCBuildingStyleFactory)) trade = @"shutter";
         for (LCBuildingOpening *opening in wall.front.openings) {
             NSString *access = LCStreetAccess(opening);

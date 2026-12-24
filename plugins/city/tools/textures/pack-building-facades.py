@@ -2,8 +2,11 @@
 """Split Harbor District building sheets and pack the street photo library."""
 import argparse
 import csv
+import hashlib
+import shutil
 import json
 import math
+from runpy import run_path
 from pathlib import Path
 from PIL import Image, ImageFont, ImageStat
 
@@ -201,7 +204,8 @@ def street_photo(tile, row, output):
             entry['tradeOnly']=True
     else:
         entry['opening'] = local('opening')
-    return dict(entry,source=row['source']+'.png',features=features)
+    ext = '.jpg' if row.get('packedSurvey') else '.png'
+    return dict(entry,source=row['source']+ext,features=features)
 
 
 def wall_panels(output, source):
@@ -252,6 +256,7 @@ def pack(output, source=None, catalog_only=False, standalone_only=False):
         raise ValueError('Choose either catalog-only or standalone-only')
     target = None if catalog_only or standalone_only else output
     facades = list(upper_floors(target))
+    facades.extend(run_path(str(tools/"photo_elevations.py"))["elevation_records"]())
     panels = list(wall_panels(output,None if catalog_only or standalone_only else source))
     bays = []
     for name,(cols,rows) in street_grids.items():
@@ -280,6 +285,19 @@ def pack(output, source=None, catalog_only=False, standalone_only=False):
             raise ValueError(f'An independent photo must own its source: {name}')
         seen.add(name)
         authored[name]=row
+        if survey:=row.get('packedSurvey'):
+            # These separate CC0 photographs ship already cropped/encoded;
+            # never resample their runtime JPEG a second time.
+            file=kit/'textures'/(name+'.jpg')
+            if hashlib.sha256(file.read_bytes()).hexdigest()!=survey['sha256']:
+                raise ValueError(f'Packed photograph does not match calibrated source: {name}')
+            with Image.open(file) as tile:
+                if [0,0,*tile.size]!=row['bounds']:
+                    raise ValueError(f'Wrong packed photograph dimensions: {name}')
+                bays.append(street_photo(tile,row,None))
+            if not catalog_only and file.resolve()!=(output/file.name).resolve():
+                shutil.copyfile(file,output/file.name)
+            continue
         with Image.open(sheets/(source+'.png')) as tile:
             bays.append(street_photo(tile,row,None if catalog_only else output))
     assert len(bays)==len(photos['storefronts'])

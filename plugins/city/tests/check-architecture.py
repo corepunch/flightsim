@@ -56,10 +56,17 @@ for record in records:
     path = folder/record['file']
     with Image.open(path) as image:
         assert record['role']=='ad' and image.format=='JPEG' and max(image.size)==512, path
+# Newly added straight photographs are deliberately smaller than legacy
+# 1024px plates. Verify the approved per-photo resolution, not an upscale.
+compact={r['file']:r for r in json.loads((kit/'art/elevation-sources.json').read_text())['images']}
 for entry in facades:
     path = folder/(entry['name']+'.jpg')
     with Image.open(path) as image:
-        assert image.format=='JPEG' and list(image.size)==entry['size'] and max(image.size)==1024, path
+        assert image.format=='JPEG' and list(image.size)==entry['size'], path
+        if path.name in compact:
+            assert list(image.size)==compact[path.name]['loadedSize'] and max(image.size)<=512, path
+        else:
+            assert max(image.size)==1024, path
         if entry in fronts:
             photo = image.convert('L')
             transposed = photo.transpose(Image.Transpose.TRANSPOSE)
