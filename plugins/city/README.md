@@ -195,3 +195,14 @@ lamp pockets; this measured fit adds only two restrained planting groups.
 
 For fixed native matched captures before/after, run
 `bash games/harbor-district/tools/capture-public-path-greens.sh MAP OUTPUT`.
+
+A `publicSquares` recipe designates public rooms by station interval and
+side of a surveyed path, not by pre-placing world-space props. The cooker fits
+chamfered hardstands and flush bordered stone slabs on existing flat public
+lawn, excluding private parcels, traffic, entrances, old planting and street
+furniture. A physically connected spur joins a real ordinary through-node.
+The fountain and parterre use existing textured Scener models; the two leaves
+offer normal standing park visits, not a seated pose or a population override.
+`check-public-square.py BEFORE AFTER` checks the packed graph, surface
+locality and unchanged records. `[harbor-public-square]` opts into paired
+native captures and observation of unstaged resident arrivals.

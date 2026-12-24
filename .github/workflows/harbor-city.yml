@@ -837,3 +837,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Verify fitted public square, live recreation and matched native views
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-public-square]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          bash games/harbor-district/tools/review-public-square.sh
+      - name: Keep only compact actual public-square review images for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-public-square]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-public-square-review
+          path: |
+            ${{ runner.temp }}/square-review/scene/*.jpg
+            ${{ runner.temp }}/square-review/game/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

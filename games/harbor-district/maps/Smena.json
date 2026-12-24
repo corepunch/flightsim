@@ -1150,6 +1150,11 @@
     {"yard":"yard-04","purpose":"dispatch","box":[-303.0,598.0,-295.0,604.0]},
     {"yard":"plant-01","purpose":"plantControl","box":[-452.0,599.0,-446.0,604.0]}
   ],
+  "publicSquares":[
+    {"name":"Old Town Fountain Gardens","path":[[-465,0],[-465,120]],"rooms":[
+      {"feature":"fountain","stations":[59,74],"side":-1},{"feature":"garden","stations":[46,55],"side":1}
+    ]}
+  ],
   "publicPathGreens":[
     {"name":"Old Town shopwalk","path":[[-465,0],[-465,120]],"clusters":[
       [{"point":[-470.8,50.0],"variant":1,"scale":0.92,"yaw":0.35},{"point":[-471.5,52.1],"variant":0,"scale":0.81,"yaw":-0.8},{"point":[-469.6,53.8],"variant":2,"scale":0.88,"yaw":1.25}],
