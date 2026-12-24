@@ -265,7 +265,7 @@
     if (near && !_world.marketOpen && !_world.shipyardOpen && !_world.contractsOpen && !_world.helpOpen) {
         DShipFit *nearFit = [trade fitNamed:near.identifier];
         const ShipDef *def = ShipDefNamed(near.identifier);
-        NSString *name = def ? [NSString stringWithUTF8String:def->displayName] : near.identifier;
+        NSString *name = def ? L10nExpand([NSString stringWithUTF8String:def->displayName]) : near.identifier;
         NSString *owned = [_world ownsCraft:near] ? L10n(@"driftline.inspect.owned")
             : [trade ownsShip:near.identifier] ? L10n(@"driftline.yard.remote")
             : [NSString stringWithFormat:@"%@ %d", L10n(@"driftline.inspect.price"), nearFit.price];
@@ -376,7 +376,7 @@
                                  L10n(@"driftline.market.hold"), load, hold];
         [trade.fleet enumerateObjectsUsingBlock:^(DShipFit *row, NSUInteger i, BOOL *stop) {
             const ShipDef *def = ShipDefNamed(row.identifier);
-            NSString *name = def ? [NSString stringWithUTF8String:def->displayName] : row.identifier;
+            NSString *name = def ? L10nExpand([NSString stringWithUTF8String:def->displayName]) : row.identifier;
             NSString *here=_world.dockedStation?:_world.interior;
             DCraft *local=[_world availableCraft:row.identifier atStation:here];
             NSString *remote=[_world ownedCraftStation:row.identifier];

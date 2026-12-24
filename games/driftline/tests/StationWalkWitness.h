@@ -1,13 +1,48 @@
 // Helpers shared by the human-input native station witnesses.
+#import "World.h"
+#import "../cgame/DHumanContact.h"
+
 static void Walk(DWorld *w,const simd_float3 *goals,size_t count) {
     NSString *station=w.interior;float metres=0,lo=w.player.position.y,hi=lo;
     for(size_t n=0;n<count;n++){
-        simd_float3 goal=goals[n];float best=1.e7f;int stagnant=0;
+        simd_float3 goal=goals[n],detour=0;float best=1.e7f;int stagnant=0,attempt=0,wait=0;BOOL sidestepping=NO;
         for(int tick=0;tick<6000;tick++){
             simd_float3 from=w.player.position,delta=goal-from;float rem=hypotf(delta.x,delta.z);
             if(rem<.145f)break;
-            if(rem<best-.01f){best=rem;stagnant=0;}else if(++stagnant>100){
-                fprintf(stderr,"%s blocked toward waypoint %zu at (%.3f %.3f %.3f), %.3fm left\n",station.UTF8String,n,from.x,from.y,from.z,rem);exit(1);
+            if(wait>0){[w step:1.f/60 input:(DInput){0}];wait--;continue;}
+            if(sidestepping){delta=detour-from;rem=hypotf(delta.x,delta.z);
+                if(rem<.145f){sidestepping=NO;stagnant=0;best=1.e7f;wait=45;continue;}
+            }
+            if(rem<best-.01f){best=rem;stagnant=0;}else stagnant++;
+            if(stagnant>45&&!sidestepping&&attempt<4){
+                // A genuine new worker may temporarily stand on the planned
+                // aisle. Emulate ordinary human side-step input, not a path
+                // teleport or a relaxed target tolerance. Only try this on
+                // an actual nearby body; static obstructions stay failures.
+                DPerson *obstacle=nil;float gap=1.14f;simd_float3 direction={delta.x/rem,0,delta.z/rem};
+                for(DPerson *npc in w.crew){simd_float3 rel=npc.position-from;float d=hypotf(rel.x,rel.z);
+                    if(DHumanHeightOverlap(from.y,npc.position.y)&&d<gap&&simd_dot(rel,direction)>-.12f){obstacle=npc;gap=d;}}
+                if(obstacle){
+                    attempt++;simd_float3 side={direction.z,0,-direction.x};
+                    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world") interface:@protocol(WorldLoaderV1) version:1 error:NULL];
+                    id<WorldCollisionV1> c=[loader loadWorldAtURL:FSURL(@"maps",station,@"bsp") unitsPerMeter:32 error:NULL].collision;CHECK(c);
+                    float chosen=0;simd_float3 want=from;
+                    for(int i=0;i<2;i++){
+                        simd_float3 candidate=from+side*(i?-1.03f:1.03f);
+                        WorldTrace walk=[c traceFrom:from to:candidate mins:(simd_float3){-.32,.05,-.32} maxs:(simd_float3){.32,1.65,.32} purpose:WorldTraceMovement];
+                        float clearance=simd_distance(candidate,obstacle.position);
+                        if(!walk.startSolid&&!walk.hit&&clearance>chosen){chosen=clearance;want=candidate;}
+                    }
+                    if(chosen>.78f){detour=want;sidestepping=YES;stagnant=0;best=1.e7f;
+                        printf("ordinary input sidestep around actual %s gap%.3fm toward unchanged waypoint %zu\n",obstacle.identifier.UTF8String,gap,n);continue;}
+                    // A blocked narrow aisle can legitimately be occupied for
+                    // a short time. Stay put and let the existing shift move.
+                    wait=120;stagnant=0;best=1.e7f;continue;
+                }
+            }
+            if(stagnant>100){
+                fprintf(stderr,"%s blocked toward waypoint %zu at (%.3f %.3f %.3f), %.3fm left\n",station.UTF8String,n,from.x,from.y,from.z,rem);
+                for(DPerson *npc in w.crew)if(simd_distance(from,npc.position)<2)fprintf(stderr," nearby actor %s %.2f %.2f %.2f state %s goal %s\n",npc.identifier.UTF8String,npc.position.x,npc.position.y,npc.position.z,npc.dutyState.UTF8String,npc.dutyDestination.UTF8String);exit(1);
             }
             float a=w.lookYaw;
             simd_float2 input={delta.x*cosf(a)-delta.z*sinf(a),delta.x*sinf(a)+delta.z*cosf(a)};

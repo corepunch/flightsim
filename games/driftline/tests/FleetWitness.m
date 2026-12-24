@@ -5,6 +5,7 @@
 #import "../cgame/DGate.h"
 #import "../cgame/DParking.h"
 #import "World.h"
+#import "Common.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);exit(1);}}while(0)
@@ -93,6 +94,12 @@ static void Aim(DWorld *w,simd_float3 p){
         }
         for(NSArray *pair in @[@[@"title",@"status"],@[@"zone",@"inspect"],@[@"heat",@"nav"],@[@"market",@"status"],@[@"market",@"prompt"],@[@"market",@"toast"]])
             if(rects[pair[0]]&&rects[pair[1]])CHECK(!CGRectIntersectsRect([rects[pair[0]] rectValue],[rects[pair[1]] rectValue]));
+        if(w.shipyardOpen){
+            SKLabelNode *board=[_hud valueForKey:@"market"];CHECK(board.text.length&&![board.text containsString:@"{#"]);
+            for(DShipFit *fit in w.trade.fleet){const ShipDef *def=ShipDefNamed(fit.identifier);CHECK(def);NSString *name=L10nExpand([NSString stringWithUTF8String:def->displayName]);
+                CHECK(name.length&&![name containsString:@"game.class."]&&[board.text containsString:name]);}
+            CHECK([board.text containsString:L10n(@"game.class.marine_lighter")]);
+        }
         if(w.shipyardOpen||w.marketOpen||w.contractsOpen){
             SKShapeNode *panel=[_hud valueForKey:@"marketBack"];CHECK(panel&&!panel.hidden);
             CHECK(CGRectContainsRect(viewport,panel.frame));
@@ -178,7 +185,9 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     DCraft *deal=[w availableCraft:@"osprey" atStation:@"cinder"];CHECK(deal&&![w ownsCraft:deal]);
     NSString *dealerID=deal.instanceID;CHECK(![dealerID hasPrefix:@"drift/"]);
     simd_float3 dp=[w boardingPointForCraft:deal];
-    WALK(w,{0,0,-10},{0,0,dp.z},dp);Aim(w,[w localPositionForCraft:deal]);[v frame:@"04-real-local-dealer.png"];
+    // Leave the center berth marshal's working lane clear; the certified
+    // parallel foot lane remains within the actual parked-hull clearance.
+    WALK(w,{0,0,-10},{-1.25,0,-11},{-1.25,0,dp.z},dp);Aim(w,[w localPositionForCraft:deal]);[v frame:@"04-real-local-dealer.png"];
     VerifyFootHull(w,deal);Confirm(w);CHECK(w.shipyardOpen);SelectFit(w,@"osprey");
     int cost=[w.trade fitNamed:@"osprey"].price,before=w.trade.ledger.credits;
     [v frame:@"05-order-local-stock.png"];[v checkLayout:w];Confirm(w);
@@ -186,7 +195,7 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     CHECK([[w.trade cargoAcquisitionCosts:@"machinery" onShip:@"osprey"] isEqual:@[@(paid)]]);
     CHECK([w ownedCraftStation:@"kite"]&&[[w ownedCraftStation:@"kite"] isEqual:@"cinder"]);
     CHECK(![w availableCraft:@"kite" atStation:@"drift"]&&[w availableCraft:@"kite" atStation:@"cinder"]);
-    CHECK(![w availableCraft:@"osprey" atStation:@"drift"]);
+    CHECK(![w availableCraft:@"osprey" atStation:@"drift"]);CHECK([w craftNamed:@"executioner"]==nil);
     float minPatrol=INFINITY;NSUInteger live=0;
     for(DBody *pirate in w.bodies)if(patrolBefore[pirate.identifier]){
         NSArray *old=patrolBefore[pirate.identifier];simd_float3 p={(float)[old[0] doubleValue],(float)[old[1] doubleValue],(float)[old[2] doubleValue]};

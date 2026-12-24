@@ -89,7 +89,18 @@ int main(void){@autoreleasepool {
     snap(&f,@"04-transverse-bridge.jpg",0,.18);
     go(&f,(simd_float3){8.05,0,33.4});go(&f,(simd_float3){8.05,0,40});
     go(&f,(simd_float3){0,1.0,40});CHECK([w.zoneName isEqualToString:@"driftline.zone.research_gallery"]);snap(&f,@"05-raised-observation.jpg",M_PI,.03);
-    go(&f,(simd_float3){-8.05,0,40});go(&f,(simd_float3){-8.05,0,33.4});
+    // The operator works at the actual console-side alcove rather than
+    // occupying the only narrow transverse pedestrian lane in front of it.
+    // Verify the ordinary cross-deck traverses while that real worker stays.
+    DPerson *operator=nil;for(DPerson *p in w.crew)if([p.identifier isEqualToString:@"helix-duty-control-operator"])operator=p;
+    CHECK(operator&&[operator.dutyDestination isEqualToString:@"control-operator-work"]&&[operator.dutyState isEqualToString:@"working"]);
+    printf("ACTUAL raised deck operator at %.3f %.3f %.3f\n",operator.position.x,operator.position.y,operator.position.z);
+    CHECK(simd_distance(operator.position,(simd_float3){-.5,.95,41.05})<.18f);
+    simd_float3 operatorStart=operator.position;
+    go(&f,(simd_float3){-8.05,0,40});
+    CHECK(simd_distance(operator.position,operatorStart)<.18f);
+    printf("PASS real raised deck crossing with stationary research operator at console-side alcove\n");
+    go(&f,(simd_float3){-8.05,0,33.4});
     go(&f,(simd_float3){8.05,0,33.4});go(&f,(simd_float3){8.05,0,26.1});
     go(&f,(simd_float3){4.6,0,26.1});go(&f,(simd_float3){4.6,0,18.1});go(&f,(simd_float3){0,0,18.1});
     // Actual shipyard branch and normal route to original receiving bay.

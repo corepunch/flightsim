@@ -6,6 +6,7 @@
 #import "DGate.h"
 #import "DCrewDuty.h"
 #import "DParking.h"
+#import "DHumanContact.h"
 
 static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
 static const simd_float3 kHangarMax = {35.2f, 14.5f, 47.2f};
@@ -403,6 +404,15 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
                 earliest=at;n=normal;hit=YES;
             }
         }
+        // Treat crew as the same real upright walking footprint as the
+        // player. The authored BSP and parked craft remain authoritative;
+        // resolve the earliest human contact and slide along its tangent.
+        for(DPerson *npc in _crew){
+            float at=0;simd_float3 normal=0;
+            if(DHumanContact(pos,want,kHullMins.y,kHullMaxs.y,npc.position,DHumanPairGap,&at,&normal)&&at<=earliest){
+                earliest=at;n=normal;hit=YES;
+            }
+        }
         if(!hit)return want;
         simd_float3 segment=want-pos;
         float len=simd_length(segment);
@@ -710,10 +720,10 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
 - (DCraft *)craftNamed:(NSString *)identifier {
     DCraft *owned=[self craftInstance:_ownedInstances[identifier]];
     if(owned)return owned;
-    DCraft *local=[self availableCraft:identifier atStation:_dockedStation?:@"drift"];
-    if(local)return local;
-    for(DCraft *craft in _craft)if([craft.identifier isEqual:identifier])return craft;
-    return nil;
+    // Never return an unowned craft from another station. All owned instances
+    // have a stable identity; a local unowned dealership hull is the only
+    // permitted fit-based fallback for legacy test/access callers.
+    return _dockedStation.length?[self availableCraft:identifier atStation:_dockedStation]:nil;
 }
 - (DBody *)bodyNamed:(NSString *)identifier {
     for (DBody *body in _bodies) if ([body.identifier isEqualToString:identifier]) return body;

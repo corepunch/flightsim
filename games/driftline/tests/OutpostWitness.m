@@ -39,10 +39,12 @@ static DWorld *Launch(DTrade **tradeOut,SCNScene **sceneOut,WorldScene **swOut,D
 #include "StationWalkWitness.h"
 static void WalkRoom(DWorld *w) {
     typedef struct {const char *id; int count; const simd_float3 *goals;} Row;
-    const simd_float3 cinder[]={{0,0,7},{0,0,13},{-2.8,0,17.1},{-6.7,0,17.1},{-7.3,0,15},{-9.3,0,15},{-12,0,18},{-18,0,18},{-18,0,24.5},{-18,0,30.6},{-18,0,37.25},{-13.8,0,37.25}};
-    const simd_float3 freeport[]={{0,0,9},{3.5,0,11.8},{4.4,0,20.8},{5.7,0,23.1},{5.7,0,26.2},{4,0,32},{3.6,0,26.5},{-3.55,0,26.5},{-3.55,0,30.6}};
+    const simd_float3 cinder[]={{0,0,7},{0,0,13},{-2.8,0,17.1},{-6.7,0,17.1},{-7.3,0,15},{-9.3,0,15},{-12,0,18},{-18,0,18},{-18,0,24.5},{-18,0,30.6},{-18,0,37.25},{-15.15,0,37.25}};
+    // Enter the same actual galley, but pass on the free side of the
+    // dishwasher and staffed hot-line; no longer walk through a worker.
+    const simd_float3 freeport[]={{0,0,9},{3.5,0,11.8},{4.4,0,20.8},{5.7,0,23.1},{5.7,0,26.2},{3.7,0,26.6},{3.7,0,28.25},{3.7,0,30.25},{3.0,0,31.8},{3.0,0,33.2},{3.0,0,31.8},{3.7,0,30.25},{3.7,0,28.25},{3.6,0,26.5},{-3.55,0,26.5},{-3.55,0,29.3}};
     const simd_float3 sluice[]={{0,0,8},{-3.2,0,12},{-4.1,0,19},{-6,0,24},{-6,0,26},{-6,0,34.8},{6,0,34.8},{6,0,26},{6,0,24}};
-    const Row paths[]={{"freeport",9,freeport},{"cinder",12,cinder},{"sluice",9,sluice}};
+    const Row paths[]={{"freeport",sizeof(freeport)/sizeof(*freeport),freeport},{"cinder",12,cinder},{"sluice",9,sluice}};
     for(int i=0;i<3;i++){Row r=paths[i];if(![w.interior isEqualToString:[NSString stringWithUTF8String:r.id]])continue;
        Walk(w,r.goals,r.count);
        simd_float3 back[32]={0};

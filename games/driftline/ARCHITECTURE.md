@@ -124,6 +124,17 @@ contact resolves only inward relative normal velocity, so glancing contacts
 preserve tangential motion. Head-on impacts, rock damage and actual physical
 mooring collision remain active during normal flight.
 
+Walking residents and the local pilot use reciprocal horizontal contact at
+.70m center separation (two .32m footprints and .06m clearance), with real
+vertical overlap. The player's BSP/parked-ship slide loop now resolves the
+earliest continuous resident contact using its tangent rather than passing
+through a stationary crew member; nearby work posts remain approachable and
+floor-separated actors do not collide. An already-overlapping legacy pose
+can move out normally, never warp or get trapped. The native contact witness
+uses an actual lounge route, held input and broker interaction. Tour also
+exercises two paid legal trading legs plus reload with stock starting credits
+for each of the four physical outposts.
+
 The versioned `fleetWorld` save field records instance ownership and
 slot/station locations; the active hull's in-flight checkpoint is its
 last safe current pad, never a station-centre pose. Earlier saves without

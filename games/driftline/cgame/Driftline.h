@@ -127,7 +127,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) float dialogueAge;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
-- (DCraft *)craftNamed:(NSString *)identifier;
+// An owned instance or physically local dealership stock, never a remote unowned fit.
+- (nullable DCraft *)craftNamed:(NSString *)identifier;
 - (DBody *)bodyNamed:(NSString *)identifier;
 - (DCraft *)nearestParkedShip;
 - (DBody *)navTarget;

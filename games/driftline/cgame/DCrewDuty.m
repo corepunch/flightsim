@@ -1,4 +1,5 @@
 #import "DCrewDuty.h"
+#import "DHumanContact.h"
 #import "Sandbox.h"
 #import <math.h>
 
@@ -138,11 +139,11 @@ static BOOL DGround(id<WorldCollisionV1> c, simd_float3 p, simd_float3 *out) {
 - (BOOL)gapAt:(simd_float3)pos forPerson:(DPerson *)npc player:(DPerson *)player {
     // Ignore floor-separated actors; do not make a stair or doorway become an
     // invisible wall merely because a different deck contains an actor.
-    if (player && fabsf(pos.y-player.position.y)<1.3f && DHorizontal(pos,player.position)<.70f
+    if (player && DHumanHeightOverlap(pos.y,player.position.y) && DHorizontal(pos,player.position)<DHumanPairGap
         && DHorizontal(pos,player.position)<DHorizontal(npc.position,player.position)) return NO;
     for (DDutyShift *other in _shifts) {
-        DPerson *p=other.person;if (p==npc || fabsf(p.position.y-pos.y)>1.3f) continue;
-        if (DHorizontal(pos,p.position)<.72f && DHorizontal(pos,p.position)<DHorizontal(npc.position,p.position)) return NO;
+        DPerson *p=other.person;if (p==npc || !DHumanHeightOverlap(p.position.y,pos.y)) continue;
+        if (DHorizontal(pos,p.position)<DHumanCrewGap && DHorizontal(pos,p.position)<DHorizontal(npc.position,p.position)) return NO;
     }
     return YES;
 }

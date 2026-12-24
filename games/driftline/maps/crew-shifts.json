@@ -868,12 +868,12 @@
         },
         "control-operator-work": {
           "pos": [
-            -1.9,
+            -0.5,
             1.0,
-            39.6
+            41.05
           ],
           "room": "research-control",
-          "yaw": 0
+          "yaw": 270
         },
         "sample-clerk-work": {
           "pos": [

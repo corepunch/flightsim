@@ -421,13 +421,13 @@ int main(int argc,char **argv){@autoreleasepool{
     CHECK(w&&sw.renderer&&!r.stationLoadError);CheckScene(scene,@"drift");
     if(!before&&bakedScene){CheckBakedEmission(scene);CheckBakedTints(scene);checkedBakedMaterials=YES;}
     if(!before&&!bakedScene){Closeup(scene,@"CargoLoader");Closeup(scene,@"Crane");Closeup(scene,@"CryoCanister");Closeup(scene,@"ReceivingDeskControls");}
-    const simd_float3 receiving[]={{0,0,45},{0,0,54},{-12.5,0,54},{-15,0,54.8},{-15,0,53.42}};
+    const simd_float3 receiving[]={{0,0,45},{0,0,54},{-12.5,0,54},{-13.5,0,55.25},{-16,0,55.25},{-16,0,53.42},{-15,0,53.42}};
     Walk(w,receiving,sizeof(receiving)/sizeof(*receiving));
     Frame(w,r,scene,camera,(simd_float3){-22.74,1.49,51.62},@"receiving-game.png");
-    const simd_float3 loaderView[]={{-15,0,54.8}};
+    const simd_float3 loaderView[]={{-16,0,53.42},{-16,0,55.25},{-15,0,55.25}};
     Walk(w,loaderView,sizeof(loaderView)/sizeof(*loaderView));
     Frame(w,r,scene,camera,(simd_float3){-14.8,.65,58.4},@"loader-game.png");
-    const simd_float3 back[]={{-12.5,0,54},{0,0,54},{0,0,45}};
+    const simd_float3 back[]={{-13.5,0,55.25},{-12.5,0,54},{0,0,54},{0,0,45}};
     Walk(w,back,sizeof(back)/sizeof(*back));
     // Actual normal-input walk to the original market, two ordinary buys,
     // then the same original walk back. The cargo revision must not reload
