@@ -1,6 +1,5 @@
 #import "Harbor.h"
 #import <CommonCrypto/CommonDigest.h>
-#include "../../../plugins/locomotion/Locomotion.h"
 #include <math.h>
 
 static NSString *HMotionString(id value) {
@@ -35,9 +34,6 @@ static NSNumber *HMotionNumber(id value) {
     return self;
 }
 
-- (double)offsetForPhase:(double)phase duration:(double)duration {
-    return LocomotionPhaseOffset(phase, _strides, _leftStance, duration);
-}
 @end
 
 @implementation HMotionSet {
@@ -97,14 +93,6 @@ static NSNumber *HMotionNumber(id value) {
     return nil;
 }
 
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate {
-    if (gait==HGaitIdle) {*rate=1;return @"idle";}
-    NSString *slot=gait==HGaitRun ? @"run" : @"walk";
-    HMovement *movement=[self movement:slot];
-    *rate=LocomotionPlaybackRate(speed,scale,movement.metresPerSecond);
-    return slot;
-}
-
 + (instancetype)load:(NSURL *)directory error:(NSError **)error {
     NSData *data=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"motions.json"] options:0 error:error];
     return data ? [self decode:data error:error] : nil;
@@ -134,6 +122,10 @@ static HMotionSet *HCharacterLibrary(void) {
 }
 NSArray<NSString *> *HCivilianCast(void) { return HCharacterLibrary().civilianCast; }
 float HAppearanceHeight(NSString *appearance) { return [HCharacterLibrary() heightForAppearance:appearance]; }
+NSString *HAppearanceFamily(NSString *appearance) {
+    HMotionSet *library=HCharacterLibrary(), *family=[library motionForAppearance:appearance];
+    return family == library ? @"male" : family == library.female ? @"female" : nil;
+}
 
 @interface HBenchMotion ()
 @property(nonatomic, readwrite, copy) NSString *take;

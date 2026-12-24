@@ -123,11 +123,11 @@ static void CheckIdleVariation(void) {
     [second apply:b driverTake:nil progress:0 dt:1.f/60];
     SCNAnimationPlayer *pa = [first.skeleton animationPlayerForKey:@"Harbor:locomotion:idle"];
     SCNAnimationPlayer *pb = [second.skeleton animationPlayerForKey:@"Harbor:locomotion:idle"];
-    HCheck(pa && pb && pa != pb && pa.speed == 1 && pb.speed == 1);
+    HCheck(pa && pb && pa != pb && pa.speed == 0 && pb.speed == 0);
     double offset = pa.animation.timeOffset;
     HCheck(fabs(offset-pb.animation.timeOffset) > .001);
     [first apply:a driverTake:nil progress:0 dt:1.f/60];
-    HCheck(pa.animation.timeOffset == offset);
+    HCheck(fabs(remainder(pa.animation.timeOffset-offset,pa.animation.duration)-1.0/60)<1e-6);
     SCNScene *scene=SCNScene.scene;
     [scene.rootNode addChildNode:first.node]; [scene.rootNode addChildNode:second.node];
     SCNNode *camera=[SCNNode node]; camera.camera=[SCNCamera camera];

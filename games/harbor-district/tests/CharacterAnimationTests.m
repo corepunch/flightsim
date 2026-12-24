@@ -1,0 +1,220 @@
+#import "Checks.h"
+#import "../cgame/HCharacterAnimation.h"
+#import "SkeletalLocalCharacterPack.h"
+#import <CommonCrypto/CommonDigest.h>
+
+static NSData *Pose(double angle,double shift) {
+    simd_double4x4 root=simd_matrix4x4(simd_quaternion(angle,(simd_double3){0,0,1}));
+    root.columns[3]=(simd_double4){shift,0,0,1};
+    simd_double4x4 elbow=matrix_identity_double4x4,wrist=matrix_identity_double4x4;
+    elbow.columns[3]=(simd_double4){1,0,0,1};wrist.columns[3]=(simd_double4){.5,0,0,1};
+    elbow=simd_mul(root,elbow);wrist=simd_mul(elbow,wrist);
+    simd_double4x4 world[]={root,elbow,wrist};
+    return [NSData dataWithBytes:world length:sizeof(world)];
+}
+
+static simd_double4x4 Bone(NSData *data,NSUInteger bone) {
+    simd_double4x4 m;memcpy(&m,(const uint8_t *)data.bytes+bone*sizeof(m),sizeof(m));return m;
+}
+
+static NSDictionary *Loop(NSArray *frames,double distance,double stance,NSArray *contacts) {
+    NSMutableDictionary *d=[@{@"frames":frames,@"fps":@20,@"duration":@(.05*frames.count),@"loop":@YES} mutableCopy];
+    if(distance>0) {
+        d[@"distanceMetresPerCycle"]=@(distance);d[@"stancePhase"]=@(stance);d[@"contactPhases"]=contacts;
+    }
+    return d;
+}
+
+static SkeletalMotionRequest Action(HCharacterActionKind kind,HCharacterActionClock clock,float speed,float progress) {
+    return HCharacterRequest((HCharacterAction){kind,clock,HCharacterAnchorGround,progress,speed,NSNotFound});
+}
+
+static NSString *Digest(NSData *data) {
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256(data.bytes,(CC_LONG)data.length,hash);
+    NSMutableString *hex=[NSMutableString string];
+    for(NSUInteger i=0;i<sizeof(hash);i++)[hex appendFormat:@"%02x",hash[i]];
+    return hex;
+}
+static NSDictionary *WritePacket(NSURL *folder,NSString *filename,NSDictionary *packet) {
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:packet format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    HCheck(data && [data writeToURL:[folder URLByAppendingPathComponent:filename] atomically:YES]);
+    return @{@"file":filename,@"sha256":Digest(data)};
+}
+static void CheckLocalPack(void) {
+    // A wholly synthetic single-bone triangle validates the runtime loader,
+    // without owner assets, hardcoded source bones or authored data.
+    NSURL *folder=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    HCheck([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
+    simd_double4x4 identity=matrix_identity_double4x4;
+    NSData *bind=[NSData dataWithBytes:&identity length:sizeof(identity)];
+    NSArray *names=@[@"root"],*parents=@[@-1],*keys=@[bind,bind];
+    NSDictionary *base=@{@"idle":Loop(keys,0,0,@[]),@"walk":Loop(keys,1,0,@[@0,@.5]),@"run":Loop(keys,2,0,@[@0,@.5])};
+    typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
+    const W rows[]={{0,1,0,0,0,0,0,1},{0,1,1,0,0,0,0,1},{0,1,0,1,0,0,0,1}};
+    const uint32_t starts[]={0,1,2,3},triangles[]={0,1,2};
+    const float uv[]={0,0,1,0,0,1};
+    NSDictionary *mesh=@{@"privateLocalOnly":@YES,@"names":names,@"parents":parents,
+        @"bindWorldSHA256":Digest(bind),@"vertexCount":@3,@"triangleCount":@1,
+        @"starts":[NSData dataWithBytes:starts length:sizeof(starts)],
+        @"records":[NSData dataWithBytes:rows length:sizeof(rows)],@"rawToScene":bind,
+        @"uv":[NSData dataWithBytes:uv length:sizeof(uv)],
+        @"elements":@[@{@"triangles":[NSData dataWithBytes:triangles length:sizeof(triangles)]}]};
+    NSMutableDictionary *model=WritePacket(folder,@"model.plist",mesh).mutableCopy;
+    model[@"rig"]=@"test";model[@"height"]=@1.8;
+    for (NSNumber *loop in @[@YES,@NO]) {
+        NSMutableDictionary *clips=base.mutableCopy;
+        clips[@"action"]=@{@"frames":keys,@"fps":@20,@"duration":loop.boolValue?@.1:@.05,@"loop":loop};
+        NSMutableDictionary *rig=WritePacket(folder,@"rig.plist",@{@"privateLocalOnly":@YES,
+            @"names":names,@"parents":parents,@"bindWorld":bind,@"clips":clips}).mutableCopy;
+        rig[@"family"]=@"test";
+        NSDictionary *manifest=@{@"schema":@2,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,
+            @"rigs":@{@"test":rig},@"profiles":@{@"test":model},
+            @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test"]}}};
+        NSURL *url=[folder URLByAppendingPathComponent:@"manifest.json"];
+        HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
+        SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
+        HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
+        HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
+        HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
+        if (!loop.boolValue) {
+            SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
+            SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
+            HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
+            SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
+            HCheck([a applyRequest:request deltaTime:0]);
+            HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
+        }
+    }
+    HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
+}
+
+void HCheckCharacterAnimation(void) {
+    NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
+    NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
+    SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];
+    HCheck(rig && [rig validWorldPose:end]);
+    HCheck(![[SkeletalOffsetRig alloc]initWithNames:names parents:@[@-1,@2,@1] bindWorld:bind]);
+    HCheck(![[SkeletalOffsetRig alloc]initWithNames:@[@"root",@"root",@"wrist"] parents:parents bindWorld:bind]);
+    NSData *mid=[rig interpolate:bind toward:end fraction:.5];
+    simd_double3 a=Bone(mid,0).columns[3].xyz,b=Bone(mid,1).columns[3].xyz,c=Bone(mid,2).columns[3].xyz;
+    HCheck(fabs(simd_distance(a,b)-1)<1e-10 && fabs(simd_distance(b,c)-.5)<1e-10);
+    HCheck(fabs(a.x-.15)<1e-10 && fabs(c.y-1.5/sqrt(2))<1e-10);
+    HCheck([rig interpolate:bind toward:end fraction:0]==bind);
+    HCheck([rig interpolate:bind toward:end fraction:1]==end);
+    HCheck(![rig interpolate:bind toward:end fraction:-.1]);
+
+    SkeletalOffsetClip *idle=[[SkeletalOffsetClip alloc]initWithSemantic:@"idle" rig:rig record:Loop(@[bind,end],0,0,@[])];
+    SkeletalOffsetClip *walk=[[SkeletalOffsetClip alloc]initWithSemantic:@"walk" rig:rig record:Loop(@[bind,end],1,.25,@[@.25,@.75])];
+    SkeletalOffsetClip *run=[[SkeletalOffsetClip alloc]initWithSemantic:@"run" rig:rig record:Loop(@[end,bind],2,.5,@[@0,@.5])];
+    SkeletalOffsetClip *jump=[[SkeletalOffsetClip alloc]initWithSemantic:@"jump" rig:rig record:@{
+        @"frames":@[bind,end],@"fps":@20,@"duration":@.05,@"loop":@NO}];
+    HCheck(idle&&walk&&run&&jump);
+    HCheck([[walk samplePhase:.5] isEqual:end] && [[walk samplePhase:1] isEqual:bind]);
+    HCheck([[jump samplePhase:1] isEqual:end]);
+    HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:Loop(@[bind,end],1,0,@[@-.1,@.5])]);
+    NSMutableDictionary *wrong=[Loop(@[bind,end],0,0,@[]) mutableCopy];wrong[@"duration"]=@99;
+    HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:wrong]);
+    SkeletalMotionTiming walkTiming={1,1,.25,1,YES},runTiming={.5,2,.5,1,YES},idleTiming={3,0,0,1,YES};
+    SkeletalMotionTimeline *x=[[SkeletalMotionTimeline alloc]initWithIdentity:@"same-stable-id" scale:1];
+    SkeletalMotionTimeline *y=[[SkeletalMotionTimeline alloc]initWithIdentity:@"same-stable-id" scale:1];
+    SkeletalMotionRequest stand=Action(HCharacterActionIdle,HCharacterClockTime,0,0);
+    SkeletalMotionRequest stroll=Action(HCharacterActionWalk,HCharacterClockDistance,1.5,0);
+    HCheck([x advance:stand timing:idleTiming contactPhases:@[] deltaTime:.7]);
+    HCheck([y advance:stand timing:idleTiming contactPhases:@[] deltaTime:.3]);
+    HCheck([y advance:stand timing:idleTiming contactPhases:@[] deltaTime:.4]);
+    HCheck(fabs(x.sourcePhase-y.sourcePhase)<1e-12);
+    NSInteger contacts=0;
+    for(int i=0;i<60;i++) {
+        HCheck([x advance:stroll timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:1./60]);
+        contacts+=x.footContacts;
+    }
+    HCheck([y advance:stroll timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:1]);
+    HCheck(fabs(x.stridePhase-y.stridePhase)<1e-12 && contacts==y.footContacts && contacts==3);
+    double phase=x.stridePhase;
+    HCheck([x advance:Action(HCharacterActionRun,HCharacterClockDistance,4,0)
+                   timing:runTiming contactPhases:@[@0,@.5] deltaTime:0]);
+    HCheck(x.stridePhase==phase && fabs(x.sourcePhase-([x phaseForTiming:runTiming]))<1e-12);
+    HCheck(fabs([x phaseForTiming:walkTiming]-y.sourcePhase)<1e-12);
+
+    // Real route admission can request idle for one physics tick before
+    // continuing the same footfall. A stopped root owns zero distance.
+    SkeletalMotionTimeline *pulse=[[SkeletalMotionTimeline alloc]initWithIdentity:@"pulse" scale:1];
+    HCheck([pulse advance:stroll timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:.2]);
+    double startStride=pulse.stridePhase;
+    for (NSUInteger i=0;i<20;i++) {
+        double dt=1./60; SkeletalMotionRequest held=[pulse resolveRequest:stand deltaTime:&dt];
+        HCheck([held.semantic isEqual:@"walk"] && held.speed==0 && fabs(dt-1./60)<1e-12);
+        double before=pulse.stridePhase;
+        HCheck([pulse advance:held timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:dt]);
+        HCheck(pulse.stridePhase==before && !pulse.footContacts);
+        dt=8./60; SkeletalMotionRequest moving=[pulse resolveRequest:stroll deltaTime:&dt];
+        HCheck([pulse advance:moving timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:dt]);
+    }
+    HCheck(fabs(pulse.stridePhase-startStride-20*1.5*8./60)<1e-11);
+    // A long real stand consumes only time after the same fade window, even
+    // when the publication combines several physics frames.
+    double dt=.18; SkeletalMotionRequest stopped=[pulse resolveRequest:stand deltaTime:&dt];
+    HCheck([stopped.semantic isEqual:@"idle"] && fabs(dt-.04)<1e-12);
+    HCheck([pulse advance:stopped timing:idleTiming contactPhases:@[] deltaTime:dt]);
+    double preserved=pulse.stridePhase;
+    dt=.01; SkeletalMotionRequest resumed=[pulse resolveRequest:stroll deltaTime:&dt];
+    HCheck([pulse advance:resumed timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:dt]);
+    HCheck(fabs(pulse.stridePhase-preserved-.015)<1e-12);
+    HCheck([pulse advance:stand timing:idleTiming contactPhases:@[] deltaTime:.3]);
+    HCheck([pulse advance:stroll timing:walkTiming contactPhases:@[@.25,@.75] deltaTime:0]);
+    HCheck(pulse.stridePhase==0); // after a genuine stand, measured stance
+
+    SkeletalOffsetPlayback *animation=[[SkeletalOffsetPlayback alloc]initWithRig:rig clips:@{
+        @"idle":idle,@"walk":walk,@"run":run,@"jump":jump} identity:@"test" scale:1];
+    HCheck(animation && [animation applyRequest:stand deltaTime:.1]);
+    HCheck([animation applyRequest:stroll deltaTime:.07] && animation.transitioning && fabs(animation.blendFraction-.5)<1e-12);
+    HCheck([animation applyRequest:Action(HCharacterActionRun,HCharacterClockDistance,3,0) deltaTime:.07] &&
+           animation.transitioning && fabs(animation.blendFraction-.5)<1e-12);
+    HCheck([animation applyRequest:Action(HCharacterActionRun,HCharacterClockDistance,3,0) deltaTime:.14] && !animation.transitioning);
+    HCheck([animation applyRequest:Action(HCharacterActionJump,HCharacterClockNormalized,0,1) deltaTime:0]);
+    HCheck([[animation worldPose] isEqual:end] && !animation.transitioning);
+    NSData *last=animation.worldPose;
+    HCheck(![animation applyRequest:Action(HCharacterActionPunch,HCharacterClockNormalized,0,.5) deltaTime:0]);
+    HCheck(animation.worldPose==last);
+
+    // Ground transitions are explicitly authored metadata, bounded before
+    // the actual event. A subsequent source action with no such metadata is
+    // still exact, and special/door frames never blend across anchors.
+    SkeletalOffsetClip *groundJump=[[SkeletalOffsetClip alloc]initWithSemantic:@"jump" rig:rig record:@{
+        @"frames":@[end,bind],@"fps":@20,@"duration":@.05,@"loop":@NO,
+        @"groundBlendInEnd":@.16,@"groundBlendOutSeconds":@.10}];
+    HCheck(groundJump);
+    HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:@{
+        @"frames":@[end,bind],@"fps":@20,@"duration":@.10,@"loop":@YES,
+        @"groundBlendInEnd":@.16,@"groundBlendOutSeconds":@.10}]);
+    SkeletalOffsetPlayback *ground=[[SkeletalOffsetPlayback alloc]initWithRig:rig clips:@{
+        @"idle":idle,@"walk":walk,@"run":run,@"jump":groundJump} identity:@"ground-test" scale:1];
+    HCheck([ground applyRequest:stand deltaTime:.2]);
+    HCheck([ground applyRequest:Action(HCharacterActionJump,HCharacterClockNormalized,0,.08) deltaTime:.02]);
+    HCheck(ground.transitioning && fabs(ground.blendFraction-.5)<1e-6);
+    HCheck([ground applyRequest:Action(HCharacterActionJump,HCharacterClockNormalized,0,.2) deltaTime:.02]);
+    HCheck(!ground.transitioning && [ground.worldPose isEqual:[groundJump samplePhase:.2f]]);
+    HCheck([ground applyRequest:Action(HCharacterActionJump,HCharacterClockNormalized,0,1) deltaTime:.2]);
+    HCheck([ground applyRequest:stand deltaTime:.05] && ground.transitioning && fabs(ground.blendFraction-.5)<1e-12);
+    HCheck([ground applyRequest:stand deltaTime:.05] && !ground.transitioning);
+
+    // Nonidentical source offsets on two different joints cannot be
+    // collapsed to one conventional bind-space vertex.
+    typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
+    W weights[]={{0,.25,0,2,0,1,0,0},{1,.75,1,0,0,1,0,0}};
+    uint32_t offsets[]={0,2};
+    simd_double4x4 basis=matrix_identity_double4x4;basis.columns[0].x=2;basis.columns[1].y=2;basis.columns[2].z=2;basis.columns[3].z=.4;
+    NSData *rows=[NSData dataWithBytes:weights length:sizeof(weights)];
+    NSData *starts=[NSData dataWithBytes:offsets length:sizeof(offsets)],*transform=[NSData dataWithBytes:&basis length:sizeof(basis)];
+    SkeletalOffsetSkin *skin=[[SkeletalOffsetSkin alloc]initWithRig:rig starts:starts records:rows basis:transform vertexCount:1];
+    HCheck(skin);NSData *p=nil,*n=nil;HCheck([skin evaluate:end positions:&p normals:&n]);
+    const float *position=p.bytes,*normal=n.bytes;
+    simd_double4 expected=.25*simd_mul(Bone(end,0),(simd_double4){0,2,0,1})+.75*simd_mul(Bone(end,1),(simd_double4){1,0,0,1});
+    expected=simd_mul(basis,expected);
+    HCheck(simd_distance((simd_double3){position[0],position[1],position[2]},expected.xyz)<1e-6);
+    HCheck(fabs(normal[0])<1e-6 && fabs(normal[1]-1)<1e-6 && fabs(normal[2])<1e-6);
+    weights[1].bone=9;HCheck(![[SkeletalOffsetSkin alloc]initWithRig:rig starts:starts
+        records:[NSData dataWithBytes:weights length:sizeof(weights)] basis:transform vertexCount:1]);
+    CheckLocalPack();
+    puts("PASS: common deterministic simulation clock, 60-way dt partition, stance-aligned transitions, transient root stop phase continuity, bounded ground-event blends, exact authored key/finite endpoint, hierarchical rotation and distinct per-influence source offsets.");
+}

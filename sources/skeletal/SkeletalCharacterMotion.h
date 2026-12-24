@@ -1,0 +1,125 @@
+#import <Foundation/Foundation.h>
+#import <simd/simd.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Game-independent request. Meaningful names (idle, walk, a particular
+// authored action), clock and physical coordinate anchor are chosen by the
+// game adapter; this layer never interprets a game role, vehicle or actor.
+typedef NS_ENUM(NSInteger,SkeletalMotionClock) {
+    SkeletalMotionClockTime,
+    SkeletalMotionClockDistance,
+    SkeletalMotionClockNormalized,
+    SkeletalMotionClockHold
+};
+typedef struct {
+    __unsafe_unretained NSString * _Nullable semantic;
+    SkeletalMotionClock clock;
+    NSInteger anchor;
+    BOOL ground, resting;
+    float progress, speed;
+} SkeletalMotionRequest;
+
+// Authored column-major double-precision joint matrices. All samples use the
+// same explicit hierarchy and original local offsets; no bone-name heuristic
+// or joint-count-dependent behavior belongs in the runtime.
+@interface SkeletalOffsetRig : NSObject
+@property(nonatomic,readonly) NSArray<NSString *> *names;
+@property(nonatomic,readonly) NSArray<NSNumber *> *parents;
+@property(nonatomic,readonly) NSData *bindWorld;
+- (nullable instancetype)initWithNames:(NSArray<NSString *> *)names
+                               parents:(NSArray<NSNumber *> *)parents
+                             bindWorld:(NSData *)bindWorld;
+- (BOOL)validWorldPose:(NSData *)pose;
+- (nullable NSData *)interpolate:(NSData *)a toward:(NSData *)b fraction:(double)fraction;
+@end
+
+@interface SkeletalOffsetClip : NSObject
+@property(nonatomic,readonly) NSString *semantic;
+@property(nonatomic,readonly) SkeletalOffsetRig *rig;
+@property(nonatomic,readonly) double duration;
+@property(nonatomic,readonly) double framesPerSecond;
+@property(nonatomic,readonly) NSUInteger frameCount;
+@property(nonatomic,readonly) BOOL looping;
+// Optional authored finite ground-action transition contract. Entry progress
+// must end before the actual contact event; exit duration is in seconds.
+// Door/seat anchors never blend across coordinate frames.
+@property(nonatomic,readonly) double groundBlendInEnd;
+@property(nonatomic,readonly) double groundBlendOutSeconds;
+// Distance travelled by the authored cycle, at the model's reference scale.
+// Zero means this clip must not be used by a distance clock.
+@property(nonatomic,readonly) double distanceMetresPerCycle;
+// Contact phases are authored/measured metadata in source clip time, [0,1).
+@property(nonatomic,readonly) double stancePhase;
+@property(nonatomic,readonly) NSUInteger stridesPerClip;
+@property(nonatomic,readonly) NSArray<NSNumber *> *contactPhases;
+- (nullable instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig
+                                  record:(NSDictionary *)record;
+- (nullable NSData *)samplePhase:(double)phase;
+@end
+
+// All ordinary locomotion handoffs use one physical settling/blend window.
+// A one-tick route pause must not restart an authored gait cycle.
+FOUNDATION_EXPORT const double SkeletalMotionTransitionSeconds;
+
+// Common playback timing; both USD and exact-offset skins use this same
+// state machine. A stride is one left/right gait cycle.
+typedef struct {
+    double duration;
+    double distanceMetresPerStride;
+    double stancePhase;
+    NSUInteger stridesPerClip;
+    BOOL looping;
+} SkeletalMotionTiming;
+
+@interface SkeletalMotionTimeline : NSObject
+@property(nonatomic,readonly) double sourcePhase;
+@property(nonatomic,readonly) double stridePhase;
+@property(nonatomic,readonly) NSInteger footContacts;
+@property(nonatomic,readonly) BOOL anchorChanged;
+@property(nonatomic,readonly) double stationaryRequestSeconds;
+- (nullable instancetype)initWithIdentity:(NSString *)identity scale:(double)scale;
+// Resolve transient idle requests before choosing the clip. When a sustained
+// stop crosses the common window, consume only the remaining time on idle.
+// The requested speed is actual root speed; no synthetic distance is added.
+- (SkeletalMotionRequest)resolveRequest:(SkeletalMotionRequest)action deltaTime:(double *)dt;
+- (BOOL)advance:(SkeletalMotionRequest)action timing:(SkeletalMotionTiming)timing
+   contactPhases:(NSArray<NSNumber *> *)contacts deltaTime:(double)dt;
+- (double)phaseForTiming:(SkeletalMotionTiming)timing;
+@end
+
+// One simulation-driven clock for idle, gait cycles and explicit actions.
+// Gait phase is relative to each clip's stance landmark, so walk/run
+// transitions do not restart at a different planted foot. Root placement
+// belongs to the calling game simulation and renderer, not to this evaluator.
+@interface SkeletalOffsetPlayback : NSObject
+@property(nonatomic,readonly) SkeletalOffsetRig *rig;
+@property(nonatomic,readonly) NSData *worldPose;
+@property(nonatomic,readonly,nullable) NSString *semantic;
+@property(nonatomic,readonly) double sourcePhase;
+@property(nonatomic,readonly) double blendFraction;
+@property(nonatomic,readonly,nullable) NSString *outgoingSemantic;
+@property(nonatomic,readonly) double outgoingPhase;
+@property(nonatomic,readonly) NSInteger footContacts;
+@property(nonatomic,readonly) BOOL transitioning;
+- (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig
+                              clips:(NSDictionary<NSString *, SkeletalOffsetClip *> *)clips
+                           identity:(NSString *)identity
+                              scale:(double)scale;
+- (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt;
+@end
+
+// Exact per-influence local position *and normal* offset encoding. A point
+// with several different source offsets cannot be reduced to one bind point.
+@interface SkeletalOffsetSkin : NSObject
+@property(nonatomic,readonly) NSUInteger vertexCount;
+- (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig
+                              starts:(NSData *)starts
+                             records:(NSData *)records
+                               basis:(NSData *)basis
+                         vertexCount:(NSUInteger)vertexCount;
+- (BOOL)evaluate:(NSData *)pose positions:(NSData * _Nullable * _Nonnull)positions
+          normals:(NSData * _Nullable * _Nonnull)normals;
+@end
+
+NS_ASSUME_NONNULL_END

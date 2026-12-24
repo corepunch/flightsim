@@ -408,7 +408,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         HCar *car = self.currentCar;
         if (!car) return nil;
         pose.identifier = car.identifier; pose.side = HCarSideLeft; pose.direction = HCarEntry;
-        pose.sample = _tracks[car.model.identifier][HCarSideLeft].seat; pose.progress = 1;
+        pose.sample = _tracks[car.model.identifier][HCarSideLeft].seat; pose.progress = 1; pose.seated = YES;
     }
     return pose;
 }

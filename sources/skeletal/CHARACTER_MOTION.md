@@ -1,0 +1,48 @@
+# Shared character animation
+
+Simulation and visual model are separate contracts.
+
+- The game owns a stable actor identifier, appearance/role selection, physical
+  root placement and actual movement. It builds a semantic
+  `SkeletalMotionRequest` with an explicit time, distance, normalized, or held
+  clock and physical coordinate anchor. Harbor's vehicle/bench/action policy
+  stays in Harbor; Driftline's crew jobs and costume names stay in Driftline.
+- `SkeletalMotionTimeline` is the one ordinary phase controller for both
+  backends and games. It advances idle from simulation seconds and locomotion
+  from measured world travel divided by actual scale and measured stride
+  distance. It transfers walk/run by the source stance phase. Transient
+  zero-displacement requests retain the outgoing gait and do not invent root
+  travel. Sustained idle consumes only the time beyond the common transition
+  window. Logical actors use deterministic initial phase from their identity.
+- `SkeletalScenePlayback` adapts independently authored SceneKit/USD clips
+  to that same timeline. The existing `SkeletalPlayer` owns its instance's
+  actual tracks; fading distance takes sample the same stance clock.
+- `SkeletalOffsetPlayback` evaluates an exact ordered named hierarchy. At a
+  source sample it returns the unchanged world-matrix record; intermediate
+  samples use parent-local quaternion/translation interpolation. Finite
+  actions may explicitly declare ground-entry and exit blend bounds. No
+  interpolation mixes distinct physical coordinate anchors.
+- `SkeletalOffsetSkin` evaluates independent local position **and normal**
+  offsets per influence. Different offsets in the same source vertex may not
+  be replaced by one inferred bind point. `SkeletalLocalPack` validates the
+  explicit owner-local checksum-pinned hierarchy, source records, profile,
+  material, whole-motion family and appearance binding. Each
+  `SkeletalLocalCharacter` owns stable scene geometry state and private
+  instance materials; the renderer can update real environmental lighting
+  without copying a new material or reverting to a default body each frame.
+
+A reference pack is never discovered by scanning a source folder, bundled,
+downloaded by CI, or substituted for the independently authored release art.
+An explicit local pack must be complete for the game's declared appearance
+and required finite action semantics, or the game reports a load error. No
+silent stock body/rig/motion fallback. The game adapters define what actions
+are required; the shared pack has no Harbor or Driftline roles or bone names.
+
+The shared source staging/measurement tools are under `tools/characters`.
+They accept explicit owner-local files and verify rig/source hashes,
+shape/stream integrity and physical support. They never add retail assets to
+a repository. See the two games' character integration documentation for
+concrete configuration. Native source tests use mathematical fixtures;
+owner-local source oracle and gameplay reviews use explicitly supplied
+actual complete rigs, clips, maps and normal controls. Captures are actual
+native images/frames, not generated character or gameplay simulations.
