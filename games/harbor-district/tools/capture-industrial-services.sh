@@ -8,4 +8,4 @@ make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk 
 HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$1" --view "$2" \
     slip-dispatch -409 2.2 684 -429 1.8 701 \
     south-dispatch -286 2.2 620 -304 1.8 600 \
-    west-plant-control -532 2.2 620 -508 1.8 600
+    west-plant-control -430 2.2 620 -455 1.8 600
