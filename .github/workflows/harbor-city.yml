@@ -63,7 +63,7 @@ jobs:
           python3 -B "$G/tests/ordinary-ingress-routes.py" "$map" "$target/paths.json"
           bad=0
           export HARBOR_FIXED_HOUR=12 HARBOR_RECORD=1
-          build/HarborChecks/Reviews/CheckpointSessionReview/review "$map" "$target" > "$target/actual.log" 2>&1 || bad=1
+          build/HarborChecks/Reviews/CheckpointSessionReview/review "$map" "$target/paths.json" "$target" > "$target/actual.log" 2>&1 || bad=1
           grep -E '^ROUTE START|^ROUTE RESULT|^ROUTE UNAVAILABLE|^ACTUAL BLOCK|^  nearby' "$target/actual.log" || :
           if ! command -v ffmpeg >/dev/null;then brew install ffmpeg;fi
           for site in beverly-ridge ocean-downtown mill-courts dock-head;do
