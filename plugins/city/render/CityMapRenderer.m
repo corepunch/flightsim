@@ -103,6 +103,25 @@ static void StreetShelter(LCMeshBatch *batch,LCMeshBatch *glass,LCFixture *fixtu
     }
 }
 
+// Actual Scener stop board: centre y=2.24m, height .54m. The source
+// places numeral ink at .82 from the TOP. Mask only that existing strip;
+// keep both original bus pictograms, collision and LODs unchanged.
+static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+    BOOL pole=f.kind==LCFixtureStop;
+    if(!pole&&!f.transitLabel.length)return;
+    const float s=pole?f.scale:1, hw=(pole?.185f:fminf(.55f,f.canopy.x*.42f))*s;
+    const float hh=(pole?.065f:.095f)*s, y=(pole?2.0672f:2.315f)*s;
+    NSString *line=pole?(f.transitLabel ?: @"BUS"):[@"BUS  " stringByAppendingString:f.transitLabel];
+    simd_float3 base=f.position+(simd_float3){0,y,0},fwd={sinf(f.yaw),0,cosf(f.yaw)},across={cosf(f.yaw),0,-sinf(f.yaw)};
+    for(int side=-1;side<=1;side+=2) {
+        simd_float3 n=fwd*side,t=across*side,c=base+n*((pole?.0255f:.045f)*s),v={0,hh,0};
+        simd_float3 points[]={c-t*hw-v,c+t*hw-v,c+t*hw+v,c-t*hw+v};
+        for(int i=0;i<4;i++)[batch vertex:points[i] normal:n uv:(simd_float2){(i==1||i==2),i>=2} light:1];
+        [batch quad:41]; // existing dark road-sign enamel, not a bespoke material
+        LCRoadLabel(batch,c+n*(.0017f*s),t,n,line,2*hw*.94f,2*hh*.91f);
+    }
+}
+
 @interface LCStreetJob : NSOperation
 @property(nonatomic,strong) LCCityMap *city;
 @property(nonatomic) NSInteger key;
@@ -494,6 +513,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             LCRenderMember(furniture,fixture.position,fixture.position+(simd_float3){0,.9f,0},.1f*fixture.scale,7,YES);
             continue;
         }
+        if(kind==LCFixtureStop || kind==LCFixtureShelter)TransitPrint(furniture,fixture);
         if (kind==LCFixtureShelter) {
             StreetShelter(furniture,shelterGlass,fixture);
             continue;

@@ -159,6 +159,10 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) BOOL benchInterrupted;
 @property(nonatomic,weak,nullable) HPerson *benchObserver;
 @property(nonatomic) BOOL bumpedByPlayerInContact;
+// A scheduled city ride pins this same resident while boarding/riding/
+// alighting; the presentation height is the measured stair/floor support.
+@property(nonatomic) BOOL transitPilot;
+@property(nonatomic,nullable) NSNumber *transitHeight;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
 
@@ -167,13 +171,41 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 typedef BOOL (^HWalkTrafficCheck)(simd_float2 from, simd_float2 next, BOOL crossingStart, simd_float2 *hazard);
 
 typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark,HWalkTransit,HWalkStreet };
+// In-memory only, never raw save data. Keep the Objective-C aggregate return
+// ABI identical for the walk implementation and the cold-agenda regression.
+typedef struct {
+    int32_t node,goal,home,work,kind;
+    uint32_t trips;
+    float arrival;
+    BOOL pending,dwelling,visiting;
+    int32_t commuteAddressPlusOne,commutePurpose;
+    BOOL commuteEgress;
+} HRemoteWalker;
+
 @interface HWalkAgenda : NSObject
 @property(nonatomic,readonly) NSUInteger completedTrips;
 @property(nonatomic,readonly) HWalkPlace destination;
 @property(nonatomic,readonly) float dwellUntil;
 @property(nonatomic,readonly) NSInteger seed;
+@property(nonatomic,readonly) BOOL plannedTransit;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
+@end
+// A dated ride on an already running coach, never a new schedule or traffic
+// reservation. Ordinary tickets use the next stop; commuters may stay on
+// that same service across actual intermediate calls to a signed workplace exit.
+@interface HWalkTransitOffer : NSObject
+@property(nonatomic,copy) NSString *vehicle;
+@property(nonatomic,copy,nullable) NSString *serviceNumber;
+@property(nonatomic,strong) NSNumber *origin,*destination;
+@property(nonatomic,strong,nullable) NSNumber *alternateOrigin; // individually certified for this original coach and leg
+- (BOOL)servesSameLegAs:(nullable HWalkTransitOffer *)other;
+@property(nonatomic) float arrival,rideSeconds;
+@property(nonatomic) NSInteger alightingIndex;
+@property(nonatomic) BOOL commuteOnly;
+@property(nonatomic,copy,nullable) float (^rideForecast)(void);
+- (float)datedRideSeconds;
+- (instancetype)datedAt:(float)time;
 @end
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
@@ -182,6 +214,22 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 - (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time;
 // Plan a verified connector and ordinary walking trip for a displaced driver.
 // The actor is not admitted into the active list until its exit animation ends.
+// Exact authored off-through transit anchor whose target is the real sign.
+// A shelter target or a nearby through waypoint must not stand in for it.
+- (nullable NSNumber *)transitAnchorAtSign:(simd_float2)sign;
+- (nullable NSNumber *)reservePadAtStop:(NSNumber *)stop;
+- (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
+// Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
+// 3 = reached but not eligible (e.g. expired or blocked physical pose).
+- (void)publishTransitLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (void)publishCommuterLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable HWalkTransitOffer *)commuterLegFor:(HPerson *)person from:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable NSNumber *)commuteAddressFor:(HPerson *)person;
+- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
+- (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg;
+@property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
+- (simd_float2)transitAnchorPosition:(NSNumber *)node;
+- (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time;
 - (BOOL)routeDisplacedPerson:(HPerson *)person destination:(nullable NSValue *)destination
                         time:(float)time clear:(BOOL (^)(simd_float2 point))clear;
 @end
@@ -510,6 +558,10 @@ HDamageZone HCarDoorZone(HCarSide side);
 - (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
+- (float)predictedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear time:(float)time;
+- (float)rideSecondsFrom:(NSInteger)a to:(NSInteger)b cruise:(float)speed;
+- (float)forecastRideFrom:(NSInteger)a to:(NSInteger)b path:(HPatrol *)path boardingTime:(float)time;
+- (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end
 
@@ -521,6 +573,18 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 typedef struct { bool flash, photoTaken; } HEffects;
 @interface HWorld : NSObject
 @property(nonatomic,readonly) id<HCity> city;
+// A normal game session turns this on after loading real authored coaches.
+- (BOOL)startScheduledPassengers;
+
+@property(nonatomic) BOOL transitPassengerPilotEnabled;
+@property(nonatomic) BOOL transitSchedulePilotEnabled; // bounded offers from the authored timetable
+@property(nonatomic) BOOL transitBendConnectorsEnabled; // physically validated connectors only
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitConnectorReview;
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitBoardableLegs;
+@property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
+@property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
+@property(nonatomic,readonly) NSInteger transitPilotPhase;
+@property(nonatomic,readonly) BOOL transitPilotFault;
 @property(nonatomic,readonly) HCarPhysics *physics;
 @property(nonatomic,readonly) NSArray<HGarageGate *> *gates;
 @property(nonatomic,readonly) NSString *credit;
