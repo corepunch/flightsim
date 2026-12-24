@@ -162,3 +162,13 @@ Harbor iPhone/Apple TV and Crosswind iPhone builds pass in
 [run 51486048326](https://github.com/corepunch/flightsim/actions/runs/51486048326).
 Only source and required compact runtime assets are tracked; optional review
 captures have one-day retention and standard CI publishes no artifacts.
+
+### Runtime resource packaging
+
+The editable `maps/` plans, `guides/` and required authoring scripts remain
+in the source tree; unused art study masters stay local. App resources include only districts declared in `maps/`,
+with the cooker's runtime file list (including `terrain.plan`, `buildings.plan`,
+`routes.json`, `layout.json`) and the authored `missions.json`. Unknown local
+map previews, scratch caches and deleted districts are not staged, even when
+reusing an existing bundle. Runtime textures, geometry, animations, catalogs,
+strings, and the engine's bundled `CREDITS.md` are not filtered by this map rule.

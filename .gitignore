@@ -38,3 +38,7 @@ __pycache__/
 /games/signal-breach/art/SentryChitin.png
 # Original Andromeda vendor WIP pack stays local, outside the app and Git.
 /resources/ts_andromeda/
+
+# Local-only unused Harbor waterfront art study (provenance in its README).
+/games/harbor-district/art/waterfront/signs.png
+/games/harbor-district/art/waterfront/signs.jpg

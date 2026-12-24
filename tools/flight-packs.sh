@@ -33,3 +33,28 @@ bundle_package_shaders() {
         fi
     done
 }
+
+# Copy game sources, preserving model-baker exclusions and incremental pruning.
+# Kept separate from native model baking so tests exercise the production copy.
+bundle_game_sources() {
+    local game=$1 source_dir=$2 output_dir=$3 webp relative city_filters filter
+    local -a art_filters
+    # usdzip can leave private scratch directories beside its output. Hide
+    # them on the sender so incremental bundles also drop old copies.
+    art_filters=(--filter 'H (A Document Being Saved By usdzip*)/')
+    if [[ $game == HarborDistrict ]]; then
+        # Authored plans, guides and the desktop launcher are not runtime.
+        # Cooked city map directories are allowlisted by the cooker itself.
+        art_filters+=(--filter 'H /examples/' --filter 'H /*.md' --filter 'H /maps/'
+                     --filter 'H /guides/' --filter 'H /Play-PortFortune.command' --filter 'H .DS_Store')
+        city_filters=$(python3 -B plugins/city/tools/prepare_cities.py "$source_dir" --bundle-filters) || return
+        for filter in ${(f)city_filters}; do art_filters+=(--filter "$filter"); done
+    fi
+    for webp in "$source_dir"/briefing/**/*.webp(N.); do
+        relative=${webp#$source_dir/}
+        # A sender-only filter keeps the master out of the bundle and prunes old copies.
+        art_filters+=(--filter "H /${relative:r}.png")
+    done
+    rsync -a --delete --exclude '/game/' --exclude '/cgame/' --exclude '/tests/' --exclude '/tools/' --exclude '/art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
+        --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
+}

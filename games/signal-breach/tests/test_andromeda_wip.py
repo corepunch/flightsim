@@ -37,9 +37,14 @@ class AndromedaWIP(unittest.TestCase):
         self.assertIn('NSApplicationSupportDirectory',source)
         self.assertIn("discard_fragment()",(GAME/"cgame/BreachEffectLight.m").read_text())
         bundler=(ROOT/"tools/bundle-resources.sh").read_text()
-        self.assertIn("--exclude '/art/'",bundler)
+        helper=(ROOT/"tools/flight-packs.sh").read_text()
+        self.assertIn("source tools/flight-packs.sh",bundler)
+        self.assertIn('bundle_game_sources "$game" "$source_dir" "$output_dir"',bundler)
+        copy=helper.split("bundle_game_sources() {",1)[1]
+        self.assertIn("--exclude '/art/'",copy)
         self.assertIn("for directory in audio fonts shaders particles strings ui; do",bundler)
         self.assertNotIn("ts_andromeda",bundler)
+        self.assertNotIn("ts_andromeda",helper)
         ignored=kit.LOCAL/kit.STUDY/"materials.json"
         subprocess.run(["git","check-ignore","--quiet",str(ignored)],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(kit.LOCAL)],cwd=ROOT))

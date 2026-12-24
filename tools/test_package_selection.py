@@ -210,6 +210,47 @@ class ProductSelection(unittest.TestCase):
                     selected.update(manifest.get("providers", {}))
                 self.assertEqual(selected, providers)
 
+    def test_harbor_runtime_resource_selection_and_pruning(self):
+        # Independent exact runtime manifest. Exercise the same rsync copy as
+        # the production bundler, including incremental receiver-only debris.
+        names = {"terrain.plan", "world.bin", "traffic.bin", "routes.json",
+                 "activity.json", "buildings.plan", "buildings.bin", "landcover.png",
+                 "radar.jpg", "layout.json", "elevated-rail.json", "missions.json"}
+        expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
+        expected |= {"game.json", "strings/en.json", "data/coast/sky.jpg",
+                     "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        authoring = {"maps/Smena.json", "maps/Second.json", "guides/assets.md",
+                     "Play-PortFortune.command", "examples/market.js", "README.md",
+                     "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
+                     "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
+                     "data/maps/smena/.DS_Store", "data/people/.DS_Store"}
+        receiver_only = {"data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
+                         "maps/old-source.json", "guides/old.md"}
+        with tempfile.TemporaryDirectory() as work:
+            source, destination = Path(work)/"game", Path(work)/"bundle"
+            for path in expected | authoring:
+                file = source/path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(path.encode())
+            for path in receiver_only | authoring:
+                file = destination/path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"old")
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
+            for path in expected:
+                self.assertEqual((destination/path).read_bytes(), (source/path).read_bytes(), path)
+            for path in authoring:
+                self.assertEqual((source/path).read_bytes(), path.encode())
+            # Removing an authored district must also remove its cooked files
+            # from an existing destination, not just from a clean build.
+            (source/"maps/Second.json").unlink()
+            run("zsh", "-euc", 'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--", "HarborDistrict", str(source), str(destination))
+            expected = {p for p in expected if not p.startswith("data/maps/second/")}
+            self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
+
     def test_shader_selection_and_pruning(self):
         # Reuse the same destination to catch stale optional files.
         with tempfile.TemporaryDirectory() as work:
