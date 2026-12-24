@@ -17,6 +17,12 @@
     BOOL _talkHeld;
 }
 
+- (void)failWithMessage:(NSString *)message size:(CGSize)size {
+    SKScene *problem = [[SKScene alloc] initWithSize:size];problem.backgroundColor=SKColor.blackColor;
+    SKLabelNode *label=[SKLabelNode labelNodeWithText:message];label.fontSize=17;
+    label.position=CGPointMake(size.width*.5,size.height*.5);[problem addChild:label];
+    _overlay=(SKScene<ScreenInput> *)problem;_world=nil;_renderer=nil;_hud=nil;
+}
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if (!(self = [super init])) return nil;
     _refresh = refresh;
@@ -25,18 +31,13 @@
     BOOL crewReady = trade && [DPeople runtimeReady];
     if (!trade || !crewReady) {
         NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v3 bundled crew runtime pack" : error.localizedDescription);
-        SKScene *problem = [[SKScene alloc] initWithSize:size];
-        problem.backgroundColor = SKColor.blackColor;
-        SKLabelNode *message = [SKLabelNode labelNodeWithText:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3." : L10n(@"driftline.load_failed")];
-        message.fontSize = 17;
-        message.position = CGPointMake(size.width * 0.5, size.height * 0.5);
-        [problem addChild:message];
-        _overlay = (SKScene<ScreenInput> *)problem;
+        [self failWithMessage:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3." : L10n(@"driftline.load_failed") size:size];
         return self;
     }
     _world = [[DWorld alloc] initWithTrade:trade];
     _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
                                           parent:refresh.localWorld worldScene:refresh.worldScene];
+    if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:size];return self;}
     [refresh enablePracticalBloomWithScene:nil];
     _hud = [[DHUD alloc] initWithWorld:_world];
     _overlay = _hud;
@@ -107,6 +108,7 @@
         _heardCue = _world.cueSerial;
     }
     [_renderer sync:dt viewport:_hud.size];
+    if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:_hud.size];return;}
     [_hud refresh];
 }
 

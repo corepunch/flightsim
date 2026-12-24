@@ -50,12 +50,12 @@ class StationProps(unittest.TestCase):
     self.assertEqual(len(row['scenerOBJ_SHA256']),64)
    self.assertLessEqual(len(faces),1400 if name in HERO else 1200)
    total+=len(faces)
-  self.assertLess(total,28000)
+  self.assertLess(total,30000)
  def test_independent_purpose_specific_display_charts(self):
   expected={'BridgeConsole':{'NAV'},'CargoLoader':{'PWR'},'ReceivingDeskControls':{'SCAN'},
     'Console':{'PWR','AUX'},'Helm':{'NAV','AUX'},'TradeTerminal':{'CARGO','AUX'},
     'ContractTerminal':{'CONTRACT','CARGO'},'MedConsole':{'MED'},'DeskTerminal':{'SCAN'},
-    'LabMonitor':{'MED'},'ClinicalAnalyzer':{'MED'},'HoloTable':{'HOLO'}}
+    'LabMonitor':{'MED'},'ClinicalAnalyzer':{'MED'},'HoloTable':{'HOLO'},'FurnaceServicePanel':{'PWR'}}
   for name,roles in expected.items():
    material='';uv=[];seen=set()
    for line in (G/'models/props'/(name+'.obj')).read_text().splitlines():

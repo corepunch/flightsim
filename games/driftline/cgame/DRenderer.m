@@ -106,12 +106,43 @@ static NSString *DRoleForMaterial(NSString *name) {
     return nil;
 }
 
+static SCNMaterial *DPropMaterial(NSString *name);
+
+// The baked BSP shader name is a canonical lower-case alias of the original
+// authored prop material. Resolve exactly the same chart or shared fixture
+// from the active art profile; no generic wall texture fallback.
+static SCNMaterial *DBakedPropMaterial(NSString *role) {
+    static NSDictionary *roles;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *map=[NSMutableDictionary dictionary];
+        NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];
+        for(NSDictionary *entry in catalog.allValues)
+            for(NSString *name in entry[@"materials"])map[name.lowercaseString]=name;
+        roles=[map copy];
+    });
+    NSString *name=roles[[role substringFromIndex:[@"drift-props/" length]]];
+    SCNMaterial *material=name?DPropMaterial(name):nil;
+    if(!material&&name){
+        NSString *surface=DRoleForMaterial(name);
+        if(surface)material=DTexture(surface);
+    }
+    if(!material){
+        NSLog(@"Missing authored BSP prop material %@",role);
+        material=[SCNMaterial material];material.diffuse.contents=[SKColor magentaColor];
+    }
+    material.name=name?:role;
+    material.lightingModelName=SCNLightingModelConstant;
+    return material;
+}
+
 static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
     if ([name containsString:@"_sky"] || [name containsString:@"clip"] || [name hasPrefix:@"depot/"]) return nil;
     NSString *role = name;
     if ([role hasPrefix:@"textures/"]) role = [role substringFromIndex:9];
-    SCNMaterial *material = DTexture(role);
-    material.lightingModelName = SCNLightingModelLambert;
+    BOOL bakedProp=[role hasPrefix:@"drift-props/"];
+    SCNMaterial *material = bakedProp ? DBakedPropMaterial(role) : DTexture(role);
+    material.lightingModelName = bakedProp ? SCNLightingModelConstant : SCNLightingModelLambert;
     material.metalness.contents = @0;
     if (pixelSize) {
         id tex = material.diffuse.contents;
@@ -120,20 +151,54 @@ static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
     return material;
 }
 
+// Checked again against the actual loaded SceneKit batches. Legacy maps
+// have all separate statics and no baked model surfaces; a modern map cannot
+// silently discard fixtures if either resource half is stale.
+static BOOL DStaticModelContract(SCNNode *node,NSDictionary *map) {
+    NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];
+    NSMutableSet *expectedRoles=[NSMutableSet set],*actualRoles=[NSMutableSet set];
+    NSUInteger statics=0,baked=0,expected=0;
+    for(NSDictionary *p in JSONArray(map,@"props")){
+        BOOL cargo=JSONBool(p,@"cargo",NO),sign=JSONString(p,@"sign").length>0,flag=JSONBool(p,@"baked",NO);
+        if(cargo||sign){if(flag)return NO;continue;}
+        statics++;
+        if(!flag)continue;
+        NSString *meshName=JSONString(p,@"mesh");if(!meshName.length)return NO;
+        NSDictionary *mesh=catalog[meshName];if(!mesh)return NO;
+        baked++;expected+=[mesh[@"triangles"] unsignedIntegerValue];
+        for(NSString *m in mesh[@"materials"])[expectedRoles addObject:[@"textures/drift-props/" stringByAppendingString:m.lowercaseString]];
+    }
+    if(baked&&baked!=statics)return NO;
+    __block NSUInteger actual=0;
+    [node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        if(!n.geometry||![n.name hasPrefix:@"textures/drift-props/"])return;
+        [actualRoles addObject:n.name];for(SCNGeometryElement *e in n.geometry.geometryElements)actual+=e.primitiveCount;
+    }];
+    return actual==expected&&[actualRoles isEqualToSet:expectedRoles];
+}
+
 static void DLightmapWorld(SCNNode *node) {
     for (SCNMaterial *material in node.geometry.materials) {
         // The BSP atlas (or its vertex-lit fallback) already contains static lighting.
         // Moving people, cargo and craft are not children of the BSP render node.
         if (!material.multiply.contents) continue;
         material.lightingModelName = SCNLightingModelConstant;
-        if ([material.emission.contents respondsToSelector:@selector(size)]) {
-            // SceneKit applies multiply after emission. The baked irradiance belongs
-            // on the reflective finish, not on light emitted by the fixture itself.
-            material.shaderModifiers = @{ SCNShaderModifierEntryPointSurface:
-                @"#pragma body\n"
-                 "_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
-                 "_surface.multiply.rgb = 1.0;\n" };
+        NSMutableString *surface=nil;
+        if ([material.emission.contents respondsToSelector:@selector(size)] ||
+            [material.name isEqual:@"PropScanStatus"]) {
+            // Apply baked irradiance only to reflection, not the emitted lens.
+            surface=[NSMutableString stringWithString:
+                @"_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
+                 "_surface.multiply.rgb = 1.0;\n"];
         }
+        // BSP's multiply channel owns UV1 illumination. Preserve the two
+        // original MTL tints in diffuse instead of overwriting that channel.
+        if ([node.name hasPrefix:@"textures/drift-props/"]) {
+            NSString *tint=[material.name isEqual:@"PropVent"]?@"float3(.56,.60,.63)":
+                           [material.name isEqual:@"PropHazard"]?@"float3(.94,.74,.22)":nil;
+            if(tint){if(!surface)surface=[NSMutableString string];[surface appendFormat:@"_surface.diffuse.rgb *= %@;\n",tint];}
+        }
+        if(surface)material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[@"#pragma body\n" stringByAppendingString:surface]};
         material.multiply.mappingChannel = 1;
         material.multiply.wrapS = SCNWrapModeClamp;
         material.multiply.wrapT = SCNWrapModeClamp;
@@ -389,6 +454,10 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     WorldScene *_worldScene;
     SCNNode *_camera, *_parent, *_hangar, *_cues, *_stars, *_props, *_propContacts;
     NSMutableDictionary<NSString *,SCNNode *> *_propTemplates;
+    NSArray<SCNMaterial *> *_bakedScannerLights;
+    NSDictionary *_interiorMap;
+    NSString *_stationLoadError;
+    BOOL _scannerAlertKnown,_scannerAlert;
     SCNNode *_hangarLights, *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
@@ -467,26 +536,14 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     return node;
 }
 
-- (void)showInterior:(NSString *)name {
-    if (!name.length || [name isEqualToString:_loadedInterior]) return;
-    _loadedInterior = [name copy];
-    NSURL *url = FSURL(@"maps", name, @"bsp");
-    id<WorldLoaderV1> loader = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
-                                                                  interface:@protocol(WorldLoaderV1)
-                                                                    version:PluginInterfaceV1 error:NULL];
-    id<WorldAssetV1> asset = url && loader ? [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL] : nil;
-    _worldScene.renderer = asset ? [asset rendererWithMaterials:^SCNMaterial *(NSString *material, CGSize *pixelSize) {
-        return DWorldMaterial(material, pixelSize);
-    } error:NULL] : nil;
-    _viewCollision = asset.collision;
-    _viewIllumination=[asset conformsToProtocol:@protocol(WorldIlluminationV1)]?(id<WorldIlluminationV1>)asset:nil;
-    _propProbeReady=NO;
-    _bspReady = _worldScene.renderer != nil;
-    if (_bspReady) DLightmapWorld(_worldScene.renderer.node);
+// A stock purchase or cargo jettison changes only independent movable
+// props (and legacy local models), not the heavyweight static BSP or ink.
+- (void)rebuildRuntimeProps {
     [_props removeFromParentNode];[_propContacts removeFromParentNode];
     _props = [SCNNode node];_props.name=@"StationProps";
     NSMutableArray *contactRows=[NSMutableArray array];
-    NSDictionary *map = FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
+    _propProbeReady=NO;
+    NSDictionary *map=_interiorMap;
     int cargo = [_world.trade.ledger tonnageOnShip:_world.trade.ledger.ship];
     int capacity = [_world.trade cargoCapacityForShip:_world.trade.ledger.ship];
     int slots = 0;
@@ -496,19 +553,12 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     for (NSDictionary *prop in JSONArray(map, @"props")) {
         BOOL holdCrate = JSONBool(prop, @"cargo", false);
         if (holdCrate && shown >= visible) { shown++; continue; }
-        NSString *sign=JSONString(prop, @"sign");
-        if(sign.length) {
-            NSArray *size=JSONArray(prop, @"inkSize");
-            if(size.count==2) {
-                NSString *slug=[[sign lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
-                PlatformImage *ink=DImage(FSURL(@"textures", [@"signs_" stringByAppendingString:slug], @"png"));
-                DPaintWall(_worldScene.renderer.node,ink,sign,JSONVec3(prop,@"pos",(simd_float3){0}),
-                           JSONFloat(prop,@"yaw",0),(simd_float2){[size[0] floatValue],[size[1] floatValue]});
-            }
-            continue;
-        }
+        if(JSONString(prop,@"sign").length)continue;
+        // This editable placement was already compiled into model zero.
+        // Cargo is never baked; old local maps without the flag still load.
+        if(!holdCrate && JSONBool(prop,@"baked",false))continue;
         SCNNode *node = [self propNamed:JSONString(prop, @"mesh")];
-        if(!node){NSLog(@"Invalid station prop row in %@",name);continue;}
+        if(!node){NSLog(@"Invalid station prop row in %@",_loadedInterior);continue;}
         simd_float3 pos = JSONVec3(prop, @"pos", simd_make_float3(0, 0, 0));
         node.simdPosition = pos;
         node.simdEulerAngles = (simd_float3){0, JSONFloat(prop, @"yaw", 0), 0};
@@ -525,6 +575,59 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"));
     _propContacts=DPropContact(contactRows,catalog[@"models"]);
     if(_propContacts)[_parent addChildNode:_propContacts];
+}
+
+
+- (NSString *)stationLoadError { return _stationLoadError; }
+
+- (void)showInterior:(NSString *)name {
+    if (!name.length || [name isEqualToString:_loadedInterior]) return;
+    _loadedInterior = [name copy];_stationLoadError=nil;
+    _interiorMap=FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
+    NSURL *url = FSURL(@"maps", name, @"bsp");
+    id<WorldLoaderV1> loader = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+                                                                  interface:@protocol(WorldLoaderV1)
+                                                                    version:PluginInterfaceV1 error:NULL];
+    id<WorldAssetV1> asset = url && loader ? [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL] : nil;
+    _worldScene.renderer = asset ? [asset rendererWithMaterials:^SCNMaterial *(NSString *material, CGSize *pixelSize) {
+        return DWorldMaterial(material, pixelSize);
+    } error:NULL] : nil;
+    _viewCollision = asset.collision;
+    _viewIllumination=[asset conformsToProtocol:@protocol(WorldIlluminationV1)]?(id<WorldIlluminationV1>)asset:nil;
+    _propProbeReady=NO;
+    _bspReady = _worldScene.renderer != nil;
+    if(!DStaticModelContract(_worldScene.renderer.node,_interiorMap)){
+        _stationLoadError=[NSString stringWithFormat:@"Station %@ has mismatched cooked model resources. Rebuild the map and bundle.",name];
+        NSLog(@"Driftline: %@",_stationLoadError);
+        _worldScene.renderer=nil;_bspReady=NO;_viewCollision=nil;_viewIllumination=nil;
+        [_props removeFromParentNode];[_propContacts removeFromParentNode];_props=nil;_propContacts=nil;_bakedScannerLights=nil;
+        return;
+    }
+    NSMutableArray *scanner=[NSMutableArray array];
+    if (_bspReady) {
+        DLightmapWorld(_worldScene.renderer.node);
+        // Keep the scanner's dynamic warning lens live without duplicating
+        // geometry or changing the genuine baked stationary illumination.
+        [_worldScene.renderer.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+            for(SCNMaterial *m in n.geometry.materials)
+                if([m.name isEqual:@"PropScanStatus"])[scanner addObject:m];
+        }];
+    }
+    _bakedScannerLights=[scanner copy];_scannerAlertKnown=NO;
+    // Wayfinding belongs to the static BSP; project it exactly once.
+    for(NSDictionary *prop in JSONArray(_interiorMap,@"props")) {
+        NSString *sign=JSONString(prop, @"sign");
+        if(sign.length) {
+            NSArray *size=JSONArray(prop, @"inkSize");
+            if(size.count==2) {
+                NSString *slug=[[sign lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
+                PlatformImage *ink=DImage(FSURL(@"textures", [@"signs_" stringByAppendingString:slug], @"png"));
+                DPaintWall(_worldScene.renderer.node,ink,sign,JSONVec3(prop,@"pos",(simd_float3){0}),
+                           JSONFloat(prop,@"yaw",0),(simd_float2){[size[0] floatValue],[size[1] floatValue]});
+            }
+        }
+    }
+    [self rebuildRuntimeProps];
 }
 
 - (SCNNode *)navLight:(SKColor *)color offset:(simd_float3)offset {
@@ -860,20 +963,18 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _priorDisplayFrame=displayFrame;
     if (onFoot) {
         [self showInterior:_world.interior];
-        if (_cargoRevision != _world.cargoRevision) {
-            _loadedInterior = nil;
-            [self showInterior:_world.interior];
-        }
+        if (!_stationLoadError.length && _cargoRevision != _world.cargoRevision) [self rebuildRuntimeProps];
     } else if (sectorBerth) [self showInterior:port];
     else if (hangarView) [self showInterior:@"drift"];
     else {
         _worldScene.renderer = nil;
         _viewCollision = nil;
         _viewIllumination=nil;
-        _loadedInterior = nil;
+        _loadedInterior = nil;_interiorMap=nil;_bakedScannerLights=nil;_stationLoadError=nil;
         _bspReady = NO;
         _props.hidden = YES;_propContacts.hidden=YES;
     }
+    if(_stationLoadError.length)return;
     // Resolve the visible world first: on boarding/leaving, the old map's lighting
     // must not survive for a frame. Baked interiors need only a soft actor fill.
     BOOL interiorLit = _bspReady;
@@ -932,6 +1033,10 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     BOOL alert = _world.trade.heat > 0 || [_world.trade contrabandTonnes] > 0;
     SKColor *scan = alert ? [SKColor colorWithRed:1 green:0.22 blue:0.16 alpha:1]
         : [SKColor colorWithRed:1 green:0.72 blue:0.22 alpha:1];
+    if(!_scannerAlertKnown||_scannerAlert!=alert){
+        for(SCNMaterial *m in _bakedScannerLights){m.emission.contents=scan;m.emission.intensity=1.5;}
+        _scannerAlertKnown=YES;_scannerAlert=alert;
+    }
     for (SCNNode *prop in _props.childNodes) {
         if (![prop.name isEqualToString:@"ScannerArch"]) continue;
         [prop enumerateChildNodesUsingBlock:^(SCNNode *child, BOOL *stop) {

@@ -279,8 +279,9 @@ MODELS={
  'GalleyMealTray':None,'GalleyTrayStack':None,'TrayReturnBadge':tray_return_badge,
  'MessTable':None,'MessBench':None,'MessNotice':None,'MessWasteSort':None,
  'ClinicalBed':None,'ClinicalHeadwall':None,'ClinicalPrepCabinet':None,'ClinicalAnalyzer':None,
+ 'FurnaceCrucible':None,'FurnaceServicePanel':None,
 }
-WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall'}
+WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
 # Exact original playerclip envelopes in all six stations. Small explicit
 # authorial dimensions keep rotated corners/jamb trim inside actual walking
 # hulls without moving collision, placements, door width, or cargo slots.

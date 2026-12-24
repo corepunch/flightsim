@@ -1,0 +1,111 @@
+name: Driftline Cinder next exact Scener paint and actual Q3 four-bounce art
+on:
+  push:
+    branches: [qa/driftline-cinder-next-v2]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  cook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-scener-exports
+          run-id: 51639181789
+          repository: corepunch/flightsim
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-scener
+      - name: Verify the exact original canonical export and compile our real Harbor painter
+        run: |
+          set -eux
+          (cd "$RUNNER_TEMP/exact-scener"; sha256sum -c SHA256SUMS)
+          python3 -m venv "$RUNNER_TEMP/cinder"
+          py="$RUNNER_TEMP/cinder/bin/python"
+          "$py" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          clang++ -O2 -std=c++17 plugins/city/tools/props/bake_props.cpp -o "$RUNNER_TEMP/authorial-harbor-baker"
+          "$py" -B - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys,json,hashlib
+          from PIL import Image
+          temp=Path(sys.argv[1]);g=Path('games/driftline');exports=temp/'exact-scener';sys.path.insert(0,str(g/'art'))
+          from station_scener import cook_export
+          from station_prop_mesh import make_shadows
+          from station_props import WALL_MODELS
+          names=('FurnaceCrucible','FurnaceServicePanel');expected={'FurnaceCrucible':('aa98d4ca13711dcd2889400ee6199d21188718f83a07a6b6e0cd945bbc1d7c52','7c78a9e8ee9de5cabc65bae85febea7ea0bf1e76bd2bcc19644e680bda750f2c',1224),'FurnaceServicePanel':('bf9dce5dd098ca4598feef49acd9e4a36844091f87c431f0697e7bf8e5dc0066','1b2eca660b034e57b93454c4226c3957114559a93be01243a9b8c76a94e86fff',1048)}
+          new={}
+          for n in names:
+              check=json.loads((exports/(n+'.check.json')).read_text());assert check['warnings']==check['errors']==0
+              obj=exports/(n+'.obj');blk=g/'art/scener'/(n+'.blk');a,b,t=expected[n]
+              assert hashlib.sha256(blk.read_bytes()).hexdigest()==a and hashlib.sha256(obj.read_bytes()).hexdigest()==b
+              m=cook_export(obj,g/'textures',temp/'authorial-harbor-baker');assert len(m.triangles())==t
+              m.write(g/'models/props',temp/'authorial-harbor-baker');new[n]=m
+          f=g/'data/station-props.json';cat=json.loads(f.read_text());assert len(cat['models'])==46
+          shadow=g/'textures/prop-shadows.png';original=Image.open(shadow).convert('RGBA');assert original.size==(512,384)
+          old=original.copy();p=temp/'new-shadow-tiles.png';rows=make_shadows(new,p);added=Image.open(p).convert('RGBA')
+          for i,n in enumerate(names):
+              k=46+i;x,y=(k%8)*64,(k//8)*64;assert old.crop((x,y,x+64,y+64)).getbbox() is None
+              original.paste(added.crop((i*64,0,(i+1)*64,64)),(x,y));r=rows[n]
+              r['shadow']['uv']=[(x+3)/512,(y+3)/384,(x+61)/512,(y+61)/384];r['wallMount']=n in WALL_MODELS
+              r['source']='scener/'+n+'.blk';r['sourceSHA256']=expected[n][0];r['scenerOBJ_SHA256']=expected[n][1];cat['models'][n]=r
+          assert all(old.crop(((k%8)*64,(k//8)*64,(k%8+1)*64,(k//8+1)*64)).tobytes()==original.crop(((k%8)*64,(k//8)*64,(k%8+1)*64,(k//8+1)*64)).tobytes() for k in range(46))
+          original.save(shadow,optimize=True);f.write_text(json.dumps(cat,indent=2,sort_keys=True)+'\n')
+          assert sum(r['triangles']for r in cat['models'].values())==29250
+          print('PASS 48 exact origin authored models, 29,250 reusable triangles; original 46 contact tiles unchanged')
+          PY
+          "$py" -B games/driftline/tests/test_station_props.py
+      - name: Pinned Q3Map2 original UV geometry and final four-bounce lighting
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          cp games/driftline/maps/cinder.bsp "$RUNNER_TEMP/cinder-before.bsp"
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 'https://github.com/Garux/netradiant-custom/releases/download/20260114/netradiant-custom-20260114-linux-x86_64.7z' -o radiant.7z
+          echo 'f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d  radiant.7z' | sha256sum -c
+          mkdir -p radiant
+          7z x -oradiant radiant.7z
+          img="$(find radiant -type f -iname '*.AppImage' -print -quit)"
+          if [ -n "$img" ]; then
+            echo "e716d8634e0ea0643accb42ca387a0637ccf0d60f8ed3c46fce1c8d8e40841ce  $img" | sha256sum -c
+            chmod +x "$img"
+            "$img" --appimage-extract >/dev/null
+            bin="$RUNNER_TEMP/squashfs-root/usr/bin/q3map2.x86_64"
+          else
+            bin="$(find "$RUNNER_TEMP/radiant" -type f -name q3map2.x86_64 -print -quit)"
+          fi
+          echo "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599  $bin" | sha256sum -c
+          printf '#!/bin/sh\nexec "%s" -threads 4 "$@"\n' "$bin" > "$RUNNER_TEMP/q3map2-four"
+          chmod +x "$RUNNER_TEMP/q3map2-four"
+          cd "$GITHUB_WORKSPACE"
+          py="$RUNNER_TEMP/cinder/bin/python"
+          "$py" -B games/driftline/art/build_interiors.py --q3map2 "$RUNNER_TEMP/q3map2-four" --world cinder
+          "$py" -B - <<'PY'
+          import sys
+          from pathlib import Path
+          g=Path('games/driftline');sys.path.insert(0,str(g/'tests'));from test_static_prop_bsp import check
+          check(g/'maps/cinder.bsp',g/'maps/cinder.json')
+          PY
+          "$py" -B games/driftline/tests/test_foundry_furniture.py --before "$RUNNER_TEMP/cinder-before.bsp"
+      - name: Publish only verified own Cinder runtime assets on a dedicated QA ref
+        run: |
+          set -eux
+          git add games/driftline/models/props/Furnace*.obj games/driftline/models/props/Furnace*.mtl games/driftline/textures/propherofurnace*.jpg games/driftline/textures/prop-shadows.png games/driftline/data/station-props.json games/driftline/maps/cinder.bsp
+          python3 - <<'PY'
+          import subprocess,re
+          assert not subprocess.check_output(['git','diff','--name-only']).strip()
+          assert not subprocess.check_output(['git','ls-files','--others','--exclude-standard']).strip()
+          names=subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()
+          assert len(names)==11,(len(names),names)
+          for n in names:assert re.fullmatch(r'games/driftline/(models/props/Furnace(?:Crucible|ServicePanel)\.(?:obj|mtl)|textures/propherofurnace(?:crucible[0-2]|servicepanel0)\.jpg|textures/prop-shadows\.png|data/station-props\.json|maps/cinder\.bsp)',n),n
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "QA-only original Cinder canonical Scener mesh paint and real four-bounce BSP"
+          git rev-parse HEAD; git diff-tree --no-commit-id --name-status -r HEAD
+          git push origin HEAD:refs/heads/qa/driftline-cinder-next-cooked-v2

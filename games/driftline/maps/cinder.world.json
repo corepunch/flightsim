@@ -40916,7 +40916,8 @@
             0.7066666666666667
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -41278,7 +41279,8 @@
             0.84
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/ochre",
@@ -41640,7 +41642,8 @@
             1.8266666666666669
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -42002,7 +42005,8 @@
             1.95
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/oxide",
@@ -42364,7 +42368,8 @@
             2.473333333333333
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "andromeda-lamp/guide-amber",
@@ -43284,7 +43289,8 @@
             0.7066666666666667
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -43646,7 +43652,8 @@
             0.84
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/ochre",
@@ -44008,7 +44015,8 @@
             1.8266666666666669
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -44370,7 +44378,8 @@
             1.95
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/oxide",
@@ -44732,7 +44741,8 @@
             2.473333333333333
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "andromeda-lamp/guide-amber",
@@ -45652,7 +45662,8 @@
             0.7066666666666667
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -46014,7 +46025,8 @@
             0.84
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/ochre",
@@ -46376,7 +46388,8 @@
             1.8266666666666669
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/zinc",
@@ -46738,7 +46751,8 @@
             1.95
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "industrial/oxide",
@@ -47100,7 +47114,8 @@
             2.473333333333333
           ]
         ]
-      ]
+      ],
+      "collisionOnly": true
     },
     {
       "material": "andromeda-lamp/guide-amber",

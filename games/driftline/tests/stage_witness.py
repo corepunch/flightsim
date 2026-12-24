@@ -9,6 +9,7 @@ for folder in ('driftline','kestrel-frontier'):
         if not p.is_file(): continue
         rel=p.relative_to(game)
         wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps') and p.suffix in ('.json','.bsp')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
+        if folder=='driftline' and p.name.endswith('.world.json'):wanted=False
         if wanted:
             q=out/p;q.parent.mkdir(parents=True,exist_ok=True);copyfile(p,q);n+=1
 assert (out/'games/driftline/data/trade/commodities.json').is_file()

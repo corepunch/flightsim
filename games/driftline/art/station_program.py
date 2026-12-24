@@ -27,7 +27,7 @@ def rail_z(w,x,y,z0,z1):
 def duct(w,x,y,z0,z1,r,m=METAL):
     section(w,[(x+r*cos(a*pi/4),y+r*sin(a*pi/4)) for a in range(8)],z0,z1,m)
 
-def vessel(w,x,z,y0,y1,r,m):
+def vessel(w,x,z,y0,y1,r,m,*,collision_only=False):
     """Low-sided vertical pressure casing, with real bevel planes and planar UVs."""
     from build_interiors import scene_to_map
     ring=[(x+r*cos(pi*(i+.5)/4),z+r*sin(pi*(i+.5)/4)) for i in range(8)]
@@ -35,7 +35,7 @@ def vessel(w,x,z,y0,y1,r,m):
     faces=[[p(i,y,ring[i][0]/3,ring[i][1]/3) for i in range(8)] for y in (y0,y1)]
     for i in range(8):
         width=2*r*sin(pi/8); faces.append([p(i,y0,0,y0/3),p(i+1,y0,width/3,y0/3),p(i+1,y1,width/3,y1/3),p(i,y1,0,y1/3)])
-    w.solids.append({'material':m,'detail':True,'faces':faces})
+    w.solids.append({'material':m,'detail':True,'faces':faces,**({'collisionOnly':True} if collision_only else {})})
 
 def zone(w,id,lo,hi):w.zones.insert(0,{'name':'{#driftline.zone.'+id+'}','min':list(lo),'max':list(hi)})
 
@@ -89,7 +89,12 @@ def foundry(w):
     w.room((-24,-2.0,26),(-8,8.0,39.5),'industrial/oxide','masonry/basalt','industrial/oxide',doors={'south':((-18.0,3.2,5.35),)},dress=False)
     w.box(TREAD,(-20,-.26,25.8),(-16,0,37));w.box('andromeda-floor/work-pad',(-23.6,-.26,35.2),(-10,0,38.9));rail_z(w,-16,0,26.7,35.1);rail_x(w,-16,-10,0,35.2)
     for z in (28.4,32.0,35.6):
-        x=-11.72;vessel(w,x,z,-2,2.12,1.63,'industrial/oxide');vessel(w,x,z,2.12,2.52,1.37,METAL);vessel(w,x,z,2.52,5.48,1.12,'industrial/ochre');vessel(w,x,z,5.48,5.85,1.33,METAL);vessel(w,x,z,5.85,7.42,.79,'industrial/oxide')
+        x=-11.72
+        # Keep the original five physical convex bands. Their actual render
+        # shell is the independently editable normal-preserving Scener model.
+        for y0,y1,r,mat in ((-2,2.12,1.63,'industrial/oxide'),(2.12,2.52,1.37,METAL),(2.52,5.48,1.12,'industrial/ochre'),(5.48,5.85,1.33,METAL),(5.85,7.42,.79,'industrial/oxide')):
+            vessel(w,x,z,y0,y1,r,mat,collision_only=True)
+        w.place('FurnaceCrucible',(x,-2,z),yaw=-pi/2)
         for y in (.70,1.3,1.90):fixture(w,AMBER,(-13.23,y,z-.43),(-13.10,y+.16,z+.43))
     for z in (27.9,33.7,38.4): w.rib_x(z,-23.7,-8.3,7.88,drop=.38);ceiling(w,-19.3,6.9,z,2.7,BLUE)
     w.place('Sign',(-18.2,1.08,26.65),yaw=3.1416,sign='FURNACE FLOOR');zone(w,'furnace',(-24,-2.0,26),(-8,8,39.5))
