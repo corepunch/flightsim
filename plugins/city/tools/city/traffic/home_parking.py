@@ -131,7 +131,15 @@ def fit(plan,survey,road,walk,city,solids,people,patrol,fleet):
                 # It is never a fake visible departure, passenger or trip.
                 away=[] if (seed>>18)%100 < 52 else [round(7.+((seed>>26)%200)/100,2),round(16.+((seed>>35)%380)/100,2)]
                 row=dict(kind="home",address=address,pose=[float(p[0]),float(p[1]),math.atan2(u[0],-u[1])],model=model_id,away=away)
-                witness=dict(**row,district=site.district,use=site.use,covered=bool(port),access=[start.tolist(),p.tolist(),mouth.tolist()],door=choices[0][0],doorPath=choices[0][2],maxSlope=float(np.max(np.abs(np.diff(bed))/steps)))
+                # A driver can wait for a live road gap without occupying
+                # any public pavement. Record the last clear body centre on
+                # the existing straight lane before the first public surface.
+                staged=p.copy()
+                for q in np.linspace(p,mouth,max(3,math.ceil(np.linalg.norm(mouth-p)/.12)+1)):
+                    trial=rectangle(q,u,half)
+                    if trial.dwithin(walk,.18) or trial.dwithin(road,.18):break
+                    staged=q.copy()
+                witness=dict(**row,district=site.district,use=site.use,covered=bool(port),access=[start.tolist(),p.tolist(),mouth.tolist()],staging=staged.tolist(),door=choices[0][0],doorPath=choices[0][2],maxSlope=float(np.max(np.abs(np.diff(bed))/steps)))
                 chosen=(row,witness,body);break
             if chosen:break
         if chosen:
