@@ -241,7 +241,6 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     NSInteger _cueSerial;
     float _toastAge;
     float _settle;
-    float _stepClock;
     BOOL _boosting;
     BOOL _boostLatch;
     BOOL _dockLatch;
@@ -1536,14 +1535,8 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
         float turn = atan2f(sinf(walk.yaw - _player.yaw), cosf(walk.yaw - _player.yaw));
         _player.yaw += turn * MIN(1.f, dt * 10.f);
         _player.speed=dt>0?simd_distance(_player.position,start)/dt:0;
-        _stepClock += _player.speed>.2f?dt:0;
-        if (_stepClock >= (walk.speed > 4.f ? 0.32f : 0.42f)) {
-            _stepClock = 0;
-            [self cue:@"footstep"];
-        }
     } else {
         _player.speed = 0;
-        _stepClock = 0;
     }
     if (_asset.collision) {
         _player.position = SandboxStickToFloor(_asset.collision, _player.position, [self playerHull], 0.35f, 1.4f);

@@ -584,6 +584,10 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 
 
 - (NSString *)stationLoadError { return _fleetAssetError ?: _stationLoadError ?: _characterLoadError; }
+- (NSInteger)playerFootContacts {
+    SCNNode *node=_people[_world.player.identifier];
+    return _world.activity==DOnFoot && node && !node.hidden ? [DPeople footContactsForNode:node] : 0;
+}
 
 - (void)showInterior:(NSString *)name {
     if (!name.length || [name isEqualToString:_loadedInterior]) return;

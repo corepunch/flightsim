@@ -199,4 +199,9 @@ one player model/node and verifies that changing the interior coordinate
 revision contributes zero travelled metres and zero gait contacts; the idle
 clock still advances by the true simulation step. Run with the selected
 local character pack for the external provider, or without it for stock.
-The test uses a disposable career and does not play audio or make captures.
+The same native witness records actual `DMode` audio cue requests without
+loading or playing any sound. Each shared stance contact must request exactly
+one existing footstep cue; every other world cue encountered on the route
+is preserved, and a coordinate change cannot request footsteps. The runtime has no independent
+footstep cadence timer. The test uses a disposable career and does not play
+audio or make captures.
