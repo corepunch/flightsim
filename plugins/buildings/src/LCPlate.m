@@ -64,7 +64,7 @@ LCPlateSign LCPlateFeatureSign(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeR
 @end
 
 LCPlateOptions LCPlateDefaults(NSInteger slot) {
-    return (LCPlateOptions){.slot = slot, .lining = NSNotFound, .signPaint = LCMeshMarqueeStart,
+    return (LCPlateOptions){.slot = slot, .lining = NSNotFound, .floorStrip = NSNotFound, .signPaint = LCMeshMarqueeStart,
         .tile = 1, .coverage = 1, .anchor = 1, .vertical = 1};
 }
 
@@ -72,15 +72,25 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
     float count = record.rows, v0 = 1 - (o.row + 1) / count;
     float c = LCClamp(o.coverage, 0.0001f, 1), lead = LCClamp(o.anchor, c, 1), v = LCClamp(o.vertical, 0.0001f, 1);
     LCPlatePhoto photo = {o.slot, {lead, o.row / count}, {-c, v / count}};
+    NSArray<NSNumber *> *indices = nil;
+    if (o.floorStrip != NSNotFound) {
+        NSDictionary *strip = record.floorStrips[o.floorStrip];
+        NSArray *p = strip[@"pixels"];
+        vector_float2 size = record.pixelSize;
+        photo = (LCPlatePhoto){o.slot, {lead, [p[1] floatValue]/size.y},
+            {-c, ([p[3] floatValue]-[p[1] floatValue])/size.y}};
+        indices = strip[@"features"];
+    }
     LCPlate *plate = [LCPlate new];
     plate.photo = photo;
     float shown = v0 + (1 - v) / count, span = v / count;
     const LCFacadeRect *keep = reserved.bytes;
     NSUInteger keepCount = reserved.length / sizeof(*keep);
-    for (int i = 0; i < record.featureCount; i++) {
-        LCFeatureMark mark = [record featureAtIndex:i];
+    NSUInteger featureCount = indices ? indices.count : record.featureCount;
+    for (NSUInteger i = 0; i < featureCount; i++) {
+        LCFeatureMark mark = [record featureAtIndex:indices ? indices[i].intValue : (int)i];
         float mid = (mark.v0 + mark.v1) / 2;
-        if (mid < shown || mid >= span + shown || (o.skyline && mark.kind != LCFeatureBalcony)) continue;
+        if ((!indices && (mid < shown || mid >= span + shown)) || (o.skyline && mark.kind != LCFeatureBalcony)) continue;
         if (mark.kind == LCFeatureMarquee) {
             LCPlateSign sign = LCPlateFeatureSign(mark, photo, area, o.signPaint);
             if (sign.depth > 0) [plate.signs appendBytes:&sign length:sizeof(sign)];
