@@ -51,7 +51,7 @@ int main(int argc,char **argv){@autoreleasepool{
         [arms addObject:arm];
       }
       [nodes addObject:n];
-      CHECK([DPeople pose:n person:p visible:YES dt:0]);
+      CHECK([DPeople pose:n person:p visible:YES interiorRevision:w.interiorRevision dt:0]);
     }
     for(int tick=0;tick<3600;tick++){@autoreleasepool{
       // Actual DWorld step, no position/speed/role assignment injection.
@@ -65,13 +65,14 @@ int main(int argc,char **argv){@autoreleasepool{
         uint64_t visits=p.dutyVisits;CC_SHA256_Update(&worldDigest,&visits,sizeof(visits));
         SCNNode *n=nodes[i];
         n.simdPosition=p.position;n.simdEulerAngles=(simd_float3){0,p.yaw+(float)M_PI,0};
-        CHECK([DPeople pose:n person:p visible:YES dt:1.f/30]);
+        CHECK([DPeople pose:n person:p visible:YES interiorRevision:w.interiorRevision dt:1.f/30]);
         // Check the actual common semantic timeline instead of accepting a
         // detached bind pose or a newly loaded body during every action.
         if (tick%15==0) {
           NSDictionary *receipt=[DPeople animationReceipt:n];NSString *semantic=receipt[@"semantic"];
           CHECK(([@[@"idle",@"walk",@"run"] containsObject:semantic]));
           double phase=[receipt[@"phase"] doubleValue];CHECK(isfinite(phase)&&phase>=0&&phase<1);
+          CHECK([receipt[@"interiorRevision"] unsignedIntegerValue]==w.interiorRevision && fabs([receipt[@"sampleTravelMetres"] doubleValue]-s)<1e-6);
           if ([semantic isEqual:@"idle"]) idleSamples++;else movingSamples++;
           if (local) {
             CHECK([receipt[@"provider"] isEqual:@"external"] && [receipt[@"visible"] boolValue]);

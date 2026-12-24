@@ -98,6 +98,9 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) simd_quatf shipOrientation;
 @property (nonatomic, readonly) simd_float3 marketTerminal;
 @property (nonatomic, copy, readonly) NSString *interior;
+// A local root position is only comparable within the same physical
+// interior/spawn coordinate frame, even when the actor identity persists.
+@property (nonatomic, readonly) NSUInteger interiorRevision;
 @property (nonatomic, readonly) BOOL aboard;
 @property (nonatomic, readonly) BOOL hangarVisible;
 @property (nonatomic, readonly) BOOL parkingTransit;
@@ -171,7 +174,8 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 + (BOOL)runtimeReady;
 + (BOOL)localPackRequested;
 + (nullable SCNNode *)nodeForPerson:(DPerson *)person;
-+ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible dt:(float)dt;
++ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
+        interiorRevision:(NSUInteger)revision dt:(float)dt;
 + (nullable NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node;
 + (NSDictionary *)animationReceipt:(SCNNode *)node;
 @end
