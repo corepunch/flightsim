@@ -495,7 +495,9 @@ static void HCheckPhotoElevations(void) {
     // mistake an arbitrary four seed examples for material coverage.
     for(NSInteger seed=0;seed<256 && ![slots isEqualToSet:expected];seed++) {
         for(NSNumber *kind in @[@(LCBuildingStyleHistoric),@(LCBuildingStyleOffice)]) {
-            for(NSNumber *h in @[@4,@6,@13]) {
+            // Cover every measured donor height; 7-storey frontages are
+            // not eligible for the short facade fixtures or the narrow towers.
+            for(NSNumber *h in @[@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13]) {
                 LCRegionalBuilding *plan=HWallPlan(kind.intValue,LCBuildingUseEnclosed,h.intValue,(uint8_t)seed,0,h.intValue>8?12:55,0);
                 LCBuildingRun *run=plan.walls.firstObject.runs.firstObject;
                 NSArray *almost=LCPhotoElevationChoices(plan,run,NSMakeRange(1,h.intValue-1));
@@ -503,6 +505,11 @@ static void HCheckPhotoElevations(void) {
                 for(LCPhotoSource *source in almost)[slots addObject:@(source.slot)];
             }
         }
+    }
+    if (![slots isEqualToSet:expected]) {
+        NSMutableSet *missing=[expected mutableCopy];[missing minusSet:slots];
+        NSMutableSet *extra=[slots mutableCopy];[extra minusSet:expected];
+        NSLog(@"Facade coverage mismatch: missing %@; extra %@",missing,extra);
     }
     HCheck([slots isEqualToSet:expected]);
     for (NSNumber *use in @[@(LCBuildingUseEnclosed),@(LCBuildingUseHotel)]) {
