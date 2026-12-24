@@ -48,6 +48,13 @@ for directory in audio fonts shaders particles strings ui; do
 done
 bundle_package_shaders "$destination" ${=packages}
 
+# This library is shared once, not copied per game or into unrelated titles.
+if (( ${games[(Ie)SignalBreach]} || ${games[(Ie)Driftline]} )); then
+    python3 tools/art/stage_industrial_surfaces.py --dest "$destination/industrial-surfaces"
+else
+    rm -rf -- "$destination/industrial-surfaces"
+fi
+
 # City and terrain use different parts of the buildings catalogue.
 textures=plugins/buildings/textures
 flight_textures=(Entrance.png Front.png Roof.png Side.png)

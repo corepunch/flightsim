@@ -67,6 +67,9 @@ class ProductionBSP(unittest.TestCase):
         self.assertGreater(max(seen),min(seen))
         n_pages=len(b.lumps[14])//(128*128*3);self.assertGreater(n_pages,1)
         self.assertEqual(len(b.lumps[14]),n_pages*128*128*3)
+        # Some importer diagnostics refer to intermediates, not the emitted IBSP.
+        # Each actual vertex entering the runtime still needs a unit normal.
+        self.assertTrue(all(.99 < math.sqrt(sum(x*x for x in v[7:10])) < 1.01 for v in b.verts))
         visible=set();tiled=set();pages=set();luxels=[]
         indices=array.array('i');indices.frombytes(b.lumps[11])
         if sys.byteorder!='little':indices.byteswap()

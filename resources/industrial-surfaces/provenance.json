@@ -1,0 +1,646 @@
+{
+  "generator": "tools/art/build_industrial_surfaces.py",
+  "outputs": {
+    "bay-basalt.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "masonry/basalt",
+      "sha256": "7330b267b1be693b85aedc4682a3533f27986f27135b1b1f2f95820ac0f08651",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "concrete_wall_006"
+      ]
+    },
+    "bay-ceramic.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/ceramic",
+      "sha256": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "bay-foundry.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/foundry",
+      "sha256": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "bay-grate.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/grate",
+      "sha256": "06daaf154fe428bc79889dc1d5bc83be125288a0e00d5d93e1441a592841e805",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "bay-hazard.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/hazard",
+      "sha256": "3e2cd464cbd576cf65542d61516d45ae166d943f819465e4a4af0106b61bafba",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "bay-ochre.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/ochre",
+      "sha256": "32f184fa71f769edbbee8fe2e8864cb9137bb61b0975e111b702da6044de678e",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "metal_plate_02"
+      ]
+    },
+    "bay-oxide.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/oxide",
+      "sha256": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "metal_plate_02"
+      ]
+    },
+    "bay-skirting.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/skirting",
+      "sha256": "706fa48c25de8ba42e738bb20aa5b1d33014bba736c6bc7a663c3ef69f82aea2",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "bay-zinc.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/zinc",
+      "sha256": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "deck-bridge.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/bridge",
+      "sha256": "f5783bbdeef247a0ce4869812913bd781c7f209824bb4523cd17d423a3129981",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "deck-intake.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/intake",
+      "sha256": "0eb5f62b60ef9c284ffa44d7ed1511809722e43497c7517e139609cc19c3b2f7",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "deck-lift.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/lift",
+      "sha256": "fae429072be4f5abdea5e8ce91072fc95d15975adde025f34d8d40af4c045ed4",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "deck-loading-lane.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/loading-lane",
+      "sha256": "67c3aa15fd588fb9b402b284f52aa65cea98cef1793a70751d54932dc909184d",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "deck-pressure.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/pressure",
+      "sha256": "8da9a27747dee11c25202510bac1f26f48f778319b6dcaef6957e63ed929b3ba",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "deck-reactor.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/reactor",
+      "sha256": "34c22979ea8de7caeade27df46f3a10fcfe35e2782e669522ee7cfa5cd240c3c",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "deck-recovery.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/recovery",
+      "sha256": "2560353c3b3d1f7a0dcdfeee7ee7fc11eae619997a8ecdf531b5e1ee6e3bb914",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "concrete_wall_006"
+      ]
+    },
+    "deck-service-lane.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/service-lane",
+      "sha256": "ab4fe643a0a9f3a5e4662b45c6c67634c1404842d15169613a147dba73f84a74",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "deck-warm-bypass.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/warm-bypass",
+      "sha256": "540d2958cc629185a4fd8c3f4198c99f6db48badbc49d86d6b6073adbf0ab80f",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "metal_plate_02"
+      ]
+    },
+    "deck-work-pad.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-floor/work-pad",
+      "sha256": "4520e0725844e1311f4678b4c9afed336f51f7221b0d635ee27ff1dffa15be5d",
+      "size": [
+        256,
+        256
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-amber-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/amber-emit",
+      "sha256": "3ea372512c06ccc6d82d4633857afbb65cecc389dd377ef758cbf4d89694809a",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-amber.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/amber",
+      "sha256": "762d90187adf2fc113e432c1594a5560dc937df94d2b6ad7a0b09bf84c890e94",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-blue-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/blue-emit",
+      "sha256": "0d9085b9320bef3ff77daed8b0a710c99b0b0acb366dba11dc6f8299a6f51967",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-blue.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/blue",
+      "sha256": "47a91312cfd05c2a342a6f411fe35b2f2769d0b3b68e5748cb9d66c6f9eeef8e",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-exit-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/exit-emit",
+      "sha256": "7f41676ee3d38ce4c909c461bab165cf53a89dfd15e225664b234d73ac42721b",
+      "size": [
+        256,
+        64
+      ],
+      "sources": []
+    },
+    "fixture-exit.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/exit",
+      "sha256": "ef87705912a4b293879d1d6c245b07dd8af45b5174a654280b2a1502b0c5b99e",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-gate-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/gate-emit",
+      "sha256": "df2683e86fa20d594f49b6cb63a9cee1ac2e99a18f3b9c6af78cd1826c109536",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-gate.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/gate",
+      "sha256": "53aa7c2f3a877e43d36076921dd785e126e3554891b2da2fe3aa5e6110650d1e",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-guide-amber-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/guide-amber-emit",
+      "sha256": "26f5461df2dd9ecf6f6ec651f48c5afa0ad33c0de5b03b5844733ccd984e0f27",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-guide-amber.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/guide-amber",
+      "sha256": "926400c7c0f517e0293a0e5d2a60fe16810455faaaae9982fb2319993800d083",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-guide-blue-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/guide-blue-emit",
+      "sha256": "1ff1ab578cb40397e7b916b7aef2c2addc2ccdb33dadc8ee9b155a2a28676941",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-guide-blue.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/guide-blue",
+      "sha256": "8ffda6ab124fd14a3a4ee1226c84881b50f3dad0504a5a869a9408e7006ae080",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-panel-cyan-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "lights/panel-cyan-emit",
+      "sha256": "cf1598db4cb99a55e9c27c54a980cb8f6aa8cd81aae092cabb795096d75b2c3b",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-panel-cyan.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "lights/panel-cyan",
+      "sha256": "a36eb825cffb8e3e10481874193385726371d3fa858e86abc94195b8bf3128a2",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-strip-amber-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "lights/strip-amber-emit",
+      "sha256": "09ec3d91eaf4581342123bb9ca8a69a147b557a9d81a1fe127c436e5564cb804",
+      "size": [
+        256,
+        64
+      ],
+      "sources": []
+    },
+    "fixture-strip-amber.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "lights/strip-amber",
+      "sha256": "ee5cefb9a7eabc4f7573a5de678a29b6d05a5d1d52f0738719387259addffc6a",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-strip-cyan-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "lights/strip-cyan-emit",
+      "sha256": "937bed9751ca9aadb4f85f7d580febf745f88ccf753ea5da5b85d3f0a9551f09",
+      "size": [
+        256,
+        64
+      ],
+      "sources": []
+    },
+    "fixture-strip-cyan.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "lights/strip-cyan",
+      "sha256": "3765655e409981f291372188c22ba15227056cd4b37593612b1ce5a093a461eb",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-strip-magenta-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "lights/strip-magenta-emit",
+      "sha256": "e1a3acf4d7806d8e916939368ca4fdc6bad7ea369a88c26e8380f74e783d2b3b",
+      "size": [
+        256,
+        64
+      ],
+      "sources": []
+    },
+    "fixture-strip-magenta.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "lights/strip-magenta",
+      "sha256": "3bc608efb92361afb33b6021b01a15edae11193b87f81cfa8b37d7d584dcb5fd",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "fixture-work-emit.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "andromeda-lamp/work-emit",
+      "sha256": "79ccc8f63cd31b39e64d46bb267f1e3ab5547ae64ddb8c8a359d7db4cde64e62",
+      "size": [
+        256,
+        128
+      ],
+      "sources": []
+    },
+    "fixture-work.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-lamp/work",
+      "sha256": "dc7a4eed89580857ed679b802819c7ce798bc61ed9f83a12d63b0a6418fc0f53",
+      "size": [
+        256,
+        128
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "prop-detail.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim procedural fixture/atlas",
+      "role": "industrial/prop-detail",
+      "sha256": "650feabc64e1bdeddcc20b69a46a9dcc1da2db444b77b8d5d10378537b714c3f",
+      "size": [
+        256,
+        256
+      ],
+      "sources": []
+    },
+    "rail-cargo.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/cargo",
+      "sha256": "cde4637d8552d8bd1e45f081c8a7e09a158632ba52c9766572df456647659bc2",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "rail-edge.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/edge",
+      "sha256": "08fc8331935953af6c153ff5146e7ac13db50b2ecab1ee6ca1aaf33b4e7abe10",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "rail-joint.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/joint",
+      "sha256": "4c56912a3319285e43b19e8a6d5f456cbd2c6f91126624f4de279fd55042c5c9",
+      "size": [
+        256,
+        32
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "rail-rust.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/rust",
+      "sha256": "bd97afc3ba5641eabccf8c753da98ea30223b9c575fc068a016dffc541c0a5f0",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "metal_plate_02"
+      ]
+    },
+    "rail-sill.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/sill",
+      "sha256": "880c72feb1d3e06ed73ee9c6af6e3e50a036085afcf59f835c323e6ab45107a3",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "rail-trench.jpg": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "andromeda-trim/trench",
+      "sha256": "74a53557c750e5fa3fda61376665734daf39ddfad939286ebb09ad9273dcaac5",
+      "size": [
+        256,
+        64
+      ],
+      "sources": [
+        "MetalPlates001"
+      ]
+    },
+    "service-panels.png": {
+      "alphaTest": true,
+      "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
+      "role": "industrial/service-panels",
+      "sha256": "2eba1f1f30331bcf771105a74a9625f367287697fca7a10ecba7b263101f881b",
+      "size": [
+        512,
+        512
+      ],
+      "sources": [
+        "MetalPlates001",
+        "metal_plate_02"
+      ]
+    }
+  },
+  "sources": {
+    "DiamondPlate008A": {
+      "author": "ambientCG / Lennart Demes",
+      "license": "CC0-1.0",
+      "sha256": "b50388a76a2ea88e477c603745bab1297f6d931ab0215349b06209de6c50c4af",
+      "url": "https://ambientcg.com/view?id=DiamondPlate008A"
+    },
+    "MetalPlates001": {
+      "author": "ambientCG / Lennart Demes",
+      "license": "CC0-1.0",
+      "sha256": "6532fc4e7598c85302611fe5e07c4a2d21ae5f74383d8420f153f2a0c778ed72",
+      "url": "https://ambientcg.com/view?id=MetalPlates001"
+    },
+    "concrete_wall_006": {
+      "author": "Charlotte Baglioni / Dario Barresi",
+      "license": "CC0-1.0",
+      "sha256": "83cd1205619ffa88e6847353dd54b4e4363b3505cc79865773a816ad8cf7a870",
+      "url": "https://polyhaven.com/a/concrete_wall_006"
+    },
+    "metal_plate_02": {
+      "author": "Rob Tuytel",
+      "license": "CC0-1.0",
+      "sha256": "a267695c5035313195d6a796387d2843c28836d400a97b3a900ae9dca1a7faab",
+      "url": "https://polyhaven.com/a/metal_plate_02"
+    }
+  },
+  "version": 1
+}
