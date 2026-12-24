@@ -213,12 +213,17 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
         spaces,people,patrols,fleet)
+    from city.court_greens import furnish as furnish_court_greens
+    court_props,court_surfaces,court_walk,court_stats=furnish_court_greens(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],people,patrols,controls)
+    patches.extend(court_surfaces)
     if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk.union(court_walk),[],court_props)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -247,6 +252,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['carports']=[c.layout() for c in survey.carports]
         layout['carportFit']=survey.carport_stats
         print('Residential carports:',survey.carport_stats,flush=True)
+    if court_stats:
+        layout['courtGreens']=court_stats
+        print('Court greens:',[(q['street'],q['models']) for q in court_stats],flush=True)
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

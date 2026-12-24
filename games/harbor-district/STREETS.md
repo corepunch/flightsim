@@ -392,6 +392,21 @@ The two retained signalized crossings move their stop/head locations by
 at most half a metre for the wider cross-street envelope; remote signals
 and existing fitted flow point arrays remain unchanged.
 
+`courtGreens` defines optional small spaces on the real lawn behind an
+existing `culdesac` head. Offsets are measured in metres from the final
+road endpoint, along its outward bearing and transverse axis. Ash has
+a raised sitting spur joined to the original sidewalk with two benches
+and shade planting; Briar has an open maintenance hardstand, two utility
+cabinets, a short rear screen and modest planting. Every new fixture is
+fitted after original entrances, paths, parking, full turning pavement
+and old fixtures are known. The original annulus and all driving and
+pedestrian routes remain unchanged; no existing object is removed.
+Actual fitted fixtures retain their measured collision and are appended
+after previous fixture IDs. Review the real compact-family swept body
+with `court-drive-plan.py` and the native `CourtDriveReview`. The
+`capture-city-review.sh ... court-greens` mode uses street-level fixed
+cameras clear of cottage eaves and old trees.
+
 ### Local streets and carriageway paint
 
 `laneMarkings` is an optional boolean on a surveyed street profile, overridden
