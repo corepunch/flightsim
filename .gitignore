@@ -17,8 +17,9 @@ games/*/art/kit/*.blend
 !/games/crosswind-1944/terrain/dordogne/trees*.png
 /games/crosswind-1944/terrain/*/buildings.json
 
-# Harbor runtime maps from district plans and the generated sky texture.
+# Harbor runtime maps from district plans and packed sky photographs.
 /games/harbor-district/data/coast/sky.jpg
+/games/harbor-district/data/coast/sky-overcast.jpg
 /games/harbor-district/data/maps/**/*
 !/games/harbor-district/data/maps/*/
 !/games/harbor-district/data/maps/*/missions.json

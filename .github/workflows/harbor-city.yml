@@ -261,3 +261,39 @@ jobs:
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
           make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
           make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos
+      - name: Review opt-in photographed weather and actual lighting
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-weather]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=WeatherReview build/HarborChecks/Reviews/WeatherReview/review
+          python3 plugins/city/tests/check-sky-packer.py build/TerrainCache/kloofendal_overcast_puresky.jpg
+          cc -std=c99 -O2 -Wall -Wextra -Werror plugins/city/tests/WeatherPolicyTests.c -o "$RUNNER_TEMP/WeatherPolicyTests" && "$RUNNER_TEMP/WeatherPolicyTests"
+          review=build/HarborChecks/Reviews/WeatherReview/review
+          "$review" games/harbor-district/data/maps/smena
+          for weather in clear overcast haze cycle; do
+            HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER="$weather" "$review" games/harbor-district/data/maps/smena "$RUNNER_TEMP/weather-$weather"
+          done
+          mkdir -p "$RUNNER_TEMP/weather-evidence"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])
+          for mode in ('clear','overcast','haze'):
+              files=sorted((root/('weather-'+mode)).glob('*.png'));assert len(files)==4,(mode,len(files))
+              for file in files:
+                  with Image.open(file) as src:
+                      im=src.convert('RGB');assert im.size==(1280,720) and max(ImageStat.Stat(im).stddev)>10,file
+                      im.save(root/'weather-evidence'/(file.stem+'-'+mode+'.jpg'),quality=82,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'weather-evidence').glob('*.jpg'))<3*1024*1024
+          PY
+      - name: Keep only compact actual weather screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-weather]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-weather-review
+          path: ${{ runner.temp }}/weather-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

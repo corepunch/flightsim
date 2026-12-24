@@ -317,6 +317,17 @@ The shared photographs in `data/coast` use the [Poly Haven CC0 license](https://
 | grass.jpg | [Leafy Grass](https://polyhaven.com/a/leafy_grass) by Charlotte Baglioni | 256 px diffuse JPEG shared by lawns, verges and the trail cooker |
 | sand.jpg | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel | 512 px diffuse JPEG |
 | sky.jpg | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest | The [build](../../plugins/city/tools/prepare_sky.py) caches the verified 8K photograph in `build/TerrainCache` and packs its upper half as a 2048 × 512 JPEG at quality 90. The renderer mirrors it once at load time. |
+| sky-overcast.jpg | [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) (Poly Haven, CC0) | Same pinned-source upper hemisphere pack, 2048 × 512 JPEG quality 90. Read from independent cache verified SHA256 `8c43b53c187c8b2fa7c492fb2c40743f1d460fb47935456ea701c740a35d4ce7`. Raw panorama stays local; runtime coalesced blend with clear sky, not a generated texture or monotone tint. |
+
+Visual weather follows simulation elapsed only: clear 0–90s, overcast ramp
+90–165s, overcast until 285s, transition to coastal haze 285–375s, haze until
+480s, clear transition 480–570s, clear until wrap at 720s. The same day/night
+schedule and lamp timing remain intact. Fixed-hour QA defaults to the
+original clear state; independent `HARBOR_FIXED_WEATHER=clear|overcast|haze`
+selects matched native views (or `cycle` to test the time evolution with a
+fixed clock). Actual photo horizon determines the fog colour; no bright
+distant silhouette overlay. Direct sun and shadow hardness are reduced under
+cloud, while nearby facade material detail remains readable.
 
 To recook the trail, resize the Dirt and Dry Ground Rocks diffuse photos
 to 256 × 256 and save them outside the game as `dirt.jpg` and `grit.jpg`.
