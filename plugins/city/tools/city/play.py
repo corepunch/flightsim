@@ -306,8 +306,22 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         routes['serviceBays']=rows
         print('Actual civic service pullouts:',len(rows),'on',len({r['flow'] for r in rows}),'unchanged through flows',flush=True)
     if services: routes['busServices']=services
+    # Optional privately owned cars occupy only independently certified
+    # already-authored residential aprons. All public routes and reservations
+    # above were completed against their original, unchanged geometry.
+    from city.traffic.home_parking import fit as fit_home_parking
+    private,private_stats,private_witness=fit_home_parking(plan or {},survey,drive_road,walk,city,
+        service_solids,unpacked_people,patrols,fleet)
     save('routes.json',routes)
-    save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
+    activity=dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked])
+    from city.traffic.curb_balance import fit as balance_curb_parking
+    additional,curb_stats,curb_witness=balance_curb_parking(plan or {},survey,square,spaces,parked,
+        service_solids,unpacked_people,patrols,routes,private)
+    extra=sorted(private+additional,key=lambda q:q['address'])
+    if extra:activity['fittedParking']=extra
+    if private_stats:print('Residential parking:',private_stats,flush=True)
+    if curb_stats:print('Balanced public parking:',curb_stats,flush=True)
+    save('activity.json',activity)
     layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
     wayfinding=getattr(survey,'transport_wayfinding',None)
     if wayfinding:layout['transportWayfinding']=wayfinding
@@ -324,6 +338,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['carports']=[c.layout() for c in survey.carports]
         layout['carportFit']=survey.carport_stats
         print('Residential carports:',survey.carport_stats,flush=True)
+    if private_stats:
+        layout['homeParkingFit']=private_stats
+    if curb_stats:layout['curbParkingFit']=curb_stats
+    if private_witness or curb_witness:layout['fittedParking']=sorted(private_witness+curb_witness,key=lambda q:q['address'])
     if shore_stats:
         layout['headlandScenes']=shore_stats
         print('Shore scenes:',shore_stats,flush=True)

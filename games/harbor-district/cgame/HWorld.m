@@ -24,6 +24,10 @@ static NSNumber *QuestLevel(id<HCity> city,simd_float2 point,NSDictionary *defin
 }
 
 static const NSInteger FirstParkingStyle = 2;
+// Fitted identity is the actual site address, never its current array
+// position. Keep the existing saved style range and original public IDs.
+static NSInteger FittedParkingStyle(NSUInteger address){return 50000+(NSInteger)(address%49999);}
+static NSNumber *FittedParkingGenerationKey(NSUInteger address){return @(UINT64_C(0x80000000)|address);}
 
 // Supplemental vehicles lead genuine directed through trips. An offscreen
 // portion of a trip can be simulated as travel time instead of a renderable
@@ -76,6 +80,10 @@ static const float StreamExit = 480, StreamCatchment = 84;
 
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
+    NSArray<NSDictionary *> *_fittedParking;
+    NSDictionary<NSNumber *,HCarModel *> *_fittedParkingModels;
+    NSMutableDictionary<NSNumber *,NSNumber *> *_fittedAvailability;
+    NSInteger _publicParkingCount;
     NSDictionary *_vehicleJourneys;
     HDeliveryService *_delivery;
     NSArray<HCarModel *> *_journeyModels;
@@ -163,6 +171,12 @@ static const float StreamExit = 480, StreamCatchment = 84;
         [parking addObject:model];
     }
     _parkedModels = parking;
+    _fittedParking=[_city respondsToSelector:@selector(fittedParking)]?[_city.fittedParking copy]:nil;
+    if(_fittedParking.count>parking.count){HInvalid(error,@"Invalid supplemental parking index");return nil;}
+    _publicParkingCount=parking.count-_fittedParking.count;
+    NSMutableDictionary *homes=[NSMutableDictionary dictionary];
+    for(NSInteger j=0;j<_fittedParking.count;++j)homes[_fittedParking[j][@"address"]]=_parkedModels[_publicParkingCount+j];
+    _fittedParkingModels=homes.copy;_fittedAvailability=[NSMutableDictionary dictionary];
     if ([_city respondsToSelector:@selector(yardService)] && _city.yardService) {
         NSDictionary *record=_city.yardService;
         _delivery=[[HDeliveryService alloc]initWithRecord:record city:_city model:byID[record[@"model"]] error:error];
@@ -807,11 +821,24 @@ static const float StreamExit = 480, StreamCatchment = 84;
     [self populateParking:initial];
 }
 
+- (NSDictionary *)fittedParkingAt:(NSInteger)i {
+    return i>=_publicParkingCount&&i<_parkedModels.count?_fittedParking[i-_publicParkingCount]:nil;
+}
+- (NSNumber *)parkingGenerationKey:(NSInteger)i {
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    return address?FittedParkingGenerationKey(address.unsignedIntegerValue):@(i);
+}
+- (NSString *)parkingIdentifier:(NSInteger)i generation:(NSInteger)generation {
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    NSString *name=address?[NSString stringWithFormat:@"sitepark-%@",address]:[NSString stringWithFormat:@"parked-%ld",(long)i];
+    if(generation)name=[name stringByAppendingFormat:@"-%ld",(long)generation];
+    return name;
+}
 - (HCar *)parkedCar:(NSInteger)i generation:(NSInteger)generation {
     simd_float3 pose = [_city parkingPose:i];
-    NSString *name = [NSString stringWithFormat:@"parked-%ld",(long)i];
-    if (generation) name = [name stringByAppendingFormat:@"-%ld",(long)generation];
-    return [[HCar alloc] initWithID:name position:pose.xy yaw:pose.z style:i+FirstParkingStyle model:_parkedModels[i]];
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    NSInteger style=address?FittedParkingStyle(address.unsignedIntegerValue):i+FirstParkingStyle;
+    return [[HCar alloc] initWithID:[self parkingIdentifier:i generation:generation] position:pose.xy yaw:pose.z style:style model:_parkedModels[i]];
 }
 
 - (BOOL)spaceFor:(HCar *)car excluding:(HCar *)original {
@@ -826,17 +853,38 @@ static const float StreamExit = 480, StreamCatchment = 84;
     simd_float2 here = _player.position;
     NSMutableDictionary<NSString *, HCar *> *active = [NSMutableDictionary dictionaryWithCapacity:_fleet.count];
     for (HCar *car in _fleet) active[car.identifier] = car;
+    float hour=_fittedParking.count&&[_city respondsToSelector:@selector(hourAtSimulationTime:)]?[_city hourAtSimulationTime:_elapsed]:12;
     for (NSInteger i = 0; i < _city.parkingCount; i++) {
-        NSInteger generation = _generations[@(i)].integerValue;
-        HCar *car = [self parkedCar:i generation:generation];
-        float range = simd_distance(here,car.position);
-        HCar *incumbent = active[car.identifier];
+        simd_float3 pose=[_city parkingPose:i];float range=simd_distance(here,pose.xy);
+        // No need to construct a vehicle model instance at every one of the
+        // city's latent addresses every time the observer moves.
+        NSNumber *address=i>=_publicParkingCount?[self fittedParkingAt:i][@"address"]:nil;
+        if(address&&range>205)[_fittedAvailability removeObjectForKey:address];
+        if(range>=155&&(range<=205||!_persistent.count))continue;
+        NSNumber *key=[self parkingGenerationKey:i];
+        NSInteger generation = _generations[key].integerValue;
+        NSString *identifier=[self parkingIdentifier:i generation:generation];
+        HCar *incumbent = active[identifier];
         if (incumbent) {
-            if (range > 205 && [_persistent containsObject:car.identifier] && ![incumbent overlaps:car margin:1])
-                _generations[@(i)] = @(generation+1);
+            if (range > 205 && [_persistent containsObject:identifier] &&
+                ![incumbent overlaps:[self parkedCar:i generation:generation] margin:1])
+                _generations[key] = @(generation+1);
             continue;
         }
         if (range >= 155) continue;
+        if(address){
+            // Freeze the remote schedule for this area admission, even for
+            // an empty slot. Crossing a clock boundary cannot make a parked
+            // car appear/disappear while its district is still in view.
+            NSNumber *present=_fittedAvailability[address];
+            if(!present){
+                NSArray *away=[self fittedParkingAt:i][@"away"];BOOL missing=NO;
+                if(away.count==2){float lo=[away[0] floatValue],hi=[away[1] floatValue];missing=lo<hi?(hour>=lo&&hour<hi):(hour>=lo||hour<hi);}
+                _fittedAvailability[address]=present=@(!missing);
+            }
+            if(!present.boolValue)continue;
+        }
+        HCar *car = [self parkedCar:i generation:generation];
         if ((!initial && range <= 14) || [car bodyDistanceTo:here] <= .42f || ![self spaceFor:car excluding:nil]) {
             _retry = _elapsed+1;
             continue;
@@ -1010,10 +1058,24 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if (!HString(identifier))return NO;
     NSArray *parts=[identifier componentsSeparatedByString:@"-"];
     NSUInteger index=0,generation=0;
-    if (parts.count<2 || !CheckpointIDPart(parts[1],100000,&index))return NO;
+    if(parts.count<2)return NO;
+    if([parts[0] isEqual:@"sitepark"]){
+        if(!CheckpointIDPart(parts[1],INT32_MAX,&index)||parts.count>3||
+           (parts.count==3&&(!CheckpointIDPart(parts[2],100000,&generation)||!generation))||
+           style!=FittedParkingStyle(index)||![_models containsObject:model])return NO;
+        // A previous site may be absent from a later city cook. Keep a car
+        // already acquired by the player and its original style/model;
+        // the latent slot still validates any present stable address.
+        HCarModel *expected=_fittedParkingModels[@(index)];
+        if(expected&&expected!=model)return NO;
+        NSNumber *key=FittedParkingGenerationKey(index);
+        generations[key]=@(MAX(generation,[generations[key] unsignedIntegerValue]));
+        return YES;
+    }
+    if (!CheckpointIDPart(parts[1],100000,&index))return NO;
     if ([parts[0] isEqual:@"parked"]) {
         if (parts.count>3 || (parts.count==3&&(!CheckpointIDPart(parts[2],100000,&generation)||!generation)) ||
-            index>=_parkedModels.count || model!=_parkedModels[index] || style!=index+FirstParkingStyle)return NO;
+            index>=_publicParkingCount || model!=_parkedModels[index] || style!=index+FirstParkingStyle)return NO;
         generations[@(index)]=@(MAX(generation,[generations[@(index)] unsignedIntegerValue]));
         return YES;
     }
@@ -1159,6 +1221,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     [self retainMissionActors];[self beginStep];
     // #88's day clock derives from elapsed; re-seed fresh schedules at the
     // restored simulation hour, not a copied ambient fleet or wall clock.
+    [_fittedAvailability removeAllObjects];
     [self populate:YES];
     _nextTrafficStream=_elapsed+.85f;
     return YES;
@@ -1291,11 +1354,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 - (void)recoverCar:(HCar *)car {
     if (!car || fabsf(self.currentCar.speed) >= 2) { [self notice:@"harbor.notice.stop_for_tow"]; return; }
     NSInteger index = car.style - FirstParkingStyle;
-    if (index < 0 || index >= _city.parkingCount) return;
+    if (index < 0 || index >= _publicParkingCount) return;
     HCar *spot = [self parkedCar:index generation:0];
     simd_float2 home = spot.position;
-    for (NSInteger i = 0; i < _city.parkingCount; ++i) {
-        simd_float3 pose = [_city parkingPose:(index+i)%_city.parkingCount];
+    for (NSInteger i = 0; i < _publicParkingCount; ++i) {
+        simd_float3 pose = [_city parkingPose:(index+i)%_publicParkingCount];
         if (simd_distance(home,pose.xy) > 40) continue;
         spot.position = pose.xy;
         spot.yaw = pose.z;
