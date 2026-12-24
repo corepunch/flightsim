@@ -123,7 +123,7 @@ int main(int argc, const char **argv) {
         REQUIRE(lit && ![dark isEqual:lit],@"shot light did not change the rendered deck");
         REQUIRE(CompareOtherWorlds(r,size,dir),@"Driftline cross-world fixture failed");
         printf("PASS mode=%s GPU=%s physicalFloor=%d openSweeps=%d lightmappedBatches=%d sharedMaterials=%lu checkpoints=%lu units=%lu\n",
-            modeClass.description.UTF8String,device.name.UTF8String,floor,edges,charts,(unsigned long)materials.count,
+            NSStringFromClass(modeClass).UTF8String,device.name.UTF8String,floor,edges,charts,(unsigned long)materials.count,
             (unsigned long)[g[@"destinations"] count],(unsigned long)[g[@"units"] count]);
         return 0;
     }
