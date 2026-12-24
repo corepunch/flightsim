@@ -733,7 +733,8 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("tickContract:", source)
         world = (GAME / "cgame/DWorld.m").read_text()
         self.assertIn("stepContracts:", world)
-        self.assertIn('nearTerminal:@"contracts"', world)
+        self.assertIn('footActionTerminalOnly:', world)
+        self.assertIn('DFootContracts', world)
         hud = (GAME / "cgame/DHUD.m").read_text()
         self.assertIn("contractBoard", hud)
         for name in ("drift", "sluice", "cinder", "helix", "freeport"):

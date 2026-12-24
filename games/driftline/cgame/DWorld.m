@@ -162,7 +162,15 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 @property (nonatomic) NSInteger cargoRevision;
 @end
 
+typedef NS_ENUM(NSInteger, DFootAction) {
+    DFootNone = -1, DFootHelm, DFootDisembark, DFootAirlock, DFootBoard,
+    DFootMarket, DFootShipyard, DFootContracts, DFootSecurity, DFootTalk
+};
+
+typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServiceShipyard, DServiceContracts };
+
 @implementation DWorld {
+    DServicePanel _servicePanel;
     NSMutableArray<DPerson *> *_crew;
     DCrewDuty *_crewDuty;
     NSMutableArray<DCraft *> *_craft;
@@ -196,6 +204,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     float _dialogueAge;
     int _heardEvent;
 }
+
+// A single typed service panel is the authoritative interaction mode. The
+// HUD getters remain stable and cannot represent simultaneous open panels.
+- (BOOL)marketOpen { return _servicePanel==DServiceMarket; }
+- (BOOL)shipyardOpen { return _servicePanel==DServiceShipyard; }
+- (BOOL)contractsOpen { return _servicePanel==DServiceContracts; }
+- (void)showServicePanel:(DServicePanel)panel { _servicePanel=panel; _marketLatch=NO; }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
     if (!(self = [super init])) return nil;
@@ -712,44 +727,60 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _trade.heatCool = heat.cool;
 }
 
+// Resolve the same authored interaction for both the displayed prompt and
+// its actual Confirm action. The alternate market button is a terminal-only
+// shortcut; it cannot open two modal panels simultaneously. Nearby service
+// terminals have equal priority so their actual closest anchor wins.
+- (DFootAction)footActionTerminalOnly:(BOOL)terminalOnly ship:(DCraft **)ship talker:(DPerson **)talker {
+    SandboxHint hints[12]; int count=0;
+    if (ship) *ship=nil;
+    if (talker) *talker=nil;
+    if (!terminalOnly) {
+        NSDictionary *helm=[self nearTerminal:@"helm"], *ramp=[self nearTerminal:@"disembark"];
+        NSDictionary *airlock=[self nearTerminal:@"ship"];
+        if (!airlock && ![_interior isEqualToString:@"drift"]) airlock=[self nearTerminal:@"airlock"];
+        DCraft *parked=[self nearestParkedShip];DPerson *npc=[self nearestTalker];
+        if (helm) hints[count++]=(SandboxHint){JSONVec3(helm,@"pos",_player.position),3.2f,10,DFootHelm};
+        if (ramp) hints[count++]=(SandboxHint){JSONVec3(ramp,@"pos",_player.position),3.2f,9,DFootDisembark};
+        if (airlock) hints[count++]=(SandboxHint){JSONVec3(airlock,@"pos",_player.position),3.2f,8,DFootAirlock};
+        if (parked) {
+            hints[count++]=(SandboxHint){parked.position,8.5f,7,DFootBoard};
+            if (ship) *ship=parked;
+        }
+        if (npc) {
+            // A passing mechanic must not hijack the helm, hatch or boarding
+            // control. Ordinary service/NPC hints compete by actual distance.
+            hints[count++]=(SandboxHint){npc.position,2.8f,6,DFootTalk};
+            if (talker) *talker=npc;
+        }
+    }
+    NSArray *kinds=@[@"market",@"shipyard",@"contracts",@"security"];
+    for (int i=0;i<(terminalOnly?3:4);++i) {
+        NSDictionary *terminal=[self nearTerminal:kinds[i]];
+        if (terminal) hints[count++]=(SandboxHint){JSONVec3(terminal,@"pos",_player.position),3.2f,6,DFootMarket+i};
+    }
+    return (DFootAction)SandboxNearestHint(hints,count,_player.position);
+}
+
 - (void)refreshPrompt {
     if (_helpOpen) { _prompt = @"driftline.prompt.help"; return; }
-    if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
-    if (_shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
-    if (_contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
+    if (self.marketOpen) { _prompt = @"driftline.prompt.market"; return; }
+    if (self.shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
+    if (self.contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
     if (_scanActive) { _prompt = @"driftline.prompt.scan"; return; }
     if (_activity == DOnFoot) {
-        SandboxHint hints[12];
-        int count = 0;
         NSArray *prompts = @[
             @"driftline.prompt.helm", @"driftline.prompt.disembark", @"driftline.prompt.airlock",
             @"driftline.prompt.board", @"driftline.prompt.terminal", @"driftline.prompt.shipyard",
             @"driftline.prompt.boardjobs", @"driftline.prompt.security",
         ];
-        NSDictionary *helm = [self nearTerminal:@"helm"];
-        NSDictionary *ramp = [self nearTerminal:@"disembark"];
-        NSDictionary *market = [self nearTerminal:@"market"];
-        NSDictionary *yard = [self nearTerminal:@"shipyard"];
-        NSDictionary *jobs = [self nearTerminal:@"contracts"];
-        NSDictionary *security = [self nearTerminal:@"security"];
-        DCraft *parked = [self nearestParkedShip];
-        if (helm) hints[count++] = (SandboxHint){ JSONVec3(helm, @"pos", _player.position), 3.2f, 10, 0 };
-        if (ramp) hints[count++] = (SandboxHint){ JSONVec3(ramp, @"pos", _player.position), 3.2f, 9, 1 };
-        if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"]))
-            hints[count++] = (SandboxHint){ _player.position, 3.2f, 8, 2 };
-        if (parked) hints[count++] = (SandboxHint){ parked.position, 8.5f, 7, 3 };
-        if (market) hints[count++] = (SandboxHint){ JSONVec3(market, @"pos", _player.position), 3.2f, 6, 4 };
-        if (yard) hints[count++] = (SandboxHint){ JSONVec3(yard, @"pos", _player.position), 3.4f, 5, 5 };
-        if (jobs) hints[count++] = (SandboxHint){ JSONVec3(jobs, @"pos", _player.position), 3.2f, 4, 6 };
-        if (security) hints[count++] = (SandboxHint){ JSONVec3(security, @"pos", _player.position), 3.2f, 3, 7 };
-        DPerson *talker = [self nearestTalker];
-        if (talker) hints[count++] = (SandboxHint){ talker.position, 2.8f, 11, 8 };
-        int choice = SandboxNearestHint(hints, count, _player.position);
-        if (choice == 8) {
+        DPerson *talker=nil;
+        DFootAction choice=[self footActionTerminalOnly:NO ship:NULL talker:&talker];
+        if (choice == DFootTalk) {
             _prompt = [talker.role isEqualToString:@"broker"] ? @"driftline.prompt.broker" : @"driftline.prompt.mechanic";
             return;
         }
-        if (choice >= 0) { _prompt = prompts[choice]; return; }
+        if (choice >= DFootHelm && choice <= DFootSecurity) { _prompt=prompts[choice]; return; }
         _prompt = _aboard ? @"driftline.prompt.ship" : @"driftline.prompt.hangar";
     } else if (_activity == DDocked) {
         _prompt = @"driftline.prompt.docked";
@@ -908,7 +939,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (void)board:(DCraft *)craft {
     NSString *error = nil;
     if (![_trade ownsShip:craft.identifier]) {
-        _shipyardOpen = YES;
+        [self showServicePanel:DServiceShipyard];
         _shipyardIndex = [_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
         if (_shipyardIndex == NSNotFound) _shipyardIndex = 0;
         [self note:@"driftline.prompt.shipyard"];
@@ -1010,7 +1041,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)undock {
-    _marketOpen = NO;
+    [self showServicePanel:DServiceNone];
     DCraft *craft = self.playerCraft;
     if ([_dockedStation isEqualToString:@"drift"]) {
         craft.position = simd_make_float3(0, 4, -40);
@@ -1032,6 +1063,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)stepMarket:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSInteger count = (NSInteger)_trade.commodities.count;
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _marketIndex = (_marketIndex + count - 1) % count; _marketLatch = YES; }
@@ -1039,21 +1071,25 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     DCommodity *good = _trade.commodities[_marketIndex];
     NSString *station = _dockedStation ?: @"drift";
     NSString *error = nil;
-    if (input.confirm && ![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
-    else if (input.confirm) { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
-    NSInteger rankBefore = _trade.ratingTier;
-    if (input.sell && ![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
-    else if (input.sell) {
-        int profit = [[[_trade marketAt:station] quoteFor:good.identifier] price] - [_trade averagePrice:good.identifier];
-        [self note:profit >= 0 ? @"driftline.toast.profit" : @"driftline.toast.sold"];
-        [self noteRankFrom:rankBefore];
-        _cargoRevision++;
+    if (input.confirm) {
+        if (![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        else { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
+        [self save];
+    } else if (input.sell) {
+        NSInteger rankBefore=_trade.ratingTier;
+        int profitBefore=_trade.profit;
+        if (![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        else {
+            [self note:_trade.profit>profitBefore?@"driftline.toast.profit":@"driftline.toast.sold"];
+            [self noteRankFrom:rankBefore];
+            _cargoRevision++;
+        }
+        [self save];
     }
-    if (input.back || input.market) _marketOpen = NO;
-    if (input.confirm || input.sell) [self save];
 }
 
 - (void)stepShipyard:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSInteger ships = (NSInteger)_trade.fleet.count;
     NSInteger upgrades = (NSInteger)_trade.upgrades.count;
     NSInteger paints = (NSInteger)_trade.liveries.count;
@@ -1093,7 +1129,6 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         }
         [self save];
     }
-    if (input.back || input.market) _shipyardOpen = NO;
 }
 
 - (void)stepCrew:(float)dt {
@@ -1198,41 +1233,31 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         grounded.y = 0;
         _player.position = grounded;
     }
-    if (input.confirm) {
-        if ([self nearTerminal:@"helm"]) [self launchFromHelm];
-        else if ([self nearTerminal:@"disembark"]) {
-            NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+    if (!input.confirm && !input.market) return;
+    DCraft *ship=nil; DPerson *talker=nil;
+    DFootAction action=[self footActionTerminalOnly:!input.confirm ship:&ship talker:&talker];
+    switch (action) {
+        case DFootHelm: [self launchFromHelm]; break;
+        case DFootDisembark: {
+            NSString *station=_dockedStation.length?_dockedStation:@"drift";
             [self enterInterior:station spawn:[station isEqualToString:@"drift"]?@"from-ship":@"airlock"];
             [self note:@"driftline.toast.disembarked"];
-        } else if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"])) {
+            [self save];
+            break;
+        }
+        case DFootAirlock:
             [self enterInterior:@"ship" spawn:@"ramp"];
             [self cue:@"airlock"];
-        } else {
-            DCraft *ship = [self nearestParkedShip];
-            if (ship) [self board:ship];
-            else if ([self nearTerminal:@"market"]) {
-                _marketOpen = YES;
-                if (!_dockedStation.length) _dockedStation = @"drift";
-            } else if ([self nearTerminal:@"shipyard"]) {
-                _shipyardOpen = YES;
-            } else if ([self nearTerminal:@"contracts"]) {
-                _contractsOpen = YES;
-                if (!_dockedStation.length) _dockedStation = @"drift";
-            } else if ([self nearTerminal:@"security"]) {
-                [self clearHeatHere];
-            } else if ([self nearestTalker]) {
-                [self talkTo:[self nearestTalker]];
-            }
-        }
-    }
-    if (input.market && [self nearTerminal:@"market"]) {
-        _marketOpen = YES;
-        if (!_dockedStation.length) _dockedStation = @"drift";
-    }
-    if (input.market && [self nearTerminal:@"shipyard"]) _shipyardOpen = YES;
-    if (input.market && [self nearTerminal:@"contracts"]) {
-        _contractsOpen = YES;
-        if (!_dockedStation.length) _dockedStation = @"drift";
+            [self save];
+            break;
+        case DFootBoard: if (ship) [self board:ship]; break;
+        case DFootMarket: case DFootShipyard: case DFootContracts:
+            if (!_dockedStation.length) _dockedStation=@"drift";
+            [self showServicePanel:action==DFootMarket?DServiceMarket:action==DFootShipyard?DServiceShipyard:DServiceContracts];
+            break;
+        case DFootSecurity: [self clearHeatHere]; break;
+        case DFootTalk: if (talker) [self talkTo:talker]; break;
+        case DFootNone: break;
     }
 }
 
@@ -1424,7 +1449,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
                 return;
             }
         }
-        if (input.confirm) {
+        if (input.confirm && !input.sell) {
             NSString *error = nil;
             if ([_trade payCredits:[_trade scanBribe] error:&error]) {
                 _scanActive = NO;
@@ -1506,9 +1531,10 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)stepContracts:(DInput)input {
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSArray *jobs = self.contractBoard;
     NSInteger count = (NSInteger)jobs.count;
-    if (count <= 0) { _contractsOpen = NO; return; }
+    if (count <= 0) { [self showServicePanel:DServiceNone]; return; }
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _contractIndex = (_contractIndex + count - 1) % count; _marketLatch = YES; }
     if (!_marketLatch && input.move.y < -0.6f) { _contractIndex = (_contractIndex + 1) % count; _marketLatch = YES; }
@@ -1530,12 +1556,10 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
             if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) [self spawnBountyTarget];
         }
         [self save];
-    }
-    if (input.sell && [_trade cancelContract]) {
+    } else if (input.sell && [_trade cancelContract]) {
         [self note:@"driftline.toast.cancelled"];
         [self save];
     }
-    if (input.back || input.market) _contractsOpen = NO;
 }
 
 - (DBody *)nearestPirateTo:(simd_float3)point {
@@ -1578,7 +1602,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     body.fireCool = 0.6f;
 }
 
-- (void)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
+- (DBody *)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
     _pirateSerial++;
     DBody *body = [self addCombatBody:[NSString stringWithFormat:@"can%d", _pirateSerial]
                                 asset:@"NavBuoy" style:@"civil" name:commodity position:position];
@@ -1586,6 +1610,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     body.commodity = commodity;
     body.tonnes = MAX(1, tonnes);
     body.radius = 8;
+    return body;
 }
 
 - (void)dumpContrabandCanisters {
@@ -1597,7 +1622,9 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         if (!good || good.legality == DLegal) continue;
         int qty = [hold[commodity] intValue];
         if (qty <= 0) continue;
-        [self spawnCanister:commodity tonnes:qty at:origin + simd_make_float3(8.f * slot, -4, -10)];
+        DBody *can = [self spawnCanister:commodity tonnes:qty at:origin + simd_make_float3(8.f * slot, -4, -10)];
+        can.acquisitionCosts = [_trade cargoAcquisitionCosts:commodity onShip:_trade.ledger.ship];
+        can.awaitsScoopSeparation = YES;
         slot++;
     }
 }
@@ -1838,9 +1865,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
             }
         } else if (body.canister) {
             float speed = simd_length(player.move.velocity);
-            if (DCanScoop(simd_distance(player.position, body.position), speed)) {
+            float gap = simd_distance(player.position, body.position);
+            // Newly released cargo must first leave the capture radius. Do not
+            // vacuum it back into the hold in the same customs/jettison tick.
+            if (body.awaitsScoopSeparation && gap > 24.f) body.awaitsScoopSeparation = NO;
+            if (!body.awaitsScoopSeparation && DCanScoop(gap, speed)) {
                 NSString *error = nil;
-                if ([_trade addCargo:body.commodity tonnes:body.tonnes error:&error]) {
+                if ([_trade addCargo:body.commodity tonnes:body.tonnes acquisitionCosts:body.acquisitionCosts error:&error]) {
                     body.canister = NO;
                     body.position = simd_make_float3(0, -9999, 0);
                     _cargoRevision++;
@@ -1912,19 +1943,19 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (expiring) [self note:@"driftline.toast.expired"];
     [self markContractProgress];
     BOOL chartToggle = input.chart && (_helpOpen || _activity != DFlying);
-    if (input.help || chartToggle) _helpOpen = !_helpOpen;
-    else if (_helpOpen && input.back) _helpOpen = NO;
+    if (input.help || chartToggle) { _helpOpen = !_helpOpen; [self refreshPrompt]; return; }
+    if (_helpOpen && input.back) { _helpOpen = NO; [self refreshPrompt]; return; }
     if (_helpOpen) {
         [self refreshPrompt];
         return;
     }
-    if (_marketOpen) [self stepMarket:input];
-    else if (_shipyardOpen) [self stepShipyard:input];
-    else if (_contractsOpen) [self stepContracts:input];
+    if (self.marketOpen) [self stepMarket:input];
+    else if (self.shipyardOpen) [self stepShipyard:input];
+    else if (self.contractsOpen) [self stepContracts:input];
     else if (_activity == DOnFoot) [self stepOnFoot:dt input:input];
     else if (_activity == DDocked) {
-        if (input.market) _marketOpen = YES;
         if (input.confirm) [self undock];
+        else if (input.market) [self showServicePanel:DServiceMarket];
     } else {
         if (input.market) [self cycleNav];
         [self stepFlight:dt input:input];
@@ -1966,6 +1997,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _lastDock = dock.length ? dock : @"drift";
     _dockedStation = _lastDock;
     _activity = DOnFoot;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
     DCraft *craft = self.playerCraft;
     if (craft) {
         craft.parked = YES;
@@ -1988,7 +2021,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _lastDock = @"drift";
     _dockedStation = @"drift";
     _activity = DOnFoot;
-    _marketOpen = _shipyardOpen = _contractsOpen = _helpOpen = NO;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
     [_craft removeAllObjects];
     [self spawnCraft];
     [self enterInterior:@"drift" spawn:@"start"];

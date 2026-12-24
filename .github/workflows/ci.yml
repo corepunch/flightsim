@@ -37,6 +37,7 @@ jobs:
           python3 -B games/driftline/tests/test_crew_duties.py
           python3 -B tools/art/test_driftline_crew_pack.py
           make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
   driftline-public-data:
     name: Driftline clean map and data checks
     runs-on: ubuntu-latest
