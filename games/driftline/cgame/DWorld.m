@@ -302,6 +302,7 @@ typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServi
     simd_float3 point = JSONVec3(spawns, spawn, JSONVec3(_map, @"spawn", simd_make_float3(0, 0.05f, 0)));
     _player.position = point;
     _player.speed = 0;
+    ++_interiorRevision;
     [self spawnCrew];
 }
 
