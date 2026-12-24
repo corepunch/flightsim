@@ -34,7 +34,7 @@ a,b,c=quest['steps']
 assert quest['id']=='salt-air'
 assert [s['kind'] for s in (a,b,c)]==['arrive','arrive','talk']
 assert all(s['stop'] and s['requireVehicle'] for s in (a,b))
-assert a['zone']==[-818,672] and b['zone']==[797.91,-235.30]
+assert a['zone']==[-818,672] and b['zone']==[778.61,-235.30]
 assert b['radius']==1.6 and c['place']==[941,-194] and c['target']=='walker-150'
 PYSALT
 reject() {

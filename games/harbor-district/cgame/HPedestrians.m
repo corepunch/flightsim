@@ -1046,18 +1046,19 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
 - (NSData *)distancesToNeighborhood:(simd_float2)focus {
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     int n=(int)(_nodes.length/sizeof(*points));
-    NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*heap=[NSMutableData data];
+    NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*storage=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
+    HWalkHeap heap={storage.mutableBytes,0,storage.length/sizeof(HWalkQueue)};
     float *d=data.mutableBytes;
     for(int i=0;i<n;++i) {
         d[i]=INFINITY;
-        if(simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(heap,(HWalkQueue){i,0});}
+        if(simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(&heap,storage,(HWalkQueue){i,0});}
     }
-    while(heap.length) {
-        HWalkQueue q=Pop(heap);if(q.score>d[q.node])continue;
+    while(heap.count) {
+        HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
         for(uint32_t j=off[q.node];j<off[q.node+1];++j) {
             HWalkEdge e=edges[j];float candidate=q.score+e.cost;
             if(candidate>=d[e.to]||candidate>115)continue;
-            d[e.to]=candidate;Push(heap,(HWalkQueue){e.to,candidate});
+            d[e.to]=candidate;Push(&heap,storage,(HWalkQueue){e.to,candidate});
         }
     }
     return data;

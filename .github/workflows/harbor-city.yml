@@ -191,3 +191,35 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Observe opt-in live headland residents
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-headlands]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=HeadlandCrowdReview build/HarborChecks/Reviews/HeadlandCrowdReview/review
+          mkdir -p "$RUNNER_TEMP/harbor-headlands-raw" "$RUNNER_TEMP/harbor-headlands-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/HeadlandCrowdReview/review "$RUNNER_TEMP/harbor-headlands-raw"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-headlands-raw').glob('*.png'))
+          assert {p.stem for p in files}=={'north-headland','south-headland'}
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1280,720) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-headlands-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          total=sum(p.stat().st_size for p in (root/'harbor-headlands-evidence').glob('*.jpg'))
+          assert total<1.5*1024*1024,total
+          print('Verified two genuine ambient gameplay captures,',total,'bytes')
+          PY
+      - name: Keep only compact ambient headland screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-headlands]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-headlands-review
+          path: ${{ runner.temp }}/harbor-headlands-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
