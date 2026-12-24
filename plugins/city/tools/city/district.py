@@ -584,6 +584,7 @@ def geometry(plan):
     if plan['version']!=2:
         raise ValueError('Unsupported district version')
     survey = Survey(plan.get('sizeMeters',DEFAULT_SIZE))
+    survey.exposed_side_windows=bool(plan.get('urbanDesign',{}).get('exposedSideWindows'))
     city = plan_terrain(plan)
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
     from city.transport import Transport, TUNNEL

@@ -2,6 +2,7 @@
 import struct
 
 import numpy as np
+from shapely import union_all
 from shapely.geometry import LineString, Point, Polygon
 
 from city.buildings.architecture import Style, entrance_layout, street_plan
@@ -183,6 +184,66 @@ class DistrictBuildings(SurveyBuildings):
         clearance = LineString([start, mid+out*max(.3, best-.05)])
         return not self.survey.footprints.query(clearance, predicate='intersects').size
 
+    def exposed_corner_return(self,plan,tags,a,b,width):
+        """An exposed return visible from its own adjoining public street.
+
+        A wall perpendicular to the main frontage can have a wide open
+        side yard and a clear diagonal view from the street, although the
+        existing normal ray sees only the lawn. This is visibility, not
+        an address or a public-access claim through private land.
+        """
+        if not getattr(self.survey,'exposed_side_windows',False):
+            return False
+        if plan.floors<2 or width<5.5 or plan.domestic or plan.secondary or plan.recess or not plan.entrances:
+            return False
+        part=tags.get('building:part')
+        kind=part if part and part!='yes' else tags.get('building:use') or tags.get('building')
+        if plan.style in (Style.FACTORY,Style.VILLA) or kind in ('industrial','warehouse','factory','hangar','shed','garage'):
+            return False
+        if not (plan.shop or kind in ('apartments','condominium','residential','office','commercial','retail')):
+            return False
+        if plan.door_tags.get(plan.entrance,{}).get('entrance')=='garage':
+            return False
+        along=(b-a)/width
+        out=np.array([along[1],-along[0]])
+        front=np.array([plan.along[1],-plan.along[0]])
+        corners=(plan.left,plan.left+plan.along*plan.width)
+        # Only a genuine main corner return, never an inward wing edge.
+        if abs(along@plan.along)>.55 or min(np.linalg.norm(x-y) for x in (a,b) for y in corners)>.08:
+            return False
+        # Both a party wall and a narrow alley fail the continuous exterior
+        # apron, even if a single diagonal line can reach a public street.
+        left,right=a+along*.32,b-along*.32
+        apron=Polygon([left+out*.18,right+out*.18,right+out*8,left+out*8])
+        if self.survey.footprints.query(apron,predicate='intersects').size:
+            return False
+        reveal=Polygon([left-out*.03,right-out*.03,right-out*.32,left-out*.32])
+        if not plan.footprint.covers(reveal):
+            return False
+        direction=out+front
+        direction/=np.linalg.norm(direction)
+        for fraction in (.2,.5,.8):
+            at=a+(b-a)*fraction
+            start=Point(at+out*.18)
+            ray=LineString([start,at+direction*26])
+            distances=[]
+            for index in self.drives.query(ray,predicate='intersects'):
+                hit=ray.intersection(self.drives.geometries[index])
+                if not hit.is_empty:
+                    distances.append(start.distance(hit))
+            if not distances or min(distances)<1:
+                return False
+            sight=LineString([start,ray.interpolate(min(distances))])
+            if self.survey.footprints.query(sight,predicate='intersects').size:
+                return False
+            # At the actual street axis the preceding line must cross real
+            # paved sidewalk, not merely an isolated apron or private lawn.
+            for index,minimum in ((self.ground.walks,.7),(self.ground.roads,1)):
+                patches=[index.geometries[i].intersection(sight) for i in index.query(sight,predicate='intersects')]
+                if not patches or union_all(patches).length<minimum:
+                    return False
+        return True
+
     def side_windows(self,plan,tags,a,b,width):
         if house(tags):
             if width>=2.3:
@@ -205,7 +266,12 @@ class DistrictBuildings(SurveyBuildings):
         # across a service slot, stays masonry.
         if self.faces_path(a,b,out) or self.faces_open_street(a,b):
             return True
-        return super().side_windows(plan,tags,a,b,width)
+        if super().side_windows(plan,tags,a,b,width):
+            return True
+        if self.exposed_corner_return(plan,tags,a,b,width):
+            self.counts['exposed side returns'] += 1
+            return True
+        return False
 
     def blank_wall(self,a,b,tags):
         """Exposed industrial flanks beyond a wide real working forecourt.

@@ -333,3 +333,21 @@ projecting sills and fitted window crops keep visible material scale. No new
 texture is required. Native geometry checks cover the actual villas and all
 three detail levels; `[harbor-villa]` explicitly requests four matched native
 photos (including a working-class control), not an ordinary CI artifact.
+
+
+### Open secondary street corners
+
+The optional city-plan setting `urbanDesign.exposedSideWindows` resolves a
+wide, genuinely exposed return of an addressed multi-storey commercial or
+apartment building that is visible from its adjoining main street. The
+existing direct normal-to-road and footpath tests remain unchanged. The
+additional test requires a 5.5 m wall beside the actual primary corner,
+8 m of continuous unobstructed exterior space, a fitted 0.32 m interior
+reveal, and three independent clear diagonal lines to a real street axis
+with paved sidewalks and road surface between. Detached homes, industrial
+or garage walls, short inset wings, party walls and cramped service slots
+are not added by this policy. The compiler emits the ordinary secondary
+photographic elevation (no new entrance/tenant/door, window-only at street
+level), with its existing floor grid, photo UVs and measured reveal. The
+lot outlines, wall boundaries, roof, street frontage, garage and collision
+records remain the source geometry.

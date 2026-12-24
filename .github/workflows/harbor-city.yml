@@ -450,3 +450,38 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Review opt-in genuine street-exposed secondary photo facades
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-secondary-facades]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SecondaryFacadeReview build/HarborChecks/Reviews/SecondaryFacadeReview/review
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/side-before" "$RUNNER_TEMP/side-after" "$RUNNER_TEMP/side-base" "$RUNNER_TEMP/side-evidence"
+          plan=games/harbor-district/maps/Smena.json
+          cp "$plan" "$RUNNER_TEMP/side-plan.json"
+          trap 'cp "$RUNNER_TEMP/side-plan.json" "$plan"' EXIT
+          python3 - "$plan" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);data=json.loads(p.read_text());data['urbanDesign'].pop('exposedSideWindows',None);p.write_text(json.dumps(data))
+          PY
+          cp games/harbor-district/data/maps/smena/missions.json "$RUNNER_TEMP/side-base/"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tools/cook.py "$plan" "$RUNNER_TEMP/side-base"
+          cp "$RUNNER_TEMP/side-plan.json" "$plan"
+          build/HarborChecks/Reviews/SecondaryFacadeReview/review "$RUNNER_TEMP/side-base" games/harbor-district/data/maps/smena
+          views=(working-lane -799.968 3.191 -145.797 -854.165 2.205 -153.426 florist-return -812.5 4 -139 -827.8 4.5 -136.9 villa-lane -574.376 8.535 -500.976 -632.313 7.185 -485.377)
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review "$RUNNER_TEMP/side-base" --view "$RUNNER_TEMP/side-before" "${views[@]}"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/side-after" "${views[@]}"
+          python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/side-evidence" --size 1600 960 --max-mib 3 \
+            --group "$RUNNER_TEMP/side-before" working-lane,florist-return,villa-lane before \
+            --group "$RUNNER_TEMP/side-after" working-lane,florist-return,villa-lane after
+      - name: Keep only compact actual secondary facade screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-secondary-facades]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-secondary-facades-review
+          path: ${{ runner.temp }}/side-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
