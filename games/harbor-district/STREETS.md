@@ -402,3 +402,13 @@ Port Fortune's mews, villa lanes and yard lanes omit center stripes, as do
 authored narrow residential turning-head roads. Main streets, business
 avenues, freight corridors and the signed expressway preserve their measured
 yellow/white dividers and arrows.
+
+### Stable neighborhood cast
+
+Ambient civilian appearance is assigned once per immutable pedestrian graph,
+by a deterministic seed order and a near-neighbor outfit conflict penalty.
+The existing eleven civilian textures and their motion families are reused.
+The one-byte-per-node lookup stays stable across activation order and cold
+processes; named contacts, reserved actors and transient drivers retain their
+own appearance rules. The native cast review compares actual moving neighbors
+and exact motion digests, independently of the static origin adjacency audit.

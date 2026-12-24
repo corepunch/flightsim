@@ -450,3 +450,49 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Review opt-in stable actual civilian identities and live crowd diversity
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-stable-cast]')
+        run: |
+          set -o pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CastDiversityReview build/HarborChecks/Reviews/CastDiversityReview/review
+          mkdir -p "$RUNNER_TEMP/cast-after" "$RUNNER_TEMP/cast-before" "$RUNNER_TEMP/cast-evidence"
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena HARBOR_FIXED_HOUR=8 build/HarborChecks/Reviews/CastDiversityReview/review "$RUNNER_TEMP/cast-after" | tee "$RUNNER_TEMP/cast-after.log"
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 4ab347afbd8554b262bd51baf79ffdefd039f629
+          source_file=games/harbor-district/cgame/HPedestrians.m
+          cp "$source_file" "$RUNNER_TEMP/cast-candidate.m"
+          trap 'cp "$RUNNER_TEMP/cast-candidate.m" "$source_file"' EXIT
+          git show FETCH_HEAD:"$source_file" > "$source_file"
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=CastDiversityReview build/HarborChecks/Reviews/CastDiversityReview/review
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena HARBOR_FIXED_HOUR=8 build/HarborChecks/Reviews/CastDiversityReview/review "$RUNNER_TEMP/cast-before" | tee "$RUNNER_TEMP/cast-before.log"
+          cp "$RUNNER_TEMP/cast-candidate.m" "$source_file"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat,ImageDraw
+          from pathlib import Path
+          import os,re
+          r=Path(os.environ['RUNNER_TEMP']);live=[]
+          for phase in ('before','after'):
+              log=(r/('cast-'+phase+'.log')).read_text();rows=re.findall(r'CASTLIVE (\S+) (\d+) identities, motion digest ([0-9a-f]+), sampled same-look pair counts (.*)',log)
+              assert len(rows)==2,(phase,rows);live.append({site:(n,digest,pairs) for site,n,digest,pairs in rows})
+              files=sorted((r/('cast-'+phase)).glob('*.png'));assert len(files)==10
+          assert all(live[0][site][:2]==live[1][site][:2] for site in live[0]),live
+          print('Matched actual movement and identity count, live diversity:',live)
+          out=Image.new('RGB',(1400,10*420),'#20252a');draw=ImageDraw.Draw(out)
+          for i,p in enumerate(sorted((r/'cast-before').glob('*.png'))):
+              for j,phase in enumerate(('before','after')):
+                  with Image.open(r/('cast-'+phase)/p.name) as src:
+                      im=src.convert('RGB');assert im.size==(1280,720) and max(ImageStat.Stat(im).stddev)>10
+                      im.thumbnail((700,394));x=j*700;y=i*420;out.paste(im,(x,y+23));draw.text((x+4,y+3),p.stem+' '+phase,fill='white')
+          out.save(r/'cast-evidence'/'cast-contact.jpg',quality=87,optimize=True)
+          assert (r/'cast-evidence'/'cast-contact.jpg').stat().st_size<3*1024*1024
+          PY
+      - name: Keep only compact actual stable cast contact sheet for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-stable-cast]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-stable-cast-review
+          path: ${{ runner.temp }}/cast-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

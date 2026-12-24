@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "HNeighborhoodCast.h"
 
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
@@ -223,7 +224,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
-    NSMutableDictionary<NSNumber *,NSString *> *_appearances;
+    NSData *_appearanceByNode;
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
     float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
@@ -368,8 +369,37 @@ static HWalkQueue Pop(HWalkHeap *heap) {
     _searchClosed=[NSMutableData dataWithLength:n];
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
-    _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
+    _seeds=seeds;_remote=[NSMutableDictionary dictionary];
     return self;
+}
+// A resident's wardrobe is decided once from the immutable logical origin
+// (not whichever nearby NPC happened to stream in first). Keep one byte
+// per graph node; both live and retired people use the same seeded cast.
+- (void)prepareNeighborhoodCast {
+    if(_appearanceByNode)return;
+    NSArray<NSString *> *cast=HCivilianCast();
+    NSUInteger count=_seeds.count,n=_nodes.length/sizeof(simd_float2);
+    NSMutableData *source=[NSMutableData dataWithLength:count*sizeof(HCastSeed)];
+    NSMutableData *assigned=[NSMutableData dataWithLength:count];
+    HCastSeed *seeds=source.mutableBytes;uint8_t *looks=assigned.mutableBytes;
+    const simd_float2 *points=_nodes.bytes;simd_float2 low=_city.low;
+    for(NSUInteger i=0;i<count;++i) {
+        uint32_t node=_seeds[i].unsignedIntValue;
+        seeds[i]=(HCastSeed){node,points[node].x,points[node].y};
+    }
+    NSMutableData *byNode=[NSMutableData dataWithLength:n];uint8_t *at=byNode.mutableBytes;
+    memset(at,255,n);
+    BOOL assignedAll=HAssignNeighborhoodCast(seeds,count,low.x,low.y,(unsigned)cast.count,looks);
+    NSCAssert(assignedAll,@"Invalid logical resident origin grid or cast");
+    for(NSUInteger i=0;i<count;++i)at[seeds[i].node]=assignedAll?looks[i]:Mix(seeds[i].node)%cast.count;
+    _appearanceByNode=byNode;
+}
+- (NSString *)appearanceForSeed:(NSNumber *)seed {
+    [self prepareNeighborhoodCast];
+    const uint8_t *looks=_appearanceByNode.bytes;
+    NSUInteger node=seed.unsignedIntegerValue;
+    if(node>=_appearanceByNode.length||looks[node]==255)return nil;
+    return HCivilianCast()[looks[node]];
 }
 - (NSUInteger)logicalCount {return _seeds.count;}
 - (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
@@ -1145,7 +1175,7 @@ static int Sector(simd_float2 delta) {
             if(!initial){uint32_t epoch=(uint32_t)(time/3);x=fminf(distanceAlong[[self state:a time:time].node],150+x*.1f)+(Mix(a.intValue^epoch)%100)*.09f;y=fminf(distanceAlong[[self state:b time:time].node],150+y*.1f)+(Mix(b.intValue^epoch)%100)*.09f;}
             return x<y?NSOrderedAscending:x>y?NSOrderedDescending:[a compare:b];
         }];
-    NSArray *cast=HCivilianCast();
+    [self prepareNeighborhoodCast];
     // Moving into a depleted neighborhood needs a modestly larger inbound
     // tranche: visits occupy real pedestrians for longer now, and the old
     // 20-attempt tranche can leave the available population underfilled.
@@ -1171,21 +1201,12 @@ static int Sector(simd_float2 delta) {
         BOOL inbound=!initial&&isfinite(distanceAlong[state.node]);
         if(!initial&&!inbound&&active.count>=cap-22)continue;
         if([_city blocks:here radius:.24f altitude:[_city surface:here from:nil] travelHeight:nil])continue;
-        NSMutableSet *nearCast=[NSMutableSet set];
         for(HPerson *other in people)if(other.activity==HActivityOnFoot){
             float d=simd_distance_squared(other.position,here);
             if(d<2.1f*2.1f){occupied=YES;break;}
-            if(d<9.f*9.f)[nearCast addObject:other.appearance];
         }
         if(occupied) continue;
-        NSString *appearance=_appearances[seed];uint32_t mix=Mix(seed.intValue);
-        if(!appearance) {
-            for(NSUInteger i=0;i<cast.count;i++){
-                NSString *candidate=cast[(mix+i)%cast.count];
-                if(![nearCast containsObject:candidate]){appearance=candidate;break;}
-            }
-            if(!appearance)appearance=cast[mix%cast.count];
-        }
+        NSString *appearance=[self appearanceForSeed:seed];uint32_t mix=Mix(seed.intValue);
         HWalkAgenda *agenda=[HWalkAgenda new];agenda.network=self;agenda.seed=seed.integerValue;
         agenda.retreat=-1;agenda.current=agenda.lastNode=state.node;agenda.goal=state.goal;
         agenda.home=state.home;agenda.work=state.work;agenda.completedTrips=state.trips;
@@ -1223,7 +1244,6 @@ static int Sector(simd_float2 delta) {
         }
         if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
         if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(seed.intValue+41)];
-        _appearances[seed]=appearance;
         [people addObject:person];[active addObject:seed];bands[selected/8]++;sectors[selected%8]++;
     }
 }

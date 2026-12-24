@@ -2264,7 +2264,31 @@ static void CheckPedestrianTrafficBudget(void) {
     free(cars);free(links);
 }
 
+@interface HWalkNetwork (StableCastFixture)
+- (NSString *)appearanceForSeed:(NSNumber *)seed;
+@end
+static void CheckStableCast(void) {
+    LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
+    HWalkNetwork *a=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city],
+                 *b=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    HCheck(a&&b&&a.logicalCount==b.logicalCount);
+    NSArray<NSNumber *> *seeds=[a valueForKey:@"seeds"];
+    NSSet *allowed=[NSSet setWithArray:HCivilianCast()];
+    NSMutableDictionary *looks=[NSMutableDictionary dictionary];
+    for(NSNumber *seed in seeds) {
+        NSString *appearance=[a appearanceForSeed:seed];
+        HCheck([allowed containsObject:appearance]);looks[seed]=appearance;
+    }
+    HCheck(looks.count==a.logicalCount);
+    for(NSNumber *seed in seeds.reverseObjectEnumerator)
+        HCheck([looks[seed] isEqualToString:[b appearanceForSeed:seed]]);
+    // No collision/route/activation logic participates in this assignment;
+    // separate existing crowd and playback tests still cover those.
+    puts("PASS: actual cold resident identities use the same validated civilian wardrobe in either lookup direction.");
+}
+
 void HCheckPedestrianTraffic(void) {
+    CheckStableCast();
     CheckPedestrianVehicleHazards();
     CheckPedestrianYieldContinuity();
     CheckPersistentPedestrianDetour();
