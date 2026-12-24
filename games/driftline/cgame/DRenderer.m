@@ -208,6 +208,22 @@ static void DLightmapWorld(SCNNode *node) {
 
 // Local matte response for moving models and unbaked prop meshes only. Keep
 // BSP lightmaps, real emissive texture output and external ship lighting intact.
+static void DConfigureProbeMaterial(SCNMaterial *m) {
+    m.lightingModelName=SCNLightingModelConstant;
+    m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+        @"#pragma arguments\n"
+         "float3 driftProbeAmbient;\n"
+         "float3 driftProbeDirected;\n"
+         "float3 driftProbeDirection;\n"
+         "float driftProbeWrap;\n"
+         "#pragma body\n"
+         "float3 toLight = normalize((scn_frame.viewTransform * float4(driftProbeDirection,0.0)).xyz);\n"
+         "float nDotL = dot(normalize(_surface.normal),toLight);\n"
+         "float incidence = saturate((nDotL + driftProbeWrap) / (1.0 + driftProbeWrap));\n"
+         "float3 reflected = min(float3(0.90), driftProbeAmbient + driftProbeDirected * incidence);\n"
+         "_surface.diffuse.rgb *= reflected;\n"};
+}
+
 static NSArray<SCNMaterial *> *DProbeMaterials(SCNNode *root) {
     NSMutableArray *out=[NSMutableArray array];
     [root enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
@@ -218,19 +234,7 @@ static NSArray<SCNMaterial *> *DProbeMaterials(SCNNode *root) {
         SCNGeometry *geometry=[source copy];NSMutableArray *mats=[NSMutableArray array];
         for (SCNMaterial *original in source.materials) {
             SCNMaterial *m=[original copy];
-            m.lightingModelName=SCNLightingModelConstant;
-            m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-                @"#pragma arguments\n"
-                 "float3 driftProbeAmbient;\n"
-                 "float3 driftProbeDirected;\n"
-                 "float3 driftProbeDirection;\n"
-                 "float driftProbeWrap;\n"
-                 "#pragma body\n"
-                 "float3 toLight = normalize((scn_frame.viewTransform * float4(driftProbeDirection,0.0)).xyz);\n"
-                 "float nDotL = dot(normalize(_surface.normal),toLight);\n"
-                 "float incidence = saturate((nDotL + driftProbeWrap) / (1.0 + driftProbeWrap));\n"
-                 "float3 reflected = min(float3(0.90), driftProbeAmbient + driftProbeDirected * incidence);\n"
-                 "_surface.diffuse.rgb *= reflected;\n"};
+            DConfigureProbeMaterial(m);
             [mats addObject:m];[out addObject:m];
         }
         geometry.materials=mats;
@@ -456,7 +460,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     NSMutableDictionary<NSString *,SCNNode *> *_propTemplates;
     NSArray<SCNMaterial *> *_bakedScannerLights;
     NSDictionary *_interiorMap;
-    NSString *_stationLoadError;
+    NSString *_stationLoadError, *_characterLoadError;
     BOOL _scannerAlertKnown,_scannerAlert;
     SCNNode *_hangarLights, *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
@@ -579,7 +583,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 
-- (NSString *)stationLoadError { return _fleetAssetError ?: _stationLoadError; }
+- (NSString *)stationLoadError { return _fleetAssetError ?: _stationLoadError ?: _characterLoadError; }
 
 - (void)showInterior:(NSString *)name {
     if (!name.length || [name isEqualToString:_loadedInterior]) return;
@@ -921,18 +925,29 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
 }
 
-- (void)buildPeople {
-    NSMutableArray *people = [NSMutableArray arrayWithObject:_world.player];
-    [people addObjectsFromArray:_world.crew];
-    for (DPerson *person in people) {
-        SCNNode *node = [DPeople nodeForAppearance:person.appearance];
-        if (!node) {
-            node = [SCNNode nodeWithGeometry:[SCNCapsule capsuleWithCapRadius:0.28 height:1.7]];
-            node.geometry.firstMaterial.diffuse.contents = [SKColor orangeColor];
-        }
-        [_parent addChildNode:node];
-        _people[person.identifier] = node;
+- (SCNNode *)buildPerson:(DPerson *)person {
+    SCNNode *node=[DPeople nodeForPerson:person];
+    if (!node && [DPeople localPackRequested]) {
+        _characterLoadError=[NSString stringWithFormat:@"Local crew appearance missing: %@ / %@",person.appearance,person.uniform?:@""];
+        NSLog(@"Driftline: %@",_characterLoadError);
+        return nil;
     }
+    if (!node) {
+        // Headless/public map witnesses may omit the separately licensed
+        // release art package. Normal DMode validates it before entering;
+        // an explicitly selected local preview may never take this path.
+        node=[SCNNode nodeWithGeometry:[SCNCapsule capsuleWithCapRadius:.28 height:1.7]];
+        node.geometry.firstMaterial.diffuse.contents=SKColor.orangeColor;
+    }
+    [_parent addChildNode:node];
+    _people[person.identifier]=node;
+    return node;
+}
+
+- (void)buildPeople {
+    NSMutableArray *people=[NSMutableArray arrayWithObject:_world.player];
+    [people addObjectsFromArray:_world.crew];
+    for (DPerson *person in people) [self buildPerson:person];
 }
 
 - (SCNNode *)craftNode:(NSUInteger)index {
@@ -950,7 +965,12 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
     sample.direction=simd_act(frame,sample.direction);
     NSArray *mats=[_probeMaterials objectForKey:node];
-    if(!mats){mats=DProbeMaterials(node);[_probeMaterials setObject:mats forKey:node];}
+    if (!mats) {
+        mats=[DPeople externalMaterialsForNode:node];
+        if (mats) for (SCNMaterial *material in mats) DConfigureProbeMaterial(material);
+        else mats=DProbeMaterials(node);
+        [_probeMaterials setObject:mats forKey:node];
+    }
     DPaintProbe(mats,sample);
 }
 
@@ -1064,16 +1084,18 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
     for (DPerson *person in people) {
         SCNNode *node = _people[person.identifier];
-        if (!node) {
-            node = [DPeople nodeForAppearance:person.appearance] ?: [SCNNode node];
-            [_parent addChildNode:node];
-            _people[person.identifier] = node;
-        }
+        if (!node) node=[self buildPerson:person];
+        if (!node) continue;
         BOOL show = onFoot;
         node.hidden = !show;
         node.simdPosition = person.position;
         node.simdEulerAngles = (simd_float3){0, person.yaw + (float)M_PI, 0};
-        [DPeople pose:node speed:person.speed dt:dt];
+        BOOL animated=[DPeople pose:node person:person visible:show dt:dt];
+        if (!animated && [DPeople localPackRequested]) {
+            _characterLoadError=[NSString stringWithFormat:@"Local crew pose failed: %@",person.identifier];
+            node.hidden=YES;
+            continue;
+        }
         if(show&&_bspReady) [self probeModel:node at:person.position+(simd_float3){0,.95f,0} orientation:simd_quaternion(0,(simd_float3){0,1,0})];
     }
     for (DBody *body in _world.bodies) {

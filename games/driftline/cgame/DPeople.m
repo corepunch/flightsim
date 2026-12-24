@@ -1,124 +1,319 @@
 #import "Driftline.h"
-#import "Skeletal.h"
+#import "SkeletalSceneMotion.h"
+#import "SkeletalLocalCharacterPack.h"
 #import "Sandbox.h"
+#import <TargetConditionals.h>
+#import <CommonCrypto/CommonDigest.h>
 
 static NSURL *DPeopleDirectory(void) {
-    // Only the validated bundle is a runtime asset source. Never discover a
-    // raw authoring/cache directory via cwd or silently use the old rig.
     return [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"games/driftline/data/people" isDirectory:YES];
 }
 
+static NSDictionary *DLookManifest(void) {
+    static NSDictionary *manifest;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ manifest=FSJSON([DPeopleDirectory() URLByAppendingPathComponent:@"motions.json"]); });
+    return [manifest[@"version"] intValue]==2 ? manifest : nil;
+}
+
+static NSArray<NSString *> *DSlots(void) {
+    static NSArray *slots;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{slots=@[@"idle",@"walk",@"run"];});
+    return slots;
+}
+static float DRunThreshold(NSString *family) {
+    // Same physical gait policy for either visual backend.
+    return [family isEqual:@"female"] ? 1.65f : 2.8f;
+}
+
 @interface DClipRecipe : NSObject
-@property (nonatomic, strong) SCNNode *model;
-@property (nonatomic, strong) NSDictionary<NSNumber *, SkeletalClip *> *clips;
-@property (nonatomic) float scale, walkRate, runRate, runAt;
+@property(nonatomic,strong) SCNNode *model;
+@property(nonatomic,strong) NSDictionary<NSNumber *, SkeletalClip *> *clips;
+@property(nonatomic,strong) NSDictionary<NSString *,NSDictionary *> *timing;
+@property(nonatomic) float scale, runAt;
 @end
 @implementation DClipRecipe @end
 
 @interface DPlayback : NSObject
-@property (nonatomic, strong) SkeletalPlayer *player;
-@property (nonatomic, strong) NSDictionary<NSNumber *, SkeletalClip *> *clips;
-@property (nonatomic) double phase;
-@property (nonatomic) float walkRate, runRate, runAt;
-@property (nonatomic) NSInteger slot;
+@property(nonatomic,strong) SkeletalScenePlayback *stockMotion;
+@property(nonatomic,copy) NSString *identity;
+#if TARGET_OS_OSX
+@property(nonatomic,strong) SkeletalLocalCharacter *localCharacter;
+#endif
+@property(nonatomic) float runAt;
+@property(nonatomic) simd_float3 previousPosition;
+@property(nonatomic,weak) DPerson *previousPerson;
+@property(nonatomic) BOOL hasPosition;
 @end
 @implementation DPlayback @end
 
-static NSMutableDictionary<NSString *, DClipRecipe *> *DRecipes;
-static NSMapTable<SCNNode *, DPlayback *> *DPlaybacks;
+static NSMutableDictionary<NSString *,DClipRecipe *> *DRecipes;
+static NSMapTable<SCNNode *,DPlayback *> *DPlaybacks;
+#if TARGET_OS_OSX
+static SkeletalLocalPack *DLocalPack;
+static BOOL DLocalRequested;
+static BOOL DLocalValid;
+#endif
 
-static SkeletalClip *DLoadClip(NSURL *url, BOOL looping) {
-    NSDictionary *options = @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase};
-    SCNScene *scene = [SCNScene sceneWithURL:url options:options error:nil];
-    SCNNode *rig = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
-    return rig ? [SkeletalClip clipFromNode:rig looping:looping blendDuration:0.14] : nil;
+static NSString *DGaitDigest(NSData *data) {
+    if (!data || !data.length || data.length>UINT32_MAX) return nil;
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes,(CC_LONG)data.length,hash);
+    NSMutableString *out=[NSMutableString stringWithCapacity:64];
+    for (NSUInteger i=0;i<sizeof(hash);++i) [out appendFormat:@"%02x",hash[i]];
+    return out;
+}
+
+// A uniform is an appearance recipe, not an NPC role, route or actor id.
+// The versioned authored duty table explicitly supplies this key separately
+// from the stock appearance and family. The local manifest maps it to models.
+static NSString *DAppearanceKey(NSString *appearance, NSString *uniform) {
+    return uniform.length ? [NSString stringWithFormat:@"%@-%@",appearance,uniform] : appearance;
+}
+
+static void DPreparePeople(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        DRecipes=[NSMutableDictionary dictionary];
+        DPlaybacks=[NSMapTable weakToStrongObjectsMapTable];
+#if TARGET_OS_OSX
+        NSString *path=[NSUserDefaults.standardUserDefaults stringForKey:@"DriftlineCharacterPack"] ?:
+                       NSProcessInfo.processInfo.environment[@"DRIFTLINE_LOCAL_CHARACTER_PACK"];
+        DLocalRequested=path.length>0;
+        if (!DLocalRequested) return;
+        DLocalPack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
+        NSDictionary *looks=DLookManifest()[@"appearances"];
+        NSDictionary *interiors=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"];
+        DLocalValid=DLocalPack && !DLocalPack.comparisonOnly && looks.count && interiors.count;
+        NSMutableDictionary *required=[NSMutableDictionary dictionary];
+        if (looks[@"player"][@"family"]) required[@"player"]=looks[@"player"][@"family"];
+        else DLocalValid=NO;
+        for (NSString *interior in interiors) {
+            for (NSDictionary *row in interiors[interior][@"crew"]) {
+                NSString *look=row[@"appearance"],*uniform=row[@"uniform"];
+                if (![look isKindOfClass:NSString.class] || ![uniform isKindOfClass:NSString.class] ||
+                    !uniform.length) { DLocalValid=NO; continue; }
+                NSString *family=looks[look][@"family"];
+                if (![family isKindOfClass:NSString.class] || !family.length) { DLocalValid=NO;continue; }
+                required[DAppearanceKey(look,uniform)]=family;
+            }
+        }
+        // Every actual authored duty must resolve before we load a game.
+        // Dormant optional profiles may also exist in the manifest, but
+        // there is no stock model substitution for any selected identity.
+        for (NSString *key in required)
+            if (![DLocalPack validateAppearance:key family:required[key] requiredClips:@[]]) {
+                NSLog(@"Driftline local character pack: missing or mismatched appearance %@",key);
+                DLocalValid=NO;
+            }
+        if (!DLocalValid) DLocalPack=nil;
+#endif
+    });
+}
+
+static SkeletalClip *DLoadClip(NSURL *url) {
+    NSDictionary *options=@{SCNSceneSourceAnimationImportPolicyKey:SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase};
+    SCNScene *scene=[SCNScene sceneWithURL:url options:options error:nil];
+    SCNNode *rig=[scene.rootNode childNodeWithName:@"Armature" recursively:YES];
+    return rig ? [SkeletalClip clipFromNode:rig looping:YES blendDuration:SkeletalMotionTransitionSeconds] : nil;
+}
+
+// The unchanged independently authored USD release pack had actual measured
+// speed metadata already. Its separate measured stance table records real
+// source contacts and multi-stride clips, without changing pinned assets.
+static NSDictionary *DStockTiming(NSString *family,NSString *semantic,NSDictionary *source,
+                                 NSURL *url,SkeletalClip *clip) {
+    NSDictionary *manifest=FSJSON(FSURL(@"maps",@"crew-gait-timing",@"json"));
+    NSDictionary *row=manifest[@"families"][family][semantic];
+    for (NSString *key in @[@"duration",@"declaredMetresPerSecond",@"leftStance",@"strides"])
+        if (![row[key] isKindOfClass:NSNumber.class]) return nil;
+    double duration=[row[@"duration"] doubleValue],rate=[row[@"declaredMetresPerSecond"] doubleValue];
+    double stance=[row[@"leftStance"] doubleValue];
+    NSInteger strides=[row[@"strides"] integerValue];
+    NSArray *contacts=row[@"contacts"];
+    if (![manifest[@"version"] isEqual:@1] || ![row[@"take"] isEqual:source[@"take"]] ||
+        !isfinite(duration) || fabs(duration-clip.duration)>1e-4 ||
+        !isfinite(rate) || rate<=0 || fabs(rate-[source[@"metresPerSecond"] doubleValue])>1e-5 ||
+        strides<=0 || strides>16 || !isfinite(stance) || stance<0 || stance>=1 ||
+        ![contacts isKindOfClass:NSArray.class] || contacts.count!=2*(NSUInteger)strides ||
+        ![row[@"clipSHA256"] isEqual:DGaitDigest([NSData dataWithContentsOfURL:url])]) return nil;
+    double previous=-1;
+    for (NSNumber *contact in contacts) {
+        if (![contact isKindOfClass:NSNumber.class]) return nil;
+        double p=contact.doubleValue;
+        if (!isfinite(p) || p<=previous || p<0 || p>=1) return nil;
+        previous=p;
+    }
+    return row;
 }
 
 static DClipRecipe *DRecipe(NSString *appearance) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        DRecipes = [NSMutableDictionary dictionary];
-        DPlaybacks = [NSMapTable weakToStrongObjectsMapTable];
-    });
+    DPreparePeople();
     if (DRecipes[appearance]) return DRecipes[appearance];
-    NSURL *dir = DPeopleDirectory();
-    NSDictionary *manifest = FSJSON([dir URLByAppendingPathComponent:@"motions.json"]);
-    NSDictionary *look = manifest[@"appearances"][appearance];
-    if ([manifest[@"version"] intValue] != 2 || !look) return nil;
-    NSDictionary *family = manifest[@"families"][look[@"family"]];
-    if (!family) return nil;
-    DClipRecipe *recipe = [DClipRecipe new];
-    NSError *error = nil;
-    recipe.model = [SCNScene sceneWithURL:[dir URLByAppendingPathComponent:[appearance stringByAppendingPathExtension:@"usdz"]] options:nil error:&error].rootNode;
-    __block BOOL bound = NO;
-    [recipe.model enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
-        if (part.skinner && part.skinner.bones.count == [manifest[@"jointCount"] unsignedIntegerValue]) {
-            bound = YES;
+    NSURL *dir=DPeopleDirectory();
+    NSDictionary *manifest=DLookManifest(),*look=manifest[@"appearances"][appearance];
+    NSString *familyKey=look[@"family"];
+    NSDictionary *family=manifest[@"families"][familyKey];
+    if (!look || !family) return nil;
+    DClipRecipe *recipe=[DClipRecipe new];
+    NSError *error=nil;
+    recipe.model=[SCNScene sceneWithURL:[dir URLByAppendingPathComponent:[appearance stringByAppendingPathExtension:@"usdz"]]
+                                options:nil error:&error].rootNode;
+    __block BOOL bound=NO;
+    [recipe.model enumerateChildNodesUsingBlock:^(SCNNode *part,BOOL *stop) {
+        if (part.skinner && part.skinner.bones.count==[manifest[@"jointCount"] unsignedIntegerValue]) {
+            bound=YES;
             for (SCNMaterial *material in part.geometry.materials) {
-                material.diffuse.mipFilter = material.diffuse.minificationFilter = material.diffuse.magnificationFilter = SCNFilterModeLinear;
-                material.diffuse.maxAnisotropy = 4;
+                material.diffuse.mipFilter=material.diffuse.minificationFilter=material.diffuse.magnificationFilter=SCNFilterModeLinear;
+                material.diffuse.maxAnisotropy=4;
             }
         }
     }];
-    NSMutableDictionary *clips = [NSMutableDictionary dictionary];
-    NSArray *slots = @[@"idle", @"walk", @"run"];
-    for (NSUInteger i = 0; i < slots.count; i++) {
-        NSString *take = family[slots[i]][@"take"];
+    NSMutableDictionary *clips=[NSMutableDictionary dictionary],*timing=[NSMutableDictionary dictionary];
+    NSArray *slots=DSlots();
+    for (NSUInteger i=0;i<slots.count;i++) {
+        NSDictionary *source=family[slots[i]];
+        NSString *take=source[@"take"];
         if (!take.length) return nil;
-        SkeletalClip *clip = DLoadClip([dir URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]], YES);
-        if (!clip || clip.duration <= 0.1) { NSLog(@"Missing crew gait %@ for %@", take, appearance); return nil; }
-        clips[@(i)] = clip;
+        NSURL *url=[dir URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
+        SkeletalClip *clip=DLoadClip(url);
+        if (!clip || clip.duration<=.1) { NSLog(@"Missing crew gait %@ for %@",take,appearance);return nil; }
+        clips[@(i)]=clip;
+        if (i) {
+            NSDictionary *row=DStockTiming(familyKey,slots[i],source,url,clip);
+            if (!row) { NSLog(@"Driftline invalid measured gait metadata: %@",take);return nil; }
+            timing[slots[i]]=row;
+        }
     }
-    recipe.clips = clips;
-    recipe.scale = [look[@"height"] floatValue] / 1.88f;
-    recipe.walkRate = [family[@"walk"][@"metresPerSecond"] floatValue];
-    recipe.runRate = [family[@"run"][@"metresPerSecond"] floatValue];
-    recipe.runAt = [look[@"family"] isEqualToString:@"female"] ? 1.65f : 2.8f;
-    if (bound && recipe.model && clips.count == 3 && recipe.scale > 0 && recipe.walkRate > 0 && recipe.runRate > 0) DRecipes[appearance] = recipe;
-    else NSLog(@"Independent crew rig did not bind: %@ (%@)", appearance, error);
+    recipe.clips=clips.copy;
+    recipe.timing=timing.copy;
+    recipe.scale=[look[@"height"] floatValue]/1.88f;
+    recipe.runAt=DRunThreshold(familyKey);
+    if (bound && recipe.model && clips.count==3 && recipe.scale>0) DRecipes[appearance]=recipe;
+    else NSLog(@"Independent crew rig did not bind: %@ (%@)",appearance,error);
     return DRecipes[appearance];
 }
 
-@implementation DPeople
-
-+ (BOOL)runtimeReady {
-    for (NSString *appearance in @[@"player", @"street", @"woman", @"hoodie", @"local"]) {
-        if (!DRecipe(appearance)) return NO;
-    }
-    return YES;
+static SkeletalMotionTiming DTiming(DClipRecipe *recipe,NSString *semantic,SkeletalClip *clip) {
+    NSDictionary *row=recipe.timing[semantic];
+    NSUInteger strides=row ? [row[@"strides"] unsignedIntegerValue] : 1;
+    return (SkeletalMotionTiming){clip.duration,row ? [row[@"declaredMetresPerSecond"] doubleValue]*clip.duration/strides : 0,
+                                  [row[@"leftStance"] doubleValue],strides,YES};
 }
 
-+ (SCNNode *)nodeForAppearance:(NSString *)appearance {
-    DClipRecipe *recipe = DRecipe(appearance);
+static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
+    DClipRecipe *recipe=DRecipe(appearance);
     if (!recipe) return nil;
-    SCNNode *node = SkeletalCloneRig(recipe.model);
-    SCNNode *skeleton = [node childNodeWithName:@"Armature" recursively:YES];
-    SkeletalPlayer *player = skeleton ? [[SkeletalPlayer alloc] initWithNode:skeleton clips:recipe.clips] : nil;
-    if (!player) return nil;
-    node.simdScale = (simd_float3){recipe.scale, recipe.scale, recipe.scale};
-    node.simdEulerAngles = (simd_float3){0, M_PI, 0};
-    DPlayback *playback = [DPlayback new];
-    playback.player = player;
-    playback.clips = recipe.clips;
-    playback.walkRate = recipe.walkRate;
-    playback.runRate = recipe.runRate;
-    playback.runAt = recipe.runAt;
-    playback.slot = -1;
+    SCNNode *node=SkeletalCloneRig(recipe.model);
+    SCNNode *skeleton=[node childNodeWithName:@"Armature" recursively:YES];
+    if (!skeleton) return nil;
+    NSMutableDictionary *takes=[NSMutableDictionary dictionary];
+    for (NSUInteger slot=0;slot<DSlots().count;slot++) {
+        NSString *semantic=DSlots()[slot];SkeletalClip *clip=recipe.clips[@(slot)];
+        SkeletalSceneTake *take=[[SkeletalSceneTake alloc]initWithSlot:slot clip:clip
+            timing:DTiming(recipe,semantic,clip) contactPhases:recipe.timing[semantic][@"contacts"]?:@[]];
+        if (!take) return nil;
+        takes[semantic]=take;
+    }
+    node.simdScale=(simd_float3){recipe.scale,recipe.scale,recipe.scale};
+    node.simdEulerAngles=(simd_float3){0,M_PI,0};
+    DPlayback *playback=[DPlayback new];
+    playback.stockMotion=[[SkeletalScenePlayback alloc]initWithArmature:skeleton takes:takes scale:recipe.scale];
+    playback.identity=identity;
+    playback.runAt=recipe.runAt;
+    if (!playback.stockMotion) return nil;
     [DPlaybacks setObject:playback forKey:node];
-    [self pose:node speed:0 dt:0];
     return node;
 }
 
-+ (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt {
-    DPlayback *playback = [DPlaybacks objectForKey:node];
-    if (!playback) return;
-    NSInteger slot = SandboxGaitSlot(speed, 0.14f, playback.runAt);
-    if (slot != playback.slot) { playback.phase = 0; playback.slot = slot; }
-    SkeletalClip *clip = playback.clips[@(slot)];
-    float rate = SandboxGaitRate(speed, node.simdScale.x, (int)slot, playback.walkRate, playback.runRate);
-    playback.phase += dt * rate;
-    if (clip.duration > 0) playback.phase = fmod(playback.phase, clip.duration);
-    [playback.player applyFrame:(SkeletalFrame){.clip = slot, .elapsed = playback.phase} deltaTime:dt];
+static BOOL DApply(DPlayback *playback,float speed,double dt) {
+    if (!playback || !isfinite(speed) || speed<0 || !isfinite(dt) || dt<0) return NO;
+    NSInteger slot=SandboxGaitSlot(speed,.14f,playback.runAt);
+    NSString *semantic=DSlots()[slot];
+    SkeletalMotionRequest request={semantic,slot?SkeletalMotionClockDistance:SkeletalMotionClockTime,0,YES,slot==0,0,speed};
+#if TARGET_OS_OSX
+    if (playback.localCharacter) return [playback.localCharacter applyRequest:request deltaTime:dt];
+#endif
+    return [playback.stockMotion applyRequest:request identity:playback.identity deltaTime:dt];
 }
 
+@implementation DPeople
++ (BOOL)localPackRequested {
+    DPreparePeople();
+#if TARGET_OS_OSX
+    return DLocalRequested;
+#else
+    return NO;
+#endif
+}
++ (BOOL)runtimeReady {
+    DPreparePeople();
+#if TARGET_OS_OSX
+    if (DLocalRequested) return DLocalValid;
+#endif
+    for (NSString *appearance in DLookManifest()[@"appearances"])
+        if (!DRecipe(appearance)) return NO;
+    return DRecipes.count>0;
+}
+
++ (SCNNode *)nodeForPerson:(DPerson *)person {
+    DPreparePeople();
+    SCNNode *node=nil;
+#if TARGET_OS_OSX
+    if (DLocalRequested) {
+        if (!DLocalValid) return nil;
+        NSDictionary *look=DLookManifest()[@"appearances"][person.appearance];
+        if (!look[@"family"] || !person.identifier.length) return nil;
+        NSString *key=DAppearanceKey(person.appearance,person.uniform);
+        if (![DLocalPack validateAppearance:key family:look[@"family"] requiredClips:@[]]) return nil;
+        SkeletalLocalCharacter *character=[DLocalPack characterForAppearance:key variant:0
+                                    identity:person.identifier targetHeight:[look[@"height"] doubleValue]];
+        if (!character) return nil;
+        // The game owns one stable physics-facing root; the shared skin
+        // backend owns the child. No strong playback-to-map-key cycle.
+        node=[SCNNode node];[node addChildNode:character.node];
+        DPlayback *playback=[DPlayback new];playback.localCharacter=character;
+        playback.runAt=DRunThreshold(look[@"family"]);
+        [DPlaybacks setObject:playback forKey:node];
+    } else
+#endif
+    node=DStockNode(person.appearance,person.identifier);
+    if (node && !DApply([DPlaybacks objectForKey:node],0,0)) return nil;
+    return node;
+}
++ (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible dt:(float)dt {
+    DPlayback *playback=[DPlaybacks objectForKey:node];
+    if (!playback) return NO;
+    float speed=0;
+    if (visible && playback.hasPosition && playback.previousPerson==person && dt>0) {
+        simd_float3 delta=person.position-playback.previousPosition;
+        speed=hypotf(delta.x,delta.z)/dt;
+    }
+    // A teleported/new interior root cannot be interpreted as a stride.
+    // Motion is the measured published horizontal travel, not desired or
+    // stale command speed; hidden actors retain no displacement debt.
+    playback.previousPerson=person;
+    playback.previousPosition=person.position;
+    playback.hasPosition=visible;
+#if TARGET_OS_OSX
+    [playback.localCharacter setVisible:visible];
+#endif
+    [playback.stockMotion setVisible:visible];
+    return DApply(playback,speed,dt);
+}
++ (NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node {
+#if TARGET_OS_OSX
+    return [DPlaybacks objectForKey:node].localCharacter.materials;
+#else
+    return nil;
+#endif
+}
++ (NSDictionary *)animationReceipt:(SCNNode *)node {
+    DPlayback *playback=[DPlaybacks objectForKey:node];
+#if TARGET_OS_OSX
+    if (playback.localCharacter) return playback.localCharacter.animationReceipt;
+#endif
+    return playback.stockMotion.animationReceipt?:@{};
+}
 @end
