@@ -51,7 +51,7 @@ static void UVDiagnostic(SCNNode *body) {
     // Red=dyable clothing, green=original protected head/hair/skin/shoes.
     m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
         @"#pragma body\n"
-         "_surface.diffuse=float4(_surface.diffuseTexcoord.y>(176.0/512.0)?float3(1,0,0):float3(0,1,0),1);\n"
+         "_surface.diffuse=float4(_surface.diffuseTexcoord.y<(336.0/512.0)?float3(1,0,0):float3(0,1,0),1);\n"
          "_surface.multiply=float4(1); _surface.emission=float4(0);\n"};
     mesh.geometry.materials=@[m];body.geometry=mesh.geometry;body.skinner=mesh.skinner;
 }

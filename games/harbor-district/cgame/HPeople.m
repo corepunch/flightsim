@@ -166,13 +166,14 @@ static NSString *const HClothShader =
     @"float dyePantsBase;\n"
     @"#pragma body\n"
     @"float2 uv=_surface.diffuseTexcoord;\n"
-    // The original authored USD atlas is bottom-origin UV with skin/head/
-    // shoes below y=176/512, shirt above y=344/512. The explicit hard guard
-    // also blocks low mip levels from tinting a protected body chart.
-    @"if (uv.y > (176.0/512.0) && uv.y <= 1.0 && uv.x >= 0.0 && uv.x <= 1.0) {\n"
+    // Native USD import already converts to top-origin diffuseTexcoord
+    // (verified in a real SceneKit UV-classification capture). Clothing
+    // is y=[0,336/512), shirt y=[0,168/512); never flip again. The hard
+    // guard also prevents distant mips tinting a protected chart.
+    @"if (uv.y >= 0.0 && uv.y < (336.0/512.0) && uv.x >= 0.0 && uv.x <= 1.0) {\n"
     @"    constexpr sampler dyes(filter::linear,mip_filter::linear,s_address::clamp_to_edge,t_address::clamp_to_edge);\n"
-    @"    float weight=dyeMask.sample(dyes,float2(uv.x,1.0-uv.y)).a;\n"
-    @"    bool upper=uv.y>(344.0/512.0);\n"
+    @"    float weight=dyeMask.sample(dyes,uv).a;\n"
+    @"    bool upper=uv.y<(168.0/512.0);\n"
     @"    float3 c=_surface.diffuse.rgb;\n"
     @"    float luma=dot(c,float3(0.2126,0.7152,0.0722));\n"
     @"    float base=upper?dyeTopBase:dyePantsBase;\n"
