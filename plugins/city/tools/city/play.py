@@ -220,10 +220,6 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
         reserved_walks=sorted(map(int,anchors.get('walks',{})))
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
-        # The complete graph includes legal sidewalk joins not present in the
-        # input patrols. Locate physical WALK posts only once that graph exists.
-        from city.traffic.walk_supports import fit_walk_supports
-        fit_walk_supports(square,patrols,obstacles+[body]+garage_clearances,controls,people)
         people['reservedWalks'] = reserved_walks
         yard_work_visits = people.pop('industrialWorkVisits',{})
         industrial_service_visits = people.pop('industrialServiceVisits',{})
@@ -261,7 +257,6 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if (people and services) or (plan or {}).get("yardDelivery"):
         records=decoration_catalog()
         service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
-        service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
         for item in [*shore,*court_props,*hedges,*walk_greens,*civic,*getattr(getattr(survey,'transport',None),'lamps',[])]:
             kind=item['kind']
             if 'deckLevel' in item and abs(item['deckLevel']-city.elevation(item['point']))>3.5:continue
@@ -269,6 +264,14 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
             else:shape=decoration_outline(item,records)
             service_solids.append(shape)
+        # Keep the existing district furnishings in their authored locations.
+        # Fit only the WALK posts against the FINAL pedestrian network, all
+        # existing ground-level obstructions and other posts. The physical
+        # queue/yard certificates then see those final real support hulls.
+        if people:
+            from city.traffic.walk_supports import fit_walk_supports
+            fit_walk_supports(square,patrols,service_solids,controls,people)
+        service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
     unpacked_people=people
     if people:
         from city.traffic.bus_queue_pads import fit_queue_pads
