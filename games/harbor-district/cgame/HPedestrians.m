@@ -148,19 +148,26 @@ static BOOL Index(id value,int limit,int *out) {
     if (!isfinite(v) || v<0 || v>=limit || v!=floor(v)) return NO;
     *out=(int)v; return YES;
 }
-static void Push(NSMutableData *heap,HWalkQueue item) {
-    NSUInteger i=heap.length/sizeof(item); [heap appendBytes:&item length:sizeof(item)];
-    HWalkQueue *q=heap.mutableBytes;
+typedef struct { HWalkQueue *q; NSUInteger count,capacity; } HWalkHeap;
+static void Push(HWalkHeap *heap,NSMutableData *storage,HWalkQueue item) {
+    // Reuse high-water capacity. Ordinary queue operations touch only
+    // the C array; growth is rare and retains the exact binary heap order.
+    if(heap->count==heap->capacity) {
+        heap->capacity*=2;
+        storage.length=heap->capacity*sizeof(item);
+        heap->q=storage.mutableBytes;
+    }
+    NSUInteger i=heap->count++;HWalkQueue *q=heap->q;
     while(i) { NSUInteger p=(i-1)/2; if(q[p].score<=item.score) break; q[i]=q[p]; i=p; }
     q[i]=item;
 }
-static HWalkQueue Pop(NSMutableData *heap) {
-    HWalkQueue *q=heap.mutableBytes,out=q[0]; NSUInteger n=heap.length/sizeof(*q)-1;
+static HWalkQueue Pop(HWalkHeap *heap) {
+    HWalkQueue *q=heap->q,out=q[0]; NSUInteger n=--heap->count;
     HWalkQueue last=q[n]; NSUInteger i=0;
     while(2*i+1<n) {NSUInteger j=2*i+1;if(j+1<n&&q[j+1].score<q[j].score) j++;
         if(q[j].score>=last.score) break;q[i]=q[j];i=j;}
     if(n) q[i]=last;
-    heap.length=n*sizeof(*q); return out;
+    return out;
 }
 
 @interface HWalkAgenda ()
@@ -190,6 +197,8 @@ static HWalkQueue Pop(NSMutableData *heap) {
 - (simd_float2)point:(int)i;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus;
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (void)prepareVisit:(HWalkAgenda *)agenda;
@@ -209,7 +218,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 
 
     NSMutableData *_proofs;
-    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion;
+    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
@@ -358,6 +367,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
     _searchVia=[NSMutableData dataWithLength:n*sizeof(HWalkEdge)];
     _searchClosed=[NSMutableData dataWithLength:n];
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
+    _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
     _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
     return self;
 }
@@ -571,18 +581,25 @@ static HWalkQueue Pop(NSMutableData *heap) {
     return [self path:from to:goal gates:gates nodesAt:nodesAt avoid:(simd_int2){-1,-1}];
 }
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt avoid:(simd_int2)avoid {
-    NSArray *path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:YES avoid:avoid];
+    // Lane selection affects only route geometry, never A* graph costs.
+    // Reuse the exact same synchronous search for the verified centreline
+    // fallback, and do not repeat a bounded graph search that already failed.
+    if(![self searchFrom:from to:goal avoid:avoid]) {
+        [gates removeAllObjects];[nodesAt removeAllObjects];
+        return nil;
+    }
+    NSArray *path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:YES];
     if(!path) {
         [gates removeAllObjects];[nodesAt removeAllObjects];
-        path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:NO avoid:avoid];
+        path=[self geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:NO];
     }
     return path;
 }
-- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes avoid:(simd_int2)avoid {
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid {
     int n=(int)(_nodes.length/sizeof(simd_float2));
     const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
-    if(from==goal||roots[from]!=roots[goal]) return nil;
+    if(from==goal||roots[from]!=roots[goal]) return NO;
     // Route searches are synchronous on this network's simulation thread.
     // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
     float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
@@ -603,10 +620,11 @@ static HWalkQueue Pop(NSMutableData *heap) {
     }
     for(int i=0;i<n;i++)d[i]=INFINITY;
     d[from]=0;prev[from]=-1;
-    NSMutableData *heap=[NSMutableData data]; Push(heap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
+    HWalkHeap heap={_searchHeap.mutableBytes,0,_searchHeap.length/sizeof(HWalkQueue)};
+    Push(&heap,_searchHeap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
     NSUInteger expansions=0;
-    while(heap.length&&expansions<3500) {
-        int a=Pop(heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
+    while(heap.count&&expansions<3500) {
+        int a=Pop(&heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
         if(a==goal)break;
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
@@ -614,12 +632,16 @@ static HWalkQueue Pop(NSMutableData *heap) {
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
             d[b]=cost;prev[b]=a;via[b]=e;
-            Push(heap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
+            Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
         }
     }
-    if(!closed[goal])return nil;
+    if(!closed[goal])return NO;
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
-    if(routeCost>310)return nil;
+    return !(routeCost>310);
+}
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+    const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
+    const HWalkEdge *via=_searchVia.bytes;
     NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
     NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
     void (^append)(simd_float2)=^(simd_float2 v){

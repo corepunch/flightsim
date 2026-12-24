@@ -207,5 +207,32 @@ class DistrictBuildings(SurveyBuildings):
             return True
         return super().side_windows(plan,tags,a,b,width)
 
+    def blank_wall(self,a,b,tags):
+        """Exposed industrial flanks beyond a wide real working forecourt.
+
+        Only an already blank exterior wall may receive a service-wall
+        finish. Three clear outward rays must meet actual roadway here;
+        party walls, recesses behind another wing and remote stock walls
+        remain unchanged. The service flag is opaque art, not an entrance.
+        """
+        kind=tags.get('building:use',tags.get('building'))
+        part=tags.get('building:part')
+        industrial={'industrial','warehouse','factory','hangar','shed'}
+        span=b-a;width=float(np.linalg.norm(span))
+        if (kind not in industrial and part not in industrial) or width<12:
+            return super().blank_wall(a,b,tags)
+        out=np.array([span[1],-span[0]])/width
+        for fraction in (.18,.5,.82):
+            at=a+span*fraction;start=Point(at+out*.18)
+            ray=LineString([start,at+out*32])
+            hits=[]
+            for k in self.ground.roads.query(ray,predicate='intersects'):
+                hit=ray.intersection(self.ground.roads.geometries[k])
+                if not hit.is_empty:hits.append(start.distance(hit))
+            if not hits or min(hits)<.6 or min(hits)>30:return super().blank_wall(a,b,tags)
+            clearance=LineString([start,at+out*(min(hits)+.15)])
+            if self.survey.footprints.query(clearance,predicate='intersects').size:return super().blank_wall(a,b,tags)
+        return 4  # existing LCBuildingWall.serviceWall; no opening record follows
+
     def facade(self,tags,plan):
         return self.facade_record(tags,self.premises(plan,tags))

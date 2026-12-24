@@ -26,6 +26,17 @@ with open(sys.argv[1]) as file:
 step,=quest['steps']
 assert quest['id']=='tunnel-checkpoint' and step['layer']=='deck' and step['elevation']==15.02
 PYDECK
+"$tool" "$game/examples/salt-air.js" "$scratch/salt-air.json"
+python3 - "$scratch/salt-air.json" <<'PYSALT'
+import json,sys
+quest,=json.load(open(sys.argv[1]))
+a,b,c=quest['steps']
+assert quest['id']=='salt-air'
+assert [s['kind'] for s in (a,b,c)]==['arrive','arrive','talk']
+assert all(s['stop'] and s['requireVehicle'] for s in (a,b))
+assert a['zone']==[-818,672] and b['zone']==[797.91,-235.30]
+assert b['radius']==1.6 and c['place']==[941,-194] and c['target']=='walker-150'
+PYSALT
 reject() {
     local why="$1"
     if "$tool" "$scratch/bad.js" "$output" >"$scratch/log" 2>&1; then
@@ -54,4 +65,4 @@ echo '[{id:"bad-layer",title:"No elevation",steps:[{kind:"arrive",objective:"Sto
 reject 'Invalid step in mission bad-layer'
 echo 'while (true) {}' > "$scratch/bad.js"
 reject 'did not finish in three seconds'
-echo 'PASS: cooked five-step JS quest and actual tunnel checkpoint; rejected wrong deck/water/layer, invalid actor, typo, duplicate ID, script error and timeout without replacing good output.'
+echo 'PASS: cooked five-step JS quest and actual tunnel checkpoint and Salt Air; rejected wrong deck/water/layer, invalid actor, typo, duplicate ID, script error and timeout without replacing good output.'

@@ -1336,6 +1336,32 @@ static BOOL HStreetDoorTile(LCStreetTile tile,LCRegionalBuilding *plan,LCBuildin
            fabsf(tile.area.r-entry.right)<.001f && fabsf(tile.area.b-entry.sill)<.001f;
 }
 
+static void HCheckVillaMeshes(LCCityMap *map) {
+    NSUInteger family[3]={},total[3]={},peak[3]={},houses=0;
+    HCheck(LCMeshCleanPlaster()==LCMeshWeatheredPlaster()+1 && LCMeshPlasterTrim()==LCMeshCleanPlaster()+1 && LCMeshElevationStart()==LCMeshPlasterTrim()+1);
+    for(NSInteger tile=0;tile<LCSurveyGridCount(map.grid);tile++) @autoreleasepool {
+        for(LCRegionalBuilding *plan in [map.architecture plansForKey:tile error:NULL]) {
+            if(plan.use!=LCBuildingUseVilla)continue;
+            houses++;family[LCFacadeMix(plan.seed^0x7d62a1)%3]++;
+            NSInteger finish=LCHouseWallSlot(plan);
+            HCheck(finish==LCMeshCleanPlaster() || (finish>=LCMeshPanelStart() && finish<LCMeshWeatheredPlaster()));
+            for(int detail=0;detail<3;detail++) {
+                LCBuildingOutput *mesh=LCBuildingGenerateAtDetail(@[plan],(LCBuildingDetail)detail);
+                LCMesh *parts[]={mesh.shell,mesh.upper,mesh.street,mesh.balconies};NSUInteger triangles=0;BOOL hasFinish=NO;
+                for(int part=0;part<4;part++)for(LCMeshGroup *group in parts[part].groups) {
+                    HCheck(group.slot>=0 && group.slot<LCMeshMaterialCount() && group.indices.length%12==0);
+                    hasFinish|=group.slot==finish;triangles+=group.indices.length/12;
+                }
+                HCheck(hasFinish && triangles>0);
+                peak[detail]=MAX(peak[detail],triangles);total[detail]+=triangles;
+            }
+        }
+    }
+    HCheck(houses>=100 && family[0]>10 && family[1]>10 && family[2]>10);
+    HCheck(peak[0]<1000 && peak[1]<2500 && peak[2]<5000);
+    printf("PASS: %lu actual villas, three consistent families %lu/%lu/%lu; skyline/flat/close tris %lu/%lu/%lu, per-home peaks %lu/%lu/%lu.\n",(unsigned long)houses,(unsigned long)family[0],(unsigned long)family[1],(unsigned long)family[2],(unsigned long)total[0],(unsigned long)total[1],(unsigned long)total[2],(unsigned long)peak[0],(unsigned long)peak[1],(unsigned long)peak[2]);
+}
+
 void HCheckBuildings(void) {
     LCCityMap *map = HTestCity();
     HWorld *world = HTestWorld();
@@ -1470,6 +1496,7 @@ void HCheckBuildings(void) {
         HCheck([upper isSubsetOfSet:shell]);
         HCheck(HBuildingIndexBytes(flat.upper) < HBuildingIndexBytes(close.upper));
     }
+    HCheckVillaMeshes(map);
     HCheckInteriors();
     HCheckPlacement();
     puts("PASS: generated buildings, glazing and three levels of detail.");

@@ -286,3 +286,43 @@ window hit candidates and damage remain available; the flat and skyline
 models preserve the composition without close recess geometry. Native tests
 verify six actual pavilion signs/doors, crop aspect and non-overlap, original
 84 materials/78 generic choices, and independent category-only variants.
+
+### Industrial blind and exposed service walls
+
+A whole-wall photograph showing a bottom masonry course or painted band is not
+seamless in V. On truly blank enclosed factory faces, the three old composite
+material choices are replaced by the catalogue's metric `photo_corrugated`
+(3.2 m). For the two photographs depicting a brick footing, a single street-level
+`photo_brick` plinth (4 m material) may remain in the actual building geometry;
+upper blind roof bands do not receive a fictitious ground-floor plinth. The
+building's address, real doors/windows, open fuel canopy and advertising rules
+are unchanged. No new texture or collision primitive is required.
+
+The city compiler marks only already solid long external industrial faces as
+service cladding when three clear outward rays reach real road geometry through
+an open forecourt (up to 30 m). The native service wall uses the same photographic
+corrugation, a concrete footing, steel channels and sparse opaque high vents;
+flat/skyline LODs simplify the vents rather than inventing openings. The shared
+`LCIndustrialServiceWallLayout` returns the exact physical bay and unvented lower
+band for subsequent decoration. The old deterministic mural is retained on
+these explicitly verified solid service walls, while ordinary utility/door
+walls remain excluded. Geometry checks verify metric surfaces, no physical
+protrusion or invented entrance and bounded polygon budgets.
+
+Use `make -f games/harbor-district/tests/Checks.mk industrial-facades` on a cooked
+map and the opt-in `capture-city-review.sh MAP OUTPUT warehouses` for the three
+matched native camera views. The `[harbor-warehouse]` push marker retains only
+three compact screenshots for one day; ordinary CI retains nothing.
+
+### Maintained detached villas
+
+Three seeded families (Mediterranean plaster and loggia, traditional brick
+with domestic sashes, and modern plaster) share the exact same surveyed forms,
+entrance and collision-tested canopy. Family selection is independent of wall,
+and clean plaster and casing occupy named material slots after weathered
+plaster, not hardcoded atlas indices. The clean finish reuses existing CC0
+photo plaster and a restrained stucco-grain sample; masonry plinths, close
+projecting sills and fitted window crops keep visible material scale. No new
+texture is required. Native geometry checks cover the actual villas and all
+three detail levels; `[harbor-villa]` explicitly requests four matched native
+photos (including a working-class control), not an ordinary CI artifact.

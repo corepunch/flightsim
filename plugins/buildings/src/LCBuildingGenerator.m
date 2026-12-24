@@ -9,9 +9,10 @@ LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
     // Paint only a surveyed blind panel or the verified windowless roof
     // band. Utility/advertising walls may contain independent garage doors,
-    // tenant signage or loading entrances and are never painted over.
+    // tenant signage or loading entrances and are never painted over, except
+    // verified opaque industrial service cladding with no real opening.
     if (LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
-        wall.plate || wall.utilityWall || wall.advertising != LCBuildingAdvertisingNone || wall.width < 1.85f) return NO;
+        wall.plate || (wall.utilityWall && !LCIndustrialServiceWallEligible(plan,wall)) || wall.advertising != LCBuildingAdvertisingNone || wall.width < 1.85f) return NO;
     NSNumber *roof = wall.facingRoof;
     if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
     NSRange band = [wall roofBand:plan];
@@ -128,6 +129,7 @@ static void LCElevationBuild(LCElevation e) {
         return;
     }
     if (!wall.runs.count) {
+        if (LCIndustrialServiceWallDraw(e) || LCIndustrialBlindWallDraw(e)) {LCStreetArt(e);return;}
         LCFacadePanel(e, 0, width, wall.base, wall.top, 0);
         LCStreetArt(e);
         return;

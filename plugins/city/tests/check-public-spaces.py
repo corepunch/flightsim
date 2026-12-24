@@ -75,6 +75,7 @@ def headland_fixture():
     public.headlands()
     assert place.props[:len(old)]==old and len(place.props)==len(old)+8
     assert public.stats['parasol']==2 and public.stats['lounger']==2 and public.stats['loungerRaised']==2
+    assert survey.headland_leisure==(('Headland',((10.,22.),(13.,27.),(11.,8.),(15.,15.))),), 'Only actually fitted leisure focal points are nominated'
     for p in place.props[len(old):]:
         hull=prop_outline(p,records)
         assert sand.covers(hull) and hull.distance(path)>=1.5 and hull.distance(water)>=1.5

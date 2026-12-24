@@ -206,10 +206,36 @@ distribute, or execute quest scripts on Apple TV.
 
 ### Optional boardwalk errand
 
-[Salt Air](examples/salt-air.js) is an original optional contract for the
-staged neighborhood/industrial/coastal map candidate. The first marker is
-inside a real West Belt work-yard driveway/turning apron, then Ocean Drive,
-then an existing reserved contact on the new seaside promenade. The actual
-cooked navigation route and both sidewalk approaches have been checked;
-the native quest playthrough is still required before shipping. Keep the
-stock campaign unchanged.
+[Salt Air](examples/salt-air.js) is an original optional cross-city errand.
+Stop inside the West Belt freight-yard gate, then use a genuine curb bay at
+Garden East near Ocean Drive (not the Ocean Drive through lane). The bay is
+a verified compact-car destination in the cooked local traffic graph, with
+fitted entry and exit, and does not have a static parked car. It is not
+reserved exclusively for the player: an arriving commuter may occupy it
+temporarily. There is deliberately no timer. Use a small car and wait for
+a vacancy. Walk over the marked Ocean Drive crossing and along the
+promenade to the existing reserved contact. Keep the stock campaign unchanged.
+
+The actual map cook has 3 fitted ingress and 3 egress routes for the bay;
+the directed road guidance distances from spawn to yard and yard to bay are
+approximately 1.51 and 2.56 km. The actual packed pedestrian route is
+approximately 237 m with one marked crossing. Road guidance is not a
+steering path; its yard access gap (28 m) does not show the private driveway.
+
+On a Mac with Metal available, run the focused acceptance review:
+
+```sh
+make terrain-assets GAME=harbor-district
+bash games/harbor-district/tests/check-salt-air.sh
+```
+
+It cooks the exact JavaScript pack, regenerates local driving and walking
+fixtures from the installed map, validates the real mission and navigation
+layers, checks the full mission rule sequence on a copy, and exercises two
+**separate** real player movement fixtures: the last aligned driveway leg of
+the first step, and the final fitted parking leg followed by car exit and
+the real footway/contact interaction in a fresh two-step suffix mission.
+No movement or mission state is assigned between ticks. Traffic is
+deliberately isolated, so this is not proof of dynamic bay vacancy or of an
+uninterrupted drive through the public road network. The native run and that
+full end-to-end playthrough remain required before shipping.

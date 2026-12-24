@@ -682,7 +682,7 @@ static void CheckPedestrianVehicleHazards(void) {
 // A small deterministic walk graph tests the route algorithm itself.
 // Actual map/crosswalk physics is independently covered in the world fixture.
 @interface HDetourCityFixture : NSObject
-@property(nonatomic) BOOL immutableWalk, blockedWalk;
+@property(nonatomic) BOOL immutableWalk, blockedWalk, blockedSide;
 @property(nonatomic) NSUInteger walkChecks;
 @end
 @implementation HDetourCityFixture
@@ -694,7 +694,8 @@ static void CheckPedestrianVehicleHazards(void) {
 - (BOOL)staticWalkCollision { return self.immutableWalk; }
 - (BOOL)blocks:(simd_float2)p radius:(float)r altitude:(float)y travelHeight:(NSNumber *)h {
     (void)r;(void)y;(void)h;self.walkChecks++;
-    return self.blockedWalk && p.x>3.5f&&p.x<6.5f&&fabsf(p.y)<1;
+    return p.x>3.5f&&p.x<6.5f&&
+        ((self.blockedWalk&&fabsf(p.y)<1)||(self.blockedSide&&p.y>.3f&&p.y<1));
 }
 @end
 
@@ -946,6 +947,72 @@ static void CheckWalkCollisionProofCache(void) {
     puts("PASS: immutable surveyed walk proof reuses exact route; mutable collision reader revalidates and rejects new obstruction.");
 }
 
+// A failed lateral geometry proof must retry the identical graph
+// centreline without repeating A*. A disconnected-by-detour search
+// must still fail, without attempting any unproved geometric shortcut.
+@interface HWalkNetwork (SearchReuseFixture)
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt avoid:(simd_int2)avoid;
+@end
+@interface HSearchCountNetwork : HWalkNetwork
+@property(nonatomic) NSUInteger searches,geometries;
+@end
+@implementation HSearchCountNetwork
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid {
+    self.searches++;
+    return [super searchFrom:from to:goal avoid:avoid];
+}
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+    self.geometries++;
+    return [super geometryFrom:from to:goal gates:gates nodesAt:nodesAt lanes:lanes];
+}
+@end
+static void CheckWalkSearchReuse(void) {
+    NSMutableDictionary *packed=[DwellGraph(nil) mutableCopy];
+    NSData *encoded=[[NSData alloc] initWithBase64EncodedString:packed[@"packed"] options:0];
+    NSMutableData *raw=[[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil] mutableCopy];
+    // PWN1 header + four XY pairs + first edge's 12 bytes before lanes.
+    uint8_t *bytes=raw.mutableBytes;bytes[16+4*8+12]=1;
+    packed[@"packed"]=[[raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil] base64EncodedStringWithOptions:0];
+    HDetourCityFixture *city=[HDetourCityFixture new];city.blockedSide=YES;
+    HSearchCountNetwork *network=[[HSearchCountNetwork alloc]initWithData:packed city:(id<HCity>)city];
+    HCheck(network);
+    NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+    NSArray *path=[network path:0 to:2 gates:gates nodesAt:nodes];
+    NSArray *expected=@[HBox(0),HBox(LC2(10,0)),HBox(LC2(10,8))];
+    HCheck([path isEqual:expected]&&network.searches==1&&network.geometries==2);
+    HCheck([nodes isEqual:@{@1:@1,@2:@2}]&&!gates.count);
+    NSUInteger checks=city.walkChecks;
+    [nodes removeAllObjects];[gates removeAllObjects];
+    HCheck(![network path:0 to:2 gates:gates nodesAt:nodes avoid:(simd_int2){0,1}]);
+    HCheck(network.searches==2&&network.geometries==2&&city.walkChecks==checks&&!nodes.count&&!gates.count);
+    city.blockedSide=NO;
+    path=[network path:0 to:2 gates:gates nodesAt:nodes];
+    HCheck(path.count>expected.count&&network.searches==3&&network.geometries==3);
+    [nodes removeAllObjects];[gates removeAllObjects];
+    city.blockedWalk=YES;
+    HCheck(![network path:0 to:2 gates:gates nodesAt:nodes]);
+    HCheck(network.searches==4&&network.geometries==5);
+    // High-degree synthetic graph crosses the initial heap capacity.
+    // The following query exercises the retained buffer after reset.
+    NSMutableData *star=[NSMutableData dataWithBytes:"PWN1" length:4];
+    DetourWord(star,301);DetourWord(star,300);DetourWord(star,0);
+    simd_float2 points[301];points[0]=0;
+    for(int i=1;i<=300;i++)points[i]=LC2(10*cosf(i*2*M_PI/300),10*sinf(i*2*M_PI/300));
+    for(int i=0;i<=300;i++)for(int axis=0;axis<2;axis++){float f=points[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(star,bits);}
+    for(int i=1;i<=300;i++){DetourWord(star,0);DetourWord(star,i);DetourWord(star,UINT32_MAX);uint8_t lanes=0;[star appendBytes:&lanes length:1];}
+    city.blockedWalk=NO;
+    network=[[HSearchCountNetwork alloc]initWithData:@{@"packed":[[star compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil] base64EncodedStringWithOptions:0]} city:(id<HCity>)city];
+    HCheck(network);
+    for(int i=1;i<=300;i+=137){
+        [nodes removeAllObjects];[gates removeAllObjects];
+        path=[network path:0 to:i gates:gates nodesAt:nodes];
+        HCheck([path isEqual:@[HBox(0),HBox(points[i])]]&&[nodes isEqual:@{@1:@(i)}]);
+    }
+    puts("PASS: lateral proof retries exact same graph centreline once, no-route avoids duplicate search, blocked routes still fail, reusable queue grows safely.");
+}
+
 @interface HChoiceCityFixture : NSObject
 @end
 @implementation HChoiceCityFixture
@@ -1120,6 +1187,103 @@ static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,u
     }
     return found;
 }
+// Independent legacy NSMutableData queue on the native graph's exact
+// decoded edges and congestion snapshot. Compare the search state, not
+// merely its endpoint: tie order and the bounded failure must stay exact.
+typedef struct {uint32_t to;int32_t crossing;float cost;uint8_t lanes;} HSearchOracleEdge;
+typedef struct {int node;float score;} HSearchOracleItem;
+static void OraclePush(NSMutableData *heap,HSearchOracleItem item) {
+    NSUInteger i=heap.length/sizeof(item);[heap appendBytes:&item length:sizeof(item)];
+    HSearchOracleItem *q=heap.mutableBytes;
+    while(i){NSUInteger p=(i-1)/2;if(q[p].score<=item.score)break;q[i]=q[p];i=p;}
+    q[i]=item;
+}
+static int OraclePop(NSMutableData *heap) {
+    HSearchOracleItem *q=heap.mutableBytes,out=q[0];NSUInteger n=heap.length/sizeof(*q)-1;
+    HSearchOracleItem last=q[n];NSUInteger i=0;
+    while(2*i+1<n){NSUInteger j=2*i+1;if(j+1<n&&q[j+1].score<q[j].score)j++;
+        if(q[j].score>=last.score)break;q[i]=q[j];i=j;}
+    if(n)q[i]=last;
+    heap.length=n*sizeof(*q);return out.node;
+}
+static void CheckSearchActual(void) {
+    LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
+    NSData *nodeData=[network valueForKey:@"nodes"],*edgeData=[network valueForKey:@"edges"],
+        *offData=[network valueForKey:@"offsets"],*rootData=[network valueForKey:@"components"];
+    const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
+    const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
+    float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
+    HSearchOracleEdge *via=malloc(n*sizeof(*via));uint8_t *closed=malloc(n);
+    HCheck(d&&prev&&via&&closed);
+    NSMutableArray<HPerson *> *people=[NSMutableArray array];
+    [network setValue:people forKey:@"activePeople"];
+    NSUInteger queries=0,failures=0,caps=0;uint64_t legacyWork=0,candidateWork=0;
+    double oldTime=0,newTime=0;
+    for(uint32_t q=0;q<768;++q) {
+        uint32_t seed=ChoiceMix(q+907u);int from=seed%n;
+        if(!off[from+1]||off[from]==off[from+1])continue;
+        simd_float2 here=points[from];
+        int goal=(int)[network choose:(HWalkPlace)(q%5) from:from seed:seed focus:NULL];
+        if(goal<0)goal=(int)[network chooseStreetFrom:from position:here seed:seed focus:NULL except:nil];
+        if(goal<0||goal==from||roots[from]!=roots[goal])continue;
+        // Actual adjacency and a valid current route index for all
+        // sampled congestion locations. No city or live actor is moved.
+        [people removeAllObjects];
+        int a=from;
+        for(int i=0;i<24;i++) {
+            uint32_t count=off[a+1]-off[a];if(!count)break;
+            int b=edges[off[a]+ChoiceMix(seed+i)%count].to;
+            HPerson *walker=Person(@"oracle",points[a],0,@"local");
+            HWalkAgenda *agenda=[HWalkAgenda new];
+            [agenda setValue:@(a) forKey:@"lastNode"];
+            [agenda setValue:@{@1:@(b)} forKey:@"nodesAt"];
+            walker.agenda=agenda;HPatrol *patrol=[HPatrol new];
+            patrol.route=@[HBox(points[a]),HBox(points[b])];patrol.next=1;walker.patrol=patrol;
+            [people addObject:walker];a=b;
+        }
+        simd_int2 avoid=q%5==0?(simd_int2){from,(int)edges[off[from]].to}:(simd_int2){-1,-1};
+        double start=CFAbsoluteTimeGetCurrent();
+        BOOL found=[network searchFrom:from to:goal avoid:avoid];
+        newTime+=CFAbsoluteTimeGetCurrent()-start;
+        NSData *congData=[network valueForKey:@"searchCongestion"],*actualDistance=[network valueForKey:@"searchDistance"],
+            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"],
+            *actualClosed=[network valueForKey:@"searchClosed"];
+        const float *congestion=congData.bytes;
+        start=CFAbsoluteTimeGetCurrent();
+        memset(closed,0,n);for(int i=0;i<n;++i)d[i]=INFINITY;
+        d[from]=0;prev[from]=-1;NSMutableData *heap=[NSMutableData data];
+        OraclePush(heap,(HSearchOracleItem){from,simd_distance(points[from],points[goal])});
+        NSUInteger expanded=0;
+        while(heap.length&&expanded<3500) {
+            a=OraclePop(heap);if(closed[a])continue;closed[a]=1;expanded++;
+            if(a==goal)break;
+            for(uint32_t j=off[a];j<off[a+1];j++) {
+                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
+                if(e.crossing<0)cost+=e.cost*(e.lanes==0?.45f:e.lanes==3?0:.15f);
+                if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
+                if(cost>=d[b]||cost>440)continue;
+                d[b]=cost;prev[b]=a;via[b]=e;
+                OraclePush(heap,(HSearchOracleItem){b,cost+simd_distance(points[b],points[goal])});
+            }
+        }
+        BOOL expected=closed[goal]!=0;
+        if(expected){float length=0;for(int i=goal;i!=from;i=prev[i])length+=via[i].cost;expected=!(length>310);}
+        oldTime+=CFAbsoluteTimeGetCurrent()-start;
+        HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
+        const int *ap=actualPrev.bytes;const HSearchOracleEdge *av=actualVia.bytes;
+        for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i]))
+            HCheck(ap[i]==prev[i]&&av[i].to==via[i].to&&av[i].crossing==via[i].crossing&&av[i].cost==via[i].cost&&av[i].lanes==via[i].lanes);
+        queries++;failures+=!found;caps+=expanded==3500;
+        candidateWork+=expanded;legacyWork+=expanded*(found?1:2);
+    }
+    HCheck(queries>0);
+    printf("Native exact A* oracle: %lu queries, %lu failed, %lu capped; old minimum work %llu vs %llu expansions; legacy single graph %.3fms, candidate graph+congestion %.3fms (not like-for-like).\n",
+        (unsigned long)queries,(unsigned long)failures,(unsigned long)caps,(unsigned long long)legacyWork,(unsigned long long)candidateWork,oldTime*1000,newTime*1000);
+    free(d);free(prev);free(via);free(closed);
+    puts("PASS: native original A* exact graph costs, predecessor edges, queue tie/closed set and bounded failures retained.");
+}
+
 static void CheckIndexedChoiceActual(void) {
     LCCityMap *city=HTestCity();NSDictionary *packed=city.pedestrianNetwork;
     if(!packed)return;
@@ -1212,6 +1376,20 @@ static void CheckActualDwellAnchors(void) {
         if(crossing<0){neighbor[a]=b;neighbor[b]=a;}
     }
     NSUInteger counts[5]={0},proofs[5]={0};
+    // These are actual authored leisure focal points from this survey, not
+    // a camera-selected location or a fabricated park. Prove one full
+    // ordinary runtime choice, walk and stationary visit per headland.
+    NSData *authoredData=[NSData dataWithContentsOfFile:@"games/harbor-district/maps/Smena.json"];
+    NSDictionary *authored=authoredData ? [NSJSONSerialization JSONObjectWithData:authoredData options:0 error:NULL] : nil;
+    NSMutableDictionary<NSString *,NSString *> *focusSites=[NSMutableDictionary dictionary];
+    NSMutableSet<NSString *> *sites=[NSMutableSet set],*headlandProofs=[NSMutableSet set];
+    for(NSDictionary *site in authored[@"waterfront"][@"headlandAmenities"]) {
+        NSString *name=site[@"name"];[sites addObject:name];
+        NSMutableArray *foci=[NSMutableArray arrayWithArray:site[@"shadeSeats"]?:@[]];
+        for(NSDictionary *facility in site[@"facilities"]) if([@[@"parkPergola",@"picnicTable",@"beachShower",@"beachChanging"] containsObject:facility[@"kind"]])
+            [foci addObject:facility[@"point"]];
+        for(NSArray *focus in foci) focusSites[[NSString stringWithFormat:@"%.3f/%.3f",[focus[0] floatValue],[focus[1] floatValue]]]=name;
+    }
     for(NSArray *row in dwell[@"anchors"]) {
         int node=[row[0] intValue],kind=[row[1] intValue];
         HCheck(node>=0&&node<n&&kind>=0&&kind<5&&degree[node]==1&&neighbor[node]>=0);
@@ -1220,22 +1398,47 @@ static void CheckActualDwellAnchors(void) {
         counts[kind]++;
         // Test actual shop/park/transit behavior using their genuine
         // surveyed leaf approach, not teleported or fabricated actors.
-        if(proofs[kind]||!(kind==HWalkShop||kind==HWalkPark||kind==HWalkTransit))continue;
-        int from=neighbor[node];
+        NSString *site=kind==HWalkPark ? focusSites[[NSString stringWithFormat:@"%.3f/%.3f",focus.x,focus.y]] : nil;
+        BOOL proveHeadland=site && ![headlandProofs containsObject:site];
+        if(!proveHeadland && (proofs[kind]||!(kind==HWalkShop||kind==HWalkPark||kind==HWalkTransit)))continue;
+        int from=neighbor[node];uint32_t visitSeed=42+kind;float distance=0;
         NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
-        NSArray *route=[network path:from to:node gates:gates nodesAt:nodes];
+        NSArray *route=nil;
+        if(proveHeadland) {
+            // Find a genuine through-footway origin within normal trip
+            // range, and a seed that selects this actual leisure goal in
+            // the production chooser. No teleport, invented path, or
+            // forced trip across an uncontrolled road.
+            for(uint32_t origin=0;origin<n&&!route;++origin) {
+                float d=simd_distance(points[origin],point);
+                if(degree[origin]<2||d<24||d>95)continue;
+                uint32_t seed=0;
+                for(;seed<128;++seed) if([network choose:HWalkPark from:origin seed:seed focus:NULL]==node)break;
+                if(seed==128)continue;
+                [gates removeAllObjects];[nodes removeAllObjects];
+                NSArray *candidate=[network path:(int)origin to:node gates:gates nodesAt:nodes];
+                if(candidate.count<2||gates.count)continue;
+                float length=0;
+                for(NSUInteger i=1;i<candidate.count;++i)length+=simd_distance(HVec(candidate[i-1]),HVec(candidate[i]));
+                if(length<24||length>135)continue;
+                from=(int)origin;visitSeed=seed;route=candidate;distance=length;
+            }
+            // Some more remote focus could be unselected; test a succeeding
+            // actual focus on this same headland instead of failing early.
+            if(!route)continue;
+        } else route=[network path:from to:node gates:gates nodesAt:nodes];
         if(route.count<2)continue;
         HPerson *visitor=Person([NSString stringWithFormat:@"actual-dwell-%d",kind],points[from],HBearing(HVec(route[1])-points[from]),@"local");
         HWalkAgenda *agenda=[HWalkAgenda new];
         [agenda setValue:network forKey:@"network"];
-        [agenda setValue:@(42+kind) forKey:@"seed"];[agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
+        [agenda setValue:@(visitSeed) forKey:@"seed"];[agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
         [agenda setValue:@(-1) forKey:@"home"];[agenda setValue:@(-1) forKey:@"work"];
         [agenda setValue:@(node) forKey:@"goal"];[agenda setValue:@(kind) forKey:@"destination"];
         [agenda setValue:@(-1) forKey:@"retreat"];[agenda setValue:gates.copy forKey:@"gates"];[agenda setValue:nodes.copy forKey:@"nodesAt"];
         visitor.agenda=agenda;
         HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.5;path.crossing=gates[@1];path.waiting=path.crossing!=nil;visitor.patrol=path;
         float arrival=0;
-        for(int i=1;i<=1800&&agenda.completedTrips==0;++i){
+        for(int i=1;i<=(proveHeadland?8000:1800)&&agenda.completedTrips==0;++i){
             arrival=i*dt;simd_float2 before=visitor.position;[visitor followObjective:dt time:arrival];
             float step=simd_distance(before,visitor.position);
             // At distant survey coordinates the final float position
@@ -1247,17 +1450,23 @@ static void CheckActualDwellAnchors(void) {
             HCheck(![city blocks:visitor.position radius:.24f altitude:[city surface:visitor.position from:nil] travelHeight:nil]);
         }
         HCheck(agenda.completedTrips==1&&simd_distance(visitor.position,point)<.04f);
-        float angle=0,duration=[network dwellForNode:node kind:(HWalkPlace)kind seed:42+kind trips:1 facing:&angle];
+        float angle=0,duration=[network dwellForNode:node kind:(HWalkPlace)kind seed:visitSeed trips:1 facing:&angle];
         HCheck(duration>0&&fabsf(agenda.dwellUntil-arrival-duration)<.001f&&fabsf(HShortAngle(angle-HBearing(focus-point)))<.001f);
         simd_float2 standing=visitor.position;
         for(int i=1;i<=240;++i)[visitor followObjective:dt time:arrival+i*dt];
         HCheck(simd_equal(visitor.position,standing)&&visitor.speed==0&&fabsf(HShortAngle(visitor.yaw-angle))<.08f);
         [visitor followObjective:dt time:arrival+duration+.01f];
         HCheck(simd_equal(visitor.position,standing)&&![[agenda valueForKey:@"visiting"] boolValue]);
-        proofs[kind]++;
+        if(!proofs[kind])proofs[kind]++;
+        if(proveHeadland) {
+            HCheck(duration>=20&&duration<=33&&distance>=24);
+            [headlandProofs addObject:site];
+            printf("Actual leisure %s: %.1fm ordinary route, seed %u, %.1fs dwell.\n",site.UTF8String,distance,visitSeed,duration);
+        }
         printf("Actual dwell kind %d node %d at (%.2f,%.2f), %.1fs visit, real focus (%.2f,%.2f).\n",kind,node,point.x,point.y,duration,focus.x,focus.y);
     }
     for(int kind=0;kind<5;++kind)if((kind==HWalkShop||kind==HWalkPark||kind==HWalkTransit)&&counts[kind])HCheck(proofs[kind]==1);
+    HCheck([headlandProofs isEqualToSet:sites]);
     printf("Actual safe dwell anchors home/shop/work/park/transit: %lu/%lu/%lu/%lu/%lu; actual route/facing verified %lu/%lu/%lu.\n",
            counts[0],counts[1],counts[2],counts[3],counts[4],proofs[1],proofs[3],proofs[4]);
     free(points);free(neighbor);free(degree);
@@ -1980,9 +2189,11 @@ void HCheckPedestrianTraffic(void) {
     CheckCrowdPassing();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
+    CheckWalkSearchReuse();
     CheckIndexedPlaceChoice();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();
+    CheckSearchActual();
     CheckActualDwellAnchors();
     CheckDaySchedule();
     CheckPedestrianTrafficBudget();

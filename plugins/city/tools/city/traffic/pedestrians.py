@@ -302,6 +302,31 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
             around(p,'transit',distance=10)
     for p in stations: around(geo.Point(p),'transit',distance=12)
 
+    # The beach furniture is deliberately on sand, not the public footway.
+    # Its real focal point can lie beyond around()'s 5m radius. Choose a safe
+    # shoulder on the existing connected promenade, with an actual leaf
+    # approach and gaze toward that facility. Do not invent a sand path,
+    # stop on a busy through strip, change earlier goals or move a fixture.
+    for name,foci in getattr(square.survey,'headland_leisure',()):
+        fitted=0
+        for focus in foci:
+            target=geo.Point(focus)
+            ids=index.query(target,predicate='dwithin',distance=16.5)
+            ordered=sorted(ids,key=lambda i:(points[i].distance(target),int(i)))
+            for i in ordered:
+                origin=np.asarray(points[i].coords[0])
+                # 4m promenades have a 1.34–1.62m usable off-through shoulder
+                # after pedestrian radius and passing-strip clearance.
+                found=False
+                for radius in (1.42,1.52,1.62,1.82,2.1,2.5,3.):
+                    for theta in np.arange(24)*np.pi/12:
+                        q=geo.Point(origin+radius*np.array([np.cos(theta),np.sin(theta)]))
+                        if destination(q,'park',distance=6,focus=focus):
+                            fitted+=1;found=True;break
+                    if found:break
+                if found:break
+        print('Headland leisure',name,fitted,'of',len(foci),'safe promenade wait goals',flush=True)
+
     # Report actual connectivity, then label quiet sidewalk destinations to
     # support neighborhoods with no shop or park. Never invent addresses.
     parent=list(range(len(nodes)))

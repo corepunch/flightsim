@@ -341,3 +341,26 @@ views across rich, working residential, and port streets.
 ### Headland leisure clusters
 
 `waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.
+
+### Real headland leisure visits
+
+A parasol, picnic table, pergola, shower or changing facility can sit far from
+its nearest public promenade. The placement stage records only the focal
+coordinates of successfully fitted amenities; those are not standable sand
+points. After the ordinary pedestrian graph, destinations and physical
+obstacles are known, the path cooker tries a safe, inset promenade shoulder
+looking toward each real facility. It adds one typed park destination and one
+leaf approach if the pre-existing walk can fit it off the complete passing
+strip, with the usual obstacle clearance and gaze distance. Narrow or blocked
+promenades remain untouched. Existing routes, patrol IDs, collision fixtures
+and earlier typed goals are preserved; no sand travel, teleports, artificial
+standable points or extra prop assets are introduced.
+
+The actual Smena headlands have 15 safe new stationary visits: six on the
+north promenade (two intended picnic views could not safely fit), nine on the
+south. The normal native park chooser uses these reachable goals without a
+special beach behavior. `check-headland-goals.py` validates genuine local
+selection, safe leaf geometry, physical public paving and ordinary paths to
+both actual headlands; the native pedestrian check also requires a real
+24–135m walk and timed gaze/dwell at each headland. A narrow two-metre fixture
+must remain unchanged, rather than inventing a place to stand.

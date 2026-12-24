@@ -61,7 +61,7 @@ jobs:
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
@@ -74,6 +74,7 @@ jobs:
               "$checks" "$group"
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation
+            bash games/harbor-district/tests/check-salt-air.sh
           else
             echo "::notice title=Metal unavailable::Native CPU/build and cooked map checks ran; physical gameplay and screenshot checks are not verified on this runner."
           fi
@@ -123,6 +124,70 @@ jobs:
         with:
           name: harbor-native-review
           path: ${{ runner.temp }}/harbor-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Capture opt-in industrial facade visual review
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-warehouse]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/harbor-warehouse-raw" "$RUNNER_TEMP/harbor-warehouse-evidence"
+          bash games/harbor-district/tools/capture-city-review.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/harbor-warehouse-raw" warehouses
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-warehouse-raw').glob('*.png'))
+          assert {p.stem for p in files}=={'bus-wall','target-oblique','port-alternate'}
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-warehouse-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          total=sum(p.stat().st_size for p in (root/'harbor-warehouse-evidence').glob('*.jpg'))
+          assert total<1.5*1024*1024,total
+          print('Verified 3 native warehouse views,',total,'bytes')
+          PY
+      - name: Keep only compact warehouse screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-warehouse]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-warehouse-review
+          path: ${{ runner.temp }}/harbor-warehouse-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Capture opt-in residential visual review
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/harbor-villa-raw" "$RUNNER_TEMP/harbor-villa-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-villa-raw" \
+            glen-close -578.26 7.75 -501.52 -578.73 6.42 -491.17 \
+            ridge-mews -594.17 15.29 -718.33 -600.24 13.75 -708.43 \
+            north-vista 382.43 18.37 -940.96 383.10 16.86 -930.79 \
+            working-cottage -643.46 1.70 489.93 -654.00 .55 493.93
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-villa-raw').glob('*.png'))
+          assert len(files)==4
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-villa-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-villa-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact residential screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-villa-review
+          path: ${{ runner.temp }}/harbor-villa-evidence/*.jpg
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
