@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-transit-cost]') && 32 || contains(github.event.head_commit.message, '[harbor-board-census]') && 55 || contains(github.event.head_commit.message, '[harbor-true-passengers]') && 30 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-bus-curb-replay]') && 55 || contains(github.event.head_commit.message, '[harbor-transit-cost]') && 32 || contains(github.event.head_commit.message, '[harbor-board-census]') && 55 || contains(github.event.head_commit.message, '[harbor-true-passengers]') && 30 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1015,3 +1015,23 @@ jobs:
           build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --bends --geometry
           HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/TransitForecastReview/review
           HARBOR_TEST_MAP="$map" build/HarborChecks/Reviews/TransitOriginalCostReview/review
+      - name: Trace the originally boarded downtown resident and coach through the next real stop
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bus-curb-replay]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          check=games/harbor-district/tests/Checks.mk
+          make -j 4 -f "$check" review=TransitForecastReview build/HarborChecks/Reviews/TransitForecastReview/review
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena build/HarborChecks/Reviews/TransitForecastReview/review
+          make -j 4 -f "$check" review=OriginalRiderCurbReview build/HarborChecks/Reviews/OriginalRiderCurbReview/review
+          exe=build/HarborChecks/Reviews/OriginalRiderCurbReview/review
+          game=games/harbor-district/data/maps/smena
+          "$exe" "$game" --bends --geometry | tee "$RUNNER_TEMP/real-boardable-stops.log"
+          python3 -B games/harbor-district/tests/observe-original-rider.py "$game" "$exe" "$RUNNER_TEMP/real-boardable-stops.log" "$RUNNER_TEMP/true-transit"
+      - name: Keep compact actual street images after the authentic curb passage
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bus-curb-replay]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-authentic-curb-passage-and-passenger
+          path: ${{ runner.temp }}/true-transit/compact
+          retention-days: 1
+          if-no-files-found: warn
