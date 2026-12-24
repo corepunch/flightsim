@@ -1,0 +1,1389 @@
+--- /dev/null
++++ b/games/driftline/cgame/DGate.h
+@@ -0,0 +1,51 @@
++#pragma once
++#import <simd/simd.h>
++#import "Shared.h"
++// All coordinates of the present sidecar ABI are station-local metres, Y up. Gate
++// depth is bounded by the two authored approach anchors, not the station sphere.
++typedef struct {simd_float3 center,right,up,out;float width,height,inside,outside; BOOL valid;} DGate;
++static inline DGate DGateRead(NSDictionary *row) {
++    DGate g={0}; if(![row[@"space"] isEqual:@"stationLocalMetresYUp"])return g;
++    NSArray *keys=@[@"center",@"min",@"max",@"interior",@"exterior",@"outward"];
++    for(NSString *k in keys){NSArray *v=row[k];if(![v isKindOfClass:NSArray.class] || v.count!=3)return g;
++        for(id n in v)if(![n isKindOfClass:NSNumber.class] || !isfinite([n floatValue]))return g;}
++    g.center=JSONVec3(row,@"center",0);g.out=JSONVec3(row,@"outward",0);g.up=(simd_float3){0,1,0};
++    if(fabsf(g.out.y)>.0001f || fabsf(simd_length(g.out)-1)>.0001f)return g;
++    g.right=simd_normalize(simd_cross(g.out,g.up));
++    simd_float3 lo=JSONVec3(row,@"min",0),hi=JSONVec3(row,@"max",0);
++    if(simd_distance((lo+hi)*.5f,g.center)>.005f)return g;
++    g.width=fabsf(simd_dot(hi-lo,g.right))*.5f;g.height=(hi.y-lo.y)*.5f;
++    g.inside=simd_dot(JSONVec3(row,@"interior",0)-g.center,g.out);
++    g.outside=simd_dot(JSONVec3(row,@"exterior",0)-g.center,g.out);
++    g.valid=g.width>0 && g.height>0 && g.inside<0 && g.outside>0;return g;
++}
++static inline BOOL DGateContains(DGate g,simd_float3 p,simd_float3 mins,simd_float3 maxs) {
++    if(!g.valid)return NO;
++    simd_float3 c=p-g.center;float s=simd_dot(c,g.out);
++    if(s<g.inside || s>g.outside)return NO;
++    simd_float3 h=(maxs-mins)*.5f; c+=(maxs+mins)*.5f;
++    return fabsf(simd_dot(c,g.right))+simd_dot(h,simd_abs(g.right))<=g.width
++        && fabsf(c.y)+h.y<=g.height;
++}
++static inline void DRotatedHull(simd_float3 lo,simd_float3 hi,simd_quatf q,simd_float3 *mins,simd_float3 *maxs){
++    simd_float3 center=simd_act(q,(hi+lo)*.5f),half=(hi-lo)*.5f;
++    simd_float3x3 R=simd_matrix3x3(q);
++    simd_float3 span=simd_abs(R.columns[0])*half.x+simd_abs(R.columns[1])*half.y+simd_abs(R.columns[2])*half.z;
++    *mins=center-span;*maxs=center+span;
++}
++// Sweep only the finite station patch, clipping the centre segment at the two
++// authored ends. The surrounding sky seal is not a deep-space collision shell.
++static inline BOOL DGateSegment(DGate g,simd_float3 a,simd_float3 b,float padding,float *first,float *last){
++    if(!g.valid)return NO;
++    simd_float3 aa=a-g.center, bb=b-g.center;
++    float p[3]={simd_dot(aa,g.right),aa.y,simd_dot(aa,g.out)};
++    float q[3]={simd_dot(bb,g.right),bb.y,simd_dot(bb,g.out)};
++    float lo[3]={-g.width-padding,-g.height-padding,g.inside};
++    float hi[3]={g.width+padding,g.height+padding,g.outside};
++    float f=0,l=1;
++    for(int i=0;i<3;i++){float d=q[i]-p[i];if(fabsf(d)<1e-6f){
++        if(p[i]<lo[i]||p[i]>hi[i])return NO;
++    }else{float x=(lo[i]-p[i])/d,y=(hi[i]-p[i])/d;
++        f=fmaxf(f,fminf(x,y));l=fminf(l,fmaxf(x,y));if(f>l)return NO;}}
++    *first=f;*last=l;return YES;
++}
+--- a/games/driftline/cgame/DMode.m
++++ b/games/driftline/cgame/DMode.m
+@@ -103,7 +103,7 @@
+         if (_world.lastCue.length) [[GameAudio shared] play:_world.lastCue];
+         _heardCue = _world.cueSerial;
+     }
+-    [_renderer sync:dt];
++    [_renderer sync:dt viewport:_hud.size];
+     [_hud refresh];
+ }
+ 
+--- a/games/driftline/cgame/DRenderer.m
++++ b/games/driftline/cgame/DRenderer.m
+@@ -175,6 +175,35 @@
+     return node;
+ }
+ 
++// Four short stanchions join surveyed donor panels to the rear of the berth.
++// The centre collar is a closed pressure coupling behind the personnel airlock,
++// never an opaque face or a second aperture in the ship's approach.
++static SCNNode *DCoupling(simd_float3 a,simd_float3 b,float radius,SCNMaterial *material){
++    simd_float3 v=b-a;float h=simd_length(v);
++    SCNCylinder *c=[SCNCylinder cylinderWithRadius:radius height:fmaxf(.1f,h)];
++    c.radialSegmentCount=12;c.firstMaterial=material;SCNNode *n=[SCNNode nodeWithGeometry:c];
++    n.simdPosition=(a+b)*.5f;if(h>.001f)n.simdOrientation=simd_quaternion((simd_float3){0,1,0},v/h);return n;
++}
++static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *dark){
++    SCNNode *n=[SCNNode node];n.name=@"exterior-berth-lod";
++    // Use the very same actual sidecar dimensions as narrow-phase flight and
++    // the close station world. Disjoint frame pieces, never an opaque gate quad.
++    NSDictionary *bb=record[@"berthBounds"];if(!bb)return n;
++    simd_float3 lo=JSONVec3(bb,@"min",0),hi=JSONVec3(bb,@"max",0),g=JSONVec3(record,@"center",0);
++    simd_float3 gl=JSONVec3(record,@"min",0),gh=JSONVec3(record,@"max",0);
++    float t=.4f,w=hi.x-lo.x-t,h=hi.y-lo.y-2*t,zf=g.z,zb=hi.z-t*.5f,depth=zb-zf;
++    float end=JSONFloat(record,@"mooringEndZ",zf),sides=(w-(gh.x-gl.x))*.5f;
++    for(int k=-1;k<=1;k+=2){
++        [n addChildNode:DBox(SCNVector3Make(t,h,depth),(simd_float3){k*w*.5f,lo.y+t+h*.5f,(zf+zb)*.5f},wall)];
++        [n addChildNode:DBox(SCNVector3Make(sides,gh.y-gl.y,t),(simd_float3){g.x+k*((gh.x-gl.x)*.5f+sides*.5f),g.y,zf},wall)];
++        [n addChildNode:DBox(SCNVector3Make(.66,.52,zf-end),(simd_float3){g.x+k*((gh.x-gl.x)*.5f+2.8f),1.56f,(end+zf)*.5f},wall)];
++    }
++    [n addChildNode:DBox(SCNVector3Make(w,t,depth),(simd_float3){g.x,hi.y-t*.5f,(zf+zb)*.5f},wall)];
++    [n addChildNode:DBox(SCNVector3Make(w,t,depth),(simd_float3){g.x,lo.y+t*.5f,(zf+zb)*.5f},wall)];
++    [n addChildNode:DBox(SCNVector3Make(w,hi.y-t-gh.y,t),(simd_float3){g.x,(gh.y+hi.y-t)*.5f,zf},wall)];
++    [n addChildNode:DBox(SCNVector3Make(w,h,t),(simd_float3){g.x,lo.y+t+h*.5f,zb},dark)];return n;
++}
++
+ @implementation DRenderer {
+     DWorld *_world;
+     WorldScene *_worldScene;
+@@ -188,7 +217,13 @@
+     NSMutableDictionary<NSString *, NSString *> *_paintApplied;
+     SandboxFollowCamera _follow;
+     BOOL _followReady;
+-    BOOL _camReady;
++    BOOL _camReady, _wasWalking;
++    simd_float3 _lastBoom, _entryBoom;
++    simd_quatf _entryLook;
++    NSString *_cameraInterior;
++    NSMutableDictionary<NSString *,SCNNode *> *_farBerths;
++    simd_quatf _priorDisplayFrame;
++    id<WorldCollisionV1> _viewCollision;
+     NSInteger _cargoRevision;
+     float _distressPulse;
+ }
+@@ -204,10 +239,13 @@
+     _people = [NSMutableDictionary dictionary];
+     _bodies = [NSMutableDictionary dictionary];
+     _shotNodes = [NSMutableArray array];
++    _farBerths=[NSMutableDictionary dictionary];
++    _priorDisplayFrame=simd_quaternion(0,(simd_float3){0,1,0});
+     _paintApplied = [NSMutableDictionary dictionary];
+     _follow = SandboxFollowCameraMake();
+     camera.camera.zFar = 20000;
+-    camera.camera.zNear = 0.2;
++    camera.camera.zNear = 0.10;
++    camera.camera.projectionDirection = SCNCameraProjectionDirectionVertical;
+     camera.camera.fieldOfView = 68;
+     _camera.camera.fieldOfView = 68;
+     [self buildLights:scene];
+@@ -246,9 +284,9 @@
+     _worldScene.renderer = asset ? [asset rendererWithMaterials:^SCNMaterial *(NSString *material, CGSize *pixelSize) {
+         return DWorldMaterial(material, pixelSize);
+     } error:NULL] : nil;
++    _viewCollision = asset.collision;
+     _bspReady = _worldScene.renderer != nil;
+     if (_bspReady) DLightmapWorld(_worldScene.renderer.node);
+-    _camReady = NO;
+     [_props removeFromParentNode];
+     _props = [SCNNode node];
+     NSDictionary *map = FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
+@@ -514,6 +552,31 @@
+ - (void)buildBodies {
+     for (DBody *body in _world.bodies) {
+         SCNNode *node = [self capital:body];
++        if(body.station){
++            NSDictionary *sector=FSJSON(FSURL(@"data",@"sector",@"json"));
++            for(NSDictionary *row in JSONArray(sector,@"corridors")){
++                if(![row[@"station"] isEqual:body.identifier] || ![row[@"frame"] isKindOfClass:NSDictionary.class])continue;
++                NSDictionary *f=row[@"frame"];if(![f[@"asset"] isEqual:body.asset])continue;
++                simd_float4x4 frame=[_world sectorFromPort:body.identifier];
++                if(simd_determinant(frame)==0 || simd_distance(frame.columns[3].xyz,body.position)>1200)continue;
++                SCNMaterial *metal=DTexture(@"industrial/zinc");
++                SCNNode *world=[SCNNode node];world.name=@"berth-frame";
++                world.simdTransform=frame;world.simdPosition-=body.position;
++                NSDictionary *gate=FSJSON(FSURL(@"maps",body.identifier,@"json"))[@"dockingPortal"];
++                SCNNode *far=DFarBerth(gate,metal,DTexture(@"industrial/oxide"));[world addChildNode:far];_farBerths[body.identifier]=far;
++                NSArray *mounts=f[@"sockets"]; if(mounts.count!=4)continue;
++                NSMutableArray *points=[mounts mutableCopy];[points addObject:f[@"hub"]];
++                for(NSUInteger i=0;i<points.count;i++){
++                    simd_float3 donor=JSONVec3(@{@"p":points[i]},@"p",0)+body.position;
++                    simd_float3 end=simd_mul(simd_inverse(frame),simd_make_float4(donor,1)).xyz;
++                    // Recess the mating surface 0.12m into the donor; there is no visible seam.
++                    simd_float3 start=(simd_float3){end.x,end.y,-8.25};end.z+=.12f;
++                    SCNNode *strut=DCoupling(start,end,i<4?.45f:1.75f,metal);
++                    strut.name=i<4?@"mount-stanchion":@"pressure-coupling";[world addChildNode:strut];
++                }
++                [node addChildNode:world];break;
++            }
++        }
+         node.simdPosition = body.position;
+         [_parent addChildNode:node];
+         _bodies[body.identifier] = node;
+@@ -561,12 +624,27 @@
+     return [item isKindOfClass:ShipView.class] ? ((ShipView *)item).node : (SCNNode *)item;
+ }
+ 
+-- (void)sync:(float)dt {
++- (void)sync:(float)dt viewport:(CGSize)viewport {
+     _distressPulse += dt;
+     NSUInteger i = 0;
+     BOOL onFoot = _world.activity == DOnFoot;
+     BOOL hangarView = _world.hangarVisible;
+-    BOOL interiorLit = (onFoot || hangarView) && _bspReady;
++    NSString *port = onFoot?nil:_world.flightPort;
++    NSString *localPort=onFoot&&[_world.interior isEqualToString:_world.dockedStation]?_world.dockedStation:nil;
++    BOOL sectorBerth=port.length>0;
++    simd_float4x4 portFrame=sectorBerth?[_world sectorFromPort:port]:matrix_identity_float4x4;
++    simd_quatf displayFrame=onFoot&&localPort?simd_quaternion([_world sectorFromPort:localPort]):
++        (onFoot&&_world.aboard?_world.shipOrientation:simd_quaternion(0,(simd_float3){0,1,0}));
++    // Transport the last actually applied camera, not a sector-space vector
++    // directly into a rotated cabin/berth (or vice versa).
++    if(_camReady){
++        simd_quatf transport=simd_mul(simd_inverse(displayFrame),_priorDisplayFrame);
++        _lastBoom=simd_act(transport,_lastBoom);
++        if(_wasWalking!=onFoot || (_wasWalking && ![_cameraInterior isEqualToString:_world.interior]))
++            _camera.simdOrientation=simd_mul(transport,_camera.simdOrientation);
++    }
++    _priorDisplayFrame=displayFrame;
++    BOOL interiorLit = (onFoot || hangarView || sectorBerth) && _bspReady;
+     _ambientNode.light.intensity = interiorLit ? 70 : 170;
+     _sunNode.light.intensity = interiorLit ? 160 : 1100;
+     _sunNode.light.castsShadow = interiorLit;
+@@ -584,21 +662,30 @@
+             _loadedInterior = nil;
+             [self showInterior:_world.interior];
+         }
+-    } else if (hangarView) [self showInterior:@"drift"];
++    } else if (sectorBerth) [self showInterior:port];
++    else if (hangarView) [self showInterior:@"drift"];
+     else {
+         _worldScene.renderer = nil;
++        _viewCollision = nil;
+         _loadedInterior = nil;
+         _bspReady = NO;
+         _props.hidden = YES;
+     }
++    if(_bspReady){_worldScene.renderer.node.simdTransform=portFrame;_props.simdTransform=portFrame;}
++    for(NSString *sid in _farBerths)_farBerths[sid].hidden=sectorBerth && _bspReady && [sid isEqualToString:port];
+     _hangar.hidden = !(onFoot || hangarView) || _bspReady;
+     _cues.hidden = !hangarView;
+     for (DCraft *craft in _world.craft) {
+         SCNNode *node = [self craftNode:i];
+         BOOL flyingThis = _world.activity != DOnFoot && [craft.identifier isEqualToString:_world.trade.ledger.ship];
+-        node.hidden = !(hangarView && craft.parked) && !flyingThis;
++        BOOL parkedLocal=localPort && ![localPort isEqualToString:@"drift"] && craft.parked && [craft.identifier isEqualToString:_world.trade.ledger.ship];
++        node.hidden = !(hangarView && craft.parked) && !flyingThis && !parkedLocal;
+         node.simdPosition = craft.position;
+         node.simdOrientation = craft.orientation;
++        if(parkedLocal){
++            simd_float4x4 f=[_world sectorFromPort:localPort];node.simdPosition=simd_mul(simd_inverse(f),simd_make_float4(craft.position,1)).xyz;
++            node.simdOrientation=simd_mul(simd_inverse(simd_quaternion(f)),craft.orientation);
++        }
+         id item = _ships[i];
+         if ([item isKindOfClass:ShipView.class])
+             [(ShipView *)item updateThrottle:craft.move.throttle boost:craft.move.boosting hull:1 alive:YES dt:dt];
+@@ -609,7 +696,7 @@
+         }
+         i++;
+     }
+-    if (onFoot || hangarView) _props.hidden = NO;
++    if (onFoot || hangarView || sectorBerth) _props.hidden = NO;
+     BOOL alert = _world.trade.heat > 0 || [_world.trade contrabandTonnes] > 0;
+     SKColor *scan = alert ? [SKColor colorWithRed:1 green:0.22 blue:0.16 alpha:1]
+         : [SKColor colorWithRed:1 green:0.72 blue:0.22 alpha:1];
+@@ -696,10 +783,23 @@
+     simd_float3 focus = _world.cameraFocus;
+     SandboxCameraProfile profile = SandboxHarborCameraProfile();
+     profile.duration = 0.35f;
++    // A conservative swept cube contains all four corners of the actual near
++    // plane in any orientation, including the FOV eased in this frame.
++    float fov = fmaxf(_camera.camera.fieldOfView, onFoot ? 58.f : (_world.boosting ? 76.f : 68.f));
++    float halfY = _camera.camera.zNear*tanf(fov*(float)M_PI/360.f);
++    float aspect = viewport.height>0 && viewport.width>0 ? viewport.width/viewport.height : 1.f;
++    float radius = fmaxf(.14f, hypotf(_camera.camera.zNear, hypotf(halfY, halfY*aspect)) + .005f);
+     if (_world.activity != DOnFoot) {
+         simd_float3 back = -QuatForward(_world.shipOrientation);
+         simd_float3 up = QuatUp(_world.shipOrientation);
+         simd_float3 desired = focus + back * 18 + up * 5;
++        if (_camReady && _wasWalking) {
++            // Previous interior and flight use different origins. Carry the
++            // actual last visible boom and look, never the unchecked desired pose.
++            _entryBoom = _lastBoom;
++            _entryLook = _camera.simdOrientation;
++            _follow = SandboxFollowCameraMake();
++        }
+         if (!_followReady) {
+             SandboxFollowCameraFollowVehicle(&_follow, focus);
+             _followReady = YES;
+@@ -709,33 +809,55 @@
+         }
+         simd_float3 blended = desired;
+         if (_follow.blend < 0.999f) {
+-            simd_float3 walk = DWalkCameraDesired(focus, _world.lookYaw, _world.lookPitch, _world.interior, YES);
+-            blended = walk + (desired - walk) * _follow.blend;
++            float t = _follow.blend * _follow.blend * (3.f - 2.f * _follow.blend);
++            simd_float3 start = focus + _entryBoom;
++            blended = start + (desired - start) * t;
+         }
+         if (_world.settle > 0) blended.y -= 0.35f * (_world.settle / 0.45f);
+-        _camera.simdPosition = blended;
+-        _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
++        if(sectorBerth && _viewCollision){
++            simd_float4x4 inv=simd_inverse(portFrame);simd_float3 a=simd_mul(inv,simd_make_float4(focus,1)).xyz;
++            simd_float3 b=simd_mul(inv,simd_make_float4(blended,1)).xyz;
++            // Do not pull against the map compiler's sky from deep space.
++            simd_float3 c=(a.z>=-60 && a.z<=-8 && fabsf(a.x)<17 && a.y>=0 && a.y<14.5f)
++                ?SandboxPullCamera(_viewCollision,a,b,radius):b;
++            _camera.simdPosition=simd_mul(portFrame,simd_make_float4(c,1)).xyz;
++        }else _camera.simdPosition = SandboxPullCamera(_viewCollision, focus, blended, radius);
++        simd_float3 ray = focus - _camera.simdPosition;
++        simd_quatf view = LookRotation(simd_length_squared(ray) > 1.e-6f ? ray : -back, up);
++        float orientT = _follow.blend * _follow.blend * (3.f - 2.f * _follow.blend);
++        _camera.simdOrientation = orientT < 1.f ? simd_slerp(_entryLook, view, orientT) : view;
+         float targetFov = _world.boosting ? 76.f : 68.f;
+         _camera.camera.fieldOfView += (targetFov - _camera.camera.fieldOfView) * MIN(1.f, dt * 6.f);
+-        _camReady = NO;
+     } else {
+         SandboxFollowCameraWalk(&_follow, dt, profile.duration);
+         _followReady = YES;
+         simd_float3 desired = DWalkCameraDesired(focus, _world.lookYaw, _world.lookPitch, _world.interior, hangarView && onFoot);
+-        simd_float3 pulled = [_world pullCameraFrom:focus to:desired];
++        simd_float3 pulled = [_world pullCameraFrom:focus to:desired radius:radius];
++        simd_float3 proposed = pulled;
+         if (_camReady) {
+-            float alpha = 1.f - expf(-dt * 11.f);
+-            _camera.simdPosition = _camera.simdPosition + (pulled - _camera.simdPosition) * alpha;
+-        } else {
+-            _camera.simdPosition = pulled;
+-            _camReady = YES;
+-        }
++            BOOL sameSpace = _wasWalking && [_cameraInterior isEqualToString:_world.interior];
++            // Never interpolate absolute coordinates between two local BSPs.
++            simd_float3 old = sameSpace ? _camera.simdPosition : focus + _lastBoom;
++            if (!sameSpace) {
++                float oldLength = simd_length(_lastBoom), newLength = simd_length(desired-focus);
++                if (oldLength > newLength && oldLength > .001f) old = focus + _lastBoom*(newLength/oldLength);
++            }
++            float alpha = 1.f - expf(-fmaxf(0,dt) * 11.f);
++            proposed = old + (pulled-old)*alpha;
++        }
++        // Two legal endpoints may lie either side of a corner. Retract THIS
++        // frame's applied pose immediately; only extension is eased.
++        _camera.simdPosition = [_world pullCameraFrom:focus to:proposed radius:radius];
+         simd_float3 forward = DWalkForward(_world.lookYaw);
+         simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
+         simd_float3 look = focus + forward * 1.15f - right * 0.16f;
+         _camera.simdOrientation = LookRotation(look - _camera.simdPosition, simd_make_float3(0, 1, 0));
+         _camera.camera.fieldOfView += (58.f - _camera.camera.fieldOfView) * MIN(1.f, dt * 5.f);
+     }
++    _camReady = YES;
++    _wasWalking = onFoot;
++    _lastBoom = _camera.simdPosition - focus;
++    _cameraInterior = onFoot ? _world.interior : nil;
+ }
+ 
+ @end
+--- /dev/null
++++ b/games/driftline/cgame/DStationFrame.h
+@@ -0,0 +1,40 @@
++#pragma once
++#import "DGate.h"
++// A single rigid transform for models, BSP traces, flight cameras and approach
++// anchors. The sidecar stays in its own metres/Y-up space, not sector coordinates.
++typedef struct {simd_float3 origin;simd_quatf attitude;BOOL valid;} DStationFrame;
++static inline DStationFrame DReadFrame(NSDictionary *record,NSString *asset,simd_float3 position){
++    DStationFrame f={0};id offset=record[@"offset"],angle=record[@"yaw"];
++    if(![record[@"asset"] isEqual:asset] || ![offset isKindOfClass:NSArray.class] || [offset count]!=3
++       || ![angle isKindOfClass:NSNumber.class] || !isfinite([angle floatValue]))return f;
++    for(id n in offset)if(![n isKindOfClass:NSNumber.class] || !isfinite([n floatValue]))return f;
++    f.origin=position+JSONVec3(record,@"offset",0);
++    f.attitude=simd_quaternion([angle floatValue]*(float)M_PI/180.f,(simd_float3){0,1,0});f.valid=YES;return f;
++}
++static inline simd_float3 DSectorPoint(DStationFrame f,simd_float3 p){return f.origin+simd_act(f.attitude,p);}
++static inline simd_float3 DLocalPoint(DStationFrame f,simd_float3 p){return simd_act(simd_inverse(f.attitude),p-f.origin);}
++static inline simd_float4x4 DFrameMatrix(DStationFrame f){simd_float4x4 m=simd_matrix4x4(f.attitude);m.columns[3]=simd_make_float4(f.origin,1);return m;}
++
++// Earliest contact of a spherical sector body with a finite station-local box.
++// On intervals between the six slab crossings, squared distance to the box
++// is a quadratic. A miss beside a rounded corner is deliberately not a hit.
++static inline BOOL DLargeContact(simd_float3 a,simd_float3 b,simd_float3 lo,simd_float3 hi,float radius,float *hitT,simd_float3 *normal){
++    simd_float3 v=b-a;
++    if(simd_any(simd_min(a,b)-radius>hi)||simd_any(simd_max(a,b)+radius<lo))return NO;
++    float ts[8]={0,1};int n=2;
++    for(int k=0;k<3;k++)if(fabsf(v[k])>1e-7f)for(int e=0;e<2;e++){
++        float t=((e?hi[k]:lo[k])-a[k])/v[k];if(t>0&&t<1)ts[n++]=t;}
++    for(int i=1;i<n;i++){float q=ts[i];int j=i;while(j&&ts[j-1]>q){ts[j]=ts[j-1];j--;}ts[j]=q;}
++    for(int i=0;i<n-1;i++){float t0=ts[i],end=ts[i+1];if(end<=t0)continue;
++        simd_float3 x=a+v*t0,m=a+v*((t0+end)*.5f),q=0,w=0;
++        for(int k=0;k<3;k++)if(m[k]<lo[k]||m[k]>hi[k]){q[k]=x[k]-(m[k]<lo[k]?lo[k]:hi[k]);w[k]=v[k];}
++        float c=simd_length_squared(q)-radius*radius,A=simd_length_squared(w),B=simd_dot(q,w),t=t0;
++        if(c>.00001f){float disc=B*B-A*c;if(A<1e-10f||B>=0||disc<0)continue;
++            t+=c/(-B+sqrtf(disc));if(t>end+1.e-6f)continue;}
++        simd_float3 pos=a+v*t,d=pos-simd_clamp(pos,lo,hi);float len=simd_length(d);
++        if(len<=1e-6f)continue;
++        *normal=d/len;if(simd_dot(v,*normal)>=-1e-6f)continue;
++        *hitT=clampf(t,0,1);return YES;
++    }
++    return NO;
++}
+--- a/games/driftline/cgame/DWorld.m
++++ b/games/driftline/cgame/DWorld.m
+@@ -3,6 +3,7 @@
+ #import "Shared.h"
+ #import "Common.h"
+ #import "Sandbox.h"
++#import "DGate.h"
+ 
+ static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
+ static const simd_float3 kHangarMax = {35.2f, 14.5f, 47.2f};
+@@ -13,16 +14,10 @@
+     return p.x > kHangarMin.x && p.x < kHangarMax.x && p.y >= 0 && p.y < kHangarMax.y && p.z > kHangarMin.z && p.z < kHangarMax.z;
+ }
+ 
+-static BOOL InAperture(simd_float3 p) {
+-    return fabsf(p.x) < 13.2f && p.y < 11.4f && p.z < -44.0f;
+-}
+-
+ static simd_float3 ClampHangar(simd_float3 p, float radius) {
+-    if (InAperture(p) && p.z < -46.0f) return p;
+     p.x = clampf(p.x, kHangarMin.x + radius, kHangarMax.x - radius);
+     p.y = clampf(p.y, radius, kHangarMax.y - radius);
+     p.z = clampf(p.z, kHangarMin.z + radius, kHangarMax.z - radius);
+-    if (p.z < -44.0f && (fabsf(p.x) > 13.0f || p.y > 11.2f)) p.z = -44.0f;
+     return p;
+ }
+ 
+@@ -148,6 +143,18 @@
+     *pathIndex = index;
+ }
+ 
++#import "DStationFrame.h"
++@interface DOutpostPort : NSObject
++@property(nonatomic,copy) NSString *station;
++@property(nonatomic) DStationFrame frame;
++@property(nonatomic) DGate gate;
++@property(nonatomic) float mooringDepth;
++@property(nonatomic) simd_float3 berthMin,berthMax;
++@property(nonatomic,strong) id<WorldCollisionV1> collision;
++@property(nonatomic) BOOL tried;
++@end
++@implementation DOutpostPort @end
++
+ @interface DWorld ()
+ @property (nonatomic, copy) NSString *interior;
+ @property (nonatomic) BOOL aboard;
+@@ -160,6 +167,10 @@
+     NSMutableArray<DBody *> *_bodies;
+     NSDictionary *_map;
+     id<WorldAssetV1> _asset;
++    NSDictionary<NSString *,DOutpostPort *> *_ports;
++    NSString *_enteredPort; // A real inward plane crossing, never persistent career state.
++    DGate _driftGate;
++    id<WorldCollisionV1> _driftCollision;
+     BOOL _marketLatch;
+     BOOL _scanActive;
+     float _scanProgress;
+@@ -204,6 +215,7 @@
+     [self enterInterior:@"drift" spawn:@"start"];
+     [self spawnCraft];
+     [self spawnSector];
++    [self configurePorts];
+     [self loadSave];
+     [self refreshPrompt];
+     return self;
+@@ -222,6 +234,11 @@
+                                                                   interface:@protocol(WorldLoaderV1)
+                                                                     version:PluginInterfaceV1 error:NULL];
+     _asset = url && loader ? [loader loadWorldAtURL:url unitsPerMeter:JSONFloat(_map, @"unitsPerMeter", 32) error:NULL] : nil;
++    if ([name isEqualToString:@"drift"]) {
++        _driftGate = DGateRead(JSONObject(_map, @"dockingPortal"));
++        // Keep the actual station collision, not the most recently visited cabin.
++        _driftCollision = _asset.collision;
++    }
+     NSDictionary *spawns = JSONObject(_map, @"spawns");
+     simd_float3 point = JSONVec3(spawns, spawn, JSONVec3(_map, @"spawn", simd_make_float3(0, 0.05f, 0)));
+     _player.position = point;
+@@ -229,10 +246,88 @@
+     [self spawnCrew];
+ }
+ 
++- (void)configurePorts {
++    NSMutableDictionary *ports=[NSMutableDictionary dictionary];
++    for(DStationDef *station in _trade.stations){
++        if(station.hangar)continue;
++        NSDictionary *row=[self corridorRowForStation:station.identifier];
++        DStationFrame frame=DReadFrame(row[@"frame"],station.asset,station.position);
++        NSDictionary *portal=[self mapNamed:station.identifier][@"dockingPortal"],*bounds=portal[@"berthBounds"];
++        DGate gate=DGateRead(portal);if(![bounds isKindOfClass:NSDictionary.class])continue;
++        simd_float3 lo=JSONVec3(bounds,@"min",0),hi=JSONVec3(bounds,@"max",0);
++        if(!simd_all(hi>lo) || hi.x<=gate.width || hi.y<=gate.center.y+gate.height || hi.z<=gate.center.z-gate.inside)continue;
++        if(!frame.valid || !gate.valid || simd_distance(DSectorPoint(frame,gate.center),JSONVec3(row,@"gate",0))>.02f)continue;
++        DOutpostPort *port=[DOutpostPort new];port.station=station.identifier;port.frame=frame;port.gate=gate;port.berthMin=lo;port.berthMax=hi;
++        // Extent of real mooring arms beyond the door, not a sector-wide bubble.
++        float endZ=JSONFloat(portal,@"mooringEndZ",gate.center.z+gate.out.z*gate.outside);
++        port.mooringDepth=fmaxf(gate.outside,simd_dot((simd_float3){0,0,endZ-gate.center.z},gate.out));
++        ports[station.identifier]=port;
++    }
++    _ports=[ports copy];
++}
++
++- (id<WorldCollisionV1>)loadPortCollision:(DOutpostPort *)port {
++    if(!port || port.tried)return port.collision;
++    port.tried=YES;
++    NSURL *url=FSURL(@"maps",port.station,@"bsp");
++    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
++                    interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:NULL];
++    port.collision=url && loader ? [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL].collision:nil;
++    return port.collision;
++}
++
++- (DOutpostPort *)nearestPort:(simd_float3)p maxDistance:(float)radius {
++    DOutpostPort *best=nil;float distance=radius;
++    for(DOutpostPort *port in _ports.allValues){float d=simd_distance(DSectorPoint(port.frame,port.gate.center),p);
++        if(d<distance){distance=d;best=port;}}
++    return best;
++}
++- (NSString *)flightPort {
++    if(_activity!=DFlying)return nil;
++    DOutpostPort *port=[self nearestPort:self.cameraFocus maxDistance:200];
++    return port.station;
++}
++- (simd_float4x4)sectorFromPort:(NSString *)station {
++    DOutpostPort *p=station?_ports[station]:nil;return p?DFrameMatrix(p.frame):matrix_identity_float4x4;
++}
++- (BOOL)port:(DOutpostPort *)port containsShip:(DCraft *)craft {
++    if(!port)return NO;
++    DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
++    DRotatedHull(ship.hullMin,ship.hullMax,simd_mul(simd_inverse(port.frame.attitude),craft.orientation),&lo,&hi);
++    return DGateContains(port.gate,DLocalPoint(port.frame,craft.position),lo,hi);
++}
++// Closed-hull clearance + centre station + facing + velocity. Being near a
++// station or steering into the side of it is never sufficient for docking.
++- (BOOL)canLand:(DCraft *)craft atPort:(DOutpostPort *)port {
++    if(![_enteredPort isEqual:port.station] || ![self port:port containsShip:craft] || ![self loadPortCollision:port])return NO;
++    DGate g=port.gate;simd_float3 p=DLocalPoint(port.frame,craft.position);
++    simd_float3 v=simd_act(simd_inverse(port.frame.attitude),craft.move.velocity);
++    simd_float3 forward=simd_act(simd_inverse(port.frame.attitude),QuatForward(craft.orientation));
++    float depth=simd_dot(p-g.center,g.out);
++    return depth<=g.inside+4.f && depth>=g.inside-.002f && simd_length(v)<=12.f
++        && simd_dot(forward,-g.out)>.8f && simd_dot(v,g.out)<=1.f;
++}
++- (BOOL)departPort:(DOutpostPort *)port craft:(DCraft *)craft {
++    if(!port || ![self loadPortCollision:port])return NO;
++    DGate g=port.gate;simd_float3 p=DLocalPoint(port.frame,craft.position);
++    // Preserve the actual last landed pose. A career restored from a legacy
++    // save only contains a station ID. Reconstruct from the checked inner end.
++    if(![self port:port containsShip:craft] || simd_dot(p-g.center,g.out)>g.inside+4.f)
++        p=g.center+g.out*(g.inside+.25f);
++    simd_quatf q=LookRotation(g.out,g.up);DShipFit *ship=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
++    DRotatedHull(ship.hullMin,ship.hullMax,q,&lo,&hi);
++    if(!DGateContains(g,p,lo,hi) || [port.collision traceFrom:p to:p+g.out*.2f mins:lo maxs:hi purpose:WorldTraceSolid].hit)return NO;
++    craft.position=DSectorPoint(port.frame,p);craft.orientation=simd_mul(port.frame.attitude,q);return YES;
++}
++- (BOOL)touchesPort:(NSString *)station {
++    DOutpostPort *port=station?_ports[station]:nil;
++    return [self port:port containsShip:self.playerCraft];
++}
++
+ - (BOOL)hangarVisible {
+     if (_activity == DOnFoot) return [_interior isEqualToString:@"drift"];
+     simd_float3 p = self.cameraFocus;
+-    return p.z > -60 && fabsf(p.x) < 50 && p.y < 24;
++    return p.z > -78 && p.z < 65 && fabsf(p.x) < 50 && p.y > -12 && p.y < 30;
+ }
+ 
+ - (SandboxHull)playerHull {
+@@ -248,8 +343,8 @@
+     return SandboxSlideMove(collision, start, end, [self playerHull]);
+ }
+ 
+-- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired {
+-    return SandboxPullCamera(_asset.collision, focus, desired, 0.14f);
++- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius {
++    return SandboxPullCamera(_asset.collision, focus, desired, radius);
+ }
+ 
+ - (NSDictionary *)nearTerminal:(NSString *)kind {
+@@ -376,7 +471,17 @@
+         NSString *station = JSONString(row, @"station") ?: @"dock";
+         simd_float3 entry = JSONVec3(row, @"entry", simd_make_float3(0, 0, 0));
+         simd_float3 gate = JSONVec3(row, @"gate", entry);
+-        simd_float3 mid = (entry + gate) * 0.5f;
++        // The three real NavBuoy bodies used to sit on the centreline. With
++        // physical body collision they obstruct the very route they advertise.
++        // Leave the maximum half-width + buoy sphere + ship sphere + slack.
++        DGate aperture=DGateRead([self mapNamed:station][@"dockingPortal"]);
++        float buoyRadius=10.f, craftContactRadius=6.f;
++        float halfWidth=aperture.valid?aperture.width:JSONFloat(row,@"radius",22);
++        simd_float3 side=simd_cross(entry-gate,(simd_float3){0,1,0});
++        if(simd_length_squared(side)<.00001f)side=(simd_float3){1,0,0};else side=simd_normalize(side);
++        simd_float3 flank=side*(halfWidth+buoyRadius+craftContactRadius+.5f);
++        simd_float3 mid = (entry + gate) * 0.5f-flank;
++        entry+=flank;gate+=flank;
+         NSArray *points = @[
+             @[ @(entry.x), @(entry.y), @(entry.z) ],
+             @[ @(mid.x), @(mid.y), @(mid.z) ],
+@@ -387,7 +492,7 @@
+             DBody *buoy = [self addBody:[NSString stringWithFormat:@"%@-gate%lu", station, (unsigned long)i]
+                                  asset:@"NavBuoy" style:@"concord"
+                                   name:[NSString stringWithFormat:@"{#driftline.station.%@}", station]
+-                              position:p radius:10 station:NO];
++                              position:p radius:buoyRadius station:NO];
+             buoy.beacon = YES;
+         }
+     }
+@@ -458,12 +563,19 @@
+ - (DStationDef *)nearbyOutpost {
+     if (_activity != DFlying) return nil;
+     DCraft *ship = self.playerCraft;
+-    DStationDef *lined = [self corridorStation];
+-    if (lined && !lined.hangar && simd_length(ship.move.velocity) < 32) return lined;
+-    for (DStationDef *station in _trade.stations) {
+-        if (station.hangar) continue;
+-        if (simd_distance(ship.position, station.position) < 90 && simd_length(ship.move.velocity) < 28)
+-            return station;
++    for(DStationDef *station in _trade.stations){
++        if(station.hangar)continue;
++        DOutpostPort *port=_ports[station.identifier];
++        if(port && simd_distance(ship.position,DSectorPoint(port.frame,port.gate.center))<150
++           && [self loadPortCollision:port]){
++            if([self canLand:ship atPort:port])return station;
++            continue; // Authored, working aperture: no sphere/corridor shortcut.
++        }
++        // Legacy installations with no usable asset retain their old fallback.
++        if(!port || (port.tried && !port.collision)){
++            if(simd_distance(ship.position,station.position)<90 && simd_length(ship.move.velocity)<28)return station;
++            if([self corridorStation]==station && simd_length(ship.move.velocity)<32)return station;
++        }
+     }
+     return nil;
+ }
+@@ -801,17 +913,20 @@
+ 
+ - (void)launchFromHelm {
+     DCraft *craft = self.playerCraft;
+-    craft.parked = NO;
+     if ([_dockedStation isEqualToString:@"drift"] || !_dockedStation.length) {
+         craft.position = simd_make_float3(0, 4, -40);
+         craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+         _dockedStation = @"drift";
+     } else {
+         DStationDef *station = [_trade stationNamed:_dockedStation];
+-        craft.position = station.position + simd_make_float3(0, 20, 70);
+-        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+-        _dockedStation = nil;
+-    }
++        DOutpostPort *port=_ports[station.identifier];
++        if(![self departPort:port craft:craft]){
++            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
++            craft.position=station.position+(simd_float3){0,20,70};craft.orientation=LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
++            _dockedStation=nil;
++        }
++    }
++    craft.parked=NO;
+     ShipMoveState launched = craft.move;
+     ShipMoveReset(&launched, craft.position, craft.orientation);
+     launched.velocity = QuatForward(craft.orientation) * 18;
+@@ -865,12 +980,13 @@
+     if (![self admitDocking:station.identifier]) return;
+     _activity = DOnFoot;
+     _dockedStation = station.identifier;
++    _enteredPort=nil;
+     DCraft *docked = self.playerCraft;
+     ShipMoveState dockedMove = docked.move;
+     dockedMove.velocity = 0;
+     docked.move = dockedMove;
+     docked.parked = YES;
+-    [self enterInterior:station.identifier spawn:@"start"];
++    [self enterInterior:station.identifier spawn:_ports[station.identifier]?@"airlock":@"start"];
+     [self note:@"driftline.toast.docked"];
+     _settle = 0.45f;
+     _lastDock = station.identifier;
+@@ -879,7 +995,6 @@
+ }
+ 
+ - (void)undock {
+-    _activity = DFlying;
+     _marketOpen = NO;
+     DCraft *craft = self.playerCraft;
+     if ([_dockedStation isEqualToString:@"drift"]) {
+@@ -887,13 +1002,18 @@
+         craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+     } else {
+         DStationDef *station = [_trade stationNamed:_dockedStation];
+-        craft.position = station.position + simd_make_float3(0, 20, 70);
+-    }
++        DOutpostPort *port=_ports[station.identifier];
++        if(![self departPort:port craft:craft]){
++            if(port && port.collision){[self note:@"driftline.toast.refused"];return;}
++            craft.position=station.position+(simd_float3){0,20,70};
++        }
++    }
++    _activity=DFlying;craft.parked=NO;
+     ShipMoveState undocked = craft.move;
+     ShipMoveReset(&undocked, craft.position, craft.orientation);
+     undocked.velocity = QuatForward(craft.orientation) * 20;
+     craft.move = undocked;
+-    _dockedStation = nil;
++    if(![self touchesPort:_dockedStation])_dockedStation=nil;
+ }
+ 
+ - (void)stepMarket:(DInput)input {
+@@ -1066,7 +1186,7 @@
+         if ([self nearTerminal:@"helm"]) [self launchFromHelm];
+         else if ([self nearTerminal:@"disembark"]) {
+             NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+-            [self enterInterior:station spawn:[station isEqualToString:@"drift"] ? @"from-ship" : @"start"];
++            [self enterInterior:station spawn:[station isEqualToString:@"drift"]?@"from-ship":@"airlock"];
+             [self note:@"driftline.toast.disembarked"];
+         } else if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"])) {
+             [self enterInterior:@"ship" spawn:@"ramp"];
+@@ -1105,27 +1225,76 @@
+     if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
+ }
+ 
+-- (void)collideCraft:(DCraft *)craft from:(simd_float3)before {
+-    if (InsideHangar(before) || InsideHangar(craft.position) || InAperture(craft.position)) {
+-        if (!InAperture(craft.position) || craft.position.z > -47.5f)
+-            craft.position = ClampHangar(craft.position, 3.2f);
+-        ShipMoveState held = craft.move;
+-        held.origin = craft.position;
+-        craft.move = held;
+-        return;
+-    }
++- (void)sweepOutpostShells:(DCraft *)craft from:(simd_float3)before previous:(simd_quatf)previous fit:(DShipFit *)fit reach:(float)r angularPadding:(float)sag {
++    float first=0,last=0;
++    // Staged maps use their own rigid frame. Sweep the segment (not only its
++    // destination) and include rotational bulge; do not exempt unrelated bodies.
++    for(DOutpostPort *port in _ports.allValues){
++        DStationFrame f=port.frame;simd_quatf inv=simd_inverse(f.attitude);
++        simd_float3 a=DLocalPoint(f,before),b=DLocalPoint(f,craft.position);
++        // Run through the actual rear wall, not just the landing anchor. Off-axis
++        // motion must not pass through the personnel hatch or the two side walls.
++        DGate chamber=port.gate;
++        simd_float3 bmid=(port.berthMin+port.berthMax)*.5f,bhalf=(port.berthMax-port.berthMin)*.5f;
++        chamber.inside=simd_dot(bmid-chamber.center,chamber.out)-simd_dot(bhalf,simd_abs(chamber.out))-r;
++        chamber.width=simd_dot(bhalf,simd_abs(chamber.right));chamber.height=bhalf.y+fabsf(bmid.y-chamber.center.y);
++        if(!DGateSegment(chamber,a,b,r+1,&first,&last) || ![self loadPortCollision:port])continue;
++        simd_float3 l,h,ol,oh;DRotatedHull(fit.hullMin,fit.hullMax,simd_mul(inv,craft.orientation),&l,&h);
++        DRotatedHull(fit.hullMin,fit.hullMax,simd_mul(inv,previous),&ol,&oh);l=simd_min(l,ol)-sag;h=simd_max(h,oh)+sag;
++        simd_float3 start=a+(b-a)*first,end=a+(b-a)*last;
++        WorldTrace t=[port.collision traceFrom:start to:end mins:l maxs:h purpose:WorldTraceSolid];
++        if(t.hit){float length=simd_length(end-start);
++            craft.position=t.startSolid?before:DSectorPoint(f,start+(end-start)*fmaxf(0,t.fraction-.002f/fmaxf(length,.002f)));
++            simd_float3 n=simd_act(f.attitude,t.normal);ShipMoveState move=craft.move;move.origin=craft.position;
++            if(t.startSolid)move.velocity=0;else move.velocity-=fminf(0,simd_dot(move.velocity,n))*n;craft.move=move;}
++    }
++}
++
++- (void)collideCraft:(DCraft *)craft from:(simd_float3)before previousAttitude:(simd_quatf)previous {
++    DShipFit *fit=[_trade fitNamed:craft.identifier];
++    simd_float3 lo,hi,wasLo,wasHi;
++    DRotatedHull(fit.hullMin,fit.hullMax,craft.orientation,&lo,&hi);
++    DRotatedHull(fit.hullMin,fit.hullMax,previous,&wasLo,&wasHi);
++    float r=simd_length(simd_max(simd_abs(fit.hullMin),simd_abs(fit.hullMax)));
++    // A rotated corner can bow outside the chord between its two orientations.
++    float cosHalf=clampf(fabsf(simd_dot(previous.vector,craft.orientation.vector)),0,1);
++    float sag=r*(1-cosHalf);
++    lo=simd_min(lo,wasLo)-sag; hi=simd_max(hi,wasHi)+sag;
++    float first=0,last=0;
++    BOOL nearGate=DGateSegment(_driftGate,before,craft.position,r+1,&first,&last);
++    if(nearGate && _driftCollision){
++        simd_float3 delta=craft.position-before;
++        simd_float3 a=before+delta*first,b=before+delta*last;
++        WorldTrace t=[_driftCollision traceFrom:a to:b mins:lo maxs:hi purpose:WorldTraceSolid];
++        if(t.hit){
++            float len=simd_length(b-a),fraction=t.startSolid?0:fmaxf(0,t.fraction-.002f/fmaxf(len,.002f));
++            craft.position=t.startSolid?before:a+(b-a)*fraction;
++            ShipMoveState move=craft.move;move.origin=craft.position;
++            if(t.startSolid)move.velocity=0;
++            else move.velocity-=fminf(0,simd_dot(move.velocity,t.normal))*t.normal;
++            craft.move=move;
++        }
++    } else if (InsideHangar(before) || InsideHangar(craft.position)) {
++        // Preserve the existing hall fallback; the actual doorway uses the BSP.
++        craft.position=ClampHangar(craft.position,3.2f);
++        ShipMoveState held=craft.move;held.origin=craft.position;craft.move=held;
++    }
++    [self sweepOutpostShells:craft from:before previous:previous fit:fit reach:r angularPadding:sag];
++    // Local geometry never exempts the ship from unrelated sector bodies.
+     for (DBody *body in _bodies) {
+         if (body.radius <= 0 || body.canister) continue;
+         float limit = body.radius + 6;
+-        if (body.station && [body.identifier isEqualToString:@"drift"]) {
+-            // The hangar sits in the station ring; keep a launch corridor into open space.
+-            if (InsideHangar(craft.position) || InAperture(craft.position)) continue;
+-            if (craft.position.z < 80 && fabsf(craft.position.x) < 48 && craft.position.y < 36) continue;
+-        }
++        if(body.station && [body.identifier isEqualToString:@"drift"] &&
++           (InsideHangar(craft.position)||DGateContains(_driftGate,craft.position,lo,hi))) continue;
++        if(body.station && [self port:_ports[body.identifier] containsShip:craft] && _ports[body.identifier].collision)continue;
+         simd_float3 delta = craft.position - body.position;
+         float dist = simd_length(delta);
+         if (dist < limit && dist > 0.01f) {
++            simd_float3 beforePair=craft.position;
+             craft.position = body.position + delta / dist * limit;
++            // The final contact correction is movement too. A larger moving
++            // neighbour must never depenetrate the player through a station wall.
++            [self sweepOutpostShells:craft from:beforePair previous:craft.orientation fit:fit reach:r angularPadding:0];
+             ShipMoveState bounced = craft.move;
+             float speed = simd_length(bounced.velocity);
+             bounced.origin = craft.position;
+@@ -1141,6 +1310,15 @@
+                 }
+             }
+         }
++    }
++    // Observe the final applied pose, including finite swept contact corrections.
++    if(_enteredPort && ![self port:_ports[_enteredPort] containsShip:craft])_enteredPort=nil;
++    for(DOutpostPort *port in _ports.allValues){
++        if(!port.collision)continue;
++        DGate g=port.gate;simd_float3 a=DLocalPoint(port.frame,before),b=DLocalPoint(port.frame,craft.position);
++        float d0=simd_dot(a-g.center,g.out),d1=simd_dot(b-g.center,g.out);
++        if(d0>=0 && d1<0 && [self port:port containsShip:craft])_enteredPort=port.station;
++        if(d0<=0 && d1>0 && [_enteredPort isEqual:port.station])_enteredPort=nil;
+     }
+ }
+ 
+@@ -1168,11 +1346,12 @@
+     };
+     simd_float3 before = craft.position;
+     ShipMoveState flying = craft.move;
++    simd_quatf previous=craft.orientation;
+     ShipMove(&flying, &params, control, dt);
+     craft.move = flying;
+     craft.position = flying.origin;
+     craft.orientation = flying.orientation;
+-    [self collideCraft:craft from:before];
++    [self collideCraft:craft from:before previousAttitude:previous];
+     if (_scanActive) return;
+     if (input.confirm && InsideHangar(craft.position) && simd_length(craft.move.velocity) < 22) [self landInHangar];
+     else if (input.confirm) {
+@@ -1454,7 +1633,7 @@
+ 
+ - (void)maybeAmbush {
+     if (_activity != DFlying || _ambushCool > 0) return;
+-    if (InsideHangar(self.playerCraft.position) || InAperture(self.playerCraft.position)) return;
++    if (InsideHangar(self.playerCraft.position) || DGateContains(_driftGate,self.playerCraft.position,0,0)) return;
+     int live = 0;
+     for (DBody *body in _bodies) {
+         if (body.pirate && body.hull > 0 && ![body.callsign hasPrefix:@"LURK"]) live++;
+@@ -1547,6 +1726,54 @@
+     [self save];
+ }
+ 
++// A sector pursuer larger than the berth aperture cannot fly through its
++// outfitted envelope to reach a target. Preserve ordinary ship contact and
++// pursuit everywhere outside that finite obstacle and slide along its wall.
++- (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt {
++    simd_float3 a=body.position,delta=goal-a;float distance=simd_length(delta);
++    if(distance<=.01f)return;
++    simd_float3 v=delta*(body.speed/distance);float left=dt;
++    for(int pass=0;pass<3 && left>0;pass++){
++        simd_float3 b=a+v*left,n={0,0,0};float first=1;BOOL hit=NO;
++        for(DOutpostPort *port in _ports.allValues){DGate gate=port.gate;
++            if(body.radius<=fminf(gate.width,gate.height))continue;
++            DStationFrame f=port.frame;float t=0;simd_float3 norm=0;
++            // The authored mooring ends and doorway define the finite approach
++            // lane. A vessel too large to enter must not park across that lane
++            // when following a smaller ship; damage and ship contacts stay live.
++            simd_float3 tip=gate.center+gate.out*port.mooringDepth;
++            simd_float3 ext=simd_abs(gate.right)*gate.width+simd_abs(gate.up)*gate.height;
++            simd_float3 min[2]={port.berthMin,simd_min(tip,gate.center)-ext};
++            simd_float3 max[2]={port.berthMax,simd_max(tip,gate.center)+ext};
++            for(int i=0;i<2;i++)if(DLargeContact(DLocalPoint(f,a),DLocalPoint(f,b),min[i],max[i],body.radius,&t,&norm) && t<=first){
++                n=simd_act(f.attitude,norm);first=t;hit=YES;}
++        }
++        if(!hit){a=b;break;}a+=(b-a)*first+n*.002f;left*=1-first;v-=fminf(0,simd_dot(v,n))*n;
++    }
++    body.position=a;body.velocity=v;
++}
++
++// Finite visible berth surfaces occlude a transient scene effect on either
++// side. Clip to the actual local shell before asking its collision provider;
++// the enclosing compiler sky must not affect effects out in the sector.
++- (BOOL)clipSectorEffectFrom:(simd_float3)a to:(simd_float3 *)end {
++    simd_float3 segment=*end-a;float upper=1;BOOL touched=NO;
++    for(DOutpostPort *port in _ports.allValues){
++        DStationFrame f=port.frame;
++        simd_float3 start=DLocalPoint(f,a),delta=DLocalPoint(f,a+segment)-start;
++        float first=0,last=upper;simd_float3 lo=port.berthMin-.06f,hi=port.berthMax+.06f;
++        for(int k=0;k<3 && first<=last;k++){
++            if(fabsf(delta[k])<1e-6f){if(start[k]<lo[k]||start[k]>hi[k])first=2;continue;}
++            float t0=(lo[k]-start[k])/delta[k],t1=(hi[k]-start[k])/delta[k];
++            first=fmaxf(first,fminf(t0,t1));last=fminf(last,fmaxf(t0,t1));
++        }
++        if(first>last)continue;id<WorldCollisionV1> c=[self loadPortCollision:port];if(!c)continue;
++        WorldTrace t=[c traceFrom:start+first*delta to:start+last*delta mins:0 maxs:0 purpose:WorldTraceSolid];
++        if(t.hit){upper=fminf(upper,first+(last-first)*(t.startSolid?0:t.fraction));touched=YES;}
++    }
++    if(touched)*end=a+upper*segment;return touched;
++}
++
+ - (void)stepCombat:(float)dt input:(DInput)input {
+     if (_gunCool > 0) _gunCool -= dt;
+     if (_ambushCool > 0) _ambushCool -= dt;
+@@ -1557,7 +1784,7 @@
+     [self maybeAmbush];
+     [self maybeLurkers];
+     DCraft *player = self.playerCraft;
+-    if (InsideHangar(player.position) || InAperture(player.position)) {
++    if (InsideHangar(player.position) || DGateContains(_driftGate,player.position,0,0)) {
+         [_shots removeAllObjects];
+         return;
+     }
+@@ -1570,10 +1797,7 @@
+         if (body.pirate && body.hull > 0) {
+             simd_float3 delta = player.position - body.position;
+             float dist = simd_length(delta);
+-            if (dist > 0.01f) {
+-                body.velocity = delta / dist * body.speed;
+-                body.position += body.velocity * dt;
+-            }
++            [self advancePursuer:body toward:player.position dt:dt];
+             body.fireCool -= dt;
+             if (body.fireCool <= 0 && dist < 240) {
+                 [self fireFrom:body.position direction:delta speed:160 damage:9 fromPlayer:NO owner:body.identifier];
+@@ -1617,6 +1841,7 @@
+     NSMutableArray *live = [NSMutableArray array];
+     for (DShot *shot in _shots) {
+         simd_float3 next = shot.position + shot.velocity * dt;
++        BOOL wall=[self clipSectorEffectFrom:shot.position to:&next];
+         shot.life -= dt;
+         BOOL hit = NO;
+         BOOL pirateShot = !shot.fromPlayer && [shot.owner hasPrefix:@"pirate"];
+@@ -1642,7 +1867,7 @@
+             if (dead) { [self escapePod]; return; }
+         }
+         shot.position = next;
+-        if (!hit && shot.life > 0) [live addObject:shot];
++        if (!hit && !wall && shot.life > 0) [live addObject:shot];
+     }
+     [_shots setArray:live];
+ }
+@@ -1691,7 +1916,7 @@
+         [self stepCombat:dt input:input];
+     }
+     [self stepHeat:dt input:input];
+-    if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !InAperture(self.playerCraft.position))
++    if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !DGateContains(_driftGate,self.playerCraft.position,0,0) && ![self touchesPort:_dockedStation])
+         _dockedStation = nil;
+     DStationDef *lined = [self corridorStation];
+     if (lined && !_dockLatch) {
+--- a/games/driftline/cgame/Driftline.h
++++ b/games/driftline/cgame/Driftline.h
+@@ -91,6 +91,8 @@
+ @property (nonatomic, copy, readonly) NSString *interior;
+ @property (nonatomic, readonly) BOOL aboard;
+ @property (nonatomic, readonly) BOOL hangarVisible;
++@property (nonatomic, copy, readonly, nullable) NSString *flightPort;
++- (simd_float4x4)sectorFromPort:(NSString *)station;
+ @property (nonatomic, readonly) BOOL scanActive;
+ @property (nonatomic, readonly) float scanProgress;
+ @property (nonatomic, readonly) int heat;
+@@ -119,7 +121,7 @@
+ - (NSString *)zoneName;
+ - (NSDictionary *)corridorHint;
+ - (NSDictionary *)spreadHintForStation:(NSString *)station;
+-- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired;
++- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius;
+ - (void)save;
+ - (BOOL)loadCareer:(NSDictionary *)state;
+ - (NSDictionary *)careerState;
+@@ -156,7 +158,7 @@
+ @interface DRenderer : NSObject
+ - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+-- (void)sync:(float)dt;
++- (void)sync:(float)dt viewport:(CGSize)viewport;
+ @end
+ 
+ @interface DHUD : SKScene <ScreenInput>
+--- a/games/driftline/data/fleet.json
++++ b/games/driftline/data/fleet.json
+@@ -2,12 +2,12 @@
+   "startingCredits": 600,
+   "startingShip": "kite",
+   "ships": [
+-    {"id": "kite", "role": "{#driftline.role.interceptor}", "cargo": 4, "price": 0, "speed": 178, "turn": 1.18, "bay": [-22, 0.9, -28]},
+-    {"id": "frontier", "role": "{#driftline.role.multirole}", "cargo": 10, "price": 1400, "speed": 156, "turn": 0.96, "bay": [22, 0.9, -28]},
+-    {"id": "osprey", "role": "{#driftline.role.gunship}", "cargo": 14, "price": 2600, "speed": 138, "turn": 0.78, "bay": [-22, 0.9, -4]},
+-    {"id": "executioner", "role": "{#driftline.role.striker}", "cargo": 8, "price": 1900, "speed": 168, "turn": 1.08, "bay": [22, 0.9, -4]},
+-    {"id": "lighter", "role": "{#driftline.role.courier}", "cargo": 22, "price": 3400, "speed": 128, "turn": 0.86, "bay": [-22, 0.9, 20]},
+-    {"id": "dispatcher", "role": "{#driftline.role.hauler}", "cargo": 40, "price": 5200, "speed": 104, "turn": 0.46, "bay": [22, 0.9, 20]}
++    {"id": "kite", "role": "{#driftline.role.interceptor}", "cargo": 4, "price": 0, "speed": 178, "turn": 1.18, "bay": [-22, 0.9, -28], "hullMin": [-4.55, -0.78, -4.445], "hullMax": [4.55, 1.4744, 4.328]},
++    {"id": "frontier", "role": "{#driftline.role.multirole}", "cargo": 10, "price": 1400, "speed": 156, "turn": 0.96, "bay": [22, 0.9, -28], "hullMin": [-5.42, -0.73, -5.705], "hullMax": [5.42, 1.7428, 5.4425]},
++    {"id": "osprey", "role": "{#driftline.role.gunship}", "cargo": 14, "price": 2600, "speed": 138, "turn": 0.78, "bay": [-22, 0.9, -4], "hullMin": [-5.94, -0.73, -6.325], "hullMax": [5.94, 1.1468, 5.7225]},
++    {"id": "executioner", "role": "{#driftline.role.striker}", "cargo": 8, "price": 1900, "speed": 168, "turn": 1.08, "bay": [22, 0.9, -4], "hullMin": [-5.248, -0.7514, -6.0], "hullMax": [5.248, 2.0202, 3.0825]},
++    {"id": "lighter", "role": "{#driftline.role.courier}", "cargo": 22, "price": 3400, "speed": 128, "turn": 0.86, "bay": [-22, 0.9, 20], "hullMin": [-3.95, -1.0, -3.17], "hullMax": [3.95, 1.12, 3.275]},
++    {"id": "dispatcher", "role": "{#driftline.role.hauler}", "cargo": 40, "price": 5200, "speed": 104, "turn": 0.46, "bay": [22, 0.9, 20], "hullMin": [-4.71, -1.486, -5.313], "hullMax": [4.71, 1.12, 4.1575]}
+   ],
+   "upgrades": [
+     {"id": "rack", "name": "{#driftline.upgrade.rack}", "price": 450, "cargo": 6},
+--- a/games/driftline/data/sector.json
++++ b/games/driftline/data/sector.json
+@@ -24,10 +24,10 @@
+   },
+   "corridors": [
+     {"station": "drift", "entry": [0, 10, -240], "gate": [0, 6, -58], "radius": 28},
+-    {"station": "sluice", "entry": [1650, 52, -1920], "gate": [1650, 44, -2028], "radius": 22},
+-    {"station": "cinder", "entry": [-1900, -68, -720], "gate": [-1900, -76, -828], "radius": 22},
+-    {"station": "helix", "entry": [900, 132, -3020], "gate": [900, 124, -3128], "radius": 22},
+-    {"station": "freeport", "entry": [-1400, 72, -2620], "gate": [-1400, 64, -2728], "radius": 22}
++    {"station": "sluice", "entry": [1650.0, 40.0, -1884.5], "gate": [1650.0, 40.0, -1992.5], "radius": 12, "frame": {"asset": "FuelDepot", "offset": [0.0, -6.0, 63.5], "yaw": 180, "sockets": [[-3.0, -2.0, 70.0], [-3.0, 2.0, 70.0], [3.0, -2.0, 70.0], [3.0, 2.0, 70.0]], "hub": [0.0, 0.0, 70.0]}},
++    {"station": "cinder", "entry": [-1900.0, -80.0, -684.5], "gate": [-1900.0, -80.0, -792.5], "radius": 12, "frame": {"asset": "FuelDepot", "offset": [0.0, -6.0, 63.5], "yaw": 180, "sockets": [[-3.0, -2.0, 70.0], [-3.0, 2.0, 70.0], [3.0, -2.0, 70.0], [3.0, 2.0, 70.0]], "hub": [0.0, 0.0, 70.0]}},
++    {"station": "helix", "entry": [1066.1, 124.0, -3208.0], "gate": [958.1, 124.0, -3208.0], "radius": 12, "frame": {"asset": "ResearchVessel", "offset": [14.1, -2.0, -8.0], "yaw": 270, "sockets": [[19.15, 1.0, 0.0], [20.5209, 7.0, 0.0], [19.15, 1.0, -16.0], [20.4579, 7.0, -16.0]], "hub": [20.0, 4.0, -8.0]}},
++    {"station": "freeport", "entry": [-1400.0, 64.0, -3193.5], "gate": [-1400.0, 64.0, -3085.5], "radius": 12, "frame": {"asset": "CorsairBase", "offset": [0.0, -2.0, -241.5], "yaw": 0, "sockets": [[8.0, 1.0, -248.0], [8.0, 7.0, -248.0], [-8.0, 1.0, -248.0], [-8.0, 7.0, -248.0]], "hub": [0.0, 4.0, -248.0]}}
+   ],
+   "traffic": [
+     {
+--- a/games/driftline/game/DTrade.m
++++ b/games/driftline/game/DTrade.m
+@@ -200,6 +200,8 @@
+         fit.speed = MAX(1, JSONFloat(row, @"speed", 120));
+         fit.turn = MAX(0.1f, JSONFloat(row, @"turn", 1));
+         fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
++        fit.hullMin = JSONVec3(row, @"hullMin", simd_make_float3(-2,-.7f,-4));
++        fit.hullMax = JSONVec3(row, @"hullMax", simd_make_float3(2,.7f,4));
+         if (fit.identifier.length) [fits addObject:fit];
+     }
+     NSMutableArray<DUpgrade *> *upgrades = [NSMutableArray array];
+--- a/games/driftline/game/Driftline.h
++++ b/games/driftline/game/Driftline.h
+@@ -26,7 +26,7 @@
+ @property (nonatomic, copy) NSString *identifier, *role;
+ @property (nonatomic) int cargo, price;
+ @property (nonatomic) float speed, turn;
+-@property (nonatomic) simd_float3 bay;
++@property (nonatomic) simd_float3 bay, hullMin, hullMax;
+ @end
+ 
+ @interface DUpgrade : NSObject
+--- /dev/null
++++ b/games/driftline/tests/CameraWitness.m
+@@ -0,0 +1,88 @@
++// Actual DWorld + DRenderer + shipped BSP. Only test save storage is isolated.
++#import "../cgame/Driftline.h"
++#import "Shared.h"
++#import "World.h"
++#import <Cocoa/Cocoa.h>
++
++#define CHECK(x) do { if(!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while(0)
++static const CGSize view={1920,1080};
++@interface CameraWitnessWorld : DWorld @end
++@implementation CameraWitnessWorld
++- (NSURL *)saveURL { static NSURL *u;static dispatch_once_t once;dispatch_once(&once,^{u=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];});return u; }
++@end
++static id<WorldCollisionV1> Collision(NSString *name) {
++    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world") interface:@protocol(WorldLoaderV1) version:1 error:NULL];
++    NSURL *url=FSURL(@"maps",name,@"bsp");CHECK(url && loader);
++    return [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL].collision;
++}
++static void Safe(SCNNode *cam,simd_float3 focus,id<WorldCollisionV1> bsp) {
++    CHECK(bsp && isfinite(simd_length(cam.simdPosition)) && isfinite(simd_length(cam.simdOrientation.vector)));
++    float n=cam.camera.zNear,y=n*tanf(cam.camera.fieldOfView*M_PI/360),x=y*view.width/view.height;
++    simd_float3 p=cam.simdPosition;simd_quatf q=cam.simdOrientation;
++    WorldTrace center=[bsp traceFrom:focus to:p mins:0 maxs:0 purpose:WorldTraceSolid];
++    CHECK(!center.hit);
++    for(int sx=-1;sx<=1;sx+=2)for(int sy=-1;sy<=1;sy+=2){
++        simd_float3 corner=p+simd_act(q,(simd_float3){sx*x,sy*y,-n});
++        WorldTrace t=[bsp traceFrom:p to:corner mins:0 maxs:0 purpose:WorldTraceSolid];
++        CHECK(!t.hit);
++    }
++}
++static simd_float3 Goal(simd_float3 focus,float yaw,float pitch,BOOL ship) {
++    simd_float3 f={sinf(yaw),0,cosf(yaw)},right={f.z,0,-f.x};
++    return focus-f*(ship?2.8f:5.f)+right*(ship?.38f:.62f)+(simd_float3){0,.58f+pitch*1.15f,0};
++}
++static BOOL FindCorner(DWorld *w,DRenderer *r,SCNNode *cam,id<WorldCollisionV1> bsp,BOOL ship) {
++    BOOL found=NO;float radius=.15f, alpha=1-expf(-11.f/30);
++    // Find a genuine non-convex visibility case amongst traversable eye positions
++    // in the actual ship. Two individually safe camera endpoints are not enough.
++    for(float z=ship?-1:38;z<(ship?30:82)&&!found;z+=.4f)
++      for(float x=ship?-9:-19;x<(ship?9:19)&&!found;x+=.4f) {
++        simd_float3 focus={x,ship?2.2f:1.55f,z},half={.24f,.2f,.24f};
++        if([bsp traceFrom:focus to:focus+(simd_float3){0,.01f,0} mins:-half maxs:half purpose:WorldTraceSolid].hit)continue;
++        simd_float3 dest[16];for(int i=0;i<16;++i) dest[i]=[w pullCameraFrom:focus to:Goal(focus,i*M_PI/8,w.lookPitch,ship) radius:radius];
++        for(int i=0;i<16&&!found;++i)for(int j=0;j<16&&!found;++j){
++            simd_float3 trial=dest[i]+(dest[j]-dest[i])*alpha;
++            if(simd_distance([w pullCameraFrom:focus to:trial radius:radius],trial)<.08)continue;
++            w.player.position=focus-(simd_float3){0,1.45f,0};w.lookYaw=i*M_PI/8;
++            [r sync:2 viewport:view];Safe(cam,focus,bsp);
++            w.lookYaw=j*M_PI/8;
++            for(int t=0;t<45;++t){[r sync:1.f/30 viewport:view];Safe(cam,focus,bsp);}
++            printf("PASS physical concave corner in %s at (%.2f %.2f %.2f), yaw %d->%d, 45 applied transforms\n",w.interior.UTF8String,x,focus.y,z,i*225/10,j*225/10);found=YES;
++        }
++    }
++    return found;
++}
++static void Confirm(DWorld *w){[w step:1.f/60 input:(DInput){.confirm=true}];}
++int main(void){@autoreleasepool {
++    [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
++    DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);
++    DWorld *w=[[CameraWitnessWorld alloc]initWithTrade:trade];SCNScene *scene=[SCNScene scene];SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];
++    SCNNode *root=[SCNNode node];[scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
++    WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
++    id<WorldCollisionV1> hangar=Collision(@"drift"), ship=Collision(@"ship");CHECK(hangar && ship && sw.renderer);
++    [r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);
++    BOOL corner=FindCorner(w,r,cam,hangar,NO);
++    DCraft *own=[w craftNamed:w.trade.ledger.ship];CHECK(own);
++    w.player.position=own.position+(simd_float3){0,0,4};Confirm(w);
++    CHECK(w.aboard && [w.interior isEqualToString:@"ship"]);[r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,ship);
++    if(!corner)corner=FindCorner(w,r,cam,ship,YES);CHECK(corner);
++    // Authored ramp opens the exterior again; board using the real interaction.
++    w.player.position=(simd_float3){0,.05f,.2f};Confirm(w);CHECK([w.interior isEqualToString:@"drift"]);
++    [r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);
++    w.player.position=own.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
++    [r sync:1.f/60 viewport:view];
++    w.player.position=(simd_float3){0,.75f,26.4f};w.lookYaw=0;[r sync:2 viewport:view];
++    // Deliberately leave camera in a live, easing pose (different from its raw ideal).
++    w.lookYaw=2.2f;[r sync:.0125 viewport:view];Safe(cam,w.cameraFocus,ship);
++    simd_float3 boom=cam.simdPosition-w.cameraFocus;simd_quatf look=cam.simdOrientation;
++    CHECK(simd_distance(Goal(w.cameraFocus,w.lookYaw,w.lookPitch,YES)-w.cameraFocus,boom)>.12f);
++    Confirm(w);CHECK(w.activity==DFlying);
++    [r sync:0 viewport:view];Safe(cam,w.cameraFocus,hangar);
++    CHECK(simd_distance(cam.simdPosition-w.cameraFocus,boom)<.015);
++    CHECK(fabsf(simd_dot(cam.simdOrientation.vector,look.vector))>.999f);
++    [r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);
++    Confirm(w);CHECK(w.activity==DOnFoot && w.aboard && [w.interior isEqualToString:@"ship"]);
++    for(int k=0;k<50;++k){[r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,ship);}
++    printf("PASS actual airlock, board, launch and land; focus/near-plane corners against corresponding BSP; launch preserved actual final transform\n");
++    return 0;
++}}
+--- /dev/null
++++ b/games/driftline/tests/CameraWitness.mk
+@@ -0,0 +1,2 @@
++DRIFT_WITNESS := Camera
++include games/driftline/tests/Witness.mk
+--- /dev/null
++++ b/games/driftline/tests/OutpostWitness.m
+@@ -0,0 +1,129 @@
++// Playable ingress and egress for each outpost. Setup transfers the ship to the
++// outer approach; all crossings, docking, walking doors and departure are real.
++#import "../cgame/Driftline.h"
++#import "../cgame/DStationFrame.h"
++#import "World.h"
++#import "Collision.h"
++#import <Cocoa/Cocoa.h>
++
++#define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);exit(1);}}while(0)
++@interface DWorld (WitnessSectorEffect)
++- (BOOL)clipSectorEffectFrom:(simd_float3)a to:(simd_float3 *)end;
++@end
++@interface OutpostWorld:DWorld
++@property(nonatomic,strong) NSURL *temporarySave;
++@end
++@implementation OutpostWorld
++- (NSURL *)saveURL {if(!_temporarySave)_temporarySave=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];return _temporarySave;}
++@end
++static void Place(DCraft *c,simd_float3 p,simd_float3 heading,float speed){
++ c.position=p;c.orientation=LookRotation(heading,(simd_float3){0,1,0});ShipMoveState f=c.move;
++ ShipMoveReset(&f,p,c.orientation);f.velocity=heading*speed;c.move=f;
++}
++static void Confirm(DWorld *w){[w step:1.f/60 input:(DInput){.confirm=true}];}
++static const CGSize vp={1024,640};
++static void SameLedger(DTrade *t,NSDictionary *old){
++ NSDictionary *now=[t saveState]; for(NSString *k in @[@"credits",@"ship",@"holds",@"owned",@"upgrades",@"trades",@"profit"])
++   CHECK([old[k] isEqual:now[k]]);
++}
++static DWorld *Launch(DTrade **tradeOut,SCNScene **sceneOut,WorldScene **swOut,DRenderer **rendererOut,SCNNode **cameraOut){
++ *tradeOut=[DTrade loadDefault:NULL];DWorld *w=[[OutpostWorld alloc]initWithTrade:*tradeOut];CHECK(*tradeOut&&w);
++ SCNScene *scene=[SCNScene scene];SCNNode *root=[SCNNode node],*cam=[SCNNode node];cam.camera=[SCNCamera camera];
++ [scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
++ WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
++ DCraft *ship=[w craftNamed:w.trade.ledger.ship];w.player.position=ship.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
++ w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
++ *sceneOut=scene;*swOut=sw;*rendererOut=r;*cameraOut=cam;[r sync:.016 viewport:vp];return w;
++}
++int main(void){@autoreleasepool{
++ [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
++ // The model is a swept sphere, not an axis-inflated cube: a diagonal
++ // corner near-miss stays free, true contact stops, outward travel stays free.
++ simd_float3 lo={-1,-1,-1},hi={1,1,1},n={0,0,0};float h=0;
++ CHECK(!DLargeContact((simd_float3){1.8,1.8,-2},(simd_float3){1.8,1.8,2},lo,hi,1,&h,&n));
++ CHECK(DLargeContact((simd_float3){0,0,-8},(simd_float3){0,0,8},lo,hi,1,&h,&n)&&fabsf(h-.375f)<.00001f);
++ CHECK(!DLargeContact((simd_float3){0,0,-2},(simd_float3){0,0,-3},lo,hi,1,&h,&n));
++ NSDictionary *sector=FSJSON(FSURL(@"data",@"sector",@"json"));NSUInteger passes=0;
++ for(NSDictionary *row in sector[@"corridors"]){
++   NSString *sid=row[@"station"];if([sid isEqual:@"drift"])continue;
++   DTrade *trade=nil;SCNScene *scene=nil;WorldScene *sw=nil;DRenderer *r=nil;SCNNode *cam=nil;
++   DWorld *w=Launch(&trade,&scene,&sw,&r,&cam);DCraft *ship=[w craftNamed:w.trade.ledger.ship];
++   DStationDef *st=[trade stationNamed:sid];NSDictionary *fr=row[@"frame"];
++   DStationFrame f=DReadFrame(fr,st.asset,st.position);DGate g=DGateRead(FSJSON(FSURL(@"maps",sid,@"json"))[@"dockingPortal"]);CHECK(f.valid&&g.valid);
++   simd_float3 outward=simd_act(f.attitude,g.out),want=DSectorPoint(f,g.center);
++   CHECK(simd_distance(want,JSONVec3(row,@"gate",0))<.01);CHECK(simd_distance(DSectorPoint(f,g.center+108*g.out),JSONVec3(row,@"entry",0))<.01);
++   // Actual stock effects through the open gate and across a solid BSP side wall.
++   // Outer sector lines unrelated to the station must remain unchanged.
++   simd_float3 a=DSectorPoint(f,g.center+g.out*8),b=DSectorPoint(f,g.center-g.out*8),wantB=b;
++   CHECK(![w clipSectorEffectFrom:a to:&b]&&simd_distance(wantB,b)<.001f);
++   a=DSectorPoint(f,g.center-g.out*9+g.right*22);b=DSectorPoint(f,g.center-g.out*9);wantB=b;
++   CHECK([w clipSectorEffectFrom:a to:&b]&&simd_distance(wantB,b)>15.f);
++   a=DSectorPoint(f,g.center+g.out*220);b=DSectorPoint(f,g.center+g.out*210);wantB=b;
++   CHECK(![w clipSectorEffectFrom:a to:&b]&&simd_distance(wantB,b)<.001f);
++   // Trace the actual packed rendered donor mesh, including child transforms:
++   // four separate attachment surfaces exist, not merely a central ray or sphere.
++   ModelInfo *donor=[ModelInfo capitalAsset:st.asset];CHECK(donor.nodes.count>0);
++   float maxMiss=0;for(NSArray *socket in fr[@"sockets"]){
++     simd_float3 s=JSONVec3(@{@"p":socket},@"p",0),hit=0;int part=-1;
++     CHECK([donor traceFrom:s+outward*1.f to:s-outward*1.f deadParts:0 point:&hit part:&part]);
++     maxMiss=fmaxf(maxMiss,simd_distance(hit,s));CHECK(maxMiss<.03f);
++   }
++   [r sync:.016 viewport:vp];
++   // A jump to the old sphere or directly inside without crossing cannot dock.
++   Place(ship,st.position+(simd_float3){0,4,50},-outward,0);Confirm(w);CHECK(w.activity==DFlying);
++   Place(ship,DSectorPoint(f,g.center+g.out*(g.inside+.5f)),-outward,0);Confirm(w);CHECK(w.activity==DFlying);
++   // An offset approach through true sector flight across a jamb at
++   // the actual approach, followed by extra ticks so tunnelling cannot pass.
++   Place(ship,DSectorPoint(f,g.center+g.out*(g.outside+.02f)+g.right*(g.width-.4f)),-outward,38);
++   for(int k=0;k<120;k++)[w step:1.f/60 input:(DInput){.throttle=.2f}];
++   CHECK(simd_dot(DLocalPoint(f,ship.position)-g.center,g.out)>0);
++   Confirm(w);CHECK(w.activity==DFlying);
++   // Fresh approach: do not leave a hostile body inside the test launch point
++   // by teleporting the ship out of a previous collision.
++   w=Launch(&trade,&scene,&sw,&r,&cam);ship=[w craftNamed:w.trade.ledger.ship];
++   // An actual, correctly aligned but too-fast flight must not dock in the
++   // valid touchdown window; the narrower rear personnel opening stops the hull.
++   Place(ship,DSectorPoint(f,g.center+g.out*(g.outside+7.f)),-outward,40);
++   BOOL swiftWindow=NO;
++   for(int k=0;k<200;k++){[w step:1.f/60 input:(DInput){.throttle=.27f,.confirm=true}];
++      float d=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);
++      if(d<g.inside+4 && d>g.inside && simd_length(ship.move.velocity)>12)swiftWindow=YES;
++      CHECK(w.activity==DFlying);}
++   CHECK(swiftWindow);CHECK(DLocalPoint(f,ship.position).z< -8.f);
++   // Independent first arrival, fresh unmodified gameplay world and stock hull, not the
++   // same ship repeatedly teleported into fire after earlier rejection controls.
++   w=Launch(&trade,&scene,&sw,&r,&cam);ship=[w craftNamed:w.trade.ledger.ship];
++   NSDictionary *snapshot=[NSJSONSerialization JSONObjectWithData:[NSJSONSerialization dataWithJSONObject:[trade saveState] options:0 error:NULL] options:0 error:NULL];
++   // Start just outside the corridor, never set the ship during the following
++   // flight; confirm is held as a test stimulus: must not dock in open space.
++   Place(ship,DSectorPoint(f,g.center+g.out*(g.outside+7.f)),-outward,20);
++   BOOL crossed=NO;simd_float3 touchdown={0,0,0};
++   for(int k=0;k<3000 && w.activity==DFlying;k++){
++      simd_float3 before=ship.position;float prev=simd_dot(DLocalPoint(f,before)-g.center,g.out);
++      [w step:1.f/60 input:(DInput){.throttle=prev>5.f?.115f:.044f,.confirm=true}];
++      float depth=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);
++      if(prev>=0 && depth<0)crossed=YES;
++      if(w.activity==DFlying){[r sync:1.f/60 viewport:vp];CHECK([w.flightPort isEqual:sid]&&sw.renderer);
++          simd_float3 meshGate=[sw.renderer.node simdConvertPosition:g.center toNode:nil];CHECK(simd_distance(meshGate,want)<.02);
++          CHECK(simd_distance(cam.simdPosition,ship.position)<35);}
++      else{CHECK(crossed&&depth<=g.inside+4.05);touchdown=ship.position;CHECK(simd_distance(before,touchdown)<.3);}
++   }
++   CHECK(w.activity==DOnFoot && [w.interior isEqual:sid] && [w.dockedStation isEqual:sid]);
++   CHECK(simd_distance(w.player.position,(simd_float3){0,.05,-6.2})<.2);
++   [r sync:.016 viewport:vp];CHECK(simd_distance(sw.renderer.node.simdPosition,0)<.01);
++   SameLedger(trade,snapshot);
++   // Actual authored terminal, not a call to a private teleport method.
++   w.player.position=(simd_float3){0,.05,-6.4};Confirm(w);CHECK(w.aboard && [w.interior isEqual:@"ship"]);
++   w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);
++   CHECK(simd_distance(ship.position,touchdown)<.025f);CHECK(simd_dot(QuatForward(ship.orientation),outward)>.999);
++   BOOL left=NO;float prior=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);
++   for(int k=0;k<1600 && !left;k++){
++     simd_float3 lastPose=ship.position;[w step:1.f/60 input:(DInput){.throttle=.62f}];[r sync:1.f/60 viewport:vp];
++     float depth=simd_dot(DLocalPoint(f,ship.position)-g.center,g.out);CHECK(w.activity==DFlying && fabsf(depth-prior)<2.5f && simd_distance(lastPose,ship.position)<2.5f);
++     left=depth>g.outside+2.f;prior=depth;
++   }
++   CHECK(left && !w.dockedStation.length);SameLedger(trade,snapshot);
++   printf("PASS %s actual donor sockets %.3fm, measured flight jamb refusal, inward crossing, local landing, airlock/helm, continuous launch, outward crossing; no ledger change\n",sid.UTF8String,maxMiss);fflush(stdout);passes++;
++ }
++ CHECK(passes==4);return 0;
++}}
+--- /dev/null
++++ b/games/driftline/tests/OutpostWitness.mk
+@@ -0,0 +1,2 @@
++DRIFT_WITNESS := Outpost
++include games/driftline/tests/Witness.mk
+--- /dev/null
++++ b/games/driftline/tests/PortalWitness.m
+@@ -0,0 +1,70 @@
++// Production DWorld, renderer-independent gameplay entry, actual native IBSP and ship data.
++#import "../cgame/Driftline.h"
++#import "../cgame/DGate.h"
++#import "World.h"
++#import <Cocoa/Cocoa.h>
++#define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);exit(1);}}while(0)
++@interface PortalSaveWorld:DWorld @end
++@implementation PortalSaveWorld
++- (NSURL *)saveURL {static NSURL *u;static dispatch_once_t once;dispatch_once(&once,^{u=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];});return u;}
++@end
++static simd_quatf Heading(BOOL inward) {return LookRotation((simd_float3){0,0,inward?1:-1},(simd_float3){0,1,0});}
++static void Reset(DCraft *c,simd_float3 p,BOOL inward,float speed) {
++    c.orientation=Heading(inward);c.position=p;ShipMoveState m=c.move;ShipMoveReset(&m,p,c.orientation);m.velocity=QuatForward(c.orientation)*speed;c.move=m;
++}
++static void Confirm(DWorld *w){[w step:1.f/60 input:(DInput){.confirm=true}];}
++int main(void){@autoreleasepool {
++    [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
++    DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);DWorld *w=[[PortalSaveWorld alloc]initWithTrade:trade];
++    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world") interface:@protocol(WorldLoaderV1) version:1 error:NULL];CHECK(loader);
++    for(NSString *sid in @[@"drift",@"sluice",@"cinder",@"helix",@"freeport"]){
++        NSDictionary *file=FSJSON(FSURL(@"maps",sid,@"json"));NSDictionary *record=file[@"dockingPortal"];
++        DGate g=DGateRead(record);CHECK(g.valid);
++        id<WorldCollisionV1> c=[loader loadWorldAtURL:FSURL(@"maps",sid,@"bsp") unitsPerMeter:32 error:NULL].collision;CHECK(c);
++        simd_float3 inside=JSONVec3(record,@"interior",0),outside=JSONVec3(record,@"exterior",0);
++        CHECK(DGateContains(g,g.center,0,0)&& DGateContains(g,inside,0,0)&& DGateContains(g,outside,0,0));
++        CHECK(!DGateContains(g,g.center+g.out*3000,0,0)&&!DGateContains(g,inside-g.out,0,0)&&!DGateContains(g,outside+g.out,0,0));
++        for(DShipFit *ship in trade.fleet)for(int rev=0;rev<2;rev++){
++            simd_float3 lo,hi;DRotatedHull(ship.hullMin,ship.hullMax,Heading(rev),&lo,&hi);
++            CHECK(lo.x<-3 && hi.x>3);CHECK(DGateContains(g,g.center,lo,hi));
++            simd_float3 a=rev?outside:inside,b=rev?inside:outside;
++            WorldTrace center=[c traceFrom:a to:b mins:lo maxs:hi purpose:WorldTraceSolid];
++            CHECK(!center.hit);
++            // Real walls on both sides, real roof and floor. Only the opening is clear.
++            for(int i=0;i<4;i++){simd_float3 offset=i<2?g.right*((i?1:-1)*(g.width-.35f)):g.up*((i==2?-1:1)*(g.height-.1f));
++                CHECK(!DGateContains(g,g.center+offset,lo,hi));
++                WorldTrace obstruction=[c traceFrom:a+offset to:b+offset mins:lo maxs:hi purpose:WorldTraceSolid];
++                CHECK(obstruction.hit);}
++        }
++        printf("PASS %s actual BSP: 6 hulls both directions, 4 off-centre contacts each, finite aperture ends\n",sid.UTF8String);
++    }
++    NSDictionary *sector=FSJSON(FSURL(@"data",@"sector",@"json"));
++    for(NSDictionary *row in sector[@"corridors"]){
++        NSString *sid=row[@"station"];simd_float3 a=JSONVec3(row,@"entry",0),b=JSONVec3(row,@"gate",0);
++        DGate g=DGateRead(FSJSON(FSURL(@"maps",sid,@"json"))[@"dockingPortal"]);
++        for(int i=0;i<3;i++){DBody *buoy=[w bodyNamed:[NSString stringWithFormat:@"%@-gate%d",sid,i]];
++            CHECK(buoy.beacon && buoy.radius>0);
++            float t=clampf(simd_dot(buoy.position-a,b-a)/simd_length_squared(b-a),0,1);
++            CHECK(simd_distance(buoy.position,a+t*(b-a))>=g.width+buoy.radius+6.48f);
++        }
++    }
++    DCraft *player=[w craftNamed:w.trade.ledger.ship];CHECK(player);
++    w.player.position=player.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
++    w.player.position=(simd_float3){0,.75f,26.4f};Confirm(w);CHECK(w.activity==DFlying);
++    float start=player.position.z,previous=start;
++    for(int k=0;k<900 && player.position.z>-70;++k){[w step:1.f/60 input:(DInput){.throttle=1}];CHECK(isfinite(player.position.z));CHECK(player.position.z<=previous+.002f);previous=player.position.z;}
++    CHECK(start> -48 && player.position.z< -64 && !w.dockedStation.length);
++    // Reverse approach using a real game flight step and land while inside the actual hall.
++    Reset(player,(simd_float3){0,6,-65},YES,13);
++    for(int k=0;k<600 && player.position.z< -40;++k)[w step:1.f/60 input:(DInput){.throttle=.09f}];
++    CHECK(player.position.z> -47);Reset(player,player.position,YES,0);Confirm(w);CHECK(w.activity==DOnFoot && w.aboard);
++    w.player.position=(simd_float3){0,.75f,26.4f};Confirm(w);CHECK(w.activity==DFlying);
++    Reset(player,(simd_float3){0,5,-3000},NO,0);w.dockedStation=@"drift";[w step:1.f/60 input:(DInput){0}];CHECK(!w.dockedStation.length);
++    // No synthetic rock/body: this is the existing stock JumpGate at (0,0,-3600).
++    DBody *gate=[w bodyNamed:@"gate"];CHECK(gate.radius>0);
++    Reset(player,gate.position+(simd_float3){0,5,10},NO,0);
++    [w step:1.f/60 input:(DInput){0}];
++    CHECK(simd_distance(player.position,gate.position)>=gate.radius+6-.02f);
++    printf("PASS DWorld actual board + launch + fly out/in + land; true stock JumpGate collision outside station and no stale dock state at z=-3000\n");
++    return 0;
++}}
+--- /dev/null
++++ b/games/driftline/tests/PortalWitness.mk
+@@ -0,0 +1,2 @@
++DRIFT_WITNESS := Portal
++include games/driftline/tests/Witness.mk
+--- /dev/null
++++ b/games/driftline/tests/Witness.mk
+@@ -0,0 +1,16 @@
++override GAME := driftline
++include Makefile
++ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost),)
++$(error Unknown Driftline witness)
++endif
++camdir := build/Driftline$(DRIFT_WITNESS)Witness/$(DRIFT_WITNESS)Witness.app/Contents
++witnesses := $(filter-out $(NATIVE)/engine/sources/app/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS)
++.PHONY: witness
++witness: $(camdir)/MacOS/$(DRIFT_WITNESS)Witness
++	@python3 games/driftline/tests/stage_witness.py "$(camdir)/Resources"
++	@$<
++$(camdir)/MacOS/$(DRIFT_WITNESS)Witness: games/driftline/tests/$(DRIFT_WITNESS)Witness.m $(witnesses) $(ENGINE_PCH)
++	@mkdir -p $(@D) $(camdir)/Resources
++	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>$(DRIFT_WITNESS)Witness</string><key>CFBundleIdentifier</key><string>com.corepunch.driftline.native-witness</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > $(camdir)/Info.plist
++	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) -c "$<" -o "$@.o"
++	@clang $(COMMON_FLAGS) "$@.o" $(witnesses) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+--- /dev/null
++++ b/games/driftline/tests/stage_witness.py
+@@ -0,0 +1,16 @@
++"""Stage a minimal, physical macOS application resource tree for NSBundle QA."""
++from pathlib import Path
++from shutil import copyfile
++import sys
++out=Path(sys.argv[1]); n=0
++for folder in ('driftline','kestrel-frontier'):
++    game=Path('games')/folder
++    for p in game.rglob('*'):
++        if not p.is_file(): continue
++        rel=p.relative_to(game)
++        wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps') and p.suffix in ('.json','.bsp')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
++        if wanted:
++            q=out/p;q.parent.mkdir(parents=True,exist_ok=True);copyfile(p,q);n+=1
++assert (out/'games/driftline/data/trade/commodities.json').is_file()
++assert (out/'games/driftline/maps/drift.bsp').stat().st_size>10000
++print('Staged',n,'real catalog, map and model files in app Resources/games without symlinks')
+--- a/plugins/sandbox/SandboxMove.m
++++ b/plugins/sandbox/SandboxMove.m
+@@ -66,6 +66,7 @@
+     simd_float3 mins = {-radius, -radius, -radius};
+     simd_float3 maxs = {radius, radius, radius};
+     WorldTrace hit = [collision traceFrom:focus to:desired mins:mins maxs:maxs purpose:WorldTraceSolid];
++    if (hit.startSolid) return focus; // no certified clear segment
+     if (!hit.hit) return desired;
+-    return focus + (desired - focus) * fmaxf(0.18f, hit.fraction - 0.08f);
++    return focus + (desired - focus) * fmaxf(0.f, hit.fraction - 0.08f);
+ }
+--- a/plugins/sandbox/tests/SandboxTests.m
++++ b/plugins/sandbox/tests/SandboxTests.m
+@@ -47,6 +47,10 @@
+         Check(blocked.x < 1.0f, "BSP slide stops before the wall");
+         simd_float3 pulled = SandboxPullCamera(world, (simd_float3){0, 1, 0}, (simd_float3){3, 1, 0}, 0.14f);
+         Check(pulled.x < 1.0f, "camera pull stays inside the wall");
++        // A very near hit on a long boom must not force a minimum distance
++        // that carries the camera through the wall.
++        simd_float3 near = SandboxPullCamera(world, (simd_float3){.5f,1,0}, (simd_float3){18.f,1,0}, .14f);
++        Check(near.x < world.wallX && near.x >= .5f, "long camera boom never overshoots a near obstruction");
+ 
+         SandboxFollowCamera camera = SandboxFollowCameraMake();
+         SandboxCameraProfile profile = SandboxHarborCameraProfile();

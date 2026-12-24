@@ -26,12 +26,10 @@ jobs:
           kit=8ae04a3a2a72d42d9465168ccb32e34faa1aeb74
           git -C "$sr" fetch --no-tags --depth=1 --filter=blob:none origin "$kit"
           git -C "$sr" archive "$kit" resources/industrial-surfaces | tar -xf - -C "$sr"
-          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch" "$GITHUB_WORKSPACE/.qa/portal/portal-52.patch"
-          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch" "$GITHUB_WORKSPACE/.qa/portal/portal-52.patch"
-          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/camera-52.patch"
-          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/camera-52.patch"
-          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/geometry-abi.patch" "$GITHUB_WORKSPACE/.qa/portal/outposts.patch"
-          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/geometry-abi.patch" "$GITHUB_WORKSPACE/.qa/portal/outposts.patch"
+          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch"
+          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/geometry-source.patch"
+          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/portal/geometry-abi.patch" "$GITHUB_WORKSPACE/.qa/portal/driftline-docking-camera.patch"
+          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/portal/geometry-abi.patch" "$GITHUB_WORKSPACE/.qa/portal/driftline-docking-camera.patch"
       - name: Cook all five actual station BSPs and ship in RUNNER_TEMP
         run: |
           cd "$RUNNER_TEMP"
@@ -52,10 +50,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/model-baker" games/driftline/models/capital
           xcrun --sdk macosx clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$RUNNER_TEMP/model-baker/BakeModels"
           "$RUNNER_TEMP/model-baker/BakeModels" --packed games/driftline/models/capital games/kestrel-frontier/models/capital/{FuelDepot,ResearchVessel,CorsairBase}.obj
-      - name: Stage real bundle resources for independent native witnesses
-        run: |
-          cd "$RUNNER_TEMP/driftline"
-          python3 "$GITHUB_WORKSPACE/.qa/portal/install-witness-stage.py" "$GITHUB_WORKSPACE/.qa/portal/stage-witness.py"
       - name: Run stock DWorld boarding, passage, landing and deep-space collision
         run: |
           cd "$RUNNER_TEMP/driftline"
