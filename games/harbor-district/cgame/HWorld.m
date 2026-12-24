@@ -2076,7 +2076,13 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
             HWalkTransitOffer *pair=_transitLegs[key];NSArray *through=_commuteLegs[key];if(!pair&&!through.count)continue;
             float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
             if(pair)[offers addObject:[pair datedAt:_elapsed+eta]];
-            for(HWalkTransitOffer *l in through)[offers addObject:[l datedAt:_elapsed+eta]];
+            for(HWalkTransitOffer *l in through){
+                float at=_elapsed+eta;NSInteger dest=l.alightingIndex;HPatrol *patrol=bus.patrol;
+                HWalkTransitOffer *date=[l datedAt:at];
+                // Price later only if a real social walk is otherwise viable.
+                date.rideForecast=^float{return [run forecastRideFrom:(NSInteger)i to:dest path:patrol boardingTime:at];};
+                [offers addObject:date];
+            }
         }
     }
     [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];

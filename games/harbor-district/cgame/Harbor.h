@@ -191,6 +191,8 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 @property(nonatomic) float arrival,rideSeconds;
 @property(nonatomic) NSInteger alightingIndex;
 @property(nonatomic) BOOL commuteOnly;
+@property(nonatomic,copy,nullable) float (^rideForecast)(void);
+- (float)datedRideSeconds;
 - (instancetype)datedAt:(float)time;
 @end
 @interface HWalkNetwork : NSObject
@@ -546,6 +548,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 - (void)startAtIndex:(NSInteger)index;
 - (float)predictedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear time:(float)time;
 - (float)rideSecondsFrom:(NSInteger)a to:(NSInteger)b cruise:(float)speed;
+- (float)forecastRideFrom:(NSInteger)a to:(NSInteger)b path:(HPatrol *)path boardingTime:(float)time;
 - (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end

@@ -128,6 +128,22 @@ static const float HBusDwellDuration = 5;
     NSInteger calls=(b-a+(NSInteger)_stops.count)%(NSInteger)_stops.count;
     return metres/fminf(9.f,speed)+HBusDwellDuration*calls;
 }
+- (float)forecastRideFrom:(NSInteger)a to:(NSInteger)b path:(HPatrol *)path boardingTime:(float)time {
+    id<HCity> city=_forecastCity;
+    float lower=[self rideSecondsFrom:a to:b cruise:path.speed];
+    if(!isfinite(lower)||!path.flow||![city respondsToSelector:@selector(forecastTravelForFlow:fromStation:distance:frontLead:cruise:time:)])return INFINITY;
+    // Forecast from the genuine dated pickup, not from where this coach is
+    // now, and include every intervening red light / scheduled door dwell.
+    NSInteger n=_stops.count,at=a;float lap=_stations.lastObject.floatValue,total=0;
+    for(NSInteger steps=0;steps<n-1;steps++) {
+        NSInteger next=(at+1)%n;float from=_stops[at].metres,metres=_stops[next].metres-from;if(metres<0)metres+=lap;
+        total+=HBusDwellDuration;
+        float dt=[city forecastTravelForFlow:path.flow.integerValue fromStation:from distance:metres frontLead:_forecastFrontLead cruise:path.speed time:time+total];
+        if(!isfinite(dt)||dt<0)return INFINITY;
+        total+=dt;if(next==b)return fmaxf(lower,total);at=next;
+    }
+    return INFINITY;
+}
 - (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear {
     if(stop<0||stop>=_stops.count||!path||path.route.count<3||!isfinite(path.speed)||path.speed<=0)return INFINITY;
     if(stop==_next&&_dwell>0)return 0;
