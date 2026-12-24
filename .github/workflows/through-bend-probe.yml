@@ -1,0 +1,43 @@
+name: Natural Harbor turn witness
+on:
+  push:
+    branches: ['qa/harbor-turn-completion-130']
+permissions: {contents: read}
+concurrency:
+  group: natural-turns-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  all-original-through-turns:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare city tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/boot"
+          "$RUNNER_TEMP/boot/bin/python" -m pip install uv
+          echo "$RUNNER_TEMP/boot/bin" >> "$GITHUB_PATH"
+      - name: Cook stock production city, build and run native playthrough
+        run: |
+          make terrain-assets GAME=harbor-district
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks review=ThroughBendProbe build/HarborChecks/Reviews/ThroughBendProbe/review
+          build/HarborChecks/checks --check-metal
+          build/HarborChecks/checks playthrough
+      - name: Observe all flagged sites for 1200 seconds of actual gameplay
+        run: |
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements plugins/city/tools/city/requirements.txt -- python -B plugins/city/tests/check-through-bend-sites.py "$map" "$game/data/vehicles/lineup/fleet.json" "$RUNNER_TEMP/sites.json"
+          build/HarborChecks/Reviews/ThroughBendProbe/review "$map" "$RUNNER_TEMP/sites.json" "$RUNNER_TEMP/turns.csv"
+          gzip -9 "$RUNNER_TEMP/turns.csv"
+          wc -c "$RUNNER_TEMP/turns.csv.gz"
+      - name: Retain compressed observation only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-turn-poses
+          path: ${{ runner.temp }}/turns.csv.gz
+          retention-days: 1
+          compression-level: 0
