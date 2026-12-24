@@ -831,6 +831,35 @@ static void CheckCrowdPassing(void) {
     puts("PASS: verified pedestrian passing strip around a stationary body, no-room stays on original trip, and both resume to the real goal.");
 }
 
+static void CheckRetreatBlockAge(void) {
+    // A real yielding walker on a narrow surveyed strip is blocked from
+    // retreating by a following body. Neither collision nor goal changes;
+    // the previously frozen retreat timer now reaches its retry threshold.
+    HWalkNetwork *network=DetourNetworkLanes(NO,0);HCheck(network);
+    HPerson *walker=DetourWalker(network),*front=Person(@"retreat-front",LC2(4.7f,0),-M_PI_2,@"local"),
+            *behind=Person(@"retreat-behind",LC2(3.35f,0),M_PI_2,@"local");
+    walker.position=LC2(4,0);walker.yaw=HBearing(LC2(-1,0));
+    [walker.agenda setValue:@0 forKey:@"retreat"];[walker.agenda setValue:front forKey:@"yieldTo"];
+    [walker.agenda setValue:@.867f forKey:@"blockedAge"];
+    NSMutableArray *people=[NSMutableArray arrayWithObjects:walker,front,behind,nil];
+    [network setValue:people forKey:@"activePeople"];
+    HPatrol *path=walker.patrol;
+    for(int i=1;i<=90;++i){
+        [walker followObjective:dt time:i*dt];
+        HCheck(simd_equal(walker.position,LC2(4,0))&&walker.patrol==path&&walker.agenda.completedTrips==0);
+        HCheck(simd_distance(walker.position,behind.position)>=.639f);
+    }
+    HCheck([[walker.agenda valueForKey:@"blockedAge"] floatValue]>1.5f);
+    [people removeObject:behind];[people removeObject:front];
+    for(int i=91;i<=2400&&!walker.agenda.completedTrips;++i){
+        simd_float2 before=walker.position;[walker followObjective:dt time:i*dt];
+        HCheck(simd_distance(before,walker.position)<=1.501f*dt);
+    }
+    HCheck(walker.agenda.completedTrips==1&&simd_distance(walker.position,LC2(10,8))<.04f&&
+           [[walker.agenda valueForKey:@"goal"] integerValue]==2);
+    puts("PASS: body-blocked retreat ages/retries safely, then genuinely completes its unchanged destination.");
+}
+
 // These are test-only declarations of the existing native graph methods;
 // neither the production game nor UI depends on the packed graph internals.
 typedef struct {
@@ -1282,6 +1311,80 @@ static void CheckSearchActual(void) {
         (unsigned long)queries,(unsigned long)failures,(unsigned long)caps,(unsigned long long)legacyWork,(unsigned long long)candidateWork,oldTime*1000,newTime*1000);
     free(d);free(prev);free(via);free(closed);
     puts("PASS: native original A* exact graph costs, predecessor edges, queue tie/closed set and bounded failures retained.");
+}
+
+@interface HWalkNetwork (ZebraFallbackFixture)
+- (BOOL)crossingSegment:(HWalkAgenda *)agenda path:(HPatrol *)path;
+@end
+static HPerson *ZebraWalker(HWalkNetwork *network,LCCityMap *city,int from,int goal,simd_float2 begin,simd_float2 end,NSInteger seed) {
+    NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+    HCheck([network searchFrom:from to:goal avoid:(simd_int2){-1,-1}]);
+    // Exercise the precise fallback mode witnessed in the genuine worker
+    // traces. A rejected lateral sidewalk elsewhere must not discard this
+    // independently verified right-hand zebra strip.
+    NSArray *route=[network geometryFrom:from to:goal gates:gates nodesAt:nodes lanes:NO];
+    HCheck(route.count>3&&gates.count==1&&simd_distance(HVec(route.firstObject),begin)<.04f&&
+           simd_distance(HVec(route.lastObject),end)<.04f);
+    simd_float2 direction=simd_normalize(end-begin),right={-direction.y,direction.x};
+    float lane=0;
+    for(NSUInteger i=1;i<route.count;++i){
+        simd_float2 a=HVec(route[i-1]),b=HVec(route[i]);int count=MAX(1,(int)ceilf(simd_distance(a,b)/.16f));
+        for(int j=0;j<=count;++j){
+            simd_float2 q=simd_mix(a,b,(float)j/count);
+            HCheck(![city blocks:q radius:.24f altitude:[city surface:q from:nil] travelHeight:nil]);
+            float along=simd_dot(q-begin,direction);
+            if(along>2&&along<simd_distance(begin,end)-2)lane=fmaxf(lane,simd_dot(q-begin,right));
+        }
+    }
+    HCheck(lane>.65f&&lane<.71f);
+    HPerson *p=Person([NSString stringWithFormat:@"zebra-proof-%ld",(long)seed],begin,HBearing(HVec(route[1])-begin),@"local");
+    HWalkAgenda *agenda=[HWalkAgenda new];
+    [agenda setValue:network forKey:@"network"];[agenda setValue:@(seed) forKey:@"seed"];
+    [agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
+    [agenda setValue:@(goal) forKey:@"goal"];[agenda setValue:@(HWalkStreet) forKey:@"destination"];
+    [agenda setValue:@(-1) forKey:@"retreat"];[agenda setValue:gates forKey:@"gates"];[agenda setValue:nodes forKey:@"nodesAt"];
+    HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.5f;
+    path.crossing=gates[@1];path.waiting=path.crossing!=nil;
+    p.agenda=agenda;p.patrol=path;return p;
+}
+static void CheckActualZebraFallback(void) {
+    LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
+    // Look up actual crossing endpoints geometrically: PWN IDs can shift
+    // on unrelated city edits. These are the #94 witnessed crossing spans.
+    const simd_float2 sites[][2]={{LC2(-777,631.1f),LC2(-803,631.1f)},
+                                {LC2(-425.6f,633),LC2(-425.6f,607)}};
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
+    NSData *points=[network valueForKey:@"nodes"];const simd_float2 *xy=points.bytes;
+    NSUInteger n=points.length/sizeof(*xy),witnesses=0;
+    for(int k=0;k<2;++k) {
+        int ids[2]={-1,-1};
+        for(NSUInteger i=0;i<n;++i)for(int j=0;j<2;++j)if(simd_distance(xy[i],sites[k][j])<.02f)ids[j]=(int)i;
+        if(ids[0]<0||ids[1]<0)continue; // older compatibility map
+        HPerson *a=ZebraWalker(network,city,ids[0],ids[1],xy[ids[0]],xy[ids[1]],42),
+                *b=ZebraWalker(network,city,ids[1],ids[0],xy[ids[1]],xy[ids[0]],43);
+        NSMutableArray *people=[NSMutableArray arrayWithObjects:a,b,nil];
+        [network setValue:people forKey:@"activePeople"];
+        NSUInteger interior=0;float minimum=INFINITY;
+        for(int i=1;i<=180*60 && (!a.agenda.completedTrips||!b.agenda.completedTrips);++i) {
+            for(HPerson *p in people)if(!p.agenda.completedTrips) {
+                BOOL zebra=[network crossingSegment:p.agenda path:p.patrol];
+                simd_float2 before=p.position;
+                [p followObjective:dt time:i*dt];
+                HCheck(simd_distance(before,p.position)<=1.501f*dt);
+                HCheck(![city blocks:p.position radius:.24f altitude:[city surface:p.position from:nil] travelHeight:nil]);
+                simd_float2 dir=simd_normalize(sites[k][1]-sites[k][0]);
+                float along=simd_dot(p.position-sites[k][0],dir);
+                if(along>2&&along<24){HCheck(zebra);interior++;}
+                HCheck([[p.agenda valueForKey:@"retreat"] integerValue]<0);
+            }
+            minimum=fminf(minimum,simd_distance(a.position,b.position));
+        }
+        HCheck(interior>0&&minimum>=.639f&&a.agenda.completedTrips==1&&b.agenda.completedTrips==1&&
+               simd_distance(a.position,xy[ids[1]])<.04f&&simd_distance(b.position,xy[ids[0]])<.04f);
+        printf("PASS: actual #94 zebra %.1f,%.1f opposite verified fallback lanes; both traverse full real signal, min gap %.3fm.\n",sites[k][0].x,sites[k][0].y,minimum);
+        witnesses++;
+    }
+    if([city pedestrianNetwork][@"dwell"]&&n>49000)HCheck(witnesses==2);
 }
 
 static void CheckIndexedChoiceActual(void) {
@@ -2269,9 +2372,11 @@ void HCheckPedestrianTraffic(void) {
     CheckPedestrianYieldContinuity();
     CheckPersistentPedestrianDetour();
     CheckCrowdPassing();
+    CheckRetreatBlockAge();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
+    CheckActualZebraFallback();
     CheckIndexedPlaceChoice();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();

@@ -7,10 +7,14 @@
 // routes, destinations or activation budgets are fabricated.
 @interface HWalkAgenda (IndustrialWorkReview)
 @property(nonatomic,readonly) NSInteger goal;
+@property(nonatomic,readonly) HWalkNetwork *network;
 @property(nonatomic,readonly) BOOL visiting,dwelling,trafficHolding;
 @property(nonatomic,readonly) NSInteger current,lastNode,retreat,home,work;
 @property(nonatomic,readonly) float blockedAge,trafficSince,trafficYieldUntil;
 @property(nonatomic,readonly,weak) HPerson *yieldTo;
+@end
+@interface HWalkNetwork (IndustrialBlockerReview)
+- (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 @end
 
 static void Save(SCNRenderer *renderer,NSURL *file,float time,CGSize size) {
@@ -21,6 +25,34 @@ static void Save(SCNRenderer *renderer,NSURL *file,float time,CGSize size) {
     HCheck(png.length&&[png writeToURL:file atomically:YES]);
 }
 
+// Follow the exact runtime body blocker query in the direction the
+// walker is currently trying to move. A positive blockedAge is not a
+// static/vehicle collision; this exposes the actual chain of residents.
+static void TraceBlockers(NSString *site,HPerson *person,float time) {
+    NSMutableSet *seen=[NSMutableSet set];
+    for(int depth=0;depth<6&&person.agenda&&person.patrol;++depth){
+        HWalkAgenda *a=person.agenda;HPatrol *path=person.patrol;
+        NSInteger index=a.retreat>=0?a.retreat:path.next;
+        if(index<0||index>=(NSInteger)path.route.count)break;
+        simd_float2 delta=HVec(path.route[index])-person.position;float remain=simd_length(delta);
+        if(remain<.001f)break;
+        simd_float2 next=person.position+delta/remain*fminf(remain,(a.retreat>=0?.85f:path.speed)/60.f);
+        HPerson *other=[a.network blocker:person at:next];
+        if(!other)break;
+        HWalkAgenda *b=other.agenda;HPatrol *otherPath=other.patrol;
+        simd_float2 otherNext=other.position;
+        if(otherPath&&otherPath.next>=0&&otherPath.next<(NSInteger)otherPath.route.count)
+            otherNext=HVec(otherPath.route[otherPath.next]);
+        printf("WORKBLOCK %s t=%.3f chain=%d %s pos=(%.3f,%.3f) yaw=%.3f try=(%.3f,%.3f) retreat=%ld -> %s pos=(%.3f,%.3f) yaw=%.3f gap=%.3f speed=%.3f goal=%ld dest=%ld next=%ld/%lu nextPos=(%.3f,%.3f) retreat=%ld blockedAge=%.3f dwelling=%d visiting=%d waiting=%d gate=%d traffic=%d\n",
+            site.UTF8String,time,depth,person.identifier.UTF8String,person.position.x,person.position.y,person.yaw,next.x,next.y,(long)a.retreat,
+            other.identifier.UTF8String,other.position.x,other.position.y,other.yaw,simd_distance(person.position,other.position),other.speed,
+            (long)b.goal,(long)b.destination,(long)otherPath.next,(unsigned long)otherPath.route.count,otherNext.x,otherNext.y,
+            (long)b.retreat,b.blockedAge,b.dwelling,b.visiting,otherPath.waiting,otherPath.crossing!=nil,b.trafficHolding);
+        if([seen containsObject:other.identifier])break;
+        [seen addObject:person.identifier];person=other;
+    }
+    fflush(stdout);
+}
 // Diagnose actual targeter progress without changing world scheduling,
 // population, route selection or the zero-dwell work arrival semantics.
 static void Trace(NSString *site,HPerson *person,float time,simd_float2 target,NSString *event) {
@@ -37,6 +69,7 @@ static void Trace(NSString *site,HPerson *person,float time,simd_float2 target,N
        a.blockedAge,a.yieldTo? a.yieldTo.identifier.UTF8String:"-",a.trafficHolding,time-a.trafficSince,path.waiting,path.crossing!=nil,
        path.crossing?[path.crossing allowsWalkingAt:time]:1);
     fflush(stdout);
+    if(a.blockedAge>.5f||a.retreat>=0)TraceBlockers(site,person,time);
 }
 static void FixedCamera(HRenderer *view,NSString *site,simd_float2 target,LCCityMap *city) {
     // Measured dry ground/collision-clear eye on the same street. Render
@@ -75,7 +108,7 @@ static void Observe(NSString *key,NSDictionary *visit,simd_float2 stance,simd_fl
     NSMutableSet<NSString *> *previousHeading=[NSMutableSet set];
     NSMutableDictionary<NSString *,NSNumber *> *nearestByResident=[NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *,NSNumber *> *initialTrips=[NSMutableDictionary dictionary];
-    const int frames=180*60;
+    const int frames=300*60;
     for(int i=1;i<=frames;i++) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
         NSUInteger heading=0,nearby=0,arrived=0;
@@ -118,6 +151,10 @@ static void Observe(NSString *key,NSDictionary *visit,simd_float2 stance,simd_fl
             else {printf("WORKTRACE %s retired %s t=%.3f\n",key.UTF8String,resident.UTF8String,world.elapsed);fflush(stdout);}
         }
         previousHeading=nowHeading;
+        if(i==180*60) {
+            printf("WORKTRACE %s 180s checkpoint distinct targeters %lu actual arrivals %lu\n",key.UTF8String,(unsigned long)targeters.count,(unsigned long)arrivals.count);
+            fflush(stdout);
+        }
         peakTargeting=MAX(peakTargeting,heading);peakNearby=MAX(peakNearby,nearby);
         if(i%30==0){samples++;neighborhoodSum+=nearby;}
         // Capture the first genuine arrival if one occurs. Otherwise retain

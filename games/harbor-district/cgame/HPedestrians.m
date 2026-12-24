@@ -204,6 +204,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 - (void)prepareVisit:(HWalkAgenda *)agenda;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
+- (BOOL)crossingSegment:(HWalkAgenda *)agenda path:(HPatrol *)path;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 @end
@@ -652,6 +653,23 @@ static HWalkQueue Pop(HWalkHeap *heap) {
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
+        // A single incompatible sidewalk lane must not collapse a whole
+        // bidirectional zebra to its centreline. During the otherwise
+        // centreline retry preserve a verified crossing strip locally,
+        // including both merges to the actual surveyed ground endpoints.
+        // If that strip cannot be proved, retain the original centreline.
+        if(!lanes&&w>=0&&(via[next].lanes&1)) {
+            NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
+            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+            simd_float2 trial=.68f*side,previous=points[last]+trial;
+            BOOL clear=[self verifiedWalkFrom:points[last] to:previous];
+            for(NSUInteger j=1;j<=end&&clear;++j) {
+                simd_float2 point=HVec(cross[forward?j:end-j])+trial;
+                clear=[self verifiedWalkFrom:previous to:point];previous=point;
+            }
+            if(clear&&[self verifiedWalkFrom:previous to:points[next]+trial]&&
+               [self verifiedWalkFrom:points[next]+trial to:points[next]])offset=trial;
+        }
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
@@ -683,7 +701,7 @@ static HWalkQueue Pop(HWalkHeap *heap) {
 // the normal bounded path finder with that one edge excluded.
 - (BOOL)trafficDetour:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
     HPatrol *path=person.patrol;
-    if(time<_nextTrafficDetour || a.dwelling || a.retreat>=0 || path.waiting || path.crossing ||
+    if(time<_nextTrafficDetour || a.dwelling || a.retreat>=0 || [self crossingSegment:a path:path] ||
        path.next<1 || path.next>=(NSInteger)path.route.count || a.lastNode==a.goal) return NO;
     NSInteger anchor=a.lastNode==a.current?0:-1, nextNode=-1;
     for(NSInteger i=1;i<(NSInteger)path.route.count;i++){
@@ -756,9 +774,28 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
+// A zebra is one surveyed graph edge, not just its first gated
+// path waypoint. Treat every part of it (also ungated crossings) as a
+// crossing for local bypass/retreat safety. The gate remains checked only
+// at entry; walkers already across must be allowed to leave on red.
+- (BOOL)crossingSegment:(HWalkAgenda *)a path:(HPatrol *)path {
+    if(path.crossing||path.waiting)return YES;
+    NSInteger from=a.lastNode,to=-1;
+    NSUInteger n=_nodes.length/sizeof(simd_float2);
+    if(from<0||(NSUInteger)from>=n||!path||path.next<1)return NO;
+    for(NSInteger j=path.next;j<(NSInteger)path.route.count;++j) {
+        NSNumber *node=a.nodesAt[@(j)];
+        if(node&&node.integerValue!=from){to=node.integerValue;break;}
+    }
+    if(to<0||(NSUInteger)to>=n)return NO;
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    for(uint32_t j=off[from];j<off[from+1];++j)
+        if(edges[j].to==to)return edges[j].crossing>=0;
+    return NO;
+}
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
-    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
+    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||[self crossingSegment:a path:path]||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
     a.pedestrianRetryAt=time+2.5f+(Mix((uint32_t)a.seed)%100)*.01f;
     _nextPedestrianBypass=time+.07f;
@@ -1310,8 +1347,16 @@ static int Sector(simd_float2 delta) {
         float step=fminf(remain,.85f*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
         if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
         [p turnToward:turn dt:dt];
-        if(fabsf(HShortAngle(turn-p.yaw))>.25f || [self.network blocker:p at:next]){p.speed=0;if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];return;}
-        p.speed=step/dt;p.position=next;return;
+        if(fabsf(HShortAngle(turn-p.yaw))>.25f){p.speed=0;return;}
+        if([self.network blocker:p at:next]) {
+            // The retreat may itself encounter a following walker. Age
+            // that real body blockage; previously the initial .85s timer
+            // froze forever and the existing 1.5s bypass retry never ran.
+            p.speed=0;self.blockedAge+=dt;
+            if(self.blockedAge>1.5f)[self.network passBlockage:self person:p time:time];
+            return;
+        }
+        self.blockedAge=0;p.speed=step/dt;p.position=next;return;
     }
     // Finish at each actual surveyed waypoint. Turn smoothly without
     // cutting a corner through a wall/fixture or sliding backward.
@@ -1349,7 +1394,7 @@ static int Sector(simd_float2 delta) {
         // Stable priority, not two walkers dithering at random. If the
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || self.seed>other.agenda.seed);
-        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
+        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && ![self.network crossingSegment:self path:path]) {
             self.retreat=path.next-1;self.yieldTo=other;
         }
         return;
