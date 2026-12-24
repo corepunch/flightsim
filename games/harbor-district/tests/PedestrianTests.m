@@ -1476,7 +1476,9 @@ static void CheckActualIndustrialWorkVisits(void) {
     LCCityMap *city=HTestCity();
     NSData *layoutData=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?[NSJSONSerialization JSONObjectWithData:layoutData options:0 error:NULL]:nil;
-    NSDictionary *yards=layout[@"industrialYards"];
+    NSMutableDictionary *yards=[layout[@"industrialYards"] mutableCopy];
+    NSDictionary *offices=layout[@"industrialServices"];
+    for(NSString *site in offices)yards[[NSString stringWithFormat:@"office-%@",site]]=offices[site];
     NSMutableArray<NSString *> *keys=[NSMutableArray array];
     for(NSString *key in yards)if(yards[key][@"workVisit"])[keys addObject:key];
     if(!keys.count)return; // old maps have no opt-in industrial work labels
@@ -1504,7 +1506,16 @@ static void CheckActualIndustrialWorkVisits(void) {
     for(NSString *key in keys) @autoreleasepool {
         NSDictionary *visit=yards[key][@"workVisit"];int node=[visit[@"node"] intValue];
         NSArray *xy=visit[@"point"];simd_float2 target={[xy[0] floatValue],[xy[1] floatValue]};
-        HCheck(node>=0&&node<n&&work[node]&&degree[node]>=2&&!crossing[node]&&simd_distance(points[node],target)<.002f);
+        BOOL office=[key hasPrefix:@"office-"];
+        HCheck(node>=0&&node<n&&work[node]&&(office?degree[node]==1:degree[node]>=2)&&!crossing[node]&&simd_distance(points[node],target)<.002f);
+        if(office) {
+            int joined=[visit[@"joinedNode"] intValue];NSArray *door=yards[key][@"door"];
+            simd_float2 entrance={[door[0] floatValue],[door[1] floatValue]};
+            HCheck(joined>=0&&joined<n&&joined<node&&degree[joined]>=3&&simd_distance(target,entrance)>=.85f&&simd_distance(target,entrance)<=2.0f);
+            NSArray *box=yards[key][@"box"];HCheck(box.count==4);
+            simd_float2 center={([box[0] floatValue]+[box[2] floatValue])*.5f,([box[1] floatValue]+[box[3] floatValue])*.5f};
+            HCheck([city blocks:center radius:.20f altitude:[city surface:center from:nil] travelHeight:nil]);
+        }
         HCheck(![seen containsObject:@(node)]);[seen addObject:@(node)];
         HCheck([network dwellForNode:node kind:HWalkWork seed:42 trips:1 facing:NULL]==0);
         HCheck(![city blocks:target radius:.24f altitude:[city surface:target from:nil] travelHeight:nil]);

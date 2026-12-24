@@ -1145,6 +1145,11 @@
     {"id":"plant-01","kind":"tankFarm","district":"West Port","street":"Harbor Highway","points":[[-507.0,604.0],[-455.0,604.0],[-455.0,540.0],[-507.0,540.0]],"access":[[-481.0,612.5],[-481.0,599.0]]},
     {"id":"plant-02","kind":"siloPlant","district":"South Port","street":"Container Way","points":[[-223.0,821.5],[-183.0,821.5],[-183.0,871.5],[-223.0,871.5]],"access":[[-203.0,817.0],[-203.0,826.5]]}
   ],
+  "industrialServiceOffices":[
+    {"yard":"yard-03","purpose":"dispatch","box":[-432.0,692.5,-426.5,699.5]},
+    {"yard":"yard-04","purpose":"dispatch","box":[-303.0,598.0,-295.0,604.0]},
+    {"yard":"plant-01","purpose":"plantControl","box":[-516.0,599.0,-510.0,604.0]}
+  ],
   "publicPavilions":[
     {"box":[846.5,-423,855.1,-407],"district":"Beachfront","roof":"gabled","business":"sports"},
     {"box":[847.1,-398,855.1,-382],"district":"Beachfront","roof":"flat","business":"ice_cream"},

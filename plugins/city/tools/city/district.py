@@ -467,6 +467,30 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
                 if not shape.contains(tenant):
                     raise ValueError(f'Shop entrance lacks depth at {door}')
                 survey.uses.append((tenant,dict(shop=trade)))
+    # Industrial support offices are appended only after every original
+    # address has been selected. Their real public door must not move any
+    # earlier entrance or create a private freight pedestrian shortcut.
+    if plan.get('industrialServiceOffices'):
+        if not design.get('addresses') or not design.get('livingPeople'):
+            raise ValueError('Industrial service offices require real living addresses')
+        from city.industrial_services import sites as service_sites
+        survey.industrial_service_entries=[];survey.industrial_service_stats={}
+        services=service_sites(plan,road,walk,[p for p,t in objects],survey.frame)
+        for service in services:
+            shape=service['shape'];key=service['yard']
+            blocked=geo.union_all([p for p,t in objects])
+            entry=choose_entry(shape,service['frontage'],blocked,road,(),frame=survey.frame)
+            if (entry is None or entry.path.is_empty or entry.path.intersects(service['drive'])
+                    or entry.path.intersects(service['parcel']) or not walk.intersects(entry.path)):
+                raise ValueError(f'No real public industrial office entrance: {key}')
+            add(shape,1,'office',district=service['district'],storey=3.45)
+            objects[-1][1]['industrial_service']=service['purpose']
+            doors.append(entry.point);survey.addresses.append(entry)
+            survey.main_doors.add(entry.point.coords[0]);survey.door_tags.append(dict(entrance='main',address_use='office'))
+            survey.entrance_paths.append(entry.path)
+            survey.industrial_service_entries.append((service,entry))
+            survey.industrial_service_stats[key]=dict(purpose=service['purpose'],box=list(shape.bounds),
+                door=list(entry.point.coords[0]),approachLength=round(entry.centerline.length,2))
     for point in alley_bins(alleys,[shape for shape,_ in objects],random.Random(plan['seed'])):
         survey.uses.append((point,dict(amenity='waste_basket')))
     survey.set_buildings(objects)
