@@ -996,7 +996,20 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
     for(NSNumber *step in back.reverseObjectEnumerator){
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
-        simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
+        BOOL rightLane=lanes&&(via[next].lanes&1);
+        if(!lanes&&w>=0&&(via[next].lanes&1)){
+            // A bad strip elsewhere on this whole itinerary must not put
+            // two opposing streams on the same centreline of a clear zebra.
+            // Certify this particular side from the real near curb to the
+            // real far curb, including both lateral threshold transitions.
+            NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
+            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+            simd_float2 delta=.68f*side,at=points[last]+delta;
+            BOOL clear=[self verifiedWalkFrom:points[last] to:at];
+            for(NSUInteger j=1;clear&&j<=end;j++){simd_float2 q=HVec(cross[forward?j:end-j])+delta;clear=[self verifiedWalkFrom:at to:q];at=q;}
+            rightLane=clear&&[self verifiedWalkFrom:at to:points[next]];
+        }
+        simd_float2 offset=rightLane?.68f*side:(simd_float2){0,0};
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
