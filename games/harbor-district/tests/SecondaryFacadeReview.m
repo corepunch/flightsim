@@ -7,7 +7,7 @@ static NSData *Read(NSString *directory,NSString *name) {
     NSData *data=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:name]];
     HCheck(data.length);return data;
 }
-static BOOL Rect(LCFacadeRect a,LCFacadeRect b) {
+static BOOL SameFacadeRect(LCFacadeRect a,LCFacadeRect b) {
     return a.l==b.l&&a.r==b.r&&a.b==b.b&&a.t==b.t;
 }
 static void StreetEqual(LCRegionalBuilding *a,LCBuildingWall *x,LCRegionalBuilding *b,LCBuildingWall *y) {
@@ -15,11 +15,11 @@ static void StreetEqual(LCRegionalBuilding *a,LCBuildingWall *x,LCRegionalBuildi
     NSData *old=LCStreetTiles(a,x),*next=LCStreetTiles(b,y);HCheck(old.length==next.length);
     const LCStreetTile *p=old.bytes,*q=next.bytes;
     for(NSUInteger i=0;i<old.length/sizeof(*p);i++) {
-        HCheck(p[i].slot==q[i].slot&&Rect(p[i].area,q[i].area)&&
+        HCheck(p[i].slot==q[i].slot&&SameFacadeRect(p[i].area,q[i].area)&&
             p[i].window.measured==q[i].window.measured&&p[i].window.depth==q[i].window.depth&&
-            Rect(p[i].window.rect,q[i].window.rect)&&simd_equal(p[i].uvOrigin,q[i].uvOrigin)&&simd_equal(p[i].uvSize,q[i].uvSize));
+            SameFacadeRect(p[i].window.rect,q[i].window.rect)&&simd_equal(p[i].uvOrigin,q[i].uvOrigin)&&simd_equal(p[i].uvSize,q[i].uvSize));
         LCPlateSign s=p[i].marquee,t=q[i].marquee;
-        HCheck(Rect(s.rect,t.rect)&&s.depth==t.depth&&s.paint==t.paint&&s.edgeRGB==t.edgeRGB&&
+        HCheck(SameFacadeRect(s.rect,t.rect)&&s.depth==t.depth&&s.paint==t.paint&&s.edgeRGB==t.edgeRGB&&
             s.print.slot==t.print.slot&&simd_equal(s.print.origin,t.print.origin)&&simd_equal(s.print.size,t.print.size)&&simd_equal(s.miter,t.miter));
     }
 }
