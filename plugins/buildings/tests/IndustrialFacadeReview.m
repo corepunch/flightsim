@@ -1,4 +1,5 @@
 #import "../src/LCBuilding.h"
+#import "../scene-kit/LCScene.h"
 
 #define CHECK(x) if(!(x)) [NSException raise:NSInternalInconsistencyException format:@"Failed %s line %d",#x,__LINE__]
 static NSInteger Photo(NSString *name) {
@@ -41,6 +42,14 @@ static void AuditGhost(LCRegionalBuilding *plan,LCBuildingWall *wall,LCIndustria
             }
         }
         CHECK(hit==6);
+        NSMutableArray *palette=[NSMutableArray array];
+        for(NSInteger i=0;i<LCMeshMaterialCount();i++)[palette addObject:[SCNMaterial material]];
+        SCNMaterial *paint=palette[LCMeshStreetArt];paint.transparency=.83;paint.writesToDepthBuffer=NO;
+        SCNNode *root=[SCNNode node];LCSceneInstallBuilding(output,root,palette);
+        SCNNode *art=[root childNodeWithName:@"street-art" recursively:NO],*shell=[root childNodeWithName:@"shell" recursively:NO];
+        CHECK(art && shell && art.renderingOrder>shell.renderingOrder && !art.castsShadow && art.geometry.materials.count==1 && art.geometry.firstMaterial==paint);
+        CHECK(![shell.geometry.materials containsObject:paint] && paint.readsFromDepthBuffer && !paint.writesToDepthBuffer);
+
     }
 }
 
