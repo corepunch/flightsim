@@ -119,9 +119,33 @@ static NSArray *LCPhotoPortfolios(void) {
     });return roles;
 }
 
-NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors) {
-    (void)run;
-    if(!floors.length||floors.location==NSNotFound)return @[];
+static NSDictionary<NSString *,NSArray<LCPhotoSource *> *> *LCDistrictPhotoFamilies(void) {
+    static NSDictionary *families;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *groups=[NSMutableDictionary dictionary];
+        for(LCPhotoSource *source in LCPhotoElevationCatalog()) {
+            NSString *key=LCPhotoSeries(source.record.name);
+            if(!groups[key])groups[key]=[NSMutableArray array];
+            [groups[key] addObject:source];
+        }
+        families=[groups copy];
+    });
+    return families;
+}
+
+static BOOL LCPhotoFitsAddress(LCPhotoSource *source,LCRegionalBuilding *plan,float width) {
+    if(width<=0 || plan.floors<2)return YES;
+    NSUInteger row=((uint64_t)LCFacadeMix(plan.seed ^ 0x8cd15f63u)*source.levels)>>32;
+    NSDictionary *strip=source.record.floorStrips[row];
+    NSArray *px=strip[@"pixels"],*bays=strip[@"baysPx"];
+    float pitch=plan.storey/([px[3] floatValue]-[px[1] floatValue]);
+    float minimum=INFINITY;
+    for(NSUInteger i=1;i<bays.count;i++)minimum=fminf(minimum,([bays[i] floatValue]-[bays[i-1] floatValue])*pitch);
+    return minimum<=width+.001f;
+}
+
+LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
     // Choose from the whole building, not the current crop or the shortened
     // side below an adjacent roof. Thus all sides and all LODs agree.
     NSUInteger count=MAX(1,plan.floors-1);
@@ -130,11 +154,47 @@ NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBu
     if(width<=0) width=fmaxf(plan.high.x-plan.low.x,plan.high.z-plan.low.z);
     NSUInteger role=count>=8&&height>width?2:
         plan.style==LCBuildingStyleOffice||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
+    NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
+    // An industrial address in a mixed residential district stays industrial;
+    // in the actual industrial profiles the designed workshop family applies.
+    BOOL industrial=plan.style==LCBuildingStyleFactory;
+    BOOL excluded=plan.open || plan.use==LCBuildingUseGarage || plan.use==LCBuildingUseSkybridge || LCDetachedUse(plan.use) ||
+                   (industrial && ![art[@"industrialPanels"] count]);
+    if(art && !excluded) {
+        NSString *key=role==2?@"tower":role==1?@"office":@"upper";
+        NSArray<NSString *> *names=art[key];
+        float frontage=0;
+        for(LCBuildingWall *wall in plan.walls) if(wall.mainFront)
+            for(LCBuildingRun *run in wall.runs) if(run.count)frontage=fmaxf(frontage,run.right-run.left);
+        // Without a main front (raised tower or rear section), the longest
+        // real exposed run is the useful capacity criterion.
+        if(frontage<=0)for(LCBuildingWall *wall in plan.walls)
+            for(LCBuildingRun *run in wall.runs)if(run.count)frontage=fmaxf(frontage,run.right-run.left);
+        NSUInteger start=((uint64_t)plan.facadeVariation*names.count)>>32;
+        uint32_t selector=LCFacadeMix(plan.seed ^ 0xd1b47b65u);
+        for(NSUInteger i=0;i<names.count;i++) {
+            NSArray<LCPhotoSource *> *crops=LCDistrictPhotoFamilies()[names[(start+i)%names.count]];
+            if(!crops.count)[NSException raise:NSInternalInconsistencyException format:@"Missing measured district elevation %@",names[(start+i)%names.count]];
+            NSUInteger first=((uint64_t)selector*crops.count)>>32;
+            for(NSUInteger k=0;k<crops.count;k++){
+                LCPhotoSource *source=crops[(first+k)%crops.count];
+                if(LCPhotoFitsAddress(source,plan,frontage))return source;
+            }
+        }
+        // Rare thin sliver: a complete calibrated legacy bay is preferable
+        // to an empty top course or a stretched district texture.
+    }
     NSArray *rows=LCPhotoPortfolios()[role],*families=rows[MIN(count,rows.count)-1];
     NSArray *family=families[((uint64_t)plan.facadeVariation*families.count)>>32];
     // Choose once per volume, never per frontage run, camera, LOD or floor.
     uint32_t selector=LCFacadeMix(plan.seed ^ 0xd1b47b65u);
-    return @[family[((uint64_t)selector*family.count)>>32]];
+    return family[((uint64_t)selector*family.count)>>32];
+}
+
+NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors) {
+    (void)run;
+    if(!floors.length||floors.location==NSNotFound)return @[];
+    return @[plan.photographicSource];
 }
 
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors) {

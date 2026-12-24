@@ -1369,7 +1369,7 @@ static void HCheckVillaMeshes(LCCityMap *map) {
     for(NSInteger tile=0;tile<LCSurveyGridCount(map.grid);tile++) @autoreleasepool {
         for(LCRegionalBuilding *plan in [map.architecture plansForKey:tile error:NULL]) {
             if(plan.use!=LCBuildingUseVilla)continue;
-            houses++;family[LCFacadeMix(plan.seed^0x7d62a1)%3]++;
+            houses++;family[LCHouseVillaFamily(plan)]++;
             NSInteger finish=LCHouseWallSlot(plan);
             HCheck(finish==LCMeshCleanPlaster() || (finish>=LCMeshPanelStart() && finish<LCMeshWeatheredPlaster()));
             for(int detail=0;detail<3;detail++) {

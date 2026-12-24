@@ -414,3 +414,30 @@ balconies and existing footprint/roof geometry are not synthesised from this pho
   `python3 plugins/city/tools/textures/rectify_floor_photos.py <masters> <out>`.
   This resamples the project’s actual photographs, not manufactured wall art.
   No original duplicates, source archives or screenshot sheets go in the app.
+
+## District architectural direction
+
+`maps/Smena.json` assigns every authored district one explicit architectural
+portfolio from `plugins/buildings/textures/district-art.json`. Every district owns a distinct authored portfolio. Related garden
+or freight neighborhoods share a coherent vocabulary with different source
+preferences, including weighted existing villa architecture; the traditional center,
+market, financial core, workers' courts, rich ridge and beach do not draw from
+one global random facade pool. Palette IDs are stable; the optional VBP6 bit
+7 adds one byte after the fixed building header. Old unflagged packets retain
+existing behavior. All other building geometry, access, seeds and land-use
+records are unchanged. The four original core blocks identify their own art
+region without moving or retagging their gameplay addresses.
+
+Portfolio selection uses the actual complete volume, floor grid and its open
+frontage: masonry arches/narrow punched sashes in Old Town, broad commercial
+brick in the market, glass and copper banding in the offices, measured bronze
+and concrete towers, working-class and garden block rhythms, real wood/plaster
+for detached houses, robust corrugated freight siding. A source family receives
+one vote regardless of its alternate crops. All courses/sides/LODs share one
+calibrated source. Crop only measured whole bays; rare narrow volumes try another
+compatible family rather than stretch glass. Opaque finish follows the selected
+photo material family. Existing surveyed wall/window geometry, real door/garage
+records, storefront leases and sign relief, industrial service panels, existing villa
+families and physical roof details remain authoritative. New image bytes: zero. This uses
+the existing licensed photographic and original art catalogue; it does not claim
+that older legacy images have new licenses or attribution.

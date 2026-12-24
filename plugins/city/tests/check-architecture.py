@@ -168,7 +168,7 @@ assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','street-art.png'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','district-art.json','street-art.png'}
 photos = {record['file'] for record in records}
 assert len(photos)==len(records) and expected.isdisjoint(photos)
 expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}

@@ -651,7 +651,7 @@ enum {
     LCBuildingOpeningRevolving, LCBuildingOpeningOpenPassage, LCBuildingOpeningSliding
 };
 
-@class LCPlate, LCPhotoRecord;
+@class LCPlate, LCPhotoRecord, LCPhotoSource;
 
 @interface LCBuildingSupport : NSObject
 @property(nonatomic, readonly) vector_float2 center, along, extent;
@@ -730,7 +730,10 @@ typedef struct {
 @property(nonatomic, readonly) NSInteger seed, floors, wear, stripe;
 /// Appearance only; the stable building seed still owns geometry, doors and simulation.
 @property(nonatomic, readonly) uint32_t facadeVariation;
+@property(nonatomic, readonly) LCPhotoSource *photographicSource;
 @property(nonatomic, readonly) LCBuildingStyle style;
+/// Optional authored district-art portfolio ID; 0 preserves surveyed/default appearance.
+@property(nonatomic, readonly) uint8_t districtArt;
 @property(nonatomic, readonly) LCBuildingUse use;
 @property(nonatomic, readonly) BOOL open, usesHistoricBrick;
 @property(nonatomic, readonly) NSArray<LCBuildingSupport *> *supports;
@@ -838,7 +841,13 @@ BOOL LCMeshIsElevation(NSInteger slot);
 @end
 NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void);
 NSString *LCPhotoSeries(NSString *name);
+/// The chosen complete photographed source is stable across wall, storey and LOD.
+LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan);
 NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
+/// All named finishes reference the existing shared photo catalogue.
+NSDictionary * _Nullable LCDistrictArtProfile(uint8_t identifier);
+NSString * _Nullable LCDistrictArtFamilyBlind(NSString *family);
+NSInteger LCArchitecturePanelNamed(NSString *name);
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
 LCPlate *LCPhotoElevationPlate(LCPhotoTile *tile, LCBuildingDetail detail);
 LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot);
@@ -927,6 +936,7 @@ void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front)
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
+NSInteger LCHouseVillaFamily(LCRegionalBuilding *plan);
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);

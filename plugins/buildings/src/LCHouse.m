@@ -4,30 +4,27 @@
 
 // Use *parts* of a photographic facade (one measured sash with its surround),
 // not a multi-storey tenement scaled down to the height of a one-storey home.
-static NSInteger Panel(NSString *name) {
-    static NSDictionary *indices;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSMutableDictionary *map = [NSMutableDictionary dictionary];
-        [LCArchitectureCatalog()[@"panels"] enumerateObjectsUsingBlock:^(NSDictionary *panel, NSUInteger i, BOOL *stop) {
-            map[panel[@"name"]] = @(LCMeshPanelStart() + i);
-        }];
-        indices = map.copy;
-    });
-    NSNumber *slot = indices[name];
-    NSCAssert(slot, @"Missing residential finish %@", name);
-    return slot.integerValue;
-}
+static NSInteger Panel(NSString *name) {return LCArchitecturePanelNamed(name);}
 
 // Three consistent architectural families per home, independent of elevation.
 // All materials are shared real photographic plaster/trim/brick surfaces.
 typedef NS_ENUM(NSUInteger, LCVillaFamily) { LCVillaMediterranean, LCVillaBrickTraditional, LCVillaModern };
-static LCVillaFamily VillaFamily(LCRegionalBuilding *p) {
-    return (LCVillaFamily)(LCFacadeMix(p.seed ^ 0x7d62a1)%3);
+NSInteger LCHouseVillaFamily(LCRegionalBuilding *p) {
+    NSDictionary *weights=LCDistrictArtProfile(p.districtArt)[@"villaFamilies"];
+    uint32_t choice=LCFacadeMix(p.seed ^ 0x7d62a1);
+    if(!weights)return choice%3;
+    unsigned n=((uint64_t)choice*100)>>32;
+    NSInteger mediterranean=[weights[@"mediterranean"] integerValue],traditional=[weights[@"traditional"] integerValue];
+    return n<mediterranean?LCVillaMediterranean:n<mediterranean+traditional?LCVillaBrickTraditional:LCVillaModern;
 }
+static LCVillaFamily VillaFamily(LCRegionalBuilding *p) {return (LCVillaFamily)LCHouseVillaFamily(p);}
 
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan) {
     uint32_t choice = LCFacadeMix(plan.seed);
+    NSDictionary *walls=LCDistrictArtProfile(plan.districtArt)[@"houseWalls"];
+    NSString *use=plan.use==LCBuildingUseBungalow?@"bungalow":plan.use==LCBuildingUseCottage?@"cottage":plan.use==LCBuildingUseShack?@"shack":nil;
+    NSArray *local=use?walls[use]:nil;
+    if(local.count)return LCArchitecturePanelNamed(local[((uint64_t)choice*local.count)>>32]);
     switch (plan.use) {
         case LCBuildingUseVilla: return VillaFamily(plan)==LCVillaBrickTraditional ? Panel(@"photo_tan") : LCMeshCleanPlaster();
         case LCBuildingUseBungalow: return Panel((@[@"painted-weatherboard", @"photo_tan", @"photo_stucco", @"painted-weatherboard"])[choice%4]);
