@@ -271,6 +271,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
     NSArray<HWalkTransitOffer *> *_transitOffers;
     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
+    NSUInteger _reviewReject[16],_reviewAttempts,_reviewNoOffers,_reviewExtra,_reviewMain;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
@@ -537,6 +538,7 @@ typedef NS_ENUM(NSInteger,HBenchStage){HBenchApproach,HBenchAlign,HBenchRecorded
         a.visitDuration=a.dwellUntil-a.visitStartedAt;
     }
 }
+- (NSDictionary *)scheduledTransitDiagnostics {NSMutableArray *r=[NSMutableArray array];for(int k=0;k<11;k++)[r addObject:@(_reviewReject[k])];return @{@"attempts":@(_reviewAttempts),@"empty":@(_reviewNoOffers),@"primaryChosen":@(_reviewMain),@"additionalChosen":@(_reviewExtra),@"rejects":r};}
 - (NSUInteger)scheduledTransitTrips { return _scheduledTransitTrips; }
 - (NSUInteger)scheduledTransitArrivals { return _scheduledTransitArrivals; }
 - (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg {
@@ -1133,40 +1135,40 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         // Only a genuine agenda transit preference may take a scheduled
         // offer. Use the same graph search, occupied-goal and focus rules;
         // otherwise fall through to ordinary transit/other destination.
-        if(kind==HWalkTransit&&!a.transient){
+        if(kind==HWalkTransit&&!a.transient){ _reviewAttempts++;if(!_transitOffers.count)_reviewNoOffers++;
             for(HWalkTransitOffer *offer in _transitOffers) {
                 NSInteger candidate=offer.origin.integerValue,alight=offer.destination.integerValue;
                 NSUInteger count=_nodes.length/sizeof(simd_float2);
-                if(!offer.origin||!offer.destination||candidate<0||alight<0||(NSUInteger)candidate>=count||(NSUInteger)alight>=count||candidate==alight||candidate==a.current){continue;}
+                if(!offer.origin||!offer.destination||candidate<0||alight<0||(NSUInteger)candidate>=count||(NSUInteger)alight>=count||candidate==alight||candidate==a.current){_reviewReject[0]++;continue;}
                 // Reserve the main place first. A faraway traveller does not
                 // also own the separate off-through place at the same stop.
                 // The independent platform is at most 2.05 m from the main
                 // place. Reject far-away offers without inspecting a crowd.
-                if(simd_distance([self point:(int)candidate],person.position)>(focus?215.f:155.f)+2.05f)continue;
+                if(simd_distance([self point:(int)candidate],person.position)>(focus?215.f:155.f)+2.05f){_reviewReject[1]++;continue;}
                 if([self goalOccupied:candidate except:a]){
                     NSNumber *next=offer.alternateOrigin;
-                    if(!next||![_reservePadAtStop[@(candidate)] isEqual:next]||[self goalOccupied:next.integerValue except:a])continue;
+                    if(!next||![_reservePadAtStop[@(candidate)] isEqual:next]){_reviewReject[7]++;continue;}if([self goalOccupied:next.integerValue except:a]){_reviewReject[8]++;continue;}
                     candidate=next.integerValue;
                 }
-                if(candidate==a.current)continue;
+                if(candidate==a.current){_reviewReject[9]++;continue;}
                 simd_float2 stop=[self point:(int)candidate];
                 float straight=simd_distance(stop,person.position),ride=simd_distance(stop,[self point:(int)alight]);
                 // A short approach plus a genuine useful ride is not a short
                 // patrol. Keep the 24m minimum on the entire trip and retain
                 // graph, occupancy, focus, real departure and timing gates.
-                if(!isfinite(straight)||!isfinite(ride)||straight+ride<24.f||straight>(focus?215:155)){continue;}
-                if([self goalOccupied:candidate except:a]){continue;}
+                if(!isfinite(straight)||!isfinite(ride)||straight+ride<24.f||straight>(focus?215:155)){_reviewReject[1]++;continue;}
+                if([self goalOccupied:candidate except:a]){_reviewReject[2]++;continue;}
                 [gates removeAllObjects];[nodesAt removeAllObjects];
                 NSArray *candidateRoute=[self path:(int)a.current to:(int)candidate gates:gates nodesAt:nodesAt];
-                if(!candidateRoute){continue;}
-                if(focus&&!NeighborhoodTrip(candidateRoute,1,person.position,*focus)){continue;}
+                if(!candidateRoute){_reviewReject[3]++;continue;}
+                if(focus&&!NeighborhoodTrip(candidateRoute,1,person.position,*focus)){_reviewReject[4]++;continue;}
                 float distance=0;simd_float2 prev=person.position;
                 for(NSUInteger i=1;i<candidateRoute.count;++i){simd_float2 p=HVec(candidateRoute[i]);distance+=simd_distance(prev,p);prev=p;}
                 float speed=1.28f+(Mix(a.randomIdentity)%7)*.09f;
                 float walk=distance/speed+gates.count*8.f+3.f,eta=offer.arrival-time;
-                if(eta<walk+2.f){continue;}
-                if(eta>walk+65.f){continue;}
-                goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;break;
+                if(eta<walk+2.f){_reviewReject[5]++;continue;}
+                if(eta>walk+65.f){_reviewReject[6]++;continue;}
+                goal=candidate;route=candidateRoute;a.destination=HWalkTransit;nextOffer=offer;++_scheduledTransitTrips;if(candidate==offer.origin.integerValue)_reviewMain++;else _reviewExtra++;break;
             }
             if(route)break;
         }
