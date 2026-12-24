@@ -52,11 +52,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/model-baker" games/driftline/models/capital
           xcrun --sdk macosx clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$RUNNER_TEMP/model-baker/BakeModels"
           "$RUNNER_TEMP/model-baker/BakeModels" --packed games/driftline/models/capital games/kestrel-frontier/models/capital/{FuelDepot,ResearchVessel,CorsairBase}.obj
+      - name: Stage real bundle resources for independent native witnesses
+        run: |
+          cd "$RUNNER_TEMP/driftline"
+          python3 "$GITHUB_WORKSPACE/.qa/portal/install-witness-stage.py" "$GITHUB_WORKSPACE/.qa/portal/stage-witness.py"
       - name: Run stock DWorld boarding, passage, landing and deep-space collision
         run: |
           cd "$RUNNER_TEMP/driftline"
           make -s -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PortalWitness.mk witness
       - name: Run four original sector models, playable approaches, jambs, dock and launch paths
+        if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/driftline"
           make -s -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/OutpostWitness.mk witness
+      - name: Check final on-foot and flight camera at real BSP corners
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/driftline"
+          make -s -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CameraWitness.mk witness
