@@ -24,6 +24,7 @@ static double ResidentMiB(void) {
 }
 
 #import "CityMemoryCensus.h"
+#import "CityColdTrace.h"
 
 static int Compare(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
@@ -41,7 +42,7 @@ static void CheckFrame(id<MTLTexture> texture, const char *route) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         int frames = 180, width = 1280, height = 720, passes=1;
-        BOOL census=NO;
+        BOOL census=NO,coldTrace=NO;
         NSURL *directory=nil;
         NSString *selection=@"all";
         for (int i=1; i<argc; i+=2) {
@@ -57,6 +58,9 @@ int main(int argc, const char *argv[]) {
             } else if (!strcmp(argv[i],"--memory-census")) {
                 if(strcmp(argv[i+1],"yes"))return 2;
                 census=YES;
+            } else if (!strcmp(argv[i],"--cold-trace")) {
+                if(strcmp(argv[i+1],"yes"))return 2;
+                coldTrace=YES;
             } else if (!strcmp(argv[i],"--map")) {
                 directory=[NSURL fileURLWithPath:@(argv[i+1]) isDirectory:YES];
             } else if (!strcmp(argv[i],"--routes")) {
@@ -64,7 +68,7 @@ int main(int argc, const char *argv[]) {
                 if (![@[@"all",@"core",@"regional"] containsObject:selection]) return 2;
             } else return 2;
         }
-        if(passes>1&&(!census||frames>60||![selection isEqual:@"core"]))return 2;
+        if((passes>1||coldTrace)&&((!census&&!coldTrace)||frames>60||![selection isEqual:@"core"]))return 2;
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         id<MTLCommandQueue> queue = [device newCommandQueue];
         MTLTextureDescriptor *target = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
@@ -92,12 +96,14 @@ int main(int argc, const char *argv[]) {
         printf("device=%s map_width_m=%.0f resolution=%dx%d warmup=%d frames=%d\n",device.name.UTF8String,
                world.city.high.x-world.city.low.x,width,height,Warmup,frames);
         if(census)PrintMemoryCensus("boot",0,world,view,scenery,device);
+        if(coldTrace)ColdInstall();
         for(int tour=1;tour<=passes;tour++) for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
             const Route *route = &routes[r];
             BOOL regional=fmaxf(fabsf(route->points[0].eye.x),fabsf(route->points[0].eye.z))>500;
             if ((regional && (!regionalMap || [selection isEqual:@"core"])) ||
                 (!regional && [selection isEqual:@"regional"])) continue;
             double start = ResidentMiB(), peak = start;
+            ColdFrame trace[Warmup+60]={0};
             for (int f=-Warmup; f<frames; f++) @autoreleasepool {
                 float progress = (float)MAX(0,f)/(frames-1)*(route->count-1);
                 int s = MIN(route->count-2,(int)progress);
@@ -108,9 +114,13 @@ int main(int argc, const char *argv[]) {
                 world.photoMode = route->elevated;
                 simd_float4x4 transform = pose.simdTransform;
                 // Stream and advance the actual population at the camera location.
+                ColdFrame *row=coldTrace?&trace[f+Warmup]:NULL;
+                if(row){row->index=f;row->position=world.player.position;ColdActive=row;}
                 double begin = CACurrentMediaTime();
                 [world tick:(HarborInput){0} dt:1.f/60 aspect:(float)width/height];
                 double before = CACurrentMediaTime();
+                ColdActive=NULL;
+                if(row){row->sim=(before-begin)*1000;row->people=world.npcs.count;row->cars=world.cars.count;}
                 [view updateWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
                 double after = CACurrentMediaTime();
                 id<MTLCommandBuffer> command = [queue commandBuffer];
@@ -135,6 +145,8 @@ int main(int argc, const char *argv[]) {
                    route->name,update[p50],update[p95],draw[p50],draw[p95],start,peak,ResidentMiB(),simulation[p50],simulation[p95]);
             fflush(stdout);
             if(census)PrintMemoryCensus(route->name,tour,world,view,scenery,device);
+            if(coldTrace)ColdPrint(route->name,tour,trace,frames,Warmup);
         }
+        if(coldTrace)ColdRemove();
     }
 }
