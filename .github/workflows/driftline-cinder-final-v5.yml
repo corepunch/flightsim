@@ -1,0 +1,95 @@
+name: Driftline final reachable Cinder controls and genuine local berth four-bounce
+on:
+  push:
+    branches: [qa/driftline-cinder-final-v5]
+permissions:
+  contents: write
+jobs:
+  cook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Verify the exact already accepted canonical Scener and actual Harbor painter outputs
+        run: |
+          set -eux
+          receipt=197b76b3539dd8e39d6c7db642c1f0f2701b1026
+          git fetch --no-tags --depth=1 origin "$receipt"
+          for file in games/driftline/data/station-props.json games/driftline/models/props/FurnaceCrucible.obj games/driftline/models/props/FurnaceCrucible.mtl games/driftline/models/props/FurnaceServicePanel.obj games/driftline/models/props/FurnaceServicePanel.mtl games/driftline/textures/propherofurnacecrucible0.jpg games/driftline/textures/propherofurnacecrucible1.jpg games/driftline/textures/propherofurnacecrucible2.jpg games/driftline/textures/propherofurnaceservicepanel0.jpg games/driftline/textures/prop-screen-foundry.png games/driftline/textures/prop-shadows.png; do
+            test "$(git hash-object "$file")" = "$(git rev-parse "$receipt:$file")"
+          done
+          echo 'PASS exact reused original canonical mesh and actual authorial Harbor painter outputs; no replacement textures or raw model sources'
+          python3 -m venv "$RUNNER_TEMP/cinder"
+          py="$RUNNER_TEMP/cinder/bin/python"
+          "$py" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          cp games/driftline/maps/cinder.json "$RUNNER_TEMP/pre-relocation.json"
+          "$py" -B games/driftline/art/build_interiors.py --skip-compile --world cinder
+          "$py" -B - "$RUNNER_TEMP/pre-relocation.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          old=json.loads(Path(sys.argv[1]).read_text());new=json.loads(Path('games/driftline/maps/cinder.json').read_text())
+          assert {k:v for k,v in old.items()if k!='props'}=={k:v for k,v in new.items()if k!='props'}
+          rows=[p for p in old['props']if p['mesh']=='FurnaceServicePanel'];assert len(rows)==1 and rows[0]['pos'][2]==30.5
+          rows[0]['pos'][2]=37.3
+          assert old['props']==new['props']
+          print('PASS only the actual reachable control moves to real rear deck; all other gameplay/props/lettering unchanged')
+          PY
+          "$py" -B games/driftline/tests/test_station_props.py
+      - name: Pinned actual Q3 four-bounce bake with real local worklights and reachable panel
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          base=798d5e2eaed8dc4f59c7b7212015192138de1bc1
+          git fetch --no-tags --depth=1 origin "$base"
+          git show "$base:games/driftline/maps/cinder.bsp" > "$RUNNER_TEMP/cinder-original.bsp"
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 'https://github.com/Garux/netradiant-custom/releases/download/20260114/netradiant-custom-20260114-linux-x86_64.7z' -o radiant.7z
+          echo 'f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d  radiant.7z' | sha256sum -c
+          mkdir -p radiant
+          7z x -oradiant radiant.7z
+          img="$(find radiant -type f -iname '*.AppImage' -print -quit)"
+          if [ -n "$img" ]; then
+            echo "e716d8634e0ea0643accb42ca387a0637ccf0d60f8ed3c46fce1c8d8e40841ce  $img" | sha256sum -c
+            chmod +x "$img"
+            "$img" --appimage-extract >/dev/null
+            bin="$RUNNER_TEMP/squashfs-root/usr/bin/q3map2.x86_64"
+          else
+            bin="$(find "$RUNNER_TEMP/radiant" -type f -name q3map2.x86_64 -print -quit)"
+          fi
+          echo "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599  $bin" | sha256sum -c
+          printf '#!/bin/sh\nexec "%s" -threads 4 "$@"\n' "$bin" > "$RUNNER_TEMP/q3map2-four"
+          chmod +x "$RUNNER_TEMP/q3map2-four"
+          cd "$GITHUB_WORKSPACE"
+          py="$RUNNER_TEMP/cinder/bin/python"
+          "$py" -B games/driftline/art/build_interiors.py --q3map2 "$RUNNER_TEMP/q3map2-four" --world cinder
+          "$py" -B - <<'PY'
+          import sys
+          from pathlib import Path
+          g=Path('games/driftline');sys.path.insert(0,str(g/'tests'));from test_static_prop_bsp import check
+          check(g/'maps/cinder.bsp',g/'maps/cinder.json')
+          PY
+          "$py" -B games/driftline/tests/test_foundry_furniture.py --before "$RUNNER_TEMP/cinder-original.bsp"
+          "$py" -B games/driftline/tests/test_berth_lighting.py --before "$RUNNER_TEMP/cinder-original.bsp"
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+      - name: Publish only exact complete Cinder map resources to a dedicated QA ref
+        run: |
+          set -eux
+          git add games/driftline/maps/cinder.bsp games/driftline/maps/cinder.json games/driftline/maps/cinder.world.json
+          python3 - <<'PY'
+          import subprocess
+          assert not subprocess.check_output(['git','diff','--name-only']).strip()
+          assert not subprocess.check_output(['git','ls-files','--others','--exclude-standard']).strip()
+          changed=set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())
+          assert changed=={'games/driftline/maps/cinder.bsp','games/driftline/maps/cinder.json','games/driftline/maps/cinder.world.json'},changed
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "QA-only exact final Cinder reachable controls and real bay workbank four-bounce map"
+          git rev-parse HEAD; git diff-tree --no-commit-id --name-status -r HEAD
+          git push origin HEAD:refs/heads/qa/driftline-cinder-final-cooked-v5
