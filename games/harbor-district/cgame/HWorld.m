@@ -81,6 +81,13 @@ static const float StreamExit = 480, StreamCatchment = 84;
     HTransitPassengerPilot *_transitPassenger;
     NSUInteger _transitBoardedCount,_transitAlightedCount,_transitMatchedWaits,_transitRejectedGeometry,_transitRejectedTime;
     BOOL _transitPilotFault;
+    float _nextTransitStudy;
+    NSMutableDictionary<NSNumber *,NSMutableDictionary *> *_transitStudyAnchors;
+    NSMutableDictionary<NSString *,HWalkTransitOffer *> *_transitStudyPairs;
+    NSMutableSet<NSString *> *_transitStudyTargeters,*_transitStudyWaiters;
+    NSMutableSet<NSString *> *_transitStudyOpenVisits;
+    NSUInteger _transitStudySamples,_transitAllAgendaSamples,_transitExactTargetSamples,_transitExactWaitSamples;
+    NSUInteger _transitQualifiedTargetSamples,_transitQualifiedWaitSamples,_transitOpenSamples,_transitQualifiedOpenSamples,_transitBoardWindowSamples,_transitOfferSamples;
     HPerson *_civilianExitActor;
     NSValue *_civilianDestination;
     simd_float2 _civilianPlannedStance;
@@ -1625,6 +1632,74 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
     }
     return YES;
 }
+static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@([row[key] unsignedIntegerValue]+1); }
+- (NSDictionary *)transitDiagnostics {
+    NSMutableDictionary *anchors=[NSMutableDictionary dictionary];for(NSNumber *node in _transitStudyAnchors)anchors[node.stringValue]=_transitStudyAnchors[node];
+    return @{@"samples":@(_transitStudySamples),@"allTransitAgendaSamples":@(_transitAllAgendaSamples),
+             @"exactTargetSamples":@(_transitExactTargetSamples),@"exactWaitSamples":@(_transitExactWaitSamples),
+             @"qualifyingTargetSamples":@(_transitQualifiedTargetSamples),@"qualifyingWaitSamples":@(_transitQualifiedWaitSamples),
+             @"uniqueTargeters":@(_transitStudyTargeters.count),@"uniqueWaiters":@(_transitStudyWaiters.count),
+             @"allOpenSamples":@(_transitOpenSamples),@"qualifiedOpenSamples":@(_transitQualifiedOpenSamples),
+             @"qualifiedEarlyBoardWindowSamples":@(_transitBoardWindowSamples),@"offerSamples":@(_transitOfferSamples),
+             @"scheduledTrips":@(_walkNetwork.scheduledTransitTrips),@"scheduledArrivals":@(_walkNetwork.scheduledTransitArrivals),
+             @"anchors":anchors};
+}
+- (void)prepareTransitStudy {
+    if(_transitStudyAnchors)return;
+    _transitStudyAnchors=[NSMutableDictionary dictionary];_transitStudyPairs=[NSMutableDictionary dictionary];
+    _transitStudyTargeters=[NSMutableSet set];_transitStudyWaiters=[NSMutableSet set];_transitStudyOpenVisits=[NSMutableSet set];
+    for(HCar *bus in _fleet)if(bus.bus)for(NSUInteger i=0;i<bus.bus.stops.count;++i){
+        HBusStop *stop=bus.bus.stops[i];NSNumber *origin=[_walkNetwork transitAnchorAtSign:stop.sign];if(!origin)continue;
+        if(!_transitStudyAnchors[origin])_transitStudyAnchors[origin]=[NSMutableDictionary dictionaryWithDictionary:@{
+            @"sign":@[@(stop.sign.x),@(stop.sign.y)],@"qualifying":@NO,@"targets":@0,@"waiters":@0,@"invalidAtGoal":@0,@"openSamples":@0,@"boardWindows":@0,@"visits":@0}];
+        if(i+1>=bus.bus.stops.count)continue;
+        HBusStop *next=bus.bus.stops[i+1];NSNumber *destination=[_walkNetwork transitAnchorAtSign:next.sign];float metres=next.metres-stop.metres;
+        if(!destination||metres<40||metres>280||![self transitFutureStop:stop anchor:origin model:bus.model]||![self transitFutureStop:next anchor:destination model:bus.model])continue;
+        HWalkTransitOffer *pair=[HWalkTransitOffer new];pair.vehicle=bus.identifier;pair.origin=origin;pair.destination=destination;
+        _transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]]=pair;
+        _transitStudyAnchors[origin][@"qualifying"]=@YES;
+    }
+}
+- (void)sampleTransitStudy {
+    if(!self.transitPassengerPilotEnabled||!_walkNetwork||_missions.mission||_elapsed<_nextTransitStudy)return;
+    _nextTransitStudy=_elapsed+.25f;[self prepareTransitStudy];++_transitStudySamples;
+    // Observe real resident agenda state independently of any current bus,
+    // door alignment, boarding geometry or time gate.
+    for(HPerson *person in _people){
+        if(!person.agenda||person.agenda.destination!=HWalkTransit||![person.identifier hasPrefix:@"resident-"])continue;
+        ++_transitAllAgendaSamples;
+        for(NSNumber *node in _transitStudyAnchors){
+            NSInteger state=[_walkNetwork transitStateForPerson:person anchor:node time:_elapsed];if(!state)continue;
+            NSMutableDictionary *row=_transitStudyAnchors[node];BOOL qualified=[row[@"qualifying"] boolValue];
+            if(state==1){++_transitExactTargetSamples;TransitStudyAdd(row,@"targets");[_transitStudyTargeters addObject:person.identifier];if(qualified)++_transitQualifiedTargetSamples;}
+            else if(state==2){++_transitExactWaitSamples;TransitStudyAdd(row,@"waiters");[_transitStudyWaiters addObject:person.identifier];if(qualified)++_transitQualifiedWaitSamples;}
+            else TransitStudyAdd(row,@"invalidAtGoal");
+        }
+    }
+    NSMutableArray<HWalkTransitOffer *> *offers=[NSMutableArray array];NSMutableSet *openNow=[NSMutableSet set];
+    for(HCar *bus in _fleet){
+        HBusRun *run=bus.bus;if(!run||!bus.civilianDriver||!bus.patrol||!bus.flow||bus.damage)continue;
+        HBusStop *current=run.stops[run.next];NSNumber *anchor=[_walkNetwork transitAnchorAtSign:current.sign];
+        NSString *currentKey=[NSString stringWithFormat:@"%@/%ld",bus.identifier,(long)run.next];
+        HWalkTransitOffer *currentPair=_transitStudyPairs[currentKey];
+        if(run.opening>=.96f){
+            ++_transitOpenSamples;[openNow addObject:currentKey];
+            if(anchor){NSMutableDictionary *row=_transitStudyAnchors[anchor];TransitStudyAdd(row,@"openSamples");if(![_transitStudyOpenVisits containsObject:currentKey])TransitStudyAdd(row,@"visits");}
+            if(currentPair){++_transitQualifiedOpenSamples;if(run.dwell>=4.05f){++_transitBoardWindowSamples;TransitStudyAdd(_transitStudyAnchors[anchor],@"boardWindows");}}
+        }
+        if(!self.transitSchedulePilotEnabled)continue;
+        simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
+        for(NSUInteger i=0;i<run.stops.count;++i){
+            HWalkTransitOffer *pair=_transitStudyPairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
+            float eta=[run estimatedArrivalAtStop:i path:bus.patrol rear:rear];if(!isfinite(eta)||eta>220.f)continue;
+            HWalkTransitOffer *offer=[HWalkTransitOffer new];offer.vehicle=pair.vehicle;offer.origin=pair.origin;offer.destination=pair.destination;offer.arrival=_elapsed+eta;[offers addObject:offer];
+        }
+    }
+    _transitStudyOpenVisits=openNow;
+    [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];
+    _transitOfferSamples+=offers.count;
+    [_walkNetwork updateTransitOffers:offers]; // empty in diagnostic-only mode
+}
 - (void)beginTransitPassenger {
     if(!self.transitPassengerPilotEnabled||_transitPilotFault||_transitBoardedCount||_missions.mission||!_walkNetwork||_transitPassenger)return;
     // One resident at a time, actual bus dwell and matched original anchor.
@@ -1639,7 +1714,7 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         NSArray<NSValue *> *door=[self transitDoorPath:bus sign:stop.sign];
         for(HPerson *p in _people) {
             if([_missionActors containsObject:p.identifier]||![p.identifier hasPrefix:@"resident-"])continue;
-            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin)continue;
+            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin||![_walkNetwork transitPerson:p acceptsVehicle:bus.identifier])continue;
             ++_transitMatchedWaits;if(!door){++_transitRejectedGeometry;continue;}
             simd_float3 point=[self transitPersonPoint:p];
             // No dwell extension/forced stop. Admit only if the entire
@@ -1881,6 +1956,7 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
     else [self walk:input dt:dt];
     if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
     else if (!self.currentCar) _travelHeight = nil;
+    [self sampleTransitStudy];
     if (self.ambientPopulationEnabled && _walkNetwork && _elapsed>=_nextPedestrians) {
         [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;
     }

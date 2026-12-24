@@ -166,6 +166,13 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
 @end
+// An approximate next arrival from an already running coach, never a new schedule
+// or reservation of physical traffic. Valid only for one real adjacent stop pair.
+@interface HWalkTransitOffer : NSObject
+@property(nonatomic,copy) NSString *vehicle;
+@property(nonatomic,strong) NSNumber *origin,*destination;
+@property(nonatomic) float arrival;
+@end
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
 @property(nonatomic,readonly) NSUInteger logicalCount;
@@ -177,6 +184,12 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 // A shelter target or a nearby through waypoint must not stand in for it.
 - (nullable NSNumber *)transitAnchorAtSign:(simd_float2)sign;
 - (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
+// Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
+// 3 = reached but not eligible (e.g. expired or blocked physical pose).
+- (NSInteger)transitStateForPerson:(HPerson *)person anchor:(NSNumber *)node time:(float)time;
+- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers;
+- (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle;
+@property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
 - (simd_float2)transitAnchorPosition:(NSNumber *)node;
 - (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time;
 - (BOOL)routeDisplacedPerson:(HPerson *)person destination:(nullable NSValue *)destination
@@ -494,6 +507,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic, readonly) float dwell, opening;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
+- (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end
 
@@ -507,6 +521,8 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic,readonly) id<HCity> city;
 // Native opt-in review only; ordinary shipping behavior is unchanged.
 @property(nonatomic) BOOL transitPassengerPilotEnabled;
+@property(nonatomic) BOOL transitSchedulePilotEnabled; // separate opt-in, defaults off
+@property(nonatomic,readonly) NSDictionary *transitDiagnostics;
 @property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
 @property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
 @property(nonatomic,readonly) NSInteger transitPilotPhase;

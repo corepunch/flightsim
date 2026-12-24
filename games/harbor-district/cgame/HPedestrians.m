@@ -163,6 +163,9 @@ static HWalkQueue Pop(NSMutableData *heap) {
     heap.length=n*sizeof(*q); return out;
 }
 
+@implementation HWalkTransitOffer
+@end
+
 @interface HWalkAgenda ()
 @property(nonatomic,readwrite) NSUInteger completedTrips;
 @property(nonatomic,readwrite) HWalkPlace destination;
@@ -171,6 +174,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 @property(nonatomic,weak) HWalkNetwork *network;
 @property(nonatomic) NSInteger current,goal,home,work,lastNode;
 @property(nonatomic) BOOL dwelling, transient, visiting;
+@property(nonatomic,strong,nullable) HWalkTransitOffer *transitOffer;
 @property(nonatomic) float visitDuration,visitFacing;
 @property(nonatomic) float pedestrianRetryAt, pedestrianRerouteAt;
 @property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
@@ -193,6 +197,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (void)prepareVisit:(HWalkAgenda *)agenda;
+- (void)prepareScheduledVisit:(HWalkAgenda *)agenda time:(float)time;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
@@ -202,6 +207,8 @@ static HWalkQueue Pop(NSMutableData *heap) {
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places;
+    NSArray<HWalkTransitOffer *> *_transitOffers;
+    NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
     NSData *_placeOffsets,*_placeIndices,*_nodeSpatialOffsets,*_nodeSpatialIndices;
     NSMutableData *_goalBits;
     simd_float2 _placeLow;
@@ -381,6 +388,21 @@ static HWalkQueue Pop(NSMutableData *heap) {
        a.goal!=node.integerValue||a.current!=a.goal||a.lastNode!=a.goal||simd_distance(person.position,[self point:(int)a.goal])>.06f)return nil;
     return node;
 }
+- (NSInteger)transitStateForPerson:(HPerson *)person anchor:(NSNumber *)node time:(float)time {
+    HWalkAgenda *a=person.agenda;
+    if(!node||!a||a.network!=self||a.transient||person.transitPilot||person.activity!=HActivityOnFoot||
+       a.destination!=HWalkTransit||a.goal!=node.integerValue)return 0;
+    if(!a.dwelling)return 1;
+    if(a.visiting&&time<a.dwellUntil&&person.reaction==HReactionNone&&a.current==a.goal&&a.lastNode==a.goal&&
+       simd_distance(person.position,[self point:(int)a.goal])<=.06f)return 2;
+    return 3;
+}
+- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers { _transitOffers=offers.copy; }
+- (NSUInteger)scheduledTransitTrips { return _scheduledTransitTrips; }
+- (NSUInteger)scheduledTransitArrivals { return _scheduledTransitArrivals; }
+- (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle {
+    return !person.agenda.transitOffer || [person.agenda.transitOffer.vehicle isEqual:vehicle];
+}
 - (simd_float2)transitAnchorPosition:(NSNumber *)node {
     return [self point:node.intValue];
 }
@@ -390,7 +412,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
        simd_distance(person.position,[self point:i])>.065f)return NO;
     // Same agenda, real graph node reached physically; no new resident,
     // no missed trip credit and no reset of seed/home/work/trip counter.
-    a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;
+    a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.transitOffer=nil;
     a.blockedAge=0;a.yieldTo=nil;a.trafficHolding=NO;a.trafficYieldUntil=0;
     person.patrol=nil;
     [self route:a person:person time:time]; // failed route gets ordinary retry
@@ -414,6 +436,20 @@ static HWalkQueue Pop(NSMutableData *heap) {
     agenda.visitDuration=[self dwellForNode:agenda.goal kind:agenda.destination seed:agenda.seed
                                      trips:agenda.completedTrips facing:&facing];
     agenda.visitFacing=facing;
+}
+
+// A real visit may wait for its chosen coach, within a hard actual-arrival
+// cap. If the estimate vanished (departed/changed route), ordinary visit
+// length remains and the next agenda proceeds; never hold a bus or actor forever.
+- (void)prepareScheduledVisit:(HWalkAgenda *)a time:(float)time {
+    if(!a.transitOffer||a.goal!=a.transitOffer.origin.integerValue)return;
+    ++_scheduledTransitArrivals;
+    for(HWalkTransitOffer *offer in _transitOffers)if([offer.vehicle isEqual:a.transitOffer.vehicle]&&
+        [offer.origin isEqual:a.transitOffer.origin]&&[offer.destination isEqual:a.transitOffer.destination]&&
+        offer.arrival>=time-.75f&&offer.arrival<=time+75.f){
+        a.visitDuration=fminf(90.f,fmaxf(a.visitDuration,offer.arrival-time+20.f));return;
+    }
+    a.transitOffer=nil;
 }
 
 // Immutable compact prefix offsets: [place kind][128m z][128m x].
@@ -890,8 +926,29 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     uint32_t seed=Mix((uint32_t)a.seed+a.completedTrips*7919+(uint32_t)(time/90));
     HWalkPlan plan=HWalkPlanKinds((uint32_t)a.seed,(uint32_t)a.completedTrips,seed,hour,focus!=NULL);
     NSInteger goal=-1;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
+    a.transitOffer=nil;
     for(int attempt=0;attempt<plan.count&&!route;attempt++){
         HWalkPlace kind=plan.kinds[attempt];
+        // Only a genuine agenda transit preference may take a scheduled
+        // offer. Use the same graph search, occupied-goal and focus rules;
+        // otherwise fall through to ordinary transit/other destination.
+        if(kind==HWalkTransit&&!a.transient&&_transitOffers.count) {
+            for(HWalkTransitOffer *offer in _transitOffers) {
+                NSInteger candidate=offer.origin.integerValue;
+                float straight=simd_distance([self point:(int)candidate],person.position);
+                if(straight<24||straight>(focus?215:160)||[self goalOccupied:candidate except:a])continue;
+                [gates removeAllObjects];[nodesAt removeAllObjects];
+                NSArray *candidateRoute=[self path:(int)a.current to:(int)candidate gates:gates nodesAt:nodesAt];
+                if(!candidateRoute||(focus&&!NeighborhoodTrip(candidateRoute,1,person.position,*focus)))continue;
+                float distance=0;simd_float2 prev=person.position;
+                for(NSUInteger i=1;i<candidateRoute.count;++i){simd_float2 p=HVec(candidateRoute[i]);distance+=simd_distance(prev,p);prev=p;}
+                float speed=1.28f+(Mix((uint32_t)a.seed)%7)*.09f;
+                float walk=distance/speed+gates.count*8.f+3.f,eta=offer.arrival-time;
+                if(eta<walk+2.f||eta>walk+65.f)continue;
+                goal=candidate;route=candidateRoute;a.destination=HWalkTransit;a.transitOffer=offer;++_scheduledTransitTrips;break;
+            }
+            if(route)break;
+        }
         goal=kind==HWalkHome?a.home:kind==HWalkWork?a.work:-1;
         float distance=goal>=0?simd_distance([self point:(int)goal],person.position):0;
         BOOL eligible=goal>=0&&distance>=24&&distance<=(focus?215:160)&&![self goalOccupied:goal except:a];
@@ -1333,6 +1390,7 @@ static int Sector(simd_float2 delta) {
         if(path.next+1>=(NSInteger)path.route.count) {
             self.current=self.lastNode=self.goal;self.completedTrips++;self.dwelling=YES;
             self.visiting=YES;[self.network prepareVisit:self];
+            [self.network prepareScheduledVisit:self time:time];
             self.dwellUntil=time+self.visitDuration;
             p.speed=0;return;
         }

@@ -4,10 +4,11 @@
 #import <Metal/Metal.h>
 #define Require(a) NSCAssert((a),@"TransitPassengerReview: %s",#a)
 int main(int argc,char **argv){@autoreleasepool {
-    if(argc!=2||!MTLCreateSystemDefaultDevice())return 2;
+    if((argc!=2&&argc!=3)||!MTLCreateSystemDefaultDevice())return 2;
     NSError *err=nil;NSURL *url=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HWorld *world=[[HWorld alloc]initWithDirectory:url content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:&err];
-    Require(world);world.transitPassengerPilotEnabled=YES;
+    Require(world);world.transitPassengerPilotEnabled=YES;world.transitSchedulePilotEnabled=argc==3&&!strcmp(argv[2],"--schedule");
+    printf("Schedule opt-in %d\n",world.transitSchedulePilotEnabled);
     NSUInteger originalBuses=0;NSMutableDictionary *paths=[NSMutableDictionary dictionary],*flows=[NSMutableDictionary dictionary];
     for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}
     Require(originalBuses==6);
@@ -49,7 +50,8 @@ int main(int argc,char **argv){@autoreleasepool {
             // to its anchor. Another actual waiter may later qualify.
             person=nil;agenda=nil;identity=nil;appearance=nil;vehicle=nil;distance=0;lastPhase=0;
         }
-        if(tick%1800==0){printf("t=%.0f waits=%lu geometryReject=%lu timeReject=%lu boarded=%lu alighted=%lu\n",world.elapsed,(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);fflush(stdout);}
+        if(tick%1800==0){NSData *diagnostics=[NSJSONSerialization dataWithJSONObject:world.transitDiagnostics options:0 error:NULL];printf("Diagnostic t=%.0f %s\n",world.elapsed,[[NSString alloc]initWithData:diagnostics encoding:NSUTF8StringEncoding].UTF8String);printf("t=%.0f waits=%lu geometryReject=%lu timeReject=%lu boarded=%lu alighted=%lu\n",world.elapsed,(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);fflush(stdout);}
     }
+    NSData *diagnostics=[NSJSONSerialization dataWithJSONObject:world.transitDiagnostics options:0 error:NULL];printf("Final diagnostic %s\n",[[NSString alloc]initWithData:diagnostics encoding:NSUTF8StringEncoding].UTF8String);fflush(stdout);
     fprintf(stderr,"UNAVAILABLE: no complete natural resident+scheduled bus+later-stop ride in 500 simulated seconds (matches=%lu geometry=%lu time=%lu boarded=%lu alighted=%lu)\n",(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);return 2;
 }}
