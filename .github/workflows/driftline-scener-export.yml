@@ -1,0 +1,56 @@
+name: Driftline Cinder Scener detailed low-poly export V2
+on:
+  push:
+    branches: [qa/driftline-scener-export]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact authorial project
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build canonical Scener and OBJ exporter at verified revision
+        run: |
+          set -eux
+          O="$RUNNER_TEMP/orion-ui"
+          git init "$O"
+          git -C "$O" remote add origin https://github.com/corepunch/orion-ui.git
+          git -C "$O" fetch --no-tags --depth=1 origin 70defd25072dbd2c460cbb8379e2246b66f22523
+          git -C "$O" checkout --detach FETCH_HEAD
+          test "$(git -C "$O" rev-parse HEAD)" = 70defd25072dbd2c460cbb8379e2246b66f22523
+          git -C "$O" submodule update --init --recursive --depth=1
+          if ! brew list lua >/dev/null 2>&1; then brew install lua; fi
+          make -C "$O" -j2 build/bin/scener build/exporters/export_obj.dylib
+          export SCENER_EXPORTER_PATH="$O/build/exporters" DYLD_LIBRARY_PATH="$O/build/lib"
+          "$O/build/bin/scener" --list-exporters
+          shasum -a 256 "$O/build/bin/scener" "$O/build/exporters/export_obj.dylib"
+      - name: Export and strictly validate only our two new original Cinder models, independently twice
+        run: |
+          set -eux
+          O="$RUNNER_TEMP/orion-ui"
+          export SCENER_EXPORTER_PATH="$O/build/exporters" DYLD_LIBRARY_PATH="$O/build/lib"
+          mkdir -p "$RUNNER_TEMP/real-scener-exports" "$RUNNER_TEMP/scener-repeat"
+          for f in games/driftline/art/scener/Furnace*.blk; do
+            n=$(basename "$f" .blk)
+            "$O/build/bin/scener" --check "$PWD/$f" --json > "$RUNNER_TEMP/real-scener-exports/$n.check.json"
+            "$O/build/bin/scener" --export "$RUNNER_TEMP/real-scener-exports/$n.obj" "$PWD/$f"
+            "$O/build/bin/scener" --export "$RUNNER_TEMP/scener-repeat/$n.obj" "$PWD/$f"
+            cmp "$RUNNER_TEMP/real-scener-exports/$n.obj" "$RUNNER_TEMP/scener-repeat/$n.obj"
+            cmp "$RUNNER_TEMP/real-scener-exports/$n.mtl" "$RUNNER_TEMP/scener-repeat/$n.mtl"
+            printf '%s: ' "$n"; grep -c '^f ' "$RUNNER_TEMP/real-scener-exports/$n.obj"
+          done
+          cd "$RUNNER_TEMP/real-scener-exports"
+          shasum -a 256 *.obj *.mtl > SHA256SUMS
+          python3 -c 'import json,glob; docs=[json.load(open(p)) for p in glob.glob("*.check.json")]; print([(d["errors"],d["warnings"])for d in docs]); assert len(docs)==2 and all(d["errors"]==d["warnings"]==0 for d in docs)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-scener-exports
+          path: ${{ runner.temp }}/real-scener-exports/
+          if-no-files-found: error
+          retention-days: 7
