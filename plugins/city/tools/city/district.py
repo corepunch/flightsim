@@ -708,6 +708,11 @@ def cook(path,output):
     g = geometry(plan)
     play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
          path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
+    # Add only the newly fitted overhead structures after street activity
+    # has been cooked. The roof and its four actual columns are real
+    # collision volumes, but no original road, building or prop is moved.
+    g.survey.carport_catalog={c.roof.wkb:c for c in getattr(g.survey,'carports',[])}
+    g.volumes.extend(c.volume for c in g.survey.carport_catalog.values())
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)

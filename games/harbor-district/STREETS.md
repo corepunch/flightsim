@@ -133,6 +133,21 @@ higher mixed downtown blocks, and the south uses freight sheds and yards.
 paved. Homes with sufficient front setback get real private driveway aprons
 and the same lowered curb geometry as business garages.
 
+Set `urbanDesign.homeCarports` to fit selected one-car shelters on these
+existing private aprons. The fitter retains the address, original curb
+ramp and full driveway width, and uses the actual passenger fleet's
+dimensions. It rejects shallow, steep or occupied frontage, protects
+all old doors, vegetation, curb parking, fixtures and pedestrian paths
+(including passing-lane clearance), and never makes a fake garage or
+changes the street routes. The shared open-roof architecture supplies
+the zinc-finish photo-backed roof and four textured supports; the
+overhead roof and the support footprints are real separate collision
+volumes. The existing city lighting cook includes the new roof in its
+ambient visibility. `layout.json` records fitted centers, posts, ingress and
+rejected-candidate totals as `carports` and `carportFit`; old maps without
+the flag remain unchanged. Review with the district checks and the
+focused `plugins/city/tests/check-carports.py` fixture.
+
 ### Waterfront
 
 `surfaces` describes simple authored polygons with `kind` of `sand`, `water`

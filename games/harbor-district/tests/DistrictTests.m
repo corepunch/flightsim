@@ -402,6 +402,68 @@ static void CheckParking(HWorld *world) {
     HCheck(parked==1);
 }
 
+// A carport is a real drive-through-height opening, not an inaccessible
+// garage texture. The packed architecture, collision and layout share the
+// identical surveyed four posts and roof. Exercise all fitted addresses.
+static Point2 CarportPoint(NSArray *row) {
+    HCheck([row isKindOfClass:NSArray.class]&&row.count==2);
+    return LC2([row[0] floatValue],[row[1] floatValue]);
+}
+static void CheckHomeCarports(LCCityMap *map) {
+    NSData *data=[NSData dataWithContentsOfURL:[map.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *rows=layout[@"carports"];
+    if(!rows)return;
+    HCheck(rows.count>0&&[layout[@"carportFit"][@"built"] unsignedIntegerValue]==rows.count);
+    Point2 maxHalf=LC2(0,0);
+    for(HCarModel *model in [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:NULL])
+        maxHalf=simd_max(maxHalf,model.halfSize);
+    HCheck(maxHalf.x>0&&maxHalf.y>0);
+    NSMutableArray<LCRegionalBuilding *> *open=[NSMutableArray array];
+    for(NSInteger key=0;key<LCSurveyGridCount(map.grid);key++)
+        for(LCRegionalBuilding *plan in [map.architecture plansForKey:key error:NULL])
+            if(plan.use==LCBuildingUseShelter&&plan.supports.count==4)[open addObject:plan];
+    for(NSDictionary *row in rows) {
+        Point2 center=CarportPoint(row[@"center"]),along=CarportPoint(row[@"along"]);
+        NSArray *access=row[@"access"],*posts=row[@"postCenters"];
+        HCheck(posts.count==4&&access.count==2);
+        Point2 start=CarportPoint(access[0]),end=CarportPoint(access[1]),half=CarportPoint(row[@"half"]);
+        float soffit=[row[@"soffit"] floatValue],crest=[row[@"crest"] floatValue],postHalf=[row[@"postHalf"] floatValue];
+        HCheck(simd_distance(center,end)<.001f&&fabsf(simd_length(along)-1)<.001f&&half.x>maxHalf.y&&half.y>maxHalf.x);
+        LCRegionalBuilding *matched=nil;
+        for(LCRegionalBuilding *plan in open) {
+            if(fabsf(plan.bottom-soffit)>.002f||fabsf(plan.top-crest)>.002f)continue;
+            BOOL same=YES;
+            for(NSUInteger i=0;i<4;i++)same &= simd_distance(plan.supports[i].center,CarportPoint(posts[i]))<.002f;
+            if(same){matched=plan;break;}
+        }
+        HCheck(matched&&matched.roofDetails.finish==LCBuildingRoofZinc);
+        HCheck([map blocks:center radius:.05f altitude:(soffit+crest)*.5f travelHeight:nil]);
+        for(NSUInteger i=0;i<4;i++) {
+            LCBuildingSupport *post=matched.supports[i];
+            HCheck(simd_distance(post.extent,LC2(postHalf,postHalf))<.001f);
+            HCheck([map blocks:post.center radius:.04f altitude:post.ground+1 travelHeight:nil]);
+        }
+        // The curb ramp and straight old ingress still admit the actual
+        // vehicle footprint. Check centerline and the physics barrier
+        // oracle, including bumper swing once fully inside the apron.
+        float distance=simd_distance(start,end),yaw=atan2f(along.x,-along.y);
+        int steps=MAX(1,(int)ceilf(distance/.25f));
+        for(int i=0;i<=steps;i++) {
+            Point2 p=simd_mix(start,end,(float)i/steps);
+            float level=[map surface:p from:nil];
+            HCheck(![map blocks:p radius:maxHalf.x altitude:-INFINITY travelHeight:@(level)]);
+            if(i*distance/steps<maxHalf.y)continue;
+            for(NSValue *box in [map barriersNear:p radius:simd_length(maxHalf)+.15f level:level]) {
+                HBarrier barrier=HBarrierUnbox(box);
+                HCheck(!HFootprintsOverlap(p,yaw,maxHalf,barrier.center,-barrier.yaw,barrier.half,-.04f));
+            }
+        }
+        HCheck(soffit-[map surface:center from:nil]>=2.55f);
+    }
+    printf("PASS: %lu fitted residential carports: packed roof and four post collision match; fleet-sized real driveway ingress clear.\n",(unsigned long)rows.count);
+}
+
 void HCheckDistrict(void) {
     CheckAxes();
     CheckFootways();
@@ -419,5 +481,6 @@ void HCheckDistrict(void) {
     CheckCollision(world,map);
     CheckGround(map);
     CheckParking(world);
+    CheckHomeCarports(map);
     puts("PASS: District bounds, street surfaces, rail and collision.");
 }

@@ -206,6 +206,11 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
         people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
+    from city.carports import fit as fit_carports
+    survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
+        spaces,people,patrols,fleet)
+    if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
@@ -233,7 +238,11 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                                       'groves':len(row['groves']),'beds':len(row['beds'])} for row in stats['parks']]
     yards=getattr(survey,'industrial_yard_stats',None)
     if yards:layout['industrialYards']=yards
+    if survey.carport_stats:
+        layout['carports']=[c.layout() for c in survey.carports]
+        layout['carportFit']=survey.carport_stats
+        print('Residential carports:',survey.carport_stats,flush=True)
     save('layout.json',layout)
-    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
+    chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

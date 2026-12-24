@@ -126,3 +126,37 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in residential carports
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-carports]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
+          mkdir -p "$RUNNER_TEMP/harbor-carports-raw" "$RUNNER_TEMP/harbor-carports-evidence"
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-carports-raw" \
+            carport-beverly -459.138 13.297 -622.252 -452.302 12.780 -612.296 \
+            carport-willow 31.661 11.821 -514.226 34.718 10.973 -502.543 \
+            carport-ocean 657.076 1.800 -285.469 667.976 1.550 -280.269 \
+            carport-ridge -571.631 14.455 -686.803 -559.688 14.352 -688.597
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-carports-raw').glob('*.png'))
+          assert len(files)==4
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-carports-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-carports-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact carport screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-carports]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-carports-review
+          path: ${{ runner.temp }}/harbor-carports-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
