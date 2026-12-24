@@ -1692,6 +1692,47 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     return NO;
 }
 
+// A narrow marked crossing can be traversed only one direction at a time
+// when the actual two paths lie on the same line. A traffic light governs
+// entry, not the release of a pedestrian who is already clearing the road.
+- (BOOL)opposingWalkerOccupiesCrossing:(HWalkAgenda *)a person:(HPerson *)p {
+    HPatrol *rp=p.patrol;if(!rp.waiting||!rp.crossing||rp.next<1||rp.next>=(NSInteger)rp.route.count||a.lastNode<0)return NO;
+    NSInteger end=rp.next;
+    while(end<(NSInteger)rp.route.count&&!a.nodesAt[@(end)])++end;
+    if(end>=(NSInteger)rp.route.count)return NO;
+    NSInteger from=a.lastNode,to=[a.nodesAt[@(end)] integerValue];
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edge=_edges.bytes;
+    BOOL marked=NO;for(uint32_t i=off[from];i<off[from+1];i++)if(edge[i].to==to&&edge[i].crossing>=0){marked=YES;break;}
+    if(!marked)return NO;
+    simd_float2 x=[self point:(int)from],y=[self point:(int)to],d=y-x;float D=simd_length(d);if(D<2.f)return NO;d/=D;
+    for(HPerson *o in _activePeople){
+        HWalkAgenda *b=o.agenda;HPatrol *op=o.patrol;
+        if(o==p||o.activity!=HActivityOnFoot||!b||b.dwelling||!op||op.waiting||op.next<1||b.lastNode!=to)continue;
+        float progress=simd_dot(y-o.position,d);if(progress<=.002f||progress>D+.15f)continue;
+        NSInteger e=op.next;while(e<(NSInteger)op.route.count&&!b.nodesAt[@(e)])++e;
+        if(e>=(NSInteger)op.route.count||[b.nodesAt[@(e)] integerValue]!=from)continue;
+        // Only genuine opposite owners of the very same marked link. Test
+        // their remaining physical path against our *actual* authored path.
+        // Disjoint fitted lanes do not exclude each other; the normal body
+        // and signal checks remain active irrespective of this admission.
+        simd_float2 bStart=o.position;
+        for(NSInteger j=op.next;j<=e;++j){simd_float2 bEnd=HVec(op.route[j]);float len=simd_distance(bStart,bEnd);
+            int steps=MAX(1,(int)ceilf(len/.35f));
+            for(int k=0;k<=steps;k++){
+                simd_float2 spot=simd_mix(bStart,bEnd,(float)k/steps);float at=simd_dot(spot-x,d);
+                if(at<.45f||at>D-.45f)continue;
+                simd_float2 initial=p.position;
+                for(NSInteger h=rp.next;h<=end;++h){simd_float2 dest=HVec(rp.route[h]),dir=dest-initial;float l2=simd_length_squared(dir);
+                    if(l2>.0001f){float t=HClamp(simd_dot(spot-initial,dir)/l2,0.f,1.f);
+                        if(simd_distance_squared(spot,initial+dir*t)<.66f*.66f)return YES;}
+                    initial=dest;
+                }
+            }
+            bStart=bEnd;
+        }
+    }
+    return NO;
+}
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point {
     float best=.64f*.64f;HPerson *result=nil;
     for(HPerson *other in _activePeople) {
@@ -2040,7 +2081,7 @@ static int Sector(simd_float2 delta) {
     float step=fminf(remain,path.speed*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
     if([self yieldForTraffic:traffic person:p next:next crossingStart:path.waiting dt:dt time:time])return;
     [p turnToward:bearing dt:dt];
-    if(path.waiting&&![path.crossing allowsWalkingAt:time]) {p.speed=0;return;}
+    if(path.waiting&&(![path.crossing allowsWalkingAt:time]||[self.network opposingWalkerOccupiesCrossing:self person:p])) {p.speed=0;return;}
     if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return;}
     HPerson *other=[self.network blocker:p at:next];
     if(other) {
