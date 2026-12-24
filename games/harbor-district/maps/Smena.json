@@ -3,7 +3,7 @@
   "name": "Port Fortune",
   "seed": 3871,
   "sizeMeters": 2000,
-  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true,"localDecorationSeeds":true,"privateGardens":true},
+  "urbanDesign": {"livingTraffic":true,"livingPeople":true,"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true,"roadHardware":true,"localDecorationSeeds":true,"privateGardens":true,"throughTurnFits":[{"approach":[[-112.003,-363.531],[-115.307,-362.805]],"apex":[-117.483,-362.794],"departure":[[-118.138,-372.334],[-118.101,-375.9]],"opposing":[[-121.892,-379.424],[-121.891,-364.483]],"radius":6.5}]},
   "missionAnchors": {
     "walks": {
       "125":[[-84.75,-128],[-30.75,-128]],

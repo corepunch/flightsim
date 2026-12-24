@@ -200,6 +200,14 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         raise ValueError('No connected, physically verified local destination network')
     controls = signals(square,flows+(living['journeys'] if living else [])+services,patrols,obstacles+[body]+garage_clearances,
                        elevation=city.elevation if graded else None)
+    # Fit only explicitly authored unsafe turns after parking, fixture and
+    # local-journey selection. This preserves existing actor IDs and all
+    # unrelated rows; existing physical signal heads/stages are preserved, only this
+    # lane's downstream stations are recomputed.
+    turn_fits=(plan or {}).get('urbanDesign',{}).get('throughTurnFits',())
+    if turn_fits:
+        from city.traffic.turn_fits import fit_through_turns
+        fit_through_turns(flows,turn_fits,continuous(drive_road),obstacles+[body]+garage_clearances,fleet,controls)
     people = None
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
         stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
