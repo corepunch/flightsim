@@ -1,0 +1,75 @@
+name: Driftline corrected UV real four-bounce parallel cooks
+on:
+  push:
+    branches: [qa/driftline-static-cooks-v2]
+permissions:
+  contents: write
+jobs:
+  cook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        station: [drift, cinder, sluice, ship]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Verify the exact official NetRadiant build and prepare tooling
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/drift-cook"
+          "$RUNNER_TEMP/drift-cook/bin/python" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 'https://github.com/Garux/netradiant-custom/releases/download/20260114/netradiant-custom-20260114-linux-x86_64.7z' -o radiant.7z
+          echo 'f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d  radiant.7z' | sha256sum -c
+          mkdir -p radiant
+          7z x -oradiant radiant.7z
+          img="$(find radiant -type f -iname '*.AppImage' -print -quit)"
+          if [ -n "$img" ]; then
+            echo "e716d8634e0ea0643accb42ca387a0637ccf0d60f8ed3c46fce1c8d8e40841ce  $img" | sha256sum -c
+            chmod +x "$img"
+            "$img" --appimage-extract >/dev/null
+            bin="$RUNNER_TEMP/squashfs-root/usr/bin/q3map2.x86_64"
+          else
+            bin="$(find "$RUNNER_TEMP/radiant" -type f -name q3map2.x86_64 -print -quit)"
+          fi
+          echo "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599  $bin" | sha256sum -c
+          printf '#!/bin/sh\nexec "%s" -threads 4 "$@"\n' "$bin" > "$RUNNER_TEMP/q3map2-four"
+          chmod +x "$RUNNER_TEMP/q3map2-four"
+      - name: Real four-bounce actual station, exact orientation, no authored layout change
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          W='${{ matrix.station }}'
+          py="$RUNNER_TEMP/drift-cook/bin/python"
+          "$py" -B games/driftline/art/build_interiors.py --q3map2 "$RUNNER_TEMP/q3map2-four" --world "$W"
+          # The production recipe and the corrected checked-in sidecars must match.
+          test "$(git diff --name-only)" = "games/driftline/maps/$W.bsp"
+          "$py" -B - "$W" <<'PY'
+          import sys
+          from pathlib import Path
+          g=Path("games/driftline");sys.path.insert(0,str(g/"tests"))
+          from test_static_prop_bsp import check
+          n=sys.argv[1]
+          check(g/"maps"/(n+".bsp"),g/"maps"/(n+".json"))
+          PY
+      - name: Save only verified clean produced BSP to dedicated QA ref
+        run: |
+          set -eux
+          W='${{ matrix.station }}'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "games/driftline/maps/$W.bsp"
+          git commit -m "QA-only actual four-bounce $W static model bake with correct source charts"
+          git rev-parse HEAD; git hash-object "games/driftline/maps/$W.bsp"; sha256sum "games/driftline/maps/$W.bsp"
+          git push origin "HEAD:refs/heads/qa/driftline-static-cooked-v2-$W"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: actual-clean-corrected-${{ matrix.station }}
+          path: games/driftline/maps/${{ matrix.station }}.bsp
+          retention-days: 7

@@ -267,6 +267,24 @@ class ProductSelection(unittest.TestCase):
             expected = {p for p in expected if not p.startswith("data/maps/second/")}
             self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
 
+    def test_driftline_baked_station_bundle_prunes_authoring_model_sources(self):
+        # The actual baked triangle packet and gameplay sidecar stay in the
+        # bundle; authoring source and private crew never leak or linger.
+        with tempfile.TemporaryDirectory() as work:
+            source,destination=Path(work)/"game",Path(work)/"bundle"
+            keep={"maps/helix.bsp","maps/helix.json","maps/crew-shifts.json",
+                  "data/station-props.json","textures/prop-clinic.jpg","game.json"}
+            remove={"maps/helix.world.json","data/people/body.usdz"}
+            excluded={"models/props/ClinicalBed.obj","models/props/ClinicalBed.mtl"}
+            for rel in keep|remove|excluded:
+                f=source/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(rel.encode())
+            for rel in remove:
+                f=destination/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b"stale")
+            run("zsh","-euc",'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--","Driftline",str(source),str(destination))
+            self.assertEqual({str(p.relative_to(destination))for p in destination.rglob("*")if p.is_file()},keep)
+            for rel in keep|remove|excluded:self.assertEqual((source/rel).read_bytes(),rel.encode())
+
     def test_shader_selection_and_pruning(self):
         # Reuse the same destination to catch stale optional files.
         with tempfile.TemporaryDirectory() as work:

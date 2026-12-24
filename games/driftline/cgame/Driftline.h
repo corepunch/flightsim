@@ -162,6 +162,7 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 
 @class WorldScene;
 @interface DRenderer : NSObject
+@property (nonatomic,readonly,nullable) NSString *stationLoadError;
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (void)sync:(float)dt viewport:(CGSize)viewport;

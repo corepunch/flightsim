@@ -53,7 +53,9 @@ bundle_game_sources() {
     if [[ $game == Driftline ]]; then
         # The owner-private crew cache is the sole binary source. A manually
         # copied or historical people directory must not leak via ordinary rsync.
-        art_filters+=(--filter 'H /data/people/')
+        # Editable convex source geometry belongs in the source checkout;
+        # the runtime needs the final BSP and actual gameplay sidecar only.
+        art_filters+=(--filter 'H /data/people/' --filter 'H /maps/*.world.json')
     fi
     for webp in "$source_dir"/briefing/**/*.webp(N.); do
         relative=${webp#$source_dir/}
@@ -63,3 +65,4 @@ bundle_game_sources() {
     rsync -a --delete --exclude '/game/' --exclude '/cgame/' --exclude '/tests/' --exclude '/tools/' --exclude '/art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
 }
+

@@ -92,6 +92,13 @@ def mount(world,label,intended):
     options=[row for row in MOUNTS[world] if row[0]==label]
     if not options: raise ValueError(f"{world}: no wall for {label}")
     row=min(options,key=lambda r:sum((r[k+1]-intended[k])**2 for k in range(3)))
-    image=sign(label)
+    # Fit the actual approved raster. FreeType/Pillow hinting can generate a
+    # slightly different glyph bounding width on another cook machine;
+    # normal geometry/lighting rebuilds must not resize existing wall ink.
+    texture=Path(__file__).parent.parent/"textures"/("signs_"+label.lower().replace(" ","_")+".png")
+    if texture.is_file():
+        with Image.open(texture) as image:width,height=image.size
+    else:
+        width,height=sign(label).size
     return {"mesh":"WallInk","sign":label,"pos":list(row[1:4]),"yaw":round(row[4]*pi/2,7),
-            "inkSize":[round(row[5]*image.width/image.height,4),row[5]]}
+            "inkSize":[round(row[5]*width/height,4),row[5]]}

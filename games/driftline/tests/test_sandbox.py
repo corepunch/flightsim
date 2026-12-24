@@ -1484,6 +1484,8 @@ class DriftlineSandbox(unittest.TestCase):
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"
         manifest = json.loads((ROOT / "resources/industrial-surfaces/materials.json").read_text())
+        model_catalog=json.loads((GAME/"data/station-props.json").read_text())["models"]
+        prop_roles={"drift-props/"+m.lower()for entry in model_catalog.values()for m in entry["materials"]}
         # Atlas-wide averages counted unallocated black texels, and approved
         # low-key lighting intentionally leaves dark areas between fixtures.
         # Sample only real non-sky triangle interiors via their stored UV1,
@@ -1504,18 +1506,32 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertEqual(len(rgb) % page_size, 0, name)
             shaders = [entry[0].split(b"\0", 1)[0].decode().removeprefix("textures/")
                        for entry in struct.iter_unpack("<64sii", lump(1))]
-            uvs = [entry[5:7] for entry in struct.iter_unpack("<10f4B", lump(10))]
+            vertices=list(struct.iter_unpack("<10f4B", lump(10)))
+            uvs = [entry[5:7] for entry in vertices]
             indices = [entry[0] for entry in struct.iter_unpack("<i", lump(11))]
             faces = lump(13)
             self.assertEqual(len(faces) % 104, 0, name)
             all_samples, matte = [], []
+            static_rgb=set();static_triangles=0
             luminous_roles = set()
             for offset in range(0, len(faces), 104):
-                shader, _, _, first_vert, nvert, first_index, nindex, page = struct.unpack_from("<8i", faces, offset)
+                shader, _, surface, first_vert, nvert, first_index, nindex, page = struct.unpack_from("<8i", faces, offset)
                 if not nindex:
                     continue
                 role = shaders[shader]
                 if role == "depot/_sky":
+                    continue
+                if role.startswith("drift-props/"):
+                    # Original prop roles resolve model-specific charts, not
+                    # the room material registry. Q3 computes vertex RGB and
+                    # retains exact indexed triangle geometry with no atlas.
+                    self.assertIn(role,prop_roles,(name,role))
+                    self.assertEqual(surface,3,(name,role))
+                    self.assertLess(page,0,(name,role))
+                    self.assertEqual(nindex%3,0)
+                    self.assertTrue(all(0<=i<nvert for i in indices[first_index:first_index+nindex]),name)
+                    static_triangles+=nindex//3
+                    static_rgb.update(v[10:13]for v in vertices[first_vert:first_vert+nvert])
                     continue
                 self.assertIn(role, manifest, (name, role))
                 self.assertTrue(isinstance(manifest[role], str), (name, role))
@@ -1537,6 +1553,11 @@ class DriftlineSandbox(unittest.TestCase):
                         all_samples.append(value)
                         if not emitter:
                             matte.append(value)
+            rows=json.loads((maps/f"{name}.json").read_text())["props"]
+            self.assertTrue(all(bool(p.get("baked"))==(not p.get("sign") and not p.get("cargo"))for p in rows))
+            self.assertEqual(static_triangles,sum(model_catalog[p["mesh"]]["triangles"]for p in rows if p.get("baked")),name)
+            self.assertGreater(len(static_rgb),16,name)
+            self.assertGreater(max(max(c)for c in static_rgb)-min(min(c)for c in static_rgb),40,name)
             self.assertGreater(len(all_samples), 500, name)
             self.assertGreater(len(matte), 500, name)
             mean = sum(all_samples) / len(all_samples)
