@@ -141,7 +141,7 @@ def furnish(plan,survey,road,walk,city,trees,fixtures,obstacles,people,patrols,c
             if not changes or not safe(footprint,path_margin=1.2,prop_margin=.75):
                 raise ValueError(f'Dune changes an existing path, object or coastline: {site}')
             for x,z,top,_ in changes:changed_field[z,x]=top
-            from city.terrain.mesh import surface_height
+            from city.terrain.mesh import surface_height,regular_face_height
             elevation=lambda p:surface_height(changed_field,city.low,p)
             rng=random.Random(f"{plan['seed']}:shore-dune:{name}")
             plants=[];hulls=[]
@@ -159,15 +159,23 @@ def furnish(plan,survey,road,walk,city,trees,fixtures,obstacles,people,patrols,c
                 if (not footprint.covers(hull) or elevation(p)-city.elevation(p)<.12
                     or not flat(elevation,hull,.14) or any(q.dwithin(hull,.27) for q in hulls)):
                     continue
+                # Influence is a union of whole 5m cells proven to be dry
+                # unraised sand. Place roots on the rendered native face,
+                # not the smooth bilinear surface used for planning.
+                lo=city.low+5*np.floor((np.asarray(p,dtype='<f4')-city.low)/5)
+                if not footprint.covers(geo.box(*lo,*(lo+5))):continue
+                item['groundLevel']=float(regular_face_height(changed_field,city.low,p))
                 plants.append(item);hulls.append(hull)
                 if len(plants)==count:break
             if len(plants)<max(6,count*2//3):raise ValueError(f'Not enough clear dune scrub sites: {site}')
             rows.extend(plants);occupied.append(footprint)
             stats.append(dict(name=name,kind=kind,center=list(at),radii=list(half),height=height,
                               actualRise=max(q[3] for q in changes)*.01,
-                              baseHeight=float(city.elevation(at)),centerHeight=float(elevation(at)),
+                              baseHeight=float(regular_face_height(old_field,city.low,at)),
+                              centerHeight=float(regular_face_height(changed_field,city.low,at)),
                               influence=list(footprint.bounds),heightSamples=len(changes),scrub=len(plants),
-                              plants=[dict(point=q['point'],scale=q['scale'],variant=q['variant'],yaw=q['yaw']) for q in plants]))
+                              plants=[dict(point=q['point'],scale=q['scale'],variant=q['variant'],yaw=q['yaw'],
+                                           groundHeight=q['groundLevel']) for q in plants]))
         else:raise ValueError(f'Unknown shore scene: {site}')
     city.field=changed_field
     return rows,patches,stats

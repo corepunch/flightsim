@@ -7,7 +7,7 @@ import numpy as np
 import shapely as geo
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from city.survey import Survey
-from city.terrain.mesh import City
+from city.terrain.mesh import City,regular_face_height,surface_height
 from city.terrain.finishes import COURT_TAPE
 from city.shore_scenes import furnish,COURT_HALF,TAPE_WIDTH
 
@@ -36,6 +36,23 @@ class ShoreScenes(unittest.TestCase):
         again=furnish(*self.fixture())
         self.assertEqual(props,again[0]);self.assertEqual(rows,again[2])
         self.assertTrue(patches[0][0].equals(again[1][0][0]))
+
+    def test_exact_native_dune_root(self):
+        # Saddle cell: bilinear relief would raise this point by 6cm.
+        field=np.asarray([[0,40],[40,0]],dtype='<i2')
+        low=np.asarray([0,0]);p=[1.,2.]
+        self.assertAlmostEqual(float(regular_face_height(field,low,p)),.24)
+        self.assertAlmostEqual(float(surface_height(field,low,p)),.176)
+        self.assertAlmostEqual(float(regular_face_height(field,low,[4.,3.])),.24)
+        args=self.fixture();props,_,rows=furnish(*args);city=args[4]
+        from city.output import world_props,AbsoluteLevel
+        world=list(world_props(args[3],[],props))
+        for item,record,plant in zip(props[1:],world[1:],rows[1]['plants']):
+            at=item['point'];height=float(regular_face_height(city.field,city.low,at))
+            self.assertAlmostEqual(item['groundLevel'],height)
+            self.assertIsInstance(record[2],AbsoluteLevel)
+            self.assertAlmostEqual(record[2],height)
+            self.assertAlmostEqual(plant['groundHeight'],height)
 
     def test_existing_object_blocks_real_court(self):
         args=list(self.fixture());args[7].append(geo.box(-1,-1,1,1))
