@@ -14,6 +14,13 @@ static int HWalkPlaceCell(float value,float low,int limit) {
 }
 
 
+// Local passing searches read nearby bodies within five metres. Two
+// disjoint search neighborhoods must not share a city-wide cooldown.
+// Keep the same .07s fairness window within overlapping neighborhoods.
+static const float HWalkBypassNeighborRadius=5.f;
+enum {HWalkLocalCrowdCapacity=140};
+typedef struct {simd_float2 center;float until;} HWalkBypassGrant;
+
 typedef struct { simd_float2 from,to; uint8_t result; } HWalkProof;
 enum {HWalkProofCount=32768};
 // Exact line/circle entrance distance; a trip may end beyond the active
@@ -363,7 +370,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSData *_clothAtNode; // byte per walk node; zero = no authored resident colorway
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
-    float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
+    float _populationTime, _nextTrafficDetour;
+    HWalkBypassGrant _bypassGrants[HWalkLocalCrowdCapacity];
+    NSUInteger _bypassGrantCount;
     NSInteger _nextDisplacedSeed;
     BOOL _hasPopulationFocus;
 }
@@ -1208,12 +1217,26 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
+- (BOOL)reserveBypassAt:(simd_float2)position time:(float)time {
+    NSUInteger live=0;BOOL occupied=NO;
+    const float diameter=2.f*HWalkBypassNeighborRadius;
+    for(NSUInteger i=0;i<_bypassGrantCount;++i){
+        HWalkBypassGrant grant=_bypassGrants[i];
+        if(time>=grant.until)continue;
+        occupied|=simd_distance_squared(position,grant.center)<=diameter*diameter;
+        _bypassGrants[live++]=grant;
+    }
+    _bypassGrantCount=live;
+    if(occupied||live==HWalkLocalCrowdCapacity)return NO;
+    _bypassGrants[_bypassGrantCount++]=(HWalkBypassGrant){position,time+.07f};
+    return YES;
+}
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
-    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
+    if(time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
+    if(![self reserveBypassAt:p.position time:time])return NO;
     a.pedestrianRetryAt=time+2.5f+(Mix(a.randomIdentity)%100)*.01f;
-    _nextPedestrianBypass=time+.07f;
     // Include each nearby route node and its adjacent non-zebra edges.
     // The local search cannot cross a signal or change the trip endpoint.
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
@@ -1238,9 +1261,10 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
         }
     }
     if(!count)return NO;
-    simd_float2 origin=p.position,people[140];int nearby=0;
+    simd_float2 origin=p.position,people[HWalkLocalCrowdCapacity];int nearby=0;
     for(HPerson *other in _activePeople)if(other!=p&&other.activity==HActivityOnFoot&&
-       simd_distance_squared(origin,other.position)<25&&nearby<140)people[nearby++]=other.position;
+       simd_distance_squared(origin,other.position)<HWalkBypassNeighborRadius*HWalkBypassNeighborRadius&&
+       nearby<HWalkLocalCrowdCapacity)people[nearby++]=other.position;
     const HLocalStrip *stripPtr=strips;const simd_float2 *peoplePtr=people;
     BOOL (^clear)(simd_float2)=^BOOL(simd_float2 q) {
         if(!HInLocalStrips(q,stripPtr,count))return NO;

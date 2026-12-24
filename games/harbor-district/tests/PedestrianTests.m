@@ -786,6 +786,26 @@ static void CheckPersistentPedestrianDetour(void) {
     puts("PASS: persistent parked obstruction takes verified same-goal sidewalk detour; no-route and crossing cases wait safely.");
 }
 
+// Local solver reads bodies within 5m, so overlapping neighborhoods share
+// the old window while unrelated streets can make progress independently.
+@interface HWalkNetwork (LocalPassingBudgetFixture)
+- (BOOL)reserveBypassAt:(simd_float2)position time:(float)time;
+@end
+static void CheckLocalPassingBudget(void) {
+    HWalkNetwork *network=DetourNetwork(NO);HCheck(network);
+    HCheck([network reserveBypassAt:LC2(0,0) time:10]);
+    HCheck(![network reserveBypassAt:LC2(10,0) time:10.01f]);
+    HCheck([network reserveBypassAt:LC2(10.01f,0) time:10.01f]);
+    HCheck(![network reserveBypassAt:LC2(16,0) time:10.02f]);
+    HCheck([network reserveBypassAt:LC2(-14,0) time:10.02f]);
+    HCheck(![network reserveBypassAt:LC2(-7,0) time:10.069f]);
+    HCheck([network reserveBypassAt:LC2(0,0) time:10.071f]);
+    HCheck(![network reserveBypassAt:LC2(17,0) time:10.075f]);
+    HCheck([network reserveBypassAt:LC2(17,0) time:10.082f]);
+    HCheck(![network reserveBypassAt:LC2(14,0) time:10.10f]);
+    puts("PASS: disjoint physical pedestrian neighborhoods can solve concurrently; overlapping searches retain the original independent .07s cooldown.");
+}
+
 static void CheckCrowdPassing(void) {
     // The blocker is stationary in the lane, but all candidate passing
     // positions must stay within the *cooked* strip (not the permissive
@@ -2529,6 +2549,7 @@ void HCheckPedestrianTraffic(void) {
     CheckPedestrianVehicleHazards();
     CheckPedestrianYieldContinuity();
     CheckPersistentPedestrianDetour();
+    CheckLocalPassingBudget();
     CheckCrowdPassing();
     CheckRetreatBlockAge();
     CheckPlaceDwell();
