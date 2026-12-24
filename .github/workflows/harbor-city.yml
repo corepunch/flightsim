@@ -38,8 +38,8 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-market-rail-access]') && 32 || 18 }}
+    # The opt-in full-population round trips and day/night physical-route rehearsals outlast short unit gates.
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-physical-route]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -853,3 +853,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Validate opt-in physical-drive input route in full native traffic (not hardware FPS)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=PhysicalDriveRoute build/HarborChecks/Reviews/PhysicalDriveRoute/review
+          for h in 12 22; do
+            HARBOR_FIXED_HOUR="$h" HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena
+          done
