@@ -1,5 +1,8 @@
 #import "Checks.h"
 #import "Common.h"
+@interface HWalkNetwork (ZebraProbe)
+- (HPerson *)blocker:(HPerson *)p at:(simd_float2)q;
+@end
 @interface HWalkAgenda (PassiveCommuterStudy)
 @property(nonatomic,readonly) NSInteger goal,home,work,current,lastNode,commutePhase,commutePurpose;
 @property(nonatomic,readonly) BOOL visiting,dwelling;
@@ -86,6 +89,17 @@ if(getenv("HARBOR_CONFLICT_TRACE")){
       if(o.agenda.lastNode==43080&&o.position.x<841.6f&&o.position.x>818.3&&fabsf(o.position.y+140.9f)<1.1f){enteredRoad=YES;mark=fmaxf(mark,842-o.position.x);}
       if(enteredRoad&&o.agenda.lastNode==43081)reachedFarCurb=YES;
      }else ped=nil;
+     if(i%600==0&&o){HPatrol *rp=o.patrol;HWalkAgenda *ag=o.agenda;
+       NSInteger h=rp.next,back=[[ag valueForKey:@"retreat"] integerValue],aidx=back>=0?back:h;
+       simd_float2 aim=(rp&&aidx>=0&&aidx<(NSInteger)rp.route.count)?HVec(rp.route[aidx]):o.position;
+       simd_float2 delta=aim-o.position;float len=simd_length(delta);simd_float2 next=o.position+(len>.0001f?fminf(.028f,len)*delta/len:(simd_float2){0,0});
+       HPerson *blocked=[net blocker:o at:next];HPerson *yield=[ag valueForKey:@"yieldTo"];
+       printf("EXIT-ROOT t%.3f goal%ld graph%ld, next%ld/%lu, target %.3f,%.3f back%ld pos%.3f,%.3f sp%.3f yaw%.3f person%s yield%s traffic%d waiting%d crossing%d age%.1f\n",w.elapsed,(long)ag.goal,(long)ag.lastNode,(long)h,(unsigned long)rp.route.count,aim.x,aim.y,(long)back,o.position.x,o.position.y,o.speed,o.yaw,blocked.identifier.UTF8String?:"-",yield.identifier.UTF8String?:"-",[[ag valueForKey:@"trafficHolding"]boolValue],rp.waiting,!!rp.crossing,[[ag valueForKey:@"blockedAge"]floatValue]);
+       if(i%1800==0&&rp&&len<4.f&&o.position.x<833.f){for(NSInteger j=MAX(0,h-2);j<MIN((NSInteger)rp.route.count,h+4);j++){simd_float2 q=HVec(rp.route[j]);NSNumber *node=[[ag valueForKey:@"nodesAt"] objectForKey:@(j)];printf("EXIT-POLY %ld %.2f %.2f node%ld\n",(long)j,q.x,q.y,(long)(node?node.integerValue:-1));}
+          for(HPerson *n in w.npcs)if(n!=o&&n.activity==HActivityOnFoot&&simd_distance_squared(o.position,n.position)<9){HWalkAgenda *b=n.agenda;printf("EXIT-NEIGHBOR %s %.3f %.3f sp%.2f yaw%.3f graph%ld goal%ld retreat%ld dwell%d\n",n.identifier.UTF8String,n.position.x,n.position.y,n.speed,n.yaw,(long)b.lastNode,(long)b.goal,(long)[[b valueForKey:@"retreat"] integerValue],b.dwelling);}
+          for(HCar *c in w.cars)if([c bodyDistanceTo:o.position]<4)printf("EXIT-CAR %s pos%.2f %.2f speed%.2f hullgap%.2f\n",c.identifier.UTF8String,c.position.x,c.position.y,c.speed,[c bodyDistanceTo:o.position]);
+       }
+     }
      if(i%1800==0){printf("NATIVE-TRACK %.3f watched-bus origin%d physically-crossed%d destination-open%d actual(%.3f %.3f) original-person-seen%d committed%d reached-opposite-curb%d max-progress%.3f max-step%.3f at(%.3f %.3f) lastNode%ld originalGoal%ld active%d\n",w.elapsed,watchedBusAtOrigin,watchedBusPassed,watchedBusAtExit,co.position.x,co.position.y,sawOriginal,enteredRoad,reachedFarCurb,mark,odoStep,ped.position.x,ped.position.y,(long)ped.agenda.lastNode,(long)ped.agenda.goal,!!ped);fflush(stdout);}
    }
    if(w.transitPilotResident && !rider){id trip=[w valueForKey:@"transitPassenger"];rider=[trip valueForKey:@"person"];coach=[trip valueForKey:@"car"];origin=[trip valueForKey:@"origin"];target=[trip valueForKey:@"destination"];HCheck(rider&&coach&&origin&&target);sameAgenda=rider.agenda;look=rider.appearance;prev=rider.position;busPrev=coach.position;wasFoot=rider.activity==HActivityOnFoot;steps=0;odo=maxFloorStep=maxRideStep=0;

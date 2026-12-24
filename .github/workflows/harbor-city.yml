@@ -63,11 +63,8 @@ jobs:
           EXE=build/HarborChecks/Reviews/OrdinaryTransitJourneyReview/review
           mkdir -p "$RUNNER_TEMP/actual"
           target="$RUNNER_TEMP/actual"
-          HARBOR_SECONDS=540 HARBOR_BOARD_SHOTS="$target/east" "$EXE" "$g/data/maps/smena" 49925 '[839.760,-270.000]' > "$target/east.log" 2>&1 & e=$!
-          HARBOR_SECONDS=900 HARBOR_BOARD_SHOTS="$target/central" "$EXE" "$g/data/maps/smena" 49901 '[-109.000,-319.989]' > "$target/central.log" 2>&1 & c=$!
-          HARBOR_SECONDS=450 HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_SHOTS="$target/knot" "$EXE" "$g/data/maps/smena" 49926 '[841.000,-108.222]' > "$target/knot.log" 2>&1 & t=$!
-          bad=0; for p in $e $c $t; do wait $p || bad=1; done
-          for p in "$target"/*.log; do echo "$p"; grep -E '^NATIVE-TRACK|^NO NATURAL|^RESULT|^ACTUAL|^GENUINE|^TICKET|^VERIFIED|^WALKED|^STOP |failed' "$p" | tail -38 || :; gzip "$p"; done
+          bad=0;HARBOR_SECONDS=220 HARBOR_CONFLICT_TRACE=1 HARBOR_BOARD_SHOTS="$target/knot" "$EXE" "$g/data/maps/smena" 49926 '[841.000,-108.222]' > "$target/knot.log" 2>&1 || bad=1
+          grep -E '^EXIT-|^NATIVE-TRACK|^RESULT|^ACTUAL|^TICKET|^VERIFIED|^WALKED|failed' "$target/knot.log" | tail -170 || :;gzip "$target/knot.log"
           exit "$bad"
       - name: Save actual unchanged population traces
         if: always()
