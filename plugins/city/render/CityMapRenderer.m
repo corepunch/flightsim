@@ -279,7 +279,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 @implementation LCCityScenery {
     LCCityMap *_city;
-    NSDictionary *_industrialHorizon;
+    NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
     NSMutableArray<LCSignalBank *> *_banks;
@@ -309,7 +309,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
     if (!(self = [super init])) return nil;
     _city = city;
-    _industrialHorizon=LCIndustrialHorizonRecipe(LCReadCityJSON(city.directory,@"layout.json",nil)[@"industrialHorizon"],city.low,city.high);
+    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
+    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
+    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
     _garages = garages;
     _node = [SCNNode node];
     _node.name = @"City";
@@ -332,7 +334,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
-        @(LCMeshManholeA),@(LCMeshManholeB),@(LCMeshStormDrain)] mutableCopy];
+        @(LCMeshManholeA),@(LCMeshManholeB),@(LCMeshStormDrain),@(LCMeshYardRepair),@(LCMeshYardDust),
+        @(LCMeshYardWhitePaint),@(LCMeshYardYellowPaint)] mutableCopy];
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
@@ -692,11 +695,23 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                         sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
                         [terrain addChildNode:sea];
                     }
-                    LCMesh *land=LCIndustrialLandHorizon(base,_city.low,_city.high,_industrialHorizon);
+                    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
                     if (land) {
                         SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
                         outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
                         [terrain addChildNode:outside];
+                    }
+                    // Explicit far-only broadleaf kit; all roots lie on
+                    // the sampled visual extension beyond the actual map.
+                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
+                        SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
+                        if(!far)continue;
+                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
+                        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+                        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+                        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+                        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
+                        [terrain addChildNode:plant];
                     }
                     LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
                     if (industry) {

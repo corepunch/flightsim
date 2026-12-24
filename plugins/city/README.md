@@ -62,3 +62,92 @@ root to check textures, existing map images and preparation caching.
 [Checks.mk](../../games/harbor-district/tests/Checks.mk) also selects the
 survey sources for simulation and quest tools. [City reviews](tests) use
 Harbor as their host. See [review commands](../../games/harbor-district/ARCHITECTURE.md#checks-and-previews).
+
+### Industrial compound perimeter storage
+
+`urbanDesign.industrialPerimeterStorage` enables a second, local placement
+pass over authored `industrialYards` only. It never relocates the primary
+storage, loading stands or fences. Each new complete material/waste/spares
+group uses the existing Scener-derived prop catalog; rear cargo units occupy
+only validated spare edge space with a clear 2.2m working gap at their actual
+mesh doors, without blocking the existing cargo door working zones. The old yard turning reservation and private
+driveway both gain 2.35m of clearance, and every new hull avoids paint, all
+previous hulls, surveyed roads/footways, protected geometry and unsuitable
+ground gradients. A group that cannot fit is skipped as a unit, not forced
+into a loading aisle. The tank and silo compounds retain their clear service
+aprons. No driving route, parked service vehicle, texture or mesh is added.
+
+For matched native art review, run
+
+`bash games/harbor-district/tools/capture-yard-perimeters.sh MAP OUTPUT`
+
+on the old and new cooked maps. The three fixed ground-height cameras are
+inside the clear working aprons; fixture positions and road/footway clearance
+are tested independently of the images.
+
+### Public industrial work visits
+
+`urbanDesign.industrialWorkVisits` uses each validated industrial yard gate
+to find a real ordinary node on the existing public sidewalk around its
+driveway. Preserve the final graph topology, prior place IDs, crossing
+controls, mission patrol reservations and every existing verified dwell
+anchor. The full 6.4m vehicle approach plus 2.35m extra clearance on each side
+and the pedestrian body must be free, as must the pavement, parked bodies
+and static collision shapes. A reachable typed local origin must pass the
+usual native route-cost and expansion bounds. Unsupported sites defer
+rather than invent a private work path or an address.
+
+Each accepted visit appends only a normal `work` place. It has **zero dwell**:
+a real pedestrian can complete a local work/errand arrival on public
+pavement, but will not idle in the passing strip or cross the private truck
+apron to enter an imaginary workplace. `layout.json` records the actual
+cooked node and point under the yard's `workVisit` QA entry. This is not a
+second destination table or a new resident spawn.
+
+The native pedestrian tests verify actual ordinary chooser selection,
+collision-free movement and zero stationary dwell. For a separate, honest
+ambient population review at configured work hours, run
+
+`bash games/harbor-district/tools/capture-industrial-work.sh MAP OUTPUT`
+
+on the current cooked map. Optionally add its layout path as the third
+argument while observing the preceding cooked map; packed node IDs are
+unchanged. The natural review relocates only the QA observer across the
+street and counts real work targeting and completed arrivals on every
+simulation tick. Zero visits are reported as zero, not replaced with
+staged actors.
+
+### Industrial ground finishes
+
+`urbanDesign.industrialGroundFinishes` replaces only some of the existing
+asphalt material within the actual authored industrial parcels. Reinforced
+photo-concrete hardstands follow the measured cargo rows, working stock,
+rear storage, machinery bases and the existing driveway throat. The
+turning apron remains open asphalt. Material subdivisions are allowed
+only where all crossed 5m relief cells are planar; otherwise retain the
+existing surface mesh and use optical markings. Both surface materials
+are the existing unraised terrain kinds, so no collision height, road
+or sidewalk geometry changes.
+
+The fitted yellow operating boundaries and open-ended white cargo bay
+markings follow actual storage bands and container dimensions/door
+orientation. Local dirt is anchored to working stock, repair only to
+asphalt shoulder. Stamp rectangles avoid surveyed road/footways, reserved
+maneuver/driveway areas, existing loading paint and genuine cargo door
+working spaces. Dust may naturally continue under real cargo, never the
+other protected structures. No new texture source or procedural asset:
+reuse the existing Worn Asphalt and Concrete Floor 02 CC0 photos and the
+verified street-block white, dust and repair scan-derived masks.
+
+Reserved city detail material IDs 84–87 (court tape retains 83) distinguish yard repair, dust,
+ivory and yellow paint without altering VTP4 record sizes or palette
+indices. Yard detail clips only against the existing lot-asphalt and
+ground-concrete slots; repair clips only against asphalt. Old road film
+and hardware remain strictly road-only. The ordinary road details,
+including UVs and placement streams, are not regenerated by this policy.
+
+For native floor/support and photo clipping QA, compile the
+`YardFinishReview` target with the existing Checks.mk review system and
+pass the current and previous cooked map directories. Use
+`capture-yard-perimeters.sh MAP OUTPUT` on both maps for the same actual
+ground-height West Freight, South Container and Quay Workshop views.

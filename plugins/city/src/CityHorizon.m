@@ -31,9 +31,27 @@ static float LandLift(simd_float2 world,float distance) {
     float hills=16+9*sinf(world.x*.0061f+world.y*.0038f)+5*cosf(world.y*.0091f-world.x*.0022f);
     return t*t*hills;
 }
-static simd_float3 LandPoint(LCBorderPoint v,float distance,simd_float2 low,simd_float2 high) {
+static float WoodlandStrength(NSDictionary *recipe,NSInteger side,float along) {
+    float weight=0;
+    for(NSArray *span in recipe[@"regions"])if([span[0] integerValue]==side){
+        float t=simd_clamp(fminf(along-[span[1] floatValue],[span[2] floatValue]-along)/70.f,0.f,1.f);
+        weight=fmaxf(weight,t*t*(3-2*t));
+    }
+    return weight;
+}
+static float WoodlandLift(simd_float2 p,float distance,float weight) {
+    // Smoothly varying ridges and foothills, not a continuous wall. Zero
+    // value/derivative at the actual survey seam. All tiles share the same
+    // world-coordinate height field, including regional end tapers.
+    float t=1-expf(-distance/105.f);
+    float hill=18+7*sinf(p.x*.0087f+p.y*.013f)+6*cosf(p.y*.0083f-p.x*.0121f);
+    return weight*t*t*hill;
+}
+static simd_float3 LandPoint(LCBorderPoint v,float distance,simd_float2 low,simd_float2 high,
+                            NSDictionary *woodland,NSInteger side) {
     simd_float2 p=LCXZ(v.point)+BorderOut(v.point,low,high)*distance;
-    return (simd_float3){p.x,v.point.y+LandLift(p,distance),p.y};
+    float weight=WoodlandStrength(woodland,side,side<2?v.point.z:v.point.x);
+    return (simd_float3){p.x,v.point.y+LandLift(p,distance)+WoodlandLift(p,distance,weight),p.y};
 }
 static LCBorderPoint BorderVertex(const float *v,simd_float4 color) {
     return (LCBorderPoint){{v[0],v[1],v[2]},{v[3],v[4],v[5]},{v[6],v[7]},color};
@@ -53,8 +71,8 @@ static BOOL AxialUV(NSInteger slot) {
            slot==LCMeshBikeLane || LCTerrainRaised((uint8_t)slot);
 }
 static void LandVertex(LCMeshBatch *batch,LCBorderPoint v,simd_float3 normal,float distance,
-                       NSInteger slot,simd_float2 low,simd_float2 high) {
-    simd_float3 p=LandPoint(v,distance,low,high);
+                       NSInteger slot,simd_float2 low,simd_float2 high,NSDictionary *woodland,NSInteger side) {
+    simd_float3 p=LandPoint(v,distance,low,high,woodland,side);
     float blend=simd_clamp(distance/64.f,0.f,1.f);
     simd_float3 n=simd_normalize(simd_mix(v.normal,normal,(simd_float3){blend,blend,blend}));
     simd_float2 uv=distance==0 ? v.uv : (AxialUV(slot) ? v.uv+(simd_float2){distance,0} : LCXZ(p));
@@ -108,7 +126,7 @@ static BOOL IndustryAt(NSDictionary *recipe, NSInteger side,float along) {
     return NO;
 }
 
-LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+LCMesh *LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe,NSDictionary *woodland) {
     NSMutableDictionary<NSData *,NSNumber *> *ends=[NSMutableDictionary dictionary];
     NSData *edges=LandEdges(terrain,low,high,ends);
     if (!edges.length) return nil;
@@ -116,23 +134,30 @@ LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high
     const LCBorderEdge *rows=edges.bytes;
     for (NSUInteger i=0;i<edges.length/sizeof(*rows);++i) {
         LCBorderEdge e=rows[i];
-        BOOL industrial=IndustryAt(recipe,e.side,(Along(e.a.point,e.side)+Along(e.b.point,e.side))*.5f);
+        float at=(Along(e.a.point,e.side)+Along(e.b.point,e.side))*.5f;
+        BOOL industrial=IndustryAt(recipe,e.side,at);
+        // Industry and the existing actual sand coast always retain their
+        // old horizon style, not suburban turf. Source regions also exclude
+        // industrial and wet/sandy frontage with a 35m buffer.
+        NSDictionary *woods=industrial||e.slot==LCMeshSand ? nil:woodland;
+        BOOL wooded=WoodlandStrength(woods,e.side,at)>0;
         for (NSUInteger ring=1;ring<sizeof(rings)/sizeof(*rings);++ring) {
             float a=rings[ring-1],b=rings[ring];
-            simd_float3 p=LandPoint(e.a,a,low,high),q=LandPoint(e.b,a,low,high);
-            simd_float3 r=LandPoint(e.a,b,low,high),s=LandPoint(e.b,b,low,high);
+            simd_float3 p=LandPoint(e.a,a,low,high,woods,e.side),q=LandPoint(e.b,a,low,high,woods,e.side);
+            simd_float3 r=LandPoint(e.a,b,low,high,woods,e.side),s=LandPoint(e.b,b,low,high,woods,e.side);
             simd_float3 n=simd_normalize(simd_cross(p-q,r-q));
             if (n.y<0) n=-n;
             // Match source triangle winding, then continue its outside strip.
             // The authored industrial edge transitions to unmarked pavement
             // and then soil instead of extending a fictional painted road or
             // striped parking lot to the visible horizon.
-            NSInteger slot=industrial && a>=24 ? (a<270 ? LCMeshGroundConcrete:LCMeshSoil):e.slot;
+            NSInteger slot=industrial && a>=24 ? (a<270 ? LCMeshGroundConcrete:LCMeshSoil):
+                           wooded && a>=24 ? LCMeshLawn:e.slot;
             if (slot==e.slot) {
-                LandVertex(batch,e.b,n,a,slot,low,high);
-                LandVertex(batch,e.a,n,a,slot,low,high);
-                LandVertex(batch,e.a,n,b,slot,low,high);
-                LandVertex(batch,e.b,n,b,slot,low,high);
+                LandVertex(batch,e.b,n,a,slot,low,high,woods,e.side);
+                LandVertex(batch,e.a,n,a,slot,low,high,woods,e.side);
+                LandVertex(batch,e.a,n,b,slot,low,high,woods,e.side);
+                LandVertex(batch,e.b,n,b,slot,low,high,woods,e.side);
             } else {
                 for (int k=0;k<4;++k) {
                     simd_float3 v[]={q,p,r,s};
@@ -160,6 +185,10 @@ LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high
         }
     }
     return batch.mesh;
+}
+
+LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+    return LCWoodlandLandHorizon(terrain,low,high,recipe,nil);
 }
 
 LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
@@ -304,4 +333,86 @@ LCMesh *LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2
                   [row[6] floatValue],[row[7] integerValue],low,high);
     }
     return batch.mesh;
+}
+
+// A small, bounded optional layout recipe. Tree rows are visual scenery only:
+// side, along, distance beyond the edge, uniform scale, broadleaf variant, yaw.
+NSDictionary *LCWoodlandHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
+    if(![data isKindOfClass:NSDictionary.class])return nil;
+    NSArray *regions=data[@"regions"],*trees=data[@"trees"];
+    if(![regions isKindOfClass:NSArray.class]||![trees isKindOfClass:NSArray.class]||
+       regions.count>16||trees.count>256)return nil;
+    NSMutableDictionary<NSNumber *,NSNumber *> *perTile=[NSMutableDictionary dictionary];
+    for(NSArray *list in @[regions,trees]){
+        BOOL tree=list==trees;
+        for(NSArray *row in list){
+            if(![row isKindOfClass:NSArray.class]||row.count!=(tree?6:3))return nil;
+            for(id value in row)if(![value isKindOfClass:NSNumber.class]||!isfinite([value floatValue]))return nil;
+            NSInteger side=[row[0] integerValue];if(side<0||side>3||[row[0] floatValue]!=side)return nil;
+            float a=side<2?low.y:low.x,b=side<2?high.y:high.x,c=[row[1] floatValue];
+            if(tree){
+                float distance=[row[2] floatValue],scale=[row[3] floatValue],yaw=[row[5] floatValue];
+                NSInteger variant=[row[4] integerValue];
+                NSInteger tile=(NSInteger)floorf((c-a)/100);float local=c-a-100*tile;
+                if(c<a+100+6||c>b-100-6||local<6||local>94||distance<28||distance>250||
+                   scale<.9f||scale>1.6f||variant<0||variant>2||[row[4] floatValue]!=variant||fabsf(yaw)>M_PI+.001f||
+                   WoodlandStrength(data,side,c-4)<=0||WoodlandStrength(data,side,c+4)<=0)return nil;
+                NSNumber *key=@(side*100000+tile);
+                NSInteger n=perTile[key].integerValue+1;
+                if(n>8)return nil;
+                perTile[key]=@(n);
+            }else if(c<a+100||[row[2] floatValue]>b-100||[row[2] floatValue]-c<100)return nil;
+        }
+    }
+    return data;
+}
+
+static float WoodlandSurface(LCMesh *land,simd_float2 p) {
+    float height=NAN;
+    const float *v=land.vertices.bytes;
+    for(LCMeshGroup *g in land.groups){
+        if(g.slot!=LCMeshLawn)continue;
+        const uint32_t *ids=g.indices.bytes;
+        for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);i+=3){
+            LCCityTriangle face;
+            simd_float3 q[3];
+            for(int j=0;j<3;j++){const float *a=v+8*ids[i+j];q[j]=(simd_float3){a[0],a[1],a[2]};}
+            face=(LCCityTriangle){q[0],q[1],q[2]};
+            height=fmaxf(height,LCTriangleHeight(face,p));
+        }
+    }
+    return height;
+}
+
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh *land,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+    if(!recipe||!land)return @[];
+    NSData *edges=LandEdges(terrain,low,high,nil);
+    NSMutableData *dry=[NSMutableData data];
+    const LCBorderEdge *rows=edges.bytes;
+    for(NSUInteger i=0;i<edges.length/sizeof(*rows);i++)if(rows[i].slot!=LCMeshSand)
+        [dry appendBytes:rows+i length:sizeof(*rows)];
+    NSMutableArray *out=[NSMutableArray array];
+    for(NSArray *row in recipe[@"trees"]){
+        NSInteger side=[row[0] integerValue];
+        float c=[row[1] floatValue],distance=[row[2] floatValue],scale=[row[3] floatValue];
+        // Real width of broadleaf crowns is <=2.27m radius before scale;
+        // reject beach, wet inlets, cut margins and partial tile support.
+        float reach=2.27f*scale;
+        if(!FullDrySpan(dry.bytes,dry.length/sizeof(*rows),side,c-reach,c+reach))continue;
+        simd_float2 p=HorizonXZ(side,c,distance,low,high);
+        float y=WoodlandSurface(land,p),bottom=y,top=y;
+        if(!isfinite(y))continue;
+        BOOL valid=YES;
+        // Sample actual rendered triangles around the trunk, not an
+        // analytic approximation of the intentionally coarse surface.
+        for(int i=0;i<4;i++){
+            simd_float2 sample=p+((simd_float2){cosf(i*M_PI_2),sinf(i*M_PI_2)})*.38f*scale;
+            float h=WoodlandSurface(land,sample);
+            if(!isfinite(h)){valid=NO;break;}
+            bottom=fminf(bottom,h);top=fmaxf(top,h);
+        }
+        if(!valid||top-bottom>.6f)continue;
+        [out addObject:@[@(p.x),@(bottom-.10f),@(p.y),row[3],row[4],row[5]]];
+    }
+    return out;
 }

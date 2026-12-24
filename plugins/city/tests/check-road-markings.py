@@ -43,6 +43,24 @@ class RoadMarkings(unittest.TestCase):
         del road.tags['sidewalk:right']
         self.assertEqual(sum(slot==STRIPE for _,slot in self.network.stripes(road)),2)
 
+    def test_authored_court_marking_policy_preserves_physical_lanes(self):
+        from city.district import streets
+        from city.survey import Survey
+        from copy import deepcopy
+        plan=dict(profiles={'lane':dict(width=7,lanes=2,speed=25,sidewalks=[2,2],laneMarkings=False)},
+                  roads=[dict(name='Court',profile='lane',points=[[-60,0],[60,0]],culdesac=10)],metro={'road':'Court'})
+        segments,road,walk,*_=streets(plan,Survey(2000))
+        self.assertEqual(segments[0][1]['lane_markings'],'no')
+        self.assertEqual(segments[0][1]['lanes'],'2')
+        self.assertFalse(list(StreetSections(segments,road).patches(road,[])))
+        marked=deepcopy(plan);marked['roads'][0]['laneMarkings']=True
+        other,r,w,*_=streets(marked,Survey(2000))
+        self.assertTrue(road.equals(r) and walk.equals(w))
+        self.assertTrue(any(slot==YELLOW for _,slot in StreetSections(other,r).patches(r,[])))
+        self.assertEqual(other[0][1]['maxspeed'],segments[0][1]['maxspeed'])
+        marked['roads'][0]['laneMarkings']='no'
+        with self.assertRaises(ValueError):streets(marked,Survey(2000))
+
     def test_explicit_narrow_two_lane_road_keeps_its_markings(self):
         paint = list(self.network.stripes(self.road({'lanes': '2'}, width=4.5)))
         self.assertEqual(sum(slot == YELLOW for _, slot in paint), 2)

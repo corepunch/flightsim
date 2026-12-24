@@ -241,6 +241,21 @@ static SCNMaterialProperty *Map(id image) {
     map.mipFilter = SCNFilterModeLinear;
     return map;
 }
+// A small factory-style upholstery catalog. These are multipliers on the
+// existing stitched CC0 leather photograph, not flat seat colors or new
+// textures. The same material instance serves near/far and moving doors.
+// Keep the original trim for the stock sedan, buses and unknown models.
+static uint32_t CabinTint(NSString *model) {
+    NSDictionary<NSString *,NSNumber *> *tones=@{
+        @"regent":@0xF2E0CD,                 // warm executive tan
+        @"marlin":@0x9CC2DF,@"sirocco":@0x9CC2DF, // charcoal touring trim
+        @"pico":@0xB6CFDC,@"coral":@0xB6CFDC,   // neutral compact trim
+        @"estero":@0xD7E9ED,                 // warm family trim
+        @"muelle":@0x9DB6D1,@"bahia":@0x9DB6D1,  // durable grey utility trim
+        @"cayo":@0x9BD1BD,@"sierra":@0x9BD1BD    // muted olive trail trim
+    };
+    return tones[model] ? tones[model].unsignedIntValue : 0xFFFFFF;
+}
 static SCNMaterial *BaseMaterial(void) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelBlinn;
@@ -916,6 +931,10 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         if (lod) { _distant = geometries; _farTrim = trims; }
         else { _body = geometries; _nearTrim = trims; }
     }
+
+    uint32_t cabin=CabinTint(url.lastPathComponent.stringByDeletingPathExtension);
+    if(cabin!=0xFFFFFF)
+        ((SCNMaterial *)palette[@"interior"]).multiply.contents=Paint(cabin);
 
     HArtPart *roof, *painted;
     for (HArtPart *part in _body) {

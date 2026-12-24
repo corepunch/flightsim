@@ -34,6 +34,10 @@ static const NSInteger FirstParkingStyle = 2;
 static const float StreamEntryNear = 252, StreamEntryFar = 425;
 static const float StreamExit = 480, StreamCatchment = 84;
 
+@interface HWorld ()
+- (BOOL)entryClear:(simd_float2)point excluding:(nullable HCar *)car;
+@end
+
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
     NSDictionary *_vehicleJourneys;
@@ -1057,7 +1061,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
                                            valueOptions:NSPointerFunctionsStrongMemory];
     for (NSDictionary *mission in combined) for (NSDictionary *step in mission[@"steps"]) {
         simd_float2 zone;
-        for (NSString *key in @[@"zone", @"search", @"place", @"wrongZone"])if(HPoint(step[key],&zone)){
+        for (NSString *key in @[@"zone", @"search", @"place", @"wrongZone", @"pickupAt", @"dropAt"])if(HPoint(step[key],&zone)){
             BOOL authoredZone=[key isEqual:@"zone"];
             NSNumber *level=[self validatedQuestLevel:zone definition:authoredZone?step:nil error:error];
             if(!level)return NO;if(authoredZone)[levels setObject:level forKey:step];
@@ -1235,12 +1239,36 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     NSInteger old = _missions.missionIndex;
     HMissionLog *next = step[@"dropOnComplete"] ? [_missions copy] : _missions;
     HCar *car = self.currentCar;
+    HPerson *board = [self personNamed:step[@"boardOnComplete"]];
+    if (step[@"pickupAt"]) {
+        // Actual nearby foot contact, before mutating the mission or rider.
+        // The ordinary arrival record below additionally enforces the
+        // authored ground zone, exact car identity and stopped threshold.
+        simd_float2 point;
+        NSNumber *floor=board?[_city groundSurfaceAt:board.position]:nil;
+        if(!car || !board || board.activity!=HActivityOnFoot || !floor ||
+           !HPoint(step[@"pickupAt"],&point) || simd_distance(board.position,point)>1.5f ||
+           fabsf(self.playerBase-floor.floatValue)>2.25f || ![self personSharesPlayerLevel:board] ||
+           simd_distance(car.position,board.position)>5.5f || fabsf(car.speed)>=2) return;
+    }
     if (![next record:kind actor:name position:_player.position driving:self.occupiedCar != nil
                 speed:car.speed actors:seen ?: self.ridersInCurrentCar time:_elapsed
                 permitsZone:^BOOL(NSDictionary *zone){return [self questContactMatches:zone];}]) return;
     // Keep the arrival pending until the passenger has a safe place to stand.
     HPerson *drop = [self personNamed:step[@"dropOnComplete"]];
-    if (drop && car) {
+    if (step[@"dropAt"]) {
+        simd_float2 p;
+        if(!drop || !car || drop.activity!=HActivityRiding ||
+           ![drop.vehicleIdentifier isEqual:car.identifier] || !HPoint(step[@"dropAt"],&p) ||
+           simd_distance(car.position,p)>5.5f) return;
+        NSNumber *ground=[_city groundSurfaceAt:p];
+        if(!ground || fabsf(self.playerBase-ground.floatValue)>2.25f || ![self entryClear:p excluding:nil]) return;
+        for(HPerson *person in _people)if(person!=drop && person.activity==HActivityOnFoot &&
+            [self personSharesPlayerLevel:person] && simd_distance(person.position,p)<.76f) return;
+        // Commit only after the actual intended pavement is available.
+        drop.patrol=nil;
+        [drop enter:HActivityOnFoot vehicle:nil at:p];
+    } else if (drop && car) {
         simd_float2 f = HForward(car.yaw), r = {-f.y,f.x};
         simd_float2 offsets[] = {r*3.1f, -r*3.1f, -f*3.1f, f*3.1f};
         int i = 0;
@@ -1250,7 +1278,6 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         drop.patrol = nil;
         [drop enter:HActivityOnFoot vehicle:nil at:car.position+offsets[i]];
     }
-    HPerson *board = [self personNamed:step[@"boardOnComplete"]];
     if (board && car) [board enter:HActivityRiding vehicle:car.identifier at:car.position];
     _missions = next;
     if ([kind isEqual:@"exchange"]) _wrapAt = _elapsed+.25f; // Keep the frame for the photo capture.

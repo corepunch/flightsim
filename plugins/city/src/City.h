@@ -132,6 +132,10 @@ LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 hig
 NSDictionary * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
 LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+/// Optional visual-only dry residential landscape, no ground/collision records.
+NSDictionary * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable industrial,NSDictionary * _Nullable woodland);
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
@@ -163,12 +167,22 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @end
 
 // Reserved city material holes: keep all existing palette indices stable.
-enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77 };
+enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77, LCMeshCourtTape=83,
+       LCMeshYardRepair=84, LCMeshYardDust=85, LCMeshYardWhitePaint=86, LCMeshYardYellowPaint=87 };
 static inline BOOL LCRoadStampIsHardware(NSInteger slot) {
     return slot==LCMeshManholeA || slot==LCMeshManholeB || slot==LCMeshStormDrain;
 }
+static inline BOOL LCRoadStampIsYard(NSInteger slot) { return slot>=LCMeshYardRepair && slot<=LCMeshYardYellowPaint; }
+static inline BOOL LCRoadStampIsRepair(NSInteger slot) { return slot==46 || slot==LCMeshYardRepair; }
 typedef struct { simd_float2 center,u,v,low,high; uint8_t slot; } LCRoadStamp;
 static inline BOOL LCRoadStampApplies(uint8_t slot) { return slot == 1; }
+static inline BOOL LCRoadStampAppliesTo(uint8_t detail,uint8_t surface) {
+    // Yard-only packed details cannot become a public road or hardware
+    // stamp. Likewise, old road film never expands onto a private lot.
+    if(!LCRoadStampIsYard(detail))return LCRoadStampApplies(surface);
+    if(detail==LCMeshYardRepair)return surface==LCMeshAsphaltLot;
+    return surface==LCMeshAsphaltLot || surface==LCMeshGroundConcrete;
+}
 BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp);
 BOOL LCRoadStampDecode(NSData *data, LCRoadStamp *stamp);
 void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *batch, float (^light)(simd_float2));

@@ -159,6 +159,23 @@ static void CheckRoadRepair(void) {
     HCheck(LCRoadStampDecode(bytes,&repair));
     HCheck(LCRoadStampApplies(1) && !LCRoadStampApplies(LCMeshSidewalk));
     HCheck(!LCRoadStampApplies(9) && !LCRoadStampApplies(LCMeshYellowPaint));
+    // Distinct visual scope: old stamps remain only public roadway;
+    // yard wear/paint never changes surface support or roadway detail.
+    HCheck(LCRoadStampAppliesTo(46,1)&&!LCRoadStampAppliesTo(46,LCMeshAsphaltLot));
+    HCheck(LCRoadStampAppliesTo(LCMeshManholeA,1)&&!LCRoadStampAppliesTo(LCMeshManholeA,LCMeshGroundConcrete));
+    HCheck(!LCRoadStampAppliesTo(LCMeshYardRepair,1)&&LCRoadStampAppliesTo(LCMeshYardRepair,LCMeshAsphaltLot));
+    HCheck(!LCRoadStampAppliesTo(LCMeshYardRepair,LCMeshGroundConcrete));
+    ((uint8_t *)bytes.mutableBytes)[0]=LCMeshYardRepair;
+    LCRoadStamp yardRepair;HCheck(LCRoadStampDecode(bytes,&yardRepair)&&LCRoadStampIsRepair(yardRepair.slot));
+
+    for(uint8_t k=LCMeshYardDust;k<=LCMeshYardYellowPaint;++k) {
+        HCheck(!LCRoadStampAppliesTo(k,1)&&!LCRoadStampAppliesTo(k,LCMeshSidewalk));
+        HCheck(LCRoadStampAppliesTo(k,LCMeshAsphaltLot)&&LCRoadStampAppliesTo(k,LCMeshGroundConcrete));
+        ((uint8_t *)bytes.mutableBytes)[0]=k;LCRoadStamp stamp;
+        HCheck(LCRoadStampDecode(bytes,&stamp)&&stamp.slot==k);
+    }
+    HCheck(!LCTerrainRaised(LCMeshAsphaltLot)&&!LCTerrainRaised(LCMeshGroundConcrete));
+
     LCMeshBatch *batch = [LCMeshBatch new];
     LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
     LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
@@ -266,7 +283,77 @@ static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
     return NO;
 }
 
+// The shore scenes keep the old promenade graph. Verify new physical
+// net and shrub collision and the actual unraised textile terrain faces.
+static Point2 ShorePoint(NSArray *row) {
+    HCheck([row isKindOfClass:NSArray.class]&&row.count==2);
+    return LC2([row[0] floatValue],[row[1] floatValue]);
+}
+static void CheckShoreScenes(LCCityMap *map) {
+    NSData *data=[NSData dataWithContentsOfURL:[map.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *rows=layout[@"headlandScenes"];if(!rows)return;
+    HCheck(rows.count>0);
+    for(NSDictionary *row in rows) {
+        Point2 center=ShorePoint(row[@"center"]);float bed=[map surface:center from:nil];
+        if([row[@"kind"] isEqual:@"volleyball"]) {
+            float yaw=[row[@"yaw"] floatValue];Point2 half=ShorePoint(row[@"half"]);
+            Point2 x=LC2(cosf(yaw),-sinf(yaw)),z=LC2(sinf(yaw),cosf(yaw));
+            BOOL net=NO;
+            for(LCFixture *q in map.fixtures)if([q.decorationName isEqual:@"beachNet"]&&simd_distance(q.position.xz,center)<.01f)net=YES;
+            HCheck(net&&fabsf(half.x-4)<.001f&&fabsf(half.y-8)<.001f);
+            HCheck(![map blocks:center radius:.24f altitude:bed+.2f travelHeight:nil]);
+            HCheck([map blocks:center radius:.05f altitude:bed+1.9f travelHeight:nil]);
+            for(int sign=-1;sign<=1;sign+=2) {
+                Point2 post=center+x*(4.30f*sign);
+                HCheck([map blocks:post radius:.04f altitude:[map surface:post from:nil]+1 travelHeight:nil]);
+                // Both playing halves are clear, and the marker itself
+                // is cloth on the terrain, not a shallow collision wall.
+                Point2 end=center+z*(half.y*sign);
+                HCheck(![map blocks:end radius:.24f altitude:[map surface:end from:nil] travelHeight:nil]);
+            }
+            float tape=0;
+            simd_int2 lo=[map cell:center-15],hi=[map cell:center+15];
+            for(int iz=lo.y;iz<=hi.y;iz++)for(int ix=lo.x;ix<=hi.x;ix++){
+                LCMesh *mesh=Ground(map,LCSurveyGridKey(map.grid,ix,iz));
+                const float *vertices=mesh.vertices.bytes;
+                for(LCMeshGroup *group in mesh.groups)if(group.slot==LCMeshCourtTape){
+                    const uint32_t *idx=group.indices.bytes;
+                    for(NSUInteger i=0;i<group.indices.length/sizeof(*idx);i+=3){
+                        Point3 a=Vertex(vertices,idx[i]),b=Vertex(vertices,idx[i+1]),c=Vertex(vertices,idx[i+2]);
+                        if(simd_distance((a.xz+b.xz+c.xz)/3,center)>10)continue;
+                        Point2 u=b.xz-a.xz,v=c.xz-a.xz;
+                        tape+=fabsf(u.x*v.y-u.y*v.x)*.5f;
+                        HCheck(fabsf(a.y-[map surface:a.xz from:nil])<.025f);
+                    }
+                }
+            }
+            float expected=[row[@"lineWidth"] floatValue]*4*(half.x+half.y);
+            HCheck(fabsf(tape-expected)<.15f&&!LCTerrainRaised(LCMeshCourtTape));
+        } else if([row[@"kind"] isEqual:@"dune"]) {
+            HCheck(fabsf(bed-[row[@"centerHeight"] floatValue])<.025f&&bed>[row[@"baseHeight"] floatValue]+.20f);
+            NSArray *plants=row[@"plants"];HCheck(plants.count==[row[@"scrub"] unsignedIntegerValue]&&plants.count>=6);
+            for(NSDictionary *plant in plants){
+                Point2 p=ShorePoint(plant[@"point"]);BOOL found=NO;
+                for(LCFixture *q in map.fixtures)if(q.kind==LCFixtureBush&&simd_distance(q.position.xz,p)<.01f) {
+                    HCheck(q.treeModel==[plant[@"variant"] integerValue]&&fabsf(q.scale-[plant[@"scale"] floatValue])<.002f);
+                    float support=[map surface:p from:nil];
+                    if(fabsf(q.position.y-support)>=.025f)
+                        fprintf(stderr,"Dune scrub (%.5f, %.5f): cooked Y %.6f, native surface %.6f, delta %.6f\n",
+                                p.x,p.y,q.position.y,support,q.position.y-support);
+                    HCheck(fabsf(q.position.y-support)<.025f);
+                    if(plant[@"groundHeight"])HCheck(fabsf(q.position.y-[plant[@"groundHeight"] floatValue])<.001f);
+                    found=YES;break;
+                }
+                HCheck(found&&[map blocks:p radius:.04f altitude:[map surface:p from:nil]+.2f travelHeight:nil]);
+            }
+        } else HCheck(NO);
+    }
+    puts("PASS: actual dry-sand volleyball net, flush photo-textile court lines and physical dune scrub.");
+}
+
 static void CheckGround(LCCityMap *map) {
+    CheckShoreScenes(map);
     NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
     // Include the park paths and slab aprons north of the central street cells.
     const Point2 samples[]={{50,-350},{-50,-50},{50,-50},{-50,50},{50,50},{450,50}};
@@ -402,6 +489,68 @@ static void CheckParking(HWorld *world) {
     HCheck(parked==1);
 }
 
+// A carport is a real drive-through-height opening, not an inaccessible
+// garage texture. The packed architecture, collision and layout share the
+// identical surveyed four posts and roof. Exercise all fitted addresses.
+static Point2 CarportPoint(NSArray *row) {
+    HCheck([row isKindOfClass:NSArray.class]&&row.count==2);
+    return LC2([row[0] floatValue],[row[1] floatValue]);
+}
+static void CheckHomeCarports(LCCityMap *map) {
+    NSData *data=[NSData dataWithContentsOfURL:[map.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *rows=layout[@"carports"];
+    if(!rows)return;
+    HCheck(rows.count>0&&[layout[@"carportFit"][@"built"] unsignedIntegerValue]==rows.count);
+    Point2 maxHalf=LC2(0,0);
+    for(HCarModel *model in [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:NULL])
+        maxHalf=simd_max(maxHalf,model.halfSize);
+    HCheck(maxHalf.x>0&&maxHalf.y>0);
+    NSMutableArray<LCRegionalBuilding *> *open=[NSMutableArray array];
+    for(NSInteger key=0;key<LCSurveyGridCount(map.grid);key++)
+        for(LCRegionalBuilding *plan in [map.architecture plansForKey:key error:NULL])
+            if(plan.use==LCBuildingUseShelter&&plan.supports.count==4)[open addObject:plan];
+    for(NSDictionary *row in rows) {
+        Point2 center=CarportPoint(row[@"center"]),along=CarportPoint(row[@"along"]);
+        NSArray *access=row[@"access"],*posts=row[@"postCenters"];
+        HCheck(posts.count==4&&access.count==2);
+        Point2 start=CarportPoint(access[0]),end=CarportPoint(access[1]),half=CarportPoint(row[@"half"]);
+        float soffit=[row[@"soffit"] floatValue],crest=[row[@"crest"] floatValue],postHalf=[row[@"postHalf"] floatValue];
+        HCheck(simd_distance(center,end)<.001f&&fabsf(simd_length(along)-1)<.001f&&half.x>maxHalf.y&&half.y>maxHalf.x);
+        LCRegionalBuilding *matched=nil;
+        for(LCRegionalBuilding *plan in open) {
+            if(fabsf(plan.bottom-soffit)>.002f||fabsf(plan.top-crest)>.002f)continue;
+            BOOL same=YES;
+            for(NSUInteger i=0;i<4;i++)same &= simd_distance(plan.supports[i].center,CarportPoint(posts[i]))<.002f;
+            if(same){matched=plan;break;}
+        }
+        HCheck(matched&&matched.roofDetails.finish==LCBuildingRoofZinc);
+        HCheck([map blocks:center radius:.05f altitude:(soffit+crest)*.5f travelHeight:nil]);
+        for(NSUInteger i=0;i<4;i++) {
+            LCBuildingSupport *post=matched.supports[i];
+            HCheck(simd_distance(post.extent,LC2(postHalf,postHalf))<.001f);
+            HCheck([map blocks:post.center radius:.04f altitude:post.ground+1 travelHeight:nil]);
+        }
+        // The curb ramp and straight old ingress still admit the actual
+        // vehicle footprint. Check centerline and the physics barrier
+        // oracle, including bumper swing once fully inside the apron.
+        float distance=simd_distance(start,end),yaw=atan2f(along.x,-along.y);
+        int steps=MAX(1,(int)ceilf(distance/.25f));
+        for(int i=0;i<=steps;i++) {
+            Point2 p=simd_mix(start,end,(float)i/steps);
+            float level=[map surface:p from:nil];
+            HCheck(![map blocks:p radius:maxHalf.x altitude:-INFINITY travelHeight:@(level)]);
+            if(i*distance/steps<maxHalf.y)continue;
+            for(NSValue *box in [map barriersNear:p radius:simd_length(maxHalf)+.15f level:level]) {
+                HBarrier barrier=HBarrierUnbox(box);
+                HCheck(!HFootprintsOverlap(p,yaw,maxHalf,barrier.center,-barrier.yaw,barrier.half,-.04f));
+            }
+        }
+        HCheck(soffit-[map surface:center from:nil]>=2.55f);
+    }
+    printf("PASS: %lu fitted residential carports: packed roof and four post collision match; fleet-sized real driveway ingress clear.\n",(unsigned long)rows.count);
+}
+
 void HCheckDistrict(void) {
     CheckAxes();
     CheckFootways();
@@ -419,5 +568,6 @@ void HCheckDistrict(void) {
     CheckCollision(world,map);
     CheckGround(map);
     CheckParking(world);
+    CheckHomeCarports(map);
     puts("PASS: District bounds, street surfaces, rail and collision.");
 }

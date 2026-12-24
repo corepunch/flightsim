@@ -831,6 +831,35 @@ static void CheckCrowdPassing(void) {
     puts("PASS: verified pedestrian passing strip around a stationary body, no-room stays on original trip, and both resume to the real goal.");
 }
 
+static void CheckRetreatBlockAge(void) {
+    // A real yielding walker on a narrow surveyed strip is blocked from
+    // retreating by a following body. Neither collision nor goal changes;
+    // the previously frozen retreat timer now reaches its retry threshold.
+    HWalkNetwork *network=DetourNetworkLanes(NO,0);HCheck(network);
+    HPerson *walker=DetourWalker(network),*front=Person(@"retreat-front",LC2(4.7f,0),-M_PI_2,@"local"),
+            *behind=Person(@"retreat-behind",LC2(3.35f,0),M_PI_2,@"local");
+    walker.position=LC2(4,0);walker.yaw=HBearing(LC2(-1,0));
+    [walker.agenda setValue:@0 forKey:@"retreat"];[walker.agenda setValue:front forKey:@"yieldTo"];
+    [walker.agenda setValue:@.867f forKey:@"blockedAge"];
+    NSMutableArray *people=[NSMutableArray arrayWithObjects:walker,front,behind,nil];
+    [network setValue:people forKey:@"activePeople"];
+    HPatrol *path=walker.patrol;
+    for(int i=1;i<=90;++i){
+        [walker followObjective:dt time:i*dt];
+        HCheck(simd_equal(walker.position,LC2(4,0))&&walker.patrol==path&&walker.agenda.completedTrips==0);
+        HCheck(simd_distance(walker.position,behind.position)>=.639f);
+    }
+    HCheck([[walker.agenda valueForKey:@"blockedAge"] floatValue]>1.5f);
+    [people removeObject:behind];[people removeObject:front];
+    for(int i=91;i<=2400&&!walker.agenda.completedTrips;++i){
+        simd_float2 before=walker.position;[walker followObjective:dt time:i*dt];
+        HCheck(simd_distance(before,walker.position)<=1.501f*dt);
+    }
+    HCheck(walker.agenda.completedTrips==1&&simd_distance(walker.position,LC2(10,8))<.04f&&
+           [[walker.agenda valueForKey:@"goal"] integerValue]==2);
+    puts("PASS: body-blocked retreat ages/retries safely, then genuinely completes its unchanged destination.");
+}
+
 // These are test-only declarations of the existing native graph methods;
 // neither the production game nor UI depends on the packed graph internals.
 typedef struct {
@@ -1141,6 +1170,61 @@ static uint32_t ChoiceRead(const uint8_t **p) {
 static uint32_t ChoiceMix(uint32_t x) {
     x^=x>>16;x*=0x7feb352d;x^=x>>15;x*=0x846ca68b;return x^(x>>16);
 }
+static uint32_t ChoiceSpatialKey(simd_float2 point) {
+    // Independent full-scan oracle: same documented millimetre coordinate
+    // identity, not the runtime's precomputed key array.
+    uint32_t x=(uint32_t)(int64_t)llround((double)point.x*1000),
+             z=(uint32_t)(int64_t)llround((double)point.y*1000);
+    return ChoiceMix(x^ChoiceMix(z^0x9e3779b9u));
+}
+static BOOL ChoiceSpatialBefore(simd_float2 a,simd_float2 b) {
+    return a.x<b.x||(a.x==b.x&&a.y<b.y);
+}
+@interface HWalkNetwork (SpatialIdentityFixture)
+- (uint32_t)randomIdentityForSeed:(NSInteger)seed;
+@end
+static HWalkNetwork *SpatialIdentityNetwork(const int *remap,NSString *version) {
+    simd_float2 points[]={LC2(0,0),LC2(-76,0),LC2(76,0),LC2(-19,0),
+        LC2(-38,0),LC2(-57,0),LC2(19,0),LC2(38,0),LC2(57,0)};
+    const int edges[][2]={{0,3},{3,4},{4,5},{5,1},{0,6},{6,7},{7,8},{8,2}};
+    simd_float2 packedPoints[9];for(int i=0;i<9;++i)packedPoints[remap[i]]=points[i];
+    NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
+    DetourWord(data,9);DetourWord(data,8);DetourWord(data,2);
+    for(int i=0;i<9;++i)for(int axis=0;axis<2;++axis) {
+        float f=packedPoints[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(data,bits);
+    }
+    uint8_t zero=0;
+    for(int i=0;i<8;++i){DetourWord(data,remap[edges[i][0]]);DetourWord(data,remap[edges[i][1]]);DetourWord(data,UINT32_MAX);[data appendBytes:&zero length:1];}
+    // Deliberately reverse the typed-record order when remapping the graph;
+    // equal rank must resolve by physical coordinate, not row ordering.
+    BOOL reversed=remap[0]!=0;
+    DetourWord(data,remap[reversed?1:2]);[data appendBytes:&zero length:1];
+    DetourWord(data,remap[reversed?2:1]);[data appendBytes:&zero length:1];
+    NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    return [[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0],@"randomIdentity":version}
+                                        city:(id<HCity>)[HChoiceCityFixture new]];
+}
+static void CheckSpatialIdentityReindex(void) {
+    const int original[]={0,1,2,3,4,5,6,7,8},permuted[]={7,3,8,1,6,0,4,2,5};
+    HWalkNetwork *a=SpatialIdentityNetwork(original,@"spatial-mm-v1"),*b=SpatialIdentityNetwork(permuted,@"spatial-mm-v1");
+    HCheck(a&&b&&a.logicalCount==b.logicalCount);
+    const simd_float2 *points=((NSData *)[a valueForKey:@"nodes"]).bytes;
+    for(int i=0;i<9;++i){
+        uint32_t key=[a randomIdentityForSeed:i];
+        HCheck(key==ChoiceSpatialKey(points[i])&&key==[b randomIdentityForSeed:permuted[i]]);
+    }
+    HCheck([a randomIdentityForSeed:-1]==UINT32_MAX&&[b randomIdentityForSeed:-1]==UINT32_MAX);
+    for(uint32_t seed=0;seed<4096;++seed) {
+        NSInteger first=[a choose:HWalkHome from:0 seed:seed focus:NULL],
+                  second=[b choose:HWalkHome from:permuted[0] seed:seed focus:NULL];
+        HCheck(first>=0&&second==permuted[first]);
+        first=[a chooseStreetFrom:0 position:LC2(0,0) seed:seed focus:NULL except:nil];
+        second=[b chooseStreetFrom:permuted[0] position:LC2(0,0) seed:seed focus:NULL except:nil];
+        HCheck(first>=0&&second==permuted[first]);
+    }
+    HCheck(!SpatialIdentityNetwork(original,@"unknown-version"));
+    puts("PASS: 4,096 stable typed/street scores, coordinate ties and all keys unchanged under independent graph/record reindex; graph IDs remain distinct.");
+}
 static int ChoiceRoot(int *parents,int i) {
     while(parents[i]!=i){parents[i]=parents[parents[i]];i=parents[i];}return i;
 }
@@ -1161,29 +1245,29 @@ static BOOL ChoiceOccupied(NSArray<HPerson *> *people,NSInteger goal,HWalkAgenda
 }
 static NSInteger LinearTypedChoice(const simd_float2 *points,const int *roots,const HChoicePlace *places,
                                     uint32_t count,int from,HWalkPlace kind,uint32_t seed,
-                                    const simd_float2 *focus,NSArray<HPerson *> *people) {
+                                    const simd_float2 *focus,NSArray<HPerson *> *people,BOOL spatialRandom) {
     float best=INFINITY;NSInteger found=-1;simd_float2 here=points[from];
     for(uint32_t i=0;i<count;++i) {
         HChoicePlace p=places[i];if(p.kind!=kind||roots[p.node]!=roots[from])continue;
         float d=simd_distance(points[p.node],here);if(d<24||d>(focus?215:155))continue;
         float entry=focus?ChoiceWalkEntry(here,points[p.node],*focus,60):0;
         if(entry>100||ChoiceOccupied(people,p.node,nil))continue;
-        float rank=(ChoiceMix(seed^(uint32_t)p.node)%10000)/10000.f+fabsf(d-76)/105+entry/48;
-        if(rank<best){best=rank;found=p.node;}
+        float rank=(ChoiceMix(seed^(spatialRandom?ChoiceSpatialKey(points[p.node]):(uint32_t)p.node))%10000)/10000.f+fabsf(d-76)/105+entry/48;
+        if(rank<best||(spatialRandom&&found>=0&&rank==best&&ChoiceSpatialBefore(points[p.node],points[found]))){best=rank;found=p.node;}
     }
     return found;
 }
 static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,uint32_t count,
                                      int from,simd_float2 position,uint32_t seed,const simd_float2 *focus,
-                                     NSArray<HPerson *> *people,HWalkAgenda *excluded) {
+                                     NSArray<HPerson *> *people,HWalkAgenda *excluded,BOOL spatialRandom) {
     float best=INFINITY;NSInteger found=-1;
     for(uint32_t i=0;i<count;++i)if(roots[i]==roots[from]) {
         float d=simd_distance(points[i],position);if(d<30||d>125)continue;
         if(focus&&simd_distance(points[i],*focus)>43)continue;
         if(ChoiceOccupied(people,i,excluded))continue;
-        float rank=(ChoiceMix(seed^i)%1000)/1000.f+fabsf(d-65)/65;
+        float rank=(ChoiceMix(seed^(spatialRandom?ChoiceSpatialKey(points[i]):i))%1000)/1000.f+fabsf(d-65)/65;
         if(focus)rank+=simd_distance(points[i],*focus)/50.f;
-        if(rank<best){best=rank;found=i;}
+        if(rank<best||(spatialRandom&&found>=0&&rank==best&&ChoiceSpatialBefore(points[i],points[found]))){best=rank;found=i;}
     }
     return found;
 }
@@ -1336,12 +1420,12 @@ static void CheckIndexedChoiceActual(void) {
             simd_float2 position=points[from]+(simd_float2){(float)(seed%9)-4,(float)(ChoiceMix(seed)%9)-4};
             HWalkAgenda *excluded=people.count?people[seed%people.count].agenda:nil;
             CFAbsoluteTime start=CFAbsoluteTimeGetCurrent();
-            NSInteger old=LinearTypedChoice(points,roots,places,p,from,kind,seed,f,people);
+            NSInteger old=LinearTypedChoice(points,roots,places,p,from,kind,seed,f,people,[packed[@"randomIdentity"] isEqual:@"spatial-mm-v1"]);
             typedOld+=CFAbsoluteTimeGetCurrent()-start;start=CFAbsoluteTimeGetCurrent();
             NSInteger indexed=[network choose:kind from:from seed:seed focus:f];
             typedNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);typedFound+=indexed>=0;
             start=CFAbsoluteTimeGetCurrent();
-            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded);
+            old=LinearStreetChoice(points,roots,n,from,position,seed,f,people,excluded,[packed[@"randomIdentity"] isEqual:@"spatial-mm-v1"]);
             streetOld+=CFAbsoluteTimeGetCurrent()-start;start=CFAbsoluteTimeGetCurrent();
             indexed=[network chooseStreetFrom:from position:position seed:seed focus:f except:excluded];
             streetNew+=CFAbsoluteTimeGetCurrent()-start;HCheck(old==indexed);streetFound+=indexed>=0;queries++;
@@ -1470,6 +1554,88 @@ static void CheckActualDwellAnchors(void) {
     printf("Actual safe dwell anchors home/shop/work/park/transit: %lu/%lu/%lu/%lu/%lu; actual route/facing verified %lu/%lu/%lu.\n",
            counts[0],counts[1],counts[2],counts[3],counts[4],proofs[1],proofs[3],proofs[4]);
     free(points);free(neighbor);free(degree);
+}
+
+static void CheckActualIndustrialWorkVisits(void) {
+    LCCityMap *city=HTestCity();
+    NSData *layoutData=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=layoutData?[NSJSONSerialization JSONObjectWithData:layoutData options:0 error:NULL]:nil;
+    NSDictionary *yards=layout[@"industrialYards"];
+    NSMutableArray<NSString *> *keys=[NSMutableArray array];
+    for(NSString *key in yards)if(yards[key][@"workVisit"])[keys addObject:key];
+    if(!keys.count)return; // old maps have no opt-in industrial work labels
+    [keys sortUsingSelector:@selector(compare:)];
+    NSDictionary *packed=city.pedestrianNetwork;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:packed city:city];HCheck(network);
+    NSData *encoded=[[NSData alloc]initWithBase64EncodedString:packed[@"packed"] options:0];
+    NSData *data=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(data.length>=16&&!memcmp(data.bytes,"PWN1",4));
+    const uint8_t *read=(const uint8_t *)data.bytes+4;
+    uint32_t n=ChoiceRead(&read),e=ChoiceRead(&read),p=ChoiceRead(&read);
+    HCheck(n&&data.length==16+8*(NSUInteger)n+13*(NSUInteger)e+5*(NSUInteger)p);
+    simd_float2 *points=calloc(n,sizeof(*points));uint32_t *degree=calloc(n,sizeof(*degree));
+    uint8_t *crossing=calloc(n,1),*work=calloc(n,1);HCheck(points&&degree&&crossing&&work);
+    for(uint32_t i=0;i<n;++i)for(int axis=0;axis<2;++axis) {
+        uint32_t v=ChoiceRead(&read);float f;memcpy(&f,&v,4);points[i][axis]=f;
+    }
+    for(uint32_t i=0;i<e;++i) {
+        int a=(int)ChoiceRead(&read),b=(int)ChoiceRead(&read),w=(int32_t)ChoiceRead(&read);read++;
+        degree[a]++;degree[b]++;if(w>=0)crossing[a]=crossing[b]=1;
+    }
+    for(uint32_t i=0;i<p;++i) {
+        uint32_t node=ChoiceRead(&read);if(*read++==HWalkWork)work[node]=1;
+    }
+    NSMutableSet *seen=[NSMutableSet set];
+    for(NSString *key in keys) @autoreleasepool {
+        NSDictionary *visit=yards[key][@"workVisit"];int node=[visit[@"node"] intValue];
+        NSArray *xy=visit[@"point"];simd_float2 target={[xy[0] floatValue],[xy[1] floatValue]};
+        HCheck(node>=0&&node<n&&work[node]&&degree[node]>=2&&!crossing[node]&&simd_distance(points[node],target)<.002f);
+        HCheck(![seen containsObject:@(node)]);[seen addObject:@(node)];
+        HCheck([network dwellForNode:node kind:HWalkWork seed:42 trips:1 facing:NULL]==0);
+        HCheck(![city blocks:target radius:.24f altitude:[city surface:target from:nil] travelHeight:nil]);
+        // Use the ordinary work chooser from a real through-footway origin.
+        // No made-up goal, private shortcut or artificial stationary worker.
+        NSInteger from=-1;uint32_t visitSeed=0;float distance=0;
+        NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+        NSArray *route=nil;
+        for(uint32_t origin=0;origin<n&&!route;++origin) {
+            float d=simd_distance(points[origin],target);
+            if(degree[origin]<2||crossing[origin]||d<24||d>95)continue;
+            uint32_t seed=0;for(;seed<128;++seed)if([network choose:HWalkWork from:origin seed:seed focus:NULL]==node)break;
+            if(seed==128)continue;
+            [gates removeAllObjects];[nodes removeAllObjects];
+            NSArray *candidate=[network path:(int)origin to:node gates:gates nodesAt:nodes];
+            if(candidate.count<2||gates.count)continue;
+            float length=0;for(NSUInteger i=1;i<candidate.count;++i)length+=simd_distance(HVec(candidate[i-1]),HVec(candidate[i]));
+            if(length<24||length>135)continue;
+            route=candidate;from=origin;visitSeed=seed;distance=length;
+        }
+        printf("Industrial work %s node %d choice origin %ld seed %u route %.1fm.\n",key.UTF8String,node,(long)from,visitSeed,distance);
+        HCheck(route&&from>=0);
+        HPerson *visitor=Person([NSString stringWithFormat:@"yard-work-%@",key],points[from],HBearing(HVec(route[1])-points[from]),@"local");
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];[agenda setValue:@(visitSeed) forKey:@"seed"];
+        [agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
+        [agenda setValue:@(-1) forKey:@"home"];[agenda setValue:@(-1) forKey:@"work"];
+        [agenda setValue:@(node) forKey:@"goal"];[agenda setValue:@(HWalkWork) forKey:@"destination"];
+        [agenda setValue:@(-1) forKey:@"retreat"];[agenda setValue:gates.copy forKey:@"gates"];[agenda setValue:nodes.copy forKey:@"nodesAt"];
+        visitor.agenda=agenda;
+        HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.5;visitor.patrol=path;
+        float arrival=0;
+        for(int i=1;i<=8000&&agenda.completedTrips==0;++i) {
+            arrival=i*dt;simd_float2 before=visitor.position;[visitor followObjective:dt time:arrival];
+            float rounding=2*FLT_EPSILON*fmaxf(1,simd_length(before));
+            HCheck(simd_distance(before,visitor.position)<=1.5f*dt+rounding);
+            HCheck(![city blocks:visitor.position radius:.24f altitude:[city surface:visitor.position from:nil] travelHeight:nil]);
+        }
+        HCheck(agenda.completedTrips==1&&simd_distance(visitor.position,target)<.04f);
+        // Through-footway label is an actual arrival, never an authorized
+        // stationary dwell. Runtime clears its zero-duration visit immediately.
+        HCheck(fabsf(agenda.dwellUntil-arrival)<.001f);
+        [visitor followObjective:dt time:arrival+dt];
+        HCheck(![[agenda valueForKey:@"visiting"] boolValue]);
+    }
+    printf("Actual industrial public work visits: %lu verified ordinary choices, collision-free arrivals, zero stationary dwell.\n",(unsigned long)keys.count);
+    free(points);free(degree);free(crossing);free(work);
 }
 
 @interface HDayChoiceCityFixture : NSObject
@@ -2187,14 +2353,17 @@ void HCheckPedestrianTraffic(void) {
     CheckPedestrianYieldContinuity();
     CheckPersistentPedestrianDetour();
     CheckCrowdPassing();
+    CheckRetreatBlockAge();
     CheckPlaceDwell();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
     CheckIndexedPlaceChoice();
+    CheckSpatialIdentityReindex();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();
     CheckSearchActual();
     CheckActualDwellAnchors();
+    CheckActualIndustrialWorkVisits();
     CheckDaySchedule();
     CheckPedestrianTrafficBudget();
 }

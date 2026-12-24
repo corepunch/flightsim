@@ -878,3 +878,39 @@ UVs. Near/far LODs are separate and use shared CC0 metal/concrete photos.
 The visual landmarks stream with the terrain-cell ring, not only the close
 fixture ring, and are not mounted twice. `pack_industrial.py --check` proves
 reproducible baked meshes; no source game material or new bitmap is needed.
+
+### Visual dry woodland continuation
+
+`city.horizon.woodland_horizon` derives a bounded visual-only tree recipe
+from residential district frontage within 35 m of the surveyed boundary.
+Actual coastal sand/water and industrial frontage receive a 35 m exclusion;
+corners are also excluded. The renderer uses the same existing terrain edge
+strips, with smooth globally aligned hills/taper and the existing photographed
+grass finish after the first 24 m. The original boundary vertices, material
+and height stay exact. No new triangle topology is added to the terrain strip.
+The industrial extension retains its warehouse materials/shape; the beach
+and ocean remain unchanged.
+
+`LCWoodlandHorizonTrees` checks the actual full dry edge span and samples
+the **rendered** extended lawn triangle under each tree trunk; no analytic
+height guess/floating tree. Only existing 40-triangle broadleaf far meshes,
+their photographed bark and foliage atlas, and scene-local foliage shading
+are reused. Each 100 m tile has at most eight trees (320 triangles);
+the optional layout recipe rejects more than 256 total (10,240 triangles).
+This layer is purely rendered with the ordinary loaded edge tile and never
+enters CityMap collision, fixtures, NPC or route graphs, radar, street
+access, or save data. No inaccessible roads/buildings or new model/texture
+files are added.
+
+Current Smena source yields west frontage -805..455 m and north frontage
+-780..830 m with 229 candidate trees in 30 edge tiles. Independent VTP4
+packed dry frontage proves all 229 supported (9,160 far-model triangles
+maximum). Actual native support may reject a root on unsuitable ground.
+Use `plugins/city/tests/check-woodland-horizon.py` with the pinned city-tool
+Python environment to verify source determinism, coast/industry exclusion,
+and strict budget. Existing `LandHorizonReview` verifies actual tile seam,
+materials, tree support and per-tile/total count. For matched real camera
+renders use `games/harbor-district/tools/capture-woodland-horizon.sh` with
+the identical cook, removing only the `woodlandHorizon` key in a disposable
+baseline layout. Ash/Briar park context and close views are compared, and
+two port and an ocean-facing control must retain their appearance.

@@ -133,6 +133,21 @@ higher mixed downtown blocks, and the south uses freight sheds and yards.
 paved. Homes with sufficient front setback get real private driveway aprons
 and the same lowered curb geometry as business garages.
 
+Set `urbanDesign.homeCarports` to fit selected one-car shelters on these
+existing private aprons. The fitter retains the address, original curb
+ramp and full driveway width, and uses the actual passenger fleet's
+dimensions. It rejects shallow, steep or occupied frontage, protects
+all old doors, vegetation, curb parking, fixtures and pedestrian paths
+(including passing-lane clearance), and never makes a fake garage or
+changes the street routes. The shared open-roof architecture supplies
+the zinc-finish photo-backed roof and four textured supports; the
+overhead roof and the support footprints are real separate collision
+volumes. The existing city lighting cook includes the new roof in its
+ambient visibility. `layout.json` records fitted centers, posts, ingress and
+rejected-candidate totals as `carports` and `carportFit`; old maps without
+the flag remain unchanged. Review with the district checks and the
+focused `plugins/city/tests/check-carports.py` fixture.
+
 ### Waterfront
 
 `surfaces` describes simple authored polygons with `kind` of `sand`, `water`
@@ -144,6 +159,20 @@ points, cargo yards, and piers with position, yaw and deck level. The
 furniture that intersects a road, walkway, building, tree or water, and
 keeps the dock boarding paths clear. Land-side deck endpoints must touch a
 walk; sea endpoints must be over water.
+
+`waterfront.headlandScenes` fits distinct dry-sand scenery after the
+existing city activity and furniture have been cooked. A `volleyball`
+site uses the actual Scener net and a flush 8 × 16 m textile boundary
+in the existing CC0 fabric photo, with a measured runout and unobstructed
+sand approach from a promenade. It does not create an invisible collider
+or a fabricated pedestrian goal. A `dune` site raises only the validated
+five-metre relief samples and adds the existing low shrub variants in
+loose tufts; the entire influence envelope must be dry sand and clear of
+old routes, fixtures and the shoreline. Neither feature moves old props,
+changes old waiting leaves, or shifts their fixture ordinals. Actual
+fitted centers, relief and vegetation are recorded in `layout.json`.
+Use the district check and `plugins/city/tests/check-shore-scenes.py` to
+validate new sites before committing the plan.
 
 ## Elevated rail
 
@@ -375,3 +404,41 @@ selection, safe leaf geometry, physical public paving and ordinary paths to
 both actual headlands; the native pedestrian check also requires a real
 24–135m walk and timed gaze/dwell at each headland. A narrow two-metre fixture
 must remain unchanged, rather than inventing a place to stand.
+
+### Western working-class courts
+
+Ash Extension and Briar Extension take the opposite branch at the two
+existing West Belt court intersections. Their smaller one-storey houses,
+short approaches, driveable 10m turning heads and local street wear are
+ordinary authored road/district recipes. No old home, yard or collision
+packet is replaced. Both 19-home sites are evaluated against the actual
+packed typed pedestrian graph, not merely a nearest road coordinate.
+The two retained signalized crossings move their stop/head locations by
+at most half a metre for the wider cross-street envelope; remote signals
+and existing fitted flow point arrays remain unchanged.
+
+`courtGreens` defines optional small spaces on the real lawn behind an
+existing `culdesac` head. Offsets are measured in metres from the final
+road endpoint, along its outward bearing and transverse axis. Ash has
+a raised sitting spur joined to the original sidewalk with two benches
+and shade planting; Briar has an open maintenance hardstand, two utility
+cabinets, a short rear screen and modest planting. Every new fixture is
+fitted after original entrances, paths, parking, full turning pavement
+and old fixtures are known. The original annulus and all driving and
+pedestrian routes remain unchanged; no existing object is removed.
+Actual fitted fixtures retain their measured collision and are appended
+after previous fixture IDs. Review the real compact-family swept body
+with `court-drive-plan.py` and the native `CourtDriveReview`. The
+`capture-city-review.sh ... court-greens` mode uses street-level fixed
+cameras clear of cottage eaves and old trees.
+
+### Local streets and carriageway paint
+
+`laneMarkings` is an optional boolean on a surveyed street profile, overridden
+by the same field on an individual road. It controls longitudinal carriageway
+paint only; lane count, one/two-way topology, speed, crossing bars, signal
+heads, curb ramps and route fitting do not depend on the presence of paint.
+Port Fortune's mews, villa lanes and yard lanes omit center stripes, as do
+authored narrow residential turning-head roads. Main streets, business
+avenues, freight corridors and the signed expressway preserve their measured
+yellow/white dividers and arrows.

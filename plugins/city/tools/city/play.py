@@ -201,16 +201,35 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     controls = signals(square,flows+(living['journeys'] if living else [])+services,patrols,obstacles+[body]+garage_clearances,
                        elevation=city.elevation if graded else None)
     people = None
+    yard_work_visits = {}
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
         stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
-        people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
-        people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
+        reserved_walks=sorted(map(int,anchors.get('walks',{})))
+        people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
+        people['reservedWalks'] = reserved_walks
+        yard_work_visits = people.pop('industrialWorkVisits',{})
+    from city.carports import fit as fit_carports
+    survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
+        spaces,people,patrols,fleet)
+    # Fit dry-sand scenes after original activity and carport geometry.
+    from city.shore_scenes import furnish as furnish_shore
+    shore,shore_surfaces,shore_stats=furnish_shore(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances,people,patrols,controls)
+    patches.extend(shore_surfaces)
+    from city.court_greens import furnish as furnish_court_greens
+    court_props,court_surfaces,court_walk,court_stats=furnish_court_greens(plan or {},survey,road,walk,city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),
+        obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],people,patrols,controls)
+    patches.extend(court_surfaces)
+    if people:
         people = pack_network(people)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -232,11 +251,25 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['landscape']['parks']=[{**{k:v for k,v in row.items() if k not in ('groves','beds')},
                                       'groves':len(row['groves']),'beds':len(row['beds'])} for row in stats['parks']]
     yards=getattr(survey,'industrial_yard_stats',None)
-    if yards:layout['industrialYards']=yards
-    from city.horizon import industrial_horizon
+    if yards:
+        layout['industrialYards']=yards
+        for key,visit in yard_work_visits.items():yards[key]['workVisit']=visit
+    if survey.carport_stats:
+        layout['carports']=[c.layout() for c in survey.carports]
+        layout['carportFit']=survey.carport_stats
+        print('Residential carports:',survey.carport_stats,flush=True)
+    if shore_stats:
+        layout['headlandScenes']=shore_stats
+        print('Shore scenes:',shore_stats,flush=True)
+    if court_stats:
+        layout['courtGreens']=court_stats
+        print('Court greens:',[(q['street'],q['models']) for q in court_stats],flush=True)
+    from city.horizon import industrial_horizon,woodland_horizon
     horizon=industrial_horizon(plan or {},survey.frame)
     if horizon: layout['industrialHorizon']=horizon
+    woodland=woodland_horizon(plan or {},survey.frame,survey.cover)
+    if woodland: layout['woodlandHorizon']=woodland
     save('layout.json',layout)
-    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
+    chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

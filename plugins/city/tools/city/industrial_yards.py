@@ -206,4 +206,98 @@ def furnish(plan,survey,road,walk,bays,trees,grass,city,yards):
             raise ValueError(f'Incomplete working compound: {y.key}, {counts}')
         report[y.key]=dict(kind=y.kind,area=round(y.area.area,2),driveLength=round(y.lane.length,2),
                            clearArea=round(y.clear.area,2),occupied=round(sum(h.area for h in occupied),2),models=dict(counts))
+    if plan.get('urbanDesign',{}).get('industrialPerimeterStorage'):
+        # Run after every existing compound has finished: the old fixture
+        # order, random stream and loading-stand reservations must not move.
+        for y in yards:
+            if y.kind in PLANT_PROGRAMS:continue
+            add_perimeter_storage(plan,y,records,city,place,existing_solid,road,walk,hulls,props,markings,report[y.key])
     return [p for p in props if p['kind']!='decoration'],[p for p in props if p['kind']=='decoration'],markings,report
+
+
+def container_door_access(row):
+    """Ground working space beyond the actual 20/40-foot mesh door end (+Z)."""
+    depth=6.095 if row['variant']>=4 else 3.03
+    at=np.asarray(row['point']);yaw=row['yaw']
+    f=np.array([math.sin(yaw),math.cos(yaw)]);r=np.array([math.cos(yaw),-math.sin(yaw)])
+    near,far=depth+.01,depth+2.22
+    return geo.Polygon([at+f*z+r*x for x,z in ((-1.25,near),(1.25,near),(1.25,far),(-1.25,far))])
+
+
+def add_perimeter_storage(plan,y,records,city,place,existing_solid,road,walk,hulls,props,markings,report):
+    """Complete material/waste groups on real parcel shoulders.
+
+    Preserve a generous continuous maneuver envelope, painted stands and
+    existing objects. A failed group leaves no half-placed material behind.
+    """
+    rng=random.Random(f"{plan['seed']}:industrial-perimeter-v1:{y.key}")
+    maneuver=y.clear.buffer(2.35).union(y.lane.buffer(ACCESS/2+2.35,cap_style='flat'))
+    stripe=geo.union_all([g for g,_ in markings if y.area.intersects(g)])
+    old_cargo_access=geo.union_all([container_door_access(row) for row in props
+        if row['kind']=='container' and 'deckLevel' not in row and y.area.covers(geo.Point(row['point']))])
+    counts=Counter();area=0.;group_count=0
+    def try_group(x,z,rows,side):
+        nonlocal area,group_count
+        pending=[];pending_hulls=[]
+        for model,dx,dz,angle in rows:
+            at=y.at(x+dx*side,z+dz)
+            rec=records.get(model)
+            row=dict(kind='decoration' if rec else model,point=list(map(float,at)),yaw=float(y.yaw+angle),scale=1)
+            if rec:row.update(model=model,variant=rec['id'],domain='industrial',district=y.district)
+            else:row['variant']=rng.randrange(4)
+            hull=prop_outline(row,records);safe=hull.buffer(.22,quad_segs=2)
+            heights=[city.elevation(p) for p in np.asarray(hull.exterior.coords)]
+            # Whole compound boundary, not just center, must be clear.
+            if (not y.area.covers(safe) or maneuver.intersects(safe) or stripe.intersects(safe)
+                    or old_cargo_access.intersects(safe) or road.intersects(safe) or walk.intersects(safe)
+                    or place.survey.transport.ground_reserve.intersects(safe)
+                    or place.static.query(safe,predicate='intersects').size
+                    or existing_solid.query(safe,predicate='intersects').size
+                    or any(safe.intersects(h) for h in hulls+pending_hulls)
+                    or max(heights)-min(heights)>.12):
+                return False
+            pending.append((row,model));pending_hulls.append(hull)
+        # The existing 20-foot Scener port mesh has real paired doors on
+        # local +Z. Keep their 2.2m working zone open as well as the shell.
+        for i,(row,model) in enumerate(pending):
+            if model!='container':continue
+            door=container_door_access(row)
+            if (not y.area.covers(door) or place.static.query(door,predicate='intersects').size
+                    or existing_solid.query(door,predicate='intersects').size
+                    or any(door.intersects(h) for h in hulls+pending_hulls[:i]+pending_hulls[i+1:])):
+                return False
+        for row,model in pending:props.append(row);counts[model]+=1
+        hulls.extend(pending_hulls);area+=sum(h.area for h in pending_hulls);group_count+=1
+        return True
+    # Keep equipment at the edge, with the working faces to the interior.
+    # Families of material share aligned storage lanes; no parked vehicles
+    # or barriers are introduced into an active industrial driveway.
+    material=[('palletStack',0,-1.7,0),('palletStack',0,0,0),('barrelCluster',0,1.8,0)]
+    waste=[('dumpster',0,-1.3,0),('recycleDumpster',0,1.3,0),('tirePile',1.8,0,0)]
+    spares=[('tirePile',0,-1.4,0),('barrelCluster',0,0,0),('palletStack',0,1.7,0)]
+    cargo=[('container',0,0,math.pi/2),('palletStack',0,-2.25,0),('barrelCluster',1.9,-2.25,0)]
+    sides=[-1,1];rng.shuffle(sides)
+    for i,side in enumerate(sides):
+        # Spare stock at front quarter, away from the access throat.
+        front=[8.5,12.5,17.5]
+        rng.shuffle(front)
+        candidates=[(side*(y.width/2-2.7),d) for d in (*front,23.,28.) if d<y.depth-8]
+        for x,z in candidates:
+            if try_group(x,z,material if i==0 else waste,side):break
+        else:continue
+        # A second group in a genuine lateral recess, if space permits.
+        rear=[y.depth-14.,y.depth-19.,y.depth-24.]
+        rng.shuffle(rear)
+        for z in rear:
+            if z>=14 and try_group(side*(y.width/2-2.7),z,spares,side):break
+    if y.kind in ('freight','container') or rng.random()<.65:
+        # Freight units or lock-up stores on the back storage row. The
+        # loading flank remains accessible from the apron. Some smaller
+        # workshops keep the back open, avoiding identical compounds.
+        rear_positions=[0.,sides[0]*5.5,sides[1]*5.5]
+        rng.shuffle(rear_positions)
+        for x in rear_positions:
+            if try_group(x,y.depth-3.1,cargo,1):break
+    report.update(perimeterModels=dict(counts),perimeterGroups=group_count,perimeterOccupied=round(area,2))
+    report['occupied']=round(report['occupied']+area,2)
+    report['models']=dict(Counter(report['models'])+counts)

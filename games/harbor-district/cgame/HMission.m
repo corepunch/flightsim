@@ -77,6 +77,27 @@ static BOOL ValidStep(NSDictionary *step, NSSet *actors, NSSet *cars) {
     if (step[@"requireCar"] && step[@"requireVehicle"] && ![step[@"requireVehicle"] boolValue]) return NO;
     if (step[@"place"] && (!target || ![kind isEqual:@"talk"])) return NO;
     if (step[@"wrongZone"] && (!step[@"zone"] || !step[@"requireCar"])) return NO;
+    // Explicit physical curb handoffs are opt-in. Older quest packs
+    // retain their documented drive boarding / local drop behaviour.
+    BOOL arrive=[kind isEqual:@"arrive"];
+    if (step[@"pickupAt"]) {
+        simd_float2 destination,passenger;
+        if(!arrive || !step[@"requireCar"] || ![step[@"requireVehicle"] boolValue] || ![step[@"stop"] boolValue] ||
+           !step[@"boardOnComplete"] || step[@"dropOnComplete"] || step[@"requirePassenger"] || step[@"options"] ||
+           surface.layer!=HQuestGround || !HPoint(step[@"zone"],&destination) || !HPoint(step[@"pickupAt"],&passenger) ||
+           simd_distance(destination,passenger)>5.5f || simd_distance(destination,passenger)<1.5f) return NO;
+    }
+    if (step[@"dropAt"]) {
+        // An optional authored ground exit point belongs to a stopped
+        // passenger delivery in the specified vehicle. Legacy drops retain
+        // their ordinary local offset rule.
+        simd_float2 destination,exit;
+        if(!arrive || !step[@"requireCar"] || ![step[@"requireVehicle"] boolValue] || ![step[@"stop"] boolValue] ||
+           !step[@"dropOnComplete"] || ![step[@"requirePassenger"] isEqual:step[@"dropOnComplete"]] ||
+           step[@"boardOnComplete"] || step[@"options"] || surface.layer!=HQuestGround ||
+           !HPoint(step[@"zone"],&destination) || !HPoint(step[@"dropAt"],&exit) ||
+           simd_distance(destination,exit)>5.5f || simd_distance(destination,exit)<1.5f) return NO;
+    }
     NSArray *options = step[@"options"];
     BOOL talk = [kind isEqual:@"talk"];
     if (step[@"minimum"]) {
@@ -117,7 +138,7 @@ NSArray *HDecodeMissions(NSData *data, NSSet *actors, NSSet *cars, BOOL allowEmp
     }
     NSSet *missionKeys = [NSSet setWithArray:@[@"id", @"title", @"steps", @"timeLimit"]];
     NSSet *stepKeys = [NSSet setWithArray:@[@"kind", @"objective", @"showPrompt", @"target", @"zone", @"radius",
-        @"requireVehicle", @"requirePassenger", @"stop", @"boardOnComplete", @"dropOnComplete",
+        @"requireVehicle", @"requirePassenger", @"stop", @"boardOnComplete", @"dropOnComplete", @"pickupAt", @"dropAt",
         @"requireCar", @"search", @"place", @"wrongZone", @"options", @"minimum", @"bonus", @"ending", @"moved", @"rejoin",
         @"layer",@"elevation",@"heightTolerance"]];
     NSMutableSet *ids = [NSMutableSet set];

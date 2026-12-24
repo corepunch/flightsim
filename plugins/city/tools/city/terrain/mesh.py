@@ -95,6 +95,24 @@ def surface_height(field,low,p):
             field[z+1,x]*(1-u)*v+field[z+1,x+1]*u*v)*.01
 
 
+def regular_face_height(field,low,p):
+    """Height of an unraised full 5m native relief grid cell.
+
+    TerrainPlan triangulates full squares as (a,b,c),(c,b,d), where
+    b is +Z and c is +X. Unlike the bilinear survey used in planning,
+    the physical mesh is piecewise planar on the b-c diagonal. Partial
+    material contours need their own actual triangle, not this sampler.
+    World fixtures are stored at float32 x/z, so sample the packed point.
+    """
+    last=np.asarray(field.shape[::-1])-1
+    q=np.clip((np.asarray(p,dtype='<f4').astype(float)-low)/5,0,last)
+    x,z=np.minimum(q.astype(int),last-1).T
+    u,v=q.T-[x,z]
+    a,b,c,d=(field[z,x].astype(float),field[z+1,x].astype(float),
+             field[z,x+1].astype(float),field[z+1,x+1].astype(float))
+    return np.where(u+v<=1,a+(c-a)*u+(b-a)*v,d+(b-d)*(1-u)+(c-d)*(1-v))*.01
+
+
 class City:
     def __init__(self,low,field):
         self.low = low
@@ -165,7 +183,7 @@ def lot_axes(shape):
 def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
     """Only boundary squares need outlines. Interior squares have one land-use byte."""
     from city.terrain.finishes import (WALK_PAVERS, WOOD, EXPOSED, JOINT, WALK_ASPHALT,
-                               WALK_SLAB, LOT_ASPHALT, NATURAL, BRICK)
+                               WALK_SLAB, LOT_ASPHALT, NATURAL, BRICK, COURT_TAPE)
     from city.streets.network import CYCLE, PAVERS, GRAVEL
     # A wide apron can reach a neighbouring tile even when its centre
     # is several metres away. Both tiles must sample the same profile.
@@ -195,7 +213,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
         for slope in slopes:
             lines.extend(g.intersection(boundary) for g in ramp_contours(slope))
         sections = []
-        for kind in (VOID,STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
+        for kind in (VOID,COURT_TAPE,STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
                      DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,SAND,WATER,VERGE,LAWN):
             if groups[kind]:
                 # Exact overlay preserves islands that touch the tile edge.

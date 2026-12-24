@@ -77,7 +77,7 @@ Searches, vehicle checks, encounters, options and timed jobs keep their prompts 
 | Kind | What advances it | Fields |
 | --- | --- | --- |
 | `drive` | Player enters a car | Optional `target` car ID; optional `boardOnComplete` passenger |
-| `arrive` | Player arrives inside a map zone | `zone: [x,z]` in metres; optional `radius`, `requireVehicle`, `stop`, `requirePassenger`, `dropOnComplete` |
+| `arrive` | Player arrives inside a map zone | `zone: [x,z]` in metres; optional `radius`, `requireVehicle`, `stop`, `requirePassenger`, `dropOnComplete`, explicit `pickupAt` or `dropAt` |
 | `board` | Player stops near an NPC to pick them up | `target` NPC ID; optional `radius` |
 | `talk` | Player interacts with the on-foot NPC | `target` NPC ID |
 | `photo` | The shot contains the NPC in front of the camera, with no building occluding them | `target` NPC ID |
@@ -243,3 +243,53 @@ or of an uninterrupted drive through the public road network. A separate
 static yard turnaround fit exists, but this test stops at the actual first
 marker rather than pretending it has driven onward across the map. The native run and that
 full end-to-end playthrough remain required before shipping.
+
+## Optional neighborhood ride
+
+[Late Shift Ride](examples/late-shift-ride.js) is a standalone original example
+pack, loaded before the stock campaign only when selected by the player. It
+uses the real parked starter Bahia (not a branded taxi), a reserved pedestrian,
+and two unassigned public curb spaces. There is no timer, artificial passenger
+spawn in the vehicle, hijack requirement or new dispatch subsystem.
+
+For a physical, stopped curb handoff, write an ordinary `arrive` step with
+`requireCar` (the actual known car ID), `requireVehicle: true`, `stop: true`,
+and one of the following opt-in ground-only points:
+
+- `pickupAt: [x,z]`, alongside `boardOnComplete` for the known passenger.
+  The actual on-foot rider must be within 1.5 m of the authored foot point,
+  within 5.5 m of the car, on the same physical floor, and the car must be
+  stopped in its required arrival radius (the existing speed < 2 m/s rule).
+- `dropAt: [x,z]`, alongside matching `requirePassenger` and
+  `dropOnComplete`. The real rider must be in the actual car. The explicitly
+  marked foot point must be on that floor, within 5.5 m of the car, and clear
+  of static collision, vehicle bodies and pedestrians at the moment of exit.
+  The objective waits if the point is blocked, rather than completing with
+  the passenger still inside or placing the passenger through an obstacle.
+
+Both authored foot points must be playable ground and 1.5–5.5 m from the
+associated curb marker. These explicit fields are not supported with
+multiple-choice arrival zones or deck targets. Existing `drive` boarding
+and local offset drops remain unchanged.
+
+On the current Smena map, the first move is 6.77 m along the Market curb;
+the ride uses connected eastbound Market, southbound Arcade and eastbound
+Garden lanes (212.3 m). Both passenger foot points are actual packed PWN1
+nodes, approximately 3.3 m from their bay centers. Neither spot overlaps
+another parked vehicle or a scheduled local-trip destination. The source
+and cooked-drive fixture fits a Bahia body (plus 10 cm each side) with a
+minimum 0.747 m gap to packed static solids; independently sampled scheduled
+vehicle envelopes clear the parked bay envelopes by at least 0.60 m.
+Two local, unsignalized intersections are used.
+
+Run `games/harbor-district/tests/check-ride.sh [cooked-map-directory]` after
+preparing terrain assets and the pinned city-tool Python environment. It
+cooks the actual JS example, regenerates the source-and-cooked route fixture
+in a temporary directory, builds the native review, and runs an actual
+walk, interaction, door approach and entry, continuous two-leg drive,
+blocked sidewalk drop, normal blocker walk-away, and cold checkpoint
+restore. Negative native fixtures test distant passenger and wrong car;
+pure rules test wrong floor, moving/on-foot and missing rider. The native
+fixture isolates ambient traffic while keeping actual parked cars and reserved
+stock actors, so it is not a live traffic playtest. Generated fixture JSON and
+binaries are not repository assets.
