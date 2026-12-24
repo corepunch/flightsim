@@ -42,13 +42,21 @@ def zone(w,id,lo,hi):w.zones.insert(0,{'name':'{#driftline.zone.'+id+'}','min':l
 def galley(w):
     # Two opposing entrances turn the exchange into a loop: public bench aisle
     # on the west, counter queue on the east. Beyond is not another hallway.
-    w.room((-9,0,24),(9,5.25,36),'andromeda-floor/recovery',STEEL,STEEL,doors={'south':((-5.7,3.3,3.2),(5.7,3.3,3.2))},dress=False)
+    # Same exact shell, door cuts and deck as the original mess. The dining
+    # side alone has a washable lower liner and dark skirting; the galley
+    # retains the industrial finish. No extra wall inset into the walkway.
+    w.box('andromeda-floor/recovery',(-9,-.4,24),(9,0,36),detail=False)
+    w.box(STEEL,(-9,5.25,24),(9,5.65,36))
+    for lo,hi,material in ((0,.22,STEEL),(.22,2.0,'industrial/skirting'),
+                            (2.0,2.16,STEEL),(2.16,5.25,STEEL)):
+        w.wall_x(-9,24,36,lo,hi,material)
+        w.wall_z(36,-9,.60,lo,hi,material)
+    w.wall_z(36,.60,9,0,5.25,STEEL)
+    w.wall_x(9,24,36,0,5.25,STEEL)
+    w.wall_z(24,-9,9,0,5.25,STEEL,((-5.7,3.3,3.2),(5.7,3.3,3.2)))
     for x in (-5.7,5.7):bulkhead(w,x,24.38,1.66,3.22)
-    for x,z in [(-5.65,29),(-5.65,32.8),(-1.5,29),(-1.5,32.8)]:
-        w.box(METAL,(x-.12,0,z-.53),(x+.12,.73,z+.53));w.box('industrial/foundry',(x-.78,.73,z-.9),(x+.78,.82,z+.9))
-        for side in (-1,1):
-            sx=x+side*1.14; w.box(STEEL,(sx-.21,.19,z-.75),(sx+.21,.47,z+.75));w.box('industrial/ochre',(sx-.18,.43,z-.74),(sx+.18,.53,z+.74));w.box(METAL,(sx-.1,0,z-.13),(sx+.1,.21,z+.13))
-    from station_mess import fit_out
+    from station_mess import fit_out,dining_furniture
+    dining_furniture(w)
     fit_out(w)
     # Dining booths are dark; a single shaded pool marks the middle table.
     # The three counter task lamps across the aisle remain independently bright.

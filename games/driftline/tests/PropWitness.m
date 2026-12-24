@@ -21,7 +21,7 @@ static float component(SCNGeometrySource *s,NSUInteger i,int c){
 static void CheckScene(SCNScene *s,NSString *station) {
     if(before)return;
     SCNNode *root=props(s);CHECK(root && root.childNodes.count>0);
-    NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];CHECK(catalog.count==38);
+    NSDictionary *catalog=FSJSON(FSURL(@"data",@"station-props",@"json"))[@"models"];CHECK(catalog.count==42);
     NSUInteger total=0,groups=0,instanceCount=0;
     for(SCNNode *prop in root.childNodes){
         // A genuine cooked template has an enclosing node and actual
@@ -171,7 +171,7 @@ int main(int argc,char **argv){@autoreleasepool{
     NSMutableDictionary *freeport=[[w careerState] mutableCopy];freeport[@"dock"]=@"freeport";freeport[@"lastDock"]=@"freeport";
     CHECK([w loadCareer:freeport]&&[w.interior isEqual:@"freeport"]);[r sync:0 viewport:vp];CHECK(sw.renderer);
     CheckScene(scene,@"freeport");Steward(w);
-    if(!before){Closeup(scene,@"GalleyWashKit");Closeup(scene,@"GalleyDishRack");Closeup(scene,@"GalleyHotLine");Closeup(scene,@"GalleyCookware");Closeup(scene,@"GalleyChiller");Closeup(scene,@"GalleyMealTray");}
+    if(!before){Closeup(scene,@"GalleyWashKit");Closeup(scene,@"GalleyDishRack");Closeup(scene,@"GalleyHotLine");Closeup(scene,@"GalleyCookware");Closeup(scene,@"GalleyChiller");Closeup(scene,@"GalleyMealTray");Closeup(scene,@"MessTable");Closeup(scene,@"MessBench");Closeup(scene,@"MessNotice");Closeup(scene,@"MessWasteSort");}
     const simd_float3 messEntry[]={{0,0,9},{3.5,0,11.8},{4.4,0,20.8},{5.7,0,23.1},{5.7,0,26.2},{4,0,26.6}};
     Walk(w,messEntry,sizeof(messEntry)/sizeof(*messEntry));
     FramePitch(w,r,scene,camera,(simd_float3){6.35,1.3,31.25},-.10f,@"galley-entry.png");
@@ -183,6 +183,11 @@ int main(int argc,char **argv){@autoreleasepool{
     Walk(w,serveView,sizeof(serveView)/sizeof(*serveView));FramePitch(w,r,scene,camera,(simd_float3){6.7,1.2,34.4},-.08f,@"galley-serving.png");
     const simd_float3 dining[]={{3.6,0,26.5},{-3.55,0,26.5},{-3.55,0,30.6}};
     Walk(w,dining,sizeof(dining)/sizeof(*dining));FramePitch(w,r,scene,camera,(simd_float3){-5.65,1.0,32.8},-.15f,@"mess-dining.png");
+    const simd_float3 nearerTable[]={{-3.55,0,31.8}};
+    Walk(w,nearerTable,sizeof(nearerTable)/sizeof(*nearerTable));
+    FramePitch(w,r,scene,camera,(simd_float3){-5.65,.85f,32.8},-.20f,@"mess-table-close.png");
+    FramePitch(w,r,scene,camera,(simd_float3){-4.4,1.8f,35.8},-.02f,@"mess-notice.png");
+    FramePitch(w,r,scene,camera,(simd_float3){-7.75,1.1f,35.27},-.09f,@"mess-recycling.png");
     const simd_float3 depart[]={{-3.55,0,26.5},{-5.7,0,25.1},{-5.7,0,23.0},{-4.4,0,20.8},{-3.5,0,11.8},{0,0,9}};
     Walk(w,depart,sizeof(depart)/sizeof(*depart));
     return 0;

@@ -89,6 +89,23 @@ def stores(w):
     # Pantry contents are independent utensils and sealed meal storage props.
 
 
+def dining_furniture(w):
+    # Standard Q3 invisible SOLID collision proxy; unlike playerclip it also
+    # preserves the original camera/world hit contents. Every bound below is
+    # the exact pre-existing physical dining brush. The visible faces are
+    # separately authored, detailed model elements, not coincident BSP cubes.
+    for x,z in ((-5.65,29),(-5.65,32.8),(-1.5,29),(-1.5,32.8)):
+        w.clip((x-.12,0,z-.53),(x+.12,.73,z+.53),'solidclip')
+        w.clip((x-.78,.73,z-.9),(x+.78,.82,z+.9),'solidclip')
+        w.place('MessTable',(x,0,z))
+        for side in (-1,1):
+            sx=x+side*1.14
+            w.clip((sx-.21,.19,z-.75),(sx+.21,.47,z+.75),'solidclip')
+            w.clip((sx-.18,.43,z-.74),(sx+.18,.53,z+.74),'solidclip')
+            w.clip((sx-.1,0,z-.13),(sx+.1,.21,z+.13),'solidclip')
+            w.place('MessBench',(sx,0,z))
+
+
 def dining(w):
     # Table settings are actual separate reusable models on the original
     # physical table surfaces; two tables are left clear for the next shift.

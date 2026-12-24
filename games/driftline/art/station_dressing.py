@@ -90,6 +90,8 @@ def dress_props(w):
         mount('GalleyTrayStack',(-1.84,.82,28.76),-.12,'galley-table')
         mount('GalleyUrn',(-1.22,.82,29.24),pi,'galley-table')
         mount('TrayReturnBadge',(.88,.65,34.90),pi,'galley-tray-return')
+        mount('MessNotice',(-4.4,1.25,35.795),pi,'mess-north-wall')
+        mount('MessWasteSort',(-7.75,.57,35.27),pi,'mess-return-trunk')
     elif n=='ship':
         # Cargo sideboard positions are between (not in front of) the large
         # BSP lashing machinery. Main aisle and doors remain untouched.

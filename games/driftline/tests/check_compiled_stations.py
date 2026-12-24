@@ -10,7 +10,7 @@ import numpy as np
 MAP=Path(__file__).resolve().parents[1]/'maps'
 GRID=.4
 class Bsp:
-    def __init__(self,path,prelight=False,include_playerclip=True):
+    def __init__(self,path,prelight=False,include_playerclip=True,include_solidclip=True):
         self.b=path.read_bytes();assert self.b[:8]==b'IBSP'+struct.pack('<i',46)
         def arr(l,fmt):
             start,length=struct.unpack_from('<ii',self.b,8+l*8)
@@ -19,6 +19,7 @@ class Bsp:
         self.br=[]
         for i,k,sh in brush[m[8]:m[8]+m[9]]:
             if not tex[sh][2]&(0x10001 if include_playerclip else 1):continue
+            if not include_solidclip and tex[sh][0].rstrip(b"\0")==b"textures/depot/_solidclip":continue
             pl=np.asarray([planes[t[0]] for t in sides[i:i+k]],float)
             pl=pl[:,[0,2,1,3]].copy();pl[:,2]*=-1;pl[:,3]/=32
             low=[-1e4]*3;high=[1e4]*3

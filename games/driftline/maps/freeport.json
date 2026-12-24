@@ -272,6 +272,114 @@
       ]
     },
     {
+      "mesh": "MessTable",
+      "pos": [
+        -5.65,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -6.79,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -4.510000000000001,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessTable",
+      "pos": [
+        -5.65,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -6.79,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -4.510000000000001,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessTable",
+      "pos": [
+        -1.5,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -2.6399999999999997,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -0.3600000000000001,
+        0,
+        29
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessTable",
+      "pos": [
+        -1.5,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -2.6399999999999997,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "MessBench",
+      "pos": [
+        -0.3600000000000001,
+        0,
+        32.8
+      ],
+      "yaw": 0.0
+    },
+    {
       "mesh": "WallInk",
       "sign": "CREW MESS",
       "pos": [
@@ -498,6 +606,26 @@
       ],
       "yaw": 3.141592653589793,
       "mount": "galley-tray-return"
+    },
+    {
+      "mesh": "MessNotice",
+      "pos": [
+        -4.4,
+        1.25,
+        35.795
+      ],
+      "yaw": 3.141592653589793,
+      "mount": "mess-north-wall"
+    },
+    {
+      "mesh": "MessWasteSort",
+      "pos": [
+        -7.75,
+        0.57,
+        35.27
+      ],
+      "yaw": 3.141592653589793,
+      "mount": "mess-return-trunk"
     }
   ],
   "patrols": [

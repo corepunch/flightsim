@@ -73,6 +73,8 @@ def check(paths=None):
         for row in rows:
             p=np.asarray(row['pos']);mount=row.get('mount');triangle=mesh_triangles(row)
             if not mount:
+                if row['mesh'] in ('MessTable','MessBench'):
+                    continue # exact component solidclip union tested below
                 if row.get('cargo'):
                     # Ten existing dynamic slots are off the physical central
                     # ship aisle, with supported crate feet when occupied.
@@ -142,7 +144,7 @@ def check(paths=None):
                     if .08<f<.85:hits.append(dx)
                 assert len(hits)>=4 and min(hits)<-.1 and max(hits)>.1,(name,row,hits)
             else:
-                assert mount in ('receiving-rack-middle','customs-counter','infirmary-worktop'),mount
+                assert mount in ('receiving-rack-middle','customs-counter','infirmary-worktop','mess-return-trunk'),mount
                 for x,z in footprint_sample(triangle):
                     q=np.array([x,p[1],z]);f=sweep(solid,q+[0,.06,0],q-[0,.10,0])
                     assert .08<f<.8,(name,row,q,f)
@@ -151,5 +153,7 @@ def check(paths=None):
     receiving(paths['drift'])
     from test_galley_support import check as galley
     galley()
+    from test_mess_furniture import check as mess
+    mess(paths['freeport'])
     print(f'PASS {floors} static props, {low_triangles} actual low visual triangles inside original compiled movement envelopes, {mounts} other actual mounted supports + separate 1 receiving and 20 galley checks; {route_checks} continuous original duty-post/segment clearance probes')
 if __name__=='__main__':check()

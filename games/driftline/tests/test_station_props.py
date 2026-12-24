@@ -10,7 +10,7 @@ sys.path.insert(0,str(G/'art'))
 from build_interiors import build_drift,outpost,build_ship
 from station_props import MODELS
 from station_scener import HERO
-from station_prop_mesh import SCREENS,GALLEY_CHARTS
+from station_prop_mesh import SCREENS,GALLEY_CHARTS,MESS_CHARTS
 # Exact existing PR 056f94c approved sign-row hashes.
 ORIGINAL_SIGN_SHA={'sluice': 'dc689a241885f3008f1897e73e36dd84d3fbf29b20b05a8d114ecdfc6b8c1cc5', 'helix': '7bc51eaade89a978edd529c03da26e0409d2a1a1bdc360c9a7e81ab80c2aa9b8', 'drift': '0d5ea65c2b573c45f423f097f1e7b1a6749c03950bcac67a1b32deb95fa75cc9', 'freeport': 'd4094b44d98922f65c0ec1c31946c111a25e958a83a65f670a6b34b2bf6a8474', 'ship': 'dea33b5ec74c2890121a4510b0c72a3d3ce0d042e7260ced69c0c674c5e762b5', 'cinder': '63b92f737e691cc0ef0d035d56fb7b0d5fc08f1d127fc7cabee0570e583dfe8d'}
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -50,7 +50,7 @@ class StationProps(unittest.TestCase):
     self.assertEqual(len(row['scenerOBJ_SHA256']),64)
    self.assertLessEqual(len(faces),1400 if name in HERO else 1200)
    total+=len(faces)
-  self.assertLess(total,22500)
+  self.assertLess(total,25000)
  def test_independent_purpose_specific_display_charts(self):
   expected={'BridgeConsole':{'NAV'},'CargoLoader':{'PWR'},'ReceivingDeskControls':{'SCAN'},
     'Console':{'PWR','AUX'},'Helm':{'NAV','AUX'},'TradeTerminal':{'CARGO','AUX'},
@@ -82,6 +82,21 @@ class StationProps(unittest.TestCase):
      xy=[(int(u*4),int((1-v)*2)) for i in a[1:] for u,v in [uv[int(i.split('/')[1])-1]]]
      self.assertEqual(len(set(xy)),1,name)
      x,y=xy[0];seen.add(GALLEY_CHARTS[y*4+x])
+   self.assertEqual(seen,roles,name)
+ def test_dining_specific_uv_charts(self):
+  expected={'MessTable':{'TABLETOP'},'MessBench':{'CUSHION','SEAT-ID'},
+            'MessNotice':{'NOTICE-HEADER','NOTICE-SCHEDULE','NOTICE-RETURN','NOTICE-INFO'},'MessWasteSort':{'RECYCLE'}}
+  for name,roles in expected.items():
+   material='';uv=[];seen=set()
+   for line in (G/'models/props'/(name+'.obj')).read_text().splitlines():
+    a=line.split()
+    if not a:continue
+    if a[0]=='vt':uv.append(tuple(map(float,a[1:])))
+    elif a[0]=='usemtl':material=a[1]
+    elif a[0]=='f' and material=='PropMess':
+     xy=[(int(u*4),int((1-v)*2)) for i in a[1:] for u,v in [uv[int(i.split('/')[1])-1]]]
+     self.assertEqual(len(set(xy)),1,name)
+     x,y=xy[0];seen.add(MESS_CHARTS[y*4+x])
    self.assertEqual(seen,roles,name)
  def test_unchanged_world_support_and_inventory(self):
   worlds=[build_drift(),outpost("sluice","andromeda-floor/loading-lane","industrial/ceramic"),outpost("cinder","industrial/grate","industrial/ochre"),outpost("helix","andromeda-floor/pressure","industrial/ceramic"),outpost("freeport","andromeda-floor/loading-lane","industrial/oxide"),build_ship()]

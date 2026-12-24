@@ -54,6 +54,16 @@ def check():
     for wz in (.34,.66):
      pt=np.array([lo[0]+wx*(hi[0]-lo[0]),p[1],lo[2]+wz*(hi[2]-lo[2])])
      hit=check_sweep(pt+[0,.035,0],pt-[0,.045,0]);assert .12<hit<.75,(r,pt,hit)
+   if r['mount']=='galley-table':
+    # The original physical top is still a true solidclip. Also validate
+    # the separately rendered actual tabletop faces at the meal's base.
+    from test_station_prop_support import mesh_triangles,point_supported_by_host
+    tables=[q for q in side['props'] if q['mesh']=='MessTable']
+    host=min(tables,key=lambda q:np.linalg.norm(np.asarray(q['pos'])[[0,2]]-p[[0,2]]))
+    qt=mesh_triangles(host)
+    for wx,wz in ((.5,.5),(.34,.34),(.34,.66),(.66,.34),(.66,.66)):
+     pt=(lo[0]+wx*(hi[0]-lo[0]),lo[2]+wz*(hi[2]-lo[2]))
+     assert point_supported_by_host(qt,pt,p[1]),(r,'visible table does not support service ware',pt)
    tabletops+=1
   if r['mount'].startswith('galley-') and r['mount'] not in ('galley-table','galley-tray-return'):
    assert lo[0]>5.20,(r,lo)

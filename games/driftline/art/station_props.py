@@ -5,7 +5,7 @@ from math import sin,cos,tau,pi
 from pathlib import Path
 import json
 import subprocess,tempfile,os,hashlib
-from station_prop_mesh import Mesh,make_labels,make_screens,make_details,make_body_charts,make_galley_charts,make_shadows,make_tiles
+from station_prop_mesh import Mesh,make_labels,make_screens,make_details,make_body_charts,make_galley_charts,make_mess_charts,make_shadows,make_tiles
 
 I='PropIron';S='PropSteel';T='PropTeal';W='PropIvory';O='PropOchre';R='PropRed';B='PropRubber';H='PropHazard';V='PropVent';G='PropGlass';E='PropScreen';A='PropOrange';BL='PropBlue';GN='PropGreen';SI='PropSilver'
 def box(m,p,c,s,b=0,t=1):m.box(p,c,s,b,t)
@@ -277,8 +277,9 @@ MODELS={
  'ReceivingDeskControls':None,'ValvePanel':valve_panel,'ServiceJunction':junction,'Extinguisher':extinguisher,'WallToolBoard':toolboard,
  'GalleyWashKit':None,'GalleyDishRack':None,'GalleyHotLine':None,'GalleyCookware':None,'GalleyChiller':None,
  'GalleyMealTray':None,'GalleyTrayStack':None,'TrayReturnBadge':tray_return_badge,
+ 'MessTable':None,'MessBench':None,'MessNotice':None,'MessWasteSort':None,
 }
-WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard'}
+WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice'}
 # Exact original playerclip envelopes in all six stations. Small explicit
 # authorial dimensions keep rotated corners/jamb trim inside actual walking
 # hulls without moving collision, placements, door width, or cargo slots.
@@ -335,6 +336,7 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None):
     make_details(textures/'prop-details.png',font)
     make_body_charts(textures,font)
     make_galley_charts(textures,font)
+    make_mess_charts(textures,font)
     catalog=make_shadows(meshes,textures/'prop-shadows.png')
     for n,r in catalog.items():
         r['wallMount']=n in WALL_MODELS

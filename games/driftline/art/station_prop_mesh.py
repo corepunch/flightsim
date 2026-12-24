@@ -15,6 +15,7 @@ from PIL import Image,ImageDraw,ImageFilter,ImageFont,ImageChops
 ATLAS='prop-detail.png'
 SCREENS=('NAV','PWR','CARGO','CONTRACT','MED','SCAN','HOLO','AUX')
 LABELS=('O2','PWR','MED','CARGO','SCAN','AUX','FILTER','NAV','TOOLS','VALVE','SYS','LOCK','FOOD','DATA','TEMP','01')
+MESS_CHARTS=('TABLETOP','CUSHION','SEAT-ID','NOTICE-HEADER','NOTICE-SCHEDULE','NOTICE-RETURN','NOTICE-INFO','RECYCLE')
 GALLEY_CHARTS=('WASH-L','WASH-R','OVEN-DOOR','COOKER-CONTROL','CHILLER-DOOR','CHILLER-ID','MEAL-ID','TRAY-RETURN')
 BODY_CHARTS=('FREIGHT-L','FREIGHT-R','CARGO-CHASSIS','AVIONICS-BASE','VALVE-FACE','URN-STAND','ACCESS-PANEL','CRATE-DOOR')
 SHELLS={'PropShellSteel':'propsilver.jpg'}
@@ -66,6 +67,9 @@ def body_uv(body,u,v):
     return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
 def galley_uv(role,u,v):
     k=GALLEY_CHARTS.index(role);x,y=(k%4)*256,(k//4)*256
+    return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
+def mess_uv(role,u,v):
+    k=MESS_CHARTS.index(role);x,y=(k%4)*256,(k//4)*256
     return (x+3+250*u)/1024,1-(y+3+250*(1-v))/512
 def detail_uv(detail,u,v):
     k=DETAILS.index(detail);x,y=(k%4)*128,(k//4)*128
@@ -195,7 +199,7 @@ class Mesh:
         for mat,fs in rows.items():
             obj.append('usemtl '+mat);obj.extend('f '+' '.join(t) for t in fs)
             rgb=(1,1,1) if mat in TILES or mat.startswith('PropScreen') else PAINT.get(mat,(1,1,1))
-            source=('../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
+            source=('../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
             mtl += [f'newmtl {mat}','Kd '+' '.join(f'{c:.3f}' for c in rgb),f'map_Kd {source}','']
         (out/(self.name+'.obj')).write_text('\n'.join(obj)+'\n')
         (out/(self.name+'.mtl')).write_text('\n'.join(mtl)+'\n')
@@ -514,3 +518,80 @@ def make_galley_charts(directory,font_path):
             d.line((x-1,y,x+1,y),fill=dark)
         atlas.paste(im,((k%4)*256,(k//4)*256))
     atlas.save(directory/'prop-galley.jpg',quality=93,optimize=True,subsampling=0)
+
+def make_mess_charts(directory,font_path):
+    """Original matte laminate, textile pads and original crew notice graphics.
+
+    Pixel density is tuned for the actual authored physical surfaces, not the
+    broad repeated station bulkhead texture. Avoid fictional live data: these
+    are stationary housekeeping notices only.
+    """
+    atlas=Image.new('RGB',(1024,512))
+    def label(im,pos,caption,size,aspect,ink):
+        font=ImageFont.truetype(str(font_path),size)
+        b=font.getbbox(caption);w,h=b[2]-b[0]+4,b[3]-b[1]+4
+        m=Image.new('L',(w,h));ImageDraw.Draw(m).text((2-b[0],2-b[1]),caption,font=font,fill=255)
+        m=m.resize((max(1,round(w/aspect)),h),Image.Resampling.LANCZOS)
+        im.paste(ink,pos,m)
+    for k,name in enumerate(MESS_CHARTS):
+        rng=random.Random(74187+k)
+        if name=='TABLETOP':
+            im=Image.new('RGB',(256,256));pixels=[]
+            for y in range(256):
+                for x in range(256):
+                    # Warm hygienic laminate: very fine diffuse grain with
+                    # restrained mottling, no industrial ventilation motif.
+                    n=rng.randrange(-8,9)
+                    edge=min(x,255-x,y,255-y);v=-max(0,8-edge)*.9+n
+                    pixels.append(tuple(max(0,min(255,round(a+v)))for a in (105,101,87)))
+            im.putdata(pixels);d=ImageDraw.Draw(im)
+            d.rounded_rectangle((7,7,248,248),radius=10,outline=(75,85,77),width=2)
+            d.rounded_rectangle((10,10,245,245),radius=8,outline=(139,134,115),width=1)
+            for x0,y0 in ((32,34),(224,220), (32,220),(224,34)):
+                for _ in range(23):
+                    x=max(12,min(244,x0+rng.randint(-12,12)));y=max(12,min(244,y0+rng.randint(-12,12)));n=rng.randint(9,22)
+                    q=im.getpixel((x,y));d.line((x,y,min(246,x+rng.randint(1,4)),y),fill=tuple(max(0,v-n)for v in q))
+        elif name=='CUSHION':
+            im=Image.new('RGB',(256,256));pixels=[]
+            for y in range(256):
+                for x in range(256):
+                    warp=(5 if x%3==0 else -2)+(4 if (x+y)%4==0 else -2)
+                    wear=max(0,1-((x-127)/116)**2-((y-127)/124)**2)*7
+                    v=warp+rng.randint(-3,4)+wear
+                    pixels.append(tuple(max(0,min(255,round(a+v)))for a in (53,74,72)))
+            im.putdata(pixels);d=ImageDraw.Draw(im)
+            d.rounded_rectangle((8,8,247,247),radius=16,outline=(28,42,42),width=3)
+            d.rounded_rectangle((15,15,240,240),radius=12,outline=(83,106,100),width=1)
+            for x in range(27,232,7):
+                d.line((x,21,x+3,21),fill=(114,126,107))
+                d.line((x,234,x+3,234),fill=(114,126,107))
+            for y in range(29,230,7):
+                d.line((21,y,21,y+3),fill=(114,126,107))
+                d.line((234,y,234,y+3),fill=(114,126,107))
+        elif name=='SEAT-ID':
+            im=Image.new('RGB',(256,256),(33,46,43));d=ImageDraw.Draw(im);d.rounded_rectangle((9,13,246,242),radius=8,outline=(136,157,139),width=4)
+            label(im,(25,48),'CREW MESS',78,3.6,(223,222,194));label(im,(25,151),'SEAT / 04',56,3.6,(167,185,158))
+        elif name=='NOTICE-HEADER':
+            im=Image.new('RGB',(256,256),(40,62,57));d=ImageDraw.Draw(im);d.rectangle((7,16,248,239),outline=(125,151,131),width=3)
+            label(im,(24,56),'CREW MESS  /  NOTICE BOARD',120,17,(229,224,193))
+        elif name.startswith('NOTICE-'):
+            im=Image.new('RGB',(256,256),(191,194,163));d=ImageDraw.Draw(im);d.rectangle((7,8,248,247),outline=(115,124,101),width=2)
+            d.rectangle((15,18,240,51),fill=(43,67,61))
+            title,items,footer={
+                'NOTICE-SCHEDULE':('MEAL SERVICE',('06:00  BREAKFAST','12:00  MID SHIFT','18:00  EVENING'),'GALLEY / SERVICE HOURS'),
+                'NOTICE-RETURN':('RETURN TRAYS',('FOOD WASTE  /  LEFT','PACKAGING  /  RIGHT','WASH USED CUPS'),'THANK YOU, CREW'),
+                'NOTICE-INFO':('OFF SHIFT',('KEEP WALKWAYS CLEAR','REPORT WATER LEAKS','SUPPLY DESK / EXCHANGE'),'CREW NOTICE / 04')
+            }[name]
+            label(im,(20,24),title,21,56/48.5,(229,228,198))
+            for i,line in enumerate(items):
+                y=74+i*39;d.rectangle((18,y+4,26,y+12),fill=(83,108,90));label(im,(34,y),line,15,56/48.5,(42,59,50));d.line((17,y+27,238,y+27),fill=(151,160,128),width=1)
+            label(im,(19,213),footer,13,56/48.5,(57,79,63))
+        else:
+            im=Image.new('RGB',(256,256),(40,53,48));d=ImageDraw.Draw(im)
+            d.rounded_rectangle((8,13,125,243),radius=8,fill=(44,86,78),outline=(126,155,126),width=3)
+            d.rounded_rectangle((131,13,248,243),radius=8,fill=(104,81,39),outline=(163,151,100),width=3)
+            label(im,(19,45),'FOOD WASTE',90,8.3,(227,225,182))
+            label(im,(142,45),'PACKAGING',90,8.3,(236,223,178))
+            label(im,(26,164),'01',55,8.3,(201,221,192));label(im,(148,164),'02',55,8.3,(224,210,165))
+        atlas.paste(im,((k%4)*256,(k//4)*256))
+    atlas.save(directory/'prop-mess.jpg',quality=93,optimize=True,subsampling=0)

@@ -16,7 +16,7 @@ To rebuild only the models/art:
 Use the real Scener OBJ plugin; the verified canonical source revision is
 `70defd25072dbd2c460cbb8379e2246b66f22523` in corepunch/orion-ui.
 The normal map cooker deliberately does not rebuild separate models.
-Verified headless canonical exporter output (twelve original prefabs, zero checker
+Verified headless canonical exporter output (sixteen original prefabs, zero checker
 warnings/errors, repeated exports byte-identical) can also be supplied by
 `--exports`, with SHA256SUMS + original check JSONs of the exact source run.
 
@@ -26,7 +26,7 @@ and native CCW winding. Remove only true zero-area lathe pole triangles (the
 canonical exporter repeats apex coordinates); validate the remaining UV triangles.
 The exact Harbor C++ `bake_props.cpp` uses object-space finish, physical hard-edge
 wear and 192 deterministic directional visibility rays. Hero paint receives
-80–240 pixels/metre across one to three 512² sheets each, plus intentionally
+70–240 pixels/metre across one to three 512² sheets each, plus intentionally
 mapped, hand-authored original instrument/printed overlays. The rest of the kit
 uses the shared 128² periodic metal/repeat palette at 160 pixels/metre, shared
 compact detail maps and a licensed Russo One OFL font for original tiny print. Eight independently drawn display charts distinguish
@@ -58,6 +58,19 @@ actual floor/fixture/shelf supports; no decorative brush duplicate or changing
 crew route or enlarging the established counter/booth collision envelope. The compiled oracle measures the open basin,
 return slot, support footprints and all preserved practical apertures.
 
+The dining furniture has its own editable Scener prefabs: a rounded layered
+laminate table on a pressed metal support, shared two-seat bench with separate
+sewn fabric pads, three-card crew notice and two-receptacle waste sorter. The
+original table/seat gameplay solids become invisible Q3 SOLID clips; the real
+visual triangles are constrained to the exact component unions and their
+original deck contacts. There are twelve replaced furniture instances and two new actual mounts, with existing meal trays and other galley fittings
+still supported on the real visible surface. The slate lower wall and slightly muted warm tabletop are authored albedo, not a global exposure or lamp dimming. The original dining and galley
+work posts and their connecting paths are unchanged. A shared, original eight-
+chart matte laminate, upholstery and printed notice/sorting atlas is separate
+from the appliance atlas. Existing practicals and all public doorways remain
+in the original positions.
+
+
 The receiving desk adds a thin original
 Scener metal facing, operator keys/instruments and bolted side guards on its
 existing physical base and sloped operator surface. A compiled-BSP support
@@ -75,9 +88,9 @@ measured lift (+.08m) and freight pad (+.18m); collision boxes and XZ are unchan
 All static model supports, dynamic cargo slot feet, mounted wall and table
 supports, and every original crew-duty path are independently checked.
 
-Current source model kit: 38 types, 21,562 actual triangles summed across unique
+Current source model kit: 42 types, 24,266 actual triangles summed across unique
 models; hero crane 1256, cargo loader 1224, pressure cassette 1308 and bridge
 console 540, receiving desk fitted controls 1232. New original Freeport figures:
 wash assembly 1352, dish cradle 720, oven front 820, reusable stockpot set 920,
-chiller facing 408, meal tray 508, clean tray stack 324 and return fascia 30. The complete reusable OBJ/MTL + original material texture set
-is ~4.1MiB uncompressed, not a per-station asset copy.
+chiller facing 408, meal tray 508, clean tray stack 324 and return fascia 30. New dining table 664, two-seat bench 744, crew notice 660 and waste sorter 636. Freeport now uses 52 genuine model instances (29,532 triangles and 197 material groups, not measured hardware draw calls), with 8,608 visible furniture triangles contained in the original 32 collision component volumes. All 2,100 original/new compiled sweeps have zero spatial difference. The complete reusable OBJ/MTL + original material texture set
+is ~4.3MiB uncompressed, not a per-station asset copy.

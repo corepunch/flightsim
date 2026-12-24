@@ -9,11 +9,11 @@ from pathlib import Path
 from math import ceil,sqrt,isfinite
 import sys,struct,subprocess,random,hashlib,json
 from PIL import Image,ImageDraw,ImageFilter,ImageChops,ImageFont
-from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv,galley_uv
+from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv,galley_uv,mess_uv
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'plugins/city/tools/props'))
 from prop_geometry import objects,islands,turned,faceted_panels,cross,dot,sub,unit
-HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack')
+HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort')
 PIXELS=512
 def geometric(tri):
     a,b,c=(v[0] for v in tri)
@@ -26,21 +26,22 @@ def area_uv(t):
     return abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))
 def special(mesh,name,faces):
     mat,role=name.split('_',1)
-    if mat not in ('PropPanel','PropGalley','PropLabel','PropDetail','PropScreen','PropHazard','Light','LightAmber','LightMagenta'):return faces
-    expected=(-1,0,0) if role.startswith('FREIGHT-L') or 'left-side' in role else (1,0,0) if 'side' in role else (0,0,1)
+    if mat not in ('PropPanel','PropGalley','PropMess','PropLabel','PropDetail','PropScreen','PropHazard','Light','LightAmber','LightMagenta'):return faces
+    expected=(0,1,0) if mat=='PropMess' and role.endswith('_top') else (-1,0,0) if role.startswith('FREIGHT-L') or 'left-side' in role else (1,0,0) if 'side' in role else (0,0,1)
     front=[];rest=[]
     for tri in faces:
         n=unit(geometric(tri))
         (front if dot(n,expected)>.7 else rest).append(tri)
     if not front:raise ValueError(f'{name}: intended lens/chart face absent')
     n=unit(tuple(map(sum,zip(*(unit(geometric(t)) for t in front)))))
-    u=unit(cross((0,1,0),n));v=cross(n,u)
+    u=unit(cross((0,0,-1) if expected==(0,1,0) else (0,1,0),n));v=cross(n,u)
     coords=[(dot(p,u),dot(p,v))for tri in front for p,_,_ in tri]
     a,b=map(min,zip(*coords));c,d=map(max,zip(*coords))
     def uv(p):
         x=(dot(p,u)-a)/(c-a);y=(dot(p,v)-b)/(d-b)
         if mat=='PropPanel':return body_uv(role.split('_')[0],x,y)
         if mat=='PropGalley':return galley_uv(role.split('_')[0],x,y)
+        if mat=='PropMess':return mess_uv(role.split('_')[0],x,y)
         if mat=='PropDetail':return detail_uv(role.split('_')[0],x,y)
         if mat=='PropLabel':return label_uv(role.split('_')[0],x,y)
         if mat=='PropScreen':return screen_uv('SCAN' if 'scan' in role else 'PWR' if 'control' in role else 'NAV',x,y)
@@ -117,7 +118,7 @@ def detail_paint(image,product,density):
     wall-like rectangle projected indiscriminately over shapes.
     """
     group=defaultdict(list)
-    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame'}
+    roles={'chassis_cast','battery_housing','mast_column','upper_drive','screen_housing','tapered_spine','skid_base','cast_foot','elbow_joint','bottom_rail','desk_front_frame','side_stamping','access_door','keybed_cast','scanner_readout_body','wash_cabinet_door','oven_door_frame','oven_door','chiller_door','chiller_frame','table_spine','pedestal_end_cap','bench_pressed_shell','sorter_welded_body','sorter_service_door'}
     for _,c,t,_ in product:
         role=c['name'].split('_',1)[1]
         if role not in roles:continue
