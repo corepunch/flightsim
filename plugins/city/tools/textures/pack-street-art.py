@@ -17,6 +17,7 @@ SOURCE_SHA256 = "c3fc0260b3e35e87aaa4c063fa731ef36d2e579024df640ddf552a3a4570527
 PREFIX = "GraffitiSet001_1K-JPG"
 EDGE, CELLS, GUTTER = 1024, 4, 8
 AUTHORED_SHA256 = "8bed4ce0a8f71685285f2bb7b1bcd64c5894e6005b9d86b4924c4b848e18d115"
+INDUSTRIAL_SHA256 = "f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e"
 
 
 def pack(source):
@@ -49,18 +50,18 @@ def pack(source):
     return stream.getvalue()
 
 
-def add_authored(base, source):
-    """Preserve sixteen CC0 cells bit-for-bit; append four original decal cells."""
-    if sha256(source.read_bytes()).hexdigest() != AUTHORED_SHA256:
+def append_row(base, source, digest, rows):
+    """Preserve every verified old cell bit-for-bit; append a 2x2 source row."""
+    if sha256(source.read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected original Harbor street-art source")
     original = Image.open(source).convert("RGBA")
     if original.width % 2 or original.height % 2:
         raise ValueError("Expected 2x2 original decal source")
     old = Image.open(BytesIO(base)).convert("RGBA")
-    if old.size != (EDGE, EDGE):
-        raise ValueError("Expected the verified 16-cell CC0 base")
     side=EDGE//CELLS
-    atlas=Image.new("RGBA",(EDGE,EDGE+side))
+    if old.size != (EDGE, rows*side):
+        raise ValueError("Unexpected verified atlas base dimensions")
+    atlas=Image.new("RGBA",(EDGE,(rows+1)*side))
     atlas.paste(old,(0,0))
     w,h=original.width//2,original.height//2
     for i in range(4):
@@ -73,24 +74,33 @@ def add_authored(base, source):
         tag.putalpha(alpha)
         tag=tag.crop(bounds)
         tag.thumbnail((side-2*GUTTER,side-2*GUTTER),Image.Resampling.LANCZOS)
-        atlas.alpha_composite(tag,(i*side+(side-tag.width)//2,EDGE+(side-tag.height)//2))
+        atlas.alpha_composite(tag,(i*side+(side-tag.width)//2,rows*side+(side-tag.height)//2))
     stream=BytesIO()
     atlas.save(stream,format="PNG",optimize=True)
     return stream.getvalue()
+
+
+def add_authored(base, source):
+    return append_row(base, source, AUTHORED_SHA256, 4)
+
+
+def add_industrial(base, source):
+    return append_row(base, source, INDUSTRIAL_SHA256, 5)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",type=Path,help="official GraffitiSet001_1K-JPG.zip (CC0)")
     parser.add_argument("--authored",type=Path,required=True,help="original 2x2 Harbor RGBA source")
+    parser.add_argument("--industrial",type=Path,required=True,help="original 2x2 transparent industrial ghost signs")
     parser.add_argument("--check",action="store_true",help="verify the existing packed atlas")
     args = parser.parse_args()
-    image = add_authored(pack(args.source),args.authored)
+    image = add_industrial(add_authored(pack(args.source),args.authored),args.industrial)
     if args.check:
         if OUTPUT.read_bytes()!=image: raise ValueError("Stale street-art.png")
     else:
         OUTPUT.write_bytes(image)
-    print(f"20 source-derived graffiti decals: {len(image):,} bytes")
+    print(f"24 source-derived graffiti and ghost-sign decals: {len(image):,} bytes")
 
 
 if __name__ == "__main__":

@@ -3,13 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "Usage: $0 MAP_DIRECTORY OUTPUT_DIRECTORY [full|wear|warehouses]" >&2
+    echo "Usage: $0 MAP_DIRECTORY OUTPUT_DIRECTORY [full|wear|warehouses|ghost-signs]" >&2
     exit 2
 fi
 map="$1"
 output="$2"
 mode="${3:-full}"
-if [[ "$mode" != full && "$mode" != wear && "$mode" != warehouses ]]; then exit 2; fi
+if [[ "$mode" != full && "$mode" != wear && "$mode" != warehouses && "$mode" != ghost-signs ]]; then exit 2; fi
 mkdir -p "$output"
 jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
 make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview \
@@ -27,6 +27,13 @@ if [[ "$mode" == warehouses ]]; then
         bus-wall 625 2.8 628.445 625 4.25 596.4 \
         target-oblique 654 2.8 625 625 4.0 596.4 \
         port-alternate 826 2.8 600 797 4.5 567
+elif [[ "$mode" == ghost-signs ]]; then
+    # Measured actual Smena sign locations; observers on the open service side.
+    HARBOR_FIXED_HOUR=12 "$review" "$map" --view "$output" \
+        machine-works 616.984 5.076 615.406 620.984 4.793 596.406 \
+        dock-07 825.031 3.082 601.58 806.031 6.199 597.58 \
+        atlantic-cargo 420.844 4.775 591.922 401.844 7.553 587.922 \
+        south-port-supply -430.406 2.6 784.896 -449.406 2.045 780.896
 elif [[ "$mode" == wear ]]; then
     HARBOR_FIXED_HOUR=12 "$review" "$map" --view "$output" "${wear[@]}"
 else
