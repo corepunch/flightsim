@@ -1,0 +1,31 @@
+name: Driftline final camera transform
+on:
+  push:
+    branches: ['qa/driftline-camera-witness-52']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 22
+    steps:
+      - name: Fetch small witness patch only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: .qa/camera
+      - name: Read original PR station BSP and source in temporary directory
+        run: |
+          sr="$RUNNER_TEMP/driftline"
+          git init "$sr"
+          git -C "$sr" remote add origin "https://github.com/corepunch/flightsim.git"
+          git -C "$sr" fetch --no-tags --depth=1 --filter=blob:none origin 1c38546ac02bcdac6f8e83f58770848af3defce4
+          git -C "$sr" sparse-checkout init --no-cone
+          printf '%s\n' '/*' '!/games/*/audio/' '!/games/driftline/textures/' > "$sr/.git/info/sparse-checkout"
+          git -C "$sr" checkout --detach FETCH_HEAD
+          test "$(git -C "$sr" rev-parse HEAD)" = 1c38546ac02bcdac6f8e83f58770848af3defce4
+          test ! -d "$sr/games/driftline/textures"
+          git -C "$sr" apply --check "$GITHUB_WORKSPACE/.qa/camera/52.patch"
+          git -C "$sr" apply "$GITHUB_WORKSPACE/.qa/camera/52.patch"
+      - name: Check final native camera transforms against original station geometry
+        run: |
+          cd "$RUNNER_TEMP/driftline"
+          make -s -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CameraWitness.mk witness
