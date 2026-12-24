@@ -476,3 +476,18 @@ Review: `[harbor-roofs]` compares native actual roofs on an identical cooked
 city, native street and roof-level survey cameras. The matched review also
 checks every one-storey home, real roof face/UV correspondence, texture role
 and material sampling, and added triangle budget, before/after.
+
+### Detached high-end residential finish
+
+Villa apertures and doors remain the fitted physical plan. Each villa family
+selects a coherent measured sash photo (Mediterranean warm framing, traditional
+wood/lattice, contemporary metal and curtains), not a strip of neighboring
+commercial wall. Paired French lights share one outer stone architrave: the
+actual narrow masonry mullion remains intact and no jamb overlaps a glass area.
+Entrances receive proportional masonry surrounds; modern houses use restrained
+slender metal windows and shadow joints, while older homes have stone courses.
+Exterior casing follows the real opening clearance and never covers a door,
+resizes an aperture or alters the cooked collision/route packet. The optional
+`[harbor-villa]` native survey audits all 126 villas and 29 actual carports at
+three LODs against the accepted baseline; representative street and raised views
+are captured with identical native cameras and unchanged physical map.

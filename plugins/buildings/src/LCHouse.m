@@ -1,3 +1,4 @@
+#include <float.h>
 #import "LCBuilding.h"
 
 // MARK: - Detached houses
@@ -132,9 +133,37 @@ BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding
     return hit;
 }
 
+// An expensive home has one coherent glazing language, not random street
+// windows selected independently of its architectural family.  These are
+// measured existing authored photo crops; no commercial wall surrounds are
+// baked over the actual plaster/stone frame of the house.
+static NSInteger VillaSash(LCRegionalBuilding *plan, LCFacadeRect rect) {
+    LCVillaFamily family=VillaFamily(plan);
+    uint32_t style=LCFacadeMix(plan.seed ^ 0x153fa);
+    NSArray<NSString *> *photos;
+    switch (family) {
+        case LCVillaMediterranean: photos=@[@"ivory",@"cream",@"buff"];break;
+        case LCVillaBrickTraditional: photos=@[@"limestone",@"curtain"];break;
+        default: photos=@[@"azure",@"ribbon"];break;
+    }
+    float aspect=LCFacadeRectWidth(rect)/LCFacadeRectHeight(rect);
+    float best=FLT_MAX;NSInteger selected=LCFacadeNamed(photos[style%photos.count]);
+    // Same house retains its preferred frame except for genuinely awkward
+    // narrow openings. Cell selection below varies the curtains/interior only.
+    for (NSUInteger i=0;i<photos.count;i++) {
+        NSInteger image=LCFacadeNamed(photos[i]);
+        NSArray *pixel=LCFittedFacades()[image][@"windowPixels"];
+        float shape=[pixel[0] floatValue]/[pixel[1] floatValue];
+        float score=fabsf(logf(aspect/shape))+(i==style%photos.count?0:.24f);
+        if (score<best) {best=score;selected=image;}
+    }
+    return selected;
+}
+
 static LCPlatePhoto Sash(LCRegionalBuilding *plan, LCFacadeRect rect, NSUInteger sequence) {
     NSInteger image=LCPlanFacadeImage(plan);
-    {
+    if (plan.use==LCBuildingUseVilla) image=VillaSash(plan,rect);
+    else {
         // Domestic glass is differentiated by actual photo content, not a
         // scaled industrial wall: curtains, planted windows, blinds and worn
         // vertical sliding sashes. Select compatible shapes (wide paired or
@@ -150,6 +179,9 @@ static LCPlatePhoto Sash(LCRegionalBuilding *plan, LCFacadeRect rect, NSUInteger
     vector_float2 grid=LC2(cols,rows), start=LC2(sequence%cols,(sequence/cols)%rows);
     float jamb=fmaxf(0,[fit[@"left"] floatValue]-.025f), head=fmaxf(0,[fit[@"head"] floatValue]-.023f);
     float sill=fminf(1,[fit[@"sill"] floatValue]+.023f);
+    if (plan.use==LCBuildingUseVilla) {
+        jamb=[fit[@"left"] floatValue];head=[fit[@"head"] floatValue];sill=[fit[@"sill"] floatValue];
+    }
     return (LCPlatePhoto){LCMeshFittedFacadeStart+image,(start+LC2(1-jamb,head))/grid,LC2(2*jamb-1,sill-head)/grid};
 }
 
@@ -272,6 +304,76 @@ static void Threshold(LCElevation e,LCBuildingOpening *door,LCHousePorch porch) 
     LCEmitSide(e,e.shell,stone,r,b-.015f,y,z,0,LCUNIT);
 }
 
+// Four sides of an architrave are outside the actual cut aperture. Use a
+// shared stone surround for paired French lights; their real narrow centre
+// mullion remains exposed. Fixes overlapped double jambs on Mediterranean villas.
+static void VillaCasing(LCElevation e,LCFacadeRect q,float minX,float maxX,float minY,float maxY,BOOL door) {
+    LCVillaFamily family=VillaFamily(e.plan);
+    BOOL modern=family==LCVillaModern;
+    NSInteger trim=modern&&!door?LCMeshJoint:LCMeshPlasterTrim();
+    float rim=door?(modern?.17f:.145f):(modern?.055f:.103f);
+    float crown=door?.18f:(modern?.06f:family==LCVillaBrickTraditional?.15f:.12f);
+    float sill=modern?.06f:.105f;
+    float l=fmaxf(minX,q.l-rim),r=fminf(maxX,q.r+rim),top=fminf(maxY,q.t+crown);
+    float bottom=door?q.b:fmaxf(minY,q.b-sill);
+    float z=modern?-.030f:-.042f;
+    // Jamb fronts and lintel; no part crosses glass or an entrance.
+    if(l<q.l) LCPlainPanel(e,e.shell,trim,l,q.l,q.b,top,z);
+    if(r>q.r) LCPlainPanel(e,e.shell,trim,q.r,r,q.b,top,z);
+    if(top>q.t) LCPlainPanel(e,e.shell,trim,q.l,q.r,q.t,top,z);
+    if (LCClose(e)) {
+        if(l<q.l) LCEmitSide(e,e.shell,trim,l,q.b,top,0,z,LCUNIT);
+        if(r>q.r) LCEmitSide(e,e.shell,trim,r,q.b,top,z,0,LCUNIT);
+        if(top>q.t) LCSlab(e,e.shell,trim,l,r,top,z,0,LCUNIT);
+    }
+    if (!door&&bottom<q.b) {
+        float depth=LCClose(e)?(modern?-.060f:-.095f):z;
+        LCPlainPanel(e,e.shell,trim,l,r,bottom,q.b,depth);
+        if (LCClose(e)) {
+            LCSlab(e,e.shell,trim,l,r,q.b,depth,0,LCUNIT);
+            LCSlab(e,e.shell,trim,l,r,bottom,0,depth,LC2(.50f,.85f));
+            LCEmitSide(e,e.shell,trim,l,bottom,q.b,0,depth,LCUNIT);
+            LCEmitSide(e,e.shell,trim,r,bottom,q.b,depth,0,LCUNIT);
+        }
+    }
+}
+
+static void VillaExteriorFrames(LCElevation e,NSInteger floor,float b,float t) {
+    NSMutableData *groups=[NSMutableData data];LCBuildingWall *w=e.wall;
+    HouseWindows(e.plan,w,floor,^(LCWindowBay window,NSUInteger sequence){
+        LCFacadeRect q=window.rect;
+        NSUInteger count=groups.length/sizeof(q);
+        LCFacadeRect *last=count?(LCFacadeRect *)groups.mutableBytes+count-1:NULL;
+        if (last&&q.l>=last->r&&q.l-last->r<.12f&&fabsf(q.b-last->b)<.02f&&fabsf(q.t-last->t)<.02f) last->r=q.r;
+        else [groups appendBytes:&q length:sizeof(q)];
+    });
+    const LCFacadeRect *rects=groups.bytes;NSUInteger count=groups.length/sizeof(*rects);
+    for (NSUInteger i=0;i<count;i++) {
+        LCFacadeRect q=rects[i];
+        // Half of the real opaque gap is the most each adjacent surround can
+        // consume; leave a visible masonry joint even on short wall returns.
+        float l=i?(rects[i-1].r+q.l)*.5f+.01f:0,r=i+1<count?(q.r+rects[i+1].l)*.5f-.01f:w.width;
+        if (!floor) for (LCBuildingOpening *d in w.front.openings) {
+            if(d.right<=q.l) l=fmaxf(l,(d.right+q.l)*.5f+.01f);
+            if(d.left>=q.r) r=fminf(r,(q.r+d.left)*.5f-.01f);
+        }
+        VillaCasing(e,q,fminf(l,q.l),fmaxf(r,q.r),b,t,NO);
+    }
+    if (!floor) for (LCBuildingOpening *d in w.front.openings) {
+        LCFacadeRect q={d.left,d.right,fmaxf(b,d.sill),fminf(t,w.front.lintel)};
+        float l=0,r=w.width;
+        for (NSUInteger i=0;i<count;i++) {
+            if(rects[i].r<=q.l) l=fmaxf(l,(rects[i].r+q.l)*.5f+.01f);
+            if(rects[i].l>=q.r) r=fminf(r,(q.r+rects[i].l)*.5f-.01f);
+        }
+        for (LCBuildingOpening *other in w.front.openings) if(other!=d) {
+            if(other.right<=q.l) l=fmaxf(l,(other.right+q.l)*.5f+.01f);
+            if(other.left>=q.r) r=fminf(r,(q.r+other.left)*.5f-.01f);
+        }
+        if(q.t>q.b) VillaCasing(e,q,fminf(l,q.l),fmaxf(r,q.r),b,t,YES);
+    }
+}
+
 void LCHouseElevation(LCElevation e) {
     LCBuildingWall *w=e.wall;
     LCRegionalBuilding *p=e.plan;
@@ -321,20 +423,7 @@ void LCHouseElevation(LCElevation e) {
         LCMeshBatch *batch=f ? e.upper : (e.detail==LCBuildingDetailSkyline ? e.shell : e.street);
         LCPlateSurface(e,plate,area,batch);
         if (e.detail!=LCBuildingDetailSkyline && p.use==LCBuildingUseVilla) {
-            // Restrained three-sided casing and projecting sill distinguish
-            // maintained domestic sashes without a dense ornament.
-            HouseWindows(p,w,f,^(LCWindowBay window, NSUInteger seq){
-                LCFacadeRect q=window.rect;
-                float l=fmaxf(0,q.l-.075f),r=fminf(w.width,q.r+.075f),top=fminf(t,q.t+.075f);
-                NSInteger trim=LCHouseTrimSlot(p);
-                LCPlainPanel(e,e.shell,trim,l,q.l,q.b,top,-.022f);
-                LCPlainPanel(e,e.shell,trim,q.r,r,q.b,top,-.022f);
-                LCPlainPanel(e,e.shell,trim,q.l,q.r,q.t,top,-.022f);
-                if(LCClose(e)) {
-                    LCPost(e,l,r,q.b-.095f,q.b,-.095f,0,trim);
-                    LCSlab(e,e.shell,trim,l,r,q.b,-.095f,0,LCUNIT);
-                }
-            });
+            VillaExteriorFrames(e,f,b,t);
         } else if (p.use!=LCBuildingUseVilla && e.detail!=LCBuildingDetailSkyline) {
             NSInteger trim=LCHouseTrimSlot(p);
             void (^casing)(LCFacadeRect,BOOL)=^(LCFacadeRect q,BOOL door){
@@ -363,9 +452,14 @@ void LCHouseElevation(LCElevation e) {
     }
     if (e.detail!=LCBuildingDetailSkyline && p.use==LCBuildingUseVilla && p.floors>1 && w.width>=2.3f && w.base<=[p floorBase:1]) {
         float y=[p floorBase:1]-.08f;
-        NSInteger belt=Panel(@"photo_tan");
-        LCPost(e,0,w.width,y,y+.12f,-.09f,0,belt);
-        LCSlab(e,e.shell,belt,0,w.width,y+.12f,-.09f,0,LCUNIT);
+        LCVillaFamily family=VillaFamily(p);
+        // Masonry homes have a shallow string course; contemporary houses
+        // use one narrow recessed-looking shadow line rather than a tan band.
+        float h=family==LCVillaModern?.055f:.14f;
+        float z=family==LCVillaModern?-.018f:-.06f;
+        NSInteger belt=family==LCVillaModern?LCMeshJoint:LCMeshPlasterTrim();
+        LCPlainPanel(e,e.shell,belt,0,w.width,y,y+h,z);
+        if(LCClose(e)) LCSlab(e,e.shell,belt,0,w.width,y+h,z,0,LCUNIT);
     }
     if (p.use!=LCBuildingUseVilla && e.detail!=LCBuildingDetailSkyline && w.width>=1.55f && w.top>=p.top-.02f &&
         (masonry==Panel(@"bungalow-siding") || masonry==Panel(@"painted-weatherboard") || masonry==Panel(@"weathered-blue-siding"))) {

@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -198,27 +198,18 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      - name: Capture opt-in residential visual review
+      - name: Review actual villa entrances, glazing and three LODs in paired native cameras
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
         run: |
           build/HarborChecks/checks --check-metal
-          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=SurveyReview build/HarborChecks/Reviews/SurveyReview/review
-          mkdir -p "$RUNNER_TEMP/harbor-villa-raw" "$RUNNER_TEMP/harbor-villa-evidence"
-          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/SurveyReview/review games/harbor-district/data/maps/smena --view "$RUNNER_TEMP/harbor-villa-raw" \
-            glen-close -578.26 7.75 -501.52 -578.73 6.42 -491.17 \
-            ridge-mews -594.17 15.29 -718.33 -600.24 13.75 -708.43 \
-            north-vista 382.43 18.37 -940.96 383.10 16.86 -930.79 \
-            working-cottage -643.46 1.70 489.93 -654.00 .55 493.93
-          python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/harbor-villa-evidence" --size 1600 960 --max-mib 2 \
-            --group "$RUNNER_TEMP/harbor-villa-raw" 4
-      - name: Keep only compact residential screenshots for one day
-        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]')
+          bash games/harbor-district/tools/review-villa-facades.sh
+      - name: Keep only compact actual residential screenshots and mesh audit for one day
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-villa]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: harbor-villa-review
-          path: ${{ runner.temp }}/harbor-villa-evidence/*.jpg
-          if-no-files-found: error
+          path: ${{ runner.temp }}/harbor-villas/evidence
+          if-no-files-found: warn
           retention-days: 1
           compression-level: 0
       - name: Observe opt-in live headland residents
