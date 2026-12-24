@@ -125,7 +125,13 @@ def stamp_world(path,art,inputs):
     return {'profile':'andromeda-wip','source':SOURCE_DIGEST,'materialSet':hashlib.sha256(json.dumps(_validate_private(art)['outputs'],sort_keys=True).encode()).hexdigest(),'bsp':sha(path),'inputs':{k:sha(v) for k,v in sorted(inputs.items())}}
 def drift_inputs(name,maps):
     base=ROOT/'games/driftline/art'
-    return {'source':maps/(name+'.world.json'),'gameplay':maps/(name+'.json'),'builder':base/'build_interiors.py','geometry':base/'station_architecture.py','compiler':ROOT/'tools/bsp/compile_q3_world.py'}
+    inputs={'source':maps/(name+'.world.json'),'gameplay':maps/(name+'.json'),'builder':base/'build_interiors.py',
+            'compiler':ROOT/'tools/bsp/compile_q3_world.py','sharedGeometry':ROOT/'tools/bsp/compile_world.py'}
+    # Each station_ module is an authoring input even when its changes leave
+    # terminals/sidecars untouched. New station programs are picked up by name.
+    inputs.update({p.name:p for p in sorted(base.glob('station_*.py'))})
+    return inputs
+
 def sign_world(path,art,inputs):
     assert_dev();path=Path(path)
     if private_root() not in path.resolve().parents:raise ValueError('never seal in-checkout or unrelated output')
@@ -159,7 +165,8 @@ def stage_worlds(dest,game):
     for p,out in pairs:out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,out)
 def cold_inputs(src):
     base=ROOT/'games/signal-breach/tools'
-    files=[*base.glob('cold_return*.py'),base/'cook_cold_return_bsp.py',ROOT/'tools/bsp/compile_q3_world.py']
+    files=[*base.glob('cold_return*.py'),base/'cold-return.json',base/'cook_cold_return_bsp.py',
+           ROOT/'tools/bsp/compile_q3_world.py',ROOT/'tools/bsp/compile_world.py']
     return {str(p.relative_to(ROOT)):p for p in files}
 if __name__=='__main__':
     c=argparse.ArgumentParser(description=__doc__);c.add_argument('--dest',type=Path);c.add_argument('--game',choices=('driftline','signal-breach'));c.add_argument('--seal-cold',action='store_true');a=c.parse_args()

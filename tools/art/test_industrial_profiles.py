@@ -24,6 +24,22 @@ class ProfileTests(unittest.TestCase):
             src=a.ROOT/'games/signal-breach/environment/cold-return';out=Path(t)/'app/environment/cold-return'
             src.mkdir(parents=True);out.mkdir(parents=True);(src/'cold-return.bsp').write_bytes(b'good');(out/'cold-return.bsp').write_bytes(b'evil')
             a.stage_worlds(Path(t)/'app','signal-breach');self.assertEqual((out/'cold-return.bsp').read_bytes(),b'good')
+    def test_source_geometry_changes_invalidate_both_world_receipts(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(a,'ROOT',Path(work)/'repo'):
+            inputs={'cold':a.cold_inputs(None)}
+            module=a.ROOT/'games/driftline/art/station_future.py';module.parent.mkdir(parents=True);module.write_bytes(b'v1')
+            inputs['drift']=a.drift_inputs('drift',a.ROOT/'games/driftline/maps')
+            for table in inputs.values():
+                for p in table.values():p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'v1')
+            stale=lambda table:{k:a.sha(p) for k,p in table.items()}
+            before={k:stale(v) for k,v in inputs.items()}
+            (a.ROOT/'games/signal-breach/tools/cold-return.json').write_bytes(b'v2')
+            self.assertNotEqual(before['cold'],stale(inputs['cold']))
+            self.assertEqual(before['drift'],stale(inputs['drift']))
+            module.write_bytes(b'v2')
+            self.assertNotEqual(before['drift'],stale(inputs['drift']))
+            for name,table in inputs.items():
+                self.assertIn(a.ROOT/'tools/bsp/compile_world.py',table.values(),name)
     def test_unknown_profile_and_partial_receipt_refused(self):
         with patch.dict(os.environ,{'FLIGHT_SURFACE_PROFILE':'dev'}):
             with self.assertRaisesRegex(ValueError,'unknown'):a.profile()
