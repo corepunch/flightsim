@@ -172,9 +172,10 @@ static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
     simd_float2 rear=follower.position-v*follower.model.rearOffset;
     HPatrol *public=[follower.patrol copy],*private=[lead.patrol copy];
     simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
-    // A finite path clamps the sample to its last actual waypoint.
+    // Do not sample beyond the signed original-source handback of a finite leg.
+    float remaining=[private remainingFrom:leadRear maximum:6];
     simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
-        [private lookAheadFrom:leadRear metres:6]};
+        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining))]};
     for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
         float forward=simd_dot(witness[i]-rear,v);
         if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward],witness[i])>.4f)return NO;

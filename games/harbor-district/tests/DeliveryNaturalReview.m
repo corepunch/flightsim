@@ -58,6 +58,19 @@ int main(int argc,char **argv){@autoreleasepool {
             if(!owner.patrol.serviceSourceFlow){Check(owner.flow&&owner.flow.integerValue==source&&owner.patrol.next>=rejoin+1&&fabsf(owner.speed)>.1f&&dwell>=9.9f);
                 FreightFrame(world,owner,@"moving-on-original-public-flow",shots,&view,&renderer);printf("PASS physical natural visit: %s same original driver, %.2fs stopped at actual apron, moved to public flow %ld index %ld at %.2fs; max step %.3f.\n",owner.identifier.UTF8String,dwell,(long)source,(long)owner.patrol.next,world.elapsed,stepMax);return 0;}
         }
+        // Physical observation only: the production priority evaluator uses
+        // copied routes. No progress, signal, gear, steering or clocks changed.
+        if(owner&&owner.patrol.serviceReturning&&tick%(30*30)==0) {
+            NSMutableDictionary *red=[NSMutableDictionary dictionary];
+            for(HCar *c in world.cars)if(c.flow&&c.patrol.next>0&&c.patrol.next<c.patrol.route.count&&world.city.hasSignals)
+                red[c.identifier]=[c signalLimitIn:world.city time:world.elapsed];
+            NSDictionary *limits=[HCar approachLimits:world.cars signals:red gradeCity:world.city];
+            simd_float2 front=HForward(owner.yaw),right={-front.y,front.x};
+            printf("SERVICE TRACK t%.1f next%ld/last%lu m/s%.3f x%.2f z%.2f yaw%.3f approach%.2f signal%.2f;",world.elapsed,(long)owner.patrol.next,(unsigned long)owner.patrol.route.count-1,owner.speed,owner.position.x,owner.position.y,owner.yaw,limits[owner.identifier]?[limits[owner.identifier] floatValue]:INFINITY,red[owner.identifier]?[red[owner.identifier] floatValue]:INFINITY);
+            for(HCar *c in world.cars)if(c!=owner&&simd_distance(c.position,owner.position)<18){simd_float2 delta=c.position-owner.position;printf(" %s(flow%ld distanceFR %.2f/%.2f yaw%.3f v%.2f)",c.identifier.UTF8String,(long)c.flow.integerValue,simd_dot(delta,front),simd_dot(delta,right),c.yaw,c.speed);}
+            for(HPerson *person in world.npcs)if(person.activity==HActivityOnFoot&&simd_distance(person.position,owner.position)<12){simd_float2 delta=person.position-owner.position;printf(" %s(foot %.2f/%.2f v%.2f)",person.identifier.UTF8String,simd_dot(delta,front),simd_dot(delta,right),person.speed);}
+            printf("\n");fflush(stdout);
+        }
         if(tick%(30*60)==0){printf("NATURAL %.0fs roles %lu original-source roles %lu source-window samples %lu owner %s apron min %.3f dwell %.2f\n",world.elapsed,(unsigned long)roles.count,(unsigned long)sourceRoles.count,(unsigned long)count,owner?owner.identifier.UTF8String:"none",nearest,dwell);fflush(stdout);}
     }
     fprintf(stderr,"OPEN: no completed normal private-yard service; actual eligible %lu source %lu approach samples %lu acquired %s dwell %.2fs apron min %.3f.\n",(unsigned long)roles.count,(unsigned long)sourceRoles.count,(unsigned long)count,owner?owner.identifier.UTF8String:"none",dwell,nearest);return 2;

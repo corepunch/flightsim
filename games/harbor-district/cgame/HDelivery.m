@@ -16,7 +16,7 @@ static BOOL AtApron(HCar *c,NSArray *yard,simd_float2 center,float radius){simd_
 static simd_float2 Rear(HCar *c){return c.position-HForward(c.yaw)*c.model.rearOffset;}
 static float Progress(HCar *c,const float *s,float *error){simd_float2 p=Rear(c);[c.patrol lookAheadFrom:p metres:0];NSInteger next=c.patrol.next;if(next<=0||next>=c.patrol.route.count){*error=INFINITY;return NAN;}simd_float2 a=HVec(c.patrol.route[next-1]),v=HVec(c.patrol.route[next])-a;float k=HClamp(simd_dot(p-a,v)/simd_length_squared(v),0,1);simd_float2 closest=a+v*k;*error=simd_distance(p,closest);return s[next-1]+k*(s[next]-s[next-1]);}
 static BOOL SameGround(id<HCity> city,HCar *car){NSNumber *ground=[city groundSurfaceAt:car.position];return ground && (!car.travelHeight || fabsf(ground.floatValue-car.travelHeight.floatValue)<.5f);}
-static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger first,NSUInteger last){
+static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger first,NSUInteger last,NSUInteger stride){
     // Current and approach occupancy, both same-layer checked by caller.
     if(simd_distance(other.position,own.position)>90)return YES;
     simd_float2 future=other.position+HForward(other.yaw)*fmaxf(0,other.speed)*1.1f;
@@ -25,7 +25,7 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
     simd_float2 end=HVec(route[last]),forward=simd_normalize(end-HVec(route[last-1])),tail=end+forward*own.model.rearOffset;
     if(HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
        HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
-    for(NSUInteger i=first;i<last;i+=4){simd_float2 p=HVec(route[i]),u=simd_normalize(HVec(route[i+1])-p),center=p+u*own.model.rearOffset;
+    for(NSUInteger i=first;i<last;i+=stride){simd_float2 p=HVec(route[i]),u=simd_normalize(HVec(route[i+1])-p),center=p+u*own.model.rearOffset;
         if(HFootprintsOverlap(center,HBearing(u),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
            HFootprintsOverlap(center,HBearing(u),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;}
     return YES;
@@ -75,10 +75,14 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
     // receiving lane. Keep the actual current vehicle envelope plus every
     // remaining fitted sample; a public follower in the vacated tail is
     // not a reason to brake the front of a physically departing van.
-    NSUInteger futureFirst=_exitFirst;
-    if(_run.phase==HDeliveryRejoining&&car.patrol.next>0)
-        futureFirst=_exitFirst+4*((MIN(_rejoin,MAX(_exitFirst,(NSUInteger)car.patrol.next-1))-_exitFirst)/4);
-    if(_run.phase>=HDeliveryOutbound)for(HCar *other in cars)if(other!=car&&simd_distance(other.position,car.position)<90&&SameGround(city,other)&&!DownstreamClear(other,car,_route,futureFirst,_rejoin)){downstream=NO;break;}
+    NSUInteger futureFirst=_exitFirst,stride=4;
+    if(_run.phase==HDeliveryRejoining&&car.patrol.next>0) {
+        // The current hull is tested separately at its true pose. Begin at
+        // the next actual point, not at a lattice sample behind that hull.
+        // On this short stretch test every remaining (~0.1m) fitted sample.
+        futureFirst=MIN(_rejoin,MAX(_exitFirst,(NSUInteger)car.patrol.next));stride=1;
+    }
+    if(_run.phase>=HDeliveryOutbound)for(HCar *other in cars)if(other!=car&&simd_distance(other.position,car.position)<90&&SameGround(city,other)&&!DownstreamClear(other,car,_route,futureFirst,_rejoin,stride)){downstream=NO;break;}
     BOOL checkpoint=NO;if(_run.phase==HDeliveryApproach||_run.phase==HDeliveryEntryWait||_run.phase==HDeliveryOutbound||_run.phase==HDeliveryExitWait)checkpoint=!OnWalkContact(car,_crossings);else if(_run.phase==HDeliveryInbound||_run.phase==HDeliveryDwell)checkpoint=AtApron(car,_yard,_turnCenter,_turnRadius);
     simd_float2 p=Rear(car),target=HVec(_source[_sourceRejoin]),u=simd_normalize(HVec(_source[_sourceRejoin+1])-target);float lane=simd_length(p-target-u*simd_dot(p-target,u));BOOL movingRejoin=progress>=_plan.rejoin-.14f&&simd_distance(p,target)<.24f&&lane<.15f&&simd_dot(HForward(car.yaw),u)>.995f;
     float cap=HDeliveryStep(&_run,_plan,(HDeliveryObservation){_sequence,progress,fmaxf(0,car.speed),error,error<.65f,ground,checkpoint,sidewalk,downstream,movingRejoin},dt);
