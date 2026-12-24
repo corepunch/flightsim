@@ -1,0 +1,113 @@
+#import "Driftline.h"
+#import "App.h"
+#import "Render.h"
+#import "Common.h"
+#import "Audio.h"
+
+@interface DMode : NSObject <LocalGameMode>
+@property (nonatomic, readonly) SKScene<ScreenInput> *overlay;
+@end
+
+@implementation DMode {
+    SceneKitRefresh *_refresh;
+    DWorld *_world;
+    DRenderer *_renderer;
+    DHUD *_hud;
+    NSInteger _heardCue;
+    BOOL _talkHeld;
+}
+
+- (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
+    if (!(self = [super init])) return nil;
+    _refresh = refresh;
+    NSError *error = nil;
+    DTrade *trade = [DTrade loadDefault:&error];
+    BOOL crewReady = trade && [DPeople runtimeReady];
+    if (!trade || !crewReady) {
+        NSLog(@"Driftline: %@", trade ? @"Missing or invalid flightdeck-v1 bundled crew runtime pack" : error.localizedDescription);
+        SKScene *problem = [[SKScene alloc] initWithSize:size];
+        problem.backgroundColor = SKColor.blackColor;
+        SKLabelNode *message = [SKLabelNode labelNodeWithText:trade ? @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v1." : L10n(@"driftline.load_failed")];
+        message.fontSize = 17;
+        message.position = CGPointMake(size.width * 0.5, size.height * 0.5);
+        [problem addChild:message];
+        _overlay = (SKScene<ScreenInput> *)problem;
+        return self;
+    }
+    _world = [[DWorld alloc] initWithTrade:trade];
+    _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
+                                          parent:refresh.localWorld worldScene:refresh.worldScene];
+    [refresh enablePracticalBloomWithScene:nil];
+    _hud = [[DHUD alloc] initWithWorld:_world];
+    _overlay = _hud;
+    [GameAudio shared];
+    NSLog(@"Driftline: hangar sandbox ready");
+    return self;
+}
+
+- (BOOL)requiresPlayControls { return _world != nil; }
+#if TARGET_OS_OSX
+- (BOOL)usesRelativeMouseLook { return _world != nil; }
+#endif
+#if TARGET_OS_IOS
+- (InputTouchLayout)touchLayout { return InputTouchLayoutTwinStick; }
+#endif
+
+- (void)applicationResignedActive {}
+
+- (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
+    if (!_world) return;
+    BOOL keyboard = !controls.controllerAvailable;
+    simd_float2 move = {controls.leftX, controls.leftY};
+    if (_world.marketOpen || _world.shipyardOpen || _world.contractsOpen || _world.helpOpen) {
+        if (actions & InputActionUp) move.y = 1;
+        if (actions & InputActionDown) move.y = -1;
+    }
+    float throttle = controls.throttle;
+    if (keyboard) {
+        if (controls.leftY > 0.05f) throttle = controls.leftY;
+        else if (controls.leftY < -0.05f) throttle = 0;
+    }
+    DInput input = {
+        .move = move,
+        .look = {controls.rightX, controls.rightY},
+        .lookDelta = {controls.mouseLookX * 0.004f, controls.mouseLookY * 0.0032f},
+        .throttle = throttle,
+        .pitch = controls.pitch != 0 ? controls.pitch : -controls.rightY,
+        .yaw = controls.yaw != 0 ? controls.yaw : controls.rightX,
+        .roll = controls.roll != 0 ? controls.roll : controls.leftX,
+        .fire = controls.fire,
+        .boost = controls.boost,
+        .confirm = keyboard ? (actions & InputActionConfirm) != 0 : (controls.buttonEdges & InputButtonEdgeA) != 0,
+        .market = keyboard ? (actions & InputActionTarget) != 0 : (controls.buttonEdges & InputButtonEdgeY) != 0,
+        .back = (actions & InputActionBack) != 0 || (!keyboard && (controls.buttonEdges & InputButtonEdgeB) != 0),
+        .sell = keyboard ? (actions & InputActionSecondary) != 0 : (controls.buttonEdges & InputButtonEdgeX) != 0,
+        .help = (actions & InputActionToggleHelp) != 0,
+        .chart = keyboard && (actions & InputActionNextControl) != 0,
+    };
+    if (_world.activity == DOnFoot && keyboard) {
+        BOOL talk = controls.roll > 0.5f;
+        if (talk && !_talkHeld) input.confirm = YES;
+        _talkHeld = talk;
+    } else {
+        _talkHeld = NO;
+    }
+    if (_world.activity == DFlying && keyboard) {
+        input.pitch = clampf(-controls.mouseLookY * 0.08f, -1, 1);
+        input.yaw = clampf(controls.mouseLookX * 0.08f, -1, 1);
+        input.roll = controls.leftX;
+        input.throttle = throttle;
+    }
+    [_world step:dt input:input];
+    BOOL flying = _world.activity == DFlying;
+    [[GameAudio shared] shipThrottle:_world.flightThrottle boost:_world.boosting alive:flying];
+    [[GameAudio shared] frame:dt flying:flying];
+    if (_world.cueSerial != _heardCue) {
+        if (_world.lastCue.length) [[GameAudio shared] play:_world.lastCue];
+        _heardCue = _world.cueSerial;
+    }
+    [_renderer sync:dt viewport:_hud.size];
+    [_hud refresh];
+}
+
+@end

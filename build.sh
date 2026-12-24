@@ -16,6 +16,11 @@ log() {
 
 source tools/flight-packs.sh
 select_game
+# Preflight the external runtime pack before compiling, replacing an app, or
+# invoking the packaging phase. Source-only `make all` needs no private assets.
+if [[ $game_id == Driftline ]]; then
+    python3 tools/art/stage_driftline_crew.py --check
+fi
 game_dir=${game_dirs[$game_id]}
 # Arcline has UIKit menus and separate store metadata for its two mobile platforms.
 if [[ $game_id == Arcline ]]; then

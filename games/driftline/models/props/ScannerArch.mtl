@@ -1,0 +1,15 @@
+newmtl Hazard
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/bay-hazard.jpg
+
+newmtl Trim
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
+
+newmtl LightAmber
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-amber.jpg
+
+newmtl Light
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg

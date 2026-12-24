@@ -19,6 +19,7 @@ Shared features belong in [plugins](../plugins/README.md).
 | `harbor-district` | `cgame/` registers the local city simulation | `make macos GAME=harbor-district` |
 | `signal-breach` | `game/` registers the tactics mode in `cgame/` | `make ios-simulator GAME=signal-breach` |
 | `arcline` | `cgame/` registers the local racing mode | `make ios-simulator GAME=arcline` |
+| `driftline` | `game/` registers the hangar sandbox; inherits Kestrel ships | `make macos GAME=driftline` |
 
 The bundle includes the selected game and its bases. `FSDefaultGame` selects
 the initial game and `fs_game` can select other bundled content.
@@ -249,3 +250,4 @@ retiring the original repository.
 ## Native local modes
 
 - [Signal Breach](signal-breach/README.md) is a turn-based squad tactics game for iPhone and Mac. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.
+- [Driftline](driftline/README.md) is a station hangar sandbox. Start on foot, board a parked Kestrel hull, fly the sector, trade, then land and swap ships. Build with `make macos GAME=driftline`.

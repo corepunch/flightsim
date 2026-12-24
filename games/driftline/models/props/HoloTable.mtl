@@ -1,0 +1,15 @@
+newmtl Trim
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
+
+newmtl Bulkhead
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/bay-oxide.jpg
+
+newmtl Light
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+
+newmtl Ceramic
+Kd 1 1 1
+map_Kd ../../../../resources/industrial-surfaces/bay-ceramic.jpg

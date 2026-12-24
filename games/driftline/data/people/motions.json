@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "jointCount": 22,
+  "families": {
+    "male": {
+      "idle": {
+        "take": "idle"
+      },
+      "walk": {
+        "take": "walk",
+        "metresPerSecond": 1.09092
+      },
+      "run": {
+        "take": "run",
+        "metresPerSecond": 4.34488
+      }
+    },
+    "female": {
+      "idle": {
+        "take": "idle-female"
+      },
+      "walk": {
+        "take": "walk-female",
+        "metresPerSecond": 1.00309
+      },
+      "run": {
+        "take": "run-female",
+        "metresPerSecond": 1.92131
+      }
+    }
+  },
+  "appearances": {
+    "player": {
+      "family": "male",
+      "height": 1.79
+    },
+    "street": {
+      "family": "male",
+      "height": 1.83
+    },
+    "woman": {
+      "family": "female",
+      "height": 1.67
+    },
+    "hoodie": {
+      "family": "male",
+      "height": 1.82
+    },
+    "local": {
+      "family": "male",
+      "height": 1.74
+    }
+  }
+}

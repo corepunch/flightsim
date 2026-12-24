@@ -1,0 +1,493 @@
+{
+  "id": "cinder",
+  "bsp": "cinder",
+  "unitsPerMeter": 32,
+  "spawn": [
+    0,
+    0.05,
+    2
+  ],
+  "spawns": {
+    "start": [
+      0,
+      0.05,
+      2
+    ],
+    "airlock": [
+      0,
+      0.05,
+      -6.2
+    ],
+    "ship": [
+      0,
+      0.05,
+      -6.2
+    ]
+  },
+  "props": [
+    {
+      "mesh": "TradeTerminal",
+      "pos": [
+        0,
+        0,
+        18
+      ],
+      "yaw": 3.1416
+    },
+    {
+      "mesh": "ContractTerminal",
+      "pos": [
+        5.0,
+        0,
+        14.4
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        -5.0,
+        0,
+        14.4
+      ],
+      "yaw": 1.57
+    },
+    {
+      "mesh": "Airlock",
+      "pos": [
+        0,
+        0,
+        -7.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "ScannerArch",
+      "pos": [
+        0,
+        0,
+        -4.4
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "CargoLoader",
+      "pos": [
+        -17.6,
+        0,
+        15.6
+      ],
+      "yaw": 0.4
+    },
+    {
+      "mesh": "HoloTable",
+      "pos": [
+        11.4,
+        0,
+        15.8
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "BarCounter",
+      "pos": [
+        14.8,
+        0,
+        19.4
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "Crate",
+      "pos": [
+        -20,
+        0,
+        14
+      ],
+      "yaw": -0.2
+    },
+    {
+      "mesh": "Crate",
+      "pos": [
+        -17,
+        0,
+        16
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "Crate",
+      "pos": [
+        -21,
+        0,
+        20
+      ],
+      "yaw": 0.2
+    },
+    {
+      "mesh": "Crate",
+      "pos": [
+        -16,
+        0,
+        22
+      ],
+      "yaw": 0.4
+    },
+    {
+      "mesh": "Seat",
+      "pos": [
+        13,
+        0,
+        18
+      ],
+      "yaw": 3.14
+    },
+    {
+      "mesh": "Stanchion",
+      "pos": [
+        -2.2,
+        0,
+        12
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "Stanchion",
+      "pos": [
+        2.2,
+        0,
+        12
+      ],
+      "yaw": 0.0
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        15,
+        0,
+        13
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Crane",
+      "pos": [
+        -14,
+        0,
+        22
+      ],
+      "yaw": 0
+    },
+    {
+      "mesh": "WallSign",
+      "pos": [
+        0,
+        3.83,
+        7.71
+      ],
+      "yaw": 3.141593,
+      "sign": "CINDER YARD"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -2.25,
+        0.0,
+        17.2
+      ],
+      "yaw": 3.1416,
+      "sign": "EXCHANGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -8.6,
+        0.0,
+        15
+      ],
+      "yaw": 1.57,
+      "sign": "CARGO"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        16.6,
+        0.0,
+        13
+      ],
+      "yaw": -1.57,
+      "sign": "SHIPYARD"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        6.2,
+        0.0,
+        14.4
+      ],
+      "yaw": -1.57,
+      "sign": "CONTRACTS"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -6.2,
+        0.0,
+        14.4
+      ],
+      "yaw": 1.57,
+      "sign": "SECURITY"
+    },
+    {
+      "mesh": "WallSign",
+      "pos": [
+        -18,
+        3.96,
+        25.71
+      ],
+      "yaw": 3.141593,
+      "sign": "FURNACE FLOOR"
+    }
+  ],
+  "patrols": [
+    [
+      [
+        -6,
+        0,
+        0
+      ],
+      [
+        6,
+        0,
+        0
+      ],
+      [
+        6,
+        0,
+        8
+      ],
+      [
+        -6,
+        0,
+        8
+      ]
+    ],
+    [
+      [
+        -4,
+        0,
+        14
+      ],
+      [
+        4,
+        0,
+        14
+      ],
+      [
+        4,
+        0,
+        21
+      ],
+      [
+        -4,
+        0,
+        21
+      ]
+    ],
+    [
+      [
+        -18,
+        0,
+        14
+      ],
+      [
+        -14,
+        0,
+        14
+      ],
+      [
+        -14,
+        0,
+        18
+      ],
+      [
+        -18,
+        0,
+        18
+      ]
+    ]
+  ],
+  "terminals": [
+    {
+      "id": "market",
+      "kind": "market",
+      "pos": [
+        0,
+        0,
+        18
+      ]
+    },
+    {
+      "id": "airlock",
+      "kind": "ship",
+      "pos": [
+        0,
+        0,
+        -6.4
+      ]
+    },
+    {
+      "id": "shipyard",
+      "kind": "shipyard",
+      "pos": [
+        15,
+        0,
+        13
+      ]
+    },
+    {
+      "id": "contracts",
+      "kind": "contracts",
+      "pos": [
+        5.0,
+        0,
+        14.4
+      ]
+    },
+    {
+      "id": "security",
+      "kind": "security",
+      "pos": [
+        -5.0,
+        0,
+        14.4
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "name": "{#driftline.zone.furnace}",
+      "min": [
+        -24,
+        -2.0,
+        26
+      ],
+      "max": [
+        -8,
+        8,
+        39.5
+      ]
+    },
+    {
+      "name": "{#driftline.zone.dock}",
+      "min": [
+        -12,
+        0,
+        -8
+      ],
+      "max": [
+        12,
+        5.6,
+        10
+      ]
+    },
+    {
+      "name": "{#driftline.zone.exchange}",
+      "min": [
+        -10,
+        0,
+        10
+      ],
+      "max": [
+        10,
+        5.2,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.cargo}",
+      "min": [
+        -24,
+        0,
+        10
+      ],
+      "max": [
+        -8,
+        5.4,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.lounge}",
+      "min": [
+        8,
+        0,
+        10
+      ],
+      "max": [
+        22,
+        4.8,
+        26
+      ]
+    },
+    {
+      "name": "{#driftline.zone.hangar}",
+      "min": [
+        -16,
+        0,
+        -44
+      ],
+      "max": [
+        16,
+        14,
+        -8
+      ]
+    }
+  ],
+  "dockingPortal": {
+    "space": "stationLocalMetresYUp",
+    "center": [
+      0,
+      6,
+      -44
+    ],
+    "outward": [
+      0,
+      0,
+      -1
+    ],
+    "min": [
+      -12.0,
+      0,
+      -44
+    ],
+    "max": [
+      12.0,
+      12,
+      -44
+    ],
+    "exterior": [
+      0,
+      6,
+      -60
+    ],
+    "interior": [
+      0,
+      6,
+      -25
+    ],
+    "berthBounds": {
+      "min": [
+        -16.2,
+        -0.4,
+        -44.2
+      ],
+      "max": [
+        16.2,
+        14.4,
+        -7.8
+      ]
+    },
+    "mooringEndZ": -74
+  }
+}
