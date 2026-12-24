@@ -1,0 +1,90 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="lower-refractory-vessel">
+    <shape id="profile_0" closed="0" v="0 0 146 0 146 402 141 411.5 0 411.5" />
+    <lathe shape="profile_0" segments="16" name="PropSteel_turnedSmooth_refractory_shell" color="0.55 0.53 0.46" pos="0 0 0" />
+    <shape id="profile_1" closed="0" v="146 19 149.5 19 149.5 25 146 25" />
+    <lathe shape="profile_1" segments="12" name="PropIron_turned_welded_retaining_band" color="0.34 0.35 0.3" pos="0 0 0" />
+    <shape id="profile_2" closed="0" v="146 393 149.5 393 149.5 399 146 399" />
+    <lathe shape="profile_2" segments="12" name="PropIron_turned_welded_retaining_band" color="0.34 0.35 0.3" pos="0 0 0" />
+    <box size="8 321 7" name="PropSteel_cast_longitudinal_stiffener" color="0.55 0.53 0.46" pos="-143.95 218 -12.594" rot="0 -95 0" />
+    <box size="8 321 7" name="PropSteel_cast_longitudinal_stiffener" color="0.55 0.53 0.46" pos="143.95 218 -12.594" rot="0 95 0" />
+    <box size="8 321 7" name="PropSteel_cast_longitudinal_stiffener" color="0.55 0.53 0.46" pos="1.7696e-14 218 -144.5" rot="0 180 0" />
+    <shape closed="1" v="-15 -56 15 -56 20 -48 20 48 15 56 -15 56 -20 48 -20 -48" name="PropSteel_furnace_inspection_column" color="0.55 0.53 0.46" pos="-83.341 313 119.02" rot="0 -35 0">
+      <extrude amount="5.6" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-16 -42 16 -42 20 -36 20 36 16 42 -16 42 -20 36 -20 -36" name="PropIron_furnace_vent_module" color="0.34 0.35 0.3" pos="-83.341 194 119.02" rot="0 -35 0">
+      <extrude amount="5.5" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <box size="14 11 2.4" name="PropRubber_door_latch_gasket" color="0.13 0.15 0.13" pos="-84.316 247 120.42" rot="0 -35 0" />
+    <box size="8.5 4 2.1" name="PropSilver_door_latch_grip" color="0.68 0.67 0.59" pos="-85.233 247 121.73" rot="0 -35 0" />
+    <shape closed="1" v="-15 -56 15 -56 20 -48 20 48 15 56 -15 56 -20 48 -20 -48" name="PropSteel_furnace_inspection_column" color="0.55 0.53 0.46" pos="83.341 313 119.02" rot="0 35 0">
+      <extrude amount="5.6" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-16 -42 16 -42 20 -36 20 36 16 42 -16 42 -20 36 -20 -36" name="PropIron_furnace_vent_module" color="0.34 0.35 0.3" pos="83.341 194 119.02" rot="0 35 0">
+      <extrude amount="5.5" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <box size="14 11 2.4" name="PropRubber_door_latch_gasket" color="0.13 0.15 0.13" pos="84.316 247 120.42" rot="0 35 0" />
+    <box size="8.5 4 2.1" name="PropSilver_door_latch_grip" color="0.68 0.67 0.59" pos="85.233 247 121.73" rot="0 35 0" />
+  </group>
+  <group name="real-inspection-slot-frames">
+    <box size="108 5.6 2.7" name="PropSteel_slot_upper_bezel" color="0.55 0.53 0.46" pos="0 289.2 149.1" />
+    <box size="108 5.4 2.7" name="PropSteel_slot_lower_bezel" color="0.55 0.53 0.46" pos="0 266.9 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="-48.5 278 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="48.5 278 149.1" />
+    <box size="108 5.6 2.7" name="PropSteel_slot_upper_bezel" color="0.55 0.53 0.46" pos="0 349.2 149.1" />
+    <box size="108 5.4 2.7" name="PropSteel_slot_lower_bezel" color="0.55 0.53 0.46" pos="0 326.9 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="-48.5 338 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="48.5 338 149.1" />
+    <box size="108 5.6 2.7" name="PropSteel_slot_upper_bezel" color="0.55 0.53 0.46" pos="0 409.2 149.1" />
+    <box size="108 5.4 2.7" name="PropSteel_slot_lower_bezel" color="0.55 0.53 0.46" pos="0 386.9 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="-48.5 398 149.1" />
+    <box size="10 16.6 2.7" name="PropIron_slot_side_guard" color="0.34 0.35 0.3" pos="48.5 398 149.1" />
+    <shape closed="1" v="-44 -19 44 -19 51 -13 51 13 44 19 -44 19 -51 13 -51 -13" name="PropOchre_furnace_service_cover" color="0.56 0.42 0.23" pos="0 244 148.5">
+      <extrude amount="2.3" />
+      <bevel amount="0.45" bevelSegments="1" />
+    </shape>
+    <box size="90 30 0.45" name="PropPanel_ACCESS-PANEL_front" color="0.36 0.37 0.33" pos="0 244 150" />
+    <box size="25 9 0.45" name="PropLabel_TEMP" color="0.33 0.36 0.33" pos="0 220 149.7" />
+    <shape closed="1" v="-37 -28 37 -28 44 -21 44 21 37 28 -37 28 -44 21 -44 -21" name="PropIron_lower_thermal_plate" color="0.34 0.35 0.3" pos="0 155 148">
+      <extrude amount="2.8" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <box size="71 44 0.45" name="PropDetail_THERMAL" color="0.3 0.33 0.3" pos="0 155 149.7" />
+    <box size="25 9 0.45" name="PropLabel_SYS" color="0.33 0.36 0.33" pos="0 119 149.4" />
+  </group>
+  <group name="upper-forge-neck-flanges-and-exhaust">
+    <shape id="profile_3" closed="0" v="0 412 124 412 124 451.6 0 451.6" />
+    <lathe shape="profile_3" segments="12" name="PropSteel_turned_pressure_shoulder" color="0.55 0.53 0.46" pos="0 0 0" />
+    <shape closed="1" v="4 0 2 3.4641 -2 3.4641 -4 4.8986e-16 -2 -3.4641 2 -3.4641" name="PropSilver_flange_hex_fastener" color="0.68 0.67 0.59" pos="0 446 113" rot="90 0 0">
+      <extrude amount="3.8" />
+    </shape>
+    <shape closed="1" v="4 0 2 3.4641 -2 3.4641 -4 4.8986e-16 -2 -3.4641 2 -3.4641" name="PropSilver_flange_hex_fastener" color="0.68 0.67 0.59" pos="113 446 6.9193e-15" rot="90 0 0">
+      <extrude amount="3.8" />
+    </shape>
+    <shape closed="1" v="4 0 2 3.4641 -2 3.4641 -4 4.8986e-16 -2 -3.4641 2 -3.4641" name="PropSilver_flange_hex_fastener" color="0.68 0.67 0.59" pos="1.3839e-14 446 -113" rot="90 0 0">
+      <extrude amount="3.8" />
+    </shape>
+    <shape closed="1" v="4 0 2 3.4641 -2 3.4641 -4 4.8986e-16 -2 -3.4641 2 -3.4641" name="PropSilver_flange_hex_fastener" color="0.68 0.67 0.59" pos="-113 446 -2.0758e-14" rot="90 0 0">
+      <extrude amount="3.8" />
+    </shape>
+    <shape id="profile_4" closed="0" v="0 452 103 452 103 738 99 747 0 747" />
+    <lathe shape="profile_4" segments="14" name="PropOchre_turnedSmooth_heat_exchanger_neck" color="0.56 0.42 0.23" pos="0 0 0" />
+    <shape id="profile_5" closed="0" v="103 470.5 103.5 470.5 103.5 475.5" />
+    <lathe shape="profile_5" segments="10" name="PropIron_turned_neck_joint" color="0.34 0.35 0.3" pos="0 0 0" />
+    <shape id="profile_6" closed="0" v="103 721.5 103.5 721.5 103.5 726.5" />
+    <lathe shape="profile_6" segments="10" name="PropIron_turned_neck_joint" color="0.34 0.35 0.3" pos="0 0 0" />
+    <box size="12 238 4" name="PropSteel_service_channel" color="0.55 0.53 0.46" pos="-70.781 600 -70.781" rot="0 -135 0" />
+    <box size="12 238 4" name="PropSteel_service_channel" color="0.55 0.53 0.46" pos="-70.781 600 70.781" rot="0 -45 0" />
+    <box size="12 238 4" name="PropSteel_service_channel" color="0.55 0.53 0.46" pos="70.781 600 70.781" rot="0 45 0" />
+    <box size="12 238 4" name="PropSteel_service_channel" color="0.55 0.53 0.46" pos="70.781 600 -70.781" rot="0 135 0" />
+    <shape id="profile_7" closed="0" v="0 748 121 748 121 784.7 0 784.7" />
+    <lathe shape="profile_7" segments="10" name="PropSteel_turned_exhaust_flange" color="0.55 0.53 0.46" pos="0 0 0" />
+    <shape id="profile_8" closed="0" v="0 785 72 785 72 941.8 0 941.8" />
+    <lathe shape="profile_8" segments="12" name="PropIron_turnedSmooth_exhaust_tube" color="0.34 0.35 0.3" pos="0 0 0" />
+  </group>
+</prefab>
