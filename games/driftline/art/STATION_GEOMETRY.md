@@ -43,8 +43,7 @@ replacement level. The main port's customs forks toward the passenger lounge
 across a 2.8 m equipment pit. Sluice's two entrances surround waste-water
 settling tanks and lead to a real cross-deck. Cinder has a lateral turn into a
 tall furnace bay; three hearths are inspected from an L-shaped service catwalk.
-Freeport has a public mess with four tables, paired booths, a galley queue and
-individually lit prep hoods. Helix's decontamination arrivals lead to the
+Freeport has a public mess with four tables, paired booths and a galley queue. The original twin-door room and steward route support a real recessed wash basin with a dish rack, a tapered extraction hood over the hot line, open serving ledges with stacked trays and urn, chilled/pantry storage and a real rear tray-return opening. Partial meal settings and one suspended warm table lamp mark occupied space without adding tables or global fill. Helix's decontamination arrivals lead to the
 exchange, sample receiving, containment gallery and isolation infirmary.
 The freighter is deliberately smaller: boarding ramp, working cargo hold,
 narrow avionics run, then helm. Zone labels and signs name actual accessible

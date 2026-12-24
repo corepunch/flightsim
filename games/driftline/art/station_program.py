@@ -48,30 +48,10 @@ def galley(w):
         w.box(METAL,(x-.12,0,z-.53),(x+.12,.73,z+.53));w.box('industrial/foundry',(x-.78,.73,z-.9),(x+.78,.82,z+.9))
         for side in (-1,1):
             sx=x+side*1.14; w.box(STEEL,(sx-.21,.19,z-.75),(sx+.21,.47,z+.75));w.box('industrial/ochre',(sx-.18,.43,z-.74),(sx+.18,.53,z+.74));w.box(METAL,(sx-.1,0,z-.13),(sx+.1,.21,z+.13))
-    # Three distinct 1.7 m stations. The shallow front panels face the queue,
-    # not the floor: their visible luminous aperture is shielded by the hood.
-    # Everything is counter-mounted or behind x=5.28, outside both aisle hulls.
-    for i,z in enumerate((28,31.25,34.4)):
-        w.box(STEEL,(5.5,0,z-.85),(8.64,.85,z+.85));w.box('industrial/foundry',(5.28,.85,z-.94),(8.68,.99,z+.94))
-        w.box(STEEL,(5.94,2.18,z-.98),(8.65,2.62,z+.98));w.box('industrial/grate',(5.95,2.10,z-.88),(6.56,2.18,z+.88))
-        # Slightly proud, warm front-glass section in deep matte oxide bezel.
-        w.box('masonry/basalt',(5.83,2.13,z-.96),(5.97,2.61,z+.96))
-        fixture(w,'andromeda-lamp/amber',(5.81,2.21,z-.79),(5.87,2.51,z+.79))
-        # The task lens below remains separate: only it illuminates preparation.
-        fixture(w,WHITE,(6.12,2.10,z-.64),(6.30,2.20,z+.64))
-        w.box('industrial/zinc',(7.92,2.62,z-.30),(8.39,4.68,z+.30))
-        if i==0:  # Wash station with actual dark basin and raised faucet.
-            w.box('masonry/basalt',(5.54,.99,z-.49),(6.29,1.04,z+.49))
-            for k in (-1,1):w.box(METAL,(5.48,1.0,z+k*.53-.045),(6.34,1.1,z+k*.53+.045))
-            w.box(METAL,(6.39,.99,z+.2),(6.48,1.53,z+.29));w.box(METAL,(6.13,1.45,z+.2),(6.48,1.54,z+.29))
-        elif i==1:  # Lidded octagonal soup kettles, handles silhouette above lids.
-            for q in (-.43,.43):
-                vessel(w,6.20,z+q,1.0,1.42,.34,METAL);vessel(w,6.20,z+q,1.42,1.48,.37,'industrial/foundry')
-                w.box('masonry/basalt',(6.16,1.48,z+q-.10),(6.24,1.55,z+q+.10))
-        else:  # Open serving shelf with two tray levels and an overhanging rail.
-            for q in (-.70,.70):w.box(METAL,(6.1,.99,z+q-.04),(6.18,1.79,z+q+.04))
-            w.box(METAL,(5.75,1.37,z-.75),(6.47,1.44,z+.75));w.box(METAL,(5.75,1.70,z-.75),(6.47,1.77,z+.75))
-    w.box('industrial/foundry',(6.85,.99,32.12),(8.62,2.25,32.39)); w.box(METAL,(-8.66,.08,34.9),(1.6,.57,35.65))
+    # Distinct wash basin, hot line, serving ledges, stores and tray return;
+    # retain exactly the accepted room shell, tables, doors and steward aisle.
+    from station_mess import fit_out
+    fit_out(w)
     # Dining booths are dark; a single shaded pool marks the middle table.
     # The three counter task lamps across the aisle remain independently bright.
     ceiling(w,-2.05,4.35,30.1,1.76,WHITE)
