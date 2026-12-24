@@ -35,6 +35,34 @@ Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
 [enemy skeletons, atlases and damage reactions](tools/check-character-models.m) and
 [squad armor, motion clips and independent playback](tools/check-tactics-soldier.m).
 
+## Animation authority and procedural rigs
+
+The game is currently local-only (`game.json`). The tactical rules own the
+logical board cells, facing, actions, hits and health; the presentation only
+plays the resolved route and reactions. Keep that boundary: the animation
+player must not determine a legal move, hit or collision from its visual pose.
+The reusable skeletal path samples authored clips for humanoids. For the
+insects and walker, procedural presentation writes named joints on the same
+cloned rig; the rigid plates already each have one controlling bone, so there
+is no need for one game/network entity per plate. Keep the one mesh, joint
+names, artist UVs and live-joint deck shadow contract. Cold Return instantiates
+Sentry, while Titan, Skitter and Roller are standalone model studies.
+
+The shared [locomotion API](../../plugins/locomotion/Locomotion.h) supplies the
+paired planted-foot solver used by Titan. `BreachSpiderGaitUpdate` contributes
+its art-specific stance, segment lengths and reaction height. No special
+humanoid clip modification is needed. The native gait test exercises normal
+move and turn, then interrupted travel with an unfinished swing, crouch and
+collapse at 30, 60 and 120 Hz; fixed link lengths and ground contacts are
+checked on every frame. Run `make -f tools/UnitChecks.mk check-breach-spider`.
+
+If a networked tactical mode is introduced later, synchronize the authoritative
+unit ID, resolved route/cell, facing, action/reaction state, and simulation
+stamp. Clients derive the visual joint pose from the presentation state;
+resets or corrections must reset/replay transient gait state rather than
+serialize individual plates at render rate. This is a recommended boundary
+for a future network mode, not a claim that one exists today.
+
 ## Cold Return
 
 [build.sh](../../build.sh) reads `iosOrientations` from [game.json](game.json).
