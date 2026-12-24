@@ -855,6 +855,7 @@ LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect are
 
 typedef struct { NSInteger index; float left, bottom, width, height; } LCBuildingMural;
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural);
+BOOL LCBuildingWallGhostSign(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *sign);
 
 float LCParkingCeiling(LCRegionalBuilding * _Nonnull plan, NSInteger floor);
 

@@ -223,3 +223,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Capture opt-in original industrial ghost signs
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-ghost-signs]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          mkdir -p "$RUNNER_TEMP/harbor-ghost-raw" "$RUNNER_TEMP/harbor-ghost-evidence"
+          bash games/harbor-district/tools/capture-city-review.sh games/harbor-district/data/maps/smena "$RUNNER_TEMP/harbor-ghost-raw" ghost-signs
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP']);files=sorted((root/'harbor-ghost-raw').glob('*.png'))
+          assert len(files)==4
+          for file in files:
+              with Image.open(file) as source:
+                  image=source.convert('RGB')
+                  assert image.size==(1600,960) and max(ImageStat.Stat(image).stddev)>10
+                  image.save(root/'harbor-ghost-evidence'/(file.stem+'.jpg'),quality=83,optimize=True)
+          assert sum(p.stat().st_size for p in (root/'harbor-ghost-evidence').glob('*.jpg'))<2*1024*1024
+          PY
+      - name: Keep only compact ghost sign screenshots for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-ghost-signs]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbor-ghost-review
+          path: ${{ runner.temp }}/harbor-ghost-evidence/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Compare exact native route latency on the same cooked city
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-path-profile]')
+        run: bash games/harbor-district/tests/compare-path-cost.sh
+      - name: Compile opt-in unsigned Apple device executables without artifacts
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-apple]')
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
+          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
+          make -j "$jobs" ios GAME=crosswind-1944 IOS_PLATFORM=iphoneos

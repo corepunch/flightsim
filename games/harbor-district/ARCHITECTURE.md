@@ -533,10 +533,14 @@ immediately after the four light samples. [Wall.roofBand](../../plugins/building
 reserves the same masonry rows for rendering and window hits at every detail level.
 [LCBuildingWallMural](../../plugins/buildings/src/LCBuildingGenerator.m) places one
 context-sized graffiti decal only on a solid wall or verified blind roof band,
-avoiding any occupied or independent garage/service elevation. `LCStreetArt`
-draws it over the original wall finish. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
-packs 16 original CC0 ambientCG tags with aspect-preserving 256 × 256 transparent
-cells plus four original graphics in a 1024 × 1280 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+avoiding occupied or independent garage/service elevations unless that service
+wall is proven entirely opaque. `LCBuildingWallGhostSign` selects original
+industrial lettering only inside verified cladding bays without existing murals.
+`LCStreetArt` emits source-aspect marks over the physical wall; `LCSceneInstallBuilding`
+uses one shared-source alpha decal node per housing cell after opaque geometry,
+so the wall cannot overwrite its own paint. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
+packs 16 original CC0 ambientCG tags and eight original graphics into 24 aspect-safe
+256 × 256 transparent cells in a 1024 × 1536 atlas; see [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core

@@ -246,12 +246,12 @@ ImageGen brief was a 2×2 transparent atlas of four original weathered
 painted marks, large clear gutters, no haze/shadow/canvas, fictional
 lettering, a black hand tag, cream/burnt-red throw-up, muted teal
 angular letters and black/ochre fish-and-crown stencil. Only
-`plugins/buildings/textures/street-art.png` ships (1024×1280 RGBA, 782,718 bytes).
+`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs are appended in the last row (1024×1536 RGBA, about 1 MB). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
 
 ```sh
 # From repository root, with the original official archive in a local cache.
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --check
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --check
 python3 -B plugins/city/tests/check-architecture.py
 ```
 
@@ -313,6 +313,13 @@ Use `make -f games/harbor-district/tests/Checks.mk industrial-facades` on a cook
 map and the opt-in `capture-city-review.sh MAP OUTPUT warehouses` for the three
 matched native camera views. The `[harbor-warehouse]` push marker retains only
 three compact screenshots for one day; ordinary CI retains nothing.
+
+The industrial ghost signs appear only on already verified opaque exposed
+service walls without an existing mural, within a real cladding bay below its
+vent band. Their UV crops preserve measured source aspect, and both prior
+graffiti and physical doors/solid geometry remain unchanged. No new texture
+material slot or world-format field is necessary.
+
 
 ### Maintained detached villas
 

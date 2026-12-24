@@ -170,10 +170,10 @@ expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 with Image.open(folder/'street-art.png') as im:
-    assert im.size == (1024,1280) and im.mode == 'RGBA'
+    assert im.size == (1024,1536) and im.mode == 'RGBA'
     pieces = set()
     for x in range(0,1024,256):
-        for y in range(0,1280,256):
+        for y in range(0,1536,256):
             alpha = im.crop((x,y,x+256,y+256)).getchannel("A")
             l,t,r,b = alpha.getbbox()
             # Preserve enough alpha gutter for mipmapping and ensure no
@@ -181,7 +181,7 @@ with Image.open(folder/'street-art.png') as im:
             assert min(l,t)>=6 and max(r,b)<=250 and max(r-l,b-t)>=220
             assert 0<sum(alpha.histogram()[1:])<256*256*.55
             pieces.add(alpha.tobytes())
-    assert len(pieces)==20
+    assert len(pieces)==24
 
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)

@@ -56,14 +56,47 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     return YES;
 }
 
+// The four final cells have source-measured dimensions, including 2–5 pixels
+// of clear padding around the alpha bounds. Keep their physical aspect exact.
+static const vector_float4 LCGhostCrops[] = {
+    {6,74,250,182},{6,70,250,185},{6,35,250,220},{6,68,250,187}
+};
+BOOL LCBuildingWallGhostSign(LCBuildingWall *wall,LCRegionalBuilding *plan,LCBuildingMural *sign) {
+    LCIndustrialServiceLayout layout;LCBuildingMural old;
+    if(!LCIndustrialServiceWallLayout(plan,wall,&layout) || LCBuildingWallMural(wall,plan,&old))return NO;
+    // Stable per-wall marks on the road-facing opaque service cladding, not
+    // generic advertising on occupied frontages. Never replace prior murals.
+    uint32_t location=(uint32_t)(int32_t)lroundf(wall.start.x*16)*0x85ebca6bU ^
+                      (uint32_t)(int32_t)lroundf(wall.start.y*16)*0xc2b2ae35U;
+    uint32_t code=LCFacadeMix(plan.seed ^ location ^ 0x47d12f28U);
+    if(code%100>=75 || wall.width<22 || wall.top-wall.base<5.5f)return NO;
+    NSInteger index=(code>>10)&3;
+    vector_float4 crop=LCGhostCrops[index];float ratio=(crop.z-crop.x)/(crop.w-crop.y);
+    float bottom=layout.footing+.24f,top=layout.ventBottom-.35f;
+    float width=fminf(4.5f,fminf(layout.pitch-layout.rib-.24f,(top-bottom)*ratio));
+    if(width<2.8f)return NO;
+    float height=width/ratio;
+    // Center in a real uncluttered bay, not over the sheet junction or vent.
+    NSInteger bay=1+(code>>17)%MAX(1,layout.count-2);
+    float left=(bay+.5f)*layout.pitch-width*.5f;
+    *sign=(LCBuildingMural){20+index,left,bottom+(top-bottom-height)*.60f,width,height};
+    return YES;
+}
+
 static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
-    if (!LCBuildingWallMural(e.wall,e.plan,&print)) return;
-    vector_float2 cell = LC2(print.index%4,print.index/4);
-    // Four columns, five rows: source CC0 cells first, then four original
-    // graphic decals. All physical artwork remains square and aspect-safe.
-    LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
-                print.bottom+print.height,-.024f,LC2(-.25f,.2f),(cell+LC2(1,0))/LC2(4,5),LCWHITE);
+    if(LCBuildingWallMural(e.wall,e.plan,&print)) {
+        vector_float2 cell=LC2(print.index%4,print.index/4);
+        // Old twenty squares retain precisely the same atlas pixels.
+        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
+                    print.bottom+print.height,-.024f,LC2(-.25f,1.f/6),(cell+LC2(1,0))/LC2(4,6),LCWHITE);
+    } else if(LCBuildingWallGhostSign(e.wall,e.plan,&print)) {
+        NSInteger index=print.index-20;vector_float4 crop=LCGhostCrops[index];
+        vector_float2 origin=LC2(index*256+crop.z,1280+crop.y)/LC2(1024,1536);
+        vector_float2 size=LC2(crop.x-crop.z,crop.w-crop.y)/LC2(1024,1536);
+        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
+                    print.bottom+print.height,-.024f,size,origin,LCWHITE);
+    }
 }
 
 void LCRoofAccess(LCElevation e, vector_float2 core) {
