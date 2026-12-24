@@ -10,15 +10,15 @@
 @end
 // Fixed-width little-endian records on the native arm64 host. Emitted per tile
 // so authoring can estimate persistence rather than rewarding one busy frame.
-typedef struct {uint32_t a,b;uint16_t close,near,medium,seen;} Pair;
+typedef struct {uint32_t a,b;uint16_t close,near,medium,seen,oldClose,oldNear;} Pair;
 typedef struct {uint32_t seed;uint8_t look,entry;uint16_t pad;} Vote;
 static void Count(NSMutableDictionary *records,NSArray<HPerson*> *people,simd_float2 center) {
-    enum {Max=256};uint32_t seeds[Max];simd_float2 points[Max];int n=0;
-    for(HPerson *p in people)if(p.activity==HActivityOnFoot&&p.agenda&&p.agenda.seed>=0&&simd_distance_squared(p.position,center)<=95.f*95.f){HCheck(n<Max);seeds[n]=(uint32_t)p.agenda.seed;points[n++]=p.position;}
+    enum {Max=256};uint32_t seeds[Max];simd_float2 points[Max];__unsafe_unretained NSString *looks[Max];int n=0;
+    for(HPerson *p in people)if(p.activity==HActivityOnFoot&&p.agenda&&p.agenda.seed>=0&&simd_distance_squared(p.position,center)<=95.f*95.f){HCheck(n<Max);seeds[n]=(uint32_t)p.agenda.seed;looks[n]=p.appearance;points[n++]=p.position;}
     for(int i=0;i<n;++i)for(int j=0;j<i;++j){float d=simd_distance_squared(points[i],points[j]);if(d>=18.f*18.f)continue;
         uint32_t a=MIN(seeds[i],seeds[j]),b=MAX(seeds[i],seeds[j]);NSNumber *key=@(((uint64_t)a<<32)|b);NSMutableData *rec=records[key];
         if(!rec){Pair pair={a,b};records[key]=rec=[NSMutableData dataWithBytes:&pair length:sizeof(pair)];}
-        Pair *p=rec.mutableBytes;p->close+=d<6.f*6.f;p->near+=d<9.f*9.f;p->medium+=d<14.f*14.f;p->seen++;
+        Pair *p=rec.mutableBytes;p->close+=d<6.f*6.f;p->near+=d<9.f*9.f;p->medium+=d<14.f*14.f;p->seen++;if([looks[i] isEqualToString:looks[j]]){p->oldClose+=d<36.f;p->oldNear+=d<81.f;}
     }
 }
 static void Sample(LCCityMap *city,NSDictionary *graph,int tile,simd_float2 center,const char *folder) {
