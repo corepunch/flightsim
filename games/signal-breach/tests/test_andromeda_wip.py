@@ -38,9 +38,17 @@ class AndromedaWIP(unittest.TestCase):
         self.assertIn("discard_fragment()",(GAME/"cgame/BreachEffectLight.m").read_text())
         bundler=(ROOT/"tools/bundle-resources.sh").read_text()
         self.assertIn("--exclude '/art/'",bundler)
+        self.assertIn("for directory in audio fonts shaders particles strings ui; do",bundler)
+        self.assertNotIn("ts_andromeda",bundler)
         ignored=kit.LOCAL/kit.STUDY/"materials.json"
         subprocess.run(["git","check-ignore","--quiet",str(ignored)],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(kit.LOCAL)],cwd=ROOT))
+        # Upstream paths are material identifiers, not a reason to exempt
+        # tracked directories from the engine's kebab-case rule. The original
+        # vendor pack belongs to local WIP only, not the repository or bundle.
+        original=ROOT/"resources/ts_andromeda"
+        subprocess.run(["git","check-ignore","--quiet",str(original/"textures/andromeda_floors/u_floor.jpg")],cwd=ROOT,check=True)
+        self.assertFalse(subprocess.check_output(["git","ls-files","--",str(original)],cwd=ROOT))
 
     def test_only_active_deck_materials_are_staged(self):
         used={row[0] for row in kit.cold_return.load()["art"]}

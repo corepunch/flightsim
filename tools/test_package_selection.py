@@ -19,8 +19,10 @@ PRODUCTS = {
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
-    "HarborDistrict": ({"buildings", "city", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
+    # Cold Return is a native mesh/grid deck; no BSP provider is selected.
+    "SignalBreach": ({"grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
+    # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
+    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -197,7 +199,7 @@ class ProductSelection(unittest.TestCase):
             "Arcline": {},
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
-            "SignalBreach": {"world": "corepunch.bsp"},
+            "SignalBreach": {},
             "HarborDistrict": {},
         }
         for game, providers in expected.items():

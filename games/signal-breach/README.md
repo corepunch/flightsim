@@ -50,7 +50,14 @@ for the private map and material paths.
 ## macOS and simulator builds
 
 Cold Return loads the deck and materials from a private directory outside
-the app. With Pillow installed and the texture pack in `~/Documents/ts_andromeda`,
+the app. The original third-party Andromeda pack is a local development
+reference, not repository or shipping content. Preserve its original paths
+in `~/Documents/ts_andromeda` (or use `--pack`); do not add it under `resources/`
+or commit source textures. Its included author terms state non-commercial
+use only and ask that the textures not be used for new standalone games.
+A distributable game needs separately authorized/replacement assets.
+
+With Pillow installed and the texture pack in `~/Documents/ts_andromeda`,
 build and stage the macOS version from the repository root.
 
 ```sh

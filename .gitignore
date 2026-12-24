@@ -36,3 +36,5 @@ __pycache__/
 # Local authoring context and high-resolution paint masters; cooked models ship.
 /.tripo/
 /games/signal-breach/art/SentryChitin.png
+# Original Andromeda vendor WIP pack stays local, outside the app and Git.
+/resources/ts_andromeda/
