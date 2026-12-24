@@ -1,0 +1,100 @@
+name: Driftline actual movable hull lightgrid and same-camera comparison
+on:
+  push:
+    branches: [qa/driftline-dynamic-hull-lightgrid]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Actual compiled berth/fit certificates and retained source tests
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Actual native stock-game regressions
+        run: |
+          set -eux
+          for test in CrewPopulation Foot Portal Career Outpost Camera Lighting Helix; do
+            echo "=== NATIVE $test ==="
+            make -j3 -f "games/driftline/tests/${test}Witness.mk" witness || failures=1
+          done
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness || failures=1
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness WITNESS_ARGS=__stage_only__ || failures=1
+          for station in sluice cinder helix freeport; do
+            build/DriftlineTourWitness/TourWitness.app/Contents/MacOS/TourWitness "$station" || failures=1
+          done
+          test "${failures:-0}" = 0
+      - name: Actual paid dealership and owned fleet native gameplay and Metal frames
+        if: always()
+        run: |
+          set -eux
+          mkdir -p "$RUNNER_TEMP/fleet-frames"
+          make -j3 -f games/driftline/tests/FleetWitness.mk witness WITNESS_ARGS="$RUNNER_TEMP/fleet-frames"
+      - name: Actual baked-prop and independent dynamic cargo regression
+        if: always()
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/PropWitness.mk build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness
+          baker="$RUNNER_TEMP/BakeModels"
+          clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          python3 games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache "$RUNNER_TEMP/witness-model-cache"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$baker" --runtime-only
+          printf 'o legacy\nv 0 0 0 .1 .1 .1\nv 1 0 0 .1 .1 .1\nv 0 0 1 .1 .1 .1\nvt .125 .2\nvt .875 .4\nvt .25 .9\nusemtl Default\nf 1/1 2/2 3/3\n' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$res" "$RUNNER_TEMP/legacy-no-color.obj"
+          mkdir -p "$RUNNER_TEMP/prop-frames"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/prop-frames"
+      - name: Actual compact native gameplay comparison receipt
+        if: always()
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/fleet-frames"
+          python3 -m venv "$RUNNER_TEMP/fleet-image"
+          py="$RUNNER_TEMP/fleet-image/bin/python"
+          "$py" -m pip install Pillow==11.3.0
+          "$py" - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          from pathlib import Path
+          import base64,hashlib
+          from PIL import ImageChops,ImageStat
+          for role in ('drift-kite','cinder-dealer'):
+              old=Path(f'grid-compare-{role}-prior.png');new=Path(f'grid-compare-{role}-grid.png')
+              assert old.is_file() and new.is_file()
+              a=Image.open(old).convert('RGB');b=Image.open(new).convert('RGB');assert a.size==b.size==(1280,720)
+              diff=ImageChops.difference(a,b);print('actual locked pixels',role,'mean RGB difference',ImageStat.Stat(diff).mean)
+              sheet=Image.new('RGB',(1280,1490),(16,20,25));draw=ImageDraw.Draw(sheet);font=ImageFont.load_default(size=20)
+              draw.text((12,8),role+' — original exterior light pipeline / actual same game camera',font=font,fill='white')
+              sheet.paste(a,(0,25));draw.text((12,745),'Current Q3 lightgrid on exact movable hull mesh / identical BSP, HUD and camera',font=font,fill='white')
+              sheet.paste(b,(0,770))
+              name=f'hull-lightgrid-{role}.jpg';sheet.save(name,quality=84,optimize=True)
+              raw=Path(name).read_bytes();print('FLEET_SHA256',name,hashlib.sha256(raw).hexdigest())
+              data=base64.b64encode(raw).decode()
+              for i in range(0,len(data),2048):print(f'FLEET_VISUAL:{name}:'+data[i:i+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-driftline-fleet-frames
+          path: ${{ runner.temp }}/fleet-frames/
+          retention-days: 7
