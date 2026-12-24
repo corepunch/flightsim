@@ -306,6 +306,9 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     return NO;
 }
 
+static int DLedgerInt(int64_t n) {
+    return n > INT_MAX ? INT_MAX : n < INT_MIN ? INT_MIN : (int)n;
+}
 static BOOL DCargoCostValid(id value) {
     if (value == NSNull.null) return YES;
     if (![value isKindOfClass:NSNumber.class]) return NO;
@@ -362,9 +365,9 @@ static BOOL DCargoCostValid(id value) {
     if (quote.stock < tonnes) return [self fail:error message:@"driftline.error.short"];
     if ((int64_t)[_ledger tonnageOnShip:_ledger.ship] + (int64_t)tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
         return [self fail:error message:@"driftline.error.full"];
-    int cost = quote.price * tonnes;
-    if (_ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
-    _ledger.credits -= cost;
+    int64_t cost = (int64_t)quote.price * tonnes;
+    if (cost < 0 || _ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
+    _ledger.credits -= (int)cost;
     quote.stock -= tonnes;
     NSMutableArray *costs = [NSMutableArray arrayWithCapacity:(NSUInteger)tonnes];
     for (int i=0; i<tonnes; ++i) [costs addObject:@(quote.price)];
@@ -378,19 +381,22 @@ static BOOL DCargoCostValid(id value) {
     if (!quote || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
     int have = [_ledger quantityOf:commodity onShip:_ledger.ship];
     if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
-    _ledger.credits += quote.price * tonnes;
+    int64_t proceeds=(int64_t)quote.price*tonnes;
+    if (proceeds < 0 || (int64_t)_ledger.credits+proceeds>INT_MAX || (int64_t)quote.stock+tonnes>INT_MAX)
+        return [self fail:error message:@"driftline.error.lot"];
+    _ledger.credits = (int)((int64_t)_ledger.credits+proceeds);
     quote.stock += tonnes;
     NSArray *costs = [self consumeCargo:commodity tonnes:tonnes onShip:_ledger.ship];
     _trades++;
-    int gained = 0;
+    int64_t gained = 0;
     BOOL unknownCost = NO;
     for (id cost in costs) {
         if (cost == NSNull.null) unknownCost = YES;
-        else gained += quote.price - [cost intValue];
+        else gained += (int64_t)quote.price - [cost intValue];
     }
     if (unknownCost) gained = MIN(0, gained);
-    _profit += gained;
-    if (gained > 0) [self addRating:MAX(1, gained / 20)];
+    _profit = DLedgerInt((int64_t)_profit+gained);
+    if (gained > 0) [self addRating:DLedgerInt(MAX(1, gained / 20))];
     return YES;
 }
 
@@ -747,13 +753,14 @@ static BOOL DCargoCostValid(id value) {
         return [self fail:error message:@"driftline.error.contract"];
     NSString *type = _activeContract[@"type"];
     int reward = [_activeContract[@"reward"] intValue];
-    int net = reward;
+    if (reward < 0 || (int64_t)_ledger.credits+reward>INT_MAX) return [self fail:error message:@"driftline.error.lot"];
+    int64_t net = reward;
     BOOL unknownCost = NO;
     if ([type isEqualToString:@"cargo"] || [type isEqualToString:@"smuggle"]) {
         NSString *commodity = _activeContract[@"commodity"];
         int tonnes = [_activeContract[@"tonnes"] intValue];
         int have = [_ledger quantityOf:commodity onShip:_ledger.ship];
-        if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
+        if (tonnes <= 0 || have < tonnes) return [self fail:error message:@"driftline.error.hold"];
         NSArray *costs = [self consumeCargo:commodity tonnes:tonnes onShip:_ledger.ship];
         for (id cost in costs) {
             if (cost == NSNull.null) unknownCost = YES;
@@ -762,7 +769,7 @@ static BOOL DCargoCostValid(id value) {
     }
     _ledger.credits += reward;
     // If any delivered cost is unknown, record no unproven positive margin.
-    _profit += unknownCost ? MIN(0, net) : net;
+    _profit = DLedgerInt((int64_t)_profit+(unknownCost ? MIN(0, net) : net));
     _contractsDone++;
     [self addRating:[_activeContract[@"elite"] boolValue] ? 24 : 12];
     _activeContract = nil;
@@ -879,7 +886,7 @@ static BOOL DCargoCostValid(id value) {
 - (BOOL)addRating:(int)points {
     if (points <= 0) return NO;
     NSInteger before = [self ratingTier];
-    _ratingPoints += points;
+    _ratingPoints = DLedgerInt((int64_t)_ratingPoints+points);
     return [self ratingTier] > before;
 }
 
@@ -1025,7 +1032,10 @@ static BOOL DCargoCostValid(id value) {
         if (![saved isKindOfClass:NSDictionary.class]) continue;
         for (NSString *commodity in saved) {
             id qty = saved[commodity];
-            if ([self commodityNamed:commodity] && [qty isKindOfClass:NSNumber.class] && [qty doubleValue] > 4096) return NO;
+            if ([self commodityNamed:commodity] && [qty isKindOfClass:NSNumber.class]) {
+                double n=[qty doubleValue];
+                if (!isfinite(n) || n<0 || n>4096 || floor(n)!=n) return NO;
+            }
         }
     }
     _ledger.credits = JSONInt(state, @"credits", _startingCredits);

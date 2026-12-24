@@ -167,7 +167,10 @@ typedef NS_ENUM(NSInteger, DFootAction) {
     DFootMarket, DFootShipyard, DFootContracts, DFootSecurity, DFootTalk
 };
 
+typedef NS_ENUM(NSInteger, DServicePanel) { DServiceNone, DServiceMarket, DServiceShipyard, DServiceContracts };
+
 @implementation DWorld {
+    DServicePanel _servicePanel;
     NSMutableArray<DPerson *> *_crew;
     DCrewDuty *_crewDuty;
     NSMutableArray<DCraft *> *_craft;
@@ -201,6 +204,13 @@ typedef NS_ENUM(NSInteger, DFootAction) {
     float _dialogueAge;
     int _heardEvent;
 }
+
+// A single typed service panel is the authoritative interaction mode. The
+// HUD getters remain stable and cannot represent simultaneous open panels.
+- (BOOL)marketOpen { return _servicePanel==DServiceMarket; }
+- (BOOL)shipyardOpen { return _servicePanel==DServiceShipyard; }
+- (BOOL)contractsOpen { return _servicePanel==DServiceContracts; }
+- (void)showServicePanel:(DServicePanel)panel { _servicePanel=panel; _marketLatch=NO; }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
     if (!(self = [super init])) return nil;
@@ -738,7 +748,9 @@ typedef NS_ENUM(NSInteger, DFootAction) {
             if (ship) *ship=parked;
         }
         if (npc) {
-            hints[count++]=(SandboxHint){npc.position,2.8f,11,DFootTalk};
+            // A passing mechanic must not hijack the helm, hatch or boarding
+            // control. Ordinary service/NPC hints compete by actual distance.
+            hints[count++]=(SandboxHint){npc.position,2.8f,6,DFootTalk};
             if (talker) *talker=npc;
         }
     }
@@ -752,9 +764,9 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 
 - (void)refreshPrompt {
     if (_helpOpen) { _prompt = @"driftline.prompt.help"; return; }
-    if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
-    if (_shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
-    if (_contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
+    if (self.marketOpen) { _prompt = @"driftline.prompt.market"; return; }
+    if (self.shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
+    if (self.contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
     if (_scanActive) { _prompt = @"driftline.prompt.scan"; return; }
     if (_activity == DOnFoot) {
         NSArray *prompts = @[
@@ -927,7 +939,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 - (void)board:(DCraft *)craft {
     NSString *error = nil;
     if (![_trade ownsShip:craft.identifier]) {
-        _shipyardOpen = YES;
+        [self showServicePanel:DServiceShipyard];
         _shipyardIndex = [_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
         if (_shipyardIndex == NSNotFound) _shipyardIndex = 0;
         [self note:@"driftline.prompt.shipyard"];
@@ -1029,7 +1041,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 }
 
 - (void)undock {
-    _marketOpen = NO;
+    [self showServicePanel:DServiceNone];
     DCraft *craft = self.playerCraft;
     if ([_dockedStation isEqualToString:@"drift"]) {
         craft.position = simd_make_float3(0, 4, -40);
@@ -1051,7 +1063,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 }
 
 - (void)stepMarket:(DInput)input {
-    if (input.back || input.market) { _marketOpen=NO; _marketLatch=NO; return; }
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSInteger count = (NSInteger)_trade.commodities.count;
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _marketIndex = (_marketIndex + count - 1) % count; _marketLatch = YES; }
@@ -1077,7 +1089,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 }
 
 - (void)stepShipyard:(DInput)input {
-    if (input.back || input.market) { _shipyardOpen=NO; _marketLatch=NO; return; }
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSInteger ships = (NSInteger)_trade.fleet.count;
     NSInteger upgrades = (NSInteger)_trade.upgrades.count;
     NSInteger paints = (NSInteger)_trade.liveries.count;
@@ -1241,10 +1253,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
         case DFootBoard: if (ship) [self board:ship]; break;
         case DFootMarket: case DFootShipyard: case DFootContracts:
             if (!_dockedStation.length) _dockedStation=@"drift";
-            _marketOpen=action==DFootMarket;
-            _shipyardOpen=action==DFootShipyard;
-            _contractsOpen=action==DFootContracts;
-            _marketLatch=NO;
+            [self showServicePanel:action==DFootMarket?DServiceMarket:action==DFootShipyard?DServiceShipyard:DServiceContracts];
             break;
         case DFootSecurity: [self clearHeatHere]; break;
         case DFootTalk: if (talker) [self talkTo:talker]; break;
@@ -1440,7 +1449,7 @@ typedef NS_ENUM(NSInteger, DFootAction) {
                 return;
             }
         }
-        if (input.confirm) {
+        if (input.confirm && !input.sell) {
             NSString *error = nil;
             if ([_trade payCredits:[_trade scanBribe] error:&error]) {
                 _scanActive = NO;
@@ -1522,10 +1531,10 @@ typedef NS_ENUM(NSInteger, DFootAction) {
 }
 
 - (void)stepContracts:(DInput)input {
-    if (input.back || input.market) { _contractsOpen=NO; _marketLatch=NO; return; }
+    if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSArray *jobs = self.contractBoard;
     NSInteger count = (NSInteger)jobs.count;
-    if (count <= 0) { _contractsOpen = NO; return; }
+    if (count <= 0) { [self showServicePanel:DServiceNone]; return; }
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _contractIndex = (_contractIndex + count - 1) % count; _marketLatch = YES; }
     if (!_marketLatch && input.move.y < -0.6f) { _contractIndex = (_contractIndex + 1) % count; _marketLatch = YES; }
@@ -1934,19 +1943,19 @@ typedef NS_ENUM(NSInteger, DFootAction) {
     if (expiring) [self note:@"driftline.toast.expired"];
     [self markContractProgress];
     BOOL chartToggle = input.chart && (_helpOpen || _activity != DFlying);
-    if (input.help || chartToggle) _helpOpen = !_helpOpen;
-    else if (_helpOpen && input.back) _helpOpen = NO;
+    if (input.help || chartToggle) { _helpOpen = !_helpOpen; [self refreshPrompt]; return; }
+    if (_helpOpen && input.back) { _helpOpen = NO; [self refreshPrompt]; return; }
     if (_helpOpen) {
         [self refreshPrompt];
         return;
     }
-    if (_marketOpen) [self stepMarket:input];
-    else if (_shipyardOpen) [self stepShipyard:input];
-    else if (_contractsOpen) [self stepContracts:input];
+    if (self.marketOpen) [self stepMarket:input];
+    else if (self.shipyardOpen) [self stepShipyard:input];
+    else if (self.contractsOpen) [self stepContracts:input];
     else if (_activity == DOnFoot) [self stepOnFoot:dt input:input];
     else if (_activity == DDocked) {
-        if (input.market) _marketOpen = YES;
         if (input.confirm) [self undock];
+        else if (input.market) [self showServicePanel:DServiceMarket];
     } else {
         if (input.market) [self cycleNav];
         [self stepFlight:dt input:input];
@@ -1988,6 +1997,8 @@ typedef NS_ENUM(NSInteger, DFootAction) {
     _lastDock = dock.length ? dock : @"drift";
     _dockedStation = _lastDock;
     _activity = DOnFoot;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
     DCraft *craft = self.playerCraft;
     if (craft) {
         craft.parked = YES;
@@ -2010,7 +2021,8 @@ typedef NS_ENUM(NSInteger, DFootAction) {
     _lastDock = @"drift";
     _dockedStation = @"drift";
     _activity = DOnFoot;
-    _marketOpen = _shipyardOpen = _contractsOpen = _helpOpen = NO;
+    [self showServicePanel:DServiceNone];
+    _helpOpen = NO;
     [_craft removeAllObjects];
     [self spawnCraft];
     [self enterInterior:@"drift" spawn:@"start"];

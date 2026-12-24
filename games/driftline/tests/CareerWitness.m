@@ -61,7 +61,25 @@ static void LedgerProof(void){
     CHECK([t sell:food tonnes:2 at:@"cinder" error:NULL] && t.profit==profit && t.ratingPoints==rank);
     CHECK([t addCargo:food tonnes:1 error:NULL] && [t sell:food tonnes:1 at:@"cinder" error:NULL] && t.profit==profit+b);
     [t resetCareer];CHECK([t.ledger.ship isEqual:@"kite"] && t.ledger.owned.count==1 && t.ledger.credits==600 && t.profit==0);
-    printf("PASS actual DTrade wash-sale, FIFO partial sale (%d→%d), JSON, ship transfer, jettison/recovery receipt, legacy unknown/free salvage, new-career reset\n",a,b);fflush(stdout);
+    CHECK([t buy:food tonnes:1 at:@"cinder" error:NULL]);
+    CHECK([t sell:food tonnes:1 at:@"sluice" error:NULL] && t.profit==a-b && t.ratingPoints==0);
+    [t resetCareer];
+    NSDictionary *job=[t boardAt:@"drift"].firstObject;
+    CHECK([job[@"type"] isEqual:@"cargo"] && [t acceptContract:job error:NULL]);
+    int units=[job[@"tonnes"] intValue], paidPrice=Quote(t,@"drift",job[@"commodity"]).price;
+    int reward=[job[@"reward"] intValue];CHECK([t buy:job[@"commodity"] tonnes:units at:@"drift" error:NULL]);
+    CHECK(![t completeContractAt:@"drift" waypointReady:NO error:NULL]);
+    CHECK([t completeContractAt:job[@"to"] waypointReady:NO error:NULL]);
+    CHECK(t.profit==reward-units*paidPrice && t.contractsDone==1 && t.ledger.credits==600+reward-units*paidPrice);
+    [t resetCareer];CHECK([t acceptContract:job error:NULL]);
+    CHECK([t buy:job[@"commodity"] tonnes:units at:@"drift" error:NULL]);
+    legacy=[RoundTrip([t saveState]) mutableCopy];[legacy removeObjectForKey:@"cargoUnitCosts"];
+    CHECK([t loadState:legacy] && [t completeContractAt:job[@"to"] waypointReady:NO error:NULL] && t.profit==0);
+    [t resetCareer];CHECK([t buy:food tonnes:1 at:@"sluice" error:NULL]);
+    NSMutableDictionary *damaged=[RoundTrip([t saveState]) mutableCopy];
+    damaged[@"cargoUnitCosts"]=@{t.ledger.ship:@{food:@[@(-4)]}};
+    CHECK([t loadState:damaged] && Holds(t,food,@[NSNull.null]));
+    printf("PASS actual DTrade wash-sale, FIFO partial sale (%d→%d), actual loss, cargo contract net+legacy, malformed receipt, JSON, ship transfer, jettison/recovery receipt, legacy unknown/free salvage, new-career reset\n",a,b);fflush(stdout);
 }
 static void PlaceCustomsFixture(DCraft *c,simd_float3 point){
     c.position=point;c.orientation=LookRotation((simd_float3){0,0,-1},(simd_float3){0,1,0});
@@ -202,6 +220,10 @@ int main(void){@autoreleasepool {
     NSString *commodity=job[@"commodity"];int n=[job[@"tonnes"] intValue],reward=[job[@"reward"] intValue];
     CHECK(n>0 && n<=4);Select(w,commodity);
     int spend=0;
+    // Opening and closing help consumes that frame; no accidental purchase
+    // from a simultaneous Confirm while the help overlay is dismissed.
+    Tick(w,(DInput){.help=true,.confirm=true}); CHECK(w.helpOpen && w.trade.ledger.credits==600);
+    Tick(w,(DInput){.help=true,.confirm=true}); CHECK(!w.helpOpen && w.trade.ledger.credits==600);Modal(w,YES,NO);
     for(int k=0;k<n;k++){spend+=Quote(w.trade,@"drift",commodity).price;Confirm(w);}
     CHECK([w.trade.ledger quantityOf:commodity onShip:w.trade.ledger.ship]==n && w.trade.ledger.credits==600-spend);
     Tick(w,(DInput){.back=true,.sell=true});Modal(w,NO,NO);CHECK(w.trade.ledger.credits==600-spend);
@@ -213,6 +235,9 @@ int main(void){@autoreleasepool {
     WALK(w,{0,0,7},{0,0,13},{2.52,0,16.08});
     CHECK(simd_distance(w.player.position,(simd_float3){5,0,14.4})<3.2 &&
           simd_distance(w.player.position,(simd_float3){0,0,18})<3.2);
+    CHECK([w.prompt isEqual:@"driftline.prompt.boardjobs"]);
+    Confirm(w);Modal(w,NO,YES);CHECK(w.trade.activeContract);
+    Tick(w,(DInput){.market=true});Modal(w,NO,NO);
     Tick(w,(DInput){.market=true});Modal(w,NO,YES);CHECK(w.trade.activeContract);
     Confirm(w);CHECK(!w.trade.activeContract && w.trade.contractsDone==1 && w.trade.profit==reward-spend &&
          w.trade.ledger.credits==600+reward-spend && Holds(w.trade,commodity,@[]));
