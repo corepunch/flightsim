@@ -28,16 +28,20 @@ void HAuditFacadeIdentity(NSString *label,LCCityMap *city,SCNRenderer *r,NSURL *
                 LCBuildingWall *w=p.walls[j];
                 if(w.width<.01f)continue;
                 NSArray<LCBuildingShop *> *shops=w.mainFront?p.facade.shops:w.shops;
-                void (^record)(LCFacadeRect,NSString *,NSString *,BOOL)=^(LCFacadeRect box,NSString *kind,NSString *name,BOOL corner){
-                    simd_float2 mid=LCFacadeRectCenter(box),xz=w.start+mid.x*w.along;
+                void (^record)(LCFacadeRect,NSString *,NSString *,BOOL,float)=^(LCFacadeRect box,NSString *kind,NSString *name,BOOL corner,float projection){
+                    simd_float2 mid=LCFacadeRectCenter(box),xz=w.start+mid.x*w.along+projection*LC2(w.along.y,-w.along.x);
                     simd_float2 pixel={-1,-1};
-                    if(!Probe(r,eye,(simd_float3){xz.x,mid.y,xz.y},size,&pixel))return;
+                    BOOL confirmed=Probe(r,eye,(simd_float3){xz.x,mid.y,xz.y},size,&pixel);
+                    if(!confirmed && (pixel.x<0 || ![kind isEqual:@"sign"]))return;
+                    // Projected-only candidates are labelled separately. Compare against
+                    // the actual snapshot; a geometric projection is not a visibility test.
+                    if(!confirmed)kind=@"projected-sign";
                     NSUInteger lease=0;
                     while(lease+1<shops.count && mid.x>w.width*shops[lease].end)lease++;
                     LCBuildingShop *s=shops.count?shops[lease]:nil;
                     NSString *trade=s.kind==LCBuildingShopHotel?@"lobby":s.name?:@"";
                     [rows addObject:@{@"cell":@(key),@"building":@(k),@"seed":@(p.seed),@"use":@(p.use),@"style":@(p.style),
-                      @"floors":@(p.floors),@"wall":@(j),@"street":@(w.streetFront),@"leaseIndex":@(lease),@"trade":trade,
+                      @"floors":@(p.floors),@"wall":@(j),@"street":@(w.streetFront),@"leaseIndex":@(lease),@"trade":trade,@"tenantName":(s.name?:@""),
                       @"cornerMiter":@(corner),@"kind":kind,@"photo":name,@"x":@(xz.x),@"z":@(xz.y),@"px":@(pixel.x),@"py":@(pixel.y),
                       @"distance":@(distance),@"coldLOD":@(LCBuildingDetailLevel(LCBuildingDetailSkyline,distance))}];
                 };
@@ -46,13 +50,13 @@ void HAuditFacadeIdentity(NSString *label,LCCityMap *city,SCNRenderer *r,NSURL *
                     for(NSUInteger i=0;i<tiles.length/sizeof(*t);i++){
                         NSInteger n=t[i].slot-LCMeshBayStart();
                         if(n<0||n>=(NSInteger)bays.count||t[i].marquee.depth<=0)continue;
-                        record(t[i].marquee.rect,@"sign",bays[n][@"name"],simd_length_squared(t[i].marquee.miter)>.00001f);
+                        record(t[i].marquee.rect,@"sign",bays[n][@"name"],simd_length_squared(t[i].marquee.miter)>.00001f,LCStreetProjection(p,w)+t[i].marquee.depth);
                     }
                 }
                 if(LCDetachedUse(p.use)||p.open)continue;
                 for(LCBuildingRun *run in w.runs)for(NSInteger f=MAX(1,[w firstFloor:p]);run.count&&f<p.floors;){
                     NSRange fr=[w exposure:p floor:f]; if(fr.location==NSNotFound||!fr.length){f++;continue;}
-                    for(LCPhotoTile *tile in LCPhotoElevationTiles(p,run,fr))record(tile.area,@"upper",LCPhotoSeries(tile.source.record.name),NO);
+                    for(LCPhotoTile *tile in LCPhotoElevationTiles(p,run,fr))record(tile.area,@"upper",LCPhotoSeries(tile.source.record.name),NO,0);
                     f=MAX(f+1,(NSInteger)NSMaxRange(fr));
                 }
             }
