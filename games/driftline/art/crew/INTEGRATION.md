@@ -193,3 +193,11 @@ actual native SceneKit/HUD and optional silent game movie. The route object
 declares `station`, physical `goals` (metres), `cameraDegrees` (yaw/pitch),
 and optional boolean `record`; no actor/geometry/animation injection.
 All local character source packets, receipts and captures remain owner-local.
+
+`DRIFT_WITNESS=InteriorMotion WITNESS_ARGS=drift` (or `freeport`) exercises
+actual normal DMode input through boarding/airlock and disembark. It keeps
+one player model/node and verifies that changing the interior coordinate
+revision contributes zero travelled metres and zero gait contacts; the idle
+clock still advances by the true simulation step. Run with the selected
+local character pack for the external provider, or without it for stock.
+The test uses a disposable career and does not play audio or make captures.
