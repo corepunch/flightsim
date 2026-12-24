@@ -129,6 +129,12 @@ class BuildingCompiler:
             self.solid(shell,Bay.lintel,Bay.lintel+.22)
 
     def volume(self,i,poly,h,minimum,y):
+        carport=getattr(self.survey,'carport_catalog',{}).get(poly.wkb)
+        if carport:
+            # This validated open roof has its own surveyed ground/elevation
+            # record. Do not feed it into the enclosed two-metre storey clamp.
+            return dict(building='carport',**{'roof:shape':'flat','roof:height':carport.crest-carport.soffit,
+                                             'roof:material':'zinc'}),carport.soffit,carport.crest
         tags = self.survey.building(poly)
         if (tags.get('building') in (None,'yes','commercial','retail') and 'tourism' not in tags
                 and any(is_hotel(self.survey.uses[j][1]) for j in self.tenants.query(poly,predicate='contains'))):
@@ -242,6 +248,16 @@ class BuildingCompiler:
             self.solid(plan.rectangle(x-w,x+w,d-w,d+w),bottom,lintel)
 
     def supports(self,poly,soffit,fuel):
+        carport=getattr(self.survey,'carport_catalog',{}).get(poly.wkb)
+        if carport:
+            from city.carports import POST_HALF,rectangle
+            u=np.asarray(carport.along);v=np.array([-u[1],u[0]])
+            posts=[]
+            for point in carport.posts:
+                p=np.asarray(point);y=float(self.city.elevation(p))
+                posts.append(struct.pack('<7f',*u,*p,y,POST_HALF,POST_HALF))
+                self.solid(rectangle(p,u,v,POST_HALF,POST_HALF),y-.3,soffit)
+            return struct.pack('<H',len(posts))+b''.join(posts)
         roads = self.drives.query(poly,predicate='intersects')
         free = poly
         if len(roads):
