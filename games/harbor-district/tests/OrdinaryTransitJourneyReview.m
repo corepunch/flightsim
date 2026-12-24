@@ -46,8 +46,10 @@ int main(int argc,char **argv){@autoreleasepool {
                 printf("ACTUAL BOARD %.3f %s %s route%s physical %ld -> %ld social=%ld\n",w.elapsed,rider.identifier.UTF8String,bus.identifier.UTF8String,bus.bus.serviceNumber.UTF8String,(long)origin.integerValue,(long)destination.integerValue,job?(long)job.integerValue:-1L);}
             if(!w.transitPilotResident){
                 if(w.transitAlightedCount>lands){
-                    HCheck(now&&!rider.transitPilot&&!rider.vehicleIdentifier&&agenda.current==destination.integerValue&&odo>40);
-                    HCheck(simd_distance(rider.position,[net transitAnchorPosition:destination])<.07f);
+                    NSNumber *actual=@(agenda.current);
+                    HCheck([actual isEqual:destination]||[actual isEqual:[net reservePadAtStop:destination]]);
+                    HCheck(now&&!rider.transitPilot&&!rider.vehicleIdentifier&&!rider.transitLanding&&odo>40);
+                    HCheck(simd_distance(rider.position,[net transitAnchorPosition:actual])<.07f);
                     if(job)HCheck(agenda.goal==job.integerValue&&[agenda.commuteAddress isEqual:job]);
                     off=rider;curb=rider.position;
                     printf("ACTUAL ALIGHT %.3f %s %s route%s sign%ld %.2fm goal%ld social=%ld\n",w.elapsed,rider.identifier.UTF8String,bus.identifier.UTF8String,bus.bus.serviceNumber.UTF8String,(long)destination.integerValue,odo,(long)agenda.goal,job?(long)job.integerValue:-1L);

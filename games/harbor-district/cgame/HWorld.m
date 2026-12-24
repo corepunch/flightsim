@@ -54,7 +54,7 @@ typedef NS_ENUM(NSInteger,HTransitPilotPhase) { HTransitPilotNone,HTransitPilotA
 @property(nonatomic,strong) HPerson *person;
 @property(nonatomic,strong) HCar *car;
 @property(nonatomic,strong) NSArray<NSValue *> *route;
-@property(nonatomic,strong) NSNumber *flow,*origin,*destination;
+@property(nonatomic,strong) NSNumber *flow,*origin,*destination,*landingNode;
 @property NSInteger boardingStop,alightingStop;
 @property HTransitPilotPhase phase;
 @property(nonatomic,strong) NSArray<NSValue *> *path,*approach,*leave;
@@ -234,7 +234,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     // append the old ambient roster to a deliberately replaced fixture.
     HTransitPassengerPilot *s=_transitPassenger;
     if(s&&(![people containsObject:s.person]||![cars containsObject:s.car])){
-        s.person.transitPilot=NO;s.person.transitHeight=nil;
+        s.person.transitPilot=NO;s.person.transitHeight=nil;s.person.transitLanding=nil;
         if(![cars containsObject:s.car]&&[people containsObject:s.person])[_people removeObjectIdenticalTo:s.person];
         _transitPassenger=nil;
     }
@@ -1975,7 +1975,7 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
     // Both arrival and cancelled approach rejoin the ordinary agenda only
     // at the exact graph node physically reached through the connector.
     if(![_walkNetwork resumeTransitPerson:p node:node time:_elapsed]){_transitPilotFault=YES;return;}
-    [p enter:HActivityOnFoot vehicle:nil at:p.position];p.transitPilot=NO;p.transitHeight=nil;
+    [p enter:HActivityOnFoot vehicle:nil at:p.position];p.transitPilot=NO;p.transitHeight=nil;p.transitLanding=nil;
     if(alighted)++_transitAlightedCount;
     _transitPassenger=nil;
 }
@@ -2205,7 +2205,19 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         simd_float3 point=[self transitPersonPoint:p];simd_float2 goal=[_walkNetwork transitAnchorPosition:anchor];
         simd_float3 stance=TransitPosition(door.firstObject),target={goal.x,[_city bed:goal],goal.y};
         NSArray *leave=[self transitOutsideFrom:stance to:target level:stance.y person:p bus:bus];
-        if(!leave||TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO])return;
+        if(TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO])return;
+        NSNumber *landing=anchor;
+        if(!leave){
+            // A signed stop can own a second, separately certified physical
+            // pad. Keep the ticket's stop/route canonical. No alternate station,
+            // through-walk waypoint, occupied pad or synthesized curb is legal.
+            NSNumber *other=[_walkNetwork availableLandingForStop:anchor except:p];
+            if(!other)return;
+            simd_float2 alt=[_walkNetwork transitAnchorPosition:other];
+            leave=[self transitOutsideFrom:stance to:(simd_float3){alt.x,[_city bed:alt],alt.y} level:stance.y person:p bus:bus];
+            if(!leave)return;landing=other;
+        }
+        s.landingNode=landing;p.transitLanding=landing;
         s.leave=leave;
         s.destination=anchor;s.alightingStop=run.next;s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
         [p enter:HActivityOnFoot vehicle:nil at:p.position];[self transitSetPath:exit phase:HTransitPilotExit];
@@ -2215,7 +2227,7 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
             [self transitSetPath:s.leave phase:HTransitPilotLeave];
         }
     } else if(s.phase==HTransitPilotLeave||s.phase==HTransitPilotRetreat) {
-        if([self transitStep:dt outside:YES]) [self transitResumeAt:s.phase==HTransitPilotLeave?s.destination:s.origin alighted:s.phase==HTransitPilotLeave];
+        if([self transitStep:dt outside:YES]) [self transitResumeAt:s.phase==HTransitPilotLeave?(s.landingNode?:s.destination):s.origin alighted:s.phase==HTransitPilotLeave];
     }
 }
 

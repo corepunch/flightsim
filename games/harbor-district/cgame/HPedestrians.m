@@ -557,6 +557,10 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     return match;
 }
 - (NSNumber *)reservePadAtStop:(NSNumber *)stop {return _reservePadAtStop[stop];}
+- (NSNumber *)availableLandingForStop:(NSNumber *)stop except:(HPerson *)rider {
+    NSNumber *pad=_reservePadAtStop[stop];
+    return pad&&![self goalOccupied:pad.integerValue except:rider.agenda] ? pad : nil;
+}
 - (NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time {
     HWalkAgenda *a=person.agenda;NSNumber *node=[self transitAnchorAtSign:sign];
     if(!node||!a||a.network!=self||a.transient||person.transitPilot||person.activity!=HActivityOnFoot||
@@ -697,7 +701,8 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
        simd_distance(person.position,[self point:i])>.065f)return NO;
     // Same agenda, real graph node reached physically; no new resident,
     // no missed trip credit and no reset of seed/home/work/trip counter.
-    BOOL completedBus=a.commuteAddress&&[a.intendedTransitLeg.destination isEqual:node];
+    NSNumber *signedStop=_canonicalStopAtPad[node]?:node;
+    BOOL completedBus=a.commuteAddress&&[a.intendedTransitLeg.destination isEqual:signedStop];
     if(a.commuteAddress&&!completedBus){a.commutePhase=HCommuteNone;a.commuteAddress=nil;a.commuteRetryAfter=time+30.f;}
     a.current=a.lastNode=a.goal=i;a.dwelling=NO;a.visiting=NO;a.retreat=-1;a.transitOffer=nil;a.intendedTransitLeg=nil;a.hasVisitStart=NO;
     a.blockedAge=0;a.yieldTo=nil;a.trafficHolding=NO;a.trafficYieldUntil=0;
@@ -860,6 +865,10 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
     memset(goals,0,_goalBits.length);
     for(HPerson *person in _activePeople) {
         HWalkAgenda *agenda=person.agenda;
+        if(person.transitLanding&&agenda!=excluded){
+            NSUInteger n=person.transitLanding.unsignedIntegerValue;
+            if(n<nodeCount)goals[n>>3]|=(uint8_t)(1u<<(n&7));
+        }
         if(!agenda||agenda==excluded||agenda.commutePhase==HCommuteAccess||agenda.farStation)continue;
         NSInteger goal=agenda.goal;
         if(goal>=0&&(NSUInteger)goal<nodeCount)goals[goal>>3]|=(uint8_t)(1u<<(goal&7));
@@ -1700,7 +1709,10 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
     return [self point:[self state:seed time:time].node];
 }
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda {
-    for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda&&person.agenda.commutePhase!=HCommuteAccess&&!person.agenda.farStation&&person.agenda.goal==goal)return YES;
+    for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda){
+        if(person.transitLanding&&person.transitLanding.integerValue==goal)return YES;
+        if(person.agenda.commutePhase!=HCommuteAccess&&!person.agenda.farStation&&person.agenda.goal==goal)return YES;
+    }
     return NO;
 }
 static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {

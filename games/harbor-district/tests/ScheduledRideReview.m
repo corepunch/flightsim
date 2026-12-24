@@ -140,7 +140,11 @@ int main(int argc,char **argv){@autoreleasepool{
                 Require(r.agenda==agenda&&[r.appearance isEqual:appearance]&&!r.transitPilot&&!r.vehicleIdentifier&&r.activity==HActivityOnFoot&&travel>40&&simd_distance(prior,r.position)<.09f);
                 simd_float2 exit=r.position;BOOL walked=NO;
                 BOOL cold=NO; NSUInteger trips=agenda.completedTrips; NSInteger trueGoal=agenda.goal;
-                Require(agenda.current==destination.integerValue&&agenda.lastNode==destination.integerValue);
+                HWalkNetwork *landingNet=[world valueForKey:@"walkNetwork"];
+                NSNumber *landing=@(agenda.current);
+                Require([landing isEqual:destination]||[landing isEqual:[landingNet reservePadAtStop:destination]]);
+                Require(agenda.lastNode==landing.integerValue&&!r.transitLanding);
+                Require(simd_distance(r.position,[landingNet transitAnchorPosition:landing])<.065f);
                 for(int j=0;j<18*30&&!walked;j++){
                     if(![world.npcs containsObject:r]){cold=YES;break;}
                     simd_float2 was=r.position;step();Require(simd_distance(was,r.position)<.09f);walked=simd_distance(r.position,exit)>.75f;
@@ -153,7 +157,7 @@ int main(int argc,char **argv){@autoreleasepool{
                     HRemoteWalker state=[net state:@(agenda.seed) time:world.elapsed];
                     Require(simd_distance(world.player.position,r.position)>154&&r.agenda==agenda&&[r.identifier isEqual:identity]);
                     for(HPerson *other in world.npcs)Require(![other.identifier isEqual:identity]);
-                    Require(state.node==agenda.lastNode&&state.node==destination.integerValue&&state.home==agenda.home&&state.work==agenda.work&&state.trips==trips);
+                    Require(state.node==agenda.lastNode&&state.node==landing.integerValue&&state.home==agenda.home&&state.work==agenda.work&&state.trips==trips);
                     if(agenda.commuteAddress){
                         Require(state.commuteEgress&&state.commuteAddressPlusOne==agenda.commuteAddress.integerValue+1&&state.commutePurpose==agenda.commutePurpose&&!state.pending);
                     } else {

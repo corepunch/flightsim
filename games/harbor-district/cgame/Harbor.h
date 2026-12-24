@@ -154,6 +154,7 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 // A scheduled city ride pins this same resident while boarding/riding/
 // alighting; the presentation height is the measured stair/floor support.
 @property(nonatomic) BOOL transitPilot;
+@property(nonatomic,strong,nullable) NSNumber *transitLanding; // actual few-second door exit only
 @property(nonatomic,nullable) NSNumber *transitHeight;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
@@ -212,6 +213,7 @@ typedef struct {
 // A shelter target or a nearby through waypoint must not stand in for it.
 - (nullable NSNumber *)transitAnchorAtSign:(simd_float2)sign;
 - (nullable NSNumber *)reservePadAtStop:(NSNumber *)stop;
+- (nullable NSNumber *)availableLandingForStop:(NSNumber *)stop except:(HPerson *)rider;
 - (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
 // Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
 // 3 = reached but not eligible (e.g. expired or blocked physical pose).
