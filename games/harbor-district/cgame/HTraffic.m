@@ -183,6 +183,51 @@ static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
     return YES;
 }
 
+// Widest separation on the actual rectangles' four unit separating axes:
+// always a lower bound on Euclidean body clearance.
+static float HCarHullGap(simd_float2 a,simd_float2 u,simd_float2 ah,simd_float2 b,simd_float2 v,simd_float2 bh) {
+    simd_float2 across={-u.y,u.x},side={-v.y,v.x},d=b-a;
+    simd_float2 axes[]={u,across,v,side};float result=-INFINITY;
+    for(int k=0;k<4;k++){simd_float2 q=axes[k];
+        float width=ah.y*fabsf(simd_dot(q,u))+ah.x*fabsf(simd_dot(q,across))
+                  +bh.y*fabsf(simd_dot(q,v))+bh.x*fabsf(simd_dot(q,side));
+        result=fmaxf(result,fabsf(simd_dot(q,d))-width);
+    }return result;
+}
+// At a bend exit the current nose cone can project onto a parallel curb
+// car while the planned rear axle is straightening. Keep the normal rule
+// for moving traffic, oblique bays, same-lane obstacles or uncertain fits.
+static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose,simd_float2 rear) {
+    HCar *park=other.car;
+    if(!bus.bus||!bus.patrol.circuit||fabsf(bus.speed)>1.1f||!park||park.patrol||park.bus||
+       park.civilianDriver||park.civilianPassenger||park.damage||fabsf(park.speed)>.005f)return 0;
+    simd_float2 v=HForward(park.yaw),side={-v.y,v.x},delta=other.position-bus.position,h=bus.model.halfSize;
+    if(simd_dot(v,nose)<.96f||fabsf(simd_dot(side,delta))<h.x+other.halfSize.x+.20f)return 0;
+    float first=HCarHullGap(bus.position,nose,h,other.position,v,other.halfSize);
+    const float skin=.20f,ds=.080f,lock=.76f;
+    if(first<=skin+.055f)return 0;
+    float wheel=bus.model.wheelbase,offset=bus.model.rearOffset;
+    if(!isfinite(wheel)||wheel<=0||offset<0)return 0;
+    float radius=hypotf(h.x,h.y+offset),maxCurve=tanf(lock)/wheel;
+    float length=simd_length(delta)+h.y+other.halfSize.y+offset+1.f;
+    if(!isfinite(length)||length>21.f)return 0;
+    HPatrol *preview=[bus.patrol copy];float yaw=bus.yaw,last=first;
+    // The real 3m look-ahead controller, not an imaginary straight chord.
+    // A footprint point travels at most ds + radius*abs(angle). Deduct half
+    // that bound from endpoint gaps to include the middle of every interval.
+    for(float s=0;s<length;s+=ds) {
+        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3]-rear;
+        float curve=HClamp(2*simd_dot(aim,right)/fmaxf(.01f,simd_length_squared(aim)),-maxCurve,maxCurve);
+        float angle=curve*ds;rear+=HForward(yaw+.5f*angle)*ds;yaw+=angle;nose=HForward(yaw);
+        float gap=HCarHullGap(rear+nose*offset,nose,h,other.position,v,other.halfSize);
+        if(fminf(gap,last)-.5f*(ds+radius*fabsf(angle))<skin)return 0;
+        last=gap;
+    }
+    // Recheck the real pose every physics tick. Even at full lock this
+    // much travel cannot consume the present body clearance.
+    return (first-skin)/(1.f+radius*maxCurve);
+}
+
 @implementation HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin {
     return HFootprintsOverlap(self.position,self.yaw,self.model.halfSize,
@@ -335,6 +380,16 @@ static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
         const HCarObstacle *other = &traffic.cars[i];
         if (other->car == self) continue;
         float contact = half.y + other->halfSize.y;
+        // Only reconsider the low-speed near stop in the current forward
+        // cone; preserve the inexpensive normal controller everywhere else.
+        simd_float2 to=other->position-position;
+        if(self.bus&&other->car!=traffic.driver&&simd_dot(to,nose)>0&&
+           simd_length_squared(to)<(contact+1.6f)*(contact+1.6f)&&
+           fabsf(simd_dot(to,right))<lane+other->halfSize.x) {
+            float room=HBusParkedPassingRoom(self,*other,nose,rear);
+            if(room>0){goal=fminf(goal,fminf(.75f,sqrtf(2*brake*room)));
+                clearance=fminf(clearance,room);continue;}
+        }
         // The driven car's contact impulse handles late cut-ins.
         yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
                 other->car == traffic.driver ? INFINITY : contact);
