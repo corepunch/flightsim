@@ -274,8 +274,14 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         from city.traffic.bus_queue_pads import fit_queue_pads
         from city.traffic.compact_walks import certify
         people['compactWalks']=certify(people,walk,road,service_solids)
+        from city.traffic.crossing_corners import fit as fit_crossing_corners,encode as encode_crossing_corners
+        public_count=len(people['nodes'])
         pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
+        corners=fit_crossing_corners(people,walk,road,square.crossings,service_solids,public_count)
         people = pack_network(people)
+        if corners:
+            people['crossingCorners']=encode_crossing_corners(corners,people)
+            print('Certified direct signed crossing corners:',len(corners),flush=True)
         if pads:people['busQueuePads']=pads
         if plan and 'residentClothColors' in plan:
             from city.traffic.resident_colors import compile_colors

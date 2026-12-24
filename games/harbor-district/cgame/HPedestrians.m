@@ -336,6 +336,41 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     return decoded;
 }
 
+static uint64_t CrossingCornerKey(uint32_t from,uint32_t at,uint32_t to){
+    return ((uint64_t)from<<36)|((uint64_t)at<<18)|to;
+}
+static uint32_t WalkPacketStamp(NSData *data){
+    uint32_t stamp=2166136261u;const uint8_t *p=data.bytes;
+    for(NSUInteger i=0;i<data.length;++i)stamp=(stamp^p[i])*16777619u;
+    return stamp;
+}
+// Exact source geometry, including compact directed side permissions, binds
+// this optional list to one public graph. Malformed or stale metadata falls
+// back to the original center-vertex transition, not an invented turn.
+static NSSet<NSNumber *> *DecodeCrossingCorners(id sidecar,NSData *graph,NSData *compact,
+    NSUInteger count,const uint32_t *off,const HWalkEdge *edges){
+    if(![sidecar isKindOfClass:NSDictionary.class]||![sidecar[@"version"] isEqual:@1]||
+        ![sidecar[@"sourceStamp"] isEqual:@(WalkPacketStamp(graph))]||
+        ![sidecar[@"compactStamp"] isEqual:@(WalkPacketStamp(compact))])return nil;
+    id size=sidecar[@"count"],encoded=sidecar[@"packed"];
+    if(![size isKindOfClass:NSNumber.class]||[size doubleValue]!=[size unsignedIntegerValue]||[size unsignedIntegerValue]>16000)return nil;
+    NSUInteger n=[size unsignedIntegerValue];if(!n||![encoded isKindOfClass:NSString.class]||[encoded length]!=16*n)return nil;
+    NSData *bytes=[[NSData alloc]initWithBase64EncodedString:encoded options:0];if(bytes.length!=12*n)return nil;
+    const uint8_t *cursor=bytes.bytes;NSMutableSet *result=[NSMutableSet setWithCapacity:n];
+    for(NSUInteger i=0;i<n;++i){
+        uint32_t from=Read32(&cursor),at=Read32(&cursor),to=Read32(&cursor);
+        if(from>=count||at>=count||to>=count||from==to||from==at||at==to)return nil;
+        const HWalkEdge *incoming=NULL,*outgoing=NULL;
+        for(uint32_t j=off[from];j<off[from+1];++j)if(edges[j].to==at){incoming=edges+j;break;}
+        for(uint32_t j=off[at];j<off[at+1];++j)if(edges[j].to==to){outgoing=edges+j;break;}
+        if(!incoming||!outgoing||((incoming->crossing<0)==(outgoing->crossing<0))||
+           !(incoming->lanes&5)||!(outgoing->lanes&5))return nil;
+        NSNumber *key=@(CrossingCornerKey(from,at,to));if([result containsObject:key])return nil;
+        [result addObject:key];
+    }
+    return result.copy;
+}
+
 @implementation HWalkNetwork {
     id<HCity> _city;
     NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
@@ -354,6 +389,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
+    NSSet<NSNumber *> *_crossingCornerLinks;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
     BOOL _authoredDwell;
@@ -417,6 +453,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     HWalkEdge *e=adj.mutableBytes;
     NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
     for(NSUInteger i=0;i<used;i++) e[c[pairs[i].from]++]=pairs[i].edge;
+    _crossingCornerLinks=DecodeCrossingCorners(data[@"crossingCorners"],graph,compactData,n-MIN((NSUInteger)n,privateCount),off,e);
     NSMutableData *component=[NSMutableData dataWithLength:n*sizeof(int)];
     int *roots=component.mutableBytes; for(uint32_t i=0;i<n;i++) roots[i]=-1;
     NSMutableData *stack=[NSMutableData dataWithCapacity:n*sizeof(int)];
@@ -1098,7 +1135,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     void (^append)(simd_float2)=^(simd_float2 v){
         if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
     };
-    int last=from;
+    int previous=-1,last=from;
     for(NSNumber *step in back.reverseObjectEnumerator){
         int next=step.intValue,w=via[next].crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
@@ -1108,7 +1145,15 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips
         // include that node), never a shortcut across private ground.
-        if(simd_distance(HVec(route.lastObject),start)>.025f) {append(points[last]);append(start);}
+        if(simd_distance(HVec(route.lastObject),start)>.025f) {
+            // At a measured curb corner keep the two directional strips
+            // separate, rather than making incoming and outgoing people
+            // converge on a single nominal vertex. Every other join is
+            // identical to the original route.
+            BOOL direct=lanes&&previous>=0&&[_crossingCornerLinks containsObject:@(CrossingCornerKey(previous,last,next))];
+            if(!direct)append(points[last]);
+            append(start);
+        }
         if(w>=0) {
             NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
             BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
@@ -1116,7 +1161,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
         }
         append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
-        last=next;
+        previous=last;last=next;
     }
     append(points[goal]);nodesAt[@(route.count-1)]=@(goal);
     // The survey hulls approximate some authored prefabs. Verify the
