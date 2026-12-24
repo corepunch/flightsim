@@ -12,6 +12,13 @@ HCityClock HCityClockForRoots(NSArray<NSURL *> *roots);
 float HCityClockHour(HCityClock clock,double simulationSeconds);
 float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
 
+// The same public designation goes on the original coach and its fitted stop board.
+NS_INLINE NSString *LCCityServiceNumber(NSString *identifier) {
+    if(identifier.length==1 && [identifier rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
+        return [@"0" stringByAppendingString:identifier];
+    return identifier;
+}
+
 // MARK: - Traffic conflicts
 
 typedef struct {
@@ -82,6 +89,9 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @end
 @protocol HSignal <NSObject>
 - (BOOL)allowsWalkingAt:(float)time;
+@optional
+// Earliest legal entry at or after this simulation time (not time to clear).
+- (float)nextWalkingTimeAt:(float)time;
 @end
 @protocol HCity <NSObject>
 @property(nonatomic, readonly) simd_float2 low, high;
@@ -112,6 +122,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // enter a station, one physical riser at a time; NAN is a blocked step.
 - (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)to height:(float)height radius:(float)radius;
 - (float)pedestrianSurface:(simd_float2)point from:(nullable NSNumber *)height;
+// Predict travel for a schedule display/offer only. No signal/traffic state is modified.
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.
