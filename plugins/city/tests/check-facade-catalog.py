@@ -36,6 +36,8 @@ for row in street:
     assert 0<=l<r<=128 and 0<=t<b<=128, row
 
 authoring = json.loads((sheets/'photo-records.json').read_text())
+individual = {row['name']:row for row in authoring['storefronts'] if row.get('sourcePhoto')}
+assert len(individual)==sum(bool(row.get('sourcePhoto')) for row in authoring['storefronts'])
 fits = [row for row in authoring['facades'] if 'family' in row]
 facades = [entry for entry in catalog['facades'] if 'family' in entry]
 measurements = {row['name']+'-facade':row['courses'] for row in fits}
@@ -54,7 +56,10 @@ for entry in facades+catalog['bays']+catalog['panels']:
     assert path.parent == architecture and entry['quality']==packer['quality'], path
     with Image.open(path) as image:
         assert list(image.size)==entry['size'], path
-        assert max(image.size) in (256,512) and min(image.size) in (128,256,512), path
+        if entry['name'] in individual:
+            assert all(128<=n<=512 and n%16==0 for n in image.size), path
+        else:
+            assert max(image.size) in (256,512) and min(image.size) in (128,256,512), path
         if entry.get('kind'):
             assert max(ImageStat.Stat(image).stddev)>1, path
 
@@ -73,8 +78,9 @@ def check_sheet(name, columns, rows, entries, size=(1024,1024), source_records=N
                     features = packer['mapped_features'](tile,source_records[i])
                     assert features==entry['features'], entry['name']
                     original = tile.copy()
-                    tile = packer['letter_marquees'](tile,features)
-                    for mark in features:
+                    marks=features+source_records[i].get('prints',[])
+                    tile = packer['letter_marquees'](tile,marks)
+                    for mark in marks:
                         if mark.get('lettering'):
                             crop = packer['marquee_bounds'](tile,mark)
                             blank, expected, actual = (im.crop(crop) for im in (original,tile,packed))
@@ -151,8 +157,30 @@ for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024))
         if name=='shops':
             assert marquees[0]['lettering'].strip(), entry['name']
     bays.extend(records)
+# Individual CC0 photos may be a window-only display or painted sign without
+# a physical marquee; original grid/sheet checks above remain unchanged.
+for row in individual.values():
+    entry=catalog['bays'][len(bays)]
+    assert row['license']=='CC0-1.0' and row['sourceURL'].startswith('https://'),row['name']
+    assert len(row['sourceSHA256'])==64 and all(c in '0123456789abcdef' for c in row['sourceSHA256']),row['name']
+    assert len(row['sourceQuadPixels'])==4 and all(len(q)==2 for q in row['sourceQuadPixels']),row['name']
+    assert entry['trades']==row['trades'] and entry['kind']=='shop',row['name']
+    assert bool(entry.get('tradeOnly'))==bool(row.get('tradeOnly',True)),row['name']
+    if row.get('variantOf'):
+        parent=individual[row['variantOf']]
+        assert row['source']==parent['source'] and not parent.get('variantOf') and entry['tradeOnly'],row['name']
+        for field in ('sourceURL','sourceSHA256','sourceQuadPixels','photoAuthor','license','bounds','outer','opening'):
+            assert row[field]==parent[field],row['name']
+    check_sheet(row['source'],1,1,[entry],tuple(entry['size']),[row])
+    assert len([m for m in entry['features'] if m['kind']=='marquee'])<=1,row['name']
+    trades.update(entry['trades']);bays.append(row)
 assert {'pharmacy','books','video','fast food','diner'}<=trades
 assert len(catalog['bays']) == len(bays)
+# All six authored pavilion categories must resolve by their exact shop label;
+# this makes unknown or missing required photo groups a test failure.
+for trade in ('sports','gifts','ice cream','coffee','bicycle','market'):
+    assert any(trade in entry.get('trades',[]) for entry in catalog['bays']),trade
+assert [b['name'] for b in catalog['bays'] if b['kind']=='shop' and not b.get('tradeOnly')]==[b['name'] for b in catalog['bays'] if b['kind']=='shop' and b['name'] not in individual]
 measured = authoring['textures']
 assert all(entry['role']=='ad' for entry in catalog['textures'])
 photos = {entry['file']:entry for entry in catalog['textures']}

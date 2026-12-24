@@ -119,18 +119,25 @@ static SKShapeNode *MapButton(NSString *text,BOOL primary,CGFloat width) {
     label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeCenter;label.verticalAlignmentMode=SKLabelVerticalAlignmentModeCenter;
     [button addChild:label];return button;
 }
+static void FitMapButton(SKShapeNode *button,CGFloat width) {
+    CGPathRef path=CGPathCreateWithRoundedRect(CGRectMake(-width/2,-16,width,32),5,5,NULL);
+    button.path=path;CGPathRelease(path);
+    SKLabelNode *label=(SKLabelNode *)button.children.firstObject;
+    label.fontSize=14;CGFloat available=width-12;
+    if(label.frame.size.width>available)label.fontSize*=available/label.frame.size.width;
+}
 static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     return CGPointMake(fmax(low.x,fmin(high.x,p.x)),fmax(low.y,fmin(high.y,p.y)));
 }
 
 @implementation HMapOverview {
     CGPoint _low,_high,_center,_cursor,_panLast;
-    CGFloat _fit,_zoom,_rulerScale;
+    CGFloat _fit,_zoom,_rulerScale,_restartWidth;
     CGRect _safe,_pane;
-    BOOL _panActive;
+    BOOL _panActive,_restartAvailable,_restartArmed,_restartRequested,_restartDone;
     SKSpriteNode *_shade,*_chart;
     SKCropNode *_crop;
-    SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler;
+    SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler,*_restart;
     SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_destination,*_controls,*_north,*_scaleBar;
     NSArray<SKNode *> *_legend;
     HMapRoute *_roadRoute;
@@ -179,6 +186,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _controls=MapText(L10n(@"harbor.map.controls"),13,[MapPaper() colorWithAlphaComponent:.8],NO);_controls.numberOfLines=3;_controls.lineBreakMode=NSLineBreakByWordWrapping;
     _clear=MapButton(L10n(@"harbor.map.clear"),NO,140);_clear.name=@"HarborMap:clear";
     _close=MapButton(L10n(@"harbor.map.resume"),YES,140);_close.name=@"HarborMap:resume";
+    _restart=MapButton(L10n(@"harbor.map.restart"),NO,140);_restart.name=@"HarborMap:restart";_restart.hidden=YES;
     _plus=MapButton(@"+",NO,32);_minus=MapButton(@"−",NO,32);
     _plus.fillColor=_minus.fillColor=[MapInk() colorWithAlphaComponent:.83];
     NSMutableArray *legend=[NSMutableArray array];
@@ -189,7 +197,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         [legend addObject:item];[self addChild:item];item.zPosition=2;
     }
     _legend=legend;
-    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
+    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
     return self;
 }
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts {
@@ -231,6 +239,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
 }
 - (void)openAt:(CGPoint)player {
     _zoom=1;_center=PointScale(PointAdd(_low,_high),.5);_cursor=_waypoint?UnboxPoint(_waypoint):ClampPoint(player,_low,_high);_panActive=NO;
+    if(!_restartDone){_restartArmed=_restartRequested=NO;[self setRestartLabel:@"harbor.map.restart"];}
 }
 - (void)layoutIn:(CGRect)safe {
     _safe=safe;_shade.size=self.scene.size;_shade.position=CGPointZero;
@@ -279,7 +288,13 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _controls.position=CGPointMake(textX,bottom+76);
     NSString *controls=_controls.text;_controls.text=nil;_controls.preferredMaxLayoutWidth=textWidth;_controls.text=controls;
     _controls.hidden=!wide;
-    _clear.position=CGPointMake(textX+70,bottom+23);
+    CGFloat buttonWidth=_restartAvailable?fmin(140,(panelWidth-2*inset-8)/2):140;
+    BOOL showRestart=_restartAvailable&&buttonWidth>=60;
+    if(!showRestart)buttonWidth=140;
+    _restartWidth=buttonWidth;FitMapButton(_clear,buttonWidth);FitMapButton(_restart,buttonWidth);
+    _clear.position=CGPointMake(textX+buttonWidth/2,bottom+23);
+    _restart.position=CGPointMake(CGRectGetMaxX(panel)-inset-buttonWidth/2,bottom+23);
+    _restart.hidden=!showRestart;
     for(NSUInteger i=0;i<_legend.count;i++) {
         CGFloat x=wide?textX:panel.origin.x+panelWidth*.62;
         CGFloat y=wide?bottom+196-24*i:panelTop-inset-27*i;
@@ -363,7 +378,32 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     CGFloat scale=[self mapScale];_center=PointAdd(_center,CGPointMake(-delta.x/scale,delta.y/scale));[self clampCenter];[self redraw];
 }
 - (void)endPan {_panActive=NO;}
+- (void)setRestartLabel:(NSString *)key {
+    SKLabelNode *label=(SKLabelNode *)_restart.children.firstObject;
+    label.text=L10n(key);FitMapButton(_restart,_restartWidth>0?_restartWidth:140);
+}
+- (void)setCheckpointResetAvailable:(BOOL)available {
+    _restartAvailable=available;_restart.hidden=!available;
+    if(available)_controls.text=L10n(@"harbor.map.controls_save");
+}
+- (void)confirmCheckpointRestart {
+    if(!_restartAvailable||_restartDone||_restartRequested)return;
+    if(!_restartArmed){_restartArmed=YES;[self setRestartLabel:@"harbor.map.restart_confirm"];return;}
+    _restartRequested=YES;_restartArmed=NO;
+}
+- (void)cancelCheckpointRestart {
+    if(!_restartDone&&(_restartArmed||_restartRequested)){_restartArmed=_restartRequested=NO;[self setRestartLabel:@"harbor.map.restart"];}
+}
+- (BOOL)consumeCheckpointRestart {
+    BOOL requested=_restartRequested;_restartRequested=NO;return requested;
+}
+- (void)checkpointResetFinished:(BOOL)success {
+    _restartDone=success;
+    [self setRestartLabel:success?@"harbor.map.restart_next":@"harbor.map.restart_failed"];
+}
 - (BOOL)click:(CGPoint)screen {
+    if(!_restart.hidden&&[_restart containsPoint:screen]){[self confirmCheckpointRestart];return NO;}
+    if(_restartArmed)[self cancelCheckpointRestart];
     if([_close containsPoint:screen])return YES;
     if([_clear containsPoint:screen]){[self clearWaypoint];return NO;}
     if([_plus containsPoint:screen]||[_minus containsPoint:screen]){[self zoom:[_plus containsPoint:screen]?.35:-.35 at:RectCenter(_pane)];return NO;}

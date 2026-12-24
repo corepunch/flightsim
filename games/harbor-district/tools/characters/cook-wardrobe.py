@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import runpy
 import tempfile
 
 import bind_wardrobe
@@ -10,14 +9,15 @@ from wardrobe_rig import Rig
 from wardrobe_actions import punch_clip
 import mixamo_motion
 import cast_design
-from seated_pose import seated_clip
+import original_doors
 import usd_format as usd
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--basemesh',required=True,type=Path)
-    parser.add_argument('--policequest',type=Path,help='Also cook both vehicle entry and exit tracks.')
+    parser.add_argument('--vehicles',type=Path,default=Path(__file__).resolve().parents[2]/'data/vehicles',
+                        help='Actual cooked Harbor vehicle art and fitted cabin attachments.')
     parser.add_argument('--motions-only',action='store_true')
     bind_wardrobe.add_mesh_options(parser)
     parser.add_argument('output',type=Path)
@@ -43,15 +43,11 @@ def main():
             target=manifest if family=='male' else manifest['female']
             target[gait]=mixamo_motion.movement(rig,name,positions,soles)
     usd.cook(rig.usd(clip=punch_clip(rig)),'punch.usdz',out)
-    for name,driver in [('seat-driver',True),('seat-passenger',False)]:
-        usd.cook(rig.usd(clip=seated_clip(rig,driver)),name+'.usdz',out)
     (out/'motions.json').write_text(json.dumps(manifest,indent=2)+'\n')
     # The old SA-derived NPC run is superseded by the one approved male
     # Mixamo run; do not retain the obsolete shipped clip after a recook.
     (out/'run-civi.usdz').unlink(missing_ok=True)
-    if args.policequest:
-        car = runpy.run_path(str(Path(__file__).with_name('cook-car-entry.py')))
-        car['cook'](rig,args.policequest,out)
+    original_doors.cook(rig,args.vehicles,out)
 
 
 if __name__ == '__main__':

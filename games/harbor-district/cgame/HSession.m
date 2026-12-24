@@ -14,14 +14,42 @@
     BOOL _mapPaused;
     id<HNavigation> _navigation;
     HNavigationGuide *_guide;
+    HCheckpointStore *_checkpoints;
+    BOOL _checkpointBlocked,_checkpointReset;
 }
 
 - (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    return [self initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil scene:scene camera:camera parent:parent worldScene:worldScene];
+}
+- (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
-    _game = [[HWorld alloc] initWithDirectory:map content:nil error:&error];
+    _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:enabled error:&error];
     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
+    BOOL packOK=!pack||[self loadQuestPack:pack];
+    if(enabled&&packOK){
+        // Keep stock identity stable across harmless art/traffic cooks;
+        // custom surveys are independently scoped, with physical validation
+        // repeated against the actual installed map on every restore.
+        NSString *mapID=map?[@"survey:" stringByAppendingString:map.URLByResolvingSymlinksInPath.URLByStandardizingPath.path]:@"smena";
+        NSString *identity=HCheckpointIdentity(_game.missions.definitions,mapID);
+        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory];
+        _game.checkpointingEnabled=_checkpoints!=nil;
+        NSError *readError=nil;NSDictionary *record=[_checkpoints read:&readError];
+        if(!readError&&record&&![_game restoreCompletedCheckpoint:record error:&readError]&&!readError)
+            HInvalid(&readError,@"Checkpoint could not be restored");
+        _checkpointBlocked=readError!=nil;
+        if(_checkpointBlocked){
+            NSLog(@"Harbor District: retained unreadable checkpoint: %@",readError.localizedDescription);
+            [_game notice:@"harbor.notice.checkpoint_unreadable"];
+        }
+    }
+    // Restored player/mission cars reserve their actual positions before
+    // fresh public buses and ordinary ambient traffic choose stations.
+    if(![_game startTraffic:&error]){NSLog(@"Harbor District: %@",error.localizedDescription);return nil;}
     CGImageRef chart = HCityChart(_game.city);
     if (!chart) return nil;
     _scene = scene;
@@ -30,6 +58,7 @@
     if (!_renderer) return nil;
     _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
     return self;
@@ -39,6 +68,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (SKScene *)hud { return _overlay; }
 - (BOOL)loadQuestPack:(NSData *)data {
+    if(_checkpoints)return NO; // identity cannot change after opening a checkpoint
     NSError *error = nil;
     if ([_game installQuestPack:data error:&error]) return YES;
     NSLog(@"Harbor District: rejected quest pack: %@",error.localizedDescription);
@@ -77,9 +107,13 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
             // Exactly the goals already shown by the mission log. Where it
             // offers several stops, choose the same nearest visible objective
             // rather than querying concealed actor IDs or a future step.
-            float best=INFINITY;
+            NSValue *primary=_game.target;float best=INFINITY;
             for(int i=0;i<frame.targetCount;i++){
-                simd_float2 p=(simd_float2){frame.targets[i].x,frame.targets[i].y};float distance=simd_distance_squared(player.position,p);
+                simd_float2 p=(simd_float2){frame.targets[i].x,frame.targets[i].y};
+                // Prefer the world's actual selected marker if it is in the
+                // visible list. Its nearest-choice calculation includes level.
+                if(primary&&simd_distance_squared(HVec(primary),p)<.0001f){destination=p;break;}
+                float distance=simd_distance_squared(player.position,p);
                 if(distance<best){best=distance;destination=p;}
             }
             level=[_game heightForVisibleTarget:destination];
@@ -111,6 +145,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         // must never board a car, jump, trigger a camera or spend mission time.
         _mapPaused=_overlay.mapOpen;_scene.paused=_mapPaused;
         _accumulator=0;_pending=(HarborInput){0};
+        if([_overlay consumeCheckpointRestart])[self resetCheckpointForNextLaunch];
         [self updateHUD:viewport aspect:aspect];return;
     }
     _accumulator += fminf(0.1f, fmaxf(0, dt));
@@ -133,6 +168,14 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
             capture = YES;
             evidence = before != _game.missions.step;
         }
+        BOOL completed=NO;NSDictionary *checkpoint=[_game takeCompletedCheckpoint:&completed];
+        if(completed&&_checkpoints&&!_checkpointReset&&!_checkpointBlocked){
+            NSError *error=nil;
+            if(!checkpoint||![_checkpoints write:checkpoint error:&error]){
+                NSLog(@"Harbor District: previous checkpoint retained (%@)",error.localizedDescription?:@"unsafe boundary");
+                [_game notice:@"harbor.notice.checkpoint_save_failed"];
+            }
+        }
         _accumulator -= step;
         elapsed += step;
     }
@@ -152,6 +195,19 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         [_overlay shutter];
     }
     [self updateHUD:viewport aspect:aspect];
+}
+
+- (void)resetCheckpointForNextLaunch {
+    if(!_checkpoints||_checkpointReset)return;
+    NSError *error=nil;
+    if(![_checkpoints clear:&error]){
+        NSLog(@"Harbor District: couldn't remove current checkpoint: %@",error.localizedDescription);
+        [_overlay checkpointResetFinished:NO];return;
+    }
+    // A restart is a deliberate next-launch action, not an unsafe teardown
+    // of the current render/physics session. Do not recreate the erased
+    // checkpoint while the player continues this run.
+    _checkpointReset=YES;_game.checkpointingEnabled=NO;[_overlay checkpointResetFinished:YES];
 }
 
 - (BOOL)savePhoto:(BOOL)evidence {

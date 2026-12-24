@@ -228,7 +228,52 @@ static SCNGeometry *PublicSpaceModel(NSArray<NSURL *> *roots,NSString *name) {
     return mesh;
 }
 
+// Landmark tanks/silos share the same verified photographs as the rest of
+// the city. Metric cylinder UVs wrap an integral number of photo repeats.
+// Brightness is a material property (as for the existing poster surfaces),
+// not a separately generated or baked colour texture per vessel.
+static SCNGeometry *IndustrialModel(NSArray<NSURL *> *roots,NSString *name) {
+    BOOL silo=[name isEqualToString:@"industrialSilo"], tall=[name isEqualToString:@"industrialTankTall"];
+    RequireProp(silo || tall || [name isEqualToString:@"industrialTankLow"],name);
+    static NSMutableDictionary<NSString *,NSDictionary *> *palettes;
+    static NSDictionary *common;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        palettes=[NSMutableDictionary dictionary];
+        SCNMaterial *roof=PublicPhoto(@"metal_plate_02",@"industrial-roof-steel",0xc7c5b9,.35f);
+        roof.diffuse.intensity=1.68f;
+        SCNMaterial *ladder=PublicPhoto(@"metal_plate_02",@"industrial-guard-painted-steel",0xf2cc81,.60f);
+        ladder.diffuse.intensity=1.60f;
+        common=@{
+            @5:PublicPhoto(@"metal_plate_02",@"industrial-pipe-iron",0x9ca49f,.55f),
+            @7:PublicPhoto(@"metal_plate_02",@"industrial-gasket",0x404547,.55f),
+            @10:PublicPhoto(@"photo_concrete",@"industrial-foundation",0xd8d3c7,.25f),
+            @12:ladder,
+            @13:PublicPhoto(@"metal_plate_02",@"industrial-oxide-band",0xd58b6d,.42f),
+            @15:roof,
+        };
+    });
+    NSDictionary *palette;
+    @synchronized (palettes) {
+        palette=palettes[name];
+        if (!palette) {
+            NSString *key=silo ? @"industrial-shell-silo" : tall ? @"industrial-shell-tall" : @"industrial-shell-low";
+            SCNMaterial *body=PublicPhoto(silo ? @"photo_concrete" : @"metal_plate_02",key,
+                                           silo ? 0xf0f0e9 : tall ? 0xbfc4ae : 0xf1ede0,.30f);
+            body.diffuse.intensity=silo ? 1.23f : tall ? 1.85f : 2.20f;
+            NSMutableDictionary *set=[common mutableCopy];set[@6]=body;
+            palette=[set copy];palettes[name]=palette;
+        }
+    }
+    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"industrial/" stringByAppendingString:name],palette);
+    SCNGeometry *mesh=models.firstObject;
+    RequireProp(models.count==2,name);
+    mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:115]];
+    return mesh;
+}
+
 SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
+    if ([name hasPrefix:@"industrial"]) return IndustrialModel(roots,name);
     if ([name hasPrefix:@"container"] || [name isEqualToString:@"gantry"]) return PortModel(roots,name);
     if ([@[@"dumpster",@"recycleDumpster",@"wheelieBin"] containsObject:name]) return WasteModel(roots,name);
     if ([@[@"parkSlide",@"parkRoundabout",@"parkPergola",@"beachChanging",@"beachNet",@"dockForklift",@"dockFence",@"vendorCart"] containsObject:name])

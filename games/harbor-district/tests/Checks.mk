@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -17,7 +17,13 @@ test_objects := $(call objects,$(checks) $(people))
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: $(groups) survey assets urban
+check: checkpoint $(groups) survey assets urban
+
+.PHONY: checkpoint checkpoint-world
+checkpoint: $(build)/checks
+	@$< checkpoint
+checkpoint-world: $(build)/checks | metal
+	@$< checkpoint-world
 
 # These checks only read the source library and shipped textures.
 assets: storefronts architecture facades
@@ -50,13 +56,23 @@ urban:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-survey-square.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-urban-design.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-neighborhoods.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-park-landscape.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-pedestrian-network.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-industrial-yards.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-industrial-landmarks.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-private-gardens.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-public-spaces.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-district-wear.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-signal-groups.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-transport.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-outer-lanes.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-traffic-regulations.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-bus-services.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-road-hardware.py
 .PHONY: navigation
 navigation:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-navigation.py $(if $(map),--map $(map))
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-cooked-pedestrian-network.py $(if $(map),--map $(map))
 metal: $(build)/checks
 	@$< --check-metal
 $(groups): $(build)/checks | metal
@@ -79,6 +95,14 @@ frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framewo
 $(build)/checks: $(test_objects) $(libraries)
 	@clang $(frameworks) $^ -o $@
 
+# The fitted regional roof equipment uses the actual cooked building plan.
+.PHONY: roof-equipment
+roof-equipment: $(build)/roof-equipment
+	@$< $(if $(map),$(map),$(game)/data/maps/smena)/buildings.plan
+
+$(build)/roof-equipment: $(build)/$(buildings)/tests/RoofEquipmentReview.o $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+
 # The quest validator uses the production survey and world directly.
 quests := $(build)/$(game)/tools/quests/CookQuests.o
 logos := $(build)/$(game)/tools/vehicles/cook-vehicle-logos.o
@@ -92,7 +116,7 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
-ifeq ($(review),NavigationReview)
+ifneq ($(filter NavigationReview CheckpointSessionReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m) sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)

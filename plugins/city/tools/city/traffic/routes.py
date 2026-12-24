@@ -77,9 +77,9 @@ def through_routes(edges,frame):
                 heapq.heappush(queue,(cost+dest.line.length+penalty,path+[j]))
 
 
-def track(path,clear,preferred,boundary,frame,*,portals=True):
+def lane_samples(path,clear,preferred):
     # At islands and junctions the street axis can cross a curb. Sample legal
-    # positions on the same side of the axis, then check the whole smoothed line.
+    # positions on the same side of the axis for open or closed itineraries.
     rows = []
     for edge in path:
         g = edge.line
@@ -95,6 +95,11 @@ def track(path,clear,preferred,boundary,frame,*,portals=True):
         valid[missing] = geo.contains_xy(clear,options[missing,:,0],options[missing,:,1])
         chosen = options[np.arange(len(points)),valid.argmax(axis=1)]
         rows.extend(chosen[valid.any(axis=1)])
+    return rows
+
+
+def track(path,clear,preferred,boundary,frame,*,portals=True):
+    rows=lane_samples(path,clear,preferred)
     if len(rows)<10:
         return
     pts = np.array(rows)
@@ -166,7 +171,34 @@ def through_flows(edges,surface,dedicated,*,default_spacing=78,frame=FRAME,activ
     return routes
 
 
-def walks(square,obstacles):
+def authored_patrols(lines,anchors):
+    """Reserve exact authored endpoints on one already clear mapped footway.
+
+    Remote scene clutter may change the length of a sidewalk's remaining
+    segments, and therefore the procedural sample centres. Mission identities
+    must not move with those centres. Never bridge a clipped-away obstruction
+    or draw a straight shortcut between two merely nearby endpoints.
+    """
+    requests=defaultdict(list)
+    if not anchors:return requests
+    candidates=geo.STRtree(lines)
+    for slot,ends in sorted(anchors.items(),key=lambda row:int(row[0])):
+        a,b=map(geo.Point,ends);matches=[]
+        near=set(candidates.query(a,predicate='dwithin',distance=.035)) & set(candidates.query(b,predicate='dwithin',distance=.035))
+        for i in sorted(near):
+            line=lines[i]
+            start,end=line.project(a),line.project(b)
+            if abs(end-start)<8:continue
+            part=substring(line,start,end)
+            if part.geom_type=='LineString':matches.append((part.length,i,(start+end)/2,part))
+        if not matches:
+            raise ValueError(f'No clear mapped sidewalk for authored patrol {slot}: {ends}')
+        _,i,center,part=min(matches,key=lambda row:(row[0],row[1]))
+        requests[i].append((center,part))
+    return requests
+
+
+def walks(square,obstacles,*,anchors=None):
     """Clip mapped footways and keep only crossings that reach a sidewalk at both ends."""
     sidewalk = continuous(square.walk)
     zebra = geo.union_all([g for g,_ in square.crossings])
@@ -193,13 +225,21 @@ def walks(square,obstacles):
         points = geo.get_coordinates(geo.segmentize(segment.simplify(.04),2.5)).round(3)
         routes.append(np.concatenate([points,points[-2:0:-1]]).tolist())
 
-    for line in clipped(paths['sidewalk'],way):
-        if line.length<14:
-            continue
-        n = max(1,round(line.length/38))
-        for i in range(n):
-            center = line.length*(i+.5)/n
-            add(substring(line,max(0,center-27),min(line.length,center+27)))
+    clear=list(clipped(paths['sidewalk'],way))
+    reserved=authored_patrols(clear,anchors)
+    for line_id,line in enumerate(clear):
+        n=max(1,round(line.length/38)) if line.length>=14 else 0
+        centers=[line.length*(i+.5)/n for i in range(n)]
+        segments=[substring(line,max(0,center-27),min(line.length,center+27)) for center in centers]
+        # The nearest ordinary patrol is the reserved one, not a duplicate.
+        # Keep all other procedural segments in their previous relative order.
+        available=set(range(n))
+        for center,part in reserved[line_id]:
+            if available:
+                i=min(available,key=lambda i:(abs(centers[i]-center),i));available.remove(i);segments[i]=part
+            else:segments.append(part)
+        for segment in segments:add(segment)
+    if anchors:print('Reserved authored sidewalk patrols',sum(len(rows) for rows in reserved.values()),flush=True)
 
     count = len(routes)
     # Crossing ways can end at the kerb. Extend only the approach, within

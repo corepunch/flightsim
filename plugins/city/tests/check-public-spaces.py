@@ -58,7 +58,42 @@ def fixture():
     return place.props,counts
 
 
+def headland_fixture():
+    survey=Survey();sand=geo.box(0,0,45,40);water=geo.box(45,0,55,40)
+    survey.cover=[(sand,'sand'),(water,'water')]
+    path=geo.box(0,0,4,40);road=geo.box(-7,0,-1,40)
+    survey.transport=SimpleNamespace(ground_reserve=geo.Polygon())
+    records=catalog();place=Placement(survey,road,path,[],[],geo.Polygon(),[],records,{})
+    # Earlier fixture and newly added physically fitted leisure groups.
+    assert place.propose('pierBin',[10,30],0,'seaside','Beachfront',sand)
+    site={'name':'Headland','shadeSeats':[[11,8],[15,15]],'facilities':[
+        {'kind':'parkPergola','point':[10,22],'yaw':math.pi/2},
+        {'kind':'picnicTable','point':[13,27],'yaw':0}]}
+    plan={'seed':71,'waterfront':{'headlandAmenities':[site]}}
+    old=list(place.props)
+    public=PublicSpaces(plan,place,geo.Polygon(),lambda p:'Beachfront',elevation=lambda p:0.)
+    public.headlands()
+    assert place.props[:len(old)]==old and len(place.props)==len(old)+8
+    assert public.stats['parasol']==2 and public.stats['lounger']==2 and public.stats['loungerRaised']==2
+    for p in place.props[len(old):]:
+        hull=prop_outline(p,records)
+        assert sand.covers(hull) and hull.distance(path)>=1.5 and hull.distance(water)>=1.5
+    # The mast is narrow but the actual canopy is not. A seat group must
+    # reject an overhang into the promenade or seawater rather than placing
+    # only one of its pieces. A repeated authored name is invalid as well.
+    for sites in ([dict(site,facilities=[],shadeSeats=[[5,8]])],
+                  [dict(site,facilities=[],shadeSeats=[[44,8]])],
+                  [dict(site,facilities=[],shadeSeats=[]),dict(site,facilities=[],shadeSeats=[])]):
+        bad=Placement(survey,road,path,[],[],geo.Polygon(),[],records,{})
+        other=PublicSpaces({'seed':71,'waterfront':{'headlandAmenities':sites}},bad,geo.Polygon(),lambda p:'Beachfront',elevation=lambda p:0.)
+        try:other.headlands()
+        except ValueError:pass
+        else:raise AssertionError('Invalid headland layout accepted')
+        assert not bad.props
+    return place.props
+
+
 if __name__=='__main__':
-    a,summary=fixture();b,same=fixture()
+    a,summary=fixture();b,same=fixture(); assert headland_fixture()==headland_fixture()
     assert a==b and summary==same,'Public-space proposals were not deterministic'
     print('PASS: all public-space types, original placements retained, no overlap, reserved volleyball court, joined fence, slope and transport clearance;',summary)

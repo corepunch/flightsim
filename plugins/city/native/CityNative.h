@@ -4,6 +4,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// MARK: - Shared simulation day clock
+// Presentation and gameplay sample the same immutable settings using only
+// simulation elapsed time; a review's fixed-hour override affects both.
+typedef struct { double daySeconds; float initialHour,fixedHour; } HCityClock;
+HCityClock HCityClockForRoots(NSArray<NSURL *> *roots);
+float HCityClockHour(HCityClock clock,double simulationSeconds);
+float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
+
 // MARK: - Traffic conflicts
 
 typedef struct {
@@ -81,6 +89,10 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (nullable NSString *)parkingModel:(NSInteger)index;
 - (nullable NSNumber *)signalLimitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
 - (float)bed:(simd_float2)p;
+// Strict physical surfaces for authored objectives: no fallback to retained
+// relief in water/hidden cuts, nor to a different layer near the reference.
+- (nullable NSNumber *)groundSurfaceAt:(simd_float2)p;
+- (nullable NSNumber *)deckSurfaceAt:(simd_float2)p elevation:(float)elevation tolerance:(float)tolerance;
 - (float)surface:(simd_float2)p from:(nullable NSNumber *)height;
 - (BOOL)contains:(simd_float2)p margin:(float)margin;
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(nullable NSNumber *)height;
@@ -88,9 +100,12 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+- (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Optional scheduled, finite closed service circuits, indexed after trips.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
 - (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
 // Optional absolute drivable surface elevations, one native float per route point.
@@ -103,6 +118,8 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // Cheap surveyed heightfield, not contact mesh generation. Only traffic
 // separation uses this approximation; player contact still uses surface:.
 - (float)trafficGround:(simd_float2)point;
+// Opt in only when blocks:/surface: for walking never change with gameplay.
+- (BOOL)staticWalkCollision;
 @required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);

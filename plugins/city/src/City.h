@@ -10,7 +10,7 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
     LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
     LCFixtureParasol, LCFixtureLounger, LCFixtureLoungerRaised, LCFixturePicnicTable,
     LCFixtureLifeRing, LCFixturePierLight, LCFixtureCrate, LCFixturePierBench, LCFixturePierBin,
-    LCFixtureLaunchPier, LCFixtureLinerPier, LCFixtureContainer, LCFixtureGantry, LCFixtureDecoration,
+    LCFixtureLaunchPier, LCFixtureLinerPier, LCFixtureContainer, LCFixtureGantry, LCFixtureDecoration, LCFixtureBush,
 };
 @interface LCFixture : NSObject
 @property(nonatomic, readonly) LCFixtureKind kind;
@@ -120,6 +120,7 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 - (simd_int2)cell:(simd_float2)point;
 - (float)relief:(simd_float2)point;
 - (float)bed:(simd_float2)point;
+- (nullable NSNumber *)playableGroundAt:(simd_float2)point;
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key;
 - (nullable LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
 @end
@@ -141,6 +142,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
@@ -157,6 +159,11 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
 @end
 
+// Reserved city material holes: keep all existing palette indices stable.
+enum { LCMeshManholeA=74, LCMeshManholeB=76, LCMeshStormDrain=77 };
+static inline BOOL LCRoadStampIsHardware(NSInteger slot) {
+    return slot==LCMeshManholeA || slot==LCMeshManholeB || slot==LCMeshStormDrain;
+}
 typedef struct { simd_float2 center,u,v,low,high; uint8_t slot; } LCRoadStamp;
 static inline BOOL LCRoadStampApplies(uint8_t slot) { return slot == 1; }
 BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp);

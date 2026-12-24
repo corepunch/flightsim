@@ -12,6 +12,7 @@ enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
     BOOL hasArcades;
 }
 @property(nonatomic) NSData *faces, *axes, *stamps, *ramps;
+@property(nonatomic) NSData *nonGround; // uint32_t indices of water/hidden survey-cut faces
 @property(nonatomic) NSArray<LCRoadSign *> *signs;
 @property(nonatomic) NSData *curbs;
 @property(nonatomic) NSArray<NSData *> *shadows;
@@ -220,10 +221,14 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
 
     if (r.failed) { LCCityCorrupt(error); return nil; }
 
+    NSMutableData *nonGround=[NSMutableData data];
     NSMutableArray<NSMutableData *> *bins = [NSMutableArray arrayWithCapacity:400];
     for (int i = 0; i < 400; ++i) [bins addObject:[NSMutableData data]];
     const GroundFace *ground = faces.bytes;
     for (NSUInteger i = 0; i < faces.length/sizeof(*ground); ++i) {
+        if(ground[i].slot==TerrainCut||ground[i].slot==LCMeshWater){
+            uint32_t index=(uint32_t)i;[nonGround appendBytes:&index length:sizeof(index)];
+        }
         LCCityTriangle triangle = ground[i].triangle;
         simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
         simd_float2 lo = simd_min(a,simd_min(b,c))-origin, hi = simd_max(a,simd_max(b,c))-origin;
@@ -235,6 +240,7 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     }
     tile = [LCGroundPatch new];
     tile.faces = faces;
+    tile.nonGround=nonGround;
     tile.bins = bins;
     tile.origin = origin;
     tile.axes = axes;
@@ -258,6 +264,28 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     tile.ramps = rampData;
     [_tiles setObject:tile forKey:number];
     return tile;
+}
+
+// Authored spatial objectives need a real ground face, not the retained
+// survey bed within an open cut or beneath the sea. Keep the existing hot
+// physics bed query and its triangle bins unchanged; water/cut indices are
+// consulted only for this explicit layer query.
+- (NSNumber *)playableGroundAt:(simd_float2)p {
+    if(simd_any(p<_low)||simd_any(p>_high))return nil;
+    simd_int2 cell=[self cell:p];NSNumber *key=@(cell.y*_grid.columns+cell.x);
+    [_contactLock lock];LCGroundPatch *tile=_patches[key]?:[self tile:key.integerValue error:NULL];[_contactLock unlock];
+    if(!tile)return nil;
+    simd_float2 offset=p-tile.origin;
+    NSData *bin=tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
+    const LCCityTriangle *faces=bin.bytes;float height=NAN;
+    for(NSUInteger i=0;i<bin.length/sizeof(*faces);i++){
+        height=LCTriangleHeight(faces[i],p);if(isfinite(height))break;
+    }
+    if(!(height>=0))return nil;
+    const uint32_t *excluded=tile.nonGround.bytes;const GroundFace *ground=tile.faces.bytes;
+    for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
+        if(isfinite(LCTriangleHeight(ground[excluded[i]].triangle,p)))return nil;
+    return @(height);
 }
 
 - (float)bed:(simd_float2)point {

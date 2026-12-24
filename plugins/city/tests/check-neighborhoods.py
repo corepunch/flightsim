@@ -75,6 +75,55 @@ class NeighborhoodTests(unittest.TestCase):
         repeat,_=site_candidates(plan,[(axis,tags)],road,walk,reserve,frame)
         self.assertEqual([s.shape.wkb for s in rows],[s.shape.wkb for s in repeat])
 
+    def test_infill_reserves_actual_surface_transport(self):
+        frame=geo.box(-1000,-1000,1000,1000)
+        axis=geo.LineString([(-450,-700),(450,-700)])
+        tags=dict(name='Local',width='8',sidewalks=[2,2])
+        road=axis.buffer(4,cap_style='flat')
+        walk=axis.buffer(6,cap_style='flat').difference(road)
+        plan=dict(seed=42,autoDistricts={
+            'rich':dict(bounds=[-500,-696,500,-580],mix={'villa':1},streets=['Local'])})
+        args=(plan,[(axis,tags)],road,walk,geo.Polygon(),frame)
+        before,_=site_candidates(*args)
+        self.assertGreater(len(before),10)
+        # A deck overhead, independent of the public street underneath.
+        deck=before[3].shape.buffer(.1)
+        after,counts=site_candidates(*args,transport_lots=deck)
+        self.assertGreater(counts['rich']['transport'],0)
+        self.assertTrue(all(deck.disjoint(site.shape) for site in after))
+        # Lots before the blocked candidate retain geometry and identity.
+        self.assertEqual([x.shape.wkb for x in before[:3]],
+                         [x.shape.wkb for x in after[:3]])
+
+    def test_public_pavilion_is_an_actual_path_address(self):
+        from city.district import buildings
+        from copy import deepcopy
+        base=dict(seed=42,metro={'road':'Ocean'},urbanDesign={'addresses':True},
+                  roads=[{'name':'Ocean','profile':'local','points':[[0,-100],[0,100]]}],
+                  profiles={'local':{'width':8,'lanes':2,'speed':30,'sidewalks':[2,2]}},
+                  paths=[{'width':4,'points':[[20,-100],[20,100]]}],
+                  autoDistricts={'market':{'bounds':[8,-95,40,95],'mix':{'retail':1},'streets':[]}},
+                  buildings=[{'box':[-18,-20,-7,0],'floors':1,'use':'retail'}])
+        def bake(plan):
+            survey=Survey();lines,road,walk,*_=streets(plan,survey)
+            buildings(plan,survey,lines,road,walk)
+            return survey
+        original=bake(base)
+        plan=deepcopy(base)
+        plan['publicPavilions']=[{'box':[10,-9,17,7],'district':'market','business':'sports','roof':'flat'}]
+        result=bake(plan)
+        self.assertEqual(len(result.footprints.geometries),2)
+        self.assertTrue(original.footprints.geometries[0].equals(result.footprints.geometries[0]))
+        self.assertEqual(original.uses[0][1],result.uses[0][1])
+        self.assertEqual(result.uses[-1][1],{'shop':'sports'})
+        # The retail entrance addresses the real footway at X=18+, not the
+        # road sidewalk near X=6, despite both being possible nearby surfaces.
+        self.assertAlmostEqual(result.addresses[-1].point.x,17)
+        rejected=deepcopy(plan);rejected['publicPavilions'][0]['box']=[28,-9,35,7]
+        with self.assertRaises(ValueError):bake(rejected)
+        rejected=deepcopy(plan);rejected['urbanDesign']={}
+        with self.assertRaises(ValueError):bake(rejected)
+
     def test_legacy_height_patch_is_bit_identical(self):
         legacy=[[0,1.3,3],[2,2,6],[1,0,3]]
         actual=plan_terrain(dict(sizeMeters=2000,heights=[[0,0],[0,0]],heightPatches=[dict(center=[0,0],sizeMeters=1000,heights=legacy)]))

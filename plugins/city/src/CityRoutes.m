@@ -135,6 +135,38 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         _vehicleTrips=@{@"destinations":stops,@"journeys":metadata,@"models":models,@"budget":@(budget)};
         _flowData=[_flowData arrayByAddingObjectsFromArray:routes];
     }
+    id services=routeData[@"busServices"];
+    if (services) {
+        if (![services isKindOfClass:NSArray.class] || ![services count] || [services count]>3) { LCCityCorrupt(error);return nil; }
+        NSMutableArray *metadata=[NSMutableArray array];NSMutableSet *identities=[NSMutableSet set];NSUInteger vehicles=0;
+        for (id row in services) {
+            if (![row isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error);return nil; }
+            id identifier=row[@"id"],name=row[@"name"],models=row[@"models"],starts=row[@"starts"],stops=row[@"stops"],points=row[@"points"];
+            if (![identifier isKindOfClass:NSString.class] || ![identifier length] || [identifier length]>12 || [identities containsObject:identifier] ||
+                ![name isKindOfClass:NSString.class] || ![name length] || [name length]>64 ||
+                ![models isKindOfClass:NSArray.class] || ![models count] || [models count]>2 ||
+                ![starts isKindOfClass:NSArray.class] || [starts count]!=[models count] ||
+                ![stops isKindOfClass:NSArray.class] || [stops count]<3 || [stops count]>16 ||
+                ![points isKindOfClass:NSArray.class] || [points count]<12 || [points count]>4000) { LCCityCorrupt(error);return nil; }
+            simd_float2 a,b;
+            if (!RoutePoint([points firstObject],limit,&a) || !RoutePoint([points lastObject],limit,&b) || simd_distance(a,b)>.015f) { LCCityCorrupt(error);return nil; }
+            NSInteger previous=-1;
+            for (NSUInteger i=0;i<[models count];++i) {
+                NSInteger k=JSONIndex(starts[i]);
+                if (![@[@"bus1",@"bus2"] containsObject:models[i]] || k<=previous || k>=[points count]-1) { LCCityCorrupt(error);return nil; }
+                previous=k;
+            }
+            NSMutableSet *places=[NSMutableSet set];
+            for (id sign in stops) {
+                simd_float2 p;if (!RoutePoint(sign,limit,&p) || [places containsObject:HBox(p)]) { LCCityCorrupt(error);return nil; }
+                [places addObject:HBox(p)];
+            }
+            [identities addObject:identifier];vehicles+=[models count];
+            [metadata addObject:@{@"id":identifier,@"name":name,@"models":models,@"starts":starts,@"stops":stops,@"flow":@(_flowData.count+metadata.count)}];
+        }
+        if (vehicles>6) { LCCityCorrupt(error);return nil; }
+        _busServices=[metadata copy];_flowData=[_flowData arrayByAddingObjectsFromArray:services];
+    }
     NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
     NSMutableArray *heights=[NSMutableArray arrayWithCapacity:_flowData.count];

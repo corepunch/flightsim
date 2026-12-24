@@ -20,14 +20,6 @@ static simd_float3 RGB(uint32_t rgb) {
 static float Mix(float a,float b,float t) { return a+(b-a)*t; }
 static float Smooth(float x) { return x*x*(3-2*x); }
 
-float LCCityHour(double simulationSeconds,double daySeconds,float initialHour) {
-    if (!isfinite(daySeconds) || daySeconds<=0) daySeconds=1800;
-    if (!isfinite(simulationSeconds)) simulationSeconds=0;
-    if (!isfinite(initialHour)) initialHour=12;
-    double hour=fmod(initialHour+24*simulationSeconds/daySeconds,24);
-    return (float)(hour<0 ? hour+24 : hour);
-}
-
 LCDayState LCCityDayState(float hour) {
     hour=LCCityHour(0,1800,hour);
     DayKey keys[]={Night,Night,

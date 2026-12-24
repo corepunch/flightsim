@@ -143,16 +143,21 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
            fabsf(simd_dot(delta, (simd_float2){-axis.y, axis.x})) < across + margin;
 }
 
-@implementation HCar (Physics)
-- (BOOL)overlaps:(HCar *)other margin:(float)margin {
-    simd_float2 delta = other.position - self.position;
-    simd_float2 own = self.model.halfSize, theirs = other.model.halfSize;
+BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
+                        simd_float2 second,float secondYaw,simd_float2 theirs,float margin) {
+    simd_float2 delta=second-first;
     float reach = simd_length(own) + simd_length(theirs) + margin;
     if (simd_length_squared(delta) >= reach * reach) return NO;
-    simd_float2 a = HForward(self.yaw), b = HForward(other.yaw);
+    simd_float2 a=HForward(firstYaw),b=HForward(secondYaw);
     float cosine = fabsf(simd_dot(a, b)), sine = fabsf(simd_dot((simd_float2){-a.y, a.x}, b));
     return HIntersects(delta, a, own, theirs, cosine, sine, margin) &&
            HIntersects(delta, b, theirs, own, cosine, sine, margin);
+}
+
+@implementation HCar (Physics)
+- (BOOL)overlaps:(HCar *)other margin:(float)margin {
+    return HFootprintsOverlap(self.position,self.yaw,self.model.halfSize,
+                              other.position,other.yaw,other.model.halfSize,margin);
 }
 
 - (HCarControls)drive:(HarborInput)input dt:(float)dt {
@@ -208,15 +213,17 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
             if (simd_distance_squared(a->points[0], b->points[0]) >= 44 * 44) continue;
             NSString *bID = cars[b->carIndex].identifier;
             NSComparisonResult order = [aID compare:bID options:NSLiteralSearch];
+            HCar *firstCar=cars[a->carIndex],*secondCar=cars[b->carIndex];
+            float separation=(firstCar.bus || secondCar.bus) ? fmaxf(2.35f,firstCar.model.halfSize.x+secondCar.model.halfSize.x+.25f) : 2.35f;
             LCTrafficConflict conflict;
-            if (!LCTrafficFindConflict(a->points,a->count,b->points,b->count,2.35f,0.4f,order==NSOrderedAscending,&conflict)) continue;
+            if (!LCTrafficFindConflict(a->points,a->count,b->points,b->count,separation,0.4f,order==NSOrderedAscending,&conflict)) continue;
             // The common case is two ordinary ground routes. Only compute
             // sampled elevations for an actual projected conflict with a
             // layered participant, once per lane for this immutable step.
             if (city && (a->graded || b->graded)) {
                 FillLaneLevels(a,cars[a->carIndex],city);FillLaneLevels(b,cars[b->carIndex],city);
                 if (!LCTrafficFindConflictAtGrade(a->points,a->levels,a->count,b->points,b->levels,b->count,
-                                                  2.35f,0.4f,order==NSOrderedAscending,&conflict)) continue;
+                                                  separation,0.4f,order==NSOrderedAscending,&conflict)) continue;
             }
             NSUInteger first = conflict.first, second = conflict.second;
             BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
@@ -225,8 +232,10 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
             NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
                 (first>second || (first==second && order==NSOrderedDescending) ? aID : bID);
             NSUInteger stopIndex=aYields!=bYields ? (aYields?first:second) : MAX(first,second);
+            HCar *yielding=[identifier isEqual:aID] ? firstCar : secondCar,*passing=yielding==firstCar ? secondCar : firstCar;
+            float margin=(yielding.bus || passing.bus) ? fmaxf(5,yielding.model.halfSize.y+passing.model.halfSize.x+.6f) : 5;
             NSNumber *limit = limits[identifier];
-            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, stopIndex * (float)HTrafficSampleStep - 5)));
+            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, stopIndex * (float)HTrafficSampleStep - margin)));
         }
     }
     return limits;

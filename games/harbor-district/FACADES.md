@@ -265,3 +265,24 @@ rough industrial and tenement blind walls; other handstyles stay smaller.
 A roofline decal must fit the measured blind band. Keep
 the door/window layouts and advertising intact rather than placing artwork
 indiscriminately across them.
+
+### Independent coastal and neighborhood storefront photographs
+
+The append-only standalone photo records in `photo-records.json` carry the verified CC0-1.0 author, source-page link, original SHA-256 and exact crop measurements. Six compact rectified source photos produce eight runtime tiles: Michael Prewett's old dry cleaner, Jleewriter208's NYC display store, christian koch's green coffee shop, Jebulon's ornate Vienna shop window, Andy Li's Brighton café entrance, and Wroeter's Rotterdam takeaway counter. The sports and gifts tiles reuse the latter and the display store respectively, with newly typeset fictional category lettering on the photographed panels. They are category-only variants, not different photographs, and no new raw full-resolution photo is stored. The original 84 storefronts and generic 78-selection order are unchanged. Pavilion retail walls must match their surveyed category explicitly; an unknown category cannot fall back to an unrelated generic business. Geometry retains actual mapped entrances and ordinary unassigned side walls.
+
+Repack standalone tiles without changing existing sheets: `python3 -B plugins/city/tools/textures/pack-building-facades.py plugins/buildings/textures --standalone-only`. Verify the catalogue and six actual building-plan footprints in the native `PavilionReview` (exact trade-specific material, real entrance tiles and all LODs).
+
+A broad surveyed one-storey storefront with one tenant and one actual door is
+composed as a single lease, not repeated complete photographs. The measured
+recipe in `LCStorefrontPhoto.m` specifies separate sign, display-window,
+optional skirt and entrance crops in source top-left UVs. One projecting sign
+is centered above the surveyed lintel; the two flanks receive whole-size
+calibrated display bays with ordinary textured masonry between them. The real
+opening interval uses a compatible photographed glazed retail door, including
+sidelights where needed, instead of an unrelated residential door or a false
+service entrance. The source display and sign crops are scaled uniformly;
+remaining wall area is filled by precise rectangle subtraction. Close relief,
+window hit candidates and damage remain available; the flat and skyline
+models preserve the composition without close recess geometry. Native tests
+verify six actual pavilion signs/doors, crop aspect and non-overlap, original
+84 materials/78 generic choices, and independent category-only variants.

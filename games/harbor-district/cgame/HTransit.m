@@ -24,8 +24,11 @@ static const float HBusDwellDuration = 5;
 
 - (instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error {
     if (!(self = [super init])) return nil;
+    if (route.count<3 || !signs.count) return nil;
+    BOOL closed=simd_distance(HVec(route.firstObject),HVec(route.lastObject))<.015f;
+    NSUInteger segments=route.count-(closed?1:0);
     NSMutableArray<NSNumber *> *lengths = [NSMutableArray arrayWithObject:@0];
-    for (NSUInteger i = 0; i < route.count; ++i) {
+    for (NSUInteger i = 0; i < segments; ++i) {
         float span = simd_distance(HVec(route[i]), HVec(route[(i + 1) % route.count]));
         if (span <= 0.01f) {
             if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
@@ -40,7 +43,7 @@ static const float HBusDwellDuration = 5;
         simd_float2 sign = HVec(value);
         HBusStop *best = nil;
         float nearest = 6;
-        for (NSUInteger i = 0; i < route.count; ++i) {
+        for (NSUInteger i = 0; i < segments; ++i) {
             simd_float2 a = HVec(route[i]), b = HVec(route[(i + 1) % route.count]);
             simd_float2 direction = simd_normalize(b - a);
             float along = HClamp(simd_dot(sign - a, direction), 0, simd_length(b - a));
@@ -68,6 +71,11 @@ static const float HBusDwellDuration = 5;
 }
 
 + (float)duration { return HBusDwellDuration; }
+- (void)startAtIndex:(NSInteger)index {
+    NSParameterAssert(index>=0 && index<_stations.count-1);
+    float at=_stations[index].floatValue;_next=0;
+    for (NSUInteger i=0;i<_stops.count;++i) if (_stops[i].metres>at+5) {_next=i;break;}
+}
 
 - (id)copyWithZone:(NSZone *)zone {
     HBusRun *run = [HBusRun new];

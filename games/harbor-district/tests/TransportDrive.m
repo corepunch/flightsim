@@ -1,4 +1,10 @@
 #import "Checks.h"
+
+// Pure story-log tests model confirmed ordinary ground contact; HWorld
+// movement fixtures still exercise the real physical floor query.
+static BOOL (^const GroundContact)(NSDictionary *)=^BOOL(NSDictionary *zone){
+    HQuestSurface surface;return HQuestSurfaceDecode(zone,&surface)&&surface.layer==HQuestGround;
+};
 #import <Metal/Metal.h>
 
 // Exercise the player car and production physics with actual steering,
@@ -19,18 +25,18 @@ static NSInteger Nearest(NSArray<NSValue *> *route,simd_float2 zone,float radius
 static void CheckRelayRules(HMissionLog *mission,simd_float2 pickup,simd_float2 delivery,float limit) {
     HMissionLog *log=[mission copy];
     const float start=10;
-    HCheck(![log record:@"arrive" actor:nil position:pickup driving:NO speed:0 actors:nil time:start]);
-    HCheck(![log record:@"arrive" actor:@"car" position:pickup driving:YES speed:2 actors:nil time:start]);
-    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start]);
+    HCheck(![log record:@"arrive" actor:nil position:pickup driving:NO speed:0 actors:nil time:start permitsZone:GroundContact]);
+    HCheck(![log record:@"arrive" actor:@"car" position:pickup driving:YES speed:2 actors:nil time:start permitsZone:GroundContact]);
+    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start permitsZone:GroundContact]);
     HCheck(log.stepIndex==0);
-    HCheck([log record:@"arrive" actor:@"car" position:pickup driving:YES speed:0 actors:nil time:start]);
+    HCheck([log record:@"arrive" actor:@"car" position:pickup driving:YES speed:0 actors:nil time:start permitsZone:GroundContact]);
     HCheck(log.stepIndex==1&&![log retryIfExpiredAt:start+limit-.1f]);
-    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:2 actors:nil time:start+limit-.1f]);
-    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start+limit]);
+    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:2 actors:nil time:start+limit-.1f permitsZone:GroundContact]);
+    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start+limit permitsZone:GroundContact]);
     HCheck([log retryIfExpiredAt:start+limit]&&log.missionIndex==0&&log.stepIndex==0);
-    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start+limit+1]);
-    HCheck([log record:@"arrive" actor:@"car" position:pickup driving:YES speed:0 actors:nil time:start+limit+2]);
-    HCheck([log record:@"arrive" actor:@"other-car" position:delivery driving:YES speed:0 actors:nil time:start+2*limit+1]);
+    HCheck(![log record:@"arrive" actor:@"car" position:delivery driving:YES speed:0 actors:nil time:start+limit+1 permitsZone:GroundContact]);
+    HCheck([log record:@"arrive" actor:@"car" position:pickup driving:YES speed:0 actors:nil time:start+limit+2 permitsZone:GroundContact]);
+    HCheck([log record:@"arrive" actor:@"other-car" position:delivery driving:YES speed:0 actors:nil time:start+2*limit+1 permitsZone:GroundContact]);
     HCheck(log.missionIndex==1&&log.stepIndex==0);
     printf("PASS: pickup on-foot/overspeed and wrong destination rejected; expiry at deadline, pickup retry and alternate car accepted.\n");
 }

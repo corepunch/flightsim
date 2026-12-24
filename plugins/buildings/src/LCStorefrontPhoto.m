@@ -9,6 +9,14 @@
 @implementation LCStorefrontPhoto
 @end
 
+// These are the exact labels emitted by the authored public-pavilion plan.
+// A missing category may not silently turn its storefront into an unrelated
+// pharmacy/video shop. The cook rejects unrecognised pavilion business types.
+static BOOL LCRequiredPavilionTrade(NSString *trade) {
+    return trade.length && [@[@"sports", @"gifts", @"ice cream", @"coffee", @"bicycle", @"market"]
+                            containsObject:trade.lowercaseString];
+}
+
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
     static NSDictionary *groups;
     static dispatch_once_t once;
@@ -28,7 +36,9 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
                 LCFeatureMark mark = [photo featureAtIndex:j];
                 if (mark.kind == LCFeatureMarquee) photo.marquee = mark;
             }
-            NSArray *keys = [bay[@"kind"] isEqual:@"shop"] ? [bay[@"trades"] arrayByAddingObject:@""] : @[bay[@"kind"]];
+            NSArray *keys = @[bay[@"kind"]];
+            if ([bay[@"kind"] isEqual:@"shop"])
+                keys = [bay[@"tradeOnly"] boolValue] ? bay[@"trades"] : [bay[@"trades"] arrayByAddingObject:@""];
             for (NSString *key in keys) {
                 if (!index[key]) index[key] = [NSMutableArray array];
                 [index[key] addObject:photo];
@@ -39,7 +49,10 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
         }
         groups = [index copy];
     });
-    return groups[trade.lowercaseString] ?: groups[@""];
+    NSArray *matches = groups[trade.lowercaseString ?: @""];
+    if (!matches.count && LCRequiredPavilionTrade(trade))
+        [NSException raise:NSInvalidArgumentException format:@"Missing required pavilion trade photo: %@", trade];
+    return matches ?: groups[@""];
 }
 
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade) {
@@ -63,8 +76,32 @@ static BOOL LCAddressWall(LCBuildingWall *wall) {
     return YES;
 }
 
+// A surveyed, one-storey, single-tenant low-rise business has only the
+// public face(s) assigned to that tenant. An unassigned side remains a real
+// wall with its own windows/entrances, not an anonymous second shopfront.
+// Do not change taller or independently let corner shops.
+static BOOL LCAddressedSinglePavilionTenant(LCRegionalBuilding *plan) {
+    if (plan.floors != 1 || plan.use != LCBuildingUseRetail) return NO;
+    NSUInteger count = plan.facade.shops.count;
+    LCBuildingShop *tenant = plan.facade.shops.firstObject;
+    BOOL addressed = NO;
+    for (LCBuildingWall *wall in plan.walls) {
+        addressed |= LCAddressWall(wall);
+        if (wall.mainFront) continue;
+        count += wall.shops.count;
+        if (wall.shops.count) tenant = wall.shops.firstObject;
+    }
+    return addressed && count == 1 && LCRequiredPavilionTrade(tenant.name);
+}
+
+static BOOL LCUnassignedPavilionFace(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    NSArray *shops = wall.mainFront ? plan.facade.shops : wall.shops;
+    return !shops.count && LCAddressedSinglePavilionTenant(plan);
+}
+
 static BOOL LCStreetShopWall(LCRegionalBuilding *plan, LCBuildingWall *wall) {
-    if (!wall.streetFront || ![wall hasBase:plan] || plan.style == LCBuildingStyleFactory) return NO;
+    if (!wall.streetFront || ![wall hasBase:plan] || plan.style == LCBuildingStyleFactory ||
+        LCUnassignedPavilionFace(plan, wall)) return NO;
     if (wall.mainFront && !LCAddressWall(wall)) return YES;
     return plan.use == LCBuildingUseRetail || plan.use == LCBuildingUseHotel ||
            (wall.mainFront ? plan.facade.shops.count : wall.shops.count);
@@ -210,9 +247,120 @@ static void LCStreetTenants(NSMutableData *tiles, LCRegionalBuilding *plan, LCBu
     }
 }
 
+// A commercial pavilion is one lease, not one lease per window bay. These
+// authored crops measure the existing catalogue photos in top-left UV space.
+// A sign is reserved once over the real door. Display and door crops exclude
+// all other signs/doors; material fills the precise gaps without stretching.
+typedef struct { float l,t,r,b; } LCPavilionUV;
+typedef struct { __unsafe_unretained NSString *photo, *door; LCPavilionUV sign, left, right, entry, skirt; uint32_t edge; } LCPavilionPhoto;
+static LCPavilionPhoto LCPavilionRecipe(NSString *trade) {
+    if ([trade isEqual:@"sports"]) return (LCPavilionPhoto){@"cc0-beach-sports",@"cc0-tide-cafe",{.024,.497,.984,.648},{.024,.022,.532,.493},{.024,.022,.532,.493},{.024,.225,.976,.985},{.024,.655,.53,.983},0xebe7dc};
+    if ([trade isEqual:@"gifts"]) return (LCPavilionPhoto){@"cc0-boardwalk-gifts",@"cc0-boardwalk-gifts",{.124,.092,.936,.196},{.13,.205,.352,.973},{.729,.205,.986,.973},{.267,.237,.788,.982},{0},0x151515};
+    if ([trade isEqual:@"ice cream"]) return (LCPavilionPhoto){@"icecream",@"icecream",{.039,.014,.963,.194},{.035,.199,.772,.984},{.035,.199,.772,.984},{.635,.2,.974,.989},{0},0xd2b978};
+    if ([trade isEqual:@"coffee"]) return (LCPavilionPhoto){@"donuts",@"donuts",{.034,.012,.967,.194},{.032,.201,.772,.984},{.032,.201,.772,.984},{.652,.2,.973,.988},{0},0x78a9ad};
+    if ([trade isEqual:@"bicycle"]) return (LCPavilionPhoto){@"bennys",@"bennys",{.032,.009,.969,.275},{.612,.294,.963,.986},{.612,.294,.963,.986},{.417,.315,.742,.987},{0},0xb34239};
+    if ([trade isEqual:@"market"]) return (LCPavilionPhoto){@"market",@"market",{.086,.034,.921,.217},{.082,.229,.722,.984},{.082,.229,.722,.984},{.644,.229,.932,.984},{0},0x405e56};
+    return (LCPavilionPhoto){0};
+}
+
+static LCStorefrontPhoto *LCPavilionSource(NSString *name, NSString *trade) {
+    for (LCStorefrontPhoto *photo in LCStorefronts(trade)) if ([photo.name isEqual:name]) return photo;
+    // Sports has a photographed counter but no actual door; the white glazed
+    // café door is a separately calibrated compatible retail assembly.
+    if ([trade isEqual:@"sports"] && [name isEqual:@"cc0-tide-cafe"])
+        for (LCStorefrontPhoto *photo in LCStorefronts(@"coffee")) if ([photo.name isEqual:name]) return photo;
+    [NSException raise:NSInternalInconsistencyException format:@"Missing pavilion frontage source %@ (%@)",name,trade];
+    return nil;
+}
+
+static float LCPavilionRatio(LCStorefrontPhoto *photo,LCPavilionUV q) {
+    return photo.sourceAspect*(q.r-q.l)/(q.b-q.t);
+}
+
+static LCStreetTile LCPavilionTile(LCStorefrontPhoto *photo,LCPavilionUV q,LCFacadeRect area,BOOL window) {
+    LCStreetTile tile={.slot=photo.slot,.area=area,.uvOrigin={q.r,q.t},.uvSize={q.l-q.r,q.b-q.t}};
+    if (window) {
+        LCPlatePhoto image={photo.slot,tile.uvOrigin,tile.uvSize};
+        LCFacadeRect box=LCPlateFeatureRect(photo.glass,image,area);
+        float best=LCFacadeRectWidth(box)>.15f && LCFacadeRectHeight(box)>.2f ? LCFacadeRectWidth(box)*LCFacadeRectHeight(box) : 0;
+        for (int i=0;i<photo.featureCount;i++) {
+            LCFeatureMark mark=[photo featureAtIndex:i];
+            if(mark.kind!=LCFeatureWindow) continue;
+            LCFacadeRect candidate=LCPlateFeatureRect(mark,image,area);
+            float w=LCFacadeRectWidth(candidate),h=LCFacadeRectHeight(candidate);
+            if(w>.15f && h>.2f && w*h>best) {box=candidate;best=w*h;}
+        }
+        if(best>0) tile.window=(LCWindowBay){.measured=YES,.rect=box};
+    }
+    return tile;
+}
+
+static void LCPavilionWindowBand(NSMutableData *tiles,LCStorefrontPhoto *photo,LCPavilionUV uv,float l,float r,float b,float t,BOOL window) {
+    const float jamb=.12f;
+    if(r-l<.6f || t-b<.2f) return;
+    float natural=LCPavilionRatio(photo,uv)*(t-b);
+    // Fit whole calibrated bays at uniform scale; leave equal opaque end
+    // piers rather than enlarge glass horizontally to eat the remainder.
+    NSInteger count=MAX(1,floorf((r-l+jamb)/(natural+jamb)));
+    float width=fminf(natural,(r-l-(count-1)*jamb)/count);
+    float height=width/LCPavilionRatio(photo,uv);
+    float x=(l+r-count*width-(count-1)*jamb)*.5f;
+    for(NSInteger j=0;j<count;j++,x+=width+jamb) {
+        LCStreetTile tile=LCPavilionTile(photo,uv,(LCFacadeRect){x,x+width,b,b+height},window);
+        [tiles appendBytes:&tile length:sizeof(tile)];
+    }
+}
+
+static LCBuildingShop *LCPavilionTenant(LCRegionalBuilding *plan,LCBuildingWall *wall) {
+    NSArray *shops=wall.mainFront ? plan.facade.shops : wall.shops;
+    if(!LCAddressedSinglePavilionTenant(plan) || shops.count!=1 || !LCAddressWall(wall) || wall.front.openings.count!=1 || ![wall hasBase:plan]) return nil;
+    LCBuildingOpening *opening=wall.front.openings.firstObject;
+    if(LCStreetAccess(opening) || opening.layout==LCBuildingOpeningOpenPassage || wall.width<8 ||
+       [plan floorBase:1]-wall.front.lintel<.55f || wall.front.lintel-fmaxf(wall.base,opening.sill)<1.5f) return nil;
+    return shops.firstObject;
+}
+
+static BOOL LCPavilionTiles(NSMutableData *tiles,LCRegionalBuilding *plan,LCBuildingWall *wall) {
+    LCBuildingShop *tenant=LCPavilionTenant(plan,wall);
+    if(!tenant) return NO;
+    NSString *trade=tenant.name.lowercaseString;
+    LCPavilionPhoto recipe=LCPavilionRecipe(trade);
+    LCStorefrontPhoto *photo=LCPavilionSource(recipe.photo,trade), *door=LCPavilionSource(recipe.door,trade);
+    LCBuildingOpening *opening=wall.front.openings.firstObject;
+    float b=fmaxf(wall.base,opening.sill), t=fminf([plan floorBase:1],wall.front.lintel), head=[plan floorBase:1];
+    // The true surveyed front is immutable; only photographic appearance
+    // changes. Crop a measured door incl. sidelights to exactly its aspect.
+    float doorAspect=(opening.right-opening.left)/(t-b), needed=(recipe.entry.b-recipe.entry.t)*doorAspect/door.sourceAspect;
+    LCPavilionUV entry=recipe.entry;
+    if(needed<entry.r-entry.l) {float x=(entry.l+entry.r)*.5f;entry.l=x-needed*.5f;entry.r=x+needed*.5f;}
+    else {float h=(entry.r-entry.l)*door.sourceAspect/doorAspect;entry.t=entry.b-h;}
+    LCStreetTile access=LCPavilionTile(door,entry,(LCFacadeRect){opening.left,opening.right,b,t},NO);
+    [tiles appendBytes:&access length:sizeof(access)];
+    float low=b;
+    if(recipe.skirt.r>recipe.skirt.l) {
+        low=b+.86f;
+        LCPavilionWindowBand(tiles,photo,recipe.skirt,.22f,opening.left-.22f,b,low,NO);
+        LCPavilionWindowBand(tiles,photo,recipe.skirt,opening.right+.22f,wall.width-.22f,b,low,NO);
+    }
+    LCPavilionWindowBand(tiles,photo,recipe.left,.22f,opening.left-.22f,low,t,YES);
+    LCPavilionWindowBand(tiles,photo,recipe.right,opening.right+.22f,wall.width-.22f,low,t,YES);
+    // A single centred original tenant sign, no generic labels on infill.
+    float height=fminf(.72f,head-t-.13f), ratio=LCPavilionRatio(photo,recipe.sign);
+    float w=fminf(wall.width-.5f,height*ratio);height=w/ratio;
+    float center=LCClamp((opening.left+opening.right)*.5f,w*.5f+.25f,wall.width-w*.5f-.25f);
+    float y=(head+t)*.5f;
+    LCFacadeRect area={center-w*.5f,center+w*.5f,y-height*.5f,y+height*.5f};
+    LCStreetTile sign=LCPavilionTile(photo,recipe.sign,area,NO);
+    sign.marquee=(LCPlateSign){area,.075f,{photo.slot,sign.uvOrigin,sign.uvSize},LCMeshMarqueeStart,recipe.edge,LCZERO};
+    [tiles appendBytes:&sign length:sizeof(sign)];
+    return YES;
+}
+
 static NSMutableData *LCStreetIndependentTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     NSMutableData *tiles = [NSMutableData data];
-    if (!wall.streetFront || ((!wall.mainFront || LCAddressWall(wall)) && !LCStreetShopWall(plan,wall))) {
+    if (LCPavilionTiles(tiles,plan,wall)) return tiles;
+    if (!wall.streetFront || LCUnassignedPavilionFace(plan, wall) ||
+        ((!wall.mainFront || LCAddressWall(wall)) && !LCStreetShopWall(plan,wall))) {
         LCStreetReturn(tiles, plan, wall);
         return tiles;
     }
@@ -278,6 +426,7 @@ static LCStreetTile LCStreetFitCornerTile(LCStreetTile original, LCFacadeRect ar
 
 NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     NSMutableData *tiles = LCStreetIndependentTiles(plan, wall);
+    if (LCPavilionTenant(plan,wall)) return tiles;
     for (int end = 0; end < 2 && tiles.length; end++) {
         BOOL atStart = end == 0;
         LCBuildingWall *owner = LCStreetNeighbor(plan, wall, atStart);
@@ -454,7 +603,44 @@ static BOOL LCStreetReliefSurface(LCElevation e, LCStreetTile tile) {
     return YES;
 }
 
+static void LCPavilionDraw(LCElevation e,NSData *data) {
+    LCPanel wall={0,e.wall.width,e.wall.base,[e.plan floorBase:1]};
+    NSMutableData *remain=[NSMutableData dataWithBytes:&wall length:sizeof(wall)];
+    const LCStreetTile *tiles=data.bytes;
+    NSInteger side=LCBlindWallSlot(e.plan);
+    LCBuildingOpening *door=e.wall.front.openings.firstObject;
+    for(NSUInteger i=0;i<data.length/sizeof(*tiles);i++) {
+        LCStreetTile tile=tiles[i]; LCFacadeRect r=tile.area;
+        LCPanel hole={r.l,r.r,r.b,r.t};
+        NSMutableData *next=[NSMutableData data];
+        const LCPanel *pieces=remain.bytes;
+        for(NSUInteger j=0;j<remain.length/sizeof(*pieces);j++) {
+            LCRemnants cut=LCCutPanel(pieces[j],hole);
+            LCPanel spans[]={cut.left,cut.right,cut.foot,cut.head};
+            for(int k=0;k<4;k++) if(LCPanelValid(spans[k])) [next appendBytes:&spans[k] length:sizeof(LCPanel)];
+        }
+        remain=next;
+        if(tile.marquee.depth>0 && e.detail!=LCBuildingDetailSkyline) LCPlateMarquee(e,tile.marquee);
+        BOOL entry=fabsf(r.l-door.left)<.01f && fabsf(r.r-door.right)<.01f && fabsf(r.t-e.wall.front.lintel)<.01f;
+        float recess=entry && LCClose(e) ? .14f : 0;
+        if(recess) {LCLining(e,(LCFacadeCut){r,recess,NO},e.shell,side,0,.45f,nil);
+            LCPanelMesh(e,e.shell,tile.slot,r.l,r.r,r.b,r.t,recess,tile.uvSize,tile.uvOrigin,LCWHITE);}
+        else if(tile.window.measured && e.broken.count && e.detail!=LCBuildingDetailSkyline &&
+                e.broken[LCWindowBayKey(tile.window,e.wall)]) {
+            LCPlate *plate=[LCPlate new];
+            plate.photo=(LCPlatePhoto){tile.slot,tile.uvOrigin,tile.uvSize};
+            [plate insert:tile.window.rect depth:0 photo:LCPlateCrop(plate.photo,tile.window.rect,r) lining:NSNotFound area:r];
+            LCPlateSurface(e,plate,r,e.street);
+        }
+        else if(tile.marquee.depth>0 || !LCStreetReliefSurface(e,tile))
+            LCPanelMesh(e,e.shell,tile.slot,r.l,r.r,r.b,r.t,0,tile.uvSize,tile.uvOrigin,LCWHITE);
+    }
+    const LCPanel *pieces=remain.bytes;
+    for(NSUInteger i=0;i<remain.length/sizeof(*pieces);i++) LCBlindPanel(e,side,pieces[i].l,pieces[i].r,pieces[i].b,pieces[i].t,0);
+}
+
 void LCGroundFront(LCElevation e) {
+    if(LCPavilionTenant(e.plan,e.wall)) {LCPavilionDraw(e,LCStreetIndependentTiles(e.plan,e.wall));return;}
     float depth = LCStreetProjection(e.plan, e.wall);
     NSInteger side = LCBlindWallSlot(e.plan);
     // Finish projected panels in their own plane so the marquee and curb

@@ -49,7 +49,7 @@ FORMS = {
 }
 
 
-def site_candidates(plan, roads, road, walk, reserved, frame):
+def site_candidates(plan, roads, road, walk, reserved, frame, transport_lots=None):
     """Return reproducible lots and per-zone rejected-candidate counts."""
     public = road.union(walk)
     geo.prepare(public)
@@ -110,6 +110,11 @@ def site_candidates(plan, roads, road, walk, reserved, frame):
                         counts['boundary']+=1; continue
                     if public.intersection(shape).area>.001 or road.intersection(access).area>.005 or not walk.dwithin(geo.Point(curb),.2):
                         counts['public']+=1; continue
+                    # New automatic lots must obey the same projected deck
+                    # envelope as the final transport/building invariant.
+                    # Underground tunnels are not a surface reservation.
+                    if transport_lots is not None and transport_lots.intersects(shape):
+                        counts['transport']+=1; continue
                     if static.query(parcel.union(access),predicate='intersects').size or any(parcel.intersects(p) or access.intersects(p) for p in occupied[len(static.geometries):]):
                         counts['occupied']+=1; continue
                     # Protect the new home's front walk against a later candidate.

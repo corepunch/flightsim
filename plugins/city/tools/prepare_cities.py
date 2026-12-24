@@ -38,6 +38,9 @@ def inputs(plan):
              game / "data/vehicles/lineup/fleet.json",
              game / "game.json", plan]
     paths.extend(root.rglob("*.py"))
+    buses=game / "data/vehicles/lineup/buses.json"
+    if json.loads(plan.read_text()).get("busServices"):
+        paths.append(buses)
     decorations = game / "data/street-props/decorations.json"
     if decorations.is_file():
         paths.append(decorations)

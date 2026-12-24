@@ -63,7 +63,12 @@ press T or gamepad Y during the search or returns run to tow it back to Market.
 Choose where Kit goes on record by stopping at the gold or mint marker.
 At that press, stop and press Space or gamepad X to load. Deliver to two
 different crowds in the same car. Press Space or X to finish or try the
-third drop before the whistle. Progress lasts for the current session.
+third drop before the whistle. Story progress saves at each completed mission.
+On the next launch, the last completed boundary is restored with the actual
+player car, relevant contacts/passengers and chosen publisher. An unfinished
+mission (including a timed delivery) starts again at its first step. To begin
+a new story, open the city map and confirm **Restart story** (or R/Y twice);
+the current run remains playable, and the next launch starts fresh.
 
 [Write a custom quest in JavaScript](QUESTS.md) and try it on Mac without
 rebuilding the game. The runtime reads the validated JSON output, not scripts.

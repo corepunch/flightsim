@@ -114,19 +114,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     return [LCPaint colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
 }
 
-static double ClockOption(NSString *key,double fallback,double minimum,double maximum) {
-    NSString *value=NSProcessInfo.processInfo.environment[key];
-    if (!value.length) return fallback;
-    const char *input=value.UTF8String;char *end=NULL;double parsed=strtod(input,&end);
-    return end!=input && !*end && isfinite(parsed) && parsed>=minimum && parsed<=maximum ? parsed : fallback;
-}
-
-static double ClockSetting(NSDictionary *settings,NSString *key,double fallback,double minimum,double maximum) {
-    id value=settings[key];
-    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID()) return fallback;
-    double number=[value doubleValue];return isfinite(number)&&number>=minimum&&number<=maximum ? number : fallback;
-}
-
 @interface LCNativePresentation : NSObject <HCityPresentation>
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates;
@@ -144,14 +131,14 @@ static double ClockSetting(NSDictionary *settings,NSString *key,double fallback,
     LCPaint *_dayFog;
     simd_float3 _horizonRGB;
     LCDayState _day;
-    double _daySeconds;
-    float _startHour,_fixedHour;
+    LCCityMap *_city;
 }
 
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     if (!(self = [super init])) return nil;
     _worldScene = worldScene;
+    _city = city;
     _scene=scene;
     LCPaint *horizonColor;
     id photo=PreviewSky(city.roots,&horizonColor,&_horizonRGB);
@@ -201,24 +188,14 @@ static double ClockSetting(NSDictionary *settings,NSString *key,double fallback,
     fill.name=@"CityMap:sky-fill";
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
-    // Default thirty-minute simulated day, starting at today's approved
-    // noon lighting. Debug/native review can pin a fixed hour; world elapsed
-    // time remains untouched for mission and pause semantics.
-    NSDictionary *clock=nil;
-    for (NSURL *root in city.roots) {
-        id value=LCReadCityJSON(root,@"environment/time-of-day.json",NULL);
-        if ([value isKindOfClass:NSDictionary.class]) { clock=value;break; }
-    }
-    _daySeconds=ClockOption(@"HARBOR_DAY_SECONDS",ClockSetting(clock,@"daySeconds",1800,60,86400),60,86400);
-    _startHour=(float)ClockOption(@"HARBOR_START_HOUR",ClockSetting(clock,@"initialHour",12,0,24),0,24);
-    _fixedHour=(float)ClockOption(@"HARBOR_FIXED_HOUR",-1,0,24);
+    // CityMap owns the same clock used by ambient gameplay.
     _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent];
     [self updateClock:0 initial:YES];
     return self;
 }
 
 - (void)updateClock:(float)time initial:(BOOL)initial {
-    float hour=_fixedHour>=0 ? LCCityHour(0,_daySeconds,_fixedHour) : LCCityHour(time,_daySeconds,_startHour);
+    float hour=[_city hourAtSimulationTime:time];
     if (!initial && fabsf(hour-_day.hour)<.001f) return;
     _day=LCCityDayState(hour);
     _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);

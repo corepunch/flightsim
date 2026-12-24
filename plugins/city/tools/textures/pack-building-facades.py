@@ -190,11 +190,15 @@ def street_photo(tile, row, output):
         return [round((v-(l,t)[i%2])*scale[i%2]) for i,v in enumerate(row[field])]
     features = mapped_features(tile,row)
     if output is not None:
-        tile = letter_marquees(tile,features)
+        tile = letter_marquees(tile,features+row.get('prints',[]))
     entry = save(tile,output,row['name'])
     entry['kind'] = row['kind']
     if row['kind']=='shop':
         entry.update(aspect=tile.width/tile.height,glass=local('opening'),frame=local('outer'),trades=row['trades'])
+        # Individually licensed, named storefronts opt into the matching trade.
+        # Keep the original generic selection list stable for all existing city seeds.
+        if row.get('tradeOnly',row.get('sourcePhoto',False)):
+            entry['tradeOnly']=True
     else:
         entry['opening'] = local('opening')
     return dict(entry,source=row['source']+'.png',features=features)
@@ -242,19 +246,45 @@ def write_catalog(output, facades, bays, panels):
     (output/'catalog.json').write_text('{\n'+',\n'.join(groups)+'\n}\n')
 
 
-def pack(output, source=None, catalog_only=False):
+def pack(output, source=None, catalog_only=False, standalone_only=False):
     output.mkdir(parents=True,exist_ok=True)
-    target = None if catalog_only else output
+    if catalog_only and standalone_only:
+        raise ValueError('Choose either catalog-only or standalone-only')
+    target = None if catalog_only or standalone_only else output
     facades = list(upper_floors(target))
-    panels = list(wall_panels(output,None if catalog_only else source))
+    panels = list(wall_panels(output,None if catalog_only or standalone_only else source))
     bays = []
     for name,(cols,rows) in street_grids.items():
         entries = [row for row in photos['storefronts'] if row['source']==name]
         for row,tile in split_sheet(name,cols,rows,entries):
             bays.append(street_photo(tile,row,target))
+    standalone = [row for row in photos['storefronts'] if row.get('sourcePhoto')]
+    seen={entry['name'] for entry in bays}
+    authored={}
+    for row in standalone:
+        name,source=row['name'],row['source']
+        if name in seen or source in street_grids or any(Path(x).name!=x for x in (name,source)):
+            raise ValueError(f'Duplicate/invalid individual photo source: {name}')
+        variant=row.get('variantOf')
+        if variant:
+            parent=authored.get(variant)
+            # A category variant changes typography/trade only. Share exact
+            # photo and calibrated relief rather than duplicating source PNGs.
+            fields=('source','bounds','outer','opening','sourcePhoto','license','photoAuthor',
+                    'sourceURL','sourceSHA256','sourceQuadPixels')
+            geometry=lambda r:[{k:v for k,v in m.items() if k not in ('lettering','typeface')} for m in r['features']]
+            if (not parent or parent.get('variantOf') or not row.get('tradeOnly') or
+                    any(row.get(k)!=parent.get(k) for k in fields) or geometry(parent)!=geometry(row)):
+                raise ValueError(f'Invalid calibrated photo variant: {name}')
+        elif name!=source:
+            raise ValueError(f'An independent photo must own its source: {name}')
+        seen.add(name)
+        authored[name]=row
+        with Image.open(sheets/(source+'.png')) as tile:
+            bays.append(street_photo(tile,row,None if catalog_only else output))
     assert len(bays)==len(photos['storefronts'])
     write_catalog(output,facades,bays,panels)
-    if catalog_only:
+    if catalog_only or standalone_only:
         return
     # Filter each window independently so neighbouring frames cannot bleed.
     panes = Image.new('RGB',(512,512))
@@ -268,4 +298,5 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('source', type=Path, nargs='?')
     parser.add_argument('--catalog-only', action='store_true', help='Update measurements without re-encoding images')
+    parser.add_argument('--standalone-only',action='store_true',help='Pack individually measured CC0 street photos without rewriting old JPEGs')
     pack(**vars(parser.parse_args()))

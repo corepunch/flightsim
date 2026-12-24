@@ -21,8 +21,14 @@ static NSArray<NSString *> *HClipSlots(void) {
     static NSArray<NSString *> *slots;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        slots = @[@"idle", @"walk", @"run", @"jump", @"punch", HCarEntryTake(HCarSideLeft), HCarExitTake(HCarSideLeft),
-                  HCarEntryTake(HCarSideRight), HCarExitTake(HCarSideRight), @"seat-driver", @"seat-passenger"];
+        NSMutableArray *names=[@[@"idle",@"walk",@"run",@"jump",@"punch"] mutableCopy];
+        for(NSString *profile in HVehicleEntryProfiles())
+            for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side)
+                [names addObject:HVehicleTake(HCarEntryTake(side),profile)];
+        for(NSString *profile in HVehicleSeatProfiles())
+            for(NSString *base in @[@"seat-driver",@"seat-passenger"])
+                [names addObject:HVehicleTake(base,profile)];
+        slots=names.copy;
     });
     return slots;
 }
@@ -153,9 +159,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     NSString *ground = [_motions slotForGait:person.gait speed:person.speed scale:_node.simdScale.x rate:&rate];
     BOOL punching = person.swingAge != nil;
     BOOL jumping = player && person.jumpElapsed != nil;
+    BOOL reverse=[take hasPrefix:@"car-exit"];
     NSString *slot = take ?: (punching ? @"punch" : jumping ? @"jump" : ground);
+    if(reverse)slot=[@"car-entry" stringByAppendingString:[take substringFromIndex:@"car-exit".length]];
     // Opposite doors use opposite facing frames. Do not blend through the car.
-    if (take && _driverTake && ([take hasSuffix:@"-right"] != [_driverTake hasSuffix:@"-right"] ||
+    if (take && _driverTake && ([take containsString:@"-right"] != [_driverTake containsString:@"-right"] ||
         [take hasPrefix:@"seat-"] != [_driverTake hasPrefix:@"seat-"])) [_player reset];
     _driverTake = take;
 
@@ -169,7 +177,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         phase += spread / 4294967296.0;
     }
     if (take) {
-        frame.elapsed = progress * clip.duration;
+        frame.elapsed = (reverse ? 1-progress : progress) * clip.duration;
     } else if (punching) {
         frame.elapsed = HClamp(person.swingAge.floatValue / HSwingDuration, 0, 1) * clip.duration;
     } else if (jumping) {

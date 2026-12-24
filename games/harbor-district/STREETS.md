@@ -265,6 +265,48 @@ The cooker cuts the sidewalk strip from the full width of Concrete Pavement,
 between the first and fourth interior joints. It grades the photo diffuse
 maps and derives transparent weathering and road-paint masks from their grain.
 
+### Road fittings
+
+Enable `urbanDesign.roadHardware` to fit scattered sewer access covers and
+stormwater inlets from the actual surveyed street cross-sections. Grates collect
+water at the lower curb on graded junction approaches; broad flat boulevards can
+use both gutters. Long blocks alternate inlet stations. Covers are offset into
+ordinary asphalt, not on lane separators. The measured road footprint, raised
+walks, crosswalks, lane paint, driveways, garage approaches and non-tunnel deck
+projections bound every accepted rectangle. These are flat photo decals, not
+new collision solids. The terrain detail pass clips each rectangle to its actual
+road triangles and samples the same ambient visibility field. The photos sit
+14 mm above the road and do not render in the distant terrain mesh. The solid
+metal silhouettes alpha-clip and write depth (unlike transparent dust film),
+so older repair/grit decals cannot paint over a cover or sort it out of view.
+Materials 74, 76 and 77 occupy previously reserved city slots.
+
+The three photos are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The cooker crops and masks the iron rims and perspectively rectifies the lower
+slotted inlet plate. Keep originals outside the game and repository. Only the
+small finished RGBA images ship.
+
+| Local source input | Original photo, author, download and SHA-256 |
+| --- | --- |
+| sewer-a.jpg | [Arlington manhole](https://commons.wikimedia.org/wiki/File:Sewer_illegible,_India_-_Arlington,_MA.jpg), Daderot; [original](https://upload.wikimedia.org/wikipedia/commons/9/9f/Sewer_illegible%2C_India_-_Arlington%2C_MA.jpg), `72e97dbe78baeaad22c211d027fee0d6a7a62ffaef6941076c5f2d1d58524f07` |
+| sewer-b.jpg | [Descanso Gardens sewer](https://commons.wikimedia.org/wiki/File:Sewer_cover_Descanso_Gardens_01.jpg), Downtowngal; [original](https://upload.wikimedia.org/wikipedia/commons/2/2b/Sewer_cover_Descanso_Gardens_01.jpg), `feab7600a177a0262a9491737751e825933ebee92a229b5f547e2c7429290c3d` |
+| grate-arlington.jpg | [Arlington storm drain](https://commons.wikimedia.org/wiki/File:Dump_No_Waste!_Drains_to_Waterways!_-_Arlington,_MA_-_DSC05450.jpg), Daderot; [1280 px photograph](https://upload.wikimedia.org/wikipedia/commons/thumb/1/1c/Dump_No_Waste%21_Drains_to_Waterways%21_-_Arlington%2C_MA_-_DSC05450.jpg/1280px-Dump_No_Waste%21_Drains_to_Waterways%21_-_Arlington%2C_MA_-_DSC05450.jpg), `67ad42d6e4ebad2350960e3660ffcdd8fef96e45643a719c108041d60ad342d4` |
+
+Reproduce the 128 × 128 sewer covers and 64 × 128 drain using the city cooker
+Python environment:
+
+```sh
+uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python \
+   --with-requirements plugins/city/tools/city/requirements.txt -- python -B \
+   plugins/city/tools/textures/pack-road-hardware.py /path/to/inputs games/harbor-district/data/street-block
+```
+
+`plugins/city/tests/check-road-hardware.py` validates deterministic rotated and
+graded sites, actual curb attachment, absence of paint/driveway/deck conflicts,
+and unchanged prior wear. Native `RoadHardwareReview <map> [unfitted map]`
+audits material slots, real slope contact, all streamed rectangle area including
+tile seams, and unchanged geometry/detail when given an unfitted reference.
+
 ## Sky and ground
 
 The shared photographs in `data/coast` use the [Poly Haven CC0 license](https://polyhaven.com/license).
@@ -282,3 +324,20 @@ From the Harbor District directory, run
 `make -C ../.. build/tools/cook-trail && ../../build/tools/cook-trail /path/to/inputs data/coast`. The cooker
 uses the shipped lawn photo for both edges. Only the finished strip and
 the shared lawn tile ship with the game.
+
+### District maintenance and photographic road wear
+
+An authored district may specify roadWear dust and repair density multipliers
+in [0,2] (default 1). The photo decal placement retains the original RNG
+sequence; less wear selects a stable subset, and more wear inserts independently
+seeded stamps between existing ones. The full stamp footprint must remain
+inside the selected district and influence feathers over 32 m; overlapping
+authored regions blend without insertion-order dependence. The old core is
+neutral unless explicitly authored. The existing CC0 photographic asphalt
+detail atlas stays the authority: no new bitmaps, collision or lane/paint
+geometry. Check both actual packed stamp lists and native matched driver-height
+views across rich, working residential, and port streets.
+
+### Headland leisure clusters
+
+`waterfront.headlandAmenities` is an optional append-only authoring layer for the two curved public promenade loops. A named cluster contains actual shade-seat groups (a parasol and two existing lounger poses) and a few explicit facility models, using the existing Scener asset library. All proposals use measured near/far envelopes on the surveyed sand, reject the water, public pavement, transport and existing fixture footprints, and reserve the full canopy footprint rather than just the mast. The layer runs after the original public-space layout; it does not consume any earlier decoration random stream. The north and south headlands add 37 actual compact props, not a new tile or painted pavement. The bulk sand stays open for unstructured beach use.

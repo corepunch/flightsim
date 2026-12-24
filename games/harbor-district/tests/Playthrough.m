@@ -1,5 +1,11 @@
 #import "Checks.h"
 
+// Pure story-log tests model confirmed ordinary ground contact; HWorld
+// movement fixtures still exercise the real physical floor query.
+static BOOL (^const GroundContact)(NSDictionary *)=^BOOL(NSDictionary *zone){
+    HQuestSurface surface;return HQuestSurfaceDecode(zone,&surface)&&surface.layer==HQuestGround;
+};
+
 static const float dt = 1.f/60;
 
 static HCar *Car(NSString *identifier, simd_float2 position, float yaw, float speed, int style) {
@@ -240,7 +246,7 @@ static void DriveTo(HWorld *world, simd_float2 goal) {
 
 static BOOL Arrival(HMissionLog *log, simd_float2 point, BOOL driving, float speed, BOOL rider, float time) {
     NSSet *actors = rider ? [NSSet setWithObject:@"rider"] : [NSSet set];
-    return [log record:@"arrive" actor:nil position:point driving:driving speed:speed actors:actors time:time];
+    return [log record:@"arrive" actor:nil position:point driving:driving speed:speed actors:actors time:time permitsZone:GroundContact];
 }
 
 static HWorld *FreeRoam(void) {
@@ -312,7 +318,7 @@ static void CheckEdition(HWorld *world, HCar *car, BOOL anonymous) {
         HCheck(!Arrival(log,stops[first],YES,0,NO,world.elapsed));
         for (int i = 0; i < 3; i++) {
             int index = i == 0 ? first : i == 1 ? second : 3-first-second;
-            HCheck([log record:@"arrive" actor:car.identifier position:stops[index] driving:YES speed:0 actors:nil time:world.elapsed+i]);
+            HCheck([log record:@"arrive" actor:car.identifier position:stops[index] driving:YES speed:0 actors:nil time:world.elapsed+i permitsZone:GroundContact]);
             HMissionLog *timeout = [log copy];
             if (i < 2) HCheck([timeout retryIfExpiredAt:expiry]);
             if (i == 0) HCheck(!timeout.loadedCar && !timeout.stepIndex && timeout.press == log.press);
@@ -496,8 +502,8 @@ void HCheckPlaythrough(void) {
     HCheck(definitions);
     HMissionLog *log = [[HMissionLog alloc] initWithDefinitions:definitions];
     HCheck(![log promptAt:0]);
-    HCheck(![log record:@"drive" actor:@"sedan" position:0 driving:YES speed:0 actors:nil time:1]);
-    HCheck([log record:@"drive" actor:@"parked-0" position:0 driving:YES speed:0 actors:nil time:2]);
+    HCheck(![log record:@"drive" actor:@"sedan" position:0 driving:YES speed:0 actors:nil time:1 permitsZone:GroundContact]);
+    HCheck([log record:@"drive" actor:@"parked-0" position:0 driving:YES speed:0 actors:nil time:2 permitsZone:GroundContact]);
     HCheck(!Arrival(log,stop,YES,14,YES,3));
     HCheck(!Arrival(log,stop,YES,0,NO,4));
     HCheck(!Arrival(log,stop,NO,0,YES,5));

@@ -383,12 +383,17 @@ static NSString *const HarborLayout =
     if(_mapOpen==mapOpen)return;
     _mapOpen=mapOpen;_overview.hidden=!mapOpen;_mapPanning=NO;[_overview endPan];
     if(mapOpen){[_overview openAt:_lastFrame.position];[_flash removeAllActions];_flash.alpha=0;}
+    else [_overview cancelCheckpointRestart];
 }
+- (void)setCheckpointResetAvailable:(BOOL)available {[_overview setCheckpointResetAvailable:available];}
+- (void)confirmCheckpointRestart {if(_mapOpen)[_overview confirmCheckpointRestart];}
+- (BOOL)consumeCheckpointRestart {return _mapOpen&&[_overview consumeCheckpointRestart];}
+- (void)checkpointResetFinished:(BOOL)success {[_overview checkpointResetFinished:success];}
 - (NSValue *)waypoint {return _overview.waypoint;}
-- (void)moveMapCursor:(CGPoint)delta {if(_mapOpen)[_overview moveCursor:delta];}
-- (void)confirmMapWaypoint {if(_mapOpen)[_overview confirmWaypoint];}
-- (void)clearMapWaypoint {if(_mapOpen)[_overview clearWaypoint];}
-- (void)zoomMap:(CGFloat)logScale {if(_mapOpen)[_overview zoom:logScale at:CGPointZero];}
+- (void)moveMapCursor:(CGPoint)delta {if(_mapOpen){[_overview cancelCheckpointRestart];[_overview moveCursor:delta];}}
+- (void)confirmMapWaypoint {if(_mapOpen){[_overview cancelCheckpointRestart];[_overview confirmWaypoint];}}
+- (void)clearMapWaypoint {if(_mapOpen){[_overview cancelCheckpointRestart];[_overview clearWaypoint];}}
+- (void)zoomMap:(CGFloat)logScale {if(_mapOpen){[_overview cancelCheckpointRestart];[_overview zoom:logScale at:CGPointZero];}}
 - (CGPoint)viewPoint:(CGPoint)fraction {return PointMultiply(fraction,self.size);}
 - (BOOL)pointerDefersClickUntilRelease {return YES;}
 - (void)pointerClick:(CGPoint)at {

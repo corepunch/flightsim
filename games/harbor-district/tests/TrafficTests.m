@@ -73,7 +73,7 @@ static void CheckTrafficStreaming(void) {
     [world advanceTraffic];
     HCar *agent=nil;NSUInteger count=0;
     for (HCar *car in world.cars) {
-        if (car.flow && !car.patrol.journeyDestination) ++count;
+        if (car.flow && !car.bus && !car.patrol.journeyDestination) ++count;
         if (![base containsObject:car.identifier] && car.flow) {HCheck(!agent);agent=car;}
     }
     HCheck(agent && count<=320);
@@ -122,7 +122,7 @@ static void CheckTrafficStreaming(void) {
     NSMutableSet *ids=[NSMutableSet set];count=0;
     for (HCar *car in world.cars) {
         HCheck(![ids containsObject:car.identifier]);[ids addObject:car.identifier];
-        if (car.flow && !car.patrol.journeyDestination) ++count;
+        if (car.flow && !car.bus && !car.patrol.journeyDestination) ++count;
     }
     HCheck(count<=320);
     printf("PASS: latent through traffic activates on a distant fitted lane, physically drives beyond the retirement ring and reuses the same model, damage and ID on another real itinerary after travel and dwell.\n");
@@ -427,6 +427,87 @@ static void CheckCookedOuterRoutes(HWorld *world) {
     }
 }
 
+static void CheckBusServiceLoader(void) {
+    NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    HCheck([fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL]);
+    NSData *activity=[NSJSONSerialization dataWithJSONObject:@{@"parked":@[]} options:0 error:NULL];
+    HCheck([activity writeToURL:[directory URLByAppendingPathComponent:@"activity.json"] atomically:YES]);
+    NSArray *ordinary=@[@[@-100,@0],@[@0,@0],@[@100,@0]];
+    NSArray *loop=@[@[@0,@0],@[@20,@0],@[@40,@0],@[@60,@0],@[@60,@20],@[@60,@40],@[@60,@60],@[@40,@60],@[@20,@60],@[@0,@60],@[@0,@40],@[@0,@20],@[@0,@0]];
+    NSDictionary *valid=@{@"id":@"1",@"name":@"City loop",@"points":loop,@"speed":@9,@"spacing":@80,
+                          @"models":@[@"bus1",@"bus2"],@"starts":@[@0,@6],@"stops":@[@[@20,@5],@[@55,@20],@[@20,@55]]};
+    NSArray *bad=@[@{@"models":@[@"sedan",@"bus2"]},@{@"starts":@[@0,@12]},@{@"starts":@[@0,@0]},
+                   @{@"points":[loop subarrayWithRange:NSMakeRange(0,loop.count-1)]},
+                   @{@"stops":@[@[@20,@5],@[@20,@5],@[@20,@55]]}];
+    for (NSUInteger i=0;i<=bad.count;++i) {
+        NSMutableDictionary *row=[valid mutableCopy];if(i)[row addEntriesFromDictionary:bad[i-1]];
+        NSDictionary *raw=@{@"flows":@[@{@"points":ordinary,@"speed":@10,@"spacing":@30}],@"walks":@[ordinary],@"signals":@[],@"busServices":@[row]};
+        NSData *bytes=[NSJSONSerialization dataWithJSONObject:raw options:0 error:NULL];
+        HCheck([bytes writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:NULL];
+        HCheck((routes!=nil)==(i==0));
+        if(routes)HCheck(routes.throughCount==1 && routes.flows.count==2 && [routes.busServices[0][@"flow"] integerValue]==1);
+    }
+    HCheck([fm removeItemAtURL:directory error:NULL]);
+}
+
+static void CheckPublicBusServices(HWorld *world) {
+    CheckBusServiceLoader();
+    if (!world.city.busServices.count) return;
+    LCCityMap *city=(LCCityMap *)world.city;
+    NSMutableArray *fleet=[NSMutableArray array];NSMutableSet *identities=[NSMutableSet set];
+    NSUInteger scheduled=0,stops=0;
+    NSURL *directory=HTestMapDirectory() ?: [HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
+    NSDictionary *routes=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"routes.json"]] options:0 error:NULL];
+    for (NSDictionary *row in city.busServices) {
+        scheduled+=[row[@"models"] count];stops+=[row[@"stops"] count];NSInteger flow=[row[@"flow"] integerValue];
+        HCheck(flow>=city.throughFlowCount);
+        NSUInteger gates=0;for(NSDictionary *signal in routes[@"signals"]) for(NSDictionary *stop in signal[@"stops"]) if([stop[@"flow"] integerValue]==flow)++gates;
+        HCheck(gates>0); // public coaches obey the same physical stop heads
+        for (NSArray *sign in row[@"stops"]) {
+            simd_float2 p;HCheck(HPoint(sign,&p));BOOL found=NO;
+            for (LCFixture *fixture in city.fixtures) if(fixture.kind==LCFixtureStop && simd_distance(LCXZ(fixture.position),p)<.02f){found=YES;break;}
+            HCheck(found); // every scheduled stop has a real shipped sign
+        }
+    }
+    for (HCar *car in world.cars) if (car.bus) {
+        HCheck(car.civilianDriver && car.patrol.circuit && !car.patrol.lastLeg && ![identities containsObject:car.identifier]);
+        [identities addObject:car.identifier];[fleet addObject:[car copy]];
+    }
+    HCheck(fleet.count==scheduled && scheduled<=6);
+    const float dt=1.f/30;float totalDistance=0,worstGap=0;
+    // Each actual seeded service vehicle completes its full circuit plus one
+    // repeated stop using ordinary steering/physics and the real stop poses.
+    for (HCar *bus in fleet) @autoreleasepool {
+        HCarPhysics *physics=[HCarPhysics new];NSUInteger arrivals=0;int paused=0;BOOL opened=NO;float distance=0;
+        HBusRun *run=bus.bus;NSUInteger required=run.stops.count+1;
+        for (int tick=0;tick<30000 && arrivals<required;++tick) @autoreleasepool {
+            simd_float2 before=bus.position;TrafficStep(physics,bus,dt,(simd_float2){10000,10000});
+            distance+=simd_distance(before,bus.position);HCheck(simd_distance(before,bus.position)<.5f);
+            if (tick%8==0) {
+                simd_float2 u=HForward(bus.yaw),r={-u.y,u.x},half=bus.model.halfSize;
+                for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)
+                    NSCAssert(![city blocks:bus.position+x*half.x*r+z*half.y*u radius:.04 altitude:-INFINITY travelHeight:nil],@"Service bus %@ body intersects city geometry",bus.identifier);
+            }
+            if (run.dwell>0) {
+                HCheck(bus.speed==0 && simd_equal(before,bus.position));
+                if (!paused) {
+                    HBusStop *stop=run.stops[run.next];simd_float2 delta=stop.sign-[bus worldPoint:bus.model.hinge+(simd_float2){0,.5}];
+                    HCheck(fabsf(simd_dot(delta,HForward(bus.yaw)))<.25f && simd_length(delta)<4);
+                    worstGap=fmaxf(worstGap,simd_length(delta));++arrivals;
+                }
+                ++paused;opened|=run.opening>.99f;
+            } else if (paused) {
+                HCheck(opened && fabsf(paused*dt-HBusRun.duration)<2*dt);paused=0;opened=NO;
+            }
+        }
+        NSCAssert(arrivals==required && distance>600,@"Incomplete real bus circuit %@: %lu/%lu stops",bus.identifier,(unsigned long)arrivals,(unsigned long)required);
+        totalDistance+=distance;
+    }
+    printf("PASS: %lu real buses, %lu signed service stops, %.1fkm physical circuit/dwell checks, max door gap %.2fm; ordinary through budget separate.\n",(unsigned long)scheduled,(unsigned long)stops,totalDistance/1000,worstGap);
+}
+
 static void CheckJourneyEndpoints(id<HCity> city) {
     NSArray *journeys=city.vehicleTrips[@"journeys"],*names=city.vehicleTrips[@"models"];
     NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:NULL];
@@ -488,7 +569,7 @@ void HCheckTraffic(int shard, int count) {
     int moving = 0,local=0;
     for (HCar *car in world.cars) {
         if (!car.flow) continue;
-        if (car.patrol.journeyDestination) ++local; else ++moving;
+        if (car.patrol.journeyDestination) ++local; else if (!car.bus) ++moving;
         HCheck(car.patrol.flow && [car.patrol.route isEqualToArray:[world.city flowPoints:car.patrol.flow.integerValue]]);
         HCheck([world.city contains:car.position margin:0]);
     }
@@ -499,6 +580,7 @@ void HCheckTraffic(int shard, int count) {
         CheckGradeTraffic();
         CheckCookedGradeRoutes();
         CheckCookedOuterRoutes(world);
+        CheckPublicBusServices(world);
         if (world.city.high.x-world.city.low.x>1000) {
             NSUInteger maximum=0;
             NSInteger through=[world.city respondsToSelector:@selector(throughFlowCount)] ? world.city.throughFlowCount : world.city.flowCount;

@@ -60,6 +60,7 @@ def polyline(points,*,frame=FRAME):
 
 def streets(plan,survey):
     names,roads,footways,parking,trees = {},[],[],[],[]
+    survey.pedestrian_axes=[]
     for row in plan['roads']:
         name = row['name']
         if not isinstance(name,str) or not name.strip() or name in names:
@@ -83,6 +84,10 @@ def streets(plan,survey):
             head=geo.Point(line.coords[-1])
             roads.append(head.buffer(bulb,quad_segs=12))
             footways.append(head.buffer(bulb+min(left,rt),quad_segs=12))
+            # The turning head has real paved sidewalk around the bulb.
+            # Its ordinary road-offset axes stop at the end of the street.
+            # Preserve the actual curb arc for living walkers only.
+            survey.pedestrian_axes.append(head.buffer(bulb+min(left,rt)*.5,quad_segs=12).boundary)
         for sign,w in ((-1,left),(1,rt)):
             if w==0:
                 continue
@@ -102,6 +107,8 @@ def streets(plan,survey):
         survey.ways.append((None,line,dict(highway='footway',footway='sidewalk')))
     trails = geo.union_all(paths).intersection(survey.frame).difference(road)
     walk = geo.union_all(footways+[trails]).intersection(survey.frame).difference(road)
+    clear_walk=walk.buffer(-.38,quad_segs=2)
+    geo.prepare(clear_walk)
     # Node every geometric crossing before generating lanes and curb access.
     segments = []
     junctions = {}
@@ -132,8 +139,22 @@ def streets(plan,survey):
                     lane = geo.offset_curve(substring(line,a+16,b-16),sign*(half-1.3))
                     parking.append((lane.buffer(1.15,cap_style='flat'),dict(capacity=int(lane.length/6.3))))
                 for i,d in enumerate(np.arange(a+21,b-15,23)):
-                    p = np.array(line.interpolate(d).coords[0])+right(axis(line,d))*sign*(half+1)
+                    width=tags["sidewalks"][0 if sign<0 else 1]
+                    # The old fixed 1m offset occupies the middle of a
+                    # narrow sidewalk. Keep a verified .38m walk clearance
+                    # on both sides of the actual footprint and curb.
+                    radius=.35 if i%2 else .30
+                    shoulder=1.
+                    tangent=axis(line,d);outward=right(tangent)*sign
+                    if width<shoulder+radius+.76:
+                        shoulder=.70
+                        if width<shoulder+radius+.78:continue
+                    p = np.array(line.interpolate(d).coords[0])+outward*(half+shoulder)
                     point = geo.Point(p)
+                    if shoulder!=1.:
+                        inner=p+outward*(radius+.40)
+                        pass_line=geo.LineString([inner-tangent*(radius+.38),inner+tangent*(radius+.38)])
+                        if not clear_walk.covers(pass_line):continue
                     if walk.contains(point) and road.distance(point)>.65:
                         if i%2:
                             trees.append(p.tolist())
@@ -271,7 +292,7 @@ def frontages(plan,road=None,walk=None,reserved=None,*,frame=FRAME):
                 yield shape,use,rng.randint(*levels),roof,storey,slot
 
 
-def buildings(plan,survey,streets,road,walk):
+def buildings(plan,survey,streets,road,walk,transport_lots=None):
     rng = random.Random(plan['seed'])
     objects,doors = [],[]
     addresses = []
@@ -346,10 +367,34 @@ def buildings(plan,survey,streets,road,walk):
         if slot is not None:
             alleys.append(slot)
     reserved = geo.union_all([*parks,*excluded,*(shape for shape,_ in objects)])
-    sites,survey.infill_stats = site_candidates(plan,streets,road,walk,reserved,survey.frame)
+    sites,survey.infill_stats = site_candidates(plan,streets,road,walk,reserved,survey.frame,transport_lots)
     for site in sites:
         add(site.shape,site.floors,site.use,platted=True,roof=site.roof,storey=site.storey,district=site.district)
     survey.infill_sites=sites
+    # Small public-path businesses have an authored pedestrian frontage, not
+    # a fabricated road. Append after ordinary lots to preserve their identity
+    # and existing seeded business mix when a boardwalk gets a new pavilion.
+    pavilion_tenants={}
+    if plan.get('publicPavilions') and not design.get('addresses'):
+        raise ValueError('Public pavilions require physical authored addresses')
+    path_network=geo.union_all([g.buffer(w/2,join_style='bevel') for g,w in survey.paths])
+    category_tags={'sports':{'shop':'sports'},'gift':{'shop':'gift'},
+                   'bicycle':{'shop':'bicycle'},'market':{'shop':'convenience'},
+                   'ice_cream':{'amenity':'ice_cream'},'coffee':{'amenity':'cafe','cuisine':'coffee'}}
+    for row in plan.get('publicPavilions',[]):
+        shape=box(row['box'],frame=survey.frame)
+        width,depth=np.subtract(shape.bounds[2:],shape.bounds[:2])
+        tenant=category_tags.get(row.get('business'))
+        zone=row.get('district')
+        roof=row.get('roof','flat')
+        if (tenant is None or zone not in plan.get('autoDistricts',{}) or
+                roof not in ('flat','gabled','hipped') or min(width,depth)<6 or max(width,depth)>26 or
+                not geo.box(*plan['autoDistricts'][zone]['bounds']).covers(shape) or
+                path_network.is_empty or not shape.dwithin(path_network,2.0) or
+                road.dwithin(shape,.6) or any(shape.dwithin(p,.3) for p,_ in objects)):
+            raise ValueError(f'Public pavilion does not fit its actual path/address: {row}')
+        add(shape,1,'retail',platted=True,roof=roof,storey=3.45,district=zone)
+        pavilion_tenants[len(addresses)-1]=tenant
     # Address selection takes place after every footprint exists. Otherwise a
     # door can face the back of a neighbouring building or a distant road.
     if design.get('addresses'):
@@ -371,6 +416,10 @@ def buildings(plan,survey,streets,road,walk):
                 local_walk,local_road=local_networks[cell]
             else:
                 local_walk,local_road=network,road
+            if i in pavilion_tenants:
+                # The actual footway, not the opposite traffic sidewalk, is
+                # the public address for these small pedestrian businesses.
+                local_walk=local_walk.intersection(path_network)
             entry = choose_entry(shape,local_walk,blocked,local_road,garages,preferred=preferred,frame=survey.frame)
             if entry is None:
                 raise ValueError(f'No clear pedestrian access for {use} at {shape.centroid.wkt}')
@@ -381,11 +430,13 @@ def buildings(plan,survey,streets,road,walk):
             if not entry.path.is_empty:
                 survey.entrance_paths.append(entry.path)
             if use=='retail':
-                trade = rng.choice(['bakery','books','convenience','video','electronics','hardware','florist'])
+                business=pavilion_tenants.get(i)
+                if business is None:
+                    business=dict(shop=rng.choice(['bakery','books','convenience','video','electronics','hardware','florist']))
                 tenant = geo.Point(np.array(entry.point.coords[0])+entry.inward*.4)
                 if not shape.contains(tenant):
                     raise ValueError(f'Shop entrance lacks depth at {entry.point}')
-                survey.uses.append((tenant,dict(shop=trade)))
+                survey.uses.append((tenant,business))
     else:
         # Preserve simple survey-fixture semantics for older plans.
         for shape,use,garages,preferred in addresses:
@@ -529,9 +580,11 @@ def geometry(plan):
     survey = Survey(plan.get('sizeMeters',DEFAULT_SIZE))
     city = plan_terrain(plan)
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
-    volumes = buildings(plan,survey,lines,road,walk)
-    from city.transport import Transport
+    from city.transport import Transport, TUNNEL
     survey.transport = Transport(plan,city)
+    lot_reserve = geo.union_all([q for span in survey.transport.spans if span.mode!=TUNNEL for q in span.quads()])
+    geo.prepare(lot_reserve)
+    volumes = buildings(plan,survey,lines,road,walk,lot_reserve)
     survey.transport.verify(volumes,road,geo.union_all([p for p,k in survey.cover if k=='water']))
     from city.wayfinding import compile_wayfinding
     survey.transport_wayfinding,posts=compile_wayfinding(plan,survey.transport,road,volumes)
@@ -575,6 +628,8 @@ def geometry(plan):
     if geo.intersects_xy(level.buffer(5),x*5+city.low[0],z*5+city.low[1]).any():
         raise ValueError('Keep metro and garage approaches on the zero-height terrace')
     survey.private_driveways=home_driveways(survey,road,walk,bays,plan['seed'])
+    from city.industrial_yards import prepare as prepare_industrial_yards, attach_surfaces as attach_industrial_surfaces
+    industrial_yards=prepare_industrial_yards(plan,survey,road,walk,bays,city,trees)
     ramps = driveway_ramps(road,walk,survey)
     road,walk = round_corners(road,walk,ramps)
     trails = trails.difference(road)
@@ -596,8 +651,12 @@ def geometry(plan):
     slabs = slabs.union(driveway_slabs)
     walk = walk.union(slabs).difference(deep)
     sidewalks=sidewalks.difference(deep);slabs=slabs.difference(deep);trails=trails.difference(deep)
+    authored_trees=set(map(tuple,trees))
     grass = plant_lawns(survey,road,walk,trees,bays,plan['seed'])
+    grid_trees=[p for p in trees if tuple(p) not in authored_trees]
+    industrial_slabs=attach_industrial_surfaces(survey,road,walk,grass,industrial_yards)
     patches = [(road,ROAD),(sidewalks,WALK),(trails,WALK_PAVERS),(slabs,WALK_SLAB)]
+    if not industrial_slabs.is_empty:patches.append((industrial_slabs,WALK_SLAB))
     patches.extend((p.difference(walk),GROUND_CONCRETE) for p in survey.private_driveways)
     from city.waterfront import populate
     survey.waterfront_props,survey.waterfront_stats=populate(plan,survey,road,walk,bays,trees)
@@ -626,6 +685,14 @@ def geometry(plan):
         survey.decorations[:]=[r for r in survey.decorations if not reserve.intersects(prop_outline(r))]
         survey.waterfront_props[:]=[r for r in survey.waterfront_props if not reserve.intersects(prop_outline(r))]
 
+    from city.industrial_yards import furnish as furnish_industrial_yards
+    cargo,workyard_decor,markings,survey.industrial_yard_stats=furnish_industrial_yards(plan,survey,road,walk,bays,trees,grass,city,industrial_yards)
+    survey.waterfront_props.extend(cargo);survey.decorations.extend(workyard_decor);patches.extend(markings)
+    if any(plan.get('urbanDesign',{}).get(k) for k in ('parks','privateGardens')):
+        from city.landscape import populate as landscape
+        survey.tree_traits,survey.landscape_props,wear,survey.landscape_stats=landscape(
+            plan,survey,road,walk,bays,trees,grass,[*survey.waterfront_props,*survey.decorations],metro,city.elevation,grid_trees)
+        if not wear.is_empty:survey.cover.append((wear,'worn'))
     return DistrictGeometry(survey,city,lines,road,walk,volumes,trees,patches,ramps,bays,parking,metro,sections,grass)
 
 
@@ -634,17 +701,25 @@ def cook(path,output):
     title = json.loads((game/'game.json').read_text())['title']
     fleet = json.loads((game/'data/vehicles/lineup/fleet.json').read_text())
     plan = json.loads(path.read_text())
+    bus_models=json.loads((game/'data/vehicles/lineup/buses.json').read_text()) if plan.get('busServices') else ()
     if plan['version']!=2:
         raise ValueError('Unsupported district version')
     output.mkdir(parents=True,exist_ok=True)
     g = geometry(plan)
     play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
-         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan)
+         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)
     g.patches.append((g.grass,LAWN))
-    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,g.sections.wear(),
+    wear=g.sections.wear(districts=plan.get('autoDistricts'))
+    if plan.get('urbanDesign',{}).get('roadHardware'):
+        from city.streets.hardware import road_hardware_exclusions, place_hardware
+        forbidden=road_hardware_exclusions(g.patches,g.sections.crossing_index.geometries,g.ramps,g.bays,
+                                            g.survey.private_driveways,g.survey.transport,g.road)
+        fittings=place_hardware(wear,g.sections,g.road,g.walk,g.city.elevation,forbidden,plan['seed'])
+        print('Road fittings:',len(fittings),flush=True)
+    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,wear,
                   ground=GROUND_CONCRETE)
 
 

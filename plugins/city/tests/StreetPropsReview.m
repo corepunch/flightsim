@@ -24,7 +24,7 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
         NSCAssert(!finishes[name] || finishes[name]==m,@"Unshared material %@",name);
         finishes[name] = m;
         BOOL tiled = ![name isEqualToString:@"books"] && ![name isEqualToString:@"signs"];
-        size_t edge = !tiled || [name hasPrefix:@"port-"] || [name hasPrefix:@"waste-"] || [@[@"fabric",@"beachCanvas",@"pierDeck"] containsObject:name] ? 256 : ([small containsObject:name] ? 64 : 128);
+        size_t edge = !tiled || [name hasPrefix:@"port-"] || [name hasPrefix:@"waste-"] || [name hasPrefix:@"industrial-"] || [@[@"fabric",@"beachCanvas",@"pierDeck"] containsObject:name] ? 256 : ([small containsObject:name] ? 64 : 128);
         // Public-space materials reuse the architecture photo cache at
         // its normal 256px thumbnail resolution (including the 512px
         // source metal tile), not a newly created legacy 128px texture.

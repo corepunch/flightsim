@@ -140,6 +140,61 @@ number of stops, a `bonus` prompt and an `ending` for a complete sweep.
 At the minimum, the player can finish immediately or let the clock expire
 for a win. Earlier expiry clears the load and visits but preserves the press.
 
+## Physical road layers
+
+Default `arrive` objectives (and `layer: "ground"`) use real local ground,
+not just the X/Z radius. A hillside arrival works anywhere inside the radius
+on that same physical ground, even if the height changes. A car in a tunnel
+beneath the marker does not count. A marker cannot be authored in water or on
+the hidden survey bed of an open road cut.
+
+For an intentional road deck, viaduct, pier or tunnel arrival, specify its
+absolute world elevation in metres. The native authoring validator resolves
+a real cooked deck within **0.5 m** of that elevation (or the requested
+`heightTolerance` if smaller) and rejects a different nearby floor. The
+resolved elevation is shared by the world ring, map/GPS and objective rules.
+During the arrival, the player's current floor must be within `heightTolerance`
+of the resolved marker center **and** on the actual deck at the player's
+position. The default tolerance is 1.25 m, bounded to 0.25–2.25 m so sloped
+approaches can be supported without accidentally accepting another level.
+
+The [tunnel-checkpoint.js](examples/tunnel-checkpoint.js) example uses a real
+Port Fortune crossing: Summit is 34.10 m above datum at `(-120,-968)`, while
+North Ridge's covered tunnel road there is 15.02 m. Drive through the lower
+road; no stop is needed.
+
+```js
+{ kind: "arrive", objective: "Pass through the North Ridge tunnel.",
+  zone: [-120, -968], radius: 7, requireVehicle: true,
+  layer: "deck", elevation: 15.02, heightTolerance: 1.25 }
+```
+
+The same fields go inside each `arrive` option if a mission offers multiple
+stops. Put them on the option, not the parent step. A subsequent `load`
+inherits the chosen press's physical layer. Passenger boarding/dropping and
+staged `talk`/`exchange` actors remain ground-only; deck arrivals may carry an
+already boarded passenger. The game won't let you talk to or pick up a ground
+person from a different road layer. Explicit deck staging of on-foot actors
+is rejected until their movement supports that layer.
+
+## Mission-boundary checkpoints
+
+Finishing a mission saves the next mission's first step (or completed free
+roam), not every mid-step event. The checkpoint preserves the authored cursor,
+selected press/delivery outcome, simulation time, player and relevant vehicle
+poses, damage and named mission passengers/contacts. It does not serialize
+ambient traffic, transient animation or a timer already underway; a resumed
+timed mission gets its full original attempt. Photo evidence previews remain
+session-local and are never required for resuming the story.
+
+Each exact combined quest pack + stock campaign has its own checkpoint identity.
+A custom survey is scoped independently. Changing authored missions or invalidating
+a saved physical floor does not load an unrelated save. Corrupt/incompatible saves
+remain untouched, and autosaving is disabled until an explicit restart. On the
+city map, **Restart story** then **Erase story save?** (or R/Y twice) clears only
+that campaign's checkpoint; the current session remains playable but does not
+write a new checkpoint before the next launch. Saves are local, not cloud sync.
+
 ## Script safety
 
 Run only your own trusted scripts. The authoring process has a short timeout
@@ -148,3 +203,13 @@ only validated JSON enters the game. The authoring tool rejects malformed packs,
 unknown objectives and references, zones inside buildings or outside the map,
 and duplicate IDs. This prototype does not download,
 distribute, or execute quest scripts on Apple TV.
+
+### Optional boardwalk errand
+
+[Salt Air](examples/salt-air.js) is an original optional contract for the
+staged neighborhood/industrial/coastal map candidate. The first marker is
+inside a real West Belt work-yard driveway/turning apron, then Ocean Drive,
+then an existing reserved contact on the new seaside promenade. The actual
+cooked navigation route and both sidewalk approaches have been checked;
+the native quest playthrough is still required before shipping. Keep the
+stock campaign unchanged.

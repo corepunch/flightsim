@@ -889,6 +889,13 @@ vector_float2 LCFacadeOrigin(LCRegionalBuilding *plan, NSInteger facade);
 void LCHouseFlue(LCElevation e);
 void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan);
 void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail);
+
+// Regional flat-roof equipment shares the built roof footprint and photo palette.
+typedef NS_ENUM(NSInteger,LCRoofDeviceKind) { LCRoofVent,LCRoofAirHandler,LCRoofTank };
+typedef struct { vector_float2 center,axis,half; LCRoofDeviceKind kind; } LCRoofDevice;
+BOOL LCRoofEquipmentFits(LCRegionalBuilding *plan,LCRoofDevice device);
+NSData *LCRoofEquipmentPlan(LCRegionalBuilding *plan);
+void LCRoofEquipmentDraw(LCMeshBatch *batch,LCRegionalBuilding *plan,LCBuildingDetail detail);
 void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front);
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);

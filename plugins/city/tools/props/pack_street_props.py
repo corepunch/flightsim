@@ -11,21 +11,24 @@ from prop_bake import MATERIALS, Level, bake, charts, check_visibility, compile_
 GAME = Path(__file__).resolve().parents[4] / "games/harbor-district"
 # Additive survey props use the existing Scener and AO pipeline but only
 # reuse already-shipped tiled materials. They never repack the print atlas.
-def decoration_models():
+def decoration_models(pipeline=None):
     manifest = json.loads((GAME/'data/street-props/decorations.json').read_text())
     rows = manifest.get('models')
     if manifest.get('version')!=1 or not isinstance(rows,list):
         raise ValueError('Invalid decoration manifest')
-    names = []
+    names,seen = [],set()
     for i,row in enumerate(rows):
         name=row.get('name') if isinstance(row,dict) else None
-        if not isinstance(row,dict) or type(row.get('id')) is not int or row['id']!=i or not isinstance(name,str) or not name.isidentifier() or name in names:
+        if not isinstance(row,dict) or type(row.get('id')) is not int or row['id']!=i or not isinstance(name,str) or not name.isidentifier() or name in seen:
             raise ValueError(f'Invalid decoration model {row}')
-        names.append(name)
+        seen.add(name)
+        source=row.get('pipeline','scener')
+        if source not in ('scener','industrial'):raise ValueError(f'Unsupported decoration source: {row}')
+        if pipeline is None or source==pipeline:names.append(name)
     return tuple(names)
 
 
-DECORATIONS = decoration_models()
+DECORATIONS = decoration_models("scener")
 FOCUSED = tuple(name for name in DECORATIONS if name not in FURNITURE+STREET)
 
 # Preserve the complete shared kit for art checks, ship only the survey fixtures.

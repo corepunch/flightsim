@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../../.."
 if (( $# == 0 )); then set -- check; fi
 for group in "$@"; do
     case "$group" in
-        check|assets|geometry|player|player-grade|pedestrian-traffic|pedestrian-traffic-world|civilian-vehicles|playthrough|simulation|district|buildings|survey|urban|navigation) ;;
-        *) echo "Usage: $0 [assets|geometry|player|player-grade|pedestrian-traffic|pedestrian-traffic-world|civilian-vehicles|playthrough|simulation|district|buildings|survey|urban|navigation ...]" >&2; exit 2 ;;
+        check|assets|geometry|player|player-grade|pedestrian-traffic|pedestrian-traffic-world|civilian-vehicles|playthrough|simulation|district|buildings|survey|urban|navigation|checkpoint|checkpoint-world) ;;
+        *) echo "Usage: $0 [assets|geometry|player|player-grade|pedestrian-traffic|pedestrian-traffic-world|civilian-vehicles|playthrough|simulation|district|buildings|survey|urban|navigation|checkpoint|checkpoint-world ...]" >&2; exit 2 ;;
     esac
 done
 exec make -j4 -f games/harbor-district/tests/Checks.mk "$@"

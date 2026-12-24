@@ -120,6 +120,12 @@ static simd_float2 FixtureHalf(LCFixture *fixture) {
     };
     if (fixture.kind == LCFixtureContainer) return (simd_float2){1.22f,fixture.containerVariant>=4 ? 6.095f : 3.03f};
     if (fixture.kind == LCFixtureGantry) return (simd_float2){6.5f,3.5f};
+    if (fixture.kind == LCFixtureBush) {
+        // Actual union of the near/far Scener bush visual envelopes. The
+        // same variant half-box is used by city.landscape.foliage_outline.
+        static const simd_float2 bushHalf[]={{.65f,.65f},{.75f,.75f},{.65f,.62f}};
+        return bushHalf[fixture.treeModel]*fixture.scale;
+    }
     return fixture.kind == LCFixtureShelter ? (simd_float2){fixture.canopy.x/2,0.06f} : reaches[fixture.kind]*fixture.scale;
 }
 static simd_float3 FixtureWorld(LCFixture *fixture,float x,float y,float z) {
@@ -132,8 +138,10 @@ static BOOL FixtureBlocks(LCFixture *fixture, simd_float2 p, float radius, float
     if (fixture.kind>=LCFixtureParasol && isfinite(altitude)) {
         static const float tops[] = {2.49,.584,.87,.75,1.6,.62,.346,.46,.74};
         float relative = altitude-fixture.position.y, scale = fixture.scale;
-        float top = fixture.kind==LCFixtureContainer ? 2.59f : tops[fixture.kind-LCFixtureParasol];
-        if (relative-radius>top*scale || relative+radius<-.035f*scale) return NO;
+        static const float bushHeight[]={.74f,.64f,.89f};
+        float top = fixture.kind==LCFixtureBush ? bushHeight[fixture.treeModel] :
+            fixture.kind==LCFixtureContainer ? 2.59f : tops[fixture.kind-LCFixtureParasol];
+        if (relative-radius>top*scale || relative+radius<-(fixture.kind==LCFixtureBush ? .05f : .035f)*scale) return NO;
         if (fixture.kind==LCFixtureParasol && relative+radius>=1.86f*scale)
             half = (simd_float2){1.66,1.66}*scale;
     } else if (fabsf(fixture.position.y-level)>=2) return NO;
@@ -219,6 +227,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSDictionary<NSNumber *,NSDictionary *> *_decorationCatalog;
     LCTerrainPlan *_terrain;
     LCCityRoutes *_routes;
+    HCityClock _clock;
     NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside, *_utilities;
     NSMutableData *_suspensions,*_tunnelLamps;
@@ -252,6 +261,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         LCCityMap *map = [self new];
         map->_directory = packaged->_directory;
         map->_roots = packaged->_roots;
+        map->_clock = HCityClockForRoots(roots);
         map->_garages = packaged->_garages;
         map->_terrain = packaged->_terrain;
         map->_routes = packaged->_routes;
@@ -280,6 +290,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     if (!(self = [super init])) return nil;
     _directory = [directory copy];
     _roots = [roots copy];
+    _clock = HCityClockForRoots(roots);
     NSMutableArray<LCGarage *> *bays = [NSMutableArray arrayWithCapacity:garages.count];
     for (NSDictionary *record in garages) {
         if (![record isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
@@ -670,7 +681,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     uint32_t kind = LCCityWord(r);
     float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);
     float yaw = LCCityFloat(r), scale = LCCityFloat(r);
-    if (kind > LCFixtureDecoration || (kind>LCFixtureShelter && !variants) ||
+    if (kind > LCFixtureBush || (kind>LCFixtureShelter && !variants) ||
         ((IsPier(kind) || kind==LCFixtureContainer || kind==LCFixtureGantry) && scale!=1) || (kind>=LCFixtureParasol && !(fabsf(y)<10000)) || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
         !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
     LCFixture *fixture = [LCFixture new];
@@ -699,9 +710,14 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             if (code >= 8 || (code&3)==3) return NO;
             fixture.seatFinish = code&3;
             fixture.backrest = !(code&4);
-        } else if (variants && kind == LCFixtureTree) {
+        } else if (variants && (kind == LCFixtureTree || kind == LCFixtureBush)) {
             if (code >= 3) return NO;
             fixture.treeModel = code;
+        } else if (variants && kind==LCFixturePalm && code) {
+            if (code>3) return NO;
+            // Legacy palms have code zero and keep their original sequence.
+            // New landscape palms explicitly bind a real model (1..3).
+            fixture.treeModel=code-1;
         } else {
             if (code > 9 || (kind != LCFixtureLamp && code != 0)) return NO;
             fixture.lamp = code;
@@ -920,6 +936,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSInteger)flowCount { return _routes.flows.count; }
 - (NSInteger)throughFlowCount { return _routes.throughCount; }
 - (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
+- (NSArray<NSDictionary *> *)busServices { return _routes.busServices; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }
 - (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
@@ -968,7 +985,19 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return fixtures;
 }
 - (LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error { return [_terrain mesh:key detail:detail error:error]; }
+- (float)hourAtSimulationTime:(double)seconds { return HCityClockHour(_clock,seconds); }
 - (float)bed:(simd_float2)p { return [_terrain bed:p]; }
+- (NSNumber *)groundSurfaceAt:(simd_float2)p { return [_terrain playableGroundAt:p]; }
+- (NSNumber *)deckSurfaceAt:(simd_float2)p elevation:(float)elevation tolerance:(float)tolerance {
+    if(!isfinite(elevation)||!isfinite(tolerance)||tolerance<0||![self contains:p margin:0])return nil;
+    simd_int2 cell=CollisionCell(p);NSData *decks=[self block:cell.x z:cell.y create:NO].decks;
+    const LCCityTriangle *faces=decks.bytes;float chosen=NAN,best=tolerance;
+    for(NSUInteger i=0;i<decks.length/sizeof(*faces);i++){
+        float level=LCTriangleHeight(faces[i],p),gap=fabsf(level-elevation);
+        if(level>=0&&gap<=best){chosen=level;best=gap;}
+    }
+    return isfinite(chosen)?@(chosen):nil;
+}
 - (NSNumber *)deck:(simd_float2)p {
     simd_int2 cell = CollisionCell(p);
     NSData *decks = [self block:cell.x z:cell.y create:NO].decks;
@@ -984,6 +1013,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return deck && fabsf(deck.floatValue-reference)<=fabsf(ground-reference)+0.4f ? deck.floatValue : ground;
 }
 - (BOOL)contains:(simd_float2)p margin:(float)margin { return LCInside(p,self.low+margin,self.high-margin); }
+// Building damage is visual; surveyed collision solids, rails and fixtures remain immutable.
+- (BOOL)staticWalkCollision { return YES; }
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height {
     simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
     float level = height ? height.floatValue : altitude;

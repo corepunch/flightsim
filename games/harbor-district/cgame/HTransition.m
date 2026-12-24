@@ -97,14 +97,14 @@ static const NSUInteger HDoorSamples = 36;
 @end
 
 static NSValue *HWrapSample(HCarSample sample) {
-    float values[] = {sample.offset.x, sample.offset.y, sample.opening, sample.lift};
-    return [NSValue valueWithBytes:&values objCType:@encode(float[4])];
+    float values[] = {sample.offset.x, sample.offset.y, sample.opening, sample.lift, sample.seatBlend};
+    return [NSValue valueWithBytes:&values objCType:@encode(float[5])];
 }
 
 static HCarSample HReadSample(NSValue *value) {
-    float values[4];
+    float values[5];
     [value getValue:values size:sizeof(values)];
-    return (HCarSample){{values[0], values[1]}, values[2], values[3]};
+    return (HCarSample){{values[0], values[1]}, values[2], values[3], values[4]};
 }
 
 static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
@@ -125,7 +125,7 @@ static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
             if (![offset isKindOfClass:NSArray.class] || [offset count] != 2 ||
                 ![offset[0] isKindOfClass:NSNumber.class] || ![offset[1] isKindOfClass:NSNumber.class] ||
                 ![opening isKindOfClass:NSNumber.class]) break;
-            HCarSample sample = {{[offset[0] floatValue], [offset[1] floatValue]}, [opening floatValue], 0};
+            HCarSample sample = {{[offset[0] floatValue], [offset[1] floatValue]}, [opening floatValue], 0, 0};
             if (!(sample.opening >= 0 && sample.opening <= 1 && simd_length(sample.offset) < 2.5f)) break;
             [frames addObject:HWrapSample(sample)];
         }
@@ -165,21 +165,27 @@ static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
 - (float)contactFrame { return _side == HCarSideLeft ? 21 : _entry.count - 2; }
 
 - (HCarTracks *)fittedTo:(HCarModel *)model {
-    simd_float2 doorDelta = HFromLeft(_side, model.hinge - HCarModel.sedan.hinge);
     simd_float2 seat = self.seat.offset, stance = self.stance;
     simd_float2 seatDelta = (simd_float2){model.seat.x, model.seat.z} - seat;
     simd_float2 doorSeat = HFromLeft(_side, seat), doorSeatDelta = HFromLeft(_side, seatDelta);
     NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:_entry.count];
     for (NSUInteger i = 0; i < _entry.count; ++i) {
         HCarSample sample = HReadSample(_entry[i]);
-        if (i >= HDoorSamples) {
+        if (i+1==_entry.count) {
+            // Both door paths end at the same exact model datum. Do not
+            // accumulate float cancellation from the cross-seat blend.
+            sample.offset=(simd_float2){model.seat.x,model.seat.z};
+            sample.lift=model.seatLift;sample.seatBlend=1;
+        } else if (i >= HDoorSamples) {
             float t = (sample.offset.x - doorSeat.x) / (seat.x - doorSeat.x);
             sample.offset += doorSeatDelta + (seatDelta - doorSeatDelta) * t;
-            sample.lift = model.lift;
+            sample.lift = model.seatLift;sample.seatBlend=1;
         } else {
             float t = HClamp((sample.offset.x - stance.x) / (doorSeat.x - stance.x), 0, 1);
+            simd_float2 doorDelta=HFromLeft(_side,[model doorGripAtOpening:sample.opening]-
+                                                      [HCarModel.sedan doorGripAtOpening:sample.opening]);
             sample.offset += doorDelta + (doorSeatDelta - doorDelta) * t;
-            sample.lift = t * model.lift;
+            sample.lift = t * model.seatLift;sample.seatBlend=t;
         }
         [frames addObject:HWrapSample(sample)];
     }
@@ -190,8 +196,23 @@ static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
 }
 
 - (BOOL)doorClearOn:(HCar *)car free:(HCarClear)free {
-    simd_float2 door = HFromLeft(_side, (simd_float2){-1.8f, -0.45f} + car.model.hinge - HCarModel.sedan.hinge);
-    return HDamageAt(car.damage, HCarDoorZone(_side)) == 7 || free([car worldPoint:door]);
+    // The actor now walks around the actual open edge. Clearance must
+    // cover the occupied external root path as well as the rotating door.
+    for(NSValue *row in _entry) {
+        HCarSample sample=HReadSample(row);
+        if(fabsf(sample.offset.x)>car.model.halfSize.x+.05f &&
+           !free([car worldPoint:sample.offset]))return NO;
+    }
+    if(HDamageAt(car.damage,HCarDoorZone(_side))==7)return YES;
+    for(int i=1;i<=4;++i) {
+        float opening=i*.25f;
+        simd_float2 grip=[car.model doorGripAtOpening:opening];
+        float a=car.model.doorAngle*opening;
+        // Handle is 13.5cm ahead of trailing edge; allow its real sweep.
+        simd_float2 edge=grip+(simd_float2){sinf(a),cosf(a)}*.135f;
+        if(!free([car worldPoint:HFromLeft(_side,edge)]))return NO;
+    }
+    return YES;
 }
 @end
 
@@ -274,7 +295,7 @@ static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
     float f = frame - i;
     _sample = (HCarSample){a.offset + (b.offset - a.offset) * f,
                            a.opening + (b.opening - a.opening) * f,
-                           a.lift + (b.lift - a.lift) * f};
+                           a.lift + (b.lift - a.lift) * f,a.seatBlend+(b.seatBlend-a.seatBlend)*f};
     player.position = [car worldPoint:_sample.offset];
 }
 @end

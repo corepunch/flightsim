@@ -193,6 +193,13 @@ static void CheckMotions(void) {
         HCheck([clip checkResourceIsReachableAndReturnError:NULL]);
     }
     HCheck(![[people URLByAppendingPathComponent:@"run-civi.usdz"] checkResourceIsReachableAndReturnError:NULL]);
+    for(NSString *profile in HVehicleSeatProfiles())for(NSString *base in @[@"seat-driver",@"seat-passenger"])
+        HCheck([[people URLByAppendingPathComponent:[HVehicleTake(base,profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
+    for(NSString *profile in HVehicleEntryProfiles())for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {
+        HCheck([[people URLByAppendingPathComponent:[HVehicleTake(HCarEntryTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
+        HCheck(![[people URLByAppendingPathComponent:[HVehicleTake(HCarExitTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
+    }
+    HCheck([[people URLByAppendingPathComponent:@"vehicle-motion.json"] checkResourceIsReachableAndReturnError:NULL]);
     float rate;
     float speeds[]={.4f,1.5f,2,2.5f,4.5f,6.5f,9},scale=1.79f/1.88f;
     for (HMotionSet *family in @[set,female]) {
