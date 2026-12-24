@@ -1,4 +1,5 @@
 #import "Driftline.h"
+#include <limits.h>
 
 uint32_t DTradeHash(uint32_t seed, NSString *station, NSString *commodity) {
     uint32_t h = seed * 16777619u;
@@ -57,6 +58,10 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSDictionary *_economies;
     NSMutableDictionary<NSString *, NSNumber *> *_hulls;
     NSMutableDictionary<NSString *, NSString *> *_paints;
+    // FIFO acquisition price per commodity unit. NSNull means legacy cargo
+    // with an unknown historical price, not free salvage. Holds still own counts.
+    NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSMutableArray *> *> *_cargoUnitCosts;
+    NSString *_startingShip;
     int _ratingPoints;
 }
 
@@ -222,12 +227,16 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     _upgrades = upgrades;
     _startingCredits = JSONInt(fleet, @"startingCredits", 400);
     _ledger = [DLedger new];
-    _ledger.ship = JSONString(fleet, @"startingShip") ?: fits.firstObject.identifier;
+    _startingShip = JSONString(fleet, @"startingShip") ?: fits.firstObject.identifier;
+    if (![self fitNamed:_startingShip]) _startingShip = fits.firstObject.identifier;
+    _ledger.ship = _startingShip;
     return commodities.count && defs.count && fits.count;
 }
 
 - (void)resetLedger {
     _ledger.credits = _startingCredits;
+    _ledger.ship = _startingShip;
+    _cargoUnitCosts = [NSMutableDictionary dictionary];
     [_ledger.holds removeAllObjects];
     [_ledger.owned removeAllObjects];
     [_ledger.upgrades removeAllObjects];
@@ -297,21 +306,69 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     return NO;
 }
 
+static BOOL DCargoCostValid(id value) {
+    if (value == NSNull.null) return YES;
+    if (![value isKindOfClass:NSNumber.class]) return NO;
+    double n = [value doubleValue];
+    return isfinite(n) && n >= 0 && n <= INT_MAX && floor(n) == n;
+}
+
+// Maintain quantity and actual purchase-price history in one place. A legacy
+// save or previously unknown lot gets an explicit NSNull per unit; never
+// estimate a purchase cost from today's quote or award fictitious profit.
+- (NSMutableArray *)unitCosts:(NSString *)commodity onShip:(NSString *)ship {
+    if (!_cargoUnitCosts) _cargoUnitCosts = [NSMutableDictionary dictionary];
+    NSMutableDictionary *hold = _cargoUnitCosts[ship];
+    if (!hold) _cargoUnitCosts[ship] = hold = [NSMutableDictionary dictionary];
+    NSMutableArray *rows = hold[commodity];
+    if (!rows) hold[commodity] = rows = [NSMutableArray array];
+    NSUInteger count = (NSUInteger)MAX(0, [_ledger quantityOf:commodity onShip:ship]);
+    if (rows.count > count) [rows removeObjectsInRange:NSMakeRange(count, rows.count-count)];
+    while (rows.count < count) [rows addObject:NSNull.null];
+    return rows;
+}
+
+- (NSArray *)cargoAcquisitionCosts:(NSString *)commodity onShip:(NSString *)ship {
+    return [[self unitCosts:commodity onShip:ship] copy];
+}
+
+- (void)appendCargo:(NSString *)commodity costs:(NSArray *)costs onShip:(NSString *)ship {
+    if (!costs.count) return;
+    [[self unitCosts:commodity onShip:ship] addObjectsFromArray:costs];
+    NSMutableDictionary *hold = [_ledger holdForShip:ship];
+    hold[commodity] = @([hold[commodity] intValue] + (int)costs.count);
+}
+
+- (NSArray *)consumeCargo:(NSString *)commodity tonnes:(int)tonnes onShip:(NSString *)ship {
+    NSMutableDictionary *hold = [_ledger holdForShip:ship];
+    int have = [hold[commodity] intValue];
+    if (tonnes <= 0 || tonnes > have) return @[];
+    NSMutableArray *rows = [self unitCosts:commodity onShip:ship];
+    NSRange range = NSMakeRange(0, (NSUInteger)tonnes);
+    NSArray *removed = [rows subarrayWithRange:range];
+    [rows removeObjectsInRange:range];
+    if (have == tonnes) {
+        [hold removeObjectForKey:commodity];
+        [_cargoUnitCosts[ship] removeObjectForKey:commodity];
+    } else hold[commodity] = @(have - tonnes);
+    return removed;
+}
+
 - (BOOL)buy:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error {
     DCommodity *good = [self commodityNamed:commodity];
     DQuote *quote = [[self marketAt:station] quoteFor:commodity];
     DShipFit *fit = [self fitNamed:_ledger.ship];
     if (!good || !quote || !fit || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
     if (quote.stock < tonnes) return [self fail:error message:@"driftline.error.short"];
-    int mass = tonnes * good.mass;
-    if ([_ledger tonnageOnShip:_ledger.ship] + mass > [self cargoCapacityForShip:_ledger.ship])
+    if ((int64_t)[_ledger tonnageOnShip:_ledger.ship] + (int64_t)tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
         return [self fail:error message:@"driftline.error.full"];
     int cost = quote.price * tonnes;
     if (_ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
     _ledger.credits -= cost;
     quote.stock -= tonnes;
-    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
-    hold[commodity] = @([_ledger quantityOf:commodity onShip:_ledger.ship] + tonnes);
+    NSMutableArray *costs = [NSMutableArray arrayWithCapacity:(NSUInteger)tonnes];
+    for (int i=0; i<tonnes; ++i) [costs addObject:@(quote.price)];
+    [self appendCargo:commodity costs:costs onShip:_ledger.ship];
     _trades++;
     return YES;
 }
@@ -323,11 +380,15 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
     _ledger.credits += quote.price * tonnes;
     quote.stock += tonnes;
-    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
-    int left = have - tonnes;
-    if (left) hold[commodity] = @(left); else [hold removeObjectForKey:commodity];
+    NSArray *costs = [self consumeCargo:commodity tonnes:tonnes onShip:_ledger.ship];
     _trades++;
-    int gained = quote.price * tonnes - [self averagePrice:commodity] * tonnes;
+    int gained = 0;
+    BOOL unknownCost = NO;
+    for (id cost in costs) {
+        if (cost == NSNull.null) unknownCost = YES;
+        else gained += quote.price - [cost intValue];
+    }
+    if (unknownCost) gained = MIN(0, gained);
     _profit += gained;
     if (gained > 0) [self addRating:MAX(1, gained / 20)];
     return YES;
@@ -470,15 +531,16 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         return YES;
     }
     NSMutableDictionary *from = [_ledger holdForShip:_ledger.ship];
-    NSMutableDictionary *to = [_ledger holdForShip:ship];
     int moving = [_ledger tonnageOnShip:_ledger.ship];
     int already = [_ledger tonnageOnShip:ship];
     if (moving + already > [self cargoCapacityForShip:ship]) return [self fail:error message:@"driftline.error.overflow"];
+    NSString *oldShip = _ledger.ship;
     [from enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
-        NSNumber *have = to[commodity];
-        to[commodity] = @((have ? have.intValue : 0) + qty.intValue);
+        NSArray *costs = [self cargoAcquisitionCosts:commodity onShip:oldShip];
+        [self appendCargo:commodity costs:costs onShip:ship];
     }];
     [from removeAllObjects];
+    [_cargoUnitCosts removeObjectForKey:oldShip];
     _ledger.ship = ship;
     return YES;
 }
@@ -519,7 +581,7 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     for (NSString *commodity in hold.allKeys) {
         DCommodity *good = [self commodityNamed:commodity];
         if (good && good.legality != DLegal) {
-            [hold removeObjectForKey:commodity];
+            [self consumeCargo:commodity tonnes:[hold[commodity] intValue] onShip:_ledger.ship];
             dumped = YES;
         }
     }
@@ -684,17 +746,23 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
     if (![self contractCompletableAt:station waypointReady:waypointReady])
         return [self fail:error message:@"driftline.error.contract"];
     NSString *type = _activeContract[@"type"];
+    int reward = [_activeContract[@"reward"] intValue];
+    int net = reward;
+    BOOL unknownCost = NO;
     if ([type isEqualToString:@"cargo"] || [type isEqualToString:@"smuggle"]) {
         NSString *commodity = _activeContract[@"commodity"];
         int tonnes = [_activeContract[@"tonnes"] intValue];
         int have = [_ledger quantityOf:commodity onShip:_ledger.ship];
         if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
-        NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
-        if (have == tonnes) [hold removeObjectForKey:commodity];
-        else hold[commodity] = @(have - tonnes);
+        NSArray *costs = [self consumeCargo:commodity tonnes:tonnes onShip:_ledger.ship];
+        for (id cost in costs) {
+            if (cost == NSNull.null) unknownCost = YES;
+            else net -= [cost intValue];
+        }
     }
-    _ledger.credits += [_activeContract[@"reward"] intValue];
-    _profit += [_activeContract[@"reward"] intValue];
+    _ledger.credits += reward;
+    // If any delivered cost is unknown, record no unproven positive margin.
+    _profit += unknownCost ? MIN(0, net) : net;
     _contractsDone++;
     [self addRating:[_activeContract[@"elite"] boolValue] ? 24 : 12];
     _activeContract = nil;
@@ -860,17 +928,29 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
 }
 
 - (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes error:(NSString **)error {
+    return [self addCargo:commodity tonnes:tonnes acquisitionCosts:nil error:error];
+}
+
+- (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes acquisitionCosts:(NSArray *)costs error:(NSString **)error {
     DCommodity *good = [self commodityNamed:commodity];
     if (!good || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
-    if ([_ledger tonnageOnShip:_ledger.ship] + tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
+    if ((int64_t)[_ledger tonnageOnShip:_ledger.ship] + (int64_t)tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
         return [self fail:error message:@"driftline.error.full"];
-    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
-    hold[commodity] = @([_ledger quantityOf:commodity onShip:_ledger.ship] + tonnes);
+    if (costs) {
+        if (costs.count != (NSUInteger)tonnes) return [self fail:error message:@"driftline.error.lot"];
+        for (id cost in costs) if (!DCargoCostValid(cost)) return [self fail:error message:@"driftline.error.lot"];
+    } else {
+        NSMutableArray *salvage = [NSMutableArray arrayWithCapacity:(NSUInteger)tonnes];
+        for (int i=0; i<tonnes; ++i) [salvage addObject:@0];
+        costs = salvage;
+    }
+    [self appendCargo:commodity costs:costs onShip:_ledger.ship];
     return YES;
 }
 
 - (void)clearHoldOnShip:(NSString *)ship {
     [[_ledger holdForShip:ship] removeAllObjects];
+    [_cargoUnitCosts removeObjectForKey:ship];
 }
 
 - (int)rescueFee {
@@ -889,8 +969,12 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
 
 - (NSDictionary *)saveState {
     NSMutableDictionary *holds = [NSMutableDictionary dictionary];
+    NSMutableDictionary *costs = [NSMutableDictionary dictionary];
     [_ledger.holds enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSDictionary *hold, BOOL *stop) {
-        holds[ship] = hold;
+        holds[ship] = [hold copy];
+        NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+        for (NSString *commodity in hold) rows[commodity] = [self cargoAcquisitionCosts:commodity onShip:ship];
+        if (rows.count) costs[ship] = rows;
     }];
     NSMutableDictionary *markets = [NSMutableDictionary dictionary];
     [_markets enumerateKeysAndObjectsUsingBlock:^(NSString *station, DMarket *market, BOOL *stop) {
@@ -906,6 +990,7 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         @"credits": @(_ledger.credits),
         @"ship": _ledger.ship ?: @"",
         @"holds": holds,
+        @"cargoUnitCosts": costs,
         @"markets": markets,
         @"owned": _ledger.owned.allObjects,
         @"upgrades": upgrades,
@@ -931,6 +1016,18 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
 
 - (BOOL)loadState:(NSDictionary *)state {
     if (![state isKindOfClass:NSDictionary.class]) return NO;
+    // Valid historical fleets carry at most a few dozen units. Reject absurd
+    // corrupt quantities before mutating the ledger, rather than dropping a
+    // valid older overloaded hold or allocating an unbounded receipt array.
+    NSDictionary *receiptHolds = JSONObject(state, @"holds");
+    for (DShipFit *fit in _fleet) {
+        id saved = receiptHolds[fit.identifier];
+        if (![saved isKindOfClass:NSDictionary.class]) continue;
+        for (NSString *commodity in saved) {
+            id qty = saved[commodity];
+            if ([self commodityNamed:commodity] && [qty isKindOfClass:NSNumber.class] && [qty doubleValue] > 4096) return NO;
+        }
+    }
     _ledger.credits = JSONInt(state, @"credits", _startingCredits);
     _heat = MAX(0, MIN(5, JSONInt(state, @"heat", 0)));
     _bounty = MAX(0, JSONInt(state, @"bounty", 0));
@@ -977,12 +1074,24 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         for (NSString *upgrade in rows) if ([self upgradeNamed:upgrade]) [set addObject:upgrade];
     }];
     NSDictionary *holds = JSONObject(state, @"holds");
+    NSDictionary *savedCosts = JSONObject(state, @"cargoUnitCosts");
+    _cargoUnitCosts = [NSMutableDictionary dictionary];
     [_ledger.holds removeAllObjects];
     for (DShipFit *fit in _fleet) {
         NSMutableDictionary *hold = [_ledger holdForShip:fit.identifier];
         NSDictionary *saved = [holds[fit.identifier] isKindOfClass:NSDictionary.class] ? holds[fit.identifier] : @{};
         [saved enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
-            if ([self commodityNamed:commodity] && qty.intValue > 0) hold[commodity] = @(qty.intValue);
+            if ([self commodityNamed:commodity] && [qty isKindOfClass:NSNumber.class] && qty.intValue > 0) {
+                hold[commodity] = @(qty.intValue);
+                NSMutableArray *rows = [self unitCosts:commodity onShip:fit.identifier];
+                NSDictionary *byCommodity = [savedCosts[fit.identifier] isKindOfClass:NSDictionary.class] ? savedCosts[fit.identifier] : nil;
+                NSArray *savedRows = [byCommodity[commodity] isKindOfClass:NSArray.class] ? byCommodity[commodity] : nil;
+                if (savedRows.count == rows.count) {
+                    BOOL valid = YES;
+                    for (id value in savedRows) if (!DCargoCostValid(value)) { valid = NO; break; }
+                    if (valid) [rows setArray:savedRows];
+                }
+            }
         }];
     }
     NSDictionary *markets = JSONObject(state, @"markets");

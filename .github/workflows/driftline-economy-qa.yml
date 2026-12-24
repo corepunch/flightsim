@@ -1,0 +1,35 @@
+name: Driftline native economy QA
+on:
+  push:
+    branches: [qa/driftline-economy-loop]
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Native gameplay and economy on actual shipped maps
+        run: |
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PortalWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FootWitness.mk witness
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact branch commit
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Current public data checks
+        run: |
+          python3 -m pip install numpy Pillow
+          python3 -B games/driftline/tests/test_sandbox.py
+          python3 -B games/driftline/tests/check_compiled_stations.py
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/check_helix_gallery.py

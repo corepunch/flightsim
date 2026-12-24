@@ -56,6 +56,9 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) float hull, maxHull, fireCool;
 @property (nonatomic, copy) NSString *commodity;
 @property (nonatomic) int tonnes;
+// A player-jettisoned canister carries its actual original FIFO purchase receipts.
+@property (nonatomic, copy, nullable) NSArray *acquisitionCosts;
+@property (nonatomic) BOOL awaitsScoopSeparation;
 @end
 
 @interface DShot : NSObject
