@@ -18,10 +18,39 @@ static NSURL *DisposableSave(id self,SEL sel) {
     dispatch_once(&once,^{url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];});
     return url;
 }
-static id NoAudio(id self,SEL sel) { return nil; }
+// Observe actual DMode cue requests without loading or playing any audio.
+@interface CueRecorder : NSObject
+@property(nonatomic,strong) NSMutableArray<NSString *> *cues;
+@end
+@implementation CueRecorder
+- (void)shipThrottle:(float)throttle boost:(BOOL)boost alive:(BOOL)alive {}
+- (void)frame:(float)dt flying:(BOOL)flying {}
+- (void)play:(NSString *)name { if(name) [_cues addObject:name]; }
+@end
+static CueRecorder *Recorder;
+static NSUInteger AudioTicks,AudioContacts,AudioSteps,OtherCues;
+static NSInteger HeardCueSerial;
+static id RecordAudio(id self,SEL sel) { return Recorder; }
 static void Step(id<LocalGameMode> mode,DWorld *world,ControlState input,InputAction actions) {
+    [Recorder.cues removeAllObjects];
     [mode step:1.f/60 controls:input actions:actions];
     CHECK(mode.requiresPlayControls && world.activity==DOnFoot);
+    id view=[(id)mode valueForKey:@"renderer"];
+    SCNNode *node=[view valueForKey:@"people"][world.player.identifier];
+    NSDictionary *receipt=[DPeople animationReceipt:node];
+    NSInteger expected=[receipt[@"footContacts"]integerValue];
+    NSUInteger footsteps=0,other=0;
+    for(NSString *cue in Recorder.cues) {
+        if([cue isEqual:@"footstep"]) ++footsteps;
+        else {++other;CHECK([cue isEqual:world.lastCue]);}
+    }
+    BOOL worldCue=world.cueSerial!=HeardCueSerial&&world.lastCue.length;
+    HeardCueSerial=world.cueSerial;
+    if(footsteps!=expected)fprintf(stderr,"Cue/stance mismatch at tick %lu: requests %lu contacts %ld, semantic %s\n",
+        (unsigned long)AudioTicks,(unsigned long)footsteps,(long)expected,[receipt[@"semantic"]UTF8String]);
+    CHECK(expected>=0&&footsteps==(NSUInteger)expected);
+    CHECK(other==(worldCue?1:0));
+    AudioTicks++;AudioContacts+=(NSUInteger)expected;AudioSteps+=footsteps;OtherCues+=other;
 }
 static SCNNode *PlayerNode(id view, DWorld *world) {
     NSDictionary *nodes=[view valueForKey:@"people"];
@@ -69,7 +98,8 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK([station isEqual:@"drift"]||[station isEqual:@"freeport"]);
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     method_setImplementation(class_getInstanceMethod(DWorld.class,@selector(saveURL)),(IMP)DisposableSave);
-    method_setImplementation(class_getClassMethod(GameAudio.class,@selector(shared)),(IMP)NoAudio);
+    Recorder=[CueRecorder new];Recorder.cues=[NSMutableArray array];
+    method_setImplementation(class_getClassMethod(GameAudio.class,@selector(shared)),(IMP)RecordAudio);
     Class modeClass=[EngineRegistry.shared localGameMode:FSGame()];
     CHECK(modeClass&&[NSStringFromClass(modeClass)isEqual:@"DMode"]);
     CGSize size=CGSizeMake(940,680);id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();CHECK(gpu);
@@ -97,7 +127,8 @@ int main(int argc,char **argv) { @autoreleasepool {
     const simd_float3 cabin[]={{0,.65,7},{0,.65,10},{0,.65,7},{0,0,1.3}};
     WalkInput(mode,world,cabin,sizeof(cabin)/sizeof(*cabin));
     Cross(mode,world,view,station);CHECK(!world.aboard);
-    printf("PASS ordinary native %s %s actual board/airlock and disembark, same node, no coordinate travel debt\n",
-           station.UTF8String,[DPeople localPackRequested]?"external":"stock");
+    CHECK(AudioContacts>0&&AudioContacts==AudioSteps&&OtherCues>0);
+    printf("PASS ordinary native %s %s actual board/airlock and disembark, same node, no coordinate travel debt; %lu actual player stance contacts = %lu footstep requests across %lu ticks, %lu other world cues preserved (silent event witness)\n",
+           station.UTF8String,[DPeople localPackRequested]?"external":"stock",(unsigned long)AudioContacts,(unsigned long)AudioSteps,(unsigned long)AudioTicks,(unsigned long)OtherCues);
     return 0;
 }}

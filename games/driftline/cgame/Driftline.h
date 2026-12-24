@@ -182,12 +182,14 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
         interiorRevision:(NSUInteger)revision dt:(float)dt;
 + (nullable NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node;
++ (NSInteger)footContactsForNode:(nullable SCNNode *)node;
 + (NSDictionary *)animationReceipt:(SCNNode *)node;
 @end
 
 @class WorldScene;
 @interface DRenderer : NSObject
 @property (nonatomic,readonly,nullable) NSString *stationLoadError;
+@property (nonatomic,readonly) NSInteger playerFootContacts;
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (void)sync:(float)dt viewport:(CGSize)viewport;

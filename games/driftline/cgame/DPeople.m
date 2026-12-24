@@ -316,6 +316,14 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
     return nil;
 #endif
 }
++ (NSInteger)footContactsForNode:(SCNNode *)node {
+    if (!node) return 0;
+    DPlayback *playback=[DPlaybacks objectForKey:node];
+#if TARGET_OS_OSX
+    if (playback.localCharacter) return playback.localCharacter.footContacts;
+#endif
+    return playback.stockMotion.footContacts;
+}
 + (NSDictionary *)animationReceipt:(SCNNode *)node {
     DPlayback *playback=[DPlaybacks objectForKey:node];
     if (!playback) return @{};

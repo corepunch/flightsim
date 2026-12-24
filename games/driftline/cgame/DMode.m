@@ -118,14 +118,19 @@
     }
     [_world step:dt input:input];
     BOOL flying = _world.activity == DFlying;
-    [[GameAudio shared] shipThrottle:_world.flightThrottle boost:_world.boosting alive:flying];
-    [[GameAudio shared] frame:dt flying:flying];
+    GameAudio *audio=[GameAudio shared];
+    [audio shipThrottle:_world.flightThrottle boost:_world.boosting alive:flying];
+    [audio frame:dt flying:flying];
     if (_world.cueSerial != _heardCue) {
-        if (_world.lastCue.length) [[GameAudio shared] play:_world.lastCue];
+        if (_world.lastCue.length) [audio play:_world.lastCue];
         _heardCue = _world.cueSerial;
     }
     [_renderer sync:dt viewport:_hud.size];
     if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:_hud.size];return;}
+    // Locomotion sound follows the actual shared animation stance clock,
+    // rather than a second simulation timer with a guessed stride period.
+    NSInteger contacts=_renderer.playerFootContacts;
+    for (NSInteger i=0;i<contacts;++i) [audio play:@"footstep"];
     [_hud refresh];
 }
 
