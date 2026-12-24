@@ -1701,6 +1701,75 @@ static HPerson *DaySchedulePerson(HWalkNetwork *network,NSInteger seed,NSUIntege
     [agenda setValue:@(-1) forKey:@"home"];[agenda setValue:@(-1) forKey:@"work"];[agenda setValue:@(-1) forKey:@"retreat"];
     person.agenda=agenda;return person;
 }
+@interface HAtomicRenewalCity : HChoiceCityFixture
+@property(nonatomic) BOOL blockRoutes;
+@end
+@implementation HAtomicRenewalCity
+- (float)surface:(simd_float2)p from:(NSNumber *)h { (void)p;(void)h;return 0; }
+- (BOOL)blocks:(simd_float2)p radius:(float)r altitude:(float)y travelHeight:(NSNumber *)h {
+    (void)r;(void)y;(void)h;
+    return self.blockRoutes&&((p.x>15&&p.x<25&&fabsf(p.y)<1)||(p.y>15&&p.y<25&&fabsf(p.x-10)<1));
+}
+@end
+static void CheckAtomicWorkRenewal(void) {
+    // Same completed work leaf and ordinary objective in two immutable
+    // collision fixtures. Failed route must not relabel the old work trip;
+    // a proved route must commit the new street identity normally.
+    simd_float2 points[]={LC2(0,0),LC2(10,0),LC2(20,0),LC2(40,0),LC2(65,0),
+                          LC2(10,20),LC2(10,40),LC2(10,64),LC2(10,84)};
+    const int edges[][2]={{0,1},{1,2},{2,3},{3,4},{1,5},{5,6},{6,7},{7,8}};
+    NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];DetourWord(data,9);DetourWord(data,8);DetourWord(data,1);
+    for(int i=0;i<9;++i)for(int axis=0;axis<2;++axis){float f=points[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(data,bits);}
+    uint8_t zero=0,work=HWalkWork;
+    for(int i=0;i<8;++i){DetourWord(data,edges[i][0]);DetourWord(data,edges[i][1]);DetourWord(data,UINT32_MAX);[data appendBytes:&zero length:1];}
+    DetourWord(data,0);[data appendBytes:&work length:1];
+    NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+    for(int blocked=1;blocked>=0;--blocked){
+        HAtomicRenewalCity *city=[HAtomicRenewalCity new];city.blockRoutes=blocked;
+        HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0],@"dwell":@{@"version":@1,@"anchors":@[]}}
+                                                            city:(id<HCity>)city];HCheck(network);
+        HPerson *owner=Person(@"renewal-occupied",LC2(-20,-20),0,@"local");
+        HWalkAgenda *occupied=[HWalkAgenda new];[occupied setValue:@3 forKey:@"goal"];owner.agenda=occupied;
+        NSMutableArray *people=[NSMutableArray arrayWithObject:owner];[network setValue:people forKey:@"activePeople"];
+        uint32_t seed=0;
+        for(;seed<1024;++seed)
+            if([network chooseStreetFrom:0 position:points[0] seed:ChoiceMix(seed+7919) focus:NULL except:nil]==4)break;
+        HCheck(seed<1024);
+        HPerson *visitor=Person(@"completed-work-leaf",points[0],M_PI_2,@"local");
+        HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:network forKey:@"network"];
+        [agenda setValue:@(seed) forKey:@"seed"];[agenda setValue:@0 forKey:@"current"];[agenda setValue:@0 forKey:@"lastNode"];
+        [agenda setValue:@0 forKey:@"goal"];[agenda setValue:@0 forKey:@"work"];[agenda setValue:@(-1) forKey:@"home"];
+        [agenda setValue:@(HWalkWork) forKey:@"destination"];[agenda setValue:@1 forKey:@"completedTrips"];
+        [agenda setValue:@YES forKey:@"dwelling"];[agenda setValue:@YES forKey:@"visiting"];[agenda setValue:@(-1) forKey:@"retreat"];
+        NSDictionary *oldGates=@{},*oldNodes=@{@1:@0};
+        [agenda setValue:oldGates forKey:@"gates"];[agenda setValue:oldNodes forKey:@"nodesAt"];
+        HPatrol *old=Patrol(@[HBox(points[1]),HBox(points[0])],1.5f,1);
+        visitor.agenda=agenda;visitor.patrol=old;[people addObject:visitor];
+        BOOL routed=[network route:agenda person:visitor time:0];HCheck(routed==!blocked);
+        HCheck(agenda.completedTrips==1&&agenda.seed==seed&&[[agenda valueForKey:@"current"] integerValue]==0&&
+               [[agenda valueForKey:@"lastNode"] integerValue]==0&&[[agenda valueForKey:@"work"] integerValue]==0&&
+               [[agenda valueForKey:@"home"] integerValue]==-1&&simd_equal(visitor.position,points[0]));
+        if(blocked){
+            HCheck(agenda.destination==HWalkWork&&[[agenda valueForKey:@"goal"] integerValue]==0&&
+                   visitor.patrol==old&&old.next==1&&[[agenda valueForKey:@"gates"] isEqual:oldGates]&&
+                   [[agenda valueForKey:@"nodesAt"] isEqual:oldNodes]);
+            // Repeated failed renewal preserves the same typed identity.
+            HCheck(![network route:agenda person:visitor time:2]&&agenda.destination==HWalkWork&&
+                   agenda.completedTrips==1&&[[agenda valueForKey:@"goal"] integerValue]==0&&visitor.patrol==old);
+        }else{
+            NSInteger goal=[[agenda valueForKey:@"goal"] integerValue];HCheck(goal==4);
+            HCheck(agenda.destination==HWalkStreet&&visitor.patrol!=old);
+            for(int i=1;i<=3600&&agenda.completedTrips==1;++i){
+                simd_float2 before=visitor.position;[visitor followObjective:dt time:i*dt];
+                HCheck(simd_distance(before,visitor.position)<.031f&&
+                       ![city blocks:visitor.position radius:.24f altitude:0 travelHeight:nil]);
+            }
+            HCheck(agenda.completedTrips==2&&simd_distance(visitor.position,points[goal])<.04f);
+        }
+    }
+    puts("PASS: failed street renewal preserves typed work identity, target, addresses, gates, path and trip count; verified renewal commits and walks to its real destination.");
+}
+
 static void CheckDaySchedule(void) {
     // Shared clock arithmetic is the existing presentation clock, now
     // available to headless simulation. Fixed review overrides wrap too.
@@ -2375,6 +2444,7 @@ void HCheckPedestrianTraffic(void) {
     CheckSearchActual();
     CheckActualDwellAnchors();
     CheckActualIndustrialWorkVisits();
+    CheckAtomicWorkRenewal();
     CheckDaySchedule();
     CheckPedestrianTrafficBudget();
 }
