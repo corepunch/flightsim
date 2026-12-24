@@ -202,6 +202,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                        elevation=city.elevation if graded else None)
     people = None
     yard_work_visits = {}
+    industrial_service_visits = {}
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
         stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
@@ -209,6 +210,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
         people['reservedWalks'] = reserved_walks
         yard_work_visits = people.pop('industrialWorkVisits',{})
+        industrial_service_visits = people.pop('industrialServiceVisits',{})
     from city.carports import fit as fit_carports
     survey.carports,survey.carport_stats=fit_carports(plan or {},survey,road,walk,city,trees,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),obstacles+[body]+garage_clearances,
@@ -269,6 +271,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if horizon: layout['industrialHorizon']=horizon
     woodland=woodland_horizon(plan or {},survey.frame,survey.cover)
     if woodland: layout['woodlandHorizon']=woodland
+    service_offices=getattr(survey,'industrial_service_stats',None)
+    if service_offices:
+        layout['industrialServices']=service_offices
+        for key,visit in industrial_service_visits.items():service_offices[key]['workVisit']=visit
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
