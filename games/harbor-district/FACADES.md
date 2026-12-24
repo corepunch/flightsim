@@ -85,7 +85,7 @@ metal/mineral blind-wall pools used by the rest of the city.
 | `slate-roof.jpg` | [Roof Slates 02](https://polyhaven.com/a/roof_slates_02), Rob Tuytel | 3.00 m | Tileable slate scan replaces the non-tileable Roof Slates 03 (visible 3m seam). |
 | `roof-weathered-tile.jpg` | [Grey Roof Tiles](https://polyhaven.com/a/grey_roof_tiles), Rob Tuytel | 3.00 m | Larger weathered ceramic courses, workers' and garden cottages. |
 | `roof-modern-tile.jpg` | [Grey Roof 01](https://polyhaven.com/a/grey_roof_01), Rob Tuytel | 8.00 m | Dark interlocking tiles, 512px for the large repeat. |
-| `roof-zinc-seam.jpg` | [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02), Sergej Majboroda / Jenelle van Heerden | 2.70 m | Galvanized sheet channels follow real drainage. |
+| `roof-zinc-seam.jpg` | [Worn Corrugated Iron](https://polyhaven.com/a/worn_corrugated_iron), Dimitrios Savva / Jenelle van Heerden | 1.80 m | Strong authentic galvanized ribs follow real drainage; avoids low-contrast flat grey. |
 
 Use the source asset's **1K JPG diffuse** (not its shaded sphere preview):
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`.

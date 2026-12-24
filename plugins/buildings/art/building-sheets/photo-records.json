@@ -632,6 +632,6 @@
     {"file": "slate-roof.jpg", "tileMeters": 3.0, "roofKind": "slate", "normalMap": "slate-roof-normal.jpg", "normalIntensity": 0.42},
     {"file": "roof-weathered-tile.jpg", "tileMeters": 3.0, "roofKind": "weathered ceramic", "normalMap": "roof-weathered-tile-normal.jpg", "normalIntensity": 0.5},
     {"file": "roof-modern-tile.jpg", "tileMeters": 8.0, "roofKind": "dark ceramic", "normalMap": "roof-modern-tile-normal.jpg", "normalIntensity": 0.45},
-    {"file": "roof-zinc-seam.jpg", "tileMeters": 2.7, "roofKind": "galvanized zinc", "normalMap": "roof-zinc-seam-normal.jpg", "normalIntensity": 0.4}
+    {"file": "roof-zinc-seam.jpg", "tileMeters": 1.8, "roofKind": "galvanized zinc", "normalMap": "roof-zinc-seam-normal.jpg", "normalIntensity": 0.4}
   ]
 }

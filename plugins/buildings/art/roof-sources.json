@@ -115,29 +115,29 @@
       }
     },
     "roof-zinc-seam": {
-      "tileMeters": 2.7,
+      "tileMeters": 1.8,
       "roofKind": "galvanized zinc",
       "normalMap": "roof-zinc-seam-normal.jpg",
       "normalIntensity": 0.4,
       "source": {
-        "asset": "corrugated_iron_02",
-        "author": "Sergej Majboroda; Jenelle van Heerden",
+        "asset": "worn_corrugated_iron",
+        "author": "Dimitrios Savva; Jenelle van Heerden",
         "license": "CC0-1.0",
-        "url": "https://polyhaven.com/a/corrugated_iron_02",
+        "url": "https://polyhaven.com/a/worn_corrugated_iron",
         "files": {
           "diff": {
             "file": "roof-zinc-seam.jpg",
-            "sourceSha256": "7a7b43099d015c1b08ebb175da5965caeae44b86de65a727b3fffa20a7c69a93",
-            "sha256": "0da5155cee43c517713a2aeeb478efeb495f8df407bf3c99174423a5e2b3587a",
+            "sourceSha256": "8980bec97815510c828cb6b3d840c05345eb44212e34c212c39ec54c0abecaa3",
+            "sha256": "9d02ada63e1b279235fd02387bfd8b7acd33775247d7fcb0ef3bf1ab41579f48",
             "size": 256,
-            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_diff_1k.jpg"
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/worn_corrugated_iron/worn_corrugated_iron_diff_1k.jpg"
           },
           "nor_gl": {
             "file": "roof-zinc-seam-normal.jpg",
-            "sourceSha256": "9743c93668689c36a67e9c4dc8d6a0870fe91202f82dcdaf70ddc330c12f9ecb",
-            "sha256": "b060ee9666b3ce127b01b79c4853d9c2c292c8a29210620389246f4c00f81a99",
+            "sourceSha256": "e3972aa29ba1443f44f51a0fd5e5ca178cdbaf0b24b1af93d9e71c7b81c34d95",
+            "sha256": "e60e432fe1f811f0cbb1d239ba1603099e2b01b6784c9ee96fcf5d2a3f7f0416",
             "size": 256,
-            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_nor_gl_1k.jpg"
+            "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/worn_corrugated_iron/worn_corrugated_iron_nor_gl_1k.jpg"
           }
         }
       }

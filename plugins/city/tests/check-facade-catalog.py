@@ -152,7 +152,7 @@ assert {r['finish'] for r in street} == {'metal','mineral','residential'}
 assert {p['name']:p['tileMeters'] for p in catalog['panels'] if p['finish']=='residential'} == {
     'villa-roof':2.5, 'bungalow-siding':1.57,
     'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0,
-    'roof-weathered-tile':3.0,'roof-modern-tile':8.0,'roof-zinc-seam':2.7}
+    'roof-weathered-tile':3.0,'roof-modern-tile':8.0,'roof-zinc-seam':1.8}
 assert all(p['size']==([512,512] if p['name']=='roof-modern-tile' else [256,256]) for p in catalog['panels'])
 # Runtime roofing maps: exact CC0 provenance, physically measured size,
 # paired color and GL normal, and measured repeat boundaries. Reject the old
