@@ -7,20 +7,55 @@
 
 static id Paint(uint32_t rgb) { return CFBridgingRelease(HVehicleCreatePaintColor(rgb)); }
 
-static BOOL EqualContents(id a,id b){return a==b||(a&&b&&CFEqual((__bridge CFTypeRef)a,(__bridge CFTypeRef)b));}
+// SceneKit may canonicalize CGColor to a different color space or NSColor,
+// so compare the actual sRGB components, not CF object equality. A nil
+// default multiplier means neutral white; a non-neutral requested tint
+// must still decode to the specified RGBA within one 8-bit channel step.
+static BOOL MultiplierRGBA(id value,simd_float4 *result) {
+    if(!value){*result=(simd_float4){1,1,1,1};return YES;}
+    if([value isKindOfClass:NSColor.class]){
+        NSColor *color=[(NSColor *)value colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        if(!color)return NO;
+        CGFloat r,g,b,a;[color getRed:&r green:&g blue:&b alpha:&a];
+        *result=(simd_float4){r,g,b,a};return YES;
+    }
+    if([value isKindOfClass:NSNumber.class]){
+        CGFloat q=[value doubleValue];
+        if(!isfinite(q)||q<0||q>1)return NO;
+        *result=(simd_float4){q,q,q,1};return YES;
+    }
+    if(CFGetTypeID((__bridge CFTypeRef)value)!=CGColorGetTypeID())return NO;
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGColorRef color=CGColorCreateCopyByMatchingToColorSpace(space,kCGRenderingIntentDefault,(__bridge CGColorRef)value,NULL);
+    CGColorSpaceRelease(space);
+    if(!color)return NO;
+    BOOL valid=CGColorGetNumberOfComponents(color)==4;
+    if(valid){
+        const CGFloat *c=CGColorGetComponents(color);
+        *result=(simd_float4){c[0],c[1],c[2],c[3]};
+    }
+    CGColorRelease(color);return valid;
+}
 static NSArray<SCNNode *> *Cabins(SCNNode *group) {
     NSMutableArray *nodes=[NSMutableArray array];
     for(SCNNode *node in group.childNodes)
         if([node.geometry.name isEqual:@"Vehicle:interior"]&&!node.hidden)[nodes addObject:node];
     return nodes;
 }
-static void CheckCabin(SCNNode *group,id photo,id tint) {
+static void CheckCabin(SCNNode *group,id photo,uint32_t tint,NSString *model,const char *stage) {
     NSArray *nodes=Cabins(group);
+    fprintf(stderr,"CHECK %s %s %s cabin nodes=%lu expected=%06x\n",model.UTF8String,stage,group.name.UTF8String,(unsigned long)nodes.count,tint);
     HCheck(nodes.count);
     for(SCNNode *node in nodes){
         SCNMaterial *m=node.geometry.firstMaterial;
         HCheck(m.diffuse.contents==photo);
-        HCheck(EqualContents(m.multiply.contents,tint));
+        id content=m.multiply.contents;
+        simd_float4 actual={NAN,NAN,NAN,NAN};
+        BOOL decoded=MultiplierRGBA(content,&actual);
+        simd_float4 expected={(float)((tint>>16)&255)/255,(float)((tint>>8)&255)/255,(float)(tint&255)/255,1};
+        fprintf(stderr,"  multiplier class=%s decoded=%d sRGB %.6f %.6f %.6f %.6f expected %.6f %.6f %.6f %.6f\n",
+            content?NSStringFromClass([content class]).UTF8String:"nil",decoded,actual.x,actual.y,actual.z,actual.w,expected.x,expected.y,expected.z,expected.w);
+        HCheck(decoded&&simd_reduce_max(simd_abs(actual-expected))<=1.f/255.f+.0001f);
         HCheck(node.geometry.geometryElements.count&&[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count);
     }
 }
@@ -77,7 +112,8 @@ static void Pair(SCNRenderer *renderer,NSURL *output,HVehicleMounted *mounted,NS
     NSArray *signature=Geometry(mounted.near.parentNode),*exterior=ExteriorMaterials(mounted.near.parentNode);
     // Door splitting creates separate copies; change exactly the active
     // cabin materials, including the opened inner door, for this baseline.
-    NSMapTable<SCNMaterial *,id> *original=[NSMapTable strongToStrongObjectsMapTable];
+    NSMapTable<SCNMaterial *,id> *original=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory|NSPointerFunctionsObjectPointerPersonality
+        valueOptions:NSPointerFunctionsStrongMemory];
     for(SCNNode *node in Cabins(mounted.near)){
         SCNMaterial *m=node.geometry.firstMaterial;
         if(![original objectForKey:m])[original setObject:m.multiply.contents?:NSNull.null forKey:m];
@@ -126,25 +162,27 @@ int main(int argc,const char *argv[]) {
             HCheck(sharedPhoto==cabin.diffuse.contents);
             CGImageRef photo=(__bridge CGImageRef)sharedPhoto;
             HCheck(CGImageGetWidth(photo)==128&&CGImageGetHeight(photo)==128);
-            NSNumber *rgb=tints[model.identifier];id tint=rgb?Paint(rgb.unsignedIntValue):neutral;
-            CheckCabin(mounted.near,sharedPhoto,tint);CheckCabin(mounted.far,sharedPhoto,tint);
+            NSNumber *rgb=tints[model.identifier];uint32_t tint=rgb?rgb.unsignedIntValue:0xFFFFFF;
+            CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"mounted");CheckCabin(mounted.far,sharedPhoto,tint,model.identifier,"mounted");
             CheckWindows(mounted.near);CheckWindows(mounted.far);
             if([capture containsObject:model.identifier]){
                 float height=model.height,front=model.halfSize.y;
                 NSString *prefix=model.identifier;
                 Pair(renderer,output,mounted,[prefix stringByAppendingString:@"-windshield"],
                     (simd_float3){-1.6f,height+1.25f,-front-3.0f},(simd_float3){0,height*.72f,-.35f},neutral);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"after windshield pair");
                 [art setOpening:.85f forPanel:HVehiclePanelFrontLeft on:mounted];
-                CheckCabin(mounted.near,sharedPhoto,tint);CheckCabin(mounted.far,sharedPhoto,tint);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"opened");CheckCabin(mounted.far,sharedPhoto,tint,model.identifier,"opened");
                 Pair(renderer,output,mounted,[prefix stringByAppendingString:@"-open"],
                     (simd_float3){-3.2f,height+1.15f,-1.7f},(simd_float3){-.34f,height*.65f,-.26f},neutral);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"after open pair");
                 [art repaint:mounted to:0xBE352B];HCheck(mounted.finish.paint==0xBE352B);
-                CheckCabin(mounted.near,sharedPhoto,tint);CheckCabin(mounted.far,sharedPhoto,tint);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"repainted");CheckCabin(mounted.far,sharedPhoto,tint,model.identifier,"repainted");
                 [art setDamage:(2u<<HDamageFrontLeftDoor) model:model on:mounted departing:nil];
-                CheckCabin(mounted.near,sharedPhoto,tint);CheckCabin(mounted.far,sharedPhoto,tint);CheckWindows(mounted.near);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"damaged");CheckCabin(mounted.far,sharedPhoto,tint,model.identifier,"damaged");CheckWindows(mounted.near);
                 [art setDamage:0 model:model on:mounted departing:nil];
                 [art setOpening:0 forPanel:HVehiclePanelFrontLeft on:mounted];
-                CheckCabin(mounted.near,sharedPhoto,tint);
+                CheckCabin(mounted.near,sharedPhoto,tint,model.identifier,"restored");
             }
             printf("PASS %s original photo near/far multiplier=%06x clear glass, geometry unchanged%s\n",
                    model.identifier.UTF8String,rgb?rgb.unsignedIntValue:0xFFFFFF,[capture containsObject:model.identifier]?" paired camera, moving door, repaint and damage":"");
