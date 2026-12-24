@@ -313,3 +313,11 @@ Experimental broad crossing/retreat/retry/appearance and passenger pilot code is
 not included. Actual native host profiling found an isolated cold vehicle
 simulation hitch inside HCarPhysics.step, not proven persistent map memory
 growth; physical mobile performance and exact inner cause remain under review.
+
+Old Town's public grass now has two restrained groups of three low existing
+photo-material shrubs; the real promenade, passing strips and entrances remain
+clear. Same-source paired actual city packs preserve every old fixture, wire,
+route, parking, terrain, collision and facade packet; only 150 world bytes and
+885 layout bytes are added. Full native and Apple checks, matched capture
+review and exact 47/43 trip replay passed in
+[run 51512104249](https://github.com/corepunch/flightsim/actions/runs/51512104249).
