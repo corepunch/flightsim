@@ -255,7 +255,7 @@ def observation_gallery(w):
     w.light((.3,1.6,38.5),6,WARM_LIGHT,90)
     w.place("Console",(-1.9,1.0,41.0),yaw=3.1416,clip=(.8,1.4,.45))
     w.place("Console",(1.9,1.0,41.0),yaw=3.1416,clip=(.8,1.4,.45))
-    w.zones.append({"name":"{#driftline.zone.research-gallery}","min":[-11,-3.2,24],"max":[11,8.4,42]})
+    w.zones.append({"name":"{#driftline.zone.research_gallery}","min":[-11,-3.2,24],"max":[11,8.4,42]})
 
 
 def infirmary(w):
@@ -371,7 +371,7 @@ def dress_helix(w):
     for zone,(lo,hi) in zip(w.zones,[([-9,0,-8],[9,5,10]),([-8,0,10],[8,8.2,24]),
                                     ([-18,0,12],[-8,4.6,24]),([8,0,12],[20,4.6,24])]):
         zone.update(min=lo,max=hi)
-    w.zones[1]["name"]="{#driftline.zone.helix-exchange}"
-    w.zones[2]["name"]="{#driftline.zone.sample-receiving}"
+    w.zones[1]["name"]="{#driftline.zone.helix_exchange}"
+    w.zones[2]["name"]="{#driftline.zone.sample_receiving}"
     infirmary(w)
     observation_gallery(w)

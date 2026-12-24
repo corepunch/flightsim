@@ -235,6 +235,10 @@
     "driftline.zone.mess": "Crew Mess & Galley",
     "driftline.zone.filter": "Water Reclamation",
     "driftline.zone.furnace": "Furnace Service Floor",
-    "driftline.zone.avionics": "Avionics Trunk"
+    "driftline.zone.avionics": "Avionics Trunk",
+    "driftline.zone.helix_exchange": "Helix Exchange",
+    "driftline.zone.sample_receiving": "Sample Receiving",
+    "driftline.zone.infirmary": "Infirmary",
+    "driftline.zone.research_gallery": "Research Gallery"
   }
 }

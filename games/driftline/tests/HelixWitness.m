@@ -70,14 +70,14 @@ int main(void){@autoreleasepool {
     snap(&f,@"01-arrival.jpg",0,-.2);
     go(&f,(simd_float3){0,0,-6.0});CHECK([w nearTerminal:@"ship"]!=nil);
     go(&f,(simd_float3){0,0,2});go(&f,(simd_float3){0,0,11.3});
-    go(&f,(simd_float3){0,0,14});CHECK([w.zoneName isEqualToString:@"driftline.zone.helix-exchange"]);snap(&f,@"02-exchange.jpg",0,.05);
+    go(&f,(simd_float3){0,0,14});CHECK([w.zoneName isEqualToString:@"driftline.zone.helix_exchange"]);snap(&f,@"02-exchange.jpg",0,.05);
     go(&f,(simd_float3){3.2,0,15.4});CHECK([w nearTerminal:@"contracts"]!=nil);
     go(&f,(simd_float3){0,0,17});go(&f,(simd_float3){-3.1,0,17});CHECK([w nearTerminal:@"security"]!=nil);
     go(&f,(simd_float3){0,0,18.1});CHECK([w nearTerminal:@"market"]!=nil);
 
     // Take the west pressure door and the gallery with safe bridge crossing.
     go(&f,(simd_float3){-4.6,0,18.1});go(&f,(simd_float3){-4.6,0,26.1});
-    CHECK([w.zoneName isEqualToString:@"driftline.zone.research-gallery"]);
+    CHECK([w.zoneName isEqualToString:@"driftline.zone.research_gallery"]);
     snap(&f,@"03-containment-gallery.jpg",.38,.05);
     go(&f,(simd_float3){0,0,26.1});go(&f,(simd_float3){0,0,27.2});
     // A real held-forward input cannot fall through the physical rail into
@@ -88,7 +88,7 @@ int main(void){@autoreleasepool {
     go(&f,(simd_float3){-8.05,0,33.4});go(&f,(simd_float3){0,0,33.4});
     snap(&f,@"04-transverse-bridge.jpg",0,.18);
     go(&f,(simd_float3){8.05,0,33.4});go(&f,(simd_float3){8.05,0,40});
-    go(&f,(simd_float3){0,1.0,40});CHECK([w.zoneName isEqualToString:@"driftline.zone.research-gallery"]);snap(&f,@"05-raised-observation.jpg",M_PI,.03);
+    go(&f,(simd_float3){0,1.0,40});CHECK([w.zoneName isEqualToString:@"driftline.zone.research_gallery"]);snap(&f,@"05-raised-observation.jpg",M_PI,.03);
     go(&f,(simd_float3){-8.05,0,40});go(&f,(simd_float3){-8.05,0,33.4});
     go(&f,(simd_float3){8.05,0,33.4});go(&f,(simd_float3){8.05,0,26.1});
     go(&f,(simd_float3){4.6,0,26.1});go(&f,(simd_float3){4.6,0,18.1});go(&f,(simd_float3){0,0,18.1});
@@ -97,7 +97,7 @@ int main(void){@autoreleasepool {
     CHECK([w nearTerminal:@"shipyard"]!=nil);
     go(&f,(simd_float3){13,0,17.2});go(&f,(simd_float3){0,0,17});
     go(&f,(simd_float3){-7,0,17});go(&f,(simd_float3){-15.9,0,16.75});go(&f,(simd_float3){-16.5,0,18.9});
-    CHECK([w.zoneName isEqualToString:@"driftline.zone.sample-receiving"]);
+    CHECK([w.zoneName isEqualToString:@"driftline.zone.sample_receiving"]);
     go(&f,(simd_float3){-22,0,18.9});CHECK([w.zoneName isEqualToString:@"driftline.zone.infirmary"]);snap(&f,@"06-infirmary.jpg",-M_PI_2,-.08);
     go(&f,(simd_float3){-22,0,16.6});go(&f,(simd_float3){-22,0,18.9});
     go(&f,(simd_float3){-16.5,0,18.9});go(&f,(simd_float3){-15.9,0,16.75});

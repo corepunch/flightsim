@@ -417,7 +417,7 @@
       ]
     },
     {
-      "name": "{#driftline.zone.helix-exchange}",
+      "name": "{#driftline.zone.helix_exchange}",
       "min": [
         -8,
         0,
@@ -430,7 +430,7 @@
       ]
     },
     {
-      "name": "{#driftline.zone.sample-receiving}",
+      "name": "{#driftline.zone.sample_receiving}",
       "min": [
         -18,
         0,
@@ -482,7 +482,7 @@
       ]
     },
     {
-      "name": "{#driftline.zone.research-gallery}",
+      "name": "{#driftline.zone.research_gallery}",
       "min": [
         -11,
         -3.2,
