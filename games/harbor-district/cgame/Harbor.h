@@ -163,6 +163,7 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 @property(nonatomic,readonly) HWalkPlace destination;
 @property(nonatomic,readonly) float dwellUntil;
 @property(nonatomic,readonly) NSInteger seed;
+@property(nonatomic,readonly) BOOL plannedTransit;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
 @end
@@ -187,9 +188,10 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 // Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
 // 3 = reached but not eligible (e.g. expired or blocked physical pose).
 - (NSInteger)transitStateForPerson:(HPerson *)person anchor:(NSNumber *)node time:(float)time;
-- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers;
+- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
 - (BOOL)transitPerson:(HPerson *)person acceptsVehicle:(NSString *)vehicle;
 @property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
+@property(nonatomic,readonly) NSDictionary *scheduledTransitDiagnostics;
 - (simd_float2)transitAnchorPosition:(NSNumber *)node;
 - (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time;
 - (BOOL)routeDisplacedPerson:(HPerson *)person destination:(nullable NSValue *)destination

@@ -87,7 +87,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableSet<NSString *> *_transitStudyTargeters,*_transitStudyWaiters;
     NSMutableSet<NSString *> *_transitStudyOpenVisits;
     NSUInteger _transitStudySamples,_transitAllAgendaSamples,_transitExactTargetSamples,_transitExactWaitSamples;
-    NSUInteger _transitQualifiedTargetSamples,_transitQualifiedWaitSamples,_transitOpenSamples,_transitQualifiedOpenSamples,_transitBoardWindowSamples,_transitOfferSamples;
+    NSUInteger _transitQualifiedTargetSamples,_transitQualifiedWaitSamples,_transitOpenSamples,_transitQualifiedOpenSamples,_transitBoardWindowSamples,_transitOfferSamples,_transitScheduledBoarded;
     HPerson *_civilianExitActor;
     NSValue *_civilianDestination;
     simd_float2 _civilianPlannedStance;
@@ -1641,7 +1641,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
              @"uniqueTargeters":@(_transitStudyTargeters.count),@"uniqueWaiters":@(_transitStudyWaiters.count),
              @"allOpenSamples":@(_transitOpenSamples),@"qualifiedOpenSamples":@(_transitQualifiedOpenSamples),
              @"qualifiedEarlyBoardWindowSamples":@(_transitBoardWindowSamples),@"offerSamples":@(_transitOfferSamples),
-             @"scheduledTrips":@(_walkNetwork.scheduledTransitTrips),@"scheduledArrivals":@(_walkNetwork.scheduledTransitArrivals),
+             @"scheduledTrips":@(_walkNetwork.scheduledTransitTrips),@"scheduledArrivals":@(_walkNetwork.scheduledTransitArrivals),@"scheduledBoarded":@(_transitScheduledBoarded),@"scheduleChoices":_walkNetwork.scheduledTransitDiagnostics?:@{},
              @"anchors":anchors};
 }
 - (void)prepareTransitStudy {
@@ -1698,7 +1698,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
     _transitStudyOpenVisits=openNow;
     [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];
     _transitOfferSamples+=offers.count;
-    [_walkNetwork updateTransitOffers:offers]; // empty in diagnostic-only mode
+    [_walkNetwork updateTransitOffers:offers time:_elapsed]; // empty in diagnostic-only mode
 }
 - (void)beginTransitPassenger {
     if(!self.transitPassengerPilotEnabled||_transitPilotFault||_transitBoardedCount||_missions.mission||!_walkNetwork||_transitPassenger)return;
@@ -1751,7 +1751,7 @@ static void TransitStudyAdd(NSMutableDictionary *row,NSString *key) { row[key]=@
     } else if(s.phase==HTransitPilotBoard) {
         if(moved||run.next!=s.boardingStop||run.opening<.89f||fabsf(bus.speed)>.05f) {_transitPilotFault=YES;return;}
         if([self transitStep:dt outside:NO]) {
-            [p enter:HActivityRiding vehicle:bus.identifier at:p.position];s.phase=HTransitPilotRide;++_transitBoardedCount;
+            [p enter:HActivityRiding vehicle:bus.identifier at:p.position];s.phase=HTransitPilotRide;++_transitBoardedCount;if(p.agenda.plannedTransit)++_transitScheduledBoarded;
         }
     } else if(s.phase==HTransitPilotRide) {
         // Exact same resident and agenda, attached to original standing

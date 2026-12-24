@@ -100,8 +100,11 @@ static const float HBusDwellDuration = 5;
     float along=HClamp(simd_dot(rear-a,(b-a)/length),0,length);
     float at=_stations[i-1].floatValue+along,total=_stations.lastObject.floatValue;
     float distance=_stops[stop].metres-at;
-    if(distance<0)distance+=total;
-    NSInteger before=(stop-_next+_stops.count)%_stops.count;
+    // Current stop alignment (the native controller allows up to 8m of
+    // station overshoot before interpreting wrap) is still this arrival.
+    if(stop==_next&&distance<0&&distance>=-8.f)distance=0;
+    else if(distance<0)distance+=total;
+    NSInteger count=(NSInteger)_stops.count,before=(stop-_next+count)%count;
     // When the current stop is already being served its remaining dwell is
     // real; future stops use ordinary dwell. Conservative travel estimate,
     // not a promised timetable or a way to override normal road controls.

@@ -13,7 +13,7 @@ int main(int argc,char **argv){@autoreleasepool {
     for(HCar *c in world.cars)if(c.bus){++originalBuses;paths[c.identifier]=c.patrol.route;flows[c.identifier]=c.flow;}
     Require(originalBuses==6);
     HPerson *person=nil;HWalkAgenda *agenda=nil;NSString *identity=nil,*appearance=nil,*vehicle=nil;
-    NSInteger seed=0;NSUInteger trips=0;float distance=0;simd_float2 previous={0};BOOL previousFoot=NO;
+    NSInteger seed=0;NSUInteger trips=0;BOOL planned=NO;float distance=0;simd_float2 previous={0};BOOL previousFoot=NO;
     NSUInteger lastPhase=0,previousBoarded=0;
     for(int tick=0;tick<15000;++tick) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];
@@ -25,7 +25,7 @@ int main(int argc,char **argv){@autoreleasepool {
             HPerson *actual=nil;for(HPerson *p in world.npcs)if([p.identifier isEqual:world.transitPilotResident]){Require(!actual);actual=p;}
             Require(actual&&actual.agenda&&actual.transitPilot);
             if(!person){person=actual;agenda=actual.agenda;identity=actual.identifier.copy;appearance=actual.appearance.copy;
-                seed=agenda.seed;trips=agenda.completedTrips;vehicle=world.transitPilotBus.copy;previous=person.position;previousFoot=YES;
+                seed=agenda.seed;trips=agenda.completedTrips;planned=agenda.plannedTransit;vehicle=world.transitPilotBus.copy;previous=person.position;previousFoot=YES;
                 Require([identity hasPrefix:@"resident-"]&&agenda.destination==HWalkTransit);
             }
             Require(person==actual&&agenda==actual.agenda&&agenda.seed==seed&&[identity isEqual:actual.identifier]&&[appearance isEqual:actual.appearance]&&
@@ -35,7 +35,7 @@ int main(int argc,char **argv){@autoreleasepool {
             else Require(moved<1.1f);
             distance+=moved;previous=person.position;previousFoot=person.activity==HActivityOnFoot;
             if(world.transitBoardedCount>previousBoarded){Require(person.activity==HActivityRiding&&[person.vehicleIdentifier isEqual:vehicle]);
-                previousBoarded=world.transitBoardedCount;printf("Real resident %s boarded %s at t=%.1f\n",identity.UTF8String,vehicle.UTF8String,world.elapsed);}
+                previousBoarded=world.transitBoardedCount;printf("Real resident %s boarded %s at t=%.1f planned=%d\n",identity.UTF8String,vehicle.UTF8String,world.elapsed,planned);}
             if(lastPhase!=(NSUInteger)world.transitPilotPhase){lastPhase=world.transitPilotPhase;printf("Stage %lu xz %.2f %.2f at %.1f\n",(unsigned long)lastPhase,person.position.x,person.position.y,world.elapsed);fflush(stdout);}
         } else if(person) {
             if(world.transitAlightedCount){Require(person.activity==HActivityOnFoot&&!person.transitPilot&&!person.vehicleIdentifier&&person.agenda==agenda&&agenda.seed==seed);
@@ -44,7 +44,7 @@ int main(int argc,char **argv){@autoreleasepool {
                 // selection can briefly retry, but must actually walk again.
                 BOOL resumed=person.patrol!=nil;
                 for(int j=0;j<90&&!resumed;++j){[world tick:(HarborInput){0} dt:1.f/30 aspect:1.7778f];resumed=person.patrol!=nil;}
-                Require(resumed);printf("PASS: same resident %s completed actual ride %.1fm, alighted, rejoined real graph\n",identity.UTF8String,distance);return 0;
+                Require(resumed);printf("PASS: same resident %s completed actual ride %.1fm, alighted, rejoined real graph; planned=%d\n",identity.UTF8String,distance,planned);if(world.transitSchedulePilotEnabled&&!planned){fprintf(stderr,"Natural ride passed, scheduled preference not yet proven\n");return 3;}return 0;
             }
             // Cancelled pre-door approach: same resident physically returned
             // to its anchor. Another actual waiter may later qualify.
