@@ -243,3 +243,14 @@ bottom and upper portion of every reveal and checks each area has one finish.
 The old map covered the same 0.0432 m² bottom test region with both ivory and
 marble. No shader depth bias, hidden replacement mesh or new raster is needed.
 The original 2.2 m openings and the walking hull remain unchanged.
+
+The reception counter uses the same fitted-join rule. The upper cabinet starts
+on its plinth; the recessed walnut and each marble toe own successive lower
+sections rather than placing an unbroken walnut front behind the four black
+ends. The previous map had a second 0.07155 m² walnut face in each tested bay.
+At the reception entry this left one pixel switching between marble and walnut
+across native launches, even after the gallery reveals were fixed. A compiled
+triangle-area guard proves each toe has a black face and no buried walnut front.
+The five revised solids are re-partitioned into ten with precisely the same union.
+The interior still has 624 certified curved spans and 31,488 curve triangles;
+there are now 375 authored brushes. No new texture or runtime draw override.

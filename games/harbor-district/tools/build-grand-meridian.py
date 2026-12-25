@@ -336,11 +336,18 @@ def world(furniture):
     for x0,x1 in ((-1.60,-1.55),(1.55,1.60)):
         b('brass',x0,4.05,0,x1,12.6,.04)
     # Reception island along one side, actual knee wall, counters and ledges.
-    b('dark-walnut',3.65,7.05,0,4.35,11.3,1.05);b('black-marble',3.5,6.95,1.05,4.5,11.4,1.17)
+    # The marble plinth owns the entire lower cross section in each recessed
+    # cabinet bay. Do not retain a hidden walnut face behind the marble end.
+    b('dark-walnut',3.65,7.05,.13,4.35,11.3,1.05)
+    b('black-marble',3.5,6.95,1.05,4.5,11.4,1.17)
+    last=7.05
     for y in (7.35,8.32,9.29,10.26):
-        b('black-marble',3.52,y,0,3.65,y+.73,.13)
+        b('dark-walnut',3.65,last,0,4.35,y,.13)
+        b('black-marble',3.52,y,0,4.35,y+.73,.13)
+        last=y+.73
         for z in (.18,.82): b('brass',3.55,y,z,3.65,y+.73,z+.05)
         for t in (y,y+.68): b('brass',3.55,t,.18,3.65,t+.05,.87)
+    b('dark-walnut',3.65,last,0,4.35,11.3,.13)
     for y in (7.6,9.1,10.6):
         b('brass',4.05,y,.0,4.2,y+.12,.83)
         b('book',3.87,y-.16,1.17,4.33,y+.14,1.22)

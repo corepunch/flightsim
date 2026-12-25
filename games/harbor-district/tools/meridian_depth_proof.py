@@ -36,6 +36,20 @@ def _check_gallery_reveals(triangles):
     return 4
 
 
+def _check_counter_plinths(triangles):
+    # The cream counter's four marble toes are not veneers on a walnut box.
+    # An uncut walnut front behind the marble end creates a second occluder
+    # at near-identical depth on a real reception-camera ray.
+    for y in (7.35,8.32,9.29,10.26):
+        box=(y+.025,y+.70,.012,.118);expected=(box[1]-box[0])*(box[3]-box[2])
+        for x,finish,visible in ((3.52,'black-marble',True),(3.65,'dark-walnut',False)):
+            area=sum(_reveal_area(pts,box) for role,*pts in triangles
+                     if role==finish and all(abs(p[0]-x)<.008 for p in pts))
+            if abs(area-(expected if visible else 0.))>1.e-5:
+                raise ValueError(f'Counter bay at {y}: {finish} surface area {area}, exposed={visible}')
+    return 4
+
+
 def measure(data):
     if data[:8] != b'IBSP'+struct.pack('<i',46):
         raise ValueError('Grand Meridian requires a Quake III BSP')
@@ -98,7 +112,8 @@ def measure(data):
     for z in (1.42,1.94,2.51):close(cast((8.4,8.0,z),0),9.30,'book')
     under=cast((-1.6,22.30,.90),0);jamb=cast((-1.6,21.29,.90),0)
     close(under,-.77,'black-marble');close(jamb,-.98,'pale-stone')
-    return {'certifiedSingleFinishGalleryReveals':_check_gallery_reveals(triangles),
+    return {'certifiedSingleOwnerCounterPlinths':_check_counter_plinths(triangles),
+            'certifiedSingleFinishGalleryReveals':_check_gallery_reveals(triangles),
             'compiledArchIntradosMetres':spans,'compiledCofferZMetres':wells,
             'compiledKeyPressDepthMetres':round(recess[0]-stile[0],3),
             'compiledHearthDepthMetres':round(under[0]-jamb[0],3)}
