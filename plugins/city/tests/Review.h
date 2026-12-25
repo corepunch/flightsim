@@ -17,7 +17,7 @@ static inline HRenderer *ReviewRenderer(HWorld *world, WorldScene **sceneOut) {
     SCNScene *scene = [SCNScene scene];
     SCNNode *camera = [SCNNode node];
     [scene.rootNode addChildNode:camera];
-    WorldScene *worldScene = [[WorldScene alloc] initWithParent:scene.rootNode];
+    WorldScene *worldScene = [[WorldScene alloc] initWithParent:scene.rootNode device:MTLCreateSystemDefaultDevice()];
     if (sceneOut) *sceneOut = worldScene;
     return [[HRenderer alloc] initWithWorld:world scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
 }

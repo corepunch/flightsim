@@ -219,7 +219,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world = [SCNNode node];
     _world.name = @"World";
     [_scene.rootNode addChildNode:_world];
-    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
+    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode device:_device];
     [_pending addObject:_scene];
     [_pending addObjectsFromArray:[_fx warmupNodes]];
 }
@@ -272,7 +272,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world = [SCNNode node];
     _world.name = @"Local World";
     [_scene.rootNode addChildNode:_world];
-    _worldScene=[[WorldScene alloc] initWithParent:_world];
+    _worldScene=[[WorldScene alloc] initWithParent:_world device:_device];
     _fx = [[Effects alloc] initWithScene:_scene];
 }
 

@@ -5,74 +5,6 @@ static void RequireProp(BOOL valid,NSString *path) {
     if (!valid) [NSException raise:NSInternalInconsistencyException format:@"Missing or invalid prop: %@",path];
 }
 
-static uint32_t PropWord(NSData *data,NSUInteger *cursor,NSString *path) {
-    RequireProp(*cursor<=data.length && data.length-*cursor>=4,path);
-    uint32_t value;
-    memcpy(&value,(const uint8_t *)data.bytes+*cursor,4);
-    *cursor += 4;
-    return value;
-}
-
-NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes) {
-    NSData *data;
-    for (NSURL *root in roots) {
-        data = [NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:[path stringByAppendingPathExtension:@"hprop"]]
-                                    options:NSDataReadingMappedIfSafe error:NULL];
-        if (data) break;
-    }
-    RequireProp(data.length>=4 && !memcmp(data.bytes,"HPR5",4),path);
-    for (SCNMaterial *material in finishes.allValues) LCUseVertexVisibility(material,NO);
-    NSMutableArray *models = [NSMutableArray arrayWithCapacity:2];
-    NSUInteger cursor = 4;
-    while (cursor<data.length) {
-        NSUInteger vertices = PropWord(data,&cursor,path), groups = PropWord(data,&cursor,path), stride = 32;
-        RequireProp(vertices && vertices<=65536 && groups && groups<=finishes.count,path);
-        NSMutableArray<NSNumber *> *counts = [NSMutableArray arrayWithCapacity:groups];
-        NSMutableArray *materials = [NSMutableArray arrayWithCapacity:groups];
-        NSUInteger total = 0;
-        for (NSUInteger i=0;i<groups;++i) {
-            NSNumber *slot = @(PropWord(data,&cursor,path));
-            NSUInteger indices = PropWord(data,&cursor,path);
-            RequireProp(indices && indices%3==0 && finishes[slot],path);
-            [counts addObject:@(indices)];
-            [materials addObject:finishes[slot]];
-            total += indices;
-        }
-        NSUInteger indexStart = cursor+stride*vertices;
-        NSUInteger colorStart = indexStart+2*total;
-        NSUInteger end = (colorStart+vertices+3)&~(NSUInteger)3;
-        RequireProp(end<=data.length,path);
-        NSArray *semantics = @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
-        NSMutableArray *sources = [NSMutableArray arrayWithCapacity:4];
-        for (NSUInteger i=0;i<semantics.count;++i) {
-            [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:semantics[i] vectorCount:vertices
-                                                        floatComponents:YES componentsPerVector:i==2 ? 2 : 3
-                                                      bytesPerComponent:4 dataOffset:cursor+12*i dataStride:stride]];
-        }
-        [sources addObject:LCVertexAO([data subdataWithRange:NSMakeRange(colorStart,vertices)])];
-        NSMutableArray *elements = [NSMutableArray arrayWithCapacity:groups];
-        for (NSNumber *count in counts) {
-            NSUInteger indices = count.unsignedIntegerValue;
-            const uint8_t *raw = (const uint8_t *)data.bytes+indexStart;
-            for (NSUInteger i=0;i<indices;++i) {
-                uint16_t index;
-                memcpy(&index,raw+i*sizeof(index),sizeof(index));
-                RequireProp(index<vertices,path);
-            }
-            NSData *indexData = [data subdataWithRange:NSMakeRange(indexStart,indices*2)];
-            [elements addObject:[SCNGeometryElement geometryElementWithData:indexData primitiveType:SCNGeometryPrimitiveTypeTriangles
-                                                           primitiveCount:indices/3 bytesPerIndex:2]];
-            indexStart += indices*2;
-        }
-        SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
-        geometry.materials = materials;
-        [models addObject:geometry];
-        cursor = end;
-    }
-    RequireProp(models.count==1 || models.count==2,path);
-    return models;
-}
-
 static SCNMaterial *PropFinish(NSArray<NSURL *> *roots,NSString *path,NSString *name,BOOL tiled) {
     SCNMaterial *material = [SCNMaterial material];
     material.name = name;
@@ -108,6 +40,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
 
 @implementation LCStreetPropCatalog {
     NSArray<NSURL *> *_roots;
+    id<MTLDevice> _device;
     NSMutableDictionary<NSString *,SCNGeometry *> *_models;
     NSMutableDictionary<NSString *,SCNMaterial *> *_photos;
     NSMutableDictionary<NSNumber *,NSDictionary *> *_port;
@@ -117,9 +50,10 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
     SCNMaterial *_lampLens;
     float _lensIntensity;
 }
-- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots {
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots {return [self initWithRoots:roots device:nil];}
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots device:(id<MTLDevice>)device {
     if(!(self=[super init]))return nil;
-    _roots=[roots copy];_models=[NSMutableDictionary dictionary];
+    _device=device;_roots=[roots copy];_models=[NSMutableDictionary dictionary];
     _photos=[NSMutableDictionary dictionary];_lensIntensity=.55f;
     return self;
 }
@@ -150,7 +84,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
         _port[@(color)]=palette;
     }
     NSString *path = gantry ? @"waterfront/gantry" : variant<4 ? @"waterfront/container20" : @"waterfront/container40";
-    NSArray<SCNGeometry *> *models = LCPropModels(_roots,path,palette);
+    NSArray<SCNGeometry *> *models = LCPropModelsOnDevice(_roots,path,palette,_device);
     SCNGeometry *mesh=models.firstObject;
     if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:gantry ? 60 : 38]];
     return mesh;
@@ -178,7 +112,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
         _household=household.copy;
     }
     NSDictionary *finishes=[name isEqualToString:@"wheelieBin"] ? _household : _waste;
-    NSArray<SCNGeometry *> *models=LCPropModels(_roots,[@"street-props/" stringByAppendingString:name],finishes);
+    NSArray<SCNGeometry *> *models=LCPropModelsOnDevice(_roots,[@"street-props/" stringByAppendingString:name],finishes,_device);
     SCNGeometry *mesh=models.firstObject;
     if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:22]];
     return mesh;
@@ -212,7 +146,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
         _publicPaint=finish.copy;
     }
     NSDictionary *palette=painted?_publicPaint:_publicBase;
-    NSArray<SCNGeometry *> *models=LCPropModels(_roots,[@"street-props/" stringByAppendingString:name],palette);
+    NSArray<SCNGeometry *> *models=LCPropModelsOnDevice(_roots,[@"street-props/" stringByAppendingString:name],palette,_device);
     SCNGeometry *mesh=models.firstObject;
     if(models.count>1)mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:30]];
     return mesh;
@@ -249,7 +183,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
         NSMutableDictionary *set=[_industrialCommon mutableCopy];set[@6]=body;
         palette=set.copy;_industrial[name]=palette;
     }
-    NSArray<SCNGeometry *> *models=LCPropModels(_roots,[@"industrial/" stringByAppendingString:name],palette);
+    NSArray<SCNGeometry *> *models=LCPropModelsOnDevice(_roots,[@"industrial/" stringByAppendingString:name],palette,_device);
     SCNGeometry *mesh=models.firstObject;
     RequireProp(models.count==2,name);
     mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:115]];
@@ -290,7 +224,7 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
     BOOL pierLamp = [name isEqualToString:@"pierLight"];
     NSString *folder = parasol ? @"coast/" : pier || pierLamp ? @"waterfront/" : @"street-props/";
     NSUInteger palette = parasol ? 2 : pier ? 3 : pierLamp || [name hasPrefix:@"lamp"] ? 1 : 0;
-    NSArray<SCNGeometry *> *models = LCPropModels(_roots,[folder stringByAppendingString:name],_street[palette]);
+    NSArray<SCNGeometry *> *models = LCPropModelsOnDevice(_roots,[folder stringByAppendingString:name],_street[palette],_device);
     SCNGeometry *model = models.firstObject;
     if (models.count>1) model.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:pier ? 38 : 22]];
     return model;

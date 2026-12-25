@@ -1,5 +1,6 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
+@protocol MTLDevice;
 #import <simd/simd.h>
 
 // A material binding is one static source shader/texture variant. Different
@@ -24,6 +25,8 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
 
 @interface WorldScene : NSObject
 - (instancetype)initWithParent:(SCNNode *)parent;
+- (instancetype)initWithParent:(SCNNode *)parent device:(id<MTLDevice>)device;
+@property(nonatomic,readonly) id<MTLDevice> device;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
 // Commit a prepared renderer without leaving the same node installed in two
 // owners. A failed transfer leaves both scenes unchanged.

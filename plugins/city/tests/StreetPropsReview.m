@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../mesh/MeshPickableAttributes.h"
 
 static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
     NSCAssert(mesh.materials.count == mesh.geometryElementCount,@"Missing materials");
@@ -7,14 +8,17 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
     NSArray *colors = [mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticColor];
     SCNGeometrySource *ao = colors.firstObject;
     NSCAssert(colors.count==1 && ao.vectorCount==uv.vectorCount,@"Missing ambient occlusion");
-    NSCAssert(ao.componentsPerVector==4 && ao.bytesPerComponent==4 && ao.floatComponents,@"Invalid color format");
-    float low = 1, high = 0;
-    for (NSInteger i=0; i<ao.vectorCount; i++) {
-        simd_float4 value;
-        memcpy(&value,(const uint8_t *)ao.data.bytes+ao.dataOffset+i*ao.dataStride,sizeof(value));
-        NSCAssert(value.x==value.y && value.y==value.z && value.w==1 && value.x>=0 && value.x<=1,@"Invalid occlusion");
-        low = fminf(low,value.x);
-        high = fmaxf(high,value.x);
+    SCNGeometrySource *normal=[mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+    id<MTLBuffer> storage=MeshAttributeBuffer(ao);
+    NSCAssert(storage && storage==MeshAttributeBuffer(normal) && ao.dataStride==sizeof(MeshShadingVertex) &&
+              normal.dataStride==sizeof(MeshShadingVertex) && ao.dataOffset==normal.dataOffset+offsetof(MeshShadingVertex,ambientVisibility),
+              @"A real Metal presentation must share its declared normal/visibility bytes");
+    NSUInteger length=0;const uint8_t *base=MeshAttributeBytes(ao,&length);
+    NSCAssert(base && ao.vectorCount>0 && ao.dataOffset+(ao.vectorCount-1)*ao.dataStride<length,@"Missing native AO bytes");
+    float low=1,high=0;
+    for(NSInteger i=0;i<ao.vectorCount;i++){
+        float v=base[ao.dataOffset+i*ao.dataStride]/255.f;
+        low=fminf(low,v);high=fmaxf(high,v);
     }
     NSCAssert(low<high,@"Missing vertex occlusion");
     NSSet *small = [NSSet setWithArray:@[@"black",@"brass",@"cream",@"lampLens",@"glass",@"post"]];
@@ -56,6 +60,14 @@ static simd_float3 LocalToWorld(LCFixture *fixture,simd_float3 p) {
 }
 
 static simd_float3 VectorAt(SCNGeometrySource *source,uint16_t index) {
+    if(MeshAttributeBuffer(source)){
+        NSCAssert([source.semantic isEqual:SCNGeometrySourceSemanticNormal],@"Unexpected packed vector");
+        NSUInteger n=0;const uint8_t *bytes=MeshAttributeBytes(source,&n);
+        NSUInteger offset=source.dataOffset+index*source.dataStride;
+        NSCAssert(bytes&&offset+3<=n,@"Missing normal");
+        const int8_t *q=(const int8_t *)(bytes+offset);
+        return (simd_float3){q[0]/127.f,q[1]/127.f,q[2]/127.f};
+    }
     float v[3];
     memcpy(v,(const uint8_t *)source.data.bytes+source.dataOffset+index*source.dataStride,sizeof(v));
     return (simd_float3){v[0],v[1],v[2]};
@@ -261,17 +273,19 @@ static void CheckDecorations(LCStreetPropCatalog *props,LCCityMap *city,NSMutabl
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HWorld *world = ReviewWorld(argc>2 ? [NSURL fileURLWithPath:@(argv[2]) isDirectory:YES] : nil);
-        HRenderer *view = ReviewRenderer(world,NULL);
+        WorldScene *worldScene=nil;HRenderer *view = ReviewRenderer(world,&worldScene);
+        NSCAssert(worldScene.device,@"Native test requires the presentation device");
         [view updateWorld:world dt:0 viewport:CGSizeZero];
         LCCityMap *city = (LCCityMap *)world.city;
         NSUInteger count = 0;
         for (SCNNode *cell in ReviewNodes(view.scene.rootNode,@"CityMap:fixtures")) for (SCNNode *node in cell.childNodes) {
             if (node.geometry.levelsOfDetail.firstObject.worldSpaceDistance!=22) continue;
+            NSCAssert(MeshAttributeBuffer([node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject),@"Mounted fixture bypassed the presentation device");
             NSCAssert(ReviewPlacement(city,node,NO),@"Misplaced fixture");
             count++;
         }
         NSCAssert(count,@"No street props");
-        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
+        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:worldScene.device];
         NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
         for (NSString *name in @[@"bench",@"bin",@"hydrant",@"meter",@"news",@"stop",@"phone",@"lamp",@"lampEnclosed",
                                  @"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",@"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"]) {
