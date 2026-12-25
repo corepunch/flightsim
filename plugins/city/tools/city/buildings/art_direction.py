@@ -6,6 +6,38 @@ import re
 TEXTURES = Path(__file__).resolve().parents[4] / 'buildings/textures'
 
 
+def validate_ground_sections(sections,facades):
+    # Optional cladding is keyed by real calibrated ground-floor images. Unlisted
+    # images stay flush; these are design dimensions, not a random depth per lot.
+    sashes={f['name'][:-7]:f for f in facades if f.get('columns') and f['name'].endswith('-facade')}
+    names=set();seen=set()
+    for row in sections:
+        if set(row)!={'name','masonryPx','face','cap','bandHeight'} or not isinstance(row['name'],str) or not row['name'] or row['name'] in names or not isinstance(row['masonryPx'],dict) or not row['masonryPx']:
+            raise ValueError(f'Invalid ground section {row}')
+        names.add(row['name'])
+        f,c,h=(row[n] for n in ('face','cap','bandHeight'))
+        if not (all(type(v) in (float,int) for v in (f,c,h)) and 0<f<=c<=.20 and 0<=h<=.25 and (h>0)==(c>f)):
+            raise ValueError(f'Invalid ground section dimensions {row}')
+        for name,rect in row['masonryPx'].items():
+            if name in seen or name not in sashes:
+                raise ValueError(f'Unknown or repeated ground section grid {name}')
+            photo=sashes[name]
+            if not isinstance(rect,list) or len(rect)!=4 or any(type(x) is not int for x in rect):
+                raise ValueError(f'Invalid masonry crop {name}')
+            l,t,r,b=rect; w,h=photo['size']
+            if not (0<=l<r<=w and 0<=t<b<=h and r-l>=2 and b-t>=2):
+                raise ValueError(f'Ground masonry crop outside {name}')
+            # The swatch must be solid stone, not glazing or an emissive pane.
+            dx=w/photo['columns'];dy=h/photo['rows']
+            for i in range(photo['columns']):
+                for j in range(photo['rows']):
+                    a,z=(i+photo['left'])*dx,(i+1-photo['left'])*dx
+                    u,v=(j+photo['head'])*dy,(j+photo['sill'])*dy
+                    if min(r,z)>max(l,a) and min(b,v)>max(t,u):
+                        raise ValueError(f'Ground masonry crop crosses glass on {name}')
+            seen.add(name)
+
+
 def profiles(directory=TEXTURES):
     """One runtime/source table, IDs stay stable across releases and districts."""
     catalog = json.loads((directory/'catalog.json').read_text())
@@ -17,6 +49,7 @@ def profiles(directory=TEXTURES):
     surfaces = {'brick','concrete','plaster'}
     if definition.get('version')!=1 or set(definition['familyBlind']) != names or not set(definition['familyBlind'].values()) <= surfaces:
         raise ValueError('District material families must refer to the measured photo catalogue')
+    validate_ground_sections(definition.get('groundSectionsMetres',[]),catalog['facades'])
     result, ids = {},set()
     for style in definition['profiles']:
         name,code=style['name'],style['id']

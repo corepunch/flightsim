@@ -134,7 +134,24 @@ static LCBuildingWall *LCStreetNeighbor(LCRegionalBuilding *plan, LCBuildingWall
     return nil;
 }
 
+// A fitted stone sash wall is not an enclosed shop bay. Its masonry can
+// stand proud while its real surveyed door stays on its original threshold.
+LCGroundSection LCStreetCladding(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    if (!plan.districtArt || plan.floors<2 || LCDetachedUse(plan.use) || plan.style==LCBuildingStyleFactory ||
+        plan.facade.profile==LCBuildingFacadeMetal || plan.use==LCBuildingUseGarage || plan.open ||
+        wall.width<2 || ![wall hasBase:plan] || wall.utilityWall || wall.facingRoof ||
+        wall.front.recess!=LCBuildingRecessFlush || LCStreetShopWall(plan,wall)) return (LCGroundSection){0};
+    for (LCBuildingOpening *opening in wall.front.openings) {
+        if (opening.layout < 13 || opening.layout==LCBuildingOpeningOpenPassage ||
+            opening.layout==LCBuildingOpeningService || opening.layout==LCBuildingOpeningShutter ||
+            opening.layout==LCBuildingOpeningShopShutter) return (LCGroundSection){0};
+    }
+    return LCGroundSectionForGrid(LCPlanFacadeImage(plan));
+}
+
 float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    LCGroundSection section=LCStreetCladding(plan,wall);
+    if (section.face>0) return section.face;
     if (LCAddressWall(wall) || !LCStreetShopWall(plan, wall) || wall.front.recess != LCBuildingRecessFlush || wall.width < 2 ||
         LCStreetNeighbor(plan, wall, YES) || LCStreetNeighbor(plan, wall, NO)) return 0;
     for (LCBuildingOpening *opening in wall.front.openings) {
@@ -653,6 +670,8 @@ static void LCPavilionDraw(LCElevation e,NSData *data) {
 }
 
 void LCGroundFront(LCElevation e) {
+    LCStreetCourse course=LCStreetCourseForWall(e.plan,e.wall);
+    if(course.section.face>0) {LCCladGroundFront(e,course,LCStreetTiles(e.plan,e.wall));return;}
     if(LCPavilionTenant(e.plan,e.wall)) {LCPavilionDraw(e,LCStreetIndependentTiles(e.plan,e.wall));return;}
     float depth = LCStreetProjection(e.plan, e.wall);
     NSInteger side = LCBlindWallSlot(e.plan);
