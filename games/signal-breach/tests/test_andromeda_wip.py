@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -48,7 +49,14 @@ class AndromedaWIP(unittest.TestCase):
         self.assertIn("source tools/flight-packs.sh",bundler)
         self.assertIn('bundle_game_sources "$game" "$source_dir" "$output_dir"',bundler)
         copy=helper.split("bundle_game_sources() {",1)[1]
-        self.assertIn("--exclude '/art/'",copy)
+        # Sender-only root allowlist excludes source art and prunes stale bundle copies.
+        roots=copy.split("for root in ",1)[1].split("; do",1)[0].split()
+        self.assertIn("environment",roots)
+        self.assertIn("textures",roots)
+        self.assertNotIn("art",roots)
+        self.assertIn("--filter 'H /*'",copy)
+        self.assertIn("--filter 'H LocalCharacterPacks/'",copy)
+        self.assertIn("--delete",copy)
         self.assertIn("for directory in audio fonts shaders particles strings ui; do",bundler)
         self.assertNotIn("ts_andromeda",bundler)
         self.assertNotIn("ts_andromeda",helper)
@@ -61,6 +69,24 @@ class AndromedaWIP(unittest.TestCase):
         original=ROOT/"resources/ts_andromeda"
         subprocess.run(["git","check-ignore","--quiet",str(original/"textures/andromeda_floors/u_floor.jpg")],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(original)],cwd=ROOT))
+
+    @unittest.skipUnless(shutil.which("zsh") and shutil.which("rsync"), "requires native resource bundler tools")
+    def test_bundle_allowlist_prunes_private_source_and_stale_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source=Path(temp)/"source"; output=Path(temp)/"bundle"
+            for relative in ("environment/public.txt","textures/public.txt","art/private.txt",
+                             "LocalCharacterPacks/private.txt","unknown-source/private.txt"):
+                path=source/relative
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text(relative)
+            for relative in ("art/private.txt","LocalCharacterPacks/private.txt","unknown-source/private.txt"):
+                path=output/relative
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text("stale")
+            subprocess.run(["zsh",str(ROOT/"tools/flight-packs.sh"),"SignalBreach",
+                            str(source),str(output)],cwd=ROOT,check=True)
+            self.assertEqual({str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()},
+                             {"environment/public.txt","textures/public.txt"})
 
     def test_only_active_deck_materials_are_staged(self):
         used={row[0] for row in kit.cold_return.load()["art"]}
