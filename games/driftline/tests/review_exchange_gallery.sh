@@ -31,8 +31,9 @@ for version in before after; do
     if test "$version" = before; then git show "$base:resources/industrial-surfaces/materials.json" >"$res/industrial-surfaces/materials.json"
     else cp resources/industrial-surfaces/materials.json "$res/industrial-surfaces/materials.json"; fi
     codesign -f -s - "$app"; codesign --verify "$app"
+    (cd "$res" && shasum -a 256 games/driftline/maps/drift.bsp games/driftline/maps/drift.q3grid games/driftline/maps/drift.json games/driftline/data/station-props.json industrial-surfaces/materials.json) >"$out/$version/sources.sha256"
     "$bundle/MacOS/ExchangeEnvironmentWitness" "$tool/exchange-gallery-route.json" "$out/$version"
-    (cd "$res" && shasum -a 256 games/driftline/maps/drift.bsp games/driftline/maps/drift.json games/driftline/data/station-props.json industrial-surfaces/materials.json) >"$out/$version/sources.sha256"
+    touch "$out/$version/native.complete"
 done
 python3 - "$out" <<'PY'
 import json,sys,math,hashlib,struct
