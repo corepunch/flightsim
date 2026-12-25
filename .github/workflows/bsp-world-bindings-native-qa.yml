@@ -1,0 +1,73 @@
+name: BSP world material bindings native QA
+on:
+  push:
+    branches: [qa/shared-bsp-bindings-hosted]
+    paths: ['.github/workflows/bsp-world-bindings-native-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Exact material binding candidate ${{ matrix.game }}
+    runs-on: macos-15
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [signal-breach, driftline]
+    steps:
+      - name: Checkout exact tested source and test correction
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 9817c03763f1d5db2a0253302f6d59dce67db15b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '9817c03763f1d5db2a0253302f6d59dce67db15b'
+          test "$(git show -s --format=%T)" = '3590c601d7782b491768a13d2f471fdb86834994'
+      - name: Compile and link native game and shared binding tests
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+          make -j 2 -f plugins/Checks.mk mesh bsp-geometry
+      - name: Shared native world API and loader fixture
+        if: matrix.game == 'signal-breach'
+        run: |
+          mkdir -p "$RUNNER_TEMP/world-bindings-unit"
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f tools/UnitChecks.mk RUN_DIR="$RUNNER_TEMP/world-bindings-unit" check-core
+          python3 -I tools/test_package_selection.py
+      - name: Native public Driftline collision, career and direct fixture data
+        if: matrix.game == 'driftline'
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$jobs" -f games/driftline/tests/DirectFixtureWitness.mk witness
+          make -j "$jobs" -f games/driftline/tests/CareerWitness.mk witness
+      - name: Native Metal device
+        id: metal
+        run: |
+          printf '%s\n' '#import <Foundation/Foundation.h>' '#import <Metal/Metal.h>' 'int main(void){@autoreleasepool{return MTLCreateSystemDefaultDevice()?0:1;}}' > "$RUNNER_TEMP/metal.m"
+          clang -fobjc-arc -framework Foundation -framework Metal "$RUNNER_TEMP/metal.m" -o "$RUNNER_TEMP/metal"
+          if "$RUNNER_TEMP/metal"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Signal Breach packaged game Metal BSP, bloom, fog, and effect uniforms
+        if: matrix.game == 'signal-breach' && steps.metal.outputs.available == 'true'
+        run: |
+          make macos GAME=signal-breach
+          make -f games/signal-breach/tests/BSPChecks.mk check-cold-return-bsp-native GAME=signal-breach
+      - name: Actual Driftline native prop colors, lightmaps, wall signs and walking
+        if: matrix.game == 'driftline' && steps.metal.outputs.available == 'true'
+        run: |
+          app='build/DriftlinePropWitness/PropWitness.app/Contents'
+          baker='build/DriftlineWitnessModelCache/BakeModels'
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PropWitness.mk "$app/MacOS/PropWitness" "$baker"
+          python3 games/driftline/tests/stage_witness.py "$app/Resources" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
+          test -s "$app/Resources/games/driftline/textures/signs_drift_station.png"
+          test -s "$app/Resources/industrial-surfaces/materials.json"
+          # Existing independent asymmetric no-color OBJ control.
+          printf '%s\n' 'o LegacyTriangle' 'v 0 0 0' 'v 1 0 0' 'v 0 1 0' 'vt .125 .2' 'vt .875 .4' 'vt .25 .9' 'vn 0 0 1' 'f 1/1/1 2/2/1 3/3/1' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$app/Resources" "$RUNNER_TEMP/legacy-no-color.obj"
+          test -s "$app/Resources/legacy-no-color.scn"
+          mkdir -p "$RUNNER_TEMP/drift-props"
+          "$app/MacOS/PropWitness" "$RUNNER_TEMP/drift-props"
