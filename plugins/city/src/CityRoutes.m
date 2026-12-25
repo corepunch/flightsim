@@ -109,8 +109,10 @@ static NSDictionary *DeliveryRecord(id row,NSArray *raw,NSInteger through,simd_f
     NSMutableDictionary *meta=[row mutableCopy];[meta removeObjectForKey:@"points"];meta[@"flow"]=@(raw.count);return meta.copy;
 }
 typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
+typedef struct { float speed,spacing; } LCFlowSettings;
 @implementation LCCityRoutes {
-    NSArray<NSDictionary *> *_flowData;
+    NSData *_flowSettings;
+    NSArray *_flowSpawns;
     NSArray<NSData *> *_stations, *_gates;
     NSArray *_heights, *_speedProfiles, *_yieldSegments, *_yieldScopes;
     NSDictionary<NSNumber *, LCWalkSignal *> *_crossings;
@@ -130,19 +132,19 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         _navigation = [[LCCityNavigation alloc] initWithJSON:routeData[@"navigation"] limit:limit error:error];
         if (!_navigation) return nil;
     }
-    _flowData = routeData[@"flows"];
+    NSArray<NSDictionary *> *flowData = routeData[@"flows"];
     _signals = routeData[@"signals"];
     _pedestrianNetwork = routeData[@"pedestrians"];
     if (_pedestrianNetwork && ![_pedestrianNetwork isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
     NSArray *walkData = routeData[@"walks"], *parking = activity[@"parked"];
     _parkedModels = activity[@"parkedModels"] == NSNull.null ? nil : activity[@"parkedModels"];
-    if (![_flowData isKindOfClass:NSArray.class] || !_flowData.count || ![walkData isKindOfClass:NSArray.class] ||
+    if (![flowData isKindOfClass:NSArray.class] || !flowData.count || ![walkData isKindOfClass:NSArray.class] ||
         !walkData.count || ![_signals isKindOfClass:NSArray.class] || ![parking isKindOfClass:NSArray.class] ||
         (_parkedModels && (![_parkedModels isKindOfClass:NSArray.class] || _parkedModels.count!=parking.count))) {
         LCCityCorrupt(error);
         return nil;
     }
-    _throughCount=_flowData.count;
+    _throughCount=flowData.count;
     id trips=routeData[@"vehicleTrips"];
     if (trips) {
         if (![trips isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
@@ -175,7 +177,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         }
         if (incoming.count!=places.count || outgoing.count!=places.count) { LCCityCorrupt(error); return nil; }
         _vehicleTrips=@{@"destinations":stops,@"journeys":metadata,@"models":models,@"budget":@(budget)};
-        _flowData=[_flowData arrayByAddingObjectsFromArray:routes];
+        flowData=[flowData arrayByAddingObjectsFromArray:routes];
     }
     id services=routeData[@"busServices"];
     if (services) {
@@ -215,21 +217,26 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
                 [paired addIndex:k];
             }
             [identities addObject:identifier];vehicles+=[models count];
-            [metadata addObject:@{@"id":identifier,@"name":name,@"models":models,@"starts":starts,@"stops":stops,@"stopShelters":canopies,@"flow":@(_flowData.count+metadata.count)}];
+            [metadata addObject:@{@"id":identifier,@"name":name,@"models":models,@"starts":starts,@"stops":stops,@"stopShelters":canopies,@"flow":@(flowData.count+metadata.count)}];
         }
         if (vehicles>6) { LCCityCorrupt(error);return nil; }
-        _busServices=[metadata copy];_flowData=[_flowData arrayByAddingObjectsFromArray:services];
+        _busServices=[metadata copy];flowData=[flowData arrayByAddingObjectsFromArray:services];
     }
     id yard=routeData[@"yardService"];
-    if(yard){_yardService=DeliveryRecord(yard,_flowData,_throughCount,limit);if(!_yardService){LCCityCorrupt(error);return nil;}_flowData=[_flowData arrayByAddingObject:yard];}
+    if(yard){_yardService=DeliveryRecord(yard,flowData,_throughCount,limit);if(!_yardService){LCCityCorrupt(error);return nil;}flowData=[flowData arrayByAddingObject:yard];}
     NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
-    NSMutableArray *heights=[NSMutableArray arrayWithCapacity:_flowData.count];
-    NSMutableArray *speedProfiles=[NSMutableArray arrayWithCapacity:_flowData.count];
-    NSMutableArray *scopesPerFlow=[NSMutableArray arrayWithCapacity:_flowData.count];
-    NSMutableArray *yieldProfiles=[NSMutableArray arrayWithCapacity:_flowData.count];
+    NSMutableArray *heights=[NSMutableArray arrayWithCapacity:flowData.count];
+    NSMutableArray *speedProfiles=[NSMutableArray arrayWithCapacity:flowData.count];
+    NSMutableArray *scopesPerFlow=[NSMutableArray arrayWithCapacity:flowData.count];
+    NSMutableArray *yieldProfiles=[NSMutableArray arrayWithCapacity:flowData.count];
+    // Runtime has native waypoints, station lengths and level profiles below.
+    // Retaining the source JSON rows would also retain every raw point and
+    // elevation as Foundation objects merely to read three metadata fields.
+    NSMutableData *flowSettings=[NSMutableData dataWithCapacity:flowData.count*sizeof(LCFlowSettings)];
+    NSMutableArray *flowSpawns=[NSMutableArray arrayWithCapacity:flowData.count];
     NSUInteger totalSpawns=0,withSpawns=0;
-    for (NSDictionary *flow in _flowData) {
+    for (NSDictionary *flow in flowData) {
         if (![flow isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
         float speed = JSONFloat(flow[@"speed"]), spacing = JSONFloat(flow[@"spacing"]);
         NSMutableData *station = [NSMutableData data];
@@ -304,6 +311,9 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
             }
             totalSpawns+=[spawn count]; ++withSpawns;
         }
+        LCFlowSettings settings={speed,spacing};
+        [flowSettings appendBytes:&settings length:sizeof(settings)];
+        [flowSpawns addObject:spawn ?: NSNull.null];
         [flows addObject:path];
         [gates addObject:[NSMutableData data]];
         [stations addObject:station];
@@ -317,7 +327,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
             if(![row isKindOfClass:NSDictionary.class]){LCCityCorrupt(error);return nil;}
             NSInteger flow=JSONIndex(row[@"flow"]),a=JSONIndex(row[@"enter"]),b=JSONIndex(row[@"rejoin"]);
             float yaw=JSONFloat(row[@"yaw"]);simd_float2 stop;
-            if(flow<0||flow>=_throughCount||a<2||a>=b||b>=[flows[flow] count]-2||_flowData[flow][@"heights"]||
+            if(flow<0||flow>=_throughCount||a<2||a>=b||b>=[flows[flow] count]-2||heights[flow]!=NSNull.null||
                !RoutePoint(row[@"stop"],limit,&stop)||!isfinite(yaw)||fabsf(yaw)>3.15f||
                ![row[@"arrive"] isKindOfClass:NSArray.class]||![row[@"depart"] isKindOfClass:NSArray.class]||
                [row[@"arrive"] count]>64||[row[@"depart"] count]>64){LCCityCorrupt(error);return nil;}
@@ -379,6 +389,8 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         }
         _parkedModels=names.copy;_fittedParking=validated.copy;
     }
+    _flowSettings=[flowSettings copy];
+    _flowSpawns=[flowSpawns copy];
     _flows = flows;
     _walks = walks;
     _parked = parked;
@@ -450,9 +462,16 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
     _crossings = crossings;
     return self;
 }
-- (float)speed:(NSInteger)flow { return [_flowData[flow][@"speed"] floatValue]; }
-- (float)spacing:(NSInteger)flow { return [_flowData[flow][@"spacing"] floatValue]; }
-- (NSArray<NSNumber *> *)spawns:(NSInteger)flow { return _flowData[flow][@"spawns"]; }
+- (LCFlowSettings)settingsForFlow:(NSInteger)flow {
+    // As with the old NSArray access, an invalid identity must fail before
+    // indexing the immutable native records, including release builds.
+    if (flow<0 || (NSUInteger)flow>=_flowSpawns.count)
+        [NSException raise:NSRangeException format:@"Invalid city flow %ld",(long)flow];
+    return ((const LCFlowSettings *)_flowSettings.bytes)[flow];
+}
+- (float)speed:(NSInteger)flow { return [self settingsForFlow:flow].speed; }
+- (float)spacing:(NSInteger)flow { return [self settingsForFlow:flow].spacing; }
+- (NSArray<NSNumber *> *)spawns:(NSInteger)flow { id result=_flowSpawns[flow];return result==NSNull.null ? nil : result; }
 - (NSData *)heights:(NSInteger)flow { id result=_heights[flow];return result==NSNull.null ? nil : result; }
 - (NSData *)speedProfile:(NSInteger)flow { id result=_speedProfiles[flow];return result==NSNull.null ? nil : result; }
 - (NSData *)yieldScopes:(NSInteger)flow { id result=_yieldScopes[flow];return result==NSNull.null ? nil : result; }
