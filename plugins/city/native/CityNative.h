@@ -93,6 +93,22 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // Earliest legal entry at or after this simulation time (not time to clear).
 - (float)nextWalkingTimeAt:(float)time;
 @end
+// A real painted, unsignalized crossing on a local at-grade deck. The
+// native map validates the exact lane stop point and the actual paint span;
+// the game supplies live pedestrian occupancy, never a fake signal clock.
+@interface LCLocalZebraApproach : NSObject
+@property(nonatomic,readonly) NSInteger flow,stopSegment;
+@property(nonatomic,readonly) float stopOffset,sight;
+@property(nonatomic,readonly) simd_float2 stopPoint,normal;
+@end
+@interface LCLocalZebraCrossing : NSObject
+@property(nonatomic,readonly) NSInteger walk;
+@property(nonatomic,readonly) simd_float2 first,last,direction,normal;
+@property(nonatomic,readonly) float length,deckMin,deckMax,paintHalfWidth,level;
+@property(nonatomic,readonly) NSArray<NSArray<NSValue *> *> *curbApproaches;
+@property(nonatomic,readonly) NSArray<LCLocalZebraApproach *> *approaches;
+@end
+
 @protocol HCity <NSObject>
 @property(nonatomic, readonly) simd_float2 low, high;
 @property(nonatomic, readonly) BOOL hasSignals;
@@ -118,6 +134,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+@property(nonatomic,readonly) NSArray<LCLocalZebraCrossing *> *localYieldCrossings;
 // Ground and existing road decks are unchanged. Only a foot actor can
 // enter a station, one physical riser at a time; NAN is a blocked step.
 - (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)to height:(float)height radius:(float)radius;
