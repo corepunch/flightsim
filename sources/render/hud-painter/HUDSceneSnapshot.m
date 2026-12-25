@@ -11,16 +11,11 @@ static int Order(const void *l,const void *r){
 }
 static bool RGBA(SKColor *c,CGFloat alpha,uint32_t *out){
     CGFloat r,g,b,a;
-#if TARGET_OS_OSX
-    c=[c colorUsingColorSpace:NSColorSpace.extendedLinearSRGBColorSpace];if(!c)return false;
-    [c getRed:&r green:&g blue:&b alpha:&a];
-#else
     CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
     CGColorRef linear=CGColorCreateCopyByMatchingToColorSpace(space,kCGRenderingIntentDefault,c.CGColor,NULL);
     CGColorSpaceRelease(space);if(!linear)return false;
     const CGFloat *v=CGColorGetComponents(linear);if(CGColorGetNumberOfComponents(linear)!=4){CGColorRelease(linear);return false;}
     r=v[0];g=v[1];b=v[2];a=v[3];CGColorRelease(linear);
-#endif
     if(!isfinite(r)||!isfinite(g)||!isfinite(b)||!isfinite(a)||r<0||g<0||b<0||r>1||g>1||b>1)return false;
     *out=(uint32_t)lround(r*255)|((uint32_t)lround(g*255)<<8)|((uint32_t)lround(b*255)<<16)|((uint32_t)lround(a*alpha*255)<<24);return true;
 }
