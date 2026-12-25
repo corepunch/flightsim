@@ -1,0 +1,28 @@
+name: Native HUD same-drawable composition qualification
+on:
+  push:
+    branches: [qa/native-hud-group-composition-dec25]
+permissions:
+  contents: read
+jobs:
+  compositor:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/review/hud-group-qa
+      - name: Native world, original visible HUD and separate composition controls
+        run: |
+          set -euxo pipefail
+          cd tools/review/hud-group-qa
+          mkdir -p "$RUNNER_TEMP/hud"
+          xcrun clang -fno-objc-arc -O2 -c TextureLedger.m -o "$RUNNER_TEMP/group-ledger.o"
+          xcrun clang -fobjc-arc -O2 Witness.m "$RUNNER_TEMP/group-ledger.o" -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -o "$RUNNER_TEMP/hud-app"
+          python3 compare.py "$RUNNER_TEMP/hud-app" "$RUNNER_TEMP/hud"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-hud-color-space-coverage
+          path: ${{ runner.temp }}/hud
+          retention-days: 7
