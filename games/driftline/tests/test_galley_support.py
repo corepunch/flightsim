@@ -1,10 +1,65 @@
 """Actual compiled Freeport wash cavity, open tray return, fitted supports and lights."""
 from pathlib import Path
-import math,json
+import math,json,struct
 import numpy as np
 from check_compiled_stations import Bsp
 G=Path(__file__).resolve().parents[1]
+
+
+def pantry_face_owners(path):
+    """Check actual outward draw triangles, not just authored box dimensions."""
+    data=path.read_bytes()
+    assert data[:8]==b'IBSP'+struct.pack('<i',46)
+    def lump(number):
+        off,size=struct.unpack_from('<ii',data,8+8*number)
+        assert 0<=off<=len(data)-size
+        return memoryview(data)[off:off+size]
+    materials=[bytes(r[0]).rstrip(b'\0').decode() for r in struct.iter_unpack('<64sii',lump(1))]
+    verts=np.frombuffer(lump(10),'<f4').reshape(-1,11)
+    indices=np.frombuffer(lump(11),'<i4')
+    faces=np.frombuffer(lump(13),'<i4').reshape(-1,26)
+    roles={'textures/industrial/zinc':'board','textures/industrial/oxide':'upright'}
+    # Coordinates are Quake units. Source Y-up metres become (X,-Z,Y)*32.
+    # BSP snaps these architectural grid edges; normals identify the outward face.
+    planes={-1:7.05,1:8.61}
+    result=[]
+    for direction,x_plane in planes.items():
+        surface=[]
+        for f in faces:
+            role=roles.get(materials[f[0]])
+            if not role or f[2] not in (1,3):continue
+            local=indices[f[5]:f[5]+f[6]].reshape(-1,3)+f[3]
+            for t in local:
+                tri=verts[t]
+                if not(np.all(np.abs(tri[:,0]/32-x_plane)<.002) and np.all(direction*tri[:,7]>.999)):continue
+                yz=np.column_stack((tri[:,2]/32,-tri[:,1]/32))
+                if np.all(yz[:,1]>=32.39) and np.all(yz[:,1]<=33.31):
+                    surface.append((role,yz))
+        def at(y,z):
+            found=set();point=np.array([y,z])
+            for role,tri in surface:
+                a,b,c=tri
+                def cross(p,q):return p[0]*q[1]-p[1]*q[0]
+                if abs(cross(b-a,c-a))<1e-8:continue
+                v=(cross(b-a,point-a),cross(c-b,point-b),cross(a-c,point-c))
+                if min(v)>=-1e-8 or max(v)<=1e-8:found.add(role)
+            return found
+        # Probe both sides of each material join, both end posts, every physical
+        # board, and the empty rack openings. No draw ordering or depth bias.
+        for y in (.22+.048,.84+.048,1.52+.048,.48,1.11,1.8):
+            on_board=any(lo<y<lo+.09 for lo in (.22,.84,1.52))
+            for z in (32.425,32.50,32.57,32.83,33.13,33.20,33.265):
+                upright=z<32.535 or z>33.165
+                want={'upright'} if upright else ({'board'} if on_board else set())
+                got=at(y,z)
+                if got!=want:
+                    result.append((direction,y,z,sorted(want),sorted(got)))
+    return result
+
+
 def check():
+ errors=pantry_face_owners(G/'maps/freeport.bsp')
+ assert not errors,('overlapping or missing outward pantry materials',errors)
  b=Bsp(G/'maps/freeport.bsp');side=json.loads((G/'maps/freeport.json').read_text())
  rows=[r for r in side['props'] if r.get('mount','').startswith('galley-')]
  assert len(rows)==20,len(rows)

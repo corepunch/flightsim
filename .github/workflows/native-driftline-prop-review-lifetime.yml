@@ -1,9 +1,9 @@
-name: Real Driftline prop witness lifecycle
+name: Same physically joined Freeport pantry in both lifetime arms
 on:
   push:
-    branches: [qa/native-driftline-prop-review-lifetime-dec25]
+    branches: [qa/native-driftline-corrected-pantry-lifecycle]
 concurrency:
-  group: native-driftline-prop-review-lifetime
+  group: native-driftline-corrected-pantry-lifecycle
   cancel-in-progress: true
 permissions:
   contents: read
@@ -21,6 +21,10 @@ jobs:
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
           python -m pip install numpy pillow
+          # Refuse to measure a stale or different correction in either arm.
+          git fetch origin 90b2efca310b49f0d88be8a0679ddc1b9aba1439 --depth=1
+          git diff --exit-code 90b2efca310b49f0d88be8a0679ddc1b9aba1439 -- games/driftline/maps/freeport.bsp games/driftline/maps/freeport.direct.json games/driftline/maps/freeport.world.json games/driftline/art/station_mess.py
+          python games/driftline/tests/test_galley_support.py
           git fetch origin f681483fc55862d4ff7475645f076efac356996c --depth=1
           mkdir results
           cp games/driftline/tests/PropWitness.m "$RUNNER_TEMP/bounded.m"
@@ -44,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-driftline-immutable-scene-parity
+          name: corrected-pantry-lifecycle-and-frozen-hits
           path: |
             results/*.json
             results/*.txt
