@@ -16,6 +16,7 @@
     HarborInput _pending;
     float _accumulator;
     BOOL _mapPaused;
+    CGSize _lastHUDViewport;
     id<HNavigation> _navigation;
     HNavigationGuide *_guide;
     HCheckpointStore *_checkpoints;
@@ -188,6 +189,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)updateHUD:(CGSize)viewport aspect:(float)aspect {
+    _lastHUDViewport=viewport;
     HPerson *player = _game.player;
     HCar *parked = nil;
     if (player.activity == HActivityOnFoot && _game.lastCar)
@@ -278,7 +280,12 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     _pending.togglePhoto |= input.togglePhoto;
     _pending.shutter |= input.shutter;
     _pending.jump |= input.jump;
-    if (_accumulator < step) return;
+    if (_accumulator < step) {
+        // A window can resize between fixed simulation ticks. Refresh only
+        // the presentation at the new size; leave time, physics and input queued.
+        if (!CGSizeEqualToSize(_lastHUDViewport,viewport)) [self updateHUD:viewport aspect:aspect];
+        return;
+    }
     _pending.move = input.move;
     _pending.look = input.look;
     _pending.gas = input.gas;
