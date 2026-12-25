@@ -1,5 +1,73 @@
 #import "Review.h"
 #import "../../../games/harbor-district/tests/HDeviceDrive.h"
+extern void HPRouteTraceSnapshot(BOOL active);
+// Diagnostic selection is the actual stalled physical site; no source
+// route, signal, actor or controller can be mutated by this receipt.
+static const simd_float2 HPObservedNoonZebra={651.9f,-732.9f};
+static simd_float2 HPJSONPoint2(NSArray *p){return (simd_float2){[p[0] floatValue],[p[1] floatValue]};}
+static float HPPointSegmentGap(simd_float2 p,simd_float2 a,simd_float2 b){
+    simd_float2 v=b-a;float l=simd_length_squared(v);
+    return simd_distance(p,a+v*(l>.00001f?HClamp(simd_dot(p-a,v)/l,0,1):0));
+}
+static BOOL HPNearRawWalk(NSArray *walk,float radius){
+    for(NSUInteger i=1;i<walk.count;i++)
+        if(HPPointSegmentGap(HPObservedNoonZebra,HPJSONPoint2(walk[i-1]),HPJSONPoint2(walk[i]))<radius)return YES;
+    return NO;
+}
+static NSDictionary *HPStopPoint(NSArray *path,float station){
+    double prior=0;
+    for(NSUInteger i=1;i<path.count;i++){
+        simd_float2 a=HPJSONPoint2(path[i-1]),v=HPJSONPoint2(path[i])-a;float len=simd_length(v);
+        if(len<=.001f)continue;
+        if(station<=prior+len){
+            float offset=HClamp(station-prior,0,len);simd_float2 q=a+v*(offset/len);
+            return @{@"point":@[@(q.x),@(q.y)],@"segment":@(i-1),@"offset":@(offset),@"yaw":@(HBearing(v))};
+        }
+        prior+=len;
+    }
+    return nil;
+}
+static NSArray<NSNumber *> *HPInspectCookedNoonSignals(NSURL *dir,LCCityMap *city){
+    NSDictionary *r=LCReadCityJSON(dir,@"routes.json",nil);
+    NSArray *walks=r[@"walks"],*signals=r[@"signals"];
+    NSMutableArray *flows=[r[@"flows"] mutableCopy];[flows addObjectsFromArray:r[@"vehicleTrips"][@"journeys"]?:@[]];[flows addObjectsFromArray:r[@"busServices"]?:@[]];
+    NSMutableIndexSet *signedWalks=[NSMutableIndexSet indexSet];
+    NSMutableArray *related=[NSMutableArray array];
+    for(NSUInteger i=0;i<signals.count;i++){
+        NSDictionary *s=signals[i];BOOL near=NO;NSMutableArray *matched=[NSMutableArray array];
+        for(NSNumber *w in s[@"walks"]){NSUInteger j=w.unsignedIntegerValue;[signedWalks addIndex:j];if(j<walks.count&&HPNearRawWalk(walks[j],26.f))near=YES;}
+        for(NSDictionary *h in s[@"heads"])if(simd_distance(HPObservedNoonZebra,HPJSONPoint2(h[@"point"]))<34.f)near=YES;
+        for(NSDictionary *stop in s[@"stops"]){
+            NSUInteger f=[stop[@"flow"] unsignedIntegerValue];if(f>=flows.count)continue;
+            NSDictionary *p=HPStopPoint(flows[f][@"points"],[stop[@"at"] floatValue]);if(!p)continue;
+            if(simd_distance(HPObservedNoonZebra,HPJSONPoint2(p[@"point"]))<40.f){
+                near=YES;NSMutableDictionary *row=[stop mutableCopy];[row addEntriesFromDictionary:p];row[@"flowName"]=flows[f][@"name"]?:@"-";[matched addObject:row];
+            }
+        }
+        if(!near)continue;
+        LCSignalCycle cycle=[city signalCycle:i];[related addObject:@(i)];
+        NSMutableArray *paths=[NSMutableArray array];
+        for(NSNumber *w in s[@"walks"]){NSUInteger j=w.unsignedIntegerValue;if(j<walks.count)[paths addObject:@{@"id":w,@"points":walks[j]}];}
+        NSDictionary *receipt=@{@"signal":@(i),@"stages":@(cycle.stages),@"offset":@(cycle.offset),@"clearance":@(cycle.clearance),@"heads":s[@"heads"],@"walks":paths,@"nearStops":matched};
+        NSData *bytes=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:nil];NSString *line=[[NSString alloc]initWithData:bytes encoding:NSUTF8StringEncoding];
+        printf("ACTUAL_NOON_SIGNALS %s\n",line.UTF8String?:"-");
+    }
+    for(NSUInteger i=0;i<walks.count;i++)if(![signedWalks containsIndex:i]&&HPNearRawWalk(walks[i],3.0f)){
+        NSDictionary *receipt=@{@"id":@(i),@"points":walks[i]};
+        NSData *bytes=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:nil];NSString *line=[[NSString alloc]initWithData:bytes encoding:NSUTF8StringEncoding];
+        printf("ACTUAL_NOON_UNSIGNALED_WALK %s\n",line.UTF8String?:"-");
+    }
+    fflush(stdout);return related;
+}
+static void HPInspectSignalAspects(LCCityMap *city,NSArray<NSNumber *> *signals,float time){
+    for(NSNumber *i in signals){
+        LCSignalCycle cycle=[city signalCycle:i.integerValue];
+        printf("ACTUAL_NOON_SIGNAL_PHASE t=%.3f index=%ld walk=%ld",time,(long)i.integerValue,(long)LCSignalAspectAt(cycle,-1,time));
+        for(NSInteger j=0;j<cycle.stages;j++)printf(" stage%ld=%ld",(long)j,(long)LCSignalAspectAt(cycle,j,time));
+        printf("\n");
+    }
+}
+
 // Host-only read-only evidence: use the real world's exact collision-level
 // predicates, never a new traffic rule, route, extra actor, or teleport.
 @interface HWorld (HPNoonStallDiagnostic)
@@ -50,6 +118,7 @@ int main(int argc,char **argv){
     [world startScheduledPassengers];
     HDeviceRoute *test=[HDeviceRoute new];
     if(![test configure:world]){fprintf(stderr,"Travel setup/anchor/clearance rejected.\n");return 2;}
+    NSArray<NSNumber *> *siteSignals=HPInspectCookedNoonSignals([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],(LCCityMap *)world.city);
     NSUInteger cars=world.cars.count,people=world.npcs.count;unsigned last=0;
     if(cars<=1||!people){fprintf(stderr,"Missing ordinary population at route start.\n");return 2;}
     for(int tick=0;tick<60*900;tick++) @autoreleasepool {
@@ -62,7 +131,12 @@ int main(int argc,char **argv){
       BOOL nearPriorImpact=simd_distance(p,(simd_float2){834.72f,-471.46f})<55.f||simd_distance(p,(simd_float2){825.0f,298.0f})<55.f;
       if(nearPriorImpact&&tick%30==0)HPNoonStallSnapshot(world,input,tick/60.f);
       uint32_t previousDamage=world.currentCar.damage;
+      BOOL nearNoon=test.checkpointCount==1&&simd_distance(world.currentCar.position,HPObservedNoonZebra)<42.f;
+      BOOL trace=nearNoon&&((fabsf(world.currentCar.speed)<.25f)?tick%300==0:tick%30==0);
+      if(trace){HPNoonStallSnapshot(world,input,tick/60.f);HPInspectSignalAspects((LCCityMap *)world.city,siteSignals,world.elapsed);}
+      HPRouteTraceSnapshot(trace);
       [world tick:input dt:1.f/60 aspect:16.f/9];
+      HPRouteTraceSnapshot(NO);
       if(previousDamage!=world.currentCar.damage){
           printf("ACTUAL_DRIVER_DAMAGE tick=%d t=%.4f old=%u new=%u prior=(%.4f,%.4f) now=(%.4f,%.4f)\n",
                  tick,tick/60.f,previousDamage,world.currentCar.damage,p.x,p.y,world.currentCar.position.x,world.currentCar.position.y);

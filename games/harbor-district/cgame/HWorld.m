@@ -3,6 +3,38 @@
 #import "HResponseRoster.h"
 #import "HServiceDock.h"
 #import "HDelivery.h"
+#import <TargetConditionals.h>
+#import <stdio.h>
+#if TARGET_OS_OSX
+// Isolated hosted route QA only, disabled unless the one diagnostic host
+// explicitly enables a single tick. Never changes controls, actors or paths.
+static BOOL HPRouteTraceActive=NO;
+void HPRouteTraceSnapshot(BOOL active) {HPRouteTraceActive=active;}
+static BOOL HPRouteTraceNear(simd_float2 point,simd_float2 player,float radius) {
+    return HPRouteTraceActive&&simd_distance_squared(point,player)<radius*radius;
+}
+static void HPRouteTraceCar(HCar *c,HTrafficSnapshot near,HCarControls out,NSNumber *signal,NSNumber *approach,float time) {
+    simd_float2 f=HForward(c.yaw),r={-f.y,f.x};float front=fmaxf(2.4f,c.model.halfSize.y);
+    printf("ACTUAL_CAR_CONTROL t=%.3f id=%s xy=(%.3f,%.3f) yaw=%.4f speed=%.3f flow=%ld next=%ld signal=%.4f approach=%.4f drive=%.4f brake=%.4f clearance=%.4f dwell=%.3f half=(%.3f,%.3f)\n",
+       time,c.identifier.UTF8String?: "-",c.position.x,c.position.y,c.yaw,c.speed,(long)(c.flow?c.flow.integerValue:-1),(long)c.patrol.next,signal?signal.floatValue:INFINITY,approach?approach.floatValue:INFINITY,out.drive,out.brake,out.clearance,c.patrol.dwellUntil,c.model.halfSize.x,c.model.halfSize.y);
+    // Inspect the exact graded nearby snapshot passed to the production
+    // controller, not an assumed or differently timed set of actor positions.
+    for(NSUInteger i=0;i<near.walkerCount;++i){
+        simd_float2 p=near.walkers[i],v=p-c.position;
+        float forward=simd_dot(v,f),across=fabsf(simd_dot(v,r)),dist=simd_length(v);
+        if(forward>0 && across<c.model.halfSize.x+.65f && dist<=front+1.6f)
+            printf("ACTUAL_CAR_WALKER_INPUT t=%.3f car=%s xy=(%.3f,%.3f) forward=%.4f lateral=%.4f distance=%.4f stopGap=%.4f\n",time,c.identifier.UTF8String?:"-",p.x,p.y,forward,across,dist,front+1.4f);
+    }
+    for(NSUInteger i=0;i<near.carCount;++i){
+        HCarObstacle other=near.cars[i];if(other.car==c)continue;
+        simd_float2 v=other.position-c.position;float forward=simd_dot(v,f),across=fabsf(simd_dot(v,r));
+        float width=c.model.halfSize.x+(c.patrol.flow ? .2f : .7f)+other.halfSize.x;
+        float gap=c.model.halfSize.y+other.halfSize.y+.9f;
+        if(forward>0 && across<width && simd_length(v)<=gap+.5f)
+            printf("ACTUAL_CAR_BODY_INPUT t=%.3f car=%s other=%s xy=(%.3f,%.3f) forward=%.4f lateral=%.4f distance=%.4f stopGap=%.4f\n",time,c.identifier.UTF8String?:"-",other.car.identifier.UTF8String?:"-",other.position.x,other.position.y,forward,across,simd_length(v),gap);
+    }
+}
+#endif
 
 
 static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
@@ -1652,6 +1684,10 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
             *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
             if(c==serviceCar && isfinite(serviceCap)){float effort=fminf(out->drive-out->brake,HClamp((serviceCap-c.speed)/dt,-7.5f,2.6f));out->drive=fmaxf(0,effort);out->brake=fmaxf(0,-effort);}
+#if TARGET_OS_OSX
+            if(HPRouteTraceNear(c.position,self->_player.position,38.f))
+                HPRouteTraceCar(c,near,*out,stops[c.identifier],limits[c.identifier],self->_elapsed);
+#endif
         }
         return YES;
     }];
@@ -2255,9 +2291,30 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         if(p.transitPilot)continue;
         if (!p.agenda) { [p update:dt near:_player time:_elapsed];continue; }
         HWalkTrafficCheck traffic=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *hazard) {
-            return HWalkTrafficHazard(local,snapshot,from,next,NAN,crossing,hazard);
+            BOOL risk=HWalkTrafficHazard(local,snapshot,from,next,NAN,crossing,hazard);
+#if TARGET_OS_OSX
+            if(HPRouteTraceNear(from,self->_player.position,38.f)){
+                HCar *body=nil;float closest=INFINITY;
+                if(risk)for(NSUInteger i=0;i<snapshot.carCount;i++){
+                    HCar *c=snapshot.cars[i].car;float d=simd_distance_squared(snapshot.cars[i].position,*hazard);
+                    if(d<closest){closest=d;body=c;}
+                }
+                printf("ACTUAL_PED_PROPOSED t=%.3f id=%s from=(%.4f,%.4f) next=(%.4f,%.4f) crossing=%d hazard=%d center=(%.4f,%.4f) body=%s before=%.4f after=%.4f\n",
+                  self->_elapsed,p.identifier.UTF8String?:"-",from.x,from.y,next.x,next.y,crossing,risk,risk?(*hazard).x:NAN,risk?(*hazard).y:NAN,body.identifier.UTF8String?:"-",
+                  body?[body bodySignedDistanceTo:from]:NAN,body?[body bodySignedDistanceTo:next]:NAN);
+            }
+#endif
+            return risk;
         };
         [p update:dt near:_player time:_elapsed traffic:traffic];
+#if TARGET_OS_OSX
+        if(HPRouteTraceNear(p.position,_player.position,38.f)&&fabsf(p.speed)<.25f){
+            HPatrol *path=p.patrol;NSInteger j=path.next;simd_float2 prev={NAN,NAN},target=prev;
+            if(path&&j>0&&j<path.route.count){prev=HVec(path.route[j-1]);target=HVec(path.route[j]);}
+            printf("ACTUAL_PED_STATE t=%.3f id=%s xy=(%.3f,%.3f) speed=%.4f next=%ld waiting=%d cross=%d walkGreen=%d transit=%d reaction=%ld previous=(%.4f,%.4f) target=(%.4f,%.4f) trips=%lu dwell=%.3f\n",
+              _elapsed,p.identifier.UTF8String?:"-",p.position.x,p.position.y,p.speed,(long)j,path.waiting,path.crossing!=nil,path.crossing?[path.crossing allowsWalkingAt:_elapsed]:-1,p.transitPilot,(long)p.reaction,prev.x,prev.y,target.x,target.y,(unsigned long)p.agenda.completedTrips,p.agenda.dwellUntil);
+        }
+#endif
     }
 }
 
