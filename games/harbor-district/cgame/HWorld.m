@@ -888,12 +888,15 @@ static const float StreamExit = 480, StreamCatchment = 84;
         NSArray *points = [_city walkPoints:i];
         id<HSignal> cycle = [_city crossing:i];
         NSInteger start = cycle ? (i%2)*(points.count/2) : i%points.count;
-        simd_float2 pos = HVec(points[start]);
+        simd_float2 pos = HRoutePointAt(points,(NSUInteger)start);
         if (simd_distance(here,pos) >= 160) continue;
         NSString *name = [NSString stringWithFormat:@"walker-%ld",(long)i];
         if ([self personNamed:name]) continue;
         HPerson *walker = [[HPerson alloc] initWithID:name position:pos yaw:0 appearance:cast[i%cast.count]];
-        HPatrol *path = Route(points,1.25f+(i%4)*.17f,(start+1)%points.count);
+        // Only a genuinely spawned actor needs the legacy mutable patrol
+        // sequence. The complete surveyed walk table stays compact.
+        NSArray *patrolPoints=[points isKindOfClass:HRoutePointPath.class]?[(HRoutePointPath *)points boxedPoints]:points;
+        HPatrol *path = Route(patrolPoints,1.25f+(i%4)*.17f,(start+1)%points.count);
         path.crossing = cycle; path.waiting = cycle != nil;
         [walker startPatrol:path];
         [_people addObject:walker];

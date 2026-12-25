@@ -118,8 +118,14 @@ attributing a difference to streaming rather than host memory pressure.
 `LCCityRoutes` validates the complete cooked route document at map open. Only
 native route points, station distances, height/speed/yield profiles and the
 actual flow metadata remain alive; the source JSON traffic point and elevation
-arrays are not kept as a second resident copy. The global navigation and
-collision rules remain available independent of render distance or visibility.
+arrays are not kept as a second resident copy. Public surveyed walking points
+live in a single immutable native `HRoutePoint` float2 stream, with indexed
+path slices rather than an object and pointer per coordinate. Native crossing,
+pathfinding and spawn queries use `HRoutePointAt` (typed access); existing
+NSArray readers can explicitly request a boxed point, but there is no resident
+boxed cache. Only a genuinely mounted legacy walker constructs its own
+actor-patrol array. The global navigation and collision rules remain available
+independent of render distance or visibility.
 Compare the same cooked map and fresh process before/after with:
 
 ```sh
