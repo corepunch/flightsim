@@ -90,3 +90,19 @@ $(NATIVE)/BreachCombatNative: $(NATIVE)/KestrelFrontier games/signal-breach/test
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachCombatNative.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+
+# Same native campaign job performs a separate full marker lifetime witness.
+.PHONY: check-marker-pool-native
+check-campaign-bsp-native: check-marker-pool-native
+check-marker-pool-native: $(NATIVE)/BreachMarkerCheck
+	@set -e; dir="$(NATIVE)/BreachMarkerCheck.app/Contents"; mkdir -p "$$dir/MacOS" "$(NATIVE)/campaign-review/marker-pool"; \
+	  cp "$<" "$$dir/MacOS/BreachMarkerCheck"; \
+	  ln -sfn "$(abspath build/SignalBreach.app/Contents/Resources)" "$$dir/Resources"; \
+	  cp build/SignalBreach.app/Contents/Info.plist "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable BreachMarkerCheck' "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalmarkers' "$$dir/Info.plist"; \
+	  "$$dir/MacOS/BreachMarkerCheck" "$(abspath $(NATIVE)/campaign-review/marker-pool)" --breach-level thermal-plant
+$(NATIVE)/BreachMarkerCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachMarkerCheck.m games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachMarkerCheck.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"

@@ -226,8 +226,11 @@ typedef struct {
     SCNNode *_goalHint;
     int _goalIndex;
     SCNGeometry *_markGeometry;
-    NSMutableSet<NSNumber *> *_litMarks;
+    // Retain only the largest simultaneously displayed preview, never the history
+    // of grid coordinates. Each geometry copy has its own material binding.
+    NSMutableArray<SCNNode *> *_markPool;
     NSMutableDictionary<NSNumber *,SCNNode *> *_marks;
+    NSUInteger _markedCount;
     BreachTacticsBadges *_apBadges;
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
     BreachRound _rounds[BreachBurstCount];
@@ -332,7 +335,7 @@ typedef struct {
     _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
     [_board removeFromParentNode];[_goalHint removeFromParentNode];
     _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
-    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_litMarks=nil;
+    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;
     _pathMark=_selection=_targetMark=nil;
     for (int i=0;i<BreachTacticsMaxUnits;++i) {
         [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_soldiers[i]=nil;_armor[i]=nil;
@@ -434,7 +437,8 @@ typedef struct {
     [_board addChildNode:_grid];
     [_refresh.localWorld addChildNode:_board];
     _marks=[NSMutableDictionary dictionary];
-    _litMarks=[NSMutableSet set];
+    _markPool=[NSMutableArray array];
+    _markedCount=0;
     _apBadges=[BreachTacticsBadges new];
     _apBadges.castsShadow=NO;
     _apBadges.renderingOrder=3;
@@ -596,19 +600,30 @@ typedef struct {
     NSNumber *key=@((c.level*_map.height+c.z)*_map.width+c.x);
     SCNNode *node=_marks[key];
     if (!node) {
-        node=[SCNNode nodeWithGeometry:[_markGeometry copy]];
+        if (_markedCount==_markPool.count) {
+            node=[SCNNode nodeWithGeometry:[_markGeometry copy]];
+            node.name=@"Tactical preview marker";
+            node.castsShadow=NO;
+            [_grid addChildNode:node];
+            [_markPool addObject:node];
+        } else node=_markPool[_markedCount];
+        ++_markedCount;
+        _marks[key]=node;
+        // A recycled ring must appear at its new terrain height immediately:
+        // it must not animate across a floor or through an intervening wall.
+        [SCNTransaction begin];
+        [SCNTransaction setDisableActions:YES];
         node.simdPosition=BreachBoardCenter(&_map,c,.026);
-        node.castsShadow=NO;
-        [_grid addChildNode:node]; _marks[key]=node;
+        [SCNTransaction commit];
     }
     node.geometry.firstMaterial=m; node.hidden=NO;
-    [_litMarks addObject:key];
 }
 - (void)highlight {
     [_depot updateSector:_game.destinationIndex];
     [self updateObjective];
-    for (NSNumber *key in _litMarks) _marks[key].hidden=YES;
-    [_litMarks removeAllObjects];
+    for (NSUInteger i=0;i<_markedCount;++i) _markPool[i].hidden=YES;
+    _markedCount=0;
+    [_marks removeAllObjects];
     _apBadges.hidden=YES;
     const BOOL showUnits=_game.status==BreachTacticsPlaying && _shot.clock.phase==BreachShotIdle;
     for (int i=0;i<_game.unitCount;i++) {
