@@ -155,7 +155,8 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
 @interface SkeletalTrack : NSObject
 @property(nonatomic, strong) SCNAnimationPlayer *player;
 @property(nonatomic, copy) NSString *key;
-@property(nonatomic) CGFloat startWeight;
+@property(nonatomic) CGFloat startWeight, suspendedWeight;
+@property(nonatomic) NSTimeInterval suspendedOffset;
 @end
 @implementation SkeletalTrack
 @end
@@ -166,6 +167,7 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
     NSMutableDictionary<NSNumber *, SkeletalTrack *> *_tracks;
     NSNumber *_target;
     NSTimeInterval _fadeTime;
+    NSArray<NSNumber *> *_suspendedTrackOrder;
 }
 
 - (instancetype)initWithNode:(SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips {
@@ -191,6 +193,69 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
     for (NSNumber *slot in _tracks) [_node removeAnimationForKey:_tracks[slot].key];
     [_tracks removeAllObjects];
     _target = nil;
+    if (!_node) _suspendedTrackOrder=@[];
+}
+
+- (SCNAnimationPlayer *)installTrack:(SkeletalTrack *)track clip:(SkeletalClip *)clip weight:(CGFloat)weight {
+    SCNAnimation *animation = [clip.animation copy];
+    animation.usesSceneTimeBase = NO;
+    animation.repeatCount = clip.usesPlayerClock && clip.looping ? INFINITY : 0;
+    animation.fillsForward = YES;
+    animation.removedOnCompletion = NO;
+    animation.blendInDuration = animation.blendOutDuration = 0;
+    SCNAnimationPlayer *player=[SCNAnimationPlayer animationPlayerWithAnimation:animation];
+    player.speed = clip.usesPlayerClock ? 1 : 0;
+    player.blendFactor = weight;
+    [_node addAnimationPlayer:player forKey:track.key];
+    [player play];
+    player.paused = _paused;
+    return player;
+}
+
+- (BOOL)suspendManualPresentation {
+    if (!_node || _suspendedTrackOrder) return NO;
+    // Validate the entire manual track set before changing any owner. A
+    // SceneKit-driven clock or an independently attached track cannot be
+    // represented by the explicit elapsed/weight state below.
+    NSMutableDictionary<NSString *,NSNumber *> *slots=[NSMutableDictionary dictionary];
+    for (NSNumber *slot in _tracks) {
+        SkeletalTrack *track=_tracks[slot];
+        if (_clips[slot].usesPlayerClock || !track.player || !track.key.length || slots[track.key] ||
+            !isfinite(track.player.animation.timeOffset) || !isfinite(track.player.blendFactor)) return NO;
+        slots[track.key]=slot;
+    }
+    NSMutableArray<NSNumber *> *order=[NSMutableArray arrayWithCapacity:_tracks.count];
+    for (NSString *key in _node.animationKeys) {
+        NSNumber *slot=slots[key];
+        if (!slot) return NO;
+        [order addObject:slot];
+    }
+    if (order.count!=_tracks.count) return NO;
+    for (NSNumber *slot in order) {
+        SkeletalTrack *track=_tracks[slot];
+        track.suspendedOffset=track.player.animation.timeOffset;
+        track.suspendedWeight=track.player.blendFactor;
+        [_node removeAnimationForKey:track.key];
+        track.player=nil;
+    }
+    _suspendedTrackOrder=order.copy;
+    _node=nil;
+    return YES;
+}
+
+- (BOOL)resumeManualPresentationOnNode:(SCNNode *)node {
+    if (!node || _node || !_suspendedTrackOrder) return NO;
+    _node=node;
+    [_node removeAllAnimations];
+    // Rebind the same manual samples and weights; neither the target nor its
+    // fade elapsed time changes while its station is not resident.
+    for (NSNumber *slot in _suspendedTrackOrder) {
+        SkeletalTrack *track=_tracks[slot];
+        track.player=[self installTrack:track clip:_clips[slot] weight:track.suspendedWeight];
+        track.player.animation.timeOffset=track.suspendedOffset;
+    }
+    _suspendedTrackOrder=nil;
+    return YES;
 }
 
 - (void)transitionTo:(NSNumber *)slot {
@@ -203,26 +268,15 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
     if (_tracks[slot]) return;
 
     SkeletalClip *clip = _clips[slot];
-    SCNAnimation *animation = [clip.animation copy];
-    animation.usesSceneTimeBase = NO;
-    animation.repeatCount = clip.usesPlayerClock && clip.looping ? INFINITY : 0;
-    animation.fillsForward = YES;
-    animation.removedOnCompletion = NO;
-    animation.blendInDuration = animation.blendOutDuration = 0;
     SkeletalTrack *track = [SkeletalTrack new];
     track.key = clip.key ?: [@"skeletal." stringByAppendingString:slot.stringValue];
-    track.player = [SCNAnimationPlayer animationPlayerWithAnimation:animation];
-    track.player.speed = clip.usesPlayerClock ? 1 : 0;
-    track.player.blendFactor = _tracks.count ? 0 : 1;
-    [_node addAnimationPlayer:track.player forKey:track.key];
-    [track.player play];
-    track.player.paused = _paused;
+    track.player=[self installTrack:track clip:clip weight:(_tracks.count ? 0 : 1)];
     _tracks[slot] = track;
 }
 
 - (void)sampleFrame:(SkeletalFrame)frame {
     SkeletalTrack *track = _tracks[@(frame.clip)];
-    if (!track || !isfinite(frame.elapsed) || _paused) return;
+    if (!_node || !track || !isfinite(frame.elapsed) || _paused) return;
     SkeletalClip *clip = _clips[@(frame.clip)];
     if (clip.usesPlayerClock) return;
     NSTimeInterval elapsed = MAX(0, frame.elapsed);
@@ -251,7 +305,7 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
 
 - (void)applyFrame:(SkeletalFrame)frame {
     NSNumber *slot = @(frame.clip);
-    if (!_clips[slot] || !isfinite(frame.elapsed)) return;
+    if (!_node || !_clips[slot] || !isfinite(frame.elapsed)) return;
     if (![_target isEqual:slot]) [self transitionTo:slot];
     [self blendAtTime:MAX(0, frame.elapsed) smooth:NO];
     [self sampleFrame:frame];
@@ -259,7 +313,7 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
 
 - (void)applyFrame:(SkeletalFrame)frame deltaTime:(NSTimeInterval)dt {
     NSNumber *slot = @(frame.clip);
-    if (!_clips[slot] || !isfinite(frame.elapsed) || !isfinite(dt)) return;
+    if (!_node || !_clips[slot] || !isfinite(frame.elapsed) || !isfinite(dt)) return;
     if (![_target isEqual:slot]) [self transitionTo:slot];
     _fadeTime += MAX(0, dt);
     [self blendAtTime:_fadeTime smooth:YES];

@@ -45,6 +45,11 @@ typedef struct {
 @property(nonatomic, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, getter=isBlending) BOOL blending;
 - (void)reset;
+// Explicitly release/rebind the SceneKit armature while preserving every
+// manually sampled track, outgoing weight and fade clock. Player-clock clips
+// cannot be frozen by this API: their native elapsed time is not caller-owned.
+- (BOOL)suspendManualPresentation;
+- (BOOL)resumeManualPresentationOnNode:(SCNNode *)node;
 - (void)applyFrame:(SkeletalFrame)frame;
 // Use a separate fade clock when the sample follows a stride or action phase.
 - (void)applyFrame:(SkeletalFrame)frame deltaTime:(NSTimeInterval)dt;

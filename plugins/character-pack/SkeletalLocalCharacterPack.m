@@ -379,6 +379,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     SkeletalOffsetPlayback *_animation;
     SCNNode *_node;
     BOOL _visible;
+    double _scale;
     NSString *_identity;
     NSArray<SCNMaterial *> *_materials;
     NSData *_drawnPose;
@@ -390,31 +391,49 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
     double scale = height/profile.height;
     SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig clips:clips identity:identity scale:scale];
-    // One stable independent material set per actor. Dynamic light-grid
-    // sampling can update these without cross-actor changes or losing the
-    // shader on subsequent exact skinned geometry updates.
-    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:profile.materials.count];
-    for(SCNMaterial *material in profile.materials)[materials addObject:material.copy];
-    SCNGeometry *geometry = animation ? [profile geometry:animation.worldPose materials:materials] : nil;
-    if (!geometry) return nil;
+    if (!animation) return nil;
     if ((self = [super init])) {
         _profile = profile;
         _animation = animation;
         _identity = identity.copy;
-        _materials = materials.copy;
-        _node = [SCNNode nodeWithGeometry:geometry];
-        _node.name = @"Skeletal:character:external";
-        _node.simdScale = (simd_float3){scale,scale,scale};
-        _drawnPose = animation.worldPose;
+        _scale = scale;
         _visible = YES;
         _missingActions = [NSMutableSet set];
+        if (![self resumePresentation]) return nil;
     }
     return self;
+}
+- (BOOL)suspendPresentation {
+    if (!_node) return NO;
+    [_node removeFromParentNode];
+    _node=nil;
+    _materials=nil;
+    _drawnPose=nil;
+    return YES;
+}
+- (BOOL)resumePresentation {
+    if (_node) return NO;
+    // Each mounted lease owns independent materials. Light-grid uniforms
+    // are reapplied by the current world, never retained from the old map.
+    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:_profile.materials.count];
+    for(SCNMaterial *material in _profile.materials)[materials addObject:material.copy];
+    NSArray *owned=materials.copy;
+    NSData *pose=_animation.worldPose;
+    SCNGeometry *geometry=[_profile geometry:pose materials:owned];
+    if (!geometry) return NO;
+    _materials=owned;
+    _node=[SCNNode nodeWithGeometry:geometry];
+    _node.name=@"Skeletal:character:external";
+    _node.simdScale=(simd_float3){_scale,_scale,_scale};
+    _node.hidden=!_visible;
+    _drawnPose=pose;
+    return YES;
 }
 - (NSArray<SCNMaterial *> *)materials { return _materials; }
 - (int)footContacts { return (int)_animation.footContacts; }
 - (void)setVisible:(BOOL)visible { _visible = visible; }
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
+    if (!_node) return NO;
     if (![_animation applyRequest:action deltaTime:dt evaluatePose:_visible]) {
         NSString *semantic = action.semantic ?: @"invalid";
         if (![_missingActions containsObject:semantic]) {
@@ -441,7 +460,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         @"phase":@(_animation.sourcePhase),@"blend":@(_animation.blendFraction),
         @"outgoing":_animation.outgoingSemantic?:@"",@"outgoingPhase":@(_animation.outgoingPhase),
         @"transitioning":@(_animation.transitioning),@"footContacts":@(_animation.footContacts),
-        @"worldPose":_animation.worldPose,@"visible":@(_visible && !_node.hidden)};
+        @"worldPose":_animation.worldPose,@"visible":@(_node && _visible && !_node.hidden)};
 }
 @end
 #endif

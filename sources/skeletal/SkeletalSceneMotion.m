@@ -55,6 +55,7 @@
     return self;
 }
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt {
+    if (!_armature) return NO;
     if (!_timeline || ![_identity isEqual:identity]) {
         _timeline=[[SkeletalMotionTimeline alloc]initWithIdentity:identity scale:_scale];
         _identity=identity.copy;
@@ -80,6 +81,16 @@
 }
 - (NSInteger)footContacts { return _timeline.footContacts; }
 - (void)setVisible:(BOOL)visible { _player.paused=!visible; }
+- (BOOL)suspendPresentation {
+    if (!_armature || ![_player suspendManualPresentation]) return NO;
+    _armature=nil;
+    return YES;
+}
+- (BOOL)resumePresentationOnArmature:(SCNNode *)armature {
+    if (_armature || ![_player resumeManualPresentationOnNode:armature]) return NO;
+    _armature=armature;
+    return YES;
+}
 - (NSDictionary *)animationReceipt {
     NSMutableArray *tracks=[NSMutableArray array];
     for (NSString *key in _armature.animationKeys) {

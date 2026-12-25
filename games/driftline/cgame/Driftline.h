@@ -180,10 +180,15 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 
 // Own the validated selected character pack for one live presentation.
 // Only the immutable launch choice is shared by the process.
+@class DPersonPlayback;
 @interface DPeople : NSObject
 - (BOOL)runtimeReady;
 + (BOOL)localPackRequested;
 - (nullable SCNNode *)nodeForPerson:(DPerson *)person;
+// A station visit owns actual nodes; a retired identity owns only its
+// frozen logical playback. A compatibility capsule has no playback to keep.
++ (BOOL)retireNode:(SCNNode *)node playback:(DPersonPlayback * _Nullable * _Nonnull)playback;
+- (nullable SCNNode *)nodeForPerson:(DPerson *)person restoringPlayback:(DPersonPlayback *)playback;
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
         interiorRevision:(NSUInteger)revision dt:(float)dt;
 + (nullable NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node;

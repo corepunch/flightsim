@@ -31,7 +31,60 @@ static CueRecorder *Recorder;
 static NSUInteger AudioTicks,AudioContacts,AudioSteps,OtherCues;
 static NSInteger HeardCueSerial;
 static id RecordAudio(id self,SEL sel) { return Recorder; }
-static void Step(id<LocalGameMode> mode,DWorld *world,ControlState input,InputAction actions) {
+@interface CrewRetirement : NSObject
+@property(nonatomic,weak) SCNNode *root;
+@property(nonatomic,weak) SCNGeometry *geometry;
+@property(nonatomic,weak) SCNMaterial *material;
+@end
+@implementation CrewRetirement @end
+static SCNGeometry *CrewGeometry(SCNNode *node) {
+    if (node.geometry) return node.geometry;
+    for (SCNNode *child in node.childNodes) {
+        SCNGeometry *geometry=CrewGeometry(child);if (geometry) return geometry;
+    }
+    return nil;
+}
+static NSArray<CrewRetirement *> *ObserveCrewRetirement(DWorld *world,id view) {
+    @autoreleasepool {
+        NSDictionary *nodes=[view valueForKey:@"people"];
+        NSMapTable *probes=[view valueForKey:@"probeMaterials"];
+        NSMutableArray *weak=[NSMutableArray arrayWithCapacity:world.crew.count];
+        for (DPerson *person in world.crew) {
+            SCNNode *root=nodes[person.identifier];CHECK(root);
+            CrewRetirement *entry=[CrewRetirement new];entry.root=root;
+            entry.geometry=CrewGeometry(root);
+            // The currently sampled probe binding owns this actor's
+            // independent material, not the shared recipe's source image.
+            NSArray *materials=[[probes objectForKey:root] valueForKey:@"materials"];
+            if (materials.count) entry.material=materials.firstObject;
+            [weak addObject:entry];
+        }
+        return weak.copy;
+    }
+}
+static void NoRetainedCrew(DWorld *world,id view,NSArray<CrewRetirement *> *old) {
+    @autoreleasepool {
+        NSDictionary *nodes=[view valueForKey:@"people"],*retired=[view valueForKey:@"retiredPeople"];
+        NSMapTable *probes=[view valueForKey:@"probeMaterials"];
+        NSMutableSet *live=[NSMutableSet setWithObject:world.player.identifier];
+        for (DPerson *person in world.crew) [live addObject:person.identifier];
+        CHECK(nodes.count==live.count);
+        for (NSString *key in live) CHECK(nodes[key] && !retired[key] && ((SCNNode *)nodes[key]).parentNode);
+        for (NSString *key in retired) CHECK(!nodes[key]);
+        for (CrewRetirement *entry in old) if (entry.root) CHECK(!entry.root.parentNode && ![probes objectForKey:entry.root]);
+    }
+    // Native SceneKit can defer releasing submitted material/geometry until
+    // its transaction commits. Drain it, not just the game's dictionary.
+    for (NSUInteger i=0;i<8;i++) @autoreleasepool {
+        [SCNTransaction flush];[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.025]];
+        BOOL any=NO;for(CrewRetirement *entry in old) any|=(entry.root||entry.geometry||entry.material);
+        if(!any)break;
+    }
+    for (CrewRetirement *entry in old) CHECK(!entry.root && !entry.geometry && !entry.material);
+    printf("PASS %s owns only %lu live character roots; %lu retired actor visuals released\n",world.interior.UTF8String,(unsigned long)(world.crew.count+1),(unsigned long)old.count);
+}
+
+static void Step(id<LocalGameMode> mode,DWorld *world,ControlState input,InputAction actions) { @autoreleasepool {
     [Recorder.cues removeAllObjects];
     [mode step:1.f/60 controls:input actions:actions];
     CHECK(mode.requiresPlayControls && world.activity==DOnFoot);
@@ -51,7 +104,7 @@ static void Step(id<LocalGameMode> mode,DWorld *world,ControlState input,InputAc
     CHECK(expected>=0&&footsteps==(NSUInteger)expected);
     CHECK(other==(worldCue?1:0));
     AudioTicks++;AudioContacts+=(NSUInteger)expected;AudioSteps+=footsteps;OtherCues+=other;
-}
+}}
 static SCNNode *PlayerNode(id view, DWorld *world) {
     NSDictionary *nodes=[view valueForKey:@"people"];
     SCNNode *node=nodes[world.player.identifier]; CHECK(node && !node.hidden);
@@ -72,6 +125,7 @@ static void Cross(id<LocalGameMode> mode,DWorld *world,id view,NSString *destina
     NSDictionary *before=[DPeople animationReceipt:node];
     CHECK([before[@"semantic"]isEqual:@"idle"]&&[before[@"footContacts"]integerValue]==0);
     NSString *source=world.interior.copy;simd_float3 old=player.position;
+    NSArray *departing=ObserveCrewRetirement(world,view);
     Step(mode,world,(ControlState){0},InputActionConfirm);
     CHECK([world.interior isEqual:destination]&&world.player==player&&PlayerNode(view,world)==node);
     NSDictionary *after=[DPeople animationReceipt:node];
@@ -92,9 +146,10 @@ static void Cross(id<LocalGameMode> mode,DWorld *world,id view,NSString *destina
     CHECK([after[@"interiorRevision"]unsignedIntegerValue]>[before[@"interiorRevision"]unsignedIntegerValue]&&[after[@"sampleTravelMetres"]doubleValue]==0);
     Step(mode,world,(ControlState){0},0);
     CHECK(PlayerNode(view,world)==node&&[[DPeople animationReceipt:node][@"semantic"]isEqual:@"idle"]);
+    NoRetainedCrew(world,view,departing);
 }
 int main(int argc,char **argv) { @autoreleasepool {
-    CHECK(argc==2);NSString *station=@(argv[1]);
+    CHECK(argc==2||argc==3);NSString *station=@(argv[1]);BOOL reloadTour=argc==3&&!strcmp(argv[2],"--reload-tour");CHECK(argc==2||reloadTour);
     CHECK([station isEqual:@"drift"]||[station isEqual:@"freeport"]);
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     method_setImplementation(class_getInstanceMethod(DWorld.class,@selector(saveURL)),(IMP)DisposableSave);
@@ -105,13 +160,18 @@ int main(int argc,char **argv) { @autoreleasepool {
     CGSize size=CGSizeMake(940,680);id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();CHECK(gpu);
     SCNRenderer *metal=[SCNRenderer rendererWithDevice:gpu options:nil];CHECK(metal);
     SceneKitRefresh *refresh=[[SceneKitRefresh alloc]initWithRenderer:metal size:size];[refresh buildLocalWorld];
-    id<LocalGameMode> mode=[[modeClass alloc]initWithRefresh:refresh size:size];CHECK(mode.requiresPlayControls);
+    id<LocalGameMode> mode=nil;@autoreleasepool {mode=[[modeClass alloc]initWithRefresh:refresh size:size];CHECK(mode.requiresPlayControls);}
     DWorld *world=[(id)mode valueForKey:@"world"];id view=[(id)mode valueForKey:@"renderer"];CHECK(world&&view);
+    Settle(mode,world);
     if(![station isEqual:@"drift"]){
         // Supported disposable career migration sets the initial actual dock.
         // No subsequent player/crew positioning is assigned by this witness.
-        NSMutableDictionary *state=[world.careerState mutableCopy];[state removeObjectForKey:@"fleetWorld"];
-        state[@"lastDock"]=station;state[@"dock"]=station;CHECK([world loadCareer:state]);
+        NSArray *old=ObserveCrewRetirement(world,view);
+        @autoreleasepool {
+            NSMutableDictionary *state=[world.careerState mutableCopy];[state removeObjectForKey:@"fleetWorld"];
+            state[@"lastDock"]=station;state[@"dock"]=station;CHECK([world loadCareer:state]);
+        }
+        Settle(mode,world);NoRetainedCrew(world,view,old);
     }
     CHECK([world.interior isEqual:station]&&world.activity==DOnFoot&&!world.aboard);Settle(mode,world);
     if([station isEqual:@"drift"]){
@@ -128,6 +188,18 @@ int main(int argc,char **argv) { @autoreleasepool {
     WalkInput(mode,world,cabin,sizeof(cabin)/sizeof(*cabin));
     Cross(mode,world,view,station);CHECK(!world.aboard);
     CHECK(AudioContacts>0&&AudioContacts==AudioSteps&&OtherCues>0);
+    // Optional lifetime stress uses the existing supported same-session
+    // career reload/migration path. It is not evidence of physical flight;
+    // the original actual board/airlock/disembark route above is unchanged.
+    if(reloadTour)for(NSString *sid in @[@"helix",@"cinder",@"sluice",@"drift",station])if(![sid isEqual:world.interior]){@autoreleasepool{
+        NSArray *old=ObserveCrewRetirement(world,view);SCNNode *player=PlayerNode(view,world);
+        @autoreleasepool {
+            NSMutableDictionary *state=[world.careerState mutableCopy];[state removeObjectForKey:@"fleetWorld"];state[@"lastDock"]=sid;state[@"dock"]=sid;
+            CHECK([world loadCareer:state]&&[world.interior isEqual:sid]&&world.activity==DOnFoot);
+        }
+        Settle(mode,world);CHECK(PlayerNode(view,world)==player);
+        NoRetainedCrew(world,view,old);
+    }}
     printf("PASS ordinary native %s %s actual board/airlock and disembark, same node, no coordinate travel debt; %lu actual player stance contacts = %lu footstep requests across %lu ticks, %lu other world cues preserved (silent event witness)\n",
            station.UTF8String,[DPeople localPackRequested]?"external":"stock",(unsigned long)AudioContacts,(unsigned long)AudioSteps,(unsigned long)AudioTicks,(unsigned long)OtherCues);
     return 0;

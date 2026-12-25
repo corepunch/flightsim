@@ -36,9 +36,9 @@ static float DRunThreshold(NSString *family) {
 @end
 @implementation DClipRecipe @end
 
-@interface DPlayback : NSObject
+@interface DPersonPlayback : NSObject
 @property(nonatomic,strong) SkeletalScenePlayback *stockMotion;
-@property(nonatomic,copy) NSString *identity;
+@property(nonatomic,copy) NSString *identity, *appearanceKey;
 #if TARGET_OS_OSX
 @property(nonatomic,strong) SkeletalLocalCharacter *localCharacter;
 #endif
@@ -49,7 +49,7 @@ static float DRunThreshold(NSString *family) {
 @property(nonatomic) NSUInteger interiorRevision;
 @property(nonatomic) double sampleTravelMetres;
 @end
-@implementation DPlayback @end
+@implementation DPersonPlayback @end
 
 static NSMutableDictionary<NSString *,DClipRecipe *> *DRecipes;
 static void DPrepareStockRecipes(void) {
@@ -73,10 +73,10 @@ static NSString *DRequestedPackPath(void) {
 // skin/skeleton is a descendant, not the wrapper itself. A process-global
 // weak-key table can defer lengthy value release until a future lookup.
 static char DPlaybackKey;
-static void DSetPlayback(SCNNode *node,DPlayback *playback) {
+static void DSetPlayback(SCNNode *node,DPersonPlayback *playback) {
     objc_setAssociatedObject(node,&DPlaybackKey,playback,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-static DPlayback *DPlaybackForNode(SCNNode *node) {
+static DPersonPlayback *DPlaybackForNode(SCNNode *node) {
     return node?objc_getAssociatedObject(node,&DPlaybackKey):nil;
 }
 
@@ -187,10 +187,15 @@ static SkeletalMotionTiming DTiming(DClipRecipe *recipe,NSString *semantic,Skele
                                   [row[@"leftStance"] doubleValue],strides,YES};
 }
 
-static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
-    DClipRecipe *recipe=DRecipe(appearance);
+static SCNNode *DStockRig(DClipRecipe *recipe) {
     if (!recipe) return nil;
     SCNNode *node=SkeletalCloneRig(recipe.model);
+    node.simdScale=(simd_float3){recipe.scale,recipe.scale,recipe.scale};
+    return node;
+}
+static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
+    DClipRecipe *recipe=DRecipe(appearance);
+    SCNNode *node=DStockRig(recipe);
     SCNNode *skeleton=[node childNodeWithName:@"Armature" recursively:YES];
     if (!skeleton) return nil;
     NSMutableDictionary *takes=[NSMutableDictionary dictionary];
@@ -201,17 +206,17 @@ static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
         if (!take) return nil;
         takes[semantic]=take;
     }
-    node.simdScale=(simd_float3){recipe.scale,recipe.scale,recipe.scale};
-    DPlayback *playback=[DPlayback new];
+    DPersonPlayback *playback=[DPersonPlayback new];
     playback.stockMotion=[[SkeletalScenePlayback alloc]initWithArmature:skeleton takes:takes scale:recipe.scale];
     playback.identity=identity;
+    playback.appearanceKey=appearance;
     playback.runAt=recipe.runAt;
     if (!playback.stockMotion) return nil;
     DSetPlayback(node,playback);
     return node;
 }
 
-static BOOL DApply(DPlayback *playback,float speed,double dt) {
+static BOOL DApply(DPersonPlayback *playback,float speed,double dt) {
     if (!playback || !isfinite(speed) || speed<0 || !isfinite(dt) || dt<0) return NO;
     NSInteger slot=SandboxGaitSlot(speed,.14f,playback.runAt);
     NSString *semantic=DSlots()[slot];
@@ -294,13 +299,53 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
         // The game owns one stable physics-facing root; the shared skin
         // backend owns the child. No strong playback-to-map-key cycle.
         node=[SCNNode node];[node addChildNode:character.node];
-        DPlayback *playback=[DPlayback new];playback.localCharacter=character;
+        DPersonPlayback *playback=[DPersonPlayback new];playback.localCharacter=character;
+        playback.identity=person.identifier;playback.appearanceKey=key;
         playback.runAt=DRunThreshold(look[@"family"]);
         DSetPlayback(node,playback);
     } else
 #endif
     node=DStockNode(person.appearance,person.identifier);
     if (node && !DApply(DPlaybackForNode(node),0,0)) return nil;
+    return node;
+}
++ (BOOL)retireNode:(SCNNode *)node playback:(DPersonPlayback **)outPlayback {
+    *outPlayback=nil;
+    DPersonPlayback *playback=DPlaybackForNode(node);
+    if (!playback) return YES;
+#if TARGET_OS_OSX
+    if (playback.localCharacter) {
+        if (![playback.localCharacter suspendPresentation]) return NO;
+    } else
+#endif
+    if (![playback.stockMotion suspendPresentation]) return NO;
+    // The logical object is now free of the SceneKit hierarchy, material
+    // instances and native animation players. Transfer its ownership away
+    // from the obsolete scene root, without changing its sampled phase.
+    DSetPlayback(node,nil);
+    *outPlayback=playback;
+    return YES;
+}
+- (SCNNode *)nodeForPerson:(DPerson *)person restoringPlayback:(DPersonPlayback *)playback {
+    if (!playback || ![playback.identity isEqual:person.identifier]) return nil;
+    SCNNode *node=nil;
+#if TARGET_OS_OSX
+    if (playback.localCharacter) {
+        NSString *key=DAppearanceKey(person.appearance,person.uniform);
+        if (!_localValid || ![key isEqual:playback.appearanceKey] || ![playback.localCharacter resumePresentation]) return nil;
+        node=[SCNNode node];[node addChildNode:playback.localCharacter.node];
+    } else
+#endif
+    {
+        if (![playback.appearanceKey isEqual:person.appearance]) return nil;
+        node=DStockRig(DRecipe(person.appearance));
+        SCNNode *skeleton=[node childNodeWithName:@"Armature" recursively:YES];
+        if (!skeleton || ![playback.stockMotion resumePresentationOnArmature:skeleton]) return nil;
+    }
+    DSetPlayback(node,playback);
+    // Intentionally do not initialize an idle clock here: the next real
+    // pose request advances the existing logical timeline and revision just
+    // as when the old hidden node was reused.
     return node;
 }
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
@@ -310,7 +355,7 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
     // Place the world root once, without changing joint transforms or gait time.
     node.simdPosition=person.position;
     node.simdOrientation=SkeletalModelFacing(SandboxWalkForward(person.yaw).xz);
-    DPlayback *playback=DPlaybackForNode(node);
+    DPersonPlayback *playback=DPlaybackForNode(node);
     if (!playback) return NO;
     float travel=0;
     if (visible && playback.hasPosition && playback.previousPerson==person &&
@@ -342,14 +387,14 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
 }
 + (NSInteger)footContactsForNode:(SCNNode *)node {
     if (!node) return 0;
-    DPlayback *playback=DPlaybackForNode(node);
+    DPersonPlayback *playback=DPlaybackForNode(node);
 #if TARGET_OS_OSX
     if (playback.localCharacter) return playback.localCharacter.footContacts;
 #endif
     return playback.stockMotion.footContacts;
 }
 + (NSDictionary *)animationReceipt:(SCNNode *)node {
-    DPlayback *playback=DPlaybackForNode(node);
+    DPersonPlayback *playback=DPlaybackForNode(node);
     if (!playback) return @{};
     NSDictionary *receipt=playback.stockMotion.animationReceipt;
 #if TARGET_OS_OSX

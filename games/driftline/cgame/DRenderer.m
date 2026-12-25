@@ -492,6 +492,9 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
+    // Only current world identities own scene nodes. Previously visited
+    // station identities keep their frozen motion, not an attached model.
+    NSMutableDictionary<NSString *, DPersonPlayback *> *_retiredPeople;
     NSMutableArray<SCNNode *> *_shotNodes;
     NSString *_loadedInterior;
     NSMutableDictionary<NSString *, NSString *> *_paintApplied;
@@ -527,6 +530,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _parent = parent;
     _ships = [NSMutableArray array];
     _people = [NSMutableDictionary dictionary];
+    _retiredPeople=[NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
     _shotNodes = [NSMutableArray array];
     _farBerths=[NSMutableDictionary dictionary];
@@ -963,8 +967,9 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (SCNNode *)buildPerson:(DPerson *)person {
-    SCNNode *node=[_characters nodeForPerson:person];
-    if (!node && [DPeople localPackRequested]) {
+    DPersonPlayback *playback=_retiredPeople[person.identifier];
+    SCNNode *node=playback?[_characters nodeForPerson:person restoringPlayback:playback]:[_characters nodeForPerson:person];
+    if (!node && (playback || [DPeople localPackRequested])) {
         _characterLoadError=[NSString stringWithFormat:@"Local crew appearance missing: %@ / %@",person.appearance,person.uniform?:@""];
         NSLog(@"Driftline: %@",_characterLoadError);
         return nil;
@@ -976,6 +981,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         node=[SCNNode nodeWithGeometry:[SCNCapsule capsuleWithCapRadius:.28 height:1.7]];
         node.geometry.firstMaterial.diffuse.contents=SKColor.orangeColor;
     }
+    [_retiredPeople removeObjectForKey:person.identifier];
     [_parent addChildNode:node];
     _people[person.identifier]=node;
     return node;
@@ -1123,7 +1129,21 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     NSMutableSet *live = [NSMutableSet set];
     for (DPerson *person in people) [live addObject:person.identifier];
     for (NSString *key in _people.allKeys) {
-        if (![live containsObject:key]) _people[key].hidden = YES;
+        if ([live containsObject:key]) continue;
+        SCNNode *node=_people[key];
+        DPersonPlayback *playback=nil;
+        if (![DPeople retireNode:node playback:&playback]) {
+            // An unsupported provider must never silently discard the motion
+            // or show an old station's resident. Fail closed, preserving its
+            // current playback for an explicit diagnostic.
+            _characterLoadError=[NSString stringWithFormat:@"Crew visual could not retire: %@",key];
+            node.hidden=YES;
+            continue;
+        }
+        if (playback) _retiredPeople[key]=playback;
+        [_probeMaterials removeObjectForKey:node];
+        [node removeFromParentNode];
+        [_people removeObjectForKey:key];
     }
     for (DPerson *person in people) {
         SCNNode *node = _people[person.identifier];

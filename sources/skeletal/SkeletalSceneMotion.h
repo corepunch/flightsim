@@ -33,6 +33,10 @@ static inline simd_quatf SkeletalModelFacing(simd_float2 forwardXZ) {
 // remain the same. A temporary construction identity is never a motion clock.
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;
 - (void)setVisible:(BOOL)visible;
+// Freeze this logical motion without retaining its old armature or native
+// players. No phase or transition time is advanced until it is rebound.
+- (BOOL)suspendPresentation;
+- (BOOL)resumePresentationOnArmature:(SCNNode *)armature;
 - (NSDictionary *)animationReceipt;
 @end
 

@@ -9,9 +9,14 @@ NS_ASSUME_NONNULL_BEGIN
 // bundle; the caller owns the authorized location, appearance family and
 // required semantic actions. No source game identity or game-world logic.
 @interface SkeletalLocalCharacter : NSObject
-@property(nonatomic,readonly) SCNNode *node;
-@property(nonatomic,readonly) NSArray<SCNMaterial *> *materials;
+@property(nonatomic,readonly,nullable) SCNNode *node;
+@property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) int footContacts;
+// Retire an obsolete visual while retaining the exact logical pose/timeline.
+// A suspended character has neither node nor per-instance materials; it must
+// be explicitly rebound before advancing another animation request.
+- (BOOL)suspendPresentation;
+- (BOOL)resumePresentation;
 - (void)setVisible:(BOOL)visible;
 - (BOOL)applyRequest:(SkeletalMotionRequest)request deltaTime:(double)dt;
 - (NSDictionary *)animationReceipt;

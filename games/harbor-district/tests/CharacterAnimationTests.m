@@ -174,6 +174,38 @@ static void CheckLocalPack(void) {
                 SCNGeometrySource *expected=[shown.node.geometry geometrySourcesForSemantic:semantic].firstObject;
                 HCheck(actual && expected && [actual.data isEqual:expected.data]);
             }
+            // A station retirement freezes the logical timeline rather than
+            // retaining a hidden model or resetting its active transition.
+            SkeletalLocalCharacter *reference=nil,*retiring=nil;
+            __weak SCNNode *oldNode=nil;
+            __weak SCNGeometry *oldGeometry=nil;
+            __weak SCNMaterial *oldMaterial=nil;
+            SkeletalMotionRequest idle={@"idle",SkeletalMotionClockTime,0,YES,YES,0,0};
+            @autoreleasepool {
+                reference=[pack characterForAppearance:@"fixture" variant:0 identity:@"station" targetHeight:1.8];
+                retiring=[pack characterForAppearance:@"fixture" variant:0 identity:@"station" targetHeight:1.8];
+                HCheck(reference && retiring);
+                for (SkeletalLocalCharacter *actor in @[reference,retiring]) {
+                    HCheck([actor applyRequest:idle deltaTime:.03] && [actor applyRequest:gait deltaTime:.04]);
+                }
+                HCheck([reference.animationReceipt isEqual:retiring.animationReceipt]);
+                oldNode=retiring.node;oldGeometry=retiring.node.geometry;oldMaterial=retiring.materials.firstObject;
+                HCheck([retiring suspendPresentation] && !retiring.node && !retiring.materials && ![retiring suspendPresentation]);
+                HCheck(![retiring applyRequest:idle deltaTime:.5]);
+            }
+            @autoreleasepool { [SCNTransaction flush]; [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]]; }
+            HCheck(!oldNode&&!oldGeometry&&!oldMaterial);
+            HCheck([retiring resumePresentation] && ![retiring resumePresentation] && [reference.animationReceipt isEqual:retiring.animationReceipt]);
+            for (NSUInteger i=0;i<12;i++) {
+                SkeletalMotionRequest action=i<3?gait:idle;
+                HCheck([reference applyRequest:action deltaTime:1./60] && [retiring applyRequest:action deltaTime:1./60]);
+                HCheck([reference.animationReceipt isEqual:retiring.animationReceipt]);
+                for (SCNGeometrySourceSemantic semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]) {
+                    SCNGeometrySource *actual=[retiring.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                    SCNGeometrySource *expected=[reference.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                    HCheck(actual && expected && [actual.data isEqual:expected.data]);
+                }
+            }
         }
     }
     // Schema 3 references the exact authored source manifest/rig hash but
