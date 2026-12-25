@@ -57,6 +57,9 @@ def run(*args):
 
 
 class ProductSelection(unittest.TestCase):
+    def test_shared_texture_sets(self):
+        run("python3", "-B", "tools/art/test_texture_sets.py")
+
     def test_directory_names(self):
         roots = {"sources", "plugins", "resources", "tools", "games"}
         tracked = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *sorted(roots)).split("\0")

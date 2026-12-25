@@ -11,6 +11,7 @@
       "provenance": {
         "elevations": "plugins/buildings/art/elevation-sources.json",
         "roofs": "plugins/buildings/art/roof-sources.json",
+        "surveys": "plugins/buildings/art/building-sheets/photo-records.json",
         "fallback": "Existing project working material; no blanket third-party redistribution grant."
       }
     },
