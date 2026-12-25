@@ -231,3 +231,22 @@ Run `make -f tools/UnitChecks.mk check-breach-tactics` for the
 [rules and gesture checks](tests/BreachTacticsTests.c).
 The [deck checks](tests/test_cold_return_tactics.py) verify the squad’s
 opening moves, robot access, cover and checkpoint connectivity.
+
+## Campaign mission contract
+
+Only the two established missions and the polished candidate Dead Freight are in
+the chooser. A level record names a cooked `.bsp`, digest-pinned battlefield
+sidecar and optional bounded `world-events.json`. Held unit masks are 16 bits.
+Trigger volumes and named arrivals run in WorldTriggers: the game does not
+append free-floating enemies, duplicate a role per level, or revive a spent vent.
+A new vent occupant gets a response turn. Mission waypoints distinguish explicit
+console use, joint muster, securing a named defender and extraction.
+Role keys come from `BreachRoles` and resolve to independent poses through
+`BreachEnemyArt`; only roles needed by an actual deck are prepared.
+
+This deck intentionally uses only one-cell enemies. Larger enemy art is not
+proof that multi-cell tactics already works. The rules must reserve an N×N
+footprint from the **minimum X/Z corner**, render at its true center
+`anchor+(N−1)/2`, and certify every occupied/swept cell, door and vent before
+a larger species enters a later mission. Production footprints agreed for later
+work: Titan, Clamp and Burrower 2×2; Regent 3×3. Others 1×1.

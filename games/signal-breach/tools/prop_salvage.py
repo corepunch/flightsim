@@ -68,3 +68,28 @@ def cradle(m):
     for i, length in enumerate((.149, .085, .238)):
         m.box("Vitals", "cyan", (.317 + length / 2, .75, -.494 + .061 * i),
               (length, .008, .025))
+
+def crew_pod(m):
+    """Short four-seat transfer coach: vestibule opens toward +Z, tug at −X."""
+    m.box("Chassis","iron",(0,.27,0),(4.20,.40,2.50),bevel=.13)
+    for x in (-1.35,1.35):
+        for side in (-1,1):
+            m.tube("Bogie tire","rubber",(x,.38,side*1.04),(x,.38,side*1.31),.35)
+            m.tube("Hub","steel",(x,.38,side*1.30),(x,.38,side*1.35),.16)
+    m.box("Passenger floor","slate",(0,.52,0),(4.20,.18,2.58),bevel=.10)
+    m.box("Far wall","teal",(0,1.07,-1.16),(3.96,1.06,.20),bevel=.13)
+    for x in (-1.73,1.73):
+        m.box("Round end","ivory",(x,1.22,0),(.60,1.33,2.45),bevel=.17,taper=.86)
+        m.box("Glazed end","glass",(x,1.70,0),(.55,.48,2.18),bevel=.20,taper=.86)
+        m.box("Door wing","teal",(x*.73,1.09,1.12),(1.36,1.00,.24),bevel=.10)
+        m.box("Cabin port","glass",(x*.73,1.70,1.11),(1.12,.42,.25),bevel=.14)
+        m.box("Mask stripe","ochre",(x*.73,.89,1.255),(1.18,.12,.028))
+        m.box("Threshold post","steel",(x*.36,1.34,1.14),(.09,1.50,.16))
+        for z in (-.70,.30):
+            m.box("Bench seat","petrol",(x*.65,.82,z),(.64,.19,.59),bevel=.15)
+            m.box("Backrest","steel",(x*.74,1.03,z),(.12,.48,.56),bevel=.14)
+    m.box("Boarding step","stripe",(0,.38,1.21),(1.20,.14,.38),bevel=.09)
+    m.box("Roof frame","iron",(0,1.99,0),(4.20,.12,2.59),bevel=.14)
+    m.box("Arched armour","ivory",(0,2.10,0),(4.07,.22,2.45),bevel=.14,taper=.84)
+    m.box("Air exchanger","vent",(-.98,2.25,-.13),(.96,.14,1.28),bevel=.16)
+    m.box("Entrance light","cyan",(0,1.95,1.30),(.96,.07,.07))

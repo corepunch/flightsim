@@ -22,10 +22,19 @@ typedef enum {
 } BreachTacticsTile;
 typedef enum { BreachTacticsPlaying, BreachTacticsWon, BreachTacticsLost } BreachTacticsStatus;
 
+typedef enum { BreachSentryRole, BreachSkitterRole, BreachRollerRole, BreachTitanRole,
+    BreachLanternRole, BreachClampRole, BreachPrismRole, BreachBurrowerRole, BreachHarrierRole,
+    BreachRegentRole, BreachRoleCount } BreachRole;
+typedef struct { const char *key; uint8_t hp, stride, range, damage; } BreachRoleDef;
+extern const BreachRoleDef BreachRoles[BreachRoleCount];
+typedef enum { BreachVisit, BreachRally, BreachSecure, BreachUse } BreachGoal;
+typedef struct { uint8_t kind, subject; } BreachObjective;
+
 typedef struct {
     BreachTacticsCell cell;
     int hp, ap;
     bool enemy;
+    uint8_t role;
 } BreachTacticsUnit;
 
 // Level-major cells. originX/Z are the world coordinates of the center of (0,0).
@@ -45,6 +54,8 @@ typedef struct {
     BreachTacticsCell destinations[BreachTacticsMaxDestinations];
     int destinationCount;
     bool requireExtraction;
+    BreachObjective objectives[BreachTacticsMaxDestinations];
+    bool telegraphArrivals;
     uint16_t heldUnits; // Authored enemies not in the world until a spawn action.
 } BreachTacticsMap;
 
@@ -52,7 +63,7 @@ typedef struct {
     const BreachTacticsMap *map;
     BreachTacticsUnit units[BreachTacticsMaxUnits];
     int unitCount, turn, destinationIndex;
-    uint16_t heldUnits;
+    uint16_t heldUnits, freshArrivals, pinned;
     uint32_t shotSeed; // Copied with the game so previews and playback never reroll shots.
     BreachTacticsStatus status;
     BreachTacticsCell exit;
@@ -85,6 +96,9 @@ int BreachTacticsCommitMove(BreachTactics *game,int unitIndex,BreachTacticsCell 
 // Atomic named-wave operation. Dead enemies cannot be resurrected. Occupied
 // arrivals keep the whole wave held so the host may retry on a subsequent tick.
 bool BreachTacticsSpawnHeld(BreachTactics *game,uint16_t slots);
+// Consoles require a deliberate 1 AP interaction in reach; passing through never activates them.
+bool BreachTacticsCanUse(const BreachTactics *game,int marine);
+bool BreachTacticsUse(BreachTactics *game,int marine);
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 

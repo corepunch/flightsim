@@ -18,6 +18,10 @@
     "tactics.retry": "Retry",
     "tactics.unreachable": "No route with remaining AP",
     "tactics.fire_cost": "Need %d AP to fire",
-    "tactics.blocked": "Line of sight blocked"
+    "tactics.blocked": "Line of sight blocked",
+    "tactics.rally_lost": "RENDEZVOUS TEAM LOST",
+    "tactics.more": "More missions · %d/%d",
+    "tactics.use": "Use console · 1 AP",
+    "tactics.vent": "A vent opened. New arrivals act after your next response."
   }
 }

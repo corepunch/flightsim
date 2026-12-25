@@ -138,15 +138,18 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
     for (int i=0;i<BreachTacticsMaxUnits;++i) _portraits[i]=nil;
     _tree=nil;
 }
-- (void)layoutMissions:(NSArray<NSDictionary *> *)options current:(NSString *)identifier
+- (void)layoutMissions:(NSArray<NSDictionary *> *)options page:(NSUInteger)page current:(NSString *)identifier
                  size:(CGSize)size insets:(ScreenInsets)insets canCancel:(BOOL)canCancel error:(NSString *)error {
     [self endPress];[self removeAllChildren];while (_count>0) _items[--_count]=nil;
     // Blank-action backdrop absorbs board touches while the catalog is open.
     SKShapeNode *cover=Plate(size,0,Ink(0x071218,.94));
     [self addItem:cover frame:(CGRect){CGPointZero,size} action:@""];
     const CGFloat width=MIN(size.width-insets.left-insets.right-40,320),mid=size.width*.5;
-    const CGFloat fit=MAX(42,MIN(59,(size.height-insets.top-insets.bottom-112)/MAX(options.count+(canCancel?1:0),1)));
-    const CGFloat y0=(size.height+insets.bottom-insets.top+(options.count+(canCancel?1:0))*fit)*.5;
+    NSUInteger pages=(options.count+4)/5;
+    NSUInteger first=MIN(page,pages?pages-1:0)*5,shown=MIN((NSUInteger)5,options.count-first);
+    NSUInteger rows=shown+(pages>1)+(canCancel?1:0);
+    const CGFloat fit=MIN(59,(size.height-insets.top-insets.bottom-84)/MAX(rows,1));
+    const CGFloat y0=(size.height+insets.bottom-insets.top+rows*fit)*.5;
     SKLabelNode *heading=UIButtonLabel(L10n(@"tactics.missions"),24,CGPointMake(mid,y0+31));
     heading.fontColor=Ink(0x71fadd,1);[self addChild:heading];
     if (error.length) {
@@ -154,9 +157,10 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
         UIFitControlLabel(message,width);[self addChild:message];
     }
     NSUInteger index=0;
-    for (NSDictionary *row in options) {
+    for(NSUInteger i=first;i<first+shown;i++) {
+        NSDictionary *row=options[i];
         NSString *title=row[@"title"],*key=row[@"id"];
-        CGRect frame=CGRectMake(mid-width*.5,y0-fit*(++index),width,MAX(36,fit-8));
+        CGRect frame=CGRectMake(mid-width*.5,y0-fit*(++index),width,MAX(26,fit-8));
         BOOL selected=[key isEqual:identifier];
         SKShapeNode *button=Plate(frame.size,10,Ink(selected?0x71fadd:0x274551,1));
         button.strokeColor=Ink(0x95b9c1,.87);button.lineWidth=1;
@@ -164,8 +168,14 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
         UIFitControlLabel(label,width-20);[button addChild:label];
         [self addItem:button frame:frame action:[@"mission:" stringByAppendingString:key]];
     }
+    if(pages>1) {
+        CGRect frame=CGRectMake(mid-width*.5,y0-fit*(++index),width,MAX(28,fit-5));
+        SKShapeNode *b=Plate(frame.size,10,Ink(0x274551,1));
+        [b addChild:UIButtonLabel(L10nFormat(@"tactics.more",(int)(first/5+1),(int)pages),15,CGPointZero)];
+        [self addItem:b frame:frame action:@"mission-page"];
+    }
     if (canCancel) {
-        CGRect frame=CGRectMake(mid-width*.5,y0-fit*(index+1),width,MAX(36,fit-8));
+        CGRect frame=CGRectMake(mid-width*.5,y0-fit*(index+1),width,MAX(26,fit-8));
         SKShapeNode *cancel=Plate(frame.size,10,Ink(0x415159,1));
         SKLabelNode *label=UIButtonLabel(L10n(@"tactics.cancel"),16,CGPointZero);[cancel addChild:label];
         [self addItem:cancel frame:frame action:@"mission-cancel"];
