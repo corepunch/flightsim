@@ -31,6 +31,9 @@ static int CompareU32(const void *p,const void *q) {
     uint32_t a=*(const uint32_t*)p,b=*(const uint32_t*)q; return (a>b)-(a<b);
 }
 @interface BreachWorldEvents ()
+- (void)commitFrom:(BreachTacticsCell)origin steps:(const BreachTacticsCell *)steps count:(int)count
+             actor:(int)actor game:(BreachTactics *)game;
+- (void)advanceIn:(BreachTactics *)game;
 - (void)dispatch:(WTEvent)event;
 @end
 static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)ctx dispatch:event]; }
@@ -255,3 +258,20 @@ static bool Obstructed(void *ctx,WTBox old,WTBox next) {
     WTWorldAdvance(_world,++_tick,Dispatch,(__bridge void*)self); [self applyIn:g];
 }
 @end
+
+static void CommittedEnemyPath(void *ctx,BreachTactics *g,int actor,GridCell origin,const GridCell *steps,int n) {
+    [(__bridge BreachWorldEvents *)ctx commitFrom:origin steps:steps count:n actor:actor game:g];
+}
+int BreachSessionMove(BreachWorldEvents *events,BreachTactics *g,int actor,GridCell to,GridCell *origin,GridCell *steps) {
+    if(!events)return BreachTacticsCommitMove(g,actor,to,origin,steps);
+    GridCell start,path[BreachTacticsMaxAP];if(!origin)origin=&start;if(!steps)steps=path;
+    int n=BreachTacticsCommitMove(g,actor,to,origin,steps);
+    if(n)[events commitFrom:*origin steps:steps count:n actor:actor game:g];
+    return n;
+}
+int BreachSessionEndTurn(BreachWorldEvents *events,BreachTactics *g,BreachTacticsEnemyAction out[BreachTacticsMaxUnits]) {
+    if(!events)return BreachTacticsResolveTurn(g,out);
+    if(!g||g->status!=BreachTacticsPlaying)return 0;
+    [events advanceIn:g];
+    return BreachTacticsResolveTurnObserving(g,out,CommittedEnemyPath,(__bridge void*)events);
+}

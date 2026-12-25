@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a9c82c8d135c65b58b73a46f0d8e78fa7c363cb4
+          ref: 088e30feba5d28da88cb96d58bbc684d122ca0fd
           persist-credentials: false
       - name: Portable kernel tests
         run: |
@@ -20,24 +20,29 @@ jobs:
             clang -std=c11 -O2 -Wall -Wextra -Werror plugins/world-triggers/game/*.c plugins/world-triggers/tests/$name.c -o "$RUNNER_TEMP/$name"
             "$RUNNER_TEMP/$name"
           done
-      - name: Package graph and cross-game boundaries
+      - name: Exact production Cold Return rules and checkpoint replay
+        if: ${{ !cancelled() }}
+        run: python3 games/signal-breach/tests/test_world_events.py
+      - name: Package graph - macOS, iOS and tvOS
+        if: ${{ !cancelled() }}
         run: python3 -I tools/test_package_selection.py
       - name: Compile real Signal Breach and native witness
-        run: |
-          make -j4 all GAME=signal-breach
-          make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach build/SignalBreach/WorldEventsCheck || make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach $(make -s -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach --eval='print-path: ; @echo $(NATIVE)/WorldEventsCheck' print-path)
-      - name: Compile existing MissionEvents consumer
-        run: make -j4 all GAME=kestrel-frontier
+        if: ${{ !cancelled() }}
+        run: make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach build/Native/SignalBreach/WorldEventsCheck
       - name: Stage real Signal Breach and play trigger sequence
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           make -j4 macos GAME=signal-breach
           make -j4 -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-world-events-native | tee "$RUNNER_TEMP/world-events-native.log"
+      - name: Existing flight mission registered actions
+        if: ${{ !cancelled() }}
+        run: make -j4 all GAME=kestrel-frontier
       - name: Upload real frames and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cold-return-door-wave-a9c82c8d
+          name: cold-return-door-wave-088e30fe
           path: |
             build/**/world-events-review/*.png
             ${{ runner.temp }}/world-events-native.log

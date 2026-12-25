@@ -1,13 +1,41 @@
 # World triggers
-Optional server-side library. Games select `world-triggers` in their package lists. The compiled simulation has no Foundation, SceneKit, BSP, grid or flight dependencies.
+Optional server-side package for named sensors and moving solids. No renderer,
+BSP reader, scripts, Foundation, physics timers or per-actor object lists. A
+map importer (including a future Quake BSP entity adapter) supplies stable
+IDs, local integer coordinates and already-resolved target programs.
 
-Compile sorted, stable nonzero target IDs, then create a world from authored axis-aligned volumes. Each target identifies a prevalidated host action program, not a class name or another script interpreter. Each volume has its own stable ID, accepted team bits, enter-once/repeat behavior and optional integer cooldown/delay ticks. Definitions are copied and spatially indexed once. Duplicate IDs, unknown targets, degenerate bounds and invalid team masks fail the load.
+1. At load, supply nondegenerate trigger boxes and sorted, unique bound target
+   IDs to `WTWorldCreate`. Duplicate IDs and missing targets reject the map. A
+   value-record BVH, contiguous live records and bounded work arrays are owned
+   per simulation world. No allocation per frame or movement order.
+2. Only committed collision-resolved movement enters `WTWorldMove`. Integer
+   ticks are owned by the game. Swept pass-through counts, merely touching or
+   standing still does not. A team's bit must match. Entries sort by crossing
+   fraction, then stable ID; delayed targets sort by due tick then ID. A once
+   rule is consumed when accepted, not when a delayed callback finally runs.
+3. Targets are host actions, not a second language. `event-actions` binds an
+   ordered list of registered names once. Simulation actions set mover goals or
+   request a named encounter. Never hand a renderer the authority to move actors.
+4. `WTMoverStep` advances the same bounds used by presentation, swept hull/ray
+   traces, and navigation. The host can hold/reverse blocked motion. Platforms
+   require a real carry/support/elevation adapter; a changing height alone is
+   **not** a working elevator. Plain movers do not automatically carry riders.
+5. The WT01 little-endian checkpoint validates its authored layout before
+   replacing consumed/queued/cooldown state. The tactical adapter checkpoints
+   the kernel, mover phases and pending groups alongside the host unit state.
+   No session writes a user save unless the owning game already does so.
 
-Use a map-local fixed coordinate system consistently (for example millimetres). Real-time worlds submit every collision-resolved movement segment, not a single endpoint-to-endpoint chord across a bent route. Turn-based games submit the ordered *committed* steps, never a hover, candidate route or animation sample. Call advance on a simulation tick even in the absence of movement when delayed events should execute. Actors already inside do not fire on loading. Triggers fire on entering their open interior; tangencies don't fire. Actor handles are stable, and the host decides a deterministic actor order. Within a segment execution follows entry fraction then trigger ID. Delayed events run in due-tick/ID order. Callbacks must not re-enter or destroy the trigger world.
+## First map: Signal Breach / Cold Return
+`environment/cold-return/world-events.json` binds the real intake jamb (gate
+0) to a 6 m pressure bulkhead and its original numbered thermal patrol. Player
+and enemy movement go through the same authoritative order adapter. An atomic
+order uses one collision pose; actions advance the next pose at the order
+boundary, before the next decision/shot. Idle frames and path previews do
+not consume simulation ticks. The authored gate blocks hulls, tactical grid
+edges, and LOS until the named pressure volume opens it. Pending occupied
+spawn groups retry without overwriting actors or resurrecting casualties.
 
-State belongs to each game session and is serialized explicitly in little endian. Restore rejects a different trigger definition, invalid queue data, noncanonical flags and truncated files without affecting live state. Save the world state alongside the host's actor, door, lift and mission state; the trigger library does not own those objects. Save only between simulation transactions. Don't serialize BVH pointers or animation sample times.
-
-Run the portable contract tests from the project root:
-```sh
-cc -std=c11 -O2 -Wall -Wextra -Werror plugins/world-triggers/game/WorldTriggers.c plugins/world-triggers/tests/WorldTriggerTests.c -o /tmp/world-trigger-tests && /tmp/world-trigger-tests
-```
+Run `python3 games/signal-breach/tests/test_world_events.py` on macOS for
+the native Foundation-only gameplay/restore regression. For real native GPU
+frames, build Signal Breach and run `make -f games/signal-breach/tests/BSPChecks.mk
+GAME=signal-breach check-world-events-native` after staging its app resources.

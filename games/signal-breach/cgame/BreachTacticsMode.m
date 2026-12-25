@@ -393,6 +393,7 @@ typedef struct {
     if (_game.turn!=1 || _game.destinationIndex || _game.unitCount!=_map.unitCount) return NO;
     for (int i=0;i<_game.unitCount;++i) {
         BreachTacticsUnit a=_game.units[i],b=_map.starts[i];
+        if(_map.heldUnits&(1u<<i))b.hp=0; // dormant named arrivals are the initial state, not a played order
         if (a.ap!=b.ap || a.hp!=b.hp || a.cell.x!=b.cell.x || a.cell.z!=b.cell.z || a.cell.level!=b.cell.level) return NO;
     }
     return YES;
@@ -537,9 +538,6 @@ typedef struct {
     [_carriers[i] setDeckHeight:_drawAt[i].y];
     _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
     [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
-}
-static void NotifyMovement(void *ctx,BreachTactics *g,int actor,GridCell origin,const GridCell *steps,int n) {
-    [(__bridge BreachWorldEvents *)ctx commitFrom:origin steps:steps count:n actor:actor game:g];
 }
 - (void)syncActivatedActors:(uint16_t)before {
     uint16_t spawned=before&~_game.heldUnits;
@@ -916,14 +914,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
     BreachTacticsCell path[BreachTacticsMaxAP];
     BreachTacticsCell origin;
-    const int steps=BreachTacticsCommitMove(&_game,unit,c,&origin,path);
+    const uint16_t held=_game.heldUnits;
+    const int steps=BreachSessionMove(_depot.worldEvents,&_game,unit,c,&origin,path);
     if (steps<=0) return;
     if (heading==BreachFacingNone) heading=BreachRouteFacing(origin,path,steps);
-    if(_depot.worldEvents) {
-        uint16_t held=_game.heldUnits;
-        [_depot.worldEvents commitFrom:origin steps:path count:steps actor:unit game:&_game];
-        [self syncActivatedActors:held];
-    }
+    if(_depot.worldEvents)[self syncActivatedActors:held];
     [self clearOrder]; _notice=nil;
     [self endPanWithMomentum:NO];
     memcpy(_path,path,(size_t)steps*sizeof(*path));
@@ -1122,12 +1117,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([action isEqualToString:@"end"]) {
         [self endPanWithMomentum:NO];
         [self clearOrder];
-        if(_depot.worldEvents) {
-            uint16_t held=_game.heldUnits;
-            [_depot.worldEvents advanceIn:&_game];
-            _enemyCount=BreachTacticsResolveTurnObserving(&_game,_enemyActions,NotifyMovement,(__bridge void*)_depot.worldEvents);
-            [self syncActivatedActors:held];
-        } else _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
+        uint16_t held=_game.heldUnits;
+        _enemyCount=BreachSessionEndTurn(_depot.worldEvents,&_game,_enemyActions);
+        if(_depot.worldEvents)[self syncActivatedActors:held];
         [self orderFeedback];
         _enemyIndex=0; _cursor=0;
         _pan=NO;
