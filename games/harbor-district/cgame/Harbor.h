@@ -378,6 +378,8 @@ HBenchMotion * _Nullable HBenchMotionForAppearance(NSString *appearance);
 
 static const float HSwingContact = 0.14f, HSwingDuration = 0.39f;
 HGait HGaitForSpeed(HGait gait, float speed);
+// The same turn and acceleration intent is used on streets and local-world floors.
+void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed);
 
 @interface HPerson (Behavior)
 - (void)enter:(HActivity)activity vehicle:(nullable NSString *)vehicle at:(simd_float2)point;
@@ -842,6 +844,7 @@ int HSoundFootContacts(double before,double after);
 @interface HSession : NSObject
 @property(nonatomic, readonly) HWorld *world;
 @property(nonatomic, readonly) HCharacterVisualLibrary *characterLibrary;
+@property(nonatomic, readonly) BOOL insideLocalInterior;
 @property(nonatomic, readonly, nullable) SKScene *hud;
 // Production simulation startup without presentation; callers tick HWorld,
 // not the display session, and create a renderer only for actual evidence.
