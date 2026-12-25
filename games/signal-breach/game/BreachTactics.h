@@ -4,13 +4,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "BreachBalance.h"
 #include "../../../plugins/grid/Grid.h"
 
 enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
     BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
-    BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 4, BreachTacticsAttackCost = 2,
-    BreachTacticsMaxHP = 5, BreachTacticsEnemyAP = 4,
+    BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16,
 };
 
 extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters;
@@ -22,10 +22,11 @@ typedef enum {
 } BreachTacticsTile;
 typedef enum { BreachTacticsPlaying, BreachTacticsWon, BreachTacticsLost } BreachTacticsStatus;
 
-typedef enum { BreachSentryRole, BreachSkitterRole, BreachRollerRole, BreachTitanRole,
-    BreachLanternRole, BreachClampRole, BreachPrismRole, BreachBurrowerRole, BreachHarrierRole,
-    BreachRegentRole, BreachRoleCount } BreachRole;
-typedef struct { const char *key; uint8_t hp, stride, range, damage, side; } BreachRoleDef;
+#define BREACH_ROLE_ID(name,...) Breach##name##Role,
+typedef enum { BREACH_ENEMY_ROWS(BREACH_ROLE_ID) BreachRoleCount } BreachRole;
+#undef BREACH_ROLE_ID
+typedef enum { BreachProjectile, BreachContact, BreachCharged } BreachAttackKind;
+typedef struct { const char *key,*rig; uint8_t hp,stride,range,damage,side,attackKind,ap; } BreachRoleDef;
 extern const BreachRoleDef BreachRoles[BreachRoleCount];
 typedef enum { BreachVisit, BreachRally, BreachSecure, BreachUse } BreachGoal;
 typedef struct { uint8_t kind, subject; } BreachObjective;
@@ -76,6 +77,8 @@ typedef struct {
     BreachTacticsUnit units[BreachTacticsMaxUnits];
     int unitCount, turn, destinationIndex;
     uint16_t heldUnits, freshArrivals, pinned;
+    // 0 is unarmed; otherwise the exact locked board index + 1. Never homes.
+    uint16_t chargeCell[BreachTacticsMaxUnits];
     uint32_t shotSeed; // Copied with the game so previews and playback never reroll shots.
     BreachTacticsStatus status;
     BreachTacticsCell exit;
@@ -132,20 +135,21 @@ void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *m
 
 // MARK: - Combat
 
+bool BreachTacticsChargeCell(const BreachTactics *game,int actor,GridCell *cell);
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
 // For a legal shot, preview its accuracy in percent and damage on a hit.
 int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to);
 // Chosen exposed cells, shared by targeting, HUD and deterministic combat.
-typedef struct { GridCell from,to; int damage,chance; } BreachShotLine;
-BreachShotLine BreachTacticsShotLine(const BreachTacticsMap *map,BreachTacticsUnit from,BreachTacticsUnit to);
-uint8_t BreachTacticsShotLane(BreachShotLine line,BreachTacticsUnit from,BreachTacticsUnit to);
+typedef struct { GridCell from,to; int damage,chance; } BreachAttackLine;
+BreachAttackLine BreachTacticsAttackLine(const BreachTactics *game,int attacker,GridCell from,int target);
+uint8_t BreachTacticsAttackLane(BreachAttackLine line,BreachTacticsUnit from,BreachTacticsUnit to);
 int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex);
 // A miss still fires and spends AP. Only an illegal order returns false.
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex);
 typedef struct {
     uint8_t unit;
-    int8_t target; // -1 means no shot; zero damage on a named target means a miss.
-    uint8_t damage,pathCount,shotLane; // source/target local tile indices use four bits each.
+    int8_t target; // -1 means no attack; only a projectile can miss.
+    uint8_t damage,pathCount,attackKind,attackLane; // source/target local tile indices use four bits each.
     BreachTacticsCell path[BreachTacticsEnemyAP];
 } BreachTacticsEnemyAction;
 
