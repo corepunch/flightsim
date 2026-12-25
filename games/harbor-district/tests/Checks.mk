@@ -125,6 +125,7 @@ urban:
 navigation:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-navigation.py $(if $(map),--map $(map))
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-cooked-pedestrian-network.py $(if $(map),--map $(map))
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-landmarks.py $(if $(map),--map $(map))
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-headland-goals.py $(if $(map),--map $(map))
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-working-courts.py $(if $(map),--map $(map))
 metal: $(build)/checks

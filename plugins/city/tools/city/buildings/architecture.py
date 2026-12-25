@@ -18,6 +18,9 @@ class Style(IntEnum):
     MODERN = 5
     VILLA = 6
     HISTORIC = 7
+    ART_DECO = 8
+    GRAND_HOTEL = 9
+    GOTHIC = 10
 
 
 @dataclass
@@ -85,7 +88,7 @@ class Elevation:
 
     @property
     def core(self):
-        if self.domestic or len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style==Style.FACTORY:
+        if self.domestic or len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style in (Style.FACTORY,Style.GOTHIC):
             return None
         # The lobby and rooftop enclosure share the lift and stair footprint.
         half = 1.65 if self.width>=12 and self.floors>=4 else 1.07
@@ -118,6 +121,18 @@ def regular_run(p,l,r,ground=None):
         if p.secondary:
             data.append(round(ground.room_depth(a,b,0)*80) if ground else data[-1])
     return data
+
+
+def architectural_runs(p,l,r,ground=None):
+    """Measured photo bay range with explicit blank corner-pier margins.
+
+    The standard VBP run already stores its horizontal bounds. The renderer
+    fills the residual margins as masonry, and window hits use the same run.
+    """
+    if p.style not in (Style.ART_DECO,Style.GRAND_HOTEL) or r-l<4:
+        return regular_run(p,l,r,ground)
+    margin=.48 if p.style==Style.GRAND_HOTEL else .36
+    return regular_run(p,l+margin,r-margin,ground)
 
 
 def entrance_layout(tags):

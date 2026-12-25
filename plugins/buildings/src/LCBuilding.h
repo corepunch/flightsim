@@ -622,7 +622,8 @@ static inline BOOL LCDetachedUse(LCBuildingUse use) { return use >= LCBuildingUs
 
 typedef NS_ENUM(NSInteger, LCBuildingStyle) {
     LCBuildingStyleTenement, LCBuildingStyleStucco, LCBuildingStyleOffice, LCBuildingStyleFactory,
-    LCBuildingStyleWeathered, LCBuildingStyleModern, LCBuildingStyleVilla, LCBuildingStyleHistoric
+    LCBuildingStyleWeathered, LCBuildingStyleModern, LCBuildingStyleVilla, LCBuildingStyleHistoric,
+    LCBuildingStyleArtDeco, LCBuildingStyleGrandHotel, LCBuildingStyleGothic
 };
 
 typedef NS_ENUM(NSInteger, LCBuildingRecess) {

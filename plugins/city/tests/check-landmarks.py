@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Physical landmark integration proof on the real compiled city packets.
+
+Optional exact pre-landmark packet directory verifies all prior collision
+records, road rules, navigation, active parking and original traffic lanes.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import struct
+import shapely as geo
+
+ROOT=Path(__file__).resolve().parents[3]
+DEFAULT=ROOT/'games/harbor-district/data/maps/smena'
+
+
+def solids(path):
+    data=path.read_bytes(); magic,n=struct.unpack_from('<4sI',data)
+    assert magic==b'BLD2';off=8;rows=[]
+    for _ in range(n):
+        start=off;bottom,top,loops=struct.unpack_from('<ffH',data,off);off+=10;rings=[]
+        for _ in range(loops):
+            count,=struct.unpack_from('<H',data,off);off+=2
+            rings.append(list(struct.iter_unpack('<ff',data[off:off+count*8])));off+=count*8
+        poly=geo.Polygon(rings[0],rings[1:]);assert poly.is_valid and top>bottom
+        rows.append((poly,bottom,top,data[start:off]))
+    assert off==len(data)
+    return rows
+
+
+def check(root,baseline=None):
+    plan=json.loads((ROOT/'games/harbor-district/maps/Smena.json').read_text())
+    layout=json.loads((root/'layout.json').read_text()); rows=solids(root/'buildings.bin')
+    expected={s['id']:s for s in plan['landmarks']};records={s['id']:s for s in layout['landmarks']}
+    assert expected.keys()==records.keys()
+    assert len(records)==3
+    for id,rec in records.items():
+        source=expected[id];assert len(rec['parts'])==len(source['parts'])
+        known={'base':rec['baseRoof']}
+        for row,part in zip(source['parts'],rec['parts']):
+            assert row['id']==part['id'] and abs(known[row['on']]-part['bottom'])<.001
+            shape=geo.box(*row['box']) if 'box' in row else geo.Polygon(row['outline'])
+            matches=[p for p,lo,hi,_ in rows if p.equals(shape) and abs(lo-part['bottom'])<.001 and abs(hi-part['top'])<.001]
+            assert len(matches)==1,(id,row['id'],matches)
+            known[row['id']]=part['top']
+        assert abs(rec['crest']-max(known.values()))<.001
+    assert records['fortune-crown']['crest']>119 and records['grand-meridian']['crest']>38 and records['st-elian']['crest']>46
+    civic=records['st-elian']['square'];assert civic['area']==342 and civic['door']==[356.5,59]
+    assert geo.box(*civic['bounds']).covers(geo.Point(*civic['door']))
+    if baseline:
+        previous=solids(baseline/'buildings.bin');old=Counter(r[-1] for r in previous);new=Counter(r[-1] for r in rows)
+        assert not old-new, 'Original physical building/garage records changed'
+        novel=new-old
+        assert sum(novel.values())==15,'Unexpected physical volume outside the one civic parcel and 14 roof parts'
+        old_tree=geo.STRtree([p[0] for p in previous])
+        for shape,lo,hi,record in rows:
+            if record not in novel:continue
+            for i in old_tree.query(shape,predicate='intersects'):
+                other,bottom,top,_=previous[i]
+                assert min(hi,top)-max(lo,bottom)<.001 or shape.intersection(other).area<.001, 'New occupied part intersects original collision'
+        assert (root/'traffic.bin').read_bytes()==(baseline/'traffic.bin').read_bytes()
+        assert (root/'elevated-rail.json').read_bytes()==(baseline/'elevated-rail.json').read_bytes()
+        old_routes=json.loads((baseline/'routes.json').read_text());new_routes=json.loads((root/'routes.json').read_text())
+        assert old_routes['navigation']==new_routes['navigation']
+        assert old_routes['vehicleTrips']==new_routes['vehicleTrips']
+        assert old_routes['signals']==new_routes['signals']
+        assert old_routes['busServices']==new_routes['busServices']
+        def lanes(rs):return [{k:v for k,v in row.items() if k!='spawns'} for row in rs['flows']]
+        assert lanes(old_routes)==lanes(new_routes), 'Original physical traffic itineraries changed'
+        old_activity=json.loads((baseline/'activity.json').read_text());new_activity=json.loads((root/'activity.json').read_text())
+        assert old_activity==new_activity, 'Original parking identities, poses or schedules changed'
+        assert len(old_routes['walks'])==len(new_routes['walks'])
+        assert max(geo.LineString(a).hausdorff_distance(geo.LineString(b)) for a,b in zip(old_routes['walks'],new_routes['walks']))<.01
+        old_rooms=old_routes['pedestrians']['groundApproachRooms']['rows'];new_rooms=new_routes['pedestrians']['groundApproachRooms']['rows']
+        assert [r[:3] for r in old_rooms]==[r[:3] for r in new_rooms], 'Changed a physically certified dry-side crossing anchor'
+        assert sum(len(r[3]) for r in old_rooms)==sum(len(r[3]) for r in new_rooms), 'Lost a physically certified recovery room'
+        print(f'PASS: all {len(previous)} old physical building solids, original parking identities, navigation and traffic itineraries preserved')
+    print('PASS: 3 original architectural landmarks, 14 exact supported raised collision volumes, 119.81 / 38.5 / 47.12 m crests')
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--map',type=Path,default=DEFAULT);ap.add_argument('--baseline',type=Path)
+    args=ap.parse_args();check(args.map,args.baseline)

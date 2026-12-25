@@ -7,7 +7,7 @@ import numpy as np
 import shapely as geo
 from shapely.geometry.polygon import orient
 
-from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, regular_run, street_plan
+from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, architectural_runs, street_plan
 from city.buildings.doors import Door
 from city.buildings.garages import Bay, open_walls
 from city.buildings.houses import house
@@ -90,6 +90,12 @@ class NearbyRoofs:
         return max(covered,default=None)
 
 
+def lot_elevations(tags,h,minimum,y):
+    """The surveyed ground and roof datum shared by ordinary and raised lots."""
+    base=float(y.min()+minimum)
+    return base,float(max(tags.get('roof_elevation',y.max()+h),base+2))
+
+
 class BuildingCompiler:
     storey = STOREY_HEIGHT
 
@@ -129,6 +135,9 @@ class BuildingCompiler:
             self.solid(shell,Bay.lintel,Bay.lintel+.22)
 
     def volume(self,i,poly,h,minimum,y):
+        landmark=getattr(self.survey,'landmark_parts',{}).get(poly.wkb)
+        if landmark:
+            return dict(landmark.tags),landmark.bottom,landmark.top
         carport=getattr(self.survey,'carport_catalog',{}).get(poly.wkb)
         if carport:
             # This validated open roof has its own surveyed ground/elevation
@@ -136,13 +145,14 @@ class BuildingCompiler:
             return dict(building='carport',**{'roof:shape':'flat','roof:height':carport.crest-carport.soffit,
                                              'roof:material':'zinc'}),carport.soffit,carport.crest
         tags = self.survey.building(poly)
+        landmark_style=getattr(self.survey,'landmark_base_styles',{}).get(poly.wkb)
+        if landmark_style:
+            tags={**tags,'landmark_style':landmark_style}
         if (tags.get('building') in (None,'yes','commercial','retail') and 'tourism' not in tags
                 and any(is_hotel(self.survey.uses[j][1]) for j in self.tenants.query(poly,predicate='contains'))):
             tags = {**tags,'tourism':'hotel'}
-        base = float(y.min()+minimum)
         # Keep a surveyed roof at the same elevation across a sloping lot.
-        top = float(max(tags.get('roof_elevation',y.max()+h),base+2))
-        return tags,base,top
+        return tags,*lot_elevations(tags,h,minimum,y)
 
     def register(self,i,poly,h,minimum):
         y = self.city.elevation(np.concatenate(list(rings(poly))))
@@ -744,17 +754,17 @@ class BuildingCompiler:
                     data.extend(finish)
                 data.extend(self.solid_entrance(front,solid_kind) if opaque else self.entrance(front,local))
                 self.counts['frontage' if j==selected else 'side entrances'] += 1
-                if opaque or use==GARAGE:
+                if opaque or use==GARAGE or style==Style.GOTHIC:
                     data.extend(struct.pack('<ffH',0,width,0))
                 else:
-                    data.extend(regular_run(front,0,width))
-            elif plan and not solid_kind and (external or top-base>=plan.storey) and self.side_windows(plan,tags,a,b,width):
+                    data.extend(architectural_runs(front,0,width))
+            elif plan and not solid_kind and style!=Style.GOTHIC and (external or top-base>=plan.storey) and self.side_windows(plan,tags,a,b,width):
                 wall(a,b,base,top,2)
                 side = replace(plan,left=a.astype(float),along=(b-a).astype(float)/width,
                                width=width,bottom=base,depth=0,shop=False,secondary=True,
                                entrances=(),side_entrances={},recess=Recess.FLUSH)
                 ground = replace(side,footprint=available) if available is not poly else None
-                data.extend(regular_run(side,0,width,ground))
+                data.extend(architectural_runs(side,0,width,ground))
                 self.counts['secondary elevations'] += 1
             else:
                 wall(a,b,base,top,self.blank_wall(a,b,tags) if external and not minimum and use!=GARAGE else 0)

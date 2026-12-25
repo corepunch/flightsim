@@ -285,7 +285,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     uint8_t code = LCReadMeshByte(reader);
     _use = code & 31;
     NSUInteger contours = LCReadMeshShort(reader), sides = LCReadMeshShort(reader);
-    if (reader->failed || _style > LCBuildingStyleHistoric || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
+    if (reader->failed || _style > LCBuildingStyleGothic || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
         _top <= _street || _top <= _bottom) return LCInvalidPlan(reader);
     if (code & 128) {
         _districtArt=LCReadMeshByte(reader);
@@ -432,8 +432,8 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
         if(p.floors<2||p.open||LCDetachedUse(p.use)||p.style==LCBuildingStyleFactory)continue;
         float cost[8]={};
         for(LCRegionalBuilding *n in done) {
-            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern;
-            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern;
+            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern||p.style==LCBuildingStyleArtDeco||p.style==LCBuildingStyleGrandHotel;
+            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern||n.style==LCBuildingStyleArtDeco||n.style==LCBuildingStyleGrandHotel;
             if(office!=other || p.districtArt!=n.districtArt)continue;
             simd_float2 gap=simd_max((simd_float2){0},simd_max(p.low.xz-n.high.xz,n.low.xz-p.high.xz));
             float d=simd_length(gap); if(d>=45)continue;

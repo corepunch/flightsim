@@ -65,7 +65,8 @@ static NSString *LCHotelPhotoTrade(LCBuildingShop *shop) {
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade) {
     // A lobby belongs to a single bay. Neighbouring shops use the full collection.
     BOOL office = plan.use == LCBuildingUseEnclosed &&
-        (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern);
+        (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern ||
+         plan.style == LCBuildingStyleArtDeco || plan.style == LCBuildingStyleGrandHotel);
     if (!index && !trade.length && (office || plan.use == LCBuildingUseHotel ||
         plan.style == LCBuildingStyleVilla || plan.use == LCBuildingUseApartments)) trade = @"entrance";
     if ([trade.lowercaseString isEqual:@"lobby"]) trade = @"hotel lobby";

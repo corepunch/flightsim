@@ -84,6 +84,10 @@ class DistrictBuildings(SurveyBuildings):
         return result
 
     def style(self,poly,tags,seed):
+        landmark=tags.get('landmark_style')
+        if landmark:
+            style={'art-deco':Style.ART_DECO,'grand-hotel':Style.GRAND_HOTEL,'gothic':Style.GOTHIC}[landmark]
+            return style,bool(tags['shops'] or 'hotel_sign' in tags or retail_front(tags))
         home = house(tags)
         if home:
             return home.style,False
@@ -125,7 +129,7 @@ class DistrictBuildings(SurveyBuildings):
             self.counts['residential porches'] += bool(porch)
             return street_plan(plan,self.ground,home=home,porch=porch)
         entry = plan.door_tags.get(plan.entrance,{})
-        if (not plan.shop and plan.style in (Style.OFFICE,Style.MODERN) and
+        if (not plan.shop and plan.style in (Style.OFFICE,Style.MODERN,Style.ART_DECO,Style.GRAND_HOTEL) and
                 len(plan.entrances)==1 and plan.width>=6 and not Survey.garage(tags) and
                 entry.get('entrance')!='service' and entrance_layout(entry) is None):
             return street_plan(plan,self.ground,lobby=True)

@@ -1,0 +1,133 @@
+"""Authored civic landmarks, using the same physical building volume compiler.
+
+New public sites reserve their actual footprint before landscaping and activity;
+roof additions are appended after street life so they cannot create fictitious
+addresses, parking or residents. Each raised part is supported by a certified
+underlying footprint at exactly the previous part's roof elevation.
+"""
+from dataclasses import dataclass
+import math
+import numpy as np
+import shapely as geo
+from shapely.geometry.polygon import orient
+from city.buildings.access import choose_entry
+from city.buildings.compiler import lot_elevations
+from city.terrain.mesh import rings
+
+GRID=1/32
+STYLES={'art-deco','grand-hotel','gothic'}
+
+
+def outline(row):
+    p=geo.box(*row['box']) if 'box' in row else geo.Polygon(row['outline'])
+    if not p.is_valid or p.area<16 or p.geom_type!='Polygon':
+        raise ValueError(f'Invalid landmark footprint: {row}')
+    return orient(geo.set_precision(p,GRID),sign=1)
+
+
+def specs(plan):
+    result=plan.get('landmarks',[])
+    if len({s['id'] for s in result})!=len(result):
+        raise ValueError('Duplicate landmark id')
+    for spec in result:
+        if spec['style'] not in STYLES or ('existing' in spec)==('ground' in spec):
+            raise ValueError(f'Unknown or ambiguous landmark: {spec}')
+    return result
+
+
+def reserve_ground(plan,survey,objects,doors,road,walk,protected):
+    """Append a real non-residential civic building and accessible outdoor square.
+
+    Preserve existing address selection and all old path geometry. The entrance
+    is drawn as a closed door; this alone does not advertise an interior.
+    """
+    survey.landmark_squares=[];survey.landmark_entries={}
+    for spec in specs(plan):
+        if 'ground' not in spec: continue
+        row=spec['ground']; p=outline(row); square=outline(row['square'])
+        obstruction=geo.union_all([protected,road,*[shape for shape,_ in objects]])
+        if (not survey.frame.covers(p.union(square)) or obstruction.intersection(p).area>.001 or
+                walk.intersection(p).area>.001 or obstruction.intersection(square).area>.001 or
+                p.intersection(square).area>.001 or not square.intersects(walk)):
+            raise ValueError(f'Landmark ground site obstructs a real public surface: {spec["id"]}')
+        blocked=geo.union_all([shape for shape,_ in objects])
+        entry=choose_entry(p,square,blocked,road,(),frame=survey.frame)
+        if not entry or not square.dwithin(entry.point,.05) or entry.path.intersection(road).area>.001:
+            raise ValueError(f'Landmark has no real plaza-side entrance: {spec["id"]}')
+        tags={'building':'cathedral','landmark_style':spec['style'],'landmark_id':spec['id'],
+              'building:levels':str(row['floors']),'height':float(row['height']),'parking_demand':'public-walk',
+              'roof:shape':'flat','authored_address':True}
+        objects.append((p,tags));doors.append(entry.point)
+        survey.main_doors.add(entry.point.coords[0]);survey.door_tags.append(dict(entrance='main',address_use='civic'))
+        survey.entrance_paths.append(entry.path)
+        survey.landmark_squares.append(square)
+        survey.landmark_entries[spec['id']]=(square,entry)
+
+
+@dataclass(frozen=True)
+class RaisedPart:
+    shape: object
+    bottom: float
+    top: float
+    tags: dict
+    relative_top: float
+    relative_bottom: float
+
+    @property
+    def volume(self): return self.shape,self.relative_top,self.relative_bottom
+
+
+def design(plan,survey,city,volumes):
+    """Resolve existing surveyed base, then exact physically supported setbacks.
+
+    Compiled BLD2 and VBP6 come from the standard compiler; no scene-only
+    towers or roof overlays, separate collision, or hand-painted skylines.
+    """
+    result={}; base_styles={}; records=[]
+    for spec in specs(plan):
+        selector=spec.get('existing',spec.get('ground'))
+        anchor=geo.Point(selector['anchor']); expected=outline(selector) if 'ground' in spec else None
+        candidates=[(i,p,h,m) for i,(p,h,m) in enumerate(volumes) if not m and p.covers(anchor)]
+        if len(candidates)!=1:
+            raise ValueError(f'Landmark base selector not unique: {spec["id"]}')
+        i,p,h,m=candidates[0]
+        if expected is not None and not p.equals(expected):
+            raise ValueError(f'Civic landmark footprint drift: {spec["id"]}')
+        if expected is None and (list(p.bounds)!=selector['bounds'] or survey.building(p).get('building')!=selector['use']):
+            raise ValueError(f'Existing landmark lot no longer matches authored survey: {spec["id"]}')
+        terrain=city.elevation(np.concatenate(list(rings(p))))
+        tags=survey.building(p)
+        _,top=lot_elevations(tags,h,m,terrain)
+        if tags.get('roof:shape','flat')!='flat' or float(tags.get('roof:height',0))>0:
+            raise ValueError('Can only place raised landmark geometry on a flat certified support roof')
+        base_styles[p.wkb]=spec['style']
+        stack={'base':(p,top,True)}; local=[]
+        for row in spec['parts']:
+            key=row['id']; parent=stack.get(row['on']); shape=outline(row)
+            floors=row['floors']; wall=float(row['wall']); rise=float(row.get('rise',0)); roof=row.get('roof','flat')
+            if (key in stack or not parent or not parent[2] or not parent[0].covers(shape) or
+                    parent[0].boundary.distance(shape)<.15 or not isinstance(floors,int) or floors<1 or
+                    wall/floors<2.69 or not math.isfinite(wall+rise) or rise<0 or (roof=='flat')!=(rise==0)):
+                raise ValueError(f'Unsupported or invalid landmark setback {spec["id"]}:{row}')
+            low=parent[1]; high=low+wall+rise
+            if any(shape.intersection(part.shape).area>.001 and min(high,part.top)-max(low,part.bottom)>.001 for part in local):
+                raise ValueError(f'Overlapping occupied landmark volume {spec["id"]}:{key}')
+            y=city.elevation(np.concatenate(list(rings(shape))))
+            material=row.get('material','zinc' if spec['style']=='grand-hotel' else 'slate' if spec['style']=='gothic' else 'metal')
+            t={'building':tags['building'],'building:levels':str(floors),'landmark_style':spec['style'],
+               'landmark_id':spec['id'],'roof:shape':roof,'roof:height':rise,'roof:material':material,
+               'district_art':tags.get('district_art',0),'authored_address':True,'platted':True}
+            part=RaisedPart(shape,low,high,t,float(high-y.max()),float(low-y.min()))
+            if part.relative_bottom<=0 or shape.wkb in result:
+                raise ValueError('Invalid raised landmark datum or duplicate footprint')
+            result[shape.wkb]=part; local.append(part);stack[key]=(shape,high,roof=='flat')
+        record=dict(id=spec['id'],name=spec['name'],style=spec['style'],base=list(p.bounds),
+                            existing='existing' in spec,baseRoof=round(top,4),
+                            crest=round(max([top,*[part.top for part in local]]),4),
+                            parts=[dict(id=row['id'],bounds=list(part.shape.bounds),bottom=round(part.bottom,4),top=round(part.top,4)) for row,part in zip(spec['parts'],local)])
+        if spec['id'] in getattr(survey,'landmark_entries',{}):
+            square,entry=survey.landmark_entries[spec['id']]
+            record['square']=dict(bounds=list(square.bounds),area=square.area,door=list(entry.point.coords[0]),
+                                  approach=list(map(list,entry.centerline.coords)) if entry.centerline else [])
+        records.append(record)
+    return result,base_styles,records

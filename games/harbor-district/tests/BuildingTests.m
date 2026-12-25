@@ -1395,6 +1395,52 @@ static void HCheckVillaMeshes(LCCityMap *map) {
     printf("PASS: %lu actual villas, three consistent families %lu/%lu/%lu; skyline/flat/close tris %lu/%lu/%lu, per-home peaks %lu/%lu/%lu.\n",(unsigned long)houses,(unsigned long)family[0],(unsigned long)family[1],(unsigned long)family[2],(unsigned long)total[0],(unsigned long)total[1],(unsigned long)total[2],(unsigned long)peak[0],(unsigned long)peak[1],(unsigned long)peak[2]);
 }
 
+// Check the actual cooked landmark records at every native detail level,
+// including the new fixed church glazing and existing measured photo windows.
+static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
+    BOOL upper=NO;
+    for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
+        @autoreleasepool {
+            LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
+            HCheck(geometry.shell && HBuildingGroup(geometry.shell,LCMeshStone));
+            const HBuildingVertex *v=geometry.shell.vertices.bytes;
+            NSUInteger n=geometry.shell.vertices.length/sizeof(*v);
+            HCheck(n>0);
+            float high=-INFINITY;
+            for(NSUInteger j=0;j<n;j++) {
+                HCheck(isfinite(v[j].x) && isfinite(v[j].y) && isfinite(v[j].z) &&
+                       isfinite(v[j].nx) && isfinite(v[j].ny) && isfinite(v[j].nz) &&
+                       isfinite(v[j].u) && isfinite(v[j].v));
+                high=fmaxf(high,v[j].y);
+            }
+            HCheck(high>=plan.top-.02f);
+            *crest=fmaxf(*crest,high);
+            if(plan.style==LCBuildingStyleGothic) {
+                NSData *glass=HBuildingVertices(geometry.shell,LCMeshWindowRecess);
+                const HBuildingVertex *g=glass.bytes;
+                NSUInteger count=glass.length/sizeof(*g);
+                HCheck(count>=6 && count%3==0);
+                // Actual indexed geometry, not a painted masonry arch. Each
+                // recessed glazing triangle has finite area/facing.
+                for(NSUInteger j=0;j<count;j+=3) {
+                    simd_float3 a={g[j].x,g[j].y,g[j].z},b={g[j+1].x,g[j+1].y,g[j+1].z},c={g[j+2].x,g[j+2].y,g[j+2].z};
+                    simd_float3 normal={g[j].nx,g[j].ny,g[j].nz};
+                    HCheck(simd_length(simd_cross(b-a,c-a))>1.e-6f && simd_dot(simd_cross(b-a,c-a),normal)>0);
+                    upper |= g[j].y>[plan floorBase:1]+.05f;
+                }
+            }
+        }
+    }
+    if(plan.style!=LCBuildingStyleGothic) for(LCBuildingWall *wall in plan.walls) {
+        for(LCBuildingRun *run in wall.runs) if(run.count && wall.width>=4.f) {
+            float margin=plan.style==LCBuildingStyleGrandHotel?.48f:.36f;
+            HCheck(fabsf(run.left-margin)<.003f && fabsf(run.right-(wall.width-margin))<.003f);
+        }
+    }
+    HCheck(LCRoofEquipmentPlan(plan).length==0);
+    return upper;
+}
+
 void HCheckBuildings(void) {
     LCCityMap *map = HTestCity();
     HWorld *world = HTestWorld();
@@ -1407,6 +1453,7 @@ void HCheckBuildings(void) {
     NSUInteger legacyShops=0, legacyBoards=0, expectedBoards=0, pavilionFaces=0, pavilionBoards=0;
     NSArray *bays=LCArchitectureCatalog()[@"bays"];
     NSUInteger addresses = 0, doorless = 0, topless = 0;
+    NSUInteger landmarkCounts[3]={0};float landmarkCrests[3]={-INFINITY,-INFINITY,-INFINITY};
     for (NSInteger key = 0; key < LCSurveyGridCount(map.grid); key++) {
         NSArray *plans = [map.architecture plansForKey:key error:NULL];
         HCheck(plans);
@@ -1414,6 +1461,11 @@ void HCheckBuildings(void) {
             // Every authored address must have a real visible door and, for
             // multi-storey buildings, an exposed last course of windows.
             BOOL authored = NO, matched = NO, upper = plan.floors == 1;
+            if(plan.style>=LCBuildingStyleArtDeco) {
+                NSUInteger kind=plan.style-LCBuildingStyleArtDeco;
+                HCheck(kind<3);landmarkCounts[kind]++;
+                upper |= HLandmarkMesh(plan,&landmarkCrests[kind]);
+            }
             for (LCBuildingWall *wall in plan.walls) {
                 for (LCBuildingOpening *entry in wall.front.openings) {
                     if (entry.layout < 13 || entry.layout == LCBuildingOpeningShutter ||
@@ -1498,6 +1550,11 @@ void HCheckBuildings(void) {
     }
     printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
     HCheck(addresses>=400 && !doorless && !topless);
+    HCheck(landmarkCounts[0]==5 && landmarkCounts[1]==6 && landmarkCounts[2]==6);
+    HCheck(landmarkCrests[0]>119.f && landmarkCrests[0]<121.f &&
+           landmarkCrests[1]>38.f && landmarkCrests[1]<40.f &&
+           landmarkCrests[2]>46.f && landmarkCrests[2]<49.f);
+    printf("PASS: native original landmark plans 5/6/6; actual crest %.2f/%.2f/%.2f m.\n",landmarkCrests[0],landmarkCrests[1],landmarkCrests[2]);
     HCheck(legacyBoards==legacyShops && boards==expectedBoards && thin && thin<boards && corners);
     HCheck(pavilionFaces>=6 && pavilionBoards==pavilionFaces);
     printf("PASS: %lu whole shop photos, %lu measured marquees (%lu legacy), %lu slim boards, %lu joined corners; %lu single-sign cropped fronts.\n",

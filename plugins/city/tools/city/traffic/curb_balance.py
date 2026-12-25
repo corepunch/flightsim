@@ -47,7 +47,13 @@ def fit(plan,survey,square,spaces,parked,solids,people,patrols,routes,private):
     zones=geo.STRtree([p for p,t in square.parking])
     gaps=empty_runs(spaces,parked,zones)
     region=[(k,geo.box(*d['bounds'])) for k,d in plan.get('autoDistricts',{}).items()]
-    tags=survey.tags;buildings=survey.footprints
+    # New civic walk-only premises do not generate private vehicle demand.
+    # Keep all physical solids in the independent clearance tree below, but
+    # do not let an unmodeled public destination erase existing adjacent
+    # office/residential curb demand merely by being the nearest footprint.
+    demand=[(p,t) for p,t in zip(survey.footprints.geometries,survey.tags)
+            if t.get('parking_demand','ordinary')=='ordinary']
+    buildings=geo.STRtree([p for p,t in demand]);tags=[t for p,t in demand]
     blocked=geo.STRtree(solids)
     from city.traffic.home_parking import _route_lines
     pedestrian_geometry=_route_lines(people,patrols)
@@ -89,7 +95,9 @@ def fit(plan,survey,square,spaces,parked,solids,people,patrols,routes,private):
     if yards:special.extend(geo.get_parts(geo.union_all(yards)))
     line_tree=geo.STRtree(ordinary);bus_tree=geo.STRtree(bus);dock_tree=geo.STRtree(dock);exclude_tree=geo.STRtree(exclude);yard_tree=geo.STRtree(special)
     def use_at(p):
-        near=buildings.nearest(p);t=tags[near];d=p.distance(buildings.geometries[near])
+        near=buildings.nearest(p)
+        if near is None:return 0,'none'
+        t=tags[near];d=p.distance(buildings.geometries[near])
         use=t.get('building','?')
         if use in ('industrial','warehouse','parking') or d>55:return 0,use
         floors=float(t.get('building:levels',1));base={'retail':2.8,'office':2.6,'hotel':2.5,'apartments':1.9,'villa':1.2,'bungalow':1.2,'cottage':1.1,'shack':.8}.get(use,0)

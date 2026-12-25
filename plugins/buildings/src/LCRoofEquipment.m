@@ -65,7 +65,9 @@ static float Unit(uint32_t *state) {
 // A retail flat can need a unit even when there is no second storey.
 typedef struct { float equipped,airHandler,waterTank; } LCRoofService;
 static LCRoofService ServiceFor(LCRegionalBuilding *p) {
-    if(p.suppliesRoofEquipment || p.open || p.roofDetails.vertices.length ||
+    // Landmark roofs are explicitly composed as occupied setbacks, belfries
+    // and mansards. Do not scatter generic rooftop plant into those volumes.
+    if(p.style>=LCBuildingStyleArtDeco || p.suppliesRoofEquipment || p.open || p.roofDetails.vertices.length ||
        p.roofDetails.finish==LCBuildingRoofGlass || p.roofDetails.finish==LCBuildingRoofPlanted)return (LCRoofService){};
     switch(p.use) {
         case LCBuildingUseApartments: return (LCRoofService){.70f,.36f,p.floors>=4 && p.style==LCBuildingStyleTenement?.38f:0};

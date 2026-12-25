@@ -35,7 +35,7 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     // band. Utility/advertising walls may contain independent garage doors,
     // tenant signage or loading entrances and are never painted over, except
     // verified opaque industrial service cladding with no real opening.
-    if (LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
+    if (plan.style >= LCBuildingStyleArtDeco || LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
         wall.plate || (wall.utilityWall && !LCIndustrialServiceWallEligible(plan,wall)) || wall.advertising != LCBuildingAdvertisingNone || wall.width < 4.56f) return NO;
     NSNumber *roof = wall.facingRoof;
     if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
@@ -204,6 +204,13 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
             continue;
         }
         for (LCBuildingRun *run in e.wall.runs) {
+            if(e.plan.style==LCBuildingStyleArtDeco || e.plan.style==LCBuildingStyleGrandHotel) {
+                // The authored single run reserves real window-free stone
+                // corner zones. Fill the unoccupied wall, not a second run.
+                float lo=[e.plan floorBase:floor],hi=[e.plan floorBase:NSMaxRange(range)];
+                LCFacadePanel(e,0,run.left,lo,hi,0);
+                LCFacadePanel(e,run.right,e.wall.width,lo,hi,0);
+            }
             if (!run.count) {
                 LCFacadePanel(e, run.left, run.right, [e.plan floorBase:floor], [e.plan floorBase:NSMaxRange(range)], 0);
             } else {
@@ -218,10 +225,120 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
     }
 }
 
+// Original landmark architecture uses the same shell/upper groups, wall AO,
+// palette and roof geometry as the ordinary city. Gothic glass is fixed
+// ecclesiastical infill, not an ordinary damageable residential window.
+static void LCLandmarkStrip(LCElevation e, NSInteger slot, float x0, float x1,
+                            float y0, float y1, float t0, float t1, float z) {
+    LCEmitFace(e,e.shell,slot,LC3(x0,y0,z),LC3(x0,t0,z),LC3(x1,t1,z),LC3(x1,y1,z),
+               LC3(0,0,-1),LC2(x1-x0,fmaxf(t0-y0,t1-y1)),LC2(x0,0),LCWHITE);
+}
+
+static float LCGothicPoint(float u) {
+    // Two circular arcs meet at an actual Gothic apex (not a semicircle).
+    float d=1.f+fabsf(u);
+    return sqrtf(fmaxf(0,4.f-d*d))/sqrtf(3.f);
+}
+
+static void LCGothicBay(LCElevation e,float left,float right,float bottom,float top,BOOL rose) {
+    float span=right-left,height=top-bottom;
+    if(span<1.9f||height<2.8f) {LCPlainPanel(e,e.shell,LCMeshStone,left,right,bottom,top,0);return;}
+    float center=(left+right)*.5f;
+    float half=rose?fminf(span*.29f,height*.32f):fminf(span*.27f,height*.25f);
+    float sill=rose?(bottom+top)*.5f:bottom+height*.17f;
+    float spring=rose?sill:top-height*.28f;
+    float rise=rose?half:fminf(half*1.72f,height*.19f);
+    float l=center-half,r=center+half;
+    LCPlainPanel(e,e.shell,LCMeshStone,left,l,bottom,top,0);
+    LCPlainPanel(e,e.shell,LCMeshStone,r,right,bottom,top,0);
+    int strips=rose?16:10;
+    for(int i=0;i<strips;i++) {
+        float u0=-1.f+2.f*i/strips,u1=-1.f+2.f*(i+1)/strips;
+        float x0=center+half*u0,x1=center+half*u1;
+        float a0=rose?sqrtf(fmaxf(.0004f,1-u0*u0)):LCGothicPoint(u0);
+        float a1=rose?sqrtf(fmaxf(.0004f,1-u1*u1)):LCGothicPoint(u1);
+        float b0=rose?sill-rise*a0:sill,b1=rose?sill-rise*a1:sill;
+        float t0=spring+rise*a0,t1=spring+rise*a1;
+        LCLandmarkStrip(e,LCMeshStone,x0,x1,bottom,bottom,b0,b1,0);
+        LCLandmarkStrip(e,LCMeshStone,x0,x1,t0,t1,top,top,0);
+        LCLandmarkStrip(e,LCMeshWindowRecess,x0,x1,b0,b1,t0,t1,.16f);
+        // Real reveal geometry surrounds the recessed dark glazing.
+        float dx=x1-x0,dy=t1-t0;
+        LCEmitFace(e,e.shell,LCMeshStone,LC3(x0,t0,.16f),LC3(x0,t0,0),LC3(x1,t1,0),LC3(x1,t1,.16f),
+                   simd_normalize(LC3(dy,-dx,0)),LC2(hypotf(dx,dy),.16f),LCZERO,LCWHITE);
+        if(rose) {
+            dy=b1-b0;
+            LCEmitFace(e,e.shell,LCMeshStone,LC3(x0,b0,0),LC3(x0,b0,.16f),LC3(x1,b1,.16f),LC3(x1,b1,0),
+                       simd_normalize(LC3(-dy,dx,0)),LC2(hypotf(dx,dy),.16f),LCZERO,LCWHITE);
+        }
+    }
+    if (!rose) {
+        LCEmitSide(e,e.shell,LCMeshStone,l,sill,spring,0,.16f,LCUNIT);
+        LCEmitSide(e,e.shell,LCMeshStone,r,sill,spring,.16f,0,LCUNIT);
+        LCSlab(e,e.shell,LCMeshStone,l,r,sill,0,.16f,LCUNIT);
+    } else {
+        LCEmitSide(e,e.shell,LCMeshStone,l,sill-rise*.02f,sill+rise*.02f,0,.16f,LCUNIT);
+        LCEmitSide(e,e.shell,LCMeshStone,r,sill-rise*.02f,sill+rise*.02f,.16f,0,LCUNIT);
+    }
+    // Narrow mullion and transom divide the glazing without covering masonry.
+    float lower=rose?sill-rise+.07f:sill;
+    LCPlainPanel(e,e.shell,LCMeshStone,center-.055f,center+.055f,lower,spring+rise-.07f,.115f);
+    float transom=rose?sill:sill+(spring-sill)*.65f;
+    LCPlainPanel(e,e.shell,LCMeshStone,l+.065f,r-.065f,transom-.045f,transom+.045f,.115f);
+}
+
+static void LCGothicElevation(LCElevation e) {
+    float width=e.wall.width,bottom=e.wall.base,top=e.wall.top;
+    BOOL portal=e.wall.front!=nil && [e.wall hasBase:e.plan];
+    if(portal) {LCGroundFront(e);bottom=fmaxf(bottom,[e.plan floorBase:1]);}
+    if(top<=bottom+.01f)return;
+    if(portal && width>=10.f && top-bottom>=5.f) {
+        // A central recessed rose above the actual closed entrance.
+        float a=width*.25f,b=width*.75f;
+        LCGothicBay(e,0,a,bottom,top,NO);
+        LCGothicBay(e,a,b,bottom,top,YES);
+        LCGothicBay(e,b,width,bottom,top,NO);
+    } else {
+        int bays=MAX(1,(int)lroundf(width/4.7f));
+        for(int i=0;i<bays;i++) LCGothicBay(e,width*i/bays,width*(i+1)/bays,bottom,top,NO);
+    }
+    // Low-relief masonry piers retain their actual stone lighting and stay
+    // within the corner/partition margins, away from windows and doors.
+    if(width>2.5f && top-bottom>3.f) {
+        float pier=fminf(.34f,width*.065f);
+        LCPost(e,.035f,pier,bottom,top-.22f,-.12f,0,LCMeshStone);
+        LCPost(e,width-pier,width-.035f,bottom,top-.22f,-.12f,0,LCMeshStone);
+        LCLedge(e,e.shell,0,width,top,.16f,.18f,0,LCMeshStone,NULL);
+    }
+}
+
+static void LCLandmarkTrim(LCElevation e) {
+    float width=e.wall.width,b=e.wall.base,t=e.wall.top;
+    if (width<2.5f || t-b<2.7f || e.plan.style<LCBuildingStyleArtDeco ||
+            e.plan.style==LCBuildingStyleGothic) return;
+    BOOL hotel=e.plan.style==LCBuildingStyleGrandHotel;
+    float pier=fminf(hotel?.38f:.24f,width*.065f);
+    // Vertical Art Deco ribs and grand-hotel masonry pilasters occupy only
+    // the wall corners; the existing measured window/door mesh is untouched.
+    BOOL left=YES,right=YES;
+    for (LCBuildingRun *run in e.wall.runs) if(run.count) {
+        left &= run.left>=pier+.025f; right &= run.right<=width-pier-.025f;
+    }
+    for (LCBuildingOpening *opening in e.wall.front.openings) {
+        left &= opening.left>=pier+.025f; right &= opening.right<=width-pier-.025f;
+    }
+    if(left) LCPost(e,.035f,pier,b+.10f,t-.24f,-.10f,0,LCMeshStone);
+    if(right) LCPost(e,width-pier,width-.035f,b+.10f,t-.24f,-.10f,0,LCMeshStone);
+    LCLedge(e,e.shell,0,width,t+.08f,hotel?.20f:.16f,.14f,0,LCMeshStone,NULL);
+    if (hotel && e.wall.front && [e.wall hasBase:e.plan] && e.plan.floors>1)
+        LCLedge(e,e.shell,0,width,[e.plan floorBase:1]+.06f,.13f,.10f,0,LCMeshStone,NULL);
+}
+
 static void LCElevationBuild(LCElevation e) {
     LCBuildingWall *wall = e.wall;
     LCRegionalBuilding *plan = e.plan;
     float width = wall.width;
+    if (plan.style==LCBuildingStyleGothic) {LCGothicElevation(e);return;}
     if (LCDetachedUse(plan.use)) { LCHouseElevation(e); return; }
     if (wall.plate) {
         LCPlateSurface(e, wall.plate, (LCFacadeRect){0, width, wall.base, wall.top}, e.upper);
@@ -352,6 +469,7 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
             LCElevation elevation = {.plan = plan, .wall = wall, .shell = shell, .upper = upper, .street = street,
                 .balconies = balconies, .broken = broken, .contacts = contacts, .detail = detail};
             LCElevationBuild(elevation);
+            LCLandmarkTrim(elevation);
             LCFinishWall(elevation);
         }
     }

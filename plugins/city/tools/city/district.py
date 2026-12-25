@@ -499,6 +499,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             survey.industrial_service_entries.append((service,entry))
             survey.industrial_service_stats[key]=dict(purpose=service['purpose'],box=list(shape.bounds),
                 door=list(entry.point.coords[0]),approachLength=round(entry.centerline.length,2))
+    from city.buildings.landmarks import reserve_ground
+    reserve_ground(plan,survey,objects,doors,road,walk,geo.union_all([*parks,*excluded]))
     for point in alley_bins(alleys,[shape for shape,_ in objects],random.Random(plan['seed'])):
         survey.uses.append((point,dict(amenity='waste_basket')))
     survey.set_buildings(objects)
@@ -656,7 +658,8 @@ def geometry(plan):
         # reserved pavement; otherwise a new curb would cross the ramp.
         cap_road = road.union(survey.transport.ground_reserve)
         survey.terminal_walks = terminal_walks(lines,cap_road,walk,survey.footprints.geometries,frame=survey.frame)
-    walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,survey.terminal_walks])
+    if survey.landmark_squares:trails=geo.union_all([trails,*survey.landmark_squares])
+    walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,*survey.landmark_squares,survey.terminal_walks])
     bays = garage_bays(survey,road,walk,volumes)
     if len(bays)!=sum(len(b.get('garages',[])) for b in plan.get('buildings',[])):
         raise ValueError('Garage requires a clear curb approach and 11.5 m of interior depth')
@@ -763,6 +766,14 @@ def cook(path,output):
     # collision volumes, but no original road, building or prop is moved.
     g.survey.carport_catalog={c.roof.wkb:c for c in getattr(g.survey,'carports',[])}
     g.volumes.extend(c.volume for c in g.survey.carport_catalog.values())
+    from city.buildings.landmarks import design
+    parts,styles,records=design(plan,g.survey,g.city,g.volumes)
+    g.survey.landmark_parts=parts;g.survey.landmark_base_styles=styles
+    g.volumes.extend(part.volume for part in parts.values())
+    if records:
+        layout_path=output/'layout.json'
+        layout=json.loads(layout_path.read_text());layout['landmarks']=records
+        layout_path.write_text(json.dumps(layout,separators=(',',':'))+'\n')
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)

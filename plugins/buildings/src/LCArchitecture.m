@@ -285,6 +285,7 @@ static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
 
 NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
     if (LCDetachedUse(plan.use)) return LCHouseWallSlot(plan);
+    if (plan.style >= LCBuildingStyleArtDeco) return LCMeshStone;
     switch (plan.facade.profile) {
         case LCBuildingFacadeMetal: return LCPanelSlot(plan);
         case LCBuildingFacadeMasonry: return LCMeshBrick;
@@ -323,6 +324,9 @@ NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan) {
     if (plan.use == LCBuildingUseHotel) return LCMeshHotelSkyline;
     if (plan.usesHistoricBrick) return LCMeshHistoricBrickSkyline;
     if (plan.use == LCBuildingUseApartments && plan.wear > 0 && plan.floors > 1) return LCMeshApartmentSkyline;
+    if (plan.style == LCBuildingStyleArtDeco) return 12 + LCBuildingStyleOffice;
+    if (plan.style == LCBuildingStyleGrandHotel) return LCMeshHotelSkyline;
+    if (plan.style == LCBuildingStyleGothic) return 12 + LCBuildingStyleHistoric;
     return 12 + plan.style;
 }
 

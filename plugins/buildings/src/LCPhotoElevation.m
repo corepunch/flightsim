@@ -170,7 +170,7 @@ LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
     for(LCBuildingWall *wall in plan.walls) if(wall.mainFront){width=wall.width;break;}
     if(width<=0) width=fmaxf(plan.high.x-plan.low.x,plan.high.z-plan.low.z);
     NSUInteger role=count>=8&&height>width?2:
-        plan.style==LCBuildingStyleOffice||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
+        plan.style==LCBuildingStyleOffice||plan.style==LCBuildingStyleArtDeco||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
     NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
     // An industrial address in a mixed residential district stays industrial;
     // in the actual industrial profiles the designed workshop family applies.
