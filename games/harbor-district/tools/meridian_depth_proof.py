@@ -60,7 +60,10 @@ def measure(data):
             close(got,want,role)
         wells.append([round(a[0],3) for a in rows])
     recess=cast((8.4,7.58,1.41),0);stile=cast((8.4,7.15+.12+(3.70-.24)/6,1.41),0)
-    close(recess,9.38,'dark-walnut');close(stile,9.15,'dark-walnut')
+    close(recess,9.30,'book');close(stile,9.07,'dark-walnut')
+    # The original wall rail at y=8 used to stripe through all three cubbies.
+    # Prove each opening sees only the fitted facing rather than the wall bead.
+    for z in (1.42,1.94,2.51):close(cast((8.4,8.0,z),0),9.30,'book')
     under=cast((-1.6,22.30,.90),0);jamb=cast((-1.6,21.29,.90),0)
     close(under,-.77,'black-marble');close(jamb,-.98,'pale-stone')
     return {'compiledArchIntradosMetres':spans,'compiledCofferZMetres':wells,

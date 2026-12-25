@@ -128,6 +128,15 @@ jobs:
           game=games/harbor-district
           room="$game/data/interiors/grand-meridian/lobby.bsp"
           d="$RUNNER_TEMP/meridian-art";mkdir -p "$d"
+          # A second art pass must compare to the same shipped room, not accidentally
+          # compare two candidates. Only an immutable full commit ID may override it.
+          baseline_pin=$(git show -s --format='%(trailers:key=Meridian-Baseline,valueonly)' HEAD)
+          if [[ -n "$baseline_pin" ]]; then
+            [[ "$baseline_pin" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid Meridian-Baseline SHA" >&2; exit 1; }
+            BASELINE_COMMIT="$baseline_pin"
+          fi
+          export HARBOR_MERIDIAN_BASELINE="$BASELINE_COMMIT"
+          echo "Native room comparison: $BASELINE_COMMIT → $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$BASELINE_COMMIT"
           git show "$BASELINE_COMMIT:$room" > "$d/base.bsp"
           cp "$room" "$d/revised.bsp"
