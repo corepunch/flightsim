@@ -1,9 +1,9 @@
 """Generate compact, authored dye masks for existing Harbor civilian USDZ.
-Uses the actual published Body.jpg cloth-only slots and preserves all approved
-original model/archive bytes. Masks and palette JSON are the runtime assets;
+Uses verified original Body.jpg pixels for cloth masks; the emitted recipes
+are bound to the exact 256-square shipped package. Masks and palette JSON are the runtime assets;
 no replacement Body image, new mesh, or source game archive is emitted.
 """
-import argparse,hashlib,io,json,math,zipfile
+import argparse,hashlib,io,json,math
 from pathlib import Path
 import numpy as np
 from PIL import Image,ImageDraw
@@ -24,11 +24,8 @@ PALETTES={
  'mara':[('rose-cream',(147,73,92),(172,147,111)),('sage-charcoal',(76,116,76),(63,67,70)),('plum-olive',(120,76,131),(83,93,56))],
  'ruth':[('lilac-charcoal',(116,90,128),(63,66,74)),('steel-olive',(70,108,149),(78,98,63)),('wine-stone',(131,68,72),(143,147,142))]
 }
-EXPECTED={
- 'street':'52eb8ba58909e522b7606a4da0de48d2748987ef','local':'9a2c5d697a1e7209d64af48f3710033f26a11174','woman':'0c5fc194217857b732809fd6cbde9bb2cb2a9b31',
- 'hoodie':'0b8f71ac35840662aa2fb47fdb869dc71f365402','cruz':'014620864b78512447bf7b040af60d89f0250277','drew':'b2e260d20b93aa385f1003dc9b3c19a554eda9cc',
- 'hank':'d5a132c3136770d26f1ae80d26ef918160c6c6fc','vera':'f12e566d8f1139028bf403b3dae476299eeda0d0','rico':'57acde324f461d263eaf39d212ccde70bb96540b',
- 'mara':'22aebc12ef029c2cbdaec1f06153964d88d325f8','ruth':'9c52758831955a17396cd37d5495e05cec95f2cb'}
+from stock_atlases import index,source_image
+
 LUMA=np.array([.2126,.7152,.0722])
 def blob(b):return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
 def linear(x):
@@ -63,12 +60,15 @@ def cloth_region(im,region):
         mask*=smooth(178.,184.,np.arange(512)[:,None])
     return mask,max(.005,L),ref.tolist(),lim
 
-def load_body(p,key):
-    b=p.read_bytes()
-    if blob(b)!=EXPECTED[key]:raise ValueError(f'Stale {key}: original cast archive changed; reaudit cloth masks.')
-    z=zipfile.ZipFile(io.BytesIO(b));tex=z.read('Body.jpg')
-    im=Image.open(io.BytesIO(tex)).convert('RGB');assert im.size==(512,512)
-    return np.array(im),hashlib.sha256(tex).hexdigest()
+def load_body(p,key,masters,rules):
+    b=p.read_bytes();rule=rules[key]
+    if hashlib.sha256(b).hexdigest()!=rule['runtimePackage']:
+        raise ValueError(f'{key}: changed shipped character; re-audit wardrobe')
+    # Preserve the reviewed masks from actual master pixels. Do not recover
+    # edge detail by upsampling the 256 runtime variant.
+    raw=source_image(masters,key,rule)
+    rgb=Image.open(io.BytesIO(raw)).convert('RGB')
+    return np.array(rgb),rule['runtimeBody'],blob(b)
 
 def mask_and_palette(rgb):
     lin=linear(rgb/255.);mask0,l0,c0,t0=cloth_region(lin,(0,168));mask1,l1,c1,t1=cloth_region(lin,(168,336));mask=mask0+mask1
@@ -94,24 +94,25 @@ def recolor(rgb,mask,base,top,bottom):
     assert np.array_equal(out[336:],rgb[336:])
     return out
 
-def make(people,out,preview=None):
+def make(people,out,masters,preview=None):
+    rules=index()
     out.mkdir(parents=True,exist_ok=True)
     records={};gallery=Image.new('RGB',(4*170,len(PALETTES)*194),(15,21,27));d=ImageDraw.Draw(gallery)
     for i,(key,choices)in enumerate(PALETTES.items()):
-        rgb,source=load_body(people/(key+'.usdz'),key);mask,stats=mask_and_palette(rgb);p=out/(key+'-cloth-mask.png');mask.save(p,optimize=True)
+        rgb,source,runtime_blob=load_body(people/(key+'.usdz'),key,masters,rules);mask,stats=mask_and_palette(rgb);p=out/(key+'-cloth-mask.png');mask.save(p,optimize=True)
         assert np.asarray(mask.getchannel('A'))[168:].max()==0
         variants=[dict(name='original')]
         views=[rgb]
         for name,top,pants in choices:
             t=linear(np.array(top)/255.).tolist();b=linear(np.array(pants)/255.).tolist()
             variants.append(dict(name=name,top=t,pants=b));views.append(recolor(rgb,mask,stats['baseLuma'],t,b))
-        records[key]=dict(sourceBodySHA256=source,sourceArchiveBlob=EXPECTED[key],mask=p.name,baseLuma=stats['baseLuma'],variants=variants)
+        records[key]=dict(sourceBodySHA256=source,sourceArchiveBlob=runtime_blob,mask=p.name,baseLuma=stats['baseLuma'],variants=variants)
         print(key,stats,flush=True)
         for j,(v,im)in enumerate(zip(variants,views)):
             at=(j*170,i*194);d.text((at[0]+4,at[1]+3),key+' '+v['name'],fill='white');gallery.paste(Image.fromarray(im).resize((170,170)),(at[0],at[1]+22))
-    manifest=dict(version=1,atlasSize=512,maskSize=256,variantCount=4,looks=records)
+    manifest=dict(version=2,atlasSize=256,maskSize=256,variantCount=4,looks=records)
     (out/'wardrobe-colors.json').write_text(json.dumps(manifest,indent=2)+'\n')
     if preview:gallery.save(preview,quality=91,optimize=True)
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--people',type=Path,required=True);a.add_argument('--out',type=Path,required=True);a.add_argument('--preview',type=Path);q=a.parse_args();make(q.people,q.out,q.preview)
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--people',type=Path,required=True);a.add_argument('--masters',type=Path,required=True);a.add_argument('--out',type=Path,required=True);a.add_argument('--preview',type=Path);q=a.parse_args();make(q.people,q.out,q.masters,q.preview)
