@@ -24,6 +24,16 @@ python3 -B tools/art/texture_sets.py audit ts_urban_facades
 
 The catalog command is for artists and cookers; don't ship its output. The raster audit reads the real dimensions using Pillow and reports every asset over 512 pixels. Staging itself requires only Python's standard library. The normal target is 256 or less; 512 requires a visible reason. An asset is not fit to publish just because its dimensions pass.
 
+
+## When a 512-pixel city material earns its size
+
+Start with the smallest runtime source that holds up at play distance. For a storefront, that includes standing on the sidewalk in front of it, not just driving past it. Count the source actually bound to the material; report disk bytes, unique native texture allocations and total process memory separately.
+
+- Measure the material's actual UV span across metres of geometry, including its sampler transform and repeat scale. For example, each full `roof-modern-tile` repeat covers **8 metres**. Do not equate square metres of mesh with the full texture. Check letter strokes, window frames, shutter slats, shingles and roof seams in an unscaled crop at the game's real camera resolution.
+- Match placement, camera pose/FOV, time, actors, sampler and mips. Compare a normal traversal **and** the nearest unobstructed view the player can reach. Test one-axis reduction where the art permits it; do not erase vertical or horizontal edges merely to make every atlas square. Keep the master separately and preserve UVs/physical calibration.
+- The [walk-up comparison](https://github.com/corepunch/flightsim/actions/runs/51821522567) located 43 of 45 already-resident sources on reachable geometry. It rendered seven representative close views and two ordinary streets at 1280×720. Halving both axes for all 45 saved **23.59 MB Metal** at the final hosted checkpoint, but lost visible detail: Pebble's window-frame crop dropped to **27.53 dB**, Careplus's door crop to **30.33 dB** and Breadbox's full frame to **27.85 dB**. A driving view scored **54.58 dB** and would have hidden the regression. **That bulk resize was rejected.** Keep detailed street-level signs/windows and roof shingles at 512 where the close view justifies it; a quiet wall is a separate candidate, not an extrapolation.
+- Size-only changes can still win: [calibrated façade + mural pages](https://github.com/corepunch/flightsim/actions/runs/51820495712) preserved art placement and near-view readability across four real mural walls and two streets at midday/night. The worst frame was **52.01 dB** (99th-percentile difference **3/255**). These are comparison witnesses, not universal image-quality thresholds. GPU compression is a separate proposal after right-sizing and residency.
+
 ## Schema and ownership
 
 `registry.json` version 1 maps stable collection IDs to owners. A surface library declares a repo-relative source, a flat bundle mount and an allowlist of public runtime image/manifest names or patterns. Do not mount source archives, prototype art or a character source directory. Unknown IDs, missing explicit files, nested mounts, overlapping filenames at a shared mount, and symlinked input files fail; role libraries cannot mount loose files.
