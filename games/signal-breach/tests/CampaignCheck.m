@@ -6,7 +6,9 @@
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)
 int main(int argc,const char **argv){
  @autoreleasepool {
-    if(argc!=4||strcmp(argv[2],"--breach-level"))return 2;
+    if(argc<4||argc>5||strcmp(argv[2],"--breach-level"))return 2;
+    const bool optionalWest=argc==5&&!strcmp(argv[4],"--optional-west");
+    if(argc==5&&!optionalWest)return 2;
     [NSApplication sharedApplication];EngineRegisterPackages(EngineRegistry.shared);FSSetGame(@"SignalBreach");
     NSString *level=@(argv[3]); NSURL *out=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();REQUIRE(device,@"Metal device unavailable; no native render claim");
@@ -28,12 +30,22 @@ int main(int argc,const char **argv){
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
     BOOL thermal=[level isEqual:@"thermal-plant"];
+    REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
+    const GridCell westGoal={8,28,0},westMouth={5,28,0};
+    int westSlot=-1,westReleaseTurn=0,westGrace=0;
+    bool westVisited=false,westReleased=false;
     NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
     int rallyStage=thermal?2:1,wideTarget=-1;
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
+    if(optionalWest){
+        for(int u=0;u<initial.unitCount;u++)
+            if(initial.units[u].enemy&&Same(initial.map->starts[u].cell,westMouth))westSlot=u;
+        REQUIRE(westSlot>=0&&(initial.heldUnits&(1u<<westSlot)),@"Optional west mouth has no actual held creature");
+    }
+    const uint16_t westBit=westSlot<0?0:1u<<westSlot;
     if(thermal)REQUIRE(ElevationAuditWide(initial.map),@"Native wide hull census failed");
     for(int u=0;u<initial.unitCount;u++)
         if(initial.units[u].enemy&&BreachFootprintSide(initial.units[u])>1){
@@ -54,9 +66,19 @@ int main(int argc,const char **argv){
             REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-%@.png",level,labels[stage]]),@"No objective approach frame");
             milestones|=1u<<stage;
         }
-        int use=-1;for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
+        // This is a separate legal player strategy, not an altered map,
+        // QA spawn, position override or mandatory new campaign route.
+        if(optionalWest&&!westVisited)for(int u=0;u<old.unitCount;u++)
+            if(!old.units[u].enemy&&old.units[u].hp>0&&Same(old.units[u].cell,westGoal)){
+                REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]),@"Cannot center actual west compressor visit");
+                Advance(mode,38);
+                REQUIRE(Snapshot(r,lens,out,@"thermal-west-compressor.png"),@"No actual west visit frame");
+                westVisited=true;break;
+            }
+        const bool exploring=optionalWest&&!(westVisited&&westReleased);
+        int use=-1;if(!exploring)for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
         bool wideWalk=false;
-        ReviewOrder order=use>=0?(ReviewOrder){0}:ReviewChoose(&old);
+        ReviewOrder order=use>=0?(ReviewOrder){0}:exploring?ReviewChooseGoal(&old,westGoal):ReviewChoose(&old);
         if(use>=0) {
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",use])&&TapAction(mode,@"execute"),@"Console HUD action refused");uses++;
         }else if(order.kind==ReviewMove) {
@@ -83,13 +105,19 @@ int main(int argc,const char **argv){
             }
         }else{
             REQUIRE(TapAction(mode,@"end"),@"End turn not available");
-            if(thermal&&wideTarget>=0&&!wideWalkFrames&&old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget))){
-                BreachTactics resolved=[mode presentedTacticsState];
-                wideWalk=!Same(old.units[wideTarget].cell,resolved.units[wideTarget].cell);
-            }
+            // The presented state exposes the old DRAWN cell until the
+            // enemy playback has actually begun; it cannot tell us whether
+            // the authoritative turn has resolved a move. Observe every
+            // eligible ordinary enemy turn and record only real motion.
+            wideWalk=thermal&&!optionalWest&&wideTarget>=0&&!wideWalkFrames&&
+                old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget));
         }
-        REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
+        REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
+        if(optionalWest&&order.kind==ReviewEndTurn&&use<0&&(old.freshArrivals&westBit)){
+            REQUIRE(old.units[westSlot].hp>0&&now.units[westSlot].hp==old.units[westSlot].hp&&Same(old.units[westSlot].cell,now.units[westSlot].cell)&&!(now.freshArrivals&westBit),@"Live new west creature did not remain still through its fair response turn");
+            westGrace++;
+        }
         if(wideTarget>=0&&!(old.heldUnits&(1u<<wideTarget))&&old.units[wideTarget].hp>0&&now.units[wideTarget].hp>0&&!Same(old.units[wideTarget].cell,now.units[wideTarget].cell))wideSteps+=MAX(abs(old.units[wideTarget].cell.x-now.units[wideTarget].cell.x),abs(old.units[wideTarget].cell.z-now.units[wideTarget].cell.z));
         if(stage==rallyStage&&!sawMuster && now.status==BreachTacticsPlaying){
             for(int u=0;u<now.unitCount;u++) {
@@ -101,6 +129,10 @@ int main(int argc,const char **argv){
             }
         }
         uint16_t arrivals=(old.heldUnits & ~now.heldUnits);
+        if(optionalWest&&(arrivals&westBit)){
+            REQUIRE(!westReleased&&now.units[westSlot].hp>0&&Same(now.units[westSlot].cell,westMouth)&&(now.freshArrivals&westBit),@"Optional creature did not emerge alive at its actual mouth with grace");
+            westReleased=true;westReleaseTurn=now.turn;
+        }
         if(arrivals&&(!sawSpawn||thermal)) {
             // Use an ordinary marine portrait to show the true vent response
             // turn with the normal fog/OCC state, never an omniscient camera.
@@ -116,6 +148,7 @@ int main(int argc,const char **argv){
             Advance(mode,38);
             NSString *frame=ventFrames==0?[level stringByAppendingString:@"-vent-response.png"]:[NSString stringWithFormat:@"%@-vent-response-%02d.png",level,ventFrames];
             REQUIRE(Snapshot(r,lens,out,frame),@"No actual emergence response frame");ventFrames++;
+            if(optionalWest&&(arrivals&westBit))REQUIRE(Snapshot(r,lens,out,@"thermal-west-vent.png"),@"No actual optional west response frame");
             sawSpawn=true;
         }
     }
@@ -123,7 +156,14 @@ int main(int argc,const char **argv){
     REQUIRE(moves&&shots&&uses==1&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
-    if(thermal)REQUIRE(caughtTitan&&wideSteps>0&&wideWalkFrames>=3,@"Missing genuine visible wide-creature walk and target sequence");
+    if(thermal&&!optionalWest){
+        printf("Native wide evidence: %d actual settled anchor displacement, %d visible walk frames, %d genuine target sequence\n",wideSteps,wideWalkFrames,caughtTitan);
+        REQUIRE(caughtTitan&&wideSteps>0&&wideWalkFrames>=3,@"Missing genuine visible wide-creature walk and target sequence");
+    }
+    if(optionalWest){
+        REQUIRE(westVisited&&westReleased&&westGrace==1,@"Missing actual voluntary west route, release or one response turn");
+        printf("Native optional west: physical visit, emergence on turn %d, one response turn, full ordinary mission win\n",westReleaseTurn);
+    }
 
     if(thermal)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");

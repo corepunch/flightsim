@@ -114,7 +114,7 @@ static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRe
 // Record the actual first *visible* continuous wide-enemy walk during
 // normal resolved enemy playback. A hidden off-screen logical snap is not
 // filmed or claimed as animation. Viewpoint/visibility are never overridden.
-static inline bool CaptureVisibleWideWalk(id<PerihelionWitnessMode> raw,SCNRenderer *r,CGSize lens,
+static inline bool CaptureVisibleWideWalk(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,CGSize lens,
                                           NSURL *out,int unit,int *captured) {
     id<BreachElevatedWitnessMode> mode=(id)raw;
     simd_float3 prior=[mode presentedActorGroundPoint:unit];
@@ -128,7 +128,14 @@ static inline bool CaptureVisibleWideWalk(id<PerihelionWitnessMode> raw,SCNRende
         simd_float3 now=[mode presentedActorGroundPoint:unit];
         float step=hypotf(now.x-prior.x,now.z-prior.z);prior=now;
         if(finished)continue;
-        bool moving=isfinite(step)&&step>.001f&&step<.25f&&[mode presentedActorVisible:unit];
+        // The rendered root is the actual sampled carrier, not the
+        // authoritative next cell. Require its visible torso inside the
+        // real current tactical camera before recording a movement frame.
+        CGPoint screen;
+        const CGSize visibleSize=mode.overlay.size;
+        bool inFrame=[rf projectPoint:now+(simd_float3){0,.65f,0} to:&screen] &&
+            screen.x>5 && screen.x<visibleSize.width-5 && screen.y>5 && screen.y<visibleSize.height-5;
+        bool moving=isfinite(step)&&step>.001f&&step<.25f&&[mode presentedActorVisible:unit]&&inFrame;
         if(moving){
             if(!active){active=true;ticks=0;frame=0;}
             if(ticks++%4==0&&frame<32){

@@ -22,6 +22,7 @@ jobs:
       - name: Resolve full campaign and play independent complete battles
         run: |
           python3 games/signal-breach/tests/test_campaign.py --seeds 4
+          python3 games/signal-breach/tests/test_campaign.py thermal-plant --optional-west --seeds 32
           python3 games/signal-breach/tests/test_elevation_rules.py
           python3 games/signal-breach/tests/test_campaign_geometry.py
           python3 games/signal-breach/tests/test_thermal_clearance.py
