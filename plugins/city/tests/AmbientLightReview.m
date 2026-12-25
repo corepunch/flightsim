@@ -121,6 +121,7 @@ int main(void) {
         ReviewRequire(fabsf(m.shadowOpen-a.shadowOpen)<.012 && fabsf(m.shadowContact-a.shadowContact)<.012 &&
                       m.shadowContact<m.shadowOpen*.33f,@"Occluded sky did not survive inside the sun shadow");
         LCCityMap *city=(LCCityMap *)ReviewWorld(nil).city;
+        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
         NSMutableArray *ground=[ReviewPalette(city) mutableCopy];
         LCVehicleOcclusion *mobile=[LCVehicleOcclusion new];
         [mobile bind:ground slots:@[@(LCMeshSidewalk)]];
@@ -132,7 +133,7 @@ int main(void) {
         CheckFinish(@"photo wall + foliage",walls[LCMeshFittedFacadeStart],Gray,receiver,renderer,sun.light,ambient.light);
         CheckFinish(@"window aperture",walls[LCMeshStreetWindow],Pane,receiver,renderer,sun.light,ambient.light);
         CheckFinish(@"painted fascia",walls[LCMeshMarqueeStart],Paint,receiver,renderer,sun.light,ambient.light);
-        CheckFinish(@"Scener prop",LCStreetProp(city.roots,@"hydrant").firstMaterial,Gray,receiver,renderer,sun.light,ambient.light);
+        CheckFinish(@"Scener prop",[props geometryNamed:@"hydrant"].firstMaterial,Gray,receiver,renderer,sun.light,ambient.light);
         float paint[2][2];
         for(int k=0;k<2;k++) {
             receiver.geometry=Receiver(walls[LCMeshMarqueeStart],k?Paint:WhitePaint,1);

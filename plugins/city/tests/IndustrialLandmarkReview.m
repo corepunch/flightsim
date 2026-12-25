@@ -38,6 +38,7 @@ int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HWorld *world=ReviewWorld(argc>1 ? [NSURL fileURLWithPath:@(argv[1]) isDirectory:YES] : nil);
         LCCityMap *city=(LCCityMap *)world.city;
+        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
         NSMutableArray<LCFixture *> *fixtures=[NSMutableArray array];
         NSDictionary *radii=@{@"industrialTankLow":@9.45,@"industrialTankTall":@6.90,@"industrialSilo":@4.45};
         NSDictionary *heights=@{@"industrialTankLow":@10.65,@"industrialTankTall":@15.05,@"industrialSilo":@20.05};
@@ -48,7 +49,7 @@ int main(int argc,const char *argv[]) {
             float r=[radii[name] floatValue],h=[heights[name] floatValue];
             ReviewRequire(r>0 && h>0,@"Unknown landmark model");
             ReviewRequire(fabsf(f.position.y-[city bed:f.position.xz])<.10f,@"Floating industrial foundation");
-            SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+            SCNGeometry *near=[props geometryNamed:name],*far=near.levelsOfDetail.firstObject.geometry;
             ReviewRequire(near && far && ReviewTriangles(near)<4500 && ReviewTriangles(far)<1200 && ReviewTriangles(far)<ReviewTriangles(near),@"Industrial model missing its compact LOD");
             for (int i=0;i<16;++i) {
                 float angle=i*(float)M_PI/8;
