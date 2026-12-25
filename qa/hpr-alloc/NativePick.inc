@@ -24,7 +24,9 @@ static NSArray*NativePropHits(NSURL*file,NSArray<SCNGeometry*>*gs,NSArray<SCNNod
      SCNVector3 from=SCNVector3FromFloat3(target+norm*.60f),to=SCNVector3FromFloat3(target-norm*.60f);
      NSArray<SCNHitTestResult*>*hits=[root hitTestWithSegmentFromPoint:from toPoint:to options:opts];SCNHitTestResult*best=nil;float distance=INFINITY;
      for(SCNHitTestResult*h in hits)if(h.node==n&&h.geometryIndex==group){float dd=simd_distance(SCNVector3ToFloat3([root convertPosition:h.worldCoordinates fromNode:nil]),target);if(dd<distance){distance=dd;best=h;}}
-     if(best){simd_float3 point=SCNVector3ToFloat3([root convertPosition:best.worldCoordinates fromNode:nil]);[out addObject:@[@(group),@(best.faceIndex),@(point.x),@(point.y),@(point.z),@(distance)]];}
+     if(best){simd_float3 point=SCNVector3ToFloat3([root convertPosition:best.worldCoordinates fromNode:nil]);CGPoint uv=[best textureCoordinatesWithMappingChannel:0];SCNVector3 norm=best.localNormal;
+        ReviewRequire(isfinite(uv.x)&&isfinite(uv.y)&&isfinite(norm.x)&&isfinite(norm.y)&&isfinite(norm.z),@"finite real hit normal and UV");
+        [out addObject:@[@(group),@(best.faceIndex),@(point.x),@(point.y),@(point.z),@(distance),@(norm.x),@(norm.y),@(norm.z),@(uv.x),@(uv.y)]];}
      else [out addObject:NSNull.null];
    }off=(ix+nv+3)&~(NSUInteger)3;
  }
