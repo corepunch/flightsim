@@ -148,6 +148,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 #import "DStationFrame.h"
+#import "DSectorTraffic.h"
 @interface DOutpostPort : NSObject
 @property(nonatomic,copy) NSString *station;
 @property(nonatomic) DStationFrame frame;
@@ -188,6 +189,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (BOOL)beginParkingTransit:(DCraft *)craft station:(NSString *)station destination:(nullable DParkingSlot *)slot;
 - (void)stepParkingTransit:(float)dt;
 - (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt;
+- (void)moveSectorNPC:(DBody *)body desired:(simd_float3)desired dt:(float)dt ambient:(BOOL)ambient;
 - (void)stepDockedPirates:(float)dt;
 - (void)completeLanding:(DCraft *)craft station:(NSString *)station slot:(DParkingSlot *)slot;
 - (BOOL)admitDocking:(NSString *)station;
@@ -1475,51 +1477,27 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 }
 
 - (void)stepTraffic:(float)dt {
-    simd_float3 hazards[8];
-    float radii[8];
-    int count = 0;
-    for (DStationDef *station in _trade.stations) {
-        if (count >= 8) break;
-        hazards[count] = station.position;
-        radii[count] = (station.hangar ? 90 : 48) + 36;
-        count++;
-    }
-    hazards[count] = simd_make_float3(0, 4, -10);
-    radii[count] = 70;
-    count++;
-    for (DBody *body in _bodies) {
-        if (body.pirate || body.canister) continue;
-        if (!body.traffic || body.path.count < 2) continue;
-        simd_float3 position = body.position;
-        simd_float3 velocity = body.velocity;
-        NSInteger index = body.pathIndex;
-        BOOL hunt = _activity == DFlying && [body.role containsString:@"patrol"]
-            && ![body.style isEqualToString:@"corsair"]
-            && (_trade.heat >= 3 || [self nearestPirateTo:body.position] != nil);
-        if (hunt) {
-            DBody *pirate = _trade.heat >= 3 ? nil : [self nearestPirateTo:position];
-            simd_float3 goal = pirate ? pirate.position : self.playerCraft.position;
-            simd_float3 delta = goal - position;
-            float dist = simd_length(delta);
-            float chase = body.speed + (_trade.heat >= 3 ? _trade.heat * 4.f : 8.f);
-            if (dist > 0.01f) {
-                velocity = delta / dist * chase;
-                position += velocity * dt;
-            }
-            for (int i = 0; i < count; i++) {
-                simd_float3 offset = position - hazards[i];
-                float range = simd_length(offset);
-                if (range < radii[i] && range > 0.01f) {
-                    position = hazards[i] + offset / range * radii[i];
-                    velocity *= 0.35f;
-                }
-            }
-        } else {
-            DStepTraffic(&position, &velocity, &index, body.path, body.speed, dt, hazards, radii, count);
+    for(DBody *body in _bodies){
+        if(body.pirate||body.canister||!body.traffic||body.path.count<2)continue;
+        simd_float3 desired=0;NSInteger index=body.pathIndex;
+        BOOL hunt=_activity==DFlying&&[body.role containsString:@"patrol"]&&
+            ![body.style isEqualToString:@"corsair"]&&(_trade.heat>=3||[self nearestPirateTo:body.position]!=nil);
+        if(hunt){
+            DBody *pirate=_trade.heat>=3?nil:[self nearestPirateTo:body.position];
+            simd_float3 goal=pirate?pirate.position:self.playerCraft.position;
+            simd_float3 motion=pirate?pirate.velocity:self.playerCraft.move.velocity;
+            float radius=pirate?pirate.radius:6.f;
+            float chase=body.speed+(_trade.heat>=3?_trade.heat*4.f:8.f);
+            desired=DSectorPatrolVelocity(body.position,body.radius,goal,motion,radius,chase);
+        }else{
+            // The authored route still determines its desired course and
+            // waypoint. Apply the actual movement only through the shared
+            // swept sector collision path (no old sphere-position snap).
+            simd_float3 trial=body.position;
+            DStepTraffic(&trial,&desired,&index,body.path,body.speed,dt,NULL,NULL,0);
         }
-        body.position = position;
-        body.velocity = velocity;
-        body.pathIndex = index;
+        [self moveSectorNPC:body desired:desired dt:dt ambient:YES];
+        body.pathIndex=index;
     }
 }
 
@@ -1664,7 +1642,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     }
     // Local geometry never exempts the ship from unrelated sector bodies.
     for (DBody *body in _bodies) {
-        if (body.radius <= 0 || body.canister) continue;
+        if (body.radius <= 0 || body.canister || (body.pirate && body.hull <= 0)) continue;
         float limit = body.radius + 6;
         if(body.station && [body.identifier isEqualToString:@"drift"] &&
            (InsideHangar(craft.position)||DGateContains(_driftGate,craft.position,lo,hi))) continue;
@@ -2053,7 +2031,11 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     if(!identifier.length||!callsign.length||!mark||_trade.contractLeft<=0)return NO;
     _trade.contractReady=NO; // an older waypoint flag cannot claim a bounty
     if([self activeBountyTarget])return YES;
-    simd_float3 p=mark.position+(simd_float3){80,20,-40};
+    // Place a newly authored encounter outside its actual landmark bound.
+    // Existing checkpoints retain the exact saved position and hull.
+    simd_float3 offset={80,20,-40};
+    float safe=fmaxf(simd_length(offset),mark.radius+18.f+12.f);
+    simd_float3 p=mark.position+simd_normalize(offset)*safe;
     DBody *body=[self spawnPirateAt:p callsign:callsign];
     body.bountyContractID=identifier;
     // The exact contract ID determines the patrol's local path, independent
@@ -2189,30 +2171,60 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 // A sector pursuer larger than the berth aperture cannot fly through its
 // outfitted envelope to reach a target. Preserve ordinary ship contact and
 // pursuit everywhere outside that finite obstacle and slide along its wall.
-- (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt {
-    simd_float3 a=body.position,delta=goal-a;float distance=simd_length(delta);
-    if(distance<=.01f)return;
-    simd_float3 v=delta*(body.speed/distance);float left=dt;
-    for(int pass=0;pass<3 && left>0;pass++){
-        simd_float3 b=a+v*left,n={0,0,0};float first=1;BOOL hit=NO;
+static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
+    if(other.radius<=0||other.canister||(other.pirate&&other.hull<=0))return NO;
+    if(other.station)return ambient; // preserve the existing authored station exclusion
+    // This shared contact concerns actual movable NPC hulls. Preserve the
+    // previous player-facing pursuit, station shell and landmark rules;
+    // do not add another predictive player obstacle or static sector sphere.
+    return other.traffic&&(other.pirate||other.path.count>=2);
+}
+
+- (void)moveSectorNPC:(DBody *)body desired:(simd_float3)desired dt:(float)dt ambient:(BOOL)ambient {
+    simd_float3 a=body.position,avoid=0;float cap=fmaxf(body.speed,simd_length(desired));
+    // Same exact body bounds already used by the player's sector contact.
+    // Nearby dynamic neighbours choose a course before the final sweep.
+    for(DBody *other in _bodies){
+        if(other==body||!DSectorSolidNPCObstacle(other,ambient))continue;
+        avoid+=DSectorAvoidance(a,desired,body.radius,other.position,other.traffic?other.velocity:0,other.radius,cap);
+    }
+    // Preserve the real Drift station exclusion volume from the earlier
+    // authored traffic route helper; against other stations use real bounds.
+    simd_float3 central={0,4,-10};
+    if(ambient)avoid+=DSectorAvoidance(a,desired,body.radius,central,0,fmaxf(0,70-body.radius),cap);
+    simd_float3 v=DSectorLimitSpeed(desired+avoid,cap);float left=dt;
+    for(int pass=0;pass<4&&left>1.e-6f&&simd_length_squared(v)>1.e-8f;pass++){
+        simd_float3 b=a+v*left,n=0;float first=1;BOOL hit=NO;
+        for(DBody *other in _bodies){
+            if(other==body||!DSectorSolidNPCObstacle(other,ambient))continue;
+            float at=0;simd_float3 normal=0;
+            if(DSectorSphereSweep(a,b,other.position,body.radius+other.radius,&at,&normal)&&at<=first){first=at;n=normal;hit=YES;}
+        }
+        float at=0;simd_float3 normal=0;
+        if(ambient&&DSectorSphereSweep(a,b,central,70,&at,&normal)&&at<=first){first=at;n=normal;hit=YES;}
         for(DOutpostPort *port in _ports.allValues){DGate gate=port.gate;
             if(body.radius<=fminf(gate.width,gate.height))continue;
             DStationFrame f=port.frame;float t=0;simd_float3 norm=0;
-            // The authored mooring ends and doorway define the finite approach
-            // lane. A vessel too large to enter must not park across that lane
-            // when following a smaller ship; damage and ship contacts stay live.
             simd_float3 tip=gate.center+gate.out*port.mooringDepth;
             simd_float3 ext=simd_abs(gate.right)*gate.width+simd_abs(gate.up)*gate.height;
             simd_float3 min[2]={port.berthMin,simd_min(tip,gate.center)-ext};
             simd_float3 max[2]={port.berthMax,simd_max(tip,gate.center)+ext};
-            for(int i=0;i<2;i++)if(DLargeContact(DLocalPoint(f,a),DLocalPoint(f,b),min[i],max[i],body.radius,&t,&norm) && t<=first){
-                n=simd_act(f.attitude,norm);first=t;hit=YES;}
+            for(int i=0;i<2;i++)if(DLargeContact(DLocalPoint(f,a),DLocalPoint(f,b),min[i],max[i],body.radius,&t,&norm)&&t<=first){
+                n=simd_act(f.attitude,norm);first=t;hit=YES;
+            }
         }
-        if(!hit){a=b;break;}a+=(b-a)*first+n*.002f;left*=1-first;v-=fminf(0,simd_dot(v,n))*n;
+        if(!hit){a=b;break;}
+        a+=(b-a)*first+n*.002f;left*=1-first;
+        v-=fminf(0,simd_dot(v,n))*n;
     }
     body.position=a;body.velocity=v;
 }
 
+- (void)advancePursuer:(DBody *)body toward:(simd_float3)goal dt:(float)dt {
+    simd_float3 delta=goal-body.position;float distance=simd_length(delta);
+    simd_float3 desired=distance>.01f?delta*(body.speed/distance):0;
+    [self moveSectorNPC:body desired:desired dt:dt ambient:NO];
+}
 - (void)patrolPirate:(DBody *)body dt:(float)dt {
     if(body.path.count<2)return;
     NSInteger index=body.pathIndex;
