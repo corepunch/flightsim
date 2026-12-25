@@ -26,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SkeletalLocalPack : NSObject
 @property(nonatomic,readonly) BOOL comparisonOnly;
+// Shared immutable skin source only: vertex offset table, influences and any
+// per-joint decode ranges. Excludes rendered streams, textures and animations.
+@property(nonatomic,readonly) NSUInteger retainedSkinInfluenceBytes;
 @property(nonatomic,readonly) NSArray<NSString *> *appearanceKeys;
 - (nullable instancetype)initWithURL:(NSURL *)url;
 // In addition to ordinary looping locomotion, all required action names

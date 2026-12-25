@@ -242,6 +242,7 @@ static void CheckLocalPack(void) {
         NSURL *url=[folder URLByAppendingPathComponent:@"manifest.json"];
         HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
         SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
+        HCheck(pack.retainedSkinInfluenceBytes==profiles.count*(sizeof(starts)+sizeof(rows)));
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
@@ -333,6 +334,25 @@ static void CheckLocalPack(void) {
     SkeletalLocalPack *compactPack=[[SkeletalLocalPack alloc]initWithURL:manifestURL];HCheck(compactPack&&[compactPack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]);
     SkeletalLocalCharacter *compactActor=[compactPack characterForAppearance:@"fixture" variant:0 identity:@"compact-fixture" targetHeight:1.8];HCheck(compactActor);
     SkeletalMotionRequest compactAction={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};HCheck([compactActor applyRequest:compactAction deltaTime:0]);
+    // Same hash-pinned model records, compact only in a qualified schema-3 runtime.
+    HCheck(compactPack.retainedSkinInfluenceBytes==profiles.count*(sizeof(starts)+3*16+28));
+    CheckIndexPicking(compactActor.node.geometry,mesh[@"elements"][0][@"triangles"]);
+    // The source comparison path remains exact even for a cooked clip pack.
+    NSMutableDictionary *comparisonManifest=compactManifest.mutableCopy;
+    comparisonManifest[@"comparisonOnly"]=@YES;
+    HCheck([[NSJSONSerialization dataWithJSONObject:comparisonManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);
+    SkeletalLocalPack *referencePack=[[SkeletalLocalPack alloc]initWithURL:manifestURL];
+    HCheck(referencePack.comparisonOnly && referencePack.retainedSkinInfluenceBytes==profiles.count*(sizeof(starts)+sizeof(rows)));
+    SkeletalLocalCharacter *refActor=[referencePack characterForAppearance:@"fixture" variant:0 identity:@"compact-fixture" targetHeight:1.8];
+    HCheck([refActor applyRequest:compactAction deltaTime:0]);
+    for (NSString *sem in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]) {
+        NSData *p=[compactActor.node.geometry geometrySourcesForSemantic:sem].firstObject.data;
+        NSData *r=[refActor.node.geometry geometrySourcesForSemantic:sem].firstObject.data;
+        HCheck(p.length==r.length && p.length==9*sizeof(float));
+        const float *a=p.bytes,*b=r.bytes;
+        for(unsigned i=0;i<9;i++)HCheck(fabsf(a[i]-b[i])<0.000025f);
+    }
+    HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);
     // Re-pin invalid source packets so each failure is the loader's result,
     // not the checksum guard. 65,536 would silently become a valid 0 if
     // narrowed before range validation.
@@ -519,6 +539,33 @@ void HCheckCharacterAnimation(void) {
     HCheck(fabs(normal[0])<1e-6 && fabs(normal[1]-1)<1e-6 && fabs(normal[2])<1e-6);
     weights[1].bone=9;HCheck(![[SkeletalOffsetSkin alloc]initWithRig:rig starts:starts
         records:[NSData dataWithBytes:weights length:sizeof(weights)] basis:transform vertexCount:1]);
+    // Two influence rows and two decode frames would grow this skin. The
+    // compact request retains exact source, including the authored positions.
+    weights[1].bone=1;
+    SkeletalOffsetSkin *small=[[SkeletalOffsetSkin alloc]initCompactWithRig:rig starts:starts
+        records:rows basis:transform vertexCount:1];
+    HCheck(small && small.retainedInfluenceBytes==rows.length+starts.length);
+    // Precision refusals must not reject a valid source. One exaggerated
+    // joint-local range or one nearly-zero vector must stay exact.
+    simd_double4x4 ident=matrix_identity_double4x4;
+    NSData *oneBind=[NSData dataWithBytes:&ident length:sizeof(ident)];
+    SkeletalOffsetRig *one=[[SkeletalOffsetRig alloc]initWithNames:@[@"root"] parents:@[@-1] bindWorld:oneBind];
+    uint32_t linear[]={0,1,2,3};NSData *line=[NSData dataWithBytes:linear length:sizeof(linear)];
+    W edge[]={{0,1,0,0,0,0,1,0},{0,1,.5,0,0,0,1,0},{0,1,1,0,0,0,1,0}};
+    for (unsigned mode=0;mode<3;mode++) {
+        edge[2].x=mode==1?2048:1; edge[1].ny=mode==2?0.00001f:1;
+        NSData *bytes=[NSData dataWithBytes:edge length:sizeof(edge)];
+        SkeletalOffsetSkin *candidate=[[SkeletalOffsetSkin alloc]initCompactWithRig:one starts:line
+            records:bytes basis:oneBind vertexCount:3];
+        HCheck(candidate && candidate.retainedInfluenceBytes==line.length+(mode?bytes.length:3*16+28));
+        NSData *pos=nil,*norm=nil;HCheck([candidate evaluate:oneBind positions:&pos normals:&norm]);
+        if (mode) {
+            SkeletalOffsetSkin *reference=[[SkeletalOffsetSkin alloc]initWithRig:one starts:line
+                 records:bytes basis:oneBind vertexCount:3];
+            NSData *rp=nil,*rn=nil;HCheck([reference evaluate:oneBind positions:&rp normals:&rn]);
+            HCheck([rp isEqual:pos] && [rn isEqual:norm]);
+        }
+    }
     CheckLocalPack();
     puts("PASS: common deterministic simulation clock, 60-way dt partition, stance-aligned transitions, transient root stop phase continuity, bounded ground-event blends, exact deferred hidden pose/reveal/anchor transitions, exact authored key/finite endpoint, hierarchical rotation and distinct per-influence source offsets.");
 }
