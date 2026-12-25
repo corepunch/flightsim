@@ -13,10 +13,12 @@
 // alongside the game's own unit/AP checkpoint, never create or resurrect units.
 - (NSDictionary *)checkpointFor:(const BreachTactics *)game;
 - (BOOL)restoreCheckpoint:(NSDictionary *)checkpoint game:(const BreachTactics *)game;
-- (void)commitFrom:(BreachTacticsCell)origin steps:(const BreachTacticsCell *)steps count:(int)count
-             actor:(int)actor game:(BreachTactics *)game;
-- (void)advanceIn:(BreachTactics *)game;
 @property(nonatomic,readonly) NSUInteger doorCount;
 - (WTBox)boundsForDoor:(NSUInteger)i;
 - (NSString *)surfaceForDoor:(NSUInteger)i;
 @end
+
+// Authoritative order entrypoints: UI, headless rules tests, and future
+// server hosts use exactly these. A map with no event layer pays no update.
+int BreachSessionMove(BreachWorldEvents *events,BreachTactics *game,int unit,GridCell destination,GridCell *origin,GridCell *steps);
+int BreachSessionEndTurn(BreachWorldEvents *events,BreachTactics *game,BreachTacticsEnemyAction out[BreachTacticsMaxUnits]);
