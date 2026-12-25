@@ -1,0 +1,270 @@
+diff --git a/games/harbor-district/LANDMARKS.md b/games/harbor-district/LANDMARKS.md
+index 6a90552..86dafe4 100644
+--- a/games/harbor-district/LANDMARKS.md
++++ b/games/harbor-district/LANDMARKS.md
+@@ -81,7 +81,7 @@ interior or overwrite the existing shop/business identities.
+ | Grand Meridian | Grand hotel corner skyline |
+ | Fortune Civic Offices | Raised stone clock, two pavilions |
+ | Covered Market | Gabled clerestory and entry roof |
+-| Palace Theatre House | Stepped historic stagehouse crown |
++| Palace Theatre House | Brick fly tower with limestone piers; recessed enamel PALACE / THEATRE sign and stepped illuminated monogram ends |
+ | Lantern Court | Three distinct slate/heritage roof profiles |
+ | West Gardens | Octagonal belvedere lantern |
+ | Fortune Exchange | Octagonal exchange rotunda and eastern pavilion |
+@@ -97,6 +97,12 @@ interior or overwrite the existing shop/business identities.
+ | Ferry Quay Hall | Gabled pier pavilion |
+ | Boardwalk Belvedere | Compact mansard lookout |
+ 
++The Palace’s marquee uses the two **existing** upper volumes. Its long faces
++carry the theatre name; the narrow street-facing ends carry the monogram.
++The Electronics shop and its single 1.43 m doorway at grade are unchanged.
++The lettering, close/far structural trim and thin lamp strips share existing
++city material slots. No extra sign bitmap, shader, light or scene node.
++
+ The full standard city compiler maps 1,507 actual building records, including
+ 58 authored landmark plans and 55 raised components (the original three
+ landmarks plus 41 new supports). Compared with the exact previous map, all
+diff --git a/games/harbor-district/maps/Smena.json b/games/harbor-district/maps/Smena.json
+index 58c697b..03a77ee 100644
+--- a/games/harbor-district/maps/Smena.json
++++ b/games/harbor-district/maps/Smena.json
+@@ -312,7 +312,7 @@
+       ]},
+     {"id":"civic-offices","name":"Fortune Civic Offices","style":"classical-civic","existing":{"anchor":[-303.0,35.5],"bounds":[-330.0,14.0,-276.0,57.0],"use":"office"},"parts":[{"id":"clock-shaft","on":"base","box":[-311,16,-295,31],"floors":5,"wall":17.25},{"id":"clock-crown","on":"clock-shaft","box":[-309,18,-297,29],"floors":2,"wall":6.8,"roof":"pyramidal","rise":7.4,"material":"zinc","style":"civic-clock"},{"id":"west-pavilion","on":"base","box":[-327,17,-314,31],"floors":1,"wall":3.3,"roof":"hipped","rise":3.5,"material":"zinc"},{"id":"east-pavilion","on":"base","box":[-292,17,-279,31],"floors":1,"wall":3.3,"roof":"hipped","rise":3.5,"material":"zinc"}],"styleBase":false},
+     {"id":"covered-market","name":"Fortune Covered Market","style":"market-hall","existing":{"anchor":[-225.890625,-150.46875],"bounds":[-235.0,-167.0,-216.78125,-130.0],"use":"retail"},"parts":[{"id":"main-clerestory","on":"base","box":[-232,-164,-220,-136],"floors":1,"wall":3.5,"roof":"gabled","rise":4.2,"material":"zinc"},{"id":"entry-roof","on":"base","box":[-229,-135.5,-218,-132.40625],"floors":1,"wall":3.0,"roof":"gabled","rise":2.2,"material":"metal"}],"styleBase":false},
+-    {"id":"palace-theatre-house","name":"Palace Theatre House","style":"art-deco","existing":{"anchor":[-348.70802585985626,-166.484375],"bounds":[-360.0,-184.78125,-334.78125,-149.34375],"use":"retail"},"parts":[{"id":"stage-house","on":"base","box":[-356,-176,-344,-155],"floors":3,"wall":10.35},{"id":"vertical-marquee","on":"stage-house","box":[-352,-173,-346,-158],"floors":2,"wall":6.9}],"styleBase":false},
++    {"id":"palace-theatre-house","name":"Palace Theatre House","style":"art-deco","existing":{"anchor":[-348.70802585985626,-166.484375],"bounds":[-360.0,-184.78125,-334.78125,-149.34375],"use":"retail"},"parts":[{"id":"stage-house","style":"theatre-fly-tower","on":"base","box":[-356,-176,-344,-155],"floors":3,"wall":10.35},{"id":"vertical-marquee","style":"palace-marquee","on":"stage-house","box":[-352,-173,-346,-158],"floors":2,"wall":6.9}],"styleBase":false},
+     {"id":"lantern-court","name":"Old Town Lantern Court","style":"heritage","existing":{"anchor":[-154.0,-335.28125],"bounds":[-174.0,-350.0,-134.0,-324.125],"use":"apartments"},"parts":[{"id":"west-hip","on":"base","box":[-171,-347,-162,-337],"floors":2,"wall":6.6,"roof":"hipped","rise":4.5,"material":"slate"},{"id":"east-hip","on":"base","box":[-146,-344,-137,-327],"floors":2,"wall":6.6,"roof":"hipped","rise":5,"material":"slate"},{"id":"central-mansard","on":"base","box":[-161,-348,-148,-326],"floors":1,"wall":3.3,"roof":"mansard","rise":4.5,"material":"zinc"}],"styleBase":false},
+     {"id":"west-gardens-belvedere","name":"West Gardens Belvedere","style":"heritage","existing":{"anchor":[-668.875,-366.421875],"bounds":[-680.75,-374.625,-657.0,-346.3125],"use":"apartments"},"parts":[{"id":"belvedere","on":"base","floors":2,"wall":6.9,"outline":[[-662.5,-366.0],[-664.125,-362.125],[-668.0,-360.5],[-671.875,-362.125],[-673.5,-366.0],[-671.875,-369.875],[-668.0,-371.5],[-664.125,-369.875]]},{"id":"roof-lantern","on":"belvedere","floors":1,"wall":3.45,"roof":"pyramidal","rise":4.2,"material":"slate","outline":[[-664.8125,-366.0],[-665.75,-363.75],[-668.0,-362.8125],[-670.25,-363.75],[-671.1875,-366.0],[-670.25,-368.25],[-668.0,-369.1875],[-665.75,-368.25]]}],"styleBase":false},
+     {"id":"fortune-exchange","name":"Fortune Exchange","style":"classical-civic","existing":{"anchor":[280.203125,-201.5],"bounds":[256.0,-223.0,304.40625,-180.0],"use":"office"},"parts":[{"id":"exchange-rotunda","on":"base","floors":4,"wall":13.8,"roof":"pyramidal","rise":7.2,"material":"zinc","outline":[[278.5,-208.5],[276.15625,-202.84375],[270.5,-200.5],[264.84375,-202.84375],[262.5,-208.5],[264.84375,-214.15625],[270.5,-216.5],[276.15625,-214.15625]]},{"id":"eastern-pavilion","on":"base","box":[281,-207,301,-185],"floors":3,"wall":10.35,"roof":"hipped","rise":4.2,"material":"zinc"}],"styleBase":false},
+diff --git a/plugins/buildings/src/LCArchitecture.m b/plugins/buildings/src/LCArchitecture.m
+index 4b21e58..6a33f90 100644
+--- a/plugins/buildings/src/LCArchitecture.m
++++ b/plugins/buildings/src/LCArchitecture.m
+@@ -318,6 +318,7 @@ static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
+ 
+ NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
+     if (LCDetachedUse(plan.use)) return LCHouseWallSlot(plan);
++    if (plan.style==LCBuildingStyleTheatreFlyTower) return LCMeshBrick;
+     if (plan.style==LCBuildingStyleIndustrialStack || plan.style==LCBuildingStyleMarketHall || plan.style==LCBuildingStyleHeritage || plan.style==LCBuildingStyleIndustrialLandmark) return LCMeshBrick;
+     if (plan.style==LCBuildingStyleIndustrialSilo) {
+         NSArray *panels=LCArchitectureCatalog()[@"panels"];
+@@ -364,7 +365,8 @@ NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan) {
+     if (plan.use == LCBuildingUseHotel) return LCMeshHotelSkyline;
+     if (plan.usesHistoricBrick) return LCMeshHistoricBrickSkyline;
+     if (plan.use == LCBuildingUseApartments && plan.wear > 0 && plan.floors > 1) return LCMeshApartmentSkyline;
+-    if (plan.style == LCBuildingStyleArtDeco) return 12 + LCBuildingStyleOffice;
++    if (plan.style == LCBuildingStyleArtDeco || plan.style==LCBuildingStylePalaceMarquee) return 12 + LCBuildingStyleOffice;
++    if (plan.style==LCBuildingStyleTheatreFlyTower) return 12 + LCBuildingStyleFactory;
+     if (plan.style == LCBuildingStyleGrandHotel) return LCMeshHotelSkyline;
+     if (plan.style == LCBuildingStyleGothic || plan.style==LCBuildingStyleClassicalCivic || plan.style==LCBuildingStyleHeritage || plan.style==LCBuildingStyleCivicClock) return 12 + LCBuildingStyleHistoric;
+     if (plan.style==LCBuildingStyleSeasideHotel) return LCMeshHotelSkyline;
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index d0acc53..013c162 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -604,6 +604,9 @@ enum {
+ - (instancetype)initWithVertices:(NSData *)vertices colors:(NSData *)colors groups:(NSArray<LCMeshGroup *> *)groups;
+ @end
+ 
++/// Glyphs use the existing shared 16 × 7 road/architecture atlas, preserving its UV gutter.
++vector_float2 LCSignGlyphCell(unichar glyph);
++
+ @interface LCMeshBatch : NSObject
+ @property(nonatomic, readonly) uint32_t vertexCount;
+ - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv color:(vector_float4)color;
+@@ -636,12 +639,14 @@ typedef NS_ENUM(NSInteger, LCBuildingStyle) {
+     LCBuildingStyleClassicalCivic, LCBuildingStyleMarketHall, LCBuildingStyleHeritage,
+     LCBuildingStyleModernGlass, LCBuildingStyleSeasideHotel, LCBuildingStyleIndustrialLandmark,
+     LCBuildingStyleIndustrialStack, LCBuildingStyleIndustrialSilo, LCBuildingStyleMaritime,
+-    LCBuildingStyleMaritimeLantern, LCBuildingStyleCivicClock
++    LCBuildingStyleMaritimeLantern, LCBuildingStyleCivicClock,
++    LCBuildingStyleTheatreFlyTower, LCBuildingStylePalaceMarquee
+ };
+ 
+ static inline BOOL LCBuildingLandmarkSolid(LCBuildingStyle style) {
+     return style==LCBuildingStyleIndustrialStack || style==LCBuildingStyleIndustrialSilo ||
+-           style==LCBuildingStyleMaritimeLantern || style==LCBuildingStyleCivicClock;
++           style==LCBuildingStyleMaritimeLantern || style==LCBuildingStyleCivicClock ||
++           style==LCBuildingStyleTheatreFlyTower || style==LCBuildingStylePalaceMarquee;
+ }
+ static inline BOOL LCBuildingLandmarkMargins(LCBuildingStyle style) {
+     return style==LCBuildingStyleArtDeco || style==LCBuildingStyleGrandHotel ||
+diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
+index f5bd15b..bc1032f 100644
+--- a/plugins/buildings/src/LCBuildingGenerator.m
++++ b/plugins/buildings/src/LCBuildingGenerator.m
+@@ -448,6 +448,74 @@ static void LCLandmarkTrim(LCElevation e) {
+         LCLedge(e,e.shell,0,width,[e.plan floorBase:1]+.06f,.16f,.14f,0,trim,NULL);
+ }
+ 
++// Physical scenery, not new premises: the Palace's existing street-level
++// Electronics tenant still owns its shopfront and only surveyed entrance.
++static void LCTheatreLettering(LCElevation e,NSString *name,float y,float width,float height,float z) {
++    // Outside the wall viewed straight on, local X decreases from left to right.
++    // The existing road glyph atlas has a 16×7 grid and a padded ink advance.
++    float step=fminf(width/name.length,height*.59f),size=fminf(height,step*2.15f);
++    for(NSUInteger i=0;i<name.length;i++){
++        simd_float2 cell=LCSignGlyphCell([name characterAtIndex:i]);
++        float x=e.wall.width*.5f+step*((name.length-1)*.5f-i),half=step*.74f;
++        LCPanelMesh(e,e.shell,LCMeshLetters,x-half,x+half,y-size*.5f,y+size*.5f,z,
++                    LC2(-1.f/16,1.f/7),LC2((cell.x+1)/16,cell.y/7),LCWHITE);
++    }
++}
++static void LCTheatreElevation(LCElevation e) {
++    float w=e.wall.width,b=e.wall.base,t=e.wall.top,h=t-b;
++    NSInteger stone=LCMeshLandmarkAshlar(),edge=LCMeshGuardCap,ceramic=LCMeshGreenPaintedTrim;
++    if(w<2.5f || h<2.5f){LCPlainPanel(e,e.shell,stone,0,w,b,t,0);return;}
++    if(e.plan.style==LCBuildingStyleTheatreFlyTower) {
++        // A stage rigging house needs a tall, largely blind enclosure, not
++        // repeated occupied office windows. Form deep raised brick piers and
++        // an actual return under the fly-loft cornice.
++        LCPlainPanel(e,e.shell,LCMeshBrick,0,w,b,t,0);
++        int bays=MAX(2,(int)lroundf(w/4.5f));float pitch=w/bays;
++        for(int i=0;i<=bays;i++) {
++            float mid=LCClamp(i*pitch,.23f,w-.23f);
++            LCFin(e,e.shell,stone,mid-.17f,mid+.17f,b+.10f,t-.48f,-.21f,0,.7f);
++            LCSlab(e,e.shell,stone,mid-.17f,mid+.17f,t-.48f,-.21f,0,LCUNIT);
++        }
++        LCLedge(e,e.shell,0,w,t-.06f,.24f,.32f,0,stone,NULL);
++        return;
++    }
++    // A recessed enamel sign cabinet between opaque stone piers and folded
++    // metal returns. The print has one owner; no building, tenant or path
++    // beneath it is repainted. Use just the existing surface vocabulary.
++    const BOOL longSide=w>h*1.35f;
++    float l=w*.08f,r=w-l,lo=b+h*.16f,hi=t-h*.15f,z=.16f;
++    LCAshlar(e,0,l,b,t);LCAshlar(e,r,w,b,t);LCAshlar(e,l,r,b,lo);LCAshlar(e,l,r,hi,t);
++    LCEmitSide(e,e.shell,edge,l,lo,hi,0,z,LCUNIT);
++    LCEmitSide(e,e.shell,edge,r,lo,hi,z,0,LCUNIT);
++    LCSlab(e,e.shell,edge,l,r,lo,0,z,LCUNIT);LCSlab(e,e.shell,edge,l,r,hi,z,0,LCUNIT);
++    LCPlainPanel(e,e.shell,ceramic,l,r,lo,hi,z);
++    LCLedge(e,e.shell,0,w,lo+.01f,.26f,.17f,0,edge,NULL);
++    LCLedge(e,e.shell,0,w,t-.06f,.21f,.19f,0,edge,NULL);
++    float mid=w*.5f;
++    if(longSide){
++        LCTheatreLettering(e,@"PALACE",b+h*.55f,w*.72f,h*.43f,z-.035f);
++        LCTheatreLettering(e,@"THEATRE",b+h*.292f,w*.40f,h*.135f,z-.035f);
++        // Lit lines are actual insets in the return, not a city-wide glow or
++        // a second full-face sign texture. Gaps frame, rather than cross, text.
++        float y=b+h*.30f;
++        for(int side=0;side<2;side++){
++            float x0=side?mid+w*.19f:l+.25f,x1=side?r-.25f:mid-w*.19f;
++            LCPanelMesh(e,e.shell,LCMeshDeckLight,x0,x1,y-.045f,y+.045f,z-.025f,LCUNIT,LCZERO,LCWHITE);
++        }
++    } else {
++        // Vertical end faces front the photographed street: a central
++        // monogram and five stepped projecting metal rays form the blade.
++        LCTheatreLettering(e,@"P",b+h*.46f,w*.57f,h*.50f,z-.035f);
++        for(int j=-2;j<=2;j++){
++            float x=mid+j*w*.090f,wide=w*.020f,top=t-.13f-abs(j)*h*.045f;
++            float foot=hi-.40f+abs(j)*.09f;
++            LCFin(e,e.shell,edge,x-wide,x+wide,foot,top,-.14f,z,.74f);
++            LCSlab(e,e.shell,edge,x-wide,x+wide,top,-.14f,0,LCUNIT);
++            LCPanelMesh(e,e.shell,LCMeshDeckLight,x-wide*.40f,x+wide*.40f,foot+.06f,top-.10f,-.145f,LCUNIT,LCZERO,LCWHITE);
++        }
++    }
++}
++
+ // Taller industrial containers, the maritime signal lantern and the civic
+ // clock crown are genuine fixed opaque/glazed architectural components, not
+ // randomly populated photo windows or invented premises. Their real surveyed
+@@ -455,6 +523,7 @@ static void LCLandmarkTrim(LCElevation e) {
+ static void LCSolidLandmarkElevation(LCElevation e) {
+     float w=e.wall.width,b=e.wall.base,t=e.wall.top,h=t-b;
+     NSInteger finish=LCBlindWallSlot(e.plan),trim=LCMeshGuardCap;
++    if(e.plan.style==LCBuildingStyleTheatreFlyTower || e.plan.style==LCBuildingStylePalaceMarquee){LCTheatreElevation(e);return;}
+     if(e.plan.style==LCBuildingStyleCivicClock && w>3.f && h>3.f) {
+         float half=fminf(w*.35f,h*.34f),l=w*.5f-half,r=w*.5f+half,cy=b+h*.53f;
+         // Clock face is a directly fitted architectural wall panel. Split
+diff --git a/plugins/buildings/src/LCMesh.m b/plugins/buildings/src/LCMesh.m
+index dbf52e6..e47877f 100644
+--- a/plugins/buildings/src/LCMesh.m
++++ b/plugins/buildings/src/LCMesh.m
+@@ -1,5 +1,18 @@
+ #import "LCBuilding.h"
+ 
++vector_float2 LCSignGlyphCell(unichar c) {
++    // All ASCII labels (including the usual building and road signs) avoid a
++    // temporary one-character string. Extended road symbols retain their slots.
++    NSUInteger n;
++    if(c>=32 && c<=126)n=c-32;
++    else {
++        static NSString *const symbols=@"←↑→↔↙ÉÈÊËÀÂÇÎÏÔÙÛ";
++        NSRange symbol=[symbols rangeOfString:[NSString stringWithCharacters:&c length:1]];
++        n=symbol.location==NSNotFound ? ('?'-32) : symbol.location+95;
++    }
++    return (vector_float2){n%16,n/16};
++}
++
+ NSError *LCMeshReadError(void) {
+     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
+ }
+diff --git a/plugins/buildings/src/LCRegionalPlans.m b/plugins/buildings/src/LCRegionalPlans.m
+index 868e160..022c3b3 100644
+--- a/plugins/buildings/src/LCRegionalPlans.m
++++ b/plugins/buildings/src/LCRegionalPlans.m
+@@ -285,7 +285,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
+     uint8_t code = LCReadMeshByte(reader);
+     _use = code & 31;
+     NSUInteger contours = LCReadMeshShort(reader), sides = LCReadMeshShort(reader);
+-    if (reader->failed || _style > LCBuildingStyleCivicClock || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
++    if (reader->failed || _style > LCBuildingStylePalaceMarquee || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
+         _top <= _street || _top <= _bottom) return LCInvalidPlan(reader);
+     if (code & 128) {
+         _districtArt=LCReadMeshByte(reader);
+diff --git a/plugins/city/src/RoadDetails.m b/plugins/city/src/RoadDetails.m
+index f962063..868aa37 100644
+--- a/plugins/city/src/RoadDetails.m
++++ b/plugins/city/src/RoadDetails.m
+@@ -106,15 +106,12 @@ static void BoardSides(LCMeshBatch *batch, RoadBoard board, int slot, float widt
+     }
+ }
+ static void BoardPrint(LCMeshBatch *batch, RoadBoard board, NSString *line, float y, float width, float height, float shade) {
+-    NSString *symbols = @"←↑→↔↙ÉÈÊËÀÂÇÎÏÔÙÛ";
+     float step = fminf(width/MAX(1,line.length),height*0.59f), size = fminf(height,step*2.15f);
+     simd_float2 uv[] = {{0,1},{1,1},{1,0},{0,0}};
+     for (NSUInteger i = 0; i < line.length; ++i) {
+         unichar c = [line characterAtIndex:i];
+         if (c <= 32) continue;
+-        NSRange symbol = [symbols rangeOfString:[NSString stringWithCharacters:&c length:1]];
+-        NSInteger n = symbol.location == NSNotFound ? (c >= 32 && c <= 126 ? c : '?')-32 : symbol.location+95;
+-        simd_float2 cell = {n%16,n/16};
++        simd_float2 cell = LCSignGlyphCell(c);
+         float x = step*((float)i-(line.length-1)*0.5f);
+         for (int v = 0; v < 4; ++v) {
+             simd_float2 p = {x+(uv[v].x-0.5f)*step*1.48f,y+(0.5f-uv[v].y)*size};
+diff --git a/plugins/city/tools/city/buildings/architecture.py b/plugins/city/tools/city/buildings/architecture.py
+index 3bc5902..5d8cba6 100644
+--- a/plugins/city/tools/city/buildings/architecture.py
++++ b/plugins/city/tools/city/buildings/architecture.py
+@@ -32,12 +32,15 @@ class Style(IntEnum):
+     MARITIME = 19
+     MARITIME_LANTERN = 20
+     CIVIC_CLOCK = 21
++    THEATRE_FLY_TOWER = 22
++    PALACE_MARQUEE = 23
+ 
+ 
+ # These physically solid raised components cannot acquire synthetic window
+ # runs or a fabricated occupied staircase. They have their own opaque/fixed
+ # lantern/clock elevation generator. Their surveyed base building is unchanged.
+-SOLID_LANDMARK_STYLES = (Style.INDUSTRIAL_STACK,Style.INDUSTRIAL_SILO,Style.MARITIME_LANTERN,Style.CIVIC_CLOCK)
++SOLID_LANDMARK_STYLES = (Style.INDUSTRIAL_STACK,Style.INDUSTRIAL_SILO,Style.MARITIME_LANTERN,Style.CIVIC_CLOCK,
++                         Style.THEATRE_FLY_TOWER,Style.PALACE_MARQUEE)
+ 
+ 
+ @dataclass
+diff --git a/plugins/city/tools/city/buildings/landmarks.py b/plugins/city/tools/city/buildings/landmarks.py
+index 2a60adf..253aa51 100644
+--- a/plugins/city/tools/city/buildings/landmarks.py
++++ b/plugins/city/tools/city/buildings/landmarks.py
+@@ -17,7 +17,7 @@ from city.terrain.mesh import rings
+ GRID=1/32
+ STYLES={'art-deco','grand-hotel','gothic','classical-civic','market-hall','heritage','modern-glass',
+         'seaside-hotel','industrial-landmark','industrial-stack','industrial-silo','maritime',
+-        'maritime-lantern','civic-clock'}
++        'maritime-lantern','civic-clock','theatre-fly-tower','palace-marquee'}
+ 
+ 
+ def outline(row):
