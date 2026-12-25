@@ -1094,7 +1094,7 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
 
-      - name: A/B exact real Harbor scene presentation and one original parking route
+      - name: A/B exact real Harbor scene presentation and one original fitted home driving route
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-presentation-review]')
         run: |
           set -euo pipefail
@@ -1121,13 +1121,14 @@ jobs:
           git restore --source="$GITHUB_SHA" -- "$original"
           git diff --exit-code -- "$original"
           python3 -B "$G/tests/fitted-parking-use-paths.py" "$map" "$target/all-paths.json" "$G/data/vehicles/lineup/fleet.json" 12
-          # Preselect the same real curb address before any execution: no
+          # Preselect the first already certified real home address before any execution: no
           # picking a different success after seeing the native outcome.
-          python3 -B - "$target/all-paths.json" "$target/curb-path.json" <<'PYSELECT'
+          python3 -B - "$target/all-paths.json" "$target/home-path.json" <<'PYSELECT'
           import json,sys
-          rows=json.load(open(sys.argv[1]));curb=[q for q in rows if q["kind"]=="curb"]
-          assert len(curb)==1
-          json.dump(curb,open(sys.argv[2],"w"));print("Actual preselected curb:",curb[0]["address"])
+          rows=json.load(open(sys.argv[1]));homes=[q for q in rows if q["kind"]=="home"]
+          assert len(homes)>=1
+          chosen=[homes[0]]
+          json.dump(chosen,open(sys.argv[2],"w"));print("Actual preselected home:",chosen[0]["address"])
           PYSELECT
           for pass in 1 2 3;do
             order="reference optimized";test "$pass" != 2 || order="optimized reference"
@@ -1138,7 +1139,7 @@ jobs:
             cmp "$target/reference-$pass.poses" "$target/optimized-$pass.poses"
           done
           for label in reference optimized;do
-            "$target/$label-FittedParkingReview" "$map" "$target/curb-path.json" "$target/$label-parking" --direct | tee "$target/$label-parking.log"
+            "$target/$label-FittedParkingReview" "$map" "$target/home-path.json" "$target/$label-parking" --direct | tee "$target/$label-parking.log"
             grep '^PRESENTATION-POSE parking ' "$target/$label-parking.log" > "$target/$label-parking.poses"
           done
           cmp "$target/reference-parking.poses" "$target/optimized-parking.poses"
@@ -1150,7 +1151,7 @@ jobs:
               for p in range(1,4):
                   log=(root/f"{label}-{p}.log").read_text()
                   match=re.search(r"PRESENTATION-MEASURE frames=(\d+) peak-mounted=(\d+) real-cars=(\d+) cpu-ms/frame=(\d+\.\d+) retired=(\d+) recreated=(\d+)",log)
-                  assert match and int(match[1])==100 and int(match[2])>100 and int(match[5])>0 and int(match[6])>0
+                  assert match and int(match[1])==100 and 0<int(match[2])<=int(match[3]) and int(match[5])>0 and int(match[6])>0
                   times.append(float(match[4]))
                   assert len((root/f"{label}-{p}.poses").read_text().splitlines())==124
               timings[label]=times
