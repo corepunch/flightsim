@@ -93,6 +93,15 @@ int main(int argc,char **argv){@autoreleasepool{
         simd_float2 eye=ingress+LC2(-3,-8);float y=[w.city surface:eye from:nil]+5.5f;
         HCheck(![w.city blocks:eye radius:.20f altitude:y travelHeight:nil]);
         NativeView(r,v,w,cam,out,@"same-public-entrance.jpg",(simd_float3){eye.x,y,eye.y},(simd_float3){903,1.20f,944});
+        // A second matched actual camera from the original dry shore
+        // exposes the land-to-water deck rather than the seating alone.
+        NSDictionary *shore=site[@"pier"];
+        simd_float2 center=TerminalPoint(shore[@"point"]);float angle=[shore[@"yaw"] floatValue];
+        simd_float2 forward={sinf(angle),cosf(angle)},side={-forward.y,forward.x};
+        simd_float2 shoreEye=center-forward*21.5f-side*8.f;
+        float shoreY=[w.city surface:shoreEye from:nil]+6.5f;
+        HCheck([w.city contains:shoreEye margin:.20f]&&![w.city blocks:shoreEye radius:.20f altitude:shoreY travelHeight:nil]);
+        NativeView(r,v,w,cam,out,@"same-real-shore-edge.jpg",(simd_float3){shoreEye.x,shoreY,shoreEye.y},(simd_float3){center.x,.45f,center.y});
         return 0;
     }
     NSDictionary *packet=w.city.pedestrianNetwork,*tail=packet[@"visitOnly"];HCheck(tail);
