@@ -76,6 +76,7 @@ jobs:
           make -f plugins/city/tests/RouteStorageReview.mk check
           # All real City terrain mesh groups and one dense owner's true LODs.
           make -f games/harbor-district/tests/Checks.mk compact-mesh
+          make -f plugins/city/tests/SolidStorageReview.mk check
           # CPU: measure actual painted triangles/UVs throughout the cooked city,
           # including sparse overpainting and identical ordered draws at all LODs.
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=StreetArtReview build/HarborChecks/Reviews/StreetArtReview/review

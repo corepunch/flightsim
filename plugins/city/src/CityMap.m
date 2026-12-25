@@ -1,4 +1,4 @@
-#import "City.h"
+#import "CitySolid.h"
 #import <CommonCrypto/CommonDigest.h>
 
 @interface LCFixture ()
@@ -13,12 +13,6 @@
 @implementation LCFixture
 @end
 
-@interface LCCitySolid ()
-@property(nonatomic) NSData *points, *ends;
-@property(nonatomic) LCRailWalkway *walkway; // lower stair solid: kept for wheels and street walkers only
-@property(nonatomic) simd_float2 low, high;
-@property(nonatomic) float bottom, top;
-@end
 
 
 typedef NS_ENUM(uint8_t, RailStyle) { RailDeck, RailBeam, RailConcrete, RailBridge };
@@ -52,63 +46,16 @@ static NSData *CityRead(NSURL *directory, NSString *name, NSError **error) {
     return [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:name]
                                 options:NSDataReadingMappedIfSafe error:error];
 }
-static LCCitySolid *Solid(const simd_float2 *points, NSUInteger count, NSData *ends, float bottom, float top) {
-    NSData *corners = [NSData dataWithBytes:points length:count*sizeof(*points)];
-    return [[LCCitySolid alloc] initWithPoints:corners ends:ends ?: [NSData dataWithBytes:&count length:sizeof(count)]
-                                       bottom:bottom top:top];
+static LCCitySolid *Solid(LCSolidPointStore *store,const simd_float2 *points,NSUInteger count,NSData *ends,float bottom,float top) {
+    if(ends&&(!ends.length||ends.length%sizeof(NSUInteger)))return nil;
+    return [[LCCitySolid alloc] initWithStore:store points:points count:count
+                                       ends:ends?ends.bytes:&count loopCount:ends?ends.length/sizeof(NSUInteger):1
+                                     bottom:bottom top:top];
 }
 static float Projection(simd_float2 p, simd_float2 a, simd_float2 b, float minimum) {
     simd_float2 d = b-a;
     return simd_clamp(simd_dot(p-a,d)/fmaxf(simd_length_squared(d),minimum),0,1);
 }
-static BOOL SolidBlocks(LCCitySolid *solid, simd_float2 p, float radius) {
-    if (!LCInside(p,solid.low-radius,solid.high+radius)) return NO;
-    const simd_float2 *points = solid.points.bytes;
-    const NSUInteger *ends = solid.ends.bytes;
-    NSUInteger start = 0;
-    BOOL inside = NO;
-    for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
-        NSUInteger end = ends[loop];
-        simd_float2 a = points[end-1];
-        for (NSUInteger i = start; i < end; ++i) {
-            simd_float2 b = points[i], edge = b-a;
-            float t = Projection(p,a,b,0.000001f);
-            if (simd_distance_squared(p,a+edge*t) <= radius*radius) return YES;
-            if ((a.y > p.y) != (b.y > p.y) && p.x < a.x+edge.x*(p.y-a.y)/edge.y) inside = !inside;
-            a = b;
-        }
-        start = end;
-    }
-    return inside;
-}
-@implementation LCCitySolid
-- (instancetype)initWithPoints:(NSData *)points ends:(NSData *)ends bottom:(float)bottom top:(float)top {
-    if (!points.length || points.length%sizeof(simd_float2) || !ends.length ||
-        ends.length%sizeof(NSUInteger) || !isfinite(bottom) || !isfinite(top) || top<=bottom) return nil;
-    NSUInteger count = points.length/sizeof(simd_float2), start = 0;
-    const NSUInteger *rangeEnds = ends.bytes;
-    for (NSUInteger i = 0; i < ends.length/sizeof(*rangeEnds); ++i) {
-        NSUInteger end = rangeEnds[i];
-        if (end>count || end<start+3) return nil;
-        start = end;
-    }
-    if (start!=count || !(self = [super init])) return nil;
-    _points = [points copy];
-    _ends = [ends copy];
-    _bottom = bottom;
-    _top = top;
-    const simd_float2 *corners = points.bytes;
-    _low = _high = corners[0];
-    for (NSUInteger i = 0; i < count; ++i) {
-        if (!isfinite(corners[i].x) || !isfinite(corners[i].y)) return nil;
-        _low = simd_min(_low,corners[i]);
-        _high = simd_max(_high,corners[i]);
-    }
-    return self;
-}
-- (BOOL)blocks:(simd_float2)point radius:(float)radius { return SolidBlocks(self,point,radius); }
-@end
-
 static BOOL IsPier(LCFixtureKind kind) {
     return kind == LCFixtureLaunchPier || kind == LCFixtureLinerPier;
 }
@@ -299,6 +246,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     NSArray *_surveyIdentity;
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
     NSMutableData *_hits;
+    LCSolidPointStore *_solidStore;
     NSMutableArray<LCCitySolid *> *_allSolids;
     NSMutableArray<LCFixture *> *_allFixtures;
     NSDictionary<NSNumber *,NSDictionary *> *_decorationCatalog;
@@ -375,6 +323,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
         map->_wayfindingPaint = packaged->_wayfindingPaint;
         map->_localYieldCrossings=packaged->_localYieldCrossings;
         map->_allFixtures = packaged->_allFixtures;
+        map->_solidStore = packaged->_solidStore;
         map->_allSolids = packaged->_allSolids;
         map->_railSupports = packaged->_railSupports;
         return map;
@@ -420,6 +369,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     _tunnelLamps = [NSMutableData data];
     _wayfinding = [NSMutableDictionary dictionary];
     _wayfindingPaint = [NSMutableDictionary dictionary];
+    _solidStore = [LCSolidPointStore new];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
     if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
@@ -434,10 +384,11 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
         if (!plans) return nil;
         for (LCRegionalBuilding *plan in plans) for (LCBuildingWall *wall in plan.walls) {
             LCStreetVolumes(plan,wall,^(const simd_float2 *corners,float bottom,float top) {
-                [self indexSolid:Solid(corners,4,nil,bottom,top)];
+                [self indexSolid:Solid(_solidStore,corners,4,nil,bottom,top)];
             });
         }
     }
+    if(![_solidStore seal]){LCCityCorrupt(error);return nil;}
     return self;
 }
 
@@ -480,11 +431,14 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     if (LCCityWord(&r) != 0x32444c42) return NO;
     uint32_t count = LCCityWord(&r);
     if (!count || count >= 100000) return NO;
+    // Reuse two parser scratch buffers. The survey store copies validated
+    // ranges synchronously; it never retains an individual polygon packet.
+    NSMutableData *points=[NSMutableData data],*ends=[NSMutableData data];
     for (uint32_t i = 0; i < count; ++i) {
         float bottom = LCCityFloat(&r), top = LCCityFloat(&r);
         int loops = LCCityShort(&r);
         if (!loops || !isfinite(bottom) || !isfinite(top) || top <= bottom) return NO;
-        NSMutableData *points = [NSMutableData data], *ends = [NSMutableData data];
+        [points setLength:0];[ends setLength:0];
         for (int loop = 0; loop < loops; ++loop) {
             int n = LCCityShort(&r);
             if (n < 3 || (NSUInteger)n > (r.length-r.offset)/sizeof(simd_float2)) return NO;
@@ -496,7 +450,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             NSUInteger end = points.length/sizeof(simd_float2);
             [ends appendBytes:&end length:sizeof(end)];
         }
-        [self indexSolid:Solid(points.bytes,points.length/sizeof(simd_float2),ends,bottom,top)];
+        [self indexSolid:Solid(_solidStore,points.bytes,points.length/sizeof(simd_float2),ends,bottom,top)];
     }
     return !r.failed && r.offset==r.length;
 }
@@ -529,7 +483,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             // Low supports and side plates never occupy a travel lane; a
             // gantry's solid plates and beam are above the actual clearance.
             if (s.bottom<board.center.y+5.8f && fabsf(simd_dot(c-center,right))-s.halfAcross<board.width/2-1.f)clear=NO;
-            if (clear)[self indexInfrastructure:Solid(points,4,nil,s.bottom,s.top)];
+            if (clear)[self indexInfrastructure:Solid(_solidStore,points,4,nil,s.bottom,s.top)];
         }];
         if(!clear)return NO;
         NSNumber *key=[self keyAt:center];if(!_wayfinding[key])_wayfinding[key]=[NSMutableArray array];
@@ -592,21 +546,21 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
                 if (layer!=RoadTunnel && (fminf(groundA-a.level,groundB-b.level)<.35f || ((a.open|b.open)&(side<0 ? 2:4)))) continue;
                 simd_float2 edge[]={innerA,innerB,innerB+b.right*.34f*side,innerA+a.right*.34f*side};
                 float top=layer==RoadTunnel ? high+TunnelClearanceTenths*.1f+.35f : fmaxf(groundA,groundB)+.6f;
-                [self indexInfrastructure:Solid(edge,4,nil,low-.3f,top)];
+                [self indexInfrastructure:Solid(_solidStore,edge,4,nil,low-.3f,top)];
             }
             if (layer==RoadTunnel) {
                 TunnelFixtures(span,^(simd_float3 p,__unused simd_float3 u,__unused simd_float3 v){
                     p.y-=.20f; [_tunnelLamps appendBytes:&p length:sizeof(p)];
                 });
                 simd_float2 floor[]={LCXZ(l),LCXZ(p),LCXZ(q),LCXZ(s)};
-                [self indexInfrastructure:Solid(floor,4,nil,low+TunnelClearanceTenths*.1f,high+TunnelClearanceTenths*.1f+.35f)];
+                [self indexInfrastructure:Solid(_solidStore,floor,4,nil,low+TunnelClearanceTenths*.1f,high+TunnelClearanceTenths*.1f+.35f)];
             }
         } else {
             if (a.pier && layer!=RoadSuspension) {
                 simd_float2 f = (simd_float2){a.right.y,-a.right.x}*0.6f;
                 simd_float2 left = a.center-a.right*(width*0.24f), right = a.center+a.right*(width*0.24f);
                 simd_float2 corners[] = {left-f,right-f,right+f,left+f};
-                LCCitySolid *solid=Solid(corners,4,nil,a.level-a.rise-1,a.level-0.5f);
+                LCCitySolid *solid=Solid(_solidStore,corners,4,nil,a.level-a.rise-1,a.level-0.5f);
                 if (layered) [self indexInfrastructure:solid]; else [self indexSolid:solid];
             }
             if (fminf(a.rise,b.rise)>=0.2f) {
@@ -628,7 +582,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
         LCSuspensionSolids(bridge,^(LCSuspensionSolid solid) {
             simd_float2 da=solid.along*solid.halfAlong, db=solid.right*solid.halfAcross, c=solid.center;
             simd_float2 points[]={c-da-db,c+da-db,c+da+db,c-da+db};
-            [self indexInfrastructure:Solid(points,4,nil,solid.bottom,solid.top)];
+            [self indexInfrastructure:Solid(_solidStore,points,4,nil,solid.bottom,solid.top)];
         });
     }
     return YES;
@@ -674,7 +628,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             LCXZ(FixtureWorld(fixture,x-.12f,0,z-.12f)),LCXZ(FixtureWorld(fixture,x+.12f,0,z-.12f)),
             LCXZ(FixtureWorld(fixture,x+.12f,0,z+.12f)),LCXZ(FixtureWorld(fixture,x-.12f,0,z+.12f)),
         };
-        LCCitySolid *pile = Solid(corners,4,nil,fixture.position.y-3.7f,fixture.position.y+.55f);
+        LCCitySolid *pile = Solid(_solidStore,corners,4,nil,fixture.position.y-3.7f,fixture.position.y+.55f);
         [self indexFrom:pile.low to:pile.high add:^(LCCityBlock *block) { [block.solids addObject:pile]; }];
     }
     return YES;
@@ -707,7 +661,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             LCXZ(FixtureWorld(fixture,a[0],0,a[2])),LCXZ(FixtureWorld(fixture,b[0],0,a[2])),
             LCXZ(FixtureWorld(fixture,b[0],0,b[2])),LCXZ(FixtureWorld(fixture,a[0],0,b[2]))
         };
-        LCCitySolid *solid=Solid(corners,4,nil,a[1]+fixture.position.y,b[1]+fixture.position.y);
+        LCCitySolid *solid=Solid(_solidStore,corners,4,nil,a[1]+fixture.position.y,b[1]+fixture.position.y);
         if (!solid) return NO;
         [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
     }
@@ -766,7 +720,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             LCXZ(FixtureWorld(fixture,box[0],0,box[2])),LCXZ(FixtureWorld(fixture,box[3],0,box[2])),
             LCXZ(FixtureWorld(fixture,box[3],0,box[5])),LCXZ(FixtureWorld(fixture,box[0],0,box[5]))};
         for (int j=0;j<4;++j) if (!LCInside(corners[j],self.low,self.high)) return NO;
-        LCCitySolid *solid=Solid(corners,4,nil,box[1]*fixture.scale+fixture.position.y,box[4]*fixture.scale+fixture.position.y);
+        LCCitySolid *solid=Solid(_solidStore,corners,4,nil,box[1]*fixture.scale+fixture.position.y,box[4]*fixture.scale+fixture.position.y);
         if (!solid) return NO;
         [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
     }
@@ -1016,7 +970,7 @@ static NSString *TransitSite(float x,float z) {
         simd_float2 feet[] = {a,b};
         for (int i = 0; i < 2; ++i) {
             simd_float2 p = feet[i], corners[] = {p-u-v,p+u-v,p+u+v,p-u+v};
-            [self indexSolid:Solid(corners,4,nil,0,height-0.65f)];
+            [self indexSolid:Solid(_solidStore,corners,4,nil,0,height-0.65f)];
         }
     }
     for (NSDictionary *station in stations) {
@@ -1060,7 +1014,7 @@ static NSString *TransitSite(float x,float z) {
             if (extent < 5 || extent > 14) return LCCityCorrupt(error);
             simd_float2 u = (b-a)/extent, v = (simd_float2){-u.y,u.x}*(width.floatValue/2);
             simd_float2 corners[] = {a-v,b-v,b+v,a+v};
-            LCCitySolid *solid=Solid(corners,4,nil,0,LCRailMezzanine);
+            LCCitySolid *solid=Solid(_solidStore,corners,4,nil,0,LCRailMezzanine);
             solid.walkway=walkway;[self indexSolid:solid];
         }
     }
@@ -1283,6 +1237,7 @@ static NSString *TransitSite(float x,float z) {
     return [_routes limitForFlow:flow segment:segment frontOffset:offset speed:speed time:time];
 }
 - (NSArray<LCFixture *> *)fixtures { return _allFixtures; }
+- (LCSolidPointStore *)solidPointStore { return _solidStore; }
 - (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
 - (NSArray<LCFixture *> *)fixturesForKey:(NSInteger)key { return _fixtures[@(key)] ?: @[]; }
 - (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key {
@@ -1392,7 +1347,7 @@ static NSString *TransitSite(float x,float z) {
             for (LCCitySolid *solid in block.solids) {
                 if(walkway && walkway==solid.walkway)continue;
                 if (solid.top+radius <= altitude || (isfinite(altitude) && altitude+radius<solid.bottom)) continue;
-                if (!SolidBlocks(solid,p,radius)) continue;
+                if (![solid blocks:p radius:radius]) continue;
                 if (isfinite(altitude)) return YES;
                 if (!isfinite(level)) level = [self bed:p];
                 if (level+2 >= solid.bottom && level <= solid.top) return YES;
@@ -1421,11 +1376,11 @@ static NSString *TransitSite(float x,float z) {
             LCCityBlock *block = [self block:x z:z create:NO];
             for (LCCitySolid *solid in block.solids) {
                 if (level+2 < solid.bottom || level > solid.top || !LCInside(p,solid.low-radius,solid.high+radius)) continue;
-                const simd_float2 *points = solid.points.bytes;
-                const NSUInteger *ends = solid.ends.bytes;
-                NSUInteger start = 0;
-                for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
-                    NSUInteger end = ends[loop];
+                LCSolidPolygonView polygon=solid.polygon;
+                const simd_float2 *points=polygon.points;
+                uint32_t start=0;
+                for (uint32_t loop=0;loop<polygon.loopCount;++loop) {
+                    uint32_t end=LCSolidLoopEnd(polygon,loop);
                     simd_float2 last = points[end-1];
                     for (NSUInteger i = start; i < end; ++i) {
                         AddSegmentBarrier(result,p,radius,last,points[i],0.035f);
@@ -1502,7 +1457,7 @@ static NSString *TransitSite(float x,float z) {
     for (int x = a.x; x <= b.x; ++x) {
         for (int z = a.y; z <= b.y; ++z) {
             for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
-                if (!SolidBlocks(solid,p,radius+0.02f)) continue;
+                if (![solid blocks:p radius:radius+0.02f]) continue;
                 simd_int2 lo = [_terrain cell:solid.low-3], hi = [_terrain cell:solid.high+3];
                 for (int row = lo.y; row <= hi.y; ++row)
                     for (int col = lo.x; col <= hi.x; ++col) [keys addObject:@(LCSurveyGridKey(self.grid,col,row))];
