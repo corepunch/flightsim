@@ -1,0 +1,36 @@
+name: Character pack pin source package QA
+on:
+  push:
+    branches: [qa/character-pack-texture-pins-dec25]
+jobs:
+  source-packs:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify exact production candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          candidate=$(git rev-parse FETCH_HEAD^)
+          test "$candidate" = "bc37c6cd98070f4be3ae5dbfa8b1c1eb40317d73"
+          git checkout --detach "$candidate"
+          test "$(git rev-parse HEAD^{tree})" = "53c6f80b85a19944456ed4c23c225771fe009be0"
+      - name: Ordinary source-only package and staging tests
+        run: |
+          python3 -I tools/test_package_selection.py
+          python3 -B tools/characters/test_stage_local_character_pack.py
+          python3 -B tools/characters/test_verify_pack.py
+      - name: Verify private manifest pin shape without owner assets
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          for game in ('harbor-district', 'driftline'):
+              pin = json.loads(pathlib.Path(f'games/{game}/art/characters/basemesh-pack.json').read_text())
+              assert set(pin) == {'privateLocalOnly', 'directory', 'manifestSHA256'}
+              assert pin['privateLocalOnly'] is True
+              assert re.fullmatch(r'[a-z-]+-roster-v5-texture512', pin['directory'])
+              assert re.fullmatch(r'[0-9a-f]{64}', pin['manifestSHA256'])
+          PY
+          if git ls-files | grep -Eq '(^|/)LocalCharacterPacks/|(^|/)(model|rig)-[^/]*\.plist$'; then
+            echo 'Unexpected owner-local payload in source tree'; exit 1
+          fi
