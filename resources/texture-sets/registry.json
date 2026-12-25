@@ -6,13 +6,29 @@
       "source": "plugins/buildings/textures",
       "mount": "plugins/buildings/textures",
       "catalog": "catalog.json",
-      "include": ["*.jpg", "*.png", "*.json"],
-      "exclude": ["Entrance.png", "Front.png", "Roof.png", "Side.png"],
+      "include": ["*.jpg", "catalog.json", "district-art.json", "landmark-elevations.json", "storefront-relief.json"],
+      "exclude": [],
       "provenance": {
         "elevations": "plugins/buildings/art/elevation-sources.json",
         "roofs": "plugins/buildings/art/roof-sources.json",
         "fallback": "Existing project working material; no blanket third-party redistribution grant."
       }
+    },
+    "ts_urban_graffiti": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "plugins/buildings/textures",
+      "include": ["street-art*.png", "street-art*.json"],
+      "exclude": [],
+      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
+    },
+    "ts_urban_sky": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "plugins/buildings/textures",
+      "include": ["nx.png", "ny.png", "nz.png", "px.png", "py.png", "pz.png"],
+      "exclude": [],
+      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
     },
     "ts_flight_buildings": {
       "kind": "surface-library",

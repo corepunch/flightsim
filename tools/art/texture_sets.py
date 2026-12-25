@@ -35,10 +35,10 @@ def library():
             raise ValueError(f'invalid texture set {name}')
         kind = spec['kind']
         if kind == 'surface-library':
-            source = ROOT / safe_relative(spec['source'])
+            safe_relative(spec['source'])
             mount = safe_relative(spec['mount'])
-            if not source.is_dir() or any(m == mount or m in mount.parents or mount in m.parents for m in mounts):
-                raise ValueError(f'{name}: missing source or overlapping bundle mount')
+            if any(m in mount.parents or mount in m.parents for m in mounts):
+                raise ValueError(f'{name}: nested bundle mounts')
             mounts.append(mount)
         elif kind == 'character-sources':
             recipe = read(LIBRARY / safe_relative(spec['recipe']))
@@ -85,17 +85,24 @@ def stage(destination, ids, registry):
     destination = destination.resolve()
     # Bundle roots may live in the checkout (build/...), but never overwrite an artist's inputs.
     owners = [(ROOT / safe_relative(s['source'])).resolve() for s in registry.values() if 'mount' in s]
+    by_mount = {}
     for sid, spec in registry.items():
         if 'mount' not in spec:
             continue
         out = destination / safe_relative(spec['mount'])
         if out.resolve() != out or any(out == p or out in p.parents or p in out.parents for p in owners):
             raise ValueError(f'unsafe bundle mount {out}')
-        if sid not in ids:
+        sources = by_mount.setdefault(out, {})
+        if sid in ids:
+            add = files(spec)
+            if set(add) & sources.keys():
+                raise ValueError(f'{sid}: overlapping filenames at {out}')
+            sources.update(add)
+    for out, sources in by_mount.items():
+        if not sources:
             if out.exists():
                 shutil.rmtree(out)
             continue
-        sources = files(spec)
         out.mkdir(parents=True, exist_ok=True)
         for p in out.iterdir():
             if p.is_symlink() or not p.is_file() or p.name not in sources:
