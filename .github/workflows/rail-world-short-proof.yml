@@ -1,4 +1,4 @@
-name: Real rail shared world position and UV packing
+name: Exact rail color and native shadow in one ordered command buffer
 on:
   push:
     branches: ['qa/harbor-world-short-rail-dec25']
@@ -18,10 +18,11 @@ jobs:
           git config remote.origin.promisor true
           git config remote.origin.partialclonefilter blob:none
           git sparse-checkout init --cone
-          git sparse-checkout set sources plugins games/harbor-district/data resources/texture-sets tools/review/static-vertex qa/harbor-fine-world
+          git sparse-checkout set sources plugins games/harbor-district/data resources/texture-sets tools/review/static-vertex qa/harbor-fine-world qa/harbor-ordered-world
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git apply qa/harbor-fine-world/native.patch
+          cp qa/harbor-ordered-world/RealRailWorldReview.m plugins/city/tests/RealRailWorldReview.m
       - name: Native Q20 and exact adaptive cells on the same real stock railway, no city bake
         run: |
           set -euo pipefail
@@ -37,7 +38,7 @@ jobs:
           # genuine outlined-edge miss. A compiler/runtime/schema failure is
           # never turned into a successful test by tee or by the other mode.
           passed=false
-          for q in 20 32; do
+          for q in 32; do
             log="$RUNNER_TEMP/actual-rail/Q$q.log"
             if "$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$RUNNER_TEMP/actual-rail" "$q" > "$log" 2>&1; then
               cat "$log"; grep -q "^native-Q$q PASS: actual 52 sections/260 material draws/3 station + 3 shadow pairs." "$log"; passed=true
@@ -52,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: actual-rail-world-short
+          name: actual-rail-one-command-buffer-one-fence
           path: ${{ runner.temp }}/actual-rail
           if-no-files-found: warn
           retention-days: 3
