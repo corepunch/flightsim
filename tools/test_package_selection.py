@@ -206,7 +206,7 @@ class ProductSelection(unittest.TestCase):
             "Arcline": {},
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
-            "SignalBreach": {"world": "corepunch.bsp"},
+            "SignalBreach": {"world": "corepunch.bsp", "sky": "corepunch.sky"},
             "HarborDistrict": {},
             "Driftline": {"space": "corepunch.space", "world": "corepunch.bsp"},
         }

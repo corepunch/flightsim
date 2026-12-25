@@ -1,5 +1,6 @@
 """Original second tactical map: source contracts before actual Q3/native proof."""
-import hashlib,json,os,re,sys,tempfile,unittest
+import hashlib,json,math,os,re,sys,tempfile,unittest
+from collections import Counter
 from pathlib import Path
 from PIL import Image
 
@@ -9,7 +10,8 @@ import perihelion_relay as orbit
 from cold_return_tactics import compile_grid,component,WALKABLE,supported
 from cold_return import load as cold_load
 from tactical_bsp_cook import build
-from tactical_scener import export_scener
+from tactical_scener import export_scener,read_faces
+from scener_annulus import indexed_annulus
 from make_perihelion_signs import make_signs
 
 SCENER=os.environ.get('COLD_RETURN_SCENER')
@@ -62,6 +64,16 @@ class RelayContracts(unittest.TestCase):
         self.assertEqual(len(self.level['props']),19)
         self.assertTrue(all(p['solid']in self.level['navBoxes']for p in self.level['props']))
         self.assertEqual(len(self.level['signs']),4)
+        # Distinct fixed-aspect flush trim skins exactly partition original
+        # support. No second opaque floor or lost physical patch.
+        skins=[r for r in self.level['art']if r[0].startswith(('andromeda-floor/','andromeda-trim/')) and r[3]<0 and r[6]==0]
+        rectangles=[(r[2],r[4],r[5],r[7])for r in skins]
+        area=lambda r:(r[2]-r[0])*(r[3]-r[1])
+        self.assertAlmostEqual(sum(map(area,rectangles)),sum(map(area,deck)),places=6)
+        self.assertGreater(sum(r[1]=='deckTrim'for r in skins),80)
+        for i,a in enumerate(rectangles):
+            for b in rectangles[i+1:]:
+                self.assertFalse(max(a[0],b[0])<min(a[2],b[2])-1e-7 and max(a[1],b[1])<min(a[3],b[3])-1e-7)
         for x,z in map(self.point,self.free):self.assertTrue(supported((x,z),(x,z),deck))
 
     def test_original_cold_return_unchanged_shared_cook_sidecar(self):
@@ -96,12 +108,28 @@ class RelayContracts(unittest.TestCase):
                     self.assertEqual(image.getchannel('A').getextrema(),(0,255))
                     self.assertEqual(image.getpixel((0,0))[3],0)
 
+    def test_annular_source_is_a_closed_tube_without_center_fans(self):
+        samples=[(5.,-2.),(7.,-2.),(7.,-.5),(5.,-.5)]
+        vertices,faces=indexed_annulus(samples,24)
+        self.assertEqual(len(vertices),96);self.assertEqual(len(faces),96)
+        self.assertEqual(len(set(vertices)),96)
+        self.assertGreaterEqual(min(math.hypot(p[0],p[2])for p in vertices),5-1e-8)
+        edges=Counter(tuple(sorted((a,b)))for row in faces for a,b in zip(row,row[1:]+row[:1]))
+        self.assertTrue(all(n==2 for n in edges.values()))
+        self.assertEqual(len(faces)-len(edges)+len(vertices),0)  # closed annulus genus one
+        with self.assertRaisesRegex(ValueError,'strictly positive'):indexed_annulus([(0.,0.),(1.,0.),(1.,1.)],24)
+
     @unittest.skipUnless(SCENER,'Set COLD_RETURN_SCENER for exact original Scener source export')
     def test_real_scener_shapes_and_new_q3_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             static=export_scener(self.level,SCENER,tmp);faces,lights,receipts=static
-            self.assertEqual(len(receipts),3);self.assertEqual(len(faces),4260);self.assertEqual(len(lights),2)
+            self.assertEqual(len(receipts),3);self.assertEqual(len(faces),4036);self.assertEqual(len(lights),2)
             self.assertTrue(all(r['contactVertices']>0 for r in receipts))
+            hull,_,_,_=read_faces(Path(tmp)/'PerihelionHull.obj')
+            core,_,_,_=read_faces(Path(tmp)/'PerihelionCore.obj')
+            radius=lambda p:math.hypot(p[0],p[2])
+            self.assertGreaterEqual(min(radius(p)for _,tri,_ in hull for p in tri),16.3)
+            self.assertFalse(any(min(map(radius,tri))<1 and max(map(radius,tri))>5 for _,tri,_ in core))
             colors={e['material']:[.7,.8,1.]for e in self.level['emitters']};colors['lights/strip-cyan']=[.3,.7,1.]
             world,side,ase=build(self.level,colors,prefix='perihelion',scener=static)
             self.assertEqual(side['tactics'],self.grid);self.assertEqual(side['levelID'],'perihelion-relay')
@@ -110,7 +138,7 @@ class RelayContracts(unittest.TestCase):
             self.assertEqual(world['modelEntity'],'models/perihelion.ase')
             self.assertTrue(all(k.startswith('perihelion/')for k in side['shaders']))
             self.assertEqual({side['shaders'][k] for k in side['propPaint']},{'industrial/prop-detail'})
-            self.assertLess(sum(map(int,re.findall(r'\*MESH_NUMFACES (\d+)',ase))),32000)
+            self.assertLess(sum(map(int,re.findall(r'\*MESH_NUMFACES (\d+)',ase))),35000)
             self.assertEqual(len(world['spotlights']),32)
             self.assertGreater(len(world['solids']),40)
             with self.assertRaisesRegex(ValueError,'explicitly exported'):build(self.level,colors,prefix='perihelion')

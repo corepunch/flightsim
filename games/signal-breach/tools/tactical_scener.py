@@ -58,7 +58,7 @@ def read_faces(path):
         # Actual connected UV charts; preserve each triangle's position and
         # winding. Turned shells use the shared metric lathe mapper, bevelled
         # prisms use real planar charts, boxes retain their exported seams.
-        charts=turned(triangles) if '_turned_' in name else faceted_panels(valid) if '_beveled_' in name else islands(valid)
+        charts=turned(triangles) if '_turned_' in name else faceted_panels(valid) if any(k in name for k in ('_beveled_','_annular_')) else islands(valid)
         for chart in charts:
             chart=list(chart)
             coords=[uv for tri in chart for _,_,uv in tri]
