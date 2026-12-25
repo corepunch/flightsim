@@ -265,25 +265,13 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan) {
         NSLog(@"Signal Breach: invalid Cold Return world or material: %@",error);return nil;
     }
     [_node addChildNode:_levelRenderer.node];
-    // BSP batches copy the resolver material to bind embedded lightmap UV1.
-    // Update the actual render materials, not the unused resolver prototypes.
+    // Configure the actual static world bindings once; the provider owns
+    // shader/lightmap sharing across spatial batches for every map.
     NSMutableArray *materialsWithEffects=[NSMutableArray array];
-    // All geometry using a given shader and actual atlas image shares its
-    // uniforms: a muzzle flash/fog update does not write thousands of copies.
-    NSMutableDictionary *bindings=[NSMutableDictionary dictionary];
-    [_levelRenderer.node enumerateHierarchyUsingBlock:^(SCNNode *n, BOOL *stop) {
-        SCNMaterial *m=n.geometry.firstMaterial;
-        if (!m) return;
-        id atlas=m.multiply.contents;
-        if (!atlas) return;
-        NSValue *page=[NSValue valueWithNonretainedObject:atlas];
-        NSMutableDictionary *byRole=bindings[page];
-        if (!byRole) bindings[page]=byRole=[NSMutableDictionary dictionary];
-        SCNMaterial *shared=byRole[m.name];
-        if (shared) { n.geometry.firstMaterial=shared;return; }
-        byRole[m.name]=m;
+    WorldEnumerateStaticMaterials(_levelRenderer,^(NSString *sourceName, SCNMaterial *m) {
+        if (!m.multiply.contents) return;
         DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
-    }];
+    });
     if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan)) return nil;
     _bspEffectMaterials=[materialsWithEffects copy];
     SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);

@@ -20,5 +20,17 @@ has grouped final nodes by their union of leaf memberships, it releases that
 index; the mapped BSP visibility tree, actual PVS and node group membership
 remain intact. There is no change to visibility or level geometry.
 
+## Shader and lightmap bindings
+
+Each loaded world owns one static material per exact source shader,
+resolver prototype and actual lightmap atlas. Spatial batches share that
+material while their geometry, visibility and lightmap coordinates remain
+independent. They are never shared across different world loads. Consumers
+configure each actual binding once through `WorldEnumerateStaticMaterials`;
+the source shader name is preserved separately from the material's display
+name. Per-instance changes (e.g. direct fixture reconstruction) must copy
+the shared base before changing it, just as movable models do. The temporary
+binding lookup is discarded at the end of registration.
+
 Run `make -f plugins/Checks.mk mesh bsp-geometry` for all buffer layouts,
 16/32-bit boundary, logical float attributes and baked-light coordinate tests.

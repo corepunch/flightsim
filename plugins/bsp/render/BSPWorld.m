@@ -8,6 +8,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 }
 
 @implementation BSPWorld {
+    BSPMaterialBindings *_bindings;
     BSPVisibility *_visibility;
     float _scale;
     BSPDirectFixture *_direct;
@@ -33,13 +34,16 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
         _direct=[[BSPDirectFixture alloc] initWithBSP:file document:document];
         if (!_direct) NSLog(@"Ignored mismatched or invalid optional BSP direct fixture");
     }
+    _bindings=[BSPMaterialBindings new];
     if (![self load:file scale:scale materialFor:resolve]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
             NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
         return nil;
     }
+    [_bindings finishRegistration];
     return self;
 }
+- (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor { [_bindings enumerateMaterials:visitor]; }
 - (BOOL)directFixture:(WorldDirectFixture *)result {
     if (!_direct.receivers.count || !result) return NO;
     *result=_direct.source;
@@ -53,7 +57,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings);
         _visibility=visibility;
         _bspVersion=46;
         return _node!=nil;
@@ -215,7 +219,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     _node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page]];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:_bindings];
         if (!mesh) return NO;
         [_node addChildNode:mesh];
         if (!batch.alwaysVisible) [_visibility registerNode:mesh clusters:batch.clusters];

@@ -166,6 +166,13 @@ static void CheckWorldRenderer(void) {
     BSPWorld *world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:material error:&error];
     BOOL quake3=world.bspVersion==46;
     CHECK(world && !error && (quake3 || world.hasAuthoredMaterialCoordinates) && world.node.childNodes.count>0);
+    NSHashTable *bound=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    WorldEnumerateStaticMaterials(world,^(NSString *name,SCNMaterial *material) {
+        CHECK(name.length && material.multiply.contents && ![bound containsObject:material]);
+        [bound addObject:material];
+    });
+    CHECK(bound.count>0 && bound.count<=world.node.childNodes.count);
+    for(SCNNode *child in world.node.childNodes) CHECK([bound containsObject:child.geometry.firstMaterial]);
     SCNGeometry *floorMesh=nil;
     for (SCNNode *child in world.node.childNodes)
         if ([child.name.lastPathComponent isEqual:@"paving"]) { floorMesh=child.geometry; break; }

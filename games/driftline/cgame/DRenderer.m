@@ -178,33 +178,30 @@ static BOOL DStaticModelContract(SCNNode *node,NSDictionary *map) {
     return actual==expected&&[actualRoles isEqualToSet:expectedRoles];
 }
 
-static void DLightmapWorld(SCNNode *node) {
-    for (SCNMaterial *material in node.geometry.materials) {
-        // The BSP atlas (or its vertex-lit fallback) already contains static lighting.
-        // Moving people, cargo and craft are not children of the BSP render node.
-        if (!material.multiply.contents) continue;
-        material.lightingModelName = SCNLightingModelConstant;
-        NSMutableString *surface=nil;
-        if ([material.emission.contents respondsToSelector:@selector(size)] ||
-            [material.name isEqual:@"PropScanStatus"]) {
-            // Apply baked irradiance only to reflection, not the emitted lens.
-            surface=[NSMutableString stringWithString:
-                @"_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
-                 "_surface.multiply.rgb = 1.0;\n"];
-        }
-        // BSP's multiply channel owns UV1 illumination. Preserve the two
-        // original MTL tints in diffuse instead of overwriting that channel.
-        if ([node.name hasPrefix:@"textures/drift-props/"]) {
-            NSString *tint=[material.name isEqual:@"PropVent"]?@"float3(.56,.60,.63)":
-                           [material.name isEqual:@"PropHazard"]?@"float3(.94,.74,.22)":nil;
-            if(tint){if(!surface)surface=[NSMutableString string];[surface appendFormat:@"_surface.diffuse.rgb *= %@;\n",tint];}
-        }
-        if(surface)material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[@"#pragma body\n" stringByAppendingString:surface]};
-        material.multiply.mappingChannel = 1;
-        material.multiply.wrapS = SCNWrapModeClamp;
-        material.multiply.wrapT = SCNWrapModeClamp;
+static void DLightmapMaterial(NSString *sourceName, SCNMaterial *material) {
+    // The provider owns static shader/lightmap sharing. Keep this game's
+    // actual emissive and MTL tint policy separate from the BSP renderer.
+    if (!material.multiply.contents) return;
+    material.lightingModelName = SCNLightingModelConstant;
+    NSMutableString *surface=nil;
+    if ([material.emission.contents respondsToSelector:@selector(size)] ||
+        [material.name isEqual:@"PropScanStatus"]) {
+        // Apply baked irradiance only to reflection, not the emitted lens.
+        surface=[NSMutableString stringWithString:
+            @"_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
+             "_surface.multiply.rgb = 1.0;\n"];
     }
-    for (SCNNode *child in node.childNodes) DLightmapWorld(child);
+    // BSP's multiply channel owns UV1 illumination. Preserve the two
+    // original MTL tints in diffuse instead of overwriting that channel.
+    if ([sourceName hasPrefix:@"textures/drift-props/"]) {
+        NSString *tint=[material.name isEqual:@"PropVent"]?@"float3(.56,.60,.63)":
+                       [material.name isEqual:@"PropHazard"]?@"float3(.94,.74,.22)":nil;
+        if(tint){if(!surface)surface=[NSMutableString string];[surface appendFormat:@"_surface.diffuse.rgb *= %@;\n",tint];}
+    }
+    if(surface)material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[@"#pragma body\n" stringByAppendingString:surface]};
+    material.multiply.mappingChannel = 1;
+    material.multiply.wrapS = SCNWrapModeClamp;
+    material.multiply.wrapT = SCNWrapModeClamp;
 }
 
 // Local matte response for moving models and unbaked prop meshes only. Keep
@@ -615,13 +612,12 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
     NSMutableArray *scanner=[NSMutableArray array];
     if (_bspReady) {
-        DLightmapWorld(_worldScene.renderer.node);
-        // Keep the scanner's dynamic warning lens live without duplicating
-        // geometry or changing the genuine baked stationary illumination.
-        [_worldScene.renderer.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-            for(SCNMaterial *m in n.geometry.materials)
-                if([m.name isEqual:@"PropScanStatus"])[scanner addObject:m];
-        }];
+        // A scanner material is one world-local binding, not one object per
+        // spatial batch. Its warning lens switches with the authored alert.
+        WorldEnumerateStaticMaterials(_worldScene.renderer,^(NSString *sourceName, SCNMaterial *material) {
+            DLightmapMaterial(sourceName,material);
+            if ([material.name isEqual:@"PropScanStatus"]) [scanner addObject:material];
+        });
     }
     _bakedScannerLights=[scanner copy];_scannerAlertKnown=NO;
     // Wayfinding belongs to the static BSP; project it exactly once.

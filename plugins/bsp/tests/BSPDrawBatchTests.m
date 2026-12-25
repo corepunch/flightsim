@@ -23,7 +23,9 @@ static void CheckLayout(BOOL authored, BOOL colors, NSUInteger vertices) {
         const uint32_t tri[]={0,(uint32_t)vertices-1,1};
         [batch.indices appendBytes:tri length:sizeof tri];
         batch.name=@"Fixture";batch.material=[SCNMaterial material];
-        SCNGeometry *g=[batch nodeWithImage:image].geometry;
+        BSPMaterialBindings *bindings=[BSPMaterialBindings new];
+        SCNGeometry *g=[batch nodeWithImage:image bindings:bindings].geometry;
+        [bindings finishRegistration];
         NSUInteger stride=(10+(authored?2:0)+(colors?4:0))*sizeof(float);
         assert(g.geometrySources.count==4+authored+colors);
         for(SCNGeometrySource *source in g.geometrySources) {
@@ -63,12 +65,46 @@ static void CheckWinding(void) {
     assert(!memcmp(batch.indices.bytes,expected,sizeof expected));
 }
 
+static void CheckMaterialBindings(void) {
+    @autoreleasepool {
+        BSPLightmapPage *pageA=[BSPLightmapPage new],*pageB=[BSPLightmapPage new];
+        CGImageRef a=[pageA newImage],b=[pageB newImage];
+        assert(a && b && a!=b);
+        SCNMaterial *source=[SCNMaterial material],*otherSource=[SCNMaterial material];
+        source.name=otherSource.name=@"same display name";
+        source.emission.intensity=.25;otherSource.emission.intensity=.75;
+        id originalMultiply=source.multiply.contents;
+        BSPMaterialBindings *first=[BSPMaterialBindings new],*second=[BSPMaterialBindings new];
+        SCNMaterial *same=[first bindSource:source name:@"shader/red" lightmap:a];
+        assert(same==[first bindSource:source name:@"shader/red" lightmap:a]);
+        assert(same!=source && source.multiply.contents==originalMultiply);
+        SCNMaterial *otherPage=[first bindSource:source name:@"shader/red" lightmap:b];
+        SCNMaterial *otherShader=[first bindSource:source name:@"shader/blue" lightmap:a];
+        SCNMaterial *differentPrototype=[first bindSource:otherSource name:@"shader/red" lightmap:a];
+        assert(same!=otherPage && same!=otherShader && same!=differentPrototype);
+        assert(otherPage.multiply.contents==(__bridge id)b && same.multiply.contents==(__bridge id)a);
+        assert(differentPrototype.emission.intensity==.75 && same.emission.intensity==.25);
+        assert(same!=[second bindSource:source name:@"shader/red" lightmap:a]); // independent world
+        // A per-instance direct lighting override owns a copy, never the base binding.
+        SCNMaterial *override=[same copy];override.emission.intensity=2;
+        assert(same.emission.intensity==.25 && source.emission.intensity==.25);
+        [first finishRegistration];[second finishRegistration];
+        __block NSUInteger count=0;NSHashTable *seen=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+        [first enumerateMaterials:^(NSString *name,SCNMaterial *material){
+            assert(name.length && ![seen containsObject:material]);[seen addObject:material];count++;
+        }];
+        assert(count==4 && [seen containsObject:same] && [seen containsObject:otherPage]);
+        CGImageRelease(a);CGImageRelease(b);
+    }
+}
+
 int main(void) {
     @autoreleasepool { CheckWinding(); }
+    CheckMaterialBindings();
     CheckLayout(NO,NO,3);CheckLayout(YES,NO,3);
     CheckLayout(NO,YES,3);CheckLayout(YES,YES,3);
     // Precision/large batch boundary, including the 65,537th vertex.
     CheckLayout(NO,YES,65536);CheckLayout(NO,YES,65537);
-    puts("PASS lossless BSP layouts, lightmap UVs and 16/32-bit index boundaries.");
+    puts("PASS lossless BSP layouts, lightmap UVs, index boundaries and isolated shader/atlas bindings.");
     return 0;
 }

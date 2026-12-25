@@ -2,15 +2,25 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 
+// A material binding is one static source shader/texture variant. Different
+// draw batches may share it; per-instance changes require a material copy.
+typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *material);
+
 // A renderer supplies static scenery in engine metres (+Y up, -Z forward).
 // A scene swaps it on its render thread. Cameras, actors and physics stay owned
 // by the host. A streaming renderer receives the current camera after it moves.
 @protocol WorldRenderer <NSObject>
 @property(nonatomic, readonly) SCNNode *node;
 @optional
+// Visit each actual world-owned static material binding once, not resolver prototypes.
+- (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end
+
+// Other scenery providers can use the scene graph fallback without knowing
+// how a particular map format binds materials to its draw batches.
+void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor);
 
 @interface WorldScene : NSObject
 - (instancetype)initWithParent:(SCNNode *)parent;
