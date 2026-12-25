@@ -68,4 +68,3 @@ void WorldPaintProbeMaterials(NSArray<SCNMaterial *> *materials, WorldLightSampl
         [m setValue:nv forKey:@"driftProbeDirection"];[m setValue:@(wrap) forKey:@"driftProbeWrap"];
     }
 }
-
