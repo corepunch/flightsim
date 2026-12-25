@@ -55,13 +55,13 @@ int main(int argc,char**argv){@autoreleasepool{
  NSHashTable *explicit=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
  draw();Save([dir stringByAppendingPathComponent:@"before.json"],dev,explicit,pack,@"before");
  SCNNode*rootNode=SCNNode.node;[s.rootNode addChildNode:rootNode];NSArray*projects=[[NSFileManager.defaultManager subpathsAtPath:root.path] sortedArrayUsingSelector:@selector(compare:)];
- NSMutableDictionary *mountedGeometry=[NSMutableDictionary new];NSUInteger parts=0,files=0,verts=0,indices=0,groups=0;NSMutableDictionary*mats=[NSMutableDictionary new];
+ NSMutableDictionary *mountedGeometry=[NSMutableDictionary new],*mountedParents=[NSMutableDictionary new];NSUInteger parts=0,files=0,verts=0,indices=0,groups=0;NSMutableDictionary*mats=[NSMutableDictionary new];
  NSArray*names=@[@"wood1",@"wood2",@"steel",@"fabric",@"steel",@"iron",@"steel",@"black",@"brass",@"post",@"cream",@"green",@"red",@"blue",@"iron",@"steel"];
  for(unsigned i=0;i<19;++i){SCNMaterial*m=SCNMaterial.material;NSString*n=names[i%names.count];NSURL*t=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];if(![NSFileManager.defaultManager fileExistsAtPath:t.path])t=[root URLByAppendingPathComponent:@"street-props/steel.jpg"];m.diffuse.contents=t;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;m.lightingModelName=SCNLightingModelLambert;LCUseVertexVisibility(m,NO);mats[@(i)]=m;}
  for(NSString*f in projects)if([f.pathExtension isEqual:@"hprop"])@autoreleasepool{
-   NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);mountedGeometry[p]=gs;files++;
+   NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);mountedGeometry[p]=gs;mountedParents[p]=[NSMutableArray new];files++;
    for(SCNGeometry*g in gs){SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
-     SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];
+     SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];[mountedParents[p] addObject:w];
      if(!pack)for(SCNGeometrySource*src in g.geometrySources){
        Know(src.data,@"scenekit:vertex-source");
        if([src.semantic isEqual:SCNGeometrySourceSemanticVertex]&&src.dataStride==32 && src.dataOffset+src.vectorCount*32<=src.data.length) Know([src.data subdataWithRange:NSMakeRange(src.dataOffset,src.vectorCount*32)],@"scenekit:vertex-source");
@@ -79,7 +79,8 @@ int main(int argc,char**argv){@autoreleasepool{
  if(uvTrial)for(SCNMaterial *m in mats.allValues){
     if(!pack){m.diffuse.contentsTransform=SCNMatrix4MakeTranslation(1,0,0);}
     else{
-       m.diffuse.contentsTransform=SCNMatrix4Identity;
+       // Never set contentsTransform, even to identity. The loader is explicitly bypassed
+       // only in this experimental arm by the QA-applied function guard.
        NSMutableDictionary *mods=[m.shaderModifiers mutableCopy];
        NSString *key=SCNShaderModifierEntryPointGeometry;
        mods[key]=[mods[key] stringByAppendingString:@"\n_geometry.texcoords[0] *= (1.0 / 512.0);"];
@@ -102,7 +103,7 @@ int main(int argc,char**argv){@autoreleasepool{
        // geometry, CPU proxies, or new nodes with an alternate source stream.
        NSArray *actual=mountedGeometry[p];
        ReviewRequire(actual.count>0,@"no genuinely mounted source geometry");
-       hits[p]=NativePropHits([root URLByAppendingPathComponent:f],actual,pack);
+       hits[p]=NativePropHits([root URLByAppendingPathComponent:f],actual,mountedParents[p]);
     }
     NSData *js=[NSJSONSerialization dataWithJSONObject:hits options:NSJSONWritingSortedKeys error:NULL];
     ReviewRequire([js writeToFile:[dir stringByAppendingPathComponent:@"picks.json"] atomically:YES],@"pick receipt");

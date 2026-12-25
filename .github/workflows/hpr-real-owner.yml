@@ -31,6 +31,13 @@ jobs:
           Path('qa/hpr-alloc/Original.m').write_text(c)
           PY
           git apply --include='plugins/mesh/*' --include='plugins/city/render/CityPropFile.*' qa/hpr-compact/production.patch
+          python3 - <<'PY2'
+          from pathlib import Path
+          p=Path('plugins/mesh/MeshStaticProp.m');s=p.read_text()
+          a="void MeshStaticPropApplyUV(SCNMaterialProperty *map){"
+          assert s.count(a)==1
+          p.write_text(s.replace(a,a+'\n    if(getenv("HPR_UV_CONTROL")) return; // independent never-mutated common decode arm'))
+          PY2
       - name: Equal shared palette, actual rendered UV decode and original triangle selection
         run: |
           set -euo pipefail
