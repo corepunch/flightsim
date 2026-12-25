@@ -155,7 +155,7 @@ static void CheckWaterfront(LCStreetPropCatalog *props,LCCityMap *city,NSMutable
         NSCAssert(ReviewTriangles(far)<ReviewTriangles(near),@"Waterfront LOD budget");
         models[@(LCFixtureParasol+i)] = near;
     }
-    NSUInteger props = 0,piers = 0;
+    NSUInteger placedProps = 0,piers = 0;
     for (LCFixture *fixture in city.fixtures) {
         if (fixture.kind<LCFixtureParasol || fixture.kind>LCFixtureLinerPier) continue;
         if (fixture.kind==LCFixtureLaunchPier || fixture.kind==LCFixtureLinerPier) {
@@ -166,10 +166,10 @@ static void CheckWaterfront(LCStreetPropCatalog *props,LCCityMap *city,NSMutable
         float ground = [city surface:fixture.position.xz from:@(fixture.position.y)];
         NSCAssert(ground>=0 && fabsf(ground-fixture.position.y)<.08f,@"Floating or submerged waterfront fixture");
         NSCAssert([city blocks:fixture.position.xz radius:.05f altitude:-INFINITY travelHeight:@(ground)],@"Waterfront collision missing");
-        props++;
+        placedProps++;
     }
     printf("Waterfront: %lu placed props, %lu walkable piers; %lu native models checked.\n",
-           (unsigned long)props,(unsigned long)piers,(unsigned long)models.count);
+           (unsigned long)placedProps,(unsigned long)piers,(unsigned long)models.count);
 }
 
 static float DecorationDistance(LCFixture *f,NSDictionary *row,simd_float2 point) {
