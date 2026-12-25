@@ -22,6 +22,7 @@ static id<MTLRenderPipelineState> HUDPipeline(id<MTLDevice>d,BOOL tile){
 @end
 @implementation FXHUDLayerComposer {
     SKRenderer *_renderer;
+    id<MTLTexture> _cropStencil;
     id<MTLRenderPipelineState> _composite;
     id<MTLTexture> _layer;
 }
@@ -43,6 +44,7 @@ static id<MTLRenderPipelineState> HUDPipeline(id<MTLDevice>d,BOOL tile){
     if(_renderer.scene!=scene)_renderer.scene=scene;
     [_renderer updateAtTime:time];
     MTLRenderPassDescriptor *hp=[MTLRenderPassDescriptor renderPassDescriptor];
+    if(!HAttachTransientMask(cb.device,color,hp,&_cropStencil))return NO;
     hp.colorAttachments[0].texture=_layer;hp.colorAttachments[0].loadAction=MTLLoadActionClear;hp.colorAttachments[0].storeAction=MTLStoreActionStore;
     hp.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,0);
     [_renderer renderWithViewport:CGRectMake(0,0,w,h) commandBuffer:cb renderPassDescriptor:hp];

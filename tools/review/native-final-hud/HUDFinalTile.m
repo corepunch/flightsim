@@ -22,6 +22,7 @@ static id<MTLRenderPipelineState> HUDTilePSO(id<MTLDevice>d,id<MTLLibrary>lib,NS
 @end
 @implementation FXHUDTileComposer {
     SKRenderer *_renderer;
+    id<MTLTexture> _cropStencil;
     id<MTLRenderPipelineState> _save,_restore;
 }
 -(instancetype)initWithDevice:(id<MTLDevice>)d {
@@ -42,6 +43,7 @@ static id<MTLRenderPipelineState> HUDTilePSO(id<MTLDevice>d,id<MTLLibrary>lib,NS
     if(_renderer.scene!=scene)_renderer.scene=scene;
     [_renderer updateAtTime:time];
     MTLRenderPassDescriptor *p=[MTLRenderPassDescriptor renderPassDescriptor];
+    if(!HAttachTransientMask(cb.device,color,p,&_cropStencil))return NO;
     p.colorAttachments[0].texture=raw;p.colorAttachments[0].loadAction=MTLLoadActionLoad;p.colorAttachments[0].storeAction=MTLStoreActionStore;
     p.tileWidth=16;p.tileHeight=16;p.threadgroupMemoryLength=1024;
     id<MTLRenderCommandEncoder> e=[cb renderCommandEncoderWithDescriptor:p];if(!e)return NO;

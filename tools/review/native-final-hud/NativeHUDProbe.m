@@ -1,4 +1,18 @@
 #import <QuartzCore/QuartzCore.h>
+#import <Metal/Metal.h>
+static BOOL HAttachTransientMask(id<MTLDevice> d,id<MTLTexture> output,MTLRenderPassDescriptor *pass,id<MTLTexture> __strong *owner){
+ if(![d supportsFamily:MTLGPUFamilyApple4])return NO;
+ if(!*owner||(*owner).width!=output.width||(*owner).height!=output.height) {
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatStencil8 width:output.width height:output.height mipmapped:NO];
+    desc.storageMode=MTLStorageModeMemoryless;desc.usage=MTLTextureUsageRenderTarget;
+    *owner=[d newTextureWithDescriptor:desc];if(!*owner)return NO;
+    (*owner).label=@"Transient native HUD crop bits";
+    fprintf(stderr,"TRANSIENT_STENCIL %lux%lu logical=%llu allocated=%llu storage=%lu\n",(unsigned long)output.width,(unsigned long)output.height,(unsigned long long)(output.width*output.height),(unsigned long long)(*owner).allocatedSize,(unsigned long)(*owner).storageMode);
+ }
+ pass.stencilAttachment.texture=*owner;pass.stencilAttachment.loadAction=MTLLoadActionClear;
+ pass.stencilAttachment.clearStencil=0;pass.stencilAttachment.storeAction=MTLStoreActionDontCare;
+ return YES;
+}
 #include "HUDFinalTile.m"
 #include "HUDFinalLayer.m"
 // Review-only real HSession path. No new UI or game material; only the fixed compositor changes;

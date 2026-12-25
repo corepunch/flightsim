@@ -1,3 +1,4 @@
+#include <float.h>
 #import "Checks.h"
 #import "Common.h"
 #import "../../../sources/input/Input.h"
@@ -150,12 +151,16 @@ int main(int argc,const char *argv[]) {
         }
         Save(renderer,hud,out,@"street-with-waypoint",wide);
         // A non-tile-aligned drawable exercises partial right/bottom GPU tiles.
-        NSString *beforeOdd=[Label(hud,@"HarborHUD:clock") copy];
+        NSString *beforeOdd=[Label(hud,@"HarborHUD:clock") copy]; double beforeOddElapsed=session.world.elapsed; NSValue *beforeOddPin=[hud.waypoint copy];
         const CGSize odd={997,713};
         [session tick:0 input:(HarborInput){0} viewport:odd];
         // The HUD has a 720-unit authored height; the drawable is deliberately 997×713.
         CGSize virtualOdd=CGSizeMake(odd.width*720/odd.height,720);
-        HCheck(CGSizeEqualToSize(hud.size,virtualOdd)&&hud.waypoint&&[Label(hud,@"HarborHUD:clock") isEqual:beforeOdd]);
+        NSLog(@"RESIZE %.9fx%.9f wanted %.9fx%.9f old clock %@ new %@ elapsed %.9f->%.9f same pin %d",hud.size.width,hud.size.height,virtualOdd.width,virtualOdd.height,beforeOdd,Label(hud,@"HarborHUD:clock"),beforeOddElapsed,session.world.elapsed,[hud.waypoint isEqual:beforeOddPin]);
+        // SpriteKit stores scene sizes at float precision. Require agreement
+        // within one float ULP (well under 1/1000 of a physical pixel).
+        HCheck(fabs(hud.size.width-virtualOdd.width)<=FLT_EPSILON*virtualOdd.width && hud.size.height==720);
+        HCheck([hud.waypoint isEqual:beforeOddPin]&&[Label(hud,@"HarborHUD:clock") isEqual:beforeOdd]&&session.world.elapsed==beforeOddElapsed);
         Save(renderer,hud,out,@"street-odd-resize",odd);
         [session tick:0 input:(HarborInput){0} viewport:wide];
         HCheck(CGSizeEqualToSize(hud.size,wide)&&hud.waypoint);
