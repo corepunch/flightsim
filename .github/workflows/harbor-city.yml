@@ -107,6 +107,11 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Verify actual Grand Meridian BSP entry, rooms and exit
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-grand-meridian]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk grand-meridian-review
       - name: Verify genuine public bench motion and fail-closed contact
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bench]')
         run: |

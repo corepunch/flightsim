@@ -47,6 +47,20 @@ def check(root,baseline=None):
             assert len(matches)==1,(id,row['id'],matches)
             known[row['id']]=part['top']
         assert abs(rec['crest']-max(known.values()))<.001
+        if 'publicInterior' in source:
+            portal=rec['publicInterior'];assert portal['id']==source['publicInterior']['id']
+            base=geo.box(*rec['base']);door=geo.Point(portal['door']);stance=geo.Point(portal['stance'])
+            assert base.boundary.distance(door)<.001 and abs(door.distance(stance)-.95)<.001
+            projected=geo.Polygon(portal['footprint']);assert projected.is_valid and base.covers(projected)
+            assert abs(projected.area-source['publicInterior']['width']*source['publicInterior']['depth'])<.01
+            assert all(not p.intersects(stance.buffer(.4)) for p,lo,hi,_ in rows if lo<rec['baseRoof'])
+            for garage in layout['garages']:
+                x,z=garage['center'];ix,iz=garage['inward'];half=garage['width']*.5+.4
+                a=(x-ix*.55,z-iz*.55);b=(x+ix*(garage['depth']+.4),z+iz*(garage['depth']+.4))
+                side=(-iz*half,ix*half)
+                bay=geo.Polygon([(a[0]-side[0],a[1]-side[1]),(a[0]+side[0],a[1]+side[1]),(b[0]+side[0],b[1]+side[1]),(b[0]-side[0],b[1]-side[1])])
+                assert not bay.intersects(projected)
+            print('PASS: actual hotel public doorstep and projected occupied lobby remain separate from every garage')
     assert records['fortune-crown']['crest']>119 and records['grand-meridian']['crest']>38 and records['st-elian']['crest']>46
     civic=records['st-elian']['square'];assert civic['area']==342 and civic['door']==[356.5,59]
     assert geo.box(*civic['bounds']).covers(geo.Point(*civic['door']))

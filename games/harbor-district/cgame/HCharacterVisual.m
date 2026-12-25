@@ -51,6 +51,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     return self;
 }
 - (SCNNode *)node { return _character.node; }
+- (NSArray<SCNMaterial *> *)materialInstances {return _character.materials;}
 - (BOOL)externalPack { return YES; }
 - (int)footContacts { return _character.footContacts; }
 - (void)setVisible:(BOOL)visible { [_character setVisible:visible]; }
