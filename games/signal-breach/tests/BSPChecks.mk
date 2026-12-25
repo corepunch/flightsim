@@ -30,3 +30,17 @@ $(NATIVE)/PerihelionCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/P
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/PerihelionCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+
+.PHONY: check-world-events-native
+check-world-events-native: $(NATIVE)/WorldEventsCheck
+	@set -e; dir="$(NATIVE)/WorldEventsCheck.app/Contents"; mkdir -p "$$dir/MacOS" "$(NATIVE)/world-events-review"; \
+	  cp "$<" "$$dir/MacOS/WorldEventsCheck"; \
+	  ln -sfn "$(abspath build/SignalBreach.app/Contents/Resources)" "$$dir/Resources"; \
+	  cp build/SignalBreach.app/Contents/Info.plist "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable WorldEventsCheck' "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalworldevents' "$$dir/Info.plist"; \
+	  "$$dir/MacOS/WorldEventsCheck" "$(abspath $(NATIVE)/world-events-review)"
+$(NATIVE)/WorldEventsCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/WorldEventsCheck.m games/signal-breach/tests/PerihelionPlayPolicy.h
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/WorldEventsCheck.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"

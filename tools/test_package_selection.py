@@ -17,14 +17,14 @@ from packages import GAME_DIRS, ROOT
 PRODUCTS = {
     # product: (packages, game modules, client modules)
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
-    "KestrelFrontier": ({"flight", "space", "sky", "mission", "campaign"}, {"KestrelFrontier"}, set()),
+    "KestrelFrontier": ({"flight", "space", "sky", "mission", "event-actions", "campaign"}, {"KestrelFrontier"}, set()),
     # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
-    "Crosswind1944": ({"flight", "space", "sky", "mission", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
+    "Crosswind1944": ({"flight", "space", "sky", "mission", "event-actions", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
-    "SignalBreach": ({"grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
+    "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
     "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"flight", "space", "sky", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -33,6 +33,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "event-actions": {"game/ActionBindings"},
     "character-pack": {"SkeletalLocalCharacterPack"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
@@ -153,8 +154,11 @@ class ProductSelection(unittest.TestCase):
                     for framework in ("GameKit", "StoreKit"):
                         self.assertEqual(framework in args, "campaign" in plugins)
                     for path in objects:
-                        if "/sources/mission/" in path or "/plugins/grid/game/" in path:
+                        if "/sources/mission/" in path or any(f"/plugins/{pkg}/game/" in path for pkg in ("grid","world-triggers","event-actions")):
                             self.assertIn("/module/", path)
+                    for component in ("WorldTriggers", "WorldMovers"):
+                        self.assertEqual(any(path.endswith(f"/plugins/world-triggers/game/{component}.c.o") for path in objects),
+                                         "world-triggers" in plugins)
                     for pkg, names in SOURCES.items():
                         for name in names:
                             present = any(path.endswith(f"/plugins/{pkg}/{name}.m.o") for path in objects)
