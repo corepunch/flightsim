@@ -103,6 +103,11 @@ void HarborQADidDisplay(id<CAMetalDrawable> drawable) {
  }
 }
 BOOL HarborQAPose(simd_float4x4 *out) { if(!HQReady)return NO;*out=HQPose;return YES; }
+// Read the actual dimensions used by SceneKitRefresh for terrain/camera projection.
+// This diagnostic calls its existing renderer method; it never sets or synthesizes a drawable size.
+@interface SceneKitRefresh (HarborHUDQADrawableMetrics)
+- (CGSize)drawableSize;
+@end
 @interface RenderTextures (HarborQA)
 + (NSDictionary *)harborQACount;
 @end
