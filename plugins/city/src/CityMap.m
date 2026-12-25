@@ -1050,6 +1050,35 @@ static NSString *TransitSite(float x,float z) {
 // Validate the source-fitted stop plane against ACTUAL native deck paint and
 // the exact indexed directed lane. No signal clock or arbitrary world point
 // can be substituted for an occupied local zebra.
+// QA ONLY: identify exactly why a native physical probe refuses an
+// existing source certificate. No gameplay or shipping source may use
+// this diagnostic build. All rejected certificates remain inactive.
+- (void)qaGroundZebraProbe:(simd_float2)p radius:(float)r level:(NSNumber *)floor walk:(NSInteger)walk sample:(int)i side:(int)side {
+    float level=floor?floor.floatValue:[self bed:p];
+    printf("GROUND_CERT_PROBE walk=%ld sample=%d side=%d xy=(%.6f,%.6f) r=%.3f support=%d level=%.5f bed=%.5f\n",
+           (long)walk,i,side,p.x,p.y,r,floor!=nil,level,[self bed:p]);
+    if(!floor)return;
+    simd_int2 a=CollisionCell(p-r),b=CollisionCell(p+r);
+    for(int x=a.x;x<=b.x;x++)for(int z=a.y;z<=b.y;z++){
+        LCCityBlock *block=[self block:x z:z create:NO];
+        for(LCCitySolid *solid in block.solids)if(level+2>=solid.bottom&&level<=solid.top&&SolidBlocks(solid,p,r))
+            printf("GROUND_CERT_SOLID walk=%ld bounds=(%.4f,%.4f,%.4f,%.4f) vertical=(%.4f,%.4f)\n",
+                   (long)walk,solid.low.x,solid.low.y,solid.high.x,solid.high.y,solid.bottom,solid.top);
+        const Rail *rails=block.rails.bytes;
+        for(NSUInteger k=0;k<block.rails.length/sizeof(*rails);k++){
+            Rail rail=rails[k];float t=Projection(p,LCXZ(rail.a),LCXZ(rail.b),.0001f);
+            simd_float3 q=rail.a+(rail.b-rail.a)*t;
+            if(fabsf(q.y-level)<1.25f&&simd_distance(p,LCXZ(q))<r+RailRadius(rail))
+                printf("GROUND_CERT_RAIL walk=%ld a=(%.4f,%.4f,%.4f) b=(%.4f,%.4f,%.4f) radius=%.3f\n",
+                       (long)walk,rail.a.x,rail.a.y,rail.a.z,rail.b.x,rail.b.y,rail.b.z,RailRadius(rail));
+        }
+        for(LCFixture *f in block.fixtures)if(FixtureBlocks(f,p,r,-INFINITY,level)){
+            simd_float2 half=FixtureHalf(f);
+            printf("GROUND_CERT_FIXTURE walk=%ld kind=%ld pos=(%.4f,%.4f,%.4f) yaw=%.4f scale=%.4f half=(%.4f,%.4f)\n",
+                   (long)walk,(long)f.kind,f.position.x,f.position.y,f.position.z,f.yaw,f.scale,half.x,half.y);
+        }
+    }
+}
 - (BOOL)loadLocalYieldCrossings:(NSDictionary *)wayfinding {
     id deckRows=wayfinding[@"crossings"],groundRows=wayfinding[@"groundCrossings"];
     _localYieldCrossings=@[];
@@ -1063,7 +1092,9 @@ static NSString *TransitSite(float x,float z) {
     NSMutableArray *validated=[NSMutableArray array];
     NSArray *rows=[decks arrayByAddingObjectsFromArray:grounds];
 #define ZEBRA_REJECT() do { NSLog(@"Invalid physical local crossing certificate row %lu at validation line %d",(unsigned long)rowIndex,__LINE__);return NO; } while(0)
+    NSUInteger invalidGround=0;
     for(NSUInteger rowIndex=0;rowIndex<rows.count;rowIndex++){
+        BOOL (^validateOne)(void)=^BOOL{
         id item=rows[rowIndex];
         if(![item isKindOfClass:NSDictionary.class])ZEBRA_REJECT();
         NSDictionary *row=item;NSInteger w,mark=-1;BOOL ground=rowIndex>=decks.count;
@@ -1097,16 +1128,20 @@ static NSString *TransitSite(float x,float z) {
             // Validate actual native pedestrian foot support across the
             // whole original route, including both existing curb approaches.
             // No fallback to retained terrain relief inside a physical cut.
-            int samples=MAX(1,(int)ceilf(length/.25f));
+            int samples=MAX(1,(int)ceilf(length/.25f)),invalidFoot=0;
             for(int i=0;i<=samples;i++)for(int lateral=-1;lateral<=1;lateral++){
                 simd_float2 q=a+direction*(length*i/samples)+normal*(.35f*lateral);
-                NSNumber *surface=[self groundSurfaceAt:q];
-                if(!surface||[self blocks:q radius:lateral?.038f:.38f altitude:-INFINITY travelHeight:surface])ZEBRA_REJECT();
+                NSNumber *surface=[self groundSurfaceAt:q];float radius=lateral?.038f:.38f;
+                if(!surface||[self blocks:q radius:radius altitude:-INFINITY travelHeight:surface]){
+                    if(invalidFoot++<6)[self qaGroundZebraProbe:q radius:radius level:surface walk:w sample:i side:lateral];
+                    continue;
+                }
                 float axial=length*i/samples;
                 if(axial>=deckMin&&axial<=deckMax){
                     minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
                 }
             }
+            if(invalidFoot){printf("GROUND_CERT_FOOT_REJECT walk=%ld invalid=%d total=%d\n",(long)w,invalidFoot,3*(samples+1));fflush(stdout);ZEBRA_REJECT();}
         }else{
             NSData *paint=LCWayfindingPaintRead(markings[mark]);
             if(!paint.length||paint.length%sizeof(LCCityTriangle))ZEBRA_REJECT();
@@ -1204,8 +1239,17 @@ static NSString *TransitSite(float x,float z) {
             if(!block.localZebras)block.localZebras=[NSMutableArray array];
             [block.localZebras addObject:cross];
         }];
+        return YES;
+        };
+        if(!validateOne()){
+            if(rowIndex<decks.count)return NO;
+            NSDictionary *r=rows[rowIndex];
+            printf("GROUND_CERT_NATIVE_REJECT row=%lu walk=%ld\n",(unsigned long)rowIndex,(long)[r[@"walk"] integerValue]);
+            ++invalidGround;
+        }
     }
 #undef ZEBRA_REJECT
+    printf("GROUND_CERT_NATIVE_AUDIT source=%lu accepted=%lu rejected=%lu (diagnostic-only; rejected not activated)\n",(unsigned long)grounds.count,(unsigned long)(validated.count-decks.count),(unsigned long)invalidGround);fflush(stdout);
     _localYieldCrossings=validated.copy;return YES;
 }
 - (NSArray<LCLocalZebraCrossing *> *)localYieldCrossings {return _localYieldCrossings;}

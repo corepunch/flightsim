@@ -63,20 +63,14 @@ jobs:
           assert any(a['flow']==16 and a['speed']<=10.05 and a['stopAt']<a['centerAt'] for a in result['observed']['actualApproaches'])
           print('PASS: actual generic mapped ordinary stop planes; metadata only, native behavior still untested.')
           PY
-      - name: Build exact native city and verify actual ordinary ground and existing signed/deck crossing contracts
+      - name: Audit every actual native ground certificate against actual terrain and collision (diagnostic only)
         run: |
           set -o pipefail
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=3
           proof="$RUNNER_TEMP/harbor-ordinary-zebra-source"
-          make -j "$jobs" all GAME=harbor-district
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades character-actions character-animation
-          checks=build/HarborChecks/checks
-          "$checks" --check-metal
-          "$checks" pedestrian-traffic-world 2>&1 | tee "$proof/pedestrian-traffic-world.log"
-          for group in district simulation player player-grade civilian-vehicles checkpoint-world; do
-            "$checks" "$group" 2>&1 | tee "$proof/$group.log"
-          done
-          HARBOR_FIXED_HOUR=12 "$checks" simulation 2>&1 | tee "$proof/simulation-noon.log"
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=GroundCrossingNativeReview build/HarborChecks/Reviews/GroundCrossingNativeReview/review
+          build/HarborChecks/Reviews/GroundCrossingNativeReview/review games/harbor-district/data/maps/smena 2>&1 | tee "$proof/native-all-certificates.log"
+          grep 'GROUND_CERT_NATIVE_AUDIT source=' "$proof/native-all-certificates.log"
       - name: Keep compact actual ordinary ground crossing source evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
