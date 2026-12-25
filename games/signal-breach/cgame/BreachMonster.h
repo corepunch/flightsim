@@ -8,6 +8,8 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @interface BreachMonster : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *body;
+// Presentation aim anchor, independent of logical hits and health.
+@property(nonatomic, readonly) SCNNode *aimNode;
 @property(nonatomic, readonly) float radius;
 // Sampled after the base pose. Recoil returns to zero, collapse settles at one.
 @property(nonatomic, readonly) float recoil, collapse;

@@ -41,7 +41,7 @@ static SCNNode *Segment(SCNNode *body,NSString *type,int i) {return Child(body,[
         NSLog(@"SignalBreach: invalid %@ skeleton (%@)",url.lastPathComponent,error.localizedDescription ?: @"joint contract");
         return nil;
     }
-    for (NSString *name in controls) if (!Child(body,name)) return nil;
+    for (NSString *name in controls) if (![body childNodeWithName:name recursively:YES]) return nil;
     for (int i=0;i<LegCount(morph);i++)
         if (!Segment(body,@"Upper",i) || !Segment(body,@"Lower",i)) return nil;
     BreachPrepareEnemyArmor(armor);
@@ -84,7 +84,7 @@ static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
     _morph=art.morph; _bodyBind=self.body.simdPosition;
     NSArray *controls=Controls(_morph);
     for(NSUInteger i=0;i<controls.count;i++){
-        _control[i]=Child(self.body,controls[i]); _bind[i]=_control[i].simdPosition;
+        _control[i]=[self.body childNodeWithName:controls[i] recursively:YES]; _bind[i]=_control[i].simdPosition;
     }
     BOOL heavy=_morph==BreachRegent;
     _config=(LocomotionGaitConfig){
@@ -104,6 +104,7 @@ static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
     }
     return self;
 }
+- (SCNNode *)aimNode { return _morph==BreachPrism ? _control[0] : self.body; }
 - (void)walkAt:(simd_float3)at angle:(float)angle attack:(BOOL)attack dt:(float)dt {
     LocomotionGaitConfig config=_config;
     config.chassis.y-=self.recoil*.065f+self.collapse*(_morph==BreachRegent?.30f:.080f);
@@ -144,25 +145,22 @@ static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
                 float sign=i?1:-1;_control[i].simdEulerAngles=(simd_float3){-.07f*hit,sign*(.045f*s*live-.49f*wind+.20f*hit+.12f*fall),0};
             }break;
         case BreachPrism:{
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.027f*fall,-.043f*hit};
+            self.body.simdPosition=_bodyBind+(simd_float3){0,.347f*sinf(.94f*fall),-.043f*hit};
             self.body.simdEulerAngles=(simd_float3){-.17f*hit,0,.94f*fall};
             _control[0].simdEulerAngles=(simd_float3){-.13f*wind,.39f*s*live*(1-wind),0};
             for(int i=1;i<3;i++) _control[i].simdEulerAngles=(simd_float3){0,0,(i==1?1:-1)*(.36f*wind+.10f*hit)};
             break;}
         case BreachBurrower:{
-            // Keep each plate's socket on the end of the preceding link. No stretching,
-            // clipping through the floor, or detached tail when turning or winding up.
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.026f*hit,-.04f*hit}; float yaw=0;
-            simd_float3 next=_bind[0];
+            // The authored parent chain carries each socket. Turn a link in its
+            // own frame; do not reconstruct or translate the tail from game state.
+            self.body.simdPosition=_bodyBind+(simd_float3){0,.026f*hit,-.04f*hit};
             float amp=(.025f+.045f*_speed)*live;
             for(int i=0;i<4;i++){
-                yaw+=amp*sinf(_stride-.78f*i)+_bank*.24f*live+(.09f*wind+.10f*fall)*(i%2?-.7f:1.f);
-                simd_quatf q=simd_quaternion(yaw,Up);
-                _control[i].simdPosition=next;_control[i].simdOrientation=q;
-                if(i<3)next+=simd_act(q,_bind[i+1]-_bind[i]);
+                float yaw=amp*sinf(_stride-.78f*i)+_bank*.24f*live+(.09f*wind+.10f*fall)*(i%2?-.7f:1.f);
+                _control[i].simdOrientation=simd_quaternion(yaw,Up);
             }break;}
         case BreachHarrier:{
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.045f*s*live+.065f*hit-.81f*fall,-.065f*hit};
+            self.body.simdPosition=_bodyBind+(simd_float3){0,.045f*s*live+.065f*hit-.76f*fall,-.065f*hit};
             self.body.simdEulerAngles=(simd_float3){.035f*_speed*live-.23f*wind-.20f*hit,0,-_bank*.68f*live};
             for(int i=0;i<4;i++){
                 float side=i%2?1:-1;

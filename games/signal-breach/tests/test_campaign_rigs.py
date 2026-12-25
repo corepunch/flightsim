@@ -1,0 +1,65 @@
+"""Portable asset contract for six original campaign one-cell rigs (OpenUSD/Pillow)."""
+import io
+import math
+import unittest
+from pathlib import Path
+from zipfile import ZipFile, ZIP_STORED
+from PIL import Image
+from pxr import Sdf, Usd, UsdGeom, UsdSkel, UsdShade, Gf
+
+MODELS=Path(__file__).resolve().parents[1]/'models'
+EXPECTED={'Lantern':(548,4),'Clamp':(1248,11),'Prism':(636,4),
+          'Burrower':(956,5),'Harrier':(276,5),'Regent':(1204,16)}
+
+
+class CampaignRigs(unittest.TestCase):
+    def test_packed_geometry(self):
+        for name,(tris,bones) in EXPECTED.items():
+            with self.subTest(role=name):
+                f=MODELS/(name+'.usdz')
+                with ZipFile(f) as z:
+                    self.assertEqual(z.namelist(),['Model.usdc','Atlas.png'])
+                    self.assertTrue(all(i.compress_type==ZIP_STORED for i in z.infolist()))
+                    tex=Image.open(io.BytesIO(z.read('Atlas.png')))
+                    self.assertEqual((tex.size,tex.mode),((128,128),'RGB'))
+                    self.assertGreater(len(tex.getcolors(128*128)),150)
+                stage=Usd.Stage.Open(str(f)); self.assertEqual(stage.GetDefaultPrim().GetName(),name)
+                self.assertEqual(UsdGeom.GetStageUpAxis(stage),'Y'); self.assertEqual(UsdGeom.GetStageMetersPerUnit(stage),1)
+                root=stage.GetDefaultPrim().GetPath(); model=UsdGeom.Mesh.Get(stage,root.AppendChild('Armor'))
+                points=model.GetPointsAttr().Get(); norms=model.GetNormalsAttr().Get()
+                uv=UsdGeom.PrimvarsAPI(model).GetPrimvar('st').Get()
+                self.assertEqual(len(points),len(norms));self.assertEqual(len(points),len(uv))
+                self.assertTrue(all(abs(n.GetLength()-1)<1e-4 for n in norms))
+                self.assertTrue(all(0<u<1 and 0<v<1 for u,v in uv))
+                faces=model.GetFaceVertexCountsAttr().Get();index=model.GetFaceVertexIndicesAttr().Get()
+                self.assertEqual((len(faces),set(faces)),(tris,{3}));self.assertLess(len(points),len(index))
+                self.assertEqual(set(index),set(range(len(points))))
+                for i in range(0,len(index),3):
+                    a,b,c=[points[j] for j in index[i:i+3]]
+                    self.assertGreater(Gf.Cross(b-a,c-a).GetLength(),1e-8)
+                xmin,ymin,zmin,xmax,ymax,zmax=(*model.GetExtentAttr().Get()[0],*model.GetExtentAttr().Get()[1])
+                self.assertGreaterEqual(ymin,-.001); self.assertLessEqual(max(abs(xmin),abs(zmin),abs(xmax),abs(zmax)),.75)
+                self.assertLessEqual(max(math.hypot(p[0],p[2]) for p in points),.76) # turning in one cell
+                binding=UsdSkel.BindingAPI(model);indices=binding.GetJointIndicesPrimvar()
+                self.assertEqual(indices.GetElementSize(),1); self.assertEqual(set(indices.Get()),set(range(bones)))
+                self.assertEqual(set(binding.GetJointWeightsPrimvar().Get()),{1.})
+                rig=UsdSkel.Skeleton.Get(stage,root.AppendChild('Rig')); jointNames=list(rig.GetJointsAttr().Get())
+                self.assertEqual(len(jointNames),bones); self.assertEqual(jointNames[0],'Body')
+                parents=UsdSkel.Topology(rig.GetJointsAttr().Get());self.assertTrue(parents.Validate()[0])
+                local=rig.GetRestTransformsAttr().Get();bind=rig.GetBindTransformsAttr().Get()
+                for i,world in enumerate(UsdSkel.ConcatJointTransforms(parents,local)):
+                    self.assertTrue(Gf.IsClose(world,bind[i],1e-6))
+                if name=='Prism':self.assertIn('Body/Turret/BladeR',jointNames)
+                if name=='Burrower':self.assertIn('Body/Link0/Link1/Link2/Link3',jointNames)
+                if name in ('Clamp','Regent'):
+                    for j,path in enumerate(jointNames):
+                        if '/Lower' in path:
+                            ys=[p[1] for p,i in zip(points,indices.Get()) if i==j]
+                            self.assertLess(abs(min(ys)),1e-5)
+                surf=UsdShade.Material.Get(stage,root.AppendChild('Finish')); self.assertTrue(surf)
+                self.assertEqual(UsdShade.MaterialBindingAPI(model).ComputeBoundMaterial()[0].GetPath(),surf.GetPath())
+                shader=UsdShade.Shader.Get(stage,root.AppendPath('Finish/Atlas'))
+                self.assertEqual(shader.GetInput('file').Get().path,'Atlas.png')
+
+
+if __name__=='__main__':unittest.main()

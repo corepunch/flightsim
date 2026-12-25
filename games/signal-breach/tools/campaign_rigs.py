@@ -5,6 +5,12 @@ from enemy_mesh import EnemyMesh, add, sub, dot, cross, unit, scale, transform, 
 ARM, EDGE, DARK, LIGHT, VENT, BAND, CORE, FOOT = range(8)
 
 
+def child(m, parent, name, center):
+    """Parent-space motion, model-space authored anchors for rigid skinning."""
+    m.joints.append((m.joints[parent][0]+'/'+name, center))
+    return len(m.joints)-1
+
+
 def piece(m, name, joint, start, end, widths, finish=ARM, cap=EDGE, sides=6):
     """Loft connected bevel rings between two authored anchors, owned by one joint."""
     delta = sub(end, start)
@@ -115,20 +121,21 @@ def prism():
     optic(m,'Survey lens',j,(0,1.045,.171),(0,.18,1),.106,.084)
     for s,k in [(-1,'L'),(1,'R')]:
         root=(s*.14,1.055,.019)
-        b=m.joint('Blade'+k,root)
+        b=child(m,j,'Blade'+k,root)
         bar(m,'Refractor'+k,b,root,(s*.256,1.265,-.066),.064,.043,CORE,tip=.20,cap=LIGHT)
     return m
 
 
 def burrower():
     m=EnemyMesh('Burrower','Body',(0,.16,.18))
-    # Three overlapping trailing shells. Sibling bones use the preceding link's rotated socket at runtime.
+    # Each overlapping shell inherits the previous joint's rotation.
+    previous=0
     bar(m,'Head wedge',0,(0,.161,.13),(0,.161,.522),.18,.117,ARM,tip=.41)
     optic(m,'Nostril',0,(0,.22,.426),(0,.56,1),.065,.031)
     for s in (-1,1):
         bar(m,'Cutter'+str(s),0,(s*.112,.13,.35),(s*.072,.11,.603),.038,.037,EDGE,tip=.13)
     for i,(z,w,h) in enumerate(((.18,.182,.123),(-.046,.151,.105),(-.268,.113,.087),(-.447,.066,.059))):
-        j=m.joint('Link'+str(i),(0,.16,z))
+        j=child(m,previous,'Link'+str(i),(0,.16,z)); previous=j
         length=(.27,.262,.227,.162)[i]
         piece(m,'Dorsal lamella'+str(i),j,(0,.16,z-length),(0,.16,z+.035),
               [(0,.46*w,.45*h),(.35,w,h),(.8,w*.96,h*.90),(1,w*.68,h*.55)],ARM,EDGE,8)
