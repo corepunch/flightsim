@@ -44,4 +44,9 @@ static void CheckGroundOwners(LCTerrainPlan *p) {
     for(NSNumber *k in [physics.allKeys sortedArrayUsingSelector:@selector(compare:)])
         if(![draw objectForKey:k]) {cold=k;break;}
     if(cold) {[p signsForKey:cold.integerValue]; GroundOwnerCensus(p,"revisited");}
+    // Controlled worst-overlap envelope, not a shipping camera route. Read
+    // the same real physics patches back through the normal render API.
+    for(NSNumber *k in [physics.allKeys sortedArrayUsingSelector:@selector(compare:)])
+        (void)[p signsForKey:k.integerValue];
+    GroundOwnerCensus(p,"full-overlap");
 }

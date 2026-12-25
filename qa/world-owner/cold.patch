@@ -1,0 +1,173 @@
+diff --git a/plugins/city/src/CityGroundStorage.h b/plugins/city/src/CityGroundStorage.h
+index 00d6554..89e3f8e 100644
+--- a/plugins/city/src/CityGroundStorage.h
++++ b/plugins/city/src/CityGroundStorage.h
+@@ -13,6 +13,10 @@ _Static_assert(sizeof(LCGroundCellPoint)==8 && sizeof(LCGroundCellFace)==28,"Can
+ static inline float LCGroundCellAxis(uint16_t x,float origin) {
+     return origin+(float)x*(1.f/256.f);
+ }
++// Integer form of the existing 5 m bin membership: lower end inclusive,
++// upper end exclusive unless a zero-area extent is kept in its lower bin.
++static inline int LCGroundCellLowerBin(uint16_t q) { int i=q/1280;return i<20?i:19; }
++static inline int LCGroundCellUpperBin(uint16_t q) { return LCGroundCellLowerBin(q?q-1:0); }
+ static inline bool LCGroundCellEncode(float x,float y,float z,float ox,float oz,LCGroundCellPoint *out) {
+     float qx=(x-ox)*256.f,qz=(z-oz)*256.f;
+     if (!(qx>=0 && qx<=25600 && qz>=0 && qz<=25600 && isfinite(y))) return false;
+diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
+index 127b60b..eecd725 100644
+--- a/plugins/city/src/TerrainPlan.m
++++ b/plugins/city/src/TerrainPlan.m
+@@ -31,9 +31,9 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+ @implementation LCGroundPatch
+ - (void)installFaces:(NSData *)faces binData:(NSData *)binData {
+     NSAssert(!_faces && !_binData,@"Ground geometry is frozen when installed");
+-    // The decoder relinquishes its mutable builders here. The published
+-    // patch's buffers are read-only and live for exactly as long as it does.
+-    _faces=faces;_binData=binData;
++    // Growable face builder capacity is useful during decode, not during
++    // residency. Freeze the final bytes once; the bin buffer is already exact.
++    _faces=[faces copy];_binData=binData;
+     groundFaces=_faces.bytes;binFaces=_binData.bytes;
+ }
+ @end
+@@ -125,41 +125,34 @@ static float RampRise(CurbRamp ramp, simd_float2 point) {
+     float t = simd_clamp(fmaxf(depth/1.56f,(across-ramp.half)/0.75f),0,1);
+     return ramp.half <= 1 ? t : t*t*(3-2*t);
+ }
+-static simd_float3 TerrainPoint(LCTerrainPlan *plan, simd_float2 p, uint8_t slot, const CurbRamp *ramps, NSUInteger count) {
+-    // The sea is level, not draped over sampled inland relief. Negative
+-    // surfaces cannot support pedestrian/vehicle travel (decks can).
+-    if (slot == LCMeshWater) return (simd_float3){p.x,-.06f,p.y};
+-    float rise = LCTerrainRaised(slot) ? 1 : 0;
+-    for (NSUInteger i = 0; rise > 0 && i < count; ++i) rise = fminf(rise,RampRise(ramps[i],p));
+-    return (simd_float3){p.x,[plan relief:p]+0.13f*rise,p.y};
+-}
+-static BOOL AddFace(NSMutableData *faces, simd_float2 origin,uint8_t slot, simd_float3 a, simd_float3 b, simd_float3 c) {
+-    GroundFace face={.slot=slot};
+-    if (!LCGroundCellEncode(a.x,a.y,a.z,origin.x,origin.y,&face.p[0]) ||
+-        !LCGroundCellEncode(b.x,b.y,b.z,origin.x,origin.y,&face.p[1]) ||
+-        !LCGroundCellEncode(c.x,c.y,c.z,origin.x,origin.y,&face.p[2])) return NO;
+-    [faces appendBytes:&face length:sizeof(face)];return YES;
+-}
+-static BOOL AddContour(NSMutableData *faces, simd_float2 origin,uint8_t slot, const simd_float3 *p, int n) {
+-    simd_float2 plane[1024];
+-    for (int i = 0; i < n; ++i) plane[i] = LCXZ(p[i]);
+-    NSData *triangles = LCContourTriangles(plane,n);
+-    if (!triangles) return NO;
+-    const uint16_t *indices = triangles.bytes;
+-    for (NSUInteger i = 0; i+2 < triangles.length/sizeof(*indices); i += 3)
+-        if(!AddFace(faces,origin,slot,p[indices[i]],p[indices[i+1]],p[indices[i+2]]))return NO;
++// The VTP source already stores the canonical X/Z integers. Retain them
++// directly rather than expanding and re-encoding the same corners per face.
++static LCGroundCellPoint TerrainPoint(LCTerrainPlan *plan, simd_float2 origin,uint16_t x,uint16_t z,uint8_t slot,const CurbRamp *ramps,NSUInteger count) {
++    if(slot==LCMeshWater)return (LCGroundCellPoint){x,z,-.06f};
++    simd_float2 p=origin+(simd_float2){x,z}*(1.f/256.f);
++    float rise=LCTerrainRaised(slot)?1:0;
++    for(NSUInteger i=0;rise>0 && i<count;++i)rise=fminf(rise,RampRise(ramps[i],p));
++    return (LCGroundCellPoint){x,z,[plan relief:p]+.13f*rise};
++}
++static void AddFace(NSMutableData *faces,uint8_t slot,LCGroundCellPoint a,LCGroundCellPoint b,LCGroundCellPoint c) {
++    GroundFace face={.p={a,b,c},.slot=slot};
++    [faces appendBytes:&face length:sizeof(face)];
++}
++static BOOL AddContour(NSMutableData *faces,uint8_t slot,const LCGroundCellPoint *points,const simd_float2 *plane,int n) {
++    NSData *triangles=LCContourTriangles(plane,n);
++    if(!triangles)return NO;
++    const uint16_t *indices=triangles.bytes;
++    for(NSUInteger i=0;i+2<triangles.length/sizeof(*indices);i+=3)
++        AddFace(faces,slot,points[indices[i]],points[indices[i+1]],points[indices[i+2]]);
+     return YES;
+ }
+ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5))); }
+ typedef struct { int x0,z0,x1,z1; } LCGroundBins;
+-static LCGroundBins GroundBinsForFace(LCCityTriangle triangle,simd_float2 origin) {
+-    simd_float2 a=LCXZ(triangle.a),b=LCXZ(triangle.b),c=LCXZ(triangle.c);
+-    simd_float2 lo=simd_min(a,simd_min(b,c))-origin,hi=simd_max(a,simd_max(b,c))-origin;
+-    int x0=GroundBin(lo.x),z0=GroundBin(lo.y);
+-    // Keep the original inclusive-minimum and exclusive-maximum
+-    // membership (including zero-width spans on a sampling boundary).
+-    return (LCGroundBins){x0,z0,MAX(x0,GroundBin(nextafterf(hi.x,-INFINITY))),
+-                                MAX(z0,GroundBin(nextafterf(hi.y,-INFINITY)))};
++static LCGroundBins GroundBinsForFace(const GroundFace *f) {
++    uint16_t lx=MIN(f->p[0].x,MIN(f->p[1].x,f->p[2].x)),hx=MAX(f->p[0].x,MAX(f->p[1].x,f->p[2].x));
++    uint16_t lz=MIN(f->p[0].z,MIN(f->p[1].z,f->p[2].z)),hz=MAX(f->p[0].z,MAX(f->p[1].z,f->p[2].z));
++    int x0=LCGroundCellLowerBin(lx),z0=LCGroundCellLowerBin(lz);
++    return (LCGroundBins){x0,z0,MAX(x0,LCGroundCellUpperBin(hx)),MAX(z0,LCGroundCellUpperBin(hz))};
+ }
+ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+     simd_float2 offset=point-tile.origin;
+@@ -197,24 +190,24 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+         uint8_t slot = LCCityByte(&r);
+         if (slot == 255) continue;
+         if (!TerrainSlot(slot)) { LCCityCorrupt(error); return nil; }
+-        simd_float2 p = origin+(simd_float2){i%n*step,i/n*step};
+-        simd_float3 a = TerrainPoint(self,p,slot,ramps,rampCount);
+-        simd_float3 b = TerrainPoint(self,p+(simd_float2){0,step},slot,ramps,rampCount);
+-        simd_float3 c = TerrainPoint(self,p+(simd_float2){step,0},slot,ramps,rampCount);
+-        simd_float3 d = TerrainPoint(self,p+step,slot,ramps,rampCount);
+-        if (!AddFace(faces,origin,slot,a,b,c) || !AddFace(faces,origin,slot,c,b,d)) { LCCityCorrupt(error); return nil; }
+-    }
+-    for (int ring = 0; ring < rings; ++ring) {
+-        uint8_t slot = LCCityByte(&r);
+-        int count = LCCityShort(&r);
+-        if (!TerrainSlot(slot) || count < 3 || count > 1024) { LCCityCorrupt(error); return nil; }
+-        simd_float3 points[1024];
+-        for (int i = 0; i < count; ++i) {
+-            int x = LCCityShort(&r), z = LCCityShort(&r);
+-            if (MAX(x,z)>25600) { LCCityCorrupt(error); return nil; }
+-            points[i] = TerrainPoint(self,origin+(simd_float2){x,z}/256,slot,ramps,rampCount);
++        uint16_t x=(uint16_t)(i%n*step*256),z=(uint16_t)(i/n*step*256),d=(uint16_t)(step*256);
++        LCGroundCellPoint a=TerrainPoint(self,origin,x,z,slot,ramps,rampCount);
++        LCGroundCellPoint b=TerrainPoint(self,origin,x,z+d,slot,ramps,rampCount);
++        LCGroundCellPoint c=TerrainPoint(self,origin,x+d,z,slot,ramps,rampCount);
++        LCGroundCellPoint e=TerrainPoint(self,origin,x+d,z+d,slot,ramps,rampCount);
++        AddFace(faces,slot,a,b,c); AddFace(faces,slot,c,b,e);
++    }
++    for (int ring=0;ring<rings;++ring) {
++        uint8_t slot=LCCityByte(&r); int count=LCCityShort(&r);
++        if(!TerrainSlot(slot)||count<3||count>1024){LCCityCorrupt(error);return nil;}
++        LCGroundCellPoint points[1024]; simd_float2 plane[1024];
++        for(int i=0;i<count;++i) {
++            uint16_t x=LCCityShort(&r),z=LCCityShort(&r);
++            if(x>25600||z>25600){LCCityCorrupt(error);return nil;}
++            points[i]=TerrainPoint(self,origin,x,z,slot,ramps,rampCount);
++            plane[i]=origin+(simd_float2){x,z}*(1.f/256.f);
+         }
+-        if (!AddContour(faces,origin,slot,points,count)) { LCCityCorrupt(error); return nil; }
++        if(!AddContour(faces,slot,points,plane,count)){LCCityCorrupt(error);return nil;}
+     }
+     NSMutableData *axes = [NSMutableData data], *stamps = [NSMutableData data];
+     NSMutableArray<LCRoadSign *> *signs = [NSMutableArray arrayWithCapacity:posts];
+@@ -266,7 +259,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+         if(ground[i].slot==TerrainCut||ground[i].slot==LCMeshWater){
+             uint32_t index=(uint32_t)i;[nonGround appendBytes:&index length:sizeof(index)];
+         }
+-        LCGroundBins span=GroundBinsForFace(LCGroundCellTriangle(ground+i,origin),origin);
++        LCGroundBins span=GroundBinsForFace(ground+i);
+         for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) ++counts[z*20+x];
+     }
+     tile=[LCGroundPatch new];
+@@ -283,7 +276,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+         return nil;
+     }
+     for(NSUInteger i=0;i<faceCount;++i){
+-        LCGroundBins span=GroundBinsForFace(LCGroundCellTriangle(ground+i,origin),origin);
++        LCGroundBins span=GroundBinsForFace(ground+i);
+         for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) indices[counts[z*20+x]++]=(uint32_t)i;
+     }
+     for(int i=0;i<GroundBins;++i)NSAssert(counts[i]==tile->binOffsets[i+1],@"Incomplete bin");
+diff --git a/plugins/city/tests/GroundCellStorageTest.c b/plugins/city/tests/GroundCellStorageTest.c
+index d9648e9..44af315 100644
+--- a/plugins/city/tests/GroundCellStorageTest.c
++++ b/plugins/city/tests/GroundCellStorageTest.c
+@@ -16,6 +16,10 @@ int main(void) {
+             assert(LCGroundCellEncode(x,y,z,ox,oz,&p));assert(p.x==i && p.z==25600-i);
+             float dx=LCGroundCellAxis(p.x,ox),dz=LCGroundCellAxis(p.z,oz);
+             assert(!memcmp(&dx,&x,4) && !memcmp(&dz,&z,4) && !memcmp(&p.y,&y,4));
++            float local=x-ox,upper=nextafterf(local,-INFINITY);
++            int lo=(int)(local/5),hi=(int)(upper/5);
++            assert(LCGroundCellLowerBin(i)==(lo<20?lo:19));
++            assert(LCGroundCellUpperBin(i)==(hi<20?hi:19));
+             samples++;
+         }
+     LCGroundCellPoint p;

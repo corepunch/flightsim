@@ -14,7 +14,7 @@ for tag in ('base','candidate'):
     tree=scratch/('world-'+tag);paths[tag]=tree
     subprocess.run(['git','worktree','add','--detach',tree,'2f59fd838e3963b3a35308b07fa5f8620e2a7efc'],cwd=repo,check=True)
     if tag=='candidate':
-        for name in ('route','edges','ground'):subprocess.run(['git','apply',q/(name+'.patch')],cwd=tree,check=True)
+        for name in ('route','edges','ground','cold'):subprocess.run(['git','apply',q/(name+'.patch')],cwd=tree,check=True)
         run(['clang','-std=c11','-O2','-Wall','-Werror','plugins/city/tests/GroundCellStorageTest.c','-o','ground-test'],tree)
         print(run(['./ground-test'],tree),flush=True)
     # Same ownership harness for both sides; do not interleave instrumentation and footprint.
@@ -40,8 +40,8 @@ for n,(tag) in enumerate(('base','candidate','candidate','base','base','candidat
         if name in semantics and fingerprint!=semantics[name]:raise SystemExit('Behavior changed: '+name)
         semantics[name]=fingerprint
         for line in out.splitlines():
-            if line.startswith(('resident-route-decode ','warm-caches ','decode-start ','hot bed ')):
-                key=line.split(' ')[0];d=metrics.setdefault(tag+'-'+key,{})
+            if line.startswith(('resident-route-decode ','warm-caches ','decode-start ','hot bed ','contacts=','mesh tiles=','route contacts=')):
+                key=('cold-contact' if line.startswith('contacts=') else 'all-map-mesh' if line.startswith('mesh tiles=') else 'road-contact-trace' if line.startswith('route contacts=') else line.split(' ')[0]);d=metrics.setdefault(tag+'-'+key,{})
                 for k,v in re.findall(r'([A-Za-z-]+)=([\d.]+)(?=\s|$)',line):
                     if k not in ('contacts','digest'):d.setdefault(k,[]).append(float(v))
 m={k:{x:statistics.median(v) for x,v in rows.items()} for k,rows in metrics.items()}
