@@ -510,7 +510,47 @@ typedef struct {
     for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)
         _carriers[i].hidden=![self visibleCell:shown.units[i].cell];
 }
+- (void)createLiveActor:(int)i {
+    BreachTacticsUnit u=_game.units[i];
+    _actors[i]=u.enemy ? [[BreachBeetle alloc] initWithArt:_beetle radius:.64f]
+      : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
+    BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
+    if (marine) {
+        marine.groundRing.geometry.firstMaterial=_selection;
+        marine.groundRing.opacity=1;
+        SCNTorus *ring=(SCNTorus *)marine.groundRing.geometry;
+        _selectionSight[i]=FacingPointer(ring,0xffc044);
+        [marine.groundRing addChildNode:_selectionSight[i]];
+    }
+    _carriers[i]=[[BreachActorShadow alloc] initWithActor:_actors[i].node
+                                               excluding:marine.groundRing];
+    // Add after shadow construction so markers never cast silhouettes.
+    // Enemy rigs are scaled by their radius, while markers use metres.
+    SCNNode *root=_actors[i].node;
+    SCNNode *arc=DeckArc(.50f,.60f,.10f,44,u.enemy?0xf0807b:0xc4dce4,0);
+    arc.simdScale=1.f/root.simdScale;
+    arc.simdPosition=(simd_float3){0,.035f/root.simdScale.y,0};
+    [root addChildNode:arc];
+    _unitSight[i]=arc;
+    [_refresh.localWorld addChildNode:_carriers[i]];
+    _drawAt[i]=BreachBoardCenter(&_map,u.cell,0);
+    [_carriers[i] setDeckHeight:_drawAt[i].y];
+    _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
+    [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
+}
+static void NotifyMovement(void *ctx,BreachTactics *g,int actor,GridCell origin,const GridCell *steps,int n) {
+    [(__bridge BreachWorldEvents *)ctx commitFrom:origin steps:steps count:n actor:actor game:g];
+}
+- (void)syncActivatedActors:(uint16_t)before {
+    uint16_t spawned=before&~_game.heldUnits;
+    for(int i=0;i<_game.unitCount;i++)if(spawned&(1u<<i)) {
+        [self createLiveActor:i];
+        _carriers[i].hidden=![self visibleCell:_game.units[i].cell];
+    }
+    [_depot syncMovers];
+}
 - (void)reset {
+    [_depot.worldEvents reset];[_depot syncMovers];
     BreachTacticsInit(&_game,&_map);
     _game.shotSeed=arc4random();
     _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=0;
@@ -523,34 +563,10 @@ typedef struct {
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
     _selected=_map.corporal; _notice=nil;
-    for (int i=0;i<_game.unitCount;i++) {
-        [_carriers[i] removeFromParentNode];
-        BreachTacticsUnit u=_game.units[i];
-        _actors[i]=u.enemy ? [[BreachBeetle alloc] initWithArt:_beetle radius:.64f]
-          : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
-        BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
-        if (marine) {
-            marine.groundRing.geometry.firstMaterial=_selection;
-            marine.groundRing.opacity=1;
-            SCNTorus *ring=(SCNTorus *)marine.groundRing.geometry;
-            _selectionSight[i]=FacingPointer(ring,0xffc044);
-            [marine.groundRing addChildNode:_selectionSight[i]];
-        }
-        _carriers[i]=[[BreachActorShadow alloc] initWithActor:_actors[i].node
-                                                   excluding:marine.groundRing];
-        // Add after shadow construction so markers never cast silhouettes.
-        // Enemy rigs are scaled by their radius, while markers use metres.
-        SCNNode *root=_actors[i].node;
-        SCNNode *arc=DeckArc(.50f,.60f,.10f,44,u.enemy?0xf0807b:0xc4dce4,0);
-        arc.simdScale=1.f/root.simdScale;
-        arc.simdPosition=(simd_float3){0,.035f/root.simdScale.y,0};
-        [root addChildNode:arc];
-        _unitSight[i]=arc;
-        [_refresh.localWorld addChildNode:_carriers[i]];
-        _drawAt[i]=BreachBoardCenter(&_map,u.cell,0);
-        [_carriers[i] setDeckHeight:_drawAt[i].y];
-        _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
-        [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
+    for(int i=0;i<_game.unitCount;i++) {
+        [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_unitSight[i]=nil;
+        _shownHP[i]=0;_drawAt[i]=BreachBoardCenter(&_map,_game.units[i].cell,0);
+        if(!(_game.heldUnits&(1u<<i)))[self createLiveActor:i];
     }
     _fog=(BreachTacticsFog){0};
     [self updateFog];
@@ -899,10 +915,15 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)commitHeldMoveTo:(BreachTacticsCell)c unit:(int)unit heading:(BreachTacticsFacing)heading {
     if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
     BreachTacticsCell path[BreachTacticsMaxAP];
-    const int steps=BreachTacticsPath(&_game,unit,c,path);
+    BreachTacticsCell origin;
+    const int steps=BreachTacticsCommitMove(&_game,unit,c,&origin,path);
     if (steps<=0) return;
-    if (heading==BreachFacingNone) heading=BreachRouteFacing(_game.units[unit].cell,path,steps);
-    if (!BreachTacticsMove(&_game,unit,c)) return;
+    if (heading==BreachFacingNone) heading=BreachRouteFacing(origin,path,steps);
+    if(_depot.worldEvents) {
+        uint16_t held=_game.heldUnits;
+        [_depot.worldEvents commitFrom:origin steps:path count:steps actor:unit game:&_game];
+        [self syncActivatedActors:held];
+    }
     [self clearOrder]; _notice=nil;
     [self endPanWithMomentum:NO];
     memcpy(_path,path,(size_t)steps*sizeof(*path));
@@ -1101,7 +1122,12 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([action isEqualToString:@"end"]) {
         [self endPanWithMomentum:NO];
         [self clearOrder];
-        _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
+        if(_depot.worldEvents) {
+            uint16_t held=_game.heldUnits;
+            [_depot.worldEvents advanceIn:&_game];
+            _enemyCount=BreachTacticsResolveTurnObserving(&_game,_enemyActions,NotifyMovement,(__bridge void*)_depot.worldEvents);
+            [self syncActivatedActors:held];
+        } else _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
         [self orderFeedback];
         _enemyIndex=0; _cursor=0;
         _pan=NO;

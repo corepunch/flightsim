@@ -66,8 +66,14 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
             unit.hp<=0 || unit.hp>BreachTacticsMaxHP || unit.ap<0 || unit.ap>BreachTacticsMaxAP) return false;
         for (int j=0; j<i; ++j) if (Same(unit.cell,map->starts[j].cell)) return false;
     }
-    *game=(BreachTactics){.map=map,.exit=map->exit,.turn=1,.unitCount=map->unitCount};
-    for (int i=0; i<map->unitCount; ++i) game->units[i]=map->starts[i];
+    if((uint32_t)map->heldUnits>>map->unitCount)return false;
+    for(int i=0;i<map->unitCount;i++)
+        if((map->heldUnits&(1u<<i))&&!map->starts[i].enemy)return false;
+    *game=(BreachTactics){.heldUnits=map->heldUnits,.map=map,.exit=map->exit,.turn=1,.unitCount=map->unitCount};
+    for (int i=0; i<map->unitCount; ++i) {
+        game->units[i]=map->starts[i];
+        if(game->heldUnits&(1u<<i))game->units[i].hp=0;
+    }
     return true;
 }
 
@@ -148,7 +154,7 @@ static void Evaluate(BreachTactics *game) {
     if (!Live(game,game->map->corporal)) { game->status=BreachTacticsLost; return; }
     const int checkpoints=game->map->destinationCount;
     if (checkpoints && game->destinationIndex==checkpoints) { game->status=BreachTacticsWon; return; }
-    bool opposition=false;
+    bool opposition=game->heldUnits!=0;
     for (int i=0; i<game->unitCount; ++i)
         if (Live(game,i)) {
             const BreachTacticsUnit unit=game->units[i];
@@ -179,14 +185,34 @@ static void AdvanceDestinations(BreachTactics *game, const Paths *paths, BreachT
         previous=crossed[game->destinationIndex++];
 }
 
-bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination) {
+int BreachTacticsCommitMove(BreachTactics *game,int unitIndex,BreachTacticsCell destination,
+                            BreachTacticsCell *origin,BreachTacticsCell *out) {
+    if(!game)return 0;
     Paths paths;
     const int steps=FindPath(game,unitIndex,destination,&paths);
-    if (steps<=0) return false;
+    if (steps<=0) return 0;
+    if(origin)*origin=game->units[unitIndex].cell;
+    if(out) {
+        GridSize size=TacticsGridSize(game->map);
+        GridPath(size,GridIndex(size,destination),steps,paths.preceding,out);
+    }
     AdvanceDestinations(game,&paths,destination);
     game->units[unitIndex].cell=destination;
     game->units[unitIndex].ap-=steps;
     Evaluate(game);
+    return steps;
+}
+bool BreachTacticsMove(BreachTactics *game,int index,BreachTacticsCell destination) {
+    return BreachTacticsCommitMove(game,index,destination,NULL,NULL)>0;
+}
+bool BreachTacticsSpawnHeld(BreachTactics *game,uint16_t slots) {
+    if(!game||!game->map||!slots||(slots&~game->map->heldUnits))return false;
+    uint16_t pending=slots&game->heldUnits;
+    for(int i=0;i<game->unitCount;i++)if(pending&(1u<<i))
+        if(BreachTacticsUnitAt(game,game->map->starts[i].cell)>=0)return false;
+    for(int i=0;i<game->unitCount;i++)if(pending&(1u<<i))
+        game->units[i]=game->map->starts[i];
+    game->heldUnits&=~pending;
     return true;
 }
 
@@ -379,15 +405,20 @@ static void EnemyMove(BreachTactics *game, int enemy, int target, BreachTacticsE
     }
 }
 
-int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[BreachTacticsMaxUnits]) {
+int BreachTacticsResolveTurnObserving(BreachTactics *game,BreachTacticsEnemyAction out[BreachTacticsMaxUnits], BreachTacticsMoveObserver observer,void *ctx) {
     if (game->status!=BreachTacticsPlaying) return 0;
-    int count=0;
+    int count=0; const uint16_t heldAtStart=game->heldUnits;
     for (int i=0; i<game->unitCount && game->status==BreachTacticsPlaying; ++i) {
-        if (!Live(game,i) || !game->units[i].enemy) continue;
+        if ((heldAtStart&(1u<<i)) || !Live(game,i) || !game->units[i].enemy) continue;
         game->units[i].ap=BreachTacticsEnemyAP;
         BreachTacticsEnemyAction action={.unit=i,.target=-1};
         int target=EnemyTarget(game,i);
+        BreachTacticsCell origin=game->units[i].cell;
         EnemyMove(game,i,target,&action);
+        if(observer&&action.pathCount) {
+            observer(ctx,game,i,origin,action.path,action.pathCount);
+            target=EnemyTarget(game,i); // Actions may have changed line of sight.
+        }
         if (target<0) target=EnemyTarget(game,i);
         if (target>=0) {
             action.target=target;
@@ -404,6 +435,10 @@ int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[B
     for (int i=0; i<game->unitCount; ++i)
         if (Live(game,i) && !game->units[i].enemy) game->units[i].ap=BreachTacticsMaxAP;
     return count;
+}
+
+int BreachTacticsResolveTurn(BreachTactics *g,BreachTacticsEnemyAction out[BreachTacticsMaxUnits]) {
+    return BreachTacticsResolveTurnObserving(g,out,NULL,NULL);
 }
 
 void BreachTacticsEndTurn(BreachTactics *game) {

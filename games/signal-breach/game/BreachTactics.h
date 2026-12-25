@@ -45,12 +45,14 @@ typedef struct {
     BreachTacticsCell destinations[BreachTacticsMaxDestinations];
     int destinationCount;
     bool requireExtraction;
+    uint16_t heldUnits; // Authored enemies not in the world until a spawn action.
 } BreachTacticsMap;
 
 typedef struct {
     const BreachTacticsMap *map;
     BreachTacticsUnit units[BreachTacticsMaxUnits];
     int unitCount, turn, destinationIndex;
+    uint16_t heldUnits;
     uint32_t shotSeed; // Copied with the game so previews and playback never reroll shots.
     BreachTacticsStatus status;
     BreachTacticsCell exit;
@@ -76,6 +78,13 @@ static inline int BreachTacticsAPAfterMove(const BreachTactics *game, int unitIn
     int cost=BreachTacticsPath(game,unitIndex,destination,NULL);
     return cost>0 ? game->units[unitIndex].ap-cost : -1;
 }
+// Commits one legal ordinary order. Returns its actual ordered path (up to
+// MaxAP cells) and origin for event/visual replay, or zero without side effects.
+int BreachTacticsCommitMove(BreachTactics *game,int unitIndex,BreachTacticsCell destination,
+                            BreachTacticsCell *origin,BreachTacticsCell *steps);
+// Atomic named-wave operation. Dead enemies cannot be resurrected. Occupied
+// arrivals keep the whole wave held so the host may retry on a subsequent tick.
+bool BreachTacticsSpawnHeld(BreachTactics *game,uint16_t slots);
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 
@@ -103,6 +112,11 @@ typedef struct {
     BreachTacticsCell path[BreachTacticsEnemyAP];
 } BreachTacticsEnemyAction;
 
+// An observer sees an accepted enemy path before its shot. New arrivals cannot
+// act in an enemy turn already in progress.
+typedef void (*BreachTacticsMoveObserver)(void *ctx,BreachTactics *game,int actor,BreachTacticsCell origin,const BreachTacticsCell *steps,int count);
+int BreachTacticsResolveTurnObserving(BreachTactics *game,BreachTacticsEnemyAction out[BreachTacticsMaxUnits],
+                                     BreachTacticsMoveObserver observer,void *context);
 // Reports the same ordered cell steps and shots applied by the rules.
 int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[BreachTacticsMaxUnits]);
 void BreachTacticsEndTurn(BreachTactics *game);

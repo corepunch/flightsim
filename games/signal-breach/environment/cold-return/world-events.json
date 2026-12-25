@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "doors": [
+    {"name": "intake-bulkhead", "gate": 0, "heightMM": 3000, "depthMM": 240, "travelMM": [0, 3060, 0], "durationTicks": 1, "surface": "industrial/oxide"}
+  ],
+  "waves": [{"name": "thermal-patrol", "encounter": 1}],
+  "targets": [{"id": 1, "actions": [{"open": "intake-bulkhead"}, {"spawn": "thermal-patrol"}]}],
+  "volumes": [
+    {"id": 1, "target": 1, "teamBits": 1, "once": true, "minMM": [-8500, 0, -7000], "maxMM": [-2500, 2200, -5200]}
+  ]
+}
