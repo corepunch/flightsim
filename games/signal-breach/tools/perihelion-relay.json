@@ -601,7 +601,7 @@
     }
   ],
   "actorSlots": 4,
-  "enemySlotsPerGate": 3,
+  "enemySlotsPerGate": 1,
   "staticAssemblies": [
     {
       "name": "Curved outer pressure hull",

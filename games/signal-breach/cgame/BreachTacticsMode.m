@@ -489,13 +489,19 @@ typedef struct {
     simd_float3 p=_drawAt[unit];
     return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
 }
-- (void)updateFog {
-    // Orders resolve before playback. Reveal only the steps and casualties already shown.
-    BreachTactics shown=_game;
+- (BreachTactics)presentedTacticsState {
+    // Read-only view shared by fog and settled-state native review. Orders
+    // resolve before playback; reveal only steps and casualties already shown.
+    // The view does not leak the next combat roll or modify the authoritative game.
+    BreachTactics shown=_game;shown.shotSeed=0;
     for (int i=0;i<shown.unitCount;i++) {
         shown.units[i].cell=[self drawnCell:i];
         shown.units[i].hp=_shownHP[i];
     }
+    return shown;
+}
+- (void)updateFog {
+    BreachTactics shown=[self presentedTacticsState];
     BreachTacticsUpdateFog(&_fog,&shown);
     [_depotFog update:&_fog map:&_map];
     for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)

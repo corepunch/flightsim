@@ -7,6 +7,7 @@
 #import "App.h"
 #import "../cgame/BreachDepot.h"
 #import "../game/BreachTacticsGesture.h"
+#import "PerihelionPlayPolicy.h"
 
 #define REQUIRE(p,why) do { if(!(p)){NSLog(@"Perihelion actual native: %@",(why));return 1;} }while(0)
 
@@ -14,6 +15,8 @@
 - (BOOL)busy;
 - (void)command:(NSString *)action;
 - (BreachTacticsCell)drawnCell:(int)unit;
+- (BreachTactics)presentedTacticsState;
+- (void)previewCell:(BreachTacticsCell)destination;
 - (void)commitHeldMoveTo:(BreachTacticsCell)cell unit:(int)unit heading:(BreachTacticsFacing)heading;
 - (void)orbitBy:(CGFloat)yaw zoomBy:(CGFloat)zoom about:(CGPoint)point;
 @end
@@ -88,7 +91,7 @@ int main(int argc,const char **argv){
         NSDictionary *g=meta[@"tactics"];NSString *tiles=g[@"tiles"];int w=[g[@"width"]intValue],h=[g[@"height"]intValue];
         NSArray *edges=g[@"edges"],*sight=g[@"sightEdges"],*units=g[@"units"];
         float ox=[g[@"origin"][0]floatValue],oz=[g[@"origin"][1]floatValue];simd_float3 zero={0};
-        REQUIRE(w==35&&h==35&&tiles.length==(NSUInteger)(w*h)&&units.count==16&&[g[@"destinations"]count]==5,@"new board mismatch");
+        REQUIRE(w==35&&h==35&&tiles.length==(NSUInteger)(w*h)&&units.count==8&&[g[@"destinations"]count]==5,@"new board mismatch");
         int floor=0,cardinal=0,diagonal=0,sightOpen=0,sightBlocked=0;
         for(int z=0;z<h;++z)for(int x=0;x<w;++x){
             unichar t=[tiles characterAtIndex:z*w+x];if(!Transparent(t))continue;
@@ -139,6 +142,49 @@ int main(int argc,const char **argv){
         REQUIRE(simd_distance(sky.simdWorldPosition,refresh.cameraNode.simdWorldPosition)<.01f,@"shared sky lost real camera after orbit/zoom");
         [mode command:@"missions"];[mode command:@"mission:cold-return"];
         REQUIRE(refresh.worldScene.renderer==depot,@"in-progress encounter must not accept mission switch");
+        // Complete the genuine mission through normal game commands. This
+        // policy sees the presented state (not the RNG) and only considers
+        // current visible enemies, real move previews and actual AP costs.
+        int won=0,totalMoves=0,totalShots=0;
+        for(int attempt=1;attempt<=3&&!won;++attempt){
+            BreachTactics old=[mode presentedTacticsState];int moves=0,shots=0,orders=0;
+            if(attempt>1){[mode command:@"retry"];Advance(mode,35);old=[mode presentedTacticsState];}
+            while(old.status==BreachTacticsPlaying&&old.turn<80&&orders++<1000){
+                ReviewOrder order=ReviewChoose(&old);BreachTacticsCell cell={0};int cost=0;
+                if(order.kind==ReviewMove){
+                    cost=BreachTacticsPath(&old,order.unit,order.cell,NULL);REQUIRE(cost>0,@"policy requested an illegal live move");
+                    [mode command:[NSString stringWithFormat:@"unit-%d",order.unit]];
+                    [mode commitHeldMoveTo:order.cell unit:order.unit heading:BreachFacingNone];
+                    REQUIRE([mode busy],@"actual campaign move did not start");moves++;
+                }else if(order.kind==ReviewShot){
+                    REQUIRE(BreachTacticsCanAttack(&old,order.unit,order.target),@"policy requested an illegal live shot");
+                    cell=old.units[order.target].cell;cost=BreachTacticsAttackCost;
+                    [mode command:[NSString stringWithFormat:@"unit-%d",order.unit]];
+                    [mode previewCell:cell];[mode command:@"execute"];
+                    REQUIRE([mode busy],@"actual campaign shot did not start");shots++;
+                    if(shots==1){Advance(mode,18);REQUIRE(Snapshot(r,portrait,dir,[NSString stringWithFormat:@"campaign-%d-first-live-shot.png",attempt]),@"native aimed shot capture failed");}
+                }else{[mode command:@"end"];}
+                REQUIRE(Settle(mode),@"actual campaign order did not settle");
+                BreachTactics next=[mode presentedTacticsState];
+                if(order.kind==ReviewMove){
+                    REQUIRE(Same(next.units[order.unit].cell,order.cell)&&next.units[order.unit].ap==old.units[order.unit].ap-cost,@"actual legal move/AP mismatch");
+                }else if(order.kind==ReviewShot){
+                    REQUIRE(next.units[order.unit].ap==old.units[order.unit].ap-cost&&next.units[order.target].hp<=old.units[order.target].hp,@"actual shot/AP mismatch");
+                }else{REQUIRE(next.status!=BreachTacticsPlaying||next.turn==old.turn+1,@"actual turn did not advance");}
+                if(next.destinationIndex>old.destinationIndex){
+                    Advance(mode,15);
+                    REQUIRE(Snapshot(r,portrait,dir,[NSString stringWithFormat:@"campaign-%d-checkpoint-%d.png",attempt,next.destinationIndex]),@"native checkpoint capture failed");
+                }
+                old=next;
+            }
+            won=old.status==BreachTacticsWon;totalMoves+=moves;totalShots+=shots;
+            printf("native live mission attempt=%d status=%d turn=%d checkpoints=%d moves=%d shots=%d corporalHP=%d\n",attempt,old.status,old.turn,old.destinationIndex,moves,shots,old.units[old.map->corporal].hp);
+            if(won){
+                REQUIRE(old.destinationIndex==5&&old.units[old.map->corporal].hp>0&&moves>20&&shots>0,@"victory did not actually traverse all objectives");
+                REQUIRE(Snapshot(r,portrait,dir,[NSString stringWithFormat:@"campaign-%d-native-victory.png",attempt]),@"native victory capture failed");
+            }else{REQUIRE(old.status==BreachTacticsLost,@"live playthrough exceeded the ordinary tactical turn/action budget");}
+        }
+        REQUIRE(won&&totalMoves>20&&totalShots>0,@"actual game did not complete the five waypoints and extraction in three normal attempts");
         // Clearly separate unmodified live gameplay screenshots above from
         // environment-only review cameras below. Only remove tactical fog from
         // the actual baked world for art inspection; keep all Q3/PVS/lighting.

@@ -65,6 +65,11 @@ The original orbital station is independently authored in
 [perihelion-relay.json](tools/perihelion-relay.json). It has a connected
 ring with four radial bridges and central control platform, four ordered
 checkpoints, real waist-level cover and large lower reactor apertures.
+Four squad members face four simultaneously active defenders (one at each
+checkpoint); all twelve authored encounter positions are retained for future
+mission variation. The unchanged native combat rules make the open ring rather
+difficult with eight or twelve active enemies; legitimate tactical play was
+checked over independent deterministic seeds before settling the first mission.
 The curved annular hull, lower rotor/maintenance tier and exterior telemetry
 spire are editable Scener prefabs baked into one Q3 world, not a second map
 or a set of runtime props. Only the single actual primary deck is playable.
@@ -80,6 +85,9 @@ Cook the new world separately with the same BSP provider and no third-party art:
 python3 games/signal-breach/tools/cook_perihelion_relay_bsp.py \
   --q3map2 /path/to/q3map2 --scener /path/to/scener
 COLD_RETURN_SCENER=/path/to/scener python3 -B games/signal-breach/tests/test_perihelion_relay.py
+python3 -B games/signal-breach/tests/test_perihelion_playability.py
+python3 -B games/signal-breach/tests/test_perihelion_bsp.py
+make -f games/signal-breach/tests/BSPChecks.mk check-perihelion-bsp-native GAME=signal-breach
 ```
 
 The compiled `environment/perihelion-relay/` contains the exact BSP, a
