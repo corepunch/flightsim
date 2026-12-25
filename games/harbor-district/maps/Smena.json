@@ -1113,6 +1113,281 @@
     {"name":"North Beach Court","kind":"volleyball","point":[910,-218],"yaw":0.0},
     {"name":"South Headland Dune","kind":"dune","point":[920,90],"radii":[12,7],"height":0.85,"scrub":13}
   ],
+  "terminalWaiting": [
+    {
+      "name": "Ferry Terminal public waterfront",
+      "yard": [
+        845,
+        905,
+        955,
+        950
+      ],
+      "entry": [
+        900.773,
+        933
+      ],
+      "pad": [
+        886,
+        938,
+        916,
+        948
+      ],
+      "pathWidth": 2.4,
+      "waypoints": [
+        [
+          0,
+          [
+            900.773,
+            941
+          ]
+        ],
+        [
+          1,
+          [
+            892,
+            941
+          ]
+        ],
+        [
+          2,
+          [
+            892,
+            943.7
+          ]
+        ],
+        [
+          1,
+          [
+            903,
+            941
+          ]
+        ],
+        [
+          4,
+          [
+            903,
+            943.6
+          ]
+        ],
+        [
+          4,
+          [
+            910,
+            941
+          ]
+        ],
+        [
+          6,
+          [
+            910,
+            943.7
+          ]
+        ],
+        [
+          6,
+          [
+            914,
+            941
+          ]
+        ],
+        [
+          8,
+          [
+            925,
+            944
+          ]
+        ],
+        [
+          9,
+          [
+            948,
+            944
+          ]
+        ],
+        [
+          10,
+          [
+            950.9,
+            945
+          ]
+        ]
+      ],
+      "visits": [
+        {
+          "waypoint": 3,
+          "kind": "park",
+          "lookAt": [
+            892,
+            946
+          ]
+        },
+        {
+          "waypoint": 5,
+          "kind": "shop",
+          "lookAt": [
+            903,
+            946
+          ]
+        },
+        {
+          "waypoint": 7,
+          "kind": "park",
+          "lookAt": [
+            910,
+            946
+          ]
+        },
+        {
+          "waypoint": 11,
+          "kind": "park",
+          "lookAt": [
+            961,
+            945
+          ]
+        }
+      ],
+      "fixtures": [
+        {
+          "kind": "shelter",
+          "point": [
+            892,
+            946.8
+          ],
+          "yaw": 3.141592653589793,
+          "size": [
+            4.6,
+            1.8
+          ]
+        },
+        {
+          "kind": "shelter",
+          "point": [
+            910,
+            946.8
+          ],
+          "yaw": 3.141592653589793,
+          "size": [
+            4.6,
+            1.8
+          ]
+        },
+        {
+          "kind": "bench",
+          "point": [
+            892,
+            946
+          ],
+          "yaw": 3.141592653589793
+        },
+        {
+          "kind": "bench",
+          "point": [
+            910,
+            946
+          ],
+          "yaw": 3.141592653589793
+        },
+        {
+          "kind": "decoration",
+          "model": "vendorCart",
+          "point": [
+            903,
+            946
+          ],
+          "yaw": 3.141592653589793
+        },
+        {
+          "kind": "decoration",
+          "model": "stonePlanter",
+          "point": [
+            887.2,
+            947
+          ]
+        },
+        {
+          "kind": "decoration",
+          "model": "stonePlanter",
+          "point": [
+            914.8,
+            947
+          ]
+        },
+        {
+          "kind": "bollard",
+          "point": [
+            887.2,
+            938.6
+          ]
+        },
+        {
+          "kind": "bollard",
+          "point": [
+            895.5,
+            938.6
+          ]
+        },
+        {
+          "kind": "bollard",
+          "point": [
+            907.5,
+            938.6
+          ]
+        },
+        {
+          "kind": "bollard",
+          "point": [
+            914.8,
+            938.6
+          ]
+        },
+        {
+          "kind": "pierLight",
+          "point": [
+            888.2,
+            939.7
+          ]
+        },
+        {
+          "kind": "pierLight",
+          "point": [
+            913.8,
+            939.7
+          ]
+        },
+        {
+          "kind": "pierLight",
+          "point": [
+            931,
+            942.2
+          ]
+        },
+        {
+          "kind": "pierBin",
+          "point": [
+            895.2,
+            945.4
+          ]
+        },
+        {
+          "kind": "pierBin",
+          "point": [
+            913.2,
+            945.4
+          ]
+        }
+      ],
+      "pier": {
+        "kind": "linerPier",
+        "point": [
+          966,
+          945
+        ],
+        "yaw": 1.5707963267948966,
+        "scale": 1,
+        "deckLevel": 0.13
+      }
+    }
+  ],
   "cargoYards": [
     [
       856,
