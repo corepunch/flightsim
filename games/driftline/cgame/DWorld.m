@@ -240,7 +240,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     BOOL _scanActive;
     float _scanProgress;
     float _fireCool;
-    BOOL _scanHeld;
+    BOOL _scanResolvedInRange;
     NSMutableArray<NSMutableDictionary *> *_feed;
     NSString *_lastCue;
     NSInteger _cueSerial;
@@ -308,6 +308,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 }
 
 - (void)enterInterior:(NSString *)name spawn:(NSString *)spawn {
+    _scanActive=NO;_scanProgress=0;_scanResolvedInRange=NO;
     _interior = [name copy];
     _map = [self mapNamed:name];
     _aboard = [name isEqualToString:@"ship"];
@@ -1730,10 +1731,11 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 - (void)finishScanCaught {
     int hot = [_trade contrabandTonnes];
     if (hot > 0) {
+        int fine = [_trade scanFine]; // charge for the actual seized cargo
         [_trade jettisonContraband];
         _cargoRevision++;
         NSString *error = nil;
-        [_trade payCredits:[_trade scanFine] error:&error];
+        [_trade payCredits:fine error:&error];
         [self raiseHeat:2 bounty:80 + hot * 20];
         [self note:@"driftline.toast.caught"];
     } else if (_trade.heat > 0) {
@@ -1744,13 +1746,14 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     }
     _scanActive = NO;
     _scanProgress = 0;
-    _scanHeld = NO;
+    _scanResolvedInRange = YES;
 }
 
 - (void)stepCustoms:(float)dt input:(DInput)input {
     if (_activity != DFlying) {
         _scanActive = NO;
         _scanProgress = 0;
+        _scanResolvedInRange = NO;
         return;
     }
     BOOL lawful = [self lawfulSpace];
@@ -1759,6 +1762,10 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     int hot = [_trade contrabandTonnes];
     float dist = [self nearestPatrolDistance];
     BOOL triggered = lawful && DCustomsScanTriggered(dist, corridor, hot, _trade.heat);
+    // A completed inspection/bribe closes only this continuous detection
+    // window. Leaving it or reaching another station does not grant immunity.
+    if (!triggered) _scanResolvedInRange = NO;
+    if (_scanResolvedInRange && !_scanActive) return;
     if (_scanActive) {
         if (input.sell) {
             if ([_trade contrabandTonnes] > 0) [self dumpContrabandCanisters];
@@ -1770,7 +1777,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
             if (hot <= 0 && _trade.heat <= 0) {
                 _scanActive = NO;
                 _scanProgress = 0;
-                _scanHeld = NO;
+                _scanResolvedInRange = NO;
                 [self save];
                 return;
             }
@@ -1780,7 +1787,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
             if ([_trade payCredits:[_trade scanBribe] error:&error]) {
                 _scanActive = NO;
                 _scanProgress = 0;
-                _scanHeld = NO;
+                _scanResolvedInRange = YES;
                 [self note:@"driftline.toast.bribe"];
                 [self save];
                 return;
@@ -1795,7 +1802,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
             }
             _scanActive = NO;
             _scanProgress = 0;
-            _scanHeld = NO;
+            _scanResolvedInRange = NO;
             return;
         }
         _scanProgress = DCustomsScanAdvance(_scanProgress, YES, dt);
@@ -1808,7 +1815,6 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     if (triggered) {
         _scanActive = YES;
         _scanProgress = 0;
-        _scanHeld = YES;
         [self note:@"driftline.toast.scan"];
     }
 }

@@ -17,9 +17,9 @@
   "salvage": {
     "wreck": "wreck",
     "canisters": [
-      {"commodity": "alloys", "tonnes": 2, "offset": [18, 6, -12]},
-      {"commodity": "computers", "tonnes": 1, "offset": [-14, -4, 16]},
-      {"commodity": "narcotics", "tonnes": 1, "offset": [8, 10, 22]}
+      {"commodity": "alloys", "tonnes": 2, "offset": [100, 45, -31]},
+      {"commodity": "computers", "tonnes": 1, "offset": [-47, 30, 51]},
+      {"commodity": "narcotics", "tonnes": 1, "offset": [17, 33, 69]}
     ]
   },
   "corridors": [

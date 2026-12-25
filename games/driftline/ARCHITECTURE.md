@@ -257,3 +257,23 @@ separation based on both hull radii instead of flying into the target centre.
 A defeated raider has no invisible collision sphere. The permanent native
 traffic witness checks all eight real routes over 240s; actual ordinary bounty
 player/no-fire patrol routes retain their complete ledger and reload checks.
+
+### Continuous contracts, customs and wreck salvage
+
+A completed inspection (paid bribe or actual confiscation) closes only its
+continuous detection opportunity. Leaving radar/corridor detection or entering
+a real interior clears that local receipt. A new lawful approach is checked
+normally; no persistent immunity. The confiscation fine is calculated from
+the seized amount before its FIFO cargo receipt is removed. Customs fees are
+cash expenditures, distinguished from the delivered commodity trade margin.
+
+The fixed wreck canisters are authored outside the actual collision envelope
+of the derelict and seeded asteroid bodies, without changing collision or scoop
+radii, pirate behaviour, cargo capacity or the established replenishment on
+real landing. The permanent native ContractTour witness uses five fresh stock
+careers and ordinary walking, finite gate, market, flight and service inputs:
+courier delivery, marked patrol and return, confiscation and exact heat/fine,
+a separately paid outbound/inbound smuggling delivery, and legal wreck salvage
+with a physical flyby, escape, sale and cold checkpoint reload. It checks all
+three real pickup envelopes and preserves the existing native Career witness
+(including the separate controlled jettison and FIFO component fixtures).
