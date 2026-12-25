@@ -14,9 +14,11 @@ for tag in ('base','candidate'):
     tree=scratch/('world-'+tag);paths[tag]=tree
     subprocess.run(['git','worktree','add','--detach',tree,'2f59fd838e3963b3a35308b07fa5f8620e2a7efc'],cwd=repo,check=True)
     if tag=='candidate':
-        for name in ('route','edges','ground','cold'):subprocess.run(['git','apply',q/(name+'.patch')],cwd=tree,check=True)
+        for name in ('route','edges','ground','cold','typed'):subprocess.run(['git','apply',q/(name+'.patch')],cwd=tree,check=True)
         run(['clang','-std=c11','-O2','-Wall','-Werror','plugins/city/tests/GroundCellStorageTest.c','-o','ground-test'],tree)
         print(run(['./ground-test'],tree),flush=True)
+        run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror','plugins/city/tests/GroundWordIndexTest.c','-o','words-test'],tree)
+        print(run(['./words-test'],tree),flush=True)
     # Same ownership harness for both sides; do not interleave instrumentation and footprint.
     f=tree/'plugins/city/tests/TerrainStorageReview.m'; txt=f.read_text().replace('int main(', (q/'ownership.inc').read_text()+'\nint main(').replace('argc==2','(argc==2||argc==3)').replace('Memory("warm-caches");','Memory("warm-caches");if(argc==3){CheckGroundOwners(plan);return 0;}');f.write_text(txt)
     f=scratch/(tag+'-routes');subprocess.run(['make','-f','plugins/city/tests/RouteStorageReview.mk','out='+str(f),str(f)],cwd=tree,check=True)

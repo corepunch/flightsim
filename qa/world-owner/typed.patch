@@ -1,0 +1,212 @@
+diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
+index eecd725..87b9aea 100644
+--- a/plugins/city/src/TerrainPlan.m
++++ b/plugins/city/src/TerrainPlan.m
+@@ -1,5 +1,6 @@
+ #import "City.h"
+ #include <errno.h>
++#include "../../../sources/shared/WordIndex.h"
+ 
+ typedef LCGroundCellFace GroundFace;
+ typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
+@@ -545,22 +546,26 @@ static BOOL ShadowContains(LCGroundPatch *tile, simd_float2 p, float margin) {
+     }
+     return NO;
+ }
+-typedef NSMutableDictionary<NSData *, NSNumber *> TerrainVertexIndex;
+-
+-static NSData *TerrainVertexKey(simd_float3 point, int32_t axis) {
+-    // Pack the components explicitly so SIMD padding is never part of the key.
+-    struct { float x,y,z; int32_t axis; } key = {point.x+0.0f,point.y+0.0f,point.z+0.0f,axis};
+-    return [NSData dataWithBytes:&key length:sizeof(key)];
++// A terrain tile uses 4-word keys for position/road identity and 7-word
++// keys for walks/trails. Preserve the exact old byte equality (including the
++// authored width), but never allocate an NSData or NSNumber to look up a key.
++static uint32_t *TerrainSlotForKey(WordIndex *map,const void *key,bool *exists) {
++    uint32_t *p=WordIndexSlot(map,key,exists);
++    if(!p)[NSException raise:NSMallocException format:@"Cannot grow terrain vertex index"];
++    return p;
++}
++static uint32_t *TerrainVertexSlot(WordIndex *map,simd_float3 p,int32_t axis,bool *exists) {
++    struct {float x,y,z;int32_t axis;} k={p.x+0.f,p.y+0.f,p.z+0.f,axis};
++    _Static_assert(sizeof(k)==16,"terrain key");return TerrainSlotForKey(map,&k,exists);
+ }
+-static NSData *WalkVertexKey(simd_float3 point, simd_float2 uv, float width, BOOL onVerge) {
+-    float key[] = {point.x+0.0f,point.y+0.0f,point.z+0.0f,uv.x+0.0f,uv.y+0.0f,width,onVerge ? 1 : 0};
+-    return [NSData dataWithBytes:key length:sizeof(key)];
++static uint32_t *WalkVertexSlot(WordIndex *map,simd_float3 p,simd_float2 uv,float width,BOOL onVerge,bool *exists) {
++    const float k[]={p.x+0.f,p.y+0.f,p.z+0.f,uv.x+0.f,uv.y+0.f,width,onVerge?1.f:0.f};
++    _Static_assert(sizeof(k)==28,"walk key");return TerrainSlotForKey(map,k,exists);
+ }
+ static uint32_t TerrainVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBatch *batch,
+-                              TerrainVertexIndex *vertices, simd_float3 point, NSInteger axis) {
+-    NSData *key = TerrainVertexKey(point,(int32_t)axis);
+-    NSNumber *cached = vertices[key];
+-    if (cached) return cached.unsignedIntValue;
++                              WordIndex *vertices, simd_float3 point, NSInteger axis) {
++    bool existed;uint32_t *entry=TerrainVertexSlot(vertices,point,(int32_t)axis,&existed);
++    if(existed)return *entry;
+     simd_float2 p = LCXZ(point), uv = {0};
+     simd_float3 normal = TerrainNormal(plan,p);
+     float light = TileLight(tile,p), profile = 0;
+@@ -574,18 +579,17 @@ static uint32_t TerrainVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBa
+         }
+         index = [batch vertex:point normal:normal uv:uv color:(simd_float4){light,profile,light,1}];
+     }
+-    vertices[key] = @(index);
++    *entry=index;
+     return index;
+ }
+ static uint32_t TrailVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBatch *batch,
+-                            TerrainVertexIndex *vertices, LCTrailVertex vertex, simd_float2 heading) {
++                            WordIndex *vertices, LCTrailVertex vertex, simd_float2 heading) {
+     simd_float2 uv = LCTrailUV(vertex,heading);
+-    NSData *key = WalkVertexKey(vertex.point,uv,0,NO);
+-    NSNumber *cached = vertices[key];
+-    if (cached) return cached.unsignedIntValue;
++    bool existed;uint32_t *entry=WalkVertexSlot(vertices,vertex.point,uv,0,NO,&existed);
++    if(existed)return *entry;
+     simd_float2 p = LCXZ(vertex.point);
+     uint32_t index = [batch vertex:vertex.point normal:TerrainNormal(plan,p) uv:uv light:TileLight(tile,p)];
+-    vertices[key] = @(index);
++    *entry=index;
+     return index;
+ }
+ // A boundary edge decides its own splits, independently of either adjacent
+@@ -636,7 +640,7 @@ static void DrawVisibleFace(LCGroundPatch *tile, LCCityTriangle face, GroundEmit
+     GroundFanEdge(tile,c,a,hub,arcade,child);
+ }
+ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
+-                            LCMeshBatch *batch, TerrainVertexIndex *vertices, TerrainVertexIndex *walkVertices,
++                            LCMeshBatch *batch, WordIndex *vertices, WordIndex *walkVertices,
+                             LCCityTriangle face, uint8_t slot) {
+     simd_float2 center = LCXZ(face.a+face.b+face.c)/3;
+     if (!(LCFootwaySlot(slot) || slot==LCMeshVerge)) {
+@@ -672,13 +676,12 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
+                 uv = (simd_float2){simd_dot(p-curbNormal*offset,direction),fabsf(offset)};
+             } else if (i>=0) uv = LCRoadAxisWalk(axis,p);
+             else uv = (simd_float2){p.x,depths.x};
+-            NSData *key = WalkVertexKey(corners[j],uv,width,slot==LCMeshVerge);
+-            NSNumber *cached = walkVertices[key];
+-            if (cached) indices[j] = cached.unsignedIntValue;
++            bool existed;uint32_t *entry=WalkVertexSlot(walkVertices,corners[j],uv,width,slot==LCMeshVerge,&existed);
++            if(existed)indices[j]=*entry;
+             else {
+                 indices[j] = batch.vertexCount;
+                 LCTerrainWalkVertex(batch,corners[j],WalkNormal(plan,tile,p),uv,TileLight(tile,p),depths.x,depths.y,width);
+-                walkVertices[key] = @(indices[j]);
++                *entry=indices[j];
+             }
+         }
+         [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+@@ -826,10 +829,8 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+     }];
+     LCFootwayEdges *banks = [[LCFootwayEdges alloc] initWithFaceView:TileFaceView(tile) trails:trails useCurbs:NO];
+     LCTrailStrip *strip = [[LCTrailStrip alloc] initWithBanks:banks];
+-    TerrainVertexIndex *vertices = [NSMutableDictionary dictionary];
+-    TerrainVertexIndex *walkVertices = [NSMutableDictionary dictionary];
+-    TerrainVertexIndex *trailVertices = [NSMutableDictionary dictionary];
+-    NSMutableDictionary<NSData *, NSNumber *> *nearest = [NSMutableDictionary dictionary];
++    __attribute__((cleanup(WordIndexRelease))) WordIndex terrainIndex={.keyWords=4},walkIndex={.keyWords=7},trailIndex={.keyWords=7},axisIndex={.keyWords=4};
++    WordIndex *vertices=&terrainIndex,*walkVertices=&walkIndex,*trailVertices=&trailIndex;
+     NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
+     for (NSUInteger i = 0; i < faceCount; ++i) {
+         LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
+@@ -855,10 +856,11 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+             NSInteger axis[3];
+             uint32_t indices[3];
+             for (int j = 0; j < 3; ++j) {
+-                NSData *key = TerrainVertexKey(corners[j],parking);
+-                NSNumber *cached = nearest[key];
+-                if (!cached) nearest[key] = cached = @(NearestAxis(axes,axisCount,LCXZ(corners[j]),parking));
+-                axis[j] = cached.integerValue;
++                bool existed;uint32_t *entry=TerrainVertexSlot(&axisIndex,corners[j],parking,&existed);
++                int32_t result;
++                if(existed)memcpy(&result,entry,sizeof(result));
++                else {result=(int32_t)NearestAxis(axes,axisCount,LCXZ(corners[j]),parking);memcpy(entry,&result,sizeof(result));}
++                axis[j]=result;
+                 indices[j] = TerrainVertex(self,tile,batch,vertices,corners[j],axis[j]);
+             }
+             [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+diff --git a/plugins/city/tests/GroundWordIndexTest.c b/plugins/city/tests/GroundWordIndexTest.c
+new file mode 100644
+index 0000000..9e2348a
+--- /dev/null
++++ b/plugins/city/tests/GroundWordIndexTest.c
+@@ -0,0 +1,20 @@
++#include "../../../sources/shared/WordIndex.h"
++#include <assert.h>
++#include <stdio.h>
++int main(void){
++    // Include keys with the same tail/hash bucket, zero/-1 payload,
++    // monotonic and permuted hits across seven growths and two key sizes.
++    const uint32_t n=65537;
++    for(uint8_t w=4;w<=7;w+=3){
++        WordIndex t={.keyWords=w};size_t cap=0;
++        for(uint32_t i=0;i<n;i++){uint32_t key[7]={i<<5,i/7,0,0x80000000u,0,0,i};bool found=true;
++            uint32_t *p=WordIndexSlot(&t,key,&found);assert(p&&!found);*p=i?UINT32_MAX-i:0;
++        }
++        cap=t.capacity;
++        for(uint32_t k=0;k<n;k++){uint32_t i=(uint32_t)((uint64_t)k*8191%n),key[7]={i<<5,i/7,0,0x80000000u,0,0,i};bool found=false;
++            uint32_t *p=WordIndexSlot(&t,key,&found);assert(found&&p&&*p==(i?UINT32_MAX-i:0));
++        }
++        assert(t.count==n&&t.capacity==cap);WordIndexRelease(&t);assert(!t.slots&&!t.capacity&&!t.count);
++    }
++    puts("PASS: exact 4- and 7-word keys, zero/unsigned values, repeat hits, collisions, table growth and cleanup.");
++}
+diff --git a/sources/shared/WordIndex.h b/sources/shared/WordIndex.h
+new file mode 100644
+index 0000000..d8e374c
+--- /dev/null
++++ b/sources/shared/WordIndex.h
+@@ -0,0 +1,50 @@
++#ifndef ENGINE_WORD_INDEX_H
++#define ENGINE_WORD_INDEX_H
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++// Short-lived exact lookup for fixed-width word tuples. The first hash
++// is only a probe accelerator: equality always compares the complete key.
++// Insertion order decides the stored vertex index, never hash-table order.
++// No individual key or value is allocated. The caller sets value once
++// for a newly inserted key; the returned slot expires on the next insertion.
++typedef struct { uint32_t *slots;size_t count,capacity;uint8_t keyWords;} WordIndex;
++typedef union {uint32_t u;int32_t i;} WordIndexValue;
++static inline void WordIndexRelease(WordIndex *m){free(m->slots);m->slots=NULL;m->capacity=m->count=0;}
++static inline uint32_t WordIndexHash(const void *key,unsigned words){
++    const uint8_t *b=(const uint8_t*)key;uint32_t h=0x9e3779b9u;
++    for(unsigned i=0;i<words;i++){uint32_t w;memcpy(&w,b+4*i,4);h=(h^(w+0x9e3779b9u+(h<<6)+(h>>2)))*0x85ebca6bu;}
++    h^=h>>16;return h?h:1;
++}
++static inline uint32_t *WordIndexProbe(uint32_t *slots,size_t cap,size_t stride,uint32_t h,const void *key){
++    size_t i=h&(cap-1);
++    for(;;i=(i+1)&(cap-1)){
++        uint32_t *p=slots+i*stride;
++        if(!p[0]||(p[0]==h&&!memcmp(p+2,key,(stride-2)*4)))return p;
++    }
++}
++static inline bool WordIndexResize(WordIndex*m){
++    size_t stride=(size_t)m->keyWords+2,cap=m->capacity?m->capacity*2:32;
++    if(cap<m->capacity || cap>SIZE_MAX/(sizeof(uint32_t)*stride))return false;
++    uint32_t *b=(uint32_t*)calloc(cap*stride,sizeof(uint32_t));if(!b)return false;
++    for(size_t i=0;i<m->capacity;i++){
++        uint32_t *p=m->slots+i*stride;if(!*p)continue;
++        memcpy(WordIndexProbe(b,cap,stride,*p,p+2),p,stride*4);
++    }
++    free(m->slots);m->slots=b;m->capacity=cap;return true;
++}
++static inline uint32_t *WordIndexSlot(WordIndex*m,const void *key,bool *existing){
++    if(!m||!m->keyWords||!key||!existing)return NULL;
++    if(!m->capacity&&!WordIndexResize(m))return NULL;
++    size_t stride=(size_t)m->keyWords+2;uint32_t h=WordIndexHash(key,m->keyWords);
++    uint32_t *p=WordIndexProbe(m->slots,m->capacity,stride,h,key);
++    if(p[0]){*existing=true;return p+1;}
++    if(m->count>=m->capacity-(m->capacity>>2)){
++        if(!WordIndexResize(m))return NULL;
++        p=WordIndexProbe(m->slots,m->capacity,stride,h,key);
++    }
++    p[0]=h;memcpy(p+2,key,m->keyWords*4);m->count++;*existing=false;return p+1;
++}
++#endif
