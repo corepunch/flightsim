@@ -204,8 +204,12 @@ def direct_cook(stage,world_bytes,spot_index,q3map2):
             target_bsp.write_bytes(data)
             command=[str(Path(q3map2).resolve()),'-game','quake3','-fs_basepath',str(folder),'-light',
                      '-samplesize',samples.group(1),'-bounce','0','-brightness',str(world['brightness']),str(target_bsp)]
-            log=subprocess.check_output(command,stderr=subprocess.STDOUT,text=True)
-            print(log)
+            try:
+                log=subprocess.check_output(command,stderr=subprocess.STDOUT,text=True)
+            except subprocess.CalledProcessError as error:
+                print(error.output,flush=True)
+                raise
+            print(log,flush=True)
             if not re.search(r'^\s*0 point lights\s*$',log,re.M) or not re.search(
                     rf'^\s*{int(enabled)} spotlights\s*$',log,re.M):
                 raise ValueError('Compiler did not isolate the single authored fixture')

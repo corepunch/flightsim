@@ -1,7 +1,7 @@
 name: Re-extract actual Freeport direct fixture from final four-bounce map
 on:
   push:
-    branches: [qa/driftline-satellite-direct-rebake]
+    branches: [qa/driftline-satellite-direct-rebake-v2]
 permissions:
   contents: write
 jobs:
