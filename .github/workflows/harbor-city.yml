@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: 40
+    timeout-minutes: 32
     steps:
       - name: Checkout exact source
         run: |
@@ -54,18 +54,20 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
-      - name: Observe two distinct original residents at the actual waterfront for at most 1200 simulated seconds
+      - name: Observe actual upstream body dependencies in the unchanged terminal city
         run: |
           set -euo pipefail
-          G=games/harbor-district;map="$PWD/$G/data/maps/smena";target="$RUNNER_TEMP/actual-terminal-long"
-          mkdir -p "$target/visitors"
+          G=games/harbor-district;map="$PWD/$G/data/maps/smena";target="$RUNNER_TEMP/actual-terminal-upstream"
+          mkdir -p "$target"
           make terrain-assets GAME=harbor-district
           make -j3 -f "$G/tests/Checks.mk" review=TerminalWaitingReview build/HarborChecks/Reviews/TerminalWaitingReview/review
-          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/TerminalWaitingReview/review "$map" "$map/layout.json" "$target/visitors" liveLong | tee "$target/real-visitors.txt"
-      - name: Keep actual resident-selection and event photographs
+          HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/TerminalWaitingReview/review "$map" "$map/layout.json" "$target" trace >"$target/actual-knots.tsv" 2>&1
+          grep "END PASSIVE TERMINAL UPSTREAM OBSERVATION" "$target/actual-knots.tsv"
+          gzip "$target/actual-knots.tsv"
+      - name: Retain actual passive upstream body dependencies
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: harbor-native-real-terminal-long-observation
-          path: ${{ runner.temp }}/actual-terminal-long/
+          name: harbor-native-real-terminal-upstream-knot
+          path: ${{ runner.temp }}/actual-terminal-upstream/
           retention-days: 1

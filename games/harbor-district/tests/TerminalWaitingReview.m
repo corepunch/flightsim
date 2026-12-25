@@ -10,6 +10,11 @@
 @property(nonatomic,readonly) BOOL dwelling,visiting;
 @property(nonatomic,readonly) float blockedAge;
 @property(nonatomic,readonly) NSInteger retreat;
+@property(nonatomic,readonly) HPerson *yieldTo;
+@property(nonatomic,readonly) NSDictionary *nodesAt,*gates;
+@end
+@interface HWalkNetwork (TerminalTraceReadOnly)
+- (nullable HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 @end
 @interface HVisitTrail : NSObject
 @property(nonatomic) simd_float2 last,start,goalPoint;
@@ -77,7 +82,7 @@ static void CheckLand(id<HCity> city,simd_float2 a,simd_float2 b,NSUInteger flag
 int main(int argc,char **argv){@autoreleasepool{
     HCheck(argc==5);FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*spec=[NSURL fileURLWithPath:@(argv[2])],*out=[NSURL fileURLWithPath:@(argv[3]) isDirectory:YES];
-    NSString *mode=@(argv[4]);HCheck([@[@"view",@"walk",@"live",@"liveLong"] containsObject:mode]);
+    NSString *mode=@(argv[4]);HCheck([@[@"view",@"walk",@"live",@"liveLong",@"trace"] containsObject:mode]);
     NSDictionary *receipt=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:nil];
     NSArray *sites=receipt[@"terminalWaiting"];HCheck(sites.count==1);NSDictionary *site=sites[0];
     simd_float2 ingress=TerminalPoint(site[@"entry"]);
@@ -140,6 +145,38 @@ int main(int argc,char **argv){@autoreleasepool{
         HCheck(Walk(w,[[deckWalk reverseObjectEnumerator] allObjects],&distance));
         HCheck(Walk(w,back,&distance)&&Walk(w,@[HBox(ingress)],&distance));
         printf("PASS: actual player input walked through every original/new dry connector onto the supported liner deck and back, %.2fm physical movement, no position changes after ingress.\n",distance);return 0;
+    }
+    if([mode isEqual:@"trace"]){
+        // Passive causal census of the two actual upstream physical footway
+        // knots measured in the original 1200-second ordinary observer.
+        // Observer remains at the same actual entrance; no actor, agenda,
+        // signal, collision, walk geometry or destination is changed.
+        HWalkNetwork *live=[w valueForKey:@"walkNetwork"];HCheck(live);
+        NSMutableSet<NSString*> *seen=[NSMutableSet set];
+        for(int tick=0;tick<=350*60;++tick)@autoreleasepool{
+            if(tick)Step(w,(HarborInput){0});if(tick%60)continue;
+            for(HPerson *p in w.npcs)if(p.activity==HActivityOnFoot&&p.agenda&&p.patrol){
+                simd_float2 pos=p.position;int site=simd_distance(pos,LC2(819.4f,935.2f))<5?0:simd_distance(pos,LC2(820,909.3f))<5?1:-1;
+                if(site<0)continue;HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol;
+                NSInteger i=a.retreat>=0?a.retreat:path.next;if(i<0||i>=(NSInteger)path.route.count)continue;
+                simd_float2 target=HVec(path.route[i]),d=target-pos;float length=simd_length(d);
+                simd_float2 next=length>.001f?pos+d*(fminf(length,(a.retreat>=0?.85f:path.speed)/60)/length):pos;
+                HPerson *blocker=[live blocker:p at:next];float gap=blocker?simd_distance(blocker.position,next):INFINITY;
+                NSNumber *surface=[w.city groundSurfaceAt:next];
+                BOOL wall=[w.city blocks:next radius:.24f altitude:[w.city surface:next from:nil] travelHeight:nil];
+                printf("KNOT\t%d\t%d\t%s\t%ld\t%ld\t%.3f\t%.3f\t%.3f\t%.2f\t%ld\t%ld\t%ld\t%.3f\t%.3f\t%.3f\t%.3f\t%d\t%d\t%s\t%.3f\t%s\t%d\t%d\n",
+                    tick,site,p.identifier.UTF8String,(long)a.seed,(long)a.goal,pos.x,pos.y,p.speed,a.blockedAge,(long)a.lastNode,(long)path.next,(long)a.retreat,target.x,target.y,next.x,next.y,path.waiting,path.crossing?[path.crossing allowsWalkingAt:w.elapsed]:1,
+                    blocker?blocker.identifier.UTF8String:"-",gap,a.yieldTo?a.yieldTo.identifier.UTF8String:"-",surface!=nil,wall);
+                NSString *key=[NSString stringWithFormat:@"%d/%@/%ld/%ld",site,p.identifier,(long)a.goal,(long)path.next];
+                if([seen containsObject:key])continue;[seen addObject:key];
+                printf("KNOT ROUTE %d %d %s last%ld next%ld",tick,site,p.identifier.UTF8String,(long)a.lastNode,(long)path.next);
+                for(NSInteger j=MAX(0,path.next-2);j<MIN((NSInteger)path.route.count,path.next+9);++j){
+                    simd_float2 q=HVec(path.route[j]);printf(" [%ld %.3f %.3f node=%ld gate=%d]",(long)j,q.x,q.y,(long)([a.nodesAt[@(j)] intValue]),a.gates[@(j)]!=nil);
+                }
+                puts("");
+            }
+        }
+        printf("END PASSIVE TERMINAL UPSTREAM OBSERVATION 350s\n");return 0;
     }
     // Same native world, normal scheduling. A valid witness must begin on
     // an original public node, preserve the same goal and actual walking,
