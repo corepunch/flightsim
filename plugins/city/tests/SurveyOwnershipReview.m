@@ -1,7 +1,7 @@
 // Actual cooked city, independent live clients, real route/contact and window
 // damage queries. All temporary source aliases/variants live in a scratch
 // directory. No presenting renderer and no mutation of the original map.
-#import "../src/City.h"
+#import "../src/CitySolid.h"
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 #import <malloc/malloc.h>
@@ -25,11 +25,18 @@ static uint64_t Digest(LCCityMap *city){
     }
     for(NSInteger i=0;i<city.walkCount;++i)@autoreleasepool{NSArray *points=[city walkPoints:i];h=Value(h,points.count);for(NSValue *row in points){simd_float2 p=HVec(row);h=Hash(h,&p,sizeof(p));}}
     for(NSInteger i=0;i<city.parkingCount;++i)@autoreleasepool{simd_float3 p=[city parkingPose:i];h=Float(Float(Float(h,p.x),p.y),p.z);h=Text(h,[city parkingModel:i]);}
-    for(LCCitySolid *solid in city.buildings){h=Data(Data(h,solid.points),solid.ends);h=Float(Float(h,solid.bottom),solid.top);}
+    for(LCCitySolid *solid in city.buildings)@autoreleasepool{
+        CHECK(city.solidPointStore.sealed&&solid.pointStore==city.solidPointStore);
+        LCSolidPolygonView view=solid.polygon;NSData *points=solid.points,*ends=solid.ends;
+        CHECK(points.length==(NSUInteger)view.pointCount*sizeof(simd_float2)&&memcmp(points.bytes,view.points,points.length)==0);
+        CHECK(ends.length==(NSUInteger)view.loopCount*sizeof(NSUInteger));
+        const NSUInteger *e=ends.bytes;for(uint32_t i=0;i<view.loopCount;++i)CHECK(e[i]==LCSolidLoopEnd(view,i));
+        h=Data(Data(h,points),ends);h=Float(Float(h,solid.bottom),solid.top);
+    }
     for(LCFixture *fixture in city.fixtures){h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);}
     return h;
 }
-static BOOL SameSurvey(LCCityMap *a,LCCityMap *b){return a!=b&&a.architecture==b.architecture&&a.traffic==b.traffic&&a.buildings==b.buildings&&a.fixtures==b.fixtures&&[a valueForKey:@"terrain"]==[b valueForKey:@"terrain"]&&[a valueForKey:@"routes"]==[b valueForKey:@"routes"];}
+static BOOL SameSurvey(LCCityMap *a,LCCityMap *b){return a!=b&&a.architecture==b.architecture&&a.traffic==b.traffic&&a.buildings==b.buildings&&a.solidPointStore==b.solidPointStore&&a.fixtures==b.fixtures&&[a valueForKey:@"terrain"]==[b valueForKey:@"terrain"]&&[a valueForKey:@"routes"]==[b valueForKey:@"routes"];}
 static void HitActualGlass(LCCityMap *a,LCCityMap *b,NSData *layout){
     NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:layout options:0 error:NULL];NSArray *p=doc[@"player"][@"position"];simd_int2 at=[a cell:(simd_float2){[p[0] floatValue],[p[1] floatValue]}];
     CHECK(a.windowHitCount==0&&b.windowHitCount==0);
@@ -55,19 +62,20 @@ static void HitActualGlass(LCCityMap *a,LCCityMap *b,NSData *layout){
 }
 static void SamePhysical(LCCityMap *map,uint64_t expected){CHECK(Digest(map)==expected);CHECK(map.windowHitCount==0);}
 static void Lifecycle(NSURL *map,NSArray<NSURL *> *roots,NSData *layout,BOOL legacy){
-    __weak id terrain=nil,routes=nil,architecture=nil,solids=nil,fixtures=nil;
+    __weak id terrain=nil,routes=nil,architecture=nil,solids=nil,fixtures=nil,solidStore=nil;
     uint64_t digest=0;Memory("before-city");double start=Now();
     @autoreleasepool {
         LCCityMap *first=Open(map,roots,layout);printf("cold_open_ms=%.3f\n",(Now()-start)*1000.);double reuse=Now();
         LCCityMap *second=Open(map,roots,layout);printf("linked_open_ms=%.3f\n",(Now()-reuse)*1000.);CHECK(SameSurvey(first,second));
-        terrain=[first valueForKey:@"terrain"];routes=[first valueForKey:@"routes"];architecture=first.architecture;solids=first.buildings;fixtures=first.fixtures;
+        terrain=[first valueForKey:@"terrain"];routes=[first valueForKey:@"routes"];architecture=first.architecture;solids=first.buildings;fixtures=first.fixtures;solidStore=first.solidPointStore;
+        printf("solid store points=%u nontrivial loop ends=%u logical=%lu allocated=%lu\n",first.solidPointStore.pointCount,first.solidPointStore.loopEndCount,(unsigned long)first.solidPointStore.logicalBytes,(unsigned long)first.solidPointStore.allocatedBytes);
         digest=Digest(first);CHECK(Digest(second)==digest);HitActualGlass(first,second,layout);CHECK(Digest(first)==digest);Memory("two-live-clients");
-        first=nil;CHECK(terrain&&routes&&architecture&&solids&&fixtures);SamePhysical(second,digest);
+        first=nil;CHECK(terrain&&routes&&architecture&&solids&&fixtures&&solidStore);SamePhysical(second,digest);
         printf("same survey retained by last independent client digest=%016llx floors=%ld traffic=%ld walks=%ld parking=%ld\n",digest,(long)second.buildings.count,(long)second.flowCount,(long)second.walkCount,(long)second.parkingCount);
     }
     // Each weak witness tracks an actual resident owner, not inferred bytes.
     NSUInteger retained=(terrain!=nil)+(routes!=nil)+(architecture!=nil)+(solids!=nil)+(fixtures!=nil);
-    printf("survey resources alive after last client=%lu/5\n",(unsigned long)retained);CHECK(legacy?retained==5:retained==0);Memory("after-last-client");
+    printf("survey resources alive after last client=%lu/5\n",(unsigned long)retained);CHECK(legacy?retained==5:retained==0);CHECK(legacy?solidStore!=nil:solidStore==nil);Memory("after-last-client");
     @autoreleasepool {double reload=Now();LCCityMap *third=Open(map,roots,layout);printf("reload_ms=%.3f\n",(Now()-reload)*1000.);SamePhysical(third,digest);CHECK(legacy?(third.architecture==architecture):(architecture==nil));}
     CHECK(legacy?architecture!=nil:architecture==nil);
     if(!legacy){ // Cold simultaneous client requests publish one owner, not six maps.
