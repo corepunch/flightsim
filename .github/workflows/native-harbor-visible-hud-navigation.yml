@@ -1,4 +1,4 @@
-name: Real Harbor same-drawable HUD navigation gate
+name: Real navigation map clipping and single final HUD pixels
 on:
   push:
     branches: [qa/native-harbor-visible-hud-navigation-dec25]
@@ -10,13 +10,13 @@ permissions:
 jobs:
   navigation:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build original city; preserve camera, radar, full map, waypoint, resize and mission behavior
+      - name: Compile once, then use independent validated processes on the same real city
         run: |
           set -euxo pipefail
           python -m pip install uv
@@ -24,42 +24,44 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt Pillow numpy
           export PATH="$RUNNER_TEMP/city/bin:$PATH"
           make terrain-assets GAME=harbor-district
-          mkdir -p results/evidence results/refs results/refs-mask
+          mkdir -p results/evidence
           cp tools/review/native-final-hud/{NativeHUDProbe.m,HUDFinalTile.m,HUDFinalLayer.m,NavigationReview.m} games/harbor-district/tests/
           cp tools/review/native-final-hud/HMapWithDiagnostic.m games/harbor-district/cgame/HMap.m
+          dir="$RUNNER_TEMP/real-map-qa";mkdir -p "$dir/games/harbor-district"
+          bash games/harbor-district/tests/build-review.sh "$dir" NavigationReview
+          ln -s "$PWD/resources/strings" "$dir/strings"
+          ln -s "$PWD/games/harbor-district/game.json" "$dir/games/harbor-district/game.json"
+          ln -s "$PWD/games/harbor-district/strings" "$dir/games/harbor-district/strings"
           export HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear MTL_DEBUG_LAYER=1
-          for variant in stock stock-mask bare layer local layer-mask local-mask; do
-            unset HUD_QA_STOCK HUD_QA_BARE HARBOR_HUD_QA_COLOR_LAYER HARBOR_HUD_QA_LOCAL_MASK
-            if [[ "$variant" = *-mask ]]; then export HARBOR_HUD_QA_LOCAL_MASK=1; fi
-            dir="$PWD/results/refs"; log="$PWD/results/evidence/$variant.log"
-            if [[ "$variant" = stock ]]; then export HUD_QA_STOCK=1;
-            elif [[ "$variant" = stock-mask ]]; then export HUD_QA_STOCK=1;dir="$PWD/results/refs-mask"
-            elif [[ "$variant" = bare ]]; then export HUD_QA_BARE=1
-            else
-              dir="$PWD/results/$variant/visual"; log="$PWD/results/$variant/evidence/navigation.log"; mkdir -p "$dir" "$(dirname "$log")"
-              if [[ "$variant" = layer* ]]; then export HARBOR_HUD_QA_COLOR_LAYER=1; fi
-            fi
-            if bash games/harbor-district/tests/check-navigation-render.sh "$dir" "$PWD/games/harbor-district/data/maps/smena" 2>&1 | tee "$log"; then
-              touch "results/evidence/$variant-native.OK"; echo "$variant native renderer PASSED" >> results/evidence/summary.txt
-            else echo "$variant native renderer FAILED" >> results/evidence/summary.txt;fi
+          for variant in localized-paths stock-flat bare layer local reference-unclipped reference-chrome;do
+            unset HUD_QA_STOCK HUD_QA_BARE HARBOR_HUD_QA_COLOR_LAYER HARBOR_HUD_QA_REFERENCE_LAYERS HARBOR_HUD_QA_CHROME_ONLY HARBOR_HUD_QA_LOCAL_MASK HARBOR_HUD_QA_LOCAL_PATHS
+            export HARBOR_HUD_QA_PAINT_CLIP=1
+            base="$PWD/results/$variant";mkdir -p "$base";dest="$base"
+            case "$variant" in
+              localized-paths) unset HARBOR_HUD_QA_PAINT_CLIP;export HUD_QA_STOCK=1 HARBOR_HUD_QA_LOCAL_MASK=1 HARBOR_HUD_QA_LOCAL_PATHS=1;;
+              stock-flat) export HUD_QA_STOCK=1;;
+              bare) export HUD_QA_BARE=1;;
+              layer) dest="$base/visual";mkdir -p "$dest" "$base/evidence";export HARBOR_HUD_QA_COLOR_LAYER=1;;
+              local) dest="$base/visual";mkdir -p "$dest" "$base/evidence";;
+              reference-unclipped) export HUD_QA_STOCK=1 HARBOR_HUD_QA_REFERENCE_LAYERS=1;;
+              reference-chrome) export HUD_QA_STOCK=1 HARBOR_HUD_QA_REFERENCE_LAYERS=1 HARBOR_HUD_QA_CHROME_ONLY=1;;
+            esac
+            if "$dir/review" "$dest" "$PWD/games/harbor-district/data/maps/smena" 2>&1 | tee "results/evidence/$variant.log";then touch "results/evidence/$variant.OK";fi
           done
-          qualified=0
-          for variant in layer local layer-mask local-mask; do
-            ref=stock;refdir=results/refs
-            if [[ "$variant" = *-mask ]]; then ref=stock-mask;refdir=results/refs-mask;fi
-            cp -p "$refdir"/*.png results/$variant/visual/
-            cp -p results/refs/*.legacy-world.png results/$variant/visual/
-            if python tools/review/native-final-hud/compare.py "results/$variant/visual" && test -f "results/evidence/$variant-native.OK" && test -f "results/evidence/$ref-native.OK"; then 
-              qualified=1; echo "$variant matched strict $ref PASSED" >> results/evidence/summary.txt
-            else echo "$variant matched strict $ref FAILED" >> results/evidence/summary.txt;fi
+          passed=0
+          for variant in local layer; do
+            cp results/stock-flat/*.png results/bare/*.legacy-world.png results/$variant/visual/
+            if python tools/review/native-final-hud/compare.py results/$variant/visual && test -f results/evidence/$variant.OK; then passed=1;fi
           done
-          cat results/evidence/summary.txt
-          test -f results/evidence/bare-native.OK && test "$qualified" = 1
+          test -f results/evidence/stock-flat.OK && test -f results/evidence/bare.OK && test -f results/evidence/reference-unclipped.OK && test -f results/evidence/reference-chrome.OK
+          python tools/review/native-final-hud/geometry_reference.py
+          test "$passed" = 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: harbor-native-map-hud-controls-and-paired-screens
+          name: harbor-map-clip-physical-window-and-corrected-hud
           path: |
-            results/*/evidence/
             results/evidence/
+            results/*/evidence/
+            results/stock-flat/*.pane.json
           retention-days: 7

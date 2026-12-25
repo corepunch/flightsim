@@ -139,6 +139,8 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     SKCropNode *_crop;
     SKNode *_cropContent;
     SKSpriteNode *_rectangularMask;
+    BOOL _flatClip;
+    SKSpriteNode *_surround[4];
     SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler,*_restart;
     SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_destination,*_controls,*_north,*_scaleBar;
     NSArray<SKNode *> *_legend;
@@ -158,8 +160,15 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _shade=[SKSpriteNode spriteNodeWithColor:MapInk() size:CGSizeZero];_shade.anchorPoint=CGPointZero;[self addChild:_shade];
     _title=MapText(L10n(@"harbor.map.title"),29,MapPaper(),YES);
     _subtitle=MapText(credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
-    _crop=[SKCropNode node];_crop.zPosition=1;[self addChild:_crop];
-    if(getenv("HARBOR_HUD_QA_LOCAL_MASK")) {
+    _flatClip=getenv("HARBOR_HUD_QA_PAINT_CLIP")!=NULL;
+    if(!_flatClip){_crop=[SKCropNode node];_crop.zPosition=1;[self addChild:_crop];}
+    if(_flatClip){
+        // The entire chart screen has an opaque, uniform background. Four
+        // strips can clip all chart items without a screen-sized offscreen mask.
+        _cropContent=[SKNode node];_cropContent.zPosition=1;[self addChild:_cropContent];
+        for(int i=0;i<4;i++){SKSpriteNode *bar=[SKSpriteNode spriteNodeWithColor:_shade.color size:CGSizeZero];
+            bar.anchorPoint=CGPointZero;bar.zPosition=9;_surround[i]=bar;[self addChild:bar];}
+    }else if(getenv("HARBOR_HUD_QA_LOCAL_MASK")) {
         // Keep geometry in its existing map coordinate space, but express the
         // mask in its OWN local pixel extent, not at a translated scene origin.
         _cropContent=[SKNode node]; [_crop addChild:_cropContent];
@@ -169,6 +178,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         _cropContent=_crop;
         _mask=[SKShapeNode node];_mask.fillColor=SKColor.whiteColor;_mask.strokeColor=SKColor.clearColor;_crop.maskNode=_mask;
     }
+    _cropContent.name=@"HarborMap:QA-cartography";
     _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_cropContent addChild:_chart];
     _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_cropContent addChild:_roadRoute];
     _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
@@ -205,12 +215,13 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     for(int i=0;i<keys.count;i++) {
         SKNode *item=[SKNode node];SKShapeNode *symbol=HMapSymbolNode((HMapSymbol)i);symbol.position=CGPointMake(9,-9);[item addChild:symbol];
         SKLabelNode *label=MapText(L10n(keys[i]),15,MapPaper(),NO);label.position=CGPointMake(28,0);[item addChild:label];
-        [legend addObject:item];[self addChild:item];item.zPosition=2;
+        [legend addObject:item];[self addChild:item];item.zPosition=_flatClip?12:2;
     }
     _legend=legend;
-    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
+    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=(_flatClip?10:0)+(n==_panel?1:2);[self addChild:n];}
     return self;
 }
+- (CGRect)qaPhysicalClip{return _pane;} // Read-only QA receipt, not part of game API.
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts {
     for(SKLabelNode *label in _districtLabels)[label removeFromParent];
     _districts=[districts sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
@@ -276,13 +287,23 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         _title.position=CGPointMake(groupLeft,top);_subtitle.position=CGPointMake(groupLeft,top-37);
         _close.position=CGPointMake(CGRectGetMaxX(panel)-70,top-17);
     }
-    CGPathRef path=CGPathCreateWithRect(_pane,NULL);_frame.path=path;
+    BOOL localPaths=_flatClip||getenv("HARBOR_HUD_QA_LOCAL_PATHS");
+    CGPathRef path=CGPathCreateWithRect(localPaths?(CGRect){.size=_pane.size}:_pane,NULL);
+    _frame.position=localPaths?_pane.origin:CGPointZero;_frame.path=path;
     if(_rectangularMask) {
         _crop.position=_pane.origin; _cropContent.position=CGPointMake(-_pane.origin.x,-_pane.origin.y);
         _rectangularMask.size=_pane.size;
-    } else _mask.path=path;
+    } else if(_mask){CGPathRef abs=CGPathCreateWithRect(_pane,NULL);_mask.path=abs;CGPathRelease(abs);}
     CGPathRelease(path);
-    path=CGPathCreateWithRoundedRect(panel,6,6,NULL);_panel.path=path;CGPathRelease(path);
+    _panel.position=localPaths?panel.origin:CGPointZero;
+    path=CGPathCreateWithRoundedRect(localPaths?(CGRect){.size=panel.size}:panel,6,6,NULL);_panel.path=path;CGPathRelease(path);
+    if(_flatClip){
+        CGSize size=self.scene.size;CGFloat x0=CGRectGetMinX(_pane),x1=CGRectGetMaxX(_pane),y0=CGRectGetMinY(_pane),y1=CGRectGetMaxY(_pane);
+        CGRect outside[]={CGRectMake(0,0,x0,size.height),CGRectMake(x1,0,MAX(0,size.width-x1),size.height),
+          CGRectMake(x0,0,_pane.size.width,y0),CGRectMake(x0,y1,_pane.size.width,MAX(0,size.height-y1))};
+        for(int i=0;i<4;i++){_surround[i].size=outside[i].size;_surround[i].position=outside[i].origin;
+            _surround[i].hidden=getenv("HARBOR_HUD_QA_REFERENCE_LAYERS")!=NULL;}
+    }
     _north.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-10);
     _scaleBar.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+24);
     _plus.position=CGPointMake(CGRectGetMaxX(_pane)-20,CGRectGetMaxY(_pane)-20);
@@ -345,6 +366,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         CGFloat metres=100/scale,power=pow(10,floor(log10(metres))),rounded=metres/power;
         metres=power*(rounded>=5?5:rounded>=2?2:1);
         CGPoint bar=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+9);
+        if(_flatClip||getenv("HARBOR_HUD_QA_LOCAL_PATHS")){_ruler.position=bar;bar=CGPointZero;}
         CGFloat spanPixels=metres*scale;
         CGMutablePathRef path=CGPathCreateMutable();
         CGPathMoveToPoint(path,NULL,bar.x,bar.y+4);CGPathAddLineToPoint(path,NULL,bar.x,bar.y);

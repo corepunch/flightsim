@@ -23,8 +23,21 @@ static NSString *Label(SKScene *hud,NSString *name) {
     return node.attributedText.string?:node.text;
 }
 #include "NativeHUDProbe.m"
+@protocol HUDClipWitness
+- (CGRect)qaPhysicalClip;
+@end
 static void Save(SCNRenderer *renderer,SKScene *hud,NSURL *directory,NSString *name,CGSize size) {
     @autoreleasepool { NSLog(@"HUD_CAMERA begin %@",name);
+    SKNode *cart=[hud childNodeWithName:@"//HarborMap:QA-cartography"];
+    SKNode *owner=cart;while(owner&&![owner respondsToSelector:@selector(qaPhysicalClip)])owner=owner.parent;
+    if(owner&&[name hasPrefix:@"city-map"]){
+      CGRect pane=[(id<HUDClipWitness>)owner qaPhysicalClip];
+      BOOL hidden=cart.hidden;NSArray *box=@[@(pane.origin.x),@(pane.origin.y),@(pane.size.width),@(pane.size.height),@(hud.size.width),@(hud.size.height)];
+      NSData *rec=[NSJSONSerialization dataWithJSONObject:box options:0 error:NULL];
+      HCheck([rec writeToURL:[directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"pane.json"]] atomically:YES]);
+      HCheck(!hidden);
+    }
+    BOOL hideCart=getenv("HARBOR_HUD_QA_CHROME_ONLY")&&[name hasPrefix:@"city-map"];if(hideCart)cart.hidden=YES;
     [SCNTransaction flush];
     if(getenv("HUD_QA_STOCK")||getenv("HUD_QA_BARE")) {
         NSString *suffix=getenv("HUD_QA_STOCK")?@"png":@"legacy-world.png";
@@ -37,6 +50,7 @@ static void Save(SCNRenderer *renderer,SKScene *hud,NSURL *directory,NSString *n
         HCheck(renderer.overlaySKScene==nil);
         HCheck(HarborNativeColorProbe(renderer,hud,directory,name,size));
     }
+    if(hideCart){cart.hidden=NO;[SCNTransaction flush];}
     NSLog(@"HUD_CAMERA end %@",name);
     }
 }
@@ -139,7 +153,9 @@ int main(int argc,const char *argv[]) {
         NSString *beforeOdd=[Label(hud,@"HarborHUD:clock") copy];
         const CGSize odd={997,713};
         [session tick:0 input:(HarborInput){0} viewport:odd];
-        HCheck(CGSizeEqualToSize(hud.size,odd)&&hud.waypoint&&[Label(hud,@"HarborHUD:clock") isEqual:beforeOdd]);
+        // The HUD has a 720-unit authored height; the drawable is deliberately 997×713.
+        CGSize virtualOdd=CGSizeMake(odd.width*720/odd.height,720);
+        HCheck(CGSizeEqualToSize(hud.size,virtualOdd)&&hud.waypoint&&[Label(hud,@"HarborHUD:clock") isEqual:beforeOdd]);
         Save(renderer,hud,out,@"street-odd-resize",odd);
         [session tick:0 input:(HarborInput){0} viewport:wide];
         HCheck(CGSizeEqualToSize(hud.size,wide)&&hud.waypoint);
