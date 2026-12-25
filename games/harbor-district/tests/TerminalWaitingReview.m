@@ -8,6 +8,8 @@
 @interface HWalkAgenda (TerminalWitness)
 @property(nonatomic,readonly) NSInteger goal,current,lastNode;
 @property(nonatomic,readonly) BOOL dwelling,visiting;
+@property(nonatomic,readonly) float blockedAge;
+@property(nonatomic,readonly) NSInteger retreat;
 @end
 @interface HVisitTrail : NSObject
 @property(nonatomic) simd_float2 last,start,goalPoint;
@@ -75,7 +77,7 @@ static void CheckLand(id<HCity> city,simd_float2 a,simd_float2 b,NSUInteger flag
 int main(int argc,char **argv){@autoreleasepool{
     HCheck(argc==5);FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*spec=[NSURL fileURLWithPath:@(argv[2])],*out=[NSURL fileURLWithPath:@(argv[3]) isDirectory:YES];
-    NSString *mode=@(argv[4]);HCheck([@[@"view",@"walk",@"live"] containsObject:mode]);
+    NSString *mode=@(argv[4]);HCheck([@[@"view",@"walk",@"live",@"liveLong"] containsObject:mode]);
     NSDictionary *receipt=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:nil];
     NSArray *sites=receipt[@"terminalWaiting"];HCheck(sites.count==1);NSDictionary *site=sites[0];
     simd_float2 ingress=TerminalPoint(site[@"entry"]);
@@ -144,10 +146,28 @@ int main(int argc,char **argv){@autoreleasepool{
     // dwell at the real fitted leaf, then leave under ordinary agenda.
     NSMutableDictionary<NSString*,HVisitTrail*> *trails=[NSMutableDictionary dictionary];
     NSMutableSet<NSString*> *arrivals=[NSMutableSet set],*departures=[NSMutableSet set];NSUInteger photos=0;
-    for(int tick=0;tick<=600*60;++tick)@autoreleasepool{
+    NSMutableSet<NSString*> *selected=[NSMutableSet set],*observed=[NSMutableSet set];
+    int horizon=[mode isEqual:@"liveLong"]?1200:600;
+    for(int tick=0;tick<=horizon*60;++tick)@autoreleasepool{
         if(tick)Step(w,(HarborInput){0});if(tick%6)continue;
         for(HPerson *p in w.npcs)if(p.activity==HActivityOnFoot&&p.agenda&&p.agenda.seed>=0&&p.agenda.seed<first&&[p.identifier hasPrefix:@"resident-"]){
             HWalkAgenda *a=p.agenda;HVisitTrail *trail=trails[p.identifier];NSDictionary *goal=goals[@(a.goal)];
+            if(goal){
+                NSString *key=[NSString stringWithFormat:@"%@:%ld",p.identifier,(long)a.goal];
+                HPatrol *path=p.patrol;
+                if(![selected containsObject:key]){
+                    [selected addObject:key];
+                    printf("TERMINAL SELECT %s seed%ld goal%ld %s t%.2f physical %.2f %.2f fromNode%ld current%ld goalDistance%.2f dwell%d\n",
+                        p.identifier.UTF8String,(long)a.seed,(long)a.goal,[goal[@"kind"] UTF8String],w.elapsed,p.position.x,p.position.y,
+                        (long)a.lastNode,(long)a.current,simd_distance(p.position,points[a.goal]),a.dwelling);
+                }
+                if(tick%(30*60)==0){
+                    simd_float2 aim=path&&path.next>=0&&path.next<(NSInteger)path.route.count?HVec(path.route[path.next]):p.position;
+                    printf("TERMINAL PROGRESS %s t%.2f pos%.3f %.3f speed%.3f age%.2f lastNode%ld next%ld/%lu target%.3f %.3f wait%d retreat%ld dwell%d\n",
+                        p.identifier.UTF8String,w.elapsed,p.position.x,p.position.y,p.speed,a.blockedAge,(long)a.lastNode,
+                        (long)path.next,(unsigned long)path.route.count,aim.x,aim.y,path.waiting,(long)a.retreat,a.dwelling);
+                }
+            }
             if(trail&&trail.arrived){
                 if(!trail.departed&&!trail.lostContinuity){
                     if(tick-trail.lastTick>6||simd_distance(trail.last,p.position)>.30f)trail.lostContinuity=YES;
@@ -164,11 +184,13 @@ int main(int argc,char **argv){@autoreleasepool{
             }
             if(!goal){[trails removeObjectForKey:p.identifier];continue;}
             if(trail&&(trail.goal!=a.goal||tick-trail.lastTick>6||simd_distance(trail.last,p.position)>.30f)){
+                printf("TERMINAL OBSERVATION RESET %s t%.2f goal%ld→%ld gap%ld travel%.3f walked%.2f\n",
+                    p.identifier.UTF8String,w.elapsed,(long)trail.goal,(long)a.goal,(long)(tick-trail.lastTick),simd_distance(trail.last,p.position),trail.distance);
                 [trails removeObjectForKey:p.identifier];trail=nil;
             }
             if(!trail){
                 if(a.dwelling||a.lastNode>=first||simd_distance(points[a.goal],p.position)<6)continue;
-                trail=[HVisitTrail new];trail.start=trail.last=p.position;trail.goal=a.goal;trail.goalPoint=points[a.goal];trail.lastTick=tick;trails[p.identifier]=trail;
+                trail=[HVisitTrail new];trail.start=trail.last=p.position;trail.goal=a.goal;trail.goalPoint=points[a.goal];trail.lastTick=tick;trails[p.identifier]=trail;[observed addObject:p.identifier];
             }else{
                 trail.distance+=simd_distance(trail.last,p.position);trail.last=p.position;trail.lastTick=tick;
             }
@@ -179,6 +201,6 @@ int main(int argc,char **argv){@autoreleasepool{
         }
         if(arrivals.count>=2&&departures.count>=1&&photos>=1)break;
     }
-    printf("ACTUAL TERMINAL WITNESS original residents arrived%lu departed%lu photos%lu at%.2fs\n",(unsigned long)arrivals.count,(unsigned long)departures.count,(unsigned long)photos,w.elapsed);
+    printf("ACTUAL TERMINAL WITNESS horizon%ds distinct goal selections%lu continuously observed original origins%lu arrived%lu departed%lu photos%lu at%.2fs\n",horizon,(unsigned long)selected.count,(unsigned long)observed.count,(unsigned long)arrivals.count,(unsigned long)departures.count,(unsigned long)photos,w.elapsed);
     HCheck(arrivals.count>=2&&departures.count>=1&&photos>=1);return 0;
 }}
