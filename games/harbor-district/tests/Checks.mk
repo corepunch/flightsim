@@ -165,6 +165,18 @@ plan-residency: $(build)/plan-residency
 $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(build)/libLibertyBuildings.a
 	@clang $(frameworks) $^ -o $@
 
+# City survey ownership is checked with independent real native clients and
+# temporary alternate package roots, without a presenting renderer.
+.PHONY: survey-ownership
+city-review-data ?= $(game)/data
+survey-ownership: $(build)/survey-ownership
+	@env -u HARBOR_FIXED_HOUR -u HARBOR_START_HOUR $< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" live
+	@env -u HARBOR_FIXED_HOUR -u HARBOR_START_HOUR $< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" variants
+
+$(build)/survey-ownership: $(build)/$(city)/tests/SurveyOwnershipReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+-include $(build)/$(city)/tests/SurveyOwnershipReview.d
+
 # The fitted regional roof equipment uses the actual cooked building plan.
 .PHONY: roof-equipment
 roof-equipment: $(build)/roof-equipment

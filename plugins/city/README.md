@@ -27,6 +27,36 @@ supplies the building meshes and textures. Both plugins link without startup hoo
 presents actors and controls the camera. Harbor supplies the
 map selection, garage rules, clock, missions and HUD.
 
+### Live survey ownership
+
+The City plugin shares an immutable cooked survey across independent live
+clients. Each client owns its own clock and window damage/hits; no world or
+renderer is kept alive by a process-global map. The weak registry identifies
+resolved map source, ordered data roots, the exact layout SHA-256 and version
+metadata (file identity, size, modification time) of the real collision,
+route and fixture/deck input packets. A replaced source or alternate layout
+cannot reuse a stale survey; a source changed during decode is rejected.
+Cooked assets are immutable while a live survey uses them. All retained
+terrain patches, routes, collision indexes and architecture become releasable
+when the last reader exits. A new client can share a still-live survey; a
+new session after complete unload intentionally pays the cold survey decode.
+
+The native lifecycle/alternate-source regression uses the real cooked map,
+actual surveyed route and collision queries, an existing measured window
+pane, reordered real garage gates, original versus alternate root clocks and
+a scratch-only replacement of the actual activity packet. It verifies weak
+release of five real survey resources, six concurrent cold clients sharing
+one owner, and identical physical digests after reload. Run:
+
+```sh
+make -f games/harbor-district/tests/Checks.mk survey-ownership \
+  map=games/harbor-district/data/maps/smena city-review-data=games/harbor-district/data
+```
+
+This is a CPU ownership test. Its live malloc and physical footprint numbers
+are not whole-game renderer memory or frame rate. A legacy-process baseline
+may run the same review executable with `legacy` instead of `live`.
+
 ### Streamed ground storage
 
 [TerrainPlan](src/TerrainPlan.m) owns each decoded city's ground patch. Its

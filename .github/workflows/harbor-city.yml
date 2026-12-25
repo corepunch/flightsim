@@ -69,6 +69,8 @@ jobs:
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades plan-residency audio-policy character-actions character-animation check-city-texture-registry
+          # Independent native city owners and source variants: run in serial.
+          make -f games/harbor-district/tests/Checks.mk survey-ownership
           # CPU: measure actual painted triangles/UVs throughout the cooked city,
           # including sparse overpainting and identical ordered draws at all LODs.
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=StreetArtReview build/HarborChecks/Reviews/StreetArtReview/review
