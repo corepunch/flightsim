@@ -151,7 +151,7 @@ static HVehicleArt *Load(HVehicleArtLibrary *library, NSURL *directory, HCarMode
 static void CheckFiles(uint32_t damage, NSArray<NSString *> *paths) {
     NSArray *files = @[@"harbor-panel-sedan.json", @"harbor-panel-sedan-shade.png", @"harbor-panel-sedan-detail.png",
                        @"harbor-panel-sedan.jpg", @"harbor-car-reflection.jpg"];
-    NSArray *shared = @[@"impact.png", @"window-trim.png", @"engine-bay.jpg", @"underbody.jpg", @"upholstery.jpg", @"Logos.png"];
+    NSArray *shared = @[@"impact.png", @"window-trim.png", @"engine-bay.jpg", @"underbody.jpg", @"upholstery.jpg", @"Logos-0.png", @"Logos-1.png"];
     NSArray *rail = @[@"loop-coach.json", @"loop-coach.png"];
     NSURL *source = [NSURL fileURLWithPath:@"games/harbor-district/data/vehicles"];
     for (NSString *path in [@[source.path] arrayByAddingObjectsFromArray:paths]) {

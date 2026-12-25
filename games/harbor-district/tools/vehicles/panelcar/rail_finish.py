@@ -151,4 +151,7 @@ def bake(photo,path):
         image.paste(image.crop((X-1,y,X,Y)).resize((4,Y-y)),(X,y))
         image.paste(image.crop((x-4,y,X+4,y+1)).resize((X-x+8,4)),(x-4,y-4))
         image.paste(image.crop((x-4,Y-1,X+4,Y)).resize((X-x+8,4)),(x-4,Y))
-    image.save(path,optimize=True)
+    # The source chart is 1024 x 512; keep its authoritative normalized UVs
+    # and full vertical siding/rib/door calibration. Cook horizontal density
+    # to the runtime 512 cap rather than splitting the mesh at page seams.
+    image.resize((512,512),Image.Resampling.LANCZOS).save(path,optimize=True)
