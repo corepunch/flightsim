@@ -92,6 +92,7 @@ python3 games/signal-breach/tools/cook_perihelion_relay_bsp.py \
 COLD_RETURN_SCENER=/path/to/scener python3 -B games/signal-breach/tests/test_perihelion_relay.py
 python3 -B games/signal-breach/tests/test_perihelion_playability.py
 python3 -B games/signal-breach/tests/test_perihelion_bsp.py
+python3 -B games/signal-breach/tests/test_perihelion_sight.py
 make -f games/signal-breach/tests/BSPChecks.mk check-perihelion-bsp-native GAME=signal-breach
 ```
 
