@@ -24,7 +24,14 @@ OBJECTS := $(CORE_OBJECTS) $(TACTICS_OBJECTS) $(SPIDER_OBJECTS)
 
 .PHONY: check check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct FORCE
 include plugins/buildings/Buildings.mk
-check: check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct
+check: check-authored-clips check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct
+
+.PHONY: check-authored-clips
+check-authored-clips: $(OUT)/ClipLibraryTests
+	@"$<"
+$(OUT)/ClipLibraryTests: sources/skeletal/tests/ClipLibraryTests.m sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h $(TOOLCHAIN) $(RULES)
+	@mkdir -p "$(@D)"
+	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -framework QuartzCore -o "$@"
 
 check-core: $(OUT)/UnitChecks
 	@./tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"

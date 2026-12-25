@@ -115,10 +115,11 @@ static void DPreparePeople(void) {
 }
 
 static SkeletalClip *DLoadClip(NSURL *url) {
-    NSDictionary *options=@{SCNSceneSourceAnimationImportPolicyKey:SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase};
-    SCNScene *scene=[SCNScene sceneWithURL:url options:options error:nil];
-    SCNNode *rig=[scene.rootNode childNodeWithName:@"Armature" recursively:YES];
-    return rig ? [SkeletalClip clipFromNode:rig looping:YES blendDuration:SkeletalMotionTransitionSeconds] : nil;
+    static SkeletalClipLibrary *library;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{library=[SkeletalClipLibrary new];});
+    return [library clipAtURL:url armature:@"Armature" looping:YES
+                blendDuration:SkeletalMotionTransitionSeconds trackKey:nil usesPlayerClock:NO error:NULL];
 }
 
 // The unchanged independently authored USD release pack had actual measured

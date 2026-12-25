@@ -1,4 +1,5 @@
 #import "Skeletal.h"
+#import <sys/stat.h>
 
 // MARK: - Rig instances
 
@@ -62,6 +63,8 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
 
 @interface SkeletalClip ()
 @property(nonatomic, copy) SCNAnimation *animation;
+@property(nonatomic, readwrite, copy, nullable) NSString *key;
+@property(nonatomic, readwrite) BOOL usesPlayerClock;
 @property(nonatomic) BOOL looping;
 @property(nonatomic) NSTimeInterval blendDuration;
 @end
@@ -79,6 +82,73 @@ SCNNode *SkeletalCloneRig(SCNNode *root) {
 }
 
 - (NSTimeInterval)duration { return _animation.duration; }
+@end
+
+@implementation SkeletalClipLibrary {
+    NSMapTable<NSArray *,SkeletalClip *> *_clips;
+    NSUInteger _insertions;
+}
+- (instancetype)init {
+    if ((self=[super init])) _clips=[NSMapTable strongToWeakObjectsMapTable];
+    return self;
+}
+- (SkeletalClip *)clipAtURL:(NSURL *)url armature:(NSString *)armature
+                    looping:(BOOL)looping blendDuration:(NSTimeInterval)duration
+                   trackKey:(NSString *)trackKey usesPlayerClock:(BOOL)usesPlayerClock
+                     error:(NSError **)error {
+    if (!url.fileURL || !armature.length || !isfinite(duration) || duration<0) {
+        if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
+        return nil;
+    }
+    // Same import is reusable only for the same source generation and
+    // complete playback variant. Do not mix track keys or clock semantics.
+    struct stat identity;
+    if (stat(url.fileSystemRepresentation,&identity)!=0) {
+        if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:@{NSURLErrorKey:url}];
+        return nil;
+    }
+    // Keep the source URL too: a scene can resolve relative references
+    // using its path even if a hard link shares the same file inode.
+    NSArray *key=@[url.URLByResolvingSymlinksInPath.URLByStandardizingPath.absoluteString,
+                   @(identity.st_dev),@(identity.st_ino),@(identity.st_size),
+                   @(identity.st_mtimespec.tv_sec),@(identity.st_mtimespec.tv_nsec),
+                   @(identity.st_ctimespec.tv_sec),@(identity.st_ctimespec.tv_nsec),
+                   armature,@(looping),@(duration),trackKey?:NSNull.null,@(usesPlayerClock)];
+    @synchronized(self) {
+        SkeletalClip *clip=[_clips objectForKey:key];
+        if (clip) return clip;
+        NSError *failure=nil;
+        // The temporary imported scene (geometry, nodes and source
+        // animation players) is not part of the retained clip library.
+        @autoreleasepool {
+            NSDictionary *options=@{SCNSceneSourceAnimationImportPolicyKey:SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase};
+            SCNScene *scene=[SCNScene sceneWithURL:url options:options error:&failure];
+            SCNNode *rig=[scene.rootNode childNodeWithName:armature recursively:YES];
+            clip=[SkeletalClip clipFromNode:rig looping:looping blendDuration:duration];
+            if (clip) {
+                clip.key=trackKey;
+                clip.usesPlayerClock=usesPlayerClock;
+            }
+        }
+        if (!clip) {
+            if (error) *error=failure?:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{NSURLErrorKey:url}];
+            return nil;
+        }
+        // Keep only live registrations when transient/source variants
+        // have been retired. The index owns no clips.
+        if (++_insertions==64) {
+            NSMapTable *live=[NSMapTable strongToWeakObjectsMapTable];
+            for (NSArray *registered in _clips) {
+                SkeletalClip *active=[_clips objectForKey:registered];
+                if (active) [live setObject:active forKey:registered];
+            }
+            _clips=live;
+            _insertions=0;
+        }
+        [_clips setObject:clip forKey:key];
+        return clip;
+    }
+}
 @end
 
 // Each rig owns its players. Keep the outgoing contributions across interrupted fades.
