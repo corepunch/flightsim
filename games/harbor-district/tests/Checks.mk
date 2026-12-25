@@ -24,13 +24,19 @@ review-worker-budget:
 	@python3 -B $(tests)/test-review-workers.py
 
 # Real enter/leave lifecycle and rendered BSP rooms, using the ordinary display session.
-.PHONY: grand-meridian-review
-grand-meridian-review:
+# Both addresses use the same source, ordinary city/session entry and renderer.
+.PHONY: prepare-public-interior-review grand-meridian-review st-elian-review
+prepare-public-interior-review:
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=GrandMeridianReview $(root)/Reviews/GrandMeridianReview/review
-	@mkdir -p $(root)/GrandMeridian $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings
+	@mkdir -p $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings
 	@cp $(game)/game.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/game.json
 	@cp $(game)/strings/en.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings/en.json
-	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+
+grand-meridian-review: prepare-public-interior-review
+	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+
+st-elian-review: prepare-public-interior-review
+	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=st-elian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/StElian
 
 # Opt-in actual city startup parity, with a byte-equivalent state trace.
 .PHONY: review-session-startup

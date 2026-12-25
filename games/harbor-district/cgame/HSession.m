@@ -23,7 +23,7 @@
     BOOL _checkpointBlocked,_checkpointReset;
     HAudio *_sound;
     BOOL _soundEnabled;
-    HInteriorPortal *_hotelPortal;
+    NSArray<HInteriorPortal *> *_interiorPortals;HInteriorPortal *_visitedPortal;
     HInterior *_interior;
     WorldScene *_worldScene;
     __weak SCNNode *_hostParent;
@@ -55,7 +55,7 @@
     NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
-    _hotelPortal=layout?[HInteriorPortal portalFromLayout:layout]:nil;
+    _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
     _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
@@ -133,10 +133,14 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     [_interior publishToCamera:_camera dt:dt];
     [_worldScene updateForCamera:_camera viewport:viewport time:_game.elapsed];
 }
-- (BOOL)enterGrandMeridianInViewport:(CGSize)viewport {
-    if (!_hotelPortal || ![_hotelPortal allowsEntry:_game] || !_hostParent) return NO;
+- (HInteriorPortal *)nearbyPublicDoor {
+    for(HInteriorPortal *p in _interiorPortals)if([p allowsEntry:_game])return p;
+    return nil;
+}
+- (BOOL)enterPublicDoor:(HInteriorPortal *)portal viewport:(CGSize)viewport {
+    if (!portal || !_hostParent) return NO;
     NSError *error=nil;
-    HInterior *next=[[HInterior alloc]initWithPortal:_hotelPortal player:_game.player characters:_characters error:&error];
+    HInterior *next=[[HInterior alloc]initWithPortal:portal player:_game.player characters:_characters error:&error];
     if (!next) {NSLog(@"Harbor: local interior load failed: %@",error.localizedDescription);_transitionNotice=L10n(@"harbor.interior.unavailable");return NO;}
     // Commit only after the small BSP, all materials and its starting hull
     // have been validated. Release the real city renderer and its whole
@@ -144,15 +148,15 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     _worldScene.renderer=nil;_exteriorStatic=nil;
     [_exteriorRoot removeFromParentNode];_exteriorRoot=nil;_renderer=nil;
     _scene.background.contents=nil;_scene.fogStartDistance=10000;_scene.fogEndDistance=10001;
-    _interior=next;_worldScene.renderer=next.renderer;[_hostParent addChildNode:next.actors];
+    _visitedPortal=portal;_interior=next;_worldScene.renderer=next.renderer;[_hostParent addChildNode:next.actors];
     [self publishInteriorCameraInViewport:viewport dt:0];
     [_sound setPaused:YES];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
     return YES;
 }
-- (BOOL)leaveGrandMeridian {
+- (BOOL)leavePublicInterior {
     // The exact outdoor state and safe doorway pose never advanced while
     // inside. Reject failure without moving the player, clock or missions.
-    if (!_interior || ![_hotelPortal allowsEntry:_game] || !_hostParent) return NO;
+    if (!_interior || ![_visitedPortal allowsEntry:_game] || !_hostParent) return NO;
     SCNNode *root=[SCNNode node];root.name=@"Harbor:exterior";
     WorldScene *staging=[[WorldScene alloc]initWithParent:root];
     SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
@@ -165,7 +169,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         _scene.fogStartDistance=fogStart;_scene.fogEndDistance=fogEnd;_scene.fogDensityExponent=fogDensity;
         _transitionNotice=L10n(@"harbor.interior.unavailable");return NO;
     }
-    [_interior.actors removeFromParentNode];_interior=nil;
+    [_interior.actors removeFromParentNode];_interior=nil;_visitedPortal=nil;
     _exteriorRoot=root;_renderer=next;[_hostParent addChildNode:root];
     _exteriorStatic=_worldScene.renderer;
     [_sound setPaused:!_soundEnabled];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
@@ -206,8 +210,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     if (_interior) {
         // The city chart reports its actual outside doorstep, not fictitious
         // indoor streets. Freeze the mission clock and clear city directions.
-        [_overlay setRoadRoute:nil personal:NO requested:NO district:nil currentDistrict:L10n(@"harbor.interior.name")];
-        NSString *prompt=_interior.nearExit?L10n(@"harbor.interior.leave"):L10n(@"harbor.interior.visit");
+        [_overlay setRoadRoute:nil personal:NO requested:NO district:nil currentDistrict:_visitedPortal.name];
+        NSString *prompt=_interior.nearExit?L10n(@"harbor.interior.leave"):[NSString stringWithFormat:L10n(@"harbor.interior.visit"),_visitedPortal.name];
         [_overlay updateFrame:frame message:_transitionNotice prompt:prompt];
         return;
     }
@@ -245,7 +249,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         [_overlay setRoadRoute:_guide.route personal:personal requested:_guide.hasDestination district:_guide.district currentDistrict:[_navigation districtAt:player.position]];
     }
     NSString *prompt=_game.missionPrompt;
-    if ([_hotelPortal allowsEntry:_game]&&!_overlay.mapOpen) prompt=L10n(@"harbor.interior.enter");
+    HInteriorPortal *door=_overlay.mapOpen?nil:[self nearbyPublicDoor];
+    if (door) prompt=[NSString stringWithFormat:L10n(@"harbor.interior.enter"),door.name];
     // Brief recall must respect the same hidden-search targeting as gameplay:
     // only authored objective text is recalled; no raw target position is read.
     if(_overlay.mapOpen&&step){
@@ -297,13 +302,14 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         HarborInput fixed=HarborConsumeInput(&_pending);
         if (_interior) {
             if ([_interior tick:fixed dt:step]) {
-                [self leaveGrandMeridian];[self updateHUD:viewport aspect:aspect];return;
+                [self leavePublicInterior];[self updateHUD:viewport aspect:aspect];return;
             }
             // No simulation/checkpoint/traffic update is run in this branch.
             _accumulator-=step;elapsed+=step;continue;
         }
-        if (fixed.interact&&[_hotelPortal allowsEntry:_game]) {
-            [self enterGrandMeridianInViewport:viewport];_accumulator=0;_pending=(HarborInput){0};
+        HInteriorPortal *door=fixed.interact?[self nearbyPublicDoor]:nil;
+        if (door) {
+            [self enterPublicDoor:door viewport:viewport];_accumulator=0;_pending=(HarborInput){0};
             [self updateHUD:viewport aspect:aspect];return;
         }
         NSDictionary *before = _game.missions.step;

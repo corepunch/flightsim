@@ -1,0 +1,15 @@
+{
+  "map": "nave",
+  "materials": {
+    "elian/ashlar": "elian/ashlar",
+    "elian/limestone": "elian/limestone",
+    "elian/flagstone": "elian/flagstone",
+    "elian/slate": "elian/slate",
+    "elian/glass": "elian/glass",
+    "elian/rose": "elian/rose",
+    "elian/oak": "elian/oak",
+    "elian/gilt": "elian/gilt",
+    "elian-pew/oak": "elian/oak"
+  },
+  "emissive": []
+}

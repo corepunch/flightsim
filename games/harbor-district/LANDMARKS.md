@@ -37,7 +37,7 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
   reusable Buildings tool. Their material slots are appended after all existing
   swatches so no fixed static material IDs change. Gothic is a separate fixed ashlar/stained-glass profile,
   with actual recessed apertures, sculpted arch surrounds, rose tracery, buttresses
-  and a monumental carved portal enclosing the exact surveyed closed timber door.
+  and a monumental carved portal enclosing the exact surveyed timber door.
   No false ground-floor storefront or generic office
   stair core or generic HVAC is scattered into the explicitly composed roof.
 * `check-landmarks.py` validates physical packets. With `--baseline`, it additionally
@@ -45,7 +45,7 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
   identity, travel lanes, signals, scheduled buses and navigation remain intact.
   `HCheckBuildings` checks all 58 actual landmark plans at close/flat/skyline detail.
   `LandmarkStreetReview` runs the real HWorld and HRenderer on paired identical
-  street-height views; candidate also walks the actual forecourt to its closed door.
+  street-height views; the exterior check also walks the actual forecourt to the timber door without interacting.
 
 ## Grand Meridian public interior and porte-cochère
 
@@ -54,7 +54,7 @@ sequence, not a photograph or a second city simulation. See [Grand Meridian
 implementation and validation](GRAND_MERIDIAN.md). Its surveyed main entrance
 is separate from the existing south garage. The hotel porte-cochère remains an
 exterior architecture task: preserve the physical footway and garage clearance
-rather than implying an unbuilt canopy. St. Elian remains a closed cathedral.
+rather than implying an unbuilt canopy. Across the central square, [St. Elian](ST_ELIAN.md) has its own enterable cruciform nave and the same public indoor/outdoor transition. Other landmarks remain exterior-only unless their compiled address and interior assets exist.
 
 ## Design references (primary architectural records)
 
@@ -115,8 +115,8 @@ Palace. See [actual matched street-camera crops](docs/review/landmark-silhouette
 which omit all owner-local character pixels and are review documentation only.
 The ordinary route-side camera witness confirms all 31 actual screenshots,
 including seven additional surveyed skyline lines of sight, and an 8.356 m
-real on-foot approach to the closed cathedral doorstep (0.182 m max lateral
-error). No decorative collision bypasses or invented interiors.
+real on-foot approach to the cathedral doorstep (0.182 m max lateral
+error). That original exterior-only witness does not press Interact; the separate St. Elian interior route now does.
 
 The independent native Buildings check exercises every actual landmark plan
 at all three LODs, real window/door cut and paint geometry, opaque solid features,

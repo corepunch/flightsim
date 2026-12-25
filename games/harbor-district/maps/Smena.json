@@ -299,7 +299,7 @@
         {"id":"northwest-pavilion","on":"base","box":[-81.5,73.5,-76,81.0],"floors":2,"wall":6.6,"roof":"hipped","rise":4.3},
         {"id":"northeast-pavilion","on":"base","box":[-33,73.5,-27.5,81],"floors":2,"wall":6.6,"roof":"hipped","rise":4.3}
       ]},
-    {"id":"st-elian","name":"St. Elian Cathedral","style":"gothic",
+    {"id":"st-elian","name":"St. Elian Cathedral","style":"gothic","publicInterior":{"id":"st-elian","width":18.5,"depth":39.5,"wings":[[-11.55,24,11.55,33]]},
       "ground":{"anchor":[356.5,80],"floors":4,"height":16.8,
         "outline":[[346,59],[367,59],[367,82],[369,82],[369,96],[367,96],[367,110],[363,116],[356.5,118],[350,116],[346,110],[346,96],[344,96],[344,82],[346,82]],
         "square":{"box":[340.5,47,369,58.99]}},
