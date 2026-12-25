@@ -1,0 +1,53 @@
+name: Native shipping prop surfaces, picks, hard shadows and owner census
+on:
+  push:
+    branches: ['qa/harbor-shipping-pickable-props-1']
+    paths: ['qa/hpr-shipping/**', '.github/workflows/actual-pickable-hpr.yml']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact production and approved public fixtures
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set qa/hpr-shipping games/harbor-district/data plugins/city plugins/buildings plugins/mesh sources/world
+          git checkout -q --detach FETCH_HEAD
+      - name: Match original authored surface and shading, without alternate collision geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          D=qa/hpr-shipping
+          common=( -fobjc-arc -O2 -Wall -Wno-deprecated-declarations -Iplugins/city/render -Iplugins/buildings/src -Iplugins/mesh "$D/Original.m" "$D/LegacyAO.m" plugins/city/render/CityPropFile.m plugins/mesh/MeshPickableAttributes.m plugins/buildings/src/LCAmbient.m -framework Cocoa -framework SceneKit -framework Metal -framework IOSurface )
+          clang "${common[@]}" "$D/Review.m" -o "$RUNNER_TEMP/props"
+          clang "${common[@]}" "$D/Close.m" -o "$RUNNER_TEMP/close"
+          data=games/harbor-district/data
+          root="$RUNNER_TEMP/shipping-prop-proof"; mkdir -p "$root"
+          for mode in source packed; do for flavor in ambient sun mask; do
+            tag="$mode"; [[ "$flavor" == ambient ]] || tag="$mode-$flavor"
+            dir="$root/$tag"; mkdir -p "$dir"
+            export HPR_PROBE_FRAME=1 HPR_LIGHT_CONTROL="$flavor"; unset HPR_PROBE_PICK
+            if [[ "$flavor" == ambient ]]; then export HPR_PROBE_PICK=1; fi
+            "$RUNNER_TEMP/props" "$data" "$mode" "$dir" >"$dir/log.txt" 2>&1 || { cat "$dir/log.txt"; exit 1; }
+            tail -1 "$dir/log.txt"; test -s "$dir/frame.bgra"
+          done; done
+          python3 -B "$D/compare.py" "$root" | tee "$root/device.txt"
+          mkdir -p "$root/close"
+          OUTPUT_DIR="$root/close" "$RUNNER_TEMP/close" "$data" | tee "$root/close.txt"
+          grep -Eq '^source=72 files / 79674 real vertices 455 groups 163170 indices' "$root/close.txt"
+          test "$(find "$root/close" -name '*-packed.bgra' -size 393216c | wc -l)" -ge 20
+      - name: Preserve genuine matched native evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-shipping-prop-native-surfaces
+          path: ${{ runner.temp }}/shipping-prop-proof
+          retention-days: 7
+          compression-level: 9
