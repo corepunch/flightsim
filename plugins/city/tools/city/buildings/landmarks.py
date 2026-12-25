@@ -142,7 +142,10 @@ def design(plan,survey,city,volumes,walk=None,road=None,bays=()):
             # Use the *existing* legal public address, not the separate garage
             # opening or the visual facade centre. Prove a standing hull on
             # real paving before a transition can be offered at runtime.
-            entries=[e for e in survey.addresses if p.boundary.distance(e.point)<.015 and
+            civic=getattr(survey,'landmark_entries',{}).get(spec['id'])
+            # Civic forecourts deliberately have no commercial address/trip.
+            # Select their real surveyed entrance, not a fictional premise.
+            entries=[civic[1]] if civic else [e for e in survey.addresses if p.boundary.distance(e.point)<.015 and
                      e.point.coords[0] in survey.main_doors]
             if len(entries)!=1 or walk is None or road is None:
                 raise ValueError(f'No unique legal public interior doorstep: {spec["id"]}')
@@ -151,6 +154,7 @@ def design(plan,survey,city,volumes,walk=None,road=None,bays=()):
                 raise ValueError('Public entry points outside its own building')
             pos=door-inward*.95; stance=geo.Point(pos); hull=stance.buffer(.40)
             paving=walk.union(entry.path)
+            if civic:paving=paving.union(civic[0])
             if not paving.buffer(.001).covers(hull) or road.intersects(hull) or any(
                     shape.intersects(hull) for shape,_,_ in volumes):
                 raise ValueError(f'Public interior doorstep lacks unobstructed paving: {spec["id"]}')
@@ -159,6 +163,14 @@ def design(plan,survey,city,volumes,walk=None,road=None,bays=()):
                 raise ValueError('Invalid authored local-interior physical dimensions')
             side=np.array([-inward[1],inward[0]])*width*.5
             footprint=geo.Polygon([door-side,door+side,door+inward*depth+side,door+inward*depth-side])
+            # Optional wings are surveyed in local (right, inward) metres.
+            # Certify the actual concave occupied outline, not the extent box.
+            right=side/(width*.5)
+            for xmin,ymin,xmax,ymax in interior.get('wings',()):
+                if not all(map(math.isfinite,(xmin,ymin,xmax,ymax))) or xmin>=xmax or ymin<0 or ymax<=ymin:raise ValueError('Invalid public room wing')
+                extension=geo.Polygon([door+right*x+inward*y for x,y in ((xmin,ymin),(xmax,ymin),(xmax,ymax),(xmin,ymax))])
+                if extension.intersection(footprint).area<=0:raise ValueError('Disconnected public room wing')
+                footprint=footprint.union(extension)
             if not p.buffer(.001).covers(footprint) or any(bay.footprint(.4).intersects(footprint) for bay in bays):
                 raise ValueError('Local interior overlaps garage or leaves its existing physical building')
             record['publicInterior']={'id':interior['id'],'door':door.tolist(),

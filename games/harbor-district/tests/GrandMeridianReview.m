@@ -1,6 +1,5 @@
-// Same real stock startup and fixed world ticks with/without presentation.
-// This review writes only a bounded per-frame numerical trace; actual visual
-// evidence remains the responsibility of the stage-specific reviews.
+// Native public landmark walk: one real stock city, on-foot input, image output
+// through the ordinary world renderer, and byte-exact paused outdoor state.
 #import "Checks.h"
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
@@ -170,7 +169,9 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     }
     @autoreleasepool {
         HInterior *inside=[session valueForKey:@"interior"];
-        HCheck(simd_distance(indoor?inside.position.xz:session.world.player.position,destination)<.22f);
+        simd_float2 actual=indoor?inside.position.xz:session.world.player.position;
+        if(simd_distance(actual,destination)>=.22f) NSLog(@"Public door walk blocked: %@ at (%.3f,%.3f), requested (%.3f,%.3f)",indoor?@"indoor":@"street",actual.x,actual.y,destination.x,destination.y);
+        HCheck(simd_distance(actual,destination)<.22f);
     }
 }
 // Observe the production call, never update visibility on the game's behalf.
@@ -234,13 +235,20 @@ int main(int argc,char **argv){@autoreleasepool {
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
-    HInteriorPortal *portal=[session valueForKey:@"hotelPortal"];HCheck(portal);
+    NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
+    BOOL cathedral=[expected isEqual:@"st-elian"];HCheck(cathedral||[expected isEqual:@"grand-meridian"]);
+    HInteriorPortal *portal=nil;
+    NSArray<HInteriorPortal *> *portals=[session valueForKey:@"interiorPortals"];
+    for (HInteriorPortal *p in portals) if ([p.identifier isEqual:expected]) {HCheck(!portal);portal=p;}
+    HCheck(portal);
     // Real public approach: only test's starting point is selected near the
     // surveyed door. Every subsequent move/threshold uses actual input.
-    simd_float2 origin=portal.stance-portal.inward*1.35f;
+    simd_float2 origin=portal.stance-portal.inward*(cathedral?7.2f:1.35f);
     HCheck([w clear:origin radius:.38f]);[w.player enter:HActivityOnFoot vehicle:nil at:origin];
     w.player.yaw=w.cameraYaw=HBearing(portal.inward);
-    MoveTo(session,portal.stance,NO);HCheck([portal allowsEntry:w]);
+    MoveTo(session,portal.stance,NO);
+    if(![portal allowsEntry:w]) NSLog(@"Public door rejected: %@, stance %.2f/%.2f, player %.2f/%.2f, ground %@ base %.3f",portal.identifier,portal.stance.x,portal.stance.y,w.player.position.x,w.player.position.y,[w.city groundSurfaceAt:w.player.position],w.playerBase);
+    HCheck([portal allowsEntry:w]);
     Shot(session,presentation,renderer,out,@"01-actual-public-door");
     NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
     __weak id<WorldRenderer> outside=nil;__weak HRenderer *outsideView=nil;__weak SCNNode *outsideRoot=nil;
@@ -278,19 +286,35 @@ int main(int argc,char **argv){@autoreleasepool {
         [v addObject:@(cam.camera.fieldOfView)];registeredViews[name]=v;
     };
     NSMutableArray *route=[NSMutableArray array];BOOL sawFixtureShadow=NO,admittedFixture=NO;
-    const simd_float2 goals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
-    NSArray *names=@[@"03-reception-entry",@"04-reception-desk",@"05-grand-hall",@"06-gallery",@"07-lounge-entry",@"08-lounge"];
-    for(NSUInteger i=0;i<sizeof(goals)/sizeof(*goals);i++) {
+    const simd_float2 hotelGoals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
+    // A real unobstructed cross aisle at y=30.25 reaches both genuine
+    // transept wings, then the sanctuary. All targets are ordinary play input.
+    const simd_float2 cathedralGoals[]={{0,-5.7f},{0,-14.5f},{0,-30.25f},{-6.5f,-30.25f},{-9.60f,-30.25f},
+        {-6.55f,-30.25f},{-6.50f,-15.f},{-6.5f,-30.25f},{0,-30.25f},{9.52f,-30.25f},{0,-30.25f},{0,-34.2f}};
+    const simd_float2 *goals=cathedral?cathedralGoals:hotelGoals;
+    NSArray *names=cathedral?@[@"03-narthex-to-nave",@"04-processional-nave",@"05-crossing",@"06-west-arcade",
+        @"07-west-chapel",@"08-west-transept",@"09-west-side-aisle",@"10-west-crossing",@"11-east-crossing",
+        @"12-east-chapel",@"13-rose-approach",@"14-sanctuary"]:@[@"03-reception-entry",@"04-reception-desk",@"05-grand-hall",@"06-gallery",@"07-lounge-entry",@"08-lounge"];
+    for(NSUInteger i=0;i<names.count;i++) {
         NSUInteger earlier=presentation.delivered;
         MoveTo(session,goals[i],YES);HCheck([Trace(w) isEqual:before]);
+        NSLog(@"Public room %@: reached %@ at (%.2f,%.2f,%.2f)",portal.identifier,names[i],inside.position.x,inside.position.y,inside.position.z);
         CheckIndoorCamera(presentation,cam,earlier);
         NSDictionary *anim=inside.animationReceipt;sawFixtureShadow|=[anim[@"localDirectShadowActive"] boolValue];
         admittedFixture|=[anim[@"localDirectShadowAvailable"] boolValue];
         [route addObject:@[@(inside.position.x),@(inside.position.y),@(inside.position.z),anim?:@{}]];
-        Shot(session,presentation,renderer,out,names[i]);registerView(names[i]);
+        // Registered views are produced through player look input only.
+        // Look across the real arcade from the side aisle or toward the chapel altar.
+        if (cathedral && (i==4||i==6||i==9)) {
+            simd_float2 target=i==4?(simd_float2){-10.6f,-28.5f}:i==9?(simd_float2){10.6f,-28.5f}:(simd_float2){1.f,-24.5f};
+            float yaw=[[inside valueForKey:@"lookYaw"] floatValue];float turn=HShortAngle(HBearing(target-inside.position.xz)-yaw);
+            [session tick:1.f/60 input:(HarborInput){.lookDelta={turn,0}} viewport:ReviewSize];
+            Shot(session,presentation,renderer,out,names[i]);registerView(names[i]);
+            [session tick:1.f/60 input:(HarborInput){.lookDelta={-turn,0}} viewport:ReviewSize];
+        } else {Shot(session,presentation,renderer,out,names[i]);registerView(names[i]);}
         // Optional normal-input look toward a fitted piece of furniture.
         // No camera teleport, fake scene, altered FOV or renderer override.
-        if(compareArt && (i==1 || i==5)) {
+        if(!cathedral && compareArt && (i==1 || i==5)) {
             simd_float2 target=i==1 ? (simd_float2){9.3f,-8.95f} : (simd_float2){-.76f,-22.3f};
             float initial=[[inside valueForKey:@"lookYaw"] floatValue];
             float delta=HShortAngle(HBearing(target-inside.position.xz)-initial);
@@ -305,7 +329,7 @@ int main(int argc,char **argv){@autoreleasepool {
     // Ordinary BSP maps explicitly report its absence; no shadow claim.
     HCheck(admittedFixture==sawFixtureShadow);
     // Return through the identical linked spaces with the same input path.
-    for(int i=4;i>=0;i--)MoveTo(session,goals[i],YES);
+    for(NSInteger i=(NSInteger)names.count-2;i>=0;i--)MoveTo(session,goals[i],YES);
     MoveTo(session,(simd_float2){0,-1.15f},YES);
     HCheck(inside.nearExit&&[Trace(w) isEqual:before]);
     __weak HInterior *retired=inside;__weak SCNNode *lobbyActors=inside.actors;__weak id<WorldRenderer> lobby=presentation.renderer;
@@ -335,6 +359,6 @@ int main(int argc,char **argv){@autoreleasepool {
     NSDictionary *receipt=@{@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
-    printf("PASS Grand Meridian public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",(unsigned long)before.length);
+    printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
 }}
