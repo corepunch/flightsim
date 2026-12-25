@@ -66,7 +66,7 @@ static BOOL TapAction(id<PerihelionWitnessMode> mode,NSString *name){
     SKScene<ScreenInput> *overlay=mode.overlay;SKNode *node=ActionNode(overlay,name);if(!node)return NO;
     CGPoint p=[node convertPoint:CGPointZero toNode:overlay];CGSize size=overlay.size;
     CGPoint at=CGPointMake(p.x/size.width,p.y/size.height);
-    if(!PointerInside(at))return NO;
+    if(at.x<0||at.x>1||at.y<0||at.y>1)return NO;
     ScreenInputDeliver(overlay,(PointerEvent){PointerEventDown,at});
     ScreenInputDeliver(overlay,(PointerEvent){PointerEventUp,at});
     ScreenInputDeliver(overlay,(PointerEvent){PointerEventClick,at});
