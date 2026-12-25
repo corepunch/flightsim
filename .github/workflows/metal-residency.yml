@@ -1,0 +1,54 @@
+name: Harbor repeated-route Metal ownership
+on:
+  push:
+    branches: [qa/harbor-native-metal-retention-dec25]
+permissions:
+  contents: read
+jobs:
+  residency:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile real stock Harbor; check QA changes are outside production paths
+        run: |
+          set -euxo pipefail
+          mkdir results
+          git fetch origin 85d6caff3f2a7cf94f891bb84f633c134e7141bc --depth=1
+          git diff --exit-code 85d6caff HEAD -- engine plugins games resources
+          python -m pip install uv numpy==2.3.5
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          cp tools/review/metal-residency/{HarborRetentionReview.m,HarborResourceLedger.inc} plugins/city/tests/
+          # Link the same material-representation observer used in GrandMeridianReview,
+          # not the unrelated hull texture loader (which would alter this benchmark).
+          clang -fobjc-arc -Wall -Isources/render -c sources/render/TextureImages.m -o "$RUNNER_TEMP/texture-representation.o"
+          make -j3 -f games/harbor-district/tests/Checks.mk review_frameworks="$RUNNER_TEMP/texture-representation.o" review=HarborRetentionReview build/HarborChecks/Reviews/HarborRetentionReview/review
+          python tools/review/metal-residency/retention.py cams results
+      - name: Native no-travel and repeated travel, bounded pools, calibration and real release
+        run: |
+          set -euo pipefail
+          exe=build/HarborChecks/Reviews/HarborRetentionReview/review
+          map=games/harbor-district/data/maps/smena
+          for spec in 12-travel-plain 12-stationary-weak 12-legacy-plain 12-travel-weak 12-stationary-plain 23-travel-plain 23-travel-weak; do
+            IFS=- read -r hour route observer <<< "$spec"; dir="results/run-$spec"; mkdir "$dir"
+            unset HARBOR_LEGACY_TICK_POOL HARBOR_METAL_WEAK_LEDGER
+            if [ "$route" = legacy ]; then export HARBOR_LEGACY_TICK_POOL=1; route=travel; fi
+            if [ "$observer" = weak ]; then export HARBOR_METAL_WEAK_LEDGER=1; fi
+            HARBOR_FIXED_HOUR="$hour" "$exe" "$map" "results/$route.json" "$dir" | tee "$dir/log.txt"
+          done
+          python tools/review/metal-residency/retention.py inspect results
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-public-metal-residency-ledger
+          path: |
+            results/*.json
+            results/run-*/*.json
+            results/run-*/log.txt
+          retention-days: 7
