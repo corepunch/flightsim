@@ -103,7 +103,7 @@ def compact_residual(manifest,stream,root):
 def write_section(root,manifest,bsp,receipt_path,namespace):
     doc,streams=read_section(manifest,namespace);receipt=json.loads(receipt_path.read_text())
     key=doc['key']
-    if isinstance(key,bool) or not isinstance(key,int) or key<0 or doc['retainedBalconies']:
+    if isinstance(key,bool) or not isinstance(key,int) or key<0 or doc['retainedBalconies'] or doc.get('geometryABI',1)!=1:
         raise ValueError('Unsupported section owner or retained balcony stream')
     if receipt['sourceManifestSHA256']!=digest(manifest.read_bytes()) or receipt['sectionKey']!=key or receipt['origin']!=doc['origin']:
         raise ValueError('BSP cook receipt does not match source owner')
@@ -118,12 +118,16 @@ def write_section(root,manifest,bsp,receipt_path,namespace):
     sub=root/str(key);sub.mkdir()
     bsp_blob=write_blob(sub,'section.bsp',bsp.read_bytes())
     if bsp_blob['sha256']!=receipt['sha256']:raise ValueError('BSP copy changed')
-    residual=[];bindings=[];seen=set()
+    residual=[];bindings=[];material_order=[];seen=set()
     for stream in doc['streams']:
         ident=stream['id'];palette=stream['palette']
         if ident in seen:raise ValueError('Duplicate stream identity')
         seen.add(ident)
         residual.append(compact_residual(manifest,stream,sub))
+        selected_slots=sorted(g['slot']for g in stream['groups'])
+        retained_slots=sorted(g['slot']for g in stream['excludedGroups'])
+        material_order.append({'stream':ident,'palette':palette,'originalSlots':sorted(selected_slots+retained_slots),
+            'selectedSlots':selected_slots,'retainedSlots':retained_slots})
         for group in stream['groups']:
             slot=group['slot'];shader=f'textures/{namespace}/{ident}-slot-{slot:03d}'
             bindings.append({'shader':shader,'stream':ident,'palette':palette,'slot':slot,'triangles':group['triangles'],
@@ -141,9 +145,9 @@ def write_section(root,manifest,bsp,receipt_path,namespace):
     if any(not isinstance(sha,str) or len(sha)!=64 or any(c not in '0123456789abcdef' for c in sha) for sha in hashes):
         raise ValueError('Invalid source dependency digest')
     source_hash=digest(json_bytes(source))
-    out={'schema':1,'key':key,'origin':doc['origin'],'bounds':doc['bounds'],'source':source,'sourceAggregateSHA256':source_hash,
+    out={'schema':1,'geometryABI':1,'key':key,'origin':doc['origin'],'bounds':doc['bounds'],'source':source,'sourceAggregateSHA256':source_hash,
         'sourceManifestSHA256':receipt['sourceManifestSHA256'],'plans':doc['plans'],'lighting':'authored-vertex','bsp':bsp_blob,
-        'selectedBindings':bindings,'residualStreams':residual,'selectedTriangles':selected,'retainedTriangles':retained,'originalTriangles':selected+retained,
+        'selectedBindings':bindings,'residualStreams':residual,'materialOrder':material_order,'selectedTriangles':selected,'retainedTriangles':retained,'originalTriangles':selected+retained,
         'originalVertexCount':sum(s['vertexCount']for s in doc['streams']),'residualVertexCount':sum(s['vertexCount']for s in residual),
         'retainedBalconies':0,'cookVerification':verified}
     out['bsp'].update({'triangles':verified['triangles'],'materials':verified['materials']})
@@ -165,7 +169,7 @@ def write_package(output,sections,namespace):
                 raise ValueError('Mixed source revisions or map dependency digests')
             common=source;source_hash=sha;entries[str(key)]=entry
         if not entries:raise ValueError('Empty section package')
-        catalog={'schema':1,'shaderNamespace':namespace,'source':common,'sourceAggregateSHA256':source_hash,'sections':entries}
+        catalog={'schema':1,'geometryABI':1,'shaderNamespace':namespace,'source':common,'sourceAggregateSHA256':source_hash,'sections':entries}
         (root/'catalog.json').write_bytes(json_bytes(catalog))
         # The package is committed only after every source and BSP check passes.
         root.rename(output)
