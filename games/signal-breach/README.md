@@ -199,3 +199,31 @@ make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign
 The [Sump review](docs/the-sump-review.md) records real screenshot-led
 iterations, actual geometry checks and complete portable/native play
 qualification separately from the estimated human playtime.
+
+## Quarantine Ward authoring and checks
+
+Select **Missions → 06 · Quarantine Ward**, or run `--breach-level quarantine-infirmary`.
+Restore triage and isolation, clear the charged Prism in observation, muster at
+surgery, restore emergency power and reach the physical decontamination exit.
+The clean wards, darker utility/PPE areas, lower examination alcove next to the
+raised observation deck, and operating theatre use one actual BSP and a single
+logical 1.5 m grid with physical 0/.6/1.2 m heights. Medical beds, scan gantries,
+privacy partitions, operating lamp and power banks are baked vertex-lit meshes.
+The four 128² clinical textures are original procedural scoped extensions of
+the existing common surface pack, not external photographs or donor assets.
+
+Prism is a stationary charged ranged species: it visibly locks an exact cell
+for its next turn, and the player can step aside. It cannot retarget. The
+ordinary acceptance player explicitly takes a real permitted step away from
+a visible marked square and ends that response turn, verifying that the living
+Prism cancels the exact lock without issuing an attack. No balancing data or
+existing mission roster is changed.
+
+```sh
+python3 games/signal-breach/tools/build_infirmary_surfaces.py
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 quarantine-infirmary
+python3 games/signal-breach/tests/test_infirmary.py
+python3 games/signal-breach/tests/test_campaign.py quarantine-infirmary --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+See [clinical art and actual replay review](docs/quarantine-ward-review.md).

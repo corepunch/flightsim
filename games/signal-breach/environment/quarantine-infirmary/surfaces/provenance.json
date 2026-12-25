@@ -1,0 +1,55 @@
+{
+  "generator": "games/signal-breach/tools/build_infirmary_surfaces.py",
+  "outputs": {
+    "clinic-blue-lane.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim deterministic periodic diffuse; no donor images",
+      "generator": "games/signal-breach/tools/build_infirmary_surfaces.py",
+      "role": "clinical/blue-lane",
+      "sha256": "55a3120b5c387b59558ad671a9187a69af0dccdbc52e20a4f7f5895dfe087c0c",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "clinic-decon.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim deterministic periodic diffuse; no donor images",
+      "generator": "games/signal-breach/tools/build_infirmary_surfaces.py",
+      "role": "clinical/decon",
+      "sha256": "9b425febe0e7d010f15256c723387bf57ad88d219146f4cc6fed0863eebb61e1",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "clinic-panel.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim deterministic periodic diffuse; no donor images",
+      "generator": "games/signal-breach/tools/build_infirmary_surfaces.py",
+      "role": "clinical/panel",
+      "sha256": "68b41b4cd830796654d67b63dc5c6c842265dca2c46bbebebec9e491060c0d55",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "clinic-vinyl.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim deterministic periodic diffuse; no donor images",
+      "generator": "games/signal-breach/tools/build_infirmary_surfaces.py",
+      "role": "clinical/vinyl",
+      "sha256": "92302a9b3228496f7c30eb9755593aecccb9488975434aed1aa03779f20f01ba",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    }
+  },
+  "sources": {},
+  "version": 1
+}

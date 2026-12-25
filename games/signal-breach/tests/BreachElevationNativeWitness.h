@@ -77,9 +77,9 @@ static inline bool ElevationSample(id<BreachElevatedWitnessMode> mode,SceneKitRe
 }
 // Call after commitHeldMoveTo on the normal player route, replacing Settle
 // for this order only. All other moves/shots retain their original playback.
-static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,
+static inline bool ElevationObserveMoveNamed(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,
                                        CGSize lens,NSURL *out,const BreachTactics *old,int unit,GridCell destination,
-                                       BreachElevationEvidence *e) {
+                                       BreachElevationEvidence *e,NSString *clipTag) {
     if(!old->map->elevation)return Settle(raw);
     id<BreachElevatedWitnessMode> mode=(id)raw;BreachDepot *depot=(BreachDepot *)rf.worldScene.renderer;
     GridCell path[BreachTacticsMaxAP],prev=old->units[unit].cell;
@@ -97,6 +97,10 @@ static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRe
     int f=0;simd_float3 initialRoot=[mode presentedActorGroundPoint:unit];float initial=initialRoot.y;
     for(;f<3600&&[mode busy];f++){
         Advance(mode,1);
+        if(clipTag&&f%4==0&&f<128){
+            NSString *file=ElevationCaptureName(rf,[NSString stringWithFormat:@"%@-%03d.png",clipTag,f/4]);
+            if(!Snapshot(r,lens,out,file))return false;
+        }
         if(!ElevationSample(mode,rf,depot,old->map,unit,r,lens,out,e,ups||downs))return false;
         simd_float3 root=[mode presentedActorGroundPoint:unit];float y=root.y;
         if(f%4==0&&recordUp&&e->upVideoFrames<32){
@@ -115,6 +119,11 @@ static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRe
     if(simd_distance(actual,expected)>.04f)return false;
     if(!ElevationPick(mode,rf,depot,actual,old->map,destination,false,r,lens,out,e))return false;
     e->up+=ups;e->down+=downs;return true;
+}
+static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,
+                                       CGSize lens,NSURL *out,const BreachTactics *old,int unit,GridCell destination,
+                                       BreachElevationEvidence *e) {
+    return ElevationObserveMoveNamed(raw,rf,r,lens,out,old,unit,destination,e,nil);
 }
 // Record the actual first *visible* continuous wide-enemy walk during
 // normal resolved enemy playback. A hidden off-screen logical snap is not

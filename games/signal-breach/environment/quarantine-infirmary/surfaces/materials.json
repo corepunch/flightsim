@@ -1,0 +1,26 @@
+{
+  "baseProfile": "cc0",
+  "clinical/blue-lane": "clinic-blue-lane.png",
+  "clinical/decon": "clinic-decon.png",
+  "clinical/panel": "clinic-panel.png",
+  "clinical/vinyl": "clinic-vinyl.png",
+  "samplers": {
+    "clinical/blue-lane": [
+      "repeat",
+      "repeat"
+    ],
+    "clinical/decon": [
+      "repeat",
+      "repeat"
+    ],
+    "clinical/panel": [
+      "repeat",
+      "repeat"
+    ],
+    "clinical/vinyl": [
+      "repeat",
+      "repeat"
+    ]
+  },
+  "schema": 1
+}
