@@ -1,6 +1,22 @@
 #import "LCBuilding.h"
 #import "../scene-kit/LCScene.h"
+#import "../../mesh/Mesh.h"
 #include <assert.h>
+
+// Some standalone preview geometry still uses its legacy uint32 builder;
+// the shared City/Buildings SceneKit adapter uses lossless uint16 whenever
+// its complete source fits. Inspect exact triangle addresses with the same
+// neutral reader for either path. CompactMeshReview separately asserts the
+// precise chosen width for every native City group and the uint32 boundary.
+static uint32_t TriangleIndex(SCNGeometryElement *element, NSUInteger index, NSUInteger vertexCount) {
+    assert(element.primitiveType==SCNGeometryPrimitiveTypeTriangles);
+    assert(element.bytesPerIndex==2 || element.bytesPerIndex==4);
+    assert(element.bytesPerIndex!=2 || vertexCount<=(NSUInteger)UINT16_MAX+1);
+    assert(element.data.length==(NSUInteger)element.primitiveCount*3*(NSUInteger)element.bytesPerIndex);
+    uint32_t value=UINT32_MAX;
+    assert(MeshReadIndex(element,index,&value) && value<vertexCount);
+    return value;
+}
 
 /// Inspect the actual triangles, including any printed door remaining in the photo.
 static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
@@ -8,12 +24,11 @@ static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
     for (NSInteger i=0; i<mesh.geometryElementCount; i++) {
         if (material && mesh.materials[i] != material) continue;
         SCNGeometryElement *face = [mesh geometryElementAtIndex:i];
-        assert(face.bytesPerIndex == 4 && face.primitiveType == SCNGeometryPrimitiveTypeTriangles);
-        const uint32_t *indices = face.data.bytes;
+        assert(face.primitiveType == SCNGeometryPrimitiveTypeTriangles);
         for (NSInteger j=0; j<face.primitiveCount; ++j) {
             float l = INFINITY, r = -INFINITY, b = INFINITY, t = -INFINITY;
             for (int k=0; k<3; k++) {
-                const float *p = positions.data.bytes + positions.dataOffset + positions.dataStride * indices[3*j+k];
+                const float *p = positions.data.bytes + positions.dataOffset + positions.dataStride * TriangleIndex(face,3*j+k,positions.vectorCount);
                 l = fminf(l,p[0]); r = fmaxf(r,p[0]);
                 b = fminf(b,p[1]); t = fmaxf(t,p[1]);
             }
@@ -40,11 +55,10 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
     assert(roof != NSNotFound && colors.componentsPerVector == 4);
     assert([palette.tar.diffuse.contents isKindOfClass:NSImage.class]);
     SCNGeometryElement *deck = [shell geometryElementAtIndex:roof];
-    assert(deck.primitiveCount == 2 && deck.bytesPerIndex == 4);
-    const uint32_t *indices = deck.data.bytes;
+    assert(deck.primitiveCount == 2);
     for (int i=0; i<6; i++) {
-        const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*indices[i];
-        const float *c = colors.data.bytes + colors.dataOffset + colors.dataStride*indices[i];
+        const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(deck,i,pos.vectorCount);
+        const float *c = colors.data.bytes + colors.dataOffset + colors.dataStride*TriangleIndex(deck,i,colors.vectorCount);
         assert(fabsf(v[1]-height)<0.001f && c[3]==1);
     }
     BOOL raised = NO;
@@ -55,11 +69,10 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
     SCNMaterial *masonry = nil;
     for (NSInteger i=0; i<shell.geometryElementCount; i++) {
         SCNGeometryElement *element = [shell geometryElementAtIndex:i];
-        const uint32_t *corners = element.data.bytes;
         for (NSInteger j=0; j<element.primitiveCount; j++) {
-            const float *a = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j];
-            const float *b = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j+1];
-            const float *c = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j+2];
+            const float *a = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(element,3*j,pos.vectorCount);
+            const float *b = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(element,3*j+1,pos.vectorCount);
+            const float *c = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(element,3*j+2,pos.vectorCount);
             if (a[1]==b[1] && a[1]==c[1]) continue;
             int face = -1;
             if (fabsf(a[0]-b[0])<.001f && fabsf(a[0]-c[0])<.001f &&
@@ -82,10 +95,9 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
         if (![streetPhotos containsObject:material]) continue;
         assert([material.diffuse.contents isKindOfClass:NSImage.class]);
         SCNGeometryElement *element = [shell geometryElementAtIndex:i];
-        const uint32_t *corners = element.data.bytes;
         for (NSInteger j=0; j<3*element.primitiveCount; j++) {
-            const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[j];
-            const float *tex = uv.data.bytes + uv.dataOffset + uv.dataStride*corners[j];
+            const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(element,j,pos.vectorCount);
+            const float *tex = uv.data.bytes + uv.dataOffset + uv.dataStride*TriangleIndex(element,j,uv.vectorCount);
             projection = fmaxf(projection,v[2]);
             assert(v[1]>=0 && v[1]<height/floors+1.26f && v[2]>0);
             for (int axis=0; axis<2; axis++)
@@ -101,10 +113,9 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
         if (![streetPhotos containsObject:material]) continue;
         assert([shell.materials containsObject:material]);
         SCNGeometryElement *boards = [features geometryElementAtIndex:i];
-        const uint32_t *boardIndices = boards.data.bytes;
         signs += boards.primitiveCount/2;
         for (NSInteger j=0; j<3*boards.primitiveCount; j++) {
-            const float *point = boardPositions.data.bytes + boardPositions.dataOffset + boardPositions.dataStride*boardIndices[j];
+            const float *point = boardPositions.data.bytes + boardPositions.dataOffset + boardPositions.dataStride*TriangleIndex(boards,j,boardPositions.vectorCount);
             assert(point[2]>projection);
         }
     }
