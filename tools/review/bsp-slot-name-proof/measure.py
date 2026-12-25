@@ -8,7 +8,10 @@ subprocess.run(['codesign','-fs','-',str(app)],check=True);subprocess.run(['code
 baseenv={k:v for k,v in os.environ.items()if k not in('BSP_NO_HASH','BSP_STOCK_Q3_NAME')}
 maps=sorted([*Path('games/driftline/maps').glob('*.bsp'),*Path('games/signal-breach/environment').glob('*/*.bsp'),*Path('games/harbor-district/data/interiors').glob('*/*.bsp')])
 maps=[m for m in maps if m.read_bytes()[:8]==b'IBSP'+struct.pack('<i',46)]
-assert len(maps)>=14,maps
+# This frozen production main has 6 Driftline, 5 Signal, 2 Harbor IBSP-v46 maps.
+# Two experimental Signal maps in the separate local art workspace are not on this SHA.
+expected={'cinder','drift','freeport','helix','ship','sluice','lobby','nave','cold-return','flooded-maintenance','freight-transfer','perihelion-relay','thermal-plant'}
+assert len(maps)==len(expected) and {m.stem for m in maps}==expected,maps
 def census(d):
  l=struct.unpack_from('<34i',d,8)
  def seg(i):return memoryview(d)[l[2*i]:l[2*i]+l[2*i+1]]
