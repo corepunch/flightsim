@@ -1,0 +1,57 @@
+name: Isolate window-mask identity from independent frame variance
+on:
+  push:
+    branches: [qa/native-window-mask-repeat-dec25]
+concurrency:
+  group: native-window-mask-repeat
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  repeat-and-frozen-frame:
+    runs-on: macos-15
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          set -euxo pipefail
+          mkdir results controls
+          cp tools/review/mask-repeat/{MaskSwapCityReview.m,compare-mask-controls.py} controls/
+          git fetch origin 2f59fd838e3963b3a35308b07fa5f8620e2a7efc d0940462ef575df544b67213f8201ec7b29c5bbf --depth=1
+          git switch --detach 2f59fd838e3963b3a35308b07fa5f8620e2a7efc
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Two control and two candidate processes per time; frozen live material swap/restore and blank-mask positive control
+        run: |
+          set -euxo pipefail
+          out="$PWD/results"; map="$PWD/games/harbor-district/data/maps/smena"
+          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,0.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
+          echo '[["working-road",-566,2.42,-141.16,-585,0.91,-143.80],["pebble",-614.943481,15.542937,-507.850555,-612.045715,15.550522,-508.626953],["oxide",-869.59375,1.65,-28.625,-869.59375,1.92201,-25.625]]' > results/close.json
+          for p in control candidate; do
+            if [ "$p" = candidate ]; then git switch --detach d0940462ef575df544b67213f8201ec7b29c5bbf; fi
+            cp controls/MaskSwapCityReview.m plugins/city/tests/
+            root=build/HarborChecks-$p
+            make -j3 -f games/harbor-district/tests/Checks.mk root="$root" review=MaskSwapCityReview "$root/Reviews/MaskSwapCityReview/review"
+            for h in 12 23; do
+              for rep in "" "-repeat"; do
+                dest="$out/$p$rep-$h";mkdir "$dest"; HARBOR_FIXED_HOUR="$h" "$root/Reviews/MaskSwapCityReview/review" "$map" "$out/cameras.json" "$dest" | tee "$dest/log.txt"
+              done
+              if [ "$p" = candidate ];then
+                dest="$out/swap-$h";mkdir "$dest"; HARBOR_FIXED_HOUR="$h" HARBOR_MASK_SWAP=1 "$root/Reviews/MaskSwapCityReview/review" "$map" "$out/close.json" "$dest" | tee "$dest/log.txt"
+              fi
+            done
+          done
+          python controls/compare-mask-controls.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-frozen-mask-and-control-repeat
+          path: |
+            results/*.json
+            results/*/log.txt
