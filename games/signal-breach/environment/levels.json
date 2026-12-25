@@ -10,6 +10,10 @@
       "id": "perihelion-relay",
       "title": "Perihelion Relay",
       "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "freight-transfer",
+      "title": "03 · Dead Freight"
     }
   ]
 }

@@ -7,7 +7,7 @@
 #import <simd/simd.h>
 #import <CommonCrypto/CommonDigest.h>
 
-enum { BreachSectorCount = 4 };
+
 
 static SKColor *DepotColor(uint32_t rgb) {
     return [SKColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
@@ -65,7 +65,7 @@ static NSDictionary *DepotJSON(NSString *directory, NSString *name) {
 static NSDictionary *DepotLevelCatalog(void) {
     NSDictionary *catalog=DepotJSON(@"environment",@"levels");
     NSArray *rows=JSONArray(catalog,@"levels");
-    if (![catalog[@"schema"] isEqual:@1] || !rows.count || rows.count>8) return nil;
+    if (![catalog[@"schema"] isEqual:@1] || !rows.count || rows.count>64) return nil;
     NSMutableSet *seen=[NSMutableSet new];
     NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-"] invertedSet];
     for (id row in rows) {
@@ -176,6 +176,8 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
     map->destinationCount=(int)[destinations count];
     for (int i=0;i<map->destinationCount;i++)
         if (!ParseDepotCell(destinations[i],&map->destinations[i]) || [destinations[i] count]!=3) return NO;
+    NSArray *roles=grid[@"roles"];
+    if(roles && (![roles isKindOfClass:NSArray.class] || roles.count!=[units count]))return NO;
     map->unitCount=(int)[units count];
     for (int i=0;i<map->unitCount;i++) {
         id row=units[i];
@@ -185,6 +187,32 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
         if (enemy<0 || enemy>1) return NO;
         map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
                                           .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
+    }
+    for(int i=0;roles&&i<map->unitCount;i++) {
+        id key=roles[i];
+        if(!map->starts[i].enemy){if(key!=NSNull.null)return NO;continue;}
+        if(![key isKindOfClass:NSString.class])return NO;
+        int role=0;while(role<BreachRoleCount && ![key isEqual:@(BreachRoles[role].key)])role++;
+        if(role==BreachRoleCount)return NO;
+        map->starts[i].role=(uint8_t)role;map->starts[i].hp=BreachRoles[role].hp;
+    }
+    NSArray *goals=grid[@"objectives"];
+    if(goals) {
+        if(![goals isKindOfClass:NSArray.class] || goals.count!=(NSUInteger)map->destinationCount)return NO;
+        map->telegraphArrivals=true;
+        for(int i=0;i<map->destinationCount;i++) {
+            NSDictionary *row=goals[i];if(![row isKindOfClass:NSDictionary.class])return NO;
+            NSString *kind=row[@"kind"],*label=row[@"label"];
+            if(![label isKindOfClass:NSString.class]||!label.length||label.length>80)return NO;
+            if([kind isEqual:@"secure"]) {
+                int target=GridNumber(row[@"target"],-1);
+                if(target<0 || target>=map->unitCount || !map->starts[target].enemy)return NO;
+                map->objectives[i]=(BreachObjective){BreachSecure,(uint8_t)target};
+            } else if([kind isEqual:@"rally"])map->objectives[i].kind=BreachRally;
+            else if([kind isEqual:@"use"])map->objectives[i].kind=BreachUse;
+            else if(![kind isEqual:@"visit"]&&![kind isEqual:@"extract"])return NO;
+            if([kind isEqual:@"extract"]!=(i+1==map->destinationCount))return NO;
+        }
     }
     map->corporal=GridNumber(grid[@"corporal"],-1);
     return map->corporal>=0 && map->corporal<map->unitCount && !map->starts[map->corporal].enemy;
@@ -218,7 +246,7 @@ static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, 
 
 static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString *directory) {
     NSArray *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
-    if (spots.count>48 || signs.count!=BreachSectorCount) return NO;
+    if (spots.count>48 || signs.count>BreachTacticsMaxDestinations) return NO;
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
     if (shadowSpots.count>2) return NO;
     // Wall and overhead cones overlap at actor height. Keep a typical
@@ -268,7 +296,7 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
 // MARK: - Scenery
 
 @implementation BreachDepot {
-    SCNNode *_beacons[BreachSectorCount];
+    NSArray<SCNNode *> *_beacons;
     NSArray<SCNMaterial *> *_bspEffectMaterials;
     BOOL _effectActive;
     id<WorldRenderer> _levelRenderer;
@@ -299,6 +327,7 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     }
     NSDictionary *grid=plan[@"tactics"];
     if (!LoadGrid(grid,map,storage)) return nil;
+    _objectiveLabels=[[grid[@"objectives"] valueForKey:@"label"] copy];
     NSURL *eventURL=FSURL(directory,@"world-events",@"json");
     if(eventURL) {
         _worldEvents=[[BreachWorldEvents alloc] initWithDocument:DepotJSON(directory,@"world-events")
@@ -411,8 +440,9 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);
     _node.name=[identifier isEqual:@"cold-return"] ? @"Cold Return / Service deck" : _levelTitle;
     NSArray *gates=JSONArray(plan[@"route"],@"gates");
-    if (gates.count!=BreachSectorCount) return nil;
-    for (int i=0;i<BreachSectorCount;++i) {
+    if (gates.count>BreachTacticsMaxDestinations) return nil;
+    NSMutableArray *beacons=[NSMutableArray arrayWithCapacity:gates.count];
+    for (NSUInteger i=0;i<gates.count;++i) {
         NSArray *gate=gates[i];
         float f[5];
         if (![gate isKindOfClass:NSArray.class] || gate.count<5 ||
@@ -424,9 +454,10 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
                       size:(simd_float3){.29f,.20f,.105f}];
         }
         SCNNode *beacon=[markers nodeWithMaterial:beaconMaterial];
-        _beacons[i]=beacon;
+        [beacons addObject:beacon];
         [_node addChildNode:beacon];
     }
+    _beacons=beacons.copy;
     DepotLight(_node,SCNLightTypeDirectional,0xfff1dc,830,
                             (simd_float3){0,24,-17},(simd_float3){-M_PI_2,0,0},0);
     return self;
@@ -484,7 +515,7 @@ static BOOL Millimeters(simd_float3 p,WTPoint *out) {
 }
 
 - (void)updateSector:(int)sector {
-    for (int i=0;i<BreachSectorCount;i++)
+    for (int i=0;i<(int)_beacons.count;i++)
         _beacons[i].opacity=i==sector ? 1 : .25;
 }
 @end

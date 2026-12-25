@@ -1,0 +1,39 @@
+name: Signal Breach campaign acceptance
+on:
+  pull_request:
+    paths:
+      - 'games/signal-breach/**'
+      - '.github/workflows/signal-campaign-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: signal-campaign-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  campaign:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Resolve full campaign and play independent complete battles
+        run: python3 games/signal-breach/tests/test_campaign.py --seeds 4
+      - name: Build normal game, enter each exact map and photograph real orders
+        run: |
+          make -j "$(getconf _NPROCESSORS_ONLN)" macos GAME=signal-breach
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+      - name: Encode the uninterrupted first-shot replay if FFmpeg is installed
+        run: |
+          cd build/Native/SignalBreach/campaign-review
+          if command -v ffmpeg >/dev/null; then ffmpeg -y -loglevel error -framerate 15 -i freight-transfer-shot-%03d.png -c:v libx264 -pix_fmt yuv420p -an first-shot.mp4; fi
+      - name: Save actual in-game frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-campaign-gallery-${{ github.run_id }}
+          path: build/Native/SignalBreach/campaign-review/
+          if-no-files-found: warn
+          retention-days: 14

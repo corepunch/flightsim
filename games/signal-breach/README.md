@@ -7,6 +7,13 @@ a move on the extraction lift. The iPhone game runs in portrait.
 In **Cold Return**, lead the squad from the airlock across the reactor
 bridge to the lift, past twelve venom-spitting Sentry beetles.
 
+In **Dead Freight** (mission 03), read the manifest, muster two living marines at
+the loading crane and board the tug. Once a marine reaches the console, use
+**Use console · 1 AP**; passing it does not collect the information. Beware of
+the squat amber-marked duct mouths. Finite, authored arrivals can't act
+immediately. The first Skitter is frailer and shorter-ranged than
+the Sentry; taking the open transfer lane trades speed for exposure.
+
 - Select a marine on the board or tap its portrait on the left to pan
   smoothly to it. Tap the same portrait again to recenter after panning.
   Each gold square below the portrait is one available action point.
@@ -25,7 +32,7 @@ bridge to the lift, past twelve venom-spitting Sentry beetles.
   direction or drag to a different segment and release when it turns gold.
 - Tap a beetle to preview a shot, then tap it again or choose **Fire**.
   You can also hold and release on a target. A shot costs two points.
-  Both sides can shoot as far as they can see. Check the hit percentage
+  Marines and Sentries can shoot as far as they can see; other creatures have role-specific ranges. Check the hit percentage
   before firing a long shot.
 - Stand next to low cover on the side away from the shooter to halve
   incoming damage. Tall cabinets block sight. Beetles start advancing
@@ -119,3 +126,20 @@ explicit selection reports failure rather than substituting another map.
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and
 checks, [squad armor](docs/TACTICS-SOLDIER.md) for marine animation and
 the [enemy lineup](models/README.md#enemy-lineup) for enemy rigs.
+
+## Dead Freight authoring and checks
+
+Select **Missions → 03 · Dead Freight**, or launch Signal Breach with
+`--breach-level freight-transfer`. Floors, cargo, the crane and the open duct
+mouths are part of the compiled Quake III map. Set pieces, their combat cover
+and navigable cells are generated from the same plan.
+
+```sh
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 freight-transfer
+python3 games/signal-breach/tests/test_campaign_geometry.py
+python3 games/signal-breach/tests/test_campaign.py --seeds 24
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+
+See the [iteration log](docs/dead-freight-review.md) for what was actually
+seen and tested, as opposed to target human playtime.
