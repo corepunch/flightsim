@@ -8,16 +8,29 @@ typedef struct { float x,y,z,nx,ny,nz,u,v; } ArtVertex;
 // These are measured from the shipped alpha, independently checked by
 // check-architecture.py. Test what the final triangles/UVs paint, not the
 // size requested by the authoring policy.
-static const simd_uchar4 inkBounds[] = {
+static const simd_ushort4 inkBounds[] = {
 #include "../../buildings/src/LCGraffitiBounds.inc"
 };
+// Compare ordered world-space triangles, not vertex IDs: unrelated facade
+// detail changes mesh indexing across streaming LODs, but never the ink.
+static NSData *PaintTriangles(LCMesh *mesh) {
+    NSMutableData *triangles=[NSMutableData data];
+    const ArtVertex *points=mesh.vertices.bytes;
+    for (LCMeshGroup *group in mesh.groups) if (group.slot==LCMeshStreetArt) {
+        const uint32_t *ids=group.indices.bytes;
+        for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j)
+            [triangles appendBytes:&points[ids[j]] length:sizeof(*points)];
+    }
+    return triangles;
+}
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         ReviewRequire(argc==2,@"Pass the cooked map directory");
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
-        int count[20]={0};
-        unsigned walls=0,painted=0,roofs=0;
+        int count[28]={0};
+        unsigned walls=0,painted=0,roofs=0,letters=0,overpainted=0;
+        float minTag=INFINITY,maxTag=0;
         float minInk=INFINITY,maxInk=0,minGround=INFINITY,maxAspectError=0;
         float best[4]={INFINITY,INFINITY,INFINITY,INFINITY};
         simd_float3 eyes[4],targets[4];
@@ -28,18 +41,18 @@ int main(int argc,const char *argv[]) {
             NSArray *plans=[city.architecture plansForKey:key error:&error];
             ReviewRequire(plans!=nil,error.localizedDescription);
             for (LCRegionalBuilding *plan in plans) {
-            LCMesh *shell=nil;
+            LCMesh *shell=nil; BOOL checkedPaintLODs=NO;
             for (LCBuildingWall *wall in plan.walls) {
                 ++walls; LCBuildingMural art;
                 if (!LCBuildingWallMural(wall,plan,&art)) continue;
-                ReviewRequire(art.index>=0 && art.index<20,@"Invalid atlas cell");
+                ReviewRequire(art.index>=0 && (art.index<20 || (art.index>=24 && art.index<28)),@"Invalid atlas cell");
                 ++count[art.index];
                 if (!shell) shell=LCBuildingGenerateAtDetail(@[plan],LCBuildingDetailClose).shell;
                 simd_float2 p=wall.start+wall.along*(art.left+art.width/2);
                 simd_float2 n={wall.along.y,-wall.along.x};
-                NSUInteger matched=0;
+                NSUInteger matched=0,lastPaint=NSNotFound; LCMeshGroup *paintGroup=nil;
                 float lo=INFINITY,hi=-INFINITY,bottom=INFINITY,top=-INFINITY,ul=INFINITY,ur=-INFINITY,vt=INFINITY,vb=-INFINITY;
-                simd_uchar4 ink=inkBounds[art.index];
+                simd_ushort4 ink=inkBounds[art.index];
                 float pixel=art.width/(ink.z-ink.x);
                 for (LCMeshGroup *group in shell.groups) if (group.slot==LCMeshStreetArt) {
                     const uint32_t *ids=group.indices.bytes;const ArtVertex *points=shell.vertices.bytes;
@@ -49,9 +62,9 @@ int main(int argc,const char *argv[]) {
                         float plane=simd_dot(d,n),along=simd_dot(d,wall.along);
                         if (fabsf(plane-.024f)>.003f || fabsf(fabsf(along)-art.width/2-pixel)>.003f ||
                             (fabsf(v.y-art.bottom+pixel)>.003f && fabsf(v.y-art.bottom-art.height-pixel)>.003f)) continue;
-                        float u=v.u*1024-256*(art.index%4), vv=v.v*1536-256*(art.index/4);
+                        float u=v.u*1024, vv=v.v*2048;
                         lo=fminf(lo,along); hi=fmaxf(hi,along); bottom=fminf(bottom,v.y);top=fmaxf(top,v.y);
-                        ul=fminf(ul,u);ur=fmaxf(ur,u);vt=fminf(vt,vv);vb=fmaxf(vb,vv); ++matched;
+                        ul=fminf(ul,u);ur=fmaxf(ur,u);vt=fminf(vt,vv);vb=fmaxf(vb,vv); ++matched;lastPaint=j;paintGroup=group;
                     }
                 }
                 ReviewRequire(matched==6,@"Policy result has no matching pair of native decal triangles");
@@ -71,7 +84,35 @@ int main(int argc,const char *argv[]) {
                     ReviewRequire(art.bottom>[city bed:q]+.1f,@"Ground obscures painted area");
                 }
                 ++painted; roofs+=roof; minInk=fminf(minInk,inkWidth);maxInk=fmaxf(maxInk,inkWidth);maxAspectError=fmaxf(maxAspectError,aspectError);
-                if (art.index<16) continue;
+                if (art.index>=24) ++letters;
+                LCBuildingMural tag;
+                if (LCBuildingWallOverpaint(wall,plan,art,&tag)) {
+                    ReviewRequire(art.index>=24 && tag.left>art.left && tag.left+tag.width<art.left+art.width &&
+                                  tag.bottom>art.bottom && tag.bottom+tag.height<art.bottom+art.height,@"Overpaint leaves existing letter piece");
+                    simd_ushort4 ti=inkBounds[tag.index];
+                    const ArtVertex *points=shell.vertices.bytes;const uint32_t *ids=paintGroup.indices.bytes;
+                    ReviewRequire(lastPaint+6<paintGroup.indices.length/sizeof(*ids),@"Tag missing from same ordered paint element");
+                    float minX=INFINITY,maxX=-INFINITY,minU=INFINITY,maxU=-INFINITY;
+                    for(NSUInteger j=lastPaint+1;j<=lastPaint+6;j++) {
+                        ArtVertex v=points[ids[j]];simd_float2 rel=LC2(v.x,v.z)-wall.start;
+                        float x=simd_dot(rel,wall.along),u=v.u*1024,vv=v.v*2048;
+                        ReviewRequire(fabsf(simd_dot(rel,n)-.024f)<.003f && u>=ti.x-1.01 && u<=ti.z+1.01 &&
+                                      vv>=ti.y-1.01 && vv<=ti.w+1.01,@"Wrong layer order, paint plane or tag UV");
+                        minX=fminf(minX,x);maxX=fmaxf(maxX,x);minU=fminf(minU,u);maxU=fmaxf(maxU,u);
+                    }
+                    float w=(maxX-minX)*(ti.z-ti.x)/(maxU-minU);
+                    ReviewRequire(fabsf(w-tag.width)<.003f && w>1.f && w<2.6f,@"Wrong visible signature width");
+                    if (!checkedPaintLODs) {
+                        NSData *close=PaintTriangles(shell);
+                        for (LCBuildingDetail level=LCBuildingDetailSkyline; level<LCBuildingDetailClose; level++) {
+                            LCMesh *lod=LCBuildingGenerateAtDetail(@[plan],level).shell;
+                            ReviewRequire([close isEqual:PaintTriangles(lod)],@"Paint UV, vertex position or compositing order changes across LOD");
+                        }
+                        checkedPaintLODs=YES;
+                    }
+                    minTag=fminf(minTag,w);maxTag=fmaxf(maxTag,w);++overpainted;
+                }
+                if (art.index<16 || art.index>=20) continue;
                 NSInteger i=art.index-16;
                 ReviewRequire(!roof,@"Original design is not on a street wall");
                 simd_float2 eye=p+n*fmaxf(4,art.width*2.35f)+wall.along*.75f;
@@ -97,9 +138,16 @@ int main(int argc,const char *argv[]) {
         ReviewRequire(painted>0 && roofs>0 && minInk<4.01f && maxInk>7.99f,@"Missing wall-width range or roof sample");
         printf("%u walls, %u painted (%u street / %u roof), native ink %.3f…%.3fm, max aspect error %.6f; minimum surveyed ground clearance %.3fm\n",
                walls,painted,painted-roofs,roofs,minInk,maxInk,maxAspectError,minGround);
+        ReviewRequire(overpainted>0 && overpainted*2<letters,@"Overpaint should be occasional");
+        printf("%u of %u letter pieces have a second tag, visible %.3f…%.3fm; all 3 native LODs byte-identical; remaining pieces unlayered\n",overpainted,letters,minTag,maxTag);
         printf("atlas placement counts");
-        for (int i=0;i<20;++i) printf(" %d:%d",i,count[i]);
+        for (int i=0;i<28;++i) if(i<20 || i>=24) printf(" %d:%d",i,count[i]);
         puts("");
+        for (int i=0;i<28;++i) if(i<20 || i>=24) ReviewRequire(count[i]>0,@"Missing decal design in the real city");
+        const int writing[]={0,1,2,5,7,8,10,11,13,14,15,16};int standalone=0;
+        for (NSUInteger j=0;j<sizeof(writing)/sizeof(*writing);++j) standalone+=count[writing[j]];
+        ReviewRequire(standalone>0 && standalone*4<painted,@"Thin signatures have replaced most large-scale painted pieces");
+        printf("%d standalone single-colour handstyles, %d wide outlines, stencils or filled letters\n",standalone,painted-standalone);
         for (int i=0;i<4;++i) {
             ReviewRequire(count[i+16]>0 && isfinite(best[i]),@"Missing unobstructed original design");
             simd_float3 e=eyes[i],t=targets[i];

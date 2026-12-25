@@ -178,7 +178,7 @@ expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 with Image.open(folder/'street-art.png') as im:
-    assert im.size == (1024,1536) and im.mode == 'RGBA'
+    assert im.size == (1024,2048) and im.mode == 'RGBA'
     pieces = set()
     for x in range(0,1024,256):
         for y in range(0,1536,256):
@@ -190,6 +190,14 @@ with Image.open(folder/'street-art.png') as im:
             assert 0<sum(alpha.histogram()[1:])<256*256*.55
             pieces.add(alpha.tobytes())
     assert len(pieces)==24
+    # Four archived full-width pieces, with the original 512×256 resolution.
+    for y in (1536,1792):
+        for x in (0,512):
+            alpha=im.crop((x,y,x+512,y+256)).getchannel("A")
+            l,t,r,b=alpha.getbbox()
+            assert 0<l<r<512 and 0<t<b<256 and r-l>450 and 0<sum(alpha.histogram()[1:])<512*256
+            pieces.add(alpha.tobytes())
+    assert len(pieces)==28
 
 # The placement policy uses the width of ink on the wall, not blank texels.
 # Verify the compiled geometry metadata even without the original source ZIP.

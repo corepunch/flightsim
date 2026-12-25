@@ -33,7 +33,7 @@ static void AuditGhost(LCRegionalBuilding *plan,LCBuildingWall *wall,LCIndustria
         for(LCMeshGroup *group in mesh.groups)if(group.slot==LCMeshStreetArt) {
             const uint32_t *idx=group.indices.bytes;
             for(NSUInteger i=0;i<group.indices.length/4;i++) {
-                const float *p=v+8*idx[i];if(p[7]<(1280.f/1536))continue;
+                const float *p=v+8*idx[i];if(p[7]<1280.f/2048 || p[7]>=1536.f/2048)continue;
                 float x=p[0]-wall.start.x,z=p[2]-wall.start.y;
                 float a=x*wall.along.x+z*wall.along.y,d=z*wall.along.x-x*wall.along.y;
                 if(fabsf(d+.024f)>.002f)continue;

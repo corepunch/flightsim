@@ -6,11 +6,29 @@ LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance
     return LCBuildingDetailSkyline;
 }
 
-// Ink bounds, not the transparent square atlas cells. Packed once, never
+// Ink bounds, not transparent atlas cells. Packed once, never
 // measured from textures during rendering. Coordinates use exclusive ends.
-static const simd_uchar4 LCGraffitiInk[] = {
+static const simd_ushort4 LCGraffitiInk[] = {
 #include "LCGraffitiBounds.inc"
 };
+
+static uint32_t LCWallPaintSeed(LCBuildingWall *wall, LCRegionalBuilding *plan) {
+    // Include the wall location so parallel blind walls of the same block
+    // do not repeat the very same tag.
+    uint32_t location = (uint32_t)(int32_t)lroundf(wall.start.x*16)*0x85ebca6bU ^
+                        (uint32_t)(int32_t)lroundf(wall.start.y*16)*0xc2b2ae35U;
+    uint32_t bearing = (uint32_t)((atan2f(wall.along.y, wall.along.x) + (float)M_PI) * 100);
+    return LCFacadeMix((uint32_t)plan.seed ^ location ^ (bearing * 0x9e3779b9U));
+}
+
+// These inks are narrow single-colour handstyles; most read as signatures,
+// unlike the wide bubble-letter outlines, stencils and multi-colour pieces.
+static const unsigned LCHandstyles[] = {0,1,2,5,7,8,10,11,13,14,15,16};
+static BOOL LCIsHandstyle(unsigned art) {
+    for (unsigned i=0;i<sizeof(LCHandstyles)/sizeof(*LCHandstyles);++i)
+        if (LCHandstyles[i]==art) return YES;
+    return NO;
+}
 
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
     // Paint only a surveyed blind panel or the verified windowless roof
@@ -25,12 +43,7 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     if (wall.runs.count && band.location == NSNotFound) return NO;
     float floor = fmaxf(roof ? roof.floatValue : plan.street, wall.base);
     float ceiling = band.location == NSNotFound ? wall.top : [plan floorBase:NSMaxRange(band)];
-    // Include the wall location so parallel blind walls of the same block
-    // do not repeat the very same tag.
-    uint32_t location = (uint32_t)(int32_t)lroundf(wall.start.x*16)*0x85ebca6bU ^
-                        (uint32_t)(int32_t)lroundf(wall.start.y*16)*0xc2b2ae35U;
-    uint32_t bearing = (uint32_t)((atan2f(wall.along.y, wall.along.x) + (float)M_PI) * 100);
-    uint32_t code = LCFacadeMix((uint32_t)plan.seed ^ location ^ (bearing * 0x9e3779b9U));
+    uint32_t code=LCWallPaintSeed(wall,plan);
     BOOL rough = plan.style == LCBuildingStyleFactory || plan.style == LCBuildingStyleTenement ||
                  plan.style == LCBuildingStyleWeathered;
     unsigned chance;
@@ -57,9 +70,23 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     if ([wall hasBase:plan] && bottom < [plan floorBase:1]) return NO;
     unsigned tag = code>>28;
     if (!roof && rough && ((code>>22)&3)==0) tag=16+((code>>24)&3);
-    simd_uchar4 ink = LCGraffitiInk[tag];
-    float aspect = (float)(ink.z-ink.x)/(ink.w-ink.y);
     float requested = 4.f + ((code>>11)&15)*(4.f/15);
+    // Broad ground-level blind masonry reads well from the road. Retain the
+    // rough-wall graphics, service-bay markings and rooftop handstyles.
+    if (!roof && !wall.utilityWall && tag<16 && wall.width>=10.f && requested>=5.75f)
+        tag = 24+((code>>19)&3);
+    else if (!roof && !wall.utilityWall && LCIsHandstyle(tag)) {
+        // A 6m one-stroke signature on every other wall looks like a scaled
+        // sticker. Prefer real throw-ups here; keep occasional standalone
+        // roller-sized writing, plus the small overpainting on full pieces.
+        uint32_t ink=LCFacadeMix(code^0x5061696eU);
+        if (ink%5!=0) {
+            static const unsigned wide[]={3,4,6,9,12,17,18};
+            tag=wide[(ink>>7)%(rough?7:5)];
+        }
+    }
+    simd_ushort4 ink = LCGraffitiInk[tag];
+    float aspect = (float)(ink.z-ink.x)/(ink.w-ink.y);
     float width = fminf(requested,fminf(r-l,(ceiling-bottom-.12f)*aspect));
     if (width < 4.f) return NO;
     float fraction = .12f + (code >> 17 & 63)*.012f;
@@ -80,7 +107,7 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     return YES;
 }
 
-// The four final cells have source-measured dimensions, including 2–5 pixels
+// The dedicated ghost-sign row has source-measured dimensions, including 2–5 pixels
 // of clear padding around the alpha bounds. Keep their physical aspect exact.
 static const vector_float4 LCGhostCrops[] = {
     {6,74,250,182},{6,70,250,185},{6,35,250,220},{6,68,250,187}
@@ -107,22 +134,43 @@ BOOL LCBuildingWallGhostSign(LCBuildingWall *wall,LCRegionalBuilding *plan,LCBui
     return YES;
 }
 
+BOOL LCBuildingWallOverpaint(LCBuildingWall *wall, LCRegionalBuilding *plan,
+                             LCBuildingMural primary, LCBuildingMural *tag) {
+    // Smaller writing on an existing, older fill. Not another primary and
+    // never a sticker scattered independently across unpainted facades.
+    if (primary.index<24 || primary.width<5.75f) return NO;
+    uint32_t code=LCFacadeMix(LCWallPaintSeed(wall,plan)^0x4e6f7465U);
+    if (code%6!=0) return NO;
+    unsigned index=LCHandstyles[(code>>6)%(sizeof(LCHandstyles)/sizeof(*LCHandstyles))]; simd_ushort4 ink=LCGraffitiInk[index];
+    float aspect=(float)(ink.z-ink.x)/(ink.w-ink.y);
+    float width=fminf(primary.width*(.21f+((code>>14)&7)*.012f),primary.height*.55f*aspect);
+    float side=(code>>18)&1 ? .84f : .16f;
+    float bottom=primary.bottom+(primary.height-width/aspect)*(.19f+((code>>19)&3)*.07f);
+    *tag=(LCBuildingMural){index,primary.left+(primary.width-width)*side,bottom,width,width/aspect};
+    return YES;
+}
+
+static void LCInkPanel(LCElevation e,LCBuildingMural print) {
+    simd_ushort4 ink=LCGraffitiInk[print.index];
+    const float texel=print.width/(ink.z-ink.x);
+    vector_float2 extent=LC2(ink.x-ink.z-2,ink.w-ink.y+2)/LC2(1024,2048);
+    vector_float2 origin=LC2(ink.z+1,ink.y-1)/LC2(1024,2048);
+    LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left-texel,print.left+print.width+texel,
+                print.bottom-texel,print.bottom+print.height+texel,-.024f,extent,origin,LCWHITE);
+}
+
 static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
     if(LCBuildingWallMural(e.wall,e.plan,&print)) {
-        simd_uchar4 ink=LCGraffitiInk[print.index];
-        // Extend by one transparent texel for linear filtering, with the
-        // actual painted silhouette still exactly print.width metres across.
-        const float texel=print.width/(ink.z-ink.x);
-        vector_float2 cell=LC2(print.index%4,print.index/4)*256;
-        vector_float2 extent=LC2(ink.x-ink.z-2,ink.w-ink.y+2)/LC2(1024,1536);
-        vector_float2 origin=(cell+LC2(ink.z+1,ink.y-1))/LC2(1024,1536);
-        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left-texel,print.left+print.width+texel,
-                    print.bottom-texel,print.bottom+print.height+texel,-.024f,extent,origin,LCWHITE);
+        LCInkPanel(e,print);
+        // Same z and same alpha element, emitted in painter's order. No
+        // fragment writes depth; both layers test only the opaque wall.
+        LCBuildingMural tag;
+        if (LCBuildingWallOverpaint(e.wall,e.plan,print,&tag)) LCInkPanel(e,tag);
     } else if(LCBuildingWallGhostSign(e.wall,e.plan,&print)) {
         NSInteger index=print.index-20;vector_float4 crop=LCGhostCrops[index];
-        vector_float2 origin=LC2(index*256+crop.z,1280+crop.y)/LC2(1024,1536);
-        vector_float2 size=LC2(crop.x-crop.z,crop.w-crop.y)/LC2(1024,1536);
+        vector_float2 origin=LC2(index*256+crop.z,1280+crop.y)/LC2(1024,2048);
+        vector_float2 size=LC2(crop.x-crop.z,crop.w-crop.y)/LC2(1024,2048);
         LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
                     print.bottom+print.height,-.024f,size,origin,LCWHITE);
     }

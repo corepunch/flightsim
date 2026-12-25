@@ -249,12 +249,35 @@ ImageGen brief was a 2×2 transparent atlas of four original weathered
 painted marks, large clear gutters, no haze/shadow/canvas, fictional
 lettering, a black hand tag, cream/burnt-red throw-up, muted teal
 angular letters and black/ochre fish-and-crown stencil. Only
-`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs are appended in the last row (1024×1536 RGBA, about 1 MB). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
+`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs occupy row six (IDs 20–23). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
+
+The final two rows restore four original Harbor lettering designs (WAKE, MOTH,
+YARD, BOLT) at their original 512×256 cell resolution. They come from
+`28ccd8ea`'s eight-piece procedural design sheet, not from an outside pack.
+WAKE's arrow, MOTH's crown, YARD's lightning and BOLT's eye make different
+silhouettes even before the word can be read from a moving vehicle. GULL,
+FUSE, SALT and RUSH are retained in the same recoverable source sheet, not
+lost or rejected for quality. This pass uses just one design per motif family
+rather than double the restored atlas area for similarly composed pieces.
+All first 24 cells are pixel-identical and retain their old IDs. Large plain
+ground-level walls can carry these colour pieces; rooftop tags, industrial
+signs and existing original graphic decals keep their own placement rules.
+Bubble-letter outlines and throw-ups fill most remaining ordinary broad painted
+walls, leaving the occasional standalone handstyle. Thin single-colour handstyles
+are principally suited to smaller signatures, rather than decorating every blank
+wall with metres of thin line. A minority of broad letter pieces have a second,
+smaller tag over a flank.
+It uses an existing ink from the same atlas and the same depth-tested,
+non-depth-writing alpha element; draw indices put the tag after the mural.
+There is no second material, atlas copy, arbitrary z offset or tiny
+standalone canvas. The complete atlas is 1024×2048. Recover the exact source with
+`git show 28ccd8ea:Games/HarborDistrict/Data/Architecture/street-art.png > /tmp/harbor-letters.png`
+(SHA-256 `3de66e007257ea89fdb2cbd3b378107076036d8b48376ec71f44be29dd03aa7e`).
 
 ```sh
 # From repository root, with the original official archive in a local cache.
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --check
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --letters /tmp/harbor-letters.png
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --letters /tmp/harbor-letters.png --check
 python3 -B plugins/city/tests/check-architecture.py
 ```
 
