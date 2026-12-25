@@ -270,6 +270,13 @@ def compile_world(world, q3map2, textures, folder, lightmap_density=1.0, bounce=
     if 'singleSky' in world:
         if type(world['singleSky'])is not bool:raise ValueError('singleSky must be a boolean')
         if world['singleSky']:light.append('-onesky')
+    # Opt in per authored world; Quake3 defaults skip curved patch shadow
+    # casters, so an exposed masonry shaft must request real occlusion.
+    patch_shadows = world.get('patchShadows', False)
+    if type(patch_shadows) is not bool:
+        raise ValueError('patchShadows must be an explicit boolean')
+    if patch_shadows:
+        light.append('-patchshadows')
     brightness = world.get('brightness')
     if brightness is not None:
         if not math.isfinite(brightness) or brightness <= 0:

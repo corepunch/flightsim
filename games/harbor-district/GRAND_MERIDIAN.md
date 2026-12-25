@@ -31,40 +31,57 @@ python3 games/harbor-district/tools/build-grand-meridian.py \
 ```
 
 This authors real Q3 architectural brushes and original procedural diffuse JPEGs
-(128/256 maximum edge). The compressed vestibule opens onto the double-height
-reception, with an actual coffered ceiling, fluted columns, walnut panels,
-original marbled paving, woven runner, bronze geometry lettering and opal
-chandeliers. Two genuine reception openings lead to the linked gallery; its
-left doorway leads to a furnished public lounge. The ordinary collision hull
-respects all original trim and real furniture. There is no fake doorway,
-interior image or oversized texture.
+(128/256 for regular finishes; the one long title is 512 × 256). The compressed
+vestibule opens onto the double-height coffered reception. Six masonry columns
+are genuine quadratic Q3 curved patches, with layered circular marble socles,
+tapered shafts and ring capitals meeting the ceiling; separate circumscribed
+16-sided invisible convex hulls keep physical clearance within 11 mm of the
+visible silhouette. The Grand Meridian name is bold Russo One (existing licensed
+OFL font source) painted into the existing structural wall's opaque diffuse
+raster. It is not a glyph brush or a second sign/decal. Exactly the front face
+uses the lettering region; all other visible sides sample unlettered plaster.
+The real lobby receives ordinary four-bounce lightmaps, including `-patchshadows`
+for the exposed curved shafts, instead of an invisible false caster.
 
-The pinned ordinary IBSP46 is SHA256
-`091e64d0c65f7531a84e896acc487587c7429ed45aec32a14decbc77023fcd16`
-(835,416 bytes): 435 original brushes, 2,057 visible surfaces across 11 material
-roles, 14 VIS clusters, 1,456 light-grid samples and three RGB baked lightmaps
-from four bounces. The exact authored world SHA256 is
-`04e6c796598e75fc4ea2bda5c53e1bfeadd6d9f147525b979b8644aaa079fa13`.
-The Q3Map2 compiler used was SHA256
-`ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1`;
-Pillow 11.3.0, NumPy 2.0.2 and Shapely 2.0.7; two workers, no claim of byte-exact
-multithreaded radiosity reproducibility. Only `lobby.bsp` and the eleven actually
-visible diffuse rasters ship. The original recipe is the editable source;
-unused cook-only emissive/colour rasters are not runtime assets.
+The linked lounge reuses the actual original editable shared Scener `clubSofa`,
+`clubChair`, and `ovalTable` models and existing close HPR5 geometry, normals,
+UV charts and material finishes. The offline normal-preserving OBJ interchange
+hands these to six ordinary Q3 `misc_model` instances: two 1,152-triangle sofas,
+two 834-triangle armchairs and two 624-triangle oval tables. All 5,220 visible
+triangles are compiled into BSP model zero with index -3 vertex-only light and
+742 actual distinct RGB results; no original HPR5 is separately instantiated by
+the room renderer. Exact original bounds form the invisible closed physical
+furniture hulls. Shared already-shipped walnut and cream rasters retain their
+original resource URL; only the original two previously authoring-only leather
+and dark wood finishes enter the room's texture folder. No new >512 asset.
 
-The optional `--direct-shadow` uses the existing shared strict Q3 direct-only
-fixture extractor. This broad first authored fixture failed its exact invariant
-(direct luxel exceeded full baked total at page 0,10,3); its sidecar was rejected,
-not clamped. The ordinary map still has correct baked static shadows and the
-shared original Driftline moving-character grid matte response; a verified
-moving character direct shadow is a separate remaining art task. If a sidecar
-is present but invalid, the lobby rejects entry rather than silently pretending
-it has genuine dynamic fixture shadows.
+The final V4 ordinary IBSP46 SHA256 is
+`0aae7a363aa1a95c315ce468a77da82dd46a9e402320a71053d22eeba0bfb442`
+(827,280 bytes): 245 authored architectural/collision brushes, 36 actual
+lightmapped curved patches and exactly one title front face. All 306 sampled
+compiled column shaft normals face outwards (minimum radial dot 0.999873).
+Exact matched floor probes within 0.64–1.6 m of the six columns darkened at 886
+of 960 points by >9 total RGB bytes when enabling actual patch shadow casting;
+for example, at (-6.905,12.809) the baked floor sample changes from (107,92,75)
+to (76,66,55). This is compiler proof, not a claim of native image parity.
+Exact authored world SHA256
+`f9d2fd7567763c7e33173695f15583df1e827c8cc0f4999cad929de720f97d41`;
+compiler SHA256 `ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1`.
+The two-worker, four-bounce cook uses the pinned Python dependencies; it does
+not promise byte-exact parallel radiosity reproduction. Runtime room rasters
+are 14 original/derived images totaling 90,983 bytes, all maximum 512.
+
+The previous broad direct-only fixture failed its exact invariant (direct luxel
+exceeded full baked total at page 0,10,3); its sidecar was rejected, not clamped.
+Grand Meridian therefore uses only the certified ordinary BSP and shared
+Driftline moving-character grid matte response. A verified moving-character
+fixture shadow remains a separate task, and direct extraction requires the
+same patch-shadow compiler contract. No unverified direct sidecar ships.
 
 ## Actual verification status
 
 `make -f games/harbor-district/tests/Checks.mk grand-meridian-review` uses
-production manifest/provider, session, collision, renderer and controls. The
+production manifest/provider, session, collision, renderer and controls. The prior V3
 native owner-local V7 run validated all 37 profiles and two rigs, drove the actual
 public entrance→vestibule→reception→gallery→lounge→exit→restored street through
 ordinary input. Each of six commanded indoor destinations and return passed.
@@ -73,7 +90,7 @@ entry through exit; outdoor tick resumes afterwards. Retired exterior and
 interior presentation owners/roots were weak-released after real rendered
 frames. The shared native grid-material unit independently passed 257 exact
 matte input samples, idempotent native uniform submission and isolated material
-ownership checks. The final official full city cook is a separate gate.
+ownership checks. The V4 native visual/physical route proof and final official full city cook remain separate gates.
 
 **Do not ship yet solely on that lifecycle/visual pass.** One screenshot-mode
 native process measured physical footprint 763.627 MB exterior → 695.846 MB
@@ -81,7 +98,13 @@ interior → 1,008.355 MB rebuilt exterior, despite actual owner release. The
 same-input `--resident` and `--resident-reset` diagnostic route uses completed
 real Metal draws and reused targets, without snapshots/readback; it distinguishes
 actual process footprint, Metal device allocations, malloc live/allocated,
-attached source identities and retained renderer cache. These independent
+attached source identities and retained renderer cache. Both exact V3 runs
+passed all movement/weak owner checks and identical 42,933-byte state. The same
+SCNRenderer physical footprint was 760.50 → 696.31 → 1,045.19 MB; explicit
+per-world renderer replacement was 760.79 → 667.93 → 1,039.04 MB. The returned
+SceneKit graph was identical in node count/source identities, and CPU rebuild
+was already ~898 MB before its first draw. So the regression is not snapshot
+readback or just the renderer instance. These independent
 metrics must not be added as if all separate physical allocations. A renderer
 recreation diagnostic is not a production cache-purge policy. The user-facing
 world replacement memory and actual host ownership must be proven before merge.
