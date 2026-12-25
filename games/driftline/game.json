@@ -1,4 +1,5 @@
 {
+  "textureSets": ["ts_people_crew"],
   "title": "Driftline",
   "base": "KestrelFrontier",
   "mode": "local",

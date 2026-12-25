@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "sets": {
+    "ts_urban_facades": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "plugins/buildings/textures",
+      "catalog": "catalog.json",
+      "include": ["*.jpg", "catalog.json", "district-art.json", "landmark-elevations.json", "storefront-relief.json"],
+      "exclude": [],
+      "provenance": {
+        "elevations": "plugins/buildings/art/elevation-sources.json",
+        "roofs": "plugins/buildings/art/roof-sources.json",
+        "surveys": "plugins/buildings/art/building-sheets/photo-records.json",
+        "fallback": "Existing project working material; no blanket third-party redistribution grant."
+      }
+    },
+    "ts_urban_graffiti": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "plugins/buildings/textures",
+      "include": ["street-art*.png", "street-art*.json"],
+      "exclude": [],
+      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
+    },
+    "ts_urban_sky": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "plugins/buildings/textures",
+      "include": ["nx.png", "ny.png", "nz.png", "px.png", "py.png", "pz.png"],
+      "exclude": [],
+      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
+    },
+    "ts_flight_buildings": {
+      "kind": "surface-library",
+      "source": "plugins/buildings/textures",
+      "mount": "terrain/buildings",
+      "include": ["Entrance.png", "Front.png", "Roof.png", "Side.png"],
+      "exclude": [],
+      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
+    },
+    "ts_people_civilian": {
+      "kind": "character-sources",
+      "recipe": "people-atlas.json",
+      "provenance": {"fallback": "Owner-private source collection. No redistribution grant."}
+    },
+    "ts_people_crew": {
+      "kind": "character-sources",
+      "recipe": "people-atlas.json",
+      "provenance": {"fallback": "Owner-private source collection. No redistribution grant."}
+    }
+  }
+}

@@ -54,3 +54,7 @@ Reference direction: [Rockstar technical director on PS2-era streaming and resou
 ## Commits
 
 Inspect one scoped diff and run `git diff --check -- <paths>`. Commit only your work. Use an imperative sentence-case subject without a prefix and a body explaining what changed and why. Keep each commit to one logical change.
+
+### Reusable texture sets
+- Declare shared building and people art by `ts_*` ID; games opt in through `textureSets`. Keep one owner for each payload and its provenance. Never copy a set into a second game or load the build catalog into the scene. See `resources/texture-sets/README.md`.
+- Raster resolution is not world scale: preserve measured bays, floor strips, trim extents, tile metres and sampler behavior when resizing. Private character masters are browsed by role in Drive; ship only the authorized compact actor atlas, never the masters or a second set of loose textures.

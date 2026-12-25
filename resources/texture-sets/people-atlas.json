@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "roles": ["face-hair", "skin", "clothing", "footwear", "accessories", "shared"],
+  "sourceKey": "sha256 of exact original bytes",
+  "derived": {
+    "representation": "embedded actor atlas",
+    "targets": {"pedestrian": [256, 256], "hero": [512, 512]},
+    "heroRequiresJustification": true,
+    "footwearRegionMax": [64, 64],
+    "sampler": "clamp",
+    "mipGutters": true
+  },
+  "runtimeCopiesOfSources": 0
+}
