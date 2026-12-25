@@ -206,7 +206,7 @@ class Mesh:
             source=('../../textures/prop-screen-foundry.png' if mat=='PropScreenFoundry' else '../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
             mtl += [f'newmtl {mat}','Kd '+' '.join(f'{c:.3f}' for c in rgb),f'map_Kd {source}','']
         (out/(self.name+'.obj')).write_text('\n'.join(obj)+'\n')
-        (out/(self.name+'.mtl')).write_text('\n'.join(mtl)+'\n')
+        (out/(self.name+'.mtl')).write_text('\n'.join(mtl).rstrip()+'\n')
 
 def make_tiles(directory,baker):
     # The real Harbor --tile generator, including periodic colour wear.
@@ -432,15 +432,20 @@ def make_body_charts(directory,font_path):
         im.save(directory/(name.lower()+'.jpg'),quality=92,optimize=True,subsampling=0)
 
 
-def make_shadows(meshes,path):
+def make_shadows(meshes,path,*,baked_only=frozenset()):
     """Contact occlusion from projected *actual triangles*, not hand-painted discs.
     Five overhead directions approximate blocked ambient hemispherical light.
     Limit projection to low geometry so an overhead crane does not darken an
     entire room. This is a soft contact receiver, not a directional lightmap."""
-    cell=64;cols=8;rows=(len(meshes)+cols-1)//cols
+    # Fixed process machinery receives/casts only Q3 lighting and never has
+    # an independent runtime contact card. Adding one must not repack the
+    # existing atlas, changing every unrelated movable object's UV rectangle.
+    project=[(name,m) for name,m in meshes.items() if name not in baked_only]
+    catalog={name:{'bounds':m.bounds(),'triangles':len(m.triangles()),'materials':sorted(m.groups),
+                   'aoRange':[min(m.ao_raw.values()),max(m.ao_raw.values())]} for name,m in meshes.items()}
+    cell=64;cols=8;rows=max(1,(len(project)+cols-1)//cols)
     image=Image.new('RGBA',(cols*cell,rows*cell))
-    catalog={}
-    for k,(name,m) in enumerate(meshes.items()):
+    for k,(name,m) in enumerate(project):
         lo,hi=m.bounds();pad=.20
         x0,z0=lo[0]-pad,lo[2]-pad;x1,z1=hi[0]+pad,hi[2]+pad
         masks=[]
@@ -458,8 +463,7 @@ def make_shadows(meshes,path):
         # Non-overlapping atlas tiles have transparent gutters.
         pen=ImageDraw.Draw(occlusion);pen.rectangle((0,0,63,63),outline=0,width=2)
         tile=Image.new('RGBA',(cell,cell),(0,0,0,0));tile.putalpha(occlusion);col,row=k%cols,k//cols;image.paste(tile,(col*cell,row*cell))
-        catalog[name]={'bounds':[lo,hi],'triangles':len(m.triangles()),'materials':sorted(m.groups),
-                       'aoRange':[min(m.ao_raw.values()),max(m.ao_raw.values())],'shadow':{'rect':[x0,z0,x1,z1],'uv':[(col*cell+3)/image.width,(row*cell+3)/image.height,(col*cell+61)/image.width,(row*cell+61)/image.height]}}
+        catalog[name]['shadow']={'rect':[x0,z0,x1,z1],'uv':[(col*cell+3)/image.width,(row*cell+3)/image.height,(col*cell+61)/image.width,(row*cell+61)/image.height]}
     image.save(path,optimize=True)
     return catalog
 

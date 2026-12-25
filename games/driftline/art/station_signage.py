@@ -86,6 +86,8 @@ MOUNTS = {
         ('CONTRACTS', 9.8008, 3.55, 16.2, 3, 0.38),
         ('SECURITY', -9.8008, 3.55, 16.2, 1, 0.38),
         ('FILTER DECK', 0, 3.9, 25.8008, 2, 0.56),
+        # Below the overhead process main in the actual operator view.
+        ('WATER RECLAIM', 0, 3.09, 26.1992, 0, 0.49),
     ),
 }
 def mount(world,label,intended):

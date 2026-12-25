@@ -314,33 +314,43 @@ class World:
             if self.name == "helix":
                 self.spot((cx, y1 - 0.5, cz), (cx, y0 + 0.2, cz), cone=78, strength=1600)
 
+    @staticmethod
+    def wall_panels(start, end, floor, ceiling, openings):
+        """Solid spans around doors and raised openings in one wall plane.
+
+        The ordinary (center, width, height) door reaches the floor. An
+        optional fourth coordinate gives the sill height above that floor;
+        it is a real solid below the opening, not an invisible playerclip.
+        Keeping legacy brush order preserves unmodified rooms' cook inputs.
+        """
+        cursor = start
+        for opening in sorted(openings, key=lambda row: row[0]):
+            if len(opening) not in (3, 4):
+                raise ValueError(f"Invalid wall opening {opening}")
+            center, width, height = opening[:3]
+            left, right = center - width / 2, center + width / 2
+            if width <= 0 or height <= 0 or left < cursor or right > end:
+                raise ValueError(f"Wall opening {opening} overlaps or falls outside {start}..{end}")
+            sill = opening[3] if len(opening) == 4 else 0
+            if not 0 <= sill < min(ceiling - floor, height):
+                raise ValueError(f"Invalid sill in wall opening {opening}")
+            if left > cursor:
+                yield cursor, left, floor, ceiling
+            if floor + height < ceiling:
+                yield left, right, floor + height, ceiling
+            if sill:
+                yield left, right, floor, floor + sill
+            cursor = right
+        if cursor < end:
+            yield cursor, end, floor, ceiling
+
     def wall_x(self, x, z0, z1, y0, y1, material, doors=()):
-        t = 0.2
-        cuts = sorted(doors, key=lambda d: d[0])
-        cursor = z0
-        for zc, width, height in cuts:
-            a, b = zc - width / 2, zc + width / 2
-            if a > cursor:
-                self.box(material, (x - t, y0, cursor), (x + t, y1, a))
-            if y0 + height < y1:
-                self.box(material, (x - t, y0 + height, a), (x + t, y1, b))
-            cursor = b
-        if cursor < z1:
-            self.box(material, (x - t, y0, cursor), (x + t, y1, z1))
+        for a, b, low, high in self.wall_panels(z0, z1, y0, y1, doors):
+            self.box(material, (x - 0.2, low, a), (x + 0.2, high, b))
 
     def wall_z(self, z, x0, x1, y0, y1, material, doors=()):
-        t = 0.2
-        cuts = sorted(doors, key=lambda d: d[0])
-        cursor = x0
-        for xc, width, height in cuts:
-            a, b = xc - width / 2, xc + width / 2
-            if a > cursor:
-                self.box(material, (cursor, y0, z - t), (a, y1, z + t))
-            if y0 + height < y1:
-                self.box(material, (a, y0 + height, z - t), (b, y1, z + t))
-            cursor = b
-        if cursor < x1:
-            self.box(material, (cursor, y0, z - t), (x1, y1, z + t))
+        for a, b, low, high in self.wall_panels(x0, x1, y0, y1, doors):
+            self.box(material, (a, low, z - 0.2), (b, high, z + 0.2))
 
     def room(self, smin, smax, floor, wall, ceiling=None, doors=None, dress=True):
         doors = doors or {}
@@ -579,10 +589,11 @@ def build_drift():
 def outpost(name, floor, wall, spawn_z=2):
     w = World(name, (0, 0.1, spawn_z))
     if name == "sluice":
+        from station_filtration import shared_wall_openings
         w.room((-12, 0, -8), (12, 5.4, 10), floor, wall, wall,
                doors={"north": ((0, 4.8, 3.2),), "south": ((0, 4.8, 3.2),)})
         w.room((-10, 0, 10), (10, 5.2, 26), "andromeda-floor/loading-lane", wall, wall,
-               doors={"south": ((0, 4.8, 3.2),), "east": ((18, 3.4, 3.0),), "west": ((18, 3.4, 3.0),), "north":((-6,3.4,3.3),(6,3.4,3.3))})
+               doors={"south": ((0, 4.8, 3.2),), "east": ((18, 3.4, 3.0),), "west": ((18, 3.4, 3.0),), "north":shared_wall_openings(0.)})
         w.room((-22, 0, 12), (-10, 4.8, 26), "industrial/foundry", wall, wall,
                doors={"east": ((18, 3.4, 3.0),)})
         w.room((10, 0, 12), (22, 4.8, 26), floor, wall, wall,

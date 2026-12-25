@@ -68,13 +68,15 @@ def galley(w):
 def filtration(w):
     # Walk over the tanks, not over a painted dark rectangle. The two maintenance
     # landings and transverse grated deck form a real return path to the exchange.
-    w.room((-11,-2.8,26),(11,6.6,40),'industrial/oxide',CERAM,STEEL,doors={'south':((-6,3.4,6.10),(6,3.4,6.10))},dress=False)
+    from station_filtration import fit_out,shared_wall_openings
+    w.room((-11,-2.8,26),(11,6.6,40),'industrial/oxide',CERAM,STEEL,doors={'south':shared_wall_openings(-2.8)},dress=False)
     for x in (-6,6):
         w.box('andromeda-floor/service-lane',(x-1.72,-.3,25.8),(x+1.72,0,37.4));bulkhead(w,x,27,1.7,3.35)
         for s in (-1,1):rail_z(w,x+1.72*s,0,27.2,33.3)
     w.box(TREAD,(-4.3,-.24,33.3),(4.3,0,36.4));rail_x(w,-4.25,4.25,0,33.3);rail_x(w,-4.25,4.25,0,36.4)
     for x in (-2.35,2.35):
         vessel(w,x,29.8,-2.8,-.25,1.42,'industrial/oxide');vessel(w,x,29.8,-.27,-.06,1.52,METAL);vessel(w,x,29.8,-.06,.08,1.17,'industrial/grate')
+    fit_out(w)
     for x in (-9.25,9.25):
         for y in (1.45,2.33):
             duct(w,x,y,27,38.5,.30,CERAM)
@@ -170,7 +172,7 @@ def flightdeck(w):
     zone(w,'ramp',(-2.4,0,-1),(2.4,3.8,5.2));zone(w,'hold',(-5,.7,5.2),(5,3.8,15.2));zone(w,'bridge',(-3.6,.7,22.2),(3.6,3.6,30.2))
     w.place('Sign',(0,1.00,21.75),yaw=3.1416,sign='FLIGHT DECK');zone(w,'avionics',(-1.8,.7,15.2),(1.8,3.4,22.2))
 
-SIGN_LABELS=('CUSTOMS','CREW MESS','GALLEY','FILTER DECK','FURNACE FLOOR','FLIGHT DECK')
+SIGN_LABELS=('CUSTOMS','CREW MESS','GALLEY','FILTER DECK','WATER RECLAIM','FURNACE FLOOR','FLIGHT DECK')
 ZONE_NAMES={'customs':'Port Customs','mess':'Crew Mess & Galley','filter':'Water Reclamation','furnace':'Furnace Service Floor','avionics':'Avionics Trunk'}
 
 def arrival(w):

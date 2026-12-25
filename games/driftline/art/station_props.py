@@ -279,7 +279,7 @@ MODELS={
  'GalleyMealTray':None,'GalleyTrayStack':None,'TrayReturnBadge':tray_return_badge,
  'MessTable':None,'MessBench':None,'MessNotice':None,'MessWasteSort':None,
  'ClinicalBed':None,'ClinicalHeadwall':None,'ClinicalPrepCabinet':None,'ClinicalAnalyzer':None,
- 'FurnaceCrucible':None,'FurnaceServicePanel':None,
+ 'FurnaceCrucible':None,'FurnaceServicePanel':None,'FilterSeparator':None,
 }
 WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
 # Exact original playerclip envelopes in all six stations. Small explicit
@@ -322,7 +322,13 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None):
                 if not exports:
                     check=json.loads(subprocess.check_output([str(scener),'--check',str(prefab),'--json']))
                     if check['errors'] or check['warnings']:raise ValueError(f'{name}: Scener {check}')
-                    subprocess.run([str(scener),'--export',str(export),str(prefab)],check=True)
+                    # The exporter embeds its input argument verbatim in the OBJ
+                    # header. Avoid baking a developer's absolute checkout path
+                    # into the provenance digest. The encoder still receives
+                    # exactly the same bytes independent of our working dir.
+                    root=Path(__file__).resolve().parents[3]
+                    subprocess.run([str(Path(scener).resolve()),'--export',str(export.resolve()),
+                                    str(prefab.resolve().relative_to(root))],cwd=root,check=True)
                 m=cook_export(export,textures,baker)
                 hero_receipts[name]={'source':'scener/'+name+'.blk',
                     'sourceSHA256':hashlib.sha256(prefab.read_bytes()).hexdigest(),
@@ -341,7 +347,7 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None):
     make_galley_charts(textures,font)
     make_mess_charts(textures,font)
     make_clinic_charts(textures,font)
-    catalog=make_shadows(meshes,textures/'prop-shadows.png')
+    catalog=make_shadows(meshes,textures/'prop-shadows.png',baked_only={'FilterSeparator'})
     for n,r in catalog.items():
         r['wallMount']=n in WALL_MODELS
         if n in hero_receipts:r.update(hero_receipts[n])

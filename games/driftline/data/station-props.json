@@ -650,6 +650,35 @@
       "triangles": 382,
       "wallMount": true
     },
+    "FilterSeparator": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -0.88,
+          0.0,
+          -0.88
+        ],
+        [
+          0.88,
+          2.37,
+          0.918
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropHeroFilterSeparator0",
+        "PropHeroFilterSeparator1",
+        "PropLabel"
+      ],
+      "scenerOBJ_SHA256": "73106248b1c2e4b4765380890a61399ed742ee9a7dc4d881bf6aed667111d41c",
+      "source": "scener/FilterSeparator.blk",
+      "sourceSHA256": "5c3e43ad37340b2a02085334a85ad565a41740a489faaa8801a47426e0c31aaa",
+      "triangles": 1372,
+      "wallMount": false
+    },
     "FreightCase": {
       "aoRange": [
         0,

@@ -2,7 +2,7 @@
 import json, math, struct, sys
 from pathlib import Path
 DEFAULT=Path(__file__).resolve().parents[1]/'maps'
-EXPECTED={'ship':1,'drift':14,'sluice':7,'cinder':7,'freeport':8,'helix':9}
+EXPECTED={'ship':1,'drift':14,'sluice':8,'cinder':7,'freeport':8,'helix':9}
 
 def check(bsp_path,spec,prelight=False):
     buf=bsp_path.read_bytes()

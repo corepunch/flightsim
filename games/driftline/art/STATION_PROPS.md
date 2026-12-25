@@ -1,9 +1,9 @@
 # Original station fixture kit
 
 Driftline uses independently editable low-poly authored model sources rather
-than hundreds of decorative convex brushes. Twenty-two hero assemblies (cargo tug,
+than hundreds of decorative convex brushes. Twenty-three hero assemblies (cargo tug,
 dock crane, pressure cassette, avionics pedestal, fitted receiving desk,
-Freeport galley and dining, Helix clinical fixtures and Cinder furnace equipment) are editable
+Freeport galley and dining, Helix clinical fixtures, Cinder furnace equipment and the Sluice filter separator) are editable
 centimetre Scener `.blk` files in `scener/`:
 named cast profiles, real lathes and smooth curved surfaces, purposeful open
 trusses, braces, collars, boots, seals and independent emissive lenses.
@@ -18,7 +18,7 @@ To rebuild only the models/art:
 Use the real Scener OBJ plugin; the verified canonical source revision is
 `70defd25072dbd2c460cbb8379e2246b66f22523` in corepunch/orion-ui.
 The normal map cooker deliberately does not regenerate the editable model art; it inserts the original cooked OBJ geometry as Quake III static model instances.
-Verified headless canonical exporter output (twenty-two original prefabs, zero checker
+Verified headless canonical exporter output (original prefabs, zero checker
 warnings/errors, repeated exports byte-identical) can also be supplied by
 `--exports`, with SHA256SUMS + original check JSONs of the exact source run.
 
@@ -111,7 +111,7 @@ measured lift (+.08m) and freight pad (+.18m); collision boxes and XZ are unchan
 All static model supports, dynamic cargo slot feet, mounted wall and table
 supports, and every original crew-duty path are independently checked.
 
-Current source model kit: 48 types, 29,418 actual triangles summed across unique
+Current source model kit: 49 types, 30,790 actual triangles summed across unique
 models; hero crane 1256, cargo loader 1224, pressure cassette 1308 and bridge
 console 540, receiving desk fitted controls 1232. New original Freeport figures:
 wash assembly 1352, dish cradle 720, oven front 820, reusable stockpot set 920,
@@ -131,3 +131,7 @@ atlas. The former render-only simple vessel brushes become collision-only;
 all their original physical convex volumes, practical light faces and duty
 paths remain. The meshes receive actual Q3 vertex lighting and cast room
 shadows. No substitute probe, duplicated mesh or new user asset dependency.
+
+Sluice's `FilterSeparator` is one original 1,372-triangle editable Scener prefab, reused on both settling tank lids. The three membrane cartridges are separated by real open space; their inlet plenum, upper union, guard rings and handwheel read at normal walking distance without relying on decals. Two 512² chart sheets carry the housing finishes. The build reuses the kit’s gauge and FILTER markings on their own properly oriented instrument faces. The permanent assembly is baked into world model zero. It has no dynamic shadow card; adding it does not repartition or alter the original 48 props' shadow atlas. Supports, both insertions, a joined overhead service return and a 64 cm standing-hull witness are checked in the compiled BSP, not inferred from the source mesh.
+
+To reproduce the checked-in filter art bytes, use the canonical Scener binary above, Python 3.9.6 and Pillow 11.3.0. Exporter inputs are checkout-relative so the raw OBJ receipt is portable. The map cooker uses Python 3.12 and stages the checked-in corners; it does not rerasterize or repack unrelated props.
