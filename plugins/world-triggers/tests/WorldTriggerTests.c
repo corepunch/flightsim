@@ -14,11 +14,11 @@ static void entry(WTWorld *w,uint32_t team,uint64_t tick,int y,Log *l) {
 }
 int main(void) {
     uint32_t ids[]={1,8}; WTVolume vs[]={
-        {{{20,-2,-2},{24,2,2}},10,8,1,0,0,false},
-        {{{5,-2,-2},{10,2,2}},20,1,1,4,0,false},
-        {{{5,-2,-2},{12,2,2}},19,8,1,0,0,true},
-        {{{1,-2,-2},{3,2,2}},30,1,2,10,5,false},
-        {{{6,-2,-2},{15,2,2}},29,8,2,0,5,true},
+        {{{20,-2,-2},{24,2,2}},10,8,1,0,0,false,0},
+        {{{5,-2,-2},{10,2,2}},20,1,1,4,0,false,0},
+        {{{5,-2,-2},{12,2,2}},19,8,1,0,0,true,0},
+        {{{1,-2,-2},{3,2,2}},30,1,2,10,5,false,0},
+        {{{6,-2,-2},{15,2,2}},29,8,2,0,5,true,0},
     };
     WTWorld *w=WTWorldCreate(vs,5,ids,2); assert(w&&WTWorldVolumeCount(w)==5);
     Log l={.world=w}; entry(w,1,10,2,&l); assert(!l.count); // tangent
@@ -41,6 +41,19 @@ int main(void) {
     vs[0].id=20; assert(!WTWorldCreate(vs,5,ids,2)); vs[0].id=10;
     vs[0].target=42; assert(!WTWorldCreate(vs,5,ids,2)); vs[0].target=1;
     WTWorld *changed=WTWorldCreate(vs,5,ids,2); assert(changed&&!WTWorldRestore(changed,save,n));
+    WTVolume rooms[]={{{{0,0,0},{10,10,10}},11,8,1,0,0,false,2},
+                      {{{0,0,10},{10,10,20}},12,8,1,0,0,false,3},
+                      {{{0,0,0},{10,10,10}},90,1,2,0,0,false,0},
+                      {{{2,0,2},{8,10,8}},300,1,1,0,0,false,1}};
+    WTWorld *zones=WTWorldCreateRegions(rooms,4,ids,2);WTContact contact={0};Log z={0};assert(zones);
+    WTPoint p={2,0,2};assert(WTWorldTrackPoint(zones,&contact,p,1,1,1,capture,&z)&&contact.target==1&&z.e[0].trigger==300);
+    p.x=0;assert(WTWorldTrackPoint(zones,&contact,p,1,1,2,capture,&z)&&contact.target==8&&z.count==2);
+    p.z=10;assert(WTWorldTrackPoint(zones,&contact,p,1,1,3,capture,&z)&&z.count==2);
+    p.z=20;assert(WTWorldTrackPoint(zones,&contact,p,1,1,4,capture,&z)&&z.count==2);
+    p.z=21;assert(WTWorldTrackPoint(zones,&contact,p,1,1,5,capture,&z)&&!contact.target&&!z.e[2].trigger&&z.count==3);
+    assert(!WTWorldSaveSize(zones)&&!WTWorldSave(zones,save,n)&&!WTWorldRestore(zones,save,n));
+    assert(!WTWorldAdvance(zones,2,capture,&z)&&!WTWorldMove(zones,1,1,p,p,2,capture,&z));
+    WTWorldDestroy(zones);
     WTWorldDestroy(changed); WTWorldDestroy(w); WTWorldDestroy(copy); free(other); free(save);
     puts("PASS: ordered swept enter, tangency, team routing, cooldown, once, delayed tie-break, save/restore, invalid bindings");
 }

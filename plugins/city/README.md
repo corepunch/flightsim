@@ -113,13 +113,32 @@ road and cell-transition update times, not GPU frame rate. Run the same
 probe against the previous source and map, in serial fresh processes, before
 attributing a difference to streaming rather than host memory pressure.
 
+### Runtime collision polygons
+
+A validated survey owns one sealed `LCSolidPointStore`: native float2 corners
+and uint32 loop ends for multi-loop polygons. Single-loop solids derive their
+end from the point count. Each indexed solid holds a typed range into that
+store and its existing bounds/height, not independently allocated NSData
+objects. Collision and barrier readers borrow the typed view only for the
+query. The builder may grow before publication; only offsets persist across
+that growth. Existing `LCCitySolid.points` and `.ends` are explicit immutable
+compatibility/export snapshots (same bytes and native NSUInteger loop ends),
+never the hot collision path. Independent map clients share the same sealed
+survey owner; the store is released with the last real solid/survey lease.
+
 ### Runtime route storage
 
 `LCCityRoutes` validates the complete cooked route document at map open. Only
 native route points, station distances, height/speed/yield profiles and the
 actual flow metadata remain alive; the source JSON traffic point and elevation
-arrays are not kept as a second resident copy. The global navigation and
-collision rules remain available independent of render distance or visibility.
+arrays are not kept as a second resident copy. Public surveyed walking points
+live in a single immutable native `HRoutePoint` float2 stream, with indexed
+path slices rather than an object and pointer per coordinate. Native crossing,
+pathfinding and spawn queries use `HRoutePointAt` (typed access); existing
+NSArray readers can explicitly request a boxed point, but there is no resident
+boxed cache. Only a genuinely mounted legacy walker constructs its own
+actor-patrol array. The global navigation and collision rules remain available
+independent of render distance or visibility.
 Compare the same cooked map and fresh process before/after with:
 
 ```sh

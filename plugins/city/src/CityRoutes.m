@@ -75,6 +75,36 @@ static NSArray<NSValue *> *RoutePath(id input, simd_float2 limit, NSMutableData 
     return points;
 }
 
+// Walk paths have no per-point stations. Keep all validated source coordinates
+// in one immutable native table, with a point range per surveyed path. Never
+// allocate a coordinate object or a separate vertex buffer for each walk.
+static NSArray<HRoutePointPath *> *PackedWalkPaths(NSArray *input, simd_float2 limit) {
+    NSUInteger total=0;
+    for (id walk in input) {
+        if (![walk isKindOfClass:NSArray.class] || [walk count]<3 ||
+            [walk count]>NSUIntegerMax/sizeof(HRoutePoint)-total) return nil;
+        total+=[walk count];
+    }
+    if (!total) return nil;
+    HRoutePoint *points=malloc(total*sizeof(*points));
+    if (!points) return nil;
+    NSUInteger offset=0;
+    for (NSArray *walk in input) for (id value in walk) {
+        simd_float2 p;
+        if (!RoutePoint(value,limit,&p)) { free(points);return nil; }
+        points[offset++]=(HRoutePoint){p.x,p.y};
+    }
+    NSData *storage=[NSData dataWithBytesNoCopy:points length:total*sizeof(*points) freeWhenDone:YES];
+    NSMutableArray *paths=[NSMutableArray arrayWithCapacity:input.count];
+    offset=0;
+    for (NSArray *walk in input) {
+        HRoutePointPath *path=[[HRoutePointPath alloc] initWithPointStorage:storage range:NSMakeRange(offset,walk.count)];
+        if (!path) return nil;
+        [paths addObject:path];offset+=walk.count;
+    }
+    return [paths copy];
+}
+
 // Only one original bounded private pilot, no seed or through-quota mutation.
 static BOOL DeliveryRing(id input,simd_float2 limit,NSUInteger minimum,NSUInteger maximum) {
     if (![input isKindOfClass:NSArray.class] || [input count]<minimum || [input count]>maximum) return NO;
@@ -224,7 +254,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
     }
     id yard=routeData[@"yardService"];
     if(yard){_yardService=DeliveryRecord(yard,flowData,_throughCount,limit);if(!_yardService){LCCityCorrupt(error);return nil;}flowData=[flowData arrayByAddingObject:yard];}
-    NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
+    NSMutableArray *flows = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
     NSMutableArray *heights=[NSMutableArray arrayWithCapacity:flowData.count];
     NSMutableArray *speedProfiles=[NSMutableArray arrayWithCapacity:flowData.count];
@@ -344,11 +374,8 @@ typedef struct { float speed,spacing; } LCFlowSettings;
         }
         _serviceBays=[validated copy];
     }
-    for (id walk in walkData) {
-        NSArray *path = RoutePath(walk,limit,nil);
-        if (!path) { LCCityCorrupt(error); return nil; }
-        [walks addObject:path];
-    }
+    NSArray<HRoutePointPath *> *walks=PackedWalkPaths(walkData,limit);
+    if (!walks) { LCCityCorrupt(error); return nil; }
     for (NSArray *pose in parking) {
         simd_float2 point;
         if (![pose isKindOfClass:NSArray.class] || pose.count!=3 ||
@@ -427,10 +454,10 @@ typedef struct { float speed,spacing; } LCFlowSettings;
         for (id walk in crosswalks) {
             NSInteger index = JSONIndex(walk);
             if (index < 0 || (NSUInteger)index >= walks.count || crossings[@(index)]) { LCCityCorrupt(error); return nil; }
-            NSArray<NSValue *> *path = walks[index];
+            HRoutePointPath *path = walks[index];
             if (path.count%2) { LCCityCorrupt(error); return nil; }
             float span = 0;
-            for (NSUInteger i = 1; i <= path.count/2; ++i) span += simd_distance(HVec(path[i-1]),HVec(path[i]));
+            for (NSUInteger i = 1; i <= path.count/2; ++i) span += simd_distance([path pointAtIndex:i-1],[path pointAtIndex:i]);
             longest = fmaxf(longest,span);
             crossings[@(index)] = controller;
         }

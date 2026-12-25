@@ -25,9 +25,31 @@ static void Memory(const char *label) {
 static uint64_t CheckPath(uint64_t h,NSArray<NSValue *> *path,NSArray *source) {
     CHECK(path.count==source.count);h=Value(h,path.count);
     for(NSUInteger i=0;i<path.count;i++)@autoreleasepool{
-        simd_float2 p=HVec(path[i]),q;CHECK(LCJSONPoint(source[i],&q)&&simd_all(p==q));h=Vector(h,p);
+        simd_float2 p=HRoutePointAt(path,i),q;CHECK(LCJSONPoint(source[i],&q)&&simd_all(p==q));
+        CHECK(simd_all(HVec(path[i])==p));h=Vector(h,p);
     }
     return h;
+}
+static void CheckPointPathContract(void) {
+    HRoutePoint points[]={{-123.25f,19.5f},{0.f,-51.125f},{-123.25f,19.5f}};
+    NSMutableData *source=[NSMutableData dataWithBytes:points length:sizeof(points)];
+    HRoutePointPath *path=[[HRoutePointPath alloc]initWithPointData:source];CHECK(path&&path.count==3);
+    memset(source.mutableBytes,0,source.length); // the survey snapshot owns its immutable bytes
+    CHECK(path.pointStorage.length==sizeof(points)&&memcmp(path.pointStorage.bytes,points,sizeof(points))==0&&NSEqualRanges(path.pointRange,NSMakeRange(0,3)));
+    HRoutePointPath *slice=[[HRoutePointPath alloc]initWithPointStorage:path.pointStorage range:NSMakeRange(1,2)];
+    CHECK(slice&&slice.pointStorage==path.pointStorage&&slice.count==2&&simd_all([slice pointAtIndex:0]==[path pointAtIndex:1]));
+    CHECK(![[HRoutePointPath alloc]initWithPointStorage:path.pointStorage range:NSMakeRange(2,2)]);
+    CHECK(![[HRoutePointPath alloc]initWithPointStorage:path.pointStorage range:NSMakeRange(NSUIntegerMax,1)]);
+    NSArray *boxes=[path boxedPoints];CHECK(boxes.count==3&&[path isEqualToArray:boxes]&&[path copy]==path);
+    CHECK([path boxedPoints]!=boxes&&[[path subarrayWithRange:NSMakeRange(1,2)] isEqualToArray:[boxes subarrayWithRange:NSMakeRange(1,2)]]);
+    NSMutableArray *mutable=[path mutableCopy];[mutable removeLastObject];CHECK(mutable.count==2&&path.count==3);
+    NSUInteger i=0;for(NSValue *box in path){CHECK(simd_all(HVec(box)==HRoutePointAt(path,i)));CHECK(simd_all(HRoutePointAt(boxes,i)==HRoutePointAt(path,i)));i++;}CHECK(i==3);
+    CHECK(simd_all(HVec(path.firstObject)==HRoutePointAt(path,0))&&simd_all(HVec(path.lastObject)==HRoutePointAt(path,2)));
+    HRoutePointPath *empty=[[HRoutePointPath alloc]initWithPointData:[NSData data]];CHECK(empty&&empty.count==0);
+    CHECK(![[HRoutePointPath alloc]initWithPointData:[NSData dataWithBytes:points length:sizeof(points)-1]]);
+    for(NSArray *candidate in @[path,boxes,empty]) {
+        BOOL guarded=NO;@try{(void)HRoutePointAt(candidate,candidate.count);}@catch(NSException *e){guarded=[e.name isEqual:NSRangeException];}CHECK(guarded);
+    }
 }
 int main(int argc,const char *argv[]){@autoreleasepool{
     CHECK(argc==2);setvbuf(stdout,NULL,_IONBF,0);
@@ -39,6 +61,7 @@ int main(int argc,const char *argv[]){@autoreleasepool{
     LCCityRoutes *routes=nil;Memory("start");double start=Now();
     @autoreleasepool {NSError *error=nil;routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:limit error:&error];CHECK(routes&&!error);}
     printf("load_seconds=%.6f\n",Now()-start);Memory("resident-route-decode");
+    @autoreleasepool{CheckPointPathContract();}
     // Verify every flow getter against the actual cooked source and include
     // the real signal-limit, forecast and crossing results in a native digest.
     uint64_t h=UINT64_C(14695981039346656037),g=h,settings=h;
@@ -70,11 +93,15 @@ int main(int argc,const char *argv[]){@autoreleasepool{
             }
             for(int phase=0;phase<5;phase++)g=Float(g,[routes forecastTravelForFlow:i fromStation:length*.1f distance:length*.6f frontLead:2 cruise:speed time:13*phase]);
         }
+        NSData *walkStorage=((HRoutePointPath *)routes.walks.firstObject).pointStorage;
         for(NSUInteger i=0;i<routes.walks.count;i++)@autoreleasepool{
-            NSArray *path=routes.walks[i];walkPoints+=path.count;h=CheckPath(h,path,raw[@"walks"][i]);
+            HRoutePointPath *path=(HRoutePointPath *)routes.walks[i];
+            CHECK([path isKindOfClass:HRoutePointPath.class]&&path.pointStorage==walkStorage&&NSEqualRanges(path.pointRange,NSMakeRange(walkPoints,path.count)));
+            walkPoints+=path.count;h=CheckPath(h,path,raw[@"walks"][i]);
             id<HSignal> crossing=[routes crossing:i];g=Value(g,crossing!=nil);
             if(crossing)for(int t=0;t<90;t++)g=Value(g,[crossing allowsWalkingAt:t+.1]);
         }
+        CHECK(walkStorage.length==walkPoints*sizeof(HRoutePoint));
         for(NSUInteger i=0;i<routes.signals.count;i++){
             LCSignalCycle cycle=[routes cycle:i];g=Value(g,cycle.stages);g=Float(Float(g,cycle.offset),cycle.clearance);
         }

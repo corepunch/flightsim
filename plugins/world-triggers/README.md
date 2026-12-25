@@ -39,3 +39,16 @@ Run `python3 games/signal-breach/tests/test_world_events.py` on macOS for
 the native Foundation-only gameplay/restore regression. For real native GPU
 frames, build Signal Breach and run `make -f games/signal-breach/tests/BSPChecks.mk
 GAME=signal-breach check-world-events-native` after staging its app resources.
+
+## Continuous occupancy: Driftline
+A region-only world allocates no per-trigger activation, hit-sort or pending-timer arrays.
+The same value/BVH index can observe the resolved sole of an actor instead of a
+swept activation. Occupancy includes faces; the lowest authored priority (then
+stable ID) wins overlaps. Four bytes of host contact state remember the last
+target. Adjacent volumes naming one room do not duplicate the entry, and zero
+means departure from every room. Driftline's actual zone target records a career
+discovery. It never boards, purchases, operates the helm, or takes a terminal
+action without the existing deliberate input. Its comparison keys preserve
+every finite IEEE binary32 threshold exactly; they are for containment only,
+never distances or sweeps. Outside authored volumes the old broad HUD label
+remains a display fallback and does not invent a discovery.

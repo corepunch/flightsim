@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d51c45e9a7c3b6831d47599ea10ee3de6b6500cc
+          ref: c9e346b8ea4c09bfbe97064e46f3fdd6b34f31ca
           persist-credentials: false
       - name: Portable kernel tests
         run: |
@@ -38,12 +38,24 @@ jobs:
       - name: Existing flight mission registered actions
         if: ${{ !cancelled() }}
         run: make -j4 all GAME=kestrel-frontier
+      - name: Driftline original room semantics on six maps
+        if: ${{ !cancelled() }}
+        run: sh games/driftline/tests/check_station_rooms.sh
+      - name: Driftline real foot routes, deliberate boarding and career reopen
+        if: ${{ !cancelled() }}
+        run: make -j4 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Foot witness
+      - name: Actual Helix station room tour
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/helix-room-evidence"
+          HELIX_SHOTS="$RUNNER_TEMP/helix-room-evidence" make -j4 -f games/driftline/tests/HelixWitness.mk witness
       - name: Upload real frames and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cold-return-door-wave-d51c45e9
+          name: world-triggers-two-games-c9e346b8
           path: |
             build/**/world-events-review/*.png
+            ${{ runner.temp }}/helix-room-evidence/*.jpg
             ${{ runner.temp }}/world-events-native.log
           if-no-files-found: warn

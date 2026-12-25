@@ -157,35 +157,51 @@ static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger co
         floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
         dataOffset:0 dataStride:components*sizeof(float)];
 }
-static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
-    SCNMaterial *m = [SCNMaterial material];
-    m.lightingModelName = SCNLightingModelLambert;
-    // The part's own imported/authorial material controls the side mode.
-    // Original thin source hair/eye/garment sheets may be two-sided.
-    m.doubleSided = [element[@"doubleSided"] boolValue];
-    m.diffuse.wrapS = m.diffuse.wrapT = SCNWrapModeClamp;
-    m.diffuse.minificationFilter = m.diffuse.mipFilter = m.diffuse.magnificationFilter = SCNFilterModeLinear;
+// A pack's material format: fixed Lambert/clamp/linear sampling plus only
+// these two variable render flags. Decode the effective diffuse source before
+// interning; never merge different rasters, color spaces or alpha/depth states.
+enum { LocalElementLimit = 128, LocalTwoSided = 1, LocalAlphaBlend = 2 };
+static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
     NSArray *c = Array(element[@"color"]);
     if (element[@"color"] && (c.count != 3 || !Number(c[0]) || !Number(c[1]) || !Number(c[2]))) return nil;
-    if (c.count == 3) {
-        for (NSNumber *v in c) if (v.doubleValue < 0 || v.doubleValue > 255) return nil;
-        m.diffuse.contents = [NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255 blue:[c[2] doubleValue]/255 alpha:1];
-    } else m.diffuse.contents = NSColor.whiteColor;
+    for (NSNumber *v in c) if (v.doubleValue < 0 || v.doubleValue > 255) return nil;
+
     NSData *image = element[@"imageBytes"];
-    if (image) {
-        if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
-        // Identical encoded bytes (not a filename, dimension or short hash)
-        // identify one read-only raster within this pack load. The material
-        // and its sampler/side/alpha state never enter the interning table.
-        NSImage *raster = images[image];
-        if (!raster) {
-            raster = [[NSImage alloc] initWithData:image];
-            if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
-            images[image] = raster;
-        }
-        m.diffuse.contents = raster;
+    if (!image) return c ? (id)c : NSNull.null; // distinguish implicit white from authored RGB
+    if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
+    // The existing pack-scoped exact-byte table resolves a raster, not its
+    // mutable sampler. An authored fallback color is unused when an image exists.
+    NSImage *raster = images[image];
+    if (!raster) {
+        raster = [[NSImage alloc] initWithData:image];
+        if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
+        images[image] = raster;
     }
-    if ([element[@"alpha"] isEqual:@"blend"]) {
+    return raster;
+}
+static BOOL SameDiffuseKey(id left, id right) {
+    // Raster identity was established by exact encoded bytes. Authored color
+    // keeps its numeric channels, including fractional input, without packing.
+    return left == right || ([left isKindOfClass:NSArray.class] && [left isEqual:right]);
+}
+static id DiffuseContents(id key) {
+    if (key == NSNull.null) return NSColor.whiteColor;
+    NSArray *c = Array(key);
+    return c ? [NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255
+                               blue:[c[2] doubleValue]/255 alpha:1] : key;
+}
+static uint8_t MaterialFlags(NSDictionary *element) {
+    return ([element[@"doubleSided"] boolValue] ? LocalTwoSided : 0) |
+           ([element[@"alpha"] isEqual:@"blend"] ? LocalAlphaBlend : 0);
+}
+static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
+    SCNMaterial *m = [SCNMaterial material];
+    m.lightingModelName = SCNLightingModelLambert;
+    m.doubleSided = (flags & LocalTwoSided) != 0;
+    m.diffuse.wrapS = m.diffuse.wrapT = SCNWrapModeClamp;
+    m.diffuse.minificationFilter = m.diffuse.mipFilter = m.diffuse.magnificationFilter = SCNFilterModeLinear;
+    m.diffuse.contents = contents;
+    if (flags & LocalAlphaBlend) {
         m.transparencyMode = SCNTransparencyModeAOne;
         m.blendMode = SCNBlendModeAlpha;
         m.writesToDepthBuffer = NO;
@@ -200,12 +216,17 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
-@property(nonatomic,readonly) NSArray<SCNMaterial *> *materials;
+- (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
 @end
-@implementation SkeletalLocalProfile
+@implementation SkeletalLocalProfile {
+    NSArray *_diffuseByRecipe;
+    // One byte per element (recipe ordinal), then one flag byte per recipe.
+    // The immutable layout belongs to this profile, not to every actor.
+    NSData *_materialLayout;
+}
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
@@ -218,8 +239,9 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
     SkeletalOffsetSkin *skin = [[SkeletalOffsetSkin alloc] initWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
                                                         basis:doc[@"rawToScene"] vertexCount:n];
     NSArray *rows = Array(doc[@"elements"]);
-    if (!skin || !rows.count || rows.count > 128) return nil;
-    NSMutableArray *elements = [NSMutableArray array], *materials = [NSMutableArray array];
+    if (!skin || !rows.count || rows.count > LocalElementLimit) return nil;
+    NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
+    uint8_t slots[LocalElementLimit], recipeFlags[LocalElementLimit];
     NSUInteger triangles = 0;
     for (NSDictionary *row in rows) {
         if (!Dictionary(row)) return nil;
@@ -233,12 +255,19 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
             if (value >= n) return nil;
         }
         triangles += count / 3;
-        SCNMaterial *material = Material(row,images);
-        if (!material) return nil;
+        id diffuseKey = DiffuseKey(row,images);
+        if (!diffuseKey) return nil;
+        const uint8_t flags = MaterialFlags(row);
+        NSUInteger recipe = 0;
+        while (recipe < keys.count && (recipeFlags[recipe] != flags || !SameDiffuseKey(keys[recipe],diffuseKey))) ++recipe;
+        if (recipe == keys.count) {
+            recipeFlags[recipe] = flags;
+            [keys addObject:diffuseKey];
+        }
+        slots[elements.count] = (uint8_t)recipe;
         SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:bytes
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:4];
         [elements addObject:element];
-        [materials addObject:material];
     }
     if (triangles != triangleCount) return nil;
     NSData *positions = nil, *normals = nil;
@@ -250,12 +279,28 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
         _motionSet = motionSet.copy;
         _skin = skin;
         _elements = elements.copy;
-        _materials = materials.copy;
+        NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
+        for (id diffuseKey in keys) [contents addObject:DiffuseContents(diffuseKey)];
+        _diffuseByRecipe = contents.copy;
+        NSMutableData *layout = [NSMutableData dataWithCapacity:rows.count + keys.count];
+        [layout appendBytes:slots length:rows.count];
+        [layout appendBytes:recipeFlags length:keys.count];
+        _materialLayout = layout;
         NSMutableArray *streams = [NSMutableArray arrayWithObject:Stream(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,n,2)];
         if (doc[@"colors"]) [streams addObject:Stream(doc[@"colors"],SCNGeometrySourceSemanticColor,n,4)];
         _staticSources = streams.copy;
     }
     return self;
+}
+- (NSArray<SCNMaterial *> *)makeActorMaterialSlots {
+    const uint8_t *slots = _materialLayout.bytes, *flags = slots + _elements.count;
+    NSMutableArray *states = [NSMutableArray arrayWithCapacity:_diffuseByRecipe.count];
+    for (NSUInteger i = 0; i < _diffuseByRecipe.count; ++i)
+        [states addObject:MakeActorMaterial(_diffuseByRecipe[i],flags[i])];
+    if (states.count == _elements.count) return states.copy; // first-use order
+    NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:_elements.count];
+    for (NSUInteger i = 0; i < _elements.count; ++i) [ordered addObject:states[slots[i]]];
+    return ordered.copy;
 }
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials {
     NSData *positions = nil, *normals = nil;
@@ -415,9 +460,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (_node) return NO;
     // Each mounted lease owns independent materials. Light-grid uniforms
     // are reapplied by the current world, never retained from the old map.
-    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:_profile.materials.count];
-    for(SCNMaterial *material in _profile.materials)[materials addObject:material.copy];
-    NSArray *owned=materials.copy;
+    NSArray *owned=[_profile makeActorMaterialSlots];
     NSData *pose=_animation.worldPose;
     SCNGeometry *geometry=[_profile geometry:pose materials:owned];
     if (!geometry) return NO;

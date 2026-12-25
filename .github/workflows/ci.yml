@@ -31,6 +31,17 @@ jobs:
         run: |
           python3 -I tools/test_package_selection.py
           ./tools/run-unit-checks.sh
+      - name: Deterministic world triggers and real Cold Return orders
+        if: matrix.game == 'signal-breach'
+        run: |
+          for test in WorldTriggerTests WorldMoverTests; do
+            clang -std=c11 -O2 -Wall -Wextra -Werror plugins/world-triggers/game/*.c "plugins/world-triggers/tests/$test.c" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
+          python3 -B games/signal-breach/tests/test_world_events.py
+      - name: Exact Driftline station room transitions and one-ULP seams
+        if: matrix.game == 'driftline'
+        run: sh games/driftline/tests/check_station_rooms.sh
       - name: Driftline public source and staging-contract checks (no private assets)
         if: matrix.game == 'driftline'
         run: |

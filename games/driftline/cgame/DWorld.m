@@ -1,5 +1,6 @@
 #import "LocalPreviewStorage.h"
 #import "Driftline.h"
+#import "DStationRooms.h"
 #import "World.h"
 #import "Shared.h"
 #import "Common.h"
@@ -232,6 +233,8 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     BOOL _landAfterTransit;
     NSMutableArray<DBody *> *_bodies;
     NSDictionary *_map;
+    DStationRooms *_rooms;
+    NSMutableSet<NSString *> *_visitedRooms;
     id<WorldAssetV1> _asset;
     NSDictionary<NSString *,DOutpostPort *> *_ports;
     NSString *_enteredPort; // A real inward plane crossing, never persistent career state.
@@ -280,6 +283,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
         !DExplicitSaveURL(directory))) return nil;
     _explicitSaveDirectory=directory.copy;
     _trade = trade;
+    _visitedRooms=[NSMutableSet new];
     _player = [DPerson new];
     _player.identifier = @"player";
     _player.appearance = @"player";
@@ -312,6 +316,12 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     _scanActive=NO;_scanProgress=0;_scanResolvedInRange=NO;
     _interior = [name copy];
     _map = [self mapNamed:name];
+    __weak DWorld *weakSelf=self;
+    _rooms=[[DStationRooms alloc]initWithZones:_map[@"zones"]?:@[] entered:^(NSString *room) {
+        DWorld *owner=weakSelf;
+        if(owner&&room)[owner->_visitedRooms addObject:[owner->_interior stringByAppendingFormat:@"/%@",room]];
+    }];
+    if(!_rooms)NSLog(@"Driftline: invalid room triggers in %@",name);
     _aboard = [name isEqualToString:@"ship"];
     NSURL *url = FSURL(@"maps", JSONString(_map, @"bsp") ?: name, @"bsp");
     id<WorldLoaderV1> loader = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
@@ -325,7 +335,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     }
     NSDictionary *spawns = JSONObject(_map, @"spawns");
     simd_float3 point = JSONVec3(spawns, spawn, JSONVec3(_map, @"spawn", simd_make_float3(0, 0.05f, 0)));
-    _player.position = point;
+    _player.position = point;[self sampleFootRoom];
     _player.speed = 0;
     ++_interiorRevision;
     [self spawnCrew];
@@ -870,22 +880,16 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     return list;
 }
 
+- (void)sampleFootRoom {
+    simd_float3 p=_player.position;p.y+=kHullMins.y;[_rooms sampleSole:p];
+}
+- (BOOL)visitedRoom:(NSString *)room atInterior:(NSString *)interior {
+    return room&&interior&&[_visitedRooms containsObject:[interior stringByAppendingFormat:@"/%@",room]];
+}
 - (NSString *)zoneName {
-    if (_activity != DOnFoot) return @"driftline.zone.sector";
-    simd_float3 p = _player.position;
-    // Zones are authored in floor coordinates. The player origin sits one
-    // hull-minimum below its supporting surface; use the actual sole height.
-    p.y += kHullMins.y;
-    for (NSDictionary *zone in JSONArray(_map, @"zones")) {
-        simd_float3 lo = JSONVec3(zone, @"min", simd_make_float3(-999, -999, -999));
-        simd_float3 hi = JSONVec3(zone, @"max", simd_make_float3(999, 999, 999));
-        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z) {
-            NSString *name = JSONString(zone, @"name") ?: @"driftline.zone.hangar";
-            if ([name hasPrefix:@"{#"] && [name hasSuffix:@"}"])
-                name = [name substringWithRange:NSMakeRange(2, name.length - 3)];
-            return name;
-        }
-    }
+    if(_activity!=DOnFoot)return @"driftline.zone.sector";
+    simd_float3 p=_player.position;p.y+=kHullMins.y;
+    NSString *name=[_rooms nameAtSole:p];if(name)return name;
     // Legacy maps without a matching authored zone still have broad ship labels.
     if ([_interior isEqualToString:@"ship"]) {
         if (p.z < 4.2f) return @"driftline.zone.ramp";
@@ -1607,6 +1611,7 @@ static const float DTugCruise=13.f, DTugLift=5.f, DTugSlew=1.6f;
         grounded.y = 0;
         _player.position = grounded;
     }
+    [self sampleFootRoom]; // Resolved, floor-supported sole, never raw input or camera.
     if (!input.confirm && !input.market) return;
     DCraft *ship=nil; DPerson *talker=nil;
     DFootAction action=[self footActionTerminalOnly:!input.confirm ship:&ship talker:&talker];
@@ -1618,6 +1623,7 @@ static const float DTugCruise=13.f, DTugLift=5.f, DTugSlew=1.6f;
             [self enterInterior:station spawn:[station isEqualToString:@"drift"]?@"from-ship":@"airlock"];
             if(craft.parked&&[craft.station isEqual:station])
                 _player.position=[self boardingPointForCraft:craft];
+            [self sampleFootRoom];
             [self note:@"driftline.toast.disembarked"];
             [self save];
             break;
@@ -2560,6 +2566,7 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
     state[@"dock"] = _dockedStation ?: @"";
     state[@"lastDock"] = _lastDock.length ? _lastDock : @"drift";
     state[@"interior"] = _interior ?: @"drift";
+    state[@"visitedRooms"]=[_visitedRooms.allObjects sortedArrayUsingSelector:@selector(compare:)];
     NSMutableDictionary *locations=[NSMutableDictionary dictionary];
     // A flight checkpoint deliberately restores the previous safe pad, not
     // an arbitrary in-flight coordinate. The real slot remains explicit.
@@ -2604,7 +2611,16 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
     return YES;
 }
 - (BOOL)loadCareer:(NSDictionary *)state {
-    if (![state isKindOfClass:NSDictionary.class] || ![_trade loadState:state]) return NO;
+    if (![state isKindOfClass:NSDictionary.class])return NO;
+    id records=state[@"visitedRooms"]?:@[];if(![records isKindOfClass:NSArray.class]||[records count]>512)return NO;
+    NSMutableSet *visits=[NSMutableSet set];
+    for(id entry in records) {
+        if(![entry isKindOfClass:NSString.class]||[entry length]>160)return NO;
+        NSArray *pair=[entry componentsSeparatedByString:@"/"];
+        if(pair.count!=2||![pair[0] length]||![pair[1] hasPrefix:@"driftline.zone."]||[visits containsObject:entry])return NO;
+        [visits addObject:entry];
+    }
+    if(![_trade loadState:state])return NO;
     NSString *dock = JSONString(state, @"lastDock") ?: JSONString(state, @"dock");
     if (![dock isEqualToString:@"drift"] && ![_trade stationNamed:dock]) dock=@"drift";
     _lastDock=dock.length?dock:@"drift";_dockedStation=_lastDock;_activity=DOnFoot;
@@ -2624,6 +2640,7 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
         if(!slot)return NO;
         [self placeCraft:active slot:slot];
     }
+    _visitedRooms=visits;
     [self enterInterior:_lastDock spawn:@"start"];
     // Loading a checkpoint into an already running world is also supported:
     // discard its previous contract-only sector objects before restoration.
@@ -2634,6 +2651,7 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
 }
 
 - (void)resetCareer {
+    [_visitedRooms removeAllObjects];
     [_trade resetCareer];
     _heardEvent = _trade.eventEpoch;
     _lastDock = @"drift";

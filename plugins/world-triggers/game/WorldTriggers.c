@@ -10,7 +10,7 @@ typedef struct { uint64_t next; uint8_t fired,queued; } State;
 struct WTWorld {
     WTVolume *v; Node *nodes; State *state; Hit *hits; Pending *pending;
     uint32_t n,nodeCount,pendingCount; uint64_t tick,signature;
-    bool busy;
+    bool busy,regionsOnly;
 };
 static int byID(const void *a,const void *b) {
     uint32_t x=((const WTVolume*)a)->id,y=((const WTVolume*)b)->id;
@@ -23,6 +23,19 @@ static int byCenter(const void *a,const void *b) {
 static int byHit(const void *a,const void *b) {
     const Hit *x=a,*y=b;
     return x->t!=y->t ? (x->t>y->t)-(x->t<y->t) : (x->id>y->id)-(x->id<y->id);
+}
+// Do not delegate hot-path sorting to libc qsort: large partitions may
+// allocate temporary buffers on some platforms. Heap sort needs no scratch.
+static void siftHits(Hit *h,uint32_t i,uint32_t n) {
+    Hit root=h[i];while(i<n/2){uint32_t c=2*i+1;
+        if(c+1<n&&byHit(h+c,h+c+1)<0)++c;
+        if(byHit(&root,h+c)>=0)break;
+        h[i]=h[c];i=c;
+    } h[i]=root;
+}
+static void orderHits(Hit *h,uint32_t n) {
+    for(uint32_t i=n/2;i>0;i--)siftHits(h,i-1,n);
+    while(n>1){Hit max=h[0];h[0]=h[--n];h[n]=max;siftHits(h,0,n);}
 }
 static int32_t axis(WTPoint p,int i) { return i==0?p.x:i==1?p.y:p.z; }
 static WTBox unite(WTBox a,WTBox b) {
@@ -56,22 +69,25 @@ static bool bound(const uint32_t *ids,size_t n,uint32_t target) {
 static void signWord(uint64_t *h,uint32_t v) {
     for(int k=0;k<4;k++) { *h^=(uint8_t)(v>>(k*8)); *h*=UINT64_C(1099511628211); }
 }
-WTWorld *WTWorldCreate(const WTVolume *v,size_t n,const uint32_t *targets,size_t nt) {
+static WTWorld *createWorld(const WTVolume *v,size_t n,const uint32_t *targets,size_t nt,bool regionsOnly) {
     if((n&&!v)||(nt&&!targets)||n>UINT32_MAX/2u||n>(SIZE_MAX-24u)/32u) return NULL;
     for(size_t i=0;i<nt;i++) if(!targets[i]||(i&&targets[i-1]>=targets[i])) return NULL;
     WTWorld *w=calloc(1,sizeof(*w)); if(!w)return NULL;
-    w->signature=UINT64_C(14695981039346656037); w->n=(uint32_t)n;
+    w->signature=UINT64_C(14695981039346656037); w->n=(uint32_t)n;w->regionsOnly=regionsOnly;
     if(!n)return w;
     w->v=calloc(n,sizeof(*w->v)); w->nodes=calloc(n*2-1,sizeof(*w->nodes));
-    w->state=calloc(n,sizeof(*w->state)); w->hits=calloc(n,sizeof(*w->hits));
-    w->pending=calloc(n,sizeof(*w->pending)); SortKey *keys=calloc(n,sizeof(*keys));
-    if(!w->v||!w->nodes||!w->state||!w->hits||!w->pending||!keys) goto bad;
+    if(!regionsOnly){
+        w->state=calloc(n,sizeof(*w->state));w->hits=calloc(n,sizeof(*w->hits));w->pending=calloc(n,sizeof(*w->pending));
+    }
+    SortKey *keys=calloc(n,sizeof(*keys));
+    if(!w->v||!w->nodes||!keys||(!regionsOnly&&(!w->state||!w->hits||!w->pending)))goto bad;
     memcpy(w->v,v,n*sizeof(*v)); qsort(w->v,n,sizeof(*v),byID);
     for(size_t i=0;i<n;i++) {
         WTVolume a=w->v[i]; WTBox b=a.bounds;
+        if(regionsOnly&&(a.once||a.delayTicks||a.cooldownTicks))goto bad;
         if(!a.id||!a.teams||!bound(targets,nt,a.target)||(i&&w->v[i-1].id==a.id))goto bad;
         signWord(&w->signature,a.id); signWord(&w->signature,a.target); signWord(&w->signature,a.teams);
-        signWord(&w->signature,a.cooldownTicks); signWord(&w->signature,a.delayTicks); signWord(&w->signature,a.once);
+        signWord(&w->signature,a.cooldownTicks); signWord(&w->signature,a.delayTicks); signWord(&w->signature,a.once); if(a.priority)signWord(&w->signature,a.priority);
         for(int d=0;d<3;d++) {
             if(axis(b.min,d)>=axis(b.max,d))goto bad;
             signWord(&w->signature,(uint32_t)axis(b.min,d)); signWord(&w->signature,(uint32_t)axis(b.max,d));
@@ -81,6 +97,8 @@ WTWorld *WTWorldCreate(const WTVolume *v,size_t n,const uint32_t *targets,size_t
     build(w,keys,w->n); free(keys); return w;
 bad: free(keys); WTWorldDestroy(w); return NULL;
 }
+WTWorld *WTWorldCreate(const WTVolume *v,size_t n,const uint32_t *ids,size_t nt) {return createWorld(v,n,ids,nt,false);}
+WTWorld *WTWorldCreateRegions(const WTVolume *v,size_t n,const uint32_t *ids,size_t nt) {return createWorld(v,n,ids,nt,true);}
 void WTWorldDestroy(WTWorld *w) {
     if(w) { free(w->v); free(w->nodes); free(w->state); free(w->hits); free(w->pending); free(w); }
 }
@@ -88,6 +106,26 @@ size_t WTWorldVolumeCount(const WTWorld *w) { return w?w->n:0; }
 uint64_t WTWorldTick(const WTWorld *w) { return w?w->tick:0; }
 static bool inside(WTBox b,WTPoint p) {
     return p.x>b.min.x&&p.x<b.max.x&&p.y>b.min.y&&p.y<b.max.y&&p.z>b.min.z&&p.z<b.max.z;
+}
+static bool containsFace(WTBox b,WTPoint p) {
+    return p.x>=b.min.x&&p.x<=b.max.x&&p.y>=b.min.y&&p.y<=b.max.y&&p.z>=b.min.z&&p.z<=b.max.z;
+}
+static void locate(const WTWorld *w,uint32_t index,WTPoint p,uint32_t teams,const WTVolume **best) {
+    const Node *n=w->nodes+index;if(!containsFace(n->box,p))return;
+    if(n->left!=n->right) {locate(w,n->left,p,teams,best);locate(w,n->right,p,teams,best);return;}
+    const WTVolume *v=w->v+n->left,*b=*best;
+    if((v->teams&teams)&&(!b||v->priority<b->priority||(v->priority==b->priority&&v->id<b->id)))*best=v;
+}
+bool WTWorldTrackPoint(const WTWorld *w,WTContact *previous,WTPoint p,
+                       uint32_t actor,uint32_t teams,uint64_t t,WTDispatch dispatch,void *ctx) {
+    if(!w||!previous||!actor||!teams||!dispatch)return false;
+    const WTVolume *v=NULL;if(w->n)locate(w,0,p,teams,&v);
+    uint32_t target=v?v->target:0;
+    if(previous->target!=target) {
+        previous->target=target;
+        dispatch(ctx,(WTEvent){v?v->id:0,target,actor,t});
+    }
+    return true;
 }
 static bool clip(WTBox b,WTPoint p,WTPoint q,double *entry) {
     double lo=0.0,hi=1.0;
@@ -134,14 +172,14 @@ static void drain(WTWorld *w,uint64_t tick,WTDispatch dispatch,void *ctx) {
     }
 }
 bool WTWorldAdvance(WTWorld *w,uint64_t t,WTDispatch f,void *ctx) {
-    if(!w||!f||w->busy||t<w->tick)return false;
+    if(!w||w->regionsOnly||!f||w->busy||t<w->tick)return false;
     w->busy=true; drain(w,t,f,ctx); w->busy=false; return true;
 }
 bool WTWorldMove(WTWorld *w,uint32_t actor,uint32_t teams,WTPoint p,WTPoint q,uint64_t t,WTDispatch f,void *ctx) {
-    if(!w||!f||!actor||!teams||w->busy||t<w->tick)return false;
+    if(!w||w->regionsOnly||!f||!actor||!teams||w->busy||t<w->tick)return false;
     w->busy=true; drain(w,t,f,ctx); uint32_t count=0;
     if(w->n)query(w,0,p,q,teams,&count);
-    if(count>1)qsort(w->hits,count,sizeof(*w->hits),byHit);
+    if(count>1)orderHits(w->hits,count);
     for(uint32_t i=0;i<count;i++) {
         uint32_t j=w->hits[i].vol; WTVolume a=w->v[j]; State *s=w->state+j;
         s->fired=true; s->next=plus(t,a.cooldownTicks);
@@ -152,9 +190,9 @@ bool WTWorldMove(WTWorld *w,uint32_t actor,uint32_t teams,WTPoint p,WTPoint q,ui
 }
 static void put(uint8_t *p,uint64_t v,int n) { for(int i=0;i<n;i++)p[i]=(uint8_t)(v>>(i*8)); }
 static uint64_t get(const uint8_t *p,int n) { uint64_t v=0; for(int i=0;i<n;i++)v|=(uint64_t)p[i]<<(i*8); return v; }
-size_t WTWorldSaveSize(const WTWorld *w) { return w?24+(size_t)w->n*32:0; }
+size_t WTWorldSaveSize(const WTWorld *w) { return w&&!w->regionsOnly?24+(size_t)w->n*32:0; }
 bool WTWorldSave(const WTWorld *w,void *bytes,size_t size) {
-    if(!w||w->busy||!bytes||size!=WTWorldSaveSize(w))return false;
+    if(!w||w->regionsOnly||w->busy||!bytes||size!=WTWorldSaveSize(w))return false;
     uint8_t *b=bytes; memset(b,0,size); memcpy(b,"WT01",4);
     put(b+4,w->n,4); put(b+8,w->signature,8); put(b+16,w->tick,8);
     for(uint32_t i=0;i<w->n;i++) {
@@ -169,7 +207,7 @@ bool WTWorldSave(const WTWorld *w,void *bytes,size_t size) {
 }
 bool WTWorldRestore(WTWorld *w,const void *bytes,size_t size) {
     const uint8_t *b=bytes;
-    if(!w||w->busy||!b||size!=WTWorldSaveSize(w)||memcmp(b,"WT01",4)||
+    if(!w||w->regionsOnly||w->busy||!b||size!=WTWorldSaveSize(w)||memcmp(b,"WT01",4)||
        get(b+4,4)!=w->n||get(b+8,8)!=w->signature)return false;
     uint64_t t=get(b+16,8);
     for(uint32_t i=0;i<w->n;i++) {
