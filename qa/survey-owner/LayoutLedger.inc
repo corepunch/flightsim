@@ -8,10 +8,10 @@ static NSMutableArray *DecodeEvents;
 static NSMutableDictionary *LayoutStages;
 static NSURL *LayoutReport;
 static Method DecodeMethod;
-static mach_timebase_info_data_t TimeBase;
+static mach_timebase_info_data_t LayoutMachTimebase;
 static id (*RealDecode)(id,SEL,NSData *,NSJSONReadingOptions,NSError **);
 static uint64_t StartTicks;
-static double Elapsed(uint64_t a,uint64_t b){return (b-a)*((double)TimeBase.numer/TimeBase.denom)/1e6;}
+static double Elapsed(uint64_t a,uint64_t b){return (b-a)*((double)LayoutMachTimebase.numer/LayoutMachTimebase.denom)/1e6;}
 static malloc_statistics_t Stats(void){malloc_statistics_t s={0};malloc_zone_statistics(NULL,&s);return s;}
 static id ObserveJSON(id cls,SEL cmd,NSData *source,NSJSONReadingOptions opts,NSError **err){
     if(source.length!=ObservedLayout.length||![source isEqualToData:ObservedLayout])return RealDecode(cls,cmd,source,opts,err);
@@ -33,7 +33,7 @@ static void LayoutStart(const char *map,const char *out){
         TransientRoots=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
         LayoutReport=[[NSURL fileURLWithPath:@(out) isDirectory:YES] URLByAppendingPathComponent:@"layout-ledger.json"];
         DecodeMethod=class_getClassMethod(NSJSONSerialization.class,@selector(JSONObjectWithData:options:error:));HCheck(DecodeMethod);
-        RealDecode=(void *)method_setImplementation(DecodeMethod,(IMP)ObserveJSON);mach_timebase_info(&TimeBase);
+        RealDecode=(void *)method_setImplementation(DecodeMethod,(IMP)ObserveJSON);mach_timebase_info(&LayoutMachTimebase);
         StartTicks=mach_absolute_time();
     }
 }
