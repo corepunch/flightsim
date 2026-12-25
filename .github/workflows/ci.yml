@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/harbor-combined-ground-terminal-public]
   pull_request:
 
 concurrency:
