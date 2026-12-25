@@ -35,4 +35,14 @@ typedef NS_ENUM(NSUInteger, RenderTextureRasterKind) {
 RenderTextureRasterKind RenderTextureRasterRepresentation(id _Nullable contents);
 CGSize RenderTextureRasterPixelSize(id _Nullable contents);
 
+
+// One immutable build mount on the actual rendering device. Nil means the
+// caller must take its unchanged source-image path. Never pass data/normal
+// maps, tiled/rescaled source variants, masked or translucent material slots.
+@protocol MTLDevice, MTLTexture;
+@interface RenderCookedColorLibrary : NSObject
+- (nullable instancetype)initWithDevice:(id<MTLDevice>)device sourceRoot:(NSURL *)sourceRoot cookedRoot:(NSURL *)cookedRoot;
+- (nullable id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url;
+@end
+
 NS_ASSUME_NONNULL_END

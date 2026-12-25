@@ -330,6 +330,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (BOOL)buildingsReady { return _pending.count==0; }
 
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
+    return [self initWithCity:city landCover:landCover garages:garages cookedPhotos:nil];
+}
+
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages cookedPhotos:(RenderCookedColorLibrary *)colors {
     if (!(self = [super init])) return nil;
     _city = city;
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
@@ -351,7 +355,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-    NSMutableArray *materials = LCCityPalette(city,landCover);
+    NSMutableArray *materials = LCCityPaletteWithCookedPhotos(city,landCover,colors);
     _palette = [materials copy];
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     _vehicleOcclusion = [LCVehicleOcclusion new];

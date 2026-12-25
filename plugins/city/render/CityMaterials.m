@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../sources/render/TextureImages.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
 
@@ -407,18 +408,21 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
     return CFBridgingRelease(image);
 }
 
-SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+static SCNMaterial *ArchitecturePhoto(NSString *name,BOOL tiled,RenderCookedColorLibrary *colors) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
     SCNMaterial *material = [SCNMaterial material];
     material.name = LCBuildingTextureFile(path).path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    material.diffuse.contents = ArchitectureImage(path,tiled ? 256 : 0,NO);
+    material.diffuse.contents = (!tiled ? [colors textureForOpaqueSRGB:LCBuildingTextureFile(path)] : nil)
+                             ?: ArchitectureImage(path,tiled ? 256 : 0,NO);
     if (tiled) LCSurfaceTile(material,(simd_float2){1,1});
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
     return material;
 }
+
+SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) { return ArchitecturePhoto(name,tiled,nil); }
 
 static SCNMaterial *Iron(SCNMaterial *steel,BOOL bars) {
     SCNMaterial *material = [steel copy];
@@ -501,7 +505,7 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering) {
     return letter;
 }
 
-static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
+static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover,RenderCookedColorLibrary *colors) {
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
@@ -595,7 +599,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     [slots replaceObjectsInRange:NSMakeRange(LCMeshMarqueeStart, LCMarqueeFinishCount)
            withObjectsFromArray:[LCPalette marqueeFinishesWithSteel:steel ribbed:canopy]];
     for (NSDictionary *fit in LCFittedFacades()) @autoreleasepool {
-        SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
+        SCNMaterial *wall = ArchitecturePhoto(fit[@"name"],NO,colors);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
         ApplyPhotoNight(wall,nil,fit);
@@ -622,7 +626,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     [slots addObjectsFromArray:walls];
     [slots addObjectsFromArray:glazing];
     for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
-        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
+        SCNMaterial *material = ArchitecturePhoto(bay[@"name"],NO,colors);
         material.multiply.contents = warm;
         ApplyPhotoNight(material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
@@ -630,7 +634,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
     for (NSDictionary *panel in catalog[@"panels"]) @autoreleasepool {
         NSString *name = panel[@"name"];
-        SCNMaterial *material = LCArchitecturePhoto(name,NO);
+        SCNMaterial *material = ArchitecturePhoto(name,NO,colors);
         material.multiply.contents = warm;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;
@@ -705,8 +709,12 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
 }
 
 NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
+    return LCCityPaletteWithCookedPhotos(city,landCover,nil);
+}
+
+NSMutableArray<SCNMaterial *> *LCCityPaletteWithCookedPhotos(LCCityMap *city,id landCover,RenderCookedColorLibrary *colors) {
     // Material owners retain their final properties. Decode, mask and
     // temporary material construction must not keep an entire frame's
     // scratch alive while SceneKit builds the city mesh and actors.
-    @autoreleasepool {return BuildCityPalette(city,landCover);}
+    @autoreleasepool {return BuildCityPalette(city,landCover,colors);}
 }

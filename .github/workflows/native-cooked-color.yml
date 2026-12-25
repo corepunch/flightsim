@@ -1,0 +1,52 @@
+name: Native cooked color witness
+on:
+  push:
+    branches: [qa/native-cooked-color-dec25]
+permissions:
+  contents: read
+jobs:
+  colors:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 Pillow==12.0.0 astc-encoder-py==0.1.12 archspec==0.2.5
+      - name: Cook public material fixtures using the same actual base-color recipe
+        run: |
+          set -eu
+          mkdir results
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          t=Path('plugins/buildings/textures')
+          d=json.loads((t/'catalog.json').read_text())
+          names={'market','alabaster-facade','bodega','books'}
+          d={k:[r for r in d[k] if r['name'] in names] for k in ('facades','bays','panels')}
+          assert sum(map(len,d.values()))==4
+          Path('results/catalog.json').write_text(json.dumps(d))
+          PY
+          python tools/art/cook_opaque_color.py --metrics --catalog results/catalog.json --source-root plugins/buildings/textures --out results/ktx
+          python -c "import json; d=json.load(open('results/ktx/receipt.json')); assert len(d['entries'])==4 and not d['skipped']"
+      - name: Real Metal all-mip readback and SceneKit comparisons (not a city footprint)
+        run: |
+          set -eu
+          clang -arch arm64 -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 tools/review/CookedColorReview.m sources/render/CookedColorLibrary.m sources/render/TextureImages.m -framework Metal -framework MetalKit -framework Cocoa -framework SceneKit -framework ImageIO -framework CoreGraphics -framework QuartzCore -o results/check
+          for name in market alabaster-facade bodega books; do
+            for profile in control direct; do
+              results/check "$PWD/plugins/buildings/textures/$name.jpg" "$PWD/results/ktx" "$PWD/results" "$profile" | tee -a results/native.txt
+            done
+          done
+          python tools/review/compare_cooked_color.py results
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-cooked-color-evidence
+          path: |
+            results/native.txt
+            results/ktx/receipt.json
+            results/*.png
+            results/matched.json
+
