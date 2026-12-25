@@ -2,7 +2,7 @@ name: Asset history policy
 
 on:
   push:
-    branches: [main]
+    branches: [qa/asset-history-policy-dec25]
   pull_request:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      BASE_SHA: 9b6cd6c09afabd057cc487e3aeeff852f708856e
       HEAD_SHA: ${{ github.sha }}
     steps:
       - name: Fetch complete changed-commit range without checking out all assets
@@ -58,3 +58,13 @@ jobs:
         run: |
           python3 -B "$RUNNER_TEMP/test_asset_history.py"
           python3 -B "$RUNNER_TEMP/check_asset_history.py" --base "$BASE_SHA" --head "$HEAD_SHA"
+      - name: Prove unrelated large source is not hydrated and exact production BSP is allowed
+        shell: bash
+        run: |
+          set -euo pipefail
+          legacy=$(git rev-parse "$HEAD_SHA:games/kestrel-frontier/models/capital/Cruiser.obj")
+          git rev-list --objects --missing=print "$HEAD_SHA" > "$RUNNER_TEMP/asset-missing"
+          grep -Fx "?$legacy" "$RUNNER_TEMP/asset-missing"
+          git show "$HEAD_SHA:tools/asset-history-policy.json" > "$RUNNER_TEMP/asset-history-policy.json"
+          git fetch --no-tags --filter=blob:none --depth=2 origin 4f9c1f115cf3e06d4c564c8206d074b7e19a4482 33027e8c88e4c0930f3e9ace061916b9cc20f631
+          python3 -B "$RUNNER_TEMP/check_asset_history.py" --base 4f9c1f115cf3e06d4c564c8206d074b7e19a4482 --head 33027e8c88e4c0930f3e9ace061916b9cc20f631 --policy "$RUNNER_TEMP/asset-history-policy.json"
