@@ -1,0 +1,16 @@
+name: Driftline exact bounty shared interior motion supplement
+on:
+  push:
+    branches: [qa/driftline-bounty-motion-supplement]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=InteriorMotion witness WITNESS_ARGS=drift
+          build/DriftlineInteriorMotionWitness/InteriorMotionWitness.app/Contents/MacOS/InteriorMotionWitness freeport
