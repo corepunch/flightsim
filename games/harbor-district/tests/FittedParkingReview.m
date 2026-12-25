@@ -2,6 +2,7 @@
 // observer is a legal public ingress; no vehicle or actor is created by
 // this witness and all subsequent movement uses game input and fixed ticks.
 #import "Checks.h"
+#import "PresentationTrace.h"
 #import "Common.h"
 #import <Metal/Metal.h>
 @interface HWorld (FittedParkingSaveReview)
@@ -257,6 +258,8 @@ static void ParkingSnapshot(SCNRenderer *__strong *renderer,HRenderer *__strong 
         *renderer=r;*view=v;
     }
     CGSize size={1280,720};for(int i=0;i<8;i++){[v updateWorld:w dt:1.f/60 viewport:size];[SCNTransaction flush];}
+    NSUInteger count=0;uint64_t trace=HPresentationDigest(v,w,&count);
+    printf("PRESENTATION-POSE parking %s %lu %016llx\n",filename.UTF8String,(unsigned long)count,(unsigned long long)trace);
     NSBitmapImageRep *b=[NSBitmapImageRep imageRepWithData:[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeNone].TIFFRepresentation];
     NSData *jpg=[b representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.82}];HCheck([jpg writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);
 }}

@@ -41,7 +41,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-presentation-review]') && 45 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1091,5 +1091,88 @@ jobs:
         with:
           name: harbor-native-fitted-residential-and-curb-parking
           path: ${{ runner.temp }}/actual-fitted-parking/
+          retention-days: 1
+          if-no-files-found: warn
+
+      - name: A/B exact real Harbor scene presentation and one original parking route
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-presentation-review]')
+        run: |
+          set -euo pipefail
+          G=games/harbor-district;map="$PWD/$G/data/maps/smena"
+          target="$RUNNER_TEMP/harbor-presentation-ab";mkdir -p "$target"
+          export HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_JOBS=1
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          # Build both reviewers against the candidate once. Then change
+          # exactly one production source file to the reviewed original;
+          # same test code, cooked data, headers, libraries and tools.
+          for review in RendererPoseReview FittedParkingReview; do
+            make -j "$jobs" -f "$G/tests/Checks.mk" review="$review" "build/HarborChecks/Reviews/$review/review"
+            cp "build/HarborChecks/Reviews/$review/review" "$target/optimized-$review"
+          done
+          reference=bcf6b0e9af73949f294578ae1369eab50879b115
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$reference"
+          original="$G/cgame/HRenderer.m"
+          git show "$reference:$original" > "$original"
+          test "$(git hash-object "$original")" = "$(git rev-parse "$reference:$original")"
+          for review in RendererPoseReview FittedParkingReview; do
+            make -j "$jobs" -f "$G/tests/Checks.mk" review="$review" "build/HarborChecks/Reviews/$review/review"
+            cp "build/HarborChecks/Reviews/$review/review" "$target/reference-$review"
+          done
+          git restore --source="$GITHUB_SHA" -- "$original"
+          git diff --exit-code -- "$original"
+          python3 -B "$G/tests/fitted-parking-use-paths.py" "$map" "$target/all-paths.json" "$G/data/vehicles/lineup/fleet.json" 12
+          # Preselect the same real curb address before any execution: no
+          # picking a different success after seeing the native outcome.
+          python3 -B - "$target/all-paths.json" "$target/curb-path.json" <<'PYSELECT'
+          import json,sys
+          rows=json.load(open(sys.argv[1]));curb=[q for q in rows if q["kind"]=="curb"]
+          assert len(curb)==1
+          json.dump(curb,open(sys.argv[2],"w"));print("Actual preselected curb:",curb[0]["address"])
+          PYSELECT
+          for pass in 1 2 3;do
+            order="reference optimized";test "$pass" != 2 || order="optimized reference"
+            for label in $order;do
+              "$target/$label-RendererPoseReview" "$map" | tee "$target/$label-$pass.log"
+              grep '^PRESENTATION-POSE ' "$target/$label-$pass.log" > "$target/$label-$pass.poses"
+            done
+            cmp "$target/reference-$pass.poses" "$target/optimized-$pass.poses"
+          done
+          for label in reference optimized;do
+            "$target/$label-FittedParkingReview" "$map" "$target/curb-path.json" "$target/$label-parking" --direct | tee "$target/$label-parking.log"
+            grep '^PRESENTATION-POSE parking ' "$target/$label-parking.log" > "$target/$label-parking.poses"
+          done
+          cmp "$target/reference-parking.poses" "$target/optimized-parking.poses"
+          python3 -B - "$target" <<'PYSUMMARY'
+          import pathlib,re,statistics,sys
+          root=pathlib.Path(sys.argv[1]);timings={}
+          for label in ("reference","optimized"):
+              times=[]
+              for p in range(1,4):
+                  log=(root/f"{label}-{p}.log").read_text()
+                  match=re.search(r"PRESENTATION-MEASURE frames=(\d+) peak-mounted=(\d+) real-cars=(\d+) cpu-ms/frame=(\d+\.\d+) retired=(\d+) recreated=(\d+)",log)
+                  assert match and int(match[1])==100 and int(match[2])>100 and int(match[5])>0 and int(match[6])>0
+                  times.append(float(match[4]))
+                  assert len((root/f"{label}-{p}.poses").read_text().splitlines())==124
+              timings[label]=times
+              parking=(root/f"{label}-parking.poses").read_text()
+              assert all(x in parking for x in ("-01-approach.jpg","-03-real-out.jpg","-04-real-exit.jpg"))
+          a,b=(statistics.median(timings[k]) for k in ("reference","optimized"))
+          print("REAL native HRenderer stock 100 frames/pair, 3 independent AB pairs:",timings)
+          print("Median native presentation CPU ms/frame:",a,"->",b,"change",100*(b-a)/a,"%")
+          print("PASS exact mounted native local/world matrices through stock ticks, movement, remove/recreate, parent edits and original actual parking controls.")
+          PYSUMMARY
+          # Keep only verified numerical results and already captured compact
+          # JPGs; no duplicate built executables are published.
+          mkdir -p "$target/report"
+          cp "$target/"*.poses "$target/"*.log "$target/report/"
+          for label in reference optimized;do
+            mkdir -p "$target/report/$label";cp "$target/$label-parking/"*.jpg "$target/report/$label/"
+          done
+      - name: Keep compact actual presentation AB witness
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-presentation-review]') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-presentation-pose-ab
+          path: ${{ runner.temp }}/harbor-presentation-ab/report/
           retention-days: 1
           if-no-files-found: warn
