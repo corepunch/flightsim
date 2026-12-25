@@ -6,11 +6,63 @@
 #define Require(x) HCheck(x)
 @interface HWalkNetwork (ArrivalStreamRead)
 - (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
+- (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 @end
 @interface HWalkAgenda (ArrivalRead) @property(nonatomic,readonly) NSInteger current,lastNode,goal,home,work,commutePurpose;
 @property(nonatomic,readonly) NSNumber *commuteAddress;
 @property(nonatomic,readonly) HWalkTransitOffer *intendedTransitLeg;
 @end
+// Isolated observer diagnostics only: unchanged simulation and acceptance
+// assertions. Capture choices never change a rider, bus or schedule.
+static NSString *CaptureMode(void) {
+    return NSProcessInfo.processInfo.environment[@"HARBOR_TRANSIT_CAPTURE_MODE"]?:@"original";
+}
+static void TraceObservedOrigin(HWorld *world,NSInteger node,NSInteger oldSeed,NSString *coachID){
+    if(node<0)return;
+    HWalkNetwork *net=[world valueForKey:@"walkNetwork"];
+    NSNumber *pad=[net reservePadAtStop:@(node)];simd_float2 anchor=[net transitAnchorPosition:@(node)];
+    HPerson *old=nil;
+    printf("ORIGIN_TRACE t=%.3f node=%ld pad=%ld matched=%lu boarded=%lu alighted=%lu rejectedGeometry=%lu rejectedTime=%lu\n",
+           world.elapsed,(long)node,(long)(pad?pad.integerValue:-1),(unsigned long)world.transitMatchedWaits,(unsigned long)world.transitBoardedCount,
+           (unsigned long)world.transitAlightedCount,(unsigned long)world.transitRejectedGeometry,(unsigned long)world.transitRejectedTime);
+    for(HPerson *person in world.npcs){
+        HWalkAgenda *a=person.agenda;if(!a)continue;BOOL expected=a.seed==oldSeed;
+        if(expected)old=person;
+        BOOL local=a.destination==HWalkTransit&&(a.goal==node||(pad&&a.goal==pad.integerValue))&&simd_distance(person.position,anchor)<154;
+        if(!expected&&!local)continue;
+        HPatrol *path=person.patrol;HWalkTransitOffer *offer=a.intendedTransitLeg;
+        simd_float2 next=person.position,proposed=person.position;HPerson *blocker=nil;
+        if(path&&path.next>=1&&path.next<(NSInteger)path.route.count){
+            next=HVec(path.route[path.next]);simd_float2 d=next-person.position;float l=simd_length(d);
+            if(l>.035f){proposed=person.position+d*fminf(1,path.speed/60.f/l);blocker=[net blocker:person at:proposed];}
+        }
+        printf("ORIGIN_PERSON t=%.3f id=%s seed=%ld pos=%.3f,%.3f v=%.3f home=%ld work=%ld current=%ld last=%ld goal=%ld dest=%ld planned=%d offer=%s:%s:%ld>%ld arrival=%.3f commute=%ld path=%ld/%lu next=%.3f,%.3f proposed=%.3f,%.3f blocker=%s blockedAge=%.3f traffic=%d waiting=%d gate=%d retreat=%ld pilot=%d\n",
+            world.elapsed,person.identifier.UTF8String,(long)a.seed,person.position.x,person.position.y,person.speed,(long)a.home,(long)a.work,(long)a.current,(long)a.lastNode,
+            (long)a.goal,(long)a.destination,a.plannedTransit,offer.vehicle.UTF8String?:"none",offer.serviceNumber.UTF8String?:"none",
+            (long)(offer?offer.origin.integerValue:-1),(long)(offer?offer.destination.integerValue:-1),offer?offer.arrival:-1,
+            (long)(a.commuteAddress?a.commuteAddress.integerValue:-1),(long)(path?path.next:-1),(unsigned long)path.route.count,next.x,next.y,proposed.x,proposed.y,
+            blocker.identifier.UTF8String?:"none",[[a valueForKey:@"blockedAge"] floatValue],[[a valueForKey:@"trafficHolding"] boolValue],
+            path.waiting,path.crossing!=nil,(long)[[a valueForKey:@"retreat"] integerValue],person.transitPilot);
+    }
+    if(!old){HRemoteWalker q=[net state:@(oldSeed) time:world.elapsed];
+        printf("ORIGIN_COLD t=%.3f seed=%ld node=%d goal=%d home=%d work=%d kind=%d pending=%d dwelling=%d arrival=%.3f trips=%u commuteAddress+1=%d egress=%d\n",
+               world.elapsed,(long)oldSeed,q.node,q.goal,q.home,q.work,q.kind,q.pending,q.dwelling,q.arrival,q.trips,q.commuteAddressPlusOne,q.commuteEgress);}
+    for(HCar *c in world.cars)if(c.bus&&[c.identifier isEqual:coachID]){
+        NSInteger next=c.bus.next;NSNumber *at=nil;if(next>=0&&next<(NSInteger)c.bus.stops.count)at=[net transitAnchorAtSign:c.bus.stops[next].sign];
+        printf("ORIGIN_COACH t=%.3f id=%s route=%s x=%.3f z=%.3f v=%.3f path=%ld/%lu nextStop=%ld anchor=%ld dwell=%.3f opening=%.3f distance=%.3f\n",
+               world.elapsed,c.identifier.UTF8String,c.bus.serviceNumber.UTF8String?:"none",c.position.x,c.position.y,c.speed,
+               (long)c.patrol.next,(unsigned long)c.patrol.route.count,(long)next,(long)(at?at.integerValue:-1),c.bus.dwell,c.bus.opening,simd_distance(c.position,anchor));
+    }
+    fflush(stdout);
+}
+static void LogNativeStage(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSNumber *origin,NSNumber *destination){
+    HWalkAgenda *a=person.agenda;
+    printf("DIAG BEFORE_STAGE phase=%s time=%.3f id=%s bus=%s service=%s anchors=%ld>%ld pos=%.3f,%.3f busPos=%.3f,%.3f speed=%.3f door=%.3f dwell=%.3f next=%ld activity=%ld goal=%ld home=%ld work=%ld matched=%lu boarded=%lu alighted=%lu\n",
+           phase.UTF8String,world.elapsed,person.identifier.UTF8String?:"none",bus.identifier.UTF8String?:"none",bus.bus.serviceNumber.UTF8String?:"none",
+           (long)(origin?origin.integerValue:-1),(long)(destination?destination.integerValue:-1),person.position.x,person.position.y,bus.position.x,bus.position.y,
+           bus.speed,bus.bus.opening,bus.bus.dwell,(long)bus.bus.next,(long)person.activity,(long)a.goal,(long)a.home,(long)a.work,
+           (unsigned long)world.transitMatchedWaits,(unsigned long)world.transitBoardedCount,(unsigned long)world.transitAlightedCount);fflush(stdout);
+}
 static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
@@ -31,13 +83,24 @@ static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString 
         }if(!clear)continue;eye=candidate;found=YES;
     }
     if(!found){printf("No known clear street eye for true %s at %.2fs\n",phase.UTF8String,world.elapsed);return;}
+    NSString *capture=CaptureMode();
     HRenderer *view=*viewRef;SCNRenderer *renderer=*rendererRef;
+    BOOL reused=renderer!=nil;
     if(!view){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(view&&renderer);
         renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;*viewRef=view;*rendererRef=renderer;}
+    else if([capture isEqual:@"fresh"]){
+        renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(renderer);
+        renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;*rendererRef=renderer;reused=NO;
+    }
     SCNNode *orientation=SCNNode.node;orientation.simdPosition=eye;[orientation simdLookAt:target up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
     simd_float4x4 pose=orientation.simdTransform;CGSize size=CGSizeMake(960,540);
     [view updateWorld:world dt:1.f/30 viewport:size cameraPose:&pose];[SCNTransaction flush];
-    NSImage *img=[renderer snapshotAtTime:world.elapsed withSize:size antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    SCNAntialiasingMode aa=[capture isEqual:@"msaa0"]?SCNAntialiasingModeNone:SCNAntialiasingModeMultisampling2X;
+    printf("DIAG BEFORE_SNAPSHOT mode=%s phase=%s time=%.3f id=%s bus=%s reused=%d msaa=%ld eye=%.3f,%.3f,%.3f target=%.3f,%.3f,%.3f\n",
+           capture.UTF8String,phase.UTF8String,world.elapsed,person.identifier.UTF8String,bus.identifier.UTF8String,reused,(long)aa,
+           eye.x,eye.y,eye.z,target.x,target.y,target.z);fflush(stdout);
+    if([capture isEqual:@"no-snapshot"]){printf("DIAG SNAPSHOT BYPASSED only; same camera publication and all gameplay assertions retained\n");fflush(stdout);return;}
+    NSImage *img=[renderer snapshotAtTime:world.elapsed withSize:size antialiasingMode:aa];
     NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:img.TIFFRepresentation];NSData *jpg=[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.80}];
     NSString *filename=[NSString stringWithFormat:@"%@-%@-%@-%.1fs.jpg",phase,bus.identifier,person.identifier,world.elapsed];Require(jpg&&[jpg writeToURL:[dir URLByAppendingPathComponent:filename] atomically:YES]);
     printf("ACTUAL street witness %s, person (%.3f, %.3f) vehicle (%.3f, %.3f), native time %.3fs\n",filename.UTF8String,person.position.x,person.position.y,bus.position.x,bus.position.y,world.elapsed);
@@ -65,7 +128,7 @@ int main(int argc,char **argv){@autoreleasepool{
     for(NSArray *pair in choices){simd_float2 pt;Require(HPoint(pair,&pt));NSNumber *base=[world.city groundSurfaceAt:pt];
         if(base&&![world.city blocks:pt radius:.38f altitude:base.floatValue travelHeight:base]){stance=pt;valid=YES;break;}}
     Require(valid);[world.player enter:HActivityOnFoot vehicle:nil at:stance];world.checkpointingEnabled=NO;
-    printf("NATIVE SESSION stock default, civic default true, observer %.3f,%.3f; original 60Hz physics, display integration=%d.\n",stance.x,stance.y,full);
+    printf("NATIVE SESSION stock default, civic default true, observer %.3f,%.3f; original 60Hz physics, display integration=%d.\n",stance.x,stance.y,full);fflush(stdout);
     void (^step)(void)=^{if(full)[session tick:1.f/30 input:(HarborInput){0} viewport:CGSizeMake(960,540)];
         else{[world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];[world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];}};
     NSArray *legal=world.transitBoardableLegs;Require(legal.count>0);
@@ -76,8 +139,12 @@ int main(int argc,char **argv){@autoreleasepool{
     HRenderer *view=nil;SCNRenderer *renderer=nil;BOOL planned=NO,foot=YES;int phase=0,deadline=720*30;
     NSUInteger previousAlights=0;float travel=0,minGap=INFINITY;simd_float2 prior={0},oldCoach={0},oldPark={0};float prevYaw=0,prevParkYaw=0,prevGap=0;
     BOOL nearBefore=NO,approached=NO,passed=NO;NSUInteger samples=0;NSInteger originStop=-1,exitStop=-1;NSNumber *origin=nil,*destination=nil;
+    NSInteger traceNode=env[@"HARBOR_TRACE_ORIGIN"]?[env[@"HARBOR_TRACE_ORIGIN"] integerValue]:-1;
+    NSInteger traceSeed=env[@"HARBOR_TRACE_SEED"]?[env[@"HARBOR_TRACE_SEED"] integerValue]:-1;
+    NSString *traceCoach=env[@"HARBOR_TRACE_COACH"];
     for(int tick=0;tick<deadline;tick++)@autoreleasepool {
         step();Require(!world.transitPilotFault);
+        if(traceNode>=0&&tick%150==0)TraceObservedOrigin(world,traceNode,traceSeed,traceCoach);
         HCar *co=nil,*park=nil;NSUInteger buses=0;
         for(HCar *c in world.cars){if(c.bus){buses++;Require(c.patrol.route==routes[c.identifier]&&[c.flow isEqual:flows[c.identifier]]&&c.civilianDriver==drivers[c.identifier]);}
             if([c.identifier isEqual:@"bus-1-1"])co=c;else if([c.identifier isEqual:@"parked-897"])park=c;}
@@ -132,7 +199,9 @@ int main(int argc,char **argv){@autoreleasepool{
                 phase=(int)world.transitPilotPhase;
                 if(phase==2||phase==4)Require(coach.bus.opening>.89f&&fabsf(coach.speed)<.05f&&coach.bus.next==(phase==2?originStop:exitStop));
                 if(phase==3)Require(r.activity==HActivityRiding&&[coach.identifier isEqual:r.vehicleIdentifier]);
-                CaptureRealTransit(world,r,coach,[NSString stringWithFormat:@"stage-%d",phase],evidence,&view,&renderer);
+                NSString *stage=[NSString stringWithFormat:@"stage-%d",phase];
+                LogNativeStage(world,r,coach,stage,origin,destination);
+                CaptureRealTransit(world,r,coach,stage,evidence,&view,&renderer);
                 printf("ACTUAL stage=%d t=%.3f actor=%s bus=%s service=%s anchors=%d->%d scheduled=%d\n",phase,world.elapsed,identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,destination.intValue,planned);fflush(stdout);
             }
         }else if(r){
@@ -167,6 +236,7 @@ int main(int argc,char **argv){@autoreleasepool{
                     return 5;
                 }
                 Require(walked&&r.patrol&&[world.npcs containsObject:r]&&r.agenda==agenda);
+                LogNativeStage(world,r,coach,@"resumed",origin,destination);
                 CaptureRealTransit(world,r,coach,@"resumed",evidence,&view,&renderer);
                 printf("ACTUAL complete actor=%s bus=%s service=%s from=%d/%ld to=%d/%ld distance=%.2f at=%.3f planned=%d curbPairSamples=%lu curbPassed=%d curbLowerBound=%.3f\n",identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,(long)originStop,destination.intValue,(long)exitStop,travel,world.elapsed,planned,(unsigned long)samples,passed,minGap);
                 return planned?0:3;
