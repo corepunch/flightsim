@@ -114,6 +114,14 @@ actors after explicit opt-in. See [Harbor character staging](harbor-district/CHA
 and [Driftline's separate licensed release wardrobe](driftline/art/crew/INTEGRATION.md).
 The independently distributable stock path remains available without the private BaseMesh folders.
 
+The current owner-local roster pins refer to the reviewed `*-roster-v5-texture512`
+variants. Only opaque 1024² authored clothing/exposed-arm textures were reduced
+to 512²; all original head/hair/hand/shoe/alpha rasters, UVs, rig and motion bytes
+are unchanged. Keep Harbor v2 and Driftline v4 as complete rollback packs.
+These pins verify a deliberately chosen whole directory; they do not activate
+a local pack, change an installed preview's explicit manifest selection or
+change stock release art.
+
 Lookups go through `sources/shared/Shared.h`: the game's folder first,
 then the engine's own `resources/`. A game can therefore also replace the
 engine's `ui/theme.json`, `ui/screens/*.json` or `audio/*.mp3` by shipping a
