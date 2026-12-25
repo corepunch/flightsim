@@ -5,7 +5,7 @@ from math import sin,cos,tau,pi
 from pathlib import Path
 import json
 import subprocess,tempfile,os,hashlib
-from station_prop_mesh import Mesh,make_labels,make_screens,make_foundry_screen,make_details,make_body_charts,make_galley_charts,make_mess_charts,make_clinic_charts,make_shadows,make_tiles
+from station_prop_mesh import Mesh,make_labels,make_screens,make_foundry_screen,make_details,make_body_charts,make_galley_charts,make_mess_charts,make_clinic_charts,make_shadows,make_tiles,model_catalog
 
 I='PropIron';S='PropSteel';T='PropTeal';W='PropIvory';O='PropOchre';R='PropRed';B='PropRubber';H='PropHazard';V='PropVent';G='PropGlass';E='PropScreen';A='PropOrange';BL='PropBlue';GN='PropGreen';SI='PropSilver'
 def box(m,p,c,s,b=0,t=1):m.box(p,c,s,b,t)
@@ -280,6 +280,7 @@ MODELS={
  'MessTable':None,'MessBench':None,'MessNotice':None,'MessWasteSort':None,
  'ClinicalBed':None,'ClinicalHeadwall':None,'ClinicalPrepCabinet':None,'ClinicalAnalyzer':None,
  'FurnaceCrucible':None,'FurnaceServicePanel':None,'FilterSeparator':None,
+ 'OrbitalDish':None,'RadiatorWing':None,'ObservationCounter':None,'ObservationSeat':None,
 }
 WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
 # Exact original playerclip envelopes in all six stations. Small explicit
@@ -289,13 +290,16 @@ FIT_DIMENSIONS={'Crate':(.92,1,.92),'FreightCase':(.988,1,.988),
                 'MedConsole':(1,.99,1),'Airlock':(1,1,.82),'ScannerArch':(1,1,.84)}
 
 
-def build(out,textures,data,font,only=None,*,scener=None,exports=None):
+def build(out,textures,data,font,only=None,*,scener=None,exports=None,baked_only_update=False):
     out.mkdir(parents=True,exist_ok=True);textures.mkdir(parents=True,exist_ok=True);data.mkdir(parents=True,exist_ok=True)
     source=Path(__file__).resolve().parents[3]/'plugins/city/tools/props/bake_props.cpp'
-    from station_scener import HERO,cook_export
+    from station_scener import HERO,SHARED_SCENER,cook_export,cook_shared_export
     meshes={};hero_receipts={}
     prefabs=Path(__file__).parent/'scener'
     wanted=set(MODELS) if only is None else set(only)
+    baked_only={'FilterSeparator',*SHARED_SCENER}
+    if baked_only_update and (not only or not wanted<=SHARED_SCENER):
+        raise ValueError("A baked-only update must select shared-texture canonical exterior props")
     if wanted.intersection(HERO) and not (scener or exports):
         raise ValueError('Hero models require canonical Scener export; pass --scener or verified --exports')
     if exports:
@@ -329,7 +333,7 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None):
                     root=Path(__file__).resolve().parents[3]
                     subprocess.run([str(Path(scener).resolve()),'--export',str(export.resolve()),
                                     str(prefab.resolve().relative_to(root))],cwd=root,check=True)
-                m=cook_export(export,textures,baker)
+                m=cook_shared_export(export) if name in SHARED_SCENER else cook_export(export,textures,baker)
                 hero_receipts[name]={'source':'scener/'+name+'.blk',
                     'sourceSHA256':hashlib.sha256(prefab.read_bytes()).hexdigest(),
                     'scenerOBJ_SHA256':hashlib.sha256(export.read_bytes()).hexdigest()}
@@ -338,19 +342,28 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None):
                 if name in FIT_DIMENSIONS:m.fit_geometry(FIT_DIMENSIONS[name])
             assert len(m.triangles())<=(1400 if name in HERO else 1200),(name,len(m.triangles()))
             m.write(out,baker);meshes[name]=m
-        make_tiles(textures,baker)
-    make_labels(textures/'prop-labels.png',font)
-    make_screens(textures/'prop-screens.png',font)
-    make_foundry_screen(textures/'prop-screen-foundry.png',font)
-    make_details(textures/'prop-details.png',font)
-    make_body_charts(textures,font)
-    make_galley_charts(textures,font)
-    make_mess_charts(textures,font)
-    make_clinic_charts(textures,font)
-    catalog=make_shadows(meshes,textures/'prop-shadows.png',baked_only={'FilterSeparator'})
+        if not baked_only_update:make_tiles(textures,baker)
+    if baked_only_update:
+        # Existing texture and contact-card atlas bytes must remain intact.
+        # These are already BSP-only fixtures with shared material roles.
+        catalog=model_catalog(meshes)
+    else:
+        make_labels(textures/'prop-labels.png',font)
+        make_screens(textures/'prop-screens.png',font)
+        make_foundry_screen(textures/'prop-screen-foundry.png',font)
+        make_details(textures/'prop-details.png',font)
+        make_body_charts(textures,font)
+        make_galley_charts(textures,font)
+        make_mess_charts(textures,font)
+        make_clinic_charts(textures,font)
+        catalog=make_shadows(meshes,textures/'prop-shadows.png',baked_only=baked_only)
     for n,r in catalog.items():
         r['wallMount']=n in WALL_MODELS
         if n in hero_receipts:r.update(hero_receipts[n])
+    if baked_only_update:
+        prior=json.loads((data/'station-props.json').read_text())
+        if prior.get('version')!=1:raise ValueError('Existing station catalog required')
+        catalog={**prior['models'],**catalog}
     (data/'station-props.json').write_text(json.dumps({'version':1,'models':catalog},indent=2,sort_keys=True)+'\n')
     print(f'{len(meshes)} original separate models, {sum(x["triangles"] for x in catalog.values())} triangles in reusable kit')
 
@@ -360,7 +373,9 @@ if __name__=='__main__':
     source=parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--scener',type=Path,help='canonical Scener executable, with OBJ exporter installed')
     source.add_argument('--exports',type=Path,help='verified native Scener export artifact from the exact authored sources')
+    parser.add_argument('--update-shared-baked',nargs='+',help='rebuild only canonical BSP-only shared-texture props; preserve existing atlas and inventory')
     a=parser.parse_args()
     game=Path(__file__).resolve().parents[1]
     build(game/'models/props',game/'textures',game/'data',
-          game/'art/type/russo-one/RussoOne-Regular.ttf',scener=a.scener,exports=a.exports)
+          game/'art/type/russo-one/RussoOne-Regular.ttf',only=a.update_shared_baked,
+          scener=a.scener,exports=a.exports,baked_only_update=bool(a.update_shared_baked))

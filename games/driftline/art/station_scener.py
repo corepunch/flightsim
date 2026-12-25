@@ -9,11 +9,12 @@ from pathlib import Path
 from math import ceil,sqrt,isfinite
 import sys,struct,subprocess,random,hashlib,json
 from PIL import Image,ImageDraw,ImageFilter,ImageChops,ImageFont
-from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv,galley_uv,mess_uv,clinic_uv
+from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv,galley_uv,mess_uv,clinic_uv,TILES,TILE_METRES,SHARED_STATION_SURFACES
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'plugins/city/tools/props'))
 from prop_geometry import objects,islands,turned,faceted_panels,cross,dot,sub,unit
-HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel','FilterSeparator')
+HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel','FilterSeparator','OrbitalDish','RadiatorWing','ObservationCounter','ObservationSeat')
+SHARED_SCENER=frozenset(('OrbitalDish','RadiatorWing','ObservationCounter','ObservationSeat'))
 PIXELS=512
 def geometric(tri):
     a,b,c=(v[0] for v in tri)
@@ -24,7 +25,7 @@ def valid(tri):
 def area_uv(t):
     a,b,c=(x[2] for x in t)
     return abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))
-def special(mesh,name,faces):
+def special(mesh,name,faces,*,full_lens=False):
     mat,role=name.split('_',1)
     if mat not in ('PropPanel','PropGalley','PropMess','PropClinic','PropLabel','PropDetail','PropScreen','PropScreenFoundry','PropHazard','Light','LightAmber','LightMagenta'):return faces
     expected=(0,1,0) if mat in ('PropMess','PropClinic') and role.endswith('_top') else (-1,0,0) if role.startswith('FREIGHT-L') or 'left-side' in role else (1,0,0) if 'side' in role else (0,0,1)
@@ -47,11 +48,11 @@ def special(mesh,name,faces):
         if mat=='PropLabel':return label_uv(role.split('_')[0],x,y)
         if mat=='PropScreenFoundry':return (4+248*x)/256,(4+120*y)/128
         if mat=='PropScreen':return screen_uv('MED' if 'medical' in role else 'SCAN' if 'scan' in role else 'PWR' if 'control' in role else 'NAV',x,y)
-        return atlas_uv(mat,x,y)
+        return (x,y) if full_lens and mat=='Light' else atlas_uv(mat,x,y)
     for tri in front:
         mesh.groups[mat].append(tuple((p,n,uv(p))for p,n,_ in tri))
     return rest
-def read_export(path):
+def read_export(path,*,full_lens=False):
     mesh=Mesh(path.stem);charts=[];raw=0;removed=0
     for name,color,faces in objects(path):
         raw+=len(faces);all_faces=faces;faces=[t for t in faces if valid(t)];removed+=len(all_faces)-len(faces)
@@ -61,7 +62,7 @@ def read_export(path):
             n=geometric(t)
             assert all(isfinite(a) for p,r,uv in t for a in (*p,*r,*uv)),name
             assert dot(n,tuple(map(sum,zip(*(x[1] for x in t)))))>0,name
-        leftover=special(mesh,name,faces) if not role.startswith('turned') else faces
+        leftover=special(mesh,name,faces,full_lens=full_lens) if not role.startswith('turned') else faces
         if not leftover:continue
         # The canonical Harbor lathe cooker handles caps, measured metric
         # ring charts and hard/smooth normals from Scener's surface.
@@ -181,6 +182,26 @@ def detail_paint(image,product,density):
             pen.line((x,y,min(x1,x+rng.randint(1,3)),y),fill=light,width=1)
         image.paste(overlay,(0,0),mask)
     return image
+
+
+def cook_shared_export(path):
+    """Canonical distant hard-surface props using existing shared paint tiles.
+
+    Actual connected Scener metric charts and normals survive; no per-model
+    unique raster atlas, no new texture allocation or shadow card.
+    """
+    mesh,charts,raw,removed=read_export(path,full_lens=True)
+    for chart in charts:
+        role=chart['role']
+        if role not in TILES and role not in SHARED_STATION_SURFACES:
+            raise ValueError(f"{path.stem}: non-shared chart role {role}")
+        repeat=SHARED_STATION_SURFACES.get(role,('',TILE_METRES))[1]
+        for tri in chart['faces']:
+            mesh.groups[role].append(tuple((p,n,(uv[0]/repeat,uv[1]/repeat))for p,n,uv in tri))
+    if not mesh.groups or any(r not in TILES and r not in SHARED_STATION_SURFACES for r in mesh.groups):
+        raise ValueError(f"{path.stem}: existing shared texture role required")
+    print(f"{mesh.name}: canonical Scener raw {raw}, degenerate {removed}, {len(mesh.triangles())} actual tris, {len(charts)} charts, shared paint tiles only")
+    return mesh
 
 
 def cook_export(path,textures,baker):

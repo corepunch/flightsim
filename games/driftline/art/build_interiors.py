@@ -53,13 +53,13 @@ def map_box(smin, smax):
     return lo, hi
 
 
-def face_uv(point, normal_axis):
+def face_uv(point, normal_axis, tile=TILE):
     x, y, z = point
     if normal_axis == 2:
-        return (x / TILE, y / TILE)
+        return (x / tile, y / tile)
     if normal_axis == 0:
-        return (y / TILE, z / TILE)
-    return (x / TILE, z / TILE)
+        return (y / tile, z / tile)
+    return (x / tile, z / tile)
 
 
 def box_quads(lo, hi):
@@ -76,7 +76,7 @@ def box_quads(lo, hi):
             yield (a, c, d, b) if upper else (a, b, d, c)
 
 
-def solid_from_map_box(material, lo, hi, detail=True):
+def solid_from_map_box(material, lo, hi, detail=True, *, tile=TILE):
     faces = []
     for raw in box_quads(lo, hi):
         axis = next(i for i in range(3) if abs(raw[0][i] - raw[1][i]) < 1e-6 and abs(raw[0][i] - raw[2][i]) < 1e-6)
@@ -94,17 +94,17 @@ def solid_from_map_box(material, lo, hi, detail=True):
             elif rail:
                 u,v=p[a]/((hi[b]-lo[b])*trim_aspect),(p[b]-lo[b])/(hi[b]-lo[b])
             else:
-                u,v=face_uv(p,axis)
+                u,v=face_uv(p,axis,tile)
             face.append([p[0],p[1],p[2],u,v])
         faces.append(face)
     return {"material": material, "faces": faces, "detail": detail}
 
 
-def solid_box(material, smin, smax, detail=True):
+def solid_box(material, smin, smax, detail=True, *, tile=TILE):
     lo, hi = map_box(smin, smax)
     if any(hi[i] - lo[i] < 0.04 for i in range(3)):
         raise ValueError(f"thin brush {smin} {smax}")
-    return solid_from_map_box(material, lo, hi, detail)
+    return solid_from_map_box(material, lo, hi, detail,tile=tile)
 
 
 MOODS = {
@@ -194,8 +194,8 @@ class World:
         self.zones = []
         self.spawns = {}
 
-    def box(self, material, smin, smax, detail=True):
-        self.solids.append(solid_box(material, smin, smax, detail))
+    def box(self, material, smin, smax, detail=True, *, tile=TILE):
+        self.solids.append(solid_box(material, smin, smax, detail,tile=tile))
 
     def ramp(self, material, smin, smax, axis="z", low=0.0, high=1.2, steps=6):
         x0, _, z0 = smin
@@ -292,7 +292,7 @@ class World:
         else:
             self.box(trim, (x0, y0, z1 - 0.16), (x1, y1, z1))
 
-    def dress_room(self, smin, smax, lamps=True, *, corner_posts="all"):
+    def dress_room(self, smin, smax, lamps=True, *, corner_posts="all", ceiling_rib_material=None):
         x0, y0, z0 = smin
         x1, y1, z1 = smax
         inset = 0.55
@@ -306,11 +306,11 @@ class World:
         step = 4.0 if (z1 - z0) > 10 else 3.2
         z = z0 + 1.6
         while z < z1 - 1.2:
-            self.rib_x(z, x0 + 0.25, x1 - 0.25, y1 - 0.02)
+            self.rib_x(z, x0 + 0.25, x1 - 0.25, y1 - 0.02,material=ceiling_rib_material)
             z += step
         x = x0 + 1.8
         while x < x1 - 1.4:
-            self.rib_z(x, z0 + 0.25, z1 - 0.25, y1 - 0.02, drop=0.28)
+            self.rib_z(x, z0 + 0.25, z1 - 0.25, y1 - 0.02, material=ceiling_rib_material,drop=0.28)
             x += step
         if lamps:
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
@@ -500,8 +500,15 @@ def build_drift():
     w.ramp("industrial/foundry", (10, 0, 50.4), (16, 1.2, 57.6), axis="x", low=0.0, high=1.2)
     w.room((16,1.2,50),(32,6.4,60),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
            doors={"west":((54,3.2,3.2),),"north":((24,5.4,3.3),)})
-    w.room((18,1.2,60),(32,6.4,76),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
-           doors={"south":((24,5.4,3.3),)})
+    from station_observation import DRIFT_DECK,DRIFT_FINISH,dress_departure_arc,dress_departure_service
+    DRIFT_DECK.build(w,"industrial/oxide","andromeda-ceiling/observation-cross",
+                    doors={"south":((24,5.4,3.3),)},
+                    floor_role="andromeda-floor/pressure",dress_access=True,finish=DRIFT_FINISH,exterior_geometry=True)
+    dress_departure_arc(w,DRIFT_DECK)
+    dress_departure_service(w,DRIFT_DECK)
+    from station_departure_exterior import departure_exterior,place_departure_hardware,dress_departure_furniture,dress_viewing_bays,place_viewing_ink
+    departure_exterior(w,DRIFT_DECK)
+    dress_viewing_bays(w,DRIFT_DECK)
     w.room((-18, 0, 60), (18, 6.6, 86), "andromeda-floor/loading-lane", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 6.4, 3.6),), "north": ((-10, 3.4, 3.1), (10, 3.4, 3.1)), "west": ((70,3.8,3.2),)})
     w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber", intensity=1400)
@@ -561,7 +568,8 @@ def build_drift():
         {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 60]},
         {"name": "{#driftline.zone.cargo}", "min": [-28,0,60], "max": [-18,5.6,76]},
         {"name": "{#driftline.zone.lounge}", "min": [16, 1.2,50], "max": [32,6.4,60]},
-        {"name": "{#driftline.zone.lounge}", "min": [18,1.2,60], "max": [32,6.4,76]},
+        {"name": "{#driftline.zone.lounge}", "min": [DRIFT_DECK.west,DRIFT_DECK.floor,DRIFT_DECK.south],
+         "max": [DRIFT_DECK.outer_edge,DRIFT_DECK.ceiling,DRIFT_DECK.north]},
         {"name": "{#driftline.zone.exchange}", "min": [-18, 0, 60], "max": [18, 6.6, 86]},
     ]
     for i, (x, z) in enumerate(((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)), start=1):
@@ -589,6 +597,9 @@ def build_drift():
     bulkhead(w,0,58.4,2.8,3.5)
     from station_dressing import dress_props
     dress_props(w)
+    dress_departure_furniture(w)
+    place_departure_hardware(w)
+    place_viewing_ink(w)
     return w
 
 

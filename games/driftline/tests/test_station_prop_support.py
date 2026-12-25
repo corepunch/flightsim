@@ -125,11 +125,22 @@ def check(paths=None):
             if mount=='receiving-console-skin' or mount.startswith('galley-') or mount=='clinical-headwall':
                 continue # dedicated physical fitted/basin/fixture tests below
             if mount=='bar-counter':
-                host=min((r for r in rows if r['mesh']=='BarCounter' and not r.get('mount')),
+                host=min((r for r in rows if r['mesh'] in ('BarCounter','ObservationCounter') and not r.get('mount')),
                          key=lambda r:np.linalg.norm(np.asarray(r['pos'])-p))
                 host_tri=mesh_triangles(host)
                 assert abs(host['pos'][1]+1.14-p[1])<.002,(name,row)
                 for q in footprint_sample(triangle):assert point_supported_by_host(host_tri,q,p[1]),(name,row,q)
+            elif mount.startswith('departure-exterior-'):
+                # Solid glass separates static outboard hardware from the
+                # inhabitant. Test the actual bottom flange contacts; overall
+                # dish/wing AABB intentionally overhangs its support platform.
+                assert name=='drift' and p[0]>40
+                foot=triangle.reshape(-1,3)
+                foot=foot[np.abs(foot[:,1]-p[1])<.001]
+                assert len(foot)>16,(name,row,'missing physical base flange')
+                for q in np.unique(foot,axis=0):
+                    f=sweep(solid,q+[0,.06,0],q-[0,.10,0])
+                    assert .08<f<.8,(name,row,q,'unsupported exterior flange',f)
             elif 'wall' in mount:
                 normal=np.array([math.sin(row['yaw']),0,math.cos(row['yaw'])])
                 q=p+[0,.24,0]

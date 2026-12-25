@@ -236,7 +236,7 @@
       "baked": true
     },
     {
-      "mesh": "Seat",
+      "mesh": "ObservationSeat",
       "pos": [
         22,
         1.2,
@@ -246,7 +246,7 @@
       "baked": true
     },
     {
-      "mesh": "Seat",
+      "mesh": "ObservationSeat",
       "pos": [
         25.2,
         1.2,
@@ -266,7 +266,7 @@
       "baked": true
     },
     {
-      "mesh": "BarCounter",
+      "mesh": "ObservationCounter",
       "pos": [
         28.6,
         1.2,
@@ -621,6 +621,96 @@
       "yaw": -1.5707963267948966,
       "mount": "hangar-east-wall",
       "baked": true
+    },
+    {
+      "mesh": "ObservationSeat",
+      "pos": [
+        33.0,
+        1.2,
+        63.55
+      ],
+      "yaw": 2.59623085418636,
+      "baked": true
+    },
+    {
+      "mesh": "ObservationSeat",
+      "pos": [
+        34.45,
+        1.2,
+        64.7
+      ],
+      "yaw": 2.242591769436684,
+      "baked": true
+    },
+    {
+      "mesh": "ObservationSeat",
+      "pos": [
+        33.15,
+        1.2,
+        72.15
+      ],
+      "yaw": 0.6017758372281672,
+      "baked": true
+    },
+    {
+      "mesh": "ObservationSeat",
+      "pos": [
+        34.5,
+        1.2,
+        70.95
+      ],
+      "yaw": 0.9584741945673008,
+      "baked": true
+    },
+    {
+      "mesh": "OrbitalDish",
+      "pos": [
+        48.8,
+        0.55,
+        74.4
+      ],
+      "yaw": -1.95,
+      "mount": "departure-exterior-dish-platform",
+      "baked": true
+    },
+    {
+      "mesh": "RadiatorWing",
+      "pos": [
+        47.7,
+        0.55,
+        61.6
+      ],
+      "yaw": -1.35,
+      "mount": "departure-exterior-radiator-platform",
+      "baked": true
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "DRIFT STATION",
+      "pos": [
+        25.8,
+        4.52,
+        75.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        5.1287,
+        0.5
+      ]
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "LOUNGE",
+      "pos": [
+        25.8,
+        3.72,
+        75.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.0618,
+        0.38
+      ]
     }
   ],
   "patrols": [
@@ -906,7 +996,7 @@
         60
       ],
       "max": [
-        32,
+        38.66,
         6.4,
         76
       ]

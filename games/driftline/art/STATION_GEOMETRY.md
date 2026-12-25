@@ -200,3 +200,48 @@ existing steward/engineer work position. As with Helix, only the affected
 SHIPYARD stencil moves to a real retained opaque wall, never a sign panel.
 The eye-height panorama and actual worker posts are checked against the real
 compiled draw triangles and pressure hull, not source-reported dimensions.
+
+Drift's departure lounge uses a larger fourteen-section, twelve-pane pressure
+arc on the original raised 1.2m crew deck. Its original 5.4m south door and
+uphill approach remain exactly as authored; the west exchange partition
+remains opaque. The floor uses a flush repeatable pressure finish, not the
+single fitted hangar-platform artwork. Three recessed shielded neutral work
+lenses light the radial circulation with real baked emitting surfaces. No
+extra point/spot, ambient, exposure, or existing hung fixture power changes.
+The existing lounge broker, steward, visitors and cleaner keep their exact
+work and aisle anchors. The compiled oracle measures collision, optical
+coverage and navigable access relative to the actual elevated floor; all
+original route stencils and interactions remain where authored.
+
+The departure gallery now looks onto two freestanding exterior service banks.
+The dish and radiators are original editable Scener models compiled as
+vertex-lit `misc_model` triangles, while the platform and brackets are
+ordinary Q3 geometry. The inclined rear wall remains opaque, so the panorama
+is seen through the actual pressure bays: no painted window, duplicate sky
+dome, or forced-visible exterior mesh. The aligned viewing seats keep real
+collision. Wall lettering uses the two existing stencils on the opaque
+bulkhead, with no new label atlas or extruded sign.
+
+**Material boundary.** The nine observation roles reuse existing color and
+emission images and UV samplers in the shipping CC0 kit. The optional local
+working profile can substitute three wall/soffit materials without changing
+navigation or the tactical game's Cold Return registry. Never pair a different
+lighting bake with the same level screenshot: exterior equipment uses the
+actual baked vertex colors and interior panels use the actual BSP lightmaps.
+
+**Review.** Use the two camera inputs in
+`games/driftline/tests/departure-gallery-route.json` with the existing
+`CrewWorldWitness`. It walks to the lounge through gameplay input and
+writes ordinary private game frames plus clearly named `environment-*.png`
+frames at those same ticks. For the latter, only the rendered character nodes
+and HUD are excluded; geometry, lighting, sky, camera and the simulation stay
+unchanged. Use the clean profile for public screenshots and verify the BSP,
+material registry and sidecar hashes before publishing them.
+
+For a native review without a licensed wardrobe, run
+`games/driftline/tests/review_departure_gallery.sh <base-commit> <output-dir>`
+on a Metal-capable Mac. This uses the production DWorld controller, DRenderer,
+compiled BSP and original Kestrel sky. The full DMode startup guard is not
+bypassed: this art witness does not initialize DMode. It walks the same nine
+goals on both maps, verifies matched cameras, excludes the entire cast from
+both captures, and writes four PNGs with geometry/material and motion receipts.

@@ -9,8 +9,8 @@ G=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(G/'art'))
 from build_interiors import build_drift,outpost,build_ship
 from station_props import MODELS
-from station_scener import HERO
-from station_prop_mesh import SCREENS,GALLEY_CHARTS,MESS_CHARTS,CLINIC_CHARTS
+from station_scener import HERO,SHARED_SCENER
+from station_prop_mesh import SCREENS,GALLEY_CHARTS,MESS_CHARTS,CLINIC_CHARTS,TILES,SHARED_STATION_SURFACES
 # Exact existing PR 056f94c approved sign-row hashes.
 ORIGINAL_SIGN_SHA={'sluice': 'dc689a241885f3008f1897e73e36dd84d3fbf29b20b05a8d114ecdfc6b8c1cc5', 'helix': '783454c13b7b2dc734dbad2387ad9663baa72bd8accd1f231f4569de1059f6eb', 'drift': '0d5ea65c2b573c45f423f097f1e7b1a6749c03950bcac67a1b32deb95fa75cc9', 'freeport': 'd4094b44d98922f65c0ec1c31946c111a25e958a83a65f670a6b34b2bf6a8474', 'ship': 'dea33b5ec74c2890121a4510b0c72a3d3ce0d042e7260ced69c0c674c5e762b5', 'cinder': '64fcc16d26f00b47ace0a26cb9f9151845031decbf8b4385d4db13b2942a89ea'}
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -52,9 +52,16 @@ class StationProps(unittest.TestCase):
    total+=len(faces)
   # Keep the existing 48-model kit at its original budget. Two installed
   # filter heads reuse one new source mesh, already capped at 1,400 above.
-  self.assertLess(total-self.catalog['FilterSeparator']['triangles'],30000)
-  self.assertNotIn('shadow',self.catalog['FilterSeparator'])
-  self.assertTrue(all('shadow' in row for n,row in self.catalog.items() if n!='FilterSeparator'))
+  baked_only={'FilterSeparator',*SHARED_SCENER}
+  self.assertLess(total-sum(self.catalog[n]['triangles']for n in baked_only),30000)
+  for n,row in self.catalog.items():
+   self.assertEqual('shadow' in row,n not in baked_only,n)
+   if n in SHARED_SCENER:
+    self.assertTrue(set(row['materials'])<=TILES|SHARED_STATION_SURFACES.keys(),n)
+  registry=json.loads((G.parents[1]/'resources/industrial-surfaces/materials.json').read_text())
+  for material,(filename,repeat)in SHARED_STATION_SURFACES.items():
+   self.assertEqual(registry[registry['hangar'][material]],filename)
+   self.assertGreater(repeat,0)
  def test_independent_purpose_specific_display_charts(self):
   expected={'BridgeConsole':{'NAV'},'CargoLoader':{'PWR'},'ReceivingDeskControls':{'SCAN'},
     'Console':{'PWR','AUX'},'Helm':{'NAV','AUX'},'TradeTerminal':{'CARGO','AUX'},
@@ -148,6 +155,13 @@ class StationProps(unittest.TestCase):
    self.assertEqual(signs,[x for x in actual['props'] if x.get('sign')],w.name)
    # Keep the original route-stencil fixture intact; the process marker on
    # the interior face is additive and has its own wall-coverage check.
+   if w.name=='drift':
+    # Add station identity to the actual retained lounge wall, reusing
+    # existing authored lettering without a new raster or any old route ink.
+    mounted=[r for r in signs if r['pos'][2]==75.8008 and r['pos'][0]==25.8]
+    self.assertEqual(mounted,[{'mesh':'WallInk','sign':'DRIFT STATION','pos':[25.8,4.52,75.8008],'yaw':3.1415927,'inkSize':[5.1287,.5]},
+                              {'mesh':'WallInk','sign':'LOUNGE','pos':[25.8,3.72,75.8008],'yaw':3.1415927,'inkSize':[2.0618,.38]}])
+    signs=[r for r in signs if r not in mounted]
    if w.name=='sluice':
     self.assertEqual(sum(r['sign']=='WATER RECLAIM' for r in signs),1)
     signs=[r for r in signs if r['sign']!='WATER RECLAIM']

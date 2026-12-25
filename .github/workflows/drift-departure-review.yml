@@ -1,0 +1,39 @@
+name: Drift departure native environment review
+on:
+  pull_request:
+    paths:
+      - games/driftline/maps/drift.bsp
+      - games/driftline/tests/DepartureEnvironmentWitness.m
+      - games/driftline/tests/EnvironmentFrame.h
+      - games/driftline/tests/review_departure_gallery.sh
+      - .github/workflows/drift-departure-review.yml
+permissions:
+  contents: read
+concurrency:
+  group: drift-departure-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  public-native-gallery:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Fetch candidate and comparison from this repository
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git init
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA" "$BEFORE"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Walk and photograph both compiled stations, native Metal only
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          games/driftline/tests/review_departure_gallery.sh "$BEFORE" "$RUNNER_TEMP/drift-gallery"
+      - name: Preserve all four public environment frames and their source/camera receipts
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-gallery-native-${{ github.run_id }}
+          path: ${{ runner.temp }}/drift-gallery
+          if-no-files-found: error
+          retention-days: 30

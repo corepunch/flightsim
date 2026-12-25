@@ -6,6 +6,7 @@ original to FlightSim. Run with --sources a directory containing the two zips.
 """
 import argparse, io, json, hashlib, zipfile, sys
 from pathlib import Path
+from station_surface_roles import add_clean_roles
 import numpy as np
 from PIL import Image,ImageOps,ImageDraw
 
@@ -122,6 +123,7 @@ def author(out,archives,building):
     path=out/'prop-detail.png';paint_atlas(path)
     with Image.open(path) as a:save('industrial/prop-detail',a.copy(),'prop-detail.png',(),('clamp','clamp'))
     hang=dict(Deck='industrial/foundry',Bulkhead='industrial/oxide',Vent='industrial/grate',Hazard='industrial/hazard',Marking='andromeda-floor/loading-lane',Pad='andromeda-floor/lift',Light='lights/strip-cyan',LightAmber='lights/strip-amber',Ceramic='industrial/ceramic',Ochre='industrial/ochre',Trim='industrial/zinc',Pressure='andromeda-floor/pressure')
+    add_clean_roles(reg, samplers)
     reg.update(hangar=hang,texelsPerMeter=64,samplers=samplers)
     write_json(out/'materials.json',reg);write_json(out/'provenance.json',{'version':1,'sources':sources,'generator':'tools/art/build_industrial_surfaces.py','outputs':files})
 if __name__=='__main__':

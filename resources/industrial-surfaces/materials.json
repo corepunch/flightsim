@@ -1,4 +1,5 @@
 {
+  "andromeda-ceiling/observation-cross": "bay-basalt.jpg",
   "andromeda-floor/bridge": "deck-bridge.jpg",
   "andromeda-floor/intake": "deck-intake.jpg",
   "andromeda-floor/lift": "deck-lift.jpg",
@@ -21,6 +22,12 @@
   "andromeda-lamp/guide-amber-emit": "fixture-guide-amber-emit.png",
   "andromeda-lamp/guide-blue": "fixture-guide-blue.jpg",
   "andromeda-lamp/guide-blue-emit": "fixture-guide-blue-emit.png",
+  "andromeda-lamp/observation-exterior": "fixture-work.jpg",
+  "andromeda-lamp/observation-exterior-emit": "fixture-work-emit.png",
+  "andromeda-lamp/observation-warm": "fixture-strip-amber.jpg",
+  "andromeda-lamp/observation-warm-emit": "fixture-strip-amber-emit.png",
+  "andromeda-lamp/observation-work": "fixture-work.jpg",
+  "andromeda-lamp/observation-work-emit": "fixture-work-emit.png",
   "andromeda-lamp/work": "fixture-work.jpg",
   "andromeda-lamp/work-emit": "fixture-work-emit.png",
   "andromeda-trim/cargo": "rail-cargo.jpg",
@@ -29,6 +36,8 @@
   "andromeda-trim/rust": "rail-rust.jpg",
   "andromeda-trim/sill": "rail-sill.jpg",
   "andromeda-trim/trench": "rail-trench.jpg",
+  "andromeda-wall/observation-accent": "bay-ochre.jpg",
+  "andromeda-wall/observation-service": "bay-oxide.jpg",
   "hangar": {
     "Bulkhead": "industrial/oxide",
     "Ceramic": "industrial/ceramic",
@@ -63,6 +72,10 @@
   "lights/strip-magenta-emit": "fixture-strip-magenta-emit.png",
   "masonry/basalt": "bay-basalt.jpg",
   "samplers": {
+    "andromeda-ceiling/observation-cross": [
+      "repeat",
+      "repeat"
+    ],
     "andromeda-floor/bridge": [
       "repeat",
       "repeat"
@@ -151,6 +164,30 @@
       "clamp",
       "clamp"
     ],
+    "andromeda-lamp/observation-exterior": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/observation-exterior-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/observation-warm": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/observation-warm-emit": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/observation-work": [
+      "clamp",
+      "clamp"
+    ],
+    "andromeda-lamp/observation-work-emit": [
+      "clamp",
+      "clamp"
+    ],
     "andromeda-lamp/work": [
       "clamp",
       "clamp"
@@ -182,6 +219,14 @@
     "andromeda-trim/trench": [
       "repeat",
       "clamp"
+    ],
+    "andromeda-wall/observation-accent": [
+      "repeat",
+      "repeat"
+    ],
+    "andromeda-wall/observation-service": [
+      "repeat",
+      "repeat"
     ],
     "industrial/ceramic": [
       "repeat",

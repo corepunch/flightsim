@@ -31,6 +31,13 @@ PAINT={
 # Harbor's authored fixture density for continuous RGB paint and metal.
 TILES=set(PAINT)-{'PropVent','PropHazard','PropScreen','PropGlass','PropOrange'}
 TILE_METRES=128/160
+# Canonical shared WIP/CC0 surface roles for modular station fixtures.
+# Same semantic material and pixel file as DBakedPropMaterial and q3map2.
+# Tuple: release registry filename (WIP resolves same role), metres per tile.
+SHARED_STATION_SURFACES={'Bulkhead':('bay-oxide.jpg',1.8),'Trim':('bay-zinc.jpg',.8),
+                         'Ceramic':('bay-ceramic.jpg',1.8),'Vent':('bay-grate.jpg',.75),
+                         'Ochre':('bay-ochre.jpg',.8),'Light':('fixture-strip-cyan.jpg',.5)}
+
 def tile_name(material):return material.lower()+'.jpg'
 def metric_uv(p,u,v):return dot(p,u)/TILE_METRES,dot(p,v)/TILE_METRES
 
@@ -203,7 +210,7 @@ class Mesh:
         for mat,fs in rows.items():
             obj.append('usemtl '+mat);obj.extend('f '+' '.join(t) for t in fs)
             rgb=(1,1,1) if mat in TILES or mat.startswith('PropScreen') else PAINT.get(mat,(1,1,1))
-            source=('../../textures/prop-screen-foundry.png' if mat=='PropScreenFoundry' else '../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg'}.get(mat,ATLAS)))
+            source=('../../textures/prop-screen-foundry.png' if mat=='PropScreenFoundry' else '../../textures/prop-screens.png' if mat.startswith('PropScreen') else '../../textures/prop-clinic.jpg' if mat=='PropClinic' else '../../textures/prop-mess.jpg' if mat=='PropMess' else '../../textures/prop-galley.jpg' if mat=='PropGalley' else '../../textures/prop-panels.jpg' if mat=='PropPanel' else '../../textures/'+mat.lower()+'.jpg' if mat in SHELLS or mat.startswith('PropHero') else '../../textures/prop-details.png' if mat=='PropDetail' else '../../textures/prop-labels.png' if mat=='PropLabel' else '../../textures/'+tile_name(mat) if mat in TILES else '../../../../resources/industrial-surfaces/'+({'Light':'fixture-strip-cyan.jpg','LightAmber':'fixture-strip-amber.jpg','LightMagenta':'fixture-strip-magenta.jpg','PropScanStatus':'fixture-strip-amber.jpg',**{k:v[0] for k,v in SHARED_STATION_SURFACES.items()}}.get(mat,ATLAS)))
             mtl += [f'newmtl {mat}','Kd '+' '.join(f'{c:.3f}' for c in rgb),f'map_Kd {source}','']
         (out/(self.name+'.obj')).write_text('\n'.join(obj)+'\n')
         (out/(self.name+'.mtl')).write_text('\n'.join(mtl).rstrip()+'\n')
@@ -432,6 +439,11 @@ def make_body_charts(directory,font_path):
         im.save(directory/(name.lower()+'.jpg'),quality=92,optimize=True,subsampling=0)
 
 
+def model_catalog(meshes):
+    return {name:{'bounds':m.bounds(),'triangles':len(m.triangles()),'materials':sorted(m.groups),
+                  'aoRange':[min(m.ao_raw.values()),max(m.ao_raw.values())]} for name,m in meshes.items()}
+
+
 def make_shadows(meshes,path,*,baked_only=frozenset()):
     """Contact occlusion from projected *actual triangles*, not hand-painted discs.
     Five overhead directions approximate blocked ambient hemispherical light.
@@ -441,8 +453,7 @@ def make_shadows(meshes,path,*,baked_only=frozenset()):
     # an independent runtime contact card. Adding one must not repack the
     # existing atlas, changing every unrelated movable object's UV rectangle.
     project=[(name,m) for name,m in meshes.items() if name not in baked_only]
-    catalog={name:{'bounds':m.bounds(),'triangles':len(m.triangles()),'materials':sorted(m.groups),
-                   'aoRange':[min(m.ao_raw.values()),max(m.ao_raw.values())]} for name,m in meshes.items()}
+    catalog=model_catalog(meshes)
     cell=64;cols=8;rows=max(1,(len(project)+cols-1)//cols)
     image=Image.new('RGBA',(cols*cell,rows*cell))
     for k,(name,m) in enumerate(project):

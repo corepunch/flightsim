@@ -1,0 +1,69 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="floor-bolted-slewing-seat">
+    <shape id="p0" closed="0" v="0 0 23 0 24 2.5 24 5.5 20 9 0 9" />
+    <lathe shape="p0" segments="8" name="Trim_turned_floor_flange" color=".63 .66 .67" pos="0 0 0" rot="0 0 0" />
+    <shape id="p1" closed="0" v="0 7 14 7 14 16 8.5 31 10 40.5 0 40.5" />
+    <lathe shape="p1" segments="8" name="PropIron_turned_support_column" color=".23 .27 .29" pos="0 0 0" rot="0 0 0" />
+    <shape id="p2" closed="0" v="0 37 14 37 15 40 15 43 0 43" />
+    <lathe shape="p2" segments="8" name="PropSteel_turned_swivel_bearing" color=".43 .47 .49" pos="0 0 0" rot="0 0 0" />
+    <shape id="p3" closed="0" v="0 0 2.3 0 2.3 2.5 0 2.5" />
+    <lathe shape="p3" segments="6" name="PropSilver_turned_foundation_bolt" color=".68 .70 .69" pos="-11 8 -11" rot="0 0 0" />
+    <shape id="p4" closed="0" v="0 0 2.3 0 2.3 2.5 0 2.5" />
+    <lathe shape="p4" segments="6" name="PropSilver_turned_foundation_bolt" color=".68 .70 .69" pos="-11 8 11" rot="0 0 0" />
+    <shape id="p5" closed="0" v="0 0 2.3 0 2.3 2.5 0 2.5" />
+    <lathe shape="p5" segments="6" name="PropSilver_turned_foundation_bolt" color=".68 .70 .69" pos="11 8 -11" rot="0 0 0" />
+    <shape id="p6" closed="0" v="0 0 2.3 0 2.3 2.5 0 2.5" />
+    <lathe shape="p6" segments="6" name="PropSilver_turned_foundation_bolt" color=".68 .70 .69" pos="11 8 11" rot="0 0 0" />
+  </group>
+  <group name="pressed-seat-shell" pos="0 44.5 1" rot="90 0 0">
+    <shape name="Trim_formed_pan_shell" color=".63 .66 .67" closed="1" v="-25 -33 25 -33 34 -24 35 18 26 35 -26 35 -35 18 -34 -24" pos="0 0 0">
+      <extrude amount="6" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="molded-padded-seat" pos="0 50.2 0" rot="90 0 0">
+    <shape name="PropBlue_seat_cushion" color=".15 .23 .32" closed="1" v="-24 -31 24 -31 31 -24 31 20 25 32 -25 32 -31 20 -31 -24" pos="0 0 0">
+      <extrude amount="9" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="reclined-back-rest" pos="0 82 -23.5" rot="-8 0 0">
+    <shape name="Trim_folded_back_frame" color=".63 .66 .67" closed="1" v="-25 -28 25 -28 33 -11 32 13 24 28 -24 28 -32 13 -33 -11" pos="0 0 0">
+      <extrude amount="8" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+    <shape name="PropBlue_back_rest_pad" color=".15 .23 .32" closed="1" v="-22 -25 22 -25 28 -11 27 13 20 25 -20 25 -27 13 -28 -11" pos="0 0 6">
+      <extrude amount="8" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+    <shape name="PropBlue_lumbar_padding" color=".15 .23 .32" closed="1" v="-19.5 -9.5 19.5 -9.5 23.5 -5.5 23.5 5.5 19.5 9.5 -19.5 9.5 -23.5 5.5 -23.5 -5.5" pos="0 -10 10">
+      <extrude amount="4" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="left-pedestal-arm" pos="-31.5 59 -2" rot="0 90 0">
+    <shape name="PropIron_arm_side_support" color=".23 .27 .29" closed="1" v="-19 -11 -11 -15 19 5 21 15 13 17 -15 -4" pos="0 0 0">
+      <extrude amount="5" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+  <group pos="-31.5 72 -1" rot="-6 0 0">
+    <shape name="PropRubber_rounded_arm_pad" color=".15 .16 .15" closed="1" v="-4.25 -2.75 4.25 -2.75 5.25 -1.75 5.25 1.75 4.25 2.75 -4.25 2.75 -5.25 1.75 -5.25 -1.75" pos="0 0 0">
+      <extrude amount="32" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="right-pedestal-arm" pos="31.5 59 -2" rot="0 90 0">
+    <shape name="PropIron_arm_side_support" color=".23 .27 .29" closed="1" v="-19 -11 -11 -15 19 5 21 15 13 17 -15 -4" pos="0 0 0">
+      <extrude amount="5" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+  <group pos="31.5 72 -1" rot="-6 0 0">
+    <shape name="PropRubber_rounded_arm_pad" color=".15 .16 .15" closed="1" v="-4.25 -2.75 4.25 -2.75 5.25 -1.75 5.25 1.75 4.25 2.75 -4.25 2.75 -5.25 1.75 -5.25 -1.75" pos="0 0 0">
+      <extrude amount="32" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+  </group>
+</prefab>

@@ -1600,6 +1600,134 @@
       "triangles": 272,
       "wallMount": false
     },
+    "ObservationCounter": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.67,
+          0.0,
+          -0.415
+        ],
+        [
+          1.67,
+          1.14,
+          0.415
+        ]
+      ],
+      "materials": [
+        "Bulkhead",
+        "Ceramic",
+        "Light",
+        "Ochre",
+        "PropIron",
+        "PropOchre",
+        "PropSilver",
+        "PropSteel",
+        "Trim",
+        "Vent"
+      ],
+      "scenerOBJ_SHA256": "b782709e904acdc8a376f7b027bfc7393b36bea845293cdd416680a905c55969",
+      "source": "scener/ObservationCounter.blk",
+      "sourceSHA256": "fd5464716fd67f0df0f7e55aacbfb33c2bb8f6489fd21a4bf38eff0ff0bd886b",
+      "triangles": 972,
+      "wallMount": false
+    },
+    "ObservationSeat": {
+      "aoRange": [
+        0,
+        247
+      ],
+      "bounds": [
+        [
+          -0.3675,
+          0.0,
+          -0.32
+        ],
+        [
+          0.3675,
+          1.10145,
+          0.36
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel",
+        "Trim"
+      ],
+      "scenerOBJ_SHA256": "10533a2214b7cc421a68026ec060ce87eeb0c0918b871c29431c09a666bb7995",
+      "source": "scener/ObservationSeat.blk",
+      "sourceSHA256": "22f35669c9d2f9611b6b691f16b05d4c0cd43201e843dd86b32f5ef77509f06f",
+      "triangles": 780,
+      "wallMount": false
+    },
+    "OrbitalDish": {
+      "aoRange": [
+        0,
+        248
+      ],
+      "bounds": [
+        [
+          -3.12,
+          0.0,
+          -0.874972
+        ],
+        [
+          3.12,
+          6.42,
+          2.77
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropIvory",
+        "PropOchre",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "scenerOBJ_SHA256": "f5b04ad31a44eee1e61067c43fbdc78c12db579ac14bac99bfc80565ba6f6871",
+      "source": "scener/OrbitalDish.blk",
+      "sourceSHA256": "7bb50314acf1733bf6ca61ac9dcf4e0ad4d2488b6023f6a1cd7d291b6bd7f29a",
+      "triangles": 1352,
+      "wallMount": false
+    },
+    "RadiatorWing": {
+      "aoRange": [
+        0,
+        254
+      ],
+      "bounds": [
+        [
+          -2.78237,
+          0.0,
+          -0.74
+        ],
+        [
+          2.78237,
+          3.65082,
+          0.74
+        ]
+      ],
+      "materials": [
+        "PropBlue",
+        "PropIron",
+        "PropOchre",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "scenerOBJ_SHA256": "aae7c5d5f704dd00043a1c54344c82dbcb91ae1556a1f4b246866e5536c31dbe",
+      "source": "scener/RadiatorWing.blk",
+      "sourceSHA256": "23dc30c98ae235a041c4af373f56ccead1da80b0f36bcfb32778fc2deb39ca78",
+      "triangles": 1276,
+      "wallMount": false
+    },
     "ReceivingDeskControls": {
       "aoRange": [
         0,

@@ -1,0 +1,101 @@
+{
+  "bounces": 4,
+  "bsp": "73f5c89b68dfc8466ec9e394d8f0f4c8bbe24f75054a911ceb8c2b13184b8ba3",
+  "bytes": 5041008,
+  "compiler": "ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1",
+  "description": "Public Drift departure four-bounce production cook; hashes bind this BSP, source world, gameplay sidecar and deduplicated CC0 material set.",
+  "gameplay": "90d71565cb99fe0cc03fc81fd0e0ca0e54be2e22d5ea58009a80a84259df546d",
+  "materialSet": "62cc651bf66dcd6262d3793215e985e61f569217d48a751e7cd35914719f9caa",
+  "observation": {
+    "actualDownwardEmittingArea": 2.7891,
+    "curveStandingFloorProbes": 22,
+    "exteriorModelTriangles": {
+      "dish": 1352,
+      "radiator": 1276
+    },
+    "exteriorMountedFloodLenses": 3,
+    "exteriorUnoccludedSampleRays": {
+      "dish": 11,
+      "radiator": 17
+    },
+    "exteriorVisiblePVSTriangles": {
+      "dish": 1352,
+      "radiator": 1276
+    },
+    "localBakedFloorMedians": [
+      101.91,
+      121.27,
+      85.84
+    ],
+    "localMountedLenses": 3,
+    "maxMidpointCurvatureMetres": 0.04977452317452879,
+    "maximumPanoramaVisiblePanes": 12,
+    "nativeRouteExteriorMedianVisibleVertexLuminance": {
+      "dish": [
+        124.08,
+        119.74
+      ],
+      "radiator": [
+        37.63,
+        71.01
+      ]
+    },
+    "nativeRouteExteriorRays": [
+      {
+        "dish": 7,
+        "radiator": 8
+      },
+      {
+        "dish": 8,
+        "radiator": 5
+      }
+    ],
+    "opaqueShellRays": 46,
+    "opticalPaneRays": 108,
+    "originalLoungeDutyPosts": 8,
+    "originalWallInk": 16,
+    "panoramaViewsWithAllCurvesInPVS": 5,
+    "patchFaces": 5,
+    "patchTriangles": 8960,
+    "quadraticSpans": 70,
+    "reachableFootSamples": 52794,
+    "sealedPressureAndPlayerRays": 247,
+    "serviceBakedFloorMedians": [
+      92.26,
+      126.6,
+      59.03
+    ],
+    "serviceEmittingAreas": [
+      0.5585,
+      0.8042,
+      0.7736,
+      0.6855
+    ],
+    "serviceMountedLenses": 4,
+    "station": "drift",
+    "viewingAndExteriorActualLensAreas": [
+      0.3067,
+      0.3067,
+      0.7626,
+      0.7692,
+      0.3706
+    ],
+    "viewingBakedFloorRGB": [
+      [
+        105.0,
+        100.0,
+        84.0
+      ],
+      [
+        105.0,
+        100.0,
+        84.0
+      ]
+    ],
+    "viewingMountedWarmLenses": 2
+  },
+  "profile": "cc0",
+  "q3map2Revision": "68ecbed",
+  "schema": 1,
+  "source": "42bab003519774eb7c71fd0fa60af6d477db2f21c5862fd4606eed8985038f9a"
+}
