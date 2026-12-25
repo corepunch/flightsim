@@ -3,6 +3,9 @@
 #import <Cocoa/Cocoa.h>
 #import <SpriteKit/SpriteKit.h>
 #import "../../../sources/render/hud-painter/HUDPainter.h"
+extern void HUDStartTextureLedger(id<MTLDevice>,NSUInteger,NSUInteger,NSString *);
+extern void HUDTextureLedgerStage(unsigned);
+extern BOOL HUDEndTextureLedger(void);
 static NSUInteger W=800,H=448;
 static const uint8_t art[]={255,0,0,255,255,255,0,255,255,0,255,255,0,255,255,255}; // image top row first
 
@@ -92,16 +95,26 @@ static BOOL Bytes(id<MTLCommandQueue> queue,id<MTLTexture> texture,NSUInteger bp
 int main(int argc,char **argv){@autoreleasepool {
     if(argc!=4&&argc!=5)return 2;BOOL ledger=argc==5;
     if(ledger){int scale=atoi(argv[4]);if(scale<1||scale>3)return 2;W=400*scale;H=224*scale;}
-    [NSApplication sharedApplication];NSString *mode=@(argv[1]),*out=@(argv[3]);BOOL legacy=[mode isEqual:@"legacy"],direct=[mode isEqual:@"direct"];
+    [NSApplication sharedApplication];NSString *mode=@(argv[1]),*out=@(argv[3]);BOOL nocrop=ledger&&[mode isEqual:@"legacy-nocrop"];BOOL largeChart=ledger&&[mode isEqual:@"legacy-large-chart"];BOOL legacy=[mode isEqual:@"legacy"]||nocrop||largeChart,direct=[mode isEqual:@"direct"];
     if(!legacy&&!direct&&![mode isEqual:@"world"])return 2;
     id<MTLDevice>d=MTLCreateSystemDefaultDevice();id<MTLCommandQueue> q=[d newCommandQueue];if(!q){fprintf(stderr,"NO METAL DEVICE/QUEUE on this runner\n");return 3;}
+    BOOL trace=ledger&&W==800;if(trace)HUDStartTextureLedger(d,W,H,mode);
     NSError *err=nil;id<MTLLibrary> lib=[d newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&err];if(!lib){NSLog(@"%@",err);return 4;}
     id<MTLTexture> color=Target(d,MTLPixelFormatBGRA8Unorm_sRGB),ds=Target(d,MTLPixelFormatDepth32Float_Stencil8);if(!color||!ds)return 5;
+    if(trace)HUDTextureLedgerStage(1);
     unsigned long long targetBytes=(unsigned long long)d.currentAllocatedSize;
-    Fixture *f=nil;HUDPacket *packet=nil;HUDPainter *p=nil;SKRenderer *sk=nil;
+    __attribute__((objc_precise_lifetime)) Fixture *f=nil;__attribute__((objc_precise_lifetime)) HUDPacket *packet=nil;
+    __attribute__((objc_precise_lifetime)) HUDPainter *p=nil;__attribute__((objc_precise_lifetime)) SKRenderer *sk=nil;
     if(legacy||direct){f=[Fixture new];if(!f)return 6;}
-    if(legacy){sk=[SKRenderer rendererWithDevice:d];sk.scene=f.scene;sk.ignoresSiblingOrder=NO;[sk updateAtTime:1];}
+    if(largeChart)f.field.size=CGSizeMake(2200,2200); // same visible circular result; Harbor chart greatly exceeds radar bounds.
+    if(nocrop){ // allocation isolation only: keep same field sprite and atlas/label; replace crop group with ordinary parent.
+        [f.field removeFromParent];SKNode *plain=[SKNode node];plain.position=f.crop.position;
+        [plain addChild:f.field];[f.crop removeFromParent];[f.scene addChild:plain];
+    }
+    if(legacy){sk=[SKRenderer rendererWithDevice:d];sk.scene=f.scene;sk.ignoresSiblingOrder=NO;}
     if(direct){packet=Packet(f,d);p=[[HUDPainter alloc]initWithDevice:d compiledLibrary:lib];if(!packet||!p)return 7;}
+    if(trace)HUDTextureLedgerStage(2);
+    double gpuMS[8]={0};
     for(int warm=0;warm<8;warm++)@autoreleasepool {
     id<MTLCommandBuffer> cb=[q commandBuffer];
     MTLRenderPassDescriptor *world=[MTLRenderPassDescriptor renderPassDescriptor];
@@ -115,9 +128,12 @@ int main(int argc,char **argv){@autoreleasepool {
         [sk renderWithViewport:CGRectMake(0,0,W,H) commandBuffer:cb renderPassDescriptor:load];}
     if(direct&&![p encodePacket:packet intoColor:color commandBuffer:cb error:&err]){NSLog(@"%@",err);return 8;}
     [cb commit];[cb waitUntilCompleted];if(cb.error){NSLog(@"%@",cb.error);return 9;}
+    gpuMS[warm]=1000*(cb.GPUEndTime-cb.GPUStartTime);
     }
     unsigned long long live=(unsigned long long)d.currentAllocatedSize;
     printf("HUD_LEDGER mode=%s size=%lux%lu after_targets=%llu warmed=%llu difference=%lld device=%s\n",argv[1],(unsigned long)W,(unsigned long)H,targetBytes,live,(long long)live-(long long)targetBytes,d.name.UTF8String);
+    printf("HUD_GPU_LAST_MS %.4f %.4f %.4f %.4f (fixture only)\n",gpuMS[4],gpuMS[5],gpuMS[6],gpuMS[7]);
+    if(trace&&!HUDEndTextureLedger()){fprintf(stderr,"Texture ledger missed positive controls or observed another viewport-sized render target\n");return 11;}
     if(ledger)return 0;
     return Bytes(q,color,4,MTLBlitOptionNone,[out stringByAppendingString:@".bgra"])&&
         Bytes(q,ds,4,MTLBlitOptionDepthFromDepthStencil,[out stringByAppendingString:@".depth"])&&

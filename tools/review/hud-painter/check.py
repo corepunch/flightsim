@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Donor-free native comparison. Fail closed if reference HUD itself is missing."""
-import argparse, os, platform, subprocess, tempfile
+import argparse, os, platform, re, subprocess, tempfile
 from pathlib import Path
 from array import array
 from math import hypot
@@ -55,7 +55,7 @@ def compare(root):
     assert absdiff/n_diff<6,("HUD color/alpha mismatch",absdiff/n_diff)
     print("Visible SpriteKit/direct masks:",counts,"glyph IoU",round(overlap(*glyph),3),"depth/stencil unchanged; outside HUD identical; mean active channel error",round(absdiff/n_diff,3))
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--out",type=Path);p.add_argument("--compare-only",type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=Path);p.add_argument("--compare-only",type=Path);p.add_argument("--native-owner-only",action="store_true");args=p.parse_args()
     if args.compare_only:compare(args.compare_only);raise SystemExit(0)
     with tempfile.TemporaryDirectory() as tmp:
         dst=Path(tmp);run("cc","-std=c11","-Wall","-Wextra","-Werror",SRC/"HUDList.c",HERE/"PacketTests.c","-o",dst/"packet");run(dst/"packet")
@@ -63,11 +63,39 @@ if __name__=="__main__":
         out=args.out or dst;out.mkdir(parents=True,exist_ok=True)
         run("xcrun","-sdk","macosx","metal","-c",SRC/"HUDPainter.metal","-o",dst/"hud.air")
         run("xcrun","-sdk","macosx","metallib",dst/"hud.air","-o",dst/"hud.metallib")
-        run("xcrun","clang","-fobjc-arc",SRC/"HUDList.c",SRC/"HUDPainter.m",SRC/"HUDGlyphPage.m",SRC/"HUDSceneSnapshot.m",HERE/"Witness.m","-framework","AppKit","-framework","Metal","-framework","SpriteKit","-framework","CoreText","-framework","CoreGraphics","-framework","Foundation","-o",dst/"witness")
+        run("xcrun","clang","-fno-objc-arc","-c",HERE/"TextureLedger.m","-o",dst/"ledger.o")
+        run("xcrun","clang","-fobjc-arc",SRC/"HUDList.c",SRC/"HUDPainter.m",SRC/"HUDGlyphPage.m",SRC/"HUDSceneSnapshot.m",HERE/"Witness.m",dst/"ledger.o","-framework","AppKit","-framework","Metal","-framework","SpriteKit","-framework","CoreText","-framework","CoreGraphics","-framework","Foundation","-o",dst/"witness")
         # Attribute viewport-dependent overhead without interpreting a fixture as game memory.
         # All values are the same device currentAllocatedSize after eight completed frames,
         # in independent processes, before allocating the readback staging buffers.
+        ledger={}
         for scale in (1,2,3):
-            for mode in ("world","legacy","direct"):run(dst/"witness",mode,dst/"hud.metallib",out/mode,str(scale))
+            modes=("world","legacy","legacy-nocrop","legacy-large-chart") if args.native_owner_only else ("world","legacy","direct")
+            for mode in modes:
+                log=subprocess.run([str(x) for x in (dst/"witness",mode,dst/"hud.metallib",out/mode,str(scale))],check=True,text=True,stdout=subprocess.PIPE).stdout
+                print(log,end="",flush=True);m=re.search(r"warmed=(\d+)",log)
+                if not m:raise RuntimeError("Missing real device ledger")
+                ledger[scale,mode]=int(m[1])
+        if args.native_owner_only:
+            for mode in ("legacy","legacy-nocrop","legacy-large-chart"):
+                deltas=[ledger[k,mode]-ledger[k,"world"] for k in (1,2,3)]
+                print("Independent native GPU overhead at 1x, 2x, 3x:",mode,deltas,flush=True)
+                assert max(deltas)-min(deltas)<128*1024,"Viewport-dependent allocation; retain legacy host pending attribution"
+            # Capture only the native path in this gate; never call the custom
+            # renderer good just because its output wasn't part of this test.
+            for mode in ("world","legacy"):run(dst/"witness",mode,dst/"hud.metallib",out/mode)
+            world=(out/"world.bgra").read_bytes();hud=(out/"legacy.bgra").read_bytes()
+            for ext in (".depth",".stencil"):
+                assert (out/("legacy"+ext)).read_bytes()==(out/("world"+ext)).read_bytes(),"native pass mutated world " + ext
+            px=lambda d,x,y:tuple(d[4*(W*y+x):4*(W*y+x)+4])
+            count=sum(hud[i+2]>180 and hud[i+1]>180 and hud[i]<100 for y in range(34,80) for x in range(400,690) for i in [4*(W*y+x)])
+            assert count>=1500,"invisible original font"
+            known={(136,275):(0,0,255,255),(136,218):px(world,136,218),(99,306):(0,0,255,255),(171,306):(0,255,255,255),(99,341):(255,0,255,255),(171,341):(255,255,0,255)}
+            for (x,y),v in known.items():assert max(abs(c-e) for c,e in zip(px(hud,x,y),v))<=5,(x,y,px(hud,x,y),v)
+            assert all(abs(c-e)<=2 for c,e in zip(px(hud,360,351),(196,205,192,255))),"half-alpha flash did not composite"
+            assert all(px(world,x,y)==px(hud,x,y) for y in range(H) for x in range(W)
+                       if not (hypot((x+.5)/2-68,(H-y-.5)/2-62)<39 or 319<=x<=400 and 326<=y<=376 or 396<=x<=740 and 21<=y<=93))
+            print("Native SpriteKit, existing final color: visible clipped/sprite/glyph/alpha control; original world color outside HUD, depth and stencil unchanged. Not an actual Harbor budget result.")
+            raise SystemExit(0)
         for mode in ("world","legacy","direct"):run(dst/"witness",mode,dst/"hud.metallib",out/mode)
         compare(out)

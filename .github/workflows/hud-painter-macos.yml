@@ -1,7 +1,7 @@
-name: HUD painter native gate
+name: Original HUD final-color ownership gate
 on:
   push:
-    branches: [qa/harbor-hud-painter-macos-dec25]
+    branches: [qa/harbor-original-hud-color-owner-dec25]
 permissions:
   contents: read
 jobs:
@@ -18,10 +18,10 @@ jobs:
           git fetch --no-tags --filter=blob:none --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
       - name: Compile Metal and compare visible native HUD paths
-        run: python3 tools/review/hud-painter/check.py --out "$RUNNER_TEMP/hud-frames"
+        run: python3 tools/review/hud-painter/check.py --native-owner-only --out "$RUNNER_TEMP/hud-frames"
       - name: Save actual donor-free frame readbacks, including rejected comparisons
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: hud-native-frames
           path: ${{ runner.temp }}/hud-frames/
