@@ -24,7 +24,7 @@ STYLE = ROOT / "sources/ui/UI.h"
 AREAS = ("app", "audio", "briefing", "browser", "cockpit", "combat", "controls", "debrief", "game", "hangar", "hud",
          "input", "invite", "loading", "match", "menu", "mission", "missions", "net", "part", "pause", "score", "store", "story", "units")
 KEY = re.compile(r'@"((?:%s)(?:\.[a-z0-9_]+)+)"' % "|".join(AREAS))
-FILES = (".dylib", ".json", ".png", ".jpg", ".cfg")   # file names that look like keys
+FILES = (".dylib", ".json", ".png", ".jpg", ".cfg", ".bsp")   # resource file names that look like keys
 # Stable non-UI identifiers used by native game code; the one exact fallback
 # is the checkpoint application-support namespace, never displayed to users.
 CONTENT_IDENTIFIERS = frozenset({"com.corepunch.flightsim"})
