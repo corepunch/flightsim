@@ -557,12 +557,12 @@
   ],
   "orbitalBackdrop": {
     "seed": 41831,
-    "planetOrientationDegrees": [
-      76,
-      27,
-      0
-    ],
-    "artDirection": "Warm sunlit crescent across a dark distant planet, cyan/white station practicals. Separate infinite sky provider; do not make a BSP collision object."
+    "artDirection": "Warm sunlit crescent across a dark distant planet, cyan/white station practicals. Separate infinite sky provider; do not make a BSP collision object.",
+    "planetDirectionWorld": [
+      0.2,
+      -0.87,
+      -0.45
+    ]
   },
   "propLights": [
     {

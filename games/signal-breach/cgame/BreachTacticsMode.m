@@ -207,6 +207,7 @@ typedef struct {
     BreachTacticsMap _map;
     BreachBoardStorage _storage;
     BreachDepot *_depot;
+    id<FlightSkyRenderer> _orbitalSky;
     BreachTacticsFog _fog;
     BreachDepotFog *_depotFog;
     SCNNode *_board,*_grid,*_objective,*_holdRing,*_holdFill;
@@ -322,6 +323,7 @@ typedef struct {
 // mission. The game never holds two BSPs or two copies of the actor art.
 - (void)releaseMission {
     _available=NO;[self endPanWithMomentum:NO];_pan=NO;
+    [_orbitalSky.node removeFromParentNode];_orbitalSky=nil;
     _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
     [_board removeFromParentNode];[_goalHint removeFromParentNode];
     _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
@@ -340,10 +342,34 @@ typedef struct {
     _order=TacticsNoOrder;_notice=nil;
     [_hud.controls resetMissionPortraits];
 }
+- (BOOL)prepareOrbitalBackdrop {
+    NSDictionary *recipe=_depot.orbitalBackdrop;
+    if (!recipe) return YES; // Cold Return never allocates a sky renderer.
+    NSNumber *seed=recipe[@"seed"];NSArray *direction=recipe[@"planetDirectionWorld"];
+    if (![seed isKindOfClass:NSNumber.class] || ![direction isKindOfClass:NSArray.class] || direction.count!=3) return NO;
+    double n=seed.doubleValue;simd_float3 target={0,0,0};
+    if (!isfinite(n) || n<0 || n>UINT32_MAX || trunc(n)!=n) return NO;
+    for (NSUInteger i=0;i<3;++i) {
+        if (![direction[i] isKindOfClass:NSNumber.class]) return NO;
+        target[i]=[direction[i] floatValue];if (!isfinite(target[i])) return NO;
+    }
+    if (simd_length(target)<.9f || simd_length(target)>1.1f || target.y>-.6f) return NO;
+    NSError *error=nil;
+    id<OrbitalSkyV1> provider=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"sky")
+                                      interface:@protocol(OrbitalSkyV1) version:PluginInterfaceV1 error:&error];
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    _orbitalSky=device?[provider makeSkyWithDevice:device seed:(uint32_t)n hdr:NO]:nil;
+    if (!_orbitalSky.node) {NSLog(@"Signal Breach: shared orbital sky unavailable: %@",error);return NO;}
+    // Real infinite procedural Kestrel/Driftline sky, oriented under the
+    // station and kept OUTSIDE the depot fog/material/collision hierarchy.
+    _orbitalSky.node.simdWorldOrientation=simd_quaternion(_orbitalSky.planetDirection,simd_normalize(target));
+    [_refresh.scene.rootNode addChildNode:_orbitalSky.node];
+    return YES;
+}
 - (BOOL)loadMission:(NSString *)identifier {
     [self releaseMission];_levelIdentifier=[identifier copy];
     _depot=[[BreachDepot alloc] initWithLevelIdentifier:identifier map:&_map storage:&_storage];
-    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors];
+    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors] && [self prepareOrbitalBackdrop];
     if (!_available) {
         NSLog(@"SignalBreach: could not load selected mission %@",identifier);
         [self releaseMission];return NO;
@@ -592,6 +618,9 @@ typedef struct {
     _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
     _shownCamera=cam;
     [_refresh setCamera:cam];
+    // The infinity shader ignores translation, while SceneKit's actual sky
+    // node is centered on the same finalized camera to prevent culling.
+    _orbitalSky.node.simdWorldPosition=_refresh.cameraNode.simdWorldPosition;
     [_apBadges faceRight:_cameraRight up:_cameraUp diameter:clampf(_metresPerPoint*16,.14f,.54f)];
     [self updateObjective];
 }

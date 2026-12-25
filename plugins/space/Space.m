@@ -2,11 +2,15 @@
 #import "render/SpaceRender.h"
 
 @interface FlightSpaceProvider : NSObject <FlightSpaceV1>
+- (instancetype)initWithSky:(id<OrbitalSkyV1>)sky;
 @end
 
-@implementation FlightSpaceProvider
+@implementation FlightSpaceProvider { id<OrbitalSkyV1> _sky; }
+- (instancetype)initWithSky:(id<OrbitalSkyV1>)sky {
+    if (!sky) return nil;if ((self=[super init])) _sky=sky;return self;
+}
 - (id<FlightSkyRenderer>)makeSkyWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr {
-    return [[SpaceSky alloc] initWithDevice:device seed:seed hdr:hdr];
+    return [_sky makeSkyWithDevice:device seed:seed hdr:hdr];
 }
 
 - (id<FlightCapitalRenderer>)makeCapitalForAsset:(NSString *)asset style:(NSString *)style {
@@ -21,7 +25,10 @@
 @end
 
 void SpaceRegister(EngineRegistry *registry) {
-    if ([registry registerProvider:[FlightSpaceProvider new] identifier:@"corepunch.space"
+    id<OrbitalSkyV1> sky=[registry providerWithIdentifier:@"corepunch.sky"
+        interface:@protocol(OrbitalSkyV1) version:PluginInterfaceV1 error:NULL];
+    FlightSpaceProvider *provider=[[FlightSpaceProvider alloc] initWithSky:sky];
+    if (provider && [registry registerProvider:provider identifier:@"corepunch.space"
                            interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1])
         [registry addPackage:@"space"];
     else NSLog(@"Could not register the corepunch.space renderer");
