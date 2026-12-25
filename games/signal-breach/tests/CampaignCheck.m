@@ -29,7 +29,7 @@ int main(int argc,const char **argv){
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
     BOOL thermal=[level isEqual:@"thermal-plant"];
     NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:@[@"manifest",@"crane",@"tug"];
-    int moves=0,shots=0,uses=0,wideSteps=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false;unsigned milestones=0;
+    int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
     int rallyStage=thermal?2:1,wideTarget=-1;
     BreachTactics initial=[mode presentedTacticsState];
@@ -55,6 +55,7 @@ int main(int argc,const char **argv){
             milestones|=1u<<stage;
         }
         int use=-1;for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
+        bool wideWalk=false;
         ReviewOrder order=use>=0?(ReviewOrder){0}:ReviewChoose(&old);
         if(use>=0) {
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",use])&&TapAction(mode,@"execute"),@"Console HUD action refused");uses++;
@@ -80,8 +81,14 @@ int main(int argc,const char **argv){
                 for(int f=0;f<18;f++) { Advance(mode,4); REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-shot-%03d.png",level,f]),@"Real shot sequence capture failed"); }
                 REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-first-shot.png"]),@"No encounter frame");caughtBattle=true;
             }
-        }else{REQUIRE(TapAction(mode,@"end"),@"End turn not available");}
-        REQUIRE(order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
+        }else{
+            REQUIRE(TapAction(mode,@"end"),@"End turn not available");
+            if(thermal&&wideTarget>=0&&!wideWalkFrames&&old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget))){
+                BreachTactics resolved=[mode presentedTacticsState];
+                wideWalk=!Same(old.units[wideTarget].cell,resolved.units[wideTarget].cell);
+            }
+        }
+        REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
         if(wideTarget>=0&&!(old.heldUnits&(1u<<wideTarget))&&old.units[wideTarget].hp>0&&now.units[wideTarget].hp>0&&!Same(old.units[wideTarget].cell,now.units[wideTarget].cell))wideSteps+=MAX(abs(old.units[wideTarget].cell.x-now.units[wideTarget].cell.x),abs(old.units[wideTarget].cell.z-now.units[wideTarget].cell.z));
         if(stage==rallyStage&&!sawMuster && now.status==BreachTacticsPlaying){
@@ -116,10 +123,10 @@ int main(int argc,const char **argv){
     REQUIRE(moves&&shots&&uses==1&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
-    if(thermal)REQUIRE(caughtTitan&&wideSteps>0,@"Missing genuine wide-creature movement and target sequence");
+    if(thermal)REQUIRE(caughtTitan&&wideSteps>0&&wideWalkFrames>=3,@"Missing genuine visible wide-creature walk and target sequence");
 
     if(thermal)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
-    printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan);return 0;
+    printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;
  }
 }

@@ -131,3 +131,28 @@ human duration.
   1/2/3-cell physical replays and strict elevation fixture also pass.
   Apple Objective-C WorldEvents and actual SceneKit/Metal gameplay are
   delegated to the hosted native acceptance; no Linux-native claim.
+
+## Native self-review and wall mount correction
+
+First exact native run (9a341a48) completed the real game: 70 movement orders,
+32 shots, actual console/vent/Titan target and four wide-anchor steps.
+Native physical census exactly matched portable. It sampled 5,881 true
+carrier ground frames (maximum root/support error printed as 0.0000m),
+24 rises/16 descents, 35 raised picks and 248 actual tread picks (37 real
+occlusions). The native portrait frames showed the real stair runs and the
+pressure exit. They also exposed a **floating RETURN decal on the approach**.
+Independent brush backing samples confirmed that 21 of its original 27
+samples were unbacked; three samples at the old SPILLWAY edge also missed the
+wall. This is a geometry/placement mistake, not a font/brightness preference.
+RETURN now sits on the actual contiguous adjacent north-facing wall at
+logical (37.5, 16.52), and SPILLWAY is fitted to the actual wall extent at
+(38.2, 4.52). All 7 rebuilt Thermal and 4 older Freight wall decals are
+physically backed and their fronts are outside real BSP solids over 17×3
+samples each. The cooker rejects unbacked fixed wall text at authoring.
+The actual static world, ASE, events, grid and **BSP SHA remain identical**;
+only wall decal positions/width changed. All 3,983 paired action records are
+still exactly pinned. This additional visible correction merits another native
+capture and new exact gate. The revised witness also records a genuine
+visible continuous Titan walk during ordinary enemy playback, never an
+off-screen snap or staged pose. Native acceptance must be repeated at the
+updated candidate, not inherited from the earlier visual defect.

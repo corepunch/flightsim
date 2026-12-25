@@ -394,6 +394,19 @@ def package(d):
         if d.scheme=='thermal':
             placement=thermal.stencil(room,metres)
             if placement:
+                X,Y,Z,width,height,yaw=placement
+                nx,nz=math.sin(yaw),math.cos(yaw);tx,tz=math.cos(yaw),-math.sin(yaw)
+                # The full decal must be backed by the real wall and have a
+                # valid front cell. Checking only its centre allowed a
+                # letter to hang over a room after authored layout changes.
+                for k in range(17):
+                    u=width*(k/16-.5)
+                    a=(math.floor((X+tx*u-.06*nx-ox)/STEP+.5),
+                       math.floor((Z+tz*u-.06*nz-oz)/STEP+.5))
+                    front=(a[0]+round(nx),a[1]+round(nz))
+                    if a not in walls or a in mouth or front not in deck or deck[front] in gaps or \
+                       Y-height*.5<ground(front) or Y+height*.5>ground(a)+2.52:
+                        raise ValueError(('Unbacked wall text',d.key,name,a,front))
                 signs.append([name,*placement]);continue
         cx,cz=centers[room];choices=[]
         for (u,v) in deck:

@@ -5,6 +5,7 @@
 // campaign inputs; neither the actor nor the collision/camera receives a QA pose.
 @protocol BreachElevatedWitnessMode <PerihelionWitnessMode>
 - (simd_float3)presentedActorGroundPoint:(int)unit;
+- (BOOL)presentedActorVisible:(int)unit;
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell;
 @end
 typedef struct {
@@ -109,6 +110,38 @@ static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRe
     if(simd_distance(actual,expected)>.04f)return false;
     if(!ElevationPick(mode,rf,depot,actual,old->map,destination,false,r,lens,out,e))return false;
     e->up+=ups;e->down+=downs;return true;
+}
+// Record the actual first *visible* continuous wide-enemy walk during
+// normal resolved enemy playback. A hidden off-screen logical snap is not
+// filmed or claimed as animation. Viewpoint/visibility are never overridden.
+static inline bool CaptureVisibleWideWalk(id<PerihelionWitnessMode> raw,SCNRenderer *r,CGSize lens,
+                                          NSURL *out,int unit,int *captured) {
+    id<BreachElevatedWitnessMode> mode=(id)raw;
+    simd_float3 prior=[mode presentedActorGroundPoint:unit];
+    int frame=0,ticks=0;bool active=false,finished=false;
+    for(int f=0;f<3600;f++){
+        if(![mode busy]){
+            if(frame>=3)*captured=frame;
+            return true;
+        }
+        Advance(mode,1);
+        simd_float3 now=[mode presentedActorGroundPoint:unit];
+        float step=hypotf(now.x-prior.x,now.z-prior.z);prior=now;
+        if(finished)continue;
+        bool moving=isfinite(step)&&step>.001f&&step<.25f&&[mode presentedActorVisible:unit];
+        if(moving){
+            if(!active){active=true;ticks=0;frame=0;}
+            if(ticks++%4==0&&frame<32){
+                NSString *file=[NSString stringWithFormat:@"thermal-titan-walk-%03d.png",frame++];
+                if(!Snapshot(r,lens,out,file))return false;
+            }
+        }else if(active){
+            active=false;
+            if(frame>=3)finished=true;
+            else frame=0;
+        }
+    }
+    return false;
 }
 // Same full closed-hull census as elevation_geometry.wide_counts, but
 // this invokes the actual Apple BSP provider and typed movement kernel.

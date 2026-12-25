@@ -507,6 +507,10 @@ typedef struct {
     if(unit<0||unit>=_game.unitCount||!_actors[unit])return (simd_float3){NAN,NAN,NAN};
     return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:_actors[unit].node];
 }
+- (BOOL)presentedActorVisible:(int)unit {
+    return unit>=0&&unit<_game.unitCount&&_actors[unit]&&_carriers[unit]&&
+           !_carriers[unit].hidden&&!_actors[unit].node.hidden;
+}
 - (BreachTactics)presentedTacticsState {
     // Read-only view shared by fog and settled-state native review. Orders
     // resolve before playback; reveal only steps and casualties already shown.
