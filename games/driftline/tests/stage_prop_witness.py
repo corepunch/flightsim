@@ -23,3 +23,9 @@ if runtime is not None:
 for p in (game/'textures').glob('*'):
  if p.is_file():shutil.copyfile(p,target/'textures'/p.name)
 shutil.copytree(source/'resources/industrial-surfaces',out/'industrial-surfaces',dirs_exist_ok=True)
+# The native oracle independently checks (U, 1-V) with an asymmetric UV
+# triangle and absence of vertex colors. Stage it through the real OBJ importer,
+# not a fabricated SceneKit scene. This is a test-bundle fixture only.
+fixture=game/'tests/fixtures/legacy-no-color.obj'
+subprocess.run([str(baker),str(out),str(fixture)],check=True)
+if not (out/'legacy-no-color.scn').is_file():raise RuntimeError('missing native uncolored OBJ oracle')

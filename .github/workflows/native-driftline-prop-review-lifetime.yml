@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -23,6 +23,7 @@ jobs:
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
           python -m pip install numpy pillow
+          git fetch origin f681483fc55862d4ff7475645f076efac356996c --depth=1
           mkdir -p results/{control,bounded}
           cp games/driftline/tests/PropWitness.m "$RUNNER_TEMP/PropWitness.bounded.m"
           cp games/driftline/tests/StationWalkWitness.h "$RUNNER_TEMP/StationWalk.bounded.h"
@@ -36,6 +37,7 @@ jobs:
           python games/driftline/tests/stage_witness.py "$app/Contents/Resources" --baker "$baker"
           python games/driftline/tests/stage_prop_witness.py "$app/Contents/Resources" "$baker" . --runtime-only
           mv "$exe.o" "$RUNNER_TEMP/PropWitness.control.o"
+          test -s "$app/Contents/Resources/legacy-no-color.scn"
           codesign -fs - "$app"
           codesign --verify --deep --strict "$app"
           /usr/bin/time -lp sh -c 'exec "$1" "$2" >"$3" 2>&1' sh "$exe" results/control results/control.log 2>results/control.time || { tail -30 results/control.log; exit 1; }
