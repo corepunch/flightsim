@@ -59,27 +59,8 @@ else
     rm -rf -- "$destination/industrial-surfaces"
 fi
 
-# City and terrain use different parts of the buildings catalogue.
-textures=plugins/buildings/textures
-flight_textures=(Entrance.png Front.png Roof.png Side.png)
-flight_filters=()
-city_filters=()
-for texture in $flight_textures; do
-    flight_filters+=(--include "/$texture")
-    city_filters+=(--exclude "/$texture")
-done
-if [[ " $packages " == *" terrain "* ]]; then
-    mkdir -p "$destination/terrain/buildings"
-    rsync -a --delete --delete-excluded "${flight_filters[@]}" --exclude '*' "$textures/" "$destination/terrain/buildings/"
-else
-    rm -rf -- "$destination/terrain/buildings"
-fi
-if [[ " $packages " == *" city "* ]]; then
-    mkdir -p "$destination/$textures"
-    rsync -a --delete --delete-excluded "${city_filters[@]}" --exclude '.*' "$textures/" "$destination/$textures/"
-else
-    rm -rf -- "$destination/$textures"
-fi
+# Resolve data-only libraries through the same game and plugin closure, once per bundle.
+python3 -B tools/art/texture_sets.py stage "$destination" "${games[@]}"
 for localized in resources/localizations/*.lproj(N/); do
     mkdir -p "$destination/${localized:t}"
     rsync -a --delete "$localized/" "$destination/${localized:t}/"
