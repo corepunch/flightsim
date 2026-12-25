@@ -36,7 +36,9 @@ static void RPRepeat(SCNRenderer *r,SCNScene *s,SCNNode *cam,NSString *file,CGSi
  NSString *dest=[@(path) stringByAppendingPathComponent:file];NSArray *a=RPState(s,cam);CHECK([original writeToFile:[dest stringByAppendingString:@".initial.png"] atomically:YES]);
  for(int i=1;i<=3;i++){@autoreleasepool {SCNRenderer *rr=r;if(i==3){rr=[SCNRenderer rendererWithDevice:r.device options:nil];rr.scene=s;rr.pointOfView=cam;rr.autoenablesDefaultLighting=NO;}
  NSData *next=RPShot(rr,size);CHECK(([next writeToFile:[dest stringByAppendingFormat:@".%d.png",i] atomically:YES]));}}
- NSArray *b=RPState(s,cam);NSDictionary *meta=@{@"pre":a,@"post":b,@"worldStateUnchanged":@([a isEqual:b])};
+ NSArray *b=RPState(s,cam);simd_float4x4 transform=cam.simdWorldTransform;NSMutableArray *columns=[NSMutableArray array];
+ for(int j=0;j<4;j++)for(int k=0;k<4;k++)[columns addObject:@(transform.columns[j][k])];
+ NSDictionary *meta=@{@"pre":a,@"post":b,@"worldStateUnchanged":@([a isEqual:b]),@"cameraColumnMajor":columns,@"verticalFOV":@(cam.camera.projectionDirection==SCNCameraProjectionDirectionVertical),@"fovDegrees":@(cam.camera.fieldOfView),@"size":@[@(size.width),@(size.height)]};
  CHECK([[NSJSONSerialization dataWithJSONObject:meta options:0 error:nil] writeToFile:[dest stringByAppendingString:@".state.json"] atomically:YES]);
  for(NSArray *xy in samples){float x=[xy[0] floatValue],y=[xy[1] floatValue],tf=tanf(cam.camera.fieldOfView*(M_PI/360.)),aspect=size.width/size.height;
  float sx=(2*(x+.5)/size.width-1),sy=(1-2*(y+.5)/size.height);float tx=tf,ty=tf;if(cam.camera.projectionDirection==SCNCameraProjectionDirectionVertical)tx*=aspect;else ty/=aspect;
