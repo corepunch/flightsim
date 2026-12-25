@@ -2,7 +2,9 @@
   "strings": {
     "tactics.title": "SIGNAL BREACH: TACTICS",
     "tactics.mission": "EXTRACT · KEEP RED CORPORAL ALIVE",
-    "tactics.missing": "Cold Return could not be loaded.",
+    "tactics.missing": "Selected mission could not be loaded.",
+    "tactics.missions": "Missions",
+    "tactics.cancel": "Back",
     "tactics.turn": "TURN %d   ·   ◆ %d/%d",
     "tactics.destination": "◆ %d/%d",
     "tactics.select": "Tap a squad member",

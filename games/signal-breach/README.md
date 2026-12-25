@@ -59,6 +59,32 @@ and `battlefield.json`. To inspect the intermediate Radiant map, shaders,
 ASE, portal and light compiler outputs, add `--work /tmp/cold-return-cook`.
 Do not commit intermediate data or any third-party study pack.
 
+## Second mission: Perihelion Relay
+
+The original orbital station is independently authored in
+[perihelion-relay.json](tools/perihelion-relay.json). It has a connected
+ring with four radial bridges and central control platform, four ordered
+checkpoints, real waist-level cover and large lower reactor apertures.
+The curved annular hull, lower rotor/maintenance tier and exterior telemetry
+spire are editable Scener prefabs baked into one Q3 world, not a second map
+or a set of runtime props. Only the single actual primary deck is playable.
+
+Cook the new world separately with the same BSP provider and no third-party art:
+
+```sh
+python3 games/signal-breach/tools/cook_perihelion_relay_bsp.py \
+  --q3map2 /path/to/q3map2 --scener /path/to/scener
+COLD_RETURN_SCENER=/path/to/scener python3 -B games/signal-breach/tests/test_perihelion_relay.py
+```
+
+The compiled `environment/perihelion-relay/` contains the exact BSP, a
+SHA-256-pinned matching sidecar and original wall signage. It does not replace
+Cold Return. `environment/levels.json` lists both mission identifiers; the
+launcher deliberately presents only complete compiled pairs. Choose **Missions**
+before making the first move or once an encounter ends. Native Mac testing can
+select the new level directly with `--breach-level perihelion-relay`. An invalid
+explicit selection reports failure rather than substituting another map.
+
 ## Implementation
 
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and

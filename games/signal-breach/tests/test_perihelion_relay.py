@@ -74,6 +74,18 @@ class RelayContracts(unittest.TestCase):
         self.assertEqual(side,old)
         self.assertEqual(hashlib.sha256(ase.encode()).hexdigest(),'2dfd6ae31fd6a98ea6f6667347dd2a4d794f1043f89e5292651cf633497973fe')
 
+    def test_explicit_mission_catalog_and_compiled_pair_if_present(self):
+        catalog=json.loads((GAME/'environment/levels.json').read_text())
+        self.assertEqual(catalog['schema'],1)
+        self.assertEqual(catalog['default'],'cold-return')
+        self.assertEqual([row['id']for row in catalog['levels']],['cold-return','perihelion-relay'])
+        new=GAME/'environment/perihelion-relay'; bsp=new/'perihelion-relay.bsp';side=new/'battlefield.json'
+        self.assertEqual(bsp.exists(),side.exists(),'A compiled level and its sidecar are one unit')
+        if bsp.exists():
+            meta=json.loads(side.read_text());self.assertEqual(meta['levelID'],'perihelion-relay')
+            self.assertEqual(meta['bspSHA256'],hashlib.sha256(bsp.read_bytes()).hexdigest())
+            self.assertEqual(meta['tactics'],self.grid)
+
     def test_wall_signs_have_no_backing_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);make_signs(root)

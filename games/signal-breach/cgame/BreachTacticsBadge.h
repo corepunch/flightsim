@@ -19,6 +19,9 @@ SCNPlane *BreachTacticsGoalLabel(NSString *text);
 - (void)layout:(CGSize)size insets:(ScreenInsets)insets values:(NSDictionary *)values
           game:(const BreachTactics *)game health:(const int *)health selected:(int)selected
          armor:(NSString *__strong const *)armor;
+- (void)resetMissionPortraits;
+- (void)layoutMissions:(NSArray<NSDictionary *> *)options current:(NSString *)identifier
+                  size:(CGSize)size insets:(ScreenInsets)insets canCancel:(BOOL)canCancel error:(NSString *)error;
 - (NSString *)actionAt:(CGPoint)point;
 - (void)pressAt:(CGPoint)point;
 - (void)endPress;
