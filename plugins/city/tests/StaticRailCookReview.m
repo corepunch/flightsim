@@ -163,7 +163,8 @@ static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture
         static unsigned shot=0;
         NSString *dir=NSProcessInfo.processInfo.environment[@"RUNNER_TEMP"],*sample=NSProcessInfo.processInfo.environment[@"RAIL_SAMPLE"];
         CHECK(dir.length && sample.length);
-        CHECK([d writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"rail-%@-%u.bgra",sample,shot++]] atomically:NO]);
+        NSString *stamp=[NSString stringWithFormat:@"rail-%@-%u.bgra",sample,shot++];
+        CHECK([d writeToFile:[dir stringByAppendingPathComponent:stamp] atomically:NO]);
         uint8_t h[CC_SHA256_DIGEST_LENGTH];CC_SHA256(d.bytes,(CC_LONG)d.length,h);
         const uint32_t *pix=d.bytes;NSUInteger contrast=0;for(NSUInteger i=1;i<d.length/4;i++)contrast+=(pix[i]!=pix[0]);
         CHECK(contrast>1000&&contrast<d.length/4);printf("visible-different=%lu SHA256=",(unsigned long)contrast);
