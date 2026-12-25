@@ -45,58 +45,86 @@ static BOOL SaveFrame(SCNRenderer *renderer,NSURL *file) {
 }
 
 int main(int argc,char **argv) { @autoreleasepool {
-    CHECK(argc==2 || argc==3);
-    BOOL capture=argc==2 || strcmp(argv[2],"--cpu-only")!=0;
-    NSURL *out=[NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]] isDirectory:YES];
-    CHECK([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
-    [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
-    DWorld *w=[[TextureTestWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w);
-    SCNScene *scene=[SCNScene scene];SCNNode *cam=SCNNode.node;cam.camera=SCNCamera.camera;[scene.rootNode addChildNode:cam];
-    WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];
-    DRenderer *dr=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:scene.rootNode worldScene:sw device:device];
-    SCNRenderer *renderer=capture?[SCNRenderer rendererWithDevice:device options:nil]:nil;
-    renderer.scene=scene;renderer.pointOfView=cam;renderer.autoenablesDefaultLighting=NO;
-    const struct { __unsafe_unretained NSString *station; simd_float3 eye,target; float pitch; } views[]={
-        {@"drift",{-15,0,53.42f},{-22.74f,1.49f,51.62f},-.03f},
-        {@"freeport",{3.7f,0,30.25f},{6.3f,1.15f,31.25f},-.12f},
-        {@"helix",{-22,0,16.0f},{-24.55f,.9f,15.25f},-.15f},
-    };
-    CGSize viewport=CGSizeMake(800,450);
-    __weak id previousTexture=nil;
-    Memory(@"all",@"initial",device);
-    for (NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) @autoreleasepool {
-        NSString *station=views[i].station;
-        if(i){NSMutableDictionary *state=[[w careerState] mutableCopy];[state removeObjectForKey:@"fleetWorld"];state[@"dock"]=station;state[@"lastDock"]=station;
-            CHECK([w loadCareer:state] && [w.interior isEqualToString:station]);}
-        [dr sync:0 viewport:viewport];CHECK(sw.renderer && !dr.stationLoadError);
-        // These are previously reached fixture floor points, not modified
-        // geometry or an assertion of a new walk through gameplay.
-        w.player.position=views[i].eye;simd_float3 d=views[i].target-views[i].eye;
-        w.lookYaw=atan2f(d.x,d.z);w.lookPitch=views[i].pitch;
-        for(int tick=0;tick<120;tick++){[w step:1.f/60 input:(DInput){0}];[dr sync:1.f/60 viewport:viewport];}
-        [SCNTransaction flush];
-        Memory(station,@"loaded",device);
-        NSMutableArray *rows=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];__block NSUInteger images=0,logical=0,direct=0;
-        __block __weak id uniqueDriftTexture=nil;
-        WorldEnumerateStaticMaterials(sw.renderer,^(NSString *name,SCNMaterial *material){
-            NSDictionary *row=MaterialRow(name,material);[rows addObject:row];
-            id image=material.diffuse.contents;
-            if(image && [row[@"width"] unsignedIntegerValue] && ![seen containsObject:[NSValue valueWithNonretainedObject:image]]) {
-                [seen addObject:[NSValue valueWithNonretainedObject:image]];images++;
-                logical += [row[@"width"] unsignedIntegerValue]*[row[@"height"] unsignedIntegerValue]*4;
-                direct += [row[@"kind"] isEqualToString:@"cg"];
+    __weak id previousTexture=nil, previousRenderer=nil;
+    __weak SCNNode *previousRoot=nil;
+    __weak SCNGeometry *previousGeometry=nil;
+    __weak SCNMaterial *previousMaterial=nil;
+    @autoreleasepool {
+        CHECK(argc==2 || argc==3);
+        BOOL capture=argc==2 || strcmp(argv[2],"--cpu-only")!=0;
+        NSURL *out=[NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]] isDirectory:YES];
+        CHECK([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+        [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
+        DWorld *w=[[TextureTestWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w);
+        SCNScene *scene=[SCNScene scene];SCNNode *cam=SCNNode.node;cam.camera=SCNCamera.camera;[scene.rootNode addChildNode:cam];
+        WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];
+        DRenderer *dr;
+        // Do not keep constructor autoreleases alive for an entire multi-map
+        // witness. Only the production scene/material owners survive this scope.
+        @autoreleasepool { dr=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:scene.rootNode worldScene:sw device:device]; }
+        SCNRenderer *renderer=capture?[SCNRenderer rendererWithDevice:device options:nil]:nil;
+        renderer.scene=scene;renderer.pointOfView=cam;renderer.autoenablesDefaultLighting=NO;
+        const struct { __unsafe_unretained NSString *station; simd_float3 eye,target; float pitch; } views[]={
+            {@"drift",{-15,0,53.42f},{-22.74f,1.49f,51.62f},-.03f},
+            {@"freeport",{3.7f,0,30.25f},{6.3f,1.15f,31.25f},-.12f},
+            {@"helix",{-22,0,16.0f},{-24.55f,.9f,15.25f},-.15f},
+        };
+        CGSize viewport=CGSizeMake(800,450);
+        Memory(@"all",@"initial",device);
+        for (NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) {
+            @autoreleasepool {
+                NSString *station=views[i].station;
+                if(i){NSMutableDictionary *state=[[w careerState] mutableCopy];[state removeObjectForKey:@"fleetWorld"];state[@"dock"]=station;state[@"lastDock"]=station;
+                    CHECK([w loadCareer:state] && [w.interior isEqualToString:station]);}
+                [dr sync:0 viewport:viewport];CHECK(sw.renderer && !dr.stationLoadError);
+                // These are previously reached fixture floor points, not modified
+                // geometry or an assertion of a new walk through gameplay.
+                w.player.position=views[i].eye;simd_float3 d=views[i].target-views[i].eye;
+                w.lookYaw=atan2f(d.x,d.z);w.lookPitch=views[i].pitch;
+                for(int tick=0;tick<120;tick++){[w step:1.f/60 input:(DInput){0}];[dr sync:1.f/60 viewport:viewport];}
+                [SCNTransaction flush];
+                Memory(station,@"loaded",device);
+                NSMutableArray *rows=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];__block NSUInteger images=0,logical=0,direct=0;
+                __block __weak id uniqueDriftTexture=nil;
+                __block __weak SCNMaterial *uniqueDriftMaterial=nil;
+                WorldEnumerateStaticMaterials(sw.renderer,^(NSString *name,SCNMaterial *material){
+                    NSDictionary *row=MaterialRow(name,material);[rows addObject:row];
+                    id image=material.diffuse.contents;
+                    if(image && [row[@"width"] unsignedIntegerValue] && ![seen containsObject:[NSValue valueWithNonretainedObject:image]]) {
+                        [seen addObject:[NSValue valueWithNonretainedObject:image]];images++;
+                        logical += [row[@"width"] unsignedIntegerValue]*[row[@"height"] unsignedIntegerValue]*4;
+                        direct += [row[@"kind"] isEqualToString:@"cg"];
+                    }
+                    if(i==0 && [name isEqualToString:@"textures/drift-props/propheroreceivingdeskcontrols0"]) {
+                        uniqueDriftTexture=image;uniqueDriftMaterial=material;
+                    }
+                });
+                [rows sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"shader"] compare:b[@"shader"]];}];
+                CHECK(images>0 && rows.count>0);
+                NSData *json=[NSJSONSerialization dataWithJSONObject:rows options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:NULL];
+                CHECK([json writeToURL:[out URLByAppendingPathComponent:[station stringByAppendingPathExtension:@"json"]] atomically:YES]);
+                printf("TEXTURE %s materials=%lu unique=%lu direct=%lu logicalRGBA=%lu\n",station.UTF8String,(unsigned long)rows.count,(unsigned long)images,(unsigned long)direct,(unsigned long)logical);
+                if(capture){CHECK(SaveFrame(renderer,[out URLByAppendingPathComponent:[station stringByAppendingPathExtension:@"png"]]));Memory(station,@"drawn",device);}
+                if(i==0){
+                    CHECK(uniqueDriftTexture && uniqueDriftMaterial);previousTexture=uniqueDriftTexture;
+                    previousMaterial=uniqueDriftMaterial;previousRenderer=sw.renderer;previousRoot=sw.renderer.node;
+                    __block __weak SCNGeometry *matched=nil;
+                    [sw.renderer.node enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop){
+                        if([node.geometry.materials containsObject:uniqueDriftMaterial]) {matched=node.geometry;*stop=YES;}
+                    }];CHECK(matched);previousGeometry=matched;
+                }
             }
-            if(i==0 && [name isEqualToString:@"textures/drift-props/propherocargoloader0"])uniqueDriftTexture=image;
-        });
-        [rows sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"shader"] compare:b[@"shader"]];}];
-        CHECK(images>0 && rows.count>0);
-        NSData *json=[NSJSONSerialization dataWithJSONObject:rows options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:NULL];
-        CHECK([json writeToURL:[out URLByAppendingPathComponent:[station stringByAppendingPathExtension:@"json"]] atomically:YES]);
-        printf("TEXTURE %s materials=%lu unique=%lu direct=%lu logicalRGBA=%lu\n",station.UTF8String,(unsigned long)rows.count,(unsigned long)images,(unsigned long)direct,(unsigned long)logical);
-        if(capture){CHECK(SaveFrame(renderer,[out URLByAppendingPathComponent:[station stringByAppendingPathExtension:@"png"]]));Memory(station,@"drawn",device);}
-        if(i==0){CHECK(uniqueDriftTexture);previousTexture=uniqueDriftTexture;}
-        else printf("RETIRED %s Drift-specific image=%s\n",station.UTF8String,previousTexture?"alive":"gone");
+            @autoreleasepool { [SCNTransaction flush]; }
+            if(i>0) printf("RETIRED %s prior Drift-only receiver renderer=%d root=%d geometry=%d material=%d image=%d\n",views[i].station.UTF8String,
+                         previousRenderer!=nil,previousRoot!=nil,previousGeometry!=nil,previousMaterial!=nil,previousTexture!=nil);
+        }
+        renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;
+        sw.renderer=nil;dr=nil;sw=nil;scene=nil;cam=nil;w=nil;
+        [SCNTransaction flush];
     }
+    @autoreleasepool { [SCNTransaction flush]; }
+    printf("RELEASED all prior Drift-only receiver renderer=%d root=%d geometry=%d material=%d image=%d\n",
+           previousRenderer!=nil,previousRoot!=nil,previousGeometry!=nil,previousMaterial!=nil,previousTexture!=nil);
     return 0;
 } }
