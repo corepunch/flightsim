@@ -47,25 +47,14 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
   `LandmarkStreetReview` runs the real HWorld and HRenderer on paired identical
   street-height views; candidate also walks the actual forecourt to its closed door.
 
-## Grand Meridian interior and porte-cochère (separate local-world work stream)
+## Grand Meridian public interior and porte-cochère
 
-Do **not** make the outside hotel permanently load an interior, or advertise a
-fake entrance. The next scoped addition should use a verified existing pedestrian
-entrance separate from the south garage, with a physically fitting canopy/column
-clearance shared by the exterior structure compiler. Survey street/sidewalk/garage
-and real door first. The accessible slice should be a compressed weather vestibule
-under the canopy, double-height reception, side circulation gallery, then a lounge
-or stair. Harbor currently has car/action transitions and photo-backed window interiors,
-not an enterable BSP-local-world portal. Add a scoped session mode transaction
-using the existing shared Q3 BSP `WorldLoaderV1` used by Driftline; reuse the
-City terrain-ring ownership for the exterior rather than retaining both render
-worlds. Use baked lightmaps/vertex shading and normalized spawn/exit transforms. The interior needs a closed physical shell and real door trigger with
-round-trip entry/exit, no duplicate street collision, no active interior render or
-resource ownership until admitted. Native walking from the sidewalk, entering,
-exiting in the same exterior pose, preserved garage operation, and post-exit
-memory/weak-owner release are acceptance requirements. The exterior-only landmark change does not advertise an entrance; Grand Meridian
-interior admission is independently implemented and tested in the separate
-local-world work stream. St. Elian remains a real closed exterior building.
+The interior prototype is an original, genuinely enterable Q3 BSP public room
+sequence, not a photograph or a second city simulation. See [Grand Meridian
+implementation and validation](GRAND_MERIDIAN.md). Its surveyed main entrance
+is separate from the existing south garage. The hotel porte-cochère remains an
+exterior architecture task: preserve the physical footway and garage clearance
+rather than implying an unbuilt canopy. St. Elian remains a closed cathedral.
 
 ## Design references (primary architectural records)
 

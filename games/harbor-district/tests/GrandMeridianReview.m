@@ -5,6 +5,8 @@
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
 #import <mach/mach.h>
+#import <malloc/malloc.h>
+#import "TextureImages.h"
 #import "Common.h"
 #import <Metal/Metal.h>
 
@@ -45,10 +47,77 @@ static NSData *Trace(HWorld *w) {
 
 
 static const CGSize ReviewSize={1280,768};
+static BOOL ResidentMode,ResetRendererMode;
+static id<MTLDevice> ReviewDevice;
+static id<MTLCommandQueue> ReviewQueue;
+static MTLRenderPassDescriptor *ReviewPass;
+static NSMutableDictionary *ResidentStages;
+
 static uint64_t Footprint(void) {
     task_vm_info_data_t info={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
     HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)==KERN_SUCCESS);
     return info.phys_footprint;
+}
+static NSDictionary *Residency(SCNScene *scene) {
+    malloc_statistics_t mallocStats={0};malloc_zone_statistics(NULL,&mallocStats);
+    NSHashTable *cg=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    NSHashTable *mtl=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    NSHashTable *images=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    __block uint64_t cgBytes=0,mtlBytes=0,nodes=0;
+    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        nodes++;
+        for (SCNMaterial *m in n.geometry.materials) {
+            for (SCNMaterialProperty *slot in @[m.diffuse,m.multiply,m.normal,m.emission,m.selfIllumination,m.ambient,m.specular,m.roughness,m.metalness,m.reflective,m.transparent]) {
+                id contents=slot.contents;
+                switch(RenderTextureRasterRepresentation(contents)) {
+                    case RenderTextureRasterCGImage:
+                        if(![cg containsObject:contents]){[cg addObject:contents];CGImageRef image=(__bridge CGImageRef)contents;
+                            cgBytes+=CGImageGetBytesPerRow(image)*CGImageGetHeight(image);}break;
+                    case RenderTextureRasterMetal:
+                        if(![mtl containsObject:contents]){[mtl addObject:contents];mtlBytes+=[(id<MTLTexture>)contents allocatedSize];}break;
+                    case RenderTextureRasterPlatformImage: [images addObject:contents];break;
+                    default:break;
+                }
+            }
+        }
+    }];
+    // These are independent owner metrics, NOT additive physical charges.
+    return @{@"physicalBytes":@(Footprint()),@"deviceAllocatedBytes":@(ReviewDevice.currentAllocatedSize),
+        @"mallocLiveBytes":@(mallocStats.size_in_use),@"mallocAllocatedBytes":@(mallocStats.size_allocated),
+        @"sceneNodes":@(nodes),@"attachedCGIdentities":@(cg.count),@"attachedCGNominalBytes":@(cgBytes),
+        @"attachedExplicitMetalIdentities":@(mtl.count),@"attachedExplicitMetalBytes":@(mtlBytes),@"attachedPlatformImages":@(images.count)};
+}
+static void PrepareResidentTarget(id<MTLDevice> device) {
+    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+    MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+    color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
+    MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=MTLStorageModePrivate;
+    ReviewPass=[MTLRenderPassDescriptor renderPassDescriptor];
+    ReviewPass.colorAttachments[0].texture=[device newTextureWithDescriptor:color];
+    ReviewPass.colorAttachments[0].loadAction=MTLLoadActionClear;ReviewPass.colorAttachments[0].storeAction=MTLStoreActionStore;
+    ReviewPass.depthAttachment.texture=[device newTextureWithDescriptor:depth];
+    ReviewPass.depthAttachment.clearDepth=1;ReviewPass.depthAttachment.loadAction=MTLLoadActionClear;ReviewPass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+    ResidentStages=[NSMutableDictionary dictionary];
+}
+static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+    // Same native SceneKit device, real command-buffer draws, reused targets,
+    // explicit completion. No snapshot, image readback, conversion or PNG.
+    for(int frame=0;frame<12;frame++)@autoreleasepool {
+        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+        [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                   commandBuffer:commands passDescriptor:ReviewPass];
+        [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+    }
+    ResidentStages[name]=Residency(renderer.scene);
+}
+static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
+    if (!ResetRendererMode)return;
+    __weak SCNRenderer *old=*slot;
+    @autoreleasepool {(*slot).scene=nil;(*slot).pointOfView=nil;*slot=nil;[SCNTransaction flush];}
+    HCheck(!old);ResidentStages[phase]=Residency(scene);
+    @autoreleasepool {*slot=[SCNRenderer rendererWithDevice:ReviewDevice options:nil];(*slot).scene=scene;(*slot).pointOfView=camera;}
 }
 static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name) {
     @autoreleasepool {
@@ -63,6 +132,7 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
             HCheck([(id)worldScene.renderer buildingsReady]);
         }
         [SCNTransaction flush];
+        if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
@@ -85,15 +155,18 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     }
 }
 int main(int argc,char **argv){@autoreleasepool {
-    HCheck(argc==3);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    if(argc==4){ResidentMode=YES;ResetRendererMode=!strcmp(argv[3],"--resident-reset");HCheck(ResetRendererMode||!strcmp(argv[3],"--resident"));}
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
+    id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    if(ResidentMode){PrepareResidentTarget(device);ResidentStages[@"00-target-before-world"]=Residency(scene);}
     HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
-    id device=MTLCreateSystemDefaultDevice();HCheck(device);
-    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;
+    if(ResidentMode)ResidentStages[@"00-outdoor-CPU-before-draw"]=Residency(scene);
+    SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     HInteriorPortal *portal=[session valueForKey:@"hotelPortal"];HCheck(portal);
     // Real public approach: only test's starting point is selected near the
     // surveyed door. Every subsequent move/threshold uses actual input.
@@ -112,6 +185,8 @@ int main(int argc,char **argv){@autoreleasepool {
     }
     // Snapshot one committed frame before judging SceneKit's retired node
     // owner. No renderer/device flush or teardown masquerading as gameplay.
+    if(ResidentMode)ResidentStages[@"01-entered-CPU-before-draw"]=Residency(scene);
+    ReplaceDiagnosticRenderer(&renderer,scene,cam,@"01-entered-old-renderer-released");
     Shot(session,presentation,renderer,out,@"02-vestibule");
     HCheck(!outsideView&&!outsideRoot&&!outside);uint64_t interiorRAM=Footprint();
     HInterior *inside=nil;@autoreleasepool {inside=[session valueForKey:@"interior"];}HCheck(inside);
@@ -140,11 +215,18 @@ int main(int argc,char **argv){@autoreleasepool {
         HCheck(!session.insideLocalInterior&&[Trace(w) isEqual:before]);
         HCheck(lobby!=presentation.renderer);
     }
+    if(ResidentMode)ResidentStages[@"08-returned-CPU-before-draw"]=Residency(scene);
+    ReplaceDiagnosticRenderer(&renderer,scene,cam,@"08-returned-old-renderer-released");
     Shot(session,presentation,renderer,out,@"09-restored-street");
     HCheck(!retired&&!lobbyActors&&!lobby);uint64_t restoredRAM=Footprint();
     // Outdoor world resumes ordinary simulation on the subsequent tick.
     [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];HCheck(![Trace(w) isEqual:before]);
-    NSDictionary *receipt=@{@"route":route,@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
+    if(ResidentMode){
+        __weak SCNRenderer *finishedRenderer=renderer;
+        @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}
+        HCheck(!finishedRenderer);ResidentStages[@"10-active-exterior-after-renderer-release"]=Residency(scene);
+    }
+    NSDictionary *receipt=@{@"route":route,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS Grand Meridian public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",(unsigned long)before.length);
