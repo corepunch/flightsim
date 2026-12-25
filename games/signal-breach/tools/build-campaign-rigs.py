@@ -17,7 +17,7 @@ ISLANDS=((0,0,64,64),(64,0,32,64),(96,0,32,64),(0,64,32,32),(64,64,64,64),
 COLOR={
     'Lantern':('#365e42','#b7a452','#8affb7'), 'Clamp':('#633a2c','#c17a3b','#ff9761'),
     'Prism':('#293b65','#76adae','#94ffff'), 'Burrower':('#3c4538','#94a456','#afff62'),
-    'Harrier':('#43332a','#e8a345','#b2e8e9'), 'Regent':('#482e42','#cc9978','#ffc879')}
+    'Harrier':('#43332a','#e8a345','#b2e8e9'), 'Regent':('#482e42','#cc9978','#ffc879'), 'Crawler':('#626653','#eee5bf','#ff875b')}
 
 def rgb(value):return tuple(bytes.fromhex(value[1:]))
 def tint(c,g):return tuple(max(0,min(255,round(v*g))) for v in c)
@@ -160,8 +160,8 @@ def native_stances(path):
            f'.kneeHeight=.48f,.kneeDepthScale=.35f,.swingDuration={f(g.speed)},.stepTrigger=.12f,'
            f'.turnLeadLimit=.20f,.landingRadius=.67f,.swingHeight={f(g.lift)},.resetDistance=1.5f,.maximumDelta=.12f,'
            f'.velocityResponse=18,.headingResponse=16,.crouchResponse=12,.crouchOffset={{0,-.026f,.012f}},.bounceHeight=.009f}},')
-    text+=['static const LocomotionGaitConfig Stances[6]={']+configs+['};',
-        'static const float FallDrops[6]={'+','.join('[Breach'+n+']='+f(v.drop) for n,v in STANCES.items())+'};']
+    text+=['static const LocomotionGaitConfig Stances[7]={']+configs+['};',
+        'static const float FallDrops[7]={'+','.join('[Breach'+n+']='+f(v.drop) for n,v in STANCES.items())+'};']
     path.write_text('\n'.join(text)+'\n')
 
 
