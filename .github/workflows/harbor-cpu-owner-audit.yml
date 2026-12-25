@@ -13,13 +13,14 @@ jobs:
       - name: Fetch exact QA and product baseline
         run: |
           git init
-          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
-          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 2f59fd838e3963b3a35308b07fa5f8620e2a7efc
+          git checkout --detach "$GITHUB_SHA"
       - name: Restore exact verified post-hotel public city fixture
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17861124647/zip" > "$RUNNER_TEMP/world-fixtures.zip"
+          echo "7964ca161d28f873529475be82e9bbbb58f998e02a3f3152e755e79e96251398  $RUNNER_TEMP/world-fixtures.zip" | shasum -a 256 -c -
           unzip -qo "$RUNNER_TEMP/world-fixtures.zip" -d "$RUNNER_TEMP/owner-fixtures"
       - name: Compile and compare production decoders on identical inputs
         run: python3 qa/world-owner/runner.py

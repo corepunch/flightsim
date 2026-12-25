@@ -6,9 +6,9 @@ repo=q.parents[1]; scratch=Path(os.environ['RUNNER_TEMP']); reports=scratch/'own
 fixture=next((scratch/'owner-fixtures').rglob('terrain.plan')).parent
 def run(argv,root,**kwargs):return subprocess.check_output(argv,cwd=root,text=True,**kwargs)
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-expected={'terrain.plan':'eabbea85ba2af8dc726a019100b6a75f5072fefc6cc17bd2f16519d6cbdc3cb3','routes.json':'d7212c6a9fa386382ec15492f9d62a65846827475d49a21bcd9a7bc7d83ea810','activity.json':'c56ffc876fc90b88d5017a2cbf7724cacad416240490c496f8029aa6f3333e17'}
+expected={'terrain.plan':'f19fae004d1c919d10f7ca8591a76441489669a38a26cd9b038dad6e1c4c18cc','routes.json':'ea1a31c472ab3c7355c96bccd969434bc3fead23ec0ba67f7106d76ac041b05c','activity.json':'4ca6aaf71f6f93ce1be674804fc3c2787dc2c3953253e5f44382f728fec8a292'}
 actual={k:digest(fixture/k) for k in expected};print('cooked-fixture SHA256:',actual,flush=True)
-if actual!=expected:raise SystemExit('Not the previously measured same city input')
+if actual!=expected:raise SystemExit('Not the exact verified hosted post-hotel map')
 paths={};native={}
 for tag in ('base','candidate'):
     tree=scratch/('world-'+tag);paths[tag]=tree
