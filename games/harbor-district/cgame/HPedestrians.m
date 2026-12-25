@@ -14,6 +14,9 @@ static int HWalkPlaceCell(float value,float low,int limit) {
 }
 
 
+typedef struct {simd_float2 center;float radius;} HLandingRoom;
+enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
+
 typedef struct { simd_float2 from,to; uint8_t result; } HWalkProof;
 enum {HWalkProofCount=32768};
 // Exact line/circle entrance distance; a trip may end beyond the active
@@ -278,7 +281,8 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (void)prepareVisit:(HWalkAgenda *)agenda;
 - (void)prepareScheduledVisit:(HWalkAgenda *)agenda time:(float)time;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
-- (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
+- (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time dt:(float)dt;
+- (BOOL)findStockPassingPath:(HWalkAgenda *)a person:(HPerson *)p;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 - (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
@@ -356,6 +360,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
+    NSDictionary<NSNumber *,NSData *> *_approachRooms; // physically certified dry approach to narrow ordinary painted curbs
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -529,6 +534,48 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSMutableIndexSet *mission=[NSMutableIndexSet indexSet];
     for(id value in reserved ?: @[]) {int i;if(!Index(value,(int)city.walkCount,&i)) return nil;[mission addIndex:i];}
     _reservedWalks=mission.copy;
+    // Optional physical landing cover is tied to the exact original graph.
+    // Malformed, stale, unproven or reserved-gate sidecars fail closed.
+    id landing=data[@"groundApproachRooms"];
+    NSMutableIndexSet *groundMarks=[NSMutableIndexSet indexSet];
+    if(landing&&[city respondsToSelector:@selector(localYieldCrossings)])
+        for(LCLocalZebraCrossing *cross in city.localYieldCrossings)
+            if(cross.ground&&cross.walk>=0&&cross.walk<city.walkCount)[groundMarks addIndex:cross.walk];
+    uint32_t packetStamp=2166136261u;const uint8_t *roomRaw=graph.bytes;
+    if(landing)for(NSUInteger i=0;i<graph.length;i++)packetStamp=(packetStamp^roomRaw[i])*16777619u;
+    if([landing isKindOfClass:NSDictionary.class]&&[landing[@"version"] isEqual:@1]&&
+       [landing[@"sourceStamp"] isEqual:@(packetStamp)]&&
+       [landing[@"rows"] isKindOfClass:NSArray.class]&&[landing[@"rows"] count]<=linkCount){
+        NSMutableDictionary *byNode=[NSMutableDictionary dictionary];int prior=-1;BOOL valid=YES;
+        for(id row in landing[@"rows"]){
+            int node,endpoint,crossing;
+            if(![row isKindOfClass:NSArray.class]||[row count]!=4||!Index(row[0],(int)_ordinaryNodeCount,&node)||
+               !Index(row[1],(int)_ordinaryNodeCount,&endpoint)||node==endpoint||
+               !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||[city crossing:crossing]||![groundMarks containsIndex:crossing]||
+               simd_distance_squared(xy[node],xy[endpoint])>16.001f||
+               node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
+            BOOL existingCrossing=NO,ordinary=NO;
+            for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
+            for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
+            if(!existingCrossing||!ordinary){valid=NO;break;}
+            HLandingRoom accepted[HLandingRoomsPerNode];NSUInteger count=0;BOOL wide=NO;
+            for(id disk in row[3]){
+                if(![disk isKindOfClass:NSArray.class]||[disk count]!=3||!HNumber(disk[0])||!HNumber(disk[1])||!HNumber(disk[2])){valid=NO;break;}
+                HLandingRoom room={(simd_float2){[disk[0] floatValue],[disk[1] floatValue]},[disk[2] floatValue]};
+                if(!isfinite(room.center.x)||!isfinite(room.center.y)||!isfinite(room.radius)||
+                   room.radius<.339f||room.radius>2.351f||simd_distance_squared(room.center,xy[node])>2.352f*2.352f||
+                   ![city contains:room.center margin:room.radius]){valid=NO;break;}
+                BOOL connected=!count&&simd_distance_squared(room.center,xy[node])<.003f*.003f;
+                for(NSUInteger k=0;k<count;++k)
+                    connected|=simd_distance(room.center,accepted[k].center)<=room.radius+accepted[k].radius-.118f;
+                if(!connected){valid=NO;break;}
+                accepted[count++]=room;wide|=room.radius>=1.339f;
+            }
+            if(!valid||!wide){valid=NO;break;}
+            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];prior=node;
+        }
+        if(valid)_approachRooms=byNode.copy;
+    }
     // At most one logical person per 3.8m street cell. Nodes on zebra
     // endpoints are excluded; the actual crowd follows paths across them.
     NSMutableDictionary<NSNumber *,NSNumber *> *cells=[NSMutableDictionary dictionary];
@@ -1208,12 +1255,195 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
-- (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
+// Optional approach cover is used only after the unchanged stock strip
+// search failed on an actual mutually blocked ordinary pair.
+static float HLandingSegmentDistanceSquared(simd_float2 q,simd_float2 a,simd_float2 b){
+    simd_float2 d=b-a;float l=simd_length_squared(d);
+    float t=l>.000001f?HClamp(simd_dot(q-a,d)/l,0,1):0;
+    return simd_distance_squared(q,a+t*d);
+}
+// Native local search can cover a short connector by several actual
+// overlapping inscribed rooms. Compute its continuous parameter intervals,
+// not just a sparse test of the two ends of a possibly disconnected gap.
+static int HLandingRead(NSData *value,HLandingRoom *rooms,int cap) {
+    // SIMD fields lack a complete Objective-C type encoding on Apple
+    // platforms. This fixed native struct array is internal, immutable
+    // and copied into aligned local storage rather than boxed as NSValue.
+    int count=(int)MIN(value.length/sizeof(HLandingRoom),(NSUInteger)cap);
+    if(count)memcpy(rooms,value.bytes,count*sizeof(HLandingRoom));
+    return count;
+}
+static BOOL HLandingContains(simd_float2 p,const HLandingRoom *rooms,int count){
+    for(int i=0;i<count;++i)if(simd_distance_squared(p,rooms[i].center)<=rooms[i].radius*rooms[i].radius)return YES;
+    return NO;
+}
+static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom *rooms,int count){
+    if(!count)return NO;
+    for(int i=0;i<count;++i){float r2=rooms[i].radius*rooms[i].radius;
+        if(simd_distance_squared(from,rooms[i].center)<=r2&&simd_distance_squared(to,rooms[i].center)<=r2)return YES;
+    }
+    if(count==1||!HLandingContains(from,rooms,count)||!HLandingContains(to,rooms,count))return NO;
+    simd_float2 delta=to-from;float length2=simd_length_squared(delta);if(length2<.000001f)return NO;
+    simd_float2 intervals[HLocalLandingRoomLimit];int n=0;
+    for(int i=0;i<count;++i){
+        simd_float2 d=rooms[i].center-from;float at=simd_dot(d,delta)/length2;
+        float reach=rooms[i].radius*rooms[i].radius-simd_length_squared(d-at*delta);
+        if(reach<0)continue;float half=sqrtf(reach/length2);
+        float lo=fmaxf(0,at-half),hi=fminf(1,at+half);if(lo<=hi)intervals[n++]=(simd_float2){lo,hi};
+    }
+    float covered=0;
+    for(int i=0;i<n;++i){
+        float next=covered;for(int j=0;j<n;++j)if(intervals[j].x<=covered+.00001f)next=fmaxf(next,intervals[j].y);
+        if(next>=1-.00001f)return YES;if(next<=covered+.00001f)return NO;covered=next;
+    }
+    return NO;
+}
+
+- (BOOL)verifiedDryLandingFrom:(simd_float2)a to:(simd_float2)b {
+    if(![_city respondsToSelector:@selector(groundSurfaceAt:)])return NO;
+    int count=MAX(1,(int)ceilf(simd_distance(a,b)/.16f));
+    for(int k=0;k<=count;++k)if(![_city groundSurfaceAt:simd_mix(a,b,(float)k/count)])return NO;
+    return [self verifiedWalkFrom:a to:b];
+}
+
+
+- (NSData *)approachCover:(NSIndexSet *)nodes origin:(simd_float2)origin {
+    if(!_approachRooms.count)return nil;
+    const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    NSMutableIndexSet *anchors=[nodes mutableCopy];
+    for(NSUInteger n=nodes.firstIndex;n!=NSNotFound;n=[nodes indexGreaterThanIndex:n])
+        for(uint32_t j=off[n];j<off[n+1];++j){
+            HWalkEdge e=edges[j];
+            if(e.crossing<0&&(e.lanes&3)&&_approachRooms[@(e.to)])[anchors addIndex:e.to];
+        }
+    HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
+    for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
+        if(simd_distance_squared(origin,points[n])>25)continue;
+        count+=HLandingRead(_approachRooms[@(n)],rooms+count,HLocalLandingRoomLimit-count);
+    }
+    if(!HLandingContains(origin,rooms,count))return nil;
+    return [NSData dataWithBytes:rooms length:count*sizeof(HLandingRoom)];
+}
+static HPerson *ApproachMutualBlock(HWalkNetwork *net,HPerson *p,float dt,simd_float2 *ours,simd_float2 *theirs){
+    HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol;
+    if(!a||!path||a.retreat>=0||a.dwelling||a.blockedAge<=.85f||path.waiting||path.crossing||
+       path.next<1||path.next>=(NSInteger)path.route.count)return nil;
+    simd_float2 d=HVec(path.route[path.next])-p.position;float l=simd_length(d);if(l<.035f)return nil;
+    *ours=p.position+d*(fminf(l,path.speed*dt)/l);
+    HPerson *other=[net blocker:p at:*ours];
+    HWalkAgenda *b=other.agenda;HPatrol *r=other.patrol;
+    if(!b||!r||b.retreat>=0||b.dwelling||b.blockedAge<=.85f||r.waiting||r.crossing||
+       r.next<1||r.next>=(NSInteger)r.route.count)return nil;
+    d=HVec(r.route[r.next])-other.position;l=simd_length(d);if(l<.035f)return nil;
+    *theirs=other.position+d*(fminf(l,r.speed*dt)/l);
+    return [net blocker:other at:*theirs]==p?other:nil;
+}
+typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+- (BOOL)chooseLandingShoulder:(HPerson *)p leader:(HPerson *)other room:(NSData *)values
+                     segments:(const HLandingProtectedSegment *)segments count:(int)segmentCount
+                       result:(simd_float2 *)result {
+    simd_float2 origin=p.position;
+    HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(values,rooms,HLocalLandingRoomLimit);
+    simd_float2 center=origin,chosen=0;float best=INFINITY;
+    // Same physical local-search grid as passBlockage. The straight
+    // segment stays wholly inside a convex disk, then is rechecked by
+    // the actual native collision reader. No signal triangle is skipped.
+    for(int x=-10;x<=10;++x)for(int z=-10;z<=10;++z){
+        simd_float2 q=origin+.23f*(simd_float2){x,z};
+        float length=simd_distance_squared(origin,q);
+        if(length<.66f*.66f||length>=best||length>2.35f*2.35f||
+           !HLandingConnector(origin,q,rooms,count))continue;
+        BOOL clear=YES;
+        for(int i=0;i<segmentCount;++i)if(HLandingSegmentDistanceSquared(q,segments[i].from,segments[i].to)<.66f*.66f){clear=NO;break;}
+        if(!clear)continue;
+        for(HPerson *walker in _activePeople)if(walker!=p&&walker.activity==HActivityOnFoot){
+            if(simd_distance_squared(walker.position,q)<.66f*.66f){clear=NO;break;}
+            float before=simd_distance_squared(walker.position,origin),closest=HLandingSegmentDistanceSquared(walker.position,origin,q);
+            if(closest<.64f*.64f&&closest<before-.0001f){clear=NO;break;}
+            // The chosen shoulder must not become the next immediate
+            // physical obstruction for a third nearby moving traveller.
+            HPatrol *r=walker.patrol;
+            if(walker!=other&&r&&r.next>=1&&r.next<(NSInteger)r.route.count&&!walker.agenda.dwelling&&
+               simd_distance_squared(walker.position,center)<16){
+                simd_float2 target=HVec(r.route[r.next]),d=target-walker.position;
+                float l=simd_length(d);if(l>.05f&&HLandingSegmentDistanceSquared(q,walker.position,walker.position+d*fminf(1,1.34f/l))<.66f*.66f){clear=NO;break;}
+            }
+        }
+        if(!clear||![self verifiedDryLandingFrom:origin to:q])continue;
+        chosen=q;best=length;
+    }
+    if(!isfinite(best))return NO;*result=chosen;return YES;
+}
+- (BOOL)beginLandingRetreat:(HWalkAgenda *)a person:(HPerson *)p leader:(HPerson *)other target:(simd_float2)chosen resume:(NSInteger)next {
+    HPatrol *path=p.patrol;simd_float2 origin=p.position;
+    // Use the ordinary retreat state, preserving the original unvisited
+    // suffix and every signed gate. When the leader really moves clear,
+    // the walker returns over this same physical connector before its trip.
+    if(next<1||next>=(NSInteger)path.route.count)return NO;
+    NSMutableArray *route=[NSMutableArray arrayWithObjects:HBox(chosen),HBox(origin),nil];
+    [route addObjectsFromArray:[path.route subarrayWithRange:NSMakeRange(next,path.route.count-next)]];
+    NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+    for(NSNumber *k in a.gates)if(k.integerValue>=next)gates[@(k.integerValue-next+2)]=a.gates[k];
+    for(NSNumber *k in a.nodesAt)if(k.integerValue>=next)nodes[@(k.integerValue-next+2)]=a.nodesAt[k];
+    HPatrol *revised=[HPatrol new];revised.route=route.copy;revised.next=2;revised.speed=path.speed;
+    a.gates=gates.copy;a.nodesAt=nodes.copy;a.retreat=0;a.yieldTo=other;a.blockedAge=0;p.patrol=revised;
+    return YES;
+}
+
+- (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values {
+    HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol,*r=other.patrol;
+    if(!a||a.retreat>=0||!r||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
+    // Protect the leader's real remaining local path, not its heading;
+    // intersecting ordinary approach routes often have the same yaw.
+    HLandingProtectedSegment segments[10];int count=0;float travel=0;simd_float2 from=other.position;
+    for(NSInteger j=r.next;j<(NSInteger)r.route.count&&count<10&&travel<2.35f;j++){
+        simd_float2 to=HVec(r.route[j]),d=to-from;float l=simd_length(d);if(l<.001f)continue;
+        // Protect the real ingress too, but do not grant any crossing.
+        if(l+travel>2.35f)to=from+d*((2.35f-travel)/l);
+        segments[count++]=(HLandingProtectedSegment){from,to};travel+=simd_distance(from,to);from=to;
+    }
+    simd_float2 chosen;
+    if(!count||![self chooseLandingShoulder:p leader:other room:values segments:segments count:count result:&chosen])return NO;
+    return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next];
+}
+- (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time dt:(float)dt {
     HPatrol *path=p.patrol;
     if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
     a.pedestrianRetryAt=time+2.5f+(Mix(a.randomIdentity)%100)*.01f;
     _nextPedestrianBypass=time+.07f;
+    if([self findStockPassingPath:a person:p])return YES;
+    if(!_approachRooms.count)return NO;
+    simd_float2 ourStep,theirStep;
+    HPerson *other=ApproachMutualBlock(self,p,dt,&ourStep,&theirStep);
+    if(!other||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
+    // The existing ordinary route's nearby nodes, not an arbitrary geometric
+    // search into the roadside. This can only nominate an attached dry disk.
+    NSUInteger nodeCount=_nodes.length/sizeof(simd_float2);
+    NSMutableIndexSet *nodes=[NSMutableIndexSet indexSet];
+    if(a.lastNode>=0&&(NSUInteger)a.lastNode<nodeCount)[nodes addIndex:a.lastNode];
+    NSInteger last=MIN(path.next+10,(NSInteger)path.route.count-1);
+    for(NSInteger j=MAX(0,path.next-3);j<=last;j++){
+        if(j>=path.next&&a.gates[@(j)])break;
+        NSNumber *node=a.nodesAt[@(j)];if(node&&node.unsignedIntegerValue<nodeCount)[nodes addIndex:node.unsignedIntegerValue];
+    }
+    NSData *cover=[self approachCover:nodes origin:p.position];
+    HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
+    // Both actual normal proposed moves must lie wholly inside certified dry
+    // WALK, away from ROAD. An unsignaled marked-road traveller has no
+    // HSignal; its nil signal alone is NOT permission to pass inside paint.
+    if(!HLandingConnector(p.position,ourStep,rooms,count)||
+       !HLandingConnector(other.position,theirStep,rooms,count)||
+       ![self verifiedDryLandingFrom:p.position to:ourStep]||
+       ![self verifiedDryLandingFrom:other.position to:theirStep])return NO;
+    // Only the existing deterministic lower priority takes a verified
+    // shoulder, then rejoins its unchanged unvisited suffix. No new path
+    // across the road and no skipped crossing/agenda.
+    return [self yieldForOrdinaryApproach:p leader:other cover:cover];
+}
+
+- (BOOL)findStockPassingPath:(HWalkAgenda *)a person:(HPerson *)p {
+    HPatrol *path=p.patrol;
     // Include each nearby route node and its adjacent non-zebra edges.
     // The local search cannot cross a signal or change the trip endpoint.
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
@@ -2160,7 +2390,7 @@ static int Sector(simd_float2 delta) {
                 // node. Never mark an uncompleted trip complete or
                 // synthesize a route from a stale graph anchor.
                 p.speed=0;
-                [self.network passBlockage:self person:p time:time];
+                [self.network passBlockage:self person:p time:time dt:dt];
                 return;
             }
             self.retreat--;return;
@@ -2175,7 +2405,7 @@ static int Sector(simd_float2 delta) {
             // that real body blockage; previously the initial .85s timer
             // froze forever and the existing 1.5s bypass retry never ran.
             p.speed=0;self.blockedAge+=dt;
-            if(self.blockedAge>1.5f&&![self.network passBlockage:self person:p time:time])
+            if(self.blockedAge>1.5f&&![self.network passBlockage:self person:p time:time dt:dt])
                 [self.network clearBlockedCrossingRetreat:self person:p time:time];
             return;
         }
@@ -2211,7 +2441,7 @@ static int Sector(simd_float2 delta) {
     HPerson *other=[self.network blocker:p at:next];
     if(other) {
         p.speed=0;self.blockedAge+=dt;
-        if(self.blockedAge>.85f&&[self.network passBlockage:self person:p time:time])return;
+        if(self.blockedAge>.85f&&[self.network passBlockage:self person:p time:time dt:dt])return;
         if(self.blockedAge>4 && time>=self.pedestrianRerouteAt) {
             simd_float2 back=HVec(path.route[path.next-1])-p.position;
             if(simd_length_squared(back)>.04f && ![self.network blocker:p at:p.position+simd_normalize(back)*.35f]) {
