@@ -1,0 +1,73 @@
+name: Driftline four station real four-bounce art-only lights and automatic direct fixture
+on:
+  push:
+    branches: [qa/driftline-four-station-art-final]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
+          "$py" -B -m unittest discover -s tools/bsp -p 'test_extract_direct_spot.py'
+          "$py" -B games/driftline/tests/test_crew_duties.py
+          "$py" -B games/driftline/tests/test_station_props.py
+          "$py" -B games/driftline/tests/test_static_prop_bsp.py
+          "$py" -B games/driftline/tests/test_parking_slots.py
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          base=986e296bb10f3798006f2d720f1629acc757a6a8
+          git fetch --no-tags --depth=1 origin "$base"
+          for sid in cinder sluice freeport; do
+            git show "$base:games/driftline/maps/$sid.bsp" > "$RUNNER_TEMP/$sid-before.bsp"
+            git show "$base:games/driftline/maps/$sid.world.json" > "$RUNNER_TEMP/$sid-before.world.json"
+            "$py" -B games/driftline/tests/test_berth_lighting.py --station "$sid" --before "$RUNNER_TEMP/$sid-before.bsp" --before-source "$RUNNER_TEMP/$sid-before.world.json"
+          done
+          git show "$base:games/driftline/maps/drift.bsp" > "$RUNNER_TEMP/drift-before.bsp"
+          git show "$base:games/driftline/maps/drift.world.json" > "$RUNNER_TEMP/drift-before.world.json"
+          "$py" -B games/driftline/tests/test_drift_berth_lighting.py --before "$RUNNER_TEMP/drift-before.bsp" --before-source "$RUNNER_TEMP/drift-before.world.json"
+          # The exact full bakes were independently done already. Reproduce the
+          # authored source and gameplay packets together, without a new bake.
+          for sid in drift cinder sluice freeport; do
+            "$py" -B games/driftline/art/build_interiors.py --skip-compile --world "$sid"
+            git diff --exit-code -- "games/driftline/maps/$sid.world.json" "games/driftline/maps/$sid.json"
+          done
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual all-six crew, native legal contracts and physical boarding/portal
+        run: |
+          set -eux
+          for test in CrewPopulation Career Portal Foot Outpost Lighting; do
+            make -j3 -f "games/driftline/tests/${test}Witness.mk" witness
+          done
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewTalk witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness
+          mkdir -p "$RUNNER_TEMP/fleet-frames"
+          make -j3 -f games/driftline/tests/FleetWitness.mk witness WITNESS_ARGS="$RUNNER_TEMP/fleet-frames"
+      - name: Actual exact Freeport matching direct fixture, true native baked props
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/DirectFixtureWitness.mk witness
+          make -j3 -f games/driftline/tests/PropWitness.mk build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness
+          baker="$RUNNER_TEMP/BakeModels"
+          clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
+          res="$PWD/build/DriftlinePropWitness/PropWitness.app/Contents/Resources"
+          python3 games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache "$RUNNER_TEMP/witness-model-cache"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$baker" --runtime-only
+          printf 'o legacy\nv 0 0 0 .1 .1 .1\nv 1 0 0 .1 .1 .1\nv 0 0 1 .1 .1 .1\nvt .125 .2\nvt .875 .4\nvt .25 .9\nusemtl Default\nf 1/1 2/2 3/3\n' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$res" "$RUNNER_TEMP/legacy-no-color.obj"
+          mkdir -p "$RUNNER_TEMP/prop-frames"
+          build/DriftlinePropWitness/PropWitness.app/Contents/MacOS/PropWitness "$RUNNER_TEMP/prop-frames"
