@@ -33,6 +33,9 @@ void HCheckCivilianVehicles(void);
 void HCheckTraffic(int shard, int count);
 
 // MARK: - Reviews
+// Hold one native full-city memory slot until process exit, including when
+// independent test runners or direct review executables overlap.
+void HTestAcquireReviewSlot(void);
 HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **scene);
 static inline HRenderer *HTestRenderer(HWorld *world) { return HTestRendererWithScene(world,NULL); }
 typedef struct { NSInteger body, trim, wheels, sections, moving; } HVehicleBudget;

@@ -837,7 +837,11 @@ int HSoundFootContacts(double before,double after);
 // MARK: - Session
 
 @interface HSession : NSObject
-@property(nonatomic, readonly) SKScene *hud;
+@property(nonatomic, readonly) HWorld *world;
+@property(nonatomic, readonly, nullable) SKScene *hud;
+// Production simulation startup without presentation; callers tick HWorld,
+// not the display session, and create a renderer only for actual evidence.
+- (nullable instancetype)initSimulationWithMapDirectory:(nullable NSURL *)map;
 - (nullable instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled

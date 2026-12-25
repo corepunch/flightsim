@@ -4,6 +4,7 @@ A wait without a native transfer is an explicit result, not a passenger.
 """
 import base64,concurrent.futures,heapq,json,math,os,re,struct,subprocess,sys,zlib
 from pathlib import Path
+from review_workers import review_worker_count
 from PIL import Image,ImageDraw
 def main(game,exe,geometry,out):
     game=Path(game).resolve();out=Path(out).resolve();out.mkdir(parents=True,exist_ok=True)
@@ -30,7 +31,7 @@ def main(game,exe,geometry,out):
             if l.startswith(('NATIVE SESSION','ACTUAL stage=','ACTUAL complete','NO NATURAL TRANSFER','ACTUAL street witness','No known clear')) or 'failed' in l.lower() or 'exception' in l.lower(): print('BOARD',node,l,flush=True)
         if q.returncode not in (0,2,3,5): print('FAULT',node,q.returncode,*ls[-12:],sep='\n',flush=True)
         return node,q.returncode
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:outcomes=dict(pool.map(run,sorted(origins)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=review_worker_count(3)) as pool:outcomes=dict(pool.map(run,sorted(origins)))
     print('All authored physically boardable origins:',len(origins),'native result codes (0=complete planned,2=no ride,3=spontaneous completed,4=unfinished actual ride (failure),5=physical exit with verified cold continuation and stable home/work/goal; no visible onward steps credited):',outcomes,flush=True)
     # A compact review artifact, not full raw render dumps. All completed and
     # partial physical stage photographs are labelled by actor/coach & anchor.

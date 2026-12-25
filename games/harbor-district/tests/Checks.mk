@@ -17,7 +17,21 @@ test_objects := $(call objects,$(checks) $(people))
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: audio-policy checkpoint character-actions character-animation $(groups) survey assets urban
+check: audio-policy checkpoint character-actions character-animation review-worker-budget $(groups) survey assets urban
+
+.PHONY: review-worker-budget
+review-worker-budget:
+	@python3 -B $(tests)/test-review-workers.py
+
+# Opt-in actual city startup parity, with a byte-equivalent state trace.
+.PHONY: review-session-startup
+review-session-startup:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=SessionStartupReview $(root)/Reviews/SessionStartupReview/review
+	@mkdir -p $(root)/SessionStartup
+	@python3 -B $(tests)/test-review-workers.py $(root)/Reviews/SessionStartupReview/review
+	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/SessionStartupReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" display $(root)/SessionStartup/display.bin
+	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/SessionStartupReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" simulation $(root)/SessionStartup/simulation.bin
+	@cmp $(root)/SessionStartup/display.bin $(root)/SessionStartup/simulation.bin
 
 .PHONY: checkpoint checkpoint-world
 checkpoint: $(build)/checks
@@ -164,7 +178,7 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
-ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview,$(review)),)
+ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
