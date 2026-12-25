@@ -1,0 +1,58 @@
+name: Harbor normal SCNView and lifetime controls
+on:
+  push:
+    branches: [qa/harbor-real-host-buffers-dec25]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cook real stock map and compile counterfactual harness
+        run: |
+          set -euxo pipefail
+          mkdir results
+          git fetch origin 85d6caff3f2a7cf94f891bb84f633c134e7141bc --depth=1
+          git diff --exit-code 85d6caff HEAD -- sources games plugins resources
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          cp tools/review/harbor-host-retention/{HarborRetentionReview.m,HarborResourceLedger.inc} plugins/city/tests/
+          clang -fobjc-arc -Wall -Isources/render -c sources/render/TextureImages.m -o "$RUNNER_TEMP/texture-rep.o"
+          make -j3 -f games/harbor-district/tests/Checks.mk review_frameworks="$RUNNER_TEMP/texture-rep.o" review=HarborRetentionReview build/HarborChecks/Reviews/HarborRetentionReview/review
+          python tools/review/metal-residency/retention.py cams results
+      - name: Matched per-census pool, transaction flush, event-loop and no-travel controls
+        run: |
+          set -euo pipefail
+          for spec in pools flush runloop both stationary; do
+            route=travel; dir="results/off-$spec"; mkdir "$dir"; unset HARBOR_HARNESS_FLUSH HARBOR_HARNESS_RUNLOOP
+            if [[ "$spec" == flush || "$spec" == both || "$spec" == stationary ]]; then export HARBOR_HARNESS_FLUSH=1; fi
+            if [[ "$spec" == runloop || "$spec" == both || "$spec" == stationary ]]; then export HARBOR_HARNESS_RUNLOOP=1; fi
+            if [[ "$spec" == stationary ]]; then route=stationary; fi
+            HARBOR_FIXED_HOUR=12 HARBOR_METAL_WEAK_LEDGER=1 build/HarborChecks/Reviews/HarborRetentionReview/review games/harbor-district/data/maps/smena "results/$route.json" "$dir" | tee "$dir/log.txt"
+          done
+      - name: Build actual native Harbor app with read-only ownership probes and camera/input driver
+        run: |
+          set -euxo pipefail
+          python tools/review/harbor-host-retention/apply-host.py
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          GAME=harbor-district make macos
+          codesign --verify build/HarborDistrict.app
+      - name: Normal AppKit game window, real SCNView draw callback, fixed public inputs
+        run: python tools/review/harbor-host-retention/run-host.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-runloop-and-normal-host-evidence
+          path: |
+            results/**/*.json
+            results/off-*/log.txt
+            results/host-*/console.txt
+          retention-days: 7

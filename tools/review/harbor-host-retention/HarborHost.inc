@@ -1,0 +1,52 @@
+// This file is compiled only into the isolated, instrumented native Harbor app.
+// Real LocalHost/SCNView updates, HSession ticks, HUD, physics and drawable callbacks.
+#import "../../../plugins/city/tests/Review.h"
+#import <mach/mach.h>
+#import <malloc/malloc.h>
+#include "HarborResourceLedger.inc"
+static _Atomic unsigned long long HQCompleted;
+static NSUInteger HQStage,HQTicks;
+static unsigned long long HQInitialDraw;
+static BOOL HQReady,HQDone;
+static simd_float4x4 HQPose;
+void HarborQADidRender(id<SCNSceneRenderer> r,SCNView *presenter) {
+ if(getenv("HARBOR_HOST_OUTPUT")){
+    if(!presenter.window||!presenter.rendersContinuously||presenter.scene!=r.scene)return;
+    atomic_fetch_add(&HQCompleted,1);
+ }
+}
+BOOL HarborQAPose(simd_float4x4 *out) { if(!HQReady)return NO;*out=HQPose;return YES; }
+@interface RenderTextures (HarborQA)
++ (NSDictionary *)harborQACount;
+@end
+static void HQTake(NSString *stage,NSString *folder,HSession *session,SceneKitRefresh *refresh){
+ id<MTLDevice> d=MTLCreateSystemDefaultDevice();
+ task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;ReviewRequire(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS,@"footprint");
+ malloc_statistics_t h={0};malloc_zone_statistics(NULL,&h);
+ NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"stageTicks":@(HQTicks),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
+ NSData *data=[NSJSONSerialization dataWithJSONObject:receipt options:NSJSONWritingSortedKeys error:NULL];
+ ReviewRequire([data writeToFile:[folder stringByAppendingPathComponent:[stage stringByAppendingString:@"-process.json"]] atomically:YES],@"save host receipt");
+ if(HObserved) HSnapshot(folder,stage,d,refresh.scene);
+ printf("HOST %s %s\n",stage.UTF8String,[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);fflush(stdout);
+}
+static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
+ if(HQDone)return;
+ NSString *folder=@(getenv("HARBOR_HOST_OUTPUT"));NSArray *labels=@[@"A0",@"B1",@"A1",@"B2",@"A2",@"B3",@"A3",@"settled"];
+ BOOL b=(HQStage==1||HQStage==3||HQStage==5)&&!getenv("HARBOR_STATIONARY");
+ simd_float3 eye=b?(simd_float3){-566,2.42,-141.16}:(simd_float3){862,1.8,-426};
+ simd_float3 aim=b?(simd_float3){-585,.91,-143.80}:(simd_float3){849,1.5,-405};
+ if(!HQTicks){atomic_store(&HStage,(unsigned)(HQStage+1));HQInitialDraw=atomic_load(&HQCompleted);
+   SCNNode *c=SCNNode.node;c.simdPosition=eye;[c simdLookAt:aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];HQPose=c.simdTransform;HQReady=YES;
+   session.world.photoMode=YES;session.world.player.position=eye.xz;
+ }
+ // Only replace the user's controls by zero and fix step size for reproducibility.
+ // The actual game's session updates the simulation, gameplay, HUD and presentation.
+ [session tick:1.f/60 input:(HarborInput){0} viewport:refresh.viewSize];HQTicks++;
+ NSUInteger frames=HQStage==7?180:90;
+ if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1)return;
+ LCCityScenery *city=(id)refresh.worldScene.renderer;
+ if(!city.buildingsReady){ReviewRequire(HQTicks<650,@"normal app timed out assembling street");return;}
+ HQTake(labels[HQStage],folder,session,refresh);
+ if(++HQStage>=labels.count){HQDone=YES;dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return;}
+ HQTicks=0;
+}
