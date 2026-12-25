@@ -2,6 +2,9 @@ name: Real presented Harbor HUD targets and process ledger
 on:
   push:
     branches: [qa/native-harbor-presented-hud-owners-dec25]
+concurrency:
+  group: native-harbor-presented-hud-owners
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -21,6 +24,9 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir results
+          python -m py_compile tools/review/harbor-final-hud-app/{compare-presenters.py,install.py}
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o "$RUNNER_TEMP/PreflightFinalHUD.air"
+          export MTL_DEBUG_LAYER=1
           git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
           git checkout FETCH_HEAD -- tools/review/harbor-host-retention
           cp tools/review/harbor-final-hud-app/HarborHost.inc tools/review/harbor-host-retention/

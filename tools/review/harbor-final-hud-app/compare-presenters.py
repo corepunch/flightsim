@@ -19,8 +19,8 @@ for name,flags in configs:
       x=json.loads((dest/(stage+'-process.json')).read_text());gpu=json.loads((dest/(stage+'.json')).read_text())
       assert x['drawnFrames']>=88*(i+1) and x['activeNPCs'] and x['stageTicks']>=90
       if flags: assert x['directPresented']>=88*(i+1),(name,stage,'not genuinely presented',x)
-      assert x['lastFrameIntervals']['n']>=80 and x['lastFrameIntervals']['p95Us']>0
       else: assert not x['directPresented']
+      assert x['lastFrameIntervals']['n']>=80 and x['lastFrameIntervals']['p95Us']>0
       assert abs(x['cameraX']-(862 if i in (0,2,4,6,7) else -566))<1
       if name!='current':
         b=allrows['current'][str(hour)+'/'+stage]
