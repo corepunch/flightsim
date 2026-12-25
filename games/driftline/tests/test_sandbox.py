@@ -164,7 +164,7 @@ class DriftlineSandbox(unittest.TestCase):
         manifest = json.loads((GAME / "game.json").read_text())
         self.assertEqual(manifest["base"], "KestrelFrontier")
         self.assertEqual(manifest["mode"], "local")
-        self.assertEqual(manifest["packages"], ["mesh", "locomotion", "bsp", "sandbox", "character-pack"])
+        self.assertEqual(manifest["packages"], ["world-triggers", "mesh", "locomotion", "bsp", "sandbox", "character-pack"])
         self.assertEqual(manifest["providers"], {"world": "corepunch.bsp"})
 
     def test_fleet_ships_exist_and_fit_the_hangar(self):
@@ -1137,10 +1137,21 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("driftline.contract.bounty", hud)
         self.assertIn("body.pirate", hud)
 
-    def test_zone_name_keeps_braced_lookup_inside_the_hit_block(self):
-        source = (GAME / "cgame/DWorld.m").read_text()
-        self.assertIn("p.z >= lo.z && p.z <= hi.z) {", source)
-        self.assertIn("driftline.zone.hangar", source)
+    def test_authored_room_entries_and_legacy_fallbacks_have_localized_names(self):
+        # The Apple job exercises the real adapter's inside/outside decisions
+        # at every inclusive map face and one ULP either side. Here check its
+        # actual shipping inputs, not the spelling of an Objective-C if block.
+        strings = json.loads((GAME / "strings/en.json").read_text())["strings"]
+        for level in ("drift", "sluice", "helix", "cinder", "freeport", "ship"):
+            zones = json.loads((GAME / "maps" / f"{level}.json").read_text())["zones"]
+            self.assertTrue(zones, level)
+            for zone in zones:
+                name = zone["name"]
+                with self.subTest(level=level, name=name):
+                    self.assertRegex(name, r"^\{#driftline\.zone\.[a-z_]+\}$")
+                    self.assertTrue(strings[name[2:-1]].strip())
+        for fallback in ("sector", "ramp", "hold", "corridor", "bridge", "hangar", "dock"):
+            self.assertTrue(strings[f"driftline.zone.{fallback}"].strip())
 
     def test_dynamic_market_events_shift_prices_and_rotate(self):
         events = [
