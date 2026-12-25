@@ -1,31 +1,60 @@
-"""Original freight-handling architecture, compiled as vertex-lit Q3 misc_model.
-The portal is outside soldier reach; only the boom reaches over playable cells.
-"""
+"""Original working freight hoist: structural hardware compiled as vertex-lit Q3 misc_model."""
 def add_landmark(d,centers,deck,metres,box,drum,pipe):
     if d.scheme != 'freight':raise ValueError(d.scheme)
-    cx,cz=centers['H']; X,Z=metres((cx,cz));rear=Z+7.6
-    # Center of the full working hoist is aligned with the crew muster pad.
-    # Place both posts in the actual south boundary wall, never in the movement graph.
-    def beam(key,x,z,y,X,Z,Y,r):pipe(key,(x,y,z),(X,Y,Z),r)
-    for s in (-1,1):
-        col=X+s*4.85
-        box('iron',col-.49,.02,rear-.53,col+.49,.36,rear+.54)
-        box('ochre',col-.32,.36,rear-.36,col+.32,6.18,rear+.36)
-        for h in (.60,2.25,4.35):box('stripe',col-.34,h,rear-.38,col+.34,h+.22,rear+.38)
-        # Cantilever: two clearly separated rails and a zig-zag hydraulic truss.
-        for h in (4.72,6.10):box('ochre',col-.19,h,Z-2.65,col+.19,h+.24,rear+.43)
+    X,Z=metres(centers['H']); rear=Z+7.6
+    # The former paired gantry screened troops in the muster lane from the
+    # portrait camera. A wall-mounted travelling jib serves the western belt
+    # only. The east belt hands off cargo; the center bridge is clear to its sky.
+    railX=X-5.50
+    for z in (rear-.40,rear+.86):
+        box('iron',railX-.72,.025,z-.28,railX+.72,.33,z+.28)
+        box('ochre',railX-.29,.33,z-.22,railX+.29,4.52,z+.22)
+        box('black',railX-.34,1.30,z-.25,railX+.34,1.59,z+.25)
+        box('silver',railX-.33,4.50,z-.25,railX+.33,4.68,z+.25)
+    drum('iron',railX,rear+.18,4.65,4.98,1.00)
+    drum('ochre',railX,rear+.18,4.98,5.17,.77)
+    # Two narrow tied chords in depth, tapered toward the mouth of the belt.
+    # No crosspiece spans the squad's central route, even above face height.
+    z0=Z-.75
+    for a in (-.41,.41):
+        sx=railX+a
+        pipe('ochre',(sx,5.19,rear+1.50),(sx,4.37,z0),.145)
+        pipe('ochre',(sx,5.97,rear+1.35),(sx,4.67,z0),.113)
         for j in range(5):
-            z=Z-2.65+j*2
-            beam('silver',col,z,4.84 if j%2==0 else 6.18,col,z+2,6.18 if j%2==0 else 4.84,.105)
-        beam('iron',col,rear,5.95,col,rear+2.25,.25,.23)
-    for z in (Z-2.40,Z+.76,rear):
-        box('ochre',X-5.06,5.00,z-.19,X+5.06,5.39,z+.19)
-        for x in (-3.15,-1.05,1.05,3.15):
-            box('stripe',X+x-.25,4.95,z-.22,X+x+.25,5.05,z+.22)
-    # Traveling trolley, winding drum, suspension and red swaged lifting block.
-    box('iron',X-1,5.15,Z-2.57,X+1.32,5.81,Z-2.18)
-    beam('steel',X-.72,Z-2.37,5.68,X+.64,Z-2.37,5.68,.28)
-    for v in (-.38,.38):beam('black',X+v,Z-2.39,5.46,X+v,Z-2.39,3.36,.06)
-    box('orange',X-.58,3.14,Z-2.65,X+.58,3.42,Z-2.13)
-    beam('brass',X,Z-2.39,3.15,X+.04,Z-2.39,2.89,.09)
-    beam('brass',X+.04,Z-2.39,2.89,X+.27,Z-2.39,2.98,.09)
+            f=j/5;g=(j+1)/5;za=z0+(rear+1.35-z0)*f;zb=z0+(rear+1.35-z0)*g
+            low=lambda p:4.37+.82*p
+            high=lambda p:4.67+1.30*p
+            pipe('steel',(sx,low(f) if j%2==0 else high(f),za),(sx,high(g) if j%2==0 else low(g),zb),.073)
+    box('iron',railX-.65,4.44,z0-.25,railX+.65,4.82,z0+.20)
+    pipe('silver',(railX-.42,4.72,z0),(railX+.42,4.72,z0),.21)
+    box('black',railX-.77,5.14,rear+.50,railX+.77,5.82,rear+1.28)
+    for k in (-.22,.22):pipe('black',(railX+k,4.49,z0),(railX+k,2.95,z0),.04)
+    box('orange',railX-.38,2.73,z0-.25,railX+.38,2.99,z0+.19)
+    pipe('brass',(railX,2.74,z0),(railX+.03,2.48,z0),.075)
+    pipe('brass',(railX+.03,2.48,z0),(railX+.26,2.54,z0),.067)
+
+def add_boarding_seal(centers,metres,box,pipe):
+    """External pressure hatch behind the squad; visibly locked, not another exit."""
+    U,V=centers['A'];X,Z=metres((U+1.50,V-3.50))
+    # Depths below are <18 cm inside the bulkhead. Their actual collision is
+    # already provided by the continuous, thick external wall, not an open door.
+    def face(k,x,y,X2,Y,depth0,depth1):
+        box(k,X+x,y,Z+depth0,X+X2,Y,Z+depth1)
+    face('black',-1.11,.04,1.11,2.38,.006,.045)
+    for k in (-1,1):
+        a,b=(-.92,-.035) if k<0 else (.035,.92)
+        face('petrol',a,.16,b,2.16,.045,.080)
+        face('steel',a+.11,.39,b-.11,.67,.080,.098)
+        face('glass',a+.14,1.45,b-.14,1.78,.080,.102)
+        face('silver',a+.10,1.78,b-.10,1.83,.083,.109)
+        c=.98*k
+        face('steel',c-.085,.13,c+.085,2.21,.04,.14)
+        face('stripe',c-.085,1.03,c+.085,1.21,.14,.152)
+        face('iron',c-.12,.27,c+.12,.51,.14,.163)
+    face('silver',-1.09,2.17,1.09,2.29,.041,.14)
+    face('iron',-.42,1.00,.42,1.19,.084,.144)
+    face('orange',-.11,1.00,.11,1.19,.144,.158)
+    face('black',1.18,1.22,1.46,1.70,.022,.120)
+    face('amber',1.23,1.56,1.41,1.60,.120,.135)
+    for y in (1.33,1.43):face('silver',1.24,y,1.39,y+.035,.120,.139)
+    face('ochre',-.87,.050,.87,.10,.045,.145)
