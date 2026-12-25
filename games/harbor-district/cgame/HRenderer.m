@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import "HCharacterVisual.h"
+#import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 
 HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2)) {
@@ -141,6 +142,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @implementation HVehicleView {
     BOOL _distant, _hasContact;
+    RenderArticulationStamp _articulation; // valid only for this mounted body and its four hubs
     simd_float2 _position;
     float _yaw;
     NSNumber *_deck;
@@ -186,7 +188,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _yaw = actor.yaw;
         _deck = deck;
         _hasContact = YES;
+        RenderArticulationInvalidate(&_articulation); // contact fitting changed the rest suspension
     }
+    if (!RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;

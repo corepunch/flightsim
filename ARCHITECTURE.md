@@ -125,7 +125,7 @@ headers only).
 | `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). [Refresh.h](sources/refresh/Refresh.h) defines the HUD and cockpit frame contracts. No renderer types cross it. |
 | `world/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
 | `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
-| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
+| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. The [presentation module](sources/render/presentation/Presentation.h) owns exact local-transform submission stamps, independent of gameplay. |
 | `collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `shared/shop-core` also serve Arcline's dealer, garage and tuning. |
@@ -148,6 +148,25 @@ lists use both stacks. On macOS, run the bundled executable with `--preview-ui`
 to inspect the production checklist and score controls in a resizable window.
 
 ## World renderers
+
+A renderer-owned mount submits its local pose through a small
+[presentation stamp](sources/render/presentation/Presentation.h). Only
+byte-identical component inputs already submitted by the same owner are
+skipped; parent transforms still propagate, a replacement mount begins with
+an empty stamp, and a local edit outside that owner invalidates it. The
+articulation stamp covers a separate fixed rest pose and live transform
+provider: unchanged rest poses need only one submission, every live pose is
+still submitted, and changing the rest inputs or leaving the live provider
+restores the authoritative fixed pose. Harbor's existing contact fit is the
+invalidation boundary for vehicle body and wheel mounts, not a new physics or
+visibility policy. Simulation, animation clocks, and render quality are
+untouched.
+
+Run `make -f tools/review/PresentationChecks.mk check-presentation` to
+compare native local/world matrices through rest, motion, changed input,
+parent movement, and explicit invalidation. The same small exact-matrix
+review with `build/tools/PresentationReview --benchmark` reports paired CPU
+submission cost and native setter counts; this is not whole-game FPS.
 
 [SceneKitRefresh](sources/render/SceneKitRefresh.m) owns the SceneKit scene
 and camera. [WorldScene](sources/world/World.m) manages a replaceable scenery

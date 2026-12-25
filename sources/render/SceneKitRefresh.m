@@ -1,4 +1,5 @@
 #import "Render.h"
+#import "presentation/Presentation.h"
 #import "Shared.h"
 #import "Common.h"
 #import <mach/mach.h>
@@ -23,7 +24,10 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @end
 
 // The nodes drawing one entity.
-@interface RefEntityNode : NSObject
+@interface RefEntityNode : NSObject {
+@public
+    RenderPoseStamp placement; // exclusive local-pose owner; new node means new stamp
+}
 @property (nonatomic) RefModel model;
 @property (nonatomic) uint8_t kind;
 @property (nonatomic, strong) SCNNode *node;
@@ -572,9 +576,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     }
     if (!v) _entities[@(e->key)] = v = [self makeEntity:e];
     v.seen = YES;
-    v.node.simdPosition = e->origin;
+    RenderSubmitPosition(v.node, &v->placement, e->origin);
     [v.trail addOrigin:e->origin time:_time];
-    if (e->kind != EntityProjectile) v.node.simdOrientation = e->orientation;
+    if (e->kind != EntityProjectile) RenderSubmitOrientation(v.node, &v->placement, e->orientation);
     if (v.spinner) {
         // Turning, and pulsing about once a second: the halo brightens and
         // grows, the mesh swells a little.
@@ -589,7 +593,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         [v.ship updateThrottle:e->throttle boost:e->boost hull:e->hull alive:YES dt:_dt];
     } else if (v.capital) {
         float k = e->scale > 0 ? e->scale : 1;
-        v.node.simdScale = simd_make_float3(k, k, k);
+        RenderSubmitUniformScale(v.node, &v->placement, k);
         v.capital.deadParts = e->hiddenParts;
     }
 }

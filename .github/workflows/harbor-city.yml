@@ -68,6 +68,7 @@ jobs:
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
+          make -f tools/review/PresentationChecks.mk check-presentation
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades audio-policy character-actions character-animation
           # CPU: measure actual painted triangles/UVs throughout the cooked city,
           # including sparse overpainting and identical ordered draws at all LODs.
