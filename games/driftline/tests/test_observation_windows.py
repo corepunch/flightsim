@@ -5,7 +5,7 @@ same 8 subdivisions per span as the native loader, then ray tests all actually
 rendered opaque surfaces. A curved patch alone never passes as collision.
 """
 from pathlib import Path
-import sys,json,struct
+import sys,json,struct,hashlib
 import numpy as np
 from check_compiled_stations import Bsp
 from check_wall_ink import check as wall_ink
@@ -88,6 +88,47 @@ def visible(tri,source,target):
     u=inv*np.einsum('ij,ij->i',p,h);v=inv*np.einsum('ij,j->i',q,delta);t=inv*np.einsum('ij,ij->i',b,q)
     return not np.any(ok&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-5)&(t<.99999))
 
+
+
+class PaneRayOracle:
+    """Independent finite-segment/triangle check for every optically clear pane.
+
+    An AABB overlap is only a conservative broad phase. Test both sides of
+    every remaining triangle in scalar float64; return its exact vertices if
+    it obstructs the eye. Keep the existing vector oracle for the independent
+    panorama and exterior sightline suites.
+    """
+    def __init__(self,triangles):
+        self.tri=triangles
+        self.lo=triangles.min(axis=1);self.hi=triangles.max(axis=1)
+
+    def first_hit(self,start,end):
+        lo=np.minimum(start,end);hi=np.maximum(start,end)
+        ids=np.flatnonzero(((self.lo<=hi)&(self.hi>=lo)).all(axis=1))
+        def sub(a,b):return tuple(x-y for x,y in zip(a,b))
+        def dot(a,b):return sum(x*y for x,y in zip(a,b))
+        def cross(a,b):return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+        delta=sub(end,start)
+        for i in ids:
+            a,b,c=self.tri[i].tolist()
+            e1,e2=sub(b,a),sub(c,a)
+            h=cross(delta,e2);det=dot(e1,h)
+            if abs(det)<=1e-8:continue
+            ap=sub(start,a);q=cross(ap,e1)
+            u=dot(ap,h)/det;v=dot(delta,q)/det;t=dot(e2,q)/det
+            if u>=0 and v>=0 and u+v<=1 and 1e-5<t<.99999:
+                return dict(index=int(i),vertices=[a,b,c],uvt=[u,v,t])
+        return None
+
+
+def pane_oracle_controls():
+    # A true solid must be hit in both directions, including triangle edges;
+    # intersections with its plane outside the triangle or segment must not.
+    oracle=PaneRayOracle(np.array([[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]]]))
+    for x,y in ((.25,.25),(.5,.5),(0.,0.)):
+        assert oracle.first_hit((x,y,-1),(x,y,1)) and oracle.first_hit((x,y,1),(x,y,-1))
+    assert oracle.first_hit((.8,.8,-1),(.8,.8,1)) is None
+    assert oracle.first_hit((.25,.25,1),(.25,.25,2)) is None
 
 
 def departure_practicals(bsp,collision,prelight):
@@ -303,11 +344,19 @@ DESIGNS={
 
 def check(bsp=None, prelight=False,station='helix'):
     w,ink_count,eyes=DESIGNS[station]
+    shipped=bsp is None and not prelight and station=='drift'
     bsp=bsp or GAME/'maps'/(station+'.bsp')
     data=json.loads((GAME/'maps'/(station+'.json')).read_text())
+    if shipped:
+        receipt=json.loads((GAME/'docs/departure-gallery-bake.json').read_text())
+        for role,asset in (('bsp',bsp),('source',GAME/'maps/drift.world.json'),('gameplay',GAME/'maps/drift.json')):
+            actual=hashlib.sha256(asset.read_bytes()).hexdigest()
+            print('Drift release input',role,actual,flush=True)
+            assert receipt[role]==actual,('release source/cook mismatch',role,actual,receipt[role])
     collision=Bsp(bsp,prelight=prelight)
     opaque=Bsp(bsp,prelight=prelight,include_playerclip=False,include_solidclip=False)
     triangles,curve=drawn_triangles(bsp,prelight)
+    pane_oracle_controls();pane_oracle=PaneRayOracle(triangles)
     clear=seals=shells=standing=0
     angles=w.angles
     for i,(a,b) in enumerate(zip(angles,angles[1:])):
@@ -321,7 +370,8 @@ def check(bsp=None, prelight=False,station='helix'):
                     shells+=1
                 else:
                     assert opaque.sweep(start,end,(.003,)*3)==1,(i,'blocked optical pane',start,end)
-                    assert visible(triangles,start,end),(i,'render triangle occludes pane',start,end)
+                    obstruction=pane_oracle.first_hit(start,end)
+                    assert obstruction is None,(i,'render triangle occludes pane',start,end,obstruction)
                     assert collision.sweep(start,end,(.003,)*3)<1,(i,'missing actual pressure seal')
                     clear+=1;seals+=1
             for y,h in ((.85,(.32,.8,.32)),(1.75,(.32,.8,.32)),(2.35,(.14,.14,.14))):
