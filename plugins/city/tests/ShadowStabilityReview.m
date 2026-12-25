@@ -58,14 +58,29 @@ static float ShaftContrast(SCNNode *camera,simd_float3 first,simd_float3 last,
 
 static SCNNode *NearestStreetLamp(SCNNode *root,simd_float2 anchor) {
     __block float distance=INFINITY;
-    __block SCNNode *best=nil;
+    __block SCNNode *best=nil;__block NSUInteger nodes=0,fixtures=0,meshes=0,namedModels=0,lenses=0;
+    __block float nearestParent=INFINITY,nearestNode=INFINITY;__block NSString *sample=nil;
+    NSMutableSet *modelNames=[NSMutableSet set];
+
     [root enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop){
+        nodes++;if([node.name isEqual:@"CityMap:fixtures"])fixtures++;
+        if(node.geometry)meshes++;
+        NSString *gn=node.geometry.name ?: @"";
+        if([gn.lowercaseString containsString:@"lamp"]||[gn.lowercaseString containsString:@"pierlight"]){
+            namedModels++;if(modelNames.count<80)[modelNames addObject:gn];
+            simd_float3 local=node.simdPosition,wa=node.simdWorldPosition,wp=[node.parentNode simdConvertPosition:local toNode:nil];
+            float dp=simd_distance(wp.xz,anchor),dn=simd_distance(wa.xz,anchor);
+            nearestNode=fminf(nearestNode,dn);
+            if(dp<nearestParent){nearestParent=dp;sample=[NSString stringWithFormat:@"%@ mats=%@ local=(%.2f %.2f %.2f) world=(%.2f %.2f %.2f) parentPoint=(%.2f %.2f %.2f) nodeDist=%.2f",gn,[node.geometry.materials valueForKey:@"name"],local.x,local.y,local.z,wa.x,wa.y,wa.z,wp.x,wp.y,wp.z,dn];}
+        }
+        for(SCNMaterial *m in node.geometry.materials)if([m.name isEqual:@"lampLens"]){lenses++;break;}
         float d=simd_distance(node.simdWorldPosition.xz,anchor);
         if(d>=distance)return;
         for(SCNMaterial *m in node.geometry.materials)if([m.name isEqual:@"lampLens"]){
             best=node;distance=d;break;
         }
     }];
+    NSLog(@"Lamp provenance anchor=(%.1f,%.1f) nodes=%lu fixtureCells=%lu meshes=%lu lampModels=%lu lensNodes=%lu nearestNode=%.3f nearestParent=%.3f nearestLens=%.3f source=%@ sample=%@",anchor.x,anchor.y,(unsigned long)nodes,(unsigned long)fixtures,(unsigned long)meshes,(unsigned long)namedModels,(unsigned long)lenses,nearestNode,nearestParent,distance,modelNames,sample);
     ReviewRequire(best && distance<60,@"Missing real street lamp");
     return best;
 }

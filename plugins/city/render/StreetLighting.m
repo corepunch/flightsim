@@ -17,7 +17,6 @@ NSString *LCStreetLampModel(LCFixture *fixture) {
 // Measure the actual emissive mesh, not a guessed mast height. The HPR kit
 // keeps the cream optic slot separate from its photographed metal housing.
 static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
-    SCNGeometrySource *positions=[mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
     MeshStaticPropStream *stream=MeshStaticPropData(mesh);if(!stream)return NO;
     simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
     for (NSInteger i=0;i<mesh.geometryElementCount;i++) {
@@ -27,7 +26,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
             uint32_t index=0;
             if (e.bytesPerIndex!=2 && e.bytesPerIndex!=4) return NO;
             memcpy(&index,(const uint8_t *)e.data.bytes+j*e.bytesPerIndex,e.bytesPerIndex);
-            if (index>=(uint32_t)positions.vectorCount) return NO;
+            if (index>=stream.count) return NO;
             simd_float3 p=[stream point:index];low=simd_min(low,p);high=simd_max(high,p);
         }
     }
