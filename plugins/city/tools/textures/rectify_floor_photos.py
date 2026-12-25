@@ -3,6 +3,9 @@ Each marked opening is mapped to a surveyed common head/sill and glazing width.
 No runtime pixel analysis; no new paint, procedural brick, downloaded media, or
 extra runtime textures. To re-author, extract the 26 pre-calibration JPGs from
 0874caea9846097a8c63b32558916332c20a3caf into a private work directory.
+The rectified SHA-pinned outputs are private calibrated masters, not runtime
+textures. Use derive-archive-photos.py after archiving them to produce the
+512-max runtime files and explicit calibration-aware catalog.
 """
 from pathlib import Path
 import argparse,hashlib,json
@@ -43,6 +46,8 @@ def apply_one(source,strips):
         row['masonryPx']=[l,t,r,b]
     return source
 def bake(master_dir,out_dir):
+    if out_dir.resolve()==(KIT/'textures').resolve():
+        raise ValueError('Rectify original calibrated masters outside the runtime texture folder; use derive-archive-photos.py for runtime art')
     plan=json.loads((KIT/'art/floor-strips.json').read_text());stamp=json.loads((KIT/'art/floor-photo-calibration.json').read_text())
     out_dir.mkdir(exist_ok=True,parents=True)
     for name,rows in plan.items():

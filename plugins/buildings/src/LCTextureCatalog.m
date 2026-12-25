@@ -20,6 +20,24 @@ static SCNMaterial *LCFlatPhotoMaterial(LCColor *color) {
     return m;
 }
 
+static BOOL LCSeparatePhotoCalibration(LCPhotoRecord *record) {
+    vector_float2 calibrated=record.pixelSize, raster=record.rasterSize;
+    return raster.x>0 && raster.y>0 && calibrated.x>0 && calibrated.y>0 &&
+        (raster.x!=calibrated.x || raster.y!=calibrated.y);
+}
+
+static BOOL LCPhotoRasterMatchesCalibration(LCPhotoRecord *record, CGImageRef image) {
+    if (!LCSeparatePhotoCalibration(record)) return YES;
+    vector_float2 raster=record.rasterSize;
+    return image && CGImageGetWidth(image)==(size_t)raster.x && CGImageGetHeight(image)==(size_t)raster.y;
+}
+
+static void LCRequirePhotoRaster(LCPhotoRecord *record, CGImageRef image) {
+    if (LCPhotoRasterMatchesCalibration(record,image)) return;
+    if (image) CGImageRelease(image);
+    [NSException raise:NSInternalInconsistencyException format:@"Missing or wrong derived runtime facade raster %@",record.name];
+}
+
 static SCNMaterial *LCTexturedPhotoMaterial(LCPhotoRecord *record, CGImageRef image) {
     SCNMaterial *m = LCFlatPhotoMaterial([LCColor whiteColor]);
     // Bind the processed pixel raster, not an AppKit/UIKit point-sized image.
@@ -220,6 +238,7 @@ static LCColor *LCFallbackPhotoColor(void) {
 
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
     CGImageRef image = LCLoadPhoto(record.path, YES);
+    LCRequirePhotoRaster(record,image);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
     CGImageRelease(image);
@@ -235,6 +254,7 @@ static LCColor *LCFallbackPhotoColor(void) {
     _averageColor = LCFallbackPhotoColor();
     _material = LCFlatPhotoMaterial(_averageColor);
     CGImageRef cg = LCLoadPhoto(self.path, NO);
+    LCRequirePhotoRaster(self,cg);
     if (!cg) return;
     size_t w = CGImageGetWidth(cg);
     size_t h = CGImageGetHeight(cg);
@@ -249,6 +269,9 @@ static LCColor *LCFallbackPhotoColor(void) {
 - (float)aspect {
     [self ensureLoaded];
     float a = _imageAspect < 0.05f ? 1.f : _imageAspect;
+    // Odd source widths can round by half a pixel during offline reduction.
+    // Preserve the actual authored wall aspect, not that raster rounding.
+    if (LCSeparatePhotoCalibration(self)) a=self.pixelSize.x/self.pixelSize.y;
     if (self.rows > 1) {
         a *= (float)self.rows;
     }
