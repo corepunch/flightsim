@@ -53,7 +53,7 @@ jobs:
           make terrain-assets GAME=harbor-district
           for p in before after; do
             ref=ef0f81a1e7783a5147eca69e355f629a951259e1
-            if [[ "$p" == after ]]; then ref=a5acb3f8979347229ebea7045bd251bb4bdb9f2e; fi
+            if [[ "$p" == after ]]; then ref=a7a2395e40d5712d7eabea9f17f472a1662980f5; fi
             git checkout "$ref" -- plugins/mesh/Mesh.h games/harbor-district/cgame/HVehicleArt.m
             GAME=harbor-district make macos
             codesign --verify build/HarborDistrict.app

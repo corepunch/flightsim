@@ -45,8 +45,17 @@ static void CheckIndexPacking(void) {
 
 static void CheckIndexOwnership(void) {
     NSHashTable<NSData *> *pool=MeshCreateIndexPool16();
+    // A mutable SceneKit property can keep the element in its pending transaction,
+    // independently of the weak table. Validate both owners separately.
+    __weak NSData *withoutScene=nil;
+    @autoreleasepool {
+        NSData *bytes=[[NSMutableData dataWithLength:240] copy];
+        [pool addObject:bytes];withoutScene=bytes;assert([pool member:bytes]==bytes);
+    }
+    assert(!withoutScene);
     __weak NSData *released=nil;
     @autoreleasepool {
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
         // This size is intentionally not an inline/tagged NSData.
         NSMutableData *source=[NSMutableData dataWithLength:240];
         for (uint16_t i=0;i<120;i++) ((uint16_t *)source.mutableBytes)[i]=i;
@@ -61,7 +70,9 @@ static void CheckIndexOwnership(void) {
         assert(MeshReadIndex(b,0,&first) && first==0);
         SCNGeometryElement *c=MeshPooledTriangleElement16(pool,source);
         assert(c.data!=a.data && MeshReadIndex(c,0,&first) && first==17);
+        [SCNTransaction commit];[SCNTransaction flush];
     }
+    @autoreleasepool { [SCNTransaction flush]; }
     assert(!released); // the owner table alone cannot pin a retired index payload
     NSMutableArray *live=[NSMutableArray new];
     for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
