@@ -205,15 +205,20 @@ component checks; controlled component setup is not a continuous playthrough.
 ### Optional direct shadows from baked fixtures
 
 IBSP's total baked RGB remains the static source of illumination. For a selected
-authored spotlight, `build_interiors.py --world freeport --direct-fixture 0`
+authored spotlight, an ordinary `build_interiors.py --world freeport` cook
 also runs the exact Q3 geometry through a one-spot, zero-bounce light pass and a
 no-light control. `tools/bsp/extract_direct_spot.py` accepts only validated
 original face identities and unambiguous integral remaps of the original
 lightmap charts, and stores the positive direct term as sparse RGB luxels.
 A map-specific `*.direct.json` pins the exact BSP and source world digest.
 Missing, stale, unsupported or malformed channels leave ordinary baked rendering
-unchanged. Regenerate the sidecar when rebuilding its matching map; no data from
-a previous light bake may be applied to a different BSP.
+unchanged. The actual Freeport docking spotlight declares its authoring intent
+with `cast_actor_shadow=True`; its index follows that authored light instead of
+being hardcoded in the cook. `--direct-fixture INDEX` overrides it only for a
+controlled single-world bake. Successful cooks generate the matching channel
+before publishing the BSP, and a failed extraction preserves existing outputs.
+An unmarked world does not retain an old experimental cooked channel. No data
+from a previous light bake may be applied to a different BSP.
 
 The world renderer publishes the optional direct channel via
 `WorldBakedDirectLightingV1`. Its standard Lambert forward pass reconstructs
@@ -228,12 +233,18 @@ that bit, or an externally replaced receiver material disables the whole
 optional fixture. Ordinary default all-category lights are safely isolated and
 then restored without stealing another category.
 Version 1 supports one selected spotlight with opaque matte atlas receivers;
-Freeport's first docking spotlight is the initial certified example. The helper
+Freeport's authored docking spotlight is the initial certified example. The helper
 is inactive if no live caster can intersect its finite cone, and restores the
 original materials, categories and lights on exit. Other fixtures remain
 ordinary baked lighting, not a fabricated general shadow approximation.
 
-Tests: `python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py`.
+The extractor requires the real `world.srf` surface metadata produced by the
+same Q3 BSP stage. To re-light a previously compiled exact BSP, reconstruct that
+stage with the identical authored input and compiler, verify physical geometry
+and visibility, then pair its surface metadata with the existing final BSP.
+
+Tests: `python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py`
+and `python3 games/driftline/tests/test_direct_fixture_authoring.py`.
 The actual native `games/driftline/tests/DirectFixtureWitness.mk` checks the
 pinned BSP and malformed-channel rejection with `WITNESS_ARGS=--data-only`.
 For the moving and stationary live shadow proof, stage a verified stock crew

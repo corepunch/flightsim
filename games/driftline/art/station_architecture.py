@@ -74,6 +74,30 @@ def berth_workbank(w,side,z,wall,length=2.8):
     lo,hi=sorted((side*(wall-1.35),side*(wall-.16)))
     w.box(FRAME,(lo,5.68,z-length/2-.24),(hi,5.82,z+length/2+.24))
 
+def shielded_service_bank(w,x,z,bottom=11.94,roof=14.05):
+    """Narrow suspended inspection lens with physical lateral glare skirts.
+
+    Measured satellite hangars are much narrower than Drift. A broad source
+    illuminated the central lane strongly, defeating the intended local pool.
+    The lens is a physically smaller 1.2 x 3.1m practical. Its 28cm downward
+    side skirts screen off-axis spill while leaving the real downward face.
+    """
+    work='andromeda-lamp/work'
+    w.mood['surface'].setdefault(work,8900)
+    y=lambda d:bottom+d
+    w.box('industrial/oxide',(x-.84,y(.12),z-1.80),(x+.84,y(.44),z+1.80))
+    w.box('industrial/zinc',(x-.84,y(-.28),z-1.80),(x-.60,y(.23),z+1.80))
+    w.box('industrial/zinc',(x+.60,y(-.28),z-1.80),(x+.84,y(.23),z+1.80))
+    for sign in (-1,1):
+        zv=z+sign*1.675
+        w.box('industrial/zinc',(x-.60,y(-.12),zv-.125),(x+.60,y(.23),zv+.125))
+        for dx in (-.68,.68):
+            w.box('industrial/zinc',(x+dx-.09,y(.43),zv-.09),(x+dx+.09,roof,zv+.09))
+    w.box(work,(x-.60,bottom,z-1.55),(x+.60,y(.14),z+1.55))
+    for p in w.solids[-1]['faces'][4]:
+        p[3]=(p[0]-(x-.60))/1.2
+        p[4]=(-p[1]-(z-1.55))/3.1
+
 def outpost_berth(w,personnel):
     # The former personnel turnstile at -8 is not a ship portal.
     w.room((-16,0,-44),(16,14,-8),'andromeda-floor/loading-lane',w.mood['wall'],'industrial/oxide',
@@ -85,11 +109,13 @@ def outpost_berth(w,personnel):
             x=side*14.9
             w.lamp((x-.4,4.0,z-.9),(x+.4,4.22,z+.9),intensity=740)
             w.light((side*12,5.2,z),12,w.mood['cool'],760)
-    # Actual Cinder work pads at these exact Z stations. Other low-grid
-    # bays can reuse this fitting only after the native contrast witness.
-    if w.name=='cinder':
+    # Measured low-grid satellite bays use true wall and narrow suspended
+    # work practicals. Helix has independent calibrated clinical lighting.
+    if w.name in ('cinder','sluice','freeport'):
         for side in (-1,1):
             for z in (-19.5,-34.2):berth_workbank(w,side,z,16.0)
+        for x in (-8.1,8.1):
+            for z in (-19.5,-34.2):shielded_service_bank(w,x,z)
     for x in (-6.5,6.5):
         w.box('andromeda-trim/cargo',(x-.15,.0,-43.1),(x+.15,.05,-12))
     w.docking_portal=dock(w,-44,24,-25)

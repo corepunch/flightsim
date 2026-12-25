@@ -64,6 +64,7 @@ jobs:
           "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
           "$py" -B tools/art/test_industrial_profiles.py
           "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
           "$py" -B -m unittest discover -s tools/characters -p 'test_*.py'
           "$py" -B games/driftline/tests/check_compiled_stations.py
           "$py" -B games/driftline/tests/check_helix_gallery.py
