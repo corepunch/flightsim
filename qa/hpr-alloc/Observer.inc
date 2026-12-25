@@ -7,15 +7,15 @@
 #import <dlfcn.h>
 #import <stdatomic.h>
 #include <string.h>
-typedef struct {uint32_t born,kind; uintptr_t pc[12];} HCreateSite;
+typedef struct {uint32_t born,kind; uintptr_t pc[32];} HCreateSite;
 static NSMapTable *HObserved,*HOldGeometry,*HOldElements;static _Atomic unsigned HStage;
 static _Atomic uint64_t HCreated;
 static void HTrack(id obj,unsigned kind){
  if(!obj||!HObserved)return;
  @autoreleasepool{
   // CPU only: never copy or retain the resource in the value.
-  HCreateSite site={0};site.born=atomic_load(&HStage);site.kind=kind;void *pcs[15];int length=backtrace(pcs,15);
-  for(int i=2;i<length && i-2<12;i++)site.pc[i-2]=(uintptr_t)pcs[i];
+  HCreateSite site={0};site.born=atomic_load(&HStage);site.kind=kind;void *pcs[35];int length=backtrace(pcs,35);
+  for(int i=2;i<length && i-2<32;i++)site.pc[i-2]=(uintptr_t)pcs[i];
   @synchronized(HObserved){if([HObserved objectForKey:obj])return;
     [HObserved setObject:[NSData dataWithBytes:&site length:sizeof(site)] forKey:obj];atomic_fetch_add(&HCreated,1);}
  }
@@ -55,7 +55,7 @@ static void HStart(id<MTLDevice> d){
 static NSString *HFactoryClass(const HCreateSite *site,NSMutableDictionary *cache){
  NSData *key=[NSData dataWithBytes:site->pc length:sizeof(site->pc)];NSString *found=cache[key];if(found)return found;
  NSMutableArray *selected=[NSMutableArray new]; 
- for(int i=0;i<12&&site->pc[i];i++){
+ for(int i=0;i<32&&site->pc[i];i++){
   Dl_info s={0};if(!dladdr((void*)site->pc[i],&s) || !s.dli_fname)continue;
   const char *path=s.dli_fname,*sym=s.dli_sname;
   if(strstr(path,"/Metal.framework")||strstr(path,"/MetalPerformanceShaders")||strstr(path,"/GPUParavirt")||strstr(path,"libobjc")||strstr(path,"dyld"))continue;
@@ -63,7 +63,7 @@ static NSString *HFactoryClass(const HCreateSite *site,NSMutableDictionary *cach
   if([name containsString:@"HNew"]||[name containsString:@"HTrack"]||[name containsString:@"HStart"])continue;
   // Save project/framework symbols only (not app paths, addresses or asset data).
   if(![module isEqualToString:@"SceneKit"]&&![module isEqualToString:@"SpriteKit"]&&![module isEqualToString:@"review"]&&![module isEqualToString:@"KestrelFrontier"]&&![module isEqualToString:@"CoreImage"]&&![module isEqualToString:@"QuartzCore"]&&![module isEqualToString:@"MetalKit"]&&![module isEqualToString:@"ModelIO"])continue;
-  [selected addObject:[NSString stringWithFormat:@"%@:%@",module,name]];if(selected.count>=4)break;
+  [selected addObject:[NSString stringWithFormat:@"%@:%@",module,name]];if(selected.count>=10)break;
  }
  NSString *result=selected.count?[selected componentsJoinedByString:@" | "]:@"unresolved-native-caller";cache[key]=result;return result;
 }

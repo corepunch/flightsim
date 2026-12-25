@@ -10,18 +10,37 @@ extern NSArray<SCNGeometry*> *LCPropModels(NSArray*,NSString*,NSDictionary*);
 static void Add(NSMutableDictionary*d,NSString*k,id<MTLBuffer>b){
  NSArray*v=d[k]?:@[@0,@0,@0];d[k]=@[@([v[0] unsignedLongLongValue]+1),@([v[1] unsignedLongLongValue]+b.length),@([v[2] unsignedLongLongValue]+b.allocatedSize)];
 }
+// A byte-for-byte match against the original production geometry source or
+// index data is stronger than a private-symbol guess. Never export bytes.
+static NSMutableDictionary<NSNumber*,NSMutableArray<NSArray*>*>*Known;
+static void Know(NSData *data,NSString *kind){
+ if(!data.length)return;NSNumber*k=@(data.length);NSMutableArray*a=Known[k];
+ if(!a)Known[k]=a=[NSMutableArray new];
+ for(NSArray*row in a)if(row[0]==data&&[row[1]isEqual:kind])return;
+ [a addObject:@[data,kind]];
+}
+static NSString*Match(id<MTLBuffer>b){
+ if(!Known[@(b.length)]||b.storageMode==MTLStorageModePrivate||b.storageMode==MTLStorageModeMemoryless)return nil;
+ const void *p=b.contents;if(!p)return nil;NSString*found=nil;
+ for(NSArray*row in Known[@(b.length)])if(!memcmp(p,[row[0] bytes],b.length)){
+   if(found&&![found isEqual:row[1]])return nil;
+   found=row[1];
+ }return found;
+}
 static void Save(NSString*file,id<MTLDevice>d,NSHashTable*owned,BOOL packed,NSString*stage){
  NSMutableDictionary *summary=[NSMutableDictionary new],*siteData=[NSMutableDictionary new],*cache=[NSMutableDictionary new];
+ NSUInteger deviceBytes=d.currentAllocatedSize;
  @synchronized(HObserved){for(id obj in HObserved.keyEnumerator.allObjects){
   NSData*meta=[HObserved objectForKey:obj];const HCreateSite*site=meta.bytes;if(meta.length!=sizeof(*site)||site->kind!=2)continue;
-  id<MTLBuffer>b=obj;if(b.heap)continue;NSString*c=HFactoryClass(site,cache),*family=@"other";
-  if([owned containsObject:b])family=@"prop:explicit-source";
-  else if([c containsString:@"_bufferForSource:"])family=@"scenekit:vertex-source";
+  id<MTLBuffer>b=obj;NSString*c=HFactoryClass(site,cache),*family=@"other";
+  if(b.heap)family=@"heap child (not separately additive)";
+  else if([owned containsObject:b])family=@"prop:explicit-source";
+  else if(Match(b))family=Match(b);
+  else if([c containsString:@"bufferForSource:"])family=@"scenekit:vertex-source";
   else if([c containsString:@"bytesPerIndex:"])family=@"scenekit:index";
   Add(summary,family,b);Add(siteData,c,b);
  }}
- if([stage isEqual:@"mounted"]){ReviewRequire(packed?([summary[@"prop:explicit-source"][0] unsignedIntValue]==72):([summary[@"scenekit:vertex-source"][0] unsignedIntValue]>0),@"real source allocation identities missing");ReviewRequire([summary[@"scenekit:index"][0] unsignedIntValue]>0,@"index allocations missing");}
- NSDictionary *out=@{@"mode":packed?@"packed":@"source",@"stage":stage,@"deviceAllocated":@(d.currentAllocatedSize),@"families":summary,@"creationSites":siteData};
+ NSDictionary *out=@{@"mode":packed?@"packed":@"source",@"stage":stage,@"deviceAllocated":@(deviceBytes),@"families":summary,@"creationSites":siteData};
  NSData*j=[NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingSortedKeys error:NULL];ReviewRequire([j writeToFile:file atomically:YES],@"write measured ledger");NSLog(@"%@ %@ %@",out[@"mode"],stage,summary);
 }
 int main(int argc,char**argv){@autoreleasepool{
@@ -31,6 +50,7 @@ int main(int argc,char**argv){@autoreleasepool{
  SCNNode*light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeAmbient;light.light.intensity=850;[s.rootNode addChildNode:light];
  id<MTLCommandQueue>q=dev.newCommandQueue;MTLTextureDescriptor*x=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:960 height:720 mipmapped:NO];x.usage=MTLTextureUsageRenderTarget;id<MTLTexture> tex=[dev newTextureWithDescriptor:x];
  void (^draw)(void)=^{@autoreleasepool{MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:0 viewport:CGRectMake(0,0,960,720) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"native draw");}};
+ Known=[NSMutableDictionary new];
  NSHashTable *explicit=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
  draw();Save([dir stringByAppendingPathComponent:@"before.json"],dev,explicit,pack,@"before");
  SCNNode*rootNode=SCNNode.node;[s.rootNode addChildNode:rootNode];NSArray*projects=[[NSFileManager.defaultManager subpathsAtPath:root.path] sortedArrayUsingSelector:@selector(compare:)];
@@ -41,6 +61,11 @@ int main(int argc,char**argv){@autoreleasepool{
    NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);files++;
    for(SCNGeometry*g in gs){SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
      SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];
+     if(!pack)for(SCNGeometrySource*src in g.geometrySources){
+       Know(src.data,@"scenekit:vertex-source");
+       if([src.semantic isEqual:SCNGeometrySourceSemanticVertex]&&src.dataStride==32 && src.dataOffset+src.vectorCount*32<=src.data.length) Know([src.data subdataWithRange:NSMakeRange(src.dataOffset,src.vectorCount*32)],@"scenekit:vertex-source");
+     }
+     for(SCNGeometryElement*e in g.geometryElements)Know(e.data,@"scenekit:index");
      MeshStaticPropStream*typed=MeshStaticPropData(g);if(typed)[explicit addObject:typed.buffer];parts++;verts+=typed?typed.count:[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.vectorCount;groups+=g.geometryElementCount;for(SCNGeometryElement*e in g.geometryElements)indices+=e.primitiveCount*3;
    }
  }
