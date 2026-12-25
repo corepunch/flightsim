@@ -8,6 +8,7 @@
 #include "Observer.inc"
 extern NSArray<SCNGeometry*> *LCPropModels(NSArray*,NSString*,NSDictionary*);
 #include "NativePick.inc"
+#include "CPUData.inc"
 static void Add(NSMutableDictionary*d,NSString*k,id<MTLBuffer>b){
  NSArray*v=d[k]?:@[@0,@0,@0];d[k]=@[@([v[0] unsignedLongLongValue]+1),@([v[1] unsignedLongLongValue]+b.length),@([v[2] unsignedLongLongValue]+b.allocatedSize)];
 }
@@ -51,7 +52,7 @@ int main(int argc,char**argv){@autoreleasepool{
  SCNNode*light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeAmbient;light.light.intensity=850;[s.rootNode addChildNode:light];
  id<MTLCommandQueue>q=dev.newCommandQueue;MTLTextureDescriptor*x=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:960 height:720 mipmapped:NO];x.usage=MTLTextureUsageRenderTarget;id<MTLTexture> tex=[dev newTextureWithDescriptor:x];
  void (^draw)(void)=^{@autoreleasepool{MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:0 viewport:CGRectMake(0,0,960,720) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"native draw");}};
- Known=[NSMutableDictionary new];
+ Known=[NSMutableDictionary new];Frames=[NSMapTable weakToStrongObjectsMapTable];
  NSHashTable *explicit=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
  draw();Save([dir stringByAppendingPathComponent:@"before.json"],dev,explicit,pack,@"before");
  SCNNode*rootNode=SCNNode.node;[s.rootNode addChildNode:rootNode];NSArray*projects=[[NSFileManager.defaultManager subpathsAtPath:root.path] sortedArrayUsingSelector:@selector(compare:)];
@@ -59,8 +60,8 @@ int main(int argc,char**argv){@autoreleasepool{
  NSArray*names=@[@"wood1",@"wood2",@"steel",@"fabric",@"steel",@"iron",@"steel",@"black",@"brass",@"post",@"cream",@"green",@"red",@"blue",@"iron",@"steel"];
  for(unsigned i=0;i<19;++i){SCNMaterial*m=SCNMaterial.material;NSString*n=names[i%names.count];NSURL*t=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];if(![NSFileManager.defaultManager fileExistsAtPath:t.path])t=[root URLByAppendingPathComponent:@"street-props/steel.jpg"];m.diffuse.contents=t;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;m.lightingModelName=SCNLightingModelLambert;LCUseVertexVisibility(m,NO);mats[@(i)]=m;}
  for(NSString*f in projects)if([f.pathExtension isEqual:@"hprop"])@autoreleasepool{
-   NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);mountedGeometry[p]=gs;mountedParents[p]=[NSMutableArray new];files++;
-   for(SCNGeometry*g in gs){SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
+   NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);const char *cpu=getenv("HPR_CPU_U16_KIND");if(cpu){ReviewRequire(!pack,@"CPU probe starts from actual original nonposition streams");gs=U16Positions(gs,!strcmp(cpu,"normalized"));}mountedGeometry[p]=gs;mountedParents[p]=[NSMutableArray new];files++;
+   for(SCNGeometry*g in gs){SCNVector3 lo,hi;UFrame uf={0};BOOL cp=CPUFrame(g,&uf);if(cp){lo=SCNVector3FromFloat3(uf.low);hi=SCNVector3FromFloat3(uf.high);}else ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=cp?CPUNode(g,uf):pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
      SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];[mountedParents[p] addObject:w];
      if(!pack)for(SCNGeometrySource*src in g.geometrySources){
        Know(src.data,@"scenekit:vertex-source");

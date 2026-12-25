@@ -44,20 +44,19 @@ jobs:
           root="$RUNNER_TEMP/actual-hpr-alloc"
           mkdir -p "$root"
           clang -fobjc-arc -O2 -Wall -Wno-deprecated-declarations -Iplugins/city/render -Iplugins/mesh/packed -Iplugins/buildings/src qa/hpr-alloc/Original.m qa/hpr-alloc/Review.m plugins/mesh/MeshStaticProp.m plugins/city/render/CityPropFile.m plugins/buildings/src/LCAmbient.m -framework Cocoa -framework IOSurface -framework Metal -framework SceneKit -o "$RUNNER_TEMP/review"
-          for entry in source0 packed0 source-translate packed-common; do
+          for entry in source raw normalized; do
             d="$root/$entry";mkdir -p "$d"
-            if [[ "$entry" == *-* ]]; then export HPR_UV_CONTROL=1; unset HPR_PROBE_PICK; else unset HPR_UV_CONTROL; export HPR_PROBE_PICK=1; fi
-            export HPR_PROBE_FRAME=1
-            if [[ "$entry" == source* ]]; then mode=source;else mode=packed;fi
-            "$RUNNER_TEMP/review" games/harbor-district/data "$mode" "$d" 2>&1 | tee "$d/log.txt"
-            test -s "$d/mounted.json"
+            export HPR_PROBE_FRAME=1 HPR_PROBE_PICK=1
+            if [[ "$entry" == source ]];then unset HPR_CPU_U16_KIND;else export HPR_CPU_U16_KIND="$entry";fi
+            "$RUNNER_TEMP/review" games/harbor-district/data source "$d" 2>&1 | tee "$d/log.txt"
+            test -s "$d/picks.json"
           done
-          python3 qa/hpr-alloc/controls.py "$root" | tee "$root/result.txt"
+          python3 qa/hpr-alloc/u16-control.py "$root" | tee "$root/result.txt"
       - name: Preserve allocation classification and exact counts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hpr-actual-material-bindings-and-native-picks
+          name: hpr-real-CPU-data-u16-position-semantics
           path: ${{ runner.temp }}/actual-hpr-alloc
           retention-days: 7
           if-no-files-found: warn
