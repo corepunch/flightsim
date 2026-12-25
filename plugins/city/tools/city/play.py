@@ -257,6 +257,12 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
     patches.extend(civic_patches)
+    from city.shore_terminals import furnish as furnish_terminals
+    terminals,terminal_patches,terminal_walk,terminal_solids,terminal_stats=furnish_terminals(
+        plan or {},survey,road,walk.union(court_walk).union(civic_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens+civic,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls,spaces)
+    patches.extend(terminal_patches)
     service_solids=[]
     if people or (plan or {}).get("yardDelivery"):
         records=decoration_catalog()
@@ -269,11 +275,17 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
             else:shape=decoration_outline(item,records)
             service_solids.append(shape)
+        service_solids.extend(terminal_solids)
     unpacked_people=people
     if people:
         from city.traffic.bus_queue_pads import fit_queue_pads
         from city.traffic.compact_walks import certify
         people['compactWalks']=certify(people,walk,road,service_solids)
+        if terminal_stats:
+            # Keep every original passing mask on the original pavement.
+            # Only newly authored visitor edges may use the new walk area.
+            first=people['visitOnly']['oldEdges'];tail=dict(people);tail['edges']=people['edges'][first:]
+            people['compactWalks'][first:]=certify(tail,walk.union(court_walk).union(civic_walk).union(terminal_walk),road,service_solids)
         pads=fit_queue_pads(people,services,walk,road,service_solids,city.low)
         people = pack_network(people)
         if pads:people['busQueuePads']=pads
@@ -284,7 +296,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens))+list(world_props(civic_walk,[],civic)))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens))+list(world_props(civic_walk,[],civic))+list(world_props(terminal_walk,[],terminals)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -345,8 +357,11 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         for key,visit in industrial_service_visits.items():service_offices[key]['workVisit']=visit
     if civic_stats:layout['publicSquares']=civic_stats
     if walk_green_stats:layout['publicPathGreens']=walk_green_stats
+    if terminal_stats:
+        layout['terminalWaiting']=terminal_stats
+        print('Actual shaded waterfront visitor paths:',[(q['name'],len(q['links']),len(q['visits'])) for q in terminal_stats],flush=True)
     save('layout.json',layout)
-    chart(output,[road],[walk.union(civic_walk) if civic_stats else walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
+    chart(output,[road],[walk.union(civic_walk).union(terminal_walk)],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)
     if not (plan or {}).get('yardDelivery'):

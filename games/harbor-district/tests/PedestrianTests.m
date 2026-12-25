@@ -714,6 +714,40 @@ static void DetourWord(NSMutableData *data,uint32_t value) {
     value=CFSwapInt32HostToLittle(value);[data appendBytes:&value length:4];
 }
 
+static NSDictionary *VisitorFixture(int mode){
+    BOOL tail=mode!=0;uint32_t n=tail?5:3,e=tail?(mode==3?5:mode==8?3:4):2,p=tail?1:0;
+    NSMutableData *raw=[NSMutableData dataWithBytes:"PWN1" length:4];DetourWord(raw,n);DetourWord(raw,e);DetourWord(raw,p);
+    simd_float2 points[]={LC2(0,0),LC2(4,0),LC2(8,0),LC2(4,4),LC2(4,8)};
+    for(uint32_t i=0;i<n;++i)for(int j=0;j<2;++j){float f=points[i][j];uint32_t bits;memcpy(&bits,&f,4);DetourWord(raw,bits);}
+    const int edges[][2]={{0,1},{1,2},{1,3},{3,4},{4,2}};
+    for(uint32_t i=0;i<e;++i){int j=mode==8&&i==2?3:i;DetourWord(raw,edges[j][0]);DetourWord(raw,edges[j][1]);DetourWord(raw,UINT32_MAX);uint8_t flags=0;[raw appendBytes:&flags length:1];}
+    uint8_t kind=mode==4?HWalkWork:mode==9?HWalkTransit:HWalkPark;
+    if(tail){DetourWord(raw,4);[raw appendBytes:&kind length:1];}
+    uint32_t stamp=2166136261u;const uint8_t *bytes=raw.bytes;
+    for(NSUInteger i=0;i<raw.length;++i)stamp=(stamp^bytes[i])*16777619u;
+    NSData *encoded=[raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(encoded);
+    NSMutableDictionary *d=[@{@"packed":[encoded base64EncodedStringWithOptions:0],@"randomIdentity":@"spatial-mm-v1"} mutableCopy];
+    if(mode!=6)d[@"dwell"]=@{@"version":@1,@"anchors":tail&&mode!=3?@[@[@4,@(kind),@5,@8]]:@[]};
+    // Mode7 is the legacy public graph without an explicit visitor
+    // extension. Compatibility is deliberate; only the declared new
+    // visitor tail is excluded from resident origin selection.
+    if(tail&&mode!=7)d[@"visitOnly"]=@{@"version":@1,@"first":mode==5?@2:@3,@"end":@5,@"sourceStamp":@(stamp+(mode==2?1:0))};
+    return d;
+}
+static void CheckVisitorTailOrigins(void){
+    NSArray *origin=nil;
+    for(int mode=0;mode<10;++mode){
+        HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:VisitorFixture(mode) city:(id<HCity>)[HDetourCityFixture new]];
+        if(mode==0||mode==1||mode==7){
+            HCheck(net);NSArray *seeds=[net valueForKey:@"seeds"];
+            HCheck(seeds.count==(mode==7?5:3));
+            if(mode==0)origin=seeds;
+            if(mode==1)HCheck([origin isEqualToArray:seeds]);
+        }else HCheck(!net);
+    }
+    puts("PASS: genuine public visitor-only append preserves every original resident address; stale, malformed, transit/work, isolated or through-shortcut extensions fail closed.");
+}
+
 static HWalkNetwork *DetourNetworkLanes(BOOL alternate,uint8_t firstLanes) {
     NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
     DetourWord(data,4);DetourWord(data,alternate?4:3);DetourWord(data,0);
@@ -1352,7 +1386,15 @@ static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
     NSMutableDictionary *actual=[g mutableCopy];actual[@"packed"]=[compressed base64EncodedStringWithOptions:0];[actual removeObjectForKey:@"busQueuePads"];
     // The full independent A* oracle below must see the *original* edge
     // cost bits, not the geometry-only shortcut packet under test.
-    [actual removeObjectForKey:@"compactWalks"];return actual.copy;
+    [actual removeObjectForKey:@"compactWalks"];
+    if(actual[@"visitOnly"]){
+        // Private waiting leaves are omitted only from this independent
+        // oracle. The public visitor extension is still the exact same
+        // origin policy, so re-stamp its reconstructed raw packet.
+        NSMutableDictionary *visit=[actual[@"visitOnly"] mutableCopy];visit[@"sourceStamp"]=@(WalkPacketStamp(public));
+        actual[@"visitOnly"]=visit;
+    }
+    return actual.copy;
 }
 static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     NSDictionary *side=g[@"compactWalks"];if(!side)return;
@@ -2542,6 +2584,7 @@ void HCheckPedestrianTraffic(void) {
     CheckCrowdPassing();
     CheckRetreatBlockAge();
     CheckPlaceDwell();
+    CheckVisitorTailOrigins();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
     CheckIndexedPlaceChoice();

@@ -30,7 +30,9 @@ def _seeds(graph,low):
         stop,pad=row
         if not 0<=stop<public or stop in seen_stops or pad!=public+i:raise ValueError('Noncanonical private bus bay')
         seen_stops.add(stop)
-    ids=np.flatnonzero(active[:public]&~cross[:public])
+    from city.traffic.visit_tail import origin_limit
+    origin_stop=origin_limit(d,graph.get('visitOnly'),public)
+    ids=np.flatnonzero(active[:origin_stop]&~cross[:origin_stop])
     tile=np.floor((xy[ids]-np.asarray(low,'f4'))/np.float32(3.8)).astype('i4')
     _,first=np.unique(tile,axis=0,return_index=True);ids=np.sort(ids[first]);points=xy[ids].copy()
     stamp=2166136261
