@@ -43,10 +43,58 @@ static void CheckIndexPacking(void) {
     assert(!MeshCompactTriangleElement(NSData.data,3));
 }
 
+static void CheckIndexOwnership(void) {
+    NSHashTable<NSData *> *pool=MeshCreateIndexPool16();
+    // Exercise the real cache, not a surrogate weak table. SceneKit transactions
+    // are a separate owner of geometry when primitiveRange changes.
+    __weak NSData *firstRetired=nil;
+    @autoreleasepool {
+        NSMutableArray<NSData *> *keep=[NSMutableArray new];
+        for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
+            NSMutableData *source=[NSMutableData dataWithLength:120];
+            ((uint16_t *)source.mutableBytes)[0]=(uint16_t)i;
+            NSData *frozen=MeshCanonicalIndexData16(pool,source);
+            [keep addObject:frozen];
+            if (i==0) firstRetired=frozen;
+            if (i<MeshIndex16MaxEntries) assert([pool member:source]==frozen);
+            else assert(![pool member:source]);
+        }
+        assert(keep.count==320 && pool.allObjects.count==MeshIndex16MaxEntries);
+    }
+    assert(!firstRetired && pool.allObjects.count==0); // Zero payloads retained after retirement.
+    @autoreleasepool {
+        NSMutableData *source=[NSMutableData dataWithLength:240];
+        for (uint16_t i=0;i<120;i++) ((uint16_t *)source.mutableBytes)[i]=i;
+        NSData *bytes=MeshCanonicalIndexData16(pool,source);
+        assert(bytes==MeshCanonicalIndexData16(pool,[source mutableCopy]));
+        assert(pool.allObjects.count==1 && bytes.length==240);
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+        SCNGeometryElement *a=MeshPooledTriangleElement16(pool,source);
+        SCNGeometryElement *b=MeshPooledTriangleElement16(pool,[source mutableCopy]);
+        assert(a!=b);
+        assert(a.data==b.data);
+        assert(a.data==bytes);
+        assert(a.bytesPerIndex==2 && a.primitiveCount==40);
+        a.primitiveRange=NSMakeRange(1,2);
+        assert(!NSEqualRanges(a.primitiveRange,b.primitiveRange));
+        ((uint16_t *)source.mutableBytes)[0]=17;
+        uint32_t first=99;
+        assert(MeshReadIndex(b,0,&first) && first==0);
+        SCNGeometryElement *c=MeshPooledTriangleElement16(pool,source);
+        assert(c.data!=a.data && MeshReadIndex(c,0,&first) && first==17);
+        [SCNTransaction commit];[SCNTransaction flush];
+    }
+    NSHashTable *fresh=MeshCreateIndexPool16();
+    NSMutableData *large=[NSMutableData dataWithLength:(MeshIndex16MaxBytes/6+1)*6];
+    NSData *copy=MeshCanonicalIndexData16(fresh,large);
+    assert(copy.length==large.length && !fresh.allObjects.count && copy!=large);
+}
+
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
         CheckIndexPacking();
+        CheckIndexOwnership();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3
