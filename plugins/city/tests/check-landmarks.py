@@ -47,6 +47,7 @@ def check(root,baseline=None):
             assert len(matches)==1,(id,row['id'],matches)
             known[row['id']]=part['top']
         assert abs(rec['crest']-max(known.values()))<.001
+        assert ('publicInterior' in rec) == ('publicInterior' in source), 'Undeclared or missing public interior'
         if 'publicInterior' in source:
             portal=rec['publicInterior'];assert portal['id']==source['publicInterior']['id']
             base=geo.box(*rec['base']);door=geo.Point(portal['door']);stance=geo.Point(portal['stance'])
@@ -73,7 +74,13 @@ def check(root,baseline=None):
         new_specs=[s for s in plan['landmarks']if s['id']not in previous_ids]
         count=sum(len(s['parts'])+int('ground'in s)for s in new_specs)
         assert sum(novel.values())==count,'Unexpected occupied volume outside exact new supported landmark parts'
-        for old_rec in old_layout.get('landmarks',[]):assert records[old_rec['id']]==old_rec,'Changed existing landmark architecture'
+        for old_rec in old_layout.get('landmarks',[]):
+            key=old_rec['id'];current=records[key]
+            # Older exteriors did not advertise a portal. Compare every original
+            # field exactly, including any portal that the baseline already had.
+            if 'publicInterior' not in old_rec and 'publicInterior' in expected[key]:
+                current={k:v for k,v in current.items() if k!='publicInterior'}
+            assert current==old_rec, 'Changed existing landmark architecture'
         old_tree=geo.STRtree([p[0] for p in previous])
         for shape,lo,hi,record in rows:
             if record not in novel:continue
