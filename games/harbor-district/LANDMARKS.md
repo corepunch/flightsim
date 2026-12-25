@@ -48,9 +48,11 @@ entrance separate from the south garage, with a physically fitting canopy/column
 clearance shared by the exterior structure compiler. Survey street/sidewalk/garage
 and real door first. The accessible slice should be a compressed weather vestibule
 under the canopy, double-height reception, side circulation gallery, then a lounge
-or stair. Use the existing Harbor local-world/industrial portal lifecycle plus
-shared Q3 BSP loader, baked lightmaps/vertex shading and normalized spawn/exit
-transforms. The interior needs a closed physical shell and real door trigger with
+or stair. Harbor currently has car/action transitions and photo-backed window interiors,
+not an enterable BSP-local-world portal. Add a scoped session mode transaction
+using the existing shared Q3 BSP `WorldLoaderV1` used by Driftline; reuse the
+City terrain-ring ownership for the exterior rather than retaining both render
+worlds. Use baked lightmaps/vertex shading and normalized spawn/exit transforms. The interior needs a closed physical shell and real door trigger with
 round-trip entry/exit, no duplicate street collision, no active interior render or
 resource ownership until admitted. Native walking from the sidewalk, entering,
 exiting in the same exterior pose, preserved garage operation, and post-exit
