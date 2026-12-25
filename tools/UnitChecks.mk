@@ -122,3 +122,16 @@ $(OUT)/BreachTacticsTests: $(TACTICS_OBJECTS)
 $(OUT)/BreachSpiderTests: $(SPIDER_OBJECTS)
 	@clang $^ -o "$@.tmp"
 	@mv "$@.tmp" "$@"
+
+.PHONY: check-campaign-rigs
+check-campaign-rigs: $(OUT)/check-campaign-rigs
+	@"$<" games/signal-breach/models $(if $(RIG_PROOF),"$(RIG_PROOF)")
+$(OUT)/check-campaign-rigs: $(BREACH_TOOLS)/check-campaign-rigs.m $(BREACH_TOOLS)/ModelChecks.m \
+        $(addsuffix .m,$(BREACH_ENEMIES)) games/signal-breach/cgame/BreachEnemyArt.m \
+        games/signal-breach/cgame/BreachCampaignRig.m sources/skeletal/Skeletal.m \
+        plugins/locomotion/client/Locomotion.m $(TOOLCHAIN) $(RULES) \
+        $(BREACH_TOOLS)/ModelChecks.h $(addsuffix .h,$(BREACH_ENEMIES)) \
+        games/signal-breach/cgame/BreachEnemyArt.h games/signal-breach/cgame/BreachCampaignRig.h \
+        sources/skeletal/Skeletal.h plugins/locomotion/Locomotion.h
+	@mkdir -p "$(@D)"
+	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"
