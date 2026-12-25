@@ -52,30 +52,44 @@ there is no fallback to a generic Sentry.
 | Sentry | Venom-spitting beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 2,112 |
 | Roller | Pillbug-inspired rolling shell | `BreachRoller : BreachRollingMonster` | 180 |
 
-The campaign presentation factory also recognizes six original one-cell enemies. It caches
-one template per **used** role. Two instances share the immutable mesh and embedded
-atlas but never bones, foot contacts, windup, hits or death state.
+The campaign presentation factory recognizes six additional original **arthropods**.
+The rules decide *when* to introduce or repeat an enemy; levels do not have an
+automatic one-new-enemy quota. Each used role shares its model and atlas, while
+each individual keeps independent joints, foot plants, windup and confirmed hit/death state.
 
-| Role | Readable shape and motion | Maximum bind-pose span (width × height × length) | Triangles | Joints |
-|---|---|---|---:|---:|
-| Lantern | Floating bell with an optical well; three suspended vanes flare | 0.60 × 0.54 × 0.61 m | 548 | 4 |
-| Clamp | Industrial crab; four planted legs, two closing hooks | 1.04 × 0.43 × 0.87 m | 1,248 | 11 |
-| Prism | Fixed tripod; optical crown scans, paired refractors open | 0.70 × 1.29 × 0.62 m | 636 | 4 |
-| Burrower | Low wedge with a four-link overlapping articulated tail | 0.50 × 0.28 × 1.21 m | 956 | 5 |
-| Harrier | Swept, cambered wings and independent tail rudders | 1.30 × 0.23 × 1.02 m | 276 | 5 |
-| Regent | High gold crest, two mantle sails, six planted legs | 1.40 × 1.26 × 0.70 m | 1,204 | 16 |
+| Role | Silhouette and motion | Footprint | Body span W × H × L, metres¹ | Tris / joints | Atlas |
+|---|---|---:|---|---:|---:|
+| Lantern | Bioluminescent firefly; hindwings beat under opening elytra | 1×1 | 0.66 × 0.26 × 0.61 | 604 / 5 | 128² |
+| Clamp | Squat trapdoor hunter; eight rooted legs and two hooked chelicerae | 2×2 | 2.20 × 0.82 × 1.57 | 1,708 / 19 | 128² |
+| Prism | Optical orb-weaver; eight slender legs carry a raised, spotted abdomen | 1×1 | 1.04 × 1.03 × 0.82 | 1,548 / 21 | 128² |
+| Burrower | Flattened whip-scorpion ambusher, **not a larva**; six walking legs, a sensory first pair and spined raptorial pedipalps | 2×2 | 2.30 × 0.68 × 1.69 | 1,320 / 17 | 128² |
+| Harrier | Predatory hornet; four veined wings, narrow waist and an articulated sting-bearing abdomen | 1×1 | 1.30 × 0.35 × 0.83 | 870 / 6 | 128² |
+| Regent | Eight-legged broodmother; large raised abdomen, brood nodules and striking fangs | 3×3 | 3.26 × 2.16 × 2.71 | 1,944 / 20 | 256² |
 
-In each new package a single indexed mesh is rigid-bound to an original skeleton and
-samples one 128×128 sRGB atlas. Repeated armor, bevel, tread, stripe and lens
-regions reuse matching swatches with a two-texel gutter. The art is authored in
-[metres and named pivots](../tools/campaign_rigs.py), not extracted from another
-game. Rebuild with Python 3, usd-core 25.11 and Pillow:
-`python3 games/signal-breach/tools/build-campaign-rigs.py`.
-Run `python3 games/signal-breach/tests/test_campaign_rigs.py` for packed USD
-and atlas checks; on macOS, `make -f tools/UnitChecks.mk check-campaign-rigs`
-exercises all ten real SceneKit loaders and independent instances. Point
-`RIG_PROOF` at an existing directory to capture the moving and attacking lineups
-at one scale in 1.5 m cells. These captures test the actor art, not a mission.
+¹ Rest bounds at tactical scale, not a second collision shape. Each occupied cell
+is **1.5 m**; the wider creatures require the rules to authorize all four or nine
+cells from their minimum-X/minimum-Z anchor. Position the art at the centre of
+that square. The factory refuses a mismatched declared footprint, including a
+single-cell request for the larger Titan, Clamp, Burrower or Regent. The lineup
+uses actual sizes rather than scaling every animal to fill a common thumbnail.
+Do not place a larger creature into a mission until the entire footprint is
+supported on routes, inclines, doorways, vents, cover and extraction.
+
+The new packs together are **478,463 bytes**. Each contains one indexed, rigidly
+skinned mesh and one original sRGB atlas. Abdominal dorsal markings are mapped along
+an elliptical loft with its seam on the belly; repeated chitin, tarsi, eyes,
+veined wings and photophores reuse authored regions with mip gutters. Only the
+3×3 broodmother gets a 256² atlas, for the much larger dorsal surface.
+There are no donor models, pose sequences or animation clips to stream.
+
+Rebuild the models **and** native stance tables from [the same authored pivots](../tools/campaign_rigs.py)
+with `python3 games/signal-breach/tools/build-campaign-rigs.py` (usd-core 25.11,
+Pillow). Run `python3 games/signal-breach/tests/test_campaign_rigs.py` for packed
+USD, binds, supporting feet and atlas checks. On macOS, `make -f tools/UnitChecks.mk
+check-campaign-rigs` exercises ten SceneKit loaders, true independent instances,
+in-motion foot plants and impact/death. Point `RIG_PROOF` at an existing directory
+to capture the actual actor lineup. This is native actor QA, not campaign playtime or
+evidence that the game has authorized a multi-cell spawn.
 
 Each locomotion class inherits [`BreachMonster`](../cgame/BreachMonster.h)
 and uses its common placement and floor shadows. The base rebinds each

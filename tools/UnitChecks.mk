@@ -131,7 +131,7 @@ $(OUT)/check-campaign-rigs: $(BREACH_TOOLS)/check-campaign-rigs.m $(BREACH_TOOLS
         games/signal-breach/cgame/BreachCampaignRig.m sources/skeletal/Skeletal.m \
         plugins/locomotion/client/Locomotion.m $(TOOLCHAIN) $(RULES) \
         $(BREACH_TOOLS)/ModelChecks.h $(addsuffix .h,$(BREACH_ENEMIES)) \
-        games/signal-breach/cgame/BreachEnemyArt.h games/signal-breach/cgame/BreachCampaignRig.h \
+        games/signal-breach/cgame/BreachEnemyArt.h games/signal-breach/cgame/BreachCampaignRig.h games/signal-breach/cgame/BreachCampaignStances.inc \
         sources/skeletal/Skeletal.h plugins/locomotion/Locomotion.h
 	@mkdir -p "$(@D)"
 	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"

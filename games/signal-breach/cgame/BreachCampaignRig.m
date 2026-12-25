@@ -2,20 +2,19 @@
 #import "../../../plugins/locomotion/Locomotion.h"
 
 static const simd_float3 Up={0,1,0};
-static const simd_float3 ClampFeet[]={{-.49,0,.18},{.49,0,-.18},{.49,0,.18},{-.49,0,-.18}};
-static const simd_float3 RegentFeet[]={{-.52,0,.255},{.52,0,-.255},{.52,0,.255},{-.52,0,-.255},{-.628,0,0},{.628,0,0}};
+#include "BreachCampaignStances.inc"
 static NSArray<NSString *> *Controls(BreachCampaignMorph m) {
     switch(m) {
-        case BreachLantern:return @[@"Vane0",@"Vane1",@"Vane2"];
+        case BreachLantern:return @[@"WingL",@"WingR",@"CoverL",@"CoverR"];
         case BreachClamp:return @[@"JawL",@"JawR"];
-        case BreachPrism:return @[@"Turret",@"BladeL",@"BladeR"];
-        case BreachBurrower:return @[@"Link0",@"Link1",@"Link2",@"Link3"];
-        case BreachHarrier:return @[@"WingL",@"WingR",@"RudderL",@"RudderR"];
-        case BreachRegent:return @[@"Crown",@"BannerL",@"BannerR"];
+        case BreachPrism:return @[@"Turret",@"BladeL",@"BladeR",@"Iris"];
+        case BreachBurrower:return @[@"PalpL",@"PalpR",@"FeelerL",@"FeelerR"];
+        case BreachHarrier:return @[@"WingL",@"WingR",@"HindL",@"HindR",@"Gaster"];
+        case BreachRegent:return @[@"Brood",@"FangL",@"FangR"];
     }
     return nil;
 }
-static int LegCount(BreachCampaignMorph m) { return m==BreachClamp?4:m==BreachRegent?6:0; }
+static int LegCount(BreachCampaignMorph m) {return Stances[m].legCount;}
 static SCNNode *Child(SCNNode *body,NSString *name) {return [body childNodeWithName:name recursively:NO];}
 static SCNNode *Segment(SCNNode *body,NSString *type,int i) {return Child(body,[NSString stringWithFormat:@"%@%d",type,i]);}
 
@@ -26,7 +25,7 @@ static SCNNode *Segment(SCNNode *body,NSString *type,int i) {return Child(body,[
 @end
 
 @interface BreachCampaignActor : BreachMonster
-- (instancetype)initWithArt:(BreachCampaignArt *)art;
+- (instancetype)initWithArt:(BreachCampaignArt *)art scale:(float)scale;
 @end
 
 @implementation BreachCampaignArt
@@ -50,7 +49,7 @@ static SCNNode *Segment(SCNNode *body,NSString *type,int i) {return Child(body,[
     _morph=morph;
     return self;
 }
-- (BreachMonster *)makeActor {return [[BreachCampaignActor alloc] initWithArt:self];}
+- (BreachMonster *)makeActorAtScale:(float)scale {return [[BreachCampaignActor alloc] initWithArt:self scale:scale];}
 @end
 
 // The two ground walkers use the engine's contact solver. Unlike a swinging
@@ -69,34 +68,24 @@ static Axes LegAxes(simd_float3 hip,simd_float3 knee,simd_float3 foot) {
 static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
 @implementation BreachCampaignActor {
     BreachCampaignMorph _morph;
-    SCNNode *_control[4], *_upper[6], *_lower[6];
-    simd_float3 _bind[4],_bodyBind,_previous;
-    simd_float3x3 _upperInverse[6],_lowerInverse[6];
+    SCNNode *_control[5], *_upper[8], *_lower[8];
+    simd_float3 _bodyBind,_previous;
+    simd_float3x3 _upperInverse[8],_lowerInverse[8];
     LocomotionGaitConfig _config;
     LocomotionGait _gait;
     float _phase,_stride,_yaw,_bank,_wind,_speed;
     BOOL _began;
 }
-- (instancetype)initWithArt:(BreachCampaignArt *)art {
-    if (!(self=[super initWithName:art.name radius:1])) return nil;
+- (instancetype)initWithArt:(BreachCampaignArt *)art scale:(float)scale {
+    if (!(self=[super initWithName:art.name radius:scale])) return nil;
     [self attachRig:art.rig bodyNamed:@"Body"];
     if (!self.body) return nil;
     _morph=art.morph; _bodyBind=self.body.simdPosition;
     NSArray *controls=Controls(_morph);
     for(NSUInteger i=0;i<controls.count;i++){
-        _control[i]=[self.body childNodeWithName:controls[i] recursively:YES]; _bind[i]=_control[i].simdPosition;
+        _control[i]=[self.body childNodeWithName:controls[i] recursively:YES];
     }
-    BOOL heavy=_morph==BreachRegent;
-    _config=(LocomotionGaitConfig){
-        .stance=heavy?RegentFeet:ClampFeet,.legCount=LegCount(_morph),.chassis=_bodyBind,
-        .hipScale=heavy?(simd_float3){.43,0,.67}:(simd_float3){.43,0,.69},
-        .upperLength=heavy?.39f:.243f,.lowerLength=heavy?.56f:.375f,
-        .kneeHeight=.48f,.kneeDepthScale=.35f,.swingDuration=heavy?.115f:.092f,
-        .stepTrigger=.12f,.turnLeadLimit=.20f,.landingRadius=heavy?.70f:.57f,
-        .swingHeight=heavy?.10f:.065f,.resetDistance=1.5f,.maximumDelta=.12f,
-        .velocityResponse=18,.headingResponse=16,.crouchResponse=12,
-        .crouchOffset={0,-.04,.02},.bounceHeight=.013f
-    };
+    _config=Stances[_morph];
     for(int i=0;i<_config.legCount;i++){
         _upper[i]=Segment(self.body,@"Upper",i); _lower[i]=Segment(self.body,@"Lower",i);
         Axes a=LegAxes(_upper[i].simdPosition,_lower[i].simdPosition,_config.stance[i]-_bodyBind);
@@ -104,11 +93,11 @@ static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
     }
     return self;
 }
-- (SCNNode *)aimNode { return _morph==BreachPrism ? _control[0] : self.body; }
+- (SCNNode *)aimNode { return _morph==BreachPrism ? _control[3] : self.body; }
 - (void)walkAt:(simd_float3)at angle:(float)angle attack:(BOOL)attack dt:(float)dt {
     LocomotionGaitConfig config=_config;
-    config.chassis.y-=self.recoil*.065f+self.collapse*(_morph==BreachRegent?.30f:.080f);
-    LocomotionPose p=LocomotionGaitUpdate(&_gait,&config,at,angle,attack,dt);
+    config.chassis.y-=self.recoil*.037f+self.collapse*FallDrops[_morph];
+    LocomotionPose p=LocomotionGaitUpdate(&_gait,&config,at/self.radius,angle,attack,dt);
     self.node.simdEulerAngles=(simd_float3){0,p.yaw,0}; self.body.simdPosition=p.chassis;
     for(int i=0;i<config.legCount;i++){
         LocomotionLegPose leg=p.legs[i];
@@ -134,43 +123,52 @@ static float Wrap(float f) {return remainderf(f,2.f*(float)M_PI);}
     if (_config.legCount) [self walkAt:at angle:angle attack:attack dt:dt];
     switch(_morph){
         case BreachLantern:{
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.032f*s*live+.048f*hit-.37f*fall,-.04f*hit};
-            self.body.simdEulerAngles=(simd_float3){(.034f*_speed-.16f*wind)*live,0,-_bank*.42f*live};
-            for(int i=0;i<3;i++){
-                simd_float3 p=_bind[i];simd_float3 axis=simd_normalize((simd_float3){-p.z,0,p.x});
-                _control[i].simdOrientation=simd_quaternion(.08f*s*live+.52f*wind+.13f*hit-.16f*fall,axis);
+            // Firefly: elytra gape at rest to clear the beating hindwings, and
+            // shield the photophore as the insect settles on the deck.
+            self.body.simdPosition=_bodyBind+(simd_float3){0,.031f*s*live+.04f*hit-.56f*fall,-.04f*hit};
+            self.body.simdEulerAngles=(simd_float3){(.034f*_speed-.12f*wind)*live,0,-_bank*.38f*live};
+            for(int i=0;i<4;i++){
+                float sign=i%2?1:-1;BOOL cover=i>=2;
+                float flap=cover?.27f+.21f*wind:.41f+.43f*sinf(_phase*4.0f);
+                _control[i].simdEulerAngles=(simd_float3){0,sign*(cover?.33f:.15f)*live,
+                    sign*((flap+.09f*hit)*live+(cover?0.f:.33f)*fall)};
             }break;}
         case BreachClamp:
             for(int i=0;i<2;i++){
-                float sign=i?1:-1;_control[i].simdEulerAngles=(simd_float3){-.07f*hit,sign*(.045f*s*live-.49f*wind+.20f*hit+.12f*fall),0};
+                float side=i?1:-1;
+                _control[i].simdEulerAngles=(simd_float3){.32f*wind-.16f*hit,side*(.033f*s*live-.51f*wind+.22f*hit+.12f*fall),0};
             }break;
         case BreachPrism:{
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.347f*sinf(.94f*fall),-.043f*hit};
-            self.body.simdEulerAngles=(simd_float3){-.17f*hit,0,.94f*fall};
-            _control[0].simdEulerAngles=(simd_float3){-.13f*wind,.39f*s*live*(1-wind),0};
-            for(int i=1;i<3;i++) _control[i].simdEulerAngles=(simd_float3){0,0,(i==1?1:-1)*(.36f*wind+.10f*hit)};
+            // An erect, optical *abdomen* on a planted orb weaver, not a turret
+            // sliding over the board. Its spines inherit the abdominal socket.
+            _control[0].simdEulerAngles=(simd_float3){-.27f*wind+.095f*hit+.61f*fall,.21f*s*live*(1-wind),.06f*s*live};
+            for(int i=1;i<3;i++) _control[i].simdEulerAngles=(simd_float3){0,0,(i==1?1:-1)*(.27f*wind+.09f*hit)};
             break;}
         case BreachBurrower:{
-            // The authored parent chain carries each socket. Turn a link in its
-            // own frame; do not reconstruct or translate the tail from game state.
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.026f*hit,-.04f*hit};
-            float amp=(.025f+.045f*_speed)*live;
-            for(int i=0;i<4;i++){
-                float yaw=amp*sinf(_stride-.78f*i)+_bank*.24f*live+(.09f*wind+.10f*fall)*(i%2?-.7f:1.f);
-                _control[i].simdOrientation=simd_quaternion(yaw,Up);
-            }break;}
-        case BreachHarrier:{
-            self.body.simdPosition=_bodyBind+(simd_float3){0,.045f*s*live+.065f*hit-.76f*fall,-.065f*hit};
-            self.body.simdEulerAngles=(simd_float3){.035f*_speed*live-.23f*wind-.20f*hit,0,-_bank*.68f*live};
+            // Whip spider: dig/clasp with its spiny pedipalps while the long
+            // first pair searches independently. The six other legs stay planted.
             for(int i=0;i<4;i++){
                 float side=i%2?1:-1;
-                _control[i].simdEulerAngles=(simd_float3){0,side*(i<2?.23f:-.16f)*wind,side*(i<2?
-                    .22f*sinf(_phase*3)*live+.14f*_bank+.49f*fall:.16f*s*live+.25f*wind)};
+                float sweep=i<2 ? .026f*s-.44f*wind+.17f*hit :
+                    (.21f*sinf(_phase*1.53f+i)+.09f*sinf(_stride-i))*(1-wind)+.12f*wind;
+                _control[i].simdEulerAngles=(simd_float3){i<2?.11f*wind:-.09f*s*live,side*(sweep*live+.16f*fall),0};
             }break;}
+        case BreachHarrier:{
+            self.body.simdPosition=_bodyBind+(simd_float3){0,.041f*s*live+.045f*hit-.65f*fall,-.06f*hit};
+            self.body.simdEulerAngles=(simd_float3){.043f*_speed*live-.22f*wind-.18f*hit,0,-_bank*.70f*live};
+            for(int i=0;i<4;i++){
+                float side=i%2?1:-1;
+                _control[i].simdEulerAngles=(simd_float3){0,side*(.16f*wind+.65f*fall),
+                     side*((.19f+.48f*sinf(_phase*4.45f+(i>=2?.64f:0)))*live+.29f*fall)};
+            }
+            _control[4].simdEulerAngles=(simd_float3){-.38f*wind+.06f*s*live+.20f*fall,0,0};break;}
         case BreachRegent:
-            _control[0].simdEulerAngles=(simd_float3){-.18f*wind-.17f*hit+.34f*fall,.13f*s*live,0};
-            for(int i=1;i<3;i++)_control[i].simdEulerAngles=(simd_float3){.12f*wind,0,(i==1?1:-1)*(.05f*s*live+.38f*wind-.27f*fall)};
-            break;
+            _control[0].simdEulerAngles=(simd_float3){.24f*wind+.074f*s*live-.15f*hit-.22f*fall,
+                                                        .048f*s*live,.055f*_bank*live};
+            for(int i=1;i<3;i++){
+                float side=i==1?-1:1;
+                _control[i].simdEulerAngles=(simd_float3){-.29f*wind+.16f*fall,side*(.32f*wind+.17f*hit),0};
+            }break;
     }
 }
 @end
