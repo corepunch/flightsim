@@ -61,22 +61,22 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 }
 - (NSArray<SCNNode *> *)directReceivers { return _direct.receivers ?: @[]; }
 - (SCNMaterialProperty *)directIrradianceForReceiver:(SCNNode *)node { return [_direct irradianceForReceiver:node]; }
-- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)lighting {
+- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)mode {
     if (file.length<8 || !isfinite(scale) || scale<=0 || !resolve) return NO;
     const int32_t *prefix=file.bytes;
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,lighting);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,mode);
         // Camera-only PVS is safe for the baked-light world. In a live
         // directionally lit section, a camera-occluded batch can still
         // cast a visible shadow onto another batch. Keep those draw nodes
         // resident/visible until a shadow-aware visibility policy exists.
-        _visibility=lighting==WorldRenderLightingBaked?visibility:nil;
+        _visibility=mode==WorldRenderLightingBaked?visibility:nil;
         _bspVersion=46;
         return _node!=nil;
     }
-    if (lighting!=WorldRenderLightingBaked || file.length<sizeof(Header)) return NO;
+    if (mode!=WorldRenderLightingBaked || file.length<sizeof(Header)) return NO;
     const Header *header=file.bytes;
     if (memcmp(header->magic,"IBSP",4) || header->version!=38) return NO;
     _bspVersion=38;
