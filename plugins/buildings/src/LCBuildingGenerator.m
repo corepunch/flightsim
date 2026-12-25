@@ -150,28 +150,36 @@ BOOL LCBuildingWallOverpaint(LCBuildingWall *wall, LCRegionalBuilding *plan,
     return YES;
 }
 
-static void LCInkPanel(LCElevation e,LCBuildingMural print) {
+static vector_float2 LCGraffitiPageOrigin(NSInteger page,vector_float2 original) {
+    return (original-LC2((page%2)*512,(page/2)*512))/512.f;
+}
+static void LCInkPanel(LCElevation e,LCBuildingMural print,BOOL overpaint) {
     simd_ushort4 ink=LCGraffitiInk[print.index];
     const float texel=print.width/(ink.z-ink.x);
-    vector_float2 extent=LC2(ink.x-ink.z-2,ink.w-ink.y+2)/LC2(1024,2048);
-    vector_float2 origin=LC2(ink.z+1,ink.y-1)/LC2(1024,2048);
-    LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left-texel,print.left+print.width+texel,
+    NSInteger page=LCStreetArtPageForIndex(print.index);
+    vector_float2 extent=LC2(ink.x-ink.z-2,ink.w-ink.y+2)/512.f;
+    vector_float2 origin=LCGraffitiPageOrigin(page,LC2(ink.z+1,ink.y-1));
+    NSCAssert(origin.x<=1 && origin.y>=0 && origin.x+extent.x>=0 && origin.y+extent.y<=1,@"Graffiti gutter crosses its owning page");
+    LCPanelMesh(e,e.shell,LCMeshStreetArtPageSlot(page,overpaint),print.left-texel,print.left+print.width+texel,
                 print.bottom-texel,print.bottom+print.height+texel,-.024f,extent,origin,LCWHITE);
 }
 
 static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
     if(LCBuildingWallMural(e.wall,e.plan,&print)) {
-        LCInkPanel(e,print);
-        // Same z and same alpha element, emitted in painter's order. No
-        // fragment writes depth; both layers test only the opaque wall.
+        LCInkPanel(e,print,NO);
+        // Complete source pages are separate material groups, so explicitly
+        // classify painted signatures as a later painter layer. Both alpha
+        // layers still test only opaque wall depth at the exact same plane.
         LCBuildingMural tag;
-        if (LCBuildingWallOverpaint(e.wall,e.plan,print,&tag)) LCInkPanel(e,tag);
+        if (LCBuildingWallOverpaint(e.wall,e.plan,print,&tag)) LCInkPanel(e,tag,YES);
     } else if(LCBuildingWallGhostSign(e.wall,e.plan,&print)) {
         NSInteger index=print.index-20;vector_float4 crop=LCGhostCrops[index];
-        vector_float2 origin=LC2(index*256+crop.z,1280+crop.y)/LC2(1024,2048);
-        vector_float2 size=LC2(crop.x-crop.z,crop.w-crop.y)/LC2(1024,2048);
-        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
+        NSInteger page=LCStreetArtPageForIndex(print.index);
+        vector_float2 origin=LCGraffitiPageOrigin(page,LC2(index*256+crop.z,1280+crop.y));
+        vector_float2 size=LC2(crop.x-crop.z,crop.w-crop.y)/512.f;
+        NSCAssert(origin.x<=1 && origin.y>=0 && origin.x+size.x>=0 && origin.y+size.y<=1,@"Ghost sign crosses its owning page");
+        LCPanelMesh(e,e.shell,LCMeshStreetArtPageSlot(page,NO),print.left,print.left+print.width,print.bottom,
                     print.bottom+print.height,-.024f,size,origin,LCWHITE);
     }
 }

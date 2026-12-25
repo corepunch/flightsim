@@ -66,20 +66,26 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
     for (int i=0; i<4; i++) if (meshes[i]) {
         if(i==0) {
-            // SceneKit sorts transparency at the node level. A clear decal
-            // mixed into the opaque shell can be drawn before its own wall
-            // and then overwritten (observed on the actual Machine Works).
-            // Keep the batched shell and one decal node per housing cell;
-            // share the geometry sources, no per-mark entity or extra atlas.
-            NSMutableArray *opaque=[NSMutableArray array],*art=[NSMutableArray array];
-            for(LCMeshGroup *g in meshes[i].groups)[(g.slot==LCMeshStreetArt?art:opaque) addObject:g];
-            if(art.count) {
+            // The opaque shell and both decal layers share the identical
+            // interleaved geometry/colour backing. Different chart pages are
+            // batched by material; signature overpaint stays after primary
+            // alpha without extra depth displacement, shadows or per-mark nodes.
+            NSMutableArray *opaque=[NSMutableArray array],*art=[NSMutableArray array],*overpaint=[NSMutableArray array];
+            for(LCMeshGroup *g in meshes[i].groups) {
+                if(LCMeshIsStreetArtOverpaint(g.slot))[overpaint addObject:g];
+                else if(LCMeshIsStreetArt(g.slot))[art addObject:g];
+                else [opaque addObject:g];
+            }
+            if(art.count || overpaint.count) {
                 NSArray *sources=LCSceneSources(meshes[i]);
                 SCNNode *node=LCSceneGroups(opaque,sources,materials);
                 if(node){node.name=names[i];[root addChildNode:node];}
+                NSCAssert(art.count || !overpaint.count,@"Unowned graffiti overpaint");
                 SCNNode *decal=LCSceneGroups(art,sources,materials);
-                decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;
-                [root addChildNode:decal];continue;
+                if(decal){decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;[root addChildNode:decal];}
+                SCNNode *tag=LCSceneGroups(overpaint,sources,materials);
+                if(tag){tag.name=@"street-art-overpaint";tag.renderingOrder=3;tag.castsShadow=NO;[root addChildNode:tag];}
+                continue;
             }
         }
         SCNNode *node = LCSceneMeshNode(meshes[i],i==3 ? BalconyMaterials() : materials);

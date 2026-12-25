@@ -537,10 +537,14 @@ avoiding occupied or independent garage/service elevations unless that service
 wall is proven entirely opaque. `LCBuildingWallGhostSign` selects original
 industrial lettering only inside verified cladding bays without existing murals.
 `LCStreetArt` emits source-aspect marks over the physical wall; `LCSceneInstallBuilding`
-uses one shared-source alpha decal node per housing cell after opaque geometry,
-so the wall cannot overwrite its own paint. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
-packs 16 CC0 tags, four original tags, four ghost signs and four recovered
-full-colour letter pieces in a 1024 × 2048 atlas (the letter cells are 512 × 256); see [street-art provenance](FACADES.md#street-graffiti).
+uses shared-source primary and optional overpaint alpha nodes per housing cell
+after opaque geometry, without a second vertex backing. The separate painter
+role preserves signature ordering across material pages, without writing depth
+or casting shadows. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
+partitions the original 1024 × 2048 authoring chart into eight exact 512²
+runtime pages: 16 CC0 tags, four original tags, four ghost signs and four
+recovered 512 × 256 letter pieces, all with original source pixels, UV gutters,
+and physical ink sizes. See [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core

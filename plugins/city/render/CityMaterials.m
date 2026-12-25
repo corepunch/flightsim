@@ -501,6 +501,18 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering) {
     return letter;
 }
 
+static SCNMaterial *CityStreetArtPage(NSInteger page) {
+    NSCAssert(page>=0 && page<LCStreetArtPageCount,@"Invalid graffiti page");
+    SCNMaterial *art=LCCityMaterial(0xffffff,NO);
+    NSString *file=[NSString stringWithFormat:@"street-art-%ld.png",(long)page];
+    art.diffuse.contents=ArchitectureImage(file,0,NO);
+    NSCAssert(art.diffuse.contents,@"Missing calibrated graffiti page %@",file);
+    art.diffuse.wrapS=art.diffuse.wrapT=SCNWrapModeClamp;
+    art.diffuse.mipFilter=SCNFilterModeLinear;art.diffuse.maxAnisotropy=4;
+    art.transparency=.83;art.writesToDepthBuffer=NO;
+    return art;
+}
+
 static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
@@ -554,13 +566,8 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     // The packed city format reserves material indices through the shelter posters.
     while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
     slots[LCMeshManholeA]=street[@"manhole-a"];
-    SCNMaterial *art = LCCityMaterial(0xffffff,NO);
-    art.diffuse.contents = ArchitectureImage(@"street-art.png",0,NO);
-    art.diffuse.mipFilter = SCNFilterModeLinear;
-    art.diffuse.maxAnisotropy = 4;
-    art.transparency = .83;
-    art.writesToDepthBuffer = NO;
-    [slots addObject:art];
+    NSMutableArray *artPages=[NSMutableArray arrayWithObject:CityStreetArtPage(0)];
+    [slots addObject:artPages[0]];
     [slots addObjectsFromArray:@[street[@"manhole-b"],street[@"storm-drain"]]];
     SCNMaterial *poster = LCCityMaterial(0xffffff,NO);
     poster.diffuse.contents = CFBridgingRelease(LCCityImageAtURL([city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"],0));
@@ -700,6 +707,16 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     [slots addObject:LCArchitecturePhoto(@"landmark-ashlar",YES)];
     [slots addObject:LCArchitecturePhoto(@"landmark-stained-glass",YES)];
     [slots addObject:LCArchitecturePhoto(@"landmark-clock",NO)];
+    NSCAssert(slots.count==LCMeshStreetArtPageStart(),@"Graffiti material indices changed");
+    for(NSInteger page=1;page<LCStreetArtPageCount;page++) {
+        SCNMaterial *art=CityStreetArtPage(page);[artPages addObject:art];
+        NSCAssert(slots.count==LCMeshStreetArtPageSlot(page,NO),@"Primary graffiti page role drift");
+        [slots addObject:art];
+    }
+    for(NSInteger page=0;page<LCStreetArtPageCount;page++) {
+        NSCAssert(slots.count==LCMeshStreetArtPageSlot(page,YES),@"Overpaint page role drift");
+        [slots addObject:artPages[page]]; // exactly the same material/raster owner
+    }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
     return slots;

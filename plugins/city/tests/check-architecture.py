@@ -177,7 +177,7 @@ assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','district-art.json','street-art.png'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','district-art.json','street-art-pages.json',*(f'street-art-{i}.png' for i in range(8))}
 photos = {record['file'] for record in records}
 assert len(photos)==len(records) and expected.isdisjoint(photos)
 expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}
@@ -206,7 +206,9 @@ for row in landmarks['elevations']:
             assert abs(mark['v0']-(1-(floor*128+106)/512))<1e-8
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
-with Image.open(folder/'street-art.png') as im:
+import runpy, io
+packer=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tools/textures/pack-street-art.py'))
+with packer['load_pages'](folder) as im:
     assert im.size == (1024,2048) and im.mode == 'RGBA'
     pieces = set()
     for x in range(0,1024,256):
@@ -230,9 +232,8 @@ with Image.open(folder/'street-art.png') as im:
 
 # The placement policy uses the width of ink on the wall, not blank texels.
 # Verify the compiled geometry metadata even without the original source ZIP.
-import runpy
-packer = runpy.run_path(str(Path(__file__).resolve().parents[1]/'tools/textures/pack-street-art.py'))
-assert (folder.parent/'src/LCGraffitiBounds.inc').read_text() == packer['graffiti_bounds']((folder/'street-art.png').read_bytes())
+atlas=io.BytesIO();packer['load_pages'](folder).save(atlas,format='PNG')
+assert (folder.parent/'src/LCGraffitiBounds.inc').read_text() == packer['graffiti_bounds'](atlas.getvalue())
 
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
