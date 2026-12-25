@@ -226,3 +226,5 @@ For a second art iteration, add an immutable `Meridian-Baseline: <full SHA>`
 commit trailer to keep the same reference room. The first V6 pass revealed a
 wall moulding visible through the key press. The corrected backing sits ahead
 of the old bead; compiled rays prove all three rows now see only the lining.
+
+[The final native comparison](https://github.com/corepunch/flightsim/actions/runs/51823059221) follows six stops with no actor-position difference, checks eight identical cameras and restores the complete 42,933-byte city state on both exits. The [four registered before/after plates and raw-frame receipts](docs/review/grand-meridian-depth/) are documentation only, not packaged game textures.
