@@ -64,3 +64,17 @@ static inline bool RenderArticulationNeedsSubmission(RenderArticulationStamp *st
     stamp->restSubmitted = !driven;
     return true;
 }
+
+
+// Exact renderer-owned uniform blocks. The caller supplies compact, fully
+// initialized bytes (no struct padding) and an equally sized last-submitted
+// buffer. A material binding/provider change invalidates its independent
+// stamp. Sampling/lighting policy stays in the caller, including every
+// dynamic query; only identical shader-value submissions are suppressed.
+static inline bool RenderUniformBlockNeedsSubmission(void *previous, bool *valid,
+                                                     const void *next, size_t byteCount) {
+    if (*valid && !memcmp(previous, next, byteCount)) return false;
+    memcpy(previous, next, byteCount);
+    *valid = true;
+    return true;
+}

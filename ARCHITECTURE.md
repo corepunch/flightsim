@@ -161,6 +161,13 @@ restores the authoritative fixed pose. Harbor's existing contact fit is the
 invalidation boundary for vehicle body and wheel mounts, not a new physics or
 visibility policy. Simulation, animation clocks, and render quality are
 untouched.
+Shader-value blocks use the same exact-submission contract. Driftline's
+dynamic per-instance materials keep their own last-submitted packed shader
+values; new material bindings or illumination providers invalidate that
+stamp. The actual world-light query, transformed direction and lighting
+formula still run on every frame, and the static BSP materials and
+irradiance stay independent.
+
 
 Run `make -f tools/review/PresentationChecks.mk check-presentation` to
 compare native local/world matrices through rest, motion, changed input,

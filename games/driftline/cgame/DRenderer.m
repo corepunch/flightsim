@@ -3,6 +3,7 @@
 #import "DWallInk.h"
 #import "App.h"
 #import "Render.h"
+#import "../../../sources/render/presentation/Presentation.h"
 #import "Common.h"
 #import "World.h"
 #import "WorldLighting.h"
@@ -249,7 +250,21 @@ static NSArray<SCNMaterial *> *DProbeMaterials(SCNNode *root) {
     return out;
 }
 
-static void DPaintProbe(NSArray<SCNMaterial *> *mats, WorldLightSample sample) {
+// The mounted model owns its isolated probe materials, as before. Stamp
+// lifetime follows that exact binding and the actual loaded illumination
+// provider weakly; no retained obsolete world or cache of light samples.
+@interface DProbeBinding : NSObject {
+@public
+    float submitted[10];
+    bool submittedValid;
+}
+@property(nonatomic,strong) NSArray<SCNMaterial *> *materials;
+@property(nonatomic,weak) id<WorldIlluminationV1> illumination;
+@end
+@implementation DProbeBinding
+@end
+
+static void DPaintProbe(DProbeBinding *binding, WorldLightSample sample) {
     // The lightgrid contains the map's low authored background and individual
     // practical emitters. Give a restrained diffuse floor (legibility), compress
     // the directional range, and soften the terminator instead of adding a lamp
@@ -258,12 +273,14 @@ static void DPaintProbe(NSArray<SCNMaterial *> *mats, WorldLightSample sample) {
     simd_float3 ambient=(simd_float3){.28f,.28f,.28f}+.23f*sample.ambient/(a+.10f);
     simd_float3 direct=.34f*sample.directed/(d+.22f);
     float wrap=.65f;
+    simd_float3 n=sample.direction;
+    const float values[]={ambient.x,ambient.y,ambient.z,direct.x,direct.y,direct.z,n.x,n.y,n.z,wrap};
+    if (!RenderUniformBlockNeedsSubmission(binding->submitted,&binding->submittedValid,values,sizeof(values))) return;
 
     NSValue *av=[NSValue valueWithSCNVector3:SCNVector3Make(ambient.x,ambient.y,ambient.z)];
     NSValue *dv=[NSValue valueWithSCNVector3:SCNVector3Make(direct.x,direct.y,direct.z)];
-    simd_float3 n=sample.direction;
     NSValue *nv=[NSValue valueWithSCNVector3:SCNVector3Make(n.x,n.y,n.z)];
-    for (SCNMaterial *m in mats) {
+    for (SCNMaterial *m in binding.materials) {
         [m setValue:av forKey:@"driftProbeAmbient"];[m setValue:dv forKey:@"driftProbeDirected"];
         [m setValue:nv forKey:@"driftProbeDirection"];[m setValue:@(wrap) forKey:@"driftProbeWrap"];
     }
@@ -478,7 +495,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     simd_quatf _priorDisplayFrame;
     id<WorldCollisionV1> _viewCollision;
     id<WorldIlluminationV1> _viewIllumination;
-    NSMapTable<SCNNode *,NSArray<SCNMaterial *> *> *_probeMaterials;
+    NSMapTable<SCNNode *,DProbeBinding *> *_probeMaterials;
     BOOL _propProbeReady, _propProbeSector;
     NSInteger _cargoRevision;
     float _distressPulse;
@@ -967,14 +984,19 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         sample=(WorldLightSample){.ambient={.025f,.025f,.025f},.direction={0,1,0}};
     }
     sample.direction=simd_act(frame,sample.direction);
-    NSArray *mats=[_probeMaterials objectForKey:node];
-    if (!mats) {
-        mats=[DPeople externalMaterialsForNode:node];
+    DProbeBinding *binding=[_probeMaterials objectForKey:node];
+    if (!binding) {
+        NSArray *mats=[DPeople externalMaterialsForNode:node];
         if (mats) for (SCNMaterial *material in mats) DConfigureProbeMaterial(material);
         else mats=DProbeMaterials(node);
-        [_probeMaterials setObject:mats forKey:node];
+        binding=[DProbeBinding new];binding.materials=mats;
+        [_probeMaterials setObject:binding forKey:node];
     }
-    DPaintProbe(mats,sample);
+    if (binding.illumination!=_viewIllumination) {
+        binding.illumination=_viewIllumination;
+        binding->submittedValid=false;
+    }
+    DPaintProbe(binding,sample);
 }
 
 - (void)sync:(float)dt viewport:(CGSize)viewport {
