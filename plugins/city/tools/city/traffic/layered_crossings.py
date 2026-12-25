@@ -72,7 +72,20 @@ def _approaches(line,right,transport,flow_index,flows,solids):
             q=np.array(route.interpolate(s-need).coords[0])
             visible=geo.Polygon([q,*line.coords])
             if not visible.is_valid or (visible.area>.01 and solids.query(visible,predicate='intersects').size):return None
-            accepted.append(dict(flow=int(i),speed=round(float(v),3),brakingSight=round(float(need),3),approach=q.round(3).tolist()))
+            # The actual full painted zebra envelope, not the current
+            # walker location, defines the upstream physical stop line.
+            # Serialize the signed lane station and point for native
+            # validation and dynamic occupied-crossing priority.
+            stripe=line.buffer(PAINT_HALF_WIDTH,cap_style='flat')
+            parts=[seg for seg in geo.get_parts(route.intersection(stripe))
+                   if seg.geom_type=='LineString' and seg.distance(hit)<.005 and seg.length>.015]
+            if len(parts)!=1:return None
+            enter,leave=sorted(route.project(geo.Point(x)) for x in (parts[0].coords[0],parts[0].coords[-1]))
+            if not .6<s-enter<3.0 or not .6<leave-s<3.0:return None
+            stop=np.array(route.interpolate(enter).coords[0])
+            accepted.append(dict(flow=int(i),speed=round(float(v),3),brakingSight=round(float(need),3),approach=q.round(3).tolist(),
+                                 stopAt=round(float(enter),3),stopPoint=stop.round(3).tolist(),
+                                 centerAt=round(float(s),3),exitAt=round(float(leave),3)))
     return accepted or None
 
 def candidates(transport,boundary,safe,walk,road,obstacles,flows):
@@ -151,7 +164,7 @@ def candidates(transport,boundary,safe,walk,road,obstacles,flows):
                 if not paint or len(paint)>1536:rejected['paint_geometry']+=1;continue
                 yield dict(way=way['name'],join=join['street'],station=round(s,3),
                            endpoints=endpoint,width=float(half*2),maxDeckRise=round(max(map(abs,grade)),4),
-                           sightline=round(float(approach),3),center=c.round(3).tolist(),actualApproaches=approaches,curbRamps=curbs,vertices=paint)
+                           sightline=round(float(approach),3),center=c.round(3).tolist(),paintHalfWidth=PAINT_HALF_WIDTH,actualApproaches=approaches,curbRamps=curbs,vertices=paint)
     # This generator intentionally does not create fallback crossings on
     # other transport modes when the physical local curb constraints fail.
 

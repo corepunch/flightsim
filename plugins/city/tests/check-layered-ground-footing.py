@@ -72,6 +72,13 @@ class LocalCrossing(unittest.TestCase):
         self.assertEqual(g['nodes'][:4],[[-8,-15],[8,-15],[-12,-15],[12,-15]])
         self.assertIn([c['curbNodes'][0],c['curbNodes'][1],0,0],g['edges'])
         self.assertGreater(len(c['vertices']),0);self.assertGreater(c['actualApproaches'][0]['brakingSight'],10)
+        self.assertEqual(len(c['curbApproaches']),2)
+        for side,path in enumerate(c['curbApproaches']):
+            self.assertEqual(path[-1],g['nodes'][c['curbNodes'][side]])
+        self.assertAlmostEqual(c['paintHalfWidth'],1.2)
+        for lane in c['actualApproaches']:
+            self.assertAlmostEqual(lane['centerAt']-lane['stopAt'],1.2,places=3)
+            self.assertAlmostEqual(lane['exitAt']-lane['centerAt'],1.2,places=3)
         self.assertTrue(all(abs(p[1]-.021)<1e-6 for p in c['vertices']))
         from city.terrain.mesh import RAMP_LENGTH,ramp_rise
         import numpy as np

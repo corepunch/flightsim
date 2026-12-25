@@ -5,6 +5,79 @@
 #import "HDelivery.h"
 
 
+// Occupation of a real unsignalized local crossing (including only its
+// certified curb approaches when the current trip actually enters it).
+// A nearby unrelated sidewalk visitor must never become a traffic signal.
+static float HZebraSegmentDistance(simd_float2 p,simd_float2 a,simd_float2 b) {
+    simd_float2 v=b-a;
+    float t=HClamp(simd_dot(p-a,v)/fmaxf(.0001f,simd_length_squared(v)),0,1);
+    return simd_distance(p,a+v*t);
+}
+static BOOL HZebraPedestrianEngaged(LCLocalZebraCrossing *cross,HPerson *person,float level) {
+    if(person.activity!=HActivityOnFoot||!isfinite(level)||fabsf(level-cross.level)>.5f)return NO;
+    simd_float2 p=person.position,delta=p-cross.first;
+    float along=simd_dot(delta,cross.direction),side=fabsf(simd_dot(delta,cross.normal));
+    const float radius=.38f;
+    if(along>=cross.deckMin-radius&&along<=cross.deckMax+radius&&side<=cross.paintHalfWidth+radius)return YES;
+    HPatrol *path=person.patrol;
+    if(!path||path.next<0||path.next>=path.route.count)return NO;
+    for(NSUInteger curb=0;curb<cross.curbApproaches.count;curb++){
+        NSArray<NSValue *> *access=cross.curbApproaches[curb];float accessLength=0,near=INFINITY;
+        for(NSUInteger i=1;i<access.count;i++){
+            simd_float2 a=HVec(access[i-1]),b=HVec(access[i]);
+            accessLength+=simd_distance(a,b);near=fminf(near,HZebraSegmentDistance(p,a,b));
+        }
+        if(near>radius+.015f)continue;
+        // Exact crossing waypoints, not merely a pedestrian facing a road.
+        // Look only as far as this actual certified sidewalk connector plus
+        // one 2.5m packed zebra segment and the physical walking radius.
+        simd_float2 prior=p;float walk=0;
+        for(NSUInteger i=path.next;i<path.route.count;i++){
+            simd_float2 q=HVec(path.route[i]),v=q-prior,z=q-cross.first;
+            float len=simd_length(v);walk+=len;
+            if(walk>accessLength+2.5f+radius)break;
+            float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
+            float intended=simd_dot(v,cross.direction)*(curb?-1.f:1.f);
+            if(len>.015f&&x>=cross.deckMin+.05f&&x<=cross.deckMax-.05f&&offset<.12f&&intended/len>.7f)return YES;
+            prior=q;
+        }
+    }
+    return NO;
+}
+
+// Use the same approach/brake/clearance contract as a normal signed stop,
+// but derive an oriented physical front plane from the actual zebra paint.
+// A car already through the line is not told to reverse or freeze there;
+// ordinary real body/pedestrian contact rules still apply throughout.
+static NSNumber *HZebraVehicleLimit(LCLocalZebraCrossing *cross,LCLocalZebraApproach *approach,
+                                    HCar *car) {
+    HPatrol *path=car.patrol;
+    if(!path.flow||path.flow.integerValue!=approach.flow||path.serviceDock||path.next<=0||path.next>=path.route.count)return nil;
+    NSInteger i=path.next-1,stop=approach.stopSegment;
+    if(stop<i||stop+1>=path.route.count||simd_distance(car.position,approach.stopPoint)>45.f)return nil;
+    simd_float2 a=HVec(path.route[i]),v=HVec(path.route[i+1])-a;
+    float segmentLength=simd_length(v);if(segmentLength<.015f)return nil;
+    simd_float2 lane=v/segmentLength;
+    float at=simd_dot(car.position-a,lane),remaining=approach.stopOffset-at;
+    for(NSInteger j=i;j<stop;j++){
+        remaining+=simd_distance(HVec(path.route[j]),HVec(path.route[j+1]));
+        if(remaining>50.f)return nil;
+    }
+    simd_float2 nose=HForward(car.yaw),right={-nose.y,nose.x},half=car.model.halfSize;
+    float routeFront=fabsf(simd_dot(nose,lane))*half.y+fabsf(simd_dot(right,lane))*half.x;
+    float gap=remaining-routeFront;
+    if(gap<0||gap>=fminf(45.f,approach.sight))return nil;
+    // Near the real stop line enforce the entire oriented front/corner
+    // support, not Euclidean distance to the currently observed walker.
+    float normalAlong=simd_dot(lane,approach.normal);
+    if(remaining<half.y*2+cross.paintHalfWidth&&normalAlong>.5f){
+        float front=fabsf(simd_dot(nose,approach.normal))*half.y+fabsf(simd_dot(right,approach.normal))*half.x;
+        float plane=simd_dot(approach.stopPoint-car.position,approach.normal)-front;
+        gap=fminf(gap,plane/normalAlong);
+    }
+    return @(fmaxf(0,gap-.4f));
+}
+
 static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
     HPatrol *path = [HPatrol new];
     path.route = points; path.speed = speed; path.next = next;
@@ -1621,6 +1694,21 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         simd_float2 *walkers = _walkerPositions.mutableBytes;
         traffic.cars = cars;
         traffic.walkers = walkers;
+        NSArray<LCLocalZebraCrossing *> *local=[_city respondsToSelector:@selector(localYieldCrossings)]?_city.localYieldCrossings:nil;
+        NSMutableArray<LCLocalZebraCrossing *> *occupied=nil;
+        if(local.count){
+            occupied=[NSMutableArray arrayWithCapacity:local.count];
+            for(LCLocalZebraCrossing *cross in local){
+                BOOL engaged=HZebraPedestrianEngaged(cross,_player,self.playerBase);
+                if(!engaged)for(HPerson *person in _people){
+                    // Reject far actors before a physical height lookup.
+                    if(simd_distance(person.position,cross.first)>cross.length+34.f)continue;
+                    float level=person.transitHeight?person.transitHeight.floatValue:[_city surface:person.position from:nil];
+                    if(HZebraPedestrianEngaged(cross,person,level)){engaged=YES;break;}
+                }
+                if(engaged)[occupied addObject:cross];
+            }
+        }
         for (HCar *other in _fleet) {
             if (_gradeTraffic && other.patrol.heights && !other.travelHeight) [self updateRouteHeight:other];
             // NAN denotes ordinary ground traffic; resolve height only for
@@ -1628,6 +1716,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             float level=_gradeTraffic && other.travelHeight ? other.travelHeight.floatValue : NAN;
             cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other,level};
             if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
+            if(other.flow)for(LCLocalZebraCrossing *cross in occupied)for(LCLocalZebraApproach *approach in cross.approaches){
+                NSNumber *stop=HZebraVehicleLimit(cross,approach,other);
+                NSNumber *old=stops[other.identifier];
+                if(stop&&(!old||stop.floatValue<old.floatValue))stops[other.identifier]=stop;
+            }
         }
         limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {

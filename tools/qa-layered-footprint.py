@@ -127,6 +127,19 @@ def main():
             assert valid,(w,(x,y,z))
         assert max(abs((vertices[:,1]-.021)-g.city.elevation(vertices[:,[0,2]])))<=.20
         assert row['actualApproaches'] and all(a['speed']<=10.05 and a['brakingSight']>=a['speed']**2/(2*2.25)+2.99 for a in row['actualApproaches'])
+        assert row['paintHalfWidth']==1.2 and len(row['curbApproaches'])==2
+        for side,path in enumerate(row['curbApproaches']):
+            assert math.dist(path[-1],n[row['curbNodes'][side]])<.003
+            assert math.dist(path[0],n[row['connectedOldNodes'][side]])<.003
+            assert not geo.LineString(path).intersects(occupation.buffer(.38))
+        flows=data['flows']+data.get('vehicleTrips',{}).get('journeys',[])+data.get('busServices',[])
+        for native in row['actualApproaches']:
+            flow=geo.LineString(flows[native['flow']]['points'])
+            footprint=line.buffer(row['paintHalfWidth'],cap_style='flat')
+            stop=flow.interpolate(native['stopAt']);center=flow.interpolate(native['centerAt']);exit_point=flow.interpolate(native['exitAt'])
+            assert math.dist(stop.coords[0],native['stopPoint'])<.003 and footprint.boundary.distance(stop)<.003
+            assert line.distance(center)<.003 and footprint.boundary.distance(exit_point)<.003
+            assert .6<native['centerAt']-native['stopAt']<3.0 and .6<native['exitAt']-native['centerAt']<3.
         certified[w]=dict(walk=w,way=row['way'],join=row['join'],curbNodes=row['curbNodes'],actualApproaches=row['actualApproaches'],curbRamps=row['curbRamps'],paintTriangles=len(vertices)//3)
     approved=np.isin(e[:,2],list(certified))
     reserved=set(data['pedestrians']['reservedWalks'])
