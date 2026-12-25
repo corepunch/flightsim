@@ -70,7 +70,7 @@ class CompiledPerihelion(unittest.TestCase):
         b=self.b;roles=self.meta['shaders'];paints=self.meta['propPaint']
         clusters,row=struct.unpack_from('<ii',b.lumps[16]);self.assertEqual(clusters*row,len(b.lumps[16])-8)
         self.assertGreater(clusters,1)
-        seen=[sum(byte.bit_count()for byte in b.lumps[16][8+i*row:8+(i+1)*row])for i in range(clusters)]
+        seen=[sum(bin(byte).count('1')for byte in b.lumps[16][8+i*row:8+(i+1)*row])for i in range(clusters)]
         self.assertLess(min(seen),max(seen));self.assertLess(min(seen),clusters)
         n_pages=len(b.lumps[14])//(128*128*3);self.assertGreater(n_pages,1);self.assertEqual(len(b.lumps[14]),n_pages*128*128*3)
         indices=array.array('i');indices.frombytes(b.lumps[11]);
