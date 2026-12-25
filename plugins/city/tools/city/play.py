@@ -364,6 +364,36 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         service_solids,unpacked_people,patrols,routes,private)
     extra=sorted(private+additional,key=lambda q:q['address'])
     if extra:activity['fittedParking']=extra
+    # Existing painted, unsignalized ordinary ground crossings. Fit their
+    # actual occupied stop planes only after every possible parked body,
+    # physical footing, public path and directed vehicle route is complete.
+    # This authors no new crossing, visual paint, signal or activity.
+    if unpacked_people and (plan or {}).get('urbanDesign',{}).get('physicalGroundZebraStops'):
+        from city.traffic.ground_crossings import fit as fit_ground_crossings
+        from city.streets.network import rectangle
+        models={m['id']:m for m in [*fleet,*bus_models]}
+        fitted_bodies=[]
+        for row in extra:
+            x,z,yaw=row['pose'];f=np.array([math.sin(yaw),-math.cos(yaw)])
+            fitted_bodies.append(rectangle(np.array([x,z]),f,np.asarray(models[row['model']]['halfSize'])))
+        hidden=transport.render_cut if graded else geo.Polygon()
+        verified_walk=geo.union_all([pedestrian_walk,court_walk,civic_walk]).difference(hidden)
+        rejected={}
+        ground_crossings,ground_stats=fit_ground_crossings(square.crossings,unpacked_people,patrols,controls,
+            flows+(living['journeys'] if living else [])+services,verified_walk,drive_road,hidden,
+            service_solids+fitted_bodies,city,[*fleet,*bus_models],rejections=rejected)
+        if ground_crossings:
+            authored=getattr(survey,'transport_wayfinding',None) or dict(boards=[],markings=[])
+            authored['groundCrossings']=ground_crossings
+            survey.transport_wayfinding=authored
+        print('Certified existing ordinary ground zebra approaches',json.dumps(ground_stats,sort_keys=True),flush=True)
+        import os
+        audit_path=os.environ.get('HARBOR_GROUND_ZEBRA_AUDIT_DIR')
+        if audit_path:
+            from pathlib import Path
+            audit=Path(audit_path);audit.mkdir(parents=True,exist_ok=True)
+            (audit/'ordinary-ground-crossings.json').write_text(json.dumps(dict(rows=ground_crossings,stats=ground_stats,rejected=rejected),separators=(',',':')))
+
     if private_stats:print('Residential parking:',private_stats,flush=True)
     if curb_stats:print('Balanced public parking:',curb_stats,flush=True)
     save('activity.json',activity)
