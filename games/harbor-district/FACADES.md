@@ -282,8 +282,8 @@ The alternate candidate with broad spray haze was rejected. The selected
 ImageGen brief was a 2×2 transparent atlas of four original weathered
 painted marks, large clear gutters, no haze/shadow/canvas, fictional
 lettering, a black hand tag, cream/burnt-red throw-up, muted teal
-angular letters and black/ochre fish-and-crown stencil. Only
-`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs occupy row six (IDs 20–23). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
+angular letters and black/ochre fish-and-crown stencil. Only the eight source-exact `street-art-0.png` through `street-art-7.png`
+runtime pages and their checksum manifest ship. Four additional original weathered industrial ghost signs occupy row six (IDs 20–23). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
 
 The final two rows restore four original Harbor lettering designs (WAKE, MOTH,
 YARD, BOLT) at their original 512×256 cell resolution. They come from
@@ -301,12 +301,19 @@ walls, leaving the occasional standalone handstyle. Thin single-colour handstyle
 are principally suited to smaller signatures, rather than decorating every blank
 wall with metres of thin line. A minority of broad letter pieces have a second,
 smaller tag over a flank.
-It uses an existing ink from the same atlas and the same depth-tested,
-non-depth-writing alpha element; draw indices put the tag after the mural.
-There is no second material, atlas copy, arbitrary z offset or tiny
-standalone canvas. The complete atlas is 1024×2048. Recover the exact source with
-`git show 28ccd8ea:Games/HarborDistrict/Data/Architecture/street-art.png > /tmp/harbor-letters.png`
-(SHA-256 `3de66e007257ea89fdb2cbd3b378107076036d8b48376ec71f44be29dd03aa7e`).
+It uses an existing ink from the same original chart; a separate painter
+role orders tags after the primary murals when chart pages differ. Both
+layers share vertex sources and the same page material where applicable,
+without writing depth, casting shadows, duplicating textures, or changing
+the paint plane. The complete *authoring* chart is 1024×2048 and stays in the
+verified private original-art archive (SHA-256
+`2b8e4c6036b9aa9de02e6399a770c2410bd8e3ad2306cf5f1490c7e0839f9e7b`).
+Use `pack-street-art.py --packed-master /path/to/archived/street-art.png` to
+replay the exact 512×512 runtime pages without a Git history dependency. No
+source texels, alpha details, original ID or physical ink size are reduced;
+no full chart is decoded at runtime. The optional historical letter-sheet
+source SHA-256 is `3de66e007257ea89fdb2cbd3b378107076036d8b48376ec71f44be29dd03aa7e`
+when rebuilding from the individual authorized original inputs.
 
 ```sh
 # From repository root, with the original official archive in a local cache.

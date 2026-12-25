@@ -575,7 +575,7 @@ static void HCheckFacingRoofs(void) {
                 for (LCMeshGroup *group in output.shell.groups) storefront |= LCMeshIsStorefront(group.slot);
                 for (LCMeshGroup *group in output.street.groups) storefront |= LCMeshIsStorefront(group.slot);
                 HCheck(storefront && HBuildingGroup(output.shell, LCBlindWallSlot(plan)) != nil);
-                NSData *corners = HBuildingVertices(output.shell, LCMeshStreetArt);
+                NSData *corners = HBuildingVertices(output.shell, LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO));
                 const HBuildingVertex *p = corners.bytes;
                 HCheck(corners.length == 6*sizeof(*p) && p[0].u > p[2].u);
                 for (NSUInteger j = 0; j < 6; j++) HCheck(p[j].z < 0 && p[j].y > roof && p[j].y < top);
@@ -605,7 +605,7 @@ static void HCheckMuralPolicies(void) {
             HCheck(art.bottom>initialBottom && art.width<=initialWidth && art.bottom>=1.35f+.08f*(art.left+art.width)-.001f);
             weathered.siteGround=nil;
             LCBuildingOutput *output=LCBuildingGenerateAtDetail(@[weathered],LCBuildingDetailClose);
-            NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArt);
+            NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO));
             HCheck(corners.length==6*sizeof(HBuildingVertex));
         }
         LCRegionalBuilding *office=HConfiguredWallPlan(LCBuildingStyleModern,LCBuildingUseEnclosed,3,seed,0,9,0,blank);

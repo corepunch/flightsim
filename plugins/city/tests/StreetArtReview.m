@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../buildings/scene-kit/LCScene.h"
 
 // Locate real, unobstructed native wall placements for each authored decal.
 // Run the resulting four camera lines through SurveyReview --view (same game
@@ -16,10 +17,13 @@ static const simd_ushort4 inkBounds[] = {
 static NSData *PaintTriangles(LCMesh *mesh) {
     NSMutableData *triangles=[NSMutableData data];
     const ArtVertex *points=mesh.vertices.bytes;
-    for (LCMeshGroup *group in mesh.groups) if (group.slot==LCMeshStreetArt) {
+    for (LCMeshGroup *group in mesh.groups) if (LCMeshIsStreetArt(group.slot)) {
+        NSInteger slot=group.slot;[triangles appendBytes:&slot length:sizeof(slot)];
         const uint32_t *ids=group.indices.bytes;
-        for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j)
-            [triangles appendBytes:&points[ids[j]] length:sizeof(*points)];
+        for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j) {
+            ArtVertex point=points[ids[j]];simd_float2 uv=LCStreetArtAtlasUV(slot,LC2(point.u,point.v));point.u=uv.x;point.v=uv.y;
+            [triangles appendBytes:&point length:sizeof(point)];
+        }
     }
     return triangles;
 }
@@ -50,11 +54,12 @@ int main(int argc,const char *argv[]) {
                 if (!shell) shell=LCBuildingGenerateAtDetail(@[plan],LCBuildingDetailClose).shell;
                 simd_float2 p=wall.start+wall.along*(art.left+art.width/2);
                 simd_float2 n={wall.along.y,-wall.along.x};
-                NSUInteger matched=0,lastPaint=NSNotFound; LCMeshGroup *paintGroup=nil;
+                NSUInteger matched=0;
                 float lo=INFINITY,hi=-INFINITY,bottom=INFINITY,top=-INFINITY,ul=INFINITY,ur=-INFINITY,vt=INFINITY,vb=-INFINITY;
                 simd_ushort4 ink=inkBounds[art.index];
                 float pixel=art.width/(ink.z-ink.x);
-                for (LCMeshGroup *group in shell.groups) if (group.slot==LCMeshStreetArt) {
+                NSInteger primarySlot=LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO);
+                for (LCMeshGroup *group in shell.groups) if (group.slot==primarySlot) {
                     const uint32_t *ids=group.indices.bytes;const ArtVertex *points=shell.vertices.bytes;
                     for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j) {
                         ArtVertex v=points[ids[j]];
@@ -62,9 +67,10 @@ int main(int argc,const char *argv[]) {
                         float plane=simd_dot(d,n),along=simd_dot(d,wall.along);
                         if (fabsf(plane-.024f)>.003f || fabsf(fabsf(along)-art.width/2-pixel)>.003f ||
                             (fabsf(v.y-art.bottom+pixel)>.003f && fabsf(v.y-art.bottom-art.height-pixel)>.003f)) continue;
-                        float u=v.u*1024, vv=v.v*2048;
+                        ReviewRequire(v.u>=-.00001f && v.u<=1.00001f && v.v>=-.00001f && v.v<=1.00001f,@"Art UV crosses physical page");
+                        simd_float2 uv=LCStreetArtAtlasUV(group.slot,LC2(v.u,v.v));float u=uv.x*1024, vv=uv.y*2048;
                         lo=fminf(lo,along); hi=fmaxf(hi,along); bottom=fminf(bottom,v.y);top=fmaxf(top,v.y);
-                        ul=fminf(ul,u);ur=fmaxf(ur,u);vt=fminf(vt,vv);vb=fmaxf(vb,vv); ++matched;lastPaint=j;paintGroup=group;
+                        ul=fminf(ul,u);ur=fmaxf(ur,u);vt=fminf(vt,vv);vb=fmaxf(vb,vv); ++matched;
                     }
                 }
                 ReviewRequire(matched==6,@"Policy result has no matching pair of native decal triangles");
@@ -90,16 +96,25 @@ int main(int argc,const char *argv[]) {
                     ReviewRequire(art.index>=24 && tag.left>art.left && tag.left+tag.width<art.left+art.width &&
                                   tag.bottom>art.bottom && tag.bottom+tag.height<art.bottom+art.height,@"Overpaint leaves existing letter piece");
                     simd_ushort4 ti=inkBounds[tag.index];
-                    const ArtVertex *points=shell.vertices.bytes;const uint32_t *ids=paintGroup.indices.bytes;
-                    ReviewRequire(lastPaint+6<paintGroup.indices.length/sizeof(*ids),@"Tag missing from same ordered paint element");
-                    float minX=INFINITY,maxX=-INFINITY,minU=INFINITY,maxU=-INFINITY;
-                    for(NSUInteger j=lastPaint+1;j<=lastPaint+6;j++) {
-                        ArtVertex v=points[ids[j]];simd_float2 rel=LC2(v.x,v.z)-wall.start;
-                        float x=simd_dot(rel,wall.along),u=v.u*1024,vv=v.v*2048;
-                        ReviewRequire(fabsf(simd_dot(rel,n)-.024f)<.003f && u>=ti.x-1.01 && u<=ti.z+1.01 &&
-                                      vv>=ti.y-1.01 && vv<=ti.w+1.01,@"Wrong layer order, paint plane or tag UV");
-                        minX=fminf(minX,x);maxX=fmaxf(maxX,x);minU=fminf(minU,u);maxU=fmaxf(maxU,u);
+                    const ArtVertex *points=shell.vertices.bytes;
+                    NSInteger tagSlot=LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(tag.index),YES);
+                    ReviewRequire(LCMeshIsStreetArtOverpaint(tagSlot) && tagSlot!=primarySlot,@"Overpaint has no separate painter role");
+                    float minX=INFINITY,maxX=-INFINITY,minU=INFINITY,maxU=-INFINITY,minV=INFINITY,maxV=-INFINITY;NSUInteger matchedTag=0;
+                    float tagPixel=tag.width/(ti.z-ti.x);
+                    for(LCMeshGroup *group in shell.groups)if(group.slot==tagSlot) {
+                        const uint32_t *ids=group.indices.bytes;
+                        for(NSUInteger j=0;j<group.indices.length/sizeof(*ids);j++) {
+                            ArtVertex v=points[ids[j]];simd_float2 rel=LC2(v.x,v.z)-wall.start;
+                            float x=simd_dot(rel,wall.along);
+                            if(fabsf(simd_dot(rel,n)-.024f)>.003f ||
+                               (fabsf(x-tag.left+tagPixel)>.003f && fabsf(x-tag.left-tag.width-tagPixel)>.003f) ||
+                               (fabsf(v.y-tag.bottom+tagPixel)>.003f && fabsf(v.y-tag.bottom-tag.height-tagPixel)>.003f))continue;
+                            ReviewRequire(v.u>=-.00001f && v.u<=1.00001f && v.v>=-.00001f && v.v<=1.00001f,@"Tag UV crosses physical page");
+                            simd_float2 uv=LCStreetArtAtlasUV(group.slot,LC2(v.u,v.v));float u=uv.x*1024,vv=uv.y*2048;
+                            minX=fminf(minX,x);maxX=fmaxf(maxX,x);minU=fminf(minU,u);maxU=fmaxf(maxU,u);minV=fminf(minV,vv);maxV=fmaxf(maxV,vv);matchedTag++;
+                        }
                     }
+                    ReviewRequire(matchedTag==6 && fabsf(minU-ti.x+1)<.01f && fabsf(maxU-ti.z-1)<.01f && fabsf(minV-ti.y+1)<.01f && fabsf(maxV-ti.w-1)<.01f,@"Missing painter-layer signature or exact archived gutters");
                     float w=(maxX-minX)*(ti.z-ti.x)/(maxU-minU);
                     ReviewRequire(fabsf(w-tag.width)<.003f && w>1.f && w<2.6f,@"Wrong visible signature width");
                     if (!checkedPaintLODs) {
@@ -108,6 +123,24 @@ int main(int argc,const char *argv[]) {
                             LCMesh *lod=LCBuildingGenerateAtDetail(@[plan],level).shell;
                             ReviewRequire([close isEqual:PaintTriangles(lod)],@"Paint UV, vertex position or compositing order changes across LOD");
                         }
+                        // Actual SceneKit adapter must mount the independent
+                        // painter tier without copying the original vertex data,
+                        // moving the plane or giving either decal a shadow.
+                        NSMutableArray *palette=[NSMutableArray array];
+                        for(NSInteger slot=0;slot<LCMeshMaterialCount();slot++)[palette addObject:SCNMaterial.material];
+                        for(NSInteger page=0;page<LCStreetArtPageCount;page++) {
+                            SCNMaterial *material=palette[LCMeshStreetArtPageSlot(page,NO)];
+                            material.transparency=.83;material.writesToDepthBuffer=NO;
+                            palette[LCMeshStreetArtPageSlot(page,YES)]=material;
+                        }
+                        SCNNode *root=SCNNode.node;
+                        LCSceneInstallBuilding(LCBuildingGenerateAtDetail(@[plan],LCBuildingDetailClose),root,palette);
+                        SCNNode *primary=[root childNodeWithName:@"street-art" recursively:NO],*signature=[root childNodeWithName:@"street-art-overpaint" recursively:NO];
+                        ReviewRequire(primary && signature && primary.renderingOrder==2 && signature.renderingOrder==3 && !primary.castsShadow && !signature.castsShadow,@"Invalid painter node order");
+                        SCNGeometrySource *a=[primary.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+                        SCNGeometrySource *b=[signature.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+                        ReviewRequire(a && b && a.data==b.data,@"Painter layer duplicated original vertex backing");
+                        ReviewRequire([primary.geometry.materials containsObject:palette[primarySlot]] && [signature.geometry.materials containsObject:palette[tagSlot]],@"Wrong exact page material owning painter role");
                         checkedPaintLODs=YES;
                     }
                     minTag=fminf(minTag,w);maxTag=fmaxf(maxTag,w);++overpainted;

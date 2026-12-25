@@ -265,7 +265,37 @@ NSInteger LCMeshPhotoPierStart(void) {return LCNightMarqueeStart()+LCNightMarque
 NSInteger LCMeshLandmarkAshlar(void) {return LCGroundMaterialStart()+[LCDistrictArtLibrary()[@"swatches"] count];}
 NSInteger LCMeshLandmarkStainedGlass(void) {return LCMeshLandmarkAshlar()+1;}
 NSInteger LCMeshLandmarkClock(void) {return LCMeshLandmarkStainedGlass()+1;}
-NSInteger LCMeshMaterialCount(void) {return LCMeshLandmarkClock()+1;}
+NSInteger LCStreetArtPageForIndex(NSInteger index) {
+    NSCAssert(index>=0 && index<28,@"Unknown authored graffiti cell");
+    // Small 256² cells group 2×2 per page. Four wide 512×256
+    // murals occupy the two complete bottom pages, with no resampling.
+    return index<24 ? (index/8)*2+(index%4)/2 : 6+(index-24)%2;
+}
+NSInteger LCMeshStreetArtPageStart(void) {
+    static NSInteger start;static dispatch_once_t once;
+    dispatch_once(&once,^{start=LCMeshLandmarkClock()+1;});return start;
+}
+NSInteger LCMeshStreetArtPageSlot(NSInteger page, BOOL overpaint) {
+    NSCAssert(page>=0 && page<LCStreetArtPageCount,@"Invalid graffiti page");
+    if (!overpaint && !page) return LCMeshStreetArt;
+    return LCMeshStreetArtPageStart()+(overpaint?LCStreetArtPageCount-1+page:page-1);
+}
+NSInteger LCStreetArtPageForSlot(NSInteger slot) {
+    if (slot==LCMeshStreetArt)return 0;
+    NSInteger i=slot-LCMeshStreetArtPageStart();
+    if (i<0 || i>=2*LCStreetArtPageCount-1)return -1;
+    return i<LCStreetArtPageCount-1 ? i+1 : i-(LCStreetArtPageCount-1);
+}
+BOOL LCMeshIsStreetArt(NSInteger slot) {return LCStreetArtPageForSlot(slot)>=0;}
+BOOL LCMeshIsStreetArtOverpaint(NSInteger slot) {
+    return slot>=LCMeshStreetArtPageStart()+LCStreetArtPageCount-1 && slot<LCMeshStreetArtPageStart()+2*LCStreetArtPageCount-1;
+}
+vector_float2 LCStreetArtAtlasUV(NSInteger slot, vector_float2 pageUV) {
+    NSInteger page=LCStreetArtPageForSlot(slot);
+    NSCAssert(page>=0,@"Not a graffiti page material");
+    return (pageUV+LC2(page%2,page/2))/LC2(2,4);
+}
+NSInteger LCMeshMaterialCount(void) {return LCMeshStreetArtPageStart()+2*LCStreetArtPageCount-1;}
 BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCGroundMaterialStart();}
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }

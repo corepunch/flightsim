@@ -857,6 +857,16 @@ BOOL LCMeshIsPhotoPier(NSInteger slot);
 NSInteger LCMeshLandmarkAshlar(void);
 NSInteger LCMeshLandmarkStainedGlass(void);
 NSInteger LCMeshLandmarkClock(void);
+// Eight source-exact 512² decal pages preserve the original 1024×2048 ink
+// chart. Page zero retains the old reserved slot; all other roles append.
+#define LCStreetArtPageCount 8
+NSInteger LCStreetArtPageForIndex(NSInteger index);
+NSInteger LCMeshStreetArtPageStart(void);
+NSInteger LCMeshStreetArtPageSlot(NSInteger page, BOOL overpaint);
+NSInteger LCStreetArtPageForSlot(NSInteger slot);
+BOOL LCMeshIsStreetArt(NSInteger slot);
+BOOL LCMeshIsStreetArtOverpaint(NSInteger slot);
+vector_float2 LCStreetArtAtlasUV(NSInteger slot, vector_float2 pageUV);
 NSInteger LCMeshMaterialCount(void);
 // Additional materials are only for the actual front of an authored illuminated fascia.
 NSArray<NSNumber *> *LCNightMarqueeSources(void);

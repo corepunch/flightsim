@@ -30,25 +30,32 @@ static void AuditGhost(LCRegionalBuilding *plan,LCBuildingWall *wall,LCIndustria
     for(NSInteger detail=0;detail<3;detail++) {
         LCBuildingOutput *output=LCBuildingGenerateAtDetail(@[plan],(LCBuildingDetail)detail);
         LCMesh *mesh=output.shell;const float *v=mesh.vertices.bytes;NSUInteger hit=0;
-        for(LCMeshGroup *group in mesh.groups)if(group.slot==LCMeshStreetArt) {
+        NSInteger targetSlot=LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(sign.index),NO);
+        NSMutableArray<NSNumber *> *paintSlots=[NSMutableArray array];
+        for(LCMeshGroup *group in mesh.groups)if(LCMeshIsStreetArt(group.slot)&&!LCMeshIsStreetArtOverpaint(group.slot))[paintSlots addObject:@(group.slot)];
+        for(LCMeshGroup *group in mesh.groups)if(group.slot==targetSlot) {
             const uint32_t *idx=group.indices.bytes;
             for(NSUInteger i=0;i<group.indices.length/4;i++) {
-                const float *p=v+8*idx[i];if(p[7]<1280.f/2048 || p[7]>=1536.f/2048)continue;
+                const float *p=v+8*idx[i];simd_float2 uv=LCStreetArtAtlasUV(group.slot,LC2(p[6],p[7]));if(uv.y<1280.f/2048 || uv.y>=1536.f/2048)continue;
                 float x=p[0]-wall.start.x,z=p[2]-wall.start.y;
                 float a=x*wall.along.x+z*wall.along.y,d=z*wall.along.x-x*wall.along.y;
                 if(fabsf(d+.024f)>.002f)continue;
                 CHECK(a>=sign.left-.002f && a<=sign.left+sign.width+.002f && p[1]>=sign.bottom-.002f && p[1]<=sign.bottom+sign.height+.002f);
-                CHECK(p[6]>=(sign.index-20)/4.f && p[6]<=(sign.index-19)/4.f && p[7]<1.f);hit++;
+                CHECK(uv.x>=(sign.index-20)/4.f && uv.x<=(sign.index-19)/4.f && uv.y<1.f);hit++;
             }
         }
         CHECK(hit==6);
         NSMutableArray *palette=[NSMutableArray array];
         for(NSInteger i=0;i<LCMeshMaterialCount();i++)[palette addObject:[SCNMaterial material]];
-        SCNMaterial *paint=palette[LCMeshStreetArt];paint.transparency=.83;paint.writesToDepthBuffer=NO;
+        for(NSNumber *slot in paintSlots){SCNMaterial *paint=palette[slot.integerValue];paint.transparency=.83;paint.writesToDepthBuffer=NO;}
         SCNNode *root=[SCNNode node];LCSceneInstallBuilding(output,root,palette);
         SCNNode *art=[root childNodeWithName:@"street-art" recursively:NO],*shell=[root childNodeWithName:@"shell" recursively:NO];
-        CHECK(art && shell && art.renderingOrder>shell.renderingOrder && !art.castsShadow && art.geometry.materials.count==1 && art.geometry.firstMaterial==paint);
-        CHECK(![shell.geometry.materials containsObject:paint] && paint.readsFromDepthBuffer && !paint.writesToDepthBuffer);
+        CHECK(art && shell && art.renderingOrder>shell.renderingOrder && !art.castsShadow && art.geometry.materials.count==paintSlots.count);
+        for(NSUInteger i=0;i<paintSlots.count;i++) {
+            SCNMaterial *paint=palette[paintSlots[i].integerValue];
+            CHECK(art.geometry.materials[i]==paint && ![shell.geometry.materials containsObject:paint] && paint.readsFromDepthBuffer && !paint.writesToDepthBuffer);
+        }
+        CHECK([art.geometry.materials containsObject:palette[targetSlot]]);
 
     }
 }
