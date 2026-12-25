@@ -1,0 +1,58 @@
+name: Re-extract actual Freeport direct fixture from final four-bounce map
+on:
+  push:
+    branches: [qa/driftline-satellite-direct-rebake]
+permissions:
+  contents: write
+jobs:
+  direct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned identical Q3 tool and exact source runtime dependencies
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/berth"
+          "$RUNNER_TEMP/berth/bin/python" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 'https://github.com/Garux/netradiant-custom/releases/download/20260114/netradiant-custom-20260114-linux-x86_64.7z' -o radiant.7z
+          echo 'f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d  radiant.7z' | sha256sum -c
+          mkdir -p radiant
+          7z x -oradiant radiant.7z
+          img="$(find radiant -type f -iname '*.AppImage' -print -quit)"
+          if [ -n "$img" ]; then
+            echo "e716d8634e0ea0643accb42ca387a0637ccf0d60f8ed3c46fce1c8d8e40841ce  $img" | sha256sum -c
+            chmod +x "$img"
+            "$img" --appimage-extract >/dev/null
+            bin="$RUNNER_TEMP/squashfs-root/usr/bin/q3map2.x86_64"
+          else
+            bin="$(find "$RUNNER_TEMP/radiant" -type f -name q3map2.x86_64 -print -quit)"
+          fi
+          echo "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599  $bin" | sha256sum -c
+          printf '#!/bin/sh\nexec "%s" -threads 4 "$@"\n' "$bin" > "$RUNNER_TEMP/q3map2-four"
+          chmod +x "$RUNNER_TEMP/q3map2-four"
+      - name: Recreate deterministic source stage and run actual one-spot/empty LIGHT
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          py="$RUNNER_TEMP/berth/bin/python"
+          "$py" -B tools/bsp/recreate_freeport_direct.py --q3map2 "$RUNNER_TEMP/q3map2-four" --output games/driftline/maps/freeport.direct.json
+          "$py" -B tools/bsp/recreate_freeport_direct.py --q3map2 "$RUNNER_TEMP/q3map2-four" --output "$RUNNER_TEMP/freeport-repeat.direct.json"
+          cmp games/driftline/maps/freeport.direct.json "$RUNNER_TEMP/freeport-repeat.direct.json"
+          sha256sum games/driftline/maps/freeport.direct.json "$RUNNER_TEMP/freeport-repeat.direct.json"
+          git add games/driftline/maps/freeport.direct.json
+          test "$(git diff --cached --name-only)" = games/driftline/maps/freeport.direct.json
+          test -z "$(git diff --name-only)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'QA exact real direct fixture from final Freeport lightmap'
+          git rev-parse HEAD; git diff-tree --no-commit-id --name-status -r HEAD
+          git push origin HEAD:refs/heads/qa/driftline-satellite-direct-cooked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-direct-fixture-receipt
+          path: games/driftline/maps/freeport.direct.json
+          if-no-files-found: error
