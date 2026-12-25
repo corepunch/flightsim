@@ -43,12 +43,12 @@ static NSData *Trace(HWorld *w) {
 }
 
 
-static const CGSize Size={1280,768};
+static const CGSize ReviewSize={1280,768};
 static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name) {
     @autoreleasepool {
-        [worldScene updateForCamera:renderer.pointOfView viewport:Size time:session.world.elapsed];
+        [worldScene updateForCamera:renderer.pointOfView viewport:ReviewSize time:session.world.elapsed];
         [SCNTransaction flush];
-        NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:Size antialiasingMode:SCNAntialiasingModeMultisampling2X];
+        NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
@@ -62,7 +62,7 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
         if(simd_length(delta)<.15f)break;
         float look=indoor?[[inside valueForKey:@"lookYaw"] floatValue]:session.world.cameraYaw;
         simd_float2 f=HForward(look),r={-f.y,f.x};simd_float2 motion=simd_normalize(delta)*fminf(.75f,simd_length(delta)*2.f);
-        [session tick:1.f/60 input:(HarborInput){.move={simd_dot(motion,r),simd_dot(motion,f)}} viewport:Size];
+        [session tick:1.f/60 input:(HarborInput){.move={simd_dot(motion,r),simd_dot(motion,f)}} viewport:ReviewSize];
     }
     HInterior *inside=[session valueForKey:@"interior"];
     HCheck(simd_distance(indoor?inside.position.xz:session.world.player.position,destination)<.22f);
@@ -88,7 +88,7 @@ int main(int argc,char **argv){@autoreleasepool {
     NSData *before=Trace(w);__weak id<WorldRenderer> outside=presentation.renderer;__weak HRenderer *outsideView=[session valueForKey:@"renderer"];
     __weak SCNNode *outsideRoot=[session valueForKey:@"exteriorRoot"];
     @autoreleasepool {
-        [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:Size];
+        [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:ReviewSize];
         HCheck(session.insideLocalInterior&&[Trace(w) isEqual:before]);
         HCheck(![session valueForKey:@"renderer"]&&!outsideView&&!outsideRoot&&outside!=presentation.renderer);
     }
@@ -112,13 +112,13 @@ int main(int argc,char **argv){@autoreleasepool {
     __weak HInterior *retired=inside;__weak SCNNode *lobbyActors=inside.actors;__weak id<WorldRenderer> lobby=presentation.renderer;
     inside=nil;
     @autoreleasepool {
-        [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:Size];
+        [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:ReviewSize];
         HCheck(!session.insideLocalInterior&&[Trace(w) isEqual:before]);
         HCheck(!retired&&!lobbyActors&&lobby!=presentation.renderer);
     }
     Shot(session,presentation,renderer,out,@"09-restored-street");
     // Outdoor world resumes ordinary simulation on the subsequent tick.
-    [session tick:1.f/60 input:(HarborInput){0} viewport:Size];HCheck(![Trace(w) isEqual:before]);
+    [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];HCheck(![Trace(w) isEqual:before]);
     HCheck([NSPropertyListSerialization dataWithPropertyList:route format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL]);
     printf("PASS Grand Meridian public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
