@@ -1,4 +1,4 @@
-name: One immutable rail pipeline: typed compact and F32 inputs, matched legacy descriptor
+name: One immutable rail pipeline with typed compact and F32 inputs, matched legacy descriptor
 on:
   push:
     branches: ['qa/harbor-world-short-rail-dec25']
