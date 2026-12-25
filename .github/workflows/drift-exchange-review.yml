@@ -1,0 +1,40 @@
+name: Drift exchange native environment review
+on:
+  pull_request:
+    paths:
+      - games/driftline/maps/drift.bsp
+      - games/driftline/art/station_architecture.py
+      - games/driftline/tests/ExchangeEnvironmentWitness.m
+      - games/driftline/tests/exchange-gallery-route.json
+      - games/driftline/tests/review_exchange_gallery.sh
+      - .github/workflows/drift-exchange-review.yml
+permissions:
+  contents: read
+concurrency:
+  group: drift-exchange-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  public-native-gallery:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Fetch candidate and comparison from this repository
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git init
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA" "$BEFORE"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Walk and photograph both compiled stations, native Metal only
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash games/driftline/tests/review_exchange_gallery.sh "$BEFORE" "$RUNNER_TEMP/drift-exchange"
+      - name: Preserve public native evidence including source and camera receipts
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-exchange-native-${{ github.run_id }}
+          path: ${{ runner.temp }}/drift-exchange
+          if-no-files-found: error
+          retention-days: 30
