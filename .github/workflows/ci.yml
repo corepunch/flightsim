@@ -31,6 +31,19 @@ jobs:
         run: |
           python3 -I tools/test_package_selection.py
           ./tools/run-unit-checks.sh
+      - name: Native enemy rig instances and movement
+        if: matrix.game == 'signal-breach'
+        run: |
+          mkdir -p "$RUNNER_TEMP/rigs"
+          make -f tools/UnitChecks.mk check-campaign-rigs RIG_PROOF="$RUNNER_TEMP/rigs"
+      - name: Preserve native enemy lineup
+        if: matrix.game == 'signal-breach'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-breach-native-rigs
+          path: ${{ runner.temp }}/rigs/*.png
+          retention-days: 7
+          if-no-files-found: error
       - name: Deterministic world triggers and real Cold Return orders
         if: matrix.game == 'signal-breach'
         run: |
