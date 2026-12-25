@@ -1,0 +1,30 @@
+name: BSP packed full material witness
+on:
+  push:
+    branches: [qa/bsp-packed-prop-staging]
+    paths: ['.github/workflows/bsp-packed-props-qa.yml']
+permissions:
+  contents: read
+jobs:
+  driftline:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact tested BSP source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 055c9c1710681210b37b9cc07304fab4fe12a18c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '055c9c1710681210b37b9cc07304fab4fe12a18c'
+          test "$(git show -s --format=%T)" = 'e5a342ef51aa421bc4169bc25d09a4416a0367f7'
+      - name: Link and stage exact public native prop witness
+        run: |
+          app='build/DriftlinePropWitness/PropWitness.app/Contents'
+          baker='build/DriftlineWitnessModelCache/BakeModels'
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PropWitness.mk "$app/MacOS/PropWitness" "$baker"
+          python3 games/driftline/tests/stage_witness.py "$app/Resources" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
+          test -s "$app/Resources/games/driftline/textures/signs_drift_station.png"
+          test -s "$app/Resources/industrial-surfaces/materials.json"
+          mkdir -p "$RUNNER_TEMP/drift-props"
+          "$app/MacOS/PropWitness" "$RUNNER_TEMP/drift-props"
