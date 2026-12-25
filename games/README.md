@@ -111,6 +111,23 @@ array. A schema-2 pack continues on the exact authored path. Use the same
 whole-folder checksum verifier for either format; never mix a cooked rig
 with mismatched profile pins.
 
+To cook a new version on macOS, with the original authored pack unchanged:
+
+```sh
+python3 tools/characters/cook_compact_character_pack.py \
+    /path/to/owner-local-authored-v1 /path/to/owner-local-cooked-v2 \
+    --source-sha256 <approved-authored-manifest-sha256>
+```
+
+The offline cooker compares 8/16-bit and per-track range candidates against
+native authored world-key interpolation, chooses the smallest meeting the
+sampled 0.5 mm all-profile skin bound, and independently checks the selected
+bytes with the shipping compact sampler at every qualified key, quarter
+sample and contact. All original profile model, texture and appearance pins
+remain identical. `compact-cook-receipt.json` records actual quality metrics;
+no target folder is installed until the complete derived pack passes validation.
+The separately preserved source pack is still the animation authoring master.
+
 The repo keeps only the approved pack name and manifest hash under
 `games/<game>/art/characters/basemesh-pack.json`.
 
