@@ -35,7 +35,7 @@ static void RPRepeat(SCNRenderer *r,SCNScene *s,SCNNode *cam,NSString *file,CGSi
  @autoreleasepool {
  NSString *dest=[@(path) stringByAppendingPathComponent:file];NSArray *a=RPState(s,cam);CHECK([original writeToFile:[dest stringByAppendingString:@".initial.png"] atomically:YES]);
  for(int i=1;i<=3;i++){@autoreleasepool {SCNRenderer *rr=r;if(i==3){rr=[SCNRenderer rendererWithDevice:r.device options:nil];rr.scene=s;rr.pointOfView=cam;rr.autoenablesDefaultLighting=NO;}
- NSData *next=RPShot(rr,size);CHECK([next writeToFile:[dest stringByAppendingFormat:@".%d.png",i] atomically:YES]);}}
+ NSData *next=RPShot(rr,size);CHECK(([next writeToFile:[dest stringByAppendingFormat:@".%d.png",i] atomically:YES]));}}
  NSArray *b=RPState(s,cam);NSDictionary *meta=@{@"pre":a,@"post":b,@"worldStateUnchanged":@([a isEqual:b])};
  CHECK([[NSJSONSerialization dataWithJSONObject:meta options:0 error:nil] writeToFile:[dest stringByAppendingString:@".state.json"] atomically:YES]);
  for(NSArray *xy in samples){float x=[xy[0] floatValue],y=[xy[1] floatValue],tf=tanf(cam.camera.fieldOfView*(M_PI/360.)),aspect=size.width/size.height;
@@ -43,5 +43,5 @@ static void RPRepeat(SCNRenderer *r,SCNScene *s,SCNNode *cam,NSString *file,CGSi
  SCNVector3 start=[cam convertPosition:SCNVector3Zero toNode:s.rootNode],end=[cam convertPosition:SCNVector3Make(400*sx*tx,400*sy*ty,-400) toNode:s.rootNode];
  NSArray *hs=[s.rootNode hitTestWithSegmentFromPoint:start toPoint:end options:@{SCNHitTestBackFaceCullingKey:@NO}];NSMutableArray *hit=[NSMutableArray array];
  for(SCNHitTestResult *v in hs){SCNNode *node=v.node;SCNVector3 p=v.worldCoordinates;[hit addObject:@{@"node":node.name?:@"",@"parent":node.parentNode.name?:@"",@"item":@(v.geometryIndex),@"face":@(v.faceIndex),@"world":@[@(p.x),@(p.y),@(p.z)],@"materials":[node.geometry.materials valueForKey:@"name"]?:@[]}];if(hit.count>=12)break;}
- NSData *hits=[NSJSONSerialization dataWithJSONObject:hit options:0 error:nil];CHECK([hits writeToFile:[dest stringByAppendingFormat:@".%.0f-%.0f.hits.json",x,y] atomically:YES]);}
+ NSData *hits=[NSJSONSerialization dataWithJSONObject:hit options:0 error:nil];CHECK(([hits writeToFile:[dest stringByAppendingFormat:@".%.0f-%.0f.hits.json",x,y] atomically:YES]));}
  }}
