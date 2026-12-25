@@ -23,7 +23,10 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor);
 
 @interface WorldScene : NSObject
+// Nil is allowed only for host-free simulation or standalone authored tests.
+@property(nonatomic, readonly) id<MTLDevice> device;
 - (instancetype)initWithParent:(SCNNode *)parent;
+- (instancetype)initWithParent:(SCNNode *)parent device:(id<MTLDevice>)device;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
 // Commit a prepared renderer without leaving the same node installed in two
 // owners. A failed transfer leaves both scenes unchanged.

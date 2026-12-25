@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 
 // Measure linear radiance on the *same* receiver, on either side of an AO
 // boundary and in/out of a real directional shadow. No generated pictures.
@@ -132,7 +132,9 @@ int main(void) {
         CheckFinish(@"photo wall + foliage",walls[LCMeshFittedFacadeStart],Gray,receiver,renderer,sun.light,ambient.light);
         CheckFinish(@"window aperture",walls[LCMeshStreetWindow],Pane,receiver,renderer,sun.light,ambient.light);
         CheckFinish(@"painted fascia",walls[LCMeshMarqueeStart],Paint,receiver,renderer,sun.light,ambient.light);
-        CheckFinish(@"Scener prop",LCStreetProp(city.roots,@"hydrant").firstMaterial,Gray,receiver,renderer,sun.light,ambient.light);
+        SCNMaterial *hydrant=[[LCReviewProps(city) model:@"hydrant"].firstMaterial copy];
+        hydrant.diffuse.contentsTransform=SCNMatrix4Mult(SCNMatrix4MakeScale(MeshPropUVTicks,MeshPropUVTicks,1),hydrant.diffuse.contentsTransform);
+        CheckFinish(@"Scener prop",hydrant,Gray,receiver,renderer,sun.light,ambient.light);
         float paint[2][2];
         for(int k=0;k<2;k++) {
             receiver.geometry=Receiver(walls[LCMeshMarqueeStart],k?Paint:WhitePaint,1);

@@ -8,7 +8,7 @@ data ?= games/harbor-district/data
 out ?= build/CityStreamingWindowReview
 compiler := clang
 flags := -arch arm64 -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Isources/audio -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render -Iplugins/character-pack -Iplugins/sandbox -Iplugins/locomotion -Iplugins/city/render
-sources := $(city_src) $(wildcard $(city)/render/*.m) sources/shared/FileSystem.m $(city)/tests/StreamingWindowReview.m
+sources := $(city_src) plugins/mesh/MeshStaticProp.m $(wildcard $(city)/render/*.m) sources/shared/FileSystem.m $(city)/tests/StreamingWindowReview.m
 objects := $(patsubst %.m,$(out)/%.o,$(sources))
 frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 .PHONY: check

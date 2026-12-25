@@ -1,11 +1,11 @@
-#import "Review.h"
+#import "PropReview.h"
 
 // Native render review for the actual cooked HPR5 public-space kit. Keep all
 // captures outside version control; the editable Scener prefabs are source.
 static void Capture(SCNGeometry *mesh, NSString *name, NSURL *out, BOOL far) {
-    SCNNode *object=[SCNNode nodeWithGeometry:mesh];
+    SCNNode *object=MeshStaticPropNode(mesh);
     SCNVector3 low,high;
-    ReviewRequire([object getBoundingBoxMin:&low max:&high],@"Empty public space prop");
+    ReviewRequire(MeshStaticPropBounds(mesh,&low,&high),@"Empty public space prop");
     vector_float3 lo=SCNVector3ToFloat3(low),hi=SCNVector3ToFloat3(high),center=(lo+hi)*.5f;
     float length=fmaxf(hi.x-lo.x,fmaxf(hi.y-lo.y,hi.z-lo.z));
     SCNScene *scene=[SCNScene scene];
@@ -92,11 +92,11 @@ int main(int argc, const char *argv[]) {
         BOOL validate=argc==4 && [@(argv[3]) isEqualToString:@"--validate-map"];
         for (NSDictionary *row in catalog[@"models"]) if ([names containsObject:row[@"name"]]) {
             NSString *name=row[@"name"];
-            SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+            SCNGeometry *near=[LCReviewProps(city) model:name],*far=near.levelsOfDetail.firstObject.geometry;
             NSInteger a=ReviewTriangles(near),b=ReviewTriangles(far);
             ReviewRequire(a>b && b>0 && a<1250,@"Unexpected public space LOD budget");
             SCNVector3 low={0},high={0},lo2={0},hi2={0};
-            ReviewRequire([near getBoundingBoxMin:&low max:&high] && [far getBoundingBoxMin:&lo2 max:&hi2],@"Invalid public space bounds");
+            ReviewRequire(MeshStaticPropBounds(near,&low,&high) && MeshStaticPropBounds(far,&lo2,&hi2),@"Invalid public space bounds");
             vector_float3 l=SCNVector3ToFloat3(low),h=SCNVector3ToFloat3(high);
             ReviewRequire(simd_length(l-SCNVector3ToFloat3(lo2))<.035f && simd_length(h-SCNVector3ToFloat3(hi2))<.035f,@"Public space LOD bounds changed");
             NSArray *half=row[@"half"];float width=[half[0] floatValue],depth=[half[1] floatValue],height=[row[@"height"] floatValue];

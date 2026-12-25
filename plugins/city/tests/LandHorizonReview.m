@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 
 static LCMesh *Patch(float x,float z,float width,NSInteger slot) {
     LCMeshBatch *m=[LCMeshBatch new];
@@ -152,7 +152,7 @@ int main(int argc,const char *argv[]) {
         if(woods){
             NSInteger farCount=0;
             for(int i=0;i<3;i++){
-                SCNGeometry *far=LCStreetTree(city.roots,i).levelsOfDetail.firstObject.geometry;
+                SCNGeometry *far=[LCReviewProps(city) tree:i].levelsOfDetail.firstObject.geometry;
                 ReviewRequire(ReviewTriangles(far)==40&&far.materials.count==2,@"Woodland uses non-far tree geometry");
                 for(SCNMaterial *material in far.materials)ReviewRequire(material.diffuse.contents!=nil,@"Woodland lacks photo texture");
                 farCount=40;

@@ -1,3 +1,4 @@
+#import "../../mesh/packed/SceneStatic.h"
 #import "CityRender.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
@@ -301,6 +302,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 }
 
 @implementation LCCityScenery {
+    LCCityPropLibrary *_props;
     LCCityMap *_city;
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
@@ -330,7 +332,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (BOOL)buildingsReady { return _pending.count==0; }
 
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
+    return [self initWithCity:city landCover:landCover garages:garages props:[[LCCityPropLibrary alloc]initWithRoots:city.roots device:MTLCreateSystemDefaultDevice()]];
+}
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages props:(LCCityPropLibrary *)props {
+    if(!props)return nil;
     if (!(self = [super init])) return nil;
+    _props=props;
     _city = city;
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
     _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
@@ -353,7 +360,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
     NSMutableArray *materials = LCCityPalette(city,landCover);
     _palette = [materials copy];
-    _buildingPalette = LCBuildingLightPalette(_palette,city);
+    _buildingPalette = LCBuildingLightPaletteOnDevice(_palette,city,_props);
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
@@ -456,7 +463,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 // its own materials across nine species/variants and both LODs, never
 // mutating PlantKit's globally cached day art for other scenes.
 - (SCNGeometry *)foliageCopy:(SCNGeometry *)source {
-    SCNGeometry *copy=[source copy];
+    SCNGeometry *copy=MeshStaticPropCopy(source);
     NSMutableArray *materials=[source.materials mutableCopy];
     for (NSUInteger i=0;i<materials.count;i++) {
         SCNMaterial *base=materials[i];
@@ -476,7 +483,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSString *key=[NSString stringWithFormat:@"plant:%d:%lu",bush,(unsigned long)variant];
     SCNGeometry *model=_kit[key];
     if (model) return model;
-    SCNGeometry *source=bush ? LCStreetBush(_city.roots,variant) : LCStreetTree(_city.roots,variant);
+    SCNGeometry *source=bush ? [_props bush:variant] : [_props tree:variant];
     model=[self foliageCopy:source];
     NSMutableArray *levels=[NSMutableArray array];
     for (SCNLevelOfDetail *lod in source.levelsOfDetail) if (lod.geometry)
@@ -492,10 +499,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         if (f.kind!=LCFixtureDecoration || ![f.decorationName hasPrefix:@"industrial"]) continue;
         SCNGeometry *model=_kit[f.decorationName];
         if (!model) {
-            model=LCStreetProp(_city.roots,f.decorationName);
+            model=[_props model:f.decorationName];
             _kit[f.decorationName]=model;
         }
-        SCNNode *node=[SCNNode nodeWithGeometry:model];
+        SCNNode *node=MeshStaticPropNode(model);
         node.name=@"CityMap:industrial-landmark";
         node.simdPosition=f.position;
         node.eulerAngles=SCNVector3Make(0,f.yaw,0);
@@ -538,22 +545,26 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 kind==LCFixtureDecoration ? fixture.decorationName : names[kind]);
             model = _kit[name];
             if (!model) {
-                model=LCStreetProp(_city.roots,name);
+                model=[_props model:name];
                 if (lamp) [self prepareStreetLamp:model];
                 _kit[name]=model;
             }
         }
-        SCNNode *node = [SCNNode nodeWithGeometry:model];
+        BOOL planted=kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"];
+        // The optional aggregate keeps its child fixtures in authored metres.
+        // Ordinary prop instances have exactly one node, as before.
+        SCNNode *node=planted?[SCNNode node]:MeshStaticPropNode(model);
+        if(planted)[node addChildNode:MeshStaticPropNode(model)];
         node.simdPosition = fixture.position;
         node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
         float s = fixture.scale;
         node.simdScale = (simd_float3){s,s,s};
-        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
+        if (planted) {
             // Two shared low-poly shrub crowns sit inside the existing trough.
             // Their roots and collider remain part of the one planted fixture.
             NSUInteger choice=(NSUInteger)fabsf(fixture.position.x*17+fixture.position.z*31)%3;
             for (int i=0;i<2;++i) {
-                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
+                SCNNode *plant=MeshStaticPropNode([self scenePlant:(choice+i)%3 bush:YES]);
                 plant.simdPosition=(simd_float3){i ? .33f : -.33f,.49f,0};
                 plant.simdScale=(simd_float3){.45f,.45f,.44f};
                 [node addChildNode:plant];
@@ -770,7 +781,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                     for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
                         SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
                         if(!far)continue;
-                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
+                        SCNNode *plant=MeshStaticPropNode(far);
                         plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
                         plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
                         float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};

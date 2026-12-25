@@ -153,7 +153,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     // inside. Reject failure without moving the player, clock or missions.
     if (!_interior || ![_hotelPortal allowsEntry:_game] || !_hostParent) return NO;
     SCNNode *root=[SCNNode node];root.name=@"Harbor:exterior";
-    WorldScene *staging=[[WorldScene alloc]initWithParent:root];
+    WorldScene *staging=[[WorldScene alloc]initWithParent:root device:_worldScene.device];
     SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
     id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
     CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;

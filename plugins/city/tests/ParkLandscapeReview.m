@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 #import <QuartzCore/QuartzCore.h>
 
 // Verify the actual city decoder, including new low shrub solids, not just
@@ -11,8 +11,8 @@ static void ValidateFoliage(LCCityMap *city,BOOL planted) {
     for (LCFixture *f in city.fixtures) {
         if (f.kind!=LCFixtureTree && f.kind!=LCFixturePalm && f.kind!=LCFixtureBush) continue;
         BOOL shrub=f.kind==LCFixtureBush;
-        SCNGeometry *mesh=shrub ? LCStreetBush(city.roots,f.treeModel) :
-            LCStreetTree(city.roots,f.treeModel+(f.kind==LCFixturePalm?3:0));
+        SCNGeometry *mesh=shrub ? [LCReviewProps(city) bush:f.treeModel] :
+            [LCReviewProps(city) tree:f.treeModel+(f.kind==LCFixturePalm?3:0)];
         SCNGeometry *distant=mesh.levelsOfDetail.firstObject.geometry;
         NSInteger a=ReviewTriangles(mesh),b=ReviewTriangles(distant);
         ReviewRequire(a>b && b>0,@"Shared foliage LOD missing or not cheaper");near+=a;far+=b;
@@ -24,7 +24,7 @@ static void ValidateFoliage(LCCityMap *city,BOOL planted) {
             ReviewRequire(f.treeModel>=0 && f.treeModel<3,@"Unknown shrub variant");
             simd_float2 half=halves[f.treeModel];
             for (SCNGeometry *g in @[mesh,distant]) {
-                SCNVector3 lo,hi;ReviewRequire([g getBoundingBoxMin:&lo max:&hi],@"No shrub bounds");
+                SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"No shrub bounds");
                 ReviewRequire(fmax(fabs(lo.x),fabs(hi.x))<=half.x+.001f && fmax(fabs(lo.z),fabs(hi.z))<=half.y+.001f &&
                     hi.y<=top[f.treeModel]+.001f && lo.y>=-.051f,@"Measured shrub solid misses actual HPR geometry");
             }

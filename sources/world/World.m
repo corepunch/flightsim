@@ -20,7 +20,10 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     __weak SCNNode *_parent;
 }
 - (instancetype)initWithParent:(SCNNode *)parent {
-    if ((self = [super init])) _parent = parent;
+    return [self initWithParent:parent device:nil];
+}
+- (instancetype)initWithParent:(SCNNode *)parent device:(id<MTLDevice>)device {
+    if ((self = [super init])) {_parent = parent;_device=device;}
     return self;
 }
 - (void)setRenderer:(id<WorldRenderer>)renderer {
@@ -30,7 +33,8 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     if (renderer) [_parent addChildNode:renderer.node];
 }
 - (BOOL)takeRendererFrom:(WorldScene *)staging {
-    if (!staging || staging == self || !staging.renderer) return NO;
+    if (!staging || staging == self || !staging.renderer ||
+        (self.device && staging.device && self.device!=staging.device)) return NO;
     id<WorldRenderer> next = staging.renderer;
     staging.renderer = nil;
     self.renderer = next;

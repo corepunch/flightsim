@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 
 // Verify indexed strip winding, continuous UVs and the end anchors without
 // a screen; the production map review below checks the serialized instances.
@@ -77,7 +77,7 @@ static void CheckMap(LCCityMap *city) {
     NSArray *anchors=nil;
     for (NSDictionary *row in data[@"models"]) if ([row[@"name"] isEqual:@"utilityPole"]) anchors=row[@"wireAttachments"];
     ReviewRequire(anchors.count==4,@"Invalid anchors");
-    SCNGeometry *pole=LCStreetProp(city.roots,@"utilityPole");
+    SCNGeometry *pole=[LCReviewProps(city) model:@"utilityPole"];
     // All four sockets must meet real poles at each LOD, not float above
     // an approximate generic pole height.
     for (SCNGeometry *lod in @[pole,pole.levelsOfDetail.firstObject.geometry]) {
@@ -86,8 +86,8 @@ static void CheckMap(LCCityMap *city) {
             simd_float3 p={[anchor[0] floatValue],[anchor[1] floatValue],[anchor[2] floatValue]};
             float near=INFINITY;
             for (NSUInteger i=0;i<positions.vectorCount;i++) {
-                float q[3];memcpy(q,(const uint8_t *)positions.data.bytes+positions.dataOffset+i*positions.dataStride,sizeof(q));
-                near=fminf(near,simd_distance((simd_float3){q[0],q[1],q[2]},p));
+                MeshStaticPropStream *s=MeshStaticPropData(lod);ReviewRequire(s!=nil,@"missing compact pole asset");
+                near=fminf(near,simd_distance([s point:i],p));
             }
             ReviewRequire(near<.06f,@"Socket not on the pole prefab");
         }

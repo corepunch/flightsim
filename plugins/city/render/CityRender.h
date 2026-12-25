@@ -20,11 +20,18 @@ SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat);
 CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAINED;
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV);
-NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes);
-SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name);
-SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
-SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
-SCNGeometrySource *LCVertexAO(NSData *visibility);
+// Own the device-bound GPU geometry with the scene, not in a process-wide
+// array indexed by file roots. Scenery, the building bake and actual lamps
+// resolve through one library. It can be released with the presentation.
+@interface LCCityPropLibrary : NSObject
+@property(nonatomic,readonly) id<MTLDevice> device;
+@property(nonatomic,readonly) NSArray<NSURL *> *roots;
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots device:(id<MTLDevice>)device;
+- (SCNGeometry *)model:(NSString *)name;
+- (SCNGeometry *)tree:(NSUInteger)variant;
+- (SCNGeometry *)bush:(NSUInteger)variant;
+@end
+
 
 @interface LCRailClearance : NSObject
 - (instancetype)initWithCovers:(NSData *)covers;
@@ -93,6 +100,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages props:(LCCityPropLibrary *)props;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
 - (void)updateSignals:(float)time;
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
@@ -113,10 +121,12 @@ simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight
 @class LCFixture;
 NSString *LCStreetLampModel(LCFixture *fixture);
 @interface LCStreetLighting : NSObject
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent props:(LCCityPropLibrary *)props;
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent;
 - (void)updateEye:(simd_float3)eye time:(float)time strength:(float)strength;
 @end
 
+NSArray<SCNMaterial *> *LCBuildingLightPaletteOnDevice(NSArray<SCNMaterial *> *materials,LCCityMap *city,LCCityPropLibrary *props);
 NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials,LCCityMap *city);
 
 typedef NS_ENUM(NSInteger,LCRailFinish) {

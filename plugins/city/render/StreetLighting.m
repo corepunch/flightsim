@@ -1,3 +1,4 @@
+#import "../../mesh/packed/SceneStatic.h"
 #import "CityRender.h"
 #import "../src/City.h"
 
@@ -17,7 +18,7 @@ NSString *LCStreetLampModel(LCFixture *fixture) {
 // keeps the cream optic slot separate from its photographed metal housing.
 static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
     SCNGeometrySource *positions=[mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-    if (!positions || positions.componentsPerVector!=3 || positions.bytesPerComponent!=4) return NO;
+    MeshStaticPropStream *stream=MeshStaticPropData(mesh);if(!stream)return NO;
     simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
     for (NSInteger i=0;i<mesh.geometryElementCount;i++) {
         if (![mesh.materials[i].name isEqualToString:@"lampLens"]) continue;
@@ -27,8 +28,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
             if (e.bytesPerIndex!=2 && e.bytesPerIndex!=4) return NO;
             memcpy(&index,(const uint8_t *)e.data.bytes+j*e.bytesPerIndex,e.bytesPerIndex);
             if (index>=(uint32_t)positions.vectorCount) return NO;
-            float v[3];memcpy(v,(const uint8_t *)positions.data.bytes+positions.dataOffset+index*positions.dataStride,sizeof(v));
-            simd_float3 p={v[0],v[1],v[2]};low=simd_min(low,p);high=simd_max(high,p);
+            simd_float3 p=[stream point:index];low=simd_min(low,p);high=simd_max(high,p);
         }
     }
     if (!isfinite(low.x)) return NO;
@@ -54,6 +54,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
 @end
 
 @implementation LCStreetLighting {
+    LCCityPropLibrary *_props;
     LCCityMap *_city;
     SCNNode *_parent;
     NSMutableDictionary<NSString *,NSData *> *_offsets;
@@ -66,7 +67,11 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
 }
 
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent {
-    if (!(self=[super init])) return nil;
+    return [self initWithCity:city parent:parent props:[[LCCityPropLibrary alloc]initWithRoots:city.roots device:MTLCreateSystemDefaultDevice()]];
+}
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent props:(LCCityPropLibrary *)props {
+    if (!props || !(self=[super init])) return nil;
+    _props=props;
     _city=city;_parent=parent;_offsets=[NSMutableDictionary dictionary];_missing=[NSMutableSet set];
     _slots=[NSMutableArray arrayWithCapacity:LampBudget];_desired=@[];
     return self;
@@ -76,7 +81,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
     NSData *stored=_offsets[model];
     if (stored) { memcpy(point,stored.bytes,sizeof(*point));return YES; }
     if ([_missing containsObject:model]) return NO;
-    if (!LampOffset(LCStreetProp(_city.roots,model),point)) { [_missing addObject:model];return NO; }
+    if (!LampOffset([_props model:model],point)) { [_missing addObject:model];return NO; }
     _offsets[model]=[NSData dataWithBytes:point length:sizeof(*point)];return YES;
 }
 

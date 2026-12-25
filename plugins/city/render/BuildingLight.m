@@ -1,3 +1,4 @@
+#import "../../mesh/packed/SceneStatic.h"
 #import "CityRender.h"
 #import "../src/City.h"
 
@@ -33,18 +34,21 @@ static void AddCrown(uint8_t *shade,simd_float2 low,simd_float2 pitch,simd_float
 }
 
 NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials,LCCityMap *city) {
+    return LCBuildingLightPaletteOnDevice(materials,city,[[LCCityPropLibrary alloc]initWithRoots:city.roots device:MTLCreateSystemDefaultDevice()]);
+}
+NSArray<SCNMaterial *> *LCBuildingLightPaletteOnDevice(NSArray<SCNMaterial *> *materials,LCCityMap *city,LCCityPropLibrary *props) {
     simd_float2 low = city.low, span = city.high-low, pitch = span/(float)TreeSide;
     NSMutableData *shade = [NSMutableData dataWithLength:TreeSide*TreeSide*TreeLayers];
     uint8_t *pixels = shade.mutableBytes;
     for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) {
         for (LCFixture *fixture in [city fixturesForKey:key]) {
             if (fixture.kind!=LCFixtureTree && fixture.kind!=LCFixturePalm) continue;
-            SCNGeometry *model = LCStreetTree(city.roots,fixture.treeModel+(fixture.kind==LCFixturePalm ? 3 : 0));
+            SCNGeometry *model = [props tree:fixture.treeModel+(fixture.kind==LCFixturePalm ? 3 : 0)];
             SCNVector3 high;
-            if ([model getBoundingBoxMin:NULL max:&high]) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
+            if (MeshStaticPropBounds(model,NULL,&high)) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
         }
     }
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    id<MTLDevice> device = props.device;
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor new];
     descriptor.textureType = MTLTextureType3D;
     descriptor.pixelFormat = MTLPixelFormatR8Unorm;

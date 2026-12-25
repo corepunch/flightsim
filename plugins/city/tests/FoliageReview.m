@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 
 static SCNNode *Add(SCNScene *scene, SCNGeometry *geometry) {
     SCNNode *node = [SCNNode nodeWithGeometry:geometry];
@@ -17,7 +17,11 @@ static void CheckShadow(SCNMaterial *material) {
     SCNNode *receiver = Add(scene,[SCNPlane planeWithWidth:6 height:6]);
     receiver.geometry.firstMaterial.lightingModelName = SCNLightingModelLambert;
     SCNNode *card = Add(scene,[SCNPlane planeWithWidth:1.6 height:3]);
-    card.geometry.firstMaterial = material;
+    SCNMaterial *proxy=[material copy];
+    // This cutout shadow fixture uses the authored 0..1 SCNPlane, not a
+    // packed prop. Undo only the integer UV scale for this proxy geometry.
+    proxy.diffuse.contentsTransform=SCNMatrix4Mult(SCNMatrix4MakeScale(MeshPropUVTicks,MeshPropUVTicks,1),material.diffuse.contentsTransform);
+    card.geometry.firstMaterial = proxy;
     card.simdPosition = (simd_float3){-1,0,2};
     SCNNode *sun = Add(scene,nil);
     sun.light = [SCNLight light];
@@ -65,21 +69,25 @@ int main(void) {
         HRenderer *view = ReviewRenderer(world,NULL);
         [view updateWorld:world dt:0 viewport:CGSizeZero];
         LCCityMap *city = (LCCityMap *)world.city;
-        NSMutableSet *trees = [NSMutableSet set];
+        NSMutableSet<NSString *> *trees = [NSMutableSet set];
+        NSMutableDictionary<NSString *,MeshStaticPropStream *> *drawn=[NSMutableDictionary dictionary];
         for (int i=0; i<6; i++) {
-            SCNGeometry *g = LCStreetTree(city.roots,i);
-            [trees addObject:g];
+            SCNGeometry *g = [LCReviewProps(city) tree:i];
+            NSCAssert(g.name.length,@"No source prop identity");[trees addObject:g.name];
             NSInteger near = Validate(g,i>=3), far = Validate(g.levelsOfDetail.firstObject.geometry,i>=3);
             NSCAssert(near>far && near<=130 && far<=82,@"Tree triangle budget");
         }
         NSUInteger count = 0;
         for (SCNNode *cell in ReviewNodes(view.scene.rootNode,@"CityMap:fixtures")) for (SCNNode *node in cell.childNodes) {
-            if (![trees containsObject:node.geometry]) continue;
+            if (!node.geometry.name || ![trees containsObject:node.geometry.name]) continue;
+            MeshStaticPropStream *actual=MeshStaticPropData(node.geometry);
+            NSCAssert(actual && (!drawn[node.geometry.name] || drawn[node.geometry.name]==actual),@"Tree instances rebuilt their shared vertex data");
+            drawn[node.geometry.name]=actual;
             NSCAssert(ReviewPlacement(city,node,YES),@"Misplaced tree");
             count++;
         }
         NSCAssert(count && trees.count==6,@"Missing foliage");
-        CheckShadow(LCStreetTree(city.roots,3).materials.lastObject);
+        CheckShadow([LCReviewProps(city) tree:3].materials.lastObject);
         puts("PASS: mapped plantings, six shared variants, both detail levels and cutout shadows.");
     }
 }

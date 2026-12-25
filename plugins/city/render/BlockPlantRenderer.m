@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "CityPropFile.h"
 
 static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
     SCNMaterial *material = [SCNMaterial material];
@@ -42,38 +43,21 @@ static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
     return material;
 }
 
-static NSArray<SCNGeometry *> *PlantKit(NSArray<NSURL *> *roots) {
-    static NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *sets;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });
-    NSArray<SCNGeometry *> *models;
-    @synchronized (sets) {
-        models = sets[roots];
-        if (!models) {
-            SCNMaterial *bark = PlantMaterial(LCCityImage(roots,@"foliage/street-bark.jpg",0),NO);
-            bark.diffuse.wrapT = SCNWrapModeRepeat;
-            NSArray *species = @[@"tree",@"palm",@"bush"];
-            SCNMaterial *broadleaf=PlantMaterial(LCCityImage(roots,@"foliage/street-foliage.png",0),YES);
-            SCNMaterial *palm=PlantMaterial(LCCityImage(roots,@"foliage/palm-frond.png",0),YES);
-            NSMutableArray *kit = [NSMutableArray arrayWithCapacity:9];
-            for (NSUInteger s=0;s<species.count;++s) {
-                SCNMaterial *leaves = s==1 ? palm : broadleaf;
-                for (NSUInteger i=0;i<3;++i) {
-                    NSString *path = [NSString stringWithFormat:@"foliage/%@%lu",species[s],(unsigned long)i];
-                    NSArray<SCNGeometry *> *levels = LCPropModels(roots,path,@{@0:bark,@1:leaves});
-                    levels[0].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:levels[1] worldSpaceDistance:28]];
-                    [kit addObject:levels[0]];
-                }
-            }
-            models = kit;
-            sets[roots] = models;
+NSArray<SCNGeometry *> *LCBuildPlantKit(NSArray<NSURL *> *roots,id<MTLDevice> device) {
+    SCNMaterial *bark = PlantMaterial(LCCityImage(roots,@"foliage/street-bark.jpg",0),NO);
+    bark.diffuse.wrapT = SCNWrapModeRepeat;
+    NSArray *species = @[@"tree",@"palm",@"bush"];
+    SCNMaterial *broadleaf=PlantMaterial(LCCityImage(roots,@"foliage/street-foliage.png",0),YES);
+    SCNMaterial *palm=PlantMaterial(LCCityImage(roots,@"foliage/palm-frond.png",0),YES);
+    NSMutableArray *kit = [NSMutableArray arrayWithCapacity:9];
+    for (NSUInteger s=0;s<species.count;++s) {
+        SCNMaterial *leaves = s==1 ? palm : broadleaf;
+        for (NSUInteger i=0;i<3;++i) {
+            NSString *path = [NSString stringWithFormat:@"foliage/%@%lu",species[s],(unsigned long)i];
+            NSArray<SCNGeometry *> *levels = LCBuildPropLevels(roots,path,@{@0:bark,@1:leaves},device);
+            levels[0].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:levels[1] worldSpaceDistance:28]];
+            [kit addObject:levels[0]];
         }
     }
-    return models;
-}
-SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant) {
-    return PlantKit(roots)[variant%6];
-}
-SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant) {
-    return PlantKit(roots)[6+variant%3];
+    return kit;
 }

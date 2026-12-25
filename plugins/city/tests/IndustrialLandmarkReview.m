@@ -1,4 +1,4 @@
-#import "Review.h"
+#import "PropReview.h"
 
 static BOOL IsPlant(LCFixture *f) {
     return f.kind==LCFixtureDecoration && [f.decorationName hasPrefix:@"industrial"];
@@ -48,7 +48,7 @@ int main(int argc,const char *argv[]) {
             float r=[radii[name] floatValue],h=[heights[name] floatValue];
             ReviewRequire(r>0 && h>0,@"Unknown landmark model");
             ReviewRequire(fabsf(f.position.y-[city bed:f.position.xz])<.10f,@"Floating industrial foundation");
-            SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+            SCNGeometry *near=[LCReviewProps(city) model:name],*far=near.levelsOfDetail.firstObject.geometry;
             ReviewRequire(near && far && ReviewTriangles(near)<4500 && ReviewTriangles(far)<1200 && ReviewTriangles(far)<ReviewTriangles(near),@"Industrial model missing its compact LOD");
             for (int i=0;i<16;++i) {
                 float angle=i*(float)M_PI/8;

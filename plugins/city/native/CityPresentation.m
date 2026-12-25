@@ -118,7 +118,9 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogStartDistance = 115;
     scene.fogEndDistance = 525;
     scene.fogDensityExponent = 2.4;
-    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages];
+    LCCityPropLibrary *props=[[LCCityPropLibrary alloc]initWithRoots:city.roots device:worldScene.device ?: MTLCreateSystemDefaultDevice()];
+    if (!props) return nil;
+    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages props:props];
     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
     NSUInteger count = MIN(city.garages.count,gates.count);
     NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
@@ -155,7 +157,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent];
+    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:props];
     [self updateClock:0 initial:YES];
     return self;
 }
