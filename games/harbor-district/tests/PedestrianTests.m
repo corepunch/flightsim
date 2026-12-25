@@ -1329,8 +1329,8 @@ static void CheckCompactFootwaySidecar(void) {
 // of the new public/private filter against itself or silently skip queries.
 static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
     NSArray *pads=g[@"busQueuePads"];if(!pads.count){
-        if(!g[@"compactWalks"])return g;
-        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];return base.copy;
+        if(!g[@"compactWalks"]&&!g[@"signedMergeHolds"])return g;
+        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];[base removeObjectForKey:@"signedMergeHolds"];return base.copy;
     }
     NSData *encoded=[[NSData alloc]initWithBase64EncodedString:g[@"packed"] options:0];
     NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw.length>=16);
@@ -1352,7 +1352,7 @@ static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
     NSMutableDictionary *actual=[g mutableCopy];actual[@"packed"]=[compressed base64EncodedStringWithOptions:0];[actual removeObjectForKey:@"busQueuePads"];
     // The full independent A* oracle below must see the *original* edge
     // cost bits, not the geometry-only shortcut packet under test.
-    [actual removeObjectForKey:@"compactWalks"];return actual.copy;
+    [actual removeObjectForKey:@"compactWalks"];[actual removeObjectForKey:@"signedMergeHolds"];return actual.copy;
 }
 static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     NSDictionary *side=g[@"compactWalks"];if(!side)return;
@@ -1378,10 +1378,89 @@ static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     }
     HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every original and supplementary directed mask verified against the actual cooked record.\n",(unsigned long)compact,e);
 }
+static const HSearchOracleEdge *DryEdge(const uint32_t *off,const HSearchOracleEdge *edges,uint32_t a,uint32_t b){
+    for(uint32_t j=off[a];j<off[a+1];++j)if(edges[j].to==b)return edges+j;return NULL;
+}
+static float DryWidth(const HSearchOracleEdge *e){
+    HCheck(e);return e->lanes&1?.68f:(e->crossing<0&&(e->lanes&4))?.60f:0;
+}
+static simd_float2 DryOffset(const simd_float2 *points,uint32_t a,uint32_t b,const HSearchOracleEdge *e){
+    simd_float2 u=simd_normalize(points[b]-points[a]);float width=DryWidth(e);HCheck(width>0);return width*(simd_float2){-u.y,u.x};
+}
+static float DryPointDistance(simd_float2 p,simd_float2 a,simd_float2 b){
+    simd_float2 d=b-a;float l=simd_length_squared(d);return simd_distance(p,a+d*(l>.000001f?HClamp(simd_dot(p-a,d)/l,0,1):0));
+}
+
+typedef struct {uint32_t node,incoming,crossing;} HOracleMergeHold;
+static float OracleHoldSleeves(LCCityMap *city,const simd_float2 *points,const uint32_t *off,const HSearchOracleEdge *edges,uint32_t v,simd_float2 q){
+    float gap=INFINITY;
+    for(uint32_t j=off[v];j<off[v+1];++j){
+        HSearchOracleEdge e=edges[j];if(e.crossing<0)continue;
+        NSArray *walk=[city walkPoints:e.crossing];NSUInteger end=walk.count/2;HCheck(end);
+        BOOL forward=simd_distance(points[v],HVec(walk[0]))<simd_distance(points[v],HVec(walk[end]));
+        simd_float2 axis=simd_normalize(points[e.to]-points[v]),side={-axis.y,axis.x};
+        for(int lane=-1;lane<=1;++lane){
+            if((lane==1&&!(e.lanes&1))||(lane==-1&&!(e.lanes&2)))continue;
+            simd_float2 off=side*(lane*.68f),from=HVec(walk[forward?0:end])+off;float distance=0;
+            for(NSUInteger k=1;k<=end&&distance<2.35f;++k){
+                simd_float2 to=HVec(walk[forward?k:end-k])+off,d=to-from;float l=simd_length(d);if(l<.00001f)continue;
+                if(l+distance>2.35f)to=from+d*((2.35f-distance)/l);
+                gap=fminf(gap,DryPointDistance(q,from,to));distance+=simd_distance(from,to);from=to;
+            }
+        }
+    }
+    return gap;
+}
+static void ValidateActualMergeHolds(HWalkNetwork *net,LCCityMap *city){
+    NSDictionary *side=city.pedestrianNetwork[@"signedMergeHolds"];if(!side)return;
+    NSDictionary *compact=city.pedestrianNetwork[@"compactWalks"];
+    NSData *mask=compact?[[NSData alloc] initWithBase64EncodedString:compact[@"bits"] options:0]:NSData.data;
+    HCheck([side[@"laneStamp"] isEqual:@(WalkPacketStamp(mask))]);
+    NSData *enc=[[NSData alloc] initWithBase64EncodedString:side[@"packed"] options:0];
+    NSData *raw=[enc decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];NSUInteger count=[side[@"count"] unsignedIntegerValue];
+    NSData *native=[net valueForKey:@"signedMergeHolds"];HCheck(count&&raw.length==count*12&&native.length==count*sizeof(HOracleMergeHold));
+    const uint8_t *p=raw.bytes;const HOracleMergeHold *holds=native.bytes;
+    NSData *pointData=[net valueForKey:@"nodes"],*edgeData=[net valueForKey:@"edges"],*offData=[net valueForKey:@"offsets"];
+    const simd_float2 *points=pointData.bytes;const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;
+    NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];HCheck(models.count);
+    NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
+    float clearance=INFINITY;
+    for(NSUInteger i=0;i<count;++i){
+        uint32_t v=ChoiceRead(&p),a=ChoiceRead(&p),w=ChoiceRead(&p);
+        HCheck(holds[i].node==v&&holds[i].incoming==a&&holds[i].crossing==w&&a!=v&&[city crossing:w]);
+        const HSearchOracleEdge *in=DryEdge(off,edges,a,v);HCheck(in&&in->crossing<0);
+        BOOL gate=NO;for(uint32_t j=off[v];j<off[v+1];++j)if(edges[j].crossing==(int32_t)w){gate=YES;break;}HCheck(gate);
+        simd_float2 q=points[v]+DryOffset(points,a,v,in);
+        float gap=OracleHoldSleeves(city,points,off,edges,v,q);
+        HCheck(isfinite(gap)&&gap>=.659f);clearance=fminf(clearance,gap);
+        NSNumber *ground=[city groundSurfaceAt:q];HCheck(ground&&![city blocks:q radius:.24f altitude:[city surface:q from:nil] travelHeight:nil]);
+        for(NSInteger j=0;j<city.parkingCount;++j){
+            simd_float3 pose=[city parkingPose:j];HCarModel *m=byID[[city parkingModel:j]];HCheck(m);
+            float search=simd_length(m.halfSize)+.38f;if(simd_distance_squared(q,pose.xy)>search*search)continue;
+            simd_float2 u=HForward(pose.z),z={-u.y,u.x},d=q-pose.xy;
+            simd_float2 dist=simd_abs((simd_float2){simd_dot(d,z),simd_dot(d,u)})-m.halfSize;
+            HCheck(simd_length(simd_max(dist,(simd_float2){0,0}))+fminf(fmaxf(dist.x,dist.y),0)>=.369f);
+        }
+    }
+    for(int mode=0;mode<3;++mode){
+        NSMutableDictionary *d=[city.pedestrianNetwork mutableCopy],*bad=[side mutableCopy];
+        if(!mode)bad[@"sourceStamp"]=@([side[@"sourceStamp"] unsignedIntValue]+1u);
+        else if(mode==1)bad[@"laneStamp"]=@([side[@"laneStamp"] unsignedIntValue]+1u);
+        else{
+            NSMutableData *wrong=[raw mutableCopy];uint8_t *bytes=wrong.mutableBytes;memcpy(bytes+4,bytes,4);
+            NSData *compressed=[wrong compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(compressed);
+            bad[@"packed"]=[compressed base64EncodedStringWithOptions:0];
+        }
+        d[@"signedMergeHolds"]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&[(NSData *)[fallback valueForKey:@"signedMergeHolds"] length]==0);
+    }
+    printf("PASS: %lu actual already-authored signed merge waiting points, every native ground/24cm and real parked body clear; minimum of all true signed sleeves including original center fallback %.3fm. No new graph point.\n",(unsigned long)count,clearance);
+}
+
 static void CheckSearchActual(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
     ValidateActualCompactWalkEdges(network,city.pedestrianNetwork);
+    ValidateActualMergeHolds(network,city);
     NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
     HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
     NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=[reference valueForKey:@"edges"],

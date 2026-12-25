@@ -3,6 +3,20 @@
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
 typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
+typedef struct {uint32_t node,incoming,crossing;} HMergeHold;
+static int HMergeHoldCompare(HMergeHold a,HMergeHold b){
+    if(a.node!=b.node)return a.node<b.node?-1:1;
+    if(a.incoming!=b.incoming)return a.incoming<b.incoming?-1:1;
+    return a.crossing==b.crossing?0:a.crossing<b.crossing?-1:1;
+}
+static const HWalkEdge *HDirectedEdge(const uint32_t *off,const HWalkEdge *edges,uint32_t a,uint32_t b){
+    for(uint32_t j=off[a];j<off[a+1];++j)if(edges[j].to==b)return edges+j;
+    return NULL;
+}
+static float HCertifiedLaneWidth(const HWalkEdge *e){
+    return !e?0:(e->lanes&1)?.68f:(e->crossing<0&&(e->lanes&4))?.60f:0;
+}
+
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
@@ -279,6 +293,7 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (void)prepareScheduledVisit:(HWalkAgenda *)agenda time:(float)time;
 - (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time;
+- (BOOL)holdSignedMerge:(HWalkAgenda *)a person:(HPerson *)p;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 - (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
@@ -356,6 +371,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
+    NSData *_signedMergeHolds; // already existing dry ordinary waypoint permissions
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -529,6 +545,37 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSMutableIndexSet *mission=[NSMutableIndexSet indexSet];
     for(id value in reserved ?: @[]) {int i;if(!Index(value,(int)city.walkCount,&i)) return nil;[mission addIndex:i];}
     _reservedWalks=mission.copy;
+    // Optional source-stamped dry waiting points, not extra graph turns
+    // or crossing authority. Every row refers to an existing ordinary
+    // directional lane endpoint and an actual signed crossing at it.
+    id hold=data[@"signedMergeHolds"];int holdCount;
+    if([hold isKindOfClass:NSDictionary.class]&&[hold[@"version"] isEqual:@1]&&
+       Index(hold[@"count"],(int)linkCount*2+1,&holdCount)&&holdCount>0&&[hold[@"packed"] isKindOfClass:NSString.class]&&
+       [hold[@"packed"] length]<=4*((12*(NSUInteger)holdCount+66)/3)){
+        uint32_t stamp=2166136261u;const uint8_t *raw=graph.bytes;
+        for(NSUInteger i=0;i<graph.length;i++)stamp=(stamp^raw[i])*16777619u;
+        uint32_t laneStamp=2166136261u;const uint8_t *laneBits=compactData.bytes;
+        for(NSUInteger i=0;i<compactData.length;i++)laneStamp=(laneStamp^laneBits[i])*16777619u;
+        if([hold[@"sourceStamp"] isEqual:@(stamp)]&&[hold[@"laneStamp"] isEqual:@(laneStamp)]){
+            NSData *compressed=[[NSData alloc] initWithBase64EncodedString:hold[@"packed"] options:0];
+            NSData *decoded=[compressed decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+            if(decoded.length==12*(NSUInteger)holdCount){
+                NSMutableData *values=[NSMutableData dataWithLength:(NSUInteger)holdCount*sizeof(HMergeHold)];HMergeHold *holds=values.mutableBytes;
+                const uint8_t *r=decoded.bytes;BOOL valid=YES;
+                for(int i=0;i<holdCount;++i){
+                    HMergeHold key={Read32(&r),Read32(&r),Read32(&r)};
+                    uint32_t v=key.node,a=key.incoming,w=key.crossing;
+                    if(v>=_ordinaryNodeCount||a>=_ordinaryNodeCount||a==v||w>=(uint32_t)city.walkCount||
+                       (i&&HMergeHoldCompare(holds[i-1],key)>=0)||[_reservedWalks containsIndex:w]||![city crossing:w]){valid=NO;break;}
+                    const HWalkEdge *in=HDirectedEdge(off,e,a,v);
+                    if(!HCertifiedLaneWidth(in)||in->crossing>=0){valid=NO;break;}
+                    BOOL actual=NO;for(uint32_t j=off[v];j<off[v+1];++j)if(e[j].crossing==(int32_t)w){actual=YES;break;}
+                    if(!actual){valid=NO;break;}holds[i]=key;
+                }
+                if(valid)_signedMergeHolds=values.copy;
+            }
+        }
+    }
     // At most one logical person per 3.8m street cell. Nodes on zebra
     // endpoints are excluded; the actual crowd follows paths across them.
     NSMutableDictionary<NSNumber *,NSNumber *> *cells=[NSMutableDictionary dictionary];
@@ -1208,6 +1255,129 @@ static BOOL HInLocalStrips(simd_float2 p,const HLocalStrip *strips,int count) {
     }
     return NO;
 }
+typedef struct {simd_float2 start,direction;float distance;NSInteger gate;__unsafe_unretained id<HSignal> signal;BOOL valid;} HMergeMouth;
+static HMergeMouth HNextMergeMouth(HWalkAgenda *a,HPerson *p){
+    HPatrol *path=p.patrol;HMergeMouth m={0};
+    if(!a||!path||a.retreat>=0||a.dwelling||p.activity!=HActivityOnFoot||
+       path.next<1||path.next>=(NSInteger)path.route.count)return m;
+    NSInteger gate=path.route.count;
+    for(NSNumber *k in a.gates)if(k.integerValue>=path.next&&k.integerValue<gate)gate=k.integerValue;
+    if(gate<1||gate>=(NSInteger)path.route.count)return m;
+    simd_float2 start=HVec(path.route[gate-1]),into=HVec(path.route[gate])-start;
+    float length=simd_length(into);if(length<.1f)return m;
+    float distance=0;simd_float2 previous=p.position;
+    if(path.next==gate){
+        // Already waiting at, or physically admitting the first signed
+        // segment: actual lane owner until it clears the local mouth.
+        if(simd_distance_squared(p.position,start)>2.35f*2.35f)return m;
+    }else{
+        if(path.waiting||path.crossing)return m;
+        for(NSInteger j=path.next;j<gate;++j){
+            simd_float2 at=HVec(path.route[j]);distance+=simd_distance(previous,at);previous=at;
+            if(distance>2.35f)return m;
+        }
+    }
+    m=(HMergeMouth){start,into/length,distance,gate,a.gates[@(gate)],YES};
+    return m;
+}
+static float HMergePointGap(simd_float2 q,simd_float2 a,simd_float2 b){
+    simd_float2 d=b-a;float l=simd_length_squared(d);
+    return simd_distance(q,a+d*(l>.000001f?HClamp(simd_dot(q-a,d)/l,0,1):0));
+}
+static BOOL HSameMergeMouth(HMergeMouth a,HMergeMouth b){
+    return b.valid&&a.signal==b.signal&&simd_distance_squared(a.start,b.start)<.035f*.035f&&simd_dot(a.direction,b.direction)>.98f;
+}
+static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
+    HPatrol *path=owner.patrol;simd_float2 from=owner.position;
+    if(simd_distance_squared(q,from)<.66f*.66f)return NO;
+    for(NSInteger j=path.next;j<=m.gate;++j){
+        simd_float2 to=HVec(path.route[j]);
+        if(HMergePointGap(q,from,to)<.66f)return NO;
+        from=to;
+    }
+    return YES;
+}
+- (BOOL)clearMergeSleeves:(simd_float2)q node:(uint32_t)v {
+    const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    BOOL actual=NO;
+    for(uint32_t j=off[v];j<off[v+1];++j){
+        HWalkEdge e=edges[j];if(e.crossing<0)continue;
+        NSArray *walk=[_city walkPoints:e.crossing];NSUInteger end=walk.count/2;
+        if(!end)return NO;
+        BOOL forward=simd_distance(points[v],HVec(walk[0]))<simd_distance(points[v],HVec(walk[end]));
+        simd_float2 axis=simd_normalize(points[e.to]-points[v]),side={-axis.y,axis.x};
+        for(int lane=-1;lane<=1;++lane){
+            if((lane==1&&!(e.lanes&1))||(lane==-1&&!(e.lanes&2)))continue;
+            simd_float2 offset=side*(lane*.68f),from=HVec(walk[forward?0:end])+offset;float remain=2.35f;
+            for(NSUInteger k=1;k<=end&&remain>.00001f;++k){
+                simd_float2 to=HVec(walk[forward?k:end-k])+offset,d=to-from;float l=simd_length(d);
+                if(l<.00001f)continue;
+                if(l>remain)to=from+d*(remain/l);
+                if(HMergePointGap(q,from,to)<.66f)return NO;
+                remain-=simd_distance(from,to);from=to;actual=YES;
+            }
+        }
+    }
+    return actual;
+}
+- (BOOL)holdSignedMerge:(HWalkAgenda *)a person:(HPerson *)p {
+    if(!_signedMergeHolds.length)return NO;
+    HPatrol *path=p.patrol;
+    if(!path||path.waiting||path.crossing||path.next<1||a.retreat>=0)return NO;
+    HMergeMouth mouth=HNextMergeMouth(a,p);if(!mouth.valid||path.next>=mouth.gate)return NO;
+    // Only the original reached graph/lane endpoint. No new stop point,
+    // route prefix, retreat, priority counter or position is introduced.
+    NSNumber *at=a.nodesAt[@(path.next-1)];
+    if(!at||at.integerValue!=a.lastNode||a.lastNode<0)return NO;
+    simd_float2 origin=p.position,waypoint=HVec(path.route[path.next-1]);
+    if(simd_distance_squared(origin,waypoint)>.035f*.035f)return NO;
+    uint32_t v=at.unsignedIntValue;const simd_float2 *points=_nodes.bytes;
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    int actual=-1;
+    for(uint32_t j=off[v];j<off[v+1];++j){
+        HWalkEdge e=edges[j];if(e.crossing<0||[_reservedWalks containsIndex:e.crossing]||[_city crossing:e.crossing]!=mouth.signal)continue;
+        simd_float2 axis=simd_normalize(points[e.to]-points[v]),side={-axis.y,axis.x},offset=mouth.start-points[v];
+        if(simd_dot(axis,mouth.direction)<.98f||fabsf(simd_dot(axis,offset))>.08f)continue;
+        float lateral=simd_dot(side,offset);
+        if(fabsf(lateral)>.035f&&(!(e.lanes&1)||fabsf(lateral-.68f)>.035f))continue;
+        actual=e.crossing;break;
+    }
+    if(actual<0)return NO;
+    const HMergeHold *holds=_signedMergeHolds.bytes;NSUInteger count=_signedMergeHolds.length/sizeof(*holds),lo=0,hi=count;
+    while(lo<hi){NSUInteger m=lo+(hi-lo)/2;if(holds[m].node<v)lo=m+1;else hi=m;}
+    BOOL permitted=NO;
+    for(NSUInteger i=lo;i<count&&holds[i].node==v;++i){
+        HMergeHold key=holds[i];if(key.crossing!=(uint32_t)actual)continue;
+        const HWalkEdge *in=HDirectedEdge(off,edges,key.incoming,v);float width=HCertifiedLaneWidth(in);
+        simd_float2 axis=simd_normalize(points[v]-points[key.incoming]),q=points[v]+width*(simd_float2){-axis.y,axis.x};
+        if(width&&simd_distance_squared(q,waypoint)<.015f*.015f){permitted=YES;break;}
+    }
+    if(!permitted||![self clearMergeSleeves:origin node:v]||![_city respondsToSelector:@selector(groundSurfaceAt:)])return NO;
+    NSNumber *ground=[_city groundSurfaceAt:origin];
+    if(!ground||[_city blocks:origin radius:.24f altitude:[_city surface:origin from:nil] travelHeight:nil])return NO;
+    BOOL earlier=NO;
+    for(HPerson *other in _activePeople)if(other!=p&&other.activity==HActivityOnFoot&&simd_distance_squared(other.position,origin)<25){
+        HMergeMouth m=HNextMergeMouth(other.agenda,other);
+        if(HSameMergeMouth(mouth,m)){
+            if(m.distance<mouth.distance||(m.distance==mouth.distance&&[self resident:other.agenda.seed orderedBefore:a.seed])){
+                // A mere wait is allowed only if the real earlier owner
+                // can finish its current ingress without hitting us.
+                if(!HClearOwnerApproach(origin,other,m))return NO;
+                earlier=YES;
+            }
+        }else{
+            // Do not turn a dry holding point into a nuisance for an
+            // unrelated near neighbour's existing ordinary movement.
+            HPatrol *r=other.patrol;
+            if(r&&r.next>=1&&r.next<(NSInteger)r.route.count&&!other.agenda.dwelling&&simd_distance_squared(other.position,origin)<16){
+                simd_float2 d=HVec(r.route[r.next])-other.position;float l=simd_length(d);
+                if(l>.05f&&HMergePointGap(origin,other.position,other.position+d*fminf(1,1.34f/l))<.66f)return NO;
+            }
+        }
+    }
+    return earlier;
+}
+
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time {
     HPatrol *path=p.patrol;
     if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
@@ -2202,6 +2372,7 @@ static int Sector(simd_float2 delta) {
         delta=HVec(path.route[path.next])-p.position;remain=simd_length(delta);
     }
     if(remain<.001f){p.speed=0;return;}
+    if([self.network holdSignedMerge:self person:p]){p.speed=0;return;}
     float bearing=HBearing(delta);
     float step=fminf(remain,path.speed*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
     if([self yieldForTraffic:traffic person:p next:next crossingStart:path.waiting dt:dt time:time])return;

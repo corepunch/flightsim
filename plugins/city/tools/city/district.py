@@ -785,6 +785,8 @@ def cook(path,output):
     if plan.get('urbanDesign',{}).get('livingPeople'):
         from city.public_seating import fit as fit_public_seating
         fit_public_seating(output,fleet,g.city.elevation)
+        from city.traffic.signed_holds import fit_final as fit_signed_holds
+        fit_signed_holds(output,fleet,obstacles,g.city.elevation)
 
 
 def building_compiler(g,cls=DistrictBuildings):
