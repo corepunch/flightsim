@@ -22,6 +22,15 @@ Simulation and visual model are separate contracts.
 - `SkeletalScenePlayback` adapts independently authored SceneKit/USD clips
   to that same timeline. The existing `SkeletalPlayer` owns its instance's
   actual tracks; fading distance takes sample the same stance clock.
+- `SkeletalClipLibrary` registers an authored SceneKit/USD clip once per
+  source generation, armature and full playback settings (looping, fade,
+  track identity, clock mode). Harbor and Driftline use the same import
+  routine. Each game recipe owns the clip it selects; the index is weak and
+  imported scene/geometry scratch is scoped to one load. The clip's assigned
+  key and clock are immutable after registration, while every
+  `SkeletalPlayer` still copies the animation into independent live tracks.
+  No clip moves a game root or decides the action, bones or gait policy.
+
 - `SkeletalOffsetPlayback` evaluates an exact ordered named hierarchy. At a
   source sample it returns the unchanged world-matrix record; intermediate
   samples use parent-local quaternion/translation interpolation. Finite
