@@ -67,18 +67,28 @@ static BOOL Raster(id value) {
 static void ExactMaterialValues(SCNMaterial *m,FixedSurfaceValues *draw,BOOL *supported) {
     draw->tint=(simd_float4){1,1,1,1};draw->values=(simd_float4){-1,0,1,0};
     *supported=NO;
-    if (![m.lightingModelName isEqual:SCNLightingModelConstant] || m.program ||
-        !m.readsFromDepthBuffer || !m.writesToDepthBuffer || m.transparency!=1 ||
-        m.diffuse.mappingChannel!=0 || m.multiply.mappingChannel!=1 || !m.multiply.contents ||
-        !SCNMatrix4IsIdentity(m.diffuse.contentsTransform) || !SCNMatrix4IsIdentity(m.multiply.contentsTransform) ||
-        !SCNMatrix4IsIdentity(m.emission.contentsTransform) || m.emission.mappingChannel!=0 ||
-        m.diffuse.intensity!=1 || m.multiply.intensity!=1 || m.blendMode!=SCNBlendModeAlpha ||
-        RenderTextureRasterRepresentation(m.multiply.contents)!=RenderTextureRasterCGImage ||
-        !(Raster(m.diffuse.contents)||[m.diffuse.contents isKindOfClass:NSColor.class]))return;
+    uint32_t mask=0;
+    if(![m.lightingModelName isEqual:SCNLightingModelConstant])mask|=1u<<0;
+    if(m.program)mask|=1u<<1;
+    if(!m.readsFromDepthBuffer||!m.writesToDepthBuffer||m.transparency!=1)mask|=1u<<2;
+    if(m.diffuse.mappingChannel!=0||m.multiply.mappingChannel!=1||!m.multiply.contents)mask|=1u<<3;
+    if(!SCNMatrix4IsIdentity(m.diffuse.contentsTransform)||!SCNMatrix4IsIdentity(m.multiply.contentsTransform))mask|=1u<<4;
+    // A constant emission color has no mapped texels; Apple's material
+    // property contract says a contentsTransform does not affect a color.
+    // Only validate emission UV/transform when emission is an actual raster.
+    if(Raster(m.emission.contents)&&(!SCNMatrix4IsIdentity(m.emission.contentsTransform)||m.emission.mappingChannel!=0))mask|=1u<<5;
+    if(m.diffuse.intensity!=1||m.multiply.intensity!=1)mask|=1u<<6;
+    if(m.blendMode!=SCNBlendModeAlpha)mask|=1u<<7;
+    if(RenderTextureRasterRepresentation(m.multiply.contents)!=RenderTextureRasterCGImage)mask|=1u<<8;
+    if(!(Raster(m.diffuse.contents)||[m.diffuse.contents isKindOfClass:NSColor.class]))mask|=1u<<9;
+    if(mask){printf("REJECT material %s flags=0x%x lighting=%s depth=%d/%d transparency=%f mapping=%ld/%ld diffuseKind=%ld lightKind=%ld blend=%ld\n",
+                  (m.name?:@"unnamed").UTF8String,mask,m.lightingModelName.UTF8String,m.readsFromDepthBuffer,m.writesToDepthBuffer,m.transparency,
+                  (long)m.diffuse.mappingChannel,(long)m.multiply.mappingChannel,(long)RenderTextureRasterRepresentation(m.diffuse.contents),
+                  (long)RenderTextureRasterRepresentation(m.multiply.contents),(long)m.blendMode);return;}
     if([m.diffuse.contents isKindOfClass:NSColor.class])draw->tint=LinearColor(m.diffuse.contents);
     if(Raster(m.emission.contents))draw->values.y=m.emission.intensity;
     else if([m.emission.contents isKindOfClass:NSColor.class])draw->emissionAdd=LinearColor(m.emission.contents)*m.emission.intensity;
-    else if(m.emission.contents)return;
+    else if(m.emission.contents){printf("REJECT emission value %s kind=%ld\n",(m.name?:@"unnamed").UTF8String,(long)RenderTextureRasterRepresentation(m.emission.contents));return;}
     NSString *expected=nil;
     NSMutableString *surface=nil;
     if (Raster(m.emission.contents)||[m.name isEqual:@"PropScanStatus"])surface=[@"_surface.diffuse.rgb *= _surface.multiply.rgb;\n_surface.multiply.rgb = 1.0;\n" mutableCopy];
@@ -87,7 +97,7 @@ static void ExactMaterialValues(SCNMaterial *m,FixedSurfaceValues *draw,BOOL *su
         simd_float3 t=[m.name isEqual:@"PropVent"]?(simd_float3){.56,.60,.63}:(simd_float3){.94,.74,.22};
         draw->tint=(simd_float4){draw->tint.x*t.x,draw->tint.y*t.y,draw->tint.z*t.z,draw->tint.w};}
     if(surface)expected=[@"#pragma body\n" stringByAppendingString:surface];
-    if(expected ? (m.shaderModifiers.count!=1 || ![m.shaderModifiers[SCNShaderModifierEntryPointSurface] isEqual:expected]) : m.shaderModifiers.count)return;
+    if(expected ? (m.shaderModifiers.count!=1 || ![m.shaderModifiers[SCNShaderModifierEntryPointSurface] isEqual:expected]) : m.shaderModifiers.count){printf("REJECT modifier operation %s count=%lu\n",(m.name?:@"unnamed").UTF8String,(unsigned long)m.shaderModifiers.count);return;}
     *supported=YES;
 }
 // Fixed review bridge uses original native SceneKit geometry and original
@@ -107,7 +117,8 @@ static BOOL PhotoMode(SCNMaterialProperty *p,uint32_t *mode) {
     if(p.wrapT!=SCNWrapModeRepeat&&p.wrapT!=SCNWrapModeClamp)return NO;
     if(p.minificationFilter!=SCNFilterModeLinear||p.magnificationFilter!=SCNFilterModeLinear)return NO;
     *mode=(p.wrapS==SCNWrapModeRepeat?1u:0)|(p.wrapT==SCNWrapModeRepeat?2u:0);
-    if(p.mipFilter==SCNFilterModeNone&&p.maxAnisotropy<=1)return YES;
+    // The documented anisotropy setting only affects mipmapped textures.
+    if(p.mipFilter==SCNFilterModeNone)return YES;
     if(p.mipFilter==SCNFilterModeLinear&&p.maxAnisotropy==4){*mode|=4;return YES;}
     return NO;
 }
@@ -146,19 +157,28 @@ static BOOL GeometryEligible(SCNGeometry *g) {
 - (BOOL)bind:(SCNMaterial *)m {
     FixedSurfaceValues values={0};BOOL supported=NO;ExactMaterialValues(m,&values,&supported);
     uint32_t baseMode,emitMode;
-    if(!supported||!PhotoMode(m.diffuse,&baseMode)||!PhotoMode(m.emission,&emitMode)||[m.name isEqual:@"PropScanStatus"]) return NO;
+    if(!supported||[m.name isEqual:@"PropScanStatus"])return NO;
+    if(!PhotoMode(m.diffuse,&baseMode)||!PhotoMode(m.emission,&emitMode)){
+        printf("REJECT sampler %s diffuse wrap=%ld/%ld filter=%ld/%ld/%ld aniso=%g emission wrap=%ld/%ld filter=%ld/%ld/%ld aniso=%g\n",
+            (m.name?:@"unnamed").UTF8String,(long)m.diffuse.wrapS,(long)m.diffuse.wrapT,(long)m.diffuse.minificationFilter,(long)m.diffuse.magnificationFilter,(long)m.diffuse.mipFilter,m.diffuse.maxAnisotropy,
+            (long)m.emission.wrapS,(long)m.emission.wrapT,(long)m.emission.minificationFilter,(long)m.emission.magnificationFilter,(long)m.emission.mipFilter,m.emission.maxAnisotropy);return NO;
+    }
     SCNMaterialProperty *lm=m.multiply;
     if(lm.wrapS!=SCNWrapModeClamp||lm.wrapT!=SCNWrapModeClamp||lm.minificationFilter!=SCNFilterModeLinear||
-       lm.magnificationFilter!=SCNFilterModeLinear||lm.mipFilter!=SCNFilterModeNone)return NO;
+       lm.magnificationFilter!=SCNFilterModeLinear||lm.mipFilter!=SCNFilterModeNone){
+        printf("REJECT light sampler %s wrap=%ld/%ld filter=%ld/%ld/%ld aniso=%g\n",(m.name?:@"unnamed").UTF8String,(long)lm.wrapS,(long)lm.wrapT,(long)lm.minificationFilter,(long)lm.magnificationFilter,(long)lm.mipFilter,lm.maxAnisotropy);return NO;
+    }
     values.samplerModes=(simd_uint4){baseMode,emitMode,0,0};
     // Keep the existing property identity and contents. SceneKit owns all
     // resident texture/index/vertex resources exactly as before. No GPU
     // upload or image loader is invoked here, and no copy of m is retained.
+    // Set the documented program before binding its custom symbols.
+    m.shaderModifiers=nil;m.program=_program;
     [m setValue:Raster(m.diffuse.contents)?m.diffuse:_white forKey:@"worldBase"];
     [m setValue:lm forKey:@"worldLight"];
     [m setValue:Raster(m.emission.contents)?m.emission:_black forKey:@"worldEmission"];
     [m setValue:[NSData dataWithBytes:&values length:sizeof values] forKey:@"worldMaterial"];
-    m.shaderModifiers=nil;m.program=_program;return YES;
+    return YES;
 }
 @end
 static BOOL Visible(SCNNode *n) {for(;n;n=n.parentNode)if(n.hidden || n.opacity<1)return NO;return YES;}
@@ -244,9 +264,17 @@ static int Review(NSString *out,NSString *shader,NSString *label) {
         NSMutableSet *staticM=[NSMutableSet set],*excluded=[NSMutableSet set],*bound=[NSMutableSet set],*omitted=[NSMutableSet set];
         // Real BSP bindings, not an arbitrary traversal of the dynamic scene.
         WorldEnumerateStaticMaterials(sw.renderer,^(NSString *name,SCNMaterial *m){[staticM addObject:m];});
+        __block NSUInteger badGeometry=0;NSMutableSet *geometryReceipts=[NSMutableSet set];
         [sw.renderer.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
-            if(n.geometry&&!GeometryEligible(n.geometry)) [excluded addObjectsFromArray:n.geometry.materials];
+            SCNGeometry *g=n.geometry;if(!g||GeometryEligible(g))return;
+            ++badGeometry;[excluded addObjectsFromArray:g.materials];
+            NSString *receipt=[NSString stringWithFormat:@"materials=%lu elements=%ld shaderMods=%lu program=%d primitive=%ld position=%lu normal=%lu color=%lu uv=%lu",
+                (unsigned long)g.materials.count,(long)g.geometryElementCount,(unsigned long)g.shaderModifiers.count,g.program!=nil,(long)(g.geometryElementCount?[g geometryElementAtIndex:0].primitiveType:-1),
+                (unsigned long)[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].count,(unsigned long)[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].count,
+                (unsigned long)[g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].count,(unsigned long)[g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count];
+            [geometryReceipts addObject:receipt];
         }];
+        printf("GEOMETRY rejection nodes=%lu materials=%lu variants=%s\n",(unsigned long)badGeometry,(unsigned long)excluded.count,[[[geometryReceipts allObjects] sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"; "].UTF8String);
         if([sw.renderer conformsToProtocol:@protocol(WorldBakedDirectLightingV1)]) {
             // The provider may restore the baked native material after a
             // direct fixture shadow. Leave entire real producer binding
@@ -256,6 +284,7 @@ static int Review(NSString *out,NSString *shader,NSString *label) {
                 for(SCNMaterial *m in staticM)if([n.name isEqual:m.name]) [excluded addObject:m];
             }
         }
+        printf("ACTUAL direct fixture excluded binding count=%lu\n",(unsigned long)excluded.count);
         for(SCNMaterial *m in staticM) {
             if([excluded containsObject:m]||![bridge bind:m]){
                 [omitted addObject:m.name?:@"unnamed"];
