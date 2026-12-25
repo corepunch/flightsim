@@ -50,7 +50,7 @@ static void Save(SCNRenderer *r,NSURL *out,NSString *name,double time) {
     HCheck(png.length>1000&&[png writeToURL:[out URLByAppendingPathComponent:name] atomically:YES]);
 }
 int main(int argc,char **argv){@autoreleasepool{
-    HCheck(argc==2||argc==4||argc==5);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCharacterLibrary *characters=[[HCharacterLibrary alloc]initWithError:&error];HCheck(characters);
+    HCheck(argc==2||argc==4||argc==5);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];HCheck(characters);
     // The default remains the real player. An explicit actual cast recipe
     // and variant exercises the same provider/clock/vehicle track for an
     // assigned resident; never manufacture a separate test-only model.

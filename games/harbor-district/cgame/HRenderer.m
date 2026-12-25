@@ -22,9 +22,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) int footContacts;
 - (NSDictionary *)animationReceipt;
-- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterLibrary *)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterLibrary *)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterLibrary *)characters;
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
@@ -40,15 +40,15 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float _lastAnimationSpeed, _height;
     NSString *_requestedSemantic;
 }
-- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterLibrary *)characters {
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
     return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterLibrary *)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
     return [self initWithIdentity:identity appearance:appearance clothVariant:0 characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterLibrary *)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters {
     if ((self = [super init])) {
         _root = [SCNNode node];
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
@@ -205,7 +205,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @end
 
 @implementation HRenderer {
-    HCharacterLibrary *_characters;
+    HCharacterVisualLibrary *_characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
     HPersonView *_player;
@@ -229,12 +229,12 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     NSError *error=nil;
-    HCharacterLibrary *characters=[[HCharacterLibrary alloc]initWithError:&error];
+    HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
     if (!characters) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
     return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene characters:characters];
 }
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterLibrary *)characters {
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;

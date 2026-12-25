@@ -21,11 +21,11 @@ static void Stream(NSData *data) {
 static void CheckCharacterLibraryLifetime(void) {
     NSDictionary *firstReceipt=nil;
     for (int pass=0;pass<2;++pass) {
-        __weak HCharacterLibrary *priorLibrary=nil;
+        __weak HCharacterVisualLibrary *priorLibrary=nil;
         __weak id priorPack=nil,priorProfile=nil,priorVisual=nil,priorNode=nil;
         @autoreleasepool {
             NSError *error=nil;
-            __attribute__((objc_precise_lifetime)) HCharacterLibrary *library=[[HCharacterLibrary alloc]initWithError:&error];
+            __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library=[[HCharacterVisualLibrary alloc]initWithError:&error];
             HCheck(library&&library.localPackRequested&&!error);
             priorLibrary=library;priorPack=[library valueForKey:@"pack"];HCheck(priorPack);
             __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];

@@ -7,7 +7,7 @@
 
 @implementation HSession {
     HWorld *_game;
-    HCharacterLibrary *_characters;
+    HCharacterVisualLibrary *_characters;
     HRenderer *_renderer;
     HHUD *_overlay;
     SCNScene *_scene;
@@ -59,7 +59,7 @@
     NSError *error = nil;
     // Validate an explicit local pack before even considering checkpoint
     // restore. The normal stock path remains the original release store.
-    _characters=[[HCharacterLibrary alloc]initWithError:&error];
+    _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
     if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
     BOOL localPreview=_characters.localPackRequested;
     if (enabled&&localPreview&&!checkpointDirectory) {
@@ -104,7 +104,7 @@
 static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (HWorld *)world { return _game; }
-- (HCharacterLibrary *)characterLibrary { return _characters; }
+- (HCharacterVisualLibrary *)characterLibrary { return _characters; }
 - (SKScene *)hud { return _overlay; }
 - (void)setSoundEnabled:(BOOL)enabled {
     _soundEnabled=enabled;
