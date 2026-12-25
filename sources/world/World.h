@@ -69,6 +69,9 @@ typedef SCNMaterial *(^WorldMaterialResolver)(NSString *name, CGSize *pixelSize)
 typedef NS_ENUM(NSUInteger, WorldRenderLighting) {
     WorldRenderLightingBaked,
     WorldRenderLightingAuthoredVertex,
+    // Requires an explicit compiler-authored float4 document for this exact
+    // BSP. Shaders may consume non-UNORM metadata as well as color.
+    WorldRenderLightingAuthoredFloatVertex,
 };
 @protocol WorldRenderLoaderV1 <NSObject>
 - (id<WorldRenderer>)loadRendererAtURL:(NSURL *)url unitsPerMeter:(float)scale

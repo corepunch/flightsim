@@ -52,7 +52,7 @@ typedef struct { float xyz[3],diffuse[2],detail[2]; } BSPMaterialVertex;
 NSData *BSPDecodeLightmapJPEG(NSData *file, Lump lump);
 
 // Load the static world model in a Quake III IBSP v46 file.
-SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings, WorldRenderLighting lighting);
+SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings, WorldRenderLighting lighting, NSData *authoredVertexDocument);
 @interface BSPQuake3Visibility : BSPVisibility
 - (instancetype)initWithFile:(NSData *)file;
 @end

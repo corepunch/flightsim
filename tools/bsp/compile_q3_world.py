@@ -55,6 +55,9 @@ def side(points, shader, detail=False, face=None):
 
 def write_map(world, path):
     lines = ['{', '"classname" "worldspawn"']
+    if authored := world.get('authoredVertexFormat'):
+        if authored!='float4-v1':raise ValueError('Unknown authored vertex companion format')
+        lines.append('"_corepunch_authored_vertex_format" "float4-v1"')
     ambient = world.get('ambient')
     if ambient is not None:
         if not math.isfinite(ambient) or ambient < 0:

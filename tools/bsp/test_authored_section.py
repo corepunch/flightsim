@@ -4,7 +4,8 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from cook_authored_section import read_section, compare, obj_color, quantize
+from cook_authored_section import read_section, compare, compare_float4, float4_document, obj_color, quantize
+import hashlib
 from partition_authored_section import partition
 
 
@@ -62,6 +63,31 @@ class AuthoredSectionTests(unittest.TestCase):
         p,n,uv,c=tri[0]
         for row in ((p,n,(uv[0],uv[1]-1),c),(p,n,uv,(c[0],c[1]+1,c[2],c[3]))):
             with self.assertRaises(ValueError):compare(expected,{name:[(row,rev[1],rev[2])]})
+
+    def test_float4_companion_preserves_explicit_payload(self):
+        data=json.loads(self.manifest.read_text());data['lighting']='authored-float4-v1';self.manifest.write_text(json.dumps(data))
+        self.colors[0]=(.25,2.,.4,12.5);self.write_colors()
+        _,streams=read_section(self.manifest,float4=True)
+        _,rows,_,groups=streams[0];name,tris=groups[0]
+        expected={'textures/'+name:[tuple(rows[i]for i in tri)for tri in tris]}
+        tri=expected['textures/'+name][0]
+        # Q3 source-convention reversed winding with final global indices.
+        compiled=[(*tri[i][:3],(255,255,255,255),idx)for i,idx in ((0,3),(2,5),(1,4))]
+        result,payload=compare_float4(expected,{'textures/'+name:[tuple(compiled)]},6)
+        self.assertEqual(result['mappedAuthoredVertices'],3)
+        self.assertEqual(payload[3],rows[0][3]);self.assertEqual(payload[0],(1.,1.,1.,1.))
+        document=float4_document(b'compiled-bsp',payload)
+        self.assertEqual(struct.unpack_from('<4sII32s',document),(b'AVF4',1,6,hashlib.sha256(b'compiled-bsp').digest()))
+        self.assertEqual(struct.unpack_from('<4f',document,44+3*16),rows[0][3])
+        # An identical geometric tuple with different custom data must not
+        # map arbitrarily; nor may the compiler share a vertex index for a
+        # different source payload.
+        conflict=((*tri[0][:3],(.25,3.,.4,12.5)),*tri[1:])
+        with self.assertRaises(ValueError):
+            compare_float4({'textures/'+name:[tri,conflict]},{'textures/'+name:[tuple(compiled)]*2},6)
+        bad=[compiled[0],(*compiled[1][:4],3),compiled[2]]
+        with self.assertRaises(ValueError):compare_float4(expected,{'textures/'+name:[tuple(bad)]},6)
+        with self.assertRaises(ValueError):read_section(self.manifest)
 
     def test_partition_hdr_leaves_exact_source_group(self):
         data=self.manifest.read_bytes()

@@ -1,4 +1,5 @@
 #import "BSPGeometry.h"
+#import "BSPAuthoredVertices.h"
 
 static const float Q3DrawCellMeters=16.f; // Shared Q2/Q3 spatial grouping scale.
 
@@ -135,7 +136,33 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
     return textures.copy;
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,WorldRenderLighting lighting) {
+// The worldspawn marker is written by the ordinary Q3Map2 map cook, not
+// patched into a compiled file. A missing companion can never silently
+// render an authored-float section using its compiler-preview byte colors.
+static BOOL Q3AuthoredFormatMatches(NSData *file,Lump entities,WorldRenderLighting lighting) {
+    BOOL needsFloat=lighting==WorldRenderLightingAuthoredFloatVertex;
+    if(!entities.length)return !needsFloat;
+    const uint8_t *start=(const uint8_t*)file.bytes+entities.offset;
+    const uint8_t *end=memchr(start,'}',entities.length);
+    if(!end)end=start+entities.length;
+    const char key[]="\"_corepunch_authored_vertex_format\"";
+    const char value[]="\"float4-v1\"";
+    const size_t keyLength=sizeof(key)-1,valueLength=sizeof(value)-1;
+    BOOL found=NO;
+    // The usual baked path scans only worldspawn, with no text allocation.
+    for(const uint8_t*p=start;(size_t)(end-p)>=keyLength;p++) {
+        if(memcmp(p,key,keyLength))continue;
+        if(found)return NO;
+        found=YES;
+        p+=keyLength;
+        while(p<end && (*p==' '||*p=='\t'||*p=='\r'||*p=='\n'))p++;
+        if((size_t)(end-p)<valueLength || memcmp(p,value,valueLength))return NO;
+        p+=valueLength-1;
+    }
+    return found==needsFloat;
+}
+
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,WorldRenderLighting lighting,NSData *authoredVertexDocument) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -153,14 +180,21 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     if (l[14].length%lightBytes || !modelsCount || !BSPRange(models[0].first,models[0].count,facesCount)) return nil;
     int lightCount=l[14].length/lightBytes;
     BOOL lightmapped=lighting==WorldRenderLightingBaked;
-    if (!lightmapped && (lighting!=WorldRenderLightingAuthoredVertex || lightCount || direct)) return nil;
+    BOOL authoredFloat=lighting==WorldRenderLightingAuthoredFloatVertex;
+    if (!lightmapped && ((lighting!=WorldRenderLightingAuthoredVertex && !authoredFloat) || lightCount || direct)) return nil;
+    if (!Q3AuthoredFormatMatches(file,l[0],lighting)) return nil;
+    const float *authored=authoredFloat?BSPReadAuthoredVertices(file,authoredVertexDocument,(NSUInteger)verticesCount):NULL;
+    if (authoredFloat && !authored) return nil;
     if (direct && !Q3DirectCharts(direct,faces,models[0].first,models[0].count,vertices,verticesCount,lightCount,scale)) {
         NSLog(@"Ignored ambiguous optional BSP direct fixture charts");
         direct=nil;
     }
     NSMutableSet *renderedDirectFaces=[NSMutableSet set];
-    BSPVisibility *vis=[[BSPQuake3Visibility alloc] initWithFile:file];
-    if (!vis) return nil;
+    // Live authored sections do not apply camera-only PVS to shadow casters.
+    // Do not allocate an unused leaf membership tree or retain its mapped
+    // source. The cooker still emits real Q3 VIS for future safe use.
+    BSPVisibility *vis=lightmapped?[[BSPQuake3Visibility alloc] initWithFile:file]:nil;
+    if (lightmapped && !vis) return nil;
     NSMutableArray<BSPLightmapPage *> *pages=lightmapped?[NSMutableArray arrayWithObject:[BSPLightmapPage new]]:nil;
     NSMutableDictionary<NSNumber *,NSArray *> *placements=lightmapped?[NSMutableDictionary dictionary]:nil;
     NSMutableDictionary<NSString *,SCNMaterial *> *materials=[NSMutableDictionary dictionary];
@@ -255,6 +289,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
             uint32_t first=(uint32_t)(batch.vertexCount);
             for (int j=0;j<f.vertexCount;j++) {
                 BSPVertex out=Q3Convert(vertices[f.firstVertex+j],scale,origin,f.lightmap>=0);
+                if(authored)memcpy(&out.color,authored+(NSUInteger)(f.firstVertex+j)*4,4*sizeof(float));
                 [batch appendVertex:out];
             }
             if (lightmapped) {

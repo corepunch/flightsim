@@ -18,7 +18,7 @@ import tempfile
 # package policy owns material palette, shadow/decal and source dependency
 # descriptors, not the renderer.
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'tools'/'bsp'))
-from cook_authored_section import ROLE,asset,read_section,read_bsp,compare
+from cook_authored_section import ROLE,asset,read_section,read_bsp,compare,compare_float4,float4_document
 
 
 def digest(data):
@@ -101,7 +101,8 @@ def compact_residual(manifest,stream,root):
 
 
 def write_section(root,manifest,bsp,receipt_path,namespace):
-    doc,streams=read_section(manifest,namespace);receipt=json.loads(receipt_path.read_text())
+    raw=json.loads(manifest.read_text());is_float=raw.get('lighting')=='authored-float4-v1'
+    doc,streams=read_section(manifest,namespace,is_float);receipt=json.loads(receipt_path.read_text())
     key=doc['key']
     # The first certified native schema-1 source receipts predate the ABI
     # field and are this exact ABI. New exports emit it explicitly; reject
@@ -114,14 +115,23 @@ def write_section(root,manifest,bsp,receipt_path,namespace):
         raise ValueError('BSP cook receipt does not match source owner')
     if receipt.get('shaderNamespace',namespace)!=namespace:
         raise ValueError('BSP shader namespace mismatch')
-    actual,verified=read_bsp(bsp)
+    actual,verified=read_bsp(bsp,indexed=is_float)
     if receipt['sha256']!=verified['sha256'] or receipt['bytes']!=verified['bytes']:
         raise ValueError('BSP bytes do not match verified cook receipt')
-    verified.update(compare(expected_triangles(streams),actual))
+    companion=None
+    if is_float:
+        attrs,rows=compare_float4(expected_triangles(streams),actual,verified['drawVertices']);verified.update(attrs)
+        companion=bsp.with_suffix('.vertex4f').read_bytes()
+        if receipt.get('authoredVertexFormat')!='float4-v1' or receipt.get('authoredVertexSHA256')!=digest(companion) or companion!=float4_document(bsp.read_bytes(),rows):
+            raise ValueError('Authored float4 companion does not match verified source mapping')
+    else:
+        if 'authoredVertexFormat' in receipt:raise ValueError('Unexpected float4 cook receipt on byte-color section')
+        verified.update(compare(expected_triangles(streams),actual))
     if verified['triangles']!=receipt['triangles'] or verified['materials']!=receipt['materials']:
         raise ValueError('BSP roundtrip receipt mismatch')
     sub=root/str(key);sub.mkdir()
     bsp_blob=write_blob(sub,'section.bsp',bsp.read_bytes())
+    companion_blob=write_blob(sub,'section.vertex4f',companion) if companion is not None else None
     if bsp_blob['sha256']!=receipt['sha256']:raise ValueError('BSP copy changed')
     residual=[];bindings=[];material_order=[];seen=set()
     for stream in doc['streams']:
@@ -151,11 +161,12 @@ def write_section(root,manifest,bsp,receipt_path,namespace):
         raise ValueError('Invalid source dependency digest')
     source_hash=digest(json_bytes(source))
     out={'schema':1,'geometryABI':1,'key':key,'origin':doc['origin'],'bounds':doc['bounds'],'source':source,'sourceAggregateSHA256':source_hash,
-        'sourceManifestSHA256':receipt['sourceManifestSHA256'],'plans':doc['plans'],'lighting':'authored-vertex','bsp':bsp_blob,
+        'sourceManifestSHA256':receipt['sourceManifestSHA256'],'plans':doc['plans'],'lighting':'authored-float4-v1' if is_float else 'authored-vertex','bsp':bsp_blob,
         'selectedBindings':bindings,'residualStreams':residual,'materialOrder':material_order,'selectedTriangles':selected,'retainedTriangles':retained,'originalTriangles':selected+retained,
         'originalVertexCount':sum(s['vertexCount']for s in doc['streams']),'residualVertexCount':sum(s['vertexCount']for s in residual),
         'retainedBalconies':0,'cookVerification':verified}
     out['bsp'].update({'triangles':verified['triangles'],'materials':verified['materials']})
+    if companion_blob is not None:out['authoredVertex']=companion_blob
     (sub/'section.json').write_bytes(json_bytes(out))
     return key,source,source_hash,{'manifest':f'{key}/section.json','sha256':digest((sub/'section.json').read_bytes())}
 

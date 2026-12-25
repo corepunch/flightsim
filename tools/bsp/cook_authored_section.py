@@ -83,11 +83,13 @@ def map_box(row, origin):
     return [[(*p,*uv) for p,uv in zip(face,((0,0),(1,0),(0,1)))] for face in box_faces(lo,hi)]
 
 
-def read_section(manifest,shader_namespace='section'):
+def read_section(manifest,shader_namespace='section',float4=False):
     if not ROLE.fullmatch(shader_namespace):raise ValueError('Invalid shader namespace')
     doc = json.loads(manifest.read_text())
     if doc.get('schema') != 1:
         raise ValueError('Expected immutable authored section schema 1')
+    if float4!=(doc.get('lighting')=='authored-float4-v1'):
+        raise ValueError('Source manifest must explicitly select the authored float4 policy')
     origin = tuple(doc['origin'])
     if len(origin) != 3 or not all(isfinite(x) for x in origin):
         raise ValueError('Invalid section origin')
@@ -126,9 +128,14 @@ def read_section(manifest,shader_namespace='section'):
         for i in sorted(used):
             v,c=vertices[i],colors[i]
             if not all(isfinite(x) for x in v):raise ValueError('Invalid position/UV')
-            if abs(c[3]-1)>1e-6:raise ValueError('Only opaque immutable sections are enabled')
+            if float4:
+                if not all(isfinite(x)for x in c):raise ValueError('Non-finite authored float4 payload')
+                rgba=c
+            else:
+                if abs(c[3]-1)>1e-6:raise ValueError('Only opaque immutable UNORM sections are enabled')
+                rgba=tuple(map(quantize,c))
             remap[i]=len(rows);selected_colors.append(c)
-            rows.append((pos_local(v,origin),normalize(v[3:6]),v[6:8],tuple(map(quantize,c))))
+            rows.append((pos_local(v,origin),normalize(v[3:6]),v[6:8],rgba))
         groups=[(name,[tuple(remap[v] for v in tri) for tri in tris]) for name,tris in groups]
         if 'selectedTriangles' in stream and sum(len(t) for _,t in groups)!=stream['selectedTriangles']:
             raise ValueError('Selected section triangle count mismatch')
@@ -138,7 +145,7 @@ def read_section(manifest,shader_namespace='section'):
     return doc,streams
 
 
-def write_obj(streams, game):
+def write_obj(streams, game, float4=False):
     models = game/'models'
     models.mkdir(parents=True,exist_ok=True)
     names = set()
@@ -148,7 +155,10 @@ def write_obj(streams, game):
     for seq,(role,rows,colors,groups) in enumerate(streams):
         obj.append(f'o {role}-{seq}')
         for (p,n,uv,_),color in zip(rows,colors):
-            obj.append('v %.9g %.9g %.9g %.9g %.9g %.9g' % (*[x*32 for x in p],*map(obj_color,color[:3])))
+            # For float4 mode these RGB bytes are compiler/editor preview
+            # only. The mandatory exact companion owns all real attributes.
+            rgb=(1.,1.,1.) if float4 else tuple(map(obj_color,color[:3]))
+            obj.append('v %.9g %.9g %.9g %.9g %.9g %.9g' % (*[x*32 for x in p],*rgb))
         for p,n,uv,c in rows:
             # Native City UV is already top-origin. q3map2's OBJ input is
             # Wavefront bottom-origin and its importer performs the conversion.
@@ -166,7 +176,7 @@ def write_obj(streams, game):
     return sorted(names),expected
 
 
-def read_bsp(path):
+def read_bsp(path,indexed=False):
     file = path.read_bytes()
     if file[:8] != b'IBSP'+struct.pack('<i',46):
         raise ValueError('Invalid Q3 BSP version')
@@ -198,8 +208,9 @@ def read_bsp(path):
         if f[3]<0 or f[4]<0 or f[3]+f[4]>len(verts) or f[5]<0 or f[5]+f[6]>len(indices):
             raise ValueError('Out of bounds surface data')
         rows=[]
-        for v in verts[f[3]:f[3]+f[4]]:
-            rows.append((tuple(x/32 for x in scene_pos(v[:3])),normalize(scene_pos(v[7:10])),(v[3],v[4]),v[10:14]))
+        for idx,v in enumerate(verts[f[3]:f[3]+f[4]],f[3]):
+            row=(tuple(x/32 for x in scene_pos(v[:3])),normalize(scene_pos(v[7:10])),(v[3],v[4]),v[10:14])
+            rows.append((*row,idx) if indexed else row)
         tri=[x[0] for x in indices[f[5]:f[5]+f[6]]]
         if not all(0<=idx<len(rows) for idx in tri):
             raise ValueError('Invalid BSP mesh index')
@@ -207,7 +218,9 @@ def read_bsp(path):
             visible[name].append(tuple(rows[idx] for idx in tri[k:k+3]))
     vis_offset,_=lumps[16]
     clusters,row_bytes=struct.unpack_from('<ii',file,vis_offset)
-    return visible,{'sha256':hashlib.sha256(file).hexdigest(),'bytes':len(file),'pvsClusters':clusters,'pvsRowBytes':row_bytes,'lightmapBytes':lumps[14][1]}
+    receipt={'sha256':hashlib.sha256(file).hexdigest(),'bytes':len(file),'pvsClusters':clusters,'pvsRowBytes':row_bytes,'lightmapBytes':lumps[14][1]}
+    if indexed:receipt['drawVertices']=len(verts)
+    return visible,receipt
 
 
 def oriented_runtime(tri):
@@ -228,45 +241,87 @@ def diffs(a,b):
     return tuple(max(abs(x-y) for x,y in zip(a[i],b[i])) for i in range(4))
 
 
-def compare(expected,actual):
+def _compare(expected,actual,authored_count=None):
     if set(expected)!=set(actual):
         raise ValueError(f'Material identity mismatch: {set(expected)^set(actual)}')
-    maxima=[0.,0.,0.,0.];total=0
+    float4=authored_count is not None
+    maxima=[0.,0.,0.,0.];total=0;mapped={}
     for name in sorted(expected):
         orig=expected[name];out=actual[name]
         if len(orig)!=len(out):
             raise ValueError(f'{name}: triangle count {len(orig)} != {len(out)}')
+        if float4:
+            # Exact identical source corners with distinct custom payloads
+            # cannot safely be deduplicated by a standard compiler.
+            payloads={}
+            for tri in orig:
+                for row in tri:
+                    k=row[:3];encoded=struct.pack('<4f',*row[3]);old=payloads.setdefault(k,encoded)
+                    if old!=encoded:raise ValueError(f'{name}: ambiguous float4 source corner; retain group in host')
         bins=defaultdict(list)
         for i,tri in enumerate(orig): bins[key(tri)].append(i)
         seen=set()
         for raw in out:
-            tri=oriented_runtime(raw)
-            k=key(tri);matches=[]
+            tri=oriented_runtime(raw);k=key(tri);matches=[];payload_options=set()
             for dx in (-1,0,1):
                 for dy in (-1,0,1):
                     for dz in (-1,0,1):
                         for i in bins.get((k[0]+dx,k[1]+dy,k[2]+dz),()):
-                            if i in seen:continue
+                            if i in seen and not float4:continue
                             # A rotated cyclic triangle is the same oriented
                             # primitive. Do not silently accept reversed source
                             # winding: the authored Q3 convention reverses above.
                             for corner in range(3):
                                 perm=orig[i][corner:]+orig[i][:corner]
                                 d=[max(row) for row in zip(*(diffs(a,b) for a,b in zip(perm,tri)))]
-                                if d[0]<=POS_EPS and d[1]<=DIR_EPS and d[2]<=UV_EPS and d[3]==0:
-                                    matches.append((i,d));break
+                                if d[0]<=POS_EPS and d[1]<=DIR_EPS and d[2]<=UV_EPS and (float4 or d[3]==0):
+                                    payload=tuple(v[3]for v in perm)
+                                    if float4:payload_options.add(tuple(struct.pack('<4f',*row)for row in payload))
+                                    if i not in seen:matches.append((i,d,payload))
+                                    if not float4:break
             if not matches:
                 raise ValueError(f'{name}: compiler changed a source triangle corner (position/normal/UV/RGBA) near {tri[0][0]}')
-            i,d=min(matches,key=lambda x:(sum(x[1]),x[0]));seen.add(i)
+            if float4 and len(payload_options)!=1:
+                raise ValueError(f'{name}: ambiguous compiled float4 corner; retain group in host')
+            i,d,payload=min(matches,key=lambda x:(sum(x[1][:3]) if float4 else sum(x[1]),x[0]));seen.add(i)
+            if float4:
+                for row,rgba in zip(tri,payload):
+                    idx=row[4]
+                    if not 0<=idx<authored_count:raise ValueError('Invalid compiled vertex index')
+                    old=mapped.setdefault(idx,rgba)
+                    if struct.pack('<4f',*old)!=struct.pack('<4f',*rgba):raise ValueError(f'{name}: compiler merged different float4 payloads')
+                d[3]=0
             maxima=[max(a,b) for a,b in zip(maxima,d)];total+=1
         if len(seen)!=len(orig):raise ValueError(f'{name}: source triangles missing')
-    return {'triangles':total,'materials':len(expected),'maxPositionErrorMetres':maxima[0],'maxNormalComponentError':maxima[1],'maxUVError':maxima[2],'maxQuantizedColorByteError':maxima[3]}
+    result={'triangles':total,'materials':len(expected),'maxPositionErrorMetres':maxima[0],'maxNormalComponentError':maxima[1],'maxUVError':maxima[2]}
+    if not float4:
+        result['maxQuantizedColorByteError']=maxima[3];return result
+    # Every rendered model corner has been matched to exactly one payload.
+    # Unused compiler-only sky/nodraw vertices are never rendered by the
+    # authored policy; neutral floats merely complete the indexed stream.
+    rows=[mapped.get(i,(1.,1.,1.,1.))for i in range(authored_count)]
+    result['mappedAuthoredVertices']=len(mapped);result['compilerOnlyVertices']=authored_count-len(mapped)
+    return result,rows
 
 
-def cook(manifest,output,compiler,work,shader_namespace='section'):
-    doc,streams=read_section(manifest,shader_namespace)
+def compare(expected,actual):
+    return _compare(expected,actual)
+
+
+def compare_float4(expected,actual,count):
+    return _compare(expected,actual,count)
+
+
+def float4_document(bsp_bytes,rows):
+    if not rows or len(rows)>0xffffffff:raise ValueError('Invalid authored vertex count')
+    header=struct.pack('<4sII32s',b'AVF4',1,len(rows),hashlib.sha256(bsp_bytes).digest())
+    return header+b''.join(struct.pack('<4f',*row)for row in rows)
+
+
+def cook(manifest,output,compiler,work,shader_namespace='section',float4=False):
+    doc,streams=read_section(manifest,shader_namespace,float4)
     game=work/'baseq3';textures=work/'compile-previews';map_path=game/'maps/world.map'
-    names,expected=write_obj(streams,game)
+    names,expected=write_obj(streams,game,float4)
     # q3map2 requires shader image definitions for the standard importer.
     # These are compiler-only editor swatches, not game texture assets:
     # no -light pass reads their texels, the real material resolver uses
@@ -280,6 +335,7 @@ def cook(manifest,output,compiler,work,shader_namespace='section'):
     start=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,hi[2]+2]
     world={'solids':solids,'extraBounds':[lo,hi,start],'start':start,'lights':[],
            'vertexModelNames':names,'globalTextureNames':names,'vertexModelEntities':[{'model':'models/section.obj','origin':[0,0,0],'angle':0}]}
+    if float4:world['authoredVertexFormat']='float4-v1'
     write_map(world,map_path);stage_game(world,textures,game)
     common=[str(compiler.resolve()),'-threads','1','-game','quake3','-fs_basepath',str(work.resolve())]
     timings={}
@@ -288,10 +344,18 @@ def cook(manifest,output,compiler,work,shader_namespace='section'):
         with (work/f'{mode}.log').open('w') as log:
             subprocess.run([*common,'-'+mode,str(map_path)],stdout=log,stderr=subprocess.STDOUT,check=True)
         timings[mode]=time.monotonic()-now
-    actual,receipt=read_bsp(map_path.with_suffix('.bsp'))
-    receipt.update(compare(expected,actual));receipt.update({'sectionKey':doc['key'],'origin':origin,'sourceManifestSHA256':hashlib.sha256(manifest.read_bytes()).hexdigest(),'shaderNamespace':shader_namespace,'seconds':timings})
+    cooked=map_path.with_suffix('.bsp');bsp_bytes=cooked.read_bytes()
+    actual,receipt=read_bsp(cooked,indexed=float4)
+    companion=None
+    if float4:
+        result,rows=compare_float4(expected,actual,receipt['drawVertices']);receipt.update(result)
+        companion=float4_document(bsp_bytes,rows)
+        receipt.update({'authoredVertexFormat':'float4-v1','authoredVertexSHA256':hashlib.sha256(companion).hexdigest(),'authoredVertexBytes':len(companion)})
+    else:receipt.update(compare(expected,actual))
+    receipt.update({'sectionKey':doc['key'],'origin':origin,'sourceManifestSHA256':hashlib.sha256(manifest.read_bytes()).hexdigest(),'shaderNamespace':shader_namespace,'seconds':timings})
     output.parent.mkdir(parents=True,exist_ok=True)
-    output.write_bytes(map_path.with_suffix('.bsp').read_bytes())
+    output.write_bytes(bsp_bytes)
+    if companion is not None:output.with_suffix('.vertex4f').write_bytes(companion)
     output.with_suffix('.receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
     return receipt
 
@@ -301,10 +365,11 @@ def main():
     parser.add_argument('manifest',type=Path);parser.add_argument('output',type=Path)
     parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--work',type=Path,required=True)
     parser.add_argument('--shader-namespace',default='section')
+    parser.add_argument('--float4',action='store_true',help='Require explicit authored-float4-v1 source policy and emit verified lossless companion')
     args=parser.parse_args()
     if args.work.exists() and any(args.work.iterdir()):
         raise SystemExit('Cook work directory must be empty')
     args.work.mkdir(parents=True,exist_ok=True)
-    print(json.dumps(cook(args.manifest,args.output,args.q3map2,args.work,args.shader_namespace),indent=2))
+    print(json.dumps(cook(args.manifest,args.output,args.q3map2,args.work,args.shader_namespace,args.float4),indent=2))
 
 if __name__=='__main__':main()

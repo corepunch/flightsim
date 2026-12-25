@@ -21,5 +21,8 @@ typedef SCNMaterial *(^BSPTextureMaterial)(NSString *name, CGSize *pixelSize);
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
                 materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)lighting
              directDocument:(NSData *)document error:(NSError **)error;
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
+                materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)lighting
+             directDocument:(NSData *)document authoredVertexDocument:(NSData *)authored error:(NSError **)error;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end

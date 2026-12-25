@@ -78,10 +78,17 @@ static NSData *BSPDataAtURL(NSURL *url,float scale,NSError **error) {
                               materials:(WorldMaterialResolver)materials error:(NSError **)error {
     NSData *file=BSPDataAtURL(url,scale,error);
     if (!file) return nil;
+    NSData *vertices=nil;
+    if(lighting==WorldRenderLightingAuthoredFloatVertex) {
+        NSURL *companion=[[url URLByDeletingPathExtension] URLByAppendingPathExtension:@"vertex4f"];
+        vertices=[NSData dataWithContentsOfURL:companion options:NSDataReadingMappedIfSafe error:error];
+        if(!vertices)return nil;
+    }
     // Do not create a collision tree or light grid for a scenery section.
     // The host's own survey/collision and dynamic lighting remain authoritative.
     return [[BSPWorld alloc] initWithFile:file unitsPerMeter:scale materialFor:materials lighting:lighting
-                         directDocument:lighting==WorldRenderLightingBaked?BSPDirectDocument(url):nil error:error];
+                         directDocument:lighting==WorldRenderLightingBaked?BSPDirectDocument(url):nil
+                 authoredVertexDocument:vertices error:error];
 }
 @end
 
