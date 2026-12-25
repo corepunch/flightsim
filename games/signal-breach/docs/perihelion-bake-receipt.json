@@ -1,0 +1,389 @@
+{
+  "acceptedDirectReviewInputMatch": true,
+  "acceptedDirectStudyBSP_SHA256": "88ae9b782dc7a5ad8c41e831a25b73ebe14275cad9c23e4b36643d62ae70292d",
+  "actualASESHA256": "2c4675650c7d86120dd9f8c18e33c02cf1595ee5eceda0a86f74f4c8fd4c4d19",
+  "actualMapSHA256": "e4d080d5408cecd28217ebac05dec3d6c976c134ee14f3ee53cc824f40bf73ac",
+  "actualQ3Inputs": {
+    "scripts/depot.shader": "8c571b487c7d7cfab575129e7eeb65b13be1f0d2255f8370d2dabcc01051e1c5",
+    "scripts/perihelion.shader": "5c43eef0bb020bc3e92c7ed7f7ecb4ba3591997643dd97eb7c799a50531ab839",
+    "scripts/shaderlist.txt": "e7d2012c92dfa3f4a78b822ba9d1fdd4a2bbb0256404bba2b6736de8910647f9",
+    "textures/depot/_playerclip.tga": "3007878e7106cda96ab4b91e31c983753f1846c5b946de0398cf9e0be669791c",
+    "textures/depot/_sky.tga": "2fff3c2889f621712ba0dd42828ae255cf4c827b228a9876e4d5331b783859ec",
+    "textures/depot/_solidclip.tga": "c7526e66630a2335986017d20b818f1b204b1bfde9e2876bc7e408293d58b422",
+    "textures/perihelion/floor_orbital-bridge.jpg": "a77045fd148c163deda82c3dd3caa2c85b28856b60109f166da5d6ada09aca90",
+    "textures/perihelion/floor_orbital-intake.jpg": "577b888ce9e1af884589fcd708d9e7aae5fbb320ab25dab0356436ef33387090",
+    "textures/perihelion/floor_orbital-loading.jpg": "74e42ebbdbc987a1cd768cab113f9e03ca7f7175757d25dbdc09ecfcf4fb7291",
+    "textures/perihelion/floor_orbital-lock.jpg": "3255ab8bee38a352c09619641d92019b92f15dad82775030be6e82128f08e4e2",
+    "textures/perihelion/floor_orbital-pressure.jpg": "8a81b2c9e1527919e692c39fafc563f2215255215db272ef99455d7c5009ce6e",
+    "textures/perihelion/floor_orbital-reactor.jpg": "0b1ffbf3f3d6718e7858ce9ebe630ccb4943b3da0bb65d38f18adf69e5e918f4",
+    "textures/perihelion/floor_orbital-recovery.jpg": "3e3ad97f57e5d9bae57e449db4c617dcb168391a0aec00a462a184da8d5a67f2",
+    "textures/perihelion/floor_orbital-service.jpg": "17e9ec79bc3e5426b53aafc34597772ec58f6ad64297e88a529ea8ebba2b7058",
+    "textures/perihelion/floor_orbital-thermal.jpg": "6f9062ec784cdce57e4903a4efa399657764c0ab377e6ad6771840dec31decaf",
+    "textures/perihelion/floor_orbital-work.jpg": "cba128306da27c0b38cacef1e57625501827369253dd3f738d20d2714e965967",
+    "textures/perihelion/industrial_ceramic.jpg": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+    "textures/perihelion/industrial_ochre.jpg": "32f184fa71f769edbbee8fe2e8864cb9137bb61b0975e111b702da6044de678e",
+    "textures/perihelion/industrial_oxide.jpg": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+    "textures/perihelion/industrial_service-panels.tga": "e5e950fef532cbac69503505d0bfbe8be893627542aeeb6a2ba72efa4eefea2d",
+    "textures/perihelion/industrial_zinc.jpg": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813",
+    "textures/perihelion/lamp_amber-emit.tga": "add8dd018d4f5ec85793e3041ea8c36cd1197e4b76fe9600ef02e33c9d686add",
+    "textures/perihelion/lamp_amber.jpg": "762d90187adf2fc113e432c1594a5560dc937df94d2b6ad7a0b09bf84c890e94",
+    "textures/perihelion/lamp_blue-emit.tga": "e56d20001b70314b9f079c321b27b8a3dbb58247b70e639e83047238221658ac",
+    "textures/perihelion/lamp_blue.jpg": "47a91312cfd05c2a342a6f411fe35b2f2769d0b3b68e5748cb9d66c6f9eeef8e",
+    "textures/perihelion/lamp_exit-emit.tga": "e74b2da88010fb76104f8db5b4658e8b23c381cdee90d889effea043fc10d453",
+    "textures/perihelion/lamp_exit.jpg": "ef87705912a4b293879d1d6c245b07dd8af45b5174a654280b2a1502b0c5b99e",
+    "textures/perihelion/lamp_guide-blue-emit.tga": "e1884805f345d92a85d1e6765ca80cf681194c4a83f5b663fafb1e4d01a4518e",
+    "textures/perihelion/lamp_guide-blue.jpg": "8ffda6ab124fd14a3a4ee1226c84881b50f3dad0504a5a869a9408e7006ae080",
+    "textures/perihelion/lights_strip-cyan-emit.tga": "84f06cf6ba96e9c5cc68e8d1d74fbf1b417fc3827a3afc5fbef90a9ea3836536",
+    "textures/perihelion/lights_strip-cyan.jpg": "3765655e409981f291372188c22ba15227056cd4b37593612b1ce5a093a461eb",
+    "textures/perihelion/masonry_basalt.jpg": "7330b267b1be693b85aedc4682a3533f27986f27135b1b1f2f95820ac0f08651",
+    "textures/perihelion/prop_amber.tga": "ea807a8d1f88f83145977276fcaeb59a47adaedf1e50949acf45a0534d8b4595",
+    "textures/perihelion/prop_black.tga": "f40371380eacd5bf6db61106ef3d3ae0e4243afd317845f50f56615d1380c06b",
+    "textures/perihelion/prop_brass.tga": "2d45c4efca1700458f87ec5deab5a2bd495021ef7cc3861566d0ce2d893fb64d",
+    "textures/perihelion/prop_cyan.tga": "18cc926c2202ddb4c92378838fc0452873a3e65de01b1983aabf33ebaecf8f21",
+    "textures/perihelion/prop_glass.tga": "4d3382edc182019faffa1b6421a28ee8a165c023580af3bf71fcd92575227348",
+    "textures/perihelion/prop_iron.tga": "3a50d5abf23123ad1a94564a26a76db8461c8caf20eb5eda1e95de705043d2a0",
+    "textures/perihelion/prop_ivory.tga": "fd0eff57bd2222a1c924ec60ff93ecf35d4e72b322a193419e6461868887cb35",
+    "textures/perihelion/prop_ochre.tga": "a3200483e30eee3df3090e5df33e9adc74360fc5dbcdd121df8ae2ac9d329ded",
+    "textures/perihelion/prop_orange.tga": "1f34ae998037441e69647c24de17289b5e180bdafc7af436a5c027d51fc89ef9",
+    "textures/perihelion/prop_petrol.tga": "936d6abaec80160727da2a289aef87be5b257332131fd356aa8605a5817e202a",
+    "textures/perihelion/prop_red.tga": "86bc63ccae6c50dd333480d06d9c734efca8fb9233859f7662a431e68a2de2e0",
+    "textures/perihelion/prop_rubber.tga": "3fcf8e66a9c9b60f1d7ac41651816239409b7d2f128d99aa76c8dfc0c2faaa12",
+    "textures/perihelion/prop_scope.tga": "d48d8bbba1e9068f2c3f5028f18c2892c53f70e128e31a844185e1b3c48042bf",
+    "textures/perihelion/prop_silver.tga": "bb3e1ab513792572f15e3708bc80f1ee757996fb7a446c2ddf0c2c446f370a4a",
+    "textures/perihelion/prop_slate.tga": "3d687ddb0ac405d6474806cf46a8c859143f20ab009f9ff6f2dd6d3c4c60d9ab",
+    "textures/perihelion/prop_steel.tga": "c2171f674320f8b0c7af32a6b6ff2cf15cd1f39e8c272f30b2cf5a626fc6b963",
+    "textures/perihelion/prop_stripe.tga": "eca1c47fa99919908799d3862acc85adb7d93a52ec664c52061319bd67d8829f",
+    "textures/perihelion/prop_teal.tga": "9655474c1ff49e1ba5372036dd3637b41ed03290de961c79bbfeb7f0fbbd8d39",
+    "textures/perihelion/prop_vent.tga": "0dccbfb8704427cbf7e0b924bfb5ebc02eb05d4b91ac092b716845d60681ed3f",
+    "textures/perihelion/trim_orbital-cargo.jpg": "1886de035d1d797567238ea0f58598480970e458656e75f6b67282ee650d7c89",
+    "textures/perihelion/trim_orbital-edge.jpg": "421461cac8daaa0c0065c51358679cca15d7975f9472744ad8b6e612cef0f36c",
+    "textures/perihelion/trim_orbital-joint.jpg": "601bfa6c18680e6e6c0c2178c3fd5ac75bc256ce311ad36da9951b92bec97936",
+    "textures/perihelion/trim_orbital-rust.jpg": "379b5ac70bae09f68c6cf20410857c4ff76e6136a3421669b4a60654797e3b71",
+    "textures/perihelion/trim_orbital-sill.jpg": "05736bdb42b0ebe55ec1984405d856218f63e61d523a0edd2fdd48981d6700be",
+    "textures/perihelion/trim_orbital-trench.jpg": "10e9900d68bc88c12a3f4fa7be67becd99547679a4339d9ebb6472037cc21c84"
+  },
+  "actualQ3TextureSizes": {
+    "textures/depot/_playerclip.tga": [
+      16,
+      16
+    ],
+    "textures/depot/_sky.tga": [
+      16,
+      16
+    ],
+    "textures/depot/_solidclip.tga": [
+      16,
+      16
+    ],
+    "textures/perihelion/floor_orbital-bridge.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-intake.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-loading.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-lock.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-pressure.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-reactor.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-recovery.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-service.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-thermal.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/floor_orbital-work.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/industrial_ceramic.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/industrial_ochre.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/industrial_oxide.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/industrial_service-panels.tga": [
+      512,
+      512
+    ],
+    "textures/perihelion/industrial_zinc.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/lamp_amber-emit.tga": [
+      256,
+      128
+    ],
+    "textures/perihelion/lamp_amber.jpg": [
+      256,
+      128
+    ],
+    "textures/perihelion/lamp_blue-emit.tga": [
+      256,
+      128
+    ],
+    "textures/perihelion/lamp_blue.jpg": [
+      256,
+      128
+    ],
+    "textures/perihelion/lamp_exit-emit.tga": [
+      256,
+      64
+    ],
+    "textures/perihelion/lamp_exit.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/lamp_guide-blue-emit.tga": [
+      256,
+      128
+    ],
+    "textures/perihelion/lamp_guide-blue.jpg": [
+      256,
+      128
+    ],
+    "textures/perihelion/lights_strip-cyan-emit.tga": [
+      256,
+      64
+    ],
+    "textures/perihelion/lights_strip-cyan.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/masonry_basalt.jpg": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_amber.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_black.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_brass.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_cyan.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_glass.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_iron.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_ivory.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_ochre.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_orange.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_petrol.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_red.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_rubber.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_scope.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_silver.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_slate.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_steel.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_stripe.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_teal.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/prop_vent.tga": [
+      256,
+      256
+    ],
+    "textures/perihelion/trim_orbital-cargo.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/trim_orbital-edge.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/trim_orbital-joint.jpg": [
+      256,
+      32
+    ],
+    "textures/perihelion/trim_orbital-rust.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/trim_orbital-sill.jpg": [
+      256,
+      64
+    ],
+    "textures/perihelion/trim_orbital-trench.jpg": [
+      256,
+      64
+    ]
+  },
+  "bakeSourceCommit": "171d57db21e41d264ae9ad8b3e8ac532e3d136f8",
+  "bakeSourceTree": "8939dfe4b0913058a6eaa7a1c1199927e1ba5409",
+  "canonicalExportReceiptSHA256": "33a38d607f458cd8573efc2a015b9ad3d4f2959a378454c755375e3cc9f25068",
+  "compiledFiles": {
+    "battlefield.json": "bef6f9b89b52d070152fcdb45f078d525c89d2e917a6a39b3b4fd99e33867ade",
+    "perihelion-relay.bsp": "b985e29d00c2812add70c5c08db9543f88eb46196ab64bff1f1e2ad3a1fe8d02",
+    "signage/coolant.png": "b61768c692f362881f21617037760b16517436aca1691b60585a2b4c7d33e809",
+    "signage/crown.png": "da94e18f52f717d788e8d894d730f4267fa21271a5f018c7a5ec79317d72c74a",
+    "signage/recovery.png": "d576f1d0ec0f5ff3e9476f4fcd65b69dd39eb3752fa4db1eb5918ada591c64a2",
+    "signage/telemetry.png": "b23f1df1f2213f8a591f3cda0b658e09c8a1bfdf8ffbbaaee257cc0e15690e71"
+  },
+  "compilerLinuxSHA256": "ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1",
+  "compilerRecipe": {
+    "ambient": 0.025,
+    "id": "orbital-vertex-props-v1",
+    "lightmapDensity": 0.65,
+    "minlight": 0.015,
+    "propLighting": "vertex",
+    "radiosityBounces": 4,
+    "singleSky": true,
+    "sunColor": [
+      1,
+      0.84,
+      0.68
+    ],
+    "sunDirectionWorld": [
+      0.44592156998327515,
+      0.3268002784868635,
+      -0.8332799838016988
+    ],
+    "sunStrength": 144,
+    "surfaceLighting": "lightmap"
+  },
+  "compilerSourceSHA": "68ecbed64b7be78741878c730279b5471d978c7c",
+  "finalBSPBytes": 4200824,
+  "illuminationSampling": {
+    "direct": {
+      "actualPropVertexRGB": {
+        "count": 39673,
+        "mean": 27.768,
+        "median": 6.667
+      },
+      "floorChartVertexLuxels": {
+        "count": 1786,
+        "mean": 31.534,
+        "median": 11.0
+      }
+    },
+    "fourBounce": {
+      "actualPropVertexRGB": {
+        "count": 39673,
+        "mean": 30.385,
+        "median": 10.0
+      },
+      "floorChartVertexLuxels": {
+        "count": 1786,
+        "mean": 34.895,
+        "median": 15.333
+      }
+    }
+  },
+  "physicalOracle": "test_every_real_floor_and_move_and_sight_edge (test_perihelion_bsp.CompiledPerihelion.test_every_real_floor_and_move_and_sight_edge) ... physical movement edges=908+702 diagonals, adjacent open/blocked sight=1156/0\nok\ntest_exact_paired_world_and_board (test_perihelion_bsp.CompiledPerihelion.test_exact_paired_world_and_board) ... ok\ntest_real_baked_faces_atlas_lightmaps_and_visibility (test_perihelion_bsp.CompiledPerihelion.test_real_baked_faces_atlas_lightmaps_and_visibility) ... actual PVS=310 lightmap pages=7 vertex-lit prop surfaces=1431 triangles=22798 vertex RGB values=2963 shaders=46\nok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.455s\n\nOK\ntest_all_real_compiled_sight_lines (test_perihelion_sight.PhysicalSight.test_all_real_compiled_sight_lines) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.678s\n\nOK\nexact full-board physical sight: clear=38730 blocked=110601 real obstacles=32266 zero-length single corner grazes=119",
+  "purpose": "Original shipping-safe Perihelion Relay, final four-bounce static BSP and exact level-scoped clean material set; no private donor pixels",
+  "pvsClusters": 310,
+  "realLightmaps": 7,
+  "sourceAssetLimits": "All authored and compiler textures <=512; only service panel 512 atlas (four 256 cells); original level overlays all max256.",
+  "surfacePalette": "original-overlay-v1",
+  "surfacePins": {
+    "andromeda-lamp/amber": "762d90187adf2fc113e432c1594a5560dc937df94d2b6ad7a0b09bf84c890e94",
+    "andromeda-lamp/amber-emit": "3ea372512c06ccc6d82d4633857afbb65cecc389dd377ef758cbf4d89694809a",
+    "andromeda-lamp/blue": "47a91312cfd05c2a342a6f411fe35b2f2769d0b3b68e5748cb9d66c6f9eeef8e",
+    "andromeda-lamp/blue-emit": "0d9085b9320bef3ff77daed8b0a710c99b0b0acb366dba11dc6f8299a6f51967",
+    "andromeda-lamp/exit": "ef87705912a4b293879d1d6c245b07dd8af45b5174a654280b2a1502b0c5b99e",
+    "andromeda-lamp/exit-emit": "7f41676ee3d38ce4c909c461bab165cf53a89dfd15e225664b234d73ac42721b",
+    "andromeda-lamp/guide-blue": "8ffda6ab124fd14a3a4ee1226c84881b50f3dad0504a5a869a9408e7006ae080",
+    "andromeda-lamp/guide-blue-emit": "1ff1ab578cb40397e7b916b7aef2c2addc2ccdb33dadc8ee9b155a2a28676941",
+    "floor/orbital-bridge": "a77045fd148c163deda82c3dd3caa2c85b28856b60109f166da5d6ada09aca90",
+    "floor/orbital-intake": "577b888ce9e1af884589fcd708d9e7aae5fbb320ab25dab0356436ef33387090",
+    "floor/orbital-loading": "74e42ebbdbc987a1cd768cab113f9e03ca7f7175757d25dbdc09ecfcf4fb7291",
+    "floor/orbital-lock": "3255ab8bee38a352c09619641d92019b92f15dad82775030be6e82128f08e4e2",
+    "floor/orbital-pressure": "8a81b2c9e1527919e692c39fafc563f2215255215db272ef99455d7c5009ce6e",
+    "floor/orbital-reactor": "0b1ffbf3f3d6718e7858ce9ebe630ccb4943b3da0bb65d38f18adf69e5e918f4",
+    "floor/orbital-recovery": "3e3ad97f57e5d9bae57e449db4c617dcb168391a0aec00a462a184da8d5a67f2",
+    "floor/orbital-service": "17e9ec79bc3e5426b53aafc34597772ec58f6ad64297e88a529ea8ebba2b7058",
+    "floor/orbital-thermal": "6f9062ec784cdce57e4903a4efa399657764c0ab377e6ad6771840dec31decaf",
+    "floor/orbital-work": "cba128306da27c0b38cacef1e57625501827369253dd3f738d20d2714e965967",
+    "industrial/ceramic": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+    "industrial/ochre": "32f184fa71f769edbbee8fe2e8864cb9137bb61b0975e111b702da6044de678e",
+    "industrial/oxide": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+    "industrial/prop-detail": "650feabc64e1bdeddcc20b69a46a9dcc1da2db444b77b8d5d10378537b714c3f",
+    "industrial/service-panels": "2eba1f1f30331bcf771105a74a9625f367287697fca7a10ecba7b263101f881b",
+    "industrial/zinc": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813",
+    "lights/strip-cyan": "3765655e409981f291372188c22ba15227056cd4b37593612b1ce5a093a461eb",
+    "lights/strip-cyan-emit": "937bed9751ca9aadb4f85f7d580febf745f88ccf753ea5da5b85d3f0a9551f09",
+    "masonry/basalt": "7330b267b1be693b85aedc4682a3533f27986f27135b1b1f2f95820ac0f08651",
+    "trim/orbital-cargo": "1886de035d1d797567238ea0f58598480970e458656e75f6b67282ee650d7c89",
+    "trim/orbital-edge": "421461cac8daaa0c0065c51358679cca15d7975f9472744ad8b6e612cef0f36c",
+    "trim/orbital-joint": "601bfa6c18680e6e6c0c2178c3fd5ac75bc256ce311ad36da9951b92bec97936",
+    "trim/orbital-rust": "379b5ac70bae09f68c6cf20410857c4ff76e6136a3421669b4a60654797e3b71",
+    "trim/orbital-sill": "05736bdb42b0ebe55ec1984405d856218f63e61d523a0edd2fdd48981d6700be",
+    "trim/orbital-trench": "10e9900d68bc88c12a3f4fa7be67becd99547679a4339d9ebb6472037cc21c84"
+  },
+  "tacticalGridSHA256": "67dc46a8ea1b03b2b2de6a6f43f75d41135836a18ec5ddbb896830795f3c631c",
+  "vertexLitPropSurfaces": 1431,
+  "vertexLitPropTriangles": 22798,
+  "vertexRGBTuples": 2963
+}

@@ -101,8 +101,14 @@ place of `--scener`. The original canonical OBJ/MTL and source `.blk` SHA-256
 receipt are all mandatory; the same topology, mount, UV and light checks run.
 
 The compiled `environment/perihelion-relay/` contains the exact BSP, a
-SHA-256-pinned matching sidecar and original wall signage. It does not replace
-Cold Return. `environment/levels.json` lists both mission identifiers; the
+SHA-256-pinned matching sidecar, original wall signage and scoped original
+material extension. The paired sidecar binds all 33 actual albedo/emission
+role images; the [final bake receipt](docs/perihelion-bake-receipt.json)
+records all 57 actual Q3 texture/shader inputs, compiler and geometry hashes,
+7 genuine lightmap pages, 310 PVS clusters, and independent physical/sight
+checks for the final 4-bounce world. No authored world texture exceeds 512
+texels; the original new deck and trim roles are 256 or smaller. It does not
+replace Cold Return. `environment/levels.json` lists both mission identifiers; the
 launcher deliberately presents only complete compiled pairs. Choose **Missions**
 before making the first move or once an encounter ends. Native Mac testing can
 select the new level directly with `--breach-level perihelion-relay`. An invalid
