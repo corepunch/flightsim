@@ -69,6 +69,19 @@ static SCNGeometry *ChargeWarningGeometry(void) {
     return prototype.geometry;
 }
 
+static SCNGeometry *ChargeHintGeometry(void) {
+    // Screen-space warning triangle and exclamation mark, built from five
+    // plain quads on the existing camera UI plane, no extra texture/target.
+    const SCNVector3 vertices[]={
+        {-14,-10,0},{14,-10,0},{8,-6,0},{-8,-6,0},
+        {14,-10,0},{0,14,0},{0,8,0},{8,-6,0},
+        {0,14,0},{-14,-10,0},{-8,-6,0},{0,8,0},
+        {-1.8f,-.5f,0},{1.8f,-.5f,0},{1.8f,5,0},{-1.8f,5,0},
+        {-1.8f,-5,0},{1.8f,-5,0},{1.8f,-2,0},{-1.8f,-2,0}};
+    uint16_t indices[30];for(int i=0;i<5;i++){int a=4*i;const uint16_t q[]={a,a+1,a+2,a,a+2,a+3};memcpy(indices+6*i,q,sizeof q);}
+    return DeckMarker(vertices,20,indices,10,BreachChargeWarningColor,12).geometry;
+}
+
 enum { HoldSegments=64 };
 static SCNNode *DeckArc(float inner,float outer,float tip,float degrees,uint32_t color,NSInteger order) {
     const int segments=degrees==360 ? HoldSegments : 16;
@@ -250,8 +263,8 @@ typedef struct {
     NSMutableArray<SCNNode *> *_markPool;
     NSMutableDictionary<NSNumber *,SCNNode *> *_marks;
     NSUInteger _markedCount;
-    SCNGeometry *_chargeGeometry;
-    SCNNode *_chargeWarnings[BreachTacticsMaxUnits];
+    SCNGeometry *_chargeGeometry,*_chargeHintGeometry;
+    SCNNode *_chargeWarnings[BreachTacticsMaxUnits],*_chargeHints[BreachTacticsMaxUnits];
     int _chargeWarningCount;
     BreachTacticsBadges *_apBadges;
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
@@ -357,11 +370,12 @@ typedef struct {
     _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
     [_board removeFromParentNode];[_goalHint removeFromParentNode];
     _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
-    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;_chargeGeometry=nil;_chargeWarningCount=0;
+    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;_chargeGeometry=nil;_chargeHintGeometry=nil;_chargeWarningCount=0;
     _pathMark=_selection=_targetMark=nil;
     for (int i=0;i<BreachTacticsMaxUnits;++i) {
         [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_soldiers[i]=nil;_armor[i]=nil;
         _unitSight[i]=nil;_selectionSight[i]=nil;_chargeWarnings[i]=nil;
+        [_chargeHints[i] removeFromParentNode];_chargeHints[i]=nil;
     }
     for (int i=0;i<BreachBurstCount;++i) {
         [_rounds[i].tracer removeFromParentNode];[_rounds[i].impact removeFromParentNode];_rounds[i]=(BreachRound){0};
@@ -649,17 +663,36 @@ typedef struct {
         node=[SCNNode nodeWithGeometry:_chargeGeometry];node.name=@"Tactical charge warning";
         node.castsShadow=NO;node.renderingOrder=2;
         [_grid addChildNode:node];_chargeWarnings[slot]=node;
+        if(!_chargeHintGeometry)_chargeHintGeometry=ChargeHintGeometry();
+        SCNNode *hint=[SCNNode nodeWithGeometry:_chargeHintGeometry];
+        hint.name=@"Tactical charge hint";hint.castsShadow=NO;hint.renderingOrder=12;hint.hidden=YES;
+        [_refresh.cameraNode addChildNode:hint];_chargeHints[slot]=hint;
     }
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     node.simdPosition=BreachChargeWarningCenter(&_map,cell,_depot.staticCollision);
     node.hidden=NO;[SCNTransaction commit];
+}
+- (void)updateChargeHints {
+    const CGSize size=_hud.size;
+    for(int i=0;i<_chargeWarningCount;i++) {
+        SCNNode *hint=_chargeHints[i];CGPoint p;
+        // The warning is already fog-authorized by highlight. No actor that
+        // is unknown to the squad is exposed; only its known locked cell.
+        if(size.width<36||size.height<36||_shownCamera.fov<=0||
+           ![_refresh projectPoint:_chargeWarnings[i].simdWorldPosition to:&p]||
+           !CGRectContainsPoint((CGRect){.size=size},p)) { hint.hidden=YES;continue; }
+        const float scale=BreachChargeHintScale(size,_shownCamera.fov);
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+        hint.simdPosition=BreachChargeHintPosition(p,size,_shownCamera.fov);
+        hint.simdScale=(simd_float3){scale,scale,scale};hint.hidden=NO;[SCNTransaction commit];
+    }
 }
 - (void)highlight {
     [_depot updateSector:_game.destinationIndex];
     [self updateObjective];
     for (NSUInteger i=0;i<_markedCount;++i) _markPool[i].hidden=YES;
     _markedCount=0;
-    for(int i=0;i<_chargeWarningCount;i++)_chargeWarnings[i].hidden=YES;
+    for(int i=0;i<_chargeWarningCount;i++){_chargeWarnings[i].hidden=YES;_chargeHints[i].hidden=YES;}
     _chargeWarningCount=0;
     [_marks removeAllObjects];
     _apBadges.hidden=YES;
@@ -683,6 +716,7 @@ typedef struct {
         bool duplicate=false;for(int j=0;j<chargedCount;j++)duplicate|=charged[j]==index;
         if(!duplicate){charged[chargedCount++]=index;[self markCharge:cell];}
     }
+    [self updateChargeHints];
     [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
@@ -733,7 +767,7 @@ typedef struct {
     // node is centered on the same finalized camera to prevent culling.
     _orbitalSky.node.simdWorldPosition=_refresh.cameraNode.simdWorldPosition;
     [_apBadges faceRight:_cameraRight up:_cameraUp diameter:clampf(_metresPerPoint*16,.14f,.54f)];
-    [self updateObjective];
+    [self updateObjective];[self updateChargeHints];
 }
 - (void)updateObjective {
     if (!_available || _shownCamera.fov<=0) return;

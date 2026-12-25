@@ -100,3 +100,14 @@ with the warning hidden only for the QA control, then restored, must show
 positive red pixel coverage and exact restored RGBA equality. The actual
 accepted escape and normal turn still must clear the warning. First-run
 art and rule evidence alone do not qualify this corrected candidate.
+
+The next real campaign camera revealed the physical brackets could still
+be fully occluded (0 red pixels, isolated flat fixture 638 red). Preserve
+those depth-tested physical brackets and additionally project one compact
+red warning triangle/exclamation over that same fog-authorized cell using
+the existing camera HUD plane. A known threatened cell remains legible
+when the ground is occluded; off-screen and unknown cells disclose nothing.
+The new glyph shares immutable geometry, has at most one node per active
+known charge, no texture, extra render target or custom shader, and releases
+with the mission. The strict positive red-pixel restored-frame gate now
+isolates this actual HUD glyph while retaining the physical corner mark.
