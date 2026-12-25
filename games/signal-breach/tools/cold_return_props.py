@@ -132,10 +132,13 @@ def finish_uv(material,coords):
     return [((left+122*(x-min(u))/du)/256,(top+height*(y-min(v))/dv)/256) for x,y in coords]
 
 
-@lru_cache(maxsize=len(MODELS))
 def model(name):
-    mesh=PropMesh(name)
-    MODELS[name](mesh)
+    return authored_model(MODELS[name])
+
+@lru_cache(maxsize=32)
+def authored_model(author):
+    mesh=PropMesh(author.__name__)
+    author(mesh)
     faces={}
     for chart in mesh.charts:
         for points,_,uv in chart.faces:
@@ -162,9 +165,9 @@ def footprint(level,prop):
     return a,z,b,Z
 
 
-def placed_faces(level,prop):
+def placed_faces(level,prop,author=None):
     a,z,b,Z=footprint(level,prop)
-    bounds,faces=model(prop["model"])
+    bounds,faces=authored_model(author) if author else model(prop["model"])
     (l,r),(bottom,top),(f,n)=bounds
     turns=prop["turns"]%4
     dx,dz=b-a-.08,Z-z-.08

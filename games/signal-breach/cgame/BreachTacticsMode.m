@@ -13,6 +13,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "../game/BreachTacticsGesture.h"
 #import "BreachBoard.h"
+#import "BreachEnemyArt.h"
 #import "../../../plugins/locomotion/Locomotion.h"
 
 static SKColor *Tint(uint32_t rgb) {
@@ -240,7 +241,8 @@ typedef struct {
     SCNMaterial *_pathMark,*_selection,*_targetMark;
     NSString *_armor[BreachTacticsMaxUnits];
     BreachActorArt *_soldiers[BreachTacticsMaxUnits];
-    BreachInsectArt *_beetle;
+    BreachEnemyArt *_enemyArt;
+    NSUInteger _missionPage;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
     float _yaw[BreachTacticsMaxUnits], _attackTime;
@@ -336,7 +338,7 @@ typedef struct {
     for (int i=0;i<BreachBurstCount;++i) {
         [_rounds[i].tracer removeFromParentNode];[_rounds[i].impact removeFromParentNode];_rounds[i]=(BreachRound){0};
     }
-    _beetle=nil;_map=(BreachTacticsMap){0};_game=(BreachTactics){0};_storage=(BreachBoardStorage){0};
+    _enemyArt=nil;_map=(BreachTacticsMap){0};_game=(BreachTactics){0};_storage=(BreachBoardStorage){0};
     _selected=_target=_moving=_attacker=-1;_enemyCount=_enemyIndex=_cursor=_count=_inFlight=0;
     _attackTime=_impactTime=0;_shot.clock=(BreachShotClock){0};_pulseLight=(BreachEffectLight){0};
     _order=TacticsNoOrder;_notice=nil;
@@ -399,8 +401,8 @@ typedef struct {
     return YES;
 }
 - (BOOL)loadActors {
-    _beetle=[[BreachInsectArt alloc] initWithURL:FSURL(@"models",@"Sentry",@"usdz") kind:BreachSentry];
-    if (!_beetle) return NO;
+    _enemyArt=[BreachEnemyArt new];
+    for(int i=0;i<_map.unitCount;i++)if(_map.starts[i].enemy && ![_enemyArt prepareRole:@(BreachRoles[_map.starts[i].role].key)])return NO;
     NSArray<NSString *> *escort=_depot.escortArmor;
     NSString *name=@"tactics-soldier";
     BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
@@ -513,7 +515,7 @@ typedef struct {
 }
 - (void)createLiveActor:(int)i {
     BreachTacticsUnit u=_game.units[i];
-    _actors[i]=u.enemy ? [[BreachBeetle alloc] initWithArt:_beetle radius:.64f]
+    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].key) footprintSide:1]
       : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
     BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
     if (marine) {
@@ -545,6 +547,7 @@ typedef struct {
         [self createLiveActor:i];
         _carriers[i].hidden=![self visibleCell:_game.units[i].cell];
     }
+    if(spawned && _map.telegraphArrivals)_notice=L10n(@"tactics.vent");
     [_depot syncMovers];
 }
 - (void)reset {
@@ -666,7 +669,7 @@ typedef struct {
     if (!CGRectContainsPoint(safe,point)) { _goalHint.hidden=YES; return; }
     if (_goalIndex!=_game.destinationIndex) {
         _goalIndex=_game.destinationIndex;
-        NSString *text=L10nFormat(@"tactics.destination",_goalIndex+1,_map.destinationCount);
+        NSString *text=_goalIndex<(int)_depot.objectiveLabels.count?_depot.objectiveLabels[_goalIndex]:L10nFormat(@"tactics.destination",_goalIndex+1,_map.destinationCount);
         _goalHint.geometry=BreachTacticsGoalLabel(text);
     }
     // Place the objective label one metre in front of this frame's camera.
@@ -770,12 +773,12 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 #if TARGET_OS_IOS || TARGET_OS_TV
         insets=_lastInsets;
 #endif
-        [_hud.controls layoutMissions:_missionOptions current:_levelIdentifier size:_hud.size insets:insets canCancel:_available error:_missionError];
+        [_hud.controls layoutMissions:_missionOptions page:_missionPage current:_levelIdentifier size:_hud.size insets:insets canCancel:_available error:_missionError];
         return;
     }
     BOOL busy=[self busy], over=!busy && _game.status!=BreachTacticsPlaying;
     NSString *status = !_available ? L10n(@"tactics.missing") : over && _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
-                        over && _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
+                        over && _game.status==BreachTacticsLost ? L10n(_game.units[_map.corporal].hp>0?@"tactics.rally_lost":@"tactics.lost") :
         _notice ?: (_selected<0 ? L10n(@"tactics.select") :
         _selected==_map.corporal ?
         L10nFormat(@"tactics.corporal",_game.units[_selected].ap) :
@@ -783,15 +786,17 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_available && _target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
     int chance=damage ? BreachTacticsHitChance(_game.units[_selected].cell,_game.units[_target].cell) : 0;
-    NSString *action=L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
+    BOOL useConsole=_order!=TacticsPulse && BreachTacticsCanUse(&_game,_selected);
+    NSString *action=useConsole?L10n(@"tactics.use"):L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
     ScreenInsets insets={};
 #if TARGET_OS_IOS || TARGET_OS_TV
     insets=_lastInsets;
 #endif
     NSString *turn=_available && !over ? L10nFormat(@"tactics.turn",_game.turn,
         MIN(_game.destinationIndex+1,_map.destinationCount),_map.destinationCount) : @"";
+    if(!over && _game.destinationIndex<(int)_depot.objectiveLabels.count)turn=[NSString stringWithFormat:@"T%d · %@",_game.turn,_depot.objectiveLabels[_game.destinationIndex]];
     [_hud.controls layout:_hud.size insets:insets values:@{@"status":status,@"turn":turn,@"action":action,
-        @"showOrder":@(!over&&_order==TacticsPulse),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy),@"mayChooseMission":@([self mayChooseMission])}
+        @"showOrder":@(!over&&(_order==TacticsPulse||useConsole)),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy),@"mayChooseMission":@([self mayChooseMission])}
         game:&_game health:_shownHP selected:_selected armor:_armor];
 }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
@@ -957,7 +962,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 
 - (simd_float3)aimPoint:(int)unit {
     if (_game.units[unit].enemy) {
-        SCNNode *body=((BreachMonster *)_actors[unit]).body;
+        SCNNode *body=((BreachMonster *)_actors[unit]).aimNode;
         return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:body];
     }
     return _drawAt[unit]+(simd_float3){0,1.16f,0};
@@ -1090,6 +1095,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 }
 - (void)command:(NSString *)action {
     if (_choosingMission) {
+        if([action isEqual:@"mission-page"]) {_missionPage=(_missionPage+1)%MAX((NSUInteger)1,(_missionOptions.count+4)/5);[self layout];return;}
         if ([action isEqual:@"mission-cancel"] && _available) {_choosingMission=NO;[self layout];return;}
         if (![action hasPrefix:@"mission:"]) return;
         NSString *identifier=[action substringFromIndex:8];BOOL allowed=NO;
@@ -1101,7 +1107,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
     if (!_available || [self busy]) return;
     if ([action isEqual:@"missions"] && [self mayChooseMission]) {
-        _choosingMission=YES;[self endPanWithMomentum:NO];[self clearOrder];[self layout];return;
+        _missionPage=0;_choosingMission=YES;[self endPanWithMomentum:NO];[self clearOrder];[self layout];return;
     }
     _notice=nil;
     if ([action hasPrefix:@"unit-"] && _game.status==BreachTacticsPlaying) {
@@ -1131,7 +1137,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         }
     } else if ([action isEqualToString:@"execute"]) {
         [self endPanWithMomentum:NO];
-        if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
+        if (_order!=TacticsPulse && BreachTacticsUse(&_game,_selected)) { [self orderFeedback]; [self clearOrder]; }
+        else if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
             [self orderFeedback];
             [self beginShotOn:_target];
             [self clearOrder];

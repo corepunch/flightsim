@@ -8,6 +8,9 @@ in a private app bundle. Public bundles do not duplicate common textures.
 """
 from pathlib import Path
 import hashlib,json,shutil
+from station_surface_roles import SURFACES,lens_aliases
+
+CLEAN_ALIASES = dict([(r[0],r[1]) for r in SURFACES] + list(lens_aliases()))
 
 PROFILE='original-overlay-v1'
 
@@ -23,7 +26,11 @@ def read(directory,local=False):
     if not credit['sources'] or any(s['license']!='CC0-1.0'for s in credit['sources'].values()):raise ValueError('Original level requires credited CC0 sources')
     for role,name in roles.items():
         if Path(name).name!=name or Path(name).suffix not in ('.jpg','.png') or manifest['samplers'].get(role)not in (['repeat','repeat'],['repeat','clamp'],['clamp','clamp']):raise ValueError('Invalid original material binding '+role)
-        if credit['outputs'][name]['role']!=role or digest(p/name)!=credit['outputs'][name]['sha256']:raise ValueError('Original material checksum '+role)
+        # Semantic station aliases intentionally use the exact same public
+        # raster and sampler. Only the canonical, explicitly authored alias
+        # table is allowed; overlays cannot introduce aliases or replace pixels.
+        primary=role if local else CLEAN_ALIASES.get(role,role)
+        if roles.get(primary)!=name or manifest['samplers'].get(primary)!=manifest['samplers'][role] or credit['outputs'][name]['role']!=primary or digest(p/name)!=credit['outputs'][name]['sha256']:raise ValueError('Original material checksum '+role)
         if local and max(credit['outputs'][name]['size'])>512:raise ValueError('Original level runtime material exceeds 512 texels '+role)
     return manifest,roles,credit
 

@@ -20,7 +20,7 @@ SCNPlane *BreachTacticsGoalLabel(NSString *text);
           game:(const BreachTactics *)game health:(const int *)health selected:(int)selected
          armor:(NSString *__strong const *)armor;
 - (void)resetMissionPortraits;
-- (void)layoutMissions:(NSArray<NSDictionary *> *)options current:(NSString *)identifier
+- (void)layoutMissions:(NSArray<NSDictionary *> *)options page:(NSUInteger)page current:(NSString *)identifier
                   size:(CGSize)size insets:(ScreenInsets)insets canCancel:(BOOL)canCancel error:(NSString *)error;
 - (NSString *)actionAt:(CGPoint)point;
 - (void)pressAt:(CGPoint)point;
