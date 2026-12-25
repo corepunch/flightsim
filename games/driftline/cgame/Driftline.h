@@ -146,6 +146,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 - (NSArray<DBody *> *)navStations;
 - (NSArray<DBody *> *)radarContacts;
 - (NSString *)zoneName;
+// Named discoveries are simulation state; crossing a room does not operate its terminals.
+- (BOOL)visitedRoom:(NSString *)room atInterior:(NSString *)interior;
 - (NSDictionary *)corridorHint;
 - (NSDictionary *)spreadHintForStation:(NSString *)station;
 - (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired radius:(float)radius;
