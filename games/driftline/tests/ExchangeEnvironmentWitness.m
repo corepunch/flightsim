@@ -59,6 +59,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     NSMutableArray *poses=[NSMutableArray array];
     for(NSUInteger i=0;i<goals.count;i++){
         travel+=WalkWithStep(w,points+i,1,^(DInput input,size_t idx){step(input);});
+        if(i==7 || i==9 || i==11)CHECK([w.zoneName isEqual:@"driftline.zone.exchange"]);
         for(NSDictionary *v in views){
             if([v[@"goal"] unsignedIntegerValue]!=i)continue;
             NSArray *pair=v[@"degrees"];CHECK(pair.count==2);
@@ -74,7 +75,9 @@ int main(int argc, char **argv) { @autoreleasepool {
                 [out URLByAppendingPathComponent:[NSString stringWithFormat:@"environment-%02lu.png",(unsigned long)captured++]]);
         }
     }
-    CHECK(captured==5 && travel>95 && [w.zoneName isEqual:@"driftline.zone.exchange"]);
+    // The old Customs zone is the first-wins authored overlap at the ordinary
+    // market approach. Gallery identity was checked at its actual camera goals.
+    CHECK(captured==5 && travel>95 && [w.zoneName isEqual:@"driftline.zone.customs"]);
     [w step:1.f/60 input:(DInput){.market=true}]; CHECK(w.marketOpen);
     for(NSUInteger k=0;k<w.trade.commodities.count && ![w.trade.commodities[w.marketIndex].identifier isEqual:@"food"];k++){
         [w step:1.f/60 input:(DInput){.move={0,-1}}];[w step:1.f/60 input:(DInput){0}];
@@ -84,7 +87,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     CHECK([w.trade.ledger quantityOf:@"food" onShip:w.trade.ledger.ship]==1);
     [w step:1.f/60 input:(DInput){.back=true}];CHECK(!w.marketOpen);
     NSDictionary *receipt=@{@"mode":@"native public DWorld+DRenderer environment only",@"renderer":gpu.name,
-        @"moveGoals":@(goals.count),@"travelMetres":@(travel),@"ticks":@(ticks),@"castExcluded":@(1+w.crew.count),@"camera":poses,@"marketFoodPurchased":@1};
+        @"moveGoals":@(goals.count),@"travelMetres":@(travel),@"ticks":@(ticks),@"castExcluded":@(1+w.crew.count),@"camera":poses,@"marketFoodPurchased":@1,@"finalZone":w.zoneName};
     NSData *bytes=[NSJSONSerialization dataWithJSONObject:receipt options:NSJSONWritingPrettyPrinted error:nil];
     CHECK([bytes writeToURL:[out URLByAppendingPathComponent:@"native.json"] atomically:YES]);
     printf("PASS public Metal (%s), actual BSP, %.3f m, %lu ticks; every cast node and HUD excluded.\n",
