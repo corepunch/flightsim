@@ -1,0 +1,150 @@
+#import "HInterior.h"
+#import "HCharacterVisual.h"
+#import "Shared.h"
+#import "WorldLighting.h"
+#import "TextureImages.h"
+#import <math.h>
+
+@implementation HInteriorPortal
++ (instancetype)portalFromLayout:(NSDictionary *)layout {
+    if (![layout[@"landmarks"] isKindOfClass:NSArray.class]) return nil;
+    for (NSDictionary *row in layout[@"landmarks"]) {
+        if (![row isKindOfClass:NSDictionary.class] || ![row[@"id"] isEqual:@"grand-meridian"]) continue;
+        NSDictionary *entry=row[@"publicInterior"];
+        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"id"] isEqual:@"grand-meridian"]) return nil;
+        HInteriorPortal *p=[self new];
+        if (!HPoint(entry[@"door"],&p->_door) || !HPoint(entry[@"inward"],&p->_inward) || !HPoint(entry[@"stance"],&p->_stance) ||
+            fabsf(simd_length(p.inward)-1)>.001f || simd_distance(p.stance,p.door-p.inward*.95f)>.002f) return nil;
+        return p;
+    }
+    return nil;
+}
+- (BOOL)allowsEntry:(HWorld *)world {
+    HPerson *player=world.player;
+    // Strict base-floor contact, not a roof, vehicle, deck or nearby garage.
+    if (player.activity!=HActivityOnFoot || world.photoMode || player.jumpElapsed || player.swingAge || world.currentCar || world.carTransition ||
+        simd_distance(player.position,_stance)>.85f || simd_dot(HForward(player.yaw),_inward)<.25f || ![world clear:player.position radius:.38f]) return NO;
+    NSNumber *floor=[world.city groundSurfaceAt:player.position];
+    return floor && fabsf(world.playerBase-floor.floatValue)<.25f;
+}
+@end
+
+static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
+static SCNNode *ActorLight(SCNNode *parent,SCNLightType type) {
+    SCNNode *n=[SCNNode node];n.light=[SCNLight light];n.light.type=type;
+    n.light.categoryBitMask=2;n.light.castsShadow=NO;[parent addChildNode:n];return n;
+}
+static id WarmColor(simd_float3 rgb) {
+#if TARGET_OS_OSX
+    return [NSColor colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
+#else
+    return [UIColor colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
+#endif
+}
+
+@implementation HInterior {
+    id<WorldAssetV1> _asset;
+    id<HCharacterVisual> _visual;
+    HPerson *_pose;
+    SCNNode *_actorRoot,*_ambient,*_direct;
+    float _lookYaw,_pitch,_walkSpeed;
+}
+- (instancetype)initWithPortal:(HInteriorPortal *)portal player:(HPerson *)player
+                    characters:(HCharacterVisualLibrary *)characters error:(NSError **)error {
+    if (!(self=[super init])) return nil;
+    if (!portal || !characters) return nil;
+    NSURL *directory=nil;
+    for (NSURL *root in HDataDirectories()) {
+        NSURL *candidate=[root URLByAppendingPathComponent:@"interiors/grand-meridian" isDirectory:YES];
+        if ([NSFileManager.defaultManager fileExistsAtPath:[candidate URLByAppendingPathComponent:@"lobby.bsp"].path]) {directory=candidate;break;}
+    }
+    if (!directory) {HInvalid(error,@"Grand Meridian map not installed");return nil;}
+    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+        interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:error];
+    _asset=[loader loadWorldAtURL:[directory URLByAppendingPathComponent:@"lobby.bsp"] unitsPerMeter:32 error:error];
+    if (!_asset || !_asset.collision) return nil;
+    NSArray *roles=@[@"pale-stone",@"ivory",@"dark-walnut",@"brass",@"marble",@"black-marble",@"red-carpet",@"velvet",@"glow",@"art",@"green",@"book"];
+    NSMutableDictionary *materials=[NSMutableDictionary dictionary];
+    __block BOOL missing=NO;
+    _renderer=[_asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size){
+        if ([name hasPrefix:@"textures/"]) name=[name substringFromIndex:9];
+        if ([name hasPrefix:@"depot/"]) return nil; // compiler sealing sky / clip, never draw
+        if (![name hasPrefix:@"meridian/"]) {missing=YES;return nil;}
+        NSString *role=[name substringFromIndex:9];
+        if (![roles containsObject:role]) {missing=YES;return nil;}
+        SCNMaterial *m=materials[role];
+        if (!m) {
+            NSURL *url=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@"textures/meridian/%@.jpg",role]];
+            // Source-sized renderer-owned raster. The weak shared provider does
+            // not pin an abandoned room's textures or create NSImage wrappers.
+            CGImageRef image=RenderCopyOpaqueJPEG(url);
+            if (!image) {missing=YES;return nil;}
+            m=[SCNMaterial material];m.name=name;m.lightingModelName=SCNLightingModelConstant;
+            m.diffuse.contents=CFBridgingRelease(image);m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
+            m.diffuse.minificationFilter=m.diffuse.magnificationFilter=SCNFilterModeLinear;m.diffuse.mipFilter=SCNFilterModeLinear;
+            if ([role isEqual:@"glow"]) m.emission.contents=m.diffuse.contents;
+            materials[role]=m;
+        }
+        if (size)*size=RenderTextureRasterPixelSize(m.diffuse.contents);
+        return m;
+    } error:error];
+    if (!_renderer || missing) {HInvalid(error,@"Grand Meridian BSP texture contract failed");return nil;}
+    // Start just inside the sealed doors (map +Y inward is engine -Z).
+    _position=SandboxStickToFloor(_asset.collision,(simd_float3){0,.08f,-1.15f},IndoorHull,.25f,.45f);
+    WorldTrace start=[_asset.collision traceFrom:_position to:_position mins:IndoorHull.mins maxs:IndoorHull.maxs purpose:WorldTraceMovement];
+    if (start.startSolid || !isfinite(_position.y) || _position.y>.10f || _position.y<-.01f) {HInvalid(error,@"Grand Meridian entry hull obstructed");return nil;}
+    _actors=[SCNNode node];_actors.name=@"Harbor:interior:grand-meridian:actors";
+    _actorRoot=[SCNNode node];_actorRoot.name=@"Harbor:interior:player";
+    _visual=[characters characterWithIdentity:player.identifier appearance:player.appearance clothVariant:player.clothVariant];
+    if (!_visual) return nil;
+    [_actors addChildNode:_actorRoot];[_actorRoot addChildNode:_visual.node];
+    [_actorRoot enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){n.categoryBitMask=2;}];
+    _ambient=ActorLight(_actors,SCNLightTypeAmbient);_direct=ActorLight(_actors,SCNLightTypeDirectional);
+    // Only the actor receives these lights. Static surfaces already own Q3
+    // radiosity and must not be relit by the exterior sun or an indoor fill.
+    _pose=[[HPerson alloc]initWithID:player.identifier position:(simd_float2){0,-1.15f} yaw:0 appearance:player.appearance];
+    _pose.activity=HActivityOnFoot;_pose.gait=HGaitIdle;
+    [_visual setVisible:YES];
+    [self publishToCamera:nil dt:0];
+    return self;
+}
+- (BOOL)nearExit {return simd_distance(_position.xz,(simd_float2){0,-1.15f})<.86f;}
+- (NSDictionary *)animationReceipt {return [_visual animationReceipt];}
+- (BOOL)tick:(HarborInput)input dt:(float)dt {
+    if (input.interact && self.nearExit && simd_dot(HForward(_pose.yaw),(simd_float2){0,1})>.25f) return YES;
+    simd_float2 delta=input.look*(simd_float2){2.4f,1.6f}*dt+input.lookDelta;
+    if (isfinite(delta.x)) _lookYaw=HShortAngle(_lookYaw+delta.x);
+    if (isfinite(delta.y)) _pitch=HClamp(_pitch+delta.y,-.75f,.32f);
+    simd_float2 forward=HForward(_lookYaw),right={-forward.y,forward.x},move=forward*input.move.y+right*input.move.x;
+    float yaw=_pose.yaw;HPlayerWalkIntent(move,6.5f,dt,&yaw,&_walkSpeed);_pose.yaw=yaw; // same continuous Harbor turn/acceleration
+    simd_float3 start=_position;simd_float2 f=HForward(_pose.yaw);
+    _position=SandboxSlideMove(_asset.collision,start,start+(simd_float3){f.x,0,f.y}*_walkSpeed*dt,IndoorHull);
+    _position=SandboxStickToFloor(_asset.collision,_position,IndoorHull,.25f,.5f);
+    _pose.speed=dt>0?simd_distance(start.xz,_position.xz)/dt:0;
+    _yaw=_pose.yaw;
+    return NO;
+}
+- (void)publishToCamera:(SCNNode *)camera dt:(float)dt {
+    _actorRoot.simdPosition=_position;_actorRoot.simdEulerAngles=(simd_float3){0,-_pose.yaw,0};
+    [_visual playAction:HCharacterActionForActor(_pose) identity:_pose.identifier player:YES deltaTime:dt];
+    WorldLightSample sample={.ambient={.10f,.10f,.10f},.direction={0,1,0}};
+    if ([_asset conformsToProtocol:@protocol(WorldIlluminationV1)]) {
+        WorldLightSample baked;
+        if ([(id<WorldIlluminationV1>)_asset sampleLightAt:_position+(simd_float3){0,1.35f,0} result:&baked]) sample=baked;
+    }
+    _ambient.light.color=WarmColor(simd_clamp(sample.ambient,(simd_float3){.025f,.025f,.025f},(simd_float3){1,1,1}));
+    _ambient.light.intensity=850;
+    _direct.light.color=WarmColor(simd_clamp(sample.directed,(simd_float3){0,0,0},(simd_float3){1,1,1}));_direct.light.intensity=700;
+    if (simd_length_squared(sample.direction)>.0001f) {
+        simd_float3 up=fabsf(sample.direction.y)>.96f?(simd_float3){0,0,1}:(simd_float3){0,1,0};
+        [_direct simdLookAt:-sample.direction up:up localFront:(simd_float3){0,0,-1}];
+    }
+    if (!camera)return;
+    simd_float2 f=HForward(_lookYaw);simd_float3 forward={f.x,0,f.y};
+    simd_float3 focus=_position+(simd_float3){0,1.35f,0};
+    simd_float3 desired=focus-forward*3.1f+(simd_float3){-f.y,.58f+_pitch*.95f,f.x}*.72f;
+    simd_float3 eye=SandboxPullCamera(_asset.collision,focus,desired,.18f);
+    camera.camera.zNear=.065;camera.camera.zFar=65;camera.camera.fieldOfView=57;
+    camera.simdPosition=eye;[camera simdLookAt:focus+forward*.42f up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+}
+@end

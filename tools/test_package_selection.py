@@ -23,7 +23,7 @@ PRODUCTS = {
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
     "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
-    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack"}, set(), {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
     "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
@@ -214,7 +214,7 @@ class ProductSelection(unittest.TestCase):
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
             "SignalBreach": {"world": "corepunch.bsp", "sky": "corepunch.sky"},
-            "HarborDistrict": {},
+            "HarborDistrict": {"world": "corepunch.bsp"},
             "Driftline": {"space": "corepunch.space", "world": "corepunch.bsp"},
         }
         for game, providers in expected.items():

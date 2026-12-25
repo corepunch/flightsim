@@ -7,6 +7,20 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     return metres > (gait == HGaitRun ? 2.1f : 2.4f) ? HGaitRun : HGaitWalk;
 }
 
+void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed) {
+    float magnitude=simd_length(move),desired=0;
+    if (magnitude>.01f) {
+        float bearing=HBearing(move);
+        // Continuous, faster player turn; never accelerate away from intent.
+        *yaw=HShortAngle(*yaw+HClamp(HShortAngle(bearing-*yaw),-10*dt,10*dt));
+        desired=fminf(1,magnitude)*maximumSpeed*fmaxf(0,simd_dot(HForward(*yaw),move/magnitude));
+    }
+    float previous=*speed;
+    *speed=desired>previous?fminf(desired,previous+32*dt):fmaxf(desired,previous-44*dt);
+    // Smooth stop; reversal must not carry forward momentum backwards.
+    if (magnitude>.01f&&simd_dot(HForward(*yaw),move)<0)*speed=0;
+}
+
 @implementation HPerson
 @synthesize speed = _speed;
 

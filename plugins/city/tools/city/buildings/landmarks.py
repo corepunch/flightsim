@@ -79,7 +79,7 @@ class RaisedPart:
     def volume(self): return self.shape,self.relative_top,self.relative_bottom
 
 
-def design(plan,survey,city,volumes):
+def design(plan,survey,city,volumes,walk=None,road=None):
     """Resolve existing surveyed base, then exact physically supported setbacks.
 
     Compiled BLD2 and VBP6 come from the standard compiler; no scene-only
@@ -138,5 +138,24 @@ def design(plan,survey,city,volumes):
             square,entry=survey.landmark_entries[spec['id']]
             record['square']=dict(bounds=list(square.bounds),area=square.area,door=list(entry.point.coords[0]),
                                   approach=list(map(list,entry.centerline.coords)) if entry.centerline else [])
+        if spec.get('publicInterior'):
+            # Use the *existing* legal public address, not the separate garage
+            # opening or the visual facade centre. Prove a standing hull on
+            # real paving before a transition can be offered at runtime.
+            entries=[e for e in survey.addresses if p.boundary.distance(e.point)<.015 and
+                     e.point.coords[0] in survey.main_doors]
+            if len(entries)!=1 or walk is None or road is None:
+                raise ValueError(f'No unique legal public interior doorstep: {spec["id"]}')
+            entry=entries[0]; door=np.asarray(entry.point.coords[0]); inward=entry.inward
+            if not p.covers(geo.Point(door+inward*.4)):
+                raise ValueError('Public entry points outside its own building')
+            pos=door-inward*.95; stance=geo.Point(pos); hull=stance.buffer(.40)
+            paving=walk.union(entry.path)
+            if not paving.buffer(.001).covers(hull) or road.intersects(hull) or any(
+                    shape.intersects(hull) for shape,_,_ in volumes):
+                raise ValueError(f'Public interior doorstep lacks unobstructed paving: {spec["id"]}')
+            record['publicInterior']={'id':spec['publicInterior'],'door':door.tolist(),
+                                      'inward':inward.tolist(),'stance':pos.tolist(),
+                                      'approach':list(map(list,entry.centerline.coords)) if entry.centerline else []}
         records.append(record)
     return result,base_styles,records

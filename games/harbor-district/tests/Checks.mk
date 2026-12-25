@@ -23,6 +23,13 @@ check: audio-policy checkpoint character-actions character-animation review-work
 review-worker-budget:
 	@python3 -B $(tests)/test-review-workers.py
 
+# Real enter/leave lifecycle and rendered BSP rooms, using the ordinary display session.
+.PHONY: grand-meridian-review
+grand-meridian-review:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=GrandMeridianReview $(root)/Reviews/GrandMeridianReview/review
+	@mkdir -p $(root)/GrandMeridian
+	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+
 # Opt-in actual city startup parity, with a byte-equivalent state trace.
 .PHONY: review-session-startup
 review-session-startup:
@@ -216,8 +223,8 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
-ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview,$(review)),)
-render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m
+ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview,$(review)),)
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)

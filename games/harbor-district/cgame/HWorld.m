@@ -2477,25 +2477,12 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         _player.swingAge = age < HSwingDuration ? @(age) : nil;
     }
     simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x}, move = f*input.move.y + r*input.move.x;
-    float magnitude = simd_length(move);
     simd_float2 start = _player.position;
     float speed = 0;
     if (!_player.swingAge && dt > 0) {
-        float desired = 0;
-        if (magnitude > .01f) {
-            float bearing = HBearing(move);
-            // Give the player a quicker turn than pedestrians, but keep the
-            // facing continuous across reversals and the ±π wrap.
-            _player.yaw = HShortAngle(_player.yaw + HClamp(HShortAngle(bearing-_player.yaw),-10*dt,10*dt));
-            // Do not accelerate while still facing across or away from intent.
-            desired = fminf(1,magnitude)*(_photoMode ? 2.5f : 6.5f) *
-                fmaxf(0,simd_dot(HForward(_player.yaw),move/magnitude));
-        }
-        float previous = _walkSpeed;
-        speed = desired > previous ? fminf(desired,previous+32*dt) : fmaxf(desired,previous-44*dt);
-        // Releasing the controls smoothly stops the gait; a reversal must
-        // never carry old forward momentum into a backward run.
-        if (magnitude > .01f && simd_dot(HForward(_player.yaw),move) < 0) speed = 0;
+        float yaw=_player.yaw;speed=_walkSpeed;
+        HPlayerWalkIntent(move,_photoMode?2.5f:6.5f,dt,&yaw,&speed);
+        _player.yaw=yaw;
     }
     _walkSpeed=speed;
     if (speed > 0) _player.position=[self slide:start delta:HForward(_player.yaw)*speed*dt];
