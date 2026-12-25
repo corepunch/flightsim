@@ -10,7 +10,7 @@ permissions:
 jobs:
   presented:
     runs-on: macos-15
-    timeout-minutes: 65
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir results
-          python -m py_compile tools/review/harbor-final-hud-app/{compare-presenters.py,install.py}
+          python -m py_compile tools/review/harbor-final-hud-app/{compare-presenters.py,install.py,window_pixels.py}
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o "$RUNNER_TEMP/PreflightFinalHUD.air"
           export MTL_DEBUG_LAYER=1
           git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
@@ -33,7 +33,7 @@ jobs:
           python tools/review/harbor-final-hud-app/install.py
           python -m pip install uv pillow
           uv venv --python 3.12 "$RUNNER_TEMP/city"
-          uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt
+          uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt Pillow numpy
           export PATH="$RUNNER_TEMP/city/bin:$PATH"
           QUALIFY_FINAL_HUD=1 GAME=harbor-district make macos
           codesign --verify --deep --strict build/HarborDistrict.app
@@ -46,5 +46,6 @@ jobs:
           path: |
             results/**/*.json
             results/**/console.txt
-            results/**/window-server.png
+            results/**/public-window-stage-*.jpg
+            results/**/first-unrecognized.png
           retention-days: 7
