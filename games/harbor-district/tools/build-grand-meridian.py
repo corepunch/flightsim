@@ -14,12 +14,17 @@ sys.path.insert(0,str(REPO/'tools/bsp'))
 from compile_q3_world import compile_world
 from static_model_hpr5 import near_obj
 from static_model_obj import export_obj
+from meridian_wall_art import ROOT as RELIEF_ROOT, OUT as RELIEF_EXPORT, check as check_reliefs
 
 FONT=REPO/"games/driftline/art/type/russo-one/RussoOne-Regular.ttf"
 # Original shared Scener furniture; no parallel native mesh or novel asset.
 FURNITURE={"clubSofa":((-7.4,24.6,0),(-3.15,24.6,0)),
            "clubChair":((-7.7,19.65,180),(-2.7,19.65,180)),
            "ovalTable":((-7.4,22.4,0),(-3.1,22.4,0))}
+# Alternating sculpted reliefs, not identical pictures on every aisle.
+# Map +Y inbound; side -1 mounts to the left wall, +1 to the right.
+WALL_RELIEFS={"MeridianSunburst":((-1,6.2),(1,6.2),(-1,16.3),(-1,24.1)),
+              "MeridianHarborRelief":((-1,12.3),(1,12.3),(-1,21.3))}
 PROP_SLOT={0:"wood1",2:"wood_dark",4:"leather",10:"cream"}
 PROP_SHARED={"wood1","cream"}
 
@@ -36,6 +41,11 @@ def furniture_sources():
         result[key]={"obj":obj,"roles":roles,"triangles":triangles,"bounds":bounds,
                      "source":str(path.relative_to(REPO)),"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                      "prefab":str(editable.relative_to(REPO)),"prefabSHA256":hashlib.sha256(editable.read_bytes()).hexdigest()}
+    for key,receipt in check_reliefs().items():
+        path=RELIEF_EXPORT/(key+".obj");editable=RELIEF_ROOT/(key+".blk")
+        result[key]={"obj":path.read_text(),"roles":receipt["roles"],"triangles":receipt["triangles"],
+                     "bounds":receipt["bounds"],"source":str(path.relative_to(REPO)),"sha256":receipt["exportSHA256"],
+                     "prefab":str(editable.relative_to(REPO)),"prefabSHA256":receipt["sourceSHA256"]}
     return result
 
 def furniture_stage(furniture,source,work,textures):
@@ -49,12 +59,16 @@ def furniture_stage(furniture,source,work,textures):
         (modeldir/(slug+".obj")).write_text(obj);(modeldir/(slug+".mtl")).write_text(mtl)
     for role in PROP_SLOT.values():
         target=textures/"meridian-props"/(role+".jpg");target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(prop_texture(role),target)
+    # Distinct compiler shader role is vertex-lit; exact same existing brass
+    # raster at runtime. Temporary alias never enters the shipped texture tree.
+    shutil.copyfile(textures/"meridian/brass.jpg",textures/"meridian-props/brass.jpg")
 
 def validate_cooked_furniture(data,source,furniture):
     def lump(i):
         a,n=struct.unpack_from("<ii",data,8+8*i);return data[a:a+n]
     roles=[r[0].split(b"\0")[0].decode("ascii")for r in struct.iter_unpack("<64sii",lump(1))]
     verts=list(struct.iter_unpack("<10f4B",lump(10)));count=0;light=set();seen=set();curved=0;title=0;titleFront=0;outward=[]
+    reliefs={(side,y):[] for placements in WALL_RELIEFS.values()for side,y in placements}
     for f in struct.iter_unpack("<26i",lump(13)):
         role=roles[f[0]]
         rows=verts[f[3]:f[3]+f[4]]
@@ -74,26 +88,41 @@ def validate_cooked_furniture(data,source,furniture):
                 if not (low[4]>.95 and high[4]<.05 and left[3]<.05 and right[3]>.95):raise ValueError("Mirrored or inverted title diffuse UV")
                 titleFront+=1
             elif max(v[3]for v in rows)>.04:raise ValueError("A second face contains visible lettering")
+        if role=="textures/meridian/art":raise ValueError("Obsolete flat picture surface survived the bake")
+        if role=="textures/meridian-props/brass":
+            # This shader is exclusive to carved wall reliefs. Verify actual
+            # Q3 imported geometry at every physical wall, not just model count.
+            for v in rows:
+                x,y,z=(p/32 for p in v[:3]);side=1 if x>0 else -1
+                chosen=min((p for p in reliefs if p[0]==side),key=lambda p:abs(y-p[1]))
+                forward=side*(side*9.36-x)
+                if abs(y-chosen[1])>.60 or not 1.50<z<2.42 or not -.025<forward<.14:
+                    raise ValueError(f"Relief angle, scale or mount drift: {chosen}/{x,y,z}")
+                reliefs[chosen].append((forward,(-side)*v[7],v[10:13]))
         if not role.startswith("textures/meridian-props/"):continue
         if f[2]!=3 or f[7]!=-3 or f[6]%3:raise ValueError(f"non-vertex-lit furniture surface: {role}/{f[2]}/{f[7]}")
         count+=f[6]//3;seen.add(role.removeprefix("textures/"));light.update(v[10:13]for v in verts[f[3]:f[3]+f[4]])
-    expected=sum(len(FURNITURE[name])*row["triangles"]for name,row in furniture.items())
+    for mount,rows in reliefs.items():
+        if len(rows)<100 or max(r[0]for r in rows)<.095 or sum(r[1]>.95 for r in rows)<30 or len({r[2]for r in rows})<8:
+            raise ValueError(f"Flat, reversed or unlit wall relief at {mount}: {len(rows)} vertices")
+    expected=sum(len((FURNITURE|WALL_RELIEFS)[name])*row["triangles"]for name,row in furniture.items())
     if count!=expected or seen!=set(source["vertexModelNames"]) or len(light)<4 or not any(max(c)>0 for c in light) or curved!=len(source["patches"]) or titleFront!=1 or len(outward)<200 or min(outward)<.985:
         raise ValueError(f"compiled hotel mismatch: {count}/{expected} tris, {seen}, {len(light)} RGBs, {curved} patches, {title} painted faces, {titleFront} front lettering faces; normal min {min(outward,default=-1)}")
-    return {"vertexTriangles":count,"vertexRGBs":len(light),"curvedPatches":curved,"paintedTitleFaces":title,"paintedFrontFaces":titleFront,"outwardShaftNormals":len(outward),"minimumOutwardNormalDot":min(outward),"materialRoles":sorted(seen)}
+    return {"vertexTriangles":count,"vertexRGBs":len(light),"curvedPatches":curved,"paintedTitleFaces":title,"paintedFrontFaces":titleFront,"outwardShaftNormals":len(outward),"minimumOutwardNormalDot":min(outward),"materialRoles":sorted(seen),"wallReliefInstances":sum(map(len,WALL_RELIEFS.values())),"wallReliefMounts":[{"side":side,"y":y,"frontExtent":max(r[0]for r in rows),"brassVertexRGBs":len({r[2]for r in rows})}for (side,y),rows in reliefs.items()],"wallReliefTriangles":sum(len(WALL_RELIEFS[name])*furniture[name]["triangles"]for name in WALL_RELIEFS)}
 
 MATERIALS={
  'pale-stone':(203,193,171), 'ivory':(219,211,190), 'dark-walnut':(76,45,29),
  'brass':(151,118,63), 'marble':(201,193,177), 'black-marble':(53,49,47),
  'red-carpet':(110,36,39), 'velvet':(83,40,47), 'glow':(244,215,164),
- 'art':(80,94,83), 'green':(61,76,48), 'book':(134,93,61),
+ 'green':(61,76,48), 'book':(134,93,61),
 }
 
 def rasters(root):
     out=root/'meridian';out.mkdir(parents=True,exist_ok=True)
     for i,(name,base) in enumerate(MATERIALS.items()):
         n=128 if name in ('brass','glow','green','velvet','book') else 256
-        r=random.Random(63289+i);image=Image.new('RGB',(n,n));p=image.load()
+        # Preserve the established raster seeds after removing obsolete picture art.
+        r=random.Random(63289+i+(i>=9));image=Image.new('RGB',(n,n));p=image.load()
         # Periodic low-frequency fields, not uniformly repeated synthetic
         # stripes: every stone tile has its own diagonal, warped vein field.
         grids={k:[[r.random() for _ in range(k)] for _ in range(k)] for k in (3,7,17,37)}
@@ -127,14 +156,6 @@ def rasters(root):
                 d.line((x,y0,x,y1),fill=(160,151,134),width=1)
         if name in ('marble','black-marble'):
             d.rectangle((0,0,n-1,n-1),outline=tuple(k-17 for k in base),width=1)
-        if name=='art':
-            # Original abstract coastal view, no external artwork or photograph.
-            for y in range(n):
-                c=(88+y//7,111+y//8,118+y//11) if y<140 else (55+y//12,71+y//13,64+y//12)
-                d.line((0,y,n,y),fill=c)
-            d.polygon([(0,157),(55,78),(105,123),(160,67),(255,145),(255,182),(0,182)],fill=(64,85,79))
-            d.polygon([(0,180),(76,146),(112,175),(190,133),(255,180),(255,255),(0,255)],fill=(107,112,87))
-            d.ellipse((186,27,222,63),fill=(212,179,128))
         image.save(out/(name+'.jpg'),quality=92,optimize=True,subsampling=0)
         if name=='glow':image.save(out/'glow-emit.jpg',quality=92,optimize=True,subsampling=0)
     # Letterform is part of the structural plaster's diffuse albedo; no
@@ -173,7 +194,7 @@ def world(furniture):
     def b(mat,x0,y0,z0,x1,y1,z1,*,detail=True,tile=1.):
         lo=[x0,y0,z0];hi=[x1,y1,z1]
         if min(hi[i]-lo[i] for i in range(3))<.035:raise ValueError((mat,lo,hi))
-        faces=list(box_faces(lo,hi,tile,mat in ('art','lobby-title'),mat=='lobby-title'))
+        faces=list(box_faces(lo,hi,tile,mat=='lobby-title',mat=='lobby-title'))
         if mat=='lobby-title':
             for face in faces:
                 if all(abs(p[1]-lo[1])<1e-8 for p in face):continue
@@ -312,13 +333,17 @@ def world(furniture):
     for y in (7.6,9.1,10.6):
         b('brass',4.05,y,.0,4.2,y+.12,.83)
         b('book',3.87,y-.16,1.17,4.33,y+.14,1.22)
-    # Clock, paintings, frames and sconces give eye-level visual rhythm.
-    for y in (6.2,9.1,12.3,16.3,21.3,24.1):
-        for side in (-1,1) if y<18 else (-1,):
-            near=side*9.36;lo=min(near,near-side*.08);hi=max(near,near-side*.08)
-            b('dark-walnut',lo,y-.6,1.5,hi,y+.6,2.42)
-            lo2=min(near-side*.09,near-side*.13);hi2=max(near-side*.09,near-side*.13)
-            b('art',lo2,y-.49,1.6,hi2,y+.49,2.32,tile=1.1)
+    # Cast reliefs are actual original Scener models compiled entirely into
+    # the BSP, with shallow solid hulls matched to their wall projection.
+    # Source +Z faces the room: rotate +90 on west and -90 on east.
+    for name,placements in WALL_RELIEFS.items():
+        row=furniture[name];lo,hi=row['bounds']
+        for side,y in placements:
+            wall=side*9.36;z=1.96;angle=-90*side
+            X=sorted((wall-side*lo[2],wall-side*hi[2]));Y=sorted((y-side*lo[0],y-side*hi[0]))
+            box=[X[0],Y[0],z+lo[1]],[X[1],Y[1],z+hi[1]]
+            solids.append({'material':'meridian/ivory','collisionOnly':True,'detail':True,'faces':list(box_faces(*box,1.))})
+            entities.append({'model':'models/meridian-'+name.lower()+'.obj','origin':[wall,y,z],'angle':angle})
     def lamp(x,y,z):
         # Original symmetrical art-deco chandelier, with eight discrete
         # suspended opal fixtures and two crossed bronze arms.
@@ -356,6 +381,7 @@ def world(furniture):
             'furnitureSource':{name:{k:v for k,v in row.items()if k!='obj'}for name,row in furniture.items()},
             'furnitureMaterials':{role:{'source':str(prop_texture(role).relative_to(REPO)),
                          'sha256':hashlib.sha256(prop_texture(role).read_bytes()).hexdigest()}for role in PROP_SLOT.values()},
+            'reliefMaterials':{'brass':{'source':'meridian/brass.jpg','runtimeAlias':'meridian/brass.jpg'}},
             'titleFontSHA256':hashlib.sha256(FONT.read_bytes()).hexdigest()}
 
 
