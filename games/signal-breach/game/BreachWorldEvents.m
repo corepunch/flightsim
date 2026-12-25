@@ -4,24 +4,24 @@
 
 typedef struct { WTMover definition; WTMoverState state; } DoorState;
 
-static bool Number(id n,double low,double high,double *out) {
+static bool ReadFinite(id n,double low,double high,double *out) {
     if(![n isKindOfClass:NSNumber.class])return false;
     double v=[n doubleValue]; if(!isfinite(v)||v<low||v>high)return false;
     *out=v; return true;
 }
-static bool UInt(id n,uint32_t max,uint32_t *out) {
-    double v; if(!Number(n,0,max,&v)||v!=trunc(v))return false;
+static bool ReadU32(id n,uint32_t max,uint32_t *out) {
+    double v; if(!ReadFinite(n,0,max,&v)||v!=trunc(v))return false;
     *out=(uint32_t)v; return true;
 }
-static bool Point(id a,WTPoint *out) {
+static bool ReadMillimetres(id a,WTPoint *out) {
     if(![a isKindOfClass:NSArray.class]||[a count]!=3)return false;
     int32_t k[3]; for(int i=0;i<3;i++) {
-        double v; if(!Number(a[i],INT32_MIN,INT32_MAX,&v)||v!=trunc(v))return false;
+        double v; if(!ReadFinite(a[i],INT32_MIN,INT32_MAX,&v)||v!=trunc(v))return false;
         k[i]=(int32_t)v;
     }
     *out=(WTPoint){k[0],k[1],k[2]}; return true;
 }
-static bool Name(id s) { return [s isKindOfClass:NSString.class]&&[s length]>0; }
+static bool ValidName(id s) { return [s isKindOfClass:NSString.class]&&[s length]>0; }
 static WTPoint CellPoint(const BreachTacticsMap *map,BreachTacticsCell c) {
     return (WTPoint){(int32_t)llround(1000.*(map->originX + c.x*BreachTacticsCellMeters)),
                      (int32_t)llround(1000.*c.level*BreachTacticsLevelMeters)+1000,
@@ -69,14 +69,14 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     NSMutableArray *surfaces=[NSMutableArray new];
     NSMutableDictionary *doorIDs=[NSMutableDictionary new],*waveMasks=[NSMutableDictionary new];
     for(NSUInteger i=0;i<doors.count;i++) {
-        NSDictionary *d=doors[i]; if(![d isKindOfClass:NSDictionary.class]||!Name(d[@"name"])||doorIDs[d[@"name"]]||!Name(d[@"surface"]))return nil;
+        NSDictionary *d=doors[i]; if(![d isKindOfClass:NSDictionary.class]||!ValidName(d[@"name"])||doorIDs[d[@"name"]]||!ValidName(d[@"surface"]))return nil;
         uint32_t gate,height,depth,duration; WTPoint travel;
-        if(!UInt(d[@"gate"],UINT32_MAX,&gate)||gate>=gates.count||!UInt(d[@"heightMM"],100000,&height)||!height||
-           !UInt(d[@"depthMM"],100000,&depth)||!depth||!UInt(d[@"durationTicks"],UINT16_MAX,&duration)||!duration||!Point(d[@"travelMM"],&travel))return nil;
+        if(!ReadU32(d[@"gate"],UINT32_MAX,&gate)||gate>=gates.count||!ReadU32(d[@"heightMM"],100000,&height)||!height||
+           !ReadU32(d[@"depthMM"],100000,&depth)||!depth||!ReadU32(d[@"durationTicks"],UINT16_MAX,&duration)||!duration||!ReadMillimetres(d[@"travelMM"],&travel))return nil;
         NSArray *g=gates[gate]; if(![g isKindOfClass:NSArray.class]||g.count<5)return nil;
         double x,z,nx,nz,half;
-        if(!Number(g[0],-1000000,1000000,&x)||!Number(g[1],-1000000,1000000,&z)||
-           !Number(g[2],-1,1,&nx)||!Number(g[3],-1,1,&nz)||!Number(g[4],0.001,1000,&half)||
+        if(!ReadFinite(g[0],-1000000,1000000,&x)||!ReadFinite(g[1],-1000000,1000000,&z)||
+           !ReadFinite(g[2],-1,1,&nx)||!ReadFinite(g[3],-1,1,&nz)||!ReadFinite(g[4],0.001,1000,&half)||
            !((fabs(nx)==1&&nz==0)||(nx==0&&fabs(nz)==1)))return nil;
         double hx=nz?half*1000:depth*.5,hz=nx?half*1000:depth*.5;
         WTMover m={{{(int32_t)llround(x*1000-hx),0,(int32_t)llround(z*1000-hz)},
@@ -86,12 +86,12 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     }
     uint16_t held=0;
     for(id w in waves) {
-        uint32_t k; if(![w isKindOfClass:NSDictionary.class]||!Name(w[@"name"])||waveMasks[w[@"name"]]||
-                          !UInt(w[@"encounter"],UINT32_MAX,&k)||k>=groups.count)return nil;
+        uint32_t k; if(![w isKindOfClass:NSDictionary.class]||!ValidName(w[@"name"])||waveMasks[w[@"name"]]||
+                          !ReadU32(w[@"encounter"],UINT32_MAX,&k)||k>=groups.count)return nil;
         NSArray *cells=groups[k]; if(![cells isKindOfClass:NSArray.class])return nil;
         uint16_t mask=0;
         for(id cell in cells) {
-            WTPoint p; if(!Point(cell,&p))return nil;
+            WTPoint p; if(!ReadMillimetres(cell,&p))return nil;
             for(int i=0;i<map->unitCount;i++) {
                 BreachTacticsUnit u=map->starts[i];
                 if(u.enemy&&u.cell.x==p.x&&u.cell.z==p.y&&u.cell.level==p.z)mask|=(uint16_t)(1u<<i);
@@ -120,12 +120,12 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     uint32_t *ids=tid.mutableBytes;
     for(NSUInteger i=0;i<plans.count;i++) {
         NSDictionary *t=plans[i]; uint32_t ident;
-        if(![t isKindOfClass:NSDictionary.class]||!UInt(t[@"id"],UINT32_MAX,&ident)||!ident||bound[@(ident)])return nil;
+        if(![t isKindOfClass:NSDictionary.class]||!ReadU32(t[@"id"],UINT32_MAX,&ident)||!ident||bound[@(ident)])return nil;
         NSArray *seq=t[@"actions"]; if(![seq isKindOfClass:NSArray.class]||!seq.count)return nil;
         NSMutableArray *cooked=[NSMutableArray new];
         for(id step in seq) {
             if(![step isKindOfClass:NSDictionary.class]||[step count]!=1)return nil;
-            NSString *key=[step allKeys].firstObject; id name=step[key]; if(!Name(key)||!Name(name))return nil;
+            NSString *key=[step allKeys].firstObject; id name=step[key]; if(!ValidName(key)||!ValidName(name))return nil;
             NSNumber *arg=[key isEqual:@"spawn"]?waveMasks[name]:doorIDs[name]; if(!arg)return nil;
             [cooked addObject:@{key:arg}];
         }
@@ -137,11 +137,11 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     for(NSUInteger i=0;i<vol.count;i++) {
         id a=vol[i]; if(![a isKindOfClass:NSDictionary.class])return nil;
         uint32_t once;
-        if(!Point(a[@"minMM"],&v[i].bounds.min)||!Point(a[@"maxMM"],&v[i].bounds.max)||
-           !UInt(a[@"id"],UINT32_MAX,&v[i].id)||!UInt(a[@"target"],UINT32_MAX,&v[i].target)||
-           !UInt(a[@"teamBits"],3,&v[i].teams)||!UInt(a[@"once"],1,&once)||
-           !UInt(a[@"cooldownTicks"]?:@0,UINT32_MAX,&v[i].cooldownTicks)||
-           !UInt(a[@"delayTicks"]?:@0,UINT32_MAX,&v[i].delayTicks))return nil;
+        if(!ReadMillimetres(a[@"minMM"],&v[i].bounds.min)||!ReadMillimetres(a[@"maxMM"],&v[i].bounds.max)||
+           !ReadU32(a[@"id"],UINT32_MAX,&v[i].id)||!ReadU32(a[@"target"],UINT32_MAX,&v[i].target)||
+           !ReadU32(a[@"teamBits"],3,&v[i].teams)||!ReadU32(a[@"once"],1,&once)||
+           !ReadU32(a[@"cooldownTicks"]?:@0,UINT32_MAX,&v[i].cooldownTicks)||
+           !ReadU32(a[@"delayTicks"]?:@0,UINT32_MAX,&v[i].delayTicks))return nil;
         v[i].once=once;
     }
     _world=WTWorldCreate(v,vol.count,ids,plans.count); if(!_world)return nil;
@@ -208,7 +208,7 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
 - (BOOL)restoreCheckpoint:(NSDictionary *)save game:(const BreachTactics *)g {
     if(!g||g->map!=_map||![save isKindOfClass:NSDictionary.class]||![save[@"version"] isEqual:@1]||
        ![save[@"layout"] isEqual:@(_layout)]||![save[@"held"] isEqual:@(g->heldUnits)])return NO;
-    uint32_t pending;if(!UInt(save[@"pending"],UINT16_MAX,&pending)||(pending&~g->heldUnits))return NO;
+    uint32_t pending;if(!ReadU32(save[@"pending"],UINT16_MAX,&pending)||(pending&~g->heldUnits))return NO;
     const uint16_t *masks=_waveMasks.bytes;
     for(NSUInteger i=0;i<_waveMasks.length/2;i++)if((pending&masks[i])&&(pending&masks[i])!=masks[i])return NO;
     NSData *poses=save[@"doors"],*kernel=save[@"triggers"];
