@@ -43,10 +43,43 @@ static void CheckIndexPacking(void) {
     assert(!MeshCompactTriangleElement(NSData.data,3));
 }
 
+static void CheckIndexOwnership(void) {
+    NSHashTable<NSData *> *pool=MeshCreateIndexPool16();
+    __weak NSData *released=nil;
+    @autoreleasepool {
+        // This size is intentionally not an inline/tagged NSData.
+        NSMutableData *source=[NSMutableData dataWithLength:240];
+        for (uint16_t i=0;i<120;i++) ((uint16_t *)source.mutableBytes)[i]=i;
+        SCNGeometryElement *a=MeshPooledTriangleElement16(pool,source);
+        SCNGeometryElement *b=MeshPooledTriangleElement16(pool,[source mutableCopy]);
+        assert(a!=b && a.data==b.data && pool.count==1 && a.bytesPerIndex==2 && a.primitiveCount==40);
+        released=a.data;
+        a.primitiveRange=NSMakeRange(1,2);
+        assert(!NSEqualRanges(a.primitiveRange,b.primitiveRange));
+        ((uint16_t *)source.mutableBytes)[0]=17;
+        uint32_t first=99;
+        assert(MeshReadIndex(b,0,&first) && first==0);
+        SCNGeometryElement *c=MeshPooledTriangleElement16(pool,source);
+        assert(c.data!=a.data && MeshReadIndex(c,0,&first) && first==17);
+    }
+    assert(!released); // the owner table alone cannot pin a retired index payload
+    NSMutableArray *live=[NSMutableArray new];
+    for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
+        NSMutableData *src=[NSMutableData dataWithLength:120];
+        ((uint16_t *)src.mutableBytes)[0]=(uint16_t)i;
+        [live addObject:MeshPooledTriangleElement16(pool,src)];
+    }
+    assert(live.count==MeshIndex16MaxEntries+64 && pool.count<=MeshIndex16MaxEntries);
+    NSHashTable *fresh=MeshCreateIndexPool16();
+    MeshPooledTriangleElement16(fresh,[NSMutableData dataWithLength:(MeshIndex16MaxBytes/6+1)*6]);
+    assert(!fresh.count);
+}
+
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
         CheckIndexPacking();
+        CheckIndexOwnership();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3

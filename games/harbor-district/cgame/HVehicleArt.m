@@ -361,7 +361,7 @@ static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions
         ring[i] = WheelVertex(v,MeshWheelRingPoint(x,radius*scale,radial),normal,uv);
     }
 }
-static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials) {
+static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials, NSHashTable<NSData *> *pool) {
     HWheelVertices vertices = {0};
     NSMutableData *indices = [NSMutableData data];
     simd_float3 directions[24];
@@ -416,7 +416,7 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
     NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
                          [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
                          [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
-    NSArray *elements = @[MeshTriangleElement16(indices)];
+    NSArray *elements = @[MeshPooledTriangleElement16(pool,indices)];
     NSMutableArray *result = [NSMutableArray array];
     for (SCNMaterial *material in materials) {
         SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
@@ -501,6 +501,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @interface HVehicleArtLibrary ()
 @property NSMutableDictionary<NSString *,HVehicleArt *> *models;
 @property NSMutableDictionary<NSURL *,id> *images;
+@property NSHashTable<NSData *> *indices16;
 @property VehicleImpactStamps *stamps;
 @property NSArray<SCNMaterialProperty *> *signs;
 @property SCNMaterialProperty *road;
@@ -519,6 +520,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     if ((self = [super init])) {
         _models = [NSMutableDictionary dictionary];
         _images = [NSMutableDictionary dictionary];
+        _indices16 = MeshCreateIndexPool16();
     }
     return self;
 }
@@ -562,7 +564,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, NSSet *hinges,
                            NSDictionary *textures, NSArray *environment, id tint, BOOL smoked,
-                           NSMutableDictionary *palette) {
+                           NSMutableDictionary *palette, NSHashTable<NSData *> *pool) {
     if (![part isKindOfClass:NSDictionary.class]) return nil;
     NSString *name = part[@"material"];
     NSUInteger surface = [SurfaceNames() indexOfObject:name ?: @""];
@@ -595,8 +597,8 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         if (surface == Body && (split <= 0 || split >= (NSInteger)indices.count || split % 3)) return nil;
         split = MAX(0,MIN(split,(NSInteger)indices.count));
         if (surface == Body) {
-            result.twoTone = @[MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
-                               MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
+            result.twoTone = @[MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
+                               MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
         }
         NSMutableDictionary *groups = [NSMutableDictionary dictionary];
         NSInteger cursor = 0;
@@ -663,7 +665,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
             vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)]];
     }
-    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement16(indexData)]];
+    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshPooledTriangleElement16(pool,indexData)]];
     SCNMaterial *material = palette[name];
     if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
     result.geometry.firstMaterial = material;
@@ -936,7 +938,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         NSMutableSet *materials = [NSMutableSet set];
         NSInteger trims = 0;
         for (NSDictionary *part in parts) {
-            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette);
+            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
             if (!built) { ArtError(error,MalformedMesh,url); return nil; }
             [geometries addObject:built];
             [materials addObject:part[@"material"]];
@@ -987,8 +989,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         material.shininess = .35;
         [discs addObject:material];
     }
-    _wheelStyles = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsNear,YES,discs);
-    NSArray *farWheels = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsFar,NO,discs);
+    _wheelStyles = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsNear,YES,discs,library.indices16);
+    NSArray *farWheels = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsFar,NO,discs,library.indices16);
     for (NSUInteger i = 0; i < _wheelStyles.count; i++) {
         _wheelStyles[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:farWheels[i] worldSpaceDistance:28]];
     }
