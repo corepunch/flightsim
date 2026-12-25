@@ -100,6 +100,16 @@ static void CheckLocalPack(void) {
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
+        // An unselectable profile must be checked just as strictly as the cast.
+        NSMutableDictionary *hidden=mesh.mutableCopy;
+        hidden[@"uv"]=[NSData data];
+        NSMutableDictionary *hiddenRow=WritePacket(folder,@"unselected.plist",hidden).mutableCopy;
+        hiddenRow[@"height"]=@1.8; hiddenRow[@"rig"]=@"test";
+        NSMutableDictionary *bad=manifest.mutableCopy,*badProfiles=profiles.mutableCopy;
+        badProfiles[@"unselected"]=hiddenRow; bad[@"profiles"]=badProfiles;
+        NSURL *badURL=[folder URLByAppendingPathComponent:@"unselected.json"];
+        HCheck([[NSJSONSerialization dataWithJSONObject:bad options:0 error:NULL] writeToURL:badURL atomically:YES]);
+        HCheck(![[SkeletalLocalPack alloc] initWithURL:badURL]);
         if (!loop.boolValue) {
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
             SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];

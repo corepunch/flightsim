@@ -294,6 +294,20 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     BOOL comparison = [m[@"comparisonOnly"] boolValue];
     NSDictionary *rigRows = Dictionary(m[@"rigs"]), *profileRows = Dictionary(m[@"profiles"]), *appearances = Dictionary(m[@"appearances"]);
     if (!rigRows.count || rigRows.count > 16 || !profileRows.count || profileRows.count > 256 || !appearances.count) return nil;
+    // Actors are instantiated only through an appearance's declared variants.
+    // Other pinned profiles are still required to validate, but there is no
+    // reason for their material/mesh graphs to live for the whole session.
+    NSMutableSet<NSString *> *selectable=[NSMutableSet set];
+    for (NSString *appearance in appearances) {
+        NSDictionary *row=Dictionary(appearances[appearance]);
+        NSArray *variants=Array(row[@"variants"]);
+        if (!row || !LocalName(appearance) || !LocalName(row[@"family"]) ||
+            !variants.count || variants.count>16 || (row[@"actionSet"] && !LocalName(row[@"actionSet"]))) return nil;
+        for (id key in variants) {
+            if (!LocalName(key) || !profileRows[key]) return nil;
+            [selectable addObject:key];
+        }
+    }
     NSURL *folder = file.URLByDeletingLastPathComponent;
     NSMutableDictionary *rigs = [NSMutableDictionary dictionary], *profiles = [NSMutableDictionary dictionary];
     // The pinned plist and validation scratch are temporary per record; only
@@ -312,18 +326,18 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
         SkeletalLocalRig *rig = rigs[row[@"rig"]];
         NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
-        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] images:images];
+        BOOL keep=[selectable containsObject:key];
+        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig
+            height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"]
+            images:keep ? images : [NSMutableDictionary dictionary]];
         if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
-        profiles[key] = profile;
+        if (keep) profiles[key] = profile;
     }
     for (NSString *appearance in appearances) {
         NSDictionary *row = Dictionary(appearances[appearance]);
         NSArray *variants = Array(row[@"variants"]);
         NSString *set = row[@"actionSet"], *family = row[@"family"];
-        if (!row || !LocalName(appearance) || !LocalName(family) ||
-            !variants.count || variants.count > 16 || (set && !LocalName(set))) return nil;
-        for (id key in variants) {
-            if (!LocalName(key)) return nil;
+        for (NSString *key in variants) {
             SkeletalLocalProfile *profile = profiles[key];
             NSDictionary *clips = [profile.rig clipsForMotionSet:profile.motionSet actionSet:set];
             if (!profile || ![profile.rig.family isEqual:family] || !OrdinaryClips(clips)) {
@@ -336,8 +350,9 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         _profiles = profiles.copy;
         _appearances = appearances.copy;
         _comparisonOnly = comparison;
-        NSLog(@"Local skeletal pack: %lu validated profiles, %lu shared rigs, %@",
-              (unsigned long)profiles.count,(unsigned long)rigs.count,comparison?@"comparison only":@"complete");
+        NSLog(@"Local skeletal pack: %lu validated profiles, %lu shared rigs, %@ (%lu selectable profiles)",
+              (unsigned long)profileRows.count,(unsigned long)rigs.count,comparison?@"comparison only":@"complete",
+              (unsigned long)profiles.count);
     }
     return self;
 }
