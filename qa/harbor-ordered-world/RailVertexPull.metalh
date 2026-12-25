@@ -1,0 +1,15 @@
+// Draw-wide, not per material. The position stream is exactly 3 U16
+// residuals, plus the 16-bit page index. No decoded F32 world copy exists.
+vertex Out railSharedVertex(uint id [[vertex_id]],device const uchar *stream [[buffer(0)]],
+    constant Params &s [[buffer(1)]],device const short *pages [[buffer(2)]]) {
+    if (s.finish.w) {
+        const device uchar *v=stream+16u*id;
+        const device ushort *w=reinterpret_cast<const device ushort*>(v);
+        const device char *c=reinterpret_cast<const device char*>(v+8);
+        float3 p,n=max(float3(-1),float3(c[0],c[1],c[2])*(1.f/127.f));float2 uv;
+        meshDecodeWorldSurface(ushort4(w[0],w[1],w[2],w[3]),ushort2(w[6],w[7]),pages,s.scale.z,p,uv);
+        return output(p,n,uv,float(v[11])*(1.f/255.f),s);
+    }
+    const device float *v=reinterpret_cast<const device float*>(stream+48u*id);
+    return output(float3(v[0],v[1],v[2]),float3(v[3],v[4],v[5]),float2(v[6],v[7]),v[8],s);
+}

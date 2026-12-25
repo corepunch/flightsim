@@ -1,4 +1,4 @@
-name: Exact rail color and native shadow in one ordered command buffer
+name: One immutable rail pipeline: typed compact and F32 inputs, matched legacy descriptor
 on:
   push:
     branches: ['qa/harbor-world-short-rail-dec25']
@@ -22,7 +22,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git apply qa/harbor-fine-world/native.patch
-          cp qa/harbor-ordered-world/RealRailWorldReview.m plugins/city/tests/RealRailWorldReview.m
+          cp qa/harbor-ordered-world/SharedRailReview.m plugins/city/tests/RealRailWorldReview.m
       - name: Native Q20 and exact adaptive cells on the same real stock railway, no city bake
         run: |
           set -euo pipefail
@@ -33,7 +33,7 @@ jobs:
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined tools/review/static-vertex/world-surface-test.c plugins/mesh/packed/WorldSurface.c -o "$RUNNER_TEMP/schema"
           "$RUNNER_TEMP/schema"
           make -s -j4 -f plugins/city/tests/RealRailWorldReview.mk rail-world out="$OUT"
-          cat plugins/mesh/packed/WorldSurfaceDecode.metalh plugins/city/tests/RealRailWorldReview.metal > "$RUNNER_TEMP/rail-review.metal"
+          cat plugins/mesh/packed/WorldSurfaceDecode.metalh plugins/city/tests/RealRailWorldReview.metal qa/harbor-ordered-world/RailVertexPull.metalh > "$RUNNER_TEMP/rail-review.metal"
           # Both fixed precisions are measured, even when the first reports a
           # genuine outlined-edge miss. A compiler/runtime/schema failure is
           # never turned into a successful test by tee or by the other mode.
@@ -53,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: actual-rail-one-command-buffer-one-fence
+          name: actual-rail-one-typed-world-pipeline-and-original
           path: ${{ runner.temp }}/actual-rail
           if-no-files-found: warn
           retention-days: 3
