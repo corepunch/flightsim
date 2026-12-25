@@ -805,23 +805,34 @@ test iteration separately and must be reported separately.
 
 ### Fitted regional roof equipment
 
-`plugins/buildings/src/LCRoofEquipment.m` fits at most two mechanical roof devices per suitable flat regional building, chosen
-deterministically from the building seed. The complete padded, oriented
-footprint must be covered by the actual triangulated roof deck; courtyard
-notches, taller adjacent walls, stair cores and parapets stay clear.
-Large industrial single-storey roofs can host vents and air handlers;
-detached homes, open shelters, fuel roofs, pitched/glass/green roofs, garages
-and skybridges retain their own recipes. Taller blocks may support a small
-water tower. Components use the existing shared photographic concrete,
-metal, shutter and timber materials, with closed geometry and a retained
-low-poly water-tank silhouette at the distant skyline detail. No baked city
-data or extra bitmap is required. Rooftops remain non-playable and
-collision does not change.
+`plugins/buildings/src/LCRoofEquipment.m` is the regional roof-plant recipe.
+It batches existing fittings into each city building mesh, not separate scene
+objects. Service demand follows building use: hotels and offices favor packaged
+AC, shops and workshops can have equipment on one-storey flat roofs, and older
+multi-family stock can have a timber gravity tank. The gallery's separately
+furnished roofs, detached houses, pitched/glass/green roofs, open structures,
+garages, skybridges and decks too small for service stay untouched.
+
+At most two devices fit. The measured area is the sum of the actual deck
+triangles, not a bounding box. Layouts align with an exterior wall, prefer a
+service or screened side, and reject partial support across a courtyard,
+parapet setbacks, access cores and other plant. Tanks anchor at a supported
+corner near two non-parallel walls rather than sitting mid-span. This is a
+visual inference from the surveyed geometry, not an engineering capacity
+calculation. Raised timber tanks retain the silhouette at skyline detail;
+closer views add steel bracing, a riser, hoops, vertical timber grain and a zinc cap. AC
+units sit on a curb, with a galvanized case, visible coil, and a fan protected by a raised rim and spokes at close range.
+All use the existing shared photographic materials. No new bitmap, draw-node
+registration, baked map format or playable collision is required.
+
+References for the art: [NYC, rooftop gravity tanks](https://www.nyc.gov/html/gbee/downloads/pdf/building_resilience.pdf#page=19)
+and [YORK, unit supports and service clearance](https://docs.johnsoncontrols.com/ductedsystems/r/Johnson-Controls/en-US/Series-100-70-Ton-to-105-Ton-Single-Packaged-Rooftop-Units-Mod-G-Installation-Operation-and-Maintenance-Manual/2021-04-07/Installation/Locations-and-clearances).
 
 Run `make -f games/harbor-district/tests/Checks.mk roof-equipment` against
 the cooked Port Fortune building plan (or `map=/path/to/map`). This checks
-concave/rotated containment, deterministic layout, full mesh envelopes,
-normalized normals, winding, texture slots and all three detail budgets.
+concave/rotated containment, deterministic layout, actual roof-service and
+corner sites, correct uses/LODs, mesh envelopes, normals, winding, texture
+slots and triangle budgets.
 
 ### Locally authored neighborhood additions and pedestrian access
 
