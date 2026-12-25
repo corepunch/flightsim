@@ -190,3 +190,11 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
 - (simd_float2)head:(float)station side:(int)side;
 - (RailTruckPose)truck:(float)station axleSpacing:(float)spacing;
 @end
+
+// Palette-construction scope only. One native texture per exact quantized
+// paint recipe; callers own separate mutable material-property wrappers.
+@class LCPhotoRecord;
+@interface LCNightWindowMasks : NSObject
+- (instancetype)initWithDevice:(id<MTLDevice>)device;
+- (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid;
+@end

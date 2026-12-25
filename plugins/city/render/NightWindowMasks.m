@@ -1,0 +1,64 @@
+#import "CityRender.h"
+#import "../src/City.h"
+
+enum { MaskSide = 128 };
+// Half-open bounds can include 128. Preserve paint order for overlaps.
+typedef struct { uint8_t x0,x1,y0,y1,u,v; } WindowStamp;
+_Static_assert(sizeof(WindowStamp)==6,"Mask cache keys are exactly six bytes per rectangle");
+
+static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
+    // Metadata V runs upward; the actual photo and mesh UV run downward.
+    float left=m.u0,right=m.u1,top=1-m.v1,bottom=1-m.v0;
+    float marginU=.065f*(right-left),marginV=.065f*(bottom-top);
+    int x0=MAX(0,(int)ceilf((left+marginU)*MaskSide)), x1=MIN(MaskSide,(int)floorf((right-marginU)*MaskSide));
+    int y0=MAX(0,(int)ceilf((top+marginV)*MaskSide)), y1=MIN(MaskSide,(int)floorf((bottom-marginV)*MaskSide));
+    if(x0>=x1 || y0>=y1)return;
+    WindowStamp stamp={x0,x1,y0,y1,
+        (uint8_t)roundf(simd_clamp((left+right)*.5f,0,1)*255),
+        (uint8_t)roundf(simd_clamp((top+bottom)*.5f,0,1)*255)};
+    [key appendBytes:&stamp length:sizeof(stamp)];
+}
+
+@implementation LCNightWindowMasks {
+    id<MTLDevice> _device;
+    NSMutableDictionary<NSData *,id<MTLTexture>> *_textures;
+}
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    if((self=[super init])){_device=device;_textures=[NSMutableDictionary new];}
+    return self;
+}
+- (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid {
+    NSMutableData *key=[NSMutableData data]; BOOL hasWindow=NO;
+    if(grid){
+        int columns=[grid[@"columns"] intValue],rows=[grid[@"rows"] intValue];
+        float left=[grid[@"left"] floatValue],head=[grid[@"head"] floatValue],sill=[grid[@"sill"] floatValue];
+        for(int r=0;r<rows;r++)for(int c=0;c<columns;c++){
+            hasWindow=YES;
+            AppendWindow(key,(LCFeatureMark){.kind=LCFeatureWindow,.u0=(c+left)/columns,.u1=(c+1-left)/columns,
+                       .v0=1-(r+sill)/rows,.v1=1-(r+head)/rows});
+        }
+    }else for(int i=0;i<record.featureCount;i++){
+        LCFeatureMark m=[record featureAtIndex:i]; if(m.kind!=LCFeatureWindow)continue;
+        hasWindow=YES;AppendWindow(key,m);
+    }
+    // A geometrically empty window yields a blank texture, not "no window".
+    if(!hasWindow)return nil;
+    id<MTLTexture> tex=_textures[key];
+    if(!tex){
+        NSMutableData *pixels=[NSMutableData dataWithLength:MaskSide*MaskSide*4];uint8_t *dst=pixels.mutableBytes;
+        const WindowStamp *s=key.bytes;
+        for(NSUInteger i=0;i<key.length/sizeof(*s);i++){
+            WindowStamp v=s[i];
+            for(int y=v.y0;y<v.y1;y++)for(int x=v.x0;x<v.x1;x++){
+                uint8_t *p=dst+4*(y*MaskSide+x);p[0]=v.u;p[1]=v.v;p[2]=255;p[3]=255;
+            }
+        }
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:MaskSide height:MaskSide mipmapped:NO];
+        d.usage=MTLTextureUsageShaderRead;tex=[_device newTextureWithDescriptor:d];if(!tex)return nil;
+        [tex replaceRegion:MTLRegionMake2D(0,0,MaskSide,MaskSide) mipmapLevel:0 withBytes:dst bytesPerRow:MaskSide*4];
+        // NSDictionary copies the small immutable recipe key, never the bitmap.
+        _textures[key]=tex;
+    }
+    return [SCNMaterialProperty materialPropertyWithContents:tex];
+}
+@end
