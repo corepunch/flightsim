@@ -71,6 +71,8 @@ jobs:
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades plan-residency audio-policy character-actions character-animation check-city-texture-registry
           # Independent native city owners and source variants: run in serial.
           make -f games/harbor-district/tests/Checks.mk survey-ownership
+          # All real City terrain mesh groups and one dense owner's true LODs.
+          make -f games/harbor-district/tests/Checks.mk compact-mesh
           # CPU: measure actual painted triangles/UVs throughout the cooked city,
           # including sparse overpainting and identical ordered draws at all LODs.
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=StreetArtReview build/HarborChecks/Reviews/StreetArtReview/review
@@ -79,6 +81,13 @@ jobs:
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
           cmp "$RUNNER_TEMP/finish-a.txt" "$RUNNER_TEMP/finish-b.txt"
+      - name: Verify shared Mesh adapter in standalone Buildings and native Crosswind
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-shared-mesh]')
+        run: |
+          python3 -I tools/test_package_selection.py
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f plugins/buildings/Standalone.mk check-building-specs
+          make -j "$jobs" all GAME=crosswind-1944
       - name: Native gameplay checks when Metal is available
         run: |
           checks=build/HarborChecks/checks

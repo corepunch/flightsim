@@ -177,6 +177,15 @@ $(build)/survey-ownership: $(build)/$(city)/tests/SurveyOwnershipReview.o $(call
 	@clang $(frameworks) $^ -o $@
 -include $(build)/$(city)/tests/SurveyOwnershipReview.d
 
+# Shared neutral Mesh/SceneKit adapter, exact cooked source index semantics.
+.PHONY: compact-mesh
+compact-mesh: $(build)/compact-mesh
+	@$< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" 137
+
+$(build)/compact-mesh: $(build)/$(city)/tests/CompactMeshReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+-include $(build)/$(city)/tests/CompactMeshReview.d
+
 # The fitted regional roof equipment uses the actual cooked building plan.
 .PHONY: roof-equipment
 roof-equipment: $(build)/roof-equipment
