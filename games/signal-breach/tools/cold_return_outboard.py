@@ -53,6 +53,7 @@ def validate_placement(level,row):
     require(overlaps(env,host),f'{name}: envelope not attached to hull')
     require(not any(env[0]<r[2] and r[0]<env[3] and env[2]<r[3] and r[1]<env[5] for r in level['deck']),
             f'{name}: overlaps walkable deck projection')
+    require(type(row.get('quarterTurns')) is int and 0<=row['quarterTurns']<4,f'{name}: invalid rigid compass rotation')
     require(type(row['triangleBudget']) is int and 0<row['triangleBudget']<=2400,f'{name}: invalid detail budget')
     prefab=row['prefab']
     require(isinstance(prefab,str) and prefab.isascii() and prefab.isalnum(),f'{name}: invalid local prefab name')
@@ -104,7 +105,11 @@ def assemble(level,exports):
         triangles,parts,raw,removed=read_faces(exports[row['prefab']])
         require(raw<=row['triangleBudget'],f"{row['name']}: {raw} exported triangles exceed budget")
         origin,env,host=row['origin'],row['envelope'],row['hostWall']
-        def world(p):return tuple(a+b for a,b in zip(origin,p))
+        def rotate(p):
+            x,y,z=p
+            for _ in range(row['quarterTurns']):x,z=z,-x
+            return x,y,z
+        def world(p):return tuple(a+b for a,b in zip(origin,rotate(p)))
         points=[world(p)for _,tri,_ in triangles for p in tri]
         require(all(contains(env,p) for p in points),f"{row['name']}: exported geometry outside safe enclosure")
         require(any(contains(host,p)for p in points),f"{row['name']}: actual mesh not mounted onto wall")
@@ -117,7 +122,7 @@ def assemble(level,exports):
             require(contains(bounds(parts[part]),at,.08),f'{part}: light not adjacent to exported lens')
             require(lamp['source'] in ('lights/strip-cyan','lights/strip-amber') and 0<lamp['watts']<=32 and 0<lamp['range']<=4,
                     f'{part}: unexpected exterior practical')
-            lights.append({**lamp,'at':world(at)})
+            lights.append({**lamp,'at':world(at),'normal':rotate(normal)})
         receipts.append({'name':row['name'],'rawTriangles':raw,'degenerateExportFaces':removed,
                          'bakedTriangles':len(triangles),'worldBounds':list(bounds(points))})
     return faces,lights,receipts

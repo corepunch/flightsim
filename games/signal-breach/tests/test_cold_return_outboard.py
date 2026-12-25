@@ -47,6 +47,8 @@ class OutboardContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'pressure wall missing'):validate_placement(level,invalid)
         invalid=deepcopy(row);invalid['envelope'][0]=33
         with self.assertRaisesRegex(ValueError,'walkable deck'):validate_placement(level,invalid)
+        invalid=deepcopy(row);invalid['quarterTurns']=4
+        with self.assertRaisesRegex(ValueError,'rigid compass rotation'):validate_placement(level,invalid)
         invalid=deepcopy(row);invalid['prefab']='../unverified'
         with self.assertRaisesRegex(ValueError,'prefab name'):validate_placement(level,invalid)
         with self.assertRaisesRegex(ValueError,'actual Scener export'):assemble(level,{})
@@ -64,6 +66,12 @@ class OutboardContracts(unittest.TestCase):
             self.assertEqual(len(faces),receipt['bakedTriangles'])
             self.assertTrue(all(contains(row['envelope'],p)for _,tri,_ in faces for p in tri))
             self.assertTrue(all(p[1]<-.35 for _,tri,_ in faces for p in tri))
+            # Visible from the ordinary bridge edge without moving the rail
+            # or hiding the void under a full-width platform.
+            nearest=min(p[0]for _,tri,_ in faces for p in tri)
+            self.assertGreater(nearest-level['bridge'][2],.70)
+            self.assertLess(nearest-level['bridge'][2],1.0)
+            self.assertEqual(lights[0]['normal'],(0.,-.82,-.57))
             # UVs are the existing four equipment atlas tiles, never a new texture.
             self.assertTrue(all(0<u<1 and 0<v<1 for _,_,uv in faces for u,v in uv))
             # This proves the exact source assembly surfaces, not Q3 VIS or a

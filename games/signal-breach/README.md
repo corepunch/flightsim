@@ -51,8 +51,9 @@ Install Python 3, Pillow, a q3map2 executable (tested with NetRadiant-custom
 tools, not game dependencies. The editable outboard heat-exchanger prefab in
 `art/scener/OrbitalHeatExchanger.blk` is exported once per cook and incorporated
 into the same baked Q3 detail ASE and equipment paint atlas, without a new
-runtime texture or prefab. Its two lower service tiers are outside and below the
-existing tactical board, not walkable surfaces; the bridge, existing contacts,
+runtime texture or prefab. Its two lower service tiers cantilever from the
+inside of the outer reactor wall into the previously empty offboard recess.
+They remain below the existing tactical board, not walkable surfaces; the bridge, existing contacts,
 cover, actor lighting and all legal moves remain unchanged. Two actual lens
 geometries locate localized baked exterior practicals. Geometry and lighting
 must be visually checked in the newly cooked BSP before replacing the shipped

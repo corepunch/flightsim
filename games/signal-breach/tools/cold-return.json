@@ -148,7 +148,8 @@
       "name": "Thermal core outboard service and telemetry gantry",
       "prefab": "OrbitalHeatExchanger",
       "origin": [41.48, -5.10, -14.0],
-      "envelope": [41.40, -5.15, -16.65, 47.50, -0.65, -11.35],
+      "quarterTurns": 2,
+      "envelope": [35.45, -5.15, -16.65, 41.55, -0.65, -11.35],
       "hostWall": [41.32, -4.98, -17.11, 41.57, -0.19, -10.91],
       "triangleBudget": 2400,
       "lights": [
