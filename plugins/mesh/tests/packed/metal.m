@@ -120,7 +120,7 @@ static void CheckFrame(const Fixture*f,const Result *a,const Result*b,const uint
     }
     for(unsigned i=0;i<PixelBytes;i+=4){
         coverage+=base[i+3]!=packed[i+3];covered+=base[i+3]!=0;
-        if(base[i+3]&&packed[i+3]){unsigned d=0;for(unsigned j=0;j<3;j++)d=MAX(d,abs(base[i+j]-packed[i+j]));maxDelta=MAX(maxDelta,d);differences+=d>0;over2+=d>2;sum+=d;}
+        if(base[i+3]&&packed[i+3]){unsigned d=0;for(unsigned j=0;j<3;j++)d=MAX(d,(unsigned)abs(base[i+j]-packed[i+j]));maxDelta=MAX(maxDelta,d);differences+=d>0;over2+=d>2;sum+=d;}
     }
     unsigned seamGaps=0;
     for(unsigned y=48;y<Height-48;y++)for(unsigned x=Width/2-2;x<Width/2+2;x++)if(packed[4*(y*Width+x)+3]!=255)seamGaps++;

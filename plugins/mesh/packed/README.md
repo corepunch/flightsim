@@ -29,3 +29,28 @@ Existing city vertex attributes use 48 B (32 position/normal/UV plus16 color/dat
 Portable: `cc -std=c11 -O2 -Wall -Wextra -Werror plugins/mesh/packed/Packed.c plugins/mesh/tests/packed/check.c -lm -o /tmp/packed-check && /tmp/packed-check`. Test 18 semantic/mode combinations, encode/decode limits, random vertices and invalid records, shared adjacent origins including negative tie.
 
 Apple standalone: `clang -fobjc-arc -O2 -Wall -Wextra plugins/mesh/packed/Packed.c plugins/mesh/tests/packed/metal.m -framework Foundation -framework Metal -o /tmp/packed-metal && /tmp/packed-metal plugins/mesh/tests/packed/witness.metal`. This intentionally draws a minimal synthetic adjacent-cell precision fixture, not the existing city or rail. Verifies actual GPU decoded values, texture repeats up to 1000, shared boundary and alpha coverage, typed metadata, true AO/color and normal precision, raw pixel errors versus full float32, and actual Metal resource allocation at one-million-vertex scale. No shader framework change in the game and no claim about SceneKit or product footprint.
+
+## Actual isolated native receipt
+
+[Hosted arm64 Apple Metal run 51818466220](https://github.com/corepunch/flightsim/actions/runs/51818466220) passed all five actual input variants. The device is an Apple Paravirtual device; the host renders two adjacent triangles per tile with actual indexed draws and a procedural repeated texture. The 48-byte allocation reference is the existing City attributes, not the 52-byte synthetic host struct.
+
+The encoder ran 432,260 checks including 36,000 randomized vertices (also passed address/undefined behavior sanitizer checks; leak sanitizer unavailable in the Linux sandbox, no codec allocation). Maximum absolute errors: position 0.0009765625 m/component; normal 0.00393698/component; normalized UV 0.0000076294 tile; biased repeating UV 0.000244140625 tile; wide UV exact; RGBA/AO 0.00196075/component.
+
+| Actual Metal stride / UV / payload | GPU max position error (mm) | GPU max normal component error | GPU max UV error (tiles) | Max color error | Changed covered pixels |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20 / unit / RGBA | 0.7031 | 0.003150 | 0.000007451 | 0.001612 | 10,476 |
+| 16 / repeat / AO | 0.7031 | absent | 0.000061035 | 0.001612 | 13,231 |
+| 24 / wide / AO | 0.4091 | 0.003150 | 0 | 0.001612 | 13,264 |
+| 20 / wide / RGBA | 0.4091 | absent | 0 | 0.001612 | 8,264 |
+| 16 / repeat / exact UInt32 metadata | 0.7031 | absent | 0.000061035 | n/a | 1,923 |
+
+Each case renders 24,960 covered pixels. Exact CPU/GPU quantized decoding within floating hardware tolerance, correct integer metadata, **zero alpha/coverage changes and zero seam gaps**. Every changed RGB channel differs by at most one 8-bit value. These are bounded precision checks, not a byte-identical art guarantee: wide full-precision-UV cases use lattice-aligned x/y coordinates deliberately to isolate UV preservation rather than potentially amplify sub-millimetre geometric error on high-frequency textures. Actual existing rail/city content must pass its own measured visual/error review before conversion.
+
+| Actual Metal allocated bytes, 1,048,576 vertices | Bytes | Reduction vs current 48 B |
+| --- | ---: | ---: |
+| 48 B | 50,331,648 | baseline |
+| 16 B | 16,777,216 | 66.7% |
+| 20 B | 20,971,520 | 58.3% |
+| 24 B | 25,165,824 | 50.0% |
+
+These are measured `MTLBuffer.allocatedSize` and matching `MTLDevice.currentAllocatedSize` increments, not theoretical process RAM numbers. The standalone fixture does not instantiate any real game. No renderer path is switched. Promotion needs real per-material and per-section eligibility, full-quality scene comparisons, measured actual game GPU and process memory, and platform qualification.
