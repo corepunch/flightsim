@@ -10,6 +10,8 @@
 #import <mach/mach_vm.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <QuartzCore/QuartzCore.h>
+#import "Observe.h"
+#include <float.h>
 #include <math.h>
 #include <mach/mach.h>
 
@@ -119,7 +121,11 @@ static BOOL PhotoMode(SCNMaterialProperty *p,uint32_t *mode) {
     *mode=(p.wrapS==SCNWrapModeRepeat?1u:0)|(p.wrapT==SCNWrapModeRepeat?2u:0);
     // The documented anisotropy setting only affects mipmapped textures.
     if(p.mipFilter==SCNFilterModeNone)return YES;
-    if(p.mipFilter==SCNFilterModeLinear&&p.maxAnisotropy==4){*mode|=4;return YES;}
+    // The actual BSP copy reports FLT_MAX for every mipmapped photo
+    // (native highest supported level, not the pre-copy requested 4).
+    // Apple's documented Metal maximum is 16. The previous direct frame
+    // witness also sampled these actual bindings with this exact cap.
+    if(p.mipFilter==SCNFilterModeLinear&&p.maxAnisotropy==FLT_MAX){*mode|=4;return YES;}
     return NO;
 }
 static BOOL GeometryEligible(SCNGeometry *g) {
@@ -239,10 +245,14 @@ static void RouteToSite(DWorld *w,DRenderer *r,NSInteger site) {
     for(int tick=0;tick<120;++tick){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:CGSizeMake(Width,Height)];}
     [SCNTransaction flush];
 }
+static void Stage(const char *point,id<MTLDevice> device,BOOL trace) {
+    if(trace)ObserveReceipt(point);else MemoryReceipt(point,device);
+}
 static int Review(NSString *out,NSString *shader,NSString *label) {
-    BOOL candidate=[label isEqual:@"fixed"];
+    BOOL trace=[label hasPrefix:@"trace-"];
+    BOOL candidate=[label isEqual:@"fixed"]||[label isEqual:@"trace-fixed"];
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);id<MTLCommandQueue> queue=[device newCommandQueue];CHECK(queue);
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);if(trace)ObserveDeviceCreations(device);id<MTLCommandQueue> queue=[device newCommandQueue];CHECK(queue);
     DWorld *w=[[FixedTestWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w);
     SCNScene *game=[SCNScene scene];SCNNode *gameCamera=[SCNNode node];gameCamera.camera=[SCNCamera camera];[game.rootNode addChildNode:gameCamera];
     WorldScene *sw=[[WorldScene alloc]initWithParent:game.rootNode];
@@ -254,7 +264,7 @@ static int Review(NSString *out,NSString *shader,NSString *label) {
     SCNRenderer *native=[SCNRenderer rendererWithDevice:device options:nil];native.scene=game;native.pointOfView=gameCamera;native.autoenablesDefaultLighting=NO;
     id<MTLTexture> tex=Target(device,MTLPixelFormatRGBA16Float,YES),depth=Target(device,MTLPixelFormatDepth32Float,NO);
     printf("RUN %s device=%s immutable-library=%s\n",label.UTF8String,device.name.UTF8String,shader.pathExtension.UTF8String);
-    MemoryReceipt("loaded",device);
+    Stage("loaded",device,trace);
     __attribute__((objc_precise_lifetime)) FixedSceneProgram *bridge=nil;
     if(candidate)@autoreleasepool {
         CHECK([shader.pathExtension isEqual:@"metallib"]);
@@ -308,7 +318,7 @@ static int Review(NSString *out,NSString *shader,NSString *label) {
         CHECK(bound.count>10&&all>0&&visAcceptedTri>visibleTri*.85);
         [SCNTransaction flush];
     }
-    MemoryReceipt("prepared",device);
+    Stage("prepared",device,trace);
     for(NSInteger site=0;site<2;site++) {
         if(site) @autoreleasepool {RouteToSite(w,dr,site);}
         double timing=0,gpu=0;
@@ -317,18 +327,18 @@ static int Review(NSString *out,NSString *shader,NSString *label) {
             [native renderAtTime:2+site viewport:CGRectMake(0,0,Width,Height) commandBuffer:c passDescriptor:RenderPass(tex,depth)];
             [c commit];[c waitUntilCompleted];if(c.error)NSLog(@"composite %@",c.error);CHECK(c.status==MTLCommandBufferStatusCompleted);
             double elapsed=CACurrentMediaTime()-start;
-            if(i==0){printf("TIME site=%ld firstWallMs=%.3f gpuMs=%.3f\n",(long)site,elapsed*1000,(c.GPUEndTime-c.GPUStartTime)*1000);if(!site)MemoryReceipt("first",device);}
+            if(i==0){printf("TIME site=%ld firstWallMs=%.3f gpuMs=%.3f\n",(long)site,elapsed*1000,(c.GPUEndTime-c.GPUStartTime)*1000);if(!site)Stage("first",device,trace);}
             else{timing+=elapsed;gpu+=(c.GPUEndTime-c.GPUStartTime);}
         }
         printf("TIME site=%ld steadyWallMs=%.3f steadyGpuMs=%.3f\n",(long)site,timing*1000/7,gpu*1000/7);
-        MemoryReceipt(site?"steady2":"steady",device);
-        @autoreleasepool {
+        Stage(site?"steady2":"steady",device,trace);
+        if(!trace) @autoreleasepool {
             NSData *image=Read(tex);NSString *stem=[NSString stringWithFormat:@"%@-%ld",label,(long)site];
             Save(image,[out stringByAppendingPathComponent:[stem stringByAppendingString:@".png"]]);
             CHECK([image writeToFile:[out stringByAppendingPathComponent:[stem stringByAppendingString:@".raw"]] atomically:YES]);
         }
     }
-    SourceReceipt();
+    if(!trace)SourceReceipt();else ObserveReceipt("end-of-render");
     return 0;
 }
 int main(int argc,char **argv){@autoreleasepool {CHECK(argc==4);return Review(@(argv[1]),@(argv[2]),@(argv[3]));}}

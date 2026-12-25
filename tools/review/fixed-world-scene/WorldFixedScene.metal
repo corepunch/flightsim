@@ -40,10 +40,10 @@ vertex WorldSceneVarying fixedSceneVertex(WorldSceneVertex in [[stage_in]],
     return out;
 }
 static float4 photo(texture2d<float> texture,float2 uv,uint mode) {
-    constexpr sampler rr(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));
-    constexpr sampler rc(filter::linear,mip_filter::linear,s_address::repeat,t_address::clamp_to_edge,max_anisotropy(4));
-    constexpr sampler cr(filter::linear,mip_filter::linear,s_address::clamp_to_edge,t_address::repeat,max_anisotropy(4));
-    constexpr sampler cc(filter::linear,mip_filter::linear,address::clamp_to_edge,max_anisotropy(4));
+    constexpr sampler rr(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(16));
+    constexpr sampler rc(filter::linear,mip_filter::linear,s_address::repeat,t_address::clamp_to_edge,max_anisotropy(16));
+    constexpr sampler cr(filter::linear,mip_filter::linear,s_address::clamp_to_edge,t_address::repeat,max_anisotropy(16));
+    constexpr sampler cc(filter::linear,mip_filter::linear,address::clamp_to_edge,max_anisotropy(16));
     constexpr sampler rr0(filter::linear,address::repeat);
     constexpr sampler rc0(filter::linear,s_address::repeat,t_address::clamp_to_edge);
     constexpr sampler cr0(filter::linear,s_address::clamp_to_edge,t_address::repeat);
