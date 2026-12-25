@@ -178,7 +178,9 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         for (int j=0;j<f.indexCount;j++) if (!BSPRange(indices[f.firstIndex+j],1,f.vertexCount)) return nil;
         Q3Shader shader=shaders[f.shader];
         if (shader.flags & (4|128)) continue;
-        if (!lightmapped && f.lightmap>=0) return nil;
+        // The authored policy is specifically compiled model triangles,
+        // never a baked brush/patch surface with inferred attributes.
+        if (!lightmapped && (f.lightmap>=0 || f.type!=3)) return nil;
         NSString *name=[[NSString alloc] initWithBytes:shader.name length:strnlen(shader.name,sizeof shader.name) encoding:NSASCIIStringEncoding];
         if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
         if ([omitted containsObject:name]) continue;
@@ -255,7 +257,21 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
                 BSPVertex out=Q3Convert(vertices[f.firstVertex+j],scale,origin,f.lightmap>=0);
                 [batch appendVertex:out];
             }
-            for (int j=0;j<f.indexCount;j++) { uint32_t index=first+indices[f.firstIndex+j]; [batch.indices appendBytes:&index length:sizeof index]; }
+            if (lightmapped) {
+                for (int j=0;j<f.indexCount;j++) {
+                    uint32_t index=first+indices[f.firstIndex+j];[batch.indices appendBytes:&index length:sizeof index];
+                }
+            } else {
+                // Q3 model input has opposite winding to the renderer's
+                // original authored scene triangles. Reverse the compiled
+                // order, not the artist's possibly independent shading
+                // normal. The cooker verifies oriented source triangles.
+                for (int j=0;j<f.indexCount;j+=3) {
+                    const int32_t *source=indices+f.firstIndex+j;
+                    uint32_t tri[]={first+source[0],first+source[2],first+source[1]};
+                    [batch.indices appendBytes:tri length:sizeof tri];
+                }
+            }
         }
     }
     NSMutableArray *images=lightmapped?[NSMutableArray arrayWithCapacity:pages.count]:nil;
@@ -274,7 +290,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     SCNNode *node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        [batch orientTrianglesToNormals];
+        if (lightmapped) [batch orientTrianglesToNormals];
         CGImageRef image=lightmapped?(__bridge CGImageRef)images[batch.page]:NULL;
         SCNNode *mesh=[batch nodeWithImage:image bindings:bindings];
         if (!mesh) return nil;
@@ -284,6 +300,6 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         if (!batch.alwaysVisible) [vis registerNode:mesh clusters:batch.clusters];
     }
     [vis finishRegistration];
-    *visibility=vis;
+    *visibility=lightmapped?vis:nil;
     return node;
 }

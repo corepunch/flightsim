@@ -193,7 +193,7 @@ def read_bsp(path):
         name=shader.split(b'\0')[0].decode('ascii')
         if flags&(4|128):
             continue
-        if f[2] not in (1,3) or f[7]>=0 or f[6]%3:
+        if f[2]!=3 or f[7]>=0 or f[6]%3:
             raise ValueError(f'Unexpected baked/nontriangle section surface: {name}')
         if f[3]<0 or f[4]<0 or f[3]+f[4]>len(verts) or f[5]<0 or f[5]+f[6]>len(indices):
             raise ValueError('Out of bounds surface data')
@@ -211,12 +211,10 @@ def read_bsp(path):
 
 
 def oriented_runtime(tri):
-    # Match the existing Q3 renderer's explicit orientation-to-normal rule.
-    a,b,c=(v[0] for v in tri)
-    u=tuple(b[i]-a[i] for i in range(3));v=tuple(c[i]-a[i] for i in range(3))
-    cross=(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
-    normal=tuple(sum(row[1][i] for row in tri) for i in range(3))
-    return (tri[0],tri[2],tri[1]) if sum(x*y for x,y in zip(cross,normal))<0 else tri
+    # The Q3 model importer emits opposite winding. The authored renderer
+    # reverses compiled triangles to restore the original scene orientation,
+    # even when an authored shading normal points the other way.
+    return (tri[0],tri[2],tri[1])
 
 
 def key(tri):
@@ -251,7 +249,7 @@ def compare(expected,actual):
                             if i in seen:continue
                             # A rotated cyclic triangle is the same oriented
                             # primitive. Do not silently accept reversed source
-                            # winding: the existing Q3 runtime reorients above.
+                            # winding: the authored Q3 convention reverses above.
                             for corner in range(3):
                                 perm=orig[i][corner:]+orig[i][:corner]
                                 d=[max(row) for row in zip(*(diffs(a,b) for a,b in zip(perm,tri)))]

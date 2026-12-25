@@ -1,4 +1,5 @@
 #import "../BSP.h"
+#import "../../mesh/Mesh.h"
 #import "../../../sources/world/World.h"
 #import "Shared.h"
 #import <assert.h>
@@ -57,6 +58,8 @@ int main(void){@autoreleasepool{
     assert(world && world.node.childNodes.count==1 && !error);
     SCNGeometry *g=world.node.childNodes.firstObject.geometry;assert(g.firstMaterial==source && g.geometryElements.firstObject.primitiveCount==1);
     assert(g.geometrySources.count==4 && [g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==1);
+    uint32_t expected[]={0,2,1};
+    for(int i=0;i<3;i++){uint32_t idx=0;assert(MeshReadIndex(g.geometryElements.firstObject,i,&idx)&&idx==expected[i]);}
     for(SCNGeometrySource*geometrySource in g.geometrySources)assert(geometrySource.dataStride==48&&geometrySource.vectorCount==3);
     assert([source.multiply.contents isEqual:@.63] && source.multiply.mappingChannel==0);
     source.multiply.contents=@.42;assert([g.firstMaterial.multiply.contents isEqual:@.42]);
