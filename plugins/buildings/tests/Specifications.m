@@ -2,6 +2,7 @@
 #import "../scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
 #include <assert.h>
+#import <ImageIO/ImageIO.h>
 
 // Some standalone preview geometry still uses its legacy uint32 builder;
 // the shared City/Buildings SceneKit adapter uses lossless uint16 whenever
@@ -37,6 +38,77 @@ static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
         }
     }
     return NO;
+}
+
+// Photos consumed by scene materials are pixel rasters, not point-sized UI
+// images whose backing representation can scale with the display.
+static CGImageRef RequirePhotoRaster(SCNMaterial *material) {
+    id contents=material.diffuse.contents;
+    assert(contents && ![contents isKindOfClass:NSImage.class] &&
+           CFGetTypeID((__bridge CFTypeRef)contents)==CGImageGetTypeID());
+    CGImageRef image=(__bridge CGImageRef)contents;
+    assert(CGImageGetWidth(image)>0 && CGImageGetHeight(image)>0);
+    assert(material.diffuse.mipFilter==SCNFilterModeLinear);
+    assert(material.diffuse.minificationFilter==SCNFilterModeLinear);
+    assert(material.diffuse.magnificationFilter==SCNFilterModeLinear);
+    assert([material.lightingModelName isEqual:SCNLightingModelLambert] && material.locksAmbientWithDiffuse);
+    assert([material.multiply.contents isEqual:[LCColor colorWithRed:.94 green:.92 blue:.87 alpha:1]]);
+    return image;
+}
+
+static void CheckTextureRasters(NSString *directory) {
+    for (LCPhotoRecord *record in [LCPhotoRecord recordsInDirectory:directory]) {
+        @autoreleasepool {
+            LCTexture *texture=[[LCTexture alloc] initWithRecord:record];
+            // Compare against the actual oriented source thumbnail dimensions;
+            // the existing backdrop repair may change pixels, never dimensions.
+            CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:record.path],NULL);
+            assert(source);
+            NSDictionary *options=@{(__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@1024,
+              (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+              (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES};
+            CGImageRef authored=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+            CFRelease(source);assert(authored);
+            CGImageRef image=RequirePhotoRaster(texture.material);
+            assert(CGImageGetWidth(image)==CGImageGetWidth(authored) && CGImageGetHeight(image)==CGImageGetHeight(authored));
+            CGImageRelease(authored);
+            BOOL repeat=record.role==LCTextureRoleWall || record.role==LCTextureRoleIndustrialSide;
+            assert(texture.material.diffuse.wrapS==(repeat?SCNWrapModeRepeat:SCNWrapModeClamp));
+            assert(texture.material.diffuse.wrapT==(repeat?SCNWrapModeRepeat:SCNWrapModeClamp));
+            assert(SCNMatrix4EqualToMatrix4(texture.material.diffuse.contentsTransform,SCNMatrix4Identity));
+        }
+    }
+    // Ground-course crops retain their authored pixel rectangle and metric
+    // UV transform; the optional district library can be absent in a viewer.
+    NSArray<SCNMaterial *> *ground=LCGroundSectionMaterials();
+    NSData *district=[NSData dataWithContentsOfURL:LCBuildingTextureFile(@"district-art.json")];
+    NSDictionary *art=district?[NSJSONSerialization JSONObjectWithData:district options:0 error:NULL]:@{};
+    NSUInteger groundCount=0;
+    for (NSDictionary *section in art[@"groundSectionsMetres"]) {
+        NSDictionary *swatches=section[@"masonryPx"];
+        for (NSString *name in swatches) {
+            NSArray *r=swatches[name];NSDictionary *fit=LCFittedFacades()[LCFacadeNamed(name)];
+            NSString *materialName=[fit[@"name"] stringByAppendingString:@".masonry"];
+            SCNMaterial *material=nil;
+            for (SCNMaterial *candidate in ground) if ([candidate.name isEqual:materialName]) { material=candidate;break; }
+            assert(material);CGImageRef image=RequirePhotoRaster(material);
+            size_t w=[r[2] integerValue]-[r[0] integerValue],h=[r[3] integerValue]-[r[1] integerValue];
+            assert(CGImageGetWidth(image)==w && CGImageGetHeight(image)==h);
+            float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
+            assert(SCNMatrix4EqualToMatrix4(material.diffuse.contentsTransform,SCNMatrix4MakeScale(pixelsPerMetre/(CGFloat)w,pixelsPerMetre/(CGFloat)h,1)));
+            assert(material.diffuse.wrapS==SCNWrapModeRepeat && material.diffuse.wrapT==SCNWrapModeRepeat);
+            groundCount++;
+        }
+    }
+    assert(groundCount==ground.count);
+    for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
+        NSArray *r=source.record.floorStrips.firstObject[@"masonryPx"];
+        CGImageRef image=RequirePhotoRaster(source.masonryMaterial);
+        assert(CGImageGetWidth(image)==(size_t)([r[2] integerValue]-[r[0] integerValue]));
+        assert(CGImageGetHeight(image)==(size_t)([r[3] integerValue]-[r[1] integerValue]));
+        assert(source.masonryMaterial.diffuse.wrapS==SCNWrapModeRepeat && source.masonryMaterial.diffuse.wrapT==SCNWrapModeRepeat);
+        assert(SCNMatrix4EqualToMatrix4(source.masonryMaterial.diffuse.contentsTransform,SCNMatrix4Identity));
+    }
 }
 
 static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *streetPhotos,
@@ -93,7 +165,7 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
     for (NSInteger i=0; i<shell.geometryElementCount; i++) {
         SCNMaterial *material = shell.materials[i];
         if (![streetPhotos containsObject:material]) continue;
-        assert([material.diffuse.contents isKindOfClass:NSImage.class]);
+        RequirePhotoRaster(material);
         SCNGeometryElement *element = [shell geometryElementAtIndex:i];
         for (NSInteger j=0; j<3*element.primitiveCount; j++) {
             const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*TriangleIndex(element,j,pos.vectorCount);
@@ -129,6 +201,7 @@ int main(int argc, const char **argv) {
     @autoreleasepool {
         assert(argc == 2);
         LCSetBuildingTextureDirectory([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
+        CheckTextureRasters(@(argv[1]));
         LCTextureCatalog *catalog = [LCTextureCatalog catalogFromDirectory:@(argv[1])];
         assert([catalog.summary containsString:@"service 1"]);
         for (NSDictionary *bay in LCArchitectureCatalog()[@"bays"]) assert([catalog textureNamed:bay[@"name"]]);
