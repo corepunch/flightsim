@@ -11,3 +11,11 @@ build/tools/cook-trail: $(city)/tools/textures/cook-trail.m
 build/tools/cook-palm build/tools/cook-trail:
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -O2 $< -framework AppKit -framework ImageIO -framework CoreGraphics -o $@
+
+# Checks the immutable image registry without a world, renderer or data cook.
+.PHONY: check-city-texture-registry
+check-city-texture-registry: build/PluginChecks/CityTextureRegistryTests
+	@$<
+build/PluginChecks/CityTextureRegistryTests: $(city)/tests/TextureRegistryTests.m $(city)/render/CityRender.m $(city_headers) $(city)/City.mk
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra $(filter %.m,$^) -framework Cocoa -framework SceneKit -framework ImageIO -o $@

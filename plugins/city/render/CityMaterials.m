@@ -501,7 +501,7 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering) {
     return letter;
 }
 
-NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
+static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
@@ -594,7 +594,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     SCNMaterial *canopy = LCArchitecturePhoto(@"canopy_metal",YES);
     [slots replaceObjectsInRange:NSMakeRange(LCMeshMarqueeStart, LCMarqueeFinishCount)
            withObjectsFromArray:[LCPalette marqueeFinishesWithSteel:steel ribbed:canopy]];
-    for (NSDictionary *fit in LCFittedFacades()) {
+    for (NSDictionary *fit in LCFittedFacades()) @autoreleasepool {
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
@@ -621,14 +621,14 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     }
     [slots addObjectsFromArray:walls];
     [slots addObjectsFromArray:glazing];
-    for (NSDictionary *bay in catalog[@"bays"]) {
+    for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
         ApplyPhotoNight(material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
     }
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
-    for (NSDictionary *panel in catalog[@"panels"]) {
+    for (NSDictionary *panel in catalog[@"panels"]) @autoreleasepool {
         NSString *name = panel[@"name"];
         SCNMaterial *material = LCArchitecturePhoto(name,NO);
         material.multiply.contents = warm;
@@ -666,7 +666,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
     [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
-    for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
+    for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
         SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
@@ -684,4 +684,11 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
     return slots;
+}
+
+NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
+    // Material owners retain their final properties. Decode, mask and
+    // temporary material construction must not keep an entire frame's
+    // scratch alive while SceneKit builds the city mesh and actors.
+    @autoreleasepool {return BuildCityPalette(city,landCover);}
 }
