@@ -1,7 +1,7 @@
 #import "City.h"
 #include <errno.h>
 
-typedef LCGroundFace GroundFace;
+typedef LCGroundCellFace GroundFace;
 typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
 typedef LCRoadAxis RoadAxis;
 typedef struct { simd_float2 left, along, inward; float width; int columns; } ArcadeShadow;
@@ -133,18 +133,21 @@ static simd_float3 TerrainPoint(LCTerrainPlan *plan, simd_float2 p, uint8_t slot
     for (NSUInteger i = 0; rise > 0 && i < count; ++i) rise = fminf(rise,RampRise(ramps[i],p));
     return (simd_float3){p.x,[plan relief:p]+0.13f*rise,p.y};
 }
-static void AddFace(NSMutableData *faces, uint8_t slot, simd_float3 a, simd_float3 b, simd_float3 c) {
-    GroundFace face = {.triangle={a,b,c},.slot=slot};
-    [faces appendBytes:&face length:sizeof(face)];
+static BOOL AddFace(NSMutableData *faces, simd_float2 origin,uint8_t slot, simd_float3 a, simd_float3 b, simd_float3 c) {
+    GroundFace face={.slot=slot};
+    if (!LCGroundCellEncode(a.x,a.y,a.z,origin.x,origin.y,&face.p[0]) ||
+        !LCGroundCellEncode(b.x,b.y,b.z,origin.x,origin.y,&face.p[1]) ||
+        !LCGroundCellEncode(c.x,c.y,c.z,origin.x,origin.y,&face.p[2])) return NO;
+    [faces appendBytes:&face length:sizeof(face)];return YES;
 }
-static BOOL AddContour(NSMutableData *faces, uint8_t slot, const simd_float3 *p, int n) {
+static BOOL AddContour(NSMutableData *faces, simd_float2 origin,uint8_t slot, const simd_float3 *p, int n) {
     simd_float2 plane[1024];
     for (int i = 0; i < n; ++i) plane[i] = LCXZ(p[i]);
     NSData *triangles = LCContourTriangles(plane,n);
     if (!triangles) return NO;
     const uint16_t *indices = triangles.bytes;
     for (NSUInteger i = 0; i+2 < triangles.length/sizeof(*indices); i += 3)
-        AddFace(faces,slot,p[indices[i]],p[indices[i+1]],p[indices[i+2]]);
+        if(!AddFace(faces,origin,slot,p[indices[i]],p[indices[i+1]],p[indices[i+2]]))return NO;
     return YES;
 }
 static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5))); }
@@ -199,8 +202,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
         simd_float3 b = TerrainPoint(self,p+(simd_float2){0,step},slot,ramps,rampCount);
         simd_float3 c = TerrainPoint(self,p+(simd_float2){step,0},slot,ramps,rampCount);
         simd_float3 d = TerrainPoint(self,p+step,slot,ramps,rampCount);
-        AddFace(faces,slot,a,b,c);
-        AddFace(faces,slot,c,b,d);
+        if (!AddFace(faces,origin,slot,a,b,c) || !AddFace(faces,origin,slot,c,b,d)) { LCCityCorrupt(error); return nil; }
     }
     for (int ring = 0; ring < rings; ++ring) {
         uint8_t slot = LCCityByte(&r);
@@ -212,7 +214,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
             if (MAX(x,z)>25600) { LCCityCorrupt(error); return nil; }
             points[i] = TerrainPoint(self,origin+(simd_float2){x,z}/256,slot,ramps,rampCount);
         }
-        if (!AddContour(faces,slot,points,count)) { LCCityCorrupt(error); return nil; }
+        if (!AddContour(faces,origin,slot,points,count)) { LCCityCorrupt(error); return nil; }
     }
     NSMutableData *axes = [NSMutableData data], *stamps = [NSMutableData data];
     NSMutableArray<LCRoadSign *> *signs = [NSMutableArray arrayWithCapacity:posts];
@@ -264,7 +266,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
         if(ground[i].slot==TerrainCut||ground[i].slot==LCMeshWater){
             uint32_t index=(uint32_t)i;[nonGround appendBytes:&index length:sizeof(index)];
         }
-        LCGroundBins span=GroundBinsForFace(ground[i].triangle,origin);
+        LCGroundBins span=GroundBinsForFace(LCGroundCellTriangle(ground+i,origin),origin);
         for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) ++counts[z*20+x];
     }
     tile=[LCGroundPatch new];
@@ -281,7 +283,7 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
         return nil;
     }
     for(NSUInteger i=0;i<faceCount;++i){
-        LCGroundBins span=GroundBinsForFace(ground[i].triangle,origin);
+        LCGroundBins span=GroundBinsForFace(LCGroundCellTriangle(ground+i,origin),origin);
         for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) indices[counts[z*20+x]++]=(uint32_t)i;
     }
     for(int i=0;i<GroundBins;++i)NSAssert(counts[i]==tile->binOffsets[i+1],@"Incomplete bin");
@@ -345,15 +347,15 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
     if(!tile)return nil;
     int bin=GroundBinForPoint(tile,p);
     const uint32_t *indices=tile->binFaces;
-    const GroundFace *ground=tile->groundFaces;
+    const GroundFace *ground=tile->groundFaces;simd_float2 origin=tile.origin;
     float height=NAN;
     for(NSUInteger i=tile->binOffsets[bin];i<tile->binOffsets[bin+1];++i){
-        height=PlayableContactHeight(ground[indices[i]].triangle,p);if(isfinite(height))break;
+        height=PlayableContactHeight(LCGroundCellTriangle(ground+indices[i],origin),p);if(isfinite(height))break;
     }
     if(!(height>=0))return nil;
     const uint32_t *excluded=tile.nonGround.bytes;
     for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
-        if(isfinite(LCTriangleHeight(ground[excluded[i]].triangle,p)))return nil;
+        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ground+excluded[i],origin),p)))return nil;
     return @(height);
 }
 
@@ -379,16 +381,16 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 
     int bin=GroundBinForPoint(tile,p);
     const uint32_t *indices=tile->binFaces;
-    const GroundFace *faces=tile->groundFaces;
+    const GroundFace *faces=tile->groundFaces;simd_float2 origin=tile.origin;
     NSUInteger begin=tile->binOffsets[bin],end=tile->binOffsets[bin+1];
     for(NSUInteger i=begin;i<end;++i){
-        float height=LCTriangleHeight(faces[indices[i]].triangle,p);
+        float height=LCTriangleHeight(LCGroundCellTriangle(faces+indices[i],origin),p);
         if(isfinite(height))return height;
     }
     float best = INFINITY, height = [self relief:p];
     for(NSUInteger i=begin;i<end;++i){
-        const LCCityTriangle *face=&faces[indices[i]].triangle;
-        simd_float3 corners[]={face->a,face->b,face->c};
+        LCCityTriangle face=LCGroundCellTriangle(faces+indices[i],origin);
+        simd_float3 corners[]={face.a,face.b,face.c};
         for (int edge = 0; edge < 3; ++edge) {
             simd_float3 a = corners[edge], d = corners[(edge+1)%3]-a;
             simd_float2 v = LCXZ(d);
@@ -689,13 +691,16 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
         [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
     },tile.shadows.count>0,tile.shadows.count ? 2 : 0);
 }
+static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
+    return (LCGroundFaceView){.packed=tile->groundFaces,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
+}
 static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
                              LCFootwayEdges *banks, LCMeshBatch *batch) {
     // Tile decoding also serves height/collision queries. Boundary splitting
     // is visual work and unnecessary until a surface mesh actually needs it.
     NSData *curbs;
     @synchronized(tile) {
-        if (!tile.curbs) tile.curbs = [LCCurbEdges boundaryFromRaisedFaces:tile.faces origin:tile.origin];
+        if (!tile.curbs) tile.curbs = [LCCurbEdges boundaryFromRaisedView:TileFaceView(tile) origin:tile.origin];
         curbs = tile.curbs;
     }
     const LCCurbEdge *edges = curbs.bytes;
@@ -749,12 +754,12 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
 // Water planes are deliberately level. Their noded contour may meet a
 // raised coastline; close that actual vertical interface with a quay wall.
 static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *batch) {
-    const GroundFace *faces=tile.faces.bytes;
+    simd_float2 origin=tile.origin;const GroundFace *faces=tile.faces.bytes;
     NSMutableDictionary<NSData *,NSData *> *edges=nil;
     for (NSUInteger i=0;i<tile.faces.length/sizeof(*faces);++i) {
         if (faces[i].slot!=LCMeshWater) continue;
         if (!edges) edges=[NSMutableDictionary dictionary];
-        LCCityTriangle face=faces[i].triangle;
+        LCCityTriangle face=LCGroundCellTriangle(faces+i,origin);
         simd_float2 p[]={LCXZ(face.a),LCXZ(face.b),LCXZ(face.c)};
         for (int j=0;j<3;j++) {
             simd_float2 a=p[j],b=p[(j+1)%3];
@@ -788,10 +793,10 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     }
 }
 - (LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error {
-    LCGroundPatch *tile = [self tile:key error:error];
+    __attribute__((objc_precise_lifetime)) LCGroundPatch *tile = [self tile:key error:error];
     if (!tile) return nil;
     LCMeshBatch *batch = [LCMeshBatch new];
-    const GroundFace *faces = tile.faces.bytes;
+    simd_float2 origin=tile.origin;const GroundFace *faces = tile.faces.bytes;
     NSUInteger faceCount = tile.faces.length/sizeof(*faces);
     const RoadAxis *axes = tile.axes.bytes;
     NSUInteger axisCount = tile.axes.length/sizeof(*axes);
@@ -805,7 +810,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
             uint8_t surface=faces[i].slot;
             if (!LCRoadStampApplies(surface) && !(yardDetails&&
                 (surface==LCMeshAsphaltLot || surface==LCMeshGroundConcrete))) continue;
-            LCCityTriangle face = faces[i].triangle;
+            LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
             simd_float2 a = LCXZ(face.a), b = LCXZ(face.b), c = LCXZ(face.c);
             simd_float2 lo = simd_min(a,simd_min(b,c)), hi = simd_max(a,simd_max(b,c));
             for (NSUInteger j = 0; j < stampCount; ++j) {
@@ -817,8 +822,8 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
         }
         return [batch mesh];
     }
-    LCFootwayEdges *walks = [[LCFootwayEdges alloc] initWithFaces:tile.faces trails:nil useCurbs:YES];
-    NSIndexSet *trails = [LCFootwayEdges trailsInFaces:tile.faces inRoad:^BOOL(simd_float2 p) {
+    LCFootwayEdges *walks = [[LCFootwayEdges alloc] initWithFaceView:TileFaceView(tile) trails:nil useCurbs:YES];
+    NSIndexSet *trails = [LCFootwayEdges trailsInFaceView:TileFaceView(tile) inRoad:^BOOL(simd_float2 p) {
         for (NSUInteger i = 0; i < axisCount; ++i) {
             RoadAxis axis = axes[i];
             float width = AxisWidth(axis);
@@ -826,7 +831,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
         }
         return NO;
     }];
-    LCFootwayEdges *banks = [[LCFootwayEdges alloc] initWithFaces:tile.faces trails:trails useCurbs:NO];
+    LCFootwayEdges *banks = [[LCFootwayEdges alloc] initWithFaceView:TileFaceView(tile) trails:trails useCurbs:NO];
     LCTrailStrip *strip = [[LCTrailStrip alloc] initWithBanks:banks];
     TerrainVertexIndex *vertices = [NSMutableDictionary dictionary];
     TerrainVertexIndex *walkVertices = [NSMutableDictionary dictionary];
@@ -834,7 +839,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     NSMutableDictionary<NSData *, NSNumber *> *nearest = [NSMutableDictionary dictionary];
     NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
     for (NSUInteger i = 0; i < faceCount; ++i) {
-        LCCityTriangle face = faces[i].triangle;
+        LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
         uint8_t slot = faces[i].slot;
         if (slot==TerrainCut) continue;
         if ([trails containsIndex:i]) {
