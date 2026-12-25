@@ -16,7 +16,7 @@ def hi(rows):return {k:max(v[k]for v in rows)for k in rows[0]}
 out={};tbudget={};files=T/'proof';files.mkdir(exist_ok=True)
 for f in frames:
  a=np.stack([read(t/f/'stock.png')for t in trials]);b=np.stack([read(t/f/'canonical.png')for t in trials]);c=np.stack([read(t/f/'restored.png')for t in trials])
- assert np.all(np.ptp(a[:,:,:,:,:3],axis=(1,2,3))>=10)
+ assert np.all(np.ptp(a[:,:,:,:3],axis=(1,2,3))>=10)
  reports=[json.loads((t/f/'order.json').read_text())for t in trials];assert all(x['matchedBeforeAfterRestore']and x['positiveRays']and x['eligible'] for x in reports)
  inAA=hi([pm(x,y)for x,y in itertools.combinations(a,2)]);inBB=hi([pm(x,y)for x,y in itertools.combinations(b,2)])
  paired=[pm(x,y)for x,y in zip(a,b)];pairedRestore=[pm(x,y)for x,y in zip(a,c)]

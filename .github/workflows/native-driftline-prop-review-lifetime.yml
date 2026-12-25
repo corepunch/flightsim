@@ -51,4 +51,6 @@ jobs:
             results/*.log
             results/f*-diagnosis/*/order.json
             results/proof/*.png
+            results/f00-diagnosis/*/stock.png
+            results/f00-diagnosis/*/canonical.png
           retention-days: 7
