@@ -20,7 +20,10 @@ static uint64_t HashMesh(uint64_t h, LCMesh *mesh) {
     h=HashData(HashData(Hash(h,&groups,sizeof(groups)),mesh.vertices),mesh.colors);
     for(LCMeshGroup *group in mesh.groups){
         int64_t slot=group.slot;
-        h=HashData(Hash(h,&slot,sizeof(slot)),group.indices);
+        MeshIndexSpan ids=group.indexSpan;
+        uint64_t n=ids.count*sizeof(uint32_t);
+        h=Hash(Hash(h,&slot,sizeof(slot)),&n,sizeof(n));
+        for(NSUInteger i=0;i<ids.count;++i){uint32_t x=MeshIndexAt(ids,i);h=Hash(h,&x,sizeof(x));}
     }
     return h;
 }
@@ -111,7 +114,7 @@ int main(int argc,const char *argv[]) {
                 NSCAssert(!error && (m || detail),@"Invalid tile %@ %@",@(k),error);
                 mesh=HashMesh(mesh,m);
                 vertices+=m.vertices.length/LCMeshStride;
-                for(LCMeshGroup *group in m.groups)triangles+=group.indices.length/12;
+                for(LCMeshGroup *group in m.groups)triangles+=group.indexCount/3;
             }
         }
         printf("mesh tiles=%ld vertices=%lu triangles=%lu digest=%016llx seconds=%.3f cpu=%.3f\n",(long)tiles,

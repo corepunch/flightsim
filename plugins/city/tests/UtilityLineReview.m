@@ -10,13 +10,13 @@ static void CheckStrip(void) {
     ReviewRequire(mesh.groups.count==1 && mesh.groups.firstObject.slot==11,@"Cable must use the photographed steel finish");
     const float *v=mesh.vertices.bytes;
     NSUInteger count=mesh.vertices.length/LCMeshStride;
-    const uint32_t *idx=mesh.groups.firstObject.indices.bytes;
-    NSUInteger n=mesh.groups.firstObject.indices.length/sizeof(uint32_t);
+    MeshIndexSpan idx=mesh.groups.firstObject.indexSpan;
+    NSUInteger n=idx.count;
     ReviewRequire(n/3==64 && count==45,@"Unexpected strip budget");
     for (NSUInteger i=0;i<n;i+=3) {
         simd_float3 p[3],normal[3];
         for (int j=0;j<3;j++) {
-            const float *q=v+8*idx[i+j];
+            const float *q=v+8*MeshIndexAt(idx,i+j);
             p[j]=(simd_float3){q[0],q[1],q[2]};normal[j]=(simd_float3){q[3],q[4],q[5]};
         }
         simd_float3 face=simd_cross(p[1]-p[0],p[2]-p[0]);
@@ -41,9 +41,9 @@ static simd_float3 FixtureAnchor(LCFixture *f,NSArray *p) {
 static BOOL HasCableVertex(LCMesh *mesh,simd_float3 p) {
     const float *v=mesh.vertices.bytes;
     for (LCMeshGroup *g in mesh.groups) if (g.slot==11) {
-        const uint32_t *indices=g.indices.bytes;
-        for (NSUInteger i=0;i<g.indices.length/sizeof(*indices);i++) {
-            const float *q=v+8*indices[i];
+        MeshIndexSpan indices=g.indexSpan;
+        for (NSUInteger i=0;i<indices.count;i++) {
+            const float *q=v+8*MeshIndexAt(indices,i);
             if (simd_distance((simd_float3){q[0],q[1],q[2]},p)<.021f) return YES;
         }
     }

@@ -18,12 +18,12 @@ static void ValidateFace(LCRegionalBuilding *plan,LCBuildingWall *wall,LCStreetT
         if (detail.integerValue==LCBuildingDetailSkyline) {
             ReviewRequire(!print,@"Distant whole photo gained a sign emission pass");continue;
         }
-        ReviewRequire(print.indices.length==6*sizeof(uint32_t),@"Expected one actual projected sign front quad");
+        ReviewRequire(print.indexCount==6,@"Expected one actual projected sign front quad");
         const MarqueeVertex *vertices=geometry.upper.vertices.bytes;
-        const uint32_t *ids=print.indices.bytes;
+        MeshIndexSpan ids=print.indexSpan;
         simd_float2 outward={wall.along.y,-wall.along.x};
         for (int i=0;i<6;i++) {
-            MarqueeVertex v=vertices[ids[i]];
+            MarqueeVertex v=vertices[MeshIndexAt(ids,i)];
             ReviewRequire(fabsf(v.ny)<.001f && simd_distance((simd_float2){v.nx,v.nz},outward)<.001f,
                           @"Non-front material face is emissive");
             ReviewRequire(v.u>=-.001f && v.u<=1.001f && v.v>=-.001f && v.v<=1.001f,@"Invalid existing photographic sign UV");

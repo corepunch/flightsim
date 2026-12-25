@@ -83,10 +83,10 @@ static id<MTLTexture> ReviewTarget(id<MTLDevice> device,MTLPixelFormat format,MT
     NSMutableData *points = [NSMutableData data];
     const uint8_t *vertices = front.vertices.bytes;
     for (LCMeshGroup *group in front.groups) {
-        const uint32_t *indices = group.indices.bytes;
-        for (NSUInteger i=0;i<group.indices.length/sizeof(*indices);++i) {
+        MeshIndexSpan indices=group.indexSpan;
+        for (NSUInteger i=0;i<indices.count;++i) {
             simd_float3 p = {0};
-            memcpy(&p,vertices+indices[i]*LCMeshStride,3*sizeof(float));
+            memcpy(&p,vertices+MeshIndexAt(indices,i)*LCMeshStride,3*sizeof(float));
             [points appendBytes:&p length:sizeof(p)];
         }
     }

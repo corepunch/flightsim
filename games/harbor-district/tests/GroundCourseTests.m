@@ -5,9 +5,9 @@ typedef struct {float x,y,z,nx,ny,nz,u,v;} CourseVertex;
 static BOOL VertexAt(LCMesh *mesh,NSInteger material,simd_float3 point,simd_float3 normal) {
     const CourseVertex *v=mesh.vertices.bytes;
     for(LCMeshGroup *g in mesh.groups) if(g.slot==material) {
-        const uint32_t *indices=g.indices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*indices);i++) {
-            CourseVertex a=v[indices[i]];
+        MeshIndexSpan indices=g.indexSpan;
+        for(NSUInteger i=0;i<indices.count;i++) {
+            CourseVertex a=v[MeshIndexAt(indices,i)];
             if(simd_distance(LC3(a.x,a.y,a.z),point)<.002f && simd_distance(LC3(a.nx,a.ny,a.nz),normal)<.001f) return YES;
         }
     }

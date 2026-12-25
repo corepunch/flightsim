@@ -122,12 +122,19 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
 }
 
 @implementation LCMeshGroup
-- (instancetype)initWithSlot:(NSInteger)slot indices:(NSData *)indices {
+- (instancetype)initWithSlot:(NSInteger)slot triangleIndices32:(NSData *)indices vertexCount:(NSUInteger)vertexCount {
     if ((self = [super init])) {
         _slot = slot;
-        _indices = [indices copy];
+        _indexData = MeshFreezeTriangleIndices32(indices,vertexCount,&_maximumIndex);
+        if (!_indexData)
+            [NSException raise:NSInternalInconsistencyException format:@"Invalid City triangle indices for material %ld",(long)slot];
     }
     return self;
+}
+- (NSUInteger)indexCount { return _indexData.length / MeshWidthForMaximumIndex(_maximumIndex); }
+- (MeshIndexSpan)indexSpan {
+    uint8_t width=MeshWidthForMaximumIndex(_maximumIndex);
+    return (MeshIndexSpan){_indexData.bytes,_indexData.length/width,width};
 }
 @end
 
@@ -209,7 +216,7 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_indices.count];
     for (NSNumber *slot in [_indices.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         NSData *indices = _indices[slot];
-        if (indices.length) [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue indices:indices]];
+        if (indices.length) [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue triangleIndices32:indices vertexCount:self.vertexCount]];
     }
     return [[LCMesh alloc] initWithVertices:_vertices colors:_colors groups:groups];
 }

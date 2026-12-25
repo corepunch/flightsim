@@ -258,9 +258,9 @@ static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
     const float *v = mesh.vertices.bytes;
     for (LCMeshGroup *group in mesh.groups) {
         if (group.slot!=1 && group.slot!=9 && !(sidewalk && group.slot==LCMeshSidewalk)) continue;
-        const uint32_t *ix = group.indices.bytes;
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); i+=3) {
-            LCCityTriangle face = {Vertex(v,ix[i]),Vertex(v,ix[i+1]),Vertex(v,ix[i+2])};
+        MeshIndexSpan ix=group.indexSpan;
+        for (NSUInteger i = 0; i < ix.count; i+=3) {
+            LCCityTriangle face = {Vertex(v,MeshIndexAt(ix,i)),Vertex(v,MeshIndexAt(ix,i+1)),Vertex(v,MeshIndexAt(ix,i+2))};
             if (isfinite(LCTriangleHeight(face,point))) return YES;
         }
     }
@@ -302,9 +302,9 @@ static void CheckShoreScenes(LCCityMap *map) {
                 LCMesh *mesh=Ground(map,LCSurveyGridKey(map.grid,ix,iz));
                 const float *vertices=mesh.vertices.bytes;
                 for(LCMeshGroup *group in mesh.groups)if(group.slot==LCMeshCourtTape){
-                    const uint32_t *idx=group.indices.bytes;
-                    for(NSUInteger i=0;i<group.indices.length/sizeof(*idx);i+=3){
-                        Point3 a=Vertex(vertices,idx[i]),b=Vertex(vertices,idx[i+1]),c=Vertex(vertices,idx[i+2]);
+                    MeshIndexSpan idx=group.indexSpan;
+                    for(NSUInteger i=0;i<idx.count;i+=3){
+                        Point3 a=Vertex(vertices,MeshIndexAt(idx,i)),b=Vertex(vertices,MeshIndexAt(idx,i+1)),c=Vertex(vertices,MeshIndexAt(idx,i+2));
                         if(simd_distance((a.xz+b.xz+c.xz)/3,center)>10)continue;
                         Point2 u=b.xz-a.xz,v=c.xz-a.xz;
                         tape+=fabsf(u.x*v.y-u.y*v.x)*.5f;
@@ -378,17 +378,17 @@ static void CheckGround(LCCityMap *map) {
         for (LCMeshGroup *group in ground.groups) {
             [materials addIndex:group.slot];
             if (group.slot==3) continue;
-            const uint32_t *ix = group.indices.bytes;
-            NSUInteger n = group.indices.length/sizeof(*ix);
+            MeshIndexSpan ix=group.indexSpan;
+            NSUInteger n = ix.count;
             if (LCFootwaySlot(group.slot) || group.slot==LCMeshVerge) {
                 for (NSUInteger i = 0; i < n; ++i) {
-                    uint32_t a = ix[i], b = ix[i%3==2 ? i-2 : i+1];
+                    uint32_t a = MeshIndexAt(ix,i), b = MeshIndexAt(ix,i%3==2 ? i-2 : i+1);
                     float distance = simd_distance(Vertex(v,a).xz,Vertex(v,b).xz);
                     HCheck(fabsf(colors[a].w-colors[b].w)<=distance+.001f);
                 }
             }
             for (NSUInteger i = 0; i < n; i+=3) {
-                Point2 a = Vertex(v,ix[i]).xz, u = Vertex(v,ix[i+1]).xz-a, w = Vertex(v,ix[i+2]).xz-a;
+                Point2 a = Vertex(v,MeshIndexAt(ix,i)).xz, u = Vertex(v,MeshIndexAt(ix,i+1)).xz-a, w = Vertex(v,MeshIndexAt(ix,i+2)).xz-a;
                 area += (u.y*w.x-u.x*w.y)*.5;
             }
         }

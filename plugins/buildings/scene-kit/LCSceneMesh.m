@@ -18,10 +18,10 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
     NSUInteger vertexCount=sources.firstObject.vectorCount;
     NSMutableArray *elements=[NSMutableArray array],*materials=[NSMutableArray array];
     for(LCMeshGroup *group in groups) {
-        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,vertexCount);
-        if(!element || group.slot<0 || (NSUInteger)group.slot>=palette.count)
+        // The CPU owner already validated and froze these exact immutable indices.
+        if(group.maximumIndex>=vertexCount || group.slot<0 || (NSUInteger)group.slot>=palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld",(long)group.slot];
-        [elements addObject:element];
+        [elements addObject:MeshTriangles(group.indexData,MeshWidthForMaximumIndex(group.maximumIndex))];
         [materials addObject:palette[group.slot]];
     }
     SCNGeometry *geometry=[SCNGeometry geometryWithSources:sources elements:elements];

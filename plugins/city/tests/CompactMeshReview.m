@@ -10,10 +10,10 @@ static uint64_t Value(uint64_t h,uint64_t n){return Hash(h,&n,sizeof(n));}
 static LCCityMap *Open(NSURL *map,NSURL *data){NSError *e=nil;NSData *layout=[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"layout.json"] options:0 error:&e];CHECK(layout&&!e);LCCityMap *city=[LCCityMap open:map roots:@[data] layout:layout error:&e];if(!city)fprintf(stderr,"%s\n",e.description.UTF8String);CHECK(city&&!e);return city;}
 
 static uint64_t GroupDigest(LCMesh *mesh,LCMeshGroup *group){
-    const uint32_t *ids=group.indices.bytes;const uint8_t *v=mesh.vertices.bytes,*c=mesh.colors.bytes;NSUInteger count=mesh.vertices.length/LCMeshStride;
-    CHECK(mesh.vertices.length%LCMeshStride==0&&mesh.colors.length==count*4*sizeof(float)&&group.indices.length%12==0);
-    uint64_t h=Value(Value(UINT64_C(14695981039346656037),group.slot),group.indices.length/4);
-    for(NSUInteger i=0;i<group.indices.length/4;++i){CHECK(ids[i]<count);h=Hash(Hash(h,v+ids[i]*LCMeshStride,LCMeshStride),c+ids[i]*4*sizeof(float),4*sizeof(float));}
+    MeshIndexSpan ids=group.indexSpan;const uint8_t *v=mesh.vertices.bytes,*c=mesh.colors.bytes;NSUInteger count=mesh.vertices.length/LCMeshStride;
+    CHECK(mesh.vertices.length%LCMeshStride==0&&mesh.colors.length==count*4*sizeof(float)&&ids.count%3==0);
+    uint64_t h=Value(Value(UINT64_C(14695981039346656037),group.slot),ids.count);
+    for(NSUInteger i=0;i<ids.count;++i){uint32_t x=MeshIndexAt(ids,i);CHECK(x<count);h=Hash(Hash(h,v+x*LCMeshStride,LCMeshStride),c+x*4*sizeof(float),4*sizeof(float));}
     return h;
 }
 typedef struct {uint64_t raw,scene,triangles,vertices,digest;NSUInteger meshes,groups,compact,wide;} Audit;
@@ -23,10 +23,10 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
     NSArray *sem=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor];
     for(NSInteger i=0;i<4;i++){SCNGeometrySource *s=[g geometrySourcesForSemantic:sem[i]].firstObject;CHECK(s.vectorCount==vertexCount&&s.dataStride==(i==3?16:LCMeshStride)&&s.dataOffset==(i==3?0:12*i)&&s.componentsPerVector==(i==2?2:i==3?4:3)&&[s.data isEqual:i==3?mesh.colors:mesh.vertices]);}
     a->meshes++;a->vertices+=vertexCount;
-    for(NSUInteger j=0;j<mesh.groups.count;++j){LCMeshGroup *group=mesh.groups[j];SCNGeometryElement *e=g.geometryElements[j];NSUInteger count=group.indices.length/4;CHECK(g.materials[j]==palette[group.slot]&&e.primitiveCount*3==count);
-        NSUInteger width=compact&&vertexCount<=65536?2:4;CHECK(e.bytesPerIndex==width);a->groups++;if(width==2)a->compact++;else a->wide++;
-        a->raw+=group.indices.length;a->scene+=e.data.length;a->triangles+=e.primitiveCount;const uint32_t *ids=group.indices.bytes;
-        for(NSUInteger i=0;i<count;++i){uint32_t value=UINT32_MAX;CHECK(MeshReadIndex(e,i,&value)&&value==ids[i]);}
+    for(NSUInteger j=0;j<mesh.groups.count;++j){LCMeshGroup *group=mesh.groups[j];SCNGeometryElement *e=g.geometryElements[j];NSUInteger count=group.indexCount;CHECK(g.materials[j]==palette[group.slot]&&e.primitiveCount*3==count);
+        NSUInteger width=compact?MeshWidthForMaximumIndex(group.maximumIndex):4;CHECK(e.bytesPerIndex==width && e.data.length==group.indexData.length && e.data.bytes==group.indexData.bytes);a->groups++;if(width==2)a->compact++;else a->wide++;
+        a->raw+=group.indexData.length;a->scene+=e.data.length;a->triangles+=e.primitiveCount;MeshIndexSpan ids=group.indexSpan;
+        for(NSUInteger i=0;i<count;++i){uint32_t value=UINT32_MAX;CHECK(MeshReadIndex(e,i,&value)&&value==MeshIndexAt(ids,i));}
         a->digest=Value(a->digest,GroupDigest(mesh,group));
     }
 }
@@ -45,9 +45,12 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
 static void WideBoundary(void){@autoreleasepool{
     const NSUInteger count=65537;NSMutableData *v=[NSMutableData dataWithLength:count*LCMeshStride],*c=[NSMutableData dataWithLength:count*16];
     uint32_t ids[]={0,65535,65536};NSData *indices=[NSData dataWithBytes:ids length:sizeof(ids)];NSArray *palette=@[SCNMaterial.material];
-    LCMeshGroup *group=[[LCMeshGroup alloc]initWithSlot:0 indices:indices];LCMesh *mesh=[[LCMesh alloc]initWithVertices:v colors:c groups:@[group]];Audit a={.digest=UINT64_C(14695981039346656037)};AuditMesh(mesh,palette,YES,&a);CHECK(a.wide==1&&a.compact==0&&a.scene==12);
-    uint32_t invalid[]={0,1,65537};LCMeshGroup *bad=[[LCMeshGroup alloc]initWithSlot:0 indices:[NSData dataWithBytes:invalid length:sizeof(invalid)]];BOOL rejected=NO;
-    @try{LCSceneMeshNode([[LCMesh alloc]initWithVertices:v colors:c groups:@[bad]],palette);}@catch(NSException *e){rejected=[e.name isEqual:NSInternalInconsistencyException];}
+    LCMeshGroup *group=[[LCMeshGroup alloc]initWithSlot:0 triangleIndices32:indices vertexCount:count];LCMesh *mesh=[[LCMesh alloc]initWithVertices:v colors:c groups:@[group]];Audit a={.digest=UINT64_C(14695981039346656037)};AuditMesh(mesh,palette,YES,&a);CHECK(a.wide==1&&a.compact==0&&a.scene==12);
+    // A wide vertex pool does not require wide bytes for a narrow group.
+    uint32_t narrow[]={0,65535,1};LCMeshGroup *tiny=[[LCMeshGroup alloc]initWithSlot:0 triangleIndices32:[NSData dataWithBytes:narrow length:sizeof(narrow)] vertexCount:count];
+    CHECK(tiny.maximumIndex==UINT16_MAX&&tiny.indexSpan.width==2&&tiny.indexData.length==6&&MeshIndexAt(tiny.indexSpan,1)==65535);
+    uint32_t invalid[]={0,1,65537};BOOL rejected=NO;
+    @try{(void)[[LCMeshGroup alloc]initWithSlot:0 triangleIndices32:[NSData dataWithBytes:invalid length:sizeof(invalid)] vertexCount:count];}@catch(NSException *e){rejected=[e.name isEqual:NSInternalInconsistencyException];}
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{

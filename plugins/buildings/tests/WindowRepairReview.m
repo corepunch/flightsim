@@ -43,14 +43,14 @@ static void AuditRepair(LCRegionalBuilding *p,LCBuildingWall *wall,LCWindowBay b
             Check(isfinite(a[6])&&isfinite(a[7])&&fabsf(simd_length(LC3(a[3],a[4],a[5]))-1)<.001f,@"Missing normal/UV");
         }
         for(LCMeshGroup *g in mesh.groups) {
-            NSUInteger tris=g.indices.length/(sizeof(uint32_t)*3);const uint32_t *idx=g.indices.bytes;
+            NSUInteger tris=g.indexCount/3;MeshIndexSpan idx=g.indexSpan;
             if(LCMeshIsFittedFacade(g.slot))glass+=tris;
             else if(g.slot==LCMeshWoodWalk||g.slot==LCArchitecturePanelNamed(@"weathered-blue-siding"))wood+=tris;
             else if(g.slot==LCMeshWindowRecess)dark+=tris;
             else Check(g.slot==LCMeshJoint || g.slot==LCMeshPlasterTrim(),@"Unexpected repair material");
             for(NSUInteger t=0;t<tris;t++) {
-                Check(idx[t*3]<nv&&idx[t*3+1]<nv&&idx[t*3+2]<nv,@"Invalid index");
-                const float *a=v+8*idx[t*3],*b=v+8*idx[t*3+1],*c=v+8*idx[t*3+2];
+                Check(MeshIndexAt(idx,t*3)<nv&&MeshIndexAt(idx,t*3+1)<nv&&MeshIndexAt(idx,t*3+2)<nv,@"Invalid index");
+                const float *a=v+8*MeshIndexAt(idx,t*3),*b=v+8*MeshIndexAt(idx,t*3+1),*c=v+8*MeshIndexAt(idx,t*3+2);
                 vector_float3 A=LC3(a[0],a[1],a[2]),B=LC3(b[0],b[1],b[2]),C=LC3(c[0],c[1],c[2]);
                 Check(simd_dot(simd_cross(B-A,C-A),LC3(a[3],a[4],a[5]))>.0000001f,@"Inverted or degenerate face");
             }

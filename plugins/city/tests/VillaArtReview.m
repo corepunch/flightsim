@@ -20,9 +20,9 @@ static NSDictionary *MeshAudit(LCRegionalBuilding *p,LCBuildingDetail level) {
             low=simd_min(low,q);high=simd_max(high,q);
         }
         for(LCMeshGroup *g in m.groups){
-            NSInteger slot=g.slot;NSUInteger n=g.indices.length/12;tri+=n;groups++;
-            ReviewRequire(g.indices.length%12==0,@"Unexpected triangle packet");
-            digest=Digest(digest,&slot,sizeof(slot));digest=Digest(digest,g.indices.bytes,g.indices.length);
+            NSInteger slot=g.slot;NSUInteger n=g.indexCount/3;tri+=n;groups++;
+            ReviewRequire(g.indexCount%3==0,@"Unexpected triangle packet");
+            digest=Digest(digest,&slot,sizeof(slot));MeshIndexSpan ids=g.indexSpan;for(NSUInteger k=0;k<ids.count;++k){uint32_t x=MeshIndexAt(ids,k);digest=Digest(digest,&x,sizeof(x));}
             NSString *key=[NSString stringWithFormat:@"%ld",(long)slot];slots[key]=@([slots[key] unsignedIntegerValue]+n);
         }
     }

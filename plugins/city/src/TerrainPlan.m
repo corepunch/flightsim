@@ -901,10 +901,10 @@ LCMesh *LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
     const float *v=terrain.vertices.bytes;
     for (LCMeshGroup *g in terrain.groups) {
         if (g.slot!=LCMeshWater) continue;
-        const uint32_t *indices=g.indices.bytes;
-        for (NSUInteger i=0;i<g.indices.length/sizeof(*indices);i+=3) {
+        MeshIndexSpan indices=g.indexSpan;
+        for (NSUInteger i=0;i<indices.count;i+=3) {
             for (int j=0;j<3;++j) {
-                const float *a=v+8*indices[i+j], *b=v+8*indices[i+(j+1)%3];
+                const float *a=v+8*MeshIndexAt(indices,i+j), *b=v+8*MeshIndexAt(indices,i+(j+1)%3);
                 if (!((a[0]==b[0] && (a[0]==low.x || a[0]==high.x)) ||
                       (a[2]==b[2] && (a[2]==low.y || a[2]==high.y)))) continue;
                 if (!horizon) horizon=[LCMeshBatch new];

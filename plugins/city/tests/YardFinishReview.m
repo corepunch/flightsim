@@ -57,13 +57,13 @@ static NSDictionary *PackedYardMarks(NSString *path,LCSurveyGrid grid,NSMutableI
 }
 
 static void CheckDetail(LCTerrainPlan *plan,LCMesh *mesh,LCMeshGroup *group,NSUInteger *count,double *area) {
-    const uint32_t *indices=group.indices.bytes;const float *v=mesh.vertices.bytes;
+    MeshIndexSpan indices=group.indexSpan;const float *v=mesh.vertices.bytes;
     const simd_float4 *colors=mesh.colors.bytes;
     float lift=group.slot==LCMeshYardRepair?.007f:group.slot==LCMeshYardDust?.009f:.011f;
-    for(NSUInteger i=0;i<group.indices.length/sizeof(*indices);i+=3) {
+    for(NSUInteger i=0;i<indices.count;i+=3) {
         simd_float3 p[3];
         for(int j=0;j<3;++j) {
-            uint32_t n=indices[i+j];const float *x=v+n*(LCMeshStride/sizeof(float));
+            uint32_t n=MeshIndexAt(indices,i+j);const float *x=v+n*(LCMeshStride/sizeof(float));
             p[j]=(simd_float3){x[0],x[1],x[2]};
             ReviewRequire(x[4]>.85f&&x[6]>=-.0001f&&x[6]<=1.0001f&&x[7]>=-.0001f&&x[7]<=1.0001f,@"Yard detail normal or photo UV out of bounds");
             float y=[plan bed:LCXZ(p[j])];

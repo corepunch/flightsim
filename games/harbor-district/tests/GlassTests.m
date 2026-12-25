@@ -77,11 +77,11 @@ static void CheckCuts(GlassSite site) {
     const float *v = mesh.vertices.bytes;
     float front = 0, lining = 0;
     for (LCMeshGroup *group in mesh.groups) {
-        const uint32_t *ids = group.indices.bytes;
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i+=3) {
-            simd_float3 a = Position(v,ids[i]);
-            simd_float3 cross = simd_cross(Position(v,ids[i+1])-a,Position(v,ids[i+2])-a);
-            simd_float3 normal = {v[8*ids[i]+3],v[8*ids[i]+4],v[8*ids[i]+5]};
+        MeshIndexSpan ids=group.indexSpan;
+        for (NSUInteger i = 0; i < ids.count; i+=3) {
+            simd_float3 a = Position(v,MeshIndexAt(ids,i));
+            simd_float3 cross = simd_cross(Position(v,MeshIndexAt(ids,i+1))-a,Position(v,MeshIndexAt(ids,i+2))-a);
+            simd_float3 normal = {v[8*MeshIndexAt(ids,i)+3],v[8*MeshIndexAt(ids,i)+4],v[8*MeshIndexAt(ids,i)+5]};
             HCheck(simd_dot(cross,normal)>0);
             if (normal.x==site.wall.along.y && normal.z==-site.wall.along.x) {
                 HCheck(group.slot==LCBlindWallSlot(site.plan));
@@ -162,7 +162,7 @@ static void CheckGlass(void) {
     Tap(world,NO);
     HCheck(map.windowHitCount==1 && !world.player.swingAge);
     LCMesh *chips = [map debrisAt:[map windowHitTime:0]+.16f];
-    HCheck(chips.groups.firstObject.indices.length==24*2*12);
+    HCheck(chips.groups.firstObject.indexCount==24*2*3);
     NSData *data = LCStreetTiles(plan,site.wall);
     NSInteger slot = ((const LCStreetTile *)data.bytes)[site.opening].slot;
     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
@@ -240,9 +240,9 @@ void HCheckInteriors(void) {
             HCheck(group.slot!=(level==LCBuildingDetailClose ? LCMeshWindowRecess : 45));
             if (!LCMeshIsElevation(group.slot)) continue;
             photos = YES;
-            const uint32_t *ix = group.indices.bytes;
-            for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); ++i) {
-                const float *uv = v+ix[i]*8+6;
+            MeshIndexSpan ix=group.indexSpan;
+            for (NSUInteger i = 0; i < ix.count; ++i) {
+                const float *uv = v+MeshIndexAt(ix,i)*8+6;
                 HCheck(uv[0]>=-.0001f && uv[0]<=1.0001f && uv[1]>=-.0001f && uv[1]<=1.0001f);
             }
         }

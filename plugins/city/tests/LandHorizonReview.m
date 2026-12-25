@@ -57,7 +57,7 @@ static void Synthetic(void) {
     CheckOutside(shed,outerLow,outerHigh);
     NSUInteger tris=0;for(LCMeshGroup *g in shed.groups){
         ReviewRequire(g.slot==11||LCMeshIsFittedFacade(g.slot),@"Industrial horizon uses untextured material");
-        tris+=g.indices.length/sizeof(uint32_t)/3;
+        tris+=g.indexCount/3;
     }
     ReviewRequire(tris==14,@"Industrial warehouse exceeds its 14-triangle envelope");
     ReviewRequire(!LCIndustrialHorizonBuildings(Patch(-50,200,100,LCMeshWater),outerLow,outerHigh,recipe)&&
@@ -65,9 +65,9 @@ static void Synthetic(void) {
                   @"Warehouse placed on wet or partial frontage");
     LCMesh *backdrop=LCIndustrialLandHorizon(Patch(-50,200,100,1),outerLow,outerHigh,recipe);
     for(LCMeshGroup *g in backdrop.groups)if(g.slot==1){
-        const uint32_t *ids=g.indices.bytes;const float *v=backdrop.vertices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);++i)
-            ReviewRequire(v[8*ids[i]+2]<=324.01f,@"Fictional road pavement continues into industrial background");
+        MeshIndexSpan ids=g.indexSpan;const float *v=backdrop.vertices.bytes;
+        for(NSUInteger i=0;i<ids.count;++i)
+            ReviewRequire(v[8*MeshIndexAt(ids,i)+2]<=324.01f,@"Fictional road pavement continues into industrial background");
     }
     NSDictionary *woods=LCWoodlandHorizonRecipe(@{@"regions":@[@[@2,@-200,@200]],
         @"trees":@[@[@2,@-20,@44,@1.2,@0,@.4]]},outerLow,outerHigh);
@@ -93,9 +93,9 @@ static void Synthetic(void) {
     ReviewRequire(!LCWoodlandHorizonRecipe(@{@"regions":woods[@"regions"],@"trees":over},outerLow,outerHigh),
                   @"Woodland budget accepts >8 trees per tile");
     for(LCMeshGroup *g in forest.groups)if(g.slot==1){
-        const uint32_t *ids=g.indices.bytes;const float *v=forest.vertices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);++i)
-            ReviewRequire(v[8*ids[i]+2]>=-324.01f,@"Fictional road strip extends beyond 24m into the woods");
+        MeshIndexSpan ids=g.indexSpan;const float *v=forest.vertices.bytes;
+        for(NSUInteger i=0;i<ids.count;++i)
+            ReviewRequire(v[8*MeshIndexAt(ids,i)+2]>=-324.01f,@"Fictional road strip extends beyond 24m into the woods");
     }
     puts("PASS: woodland exact seam, real sampled ground, dry-only tree placement and coast exclusion, 8/tile budget.");
     puts("PASS: industrial horizon warehouse 14 textured triangles; wet/partial frontage rejected; fictional road strip ends at 24m.");
@@ -122,7 +122,7 @@ int main(int argc,const char *argv[]) {
             if (!outside) continue;
             CheckOutside(outside,city.low,city.high);
             NSInteger count=0;
-            for (LCMeshGroup *g in outside.groups) count+=g.indices.length/sizeof(uint32_t)/3;
+            for (LCMeshGroup *g in outside.groups) count+=g.indexCount/3;
             maxTriangles=MAX(maxTriangles,count);triangles+=count;++tiles;
             NSArray *trees=LCWoodlandHorizonTrees(base,outside,city.low,city.high,woods);
             if(trees.count){
@@ -139,7 +139,7 @@ int main(int argc,const char *argv[]) {
                 CheckOutside(sheds,city.low,city.high);
                 NSInteger n=0;for(LCMeshGroup *g in sheds.groups){
                     ReviewRequire(g.slot==11||LCMeshIsFittedFacade(g.slot),@"Backdrop lacks photo material");
-                    n+=g.indices.length/sizeof(uint32_t)/3;
+                    n+=g.indexCount/3;
                 }
                 industrial+=n;++industrialTiles;maxIndustrial=MAX(maxIndustrial,n);
                 LCMesh *again=LCIndustrialHorizonBuildings(base,city.low,city.high,recipe);

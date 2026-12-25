@@ -7,12 +7,12 @@ static NSUInteger CheckSign(LCCityMap *city,LCWayfinding *board,NSDictionary *ro
     BOOL letters=NO,metal=NO,face=NO;NSUInteger triangles=0;
     const float *points=mesh.vertices.bytes;
     for(LCMeshGroup *g in mesh.groups){
-        triangles+=g.indices.length/(3*sizeof(uint32_t));
+        triangles+=g.indexCount/3;
         metal|=g.slot==11;face|=g.slot==39||g.slot==50||g.slot==38;
         if(g.slot!=LCMeshLetters)continue;
-        letters=YES;const uint32_t *idx=g.indices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*idx);i++){
-            const float *v=points+idx[i]*(LCMeshStride/sizeof(float));
+        letters=YES;MeshIndexSpan idx=g.indexSpan;
+        for(NSUInteger i=0;i<idx.count;i++){
+            const float *v=points+MeshIndexAt(idx,i)*(LCMeshStride/sizeof(float));
             ReviewRequire(simd_dot((simd_float2){v[3],v[5]},along)<-.97f,@"Sign glyph faces away from the approaching driver");
         }
     }

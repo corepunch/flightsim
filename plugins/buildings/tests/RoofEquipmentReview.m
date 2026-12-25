@@ -51,10 +51,10 @@ static NSInteger CheckMesh(LCMesh *mesh,LCRegionalBuilding *plan,NSData *layout)
     }
     for(LCMeshGroup *g in mesh.groups) {
         Require(g.slot==8||g.slot==11||g.slot==32||g.slot==LCMeshGuardCap||g.slot==LCMeshWoodWalk||g.slot==LCMeshJoint||g.slot==LCArchitecturePanelNamed(@"roof-zinc-seam"),@"untextured equipment face");
-        const uint32_t *idx=g.indices.bytes;total+=g.indices.length/12;
-        for(NSUInteger i=0;i<g.indices.length/4;i+=3) {
-            Require(idx[i]<nv&&idx[i+1]<nv&&idx[i+2]<nv,@"indices");
-            const float *a=v+8*idx[i],*b=v+8*idx[i+1],*c=v+8*idx[i+2];
+        MeshIndexSpan idx=g.indexSpan;total+=idx.count/3;
+        for(NSUInteger i=0;i<idx.count;i+=3) {
+            Require(MeshIndexAt(idx,i)<nv&&MeshIndexAt(idx,i+1)<nv&&MeshIndexAt(idx,i+2)<nv,@"indices");
+            const float *a=v+8*MeshIndexAt(idx,i),*b=v+8*MeshIndexAt(idx,i+1),*c=v+8*MeshIndexAt(idx,i+2);
             vector_float3 A=LC3(a[0],a[1],a[2]),B=LC3(b[0],b[1],b[2]),C=LC3(c[0],c[1],c[2]),n=LC3(a[3],a[4],a[5]);
             Require(simd_dot(simd_cross(B-A,C-A),n)>.000001f,@"winding or degenerate");
         }

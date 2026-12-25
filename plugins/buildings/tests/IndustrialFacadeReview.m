@@ -17,7 +17,7 @@ static unsigned AuditMesh(LCMesh *mesh,LCBuildingWall *w,NSIndexSet *allowed,flo
         CHECK(fabsf(v[8*j+3]*v[8*j+3]+v[8*j+4]*v[8*j+4]+v[8*j+5]*v[8*j+5]-1)<.01f);
         CHECK(isfinite(v[8*j+6]) && isfinite(v[8*j+7]));
     }
-    unsigned tris=0;for(LCMeshGroup *g in mesh.groups){CHECK([allowed containsIndex:g.slot]);tris+=(unsigned)g.indices.length/12;}
+    unsigned tris=0;for(LCMeshGroup *g in mesh.groups){CHECK([allowed containsIndex:g.slot]);tris+=(unsigned)g.indexCount/3;}
     return tris;
 }
 
@@ -34,9 +34,9 @@ static void AuditGhost(LCRegionalBuilding *plan,LCBuildingWall *wall,LCIndustria
         NSMutableArray<NSNumber *> *paintSlots=[NSMutableArray array];
         for(LCMeshGroup *group in mesh.groups)if(LCMeshIsStreetArt(group.slot)&&!LCMeshIsStreetArtOverpaint(group.slot))[paintSlots addObject:@(group.slot)];
         for(LCMeshGroup *group in mesh.groups)if(group.slot==targetSlot) {
-            const uint32_t *idx=group.indices.bytes;
-            for(NSUInteger i=0;i<group.indices.length/4;i++) {
-                const float *p=v+8*idx[i];simd_float2 uv=LCStreetArtAtlasUV(group.slot,LC2(p[6],p[7]));if(uv.y<1280.f/2048 || uv.y>=1536.f/2048)continue;
+            MeshIndexSpan idx=group.indexSpan;
+            for(NSUInteger i=0;i<idx.count;i++) {
+                const float *p=v+8*MeshIndexAt(idx,i);simd_float2 uv=LCStreetArtAtlasUV(group.slot,LC2(p[6],p[7]));if(uv.y<1280.f/2048 || uv.y>=1536.f/2048)continue;
                 float x=p[0]-wall.start.x,z=p[2]-wall.start.y;
                 float a=x*wall.along.x+z*wall.along.y,d=z*wall.along.x-x*wall.along.y;
                 if(fabsf(d+.024f)>.002f)continue;

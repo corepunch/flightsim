@@ -20,11 +20,12 @@ static LCMeshGroup *HBuildingGroup(LCMesh *mesh, NSInteger slot) {
 
 static NSData *HBuildingVertices(LCMesh *mesh, NSInteger slot) {
     const HBuildingVertex *points = mesh.vertices.bytes;
-    NSData *indices = HBuildingGroup(mesh, slot).indices;
-    const uint32_t *ids = indices.bytes;
-    NSMutableData *vertices = [NSMutableData dataWithCapacity:indices.length * sizeof(*points) / sizeof(*ids)];
-    for (NSUInteger i = 0; i < indices.length / sizeof(*ids); i++) {
-        [vertices appendBytes:&points[ids[i]] length:sizeof(*points)];
+    LCMeshGroup *packet = HBuildingGroup(mesh, slot);
+    if (!packet) return NSData.data;
+    MeshIndexSpan ids=packet.indexSpan;
+    NSMutableData *vertices = [NSMutableData dataWithCapacity:ids.count * sizeof(*points)];
+    for (NSUInteger i = 0; i < ids.count; i++) {
+        [vertices appendBytes:&points[MeshIndexAt(ids,i)] length:sizeof(*points)];
     }
     return vertices;
 }
@@ -204,11 +205,11 @@ static float HWallVisibility(LCMesh *mesh, LCRegionalBuilding *plan, simd_float2
     const simd_float4 *colors = mesh.colors.bytes;
     for (LCMeshGroup *group in mesh.groups) {
         if (!LCMeshIsStorefront(group.slot) && !LCMeshIsElevation(group.slot) && group.slot != LCBlindWallSlot(plan)) continue;
-        const uint32_t *ids = group.indices.bytes;
-        for (NSUInteger i = 0; i < group.indices.length / sizeof(*ids); i += 3) {
+        MeshIndexSpan ids=group.indexSpan;
+        for (NSUInteger i = 0; i < ids.count; i += 3) {
             simd_float3 v[3];
             for (NSUInteger j = 0; j < 3; j++) {
-                uint32_t index = ids[i+j];
+                uint32_t index = MeshIndexAt(ids,i+j);
                 simd_float4 c = colors[index];
                 HCheck(c.x == c.y && c.y == c.z && c.w == 1);
                 v[j] = (simd_float3){p[index].x,c.x,p[index].y};
@@ -271,9 +272,9 @@ static NSUInteger HCheckPhotoMesh(LCMesh *mesh, NSSet<NSNumber *> *slots, NSArra
     for (LCMeshGroup *group in mesh.groups) {
         if (shell) HCheck(!LCMeshIsFittedFacade(group.slot));
         if (![slots containsObject:@(group.slot)]) continue;
-        const uint32_t *ids = group.indices.bytes;
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i++, count++) {
-            HBuildingVertex v = p[ids[i]];
+        MeshIndexSpan ids=group.indexSpan;
+        for (NSUInteger i = 0; i < ids.count; i++, count++) {
+            HBuildingVertex v = p[MeshIndexAt(ids,i)];
             HCheckPhotoSample(v, tiles);
             if (!openings || (v.nz == 0 && v.z == 0)) HCheck(v.z == 0);
             else {
@@ -326,16 +327,16 @@ static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings, L
     const HBuildingVertex *p = mesh.vertices.bytes;
     for (LCMeshGroup *group in mesh.groups) {
         HCheck(group.slot == 0 || group.slot == 1);
-        const uint32_t *ids = group.indices.bytes;
-        if (!group.slot) HCheck(group.indices.length == 30*count*sizeof(*ids));
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
-            HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
+        MeshIndexSpan ids=group.indexSpan;
+        if (!group.slot) HCheck(ids.count == 30*count);
+        for (NSUInteger i = 0; i < ids.count; i += 3) {
+            HBuildingVertex a = p[MeshIndexAt(ids,i)], b = p[MeshIndexAt(ids,i+1)], c = p[MeshIndexAt(ids,i+2)];
             simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
             HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
             HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
             if (!group.slot && a.ny == 1) {
                 for (NSUInteger j = 0; j < 3; j++) {
-                    HBuildingVertex v = p[ids[i+j]];
+                    HBuildingVertex v = p[MeshIndexAt(ids,i+j)];
                     [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
                 }
             }
@@ -439,7 +440,7 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
         if (i == 2) {
             HCheck(count == 6*photographed.count);
             LCMeshGroup *swatch=HBuildingGroup(mesh.shell,representative.source.masonrySlot);
-            HCheck(swatch.indices.length==piers.count*6*sizeof(uint32_t));
+            HCheck(swatch.indexCount==piers.count*6);
         }
         else {
             HCheck(count > 6);
@@ -459,8 +460,8 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
         NSUInteger samples = 0;
         const HBuildingVertex *vertices = upper.vertices.bytes;
         for (LCMeshGroup *group in upper.groups) if ([slots containsObject:@(group.slot)]) {
-            const uint32_t *ids = group.indices.bytes;
-            for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++, samples++) HCheckPhotoSample(vertices[ids[j]],photographed);
+            MeshIndexSpan ids=group.indexSpan;
+            for (NSUInteger j = 0; j < ids.count; j++, samples++) HCheckPhotoSample(vertices[MeshIndexAt(ids,j)],photographed);
         }
         HCheck(samples == 6*(backs+bars+(i == 0 ? 4*cutCount : 0)));
     }
@@ -503,7 +504,7 @@ static void HCheckPhotoElevations(void) {
     HCheck(hotelCuts>0);
     for(NSUInteger i=0;i<3;i++) {
         LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[landmark],HBuildingLevels[i]);
-        HCheck(HBuildingGroup(geometry.shell,hotelSource.slot).indices.length || HBuildingGroup(geometry.upper,hotelSource.slot).indices.length);
+        HCheck(HBuildingGroup(geometry.shell,hotelSource.slot).indexCount || HBuildingGroup(geometry.upper,hotelSource.slot).indexCount);
     }
     [slots addObject:@(hotelSource.slot)];
     // Reach each actual family with its own floor/width eligibility. Do not
@@ -639,9 +640,9 @@ static void HCheckRoofFittings(void) {
             BOOL ridge = NO;
             for (LCMeshGroup *group in shell.groups) {
                 if (!LCMeshIsFittedFacade(group.slot)) continue;
-                const uint32_t *ids = group.indices.bytes;
-                for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++) {
-                    HBuildingVertex p = vertices[ids[j]];
+                MeshIndexSpan ids=group.indexSpan;
+                for (NSUInteger j = 0; j < ids.count; j++) {
+                    HBuildingVertex p = vertices[MeshIndexAt(ids,j)];
                     if (p.y > plan.top) [bays addObject:@((NSInteger)(p.x/6))];
                 }
             }
@@ -911,11 +912,12 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
             const HBuildingVertex *v = signs.vertices.bytes;
             // A corner replaces its metal end cap with a front strip up to the miter.
             for (int finish = 0; finish < LCMarqueeFinishCount; finish++) {
-                NSData *metal = HBuildingGroup(signs, LCMeshMarqueeStart + finish).indices;
-                HCheck(metal.length == boards[finish] * 4 * 6 * sizeof(uint32_t));
-                const uint32_t *ids = metal.bytes;
-                for (NSUInteger j = 0; j < metal.length/sizeof(*ids); j += 3) {
-                    HBuildingVertex a = v[ids[j]], b = v[ids[j+1]], c = v[ids[j+2]];
+                LCMeshGroup *metal = HBuildingGroup(signs, LCMeshMarqueeStart + finish);
+                HCheck(metal.indexCount == boards[finish] * 4 * 6);
+                if (!metal) continue;
+                MeshIndexSpan ids=metal.indexSpan;
+                for (NSUInteger j = 0; j < ids.count; j += 3) {
+                    HBuildingVertex a = v[MeshIndexAt(ids,j)], b = v[MeshIndexAt(ids,j+1)], c = v[MeshIndexAt(ids,j+2)];
                     HCheck(fabsf((b.u-a.u)*(c.v-a.v) - (b.v-a.v)*(c.u-a.u)) > 0);
                 }
             }
@@ -930,12 +932,12 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
         const HBuildingVertex *vertices = mesh.vertices.bytes;
         float area = 0;
         for (LCMeshGroup *group in mesh.groups) {
-            const uint32_t *ids = group.indices.bytes;
-            for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j+=3) {
+            MeshIndexSpan ids=group.indexSpan;
+            for (NSUInteger j = 0; j < ids.count; j+=3) {
                 simd_float2 p[3];
                 BOOL face = YES;
                 for (int k = 0; k < 3; k++) {
-                    HBuildingVertex v = vertices[ids[j+k]];
+                    HBuildingVertex v = vertices[MeshIndexAt(ids,j+k)];
                     simd_float2 delta = LC2(v.x,v.z)-wall.start;
                     float distance = simd_dot(delta,LC2(wall.along.y,-wall.along.x));
                     if (!LCMeshIsStorefront(group.slot)) {
@@ -1129,9 +1131,9 @@ static void HCheckStorefronts(void) {
             BOOL sidePhoto = NO;
             for (LCMeshGroup *group in geometry.shell.groups) {
                 if (!LCMeshIsElevation(group.slot) && !LCMeshIsStorefront(group.slot)) continue;
-                const uint32_t *ids = group.indices.bytes;
-                for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++) {
-                    HBuildingVertex v = vertices[ids[j]];
+                MeshIndexSpan ids=group.indexSpan;
+                for (NSUInteger j = 0; j < ids.count; j++) {
+                    HBuildingVertex v = vertices[MeshIndexAt(ids,j)];
                     if (fabsf(v.nx) < .99f) continue;
                     if (LCMeshIsStorefront(group.slot) && HBuildingLevels[i] == LCBuildingDetailClose) {
                         // Side-facing reveals of a main street photo are not
@@ -1350,7 +1352,7 @@ static NSSet<NSNumber *> *HElevationSlots(LCMesh *mesh) {
 
 static NSUInteger HBuildingIndexBytes(LCMesh *mesh) {
     NSUInteger bytes = 0;
-    for (LCMeshGroup *group in mesh.groups) bytes += group.indices.length;
+    for (LCMeshGroup *group in mesh.groups) bytes += group.indexData.length;
     return bytes;
 }
 
@@ -1403,8 +1405,8 @@ static void HCheckVillaMeshes(LCCityMap *map) {
                 LCBuildingOutput *mesh=LCBuildingGenerateAtDetail(@[plan],(LCBuildingDetail)detail);
                 LCMesh *parts[]={mesh.shell,mesh.upper,mesh.street,mesh.balconies};NSUInteger triangles=0;BOOL hasFinish=NO;
                 for(int part=0;part<4;part++)for(LCMeshGroup *group in parts[part].groups) {
-                    HCheck(group.slot>=0 && group.slot<LCMeshMaterialCount() && group.indices.length%12==0);
-                    hasFinish|=group.slot==finish;triangles+=group.indices.length/12;
+                    HCheck(group.slot>=0 && group.slot<LCMeshMaterialCount() && group.indexCount%3==0);
+                    hasFinish|=group.slot==finish;triangles+=group.indexCount/3;
                 }
                 HCheck(hasFinish && triangles>0);
                 peak[detail]=MAX(peak[detail],triangles);total[detail]+=triangles;
@@ -1441,7 +1443,7 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
                     for(LCPhotoTile *tile in tiles) {
                         NSInteger slot=tile.masonry?tile.source.masonrySlot:tile.source.slot;
                         HCheck(LCMeshIsElevation(tile.source.slot));
-                        HCheck(HBuildingGroup(geometry.shell,slot).indices.length || HBuildingGroup(geometry.upper,slot).indices.length);
+                        HCheck(HBuildingGroup(geometry.shell,slot).indexCount || HBuildingGroup(geometry.upper,slot).indexCount);
                     }
                 }
             }

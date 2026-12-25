@@ -2,6 +2,7 @@
 #import <SceneKit/SceneKit.h>
 #import <TargetConditionals.h>
 #import <simd/simd.h>
+#import "../../mesh/MeshIndices.h"
 #import <math.h>
 
 // MARK: - Platform
@@ -593,8 +594,11 @@ enum {
 
 @interface LCMeshGroup : NSObject
 @property(nonatomic, readonly) NSInteger slot;
-@property(nonatomic, readonly) NSData *indices;
-- (instancetype)initWithSlot:(NSInteger)slot indices:(NSData *)indices;
+@property(nonatomic, readonly) NSData *indexData;
+@property(nonatomic, readonly) uint32_t maximumIndex;
+@property(nonatomic, readonly) NSUInteger indexCount;
+@property(nonatomic, readonly) MeshIndexSpan indexSpan;
+- (instancetype)initWithSlot:(NSInteger)slot triangleIndices32:(NSData *)indices vertexCount:(NSUInteger)vertexCount;
 @end
 
 @interface LCMesh : NSObject

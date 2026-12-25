@@ -2,6 +2,7 @@
 
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
+#import "MeshIndices.h"
 #import <math.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -75,17 +76,9 @@ static inline BOOL MeshReadIndex(SCNGeometryElement *element, NSUInteger index, 
 // count is known, narrow losslessly where all addresses fit. SceneKit owns
 // the returned element and never needs the temporary 32-bit stream.
 static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
-    if (!indices.length || indices.length % (3 * sizeof(uint32_t)) || !vertexCount) return nil;
-    NSUInteger count = indices.length / sizeof(uint32_t);
-    const uint32_t *src = indices.bytes;
-    BOOL fits = vertexCount <= (NSUInteger)UINT16_MAX + 1;
-    NSMutableData *narrow = fits ? [[NSMutableData alloc] initWithLength:count * sizeof(uint16_t)] : nil;
-    uint16_t *dst = narrow.mutableBytes;
-    for (NSUInteger i = 0; i < count; i++) {
-        if (src[i] >= vertexCount) return nil;
-        if (fits) dst[i] = (uint16_t)src[i];
-    }
-    return fits ? MeshTriangleElement16(narrow) : MeshTriangleElement(indices);
+    uint32_t maximum=0;
+    NSData *frozen=MeshFreezeTriangleIndices32(indices,vertexCount,&maximum);
+    return frozen ? MeshTriangles(frozen,MeshWidthForMaximumIndex(maximum)) : nil;
 }
 
 // MARK: - Wheel profiles

@@ -8,7 +8,7 @@ static BOOL Habitat(LCRegionalBuilding *p) {
 static NSUInteger Triangles(LCBuildingOutput *mesh) {
     NSUInteger n=0;
     LCMesh *parts[]={mesh.shell,mesh.upper,mesh.street,mesh.balconies};
-    for(int i=0;i<4;i++)for(LCMeshGroup *g in parts[i].groups)n+=g.indices.length/12;
+    for(int i=0;i<4;i++)for(LCMeshGroup *g in parts[i].groups)n+=g.indexCount/3;
     return n;
 }
 int main(int argc,const char *argv[]) {

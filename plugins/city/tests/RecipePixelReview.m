@@ -18,9 +18,9 @@ static void Choose(LCMesh *mesh,NSInteger cell,NSArray *slots,Sample *chosen) {
     for(LCMeshGroup *g in mesh.groups) {
         NSUInteger k=[slots indexOfObject:@(g.slot)];
         if(k==NSNotFound)continue;
-        const uint32_t *idx=g.indices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*idx);i+=3) {
-            uint32_t a=idx[i],b=idx[i+1],c=idx[i+2];
+        MeshIndexSpan idx=g.indexSpan;
+        for(NSUInteger i=0;i<idx.count;i+=3) {
+            uint32_t a=MeshIndexAt(idx,i),b=MeshIndexAt(idx,i+1),c=MeshIndexAt(idx,i+2);
             simd_float2 p={v[a*8],v[a*8+2]},q={v[b*8],v[b*8+2]},r={v[c*8],v[c*8+2]};
             simd_float2 u=q-p,w=r-p;
             float area=fabsf(u.x*w.y-u.y*w.x)*.5f;

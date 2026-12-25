@@ -28,7 +28,7 @@ static NSUInteger Triangles(LCBuildingOutput *o) {
     for(id item in @[o.shell?:NSNull.null,o.upper?:NSNull.null,o.street?:NSNull.null,o.balconies?:NSNull.null]) {
         if(item==NSNull.null)continue;
         for(LCMeshGroup *group in ((LCMesh *)item).groups)
-            count+=group.indices.length/(3*sizeof(uint32_t));
+            count+=group.indexCount/3;
     }
     return count;
 }

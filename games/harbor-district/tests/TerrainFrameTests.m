@@ -87,9 +87,9 @@ static void CheckGroundLightSeam(void) {
         BOOL fractional=NO;
         for (LCMeshGroup *g in mesh.groups) {
             if (g.slot!=LCMeshSand && g.slot!=LCMeshWater) continue;
-            const uint32_t *idx=g.indices.bytes;
-            for (NSUInteger j=0;j<g.indices.length/sizeof(*idx);++j) {
-                unsigned i=idx[j]; float x=v[i*8], z=v[i*8+2]+100;
+            MeshIndexSpan idx=g.indexSpan;
+            for (NSUInteger j=0;j<idx.count;++j) {
+                unsigned i=MeshIndexAt(idx,j); float x=v[i*8], z=v[i*8+2]+100;
                 int row=floorf(z);
                 float t=z-row, want=(TestSky(row)*(1-t)+TestSky(row+1)*t)/255.f;
                 HCheck(fabsf(colors[i].x-want)<.0001f);
@@ -123,10 +123,10 @@ void HCheckTerrainFrames(void) {
         for (LCMeshGroup *g in mesh.groups) {
             [seen addIndex:g.slot];
             if (g.slot!=LCMeshWater) continue;
-            const uint32_t *indices=g.indices.bytes;
+            MeshIndexSpan indices=g.indexSpan;
             const float *v=mesh.vertices.bytes;
-            for (NSUInteger i=0;i<g.indices.length/sizeof(*indices);++i)
-                HCheck(fabsf(v[indices[i]*8+1]-[p bed:water])<.001f);
+            for (NSUInteger i=0;i<indices.count;++i)
+                HCheck(fabsf(v[MeshIndexAt(indices,i)*8+1]-[p bed:water])<.001f);
         }
         HCheck([seen containsIndex:LCMeshSand] && [seen containsIndex:LCMeshWater]);
         LCMesh *horizon=LCCoastHorizon(mesh,p.low,p.high);

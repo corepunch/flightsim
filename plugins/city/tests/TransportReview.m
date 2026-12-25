@@ -40,10 +40,10 @@ static BOOL TerrainDrawsAt(LCCityMap *city,simd_float2 p) {
     LCMesh *mesh=[city terrainMesh:LCSurveyGridKey(city.grid,ij.x,ij.y) detail:NO error:&error];
     ReviewRequire(mesh && !error,@"Missing terrain tile");const float *v=mesh.vertices.bytes;
     for(LCMeshGroup *g in mesh.groups){
-        const uint32_t *idx=g.indices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*idx);i+=3){
+        MeshIndexSpan idx=g.indexSpan;
+        for(NSUInteger i=0;i<idx.count;i+=3){
             simd_float3 points[3];
-            for(int j=0;j<3;j++){const float *q=v+idx[i+j]*(LCMeshStride/sizeof(float));points[j]=(simd_float3){q[0],q[1],q[2]};}
+            for(int j=0;j<3;j++){const float *q=v+MeshIndexAt(idx,i+j)*(LCMeshStride/sizeof(float));points[j]=(simd_float3){q[0],q[1],q[2]};}
             if(isfinite(LCTriangleHeight((LCCityTriangle){points[0],points[1],points[2]},p)))return YES;
         }
     }

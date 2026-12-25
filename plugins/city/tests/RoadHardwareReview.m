@@ -13,26 +13,26 @@ static LCMeshGroup *Group(LCMesh *mesh, NSInteger slot) {
 }
 static void SameGroup(LCMesh *before, LCMesh *after, LCMeshGroup *old) {
     LCMeshGroup *current=Group(after,old.slot);
-    ReviewRequire(current && current.indices.length==old.indices.length,@"Existing detail triangles changed");
-    const uint32_t *a=old.indices.bytes,*b=current.indices.bytes;
+    ReviewRequire(current && current.indexCount==old.indexCount,@"Existing detail triangles changed");
+    MeshIndexSpan a=old.indexSpan;MeshIndexSpan b=current.indexSpan;
     const uint8_t *v=before.vertices.bytes,*w=after.vertices.bytes;
     const simd_float4 *c=before.colors.bytes,*d=after.colors.bytes;
-    for(NSUInteger i=0;i<old.indices.length/sizeof(*a);++i){
-        ReviewRequire(!memcmp(v+a[i]*LCMeshStride,w+b[i]*LCMeshStride,LCMeshStride) &&
-                      simd_equal(c[a[i]],d[b[i]]),@"A road fitting changed existing detail coordinates, UVs or exposure");
+    for(NSUInteger i=0;i<a.count;++i){
+        ReviewRequire(!memcmp(v+MeshIndexAt(a,i)*LCMeshStride,w+MeshIndexAt(b,i)*LCMeshStride,LCMeshStride) &&
+                      simd_equal(c[MeshIndexAt(a,i)],d[MeshIndexAt(b,i)]),@"A road fitting changed existing detail coordinates, UVs or exposure");
     }
 }
 static double Area(simd_float3 a,simd_float3 b,simd_float3 c){
     return fabs((double)(a.x-b.x)*(a.z-c.z)-(double)(a.z-b.z)*(a.x-c.x))*.5;
 }
 static void CheckHardware(LCTerrainPlan *plan,LCMesh *mesh, LCMeshGroup *group, NSUInteger *count,double *area) {
-    const uint32_t *indices=group.indices.bytes;
+    MeshIndexSpan indices=group.indexSpan;
     const float *v=mesh.vertices.bytes;
     const simd_float4 *colors=mesh.colors.bytes;
-    for(NSUInteger i=0;i<group.indices.length/sizeof(*indices);i+=3){
+    for(NSUInteger i=0;i<indices.count;i+=3){
         simd_float3 p[3];
         for(int j=0;j<3;j++){
-            uint32_t n=indices[i+j];const float *x=v+n*(LCMeshStride/sizeof(float));
+            uint32_t n=MeshIndexAt(indices,i+j);const float *x=v+n*(LCMeshStride/sizeof(float));
             p[j]=(simd_float3){x[0],x[1],x[2]};
             ReviewRequire(x[4]>.85f && x[6]>=-.0001f && x[6]<=1.0001f && x[7]>=-.0001f && x[7]<=1.0001f,
                           @"Invalid road hardware surface normal or unbounded photo UV");
@@ -108,8 +108,8 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
             LCMesh *a=[before mesh:k detail:NO error:&error],*b=[after mesh:k detail:NO error:&error];
             ReviewRequire(a && b && [a.vertices isEqualToData:b.vertices] && [a.colors isEqualToData:b.colors] && a.groups.count==b.groups.count,@"Surface mesh changed");
             for(LCMeshGroup *g in a.groups){
-                LCMeshGroup *h=Group(b,g.slot);ReviewRequire(h && [g.indices isEqualToData:h.indices],@"Road or sidewalk topology changed");
-                base+=g.indices.length/(3*sizeof(uint32_t));
+                LCMeshGroup *h=Group(b,g.slot);ReviewRequire(h && g.maximumIndex==h.maximumIndex && [g.indexData isEqualToData:h.indexData],@"Road or sidewalk topology changed");
+                base+=g.indexCount/3;
             }
         }
         LCMesh *a=before?[before mesh:k detail:YES error:&error]:nil,*b=[after mesh:k detail:YES error:&error];

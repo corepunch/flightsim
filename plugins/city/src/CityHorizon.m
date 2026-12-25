@@ -96,10 +96,10 @@ static NSData *LandEdges(LCMesh *terrain,simd_float2 low,simd_float2 high,NSMuta
     NSMutableData *edges=[NSMutableData data];
     for (LCMeshGroup *group in terrain.groups) {
         if (!LandSlot(group.slot)) continue;
-        const uint32_t *ids=group.indices.bytes;
-        for (NSUInteger i=0;i<group.indices.length/sizeof(*ids);i+=3) {
+        MeshIndexSpan ids=group.indexSpan;
+        for (NSUInteger i=0;i<ids.count;i+=3) {
             LCBorderPoint p[3];
-            for (int j=0;j<3;++j) p[j]=BorderVertex(v+8*ids[i+j],colors[ids[i+j]]);
+            for (int j=0;j<3;++j) p[j]=BorderVertex(v+8*MeshIndexAt(ids,i+j),colors[MeshIndexAt(ids,i+j)]);
             simd_float3 normal=simd_cross(p[1].point-p[0].point,p[2].point-p[0].point);
             if (fabsf(normal.y)<.05f*simd_length(normal)) continue;
             for (int j=0;j<3;++j) {
@@ -372,11 +372,11 @@ static float WoodlandSurface(LCMesh *land,simd_float2 p) {
     const float *v=land.vertices.bytes;
     for(LCMeshGroup *g in land.groups){
         if(g.slot!=LCMeshLawn)continue;
-        const uint32_t *ids=g.indices.bytes;
-        for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);i+=3){
+        MeshIndexSpan ids=g.indexSpan;
+        for(NSUInteger i=0;i<ids.count;i+=3){
             LCCityTriangle face;
             simd_float3 q[3];
-            for(int j=0;j<3;j++){const float *a=v+8*ids[i+j];q[j]=(simd_float3){a[0],a[1],a[2]};}
+            for(int j=0;j<3;j++){const float *a=v+8*MeshIndexAt(ids,i+j);q[j]=(simd_float3){a[0],a[1],a[2]};}
             face=(LCCityTriangle){q[0],q[1],q[2]};
             height=fmaxf(height,LCTriangleHeight(face,p));
         }

@@ -76,9 +76,9 @@ static void CheckMesh(LCMesh *mesh, NSArray<SCNMaterial *> *palette,Field f,NSIn
     for(LCMeshGroup *g in mesh.groups) {
         ReviewRequire(g.slot>=0 && (NSUInteger)g.slot<palette.count,@"Invalid material slot");
         if ([palette[g.slot].lightingModelName isEqual:SCNLightingModelConstant]) continue;
-        const uint32_t *idx=g.indices.bytes;
-        for(NSUInteger j=0;j<g.indices.length/sizeof(*idx);j+=3) {
-            uint32_t a=idx[j],b=idx[j+1],c=idx[j+2];
+        MeshIndexSpan idx=g.indexSpan;
+        for(NSUInteger j=0;j<idx.count;j+=3) {
+            uint32_t a=MeshIndexAt(idx,j),b=MeshIndexAt(idx,j+1),c=MeshIndexAt(idx,j+2);
             ReviewRequire(a<count && b<count && c<count,@"Invalid triangle");
             simd_float3 A=Position(vertices,a),B=Position(vertices,b),C=Position(vertices,c);
             s->triangles++;Classify(f,A,B,C,s);

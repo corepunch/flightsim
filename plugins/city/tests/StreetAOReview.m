@@ -8,10 +8,10 @@ static void CheckMesh(LCMesh *mesh, BOOL walls) {
     for (LCMeshGroup *group in mesh.groups) {
         NSInteger slot = group.slot;
         if (walls && !(slot>=12 && slot<=27) && !LCMeshIsFittedFacade(slot) && !LCMeshIsElevation(slot)) continue;
-        const uint32_t *indices = group.indices.bytes;
-        for (NSUInteger i=0; i<group.indices.length/sizeof(*indices); i++) {
-            NSCAssert(indices[i]<count,@"Invalid vertex index");
-            float light = colors[indices[i]].x;
+        MeshIndexSpan indices=group.indexSpan;
+        for (NSUInteger i=0; i<indices.count; i++) {
+            NSCAssert(MeshIndexAt(indices,i)<count,@"Invalid vertex index");
+            float light = colors[MeshIndexAt(indices,i)].x;
             NSCAssert(light>=0 && light<=1,@"Invalid exposure");
             shaded |= light<.95f;
             open |= light>.95f;
@@ -36,7 +36,7 @@ static int Sweep(const char *path) {
         NSUInteger count=mesh.colors.length/sizeof(simd_float4);
         const simd_float4 *c=mesh.colors.bytes;
         for (NSUInteger i=0;i<count;++i) NSCAssert(c[i].x>=0 && c[i].x<=1,@"Invalid ambient visibility");
-        for (LCMeshGroup *g in mesh.groups) triangles+=g.indices.length/(3*sizeof(uint32_t));
+        for (LCMeshGroup *g in mesh.groups) triangles+=g.indexCount/3;
         vertices+=count;
     }
     printf("tiles=%ld triangles=%lu vertices=%lu mesh_seconds=%.2f\n",

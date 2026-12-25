@@ -19,9 +19,9 @@ static NSData *PaintTriangles(LCMesh *mesh) {
     const ArtVertex *points=mesh.vertices.bytes;
     for (LCMeshGroup *group in mesh.groups) if (LCMeshIsStreetArt(group.slot)) {
         NSInteger slot=group.slot;[triangles appendBytes:&slot length:sizeof(slot)];
-        const uint32_t *ids=group.indices.bytes;
-        for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j) {
-            ArtVertex point=points[ids[j]];simd_float2 uv=LCStreetArtAtlasUV(slot,LC2(point.u,point.v));point.u=uv.x;point.v=uv.y;
+        MeshIndexSpan ids=group.indexSpan;
+        for (NSUInteger j=0;j<ids.count;++j) {
+            ArtVertex point=points[MeshIndexAt(ids,j)];simd_float2 uv=LCStreetArtAtlasUV(slot,LC2(point.u,point.v));point.u=uv.x;point.v=uv.y;
             [triangles appendBytes:&point length:sizeof(point)];
         }
     }
@@ -60,9 +60,9 @@ int main(int argc,const char *argv[]) {
                 float pixel=art.width/(ink.z-ink.x);
                 NSInteger primarySlot=LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO);
                 for (LCMeshGroup *group in shell.groups) if (group.slot==primarySlot) {
-                    const uint32_t *ids=group.indices.bytes;const ArtVertex *points=shell.vertices.bytes;
-                    for (NSUInteger j=0;j<group.indices.length/sizeof(*ids);++j) {
-                        ArtVertex v=points[ids[j]];
+                    MeshIndexSpan ids=group.indexSpan;const ArtVertex *points=shell.vertices.bytes;
+                    for (NSUInteger j=0;j<ids.count;++j) {
+                        ArtVertex v=points[MeshIndexAt(ids,j)];
                         simd_float2 q={v.x,v.z},d=q-p;
                         float plane=simd_dot(d,n),along=simd_dot(d,wall.along);
                         if (fabsf(plane-.024f)>.003f || fabsf(fabsf(along)-art.width/2-pixel)>.003f ||
@@ -102,9 +102,9 @@ int main(int argc,const char *argv[]) {
                     float minX=INFINITY,maxX=-INFINITY,minU=INFINITY,maxU=-INFINITY,minV=INFINITY,maxV=-INFINITY;NSUInteger matchedTag=0;
                     float tagPixel=tag.width/(ti.z-ti.x);
                     for(LCMeshGroup *group in shell.groups)if(group.slot==tagSlot) {
-                        const uint32_t *ids=group.indices.bytes;
-                        for(NSUInteger j=0;j<group.indices.length/sizeof(*ids);j++) {
-                            ArtVertex v=points[ids[j]];simd_float2 rel=LC2(v.x,v.z)-wall.start;
+                        MeshIndexSpan ids=group.indexSpan;
+                        for(NSUInteger j=0;j<ids.count;j++) {
+                            ArtVertex v=points[MeshIndexAt(ids,j)];simd_float2 rel=LC2(v.x,v.z)-wall.start;
                             float x=simd_dot(rel,wall.along);
                             if(fabsf(simd_dot(rel,n)-.024f)>.003f ||
                                (fabsf(x-tag.left+tagPixel)>.003f && fabsf(x-tag.left-tag.width-tagPixel)>.003f) ||

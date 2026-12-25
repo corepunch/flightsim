@@ -2,7 +2,7 @@
 
 // Review geometry from cook-residential.py, through the runtime decoder, damage lookup and all LODs.
 static NSUInteger Triangles(LCMesh *mesh) {
-    NSUInteger n=0; for(LCMeshGroup *g in mesh.groups) n+=g.indices.length/(3*sizeof(uint32_t)); return n;
+    NSUInteger n=0; for(LCMeshGroup *g in mesh.groups) n+=g.indexCount/3; return n;
 }
 
 static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSURL *url, BOOL street) {

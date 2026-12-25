@@ -47,10 +47,10 @@ int main(int argc,const char *argv[]) {
                 LCMeshBatch *batch=[LCMeshBatch new];LCRoofAtDetail(batch,p,LCBuildingDetailClose);
                 LCMesh *mesh=batch.mesh;const RoofVertex *verts=mesh.vertices.bytes;
                 LCMeshGroup *surface=nil;NSUInteger tris=0;
-                for(LCMeshGroup *g in mesh.groups){tris+=g.indices.length/12;if(g.slot==slot)surface=g;}
-                ReviewRequire(surface.indices.length>0,@"Missing real roof geometry");
-                NSUInteger ntri=surface.indices.length/12;roofTris+=ntri;allTris+=tris;
-                const uint32_t *idx=surface.indices.bytes;
+                for(LCMeshGroup *g in mesh.groups){tris+=g.indexCount/3;if(g.slot==slot)surface=g;}
+                ReviewRequire(surface.indexCount>0,@"Missing real roof geometry");
+                NSUInteger ntri=surface.indexCount/3;roofTris+=ntri;allTris+=tris;
+                MeshIndexSpan idx=surface.indexSpan;
                 const vector_float3 *authored=p.roofDetails.vertices.bytes;
                 for(NSUInteger i=0;i+2<p.roofDetails.vertices.length/sizeof(*authored);i+=3){
                     vector_float3 pos[]={authored[i],authored[i+2],authored[i+1]};
@@ -63,7 +63,7 @@ int main(int argc,const char *argv[]) {
                     for(NSUInteger f=0;f<ntri&&!found;f++){
                         int hits=0;
                         for(int t=0;t<3;t++)for(int j=0;j<3;j++){
-                            RoofVertex vv=verts[idx[f*3+j]];
+                            RoofVertex vv=verts[MeshIndexAt(idx,f*3+j)];
                             if(Close(Position(vv),pos[t])) { match[t]=vv;hits++;break;}
                         }
                         found=hits==3;

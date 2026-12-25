@@ -65,7 +65,7 @@ static void Observe(NSDictionary *site,NSURL *output,BOOL square,BOOL baseline) 
         for(int detail=0;detail<=1;detail++){
             NSError *error=nil;LCMesh *tile=[city terrainMesh:key detail:detail error:&error];
             HCheck(tile&&!error);
-            for(LCMeshGroup *group in tile.groups){HCheck(group.indices.length%12==0);counts[detail]+=group.indices.length/12;}
+            for(LCMeshGroup *group in tile.groups){HCheck(group.indexCount%3==0);counts[detail]+=group.indexCount/3;}
         }
         printf("Square tile %d,%d native ground %lu and road-detail %lu triangles.\n",ij.x,ij.y,(unsigned long)counts[0],(unsigned long)counts[1]);
         for(NSDictionary *room in site[@"rooms"]){

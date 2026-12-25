@@ -29,7 +29,10 @@ static uint64_t Physical(uint64_t h,NSArray<LCRegionalBuilding *> *rows){
     }
     return h;
 }
-static uint64_t Mesh(uint64_t h,LCMesh *m){h=Data(Data(h,m.vertices),m.colors);h=Value(h,m.groups.count);for(LCMeshGroup *g in m.groups)h=Data(Value(h,g.slot),g.indices);return h;}
+static uint64_t Mesh(uint64_t h,LCMesh *m){h=Data(Data(h,m.vertices),m.colors);h=Value(h,m.groups.count);for(LCMeshGroup *g in m.groups){
+        MeshIndexSpan ids=g.indexSpan;h=Value(Value(Value(h,g.slot),YES),ids.count*sizeof(uint32_t));
+        for(NSUInteger i=0;i<ids.count;++i){uint32_t x=MeshIndexAt(ids,i);h=Hash(h,&x,sizeof(x));}
+    }return h;}
 static uint64_t Geometry(uint64_t h,NSArray *rows,LCBuildingDetail detail){LCBuildingOutput *o=LCBuildingGenerateAtDetail(rows,detail);return Mesh(Mesh(Mesh(Mesh(h,o.shell),o.upper),o.street),o.balconies);}
 static NSArray<LCRegionalBuilding *> *Read(LCRegionalPlans *plans,NSInteger key,BOOL shared){NSError *e=nil;NSArray *a=shared?[plans residentPlansForKey:key error:&e]:[plans plansForKey:key error:&e];CHECK(a&&!e);return a;}
 int main(int argc,const char *argv[]){@autoreleasepool{

@@ -2,7 +2,7 @@
 
 static NSUInteger Triangles(LCMesh *mesh) {
     NSUInteger count=0;
-    for (LCMeshGroup *g in mesh.groups) count+=g.indices.length/12;
+    for (LCMeshGroup *g in mesh.groups) count+=g.indexCount/3;
     return count;
 }
 
@@ -30,11 +30,11 @@ static void CheckMesh(LCMesh *mesh) {
     }
     NSMutableIndexSet *finishes=[NSMutableIndexSet indexSet];
     for (LCMeshGroup *g in mesh.groups) {
-        NSCAssert(g.indices.length%12==0 && g.slot>=0 && g.slot<LCMeshMaterialCount(),@"Invalid finish/index stream");
+        NSCAssert(g.indexCount%3==0 && g.slot>=0 && g.slot<LCMeshMaterialCount(),@"Invalid finish/index stream");
         [finishes addIndex:g.slot];
-        const uint32_t *indices=g.indices.bytes;
-        for (NSUInteger i=0;i<g.indices.length/4;i+=3) {
-            uint32_t a=indices[i],b=indices[i+1],c=indices[i+2];
+        MeshIndexSpan indices=g.indexSpan;
+        for (NSUInteger i=0;i<indices.count;i+=3) {
+            uint32_t a=MeshIndexAt(indices,i),b=MeshIndexAt(indices,i+1),c=MeshIndexAt(indices,i+2);
             NSCAssert(a<count&&b<count&&c<count,@"Bridge index out of bounds");
             simd_float3 p=Vertex(mesh,a,0),q=Vertex(mesh,b,0),r=Vertex(mesh,c,0);
             simd_float3 face=simd_cross(q-p,r-p),normal=Vertex(mesh,a,1)+Vertex(mesh,b,1)+Vertex(mesh,c,1);
