@@ -1,0 +1,354 @@
+diff --git a/sources/skeletal/SkeletalCharacterMotion.h b/sources/skeletal/SkeletalCharacterMotion.h
+index 54e0471..9972194 100644
+--- a/sources/skeletal/SkeletalCharacterMotion.h
++++ b/sources/skeletal/SkeletalCharacterMotion.h
+@@ -129,6 +129,15 @@ typedef struct {
+                              records:(NSData *)records
+                                basis:(NSData *)basis
+                          vertexCount:(NSUInteger)vertexCount;
++// Explicit alternative for a cooked, qualified rig/profile. Original source
++// format and the exact initializer above remain available to reference tools.
++- (nullable instancetype)initCompactWithRig:(SkeletalOffsetRig *)rig
++                                     starts:(NSData *)starts
++                                    records:(NSData *)records
++                                      basis:(NSData *)basis
++                                vertexCount:(NSUInteger)vertexCount;
++// Index offsets, influence rows and their decode table only (not GPU/RSS).
++@property(nonatomic,readonly) NSUInteger retainedInfluenceBytes;
+ - (BOOL)evaluate:(NSData *)pose positions:(NSData * _Nullable * _Nonnull)positions
+           normals:(NSData * _Nullable * _Nonnull)normals;
+ @end
+diff --git a/sources/skeletal/SkeletalCharacterMotion.m b/sources/skeletal/SkeletalCharacterMotion.m
+index ee86ae5..52dc761 100644
+--- a/sources/skeletal/SkeletalCharacterMotion.m
++++ b/sources/skeletal/SkeletalCharacterMotion.m
+@@ -1,4 +1,5 @@
+ #import "SkeletalCharacterMotion.h"
++#import "SkeletalCompactInfluence.h"
+ #import <math.h>
+ 
+ typedef struct {
+@@ -605,11 +606,19 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+ 
+ @implementation SkeletalOffsetSkin {
+     SkeletalOffsetRig *_rig;
+-    NSData *_starts, *_records;
++    NSData *_starts, *_records, *_ranges;
+     simd_double4x4 _basis;
+ }
+ - (instancetype)initWithRig:(SkeletalOffsetRig *)rig starts:(NSData *)starts records:(NSData *)records
+                       basis:(NSData *)basis vertexCount:(NSUInteger)vertexCount {
++    return [self initWithRig:rig starts:starts records:records basis:basis vertexCount:vertexCount compact:NO];
++}
++- (instancetype)initCompactWithRig:(SkeletalOffsetRig *)rig starts:(NSData *)starts records:(NSData *)records
++                             basis:(NSData *)basis vertexCount:(NSUInteger)vertexCount {
++    return [self initWithRig:rig starts:starts records:records basis:basis vertexCount:vertexCount compact:YES];
++}
++- (instancetype)initWithRig:(SkeletalOffsetRig *)rig starts:(NSData *)starts records:(NSData *)records
++                      basis:(NSData *)basis vertexCount:(NSUInteger)vertexCount compact:(BOOL)compact {
+     if (!rig || !vertexCount || vertexCount > 50000 || !Data(starts) || !Data(records) || !Data(basis) ||
+         starts.length != (vertexCount + 1) * sizeof(uint32_t) || basis.length != sizeof(simd_double4x4) ||
+         !records.length || records.length % sizeof(Influence)) return nil;
+@@ -618,6 +627,9 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+     NSUInteger total = records.length / sizeof(Influence);
+     const uint8_t *offsets = starts.bytes, *weights = records.bytes;
+     if (OffsetAt(offsets,0) || OffsetAt(offsets,vertexCount) != total) return nil;
++    NSMutableData *rangeData=compact?[NSMutableData dataWithLength:rig.names.count*sizeof(FSSkinBoneRange)]:nil;
++    FSSkinBoneRange *ranges=rangeData.mutableBytes;
++    if (ranges) for (NSUInteger b=0;b<rig.names.count;++b) ranges[b]=FSSkinEmptyRange();
+     for (NSUInteger i = 0; i < vertexCount; ++i) {
+         uint32_t begin = OffsetAt(offsets,i), end = OffsetAt(offsets,i+1);
+         if (end <= begin || end > total || end - begin > rig.names.count) return nil;
+@@ -627,28 +639,61 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+             if (row.bone >= rig.names.count || !isfinite(row.weight) || row.weight < 0 ||
+                 !Finite3((simd_double3){row.x,row.y,row.z}) ||
+                 !Finite3((simd_double3){row.nx,row.ny,row.nz})) return nil;
++            if (ranges) {
++                float p[3]={row.x,row.y,row.z},n[3]={row.nx,row.ny,row.nz};
++                FSSkinInclude(&ranges[row.bone],p,n);
++            }
+             sum += row.weight;
+         }
+         if (fabs(sum - 1) > 2e-6) return nil;
+     }
++    NSMutableData *encoded=nil;
++    if (compact) {
++        encoded=[NSMutableData dataWithLength:total*sizeof(FSSkinInfluence16)];
++        FSSkinInfluence16 *out=encoded.mutableBytes;
++        for (NSUInteger j=0;j<total;++j) {
++            Influence row=InfluenceAt(weights,j);
++            float p[3]={row.x,row.y,row.z},n[3]={row.nx,row.ny,row.nz};
++            out[j]=FSSkinEncode(ranges[row.bone],(uint16_t)row.bone,row.weight,p,n);
++        }
++        // Unreferenced joints have no values; table math must stay finite.
++        for (NSUInteger b=0;b<rig.names.count;++b)
++            if(ranges[b].maximum[0]<ranges[b].minimum[0])ranges[b]=(FSSkinBoneRange){0};
++    }
+     if ((self = [super init])) {
+         _rig = rig;
+         _vertexCount = vertexCount;
+         _starts = starts.copy;
+-        _records = records.copy;
++        _records = encoded ?: records.copy;
++        _ranges = rangeData;
+         _basis = transform;
+     }
+     return self;
+ }
++- (NSUInteger)retainedInfluenceBytes { return _starts.length+_records.length+_ranges.length; }
+ - (BOOL)evaluate:(NSData *)pose positions:(NSData **)positions normals:(NSData **)normals {
+     if (!positions || !normals || !Data(pose) || pose.length != _rig.names.count * sizeof(simd_double4x4)) return NO;
+     NSUInteger bones = _rig.names.count, count = _vertexCount;
+     simd_double4x4 matrices[bones];
++    // Fold each bone's affine U16 position decode and signed normal range
++    // into its draw-time pose once per joint, never once per vertex influence.
++    const FSSkinBoneRange *ranges=_ranges.bytes;
++    simd_double3x3 normalMatrices[ranges?bones:1];
+     const uint8_t *poseBytes = pose.bytes;
+     for (NSUInteger i = 0; i < bones; ++i) {
+         simd_double4x4 world = MatrixAtBytes(poseBytes, i);
+         if (!Similarity(world,YES)) return NO;
+-        matrices[i] = simd_mul(_basis, world);
++        simd_double4x4 m=simd_mul(_basis,world);
++        if (ranges) {
++            const FSSkinBoneRange b=ranges[i];
++            simd_double4 origin={b.minimum[0],b.minimum[1],b.minimum[2],1};
++            m.columns[3]=simd_mul(m,origin);
++            for(unsigned c=0;c<3;c++){
++                normalMatrices[i].columns[c]=m.columns[c].xyz*((double)b.normalRange/127.);
++                m.columns[c]*=((double)b.maximum[c]-b.minimum[c])/65535.;
++            }
++        }
++        matrices[i]=m;
+     }
+     const uint8_t *offsets = _starts.bytes, *rows = _records.bytes;
+     NSMutableData *pd = [NSMutableData dataWithLength:count * 3 * sizeof(float)];
+@@ -657,7 +702,16 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+     for (NSUInteger i = 0; i < count; ++i) {
+         simd_double3 pos = {0,0,0}, normal = {0,0,0};
+         uint32_t begin=OffsetAt(offsets,i), end=OffsetAt(offsets,i+1);
+-        for (NSUInteger j = begin; j < end; ++j) {
++        if (ranges) {
++            const FSSkinInfluence16 *packed=(const FSSkinInfluence16 *)rows;
++            for (NSUInteger j=begin;j<end;++j) {
++                FSSkinInfluence16 r=packed[j];
++                simd_double4 p={r.position[0],r.position[1],r.position[2],1};
++                simd_double3 n={r.normal[0],r.normal[1],r.normal[2]};
++                pos+=simd_mul(matrices[r.bone],p).xyz*r.weight;
++                normal+=simd_mul(normalMatrices[r.bone],n)*r.weight;
++            }
++        } else for (NSUInteger j = begin; j < end; ++j) {
+             Influence row = InfluenceAt(rows,j);
+             simd_double4x4 matrix = matrices[row.bone];
+             pos += simd_mul(matrix, (simd_double4){row.x,row.y,row.z,1}).xyz * row.weight;
+diff --git a/sources/skeletal/SkeletalCompactInfluence.h b/sources/skeletal/SkeletalCompactInfluence.h
+new file mode 100644
+index 0000000..18d5a04
+--- /dev/null
++++ b/sources/skeletal/SkeletalCompactInfluence.h
+@@ -0,0 +1,38 @@
++#ifndef FS_SKELETAL_COMPACT_INFLUENCE_H
++#define FS_SKELETAL_COMPACT_INFLUENCE_H
++#include <float.h>
++#include <math.h>
++#include <stdint.h>
++
++// CPU skin-input storage. Dynamic SceneKit position/normal streams are unrelated.
++// Per-bone offsets, never one reconstructed bind point or one normal per vertex.
++typedef struct {
++    float weight;
++    uint16_t bone, position[3];
++    int8_t normal[3];
++    uint8_t reserved;
++} FSSkinInfluence16;
++typedef struct { float minimum[3], maximum[3], normalRange; } FSSkinBoneRange;
++_Static_assert(sizeof(FSSkinInfluence16)==16, "compact influence ABI");
++_Static_assert(sizeof(FSSkinBoneRange)==28, "per-bone decode table ABI");
++
++static inline FSSkinBoneRange FSSkinEmptyRange(void) {
++    return (FSSkinBoneRange){{FLT_MAX,FLT_MAX,FLT_MAX},{-FLT_MAX,-FLT_MAX,-FLT_MAX},0};
++}
++static inline void FSSkinInclude(FSSkinBoneRange *b,const float p[3],const float n[3]) {
++    for (unsigned c=0;c<3;c++) {
++        b->minimum[c]=fminf(b->minimum[c],p[c]); b->maximum[c]=fmaxf(b->maximum[c],p[c]);
++        b->normalRange=fmaxf(b->normalRange,fabsf(n[c]));
++    }
++}
++static inline FSSkinInfluence16 FSSkinEncode(FSSkinBoneRange b,uint16_t joint,float weight,
++                                               const float p[3],const float n[3]) {
++    FSSkinInfluence16 r={.weight=weight,.bone=joint};
++    for (unsigned c=0;c<3;c++) {
++        const double span=(double)b.maximum[c]-b.minimum[c];
++        r.position[c]=span>0?(uint16_t)lround(((double)p[c]-b.minimum[c])*65535./span):0;
++        r.normal[c]=b.normalRange?(int8_t)lround((double)n[c]*127./b.normalRange):0;
++    }
++    return r;
++}
++#endif
+diff --git a/tools/review/compact-influence/NativeInfluenceReview.m b/tools/review/compact-influence/NativeInfluenceReview.m
+new file mode 100644
+index 0000000..b47a014
+--- /dev/null
++++ b/tools/review/compact-influence/NativeInfluenceReview.m
+@@ -0,0 +1,124 @@
++#import <AppKit/AppKit.h>
++#import <Metal/Metal.h>
++#import <SceneKit/SceneKit.h>
++#import <QuartzCore/QuartzCore.h>
++#import "SkeletalCharacterMotion.h"
++#define CHECK(v) do { if(!(v)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#v);exit(1);} } while(0)
++enum { Bones=48,Rings=72,Sides=32,V=Rings*Sides,W=384,H=320 };
++typedef struct {uint32_t bone;float weight,p[3],n[3];} Source;
++static double CPU(void){return (double)clock()/CLOCKS_PER_SEC;}
++
++static NSData *Pose(double phase,BOOL bind) {
++    NSMutableData *ret=[NSMutableData dataWithLength:Bones*sizeof(simd_double4x4)];
++    simd_double4x4 *m=ret.mutableBytes;
++    for(unsigned b=0;b<Bones;b++){
++        double t=(double)b/(Bones-1),a=bind?0:.013*sin(phase*2*M_PI+.8*t);
++        m[b]=simd_matrix4x4(simd_quaternion(a,simd_normalize((simd_double3){.5,.1,1})));
++        m[b].columns[3]=(simd_double4){0,b?1.8/(Bones-1):0,0,1};
++        if(b)m[b]=simd_mul(m[b-1],m[b]);
++    }
++    return ret;
++}
++static SCNGeometry *Geometry(NSData *p,NSData *n,NSData *ix,BOOL flat){
++    NSMutableArray *src=[NSMutableArray array];
++    for(NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]){
++        NSData *bytes=[semantic isEqual:SCNGeometrySourceSemanticVertex]?p:n;
++        [src addObject:[SCNGeometrySource geometrySourceWithData:bytes semantic:semantic vectorCount:V
++            floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12]];
++    }
++    SCNGeometryElement *e=[SCNGeometryElement geometryElementWithData:ix primitiveType:SCNGeometryPrimitiveTypeTriangles
++        primitiveCount:ix.length/6 bytesPerIndex:2];
++    SCNMaterial *m=[SCNMaterial material];m.doubleSided=YES;m.lightingModelName=flat?SCNLightingModelConstant:SCNLightingModelLambert;
++    m.diffuse.contents=flat?NSColor.whiteColor:[NSColor colorWithRed:.68 green:.53 blue:.33 alpha:1];
++    SCNGeometry *g=[SCNGeometry geometryWithSources:src elements:@[e]];g.materials=@[m];return g;
++}
++static NSData *Render(id<MTLDevice>d,SCNGeometry *g,unsigned view){
++    SCNRenderer *r=[SCNRenderer rendererWithDevice:d options:nil];SCNScene *scene=[SCNScene scene];scene.background.contents=NSColor.blackColor;r.scene=scene;
++    SCNNode*obj=[SCNNode nodeWithGeometry:g];[scene.rootNode addChildNode:obj];
++    SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];cam.camera.usesOrthographicProjection=YES;cam.camera.orthographicScale=1.13;
++    cam.simdPosition=view?(simd_float3){1.25,1.4,-3.3}:(simd_float3){.8,1.2,3.3};
++    [cam lookAt:SCNVector3Make(0,.85,0)];[scene.rootNode addChildNode:cam];r.pointOfView=cam;
++    SCNNode*sun=[SCNNode node];sun.light=[SCNLight light];sun.light.type=SCNLightTypeDirectional;sun.light.intensity=850;
++    sun.simdPosition=(simd_float3){-.8,1.6,1.4};[sun lookAt:SCNVector3Make(0,.7,0)];[scene.rootNode addChildNode:sun];
++    SCNNode*ambient=[SCNNode node];ambient.light=[SCNLight light];ambient.light.type=SCNLightTypeAmbient;ambient.light.intensity=180;[scene.rootNode addChildNode:ambient];
++    MTLTextureDescriptor*desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:W height:H mipmapped:NO];
++    desc.storageMode=MTLStorageModeShared;desc.usage=MTLTextureUsageRenderTarget;id<MTLTexture> tex=[d newTextureWithDescriptor:desc];
++    id<MTLCommandQueue> cq=[d newCommandQueue];id<MTLCommandBuffer> cb=[cq commandBuffer];
++    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];pass.colorAttachments[0].texture=tex;
++    pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;
++    [r renderAtTime:0 viewport:CGRectMake(0,0,W,H) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];
++    CHECK(cb.status==MTLCommandBufferStatusCompleted);NSMutableData *bytes=[NSMutableData dataWithLength:W*H*4];
++    [tex getBytes:bytes.mutableBytes bytesPerRow:W*4 fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];return bytes;
++}
++static void Picture(NSString*name,NSData*data){
++    NSBitmapImageRep*rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:NULL pixelsWide:W pixelsHigh:H bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
++        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:4*W bitsPerPixel:32];
++    const uint8_t *in=data.bytes;uint8_t *out=rep.bitmapData;
++    for(unsigned i=0;i<W*H;i++){out[4*i]=in[4*i+2];out[4*i+1]=in[4*i+1];out[4*i+2]=in[4*i];out[4*i+3]=255;}
++    NSString*root=NSProcessInfo.processInfo.environment[@"OUTPUT_DIR"];CHECK(root&&[[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[root stringByAppendingPathComponent:name]atomically:YES]);
++}
++static void Compare(NSData*a,NSData*b,unsigned ti,unsigned view,BOOL mask){
++    const uint8_t*x=a.bytes,*y=b.bytes;unsigned swaps=0,cover=0,hist[256]={0};double s=0;
++    for(unsigned i=0;i<W*H;i++,x+=4,y+=4){
++        BOOL ca=x[0]+x[1]+x[2]>10,cb=y[0]+y[1]+y[2]>10;if(!ca&&!cb)continue;++cover;
++        if(ca!=cb)++swaps;unsigned z=0;for(unsigned c=0;c<3;c++){int e=abs(x[c]-y[c]);z=MAX(z,(unsigned)e);s+=e*e;}hist[z]++;
++    }
++    unsigned p99=0,n=0;while(p99<255&&n+hist[p99]<.99*cover)n+=hist[p99++];
++    double rms=sqrt(s/(3.*cover));printf("image key=%u view=%u mask=%d coverage=%u swaps=%u p99=%u rms=%.4f\n",ti,view,mask,cover,swaps,p99,rms);
++    CHECK(cover>1000&&swaps<=MAX(1,.0005*cover)&&p99<=3&&rms<3);
++    Picture([NSString stringWithFormat:@"key-%02u-view-%u-%@-source.png",ti,view,mask?@"mask":@"lit"],a);
++    Picture([NSString stringWithFormat:@"key-%02u-view-%u-%@-compact.png",ti,view,mask?@"mask":@"lit"],b);
++}
++static double Bench(SkeletalOffsetSkin*skin,NSArray<NSData*>*poses){
++    double t=CPU();for(unsigned k=0;k<256;k++)@autoreleasepool{NSData *p=nil,*n=nil;CHECK([skin evaluate:poses[k%poses.count]positions:&p normals:&n]);}
++    return CPU()-t;
++}
++int main(void){@autoreleasepool{
++    setvbuf(stdout,NULL,_IOLBF,0);NSMutableArray *names=[NSMutableArray array],*parents=[NSMutableArray array];
++    for(unsigned b=0;b<Bones;b++){[names addObject:[NSString stringWithFormat:@"section-%u",b]];[parents addObject:@(b?(int)b-1:-1)];}
++    NSData*bind=Pose(0,YES);SkeletalOffsetRig*rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];
++    CHECK(rig);NSMutableData *starts=[NSMutableData dataWithLength:(V+1)*4],*rows=[NSMutableData dataWithCapacity:2*V*sizeof(Source)],*indices=[NSMutableData data];
++    uint32_t*offsets=starts.mutableBytes;
++    for(unsigned ring=0;ring<Rings;ring++)for(unsigned side=0;side<Sides;side++){
++        double h=(double)ring/(Rings-1),a=2*M_PI*side/Sides,joint=h*(Bones-1);
++        unsigned lo=(unsigned)floor(joint),hi=MIN(lo+1,Bones-1);double mix=joint-lo;
++        double radius=.19+.041*cos(7*h)+.012*sin(3*a+5*h);unsigned v=ring*Sides+side;
++        offsets[v]=(uint32_t)(rows.length/sizeof(Source));
++        for(unsigned k=0;k<2;k++){
++            if(k&&(lo==hi||mix==0))continue;unsigned b=k?hi:lo;
++            // Deliberately independent local positions/normals: not a single
++            // bind vertex. Normals are non-unit with unequal magnitudes.
++            Source rec={.bone=b,.weight=k?mix:1-mix,
++                .p={(float)(radius*cos(a)+(k?.009:-.004)*sin(a)),(float)(1.8*(h-(double)b/(Bones-1))),(float)(radius*sin(a))},
++                .n={(float)((k?1.5:.85)*cos(a+.09*k)),(float)(.17*cos(5*h)),(float)((k?1.1:.7)*sin(a))}};
++            [rows appendBytes:&rec length:sizeof(rec)];
++        }
++        if(ring+1<Rings){unsigned w=ring*Sides+(side+1)%Sides;uint16_t ix[]={v,v+Sides,w,w,v+Sides,w+Sides};[indices appendBytes:ix length:sizeof(ix)];}
++    }offsets[V]=(uint32_t)(rows.length/sizeof(Source));
++    simd_double4x4 basis=matrix_identity_double4x4;NSData *transform=[NSData dataWithBytes:&basis length:sizeof(basis)];
++    SkeletalOffsetSkin*legacy=[[SkeletalOffsetSkin alloc]initWithRig:rig starts:starts records:rows basis:transform vertexCount:V];
++    SkeletalOffsetSkin*packed=[[SkeletalOffsetSkin alloc]initCompactWithRig:rig starts:starts records:rows basis:transform vertexCount:V];
++    CHECK(legacy&&packed&&legacy.retainedInfluenceBytes==starts.length+rows.length);
++    CHECK(packed.retainedInfluenceBytes==starts.length+16*offsets[V]+28*Bones);
++    NSMutableArray<NSData*>*poses=[NSMutableArray arrayWithObject:bind];for(unsigned k=0;k<64;k++)[poses addObject:Pose(k/64.,NO)];
++    id<MTLDevice>d=MTLCreateSystemDefaultDevice();CHECK(d);double maxP=0,minFoot=0,maxA=0;
++    for(unsigned ti=0;ti<poses.count;ti++)@autoreleasepool{
++        NSData *p0=nil,*p1=nil,*n0=nil,*n1=nil;CHECK([legacy evaluate:poses[ti]positions:&p0 normals:&n0]&&[packed evaluate:poses[ti]positions:&p1 normals:&n1]);
++        const float *ap=p0.bytes,*bp=p1.bytes,*an=n0.bytes,*bn=n1.bytes;double ground=INFINITY,other=INFINITY;
++        for(unsigned i=0;i<V;i++,ap+=3,bp+=3,an+=3,bn+=3){
++            simd_double3 a={ap[0],ap[1],ap[2]},b={bp[0],bp[1],bp[2]},na={an[0],an[1],an[2]},nb={bn[0],bn[1],bn[2]};
++            maxP=fmax(maxP,simd_distance(a,b));ground=fmin(ground,a.y);other=fmin(other,b.y);
++            maxA=fmax(maxA,atan2(simd_length(simd_cross(na,nb)),simd_dot(na,nb))*180/M_PI);
++        }minFoot=fmax(minFoot,fabs(ground-other));
++        if(ti==0||ti==16||ti==32||ti==48)for(unsigned view=0;view<2;view++)for(unsigned mask=0;mask<2;mask++)@autoreleasepool{
++            SCNGeometry*g=Geometry(p0,n0,indices,mask);NSData *a=Render(d,g,view),*again=Render(d,g,view);CHECK([a isEqual:again]);
++            Compare(a,Render(d,Geometry(p1,n1,indices,mask),view),ti,view,mask);
++        }
++    }
++    CHECK(maxP<.0001&&minFoot<.00004&&maxA<1.0);printf("poses=%lu mesh-vertices=%u local-influences=%u source-bytes=%lu packed-bytes=%lu max-position-mm=%.6f ground-min-mm=%.6f max-normal-deg=%.6f\n",(unsigned long)poses.count,V,offsets[V],(unsigned long)legacy.retainedInfluenceBytes,(unsigned long)packed.retainedInfluenceBytes,maxP*1000,minFoot*1000,maxA);
++    (void)Bench(legacy,poses);(void)Bench(packed,poses);
++    NSMutableArray *aa=[NSMutableArray array],*bb=[NSMutableArray array];for(unsigned k=0;k<5;k++){double a,b;if(k&1){b=Bench(packed,poses);a=Bench(legacy,poses);}else{a=Bench(legacy,poses);b=Bench(packed,poses);}[aa addObject:@(a)];[bb addObject:@(b)];}
++    double a=[[aa sortedArrayUsingSelector:@selector(compare:)][2] doubleValue],b=[[bb sortedArrayUsingSelector:@selector(compare:)][2] doubleValue];
++    printf("skin CPU: five alternated 256-pose batches, median source=%.5fs packed=%.5fs ratio=%.4f\n",a,b,b/a);
++    CHECK(b<=a*1.10);puts("PASS: actual CPU skinning and native lit/mask frame parity");return 0;
++}}
+diff --git a/tools/review/compact-influence/check.c b/tools/review/compact-influence/check.c
+new file mode 100644
+index 0000000..da7f29e
+--- /dev/null
++++ b/tools/review/compact-influence/check.c
+@@ -0,0 +1,31 @@
++#include "SkeletalCompactInfluence.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++int main(void) {
++    enum{N=65000};
++    FSSkinBoneRange b=FSSkinEmptyRange();
++    for(unsigned i=0;i<N;i++){
++        float p[3]={455.25f+(i%997)*.001f,-1.7f+(i%503)*.002f,3};
++        float n[3]={.7f*sinf(i*.002f),.5f*cosf(i*.011f),1.8f*sinf(i*.035f)};
++        FSSkinInclude(&b,p,n);
++    }
++    double position=0,normal=0;
++    for(unsigned i=0;i<N;i++){
++        float p[3]={455.25f+(i%997)*.001f,-1.7f+(i%503)*.002f,3};
++        float n[3]={.7f*sinf(i*.002f),.5f*cosf(i*.011f),1.8f*sinf(i*.035f)};
++        float wt=i/65000.f;FSSkinInfluence16 r=FSSkinEncode(b,511,wt,p,n);
++        assert(r.bone==511&&!memcmp(&r.weight,&wt,4)&&r.reserved==0);
++        for(unsigned c=0;c<3;c++){
++            double span=(double)b.maximum[c]-b.minimum[c];
++            double d=b.minimum[c]+span*r.position[c]/65535.;
++            double dn=(double)b.normalRange*r.normal[c]/127.;
++            position=fmax(position,fabs(d-p[c]));normal=fmax(normal,fabs(dn-n[c]));
++            assert(fabs(d-p[c])<=span/131070.+1e-10);
++            assert(fabs(dn-n[c])<=b.normalRange/254.+1e-10);
++        }
++    }
++    float p[3]={4,-2,7},z[3]={0};FSSkinBoneRange same=FSSkinEmptyRange();FSSkinInclude(&same,p,z);
++    FSSkinInfluence16 v=FSSkinEncode(same,0,1,p,z);for(unsigned c=0;c<3;c++)assert(v.position[c]==0&&v.normal[c]==0);
++    printf("%u records, 16B each, retained exact f32 weights and joint 511; max position component=%.9g normal=%.9g\n",N,position,normal);return 0;
++}
