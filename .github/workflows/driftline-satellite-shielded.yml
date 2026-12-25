@@ -1,0 +1,116 @@
+name: Driftline narrow shielded satellite workbanks full four-bounce
+on:
+  push:
+    branches: [qa/driftline-satellite-shielded]
+permissions:
+  contents: write
+jobs:
+  cook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        station: [cinder, sluice, freeport]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned Q3 tool and exact unchanged station data
+        run: |
+          set -eux
+          station="${{ matrix.station }}"
+          python3 -m venv "$RUNNER_TEMP/berth"
+          "$RUNNER_TEMP/berth/bin/python" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          cp "games/driftline/maps/$station.bsp" "$RUNNER_TEMP/original.bsp"
+          cp "games/driftline/maps/$station.json" "$RUNNER_TEMP/original.json"
+          cp "games/driftline/maps/$station.world.json" "$RUNNER_TEMP/original.world.json"
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 'https://github.com/Garux/netradiant-custom/releases/download/20260114/netradiant-custom-20260114-linux-x86_64.7z' -o radiant.7z
+          echo 'f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d  radiant.7z' | sha256sum -c
+          mkdir -p radiant
+          7z x -oradiant radiant.7z
+          img="$(find radiant -type f -iname '*.AppImage' -print -quit)"
+          if [ -n "$img" ]; then
+            echo "e716d8634e0ea0643accb42ca387a0637ccf0d60f8ed3c46fce1c8d8e40841ce  $img" | sha256sum -c
+            chmod +x "$img"
+            "$img" --appimage-extract >/dev/null
+            bin="$RUNNER_TEMP/squashfs-root/usr/bin/q3map2.x86_64"
+          else
+            bin="$(find "$RUNNER_TEMP/radiant" -type f -name q3map2.x86_64 -print -quit)"
+          fi
+          echo "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599  $bin" | sha256sum -c
+          printf '#!/bin/sh\nexec "%s" -threads 4 "$@"\n' "$bin" > "$RUNNER_TEMP/q3map2-four"
+          chmod +x "$RUNNER_TEMP/q3map2-four"
+      - name: Actual complete four-bounce bake and model/physical certificate
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          station="${{ matrix.station }}"
+          py="$RUNNER_TEMP/berth/bin/python"
+          "$py" -B games/driftline/art/build_interiors.py --q3map2 "$RUNNER_TEMP/q3map2-four" --world "$station"
+          cmp "$RUNNER_TEMP/original.json" "games/driftline/maps/$station.json"
+          "$py" -B games/driftline/tests/test_berth_lighting.py --station "$station" --before "$RUNNER_TEMP/original.bsp" --before-source "$RUNNER_TEMP/original.world.json"
+          "$py" -B - "$station" <<'PY'
+          import sys
+          from pathlib import Path
+          g=Path('games/driftline');sys.path.insert(0,str(g/'tests'));from test_static_prop_bsp import check
+          sid=sys.argv[1];check(g/f'maps/{sid}.bsp',g/f'maps/{sid}.json')
+          PY
+          "$py" -B games/driftline/tests/test_parking_slots.py
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          if test "$station" = cinder; then "$py" -B games/driftline/tests/test_foundry_furniture.py --before "$RUNNER_TEMP/original.bsp"; fi
+          # Full authored-source equality requires the other two matrix outputs;
+          # the publish step certifies that after assembling all exact maps.
+          mkdir -p "$RUNNER_TEMP/export"
+          cp "games/driftline/maps/$station.bsp" "games/driftline/maps/$station.world.json" "$RUNNER_TEMP/export/"
+          git rev-parse HEAD > "$RUNNER_TEMP/export/source"
+          cd "$RUNNER_TEMP/export"; sha256sum "$station.bsp" "$station.world.json" source > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: berth-${{ matrix.station }}
+          path: ${{ runner.temp }}/export/
+          if-no-files-found: error
+  publish:
+    needs: cook
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: berth-*
+          path: ${{ runner.temp }}/artifacts
+      - name: Verify exact sources, complete four-bounce outputs and all public gates
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -eux
+          for station in cinder sluice freeport; do
+            p="$RUNNER_TEMP/artifacts/berth-$station"
+            (cd "$p"; sha256sum -c SHA256SUMS)
+            test "$(cat "$p/source")" = "$(git rev-parse HEAD)"
+            cp "$p/$station.bsp" "$p/$station.world.json" games/driftline/maps/
+          done
+          python3 -m venv "$RUNNER_TEMP/berth"
+          py="$RUNNER_TEMP/berth/bin/python"
+          "$py" -m pip install 'Pillow==11.3.0' 'numpy==2.0.2'
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+          "$py" -B games/driftline/tests/test_station_props.py
+          "$py" -B games/driftline/tests/test_static_prop_bsp.py
+          "$py" -B games/driftline/tests/test_parking_slots.py
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          git add games/driftline/maps/{cinder,sluice,freeport}.{bsp,world.json}
+          python3 - <<'PY'
+          import subprocess
+          assert not subprocess.check_output(['git','diff','--name-only']).strip()
+          assert not subprocess.check_output(['git','ls-files','--others','--exclude-standard']).strip()
+          names=set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())
+          assert names=={f'games/driftline/maps/{s}.{e}'for s in ('cinder','sluice','freeport')for e in ('bsp','world.json')},names
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'QA-only exact Cinder Sluice and Freeport full-bounce shielded workbanks'
+          git rev-parse HEAD; git diff-tree --no-commit-id --name-status -r HEAD
+          git push origin HEAD:refs/heads/qa/driftline-satellite-shielded-cooked
