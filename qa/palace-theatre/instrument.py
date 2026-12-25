@@ -28,7 +28,7 @@ Path('games/harbor-district/tests/GrandMeridianReview.m').write_text(src)
 # Count the actual two compiled roofs (all three native LODs) and their legal
 # unchanged floor separately; local-light sources still come from the normal scene.
 src=Path('games/harbor-district/tests/GrandMeridianReview.m').read_text()
-mark='int main(int argc,char **argv[])'
+mark='int main(int argc,char **argv)'
 check=r'''
 static void CheckCrownMeshes(NSURL *map,BOOL current){
     NSError *error=nil;LCRegionalPlans *plans=[[LCRegionalPlans alloc]initWithData:[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"buildings.plan"]] error:&error];
