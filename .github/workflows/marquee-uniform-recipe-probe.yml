@@ -1,0 +1,84 @@
+name: Native Marquee material uniform diagnostic
+on:
+  push:
+    branches: ['codex/marquee-uniform-recipe-probe']
+permissions:
+  contents: read
+concurrency:
+  group: marquee-uniform-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  witness:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact small witness only
+        run: |
+          git init
+          git sparse-checkout init --no-cone
+          git sparse-checkout set --no-cone '/tools/review/marquee-uniform-recipes/' '/plugins/buildings/src/LCBuilding.h' '/plugins/buildings/src/LCPalette.m' '/plugins/buildings/src/LCAmbient.m' '/plugins/city/render/BuildingLight.m' '/plugins/city/render/CityRender.m' '/plugins/buildings/textures/metal_plate_02.jpg' '/plugins/buildings/textures/canopy_metal.jpg'
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compile exact original and one typed replacement separately
+        id: build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          p=tools/review/marquee-uniform-recipes
+          out="$RUNNER_TEMP/marquee-uniform"
+          mkdir -p "$out"
+          python3 "$p/candidate.py" . "$out"
+          git diff --no-index "$out/BaselinePalette.m" "$out/UniformPalette.m" > "$out/candidate.diff" || test "$?" = 1
+          xcrun -sdk macosx clang -O2 -fno-objc-arc -fblocks -c "$p/Observe.m" -o "$out/Observe.o"
+          for variant in Baseline Uniform; do
+            xcrun -sdk macosx clang -O2 -fobjc-arc -fblocks -Iplugins/buildings/src -I"$out" "$p/Review.m" "$out/${variant}Palette.m" plugins/buildings/src/LCAmbient.m "$out/Observe.o" -framework Cocoa -framework SceneKit -framework Metal -framework QuartzCore -framework ImageIO -o "$out/$variant"
+          done
+      - name: Qualify public creation observer in separate process
+        id: selftest
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/marquee-uniform"
+          "$out/Baseline" selftest plugins/buildings/textures "$out" | tee "$out/selftest.log"
+      - name: Three alternating matched fresh native uninstrumented launches
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/marquee-uniform"
+          status=0
+          for label in baseline1 uniform1 uniform2 baseline2 baseline3 uniform3; do
+            exe=Baseline; [[ "$label" != uniform* ]] || exe=Uniform
+            "$out/$exe" "$label" plugins/buildings/textures "$out" 2>&1 | tee "$out/$label.log" || status=1
+          done
+          python3 tools/review/marquee-uniform-recipes/compare.py "$out" | tee "$out/pixels-memory.log" || status=1
+          exit "$status"
+      - name: Separate native observed public source and render pipeline lifecycle
+        if: always() && steps.selftest.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/marquee-uniform"
+          status=0
+          for label in baseline uniform; do
+            exe=Baseline; [[ "$label" != uniform ]] || exe=Uniform
+            "$out/$exe" "$label" plugins/buildings/textures "$out" trace 2>&1 | tee "$out/$label-trace.log" || status=1
+          done
+          exit "$status"
+      - name: Preserve compact views of actual high precision framebuffer
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for x in "$RUNNER_TEMP"/marquee-uniform/*.ppm; do sips -s format jpeg -s formatOptions 90 "$x" --out "${x%.ppm}.jpg" >/dev/null; done
+      - name: Keep compact actual evidence for one day
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: marquee-uniform-native
+          path: |
+            ${{ runner.temp }}/marquee-uniform/*.jpg
+            ${{ runner.temp }}/marquee-uniform/*.log
+            ${{ runner.temp }}/marquee-uniform/*.diff
+          retention-days: 1
+          if-no-files-found: warn
