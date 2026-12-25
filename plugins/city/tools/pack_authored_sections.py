@@ -103,7 +103,12 @@ def compact_residual(manifest,stream,root):
 def write_section(root,manifest,bsp,receipt_path,namespace):
     doc,streams=read_section(manifest,namespace);receipt=json.loads(receipt_path.read_text())
     key=doc['key']
-    if isinstance(key,bool) or not isinstance(key,int) or key<0 or doc['retainedBalconies'] or doc.get('geometryABI',1)!=1:
+    # The first certified native schema-1 source receipts predate the ABI
+    # field and are this exact ABI. New exports emit it explicitly; reject
+    # unknown versions and boolean aliases before packaging geometry.
+    geometry_abi=doc.get('geometryABI',1)
+    if (isinstance(key,bool) or not isinstance(key,int) or key<0 or doc['retainedBalconies'] or
+        type(geometry_abi) is not int or geometry_abi!=1):
         raise ValueError('Unsupported section owner or retained balcony stream')
     if receipt['sourceManifestSHA256']!=digest(manifest.read_bytes()) or receipt['sectionKey']!=key or receipt['origin']!=doc['origin']:
         raise ValueError('BSP cook receipt does not match source owner')

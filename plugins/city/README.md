@@ -333,7 +333,9 @@ full selected vertex buffers. The writer validates the source and cook
 receipts, actual oriented BSP triangles/attributes, and complete original
 selected+residual group partition before atomically writing `catalog.json`
 and one directory per owner. The catalog and owner manifest declare
-`geometryABI:1`, exact City map/art source digests, original material slot
+`geometryABI:1` (current certified legacy schema-1 source exports did not yet
+carry the field; subsequent source exporters emit it explicitly, and packer
+rejects any unknown ABI), exact City map/art source digests, original material slot
 ordering, palette binding/visibility/shadow descriptors and building LOD rows.
 If a source dependency, owner, LOD, damage or format does not match, use the
 usual City generator, not a stale cooked render section. Retained decals and
