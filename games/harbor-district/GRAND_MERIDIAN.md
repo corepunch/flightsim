@@ -151,3 +151,27 @@ scene/camera nodes, seven of 1,050 geometries, 40 of 1,196 materials, and 90
 of 250 CGImages (24.11 MB nominal) still alive. The old exterior renderer,
 lobby renderer, lobby actors and exterior root were all released. No visual
 payload was replaced or hidden to reduce residency.
+
+### V5 original sculpted wall reliefs
+
+The former ten flat picture/frame brush pairs are gone. Two original editable
+Scener reliefs (`art/scener/MeridianSunburst.blk` and
+`MeridianHarborRelief.blk`) are checked source interchanges, not runtime models.
+Replay their authoring with `tools/meridian_wall_art.py --scener scener` or
+validate the pinned exports with `--check`. Their 552/564 nondegenerate tris,
+11/12 modeled components and exact normalized OBJ source are certified; seven
+alternating mount positions replace the repetitive pictures. Brass and stone
+have real cast raised detail, deep rims, separate ribs and a narrow physical
+collision hull. The Q3 vertex shader shares the existing brass source raster;
+no additional runtime art image or duplicate texture is present.
+
+The actual two-worker Q3 four-bounce artifact has SHA-256
+`fd85e6661f7e64932113382152994e57cfea759f5c281b07bcc2d695b202623b`,
+958,876 bytes, 232 brushes, 36 curved lightmapped column patches and 9,120
+exact original static-model triangles (5,220 prior furniture + 3,900 reliefs).
+All seven relief mounts are correctly oriented, physically project 11.2–11.35 cm
+from the wall and carry 59–116 distinct baked brass RGB values per mount.
+All retained runtime artwork is byte-identical to the prior approved V4,
+including the painted title; obsolete picture art is absent. Final ordinary
+native local-world visibility, input, memory and full hosted city cook remain
+independent release gates.
