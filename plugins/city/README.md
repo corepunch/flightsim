@@ -52,6 +52,26 @@ exclusive bin boundaries. Use a fresh process for footprint comparisons;
 the probe instantiates no SceneKit renderer or GPU scene. Its memory
 numbers are not whole-game memory.
 
+### Runtime route storage
+
+`LCCityRoutes` validates the complete cooked route document at map open. Only
+native route points, station distances, height/speed/yield profiles and the
+actual flow metadata remain alive; the source JSON traffic point and elevation
+arrays are not kept as a second resident copy. The global navigation and
+collision rules remain available independent of render distance or visibility.
+Compare the same cooked map and fresh process before/after with:
+
+```sh
+make -f plugins/city/tests/RouteStorageReview.mk check map=games/harbor-district/data/maps/smena
+```
+
+This CPU-only review verifies every traffic and public walking coordinate,
+flow settings and spawn identities against the cooked document, plus the
+same route forecasts and traffic limits. Its route, metadata and controller
+digests must remain identical. Memory reports include both live malloc bytes
+and physical footprint; allocators may retain freed pages for future reuse.
+Do not treat removed live allocations as an immediate reduction in RSS.
+
 ## Tools and checks
 
 [prepare_cities.py](tools/prepare_cities.py) takes a game directory and
