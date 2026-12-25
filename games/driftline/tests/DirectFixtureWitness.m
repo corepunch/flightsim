@@ -222,7 +222,7 @@ int main(int argc,char **argv){@autoreleasepool{
     DWorld *world=[[DWorld alloc]initWithTrade:trade saveDirectory:store];CHECK(world);
     NSMutableDictionary *state=[world.careerState mutableCopy];[state removeObjectForKey:@"fleetWorld"];state[@"lastDock"]=@"freeport";state[@"dock"]=@"freeport";CHECK([world loadCareer:state]);
     SCNScene *scene=[SCNScene scene];SCNNode *camera=[SCNNode node];camera.camera=[SCNCamera camera];[scene.rootNode addChildNode:camera];
-    WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];DRenderer *view=[[DRenderer alloc]initWithWorld:world scene:scene camera:camera parent:scene.rootNode worldScene:sw];CHECK(view&&!view.stationLoadError);
+    WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];DRenderer *view=[[DRenderer alloc]initWithWorld:world scene:scene camera:camera parent:scene.rootNode worldScene:sw device:nil];CHECK(view&&!view.stationLoadError);
     SCNRenderer *r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];CHECK(r.device);r.scene=scene;r.pointOfView=camera;r.autoenablesDefaultLighting=NO;
     void (^step)(DInput)=^(DInput input){[world step:1.f/60 input:input];[view sync:1.f/60 viewport:ViewSize()];CHECK(world.activity==DOnFoot&&!view.stationLoadError);};
     for(int t=0;t<45;t++)step((DInput){0});

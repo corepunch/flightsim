@@ -62,7 +62,7 @@ int main(void){@autoreleasepool {
     if(NSProcessInfo.processInfo.environment[@"HELIX_SHOTS"].length){
         scene=[SCNScene scene];root=[SCNNode node];cam=[SCNNode node];cam.camera=[SCNCamera camera];
         [scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
-        sw=[[WorldScene alloc]initWithParent:root];r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
+        sw=[[WorldScene alloc]initWithParent:root];r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw device:nil];
         shot=[SCNRenderer rendererWithDevice:nil options:nil];shot.scene=scene;shot.pointOfView=cam;f.r=r;f.shot=shot;f.cam=cam;
     }
     for(int i=0;i<12;i++)tick(&f,(DInput){0});

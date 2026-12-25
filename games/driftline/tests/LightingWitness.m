@@ -95,7 +95,7 @@ int main(void) { @autoreleasepool {
     SCNScene *scene=[SCNScene scene]; SCNNode *cam=[SCNNode node]; cam.camera=[SCNCamera camera];
     SCNNode *root=scene.rootNode; [root addChildNode:cam];
     WorldScene *sw=[[WorldScene alloc] initWithParent:root];
-    DRenderer *r=[[DRenderer alloc] initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
+    DRenderer *r=[[DRenderer alloc] initWithWorld:w scene:scene camera:cam parent:root worldScene:sw device:nil];
     CGSize view=CGSizeMake(1280,720);
     [r sync:0 viewport:view]; CheckScene(root,sw,YES,YES,YES); CheckSelfIllumination(sw);
     DCraft *ship=[w craftNamed:w.trade.ledger.ship]; CHECK(ship);

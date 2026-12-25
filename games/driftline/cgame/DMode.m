@@ -53,7 +53,7 @@
         return self;
     }
     _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
-                                          parent:refresh.localWorld worldScene:refresh.worldScene];
+                                          parent:refresh.localWorld worldScene:refresh.worldScene device:refresh.device];
     if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:size];return self;}
     [refresh enablePracticalBloomWithScene:nil];
     _hud = [[DHUD alloc] initWithWorld:_world];

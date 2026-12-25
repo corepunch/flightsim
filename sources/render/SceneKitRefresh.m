@@ -221,10 +221,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 }
 
 - (void)selectSpaceProvider {
-    NSString *identifier = FSGameProviderIdentifier(@"space");
     NSError *error = nil;
-    _space = identifier ? [EngineRegistry.shared providerWithIdentifier:identifier
-                    interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1 error:&error] : nil;
+    _space = FlightSpaceForCurrentGame(&error);
     if (error) NSLog(@"Could not select the space renderer: %@", error.localizedDescription);
 }
 
@@ -233,7 +231,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
-    [self applySky:[_space makeSkyWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
+    [self applySky:[_space makeSkyWithDevice:_device seed:FlightSpaceDefaultSkySeed hdr:self.spaceHDR] dust:nil];
 
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
@@ -258,6 +256,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _postPending = YES;
 }
 
+- (id<MTLDevice>)device { return _device; }
 - (SCNNode *)localWorld { return _world; }
 - (Effects *)localEffects { return _fx; }
 
@@ -318,7 +317,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (void)beginRegistration:(uint32_t)skySeed {
     [self selectSpaceProvider];
     _nextEnvironment = nil;
-    _nextSky = [_space makeSkyWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
+    _nextSky = [_space makeSkyWithDevice:_device seed:skySeed ?: FlightSpaceDefaultSkySeed hdr:self.spaceHDR];
     _nextDust = [_nextSky makeDustNode];
     @synchronized (_pending) {
         if (_nextSky.node) [_pending addObject:_nextSky.node];

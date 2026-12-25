@@ -17,6 +17,11 @@ struct SCNSceneBuffer {
     float4 viewportSize;
 };
 
+// First matrix of SceneKit's public per-node buffer; the background needs
+// its orientation, not its position. The sampled direction is still in sky
+// space, so planets, stars, galaxy and sun rotate as one environment.
+struct SkyNodeBuffer { float4x4 modelTransform; };
+
 struct SkyParams {
     float4 sunDir, galaxyNormal, galaxyCenter, planetDir, planetAxis;
     uint seed, probeEdge;
@@ -121,10 +126,11 @@ struct SkyVarying {
     float3 direction;
 };
 vertex SkyVarying skyVertex(SkyVertex in [[stage_in]],
-                            constant SCNSceneBuffer &scn_frame [[buffer(0)]]) {
+                            constant SCNSceneBuffer &scn_frame [[buffer(0)]],
+                            constant SkyNodeBuffer &scn_node [[buffer(1)]]) {
     SkyVarying out;
     // Ignore translation: the sky stays infinitely far away as the ship moves.
-    float4 view = scn_frame.viewTransform * float4(in.position, 0);
+    float4 view = scn_frame.viewTransform * scn_node.modelTransform * float4(in.position, 0);
     out.position = scn_frame.projectionTransform * view;
     out.position.z = out.position.w;
     out.direction = in.position;
@@ -252,9 +258,10 @@ struct StarVarying {
 };
 vertex StarVarying starVertex(StarVertex in [[stage_in]],
                               constant SCNSceneBuffer &scn_frame [[buffer(0)]],
+                              constant SkyNodeBuffer &scn_node [[buffer(1)]],
                               constant SkyParams &P [[buffer(2)]]) {
     StarVarying out;
-    float4 view = scn_frame.viewTransform * float4(in.position, 0);
+    float4 view = scn_frame.viewTransform * scn_node.modelTransform * float4(in.position, 0);
     out.position = scn_frame.projectionTransform * view;
     out.position.z = out.position.w;
     // Fixed angular radius keeps stars sharp independently of sky mesh density.

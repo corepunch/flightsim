@@ -7,7 +7,6 @@
 #import "World.h"
 #import "WorldLighting.h"
 #import "Shared.h"
-#import "../../plugins/space/render/SpaceRender.h"
 #import "Sandbox.h"
 
 static PlatformImage *DImage(NSURL *url) {
@@ -453,11 +452,13 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     WorldScene *_worldScene;
     WorldDirectShadow *_directShadow;
     BOOL _directReviewed;
-    SCNNode *_camera, *_parent, *_hangar, *_cues, *_stars, *_props, *_propContacts;
+    SCNNode *_camera, *_parent, *_hangar, *_cues, *_props, *_propContacts;
+    id<FlightSpaceV1> _space;
+    id<FlightSkyRenderer> _sky;
     NSMutableDictionary<NSString *,SCNNode *> *_propTemplates;
     NSArray<SCNMaterial *> *_bakedScannerLights;
     NSDictionary *_interiorMap;
-    NSString *_stationLoadError, *_characterLoadError;
+    NSString *_stationLoadError, *_characterLoadError, *_spaceAssetError;
     BOOL _scannerAlertKnown,_scannerAlert;
     SCNNode *_hangarLights, *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
@@ -484,7 +485,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _world = world;
     _worldScene = worldScene;
@@ -508,7 +509,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     [self buildLights:scene];
     [self buildHangar];
     [self buildHangarCues];
-    [self buildStars];
+    [self buildSky:scene device:device ?: MTLCreateSystemDefaultDevice()];
     [self buildBodies];
     [self buildCraft];
     [self buildPeople];
@@ -580,7 +581,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 
-- (NSString *)stationLoadError { return _fleetAssetError ?: _stationLoadError ?: _characterLoadError; }
+- (NSString *)stationLoadError { return _spaceAssetError ?: _fleetAssetError ?: _stationLoadError ?: _characterLoadError; }
 - (NSInteger)playerFootContacts {
     SCNNode *node=_people[_world.player.identifier];
     return _world.activity==DOnFoot && node && !node.hidden ? [DPeople footContactsForNode:node] : 0;
@@ -791,22 +792,23 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     [_parent addChildNode:_cues];
 }
 
-- (void)buildStars {
-    _stars = [SCNNode node];
-    for (int i = 0; i < 180; i++) {
-        float u = (i * 37 % 180) / 180.0f, v = (i * 53 % 180) / 180.0f;
-        SCNNode *star = [SCNNode nodeWithGeometry:[SCNSphere sphereWithRadius:1.6 + (i % 3)]];
-        star.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
-        star.geometry.firstMaterial.diffuse.contents = [SKColor whiteColor];
-        float theta = u * 2 * (float)M_PI, phi = v * (float)M_PI;
-        star.simdPosition = simd_make_float3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta)) * 8000;
-        [_stars addChildNode:star];
+// Use the very same registered sky as Kestrel's flight scene. Only the
+// presentation differs: Driftline retains its display-ready BSP lighting and
+// practical bloom, without the space HDR pass or speed-line dust.
+- (void)buildSky:(SCNScene *)scene device:(id<MTLDevice>)device {
+    NSError *error=nil;
+    _space=FlightSpaceForCurrentGame(&error);
+    _sky=device?[_space makeSkyWithDevice:device seed:FlightSpaceDefaultSkySeed hdr:NO]:nil;
+    if(!_sky.node){
+        _spaceAssetError=error.localizedDescription ?: @"The shared space environment could not load.";
+        NSLog(@"Driftline: %@",_spaceAssetError);
+        return;
     }
-    [_parent addChildNode:_stars];
+    [scene.rootNode addChildNode:_sky.node];
 }
 
 - (SCNNode *)capital:(DBody *)body {
-    CapitalView *view = [[CapitalView alloc] initWithAsset:body.asset style:body.style];
+    id<FlightCapitalRenderer> view=[_space makeCapitalForAsset:body.asset style:body.style];
     SCNNode *node = view.node ?: [SCNNode node];
     if (!view.node) {
         SCNNode *fallback = [SCNNode nodeWithGeometry:[SCNSphere sphereWithRadius:MAX(4, body.radius * 0.4f)]];
@@ -976,7 +978,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (void)sync:(float)dt viewport:(CGSize)viewport {
-    if(_fleetAssetError)return;
+    if(_fleetAssetError||_spaceAssetError)return;
     _distressPulse += dt;
     NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
@@ -1150,7 +1152,6 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         bolt.geometry.firstMaterial.diffuse.contents = tint;
         bolt.geometry.firstMaterial.emission.contents = tint;
     }
-    _stars.simdPosition = _camera.simdPosition;
     simd_float3 focus = _world.cameraFocus;
     SandboxCameraProfile profile = SandboxHarborCameraProfile();
     profile.duration = 0.35f;
@@ -1225,6 +1226,10 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         _camera.simdOrientation = LookRotation(look - _camera.simdPosition, simd_make_float3(0, 1, 0));
         _camera.camera.fieldOfView += (58.f - _camera.camera.fieldOfView) * MIN(1.f, dt * 5.f);
     }
+    // Background stays fixed in sector coordinates when we leave one physical
+    // frame for another. Use the actual final camera (including collision pull).
+    _sky.node.simdWorldOrientation=simd_inverse(displayFrame);
+    _sky.node.simdWorldPosition=_camera.simdWorldPosition;
     _camReady = YES;
     _wasWalking = onFoot;
     _lastBoom = _camera.simdPosition - focus;

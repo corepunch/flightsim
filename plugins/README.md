@@ -84,7 +84,7 @@ role is a class name.
 | Role | Provider ID | Version 1 interface | Selected by |
 |---|---|---|---|
 | `world` | `corepunch.bsp` | `WorldLoaderV1` | Signal Breach (Cold Return), Driftline |
-| `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind |
+| `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind and used by Driftline windows and flight |
 | `terrain` | `corepunch.terrain` | `FlightTerrainV1` | Crosswind |
 
 Register the provider during package startup in
