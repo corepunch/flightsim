@@ -177,6 +177,9 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     if (!vis) return nil;
     NSMutableArray<BSPLightmapPage *> *pages=[NSMutableArray arrayWithObject:[BSPLightmapPage new]];
     NSMutableDictionary<NSNumber *,NSArray *> *placements=[NSMutableDictionary dictionary];
+    // Shader records are immutable for this load. Validate only when a drawable face
+    // actually uses a slot; unused/nodraw records retain the original behavior.
+    NSMutableDictionary<NSNumber *,NSString *> *namesBySlot=[NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *,SCNMaterial *> *materials=[NSMutableDictionary dictionary];
     NSMutableSet<NSString *> *omitted=[NSMutableSet set];
     NSMutableDictionary<NSString *,BSPDrawBatch *> *batches=[NSMutableDictionary dictionary];
@@ -192,10 +195,15 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         if (levels && f.type==2) cursor+=(uint32_t)(f.patch[0]/2)*(uint32_t)(f.patch[1]/2);
         for (int j=0;j<f.vertexCount;j++) if (!Q3Finite(vertices[f.firstVertex+j])) return nil;
         for (int j=0;j<f.indexCount;j++) if (!BSPRange(indices[f.firstIndex+j],1,f.vertexCount)) return nil;
-        Q3Shader shader=shaders[f.shader];
-        if (shader.flags & (4|128)) continue;
-        NSString *name=[[NSString alloc] initWithBytes:shader.name length:strnlen(shader.name,sizeof shader.name) encoding:NSASCIIStringEncoding];
-        if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
+        const Q3Shader *shader=&shaders[f.shader];
+        if (shader->flags & (4|128)) continue;
+        NSNumber *slot=@(f.shader);
+        NSString *name=namesBySlot[slot];
+        if (!name) {
+            name=[[NSString alloc] initWithBytes:shader->name length:strnlen(shader->name,sizeof shader->name) encoding:NSASCIIStringEncoding];
+            if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
+            namesBySlot[slot]=name;
+        }
         if ([omitted containsObject:name]) continue;
         SCNMaterial *material=materials[name];
         if (!material) {
