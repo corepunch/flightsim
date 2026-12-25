@@ -242,6 +242,13 @@ $(review_dir)/review: $(review_objects) $(support) $(libraries)
 endif
 
 
+# Experimental native source section export; run against an explicitly supplied real city.
+.PHONY: section-mesh-export
+section-mesh-export: $(build)/section-mesh-export
+$(build)/section-mesh-export: $(build)/$(city)/tools/section/SectionMeshReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+-include $(build)/$(city)/tools/section/SectionMeshReview.d
+
 # Numerical audio policy is portable; the live scene has its own audio pool.
 .PHONY: audio-policy
 audio-policy: $(build)/audio-policy

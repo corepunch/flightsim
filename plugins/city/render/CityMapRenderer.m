@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "CitySectionAssets.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
@@ -166,17 +167,14 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 - (void)measure:(simd_float3)eye;
 - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
 @end
+static NSArray<NSNumber *> *LCMeasuredLevels(NSArray<LCRegionalBuilding *> *plans,NSArray<NSNumber *> *previous,simd_float3 eye,float *nearest) {
+    NSMutableArray *levels=[NSMutableArray arrayWithCapacity:plans.count];float distance=INFINITY;
+    for(NSUInteger i=0;i<plans.count;++i){LCRegionalBuilding *plan=plans[i];float d=simd_distance(eye,simd_clamp(eye,plan.low,plan.high));distance=fminf(distance,d);[levels addObject:@(LCBuildingDetailLevel(previous[i].integerValue,d))];}
+    if(nearest)*nearest=distance;return levels;
+}
 @implementation LCHousingCell
 - (void)measure:(simd_float3)eye {
-    NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
-    _distance = INFINITY;
-    for (NSUInteger i=0;i<_plans.count;++i) {
-        LCRegionalBuilding *plan = _plans[i];
-        float d = simd_distance(eye,simd_clamp(eye,plan.low,plan.high));
-        _distance = fminf(_distance,d);
-        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
-    }
-    _requested = levels;
+    _requested=LCMeasuredLevels(_plans,_requested,eye,&_distance);
 }
 - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
@@ -300,8 +298,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     return node;
 }
 
+typedef struct { uint32_t baseRequests,detailRequests,housingRequests,cookedPrepares,cookedMounts,cookedRetirements,cookedInvalidations; } LCSectionWork;
 @implementation LCCityScenery {
     LCCityMap *_city;
+    LCCitySectionCatalogue *_sectionCatalogue;
+    NSMutableDictionary<NSNumber *,LCCookedCitySection *> *_cookedOwners,*_preparedSections;
+    NSMutableDictionary<NSNumber *,LCHousingCell *> *_replacementHousing;
+    NSMutableSet<NSNumber *> *_failedSections;
+    NSMutableData *_sectionWork;
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
@@ -328,10 +332,23 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (SCNNode *)node { return _node; }
 - (BOOL)buildingsReady { return _pending.count==0; }
+- (LCSectionWork *)workForKey:(NSInteger)key {
+    NSAssert(key>=0&&key<LCSurveyGridCount(_city.grid),@"Invalid section work key");return ((LCSectionWork *)_sectionWork.mutableBytes)+key;
+}
+- (NSDictionary *)sectionResidencyForKey:(NSInteger)key {
+    LCSectionWork w=*[self workForKey:key];NSNumber *box=@(key);LCCookedCitySection *owner=_cookedOwners[box];LCHousingCell *housing=_housing[box];
+    return @{@"key":box,@"catalogued":@([_sectionCatalogue variantForKey:key]!=nil),@"prepared":@(_preparedSections[box]!=nil),@"mounted":@(owner!=nil),@"nativeBaseRequests":@(w.baseRequests),@"nativeDetailRequests":@(w.detailRequests),@"nativeHousingRequests":@(w.housingRequests),@"cookedPrepares":@(w.cookedPrepares),@"cookedMounts":@(w.cookedMounts),@"cookedRetirements":@(w.cookedRetirements),@"cookedInvalidations":@(w.cookedInvalidations),@"sourceTriangles":@(owner.originalTriangles),@"selectedTriangles":@(owner.selectedTriangles),@"residualTriangles":@(owner.residualTriangles),@"levels":housing.levels?:@[],@"requested":housing.requested?:@[]};
+}
 
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
+    return [self initWithCity:city landCover:landCover garages:garages sectionLoader:nil];
+}
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages sectionLoader:(id<WorldRenderLoaderV1>)sectionLoader {
     if (!(self = [super init])) return nil;
     _city = city;
+    _sectionWork=[NSMutableData dataWithLength:LCSurveyGridCount(city.grid)*sizeof(LCSectionWork)];
+    if(sectionLoader){NSError *sectionError=nil;_sectionCatalogue=[[LCCitySectionCatalogue alloc]initWithCity:city loader:sectionLoader error:&sectionError];if(sectionError)NSLog(@"City: cooked sections rejected; retaining native scenery: %@",sectionError.localizedDescription);}
+    if(_sectionCatalogue){_cookedOwners=[NSMutableDictionary dictionary];_preparedSections=[NSMutableDictionary dictionary];_replacementHousing=[NSMutableDictionary dictionary];_failedSections=[NSMutableSet set];}
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
     _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
     _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
@@ -429,6 +446,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSNumber *request = @(2*key+detail);
     [_streetRequests addObject:request];
     if (_streetJobs[request]) return;
+    LCSectionWork *work=[self workForKey:key];if(detail)work->detailRequests++;else work->baseRequests++;
     LCStreetJob *job = [LCStreetJob new];
     job.city = _city;
     job.key = key;
@@ -446,6 +464,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         return job.mesh;
     }
     [job cancel];
+    LCSectionWork *work=[self workForKey:key];if(detail)work->detailRequests++;else work->baseRequests++;
     NSError *error;
     LCMesh *mesh = [_city terrainMesh:key detail:detail error:&error];
     NSAssert(!error,@"Invalid map cell %@: %@",@(key),error);
@@ -597,27 +616,18 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
 }
 
-- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
-    NSError *error;
-    NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
-    NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
-    if (!plans.count) return;
-    LCHousingCell *cell = [LCHousingCell new];
-    cell.key = key.integerValue;
-    cell.plans = plans;
-    NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
-    for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
-    cell.requested = initial;
-    [cell measure:eye];
-    cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
-    cell.node = [SCNNode node];
-    cell.node.name = @"CityMap:buildings";
-    LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
-    if (damage) _damage[key] = [damage copy];
-    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
-    [parent addChildNode:cell.node];
-    _housing[key] = cell;
-    _hasLastEye = NO;
+- (LCHousingCell *)initialHousing:(NSNumber *)key eye:(simd_float3)eye {
+    NSError *error=nil;NSArray *plans=[_city.architecture residentPlansForKey:key.integerValue error:&error];
+    NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);if(!plans.count)return nil;
+    LCHousingCell *cell=[LCHousingCell new];cell.key=key.integerValue;cell.plans=plans;
+    NSMutableArray *initial=[NSMutableArray arrayWithCapacity:plans.count];for(NSUInteger i=0;i<plans.count;++i)[initial addObject:@(LCBuildingDetailSkyline)];
+    cell.requested=initial;[cell measure:eye];cell.levels=[cell.requested containsObject:@(LCBuildingDetailClose)]?cell.requested:initial;return cell;
+}
+- (void)loadHousing:(LCHousingCell *)cell parent:(SCNNode *)parent cooked:(LCCookedCitySection *)owner {
+    if(!cell)return;NSNumber *key=@(cell.key);LCBuildingDamage *damage=[_city damageForKey:cell.key];if(damage)_damage[key]=[damage copy];
+    if(owner){NSAssert(!damage&&[owner.variant matchesPlans:cell.plans levels:cell.levels],@"Cooked housing changed before installation");cell.node=owner.buildings;}
+    else{cell.node=SCNNode.node;cell.node.name=@"CityMap:buildings";[self workForKey:cell.key]->housingRequests++;[cell install:LCBuildingGenerate(cell.plans,cell.levels,damage,_garages) palette:_buildingPalette];}
+    [parent addChildNode:cell.node];_housing[key]=cell;_hasLastEye=NO;
 }
 
 - (void)updateGlass:(float)time {
@@ -647,13 +657,61 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
 }
 
+// Discard complete presentation ownership, not the authoritative map, plans,
+// collision or damage. Cancel obsolete uploads before another variant mounts.
+- (void)cancelStreetForKey:(NSInteger)key {
+    for(NSInteger detail=0;detail<=1;++detail){NSNumber *request=@(2*key+detail);[_streetJobs[request] cancel];[_streetJobs removeObjectForKey:request];[_streetRequests removeObject:request];}
+}
+- (void)detachCell:(NSNumber *)key {
+    [_close[key] removeFromParentNode];[_close removeObjectForKey:key];
+    LCHousingCell *housing=_housing[key];[housing.job cancel];if(housing)[_pending removeObjectIdenticalTo:housing];
+    [_housing removeObjectForKey:key];[_damage removeObjectForKey:key];
+    [_loaded[key] removeFromParentNode];[_loaded removeObjectForKey:key];
+    if(_cookedOwners[key]){[_cookedOwners removeObjectForKey:key];[self workForKey:key.integerValue]->cookedRetirements++;}
+    _hasLastEye=NO;
+}
+- (LCCookedCitySection *)prepareSection:(NSNumber *)key {
+    if(!_sectionCatalogue||[_failedSections containsObject:key]||[_city damageForKey:key.integerValue])return nil;
+    LCCookedCitySection *owner=_preparedSections[key];if(owner)return owner;
+    LCCitySectionVariant *variant=[_sectionCatalogue variantForKey:key.integerValue];if(!variant)return nil;
+    NSError *error=nil;owner=[_sectionCatalogue prepare:variant streetPalette:_streetPalette buildingPalette:_buildingPalette error:&error];
+    if(!owner){[_failedSections addObject:key];NSLog(@"City: section %@ rejected; retaining native scenery: %@",key,error.localizedDescription);return nil;}
+    _preparedSections[key]=owner;[self workForKey:key.integerValue]->cookedPrepares++;return owner;
+}
+- (LCHousingCell *)replacementFor:(LCHousingCell *)old levels:(NSArray<NSNumber *> *)levels {
+    if(!old)return nil;LCHousingCell *cell=[LCHousingCell new];cell.key=old.key;cell.plans=old.plans;cell.requested=levels;cell.levels=levels;cell.distance=old.distance;return cell;
+}
+- (void)replaceCell:(NSNumber *)key housing:(LCHousingCell *)replacement {
+    if(replacement)_replacementHousing[key]=replacement;
+    [self cancelStreetForKey:key.integerValue];[self detachCell:key];_hasLastCell=NO;
+}
+- (BOOL)reconcileSectionLOD:(simd_float3)eye {
+    if(!_sectionCatalogue)return NO;BOOL changed=NO;simd_int2 center=[_city cell:eye.xz];LCSurveyGrid grid=_city.grid;
+    for(NSNumber *key in _sectionCatalogue.keys)@autoreleasepool{
+        LCHousingCell *housing=_housing[key];if(!housing)continue;NSInteger n=key.integerValue;
+        LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(n%grid.columns-center.x),(int)(n/grid.columns-center.y)});
+        if(!(demand&LCStreamDetail))continue;
+        LCCitySectionVariant *variant=[_sectionCatalogue variantForKey:n];BOOL compatible=![_city damageForKey:n]&&[variant matchesPlans:housing.plans levels:housing.requested];
+        if(_cookedOwners[key]){
+            if(compatible)continue;
+            [_preparedSections removeObjectForKey:key];[self workForKey:n]->cookedInvalidations++;[self replaceCell:key housing:[self replacementFor:housing levels:housing.requested]];changed=YES;
+        }else if(compatible&&[self prepareSection:key]){
+            // Prepare the entire compatible asset off the scene, then retire
+            // the obsolete native variant before publishing the replacement.
+            [self replaceCell:key housing:[self replacementFor:housing levels:housing.requested]];changed=YES;
+        }
+    }return changed;
+}
 - (void)updateHousing:(simd_float3)eye {
     if (!_hasLastEye || simd_distance_squared(_lastEye,eye)>=16) {
         _lastEye = eye;
         _hasLastEye = YES;
+        for(LCHousingCell *cell in _housing.allValues)[cell measure:eye];
+        // Use the ordinary measured LOD/hysteresis before scheduling native
+        // geometry. A cooked owner is never overwritten by a partial job.
+        if([self reconcileSectionLOD:eye]){[self updateEye:eye];_lastEye=eye;_hasLastEye=YES;for(LCHousingCell *cell in _housing.allValues)[cell measure:eye];}
         [_pending removeAllObjects];
         for (LCHousingCell *cell in _housing.allValues) {
-            [cell measure:eye];
             if (cell.dirty || ![cell.requested isEqual:cell.levels] || cell.job) [_pending addObject:cell];
         }
         [_pending sortUsingComparator:^NSComparisonResult(LCHousingCell *a,LCHousingCell *b) {
@@ -674,6 +732,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             }
         }
         if ((cell.dirty || ![cell.levels isEqual:cell.requested]) && _housingQueue.operationCount<2) {
+            NSAssert(!_cookedOwners[@(cell.key)],@"Cooked variant must be retired before native geometry work");
+            [self workForKey:cell.key]->housingRequests++;
             job = [LCHousingJob new];
             job.plans = cell.plans;
             job.levels = cell.requested;
@@ -719,6 +779,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_streetJobs[request] cancel];
         [_streetJobs removeObjectForKey:request];
     }
+    if(_sectionCatalogue){
+        for(NSNumber *key in _preparedSections.allKeys){NSInteger n=key.integerValue;LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(n%grid.columns-center.x),(int)(n/grid.columns-center.y)});if(!(demand&(LCStreamDetail|LCStreamPrefetchDetail))||[_city damageForKey:n])[_preparedSections removeObjectForKey:key];}
+        for(NSNumber *key in _cookedOwners.allKeys){if(![visible containsObject:key]||[detailed containsObject:key])continue;LCHousingCell *old=_housing[key];NSArray *levels=old?LCMeasuredLevels(old.plans,old.requested,eye,NULL):nil;[self workForKey:key.integerValue]->cookedInvalidations++;[self replaceCell:key housing:[self replacementFor:old levels:levels]];}
+        // Reconciled demand is this same update; do not rebuild the ring again.
+        _hasLastCell=YES;
+    }
     for(NSNumber *key in _close.allKeys) {
         if([detailed containsObject:key])continue;
         [_close[key] removeFromParentNode];
@@ -726,14 +792,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
     for(NSNumber *key in _loaded.allKeys) {
         if([visible containsObject:key])continue;
-        LCHousingCell *housing=_housing[key];
-        [housing.job cancel];
-        if(housing)[_pending removeObjectIdenticalTo:housing];
-        [_housing removeObjectForKey:key];
-        [_damage removeObjectForKey:key];
-        _hasLastEye=NO;
-        [_loaded[key] removeFromParentNode];
-        [_loaded removeObjectForKey:key];
+        [self detachCell:key];
     }
     // Preserve the original ordered demand/prefetch requests. The synchronous
     // path still installs every required cell (a missing prefetch is a rebuild,
@@ -746,12 +805,20 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
                 continue;
             }
-            SCNNode *terrain = _loaded[box];
+            SCNNode *terrain = _loaded[box];LCCookedCitySection *owner=_cookedOwners[box];
             if (!terrain) {
-                LCMesh *base = [self takeStreet:key detail:NO];
-                NSAssert(base,@"Missing ground geometry for cell %@",box);
-                terrain = LCSceneMeshNode(base,_streetPalette);
-                terrain.name = @"CityMap:terrain";
+                // The normal native path is unchanged when there is no compatible
+                // section catalogue. A complete cooked variant starts before any
+                // source terrain or building mesh is requested or generated.
+                LCHousingCell *housing=_replacementHousing[box];
+                LCCitySectionVariant *variant=[_sectionCatalogue variantForKey:key];
+                if(variant&&(cell.demand&LCStreamDetail)&&![_city damageForKey:key]){
+                    if(!housing)housing=[self initialHousing:box eye:eye];
+                    if(housing&&[housing.levels isEqual:housing.requested]&&[variant matchesPlans:housing.plans levels:housing.levels])owner=[self prepareSection:box];
+                }
+                LCMesh *base=nil;
+                if(owner){[self cancelStreetForKey:key];[_preparedSections removeObjectForKey:box];terrain=owner.terrain;_cookedOwners[box]=owner;[self workForKey:key]->cookedMounts++;}
+                else{base=[self takeStreet:key detail:NO];NSAssert(base,@"Missing ground geometry for cell %@",box);terrain=LCSceneMeshNode(base,_streetPalette);terrain.name=@"CityMap:terrain";}
                 if (x==0 || z==0 || x+1==grid.columns || z+1==grid.rows) {
                     LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
                     if (horizon) {
@@ -794,18 +861,19 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
                 if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
                 [self industrialLandmarks:key parent:terrain];
-                [self loadHousing:box parent:terrain eye:eye];
+                if(!housing)housing=[self initialHousing:box eye:eye];
+                [self loadHousing:housing parent:terrain cooked:owner];[_replacementHousing removeObjectForKey:box];
                 [_node addChildNode:terrain];
                 _loaded[box] = terrain;
             }
             if(!(cell.demand&LCStreamDetail)) {
-                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
+                if(cell.demand&LCStreamPrefetchDetail){if(![self prepareSection:box])[self prepareStreet:key detail:YES];}
                 continue;
             }
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
-                LCMesh *controls = [self takeStreet:key detail:YES];
-                if (controls) [node addChildNode:LCSceneMeshNode(controls,_streetPalette)];
+                if(owner){if(owner.detail)[node addChildNode:owner.detail];}
+                else{LCMesh *controls=[self takeStreet:key detail:YES];if(controls)[node addChildNode:LCSceneMeshNode(controls,_streetPalette)];}
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];
@@ -819,6 +887,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_streetJobs removeObjectForKey:key];
     }
     [_streetRequests removeAllObjects];
+    NSAssert(!_replacementHousing.count,@"Compatible section replacement missed its actual demand cell");
 }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
@@ -827,6 +896,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [self updateGlass:(float)time];
     [self updateEye:eye];
     [self updateHousing:eye];
+    for(LCCookedCitySection *owner in _cookedOwners.allValues)if([owner.renderer respondsToSelector:@selector(updateForCamera:viewport:time:)])[owner.renderer updateForCamera:camera viewport:viewport time:time];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {

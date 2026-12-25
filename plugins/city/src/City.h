@@ -4,6 +4,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Cooked render sections must match this source geometry ABI. Bump when
+// City/building generator geometry, vertex payload or palette-slot semantics
+// change; map and material catalogue hashes alone cannot version the generator.
+enum { LCCitySectionGeometryABI = 1 };
+
 typedef NS_ENUM(NSInteger, LCFixtureKind) {
     LCFixtureLamp, LCFixtureBin, LCFixtureBench, LCFixtureHydrant, LCFixtureMeter,
     LCFixtureNews, LCFixtureTree, LCFixturePost, LCFixtureStop, LCFixturePhone,
