@@ -406,6 +406,7 @@ static int HWalkOriginLimit(id sidecar,NSData *graph,int publicEnd,const uint32_
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
     NSDictionary<NSNumber *,NSData *> *_approachRooms; // actual dry recovery near narrow signed curbs
+    NSDictionary<NSNumber *,NSData *> *_groundApproachRooms; // independently certified ordinary ground dry approach
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
