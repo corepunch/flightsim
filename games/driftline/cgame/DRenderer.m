@@ -27,14 +27,12 @@ static PlatformImage *DImage(NSURL *url) {
     return image;
 }
 
-// Only the audited opaque diffuse JPEG recipe bypasses the platform image
-// wrapper. The normal/data maps, emission, alpha ink/contact and screens
-// continue to use their existing image path and blend semantics.
-static id DDiffuseImage(NSURL *url) {
-    if ([@[@"jpg", @"jpeg"] containsObject:url.pathExtension.lowercaseString ?: @""]) {
-        CGImageRef image = RenderCopyOpaqueJPEG(url);
-        if (image) return CFBridgingRelease(image);
-    }
+// These are display colors: diffuse photographs, printed charts and powered
+// lenses. Use the same source-sized opaque RGB recipe for JPEG and PNG. A
+// translucent source or future data map keeps its established image path.
+static id DColorImage(NSURL *url) {
+    CGImageRef image = RenderCopyTextureImage(url, RenderTextureImageOpaqueColor);
+    if (image) return CFBridgingRelease(image);
     return DImage(url);
 }
 
@@ -70,7 +68,7 @@ static SCNMaterial *DTexture(NSString *role) {
     NSURL *normal = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_normal"], @"png") : nil;
     NSURL *rough = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_rough"], @"png") : nil;
     NSURL *metal = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_metal"], @"png") : nil;
-    material.diffuse.contents = DDiffuseImage(color) ?: [SKColor colorWithWhite:0.28 alpha:1];
+    material.diffuse.contents = DColorImage(color) ?: [SKColor colorWithWhite:0.28 alpha:1];
     if (normal) {
         material.normal.contents = DImage(normal);
         material.normal.intensity = 1.15;
@@ -92,7 +90,7 @@ static SCNMaterial *DTexture(NSString *role) {
     NSURL *glow = emissionStem ? FSURL(@"industrial-surfaces", emissionStem,
                                         [DStudy()[emissionRole] pathExtension]) : nil;
     if (glow) {
-        material.emission.contents = DImage(glow);
+        material.emission.contents = DColorImage(glow);
         material.emission.intensity = [role hasPrefix:@"lights/strip-"] ? 2.1 : 1.4;
         DSample(material.emission, YES, NO);
     }
@@ -158,13 +156,8 @@ static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
     material.lightingModelName = bakedProp ? SCNLightingModelConstant : SCNLightingModelLambert;
     material.metalness.contents = @0;
     if (pixelSize) {
-        id tex = material.diffuse.contents;
-        if (tex && CFGetTypeID((__bridge CFTypeRef)tex) == CGImageGetTypeID()) {
-            CGImageRef image = (__bridge CGImageRef)tex;
-            *pixelSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
-        } else {
-            *pixelSize = [tex respondsToSelector:@selector(size)] ? [(PlatformImage *)tex size] : CGSizeMake(256,256);
-        }
+        CGSize size = RenderTextureRasterPixelSize(material.diffuse.contents);
+        *pixelSize = size.width > 0 && size.height > 0 ? size : CGSizeMake(256,256);
     }
     return material;
 }
@@ -201,7 +194,7 @@ static void DLightmapMaterial(NSString *sourceName, SCNMaterial *material) {
     if (!material.multiply.contents) return;
     material.lightingModelName = SCNLightingModelConstant;
     NSMutableString *surface=nil;
-    if ([material.emission.contents respondsToSelector:@selector(size)] ||
+    if (RenderTextureRasterRepresentation(material.emission.contents) != RenderTextureRasterNone ||
         [material.name isEqual:@"PropScanStatus"]) {
         // Apply baked irradiance only to reflection, not the emitted lens.
         surface=[NSMutableString stringWithString:
@@ -323,13 +316,13 @@ static SCNMaterial *DPropMaterial(NSString *name) {
     NSDictionary *detail=@{@"PropLabel":@"prop-labels",@"PropDetail":@"prop-details",@"PropPanel":@"prop-panels",@"PropGalley":@"prop-galley",@"PropMess":@"prop-mess",@"PropClinic":@"prop-clinic"};
     NSString *chart=detail[name];
     if(chart){
-        m.diffuse.contents=DDiffuseImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"]||[name isEqual:@"PropClinic"])?@"jpg":@"png"));
+        m.diffuse.contents=DColorImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"]||[name isEqual:@"PropClinic"])?@"jpg":@"png"));
         DSample(m.diffuse,YES,YES);
     }else if([name isEqual:@"PropScanStatus"]){
         m=DTexture(@"lights/strip-amber");
     }else if([name hasPrefix:@"PropScreen"]){
         NSString *asset=[name isEqual:@"PropScreenFoundry"]?@"prop-screen-foundry":@"prop-screens";
-        PlatformImage *display=DImage(FSURL(@"textures",asset,@"png"));
+        id display=DColorImage(FSURL(@"textures",asset,@"png"));
         m.diffuse.contents=display;m.emission.contents=display;m.emission.intensity=.72;
         DSample(m.diffuse,YES,YES);DSample(m.emission,YES,YES);
     }else if([@[@"PropVent",@"PropHazard"] containsObject:name]){
@@ -339,7 +332,7 @@ static SCNMaterial *DPropMaterial(NSString *name) {
         if([name isEqual:@"PropHazard"]) m.multiply.contents=[SKColor colorWithRed:.94 green:.74 blue:.22 alpha:1];
 
     }else{
-        m.diffuse.contents=DDiffuseImage(FSURL(@"textures",name.lowercaseString,@"jpg"));
+        m.diffuse.contents=DColorImage(FSURL(@"textures",name.lowercaseString,@"jpg"));
         DSample(m.diffuse,[name hasPrefix:@"PropHero"],[name hasPrefix:@"PropShell"]);
     }
     // A missing model-specific texture is a visible QA error, not a vague

@@ -1,6 +1,8 @@
 #import "../../sources/render/TextureImages.h"
 #import <ImageIO/ImageIO.h>
 #import <SceneKit/SceneKit.h>
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 
 static BOOL WriteJPEG(NSURL *url, size_t width, size_t height, NSInteger orientation) {
@@ -28,8 +30,8 @@ int main(void) { @autoreleasepool {
     NSURL *source = [cwd URLByAppendingPathComponent:@"games/driftline/textures/prop-galley.jpg"];
     __weak id weakImage;
     @autoreleasepool {
-        CGImageRef a = RenderCopyOpaqueJPEG(source);
-        CGImageRef b = RenderCopyOpaqueJPEG(source);
+        CGImageRef a = RenderCopyTextureImage(source,RenderTextureImageOpaqueColor);
+        CGImageRef b = RenderCopyTextureImage(source,RenderTextureImageOpaqueColor);
         CHECK(a && a == b);
         CHECK(CGImageGetWidth(a) == 1024 && CGImageGetHeight(a) == 512);
         CGImageSourceRef decoder = CGImageSourceCreateWithURL((__bridge CFURLRef)source, NULL);
@@ -46,7 +48,7 @@ int main(void) { @autoreleasepool {
     }
     CHECK(weakImage == nil);
     @autoreleasepool {
-        CGImageRef image = RenderCopyOpaqueJPEG(source);
+        CGImageRef image = RenderCopyTextureImage(source,RenderTextureImageOpaqueColor);
         CHECK(image);
         SCNMaterial *material = [SCNMaterial material];
         material.diffuse.contents = (__bridge id)image;
@@ -58,7 +60,48 @@ int main(void) { @autoreleasepool {
         CHECK(material.diffuse.wrapS == SCNWrapModeRepeat && material.diffuse.mipFilter == SCNFilterModeLinear);
         material.diffuse.contents = nil;
     }
+    // The same exact source-sized RGB color recipe accepts opaque PNGs,
+    // including the actual authored display and emission charts, not just JPEG.
+    for (NSString *path in @[@"games/driftline/textures/prop-screens.png",@"games/driftline/textures/prop-screen-foundry.png",
+                            @"games/driftline/textures/prop-details.png",@"games/driftline/textures/prop-labels.png",
+                            @"resources/industrial-surfaces/prop-detail.png",
+                            @"resources/industrial-surfaces/fixture-amber-emit.png",@"resources/industrial-surfaces/fixture-blue-emit.png",
+                            @"resources/industrial-surfaces/fixture-exit-emit.png",@"resources/industrial-surfaces/fixture-gate-emit.png",
+                            @"resources/industrial-surfaces/fixture-guide-amber-emit.png",@"resources/industrial-surfaces/fixture-guide-blue-emit.png",
+                            @"resources/industrial-surfaces/fixture-panel-cyan-emit.png",@"resources/industrial-surfaces/fixture-strip-amber-emit.png",
+                            @"resources/industrial-surfaces/fixture-strip-cyan-emit.png",@"resources/industrial-surfaces/fixture-strip-magenta-emit.png",
+                            @"resources/industrial-surfaces/fixture-work-emit.png"]) @autoreleasepool {
+        NSURL *url=[cwd URLByAppendingPathComponent:path];
+        CGImageRef image=RenderCopyTextureImage(url,RenderTextureImageOpaqueColor);
+        CGImageRef shared=RenderCopyTextureImage(url,RenderTextureImageOpaqueColor);
+        CHECK(image && image==shared && RenderCopyOpaqueJPEG(url)==NULL);
+        CGImageSourceRef decoder=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+        CGImageRef source=CGImageSourceCreateImageAtIndex(decoder,0,NULL);
+        CHECK(source && CGImageGetWidth(image)==CGImageGetWidth(source) && CGImageGetHeight(image)==CGImageGetHeight(source));
+        CHECK(CFEqual(CGImageGetColorSpace(image),CGImageGetColorSpace(source)));
+        CHECK(CGImageGetAlphaInfo(image)==CGImageGetAlphaInfo(source));
+        CFDataRef a=CGDataProviderCopyData(CGImageGetDataProvider(image));
+        CFDataRef b=CGDataProviderCopyData(CGImageGetDataProvider(source));
+        CHECK(a&&b&&CFEqual(a,b));CFRelease(a);CFRelease(b);
+        id native=(__bridge id)image;CGSize size=RenderTextureRasterPixelSize(native);
+        CHECK(RenderTextureRasterRepresentation(native)==RenderTextureRasterCGImage && size.width==CGImageGetWidth(image) && size.height==CGImageGetHeight(image));
+        NSImage *platform=[[NSImage alloc] initWithContentsOfURL:url];
+        CHECK(RenderTextureRasterRepresentation(platform)==RenderTextureRasterPlatformImage && CGSizeEqualToSize(RenderTextureRasterPixelSize(platform),size));
+        CGImageRelease(source);CFRelease(decoder);CGImageRelease(image);CGImageRelease(shared);
+    }
+    CHECK(RenderTextureRasterRepresentation(NSColor.whiteColor)==RenderTextureRasterNone);
+    CHECK(RenderTextureRasterRepresentation(@.7)==RenderTextureRasterNone);
+    CHECK(CGSizeEqualToSize(RenderTextureRasterPixelSize(NSColor.whiteColor),CGSizeZero));
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    if(device) {
+        MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:12 height:8 mipmapped:NO];
+        id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
+        CHECK(texture && RenderTextureRasterRepresentation(texture)==RenderTextureRasterMetal);
+        CHECK(CGSizeEqualToSize(RenderTextureRasterPixelSize(texture),CGSizeMake(12,8)));
+    }
     // Alpha PNG and missing resources never enter this opaque recipe.
+    for (NSString *path in @[@"games/driftline/textures/prop-shadows.png",@"games/driftline/textures/signs_drift_station.png",@"resources/industrial-surfaces/service-panels.png"])
+        CHECK(RenderCopyTextureImage([cwd URLByAppendingPathComponent:path],RenderTextureImageOpaqueColor)==NULL);
     CHECK(RenderCopyOpaqueJPEG([cwd URLByAppendingPathComponent:@"games/driftline/textures/prop-shadows.png"]) == NULL);
     CHECK(RenderCopyOpaqueJPEG([cwd URLByAppendingPathComponent:@"nonexistent-opaque-jpeg.jpg"]) == NULL);
     NSURL *temporary = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
@@ -82,6 +125,6 @@ int main(void) { @autoreleasepool {
     CFRelease(rotated);
     CHECK(RenderCopyOpaqueJPEG(replacement) == NULL);
     CHECK([NSFileManager.defaultManager removeItemAtURL:temporary error:NULL]);
-    puts("PASS exact 1024x512 JPEG bytes/profile, SceneKit source identity and sampler, weak last-owner retirement, replacement identity, alpha/orientation rejection");
+    puts("PASS exact source JPEG and opaque emission/diffuse PNG bytes/profile, native raster representation/dimensions, SceneKit source identity/sampler, weak last-owner and replacement, alpha/orientation rejection");
     return 0;
 } }
