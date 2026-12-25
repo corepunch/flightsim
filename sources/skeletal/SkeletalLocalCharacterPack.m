@@ -154,7 +154,7 @@ static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger co
         floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
         dataOffset:0 dataStride:components*sizeof(float)];
 }
-static SCNMaterial *Material(NSDictionary *element) {
+static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelLambert;
     // The part's own imported/authorial material controls the side mode.
@@ -171,8 +171,15 @@ static SCNMaterial *Material(NSDictionary *element) {
     NSData *image = element[@"imageBytes"];
     if (image) {
         if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
-        NSImage *raster = [[NSImage alloc] initWithData:image];
-        if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
+        // Identical encoded bytes (not a filename, dimension or short hash)
+        // identify one read-only raster within this pack load. The material
+        // and its sampler/side/alpha state never enter the interning table.
+        NSImage *raster = images[image];
+        if (!raster) {
+            raster = [[NSImage alloc] initWithData:image];
+            if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
+            images[image] = raster;
+        }
         m.diffuse.contents = raster;
     }
     if ([element[@"alpha"] isEqual:@"blend"]) {
@@ -192,11 +199,11 @@ static SCNMaterial *Material(NSDictionary *element) {
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet;
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
 @end
 @implementation SkeletalLocalProfile
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet {
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
         (motionSet && (!LocalName(motionSet) || !rig.motionSets[motionSet])) ||
@@ -223,7 +230,7 @@ static SCNMaterial *Material(NSDictionary *element) {
             if (value >= n) return nil;
         }
         triangles += count / 3;
-        SCNMaterial *material = Material(row);
+        SCNMaterial *material = Material(row,images);
         if (!material) return nil;
         SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:bytes
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:4];
@@ -289,7 +296,10 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (!rigRows.count || rigRows.count > 16 || !profileRows.count || profileRows.count > 256 || !appearances.count) return nil;
     NSURL *folder = file.URLByDeletingLastPathComponent;
     NSMutableDictionary *rigs = [NSMutableDictionary dictionary], *profiles = [NSMutableDictionary dictionary];
-    for (NSString *key in rigRows) {
+    // The pinned plist and validation scratch are temporary per record; only
+    // validated runtime assets survive into the next iteration.
+    NSMutableDictionary<NSData *,NSImage *> *images = [NSMutableDictionary new];
+    for (NSString *key in rigRows) @autoreleasepool {
         NSDictionary *row = Dictionary(rigRows[key]);
         if (!LocalName(key) || !row) return nil;
         NSDictionary *data = PinnedPlist(folder,row,64*1024*1024);
@@ -297,12 +307,12 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         if (!rig) { NSLog(@"Local skeletal pack: invalid rig %@",key); return nil; }
         rigs[key] = rig;
     }
-    for (NSString *key in profileRows) {
+    for (NSString *key in profileRows) @autoreleasepool {
         NSDictionary *row = Dictionary(profileRows[key]);
         if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
         SkeletalLocalRig *rig = rigs[row[@"rig"]];
         NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
-        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"]];
+        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] images:images];
         if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
         profiles[key] = profile;
     }
