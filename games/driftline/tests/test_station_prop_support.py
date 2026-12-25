@@ -92,7 +92,10 @@ def check(paths=None):
                     boxes=[(lo,hi) for lo,hi in clips if np.linalg.norm((lo+hi)[[0,2]]*.5-p[[0,2]])<.04
                            and -.02<=p[1]-lo[1]<=.19]
                     assert boxes,(name,row,'missing physical owner clip')
-                    boxes=[min(boxes,key=lambda box:np.prod(box[1]-box[0]))]
+                    if m in ('ExchangeCirculator','ExchangeReceiver'):
+                        boxes=[(lo,hi)for lo,hi in boxes if np.all(triangle >= lo-.0015) and np.all(triangle <= hi+.0015)]
+                        assert len(boxes)==1,(name,row,'missing complete playerclip envelope')
+                    else:boxes=[min(boxes,key=lambda box:np.prod(box[1]-box[0]))]
                 # Check that each clip is not merely authored sidecar data:
                 # actual v46 movement brush must contain its centre.
                 for lo,hi in boxes:
@@ -110,7 +113,15 @@ def check(paths=None):
                 # Nominal deck elevations deliberately include thin 8cm
                 # loading/lift plates and grate overlays. Measure the actual
                 # load-bearing surface, not a ray starting inside that plate.
-                f=sweep(solid,p+[0,.30,0],p-[0,.25,0])
+                if m in ('ExchangeCirculator','ExchangeReceiver'):
+                    # Service units retain true solid collision above a nonwalkable pit.
+                    # Verify the full vertical envelope AND the physical pit floor,
+                    # independently of the object's invisible collision owner.
+                    assert all(np.all(triangle >= lo-.0015) and np.all(triangle <= hi+.0015) for lo,hi in boxes),(name,row,'outside solid envelope')
+                    foundation=Bsp(paths[name],include_playerclip=False,include_solidclip=False)
+                    assert sweep(solid,p+[0,.10,0],p+[0,.10,0])==0,(name,row,'solid equipment collision missing')
+                else:foundation=solid
+                f=sweep(foundation,p+[0,.30,0],p-[0,.25,0])
                 assert f<1 and abs(.30-.55*f)<.031,(name,row,'unsupported static fixture',f)
                 floors+=1
                 continue
@@ -141,6 +152,17 @@ def check(paths=None):
                 for q in np.unique(foot,axis=0):
                     f=sweep(solid,q+[0,.06,0],q-[0,.10,0])
                     assert .08<f<.8,(name,row,q,'unsupported exterior flange',f)
+            elif mount=='exchange-process-header':
+                # Separate curved pipe models use component cores, never an
+                # enclosing opaque hull. Verify physical end feet and main
+                # pipe collision from the real compiled brushes independently.
+                assert name=='drift' and row['mesh'] in ('ExchangePumpHeader','ExchangeReceiverHeader')
+                foundation=Bsp(paths[name],include_playerclip=False,include_solidclip=False)
+                for x in (-6.34,6.34):
+                    q=p+[x,0,0];assert abs(.30-.55*sweep(foundation,q+[0,.30,0],q-[0,.25,0]))<.031,(name,row,'unsupported pipe foot')
+                    assert sweep(solid,q+[0,.60,0],q+[0,.60,0])==0,(name,row,'missing solid return core')
+                level=4.42 if row['mesh']=='ExchangePumpHeader' else 6.34
+                assert sweep(solid,p+[0,level,0],p+[0,level,0])==0,(name,row,'missing horizontal pipe core')
             elif 'wall' in mount:
                 normal=np.array([math.sin(row['yaw']),0,math.cos(row['yaw'])])
                 q=p+[0,.24,0]

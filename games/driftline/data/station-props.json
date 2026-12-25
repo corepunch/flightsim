@@ -609,6 +609,112 @@
       "triangles": 450,
       "wallMount": false
     },
+    "ExchangeCirculator": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.55,
+          0.0,
+          -1.12
+        ],
+        [
+          1.55,
+          1.38,
+          1.12
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropIron",
+        "PropOchre",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "triangles": 814,
+      "wallMount": false
+    },
+    "ExchangePumpHeader": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -6.63,
+          0.0,
+          -0.305
+        ],
+        [
+          6.63,
+          4.725,
+          0.305
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropOchre",
+        "PropSteel"
+      ],
+      "triangles": 1108,
+      "wallMount": false
+    },
+    "ExchangeReceiver": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.36,
+          0.0,
+          -1.12
+        ],
+        [
+          1.36,
+          4.85,
+          1.12
+        ]
+      ],
+      "materials": [
+        "PropDetail",
+        "PropIron",
+        "PropOchre",
+        "PropSilver",
+        "PropSteel",
+        "PropTeal"
+      ],
+      "triangles": 858,
+      "wallMount": false
+    },
+    "ExchangeReceiverHeader": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -6.63,
+          0.0,
+          -0.305
+        ],
+        [
+          6.63,
+          6.645,
+          0.305
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropOchre",
+        "PropSteel"
+      ],
+      "triangles": 1044,
+      "wallMount": false
+    },
     "Extinguisher": {
       "aoRange": [
         0,

@@ -106,6 +106,16 @@ class Bsp:
             for px in (-4.4,4.4):
                 assert self.sweep((px,.1,95.3),(px,-1,95.3),(.06,.04,.06))==1,'painted hole'
             assert self.sweep((0,.3,100),(0,-.7,100),(.08,.02,.08))<.5,'missing load-bearing bridge'
+            # Native review also walks the original public gallery loop and
+            # returns to the real exchange terminal. Catch obstructions here
+            # using the cooked movement hull, not source/map visual estimates.
+            route=json.loads((MAP.parent/'tests/exchange-gallery-route.json').read_text())
+            assert route['station']=='drift' and len(route['goals'])==17
+            points=[[x,y+.85,z]for x,y,z in [g['spawn'],*route['goals']]]
+            for i,(a,c) in enumerate(zip(points,points[1:])):
+                assert self.sweep(a,c,(.32,.80,.32))==1,('gallery route blocked',i,a,c)
+            market=next(r for r in g['terminals']if r['kind']=='market')
+            assert math.dist(route['goals'][-1],market['pos'])<3.2
         return dict(reachableFootSamples=len(xyz),interactionDistances=terminals)
 def test(id,prelight=False):
     bsp=Bsp(MAP/(id+'.bsp'),prelight=prelight);g=json.loads((MAP/(id+'.json')).read_text());diag=bsp.nav(g)

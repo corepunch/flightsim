@@ -331,7 +331,7 @@ def departure_viewing_practicals(bsp,collision,prelight):
 DESIGNS={
     'helix':(HELIX_DECK,9,((13,1.93,20),(14.6,1.93,22),(12.8,1.93,18.3),(17.2,1.93,17.4),(18.1,1.93,22.0),(18.8,1.93,18.8))),
     'cinder':(CINDER_DECK,7,((12.5,1.93,17),(12.2,1.93,20),(14.7,1.93,17.1),(16.,1.93,15.6),(16.5,1.93,20.6),(15.5,1.93,16.))),
-    'drift':(DRIFT_DECK,16,((24,3.13,65),(24,3.13,70),(26.2,3.13,67),(29.2,3.13,65),(31.5,3.13,68),(28.8,3.13,72)))
+    'drift':(DRIFT_DECK,17,((24,3.13,65),(24,3.13,70),(26.2,3.13,67),(29.2,3.13,65),(31.5,3.13,68),(28.8,3.13,72)))
 }
 
 
@@ -418,6 +418,11 @@ def check(bsp=None, prelight=False,station='helix'):
     assert ink['painted']==ink_count and ink['projectedWallSupport']==1
     result=dict(station=station,**curve,opticalPaneRays=clear,sealedPressureAndPlayerRays=seals,opaqueShellRays=shells,curveStandingFloorProbes=standing,maximumPanoramaVisiblePanes=max(c[0]for c in candidates),panoramaViewsWithAllCurvesInPVS=pvs,originalLoungeDutyPosts=len(duty),reachableFootSamples=nav['reachableFootSamples'],originalWallInk=ink['painted'])
     if station=='drift':
+        # Distinguish the existing sixteen route inks from the one new
+        # service-plant stencil; all seventeen still undergo real wall support.
+        assert sum(p.get('sign')=='PLANT' for p in data['props'])==1
+        result['originalWallInk']=ink['painted']-1
+        result['totalWallInk']=ink['painted']
         result.update(departure_practicals(bsp,collision,prelight))
         result.update(departure_service_practicals(bsp,collision,prelight))
         result.update(departure_exterior_hardware(bsp,collision,pane_oracle,prelight))

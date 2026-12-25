@@ -142,11 +142,6 @@ def exchange_loop(w):
                 if zv-zu<.05:continue
                 xx=x+dx;w.box(EDGE,(xx-.06,.82,zu),(xx+.06,1.0,zv))
                 w.box(FRAME,(xx-.06,0,zu),(xx+.06,.84,zu+.1))
-        for z in (95.3,104.1):
-            px=side*4.4
-            w.box('industrial/ochre',(px-1.6,-2.8,z-1.2),(px+1.6,-1.85,z+1.2))
-            w.box('industrial/grate',(px-1.3,-1.85,z-.94),(px+1.3,-1.62,z+.94))
-            w.lamp((px-1.1,-1.56,z-.65),(px+1.1,-1.42,z-.45),w.mood['lamp'],intensity=650)
     w.box(TREAD,(-7.75,-.29,98),(7.75,0,102))
     for z in (98,102):
         w.box(EDGE,(-7.75,.8,z-.08),(7.75,1,z+.08))
@@ -154,5 +149,7 @@ def exchange_loop(w):
             w.box(FRAME,(x-.07,0,z-.07),(x+.07,.82,z+.07))
     for z in (96,104):
         w.rib_x(z,-13.6,13.6,7.0,thick=.20,drop=.45)
+    from station_exchange_plant import fit_out
+    fit_out(w)
     w.light((0,3.1,100),14,w.mood['cool'],1200)
     w.zones.append({'name':'{#driftline.zone.exchange}','min':[-14,-2.8,86],'max':[14,7.2,107]})

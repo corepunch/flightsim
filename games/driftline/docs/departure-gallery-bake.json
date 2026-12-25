@@ -1,10 +1,10 @@
 {
   "bounces": 4,
-  "bsp": "73f5c89b68dfc8466ec9e394d8f0f4c8bbe24f75054a911ceb8c2b13184b8ba3",
-  "bytes": 5041008,
+  "bsp": "f5f4608b19c30dbde4f86027332f7721ebd3b543e381f6122a12ad8e53635fe8",
+  "bytes": 5528084,
   "compiler": "ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1",
-  "description": "Public Drift departure four-bounce production cook; hashes bind this BSP, source world, gameplay sidecar and deduplicated CC0 material set.",
-  "gameplay": "90d71565cb99fe0cc03fc81fd0e0ca0e54be2e22d5ea58009a80a84259df546d",
+  "description": "Public Drift four-bounce production cook, retained departure gallery and exchange service plant; hashes bind this BSP, source world, gameplay sidecar and unchanged deduplicated CC0 material set.",
+  "gameplay": "2ee20a1e3c0facc79971bba5ca23f29a4f3f7cec1bbecdf68b29c682f6d77546",
   "materialSet": "62cc651bf66dcd6262d3793215e985e61f569217d48a751e7cd35914719f9caa",
   "observation": {
     "actualDownwardEmittingArea": 2.7891,
@@ -73,6 +73,7 @@
     ],
     "serviceMountedLenses": 4,
     "station": "drift",
+    "totalWallInk": 17,
     "viewingAndExteriorActualLensAreas": [
       0.3067,
       0.3067,
@@ -97,5 +98,5 @@
   "profile": "cc0",
   "q3map2Revision": "68ecbed",
   "schema": 1,
-  "source": "42bab003519774eb7c71fd0fa60af6d477db2f21c5862fd4606eed8985038f9a"
+  "source": "1744cf0e8566598cd2fe54dd03ac573be96be4e269f473ba48cdff1b0f67f6b0"
 }
