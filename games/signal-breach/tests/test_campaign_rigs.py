@@ -1,4 +1,4 @@
-"""Portable asset contract for six original campaign rigs with one- to three-cell widths (OpenUSD/Pillow)."""
+"""Portable asset contract for seven original campaign rigs with one- to three-cell widths (OpenUSD/Pillow)."""
 import io
 import math
 import unittest
@@ -8,8 +8,11 @@ from PIL import Image
 from pxr import Sdf, Usd, UsdGeom, UsdSkel, UsdShade, Gf
 
 MODELS=Path(__file__).resolve().parents[1]/'models'
-EXPECTED={'Lantern':(604,5),'Clamp':(1708,19),'Prism':(1548,21),
-          'Burrower':(1320,17),'Harrier':(870,6),'Regent':(2016,20)}
+EXPECTED={'Lantern':(532,5),'Clamp':(1240,11),'Prism':(1194,13),
+          'Burrower':(1290,13),'Harrier':(798,6),'Regent':(1582,12),'Crawler':(1150,11)}
+GROUNDED={'Clamp','Prism','Burrower','Regent','Crawler'}
+SIDES={'Clamp':2,'Burrower':2,'Regent':3}
+
 
 
 class CampaignRigs(unittest.TestCase):
@@ -21,7 +24,7 @@ class CampaignRigs(unittest.TestCase):
         pts=mesh.GetPointsAttr().Get();tri=mesh.GetFaceVertexIndicesAttr().Get()
         uv=UsdGeom.PrimvarsAPI(mesh).GetPrimvar('st').Get()
         for side in (-1,1):
-            for x,z in ((.123,-.180),(.161,-.258),(.112,-.345)):
+            for x,z in ((.110,-.180),(.145,-.258),(.103,-.345)):
                 x*=side; top=float('-inf'); brood=False
                 for i in range(0,len(tri),3):
                     a,b,c=(pts[t] for t in tri[i:i+3])
@@ -61,7 +64,8 @@ class CampaignRigs(unittest.TestCase):
                     self.assertGreater(Gf.Cross(b-a,c-a).GetLength(),1e-8)
                 xmin,ymin,zmin,xmax,ymax,zmax=(*model.GetExtentAttr().Get()[0],*model.GetExtentAttr().Get()[1])
                 self.assertGreaterEqual(ymin,-.001); self.assertLessEqual(max(abs(xmin),abs(zmin),abs(xmax),abs(zmax)),.75)
-                self.assertLessEqual(max(math.hypot(p[0],p[2]) for p in points),.76) # model metres; footprint and render scale multiply together
+                side=SIDES.get(name,1)
+                self.assertLessEqual(side*max(math.hypot(p[0],p[2]) for p in points),side*.75)
                 binding=UsdSkel.BindingAPI(model);indices=binding.GetJointIndicesPrimvar()
                 self.assertEqual(indices.GetElementSize(),1); self.assertEqual(set(indices.Get()),set(range(bones)))
                 self.assertEqual(set(binding.GetJointWeightsPrimvar().Get()),{1.})
@@ -72,13 +76,21 @@ class CampaignRigs(unittest.TestCase):
                 for i,world in enumerate(UsdSkel.ConcatJointTransforms(parents,local)):
                     self.assertTrue(Gf.IsClose(world,bind[i],1e-6))
                 if name=='Prism':self.assertIn('Body/Turret/BladeR',jointNames)
-                if name=='Burrower':self.assertTrue({'Body/FeelerL','Body/FeelerR','Body/PalpL','Body/PalpR'}<=set(jointNames))
-                if name in ('Clamp','Prism','Burrower','Regent'):
-                    self.assertEqual(sum('/Lower' in path for path in jointNames),6 if name=='Burrower' else 8)
+                if name=='Burrower':self.assertTrue({'Body/PalpL/SpadeL','Body/PalpR/SpadeR','Body/PalpL','Body/PalpR'}<=set(jointNames))
+                if name in GROUNDED:
+                    self.assertEqual(sum('/Lower' in path for path in jointNames),4)
+                    self.assertEqual(sum('/Upper' in path for path in jointNames),4)
                     for j,path in enumerate(jointNames):
                         if '/Lower' in path:
                             ys=[p[1] for p,i in zip(points,indices.Get()) if i==j]
                             self.assertLess(abs(min(ys)),1e-5)
+                if name in GROUNDED:
+                    body=[p for p,i in zip(points,indices.Get()) if i==0]
+                    for j,path in enumerate(jointNames):
+                        if '/Upper' in path:
+                            pivot=bind[j].ExtractTranslation()
+                            # The authored coxa encases the upper pivot.
+                            self.assertLess(min((p-Gf.Vec3f(pivot)).GetLength() for p in body),.054)
                 surf=UsdShade.Material.Get(stage,root.AppendChild('Finish')); self.assertTrue(surf)
                 self.assertEqual(UsdShade.MaterialBindingAPI(model).ComputeBoundMaterial()[0].GetPath(),surf.GetPath())
                 shader=UsdShade.Shader.Get(stage,root.AppendPath('Finish/Atlas'))

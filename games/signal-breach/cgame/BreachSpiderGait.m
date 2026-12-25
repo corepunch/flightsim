@@ -14,13 +14,19 @@ static const LocomotionGaitConfig TitanGait = {
     .bounceHeight = .035f, .upperLength = .56f, .lowerLength = 1, .kneeHeight = .58f, .kneeDepthScale = .37f,
 };
 
-BreachSpiderPose BreachSpiderGaitUpdate(BreachSpiderGait *gait, simd_float3 position,
-                                       float yaw, bool attacking, float drop, float dt) {
+BreachSpiderPose BreachSpiderGaitUpdateBiased(BreachSpiderGait *gait, simd_float3 position,
+                                               float yaw, bool attacking, float drop, float dt, simd_float3 bias) {
     // Lower the hips before solving both leg segments against the planted feet.
     LocomotionGaitConfig config = TitanGait;
+    config.chassis += bias;
     // Even a foot tucked directly under the hip needs room for both links.
     const float minimum = config.lowerLength - config.upperLength + .01f;
     config.chassis.y = fmaxf(minimum, config.chassis.y - drop);
     config.crouchOffset.y = fmaxf(config.crouchOffset.y, minimum - config.chassis.y);
     return LocomotionGaitUpdate(gait, &config, position, yaw, attacking, dt);
+}
+
+BreachSpiderPose BreachSpiderGaitUpdate(BreachSpiderGait *gait, simd_float3 position,
+                                      float yaw, bool attacking, float drop, float dt) {
+    return BreachSpiderGaitUpdateBiased(gait, position, yaw, attacking, drop, dt, (simd_float3){0});
 }
