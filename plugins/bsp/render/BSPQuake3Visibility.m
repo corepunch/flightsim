@@ -70,6 +70,7 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     if (!_groups[clusters]) _groups[clusters]=[NSMutableArray array];
     [_groups[clusters] addObject:node];
 }
+- (void)finishRegistration { _faceClusters=nil; }
 - (void)updateAtMapPoint:(simd_float3)p {
     if (!_bits) return;
     int i=0;

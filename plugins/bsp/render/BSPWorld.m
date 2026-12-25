@@ -172,7 +172,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
                        floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
         if (!batch) {
-            batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=pages.count-1;
+            batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:_hasAuthoredMaterialCoordinates vertexColors:NO]; batch.name=name; batch.material=material; batch.page=pages.count-1;
             batches[key]=batch;
         }
         NSIndexSet *clusters=[_visibility clustersForFace:i];
@@ -180,7 +180,9 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
         else batch.alwaysVisible=YES;
         BSPDrawRange range=charts.ranges ? charts.ranges[i] : (BSPDrawRange){0};
         if (charts.ranges && !range.count) return NO;
-        uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex)),count=range.count ?: f.count;
+        uint32_t count=range.count ?: f.count;
+        if(batch.vertexCount>UINT32_MAX-count) return NO;
+        uint32_t first=(uint32_t)batch.vertexCount;
         for (uint32_t j=0;j<count;j++) {
             simd_float3 q;
             simd_float2 uv,detail=0;
@@ -201,7 +203,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
                 }
             }
             BSPVertex v={ToScene(q)/scale,normal,uv,rgb ? Project(q,&tex)/16.f-lo+origin : origin,detail};
-            [batch.vertices appendBytes:&v length:sizeof v];
+            [batch appendVertex:v];
         }
     }
     NSMutableArray *images=[NSMutableArray arrayWithCapacity:pages.count];
@@ -213,10 +215,12 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     _node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:_hasAuthoredMaterialCoordinates];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page]];
+        if (!mesh) return NO;
         [_node addChildNode:mesh];
         if (!batch.alwaysVisible) [_visibility registerNode:mesh clusters:batch.clusters];
     }
+    [_visibility finishRegistration];
     return YES;
 }
 @end

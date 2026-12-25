@@ -85,6 +85,7 @@
     if (!_groups[clusters]) _groups[clusters]=[NSMutableArray array];
     [_groups[clusters] addObject:node];
 }
+- (void)finishRegistration { _faceClusters=nil; }
 - (void)updateAtMapPoint:(simd_float3)p {
     if (!_rows) return;
     int i=_head;

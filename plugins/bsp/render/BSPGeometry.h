@@ -16,11 +16,16 @@ typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; 
 @interface BSPDrawBatch : NSObject
 @property(nonatomic) SCNMaterial *material;
 @property(nonatomic) NSString *name;
-@property(nonatomic) NSMutableData *vertices,*indices;
+@property(nonatomic,readonly) NSMutableData *indices;
+@property(nonatomic,readonly) NSUInteger vertexCount;
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors;
+- (void)appendVertex:(BSPVertex)vertex;
+- (void)orientTrianglesToNormals;
 @property(nonatomic) NSMutableIndexSet *clusters;
-@property(nonatomic) BOOL alwaysVisible, vertexColors, receivesDirectFixture;
+@property(nonatomic) BOOL alwaysVisible, receivesDirectFixture;
 @property(nonatomic) NSUInteger page;
-- (SCNNode *)nodeWithImage:(CGImageRef)image authoredUVs:(BOOL)authored;
+- (SCNNode *)nodeWithImage:(CGImageRef)image;
 @end
 
 // BSPX MATERIALVERTS v1. The Quake II face still owns its lighting projection.

@@ -1,11 +1,17 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video
-check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry
+check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry
 
 mesh: $(out)/MeshTests
 	@$<
 $(out)/MeshTests: plugins/mesh/tests/MeshTests.m plugins/mesh/MeshBuilder.m plugins/mesh/Mesh.h
+
+bsp-geometry: $(out)/BSPDrawBatchTests
+	@$<
+$(out)/BSPDrawBatchTests: plugins/bsp/tests/BSPDrawBatchTests.m plugins/bsp/render/BSPGeometry.m plugins/bsp/render/BSPGeometry.h plugins/bsp/render/BSPFormat.h plugins/mesh/Mesh.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -framework CoreGraphics -o $@
 
 vehicle: $(out)/VehicleTests
 	@$<
