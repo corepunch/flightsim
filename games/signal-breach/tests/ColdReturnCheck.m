@@ -124,7 +124,7 @@ int main(int argc, const char **argv) {
             for(int d=0;d<2;d++) {
                 if ([g[@"edges"][i] intValue]&(1<<d))continue;
                 simd_float3 q=p+(d ? (simd_float3){1.5,0,0}:(simd_float3){0,0,-1.5});
-                WorldTrace move=[depot.collision traceFrom:p to:q mins:(simd_float3){-.476,0,-.476} maxs:(simd_float3){.476,0,.476} purpose:WorldTraceMovement];
+                WorldTrace move=[depot.staticCollision traceFrom:p to:q mins:(simd_float3){-.476,0,-.476} maxs:(simd_float3){.476,0,.476} purpose:WorldTraceMovement];
                 REQUIRE(!move.hit && !move.startSolid,@"BSP would obstruct an open board edge");edges++;
             }
         }

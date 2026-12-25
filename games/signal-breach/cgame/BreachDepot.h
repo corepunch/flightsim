@@ -1,12 +1,14 @@
 #pragma once
 #import "BreachBoard.h"
+#import "../game/BreachWorldEvents.h"
 #import "BreachEffectLight.h"
 
 #import "../../../sources/world/World.h"
 
-@interface BreachDepot : NSObject <WorldRenderer>
+@interface BreachDepot : NSObject <WorldRenderer, WorldCollisionV1>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) id<WorldCollisionV1> collision;
+@property(nonatomic, readonly) id<WorldCollisionV1> staticCollision; // Compiled solid only, e.g. for bake verification.
 - (void)updateEffectLight:(BreachEffectLight)light
                      camera:(simd_float3)camera orientation:(simd_quatf)orientation;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
@@ -17,6 +19,8 @@
 + (NSArray<NSDictionary *> *)availableLevels;
 - (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
+@property(nonatomic,readonly) BreachWorldEvents *worldEvents;
+- (void)syncMovers;
 - (void)updateSector:(int)sector;
 @end
 

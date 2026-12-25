@@ -1,1 +1,1 @@
-{"title":"Signal Breach","mode":"local","packages":["grid","mesh","locomotion","bsp","sky"],"locales":["en"],"iosOrientations":["UIInterfaceOrientationPortrait"],"providers":{"world":"corepunch.bsp","sky":"corepunch.sky"}}
+{"title":"Signal Breach","mode":"local","packages":["world-triggers","event-actions","grid","mesh","locomotion","bsp","sky"],"locales":["en"],"iosOrientations":["UIInterfaceOrientationPortrait"],"providers":{"world":"corepunch.bsp","sky":"corepunch.sky"}}

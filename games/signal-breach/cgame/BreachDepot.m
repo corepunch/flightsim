@@ -273,6 +273,7 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     BOOL _effectActive;
     id<WorldRenderer> _levelRenderer;
     id<WorldAssetV1> _levelAsset;
+    NSArray<SCNNode *> *_moverNodes;
 }
 + (NSString *)defaultLevelIdentifier { return DepotLevelCatalog()[@"default"]; }
 + (NSArray<NSDictionary *> *)availableLevels {
@@ -298,6 +299,12 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     }
     NSDictionary *grid=plan[@"tactics"];
     if (!LoadGrid(grid,map,storage)) return nil;
+    NSURL *eventURL=FSURL(directory,@"world-events",@"json");
+    if(eventURL) {
+        _worldEvents=[[BreachWorldEvents alloc] initWithDocument:DepotJSON(directory,@"world-events")
+                                                  battlefield:plan map:map];
+        if(!_worldEvents){NSLog(@"Signal Breach: invalid world events in %@",identifier);return nil;}
+    }
     NSArray *armor=JSONArray(grid,@"escortArmor");
     for (id slot in armor)
         if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return nil;
@@ -374,6 +381,24 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
         NSLog(@"Signal Breach: invalid selected world or material: %@",error);return nil;
     }
     [_node addChildNode:_levelRenderer.node];
+    if(_worldEvents) {
+        NSMutableArray *nodes=[NSMutableArray arrayWithCapacity:_worldEvents.doorCount];
+        for(NSUInteger i=0;i<_worldEvents.doorCount;i++) {
+            NSString *role=[_worldEvents surfaceForDoor:i];
+            NSURL *diffuse=DepotImage(registry,role,baseDirectory);
+            if(!diffuse)return nil;
+            WTBox b=[_worldEvents boundsForDoor:i];
+            SCNBox *slab=[SCNBox boxWithWidth:(b.max.x-b.min.x)*.001 height:(b.max.y-b.min.y)*.001
+                                       length:(b.max.z-b.min.z)*.001 chamferRadius:.018];
+            SCNMaterial *surface=[SCNMaterial material];surface.lightingModelName=SCNLightingModelLambert;
+            surface.diffuse.contents=diffuse;surface.diffuse.wrapS=SCNWrapModeRepeat;
+            surface.diffuse.wrapT=SCNWrapModeRepeat;surface.diffuse.mipFilter=SCNFilterModeLinear;
+            slab.firstMaterial=surface; SCNNode *door=[SCNNode nodeWithGeometry:slab];
+            door.name=[NSString stringWithFormat:@"World mover %lu",(unsigned long)i];
+            [nodes addObject:door];[_node addChildNode:door];
+        }
+        _moverNodes=nodes.copy;[self syncMovers];
+    }
     // Configure the actual static world bindings once; the provider owns
     // shader/lightmap sharing across spatial batches for every map.
     NSMutableArray *materialsWithEffects=[NSMutableArray array];
@@ -407,7 +432,32 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     return self;
 }
 
-- (id<WorldCollisionV1>)collision { return _levelAsset.collision; }
+- (void)syncMovers {
+    for(NSUInteger i=0;i<_moverNodes.count;i++) {
+        WTBox b=[_worldEvents boundsForDoor:i];
+        _moverNodes[i].simdPosition=(simd_float3){((double)b.min.x+b.max.x)*.0005,
+            ((double)b.min.y+b.max.y)*.0005,((double)b.min.z+b.max.z)*.0005};
+    }
+}
+static BOOL Millimeters(simd_float3 p,WTPoint *out) {
+    if(!isfinite(p.x)||!isfinite(p.y)||!isfinite(p.z)||fabsf(p.x)>1000000||fabsf(p.y)>1000000||fabsf(p.z)>1000000)return NO;
+    *out=(WTPoint){(int32_t)llround(p.x*1000.),(int32_t)llround(p.y*1000.),(int32_t)llround(p.z*1000.)};return YES;
+}
+- (id<WorldCollisionV1>)staticCollision { return _levelAsset.collision; }
+- (id<WorldCollisionV1>)collision { return _worldEvents?self:_levelAsset.collision; }
+- (WorldTrace)traceFrom:(simd_float3)start to:(simd_float3)end mins:(simd_float3)mins
+                   maxs:(simd_float3)maxs purpose:(WorldTracePurpose)purpose {
+    WorldTrace trace=[_levelAsset.collision traceFrom:start to:end mins:mins maxs:maxs purpose:purpose];
+    WTPoint a,z,lo,hi;if(!Millimeters(start,&a)||!Millimeters(end,&z)||!Millimeters(mins,&lo)||!Millimeters(maxs,&hi))return trace;
+    for(NSUInteger i=0;i<_worldEvents.doorCount;i++) {
+        WTHit hit;
+        if(!WTMoverHit([_worldEvents boundsForDoor:i],a,z,lo,hi,&hit))continue;
+        if(!trace.hit||hit.fraction<trace.fraction||(!trace.startSolid&&hit.startSolid))
+            trace=(WorldTrace){.hit=YES,.startSolid=hit.startSolid,.fraction=(float)hit.fraction,
+                .normal=(simd_float3){hit.normal.x,hit.normal.y,hit.normal.z}};
+    }
+    return trace;
+}
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     if ([_levelRenderer respondsToSelector:@selector(updateForCamera:viewport:time:)])
