@@ -56,9 +56,13 @@ LCPlateSign LCPlateFeatureSign(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeR
 }
 
 - (void)insert:(LCFacadeRect)rect depth:(float)depth photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area {
-    LCPanel cut = LCOverlap(LCPanelFromRect(rect), LCPanelFromRect(area));
+    [self insertBay:(LCWindowBay){rect,depth,YES,LCWindowOriginal} photo:photo lining:lining area:area];
+}
+- (void)insertBay:(LCWindowBay)bay photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area {
+    LCPanel cut = LCOverlap(LCPanelFromRect(bay.rect), LCPanelFromRect(area));
     if (!LCPanelValid(cut)) return;
-    LCPlateOpening opening = {{LCRectFromPanel(cut), depth, YES}, photo, lining, NO};
+    bay.rect=LCRectFromPanel(cut);
+    LCPlateOpening opening = {bay, photo, lining, NO};
     [_openings appendBytes:&opening length:sizeof(opening)];
 }
 @end
@@ -90,7 +94,10 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
     for (NSUInteger i = 0; i < featureCount; i++) {
         LCFeatureMark mark = [record featureAtIndex:indices ? indices[i].intValue : (int)i];
         float mid = (mark.v0 + mark.v1) / 2;
-        if ((!indices && (mid < shown || mid >= span + shown)) || (o.skyline && mark.kind != LCFeatureBalcony)) continue;
+        if (!indices && (mid < shown || mid >= span + shown)) continue;
+        BOOL canRefit=mark.kind==LCFeatureWindow && mark.depth>0 && o.repair.finish!=LCWindowOriginal &&
+            mark.u0>=lead-c-.00001f && mark.u1<=lead+.00001f;
+        if (o.skyline && mark.kind != LCFeatureBalcony && !canRefit) continue;
         if (mark.kind == LCFeatureMarquee) {
             LCPlateSign sign = LCPlateFeatureSign(mark, photo, area, o.signPaint);
             if (sign.depth > 0) [plate.signs appendBytes:&sign length:sizeof(sign)];
@@ -99,6 +106,8 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
         if (o.signsOnly) continue;
         LCFacadeRect box = LCPlateFeatureRect(mark, photo, area);
         if (LCFacadeRectWidth(box) <= 0.2f || LCFacadeRectHeight(box) <= 0.1f) continue;
+        LCWindowFinish finish=canRefit ? LCWindowFinishInRun(o.repair,o.floor,box) : LCWindowOriginal;
+        if(o.skyline && mark.kind!=LCFeatureBalcony && !finish)continue;
         if (mark.kind == LCFeatureBalcony) {
             LCPlateBalcony balcony = {box, mark.depth};
             [plate.balconies appendBytes:&balcony length:sizeof(balcony)];
@@ -127,8 +136,8 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
                     break;
                 }
             }
-            if (!overlaps) [plate insert:box depth:mark.depth
-                                    photo:crop lining:mark.kind == LCFeatureWindow ? NSNotFound : o.lining area:area];
+            if (!overlaps) [plate insertBay:(LCWindowBay){box,mark.depth,YES,finish}
+                                      photo:crop lining:mark.kind == LCFeatureWindow ? NSNotFound : o.lining area:area];
         }
     }
     return plate;
@@ -187,6 +196,12 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
             }
         }
         NSSet *damage = e.broken[LCWindowBayKey(bay, e.wall)];
+        if (bay.finish!=LCWindowOriginal) {
+            // The skyline's upper/street batches can be detached by the renderer.
+            // Sparse far-LOD repairs therefore belong to its permanent shell.
+            LCDrawWindowRepair(e,e.detail==LCBuildingDetailSkyline ? e.shell:batch,bay,depth,damage);
+            continue;
+        }
         if (!damage) {
             LCPlatePanel(e, batch, r, depth, opening.photo);
             continue;

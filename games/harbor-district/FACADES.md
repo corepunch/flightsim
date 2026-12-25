@@ -18,6 +18,40 @@ hidden. One sample follows the reflected view vector. Sky visibility attenuates
 its radiance independently of the angle-dependent opacity. This approximates
 a dark opposite wall without a live reflected scene.
 
+## Fitted window repairs
+
+A window is a surveyed opening first and a finish second. The optional
+`windowRepair` entry in `plugins/buildings/textures/district-art.json` sets
+percentages of **addresses**, not individual windows. A selected address gets
+one short run on one exposed frontage and floor. Unselected windows keep the
+original elevation photograph. Boarded openings are restricted to the older
+working neighborhoods; occasional replacement sashes also appear on older
+residential and commercial blocks. Villa, hotel and modern office stock is
+excluded. A primary frontage without a suitable measured opening gets no
+repair. Store displays, entrances, garage openings and balcony doors are not
+eligible.
+
+Reclaimed boards or standard-width plywood sheets are cut to the original
+opening, with separate joints, grain, weathering and close-up fasteners; they are opaque even at night and cannot produce
+glass shards. Replacement joinery has painted jambs, a new meeting stile or
+transom, and two individually breakable glazed lights. Flat and far views
+retain the same openings, without the near geometry's millimetre details.
+No extra survey packets, atlas pages, colliders or per-pixel overlays are
+needed.
+
+Reference: the U.S. National Park Service's [guidance on securing vacant
+buildings](https://www.nps.gov/orgs/1739/upload/preservation-brief-31-mothballing-buildings.pdf)
+fits protective closures to openings and describes fastening them to timber
+behind the sash. Its [rehabilitation guidelines](https://npgallery.nps.gov/GetAsset/853f179a29f94772bda186a6e07b24ea/original)
+distinguish replacement joinery from the surrounding reveal. These inform
+the architectural distinction, not the distribution of repairs in Harbor.
+
+Run `make -f games/harbor-district/tests/Checks.mk window-repairs map=PATH_TO_COOKED_SMENA`;
+add `report=windows.json` for district counts and camera coordinates of the
+actual repaired bays. The audit checks floor alignment, unobstructed doors,
+all three LODs, bounds, winding, texture coordinates and breakable/opaque
+pane behavior against the same cooked city used by the game.
+
 ## Parking garages
 
 Open bays reveal two-sided decks cut to the roof contours at every

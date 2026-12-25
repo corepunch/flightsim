@@ -755,7 +755,13 @@ typedef struct {
 
 typedef struct { float l, r, b, t; } LCFacadeRect;
 typedef struct { LCFacadeRect rect; float depth; BOOL arched; } LCFacadeCut;
-typedef struct { LCFacadeRect rect; float depth; BOOL measured; } LCWindowBay;
+// The opening is architectural. Its fitted joinery can change without moving the sill,
+// head, reveals or wall. Closed timber panels have no breakable panes.
+typedef NS_ENUM(uint8_t, LCWindowFinish) { LCWindowOriginal, LCWindowBoarded, LCWindowRefitted };
+typedef struct { LCFacadeRect rect; float depth; BOOL measured; LCWindowFinish finish; } LCWindowBay;
+typedef struct { LCWindowFinish finish; NSInteger floor; float center, radius; } LCWindowRepairRun;
+LCWindowRepairRun LCWindowRepairForWall(LCRegionalBuilding *plan, LCBuildingWall *wall);
+LCWindowFinish LCWindowFinishInRun(LCWindowRepairRun run, NSInteger floor, LCFacadeRect opening);
 typedef struct { vector_float2 start, along; LCFacadeRect rect; } LCWindowBayID;
 typedef NS_ENUM(NSInteger, LCFacadeEdge) { LCFacadeEdgeLeft, LCFacadeEdgeRight, LCFacadeEdgeHead, LCFacadeEdgeBase };
 typedef struct { LCFacadeEdge edge; vector_float3 origin, across, up; } LCFacadeReveal;
@@ -851,6 +857,7 @@ NSString * _Nullable LCDistrictArtFamilyBlind(NSString *family);
 NSInteger LCArchitecturePanelNamed(NSString *name);
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
 LCPlate *LCPhotoElevationPlate(LCPhotoTile *tile, LCBuildingDetail detail);
+LCPlate *LCPhotoElevationPlateForWall(LCPhotoTile *tile, LCBuildingDetail detail, LCWindowRepairRun repair, NSInteger floor);
 LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot);
 
 typedef struct { NSInteger slot; vector_float2 origin, size; } LCPlatePhoto;
@@ -862,12 +869,15 @@ typedef struct {
     float tile, coverage, anchor, vertical;
     NSInteger signPaint;
     BOOL replaceDoors, replaceGarage, signsOnly, skyline;
+    LCWindowRepairRun repair;
+    NSInteger floor;
 } LCPlateOptions;
 
 @interface LCPlate : NSObject
 @property(nonatomic) LCPlatePhoto photo, doorPrint;
 @property(nonatomic) BOOL hasDoorPrint;
 @property(nonatomic, readonly) NSMutableData *openings, *balconies, *signs;
+- (void)insertBay:(LCWindowBay)bay photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area;
 - (void)insert:(LCFacadeRect)rect depth:(float)depth photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area;
 @end
 
@@ -943,7 +953,10 @@ vector_float2 LCHouseRoofUV(LCRegionalBuilding *plan,vector_float3 p,vector_floa
 NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);
 void LCHouseElevation(LCElevation e);
+void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger floor,
+                      void (^emit)(LCWindowBay window, NSUInteger sequence));
 BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);
+void LCDrawWindowRepair(LCElevation e, LCMeshBatch *batch, LCWindowBay bay, float depth, NSSet * _Nullable damage);
 void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,

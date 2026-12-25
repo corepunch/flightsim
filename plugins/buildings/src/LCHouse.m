@@ -66,13 +66,14 @@ NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan) {
 }
 
 
-static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger floor,
+void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger floor,
                          void (^emit)(LCWindowBay, NSUInteger)) {
     if (!wall.runs.count || floor<0 || floor>=plan.floors) return;
     float base = [plan floorBase:floor], high = [plan floorBase:floor+1];
     if (wall.base > base+.02f || wall.top < high-.02f) return;
     LCBuildingUse kind = plan.use;
     LCVillaFamily villa=VillaFamily(plan);
+    LCWindowRepairRun repair=LCWindowRepairForWall(plan,wall);
     float sill = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?.78f:floor?.74f:.42f) : kind==LCBuildingUseShack ? .81f : .76f;
     float head = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?2.30f:floor?2.44f:2.56f) : kind==LCBuildingUseShack ? 2.15f : 2.22f;
     float nominal = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?1.68f:villa==LCVillaModern?2.8f:2.45f) : kind == LCBuildingUseBungalow ? 1.83f :
@@ -118,7 +119,7 @@ static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteg
                     L.r=mid-mullion/2; R.l=mid+mullion/2;
                     emit((LCWindowBay){L,.18f,YES},phase+i+j);
                     emit((LCWindowBay){R,.18f,YES},phase+i+j+1);
-                } else emit((LCWindowBay){rect,kind==LCBuildingUseVilla ? .18f : .105f,YES},phase+i+j);
+                } else emit((LCWindowBay){rect,kind==LCBuildingUseVilla ? .18f : .105f,YES,LCWindowFinishInRun(repair,floor,rect)},phase+i+j);
             }
         }
         if (j<doors.count) left=doors[j].right+.34f;
@@ -127,7 +128,7 @@ static void HouseWindows(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteg
 
 BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay) {
     __block BOOL hit=NO;
-    HouseWindows(plan,wall,[plan floorIndexAt:point.y],^(LCWindowBay b, NSUInteger sequence){
+    LCHouseWindowBays(plan,wall,[plan floorIndexAt:point.y],^(LCWindowBay b, NSUInteger sequence){
         if (LCFacadeRectContains(b.rect,point)) { *bay=b; hit=YES; }
     });
     return hit;
@@ -437,7 +438,7 @@ static void VillaOpenShutters(LCElevation e,LCFacadeRect q,float l,float r) {
 
 static void VillaExteriorFrames(LCElevation e,NSInteger floor,float b,float t) {
     NSMutableData *groups=[NSMutableData data];LCBuildingWall *w=e.wall;
-    HouseWindows(e.plan,w,floor,^(LCWindowBay window,NSUInteger sequence){
+    LCHouseWindowBays(e.plan,w,floor,^(LCWindowBay window,NSUInteger sequence){
         LCFacadeRect q=window.rect;
         NSUInteger count=groups.length/sizeof(q);
         LCFacadeRect *last=count?(LCFacadeRect *)groups.mutableBytes+count-1:NULL;
@@ -491,8 +492,8 @@ void LCHouseElevation(LCElevation e) {
             LCFacadeRect r={door.left,door.right,fmaxf(b,door.sill),fminf(t,w.front.lintel)};
             [plate insert:r depth:p.use==LCBuildingUseVilla?.16f:.20f photo:FrontDoor(p,door) lining:LCHouseTrimSlot(p) area:area];
         }
-        HouseWindows(p,w,f,^(LCWindowBay bay, NSUInteger seq){
-            [plate insert:bay.rect depth:bay.depth photo:Sash(p,bay.rect,seq) lining:LCHouseTrimSlot(p) area:area];
+        LCHouseWindowBays(p,w,f,^(LCWindowBay bay, NSUInteger seq){
+            [plate insertBay:bay photo:Sash(p,bay.rect,seq) lining:LCHouseTrimSlot(p) area:area];
         });
         // Cut the plinth out of the same wall plate before emitting a separate
         // masonry surface. The actual doorway remains flush with its authored
@@ -546,7 +547,7 @@ void LCHouseElevation(LCElevation e) {
                     }
                 }
             };
-            HouseWindows(p,w,f,^(LCWindowBay window, NSUInteger seq){ casing(window.rect,NO); });
+            LCHouseWindowBays(p,w,f,^(LCWindowBay window, NSUInteger seq){ casing(window.rect,NO); });
             if (!f) for (LCBuildingOpening *d in w.front.openings)
                 casing((LCFacadeRect){d.left,d.right,fmaxf(b,d.sill),fminf(t,w.front.lintel)},YES);
         }

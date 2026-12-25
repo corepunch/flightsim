@@ -282,18 +282,27 @@ LCPlate *LCPhotoElevationPlate(LCPhotoTile *tile, LCBuildingDetail detail) {
     return LCPhotoElevationPlateInArea(tile,detail,tile.area,tile.masonry ? tile.source.masonrySlot : tile.source.slot);
 }
 
-LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot) {
+static LCPlate *LCPhotoPlate(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot,
+                            LCWindowRepairRun repair, NSInteger floor) {
     if(tile.masonry) {
         LCPlate *blank=[LCPlate new];
         blank.photo=(LCPlatePhoto){slot,{tile.anchor,tile.verticalOrigin},{-tile.coverage,tile.vertical}};
         return blank;
     }
     LCPlateOptions options = LCPlateDefaults(slot);
+    options.repair=repair; options.floor=floor;
     options.coverage = tile.coverage;
     options.anchor = tile.anchor;
     options.floorStrip = tile.floorStrip;
     options.skyline = detail == LCBuildingDetailSkyline;
     return LCPhotoRecordPlate(tile.source.record, area, options, nil);
+}
+
+LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot) {
+    return LCPhotoPlate(tile,detail,area,slot,(LCWindowRepairRun){0},0);
+}
+LCPlate *LCPhotoElevationPlateForWall(LCPhotoTile *tile,LCBuildingDetail detail,LCWindowRepairRun repair,NSInteger floor) {
+    return LCPhotoPlate(tile,detail,tile.area,tile.masonry ? tile.source.masonrySlot:tile.source.slot,repair,floor);
 }
 
 BOOL LCBuildingWallWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay) {
@@ -319,8 +328,10 @@ BOOL LCBuildingWallWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalB
         if (!run.count || point.x < run.left || point.x >= run.right) continue;
         NSRange range = [wall exposure:plan floor:floor];
         if (range.location != NSNotFound) {
+            LCWindowRepairRun repair=LCWindowRepairForWall(plan,wall);
             for (LCPhotoTile *tile in LCPhotoElevationTiles(plan, run, range)) {
-                LCPlate *plate = LCPhotoElevationPlate(tile, LCBuildingDetailClose);
+                if(!LCFacadeRectContains(tile.area,point))continue;
+                LCPlate *plate = LCPhotoElevationPlateForWall(tile,LCBuildingDetailClose,repair,floor);
                 const LCPlateOpening *openings = plate.openings.bytes;
                 for (NSUInteger i = 0; i < plate.openings.length / sizeof(*openings); i++) {
                     if (LCFacadeRectContains(openings[i].bay.rect, point)) {

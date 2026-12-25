@@ -24,6 +24,11 @@ def profiles(directory=TEXTURES):
             raise ValueError(f'Invalid duplicate district facade profile {style}')
         if not style.get('description') or style['blind'] not in surfaces:
             raise ValueError(f'Invalid physical finish in {name}')
+        if 'windowRepair' in style:
+            repair = style['windowRepair']
+            if (not isinstance(repair, dict) or set(repair) != {'boardedAddresses', 'refittedAddresses'}
+                    or any(type(v) is not int or v < 0 for v in repair.values()) or sum(repair.values()) > 100):
+                raise ValueError(f'Window repair address percentages must total at most 100 in {name}')
         for field in ('upper','office','tower','base'):
             choices=style[field]
             if not isinstance(choices,list) or not choices or len(set(choices))!=len(choices) or not set(choices) <= (sashes if field=='base' else names):
