@@ -40,7 +40,7 @@ int main(int argc,char**argv){@autoreleasepool{
  CHECK((apps==expected&&cgs==0)||(cgs==expected&&apps==0));stages[@"loaded"]=Metrics(d);
  CHECK([r prepareObject:s shouldAbortBlock:nil]);draw();draw();draw();stages[@"drawn"]=Metrics(d);
  for(int k=0;k<4;k++){@autoreleasepool{BOOL bright=k&1;cam.camera.orthographicScale=k<2?3.15:4.65; s.background.contents=bright?[NSColor colorWithRed:.83 green:.77 blue:.4 alpha:1]:[NSColor colorWithRed:.04 green:.1 blue:.22 alpha:1];draw();draw();
-   NSMutableData*first=[NSMutableData dataWithLength:W*H*4],*again=[NSMutableData dataWithLength:W*H*4];[tex getBytes:first.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];draw();[tex getBytes:again.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];CHECK([first isEqual:again]);CHECK([first writeToFile:[out stringByAppendingPathComponent:[NSString stringWithFormat:@"%d.bgra",k]] atomically:YES]);
+   NSMutableData*first=[NSMutableData dataWithLength:W*H*4],*again=[NSMutableData dataWithLength:W*H*4];[tex getBytes:first.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];draw();[tex getBytes:again.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];CHECK([first isEqual:again]);CHECK(([first writeToFile:[out stringByAppendingPathComponent:[NSString stringWithFormat:@"%d.bgra",k]] atomically:YES]));
   }}
  stages[@"settled"]=Metrics(d);
  NSDictionary*j=@{@"mode":apps?@"NSImage":@"CGImage",@"game":game,@"unique":@(expected),@"slots":@(actorSlots.count),@"actualNSImage":@(apps),@"actualCGImage":@(cgs),@"stages":stages};
