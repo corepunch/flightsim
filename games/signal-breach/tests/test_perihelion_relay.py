@@ -9,7 +9,7 @@ sys.path.insert(0,str(GAME/'tools'))
 import perihelion_relay as orbit
 from cold_return_tactics import compile_grid,component,WALKABLE,supported
 from cold_return import load as cold_load
-from tactical_bsp_cook import build
+from tactical_bsp_cook import build,stage_cook_materials,write_cooked_level
 from tactical_scener import export_scener,replay_scener_exports,read_faces
 from scener_annulus import indexed_annulus
 from make_perihelion_signs import make_signs
@@ -98,6 +98,22 @@ class RelayContracts(unittest.TestCase):
             meta=json.loads(side.read_text());self.assertEqual(meta['levelID'],'perihelion-relay')
             self.assertEqual(meta['bspSHA256'],hashlib.sha256(bsp.read_bytes()).hexdigest())
             self.assertEqual(meta['tactics'],self.grid)
+
+    def test_output_basename_is_independent_of_material_filename(self):
+        # Exercise only the actual final writer, not a purported compiler.
+        # A non-emissive last material has no '-emit' filename, which once
+        # overwrote the requested level basename after a long, valid Q3 bake.
+        lib=GAME.parents[1]/'resources/industrial-surfaces'
+        registry=json.loads((lib/'materials.json').read_text())
+        with tempfile.TemporaryDirectory()as tmp:
+            out=Path(tmp);stage_cook_materials(self.level,lib,registry,out/'textures','perihelion')
+            fixture=b'IBSP'+bytes(140);side={'levelID':'perihelion-relay'}
+            write_cooked_level(out/'level','perihelion-relay',fixture,side)
+            self.assertEqual((out/'level/perihelion-relay.bsp').read_bytes(),fixture)
+            self.assertEqual(json.loads((out/'level/battlefield.json').read_text())['bspSHA256'],hashlib.sha256(fixture).hexdigest())
+            self.assertNotIn('bspSHA256',side)
+            with self.assertRaisesRegex(ValueError,'basename'):write_cooked_level(out/'level','../other',fixture,side)
+            with self.assertRaisesRegex(ValueError,'actual Q3'):write_cooked_level(out/'level','bad',b'',side)
 
     def test_wall_signs_have_no_backing_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
