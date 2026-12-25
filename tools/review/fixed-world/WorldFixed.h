@@ -3,6 +3,8 @@
 #include <simd/simd.h>
 #include <stdint.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 // The simple opaque/cutout/blended world pass deliberately does not own any
 // material-specific programs. These typed values and bound textures are the
 // fixed-function inputs. RGB is linear; fog is view-space distance in metres.
@@ -37,7 +39,7 @@ _Static_assert(sizeof(WorldFixedDraw)==128,"Fixed draw layout");
                                library:(id<MTLLibrary>)library
                            colorFormat:(MTLPixelFormat)colorFormat
                            depthFormat:(MTLPixelFormat)depthFormat
-                              blending:(BOOL)blending error:(NSError **)error;
+                              blending:(BOOL)blending error:(NSError * _Nullable * _Nullable)error;
 - (void)begin:(id<MTLRenderCommandEncoder>)encoder frame:(WorldFixedFrame)frame;
 // Index/vertex ranges and texture residency are validated by the map loader.
 // Nil texture stages bind a single neutral resource (white, white, black).
@@ -50,3 +52,5 @@ _Static_assert(sizeof(WorldFixedDraw)==128,"Fixed draw layout");
   baseSampler:(id<MTLSamplerState>)baseSampler lightSampler:(id<MTLSamplerState>)lightSampler
  emissionSampler:(id<MTLSamplerState>)emissionSampler doubleSided:(BOOL)doubleSided;
 @end
+
+NS_ASSUME_NONNULL_END

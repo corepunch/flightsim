@@ -39,7 +39,7 @@ static NSData *Read(id<MTLTexture> t) {
 }
 static uint8_t sRGB(float x) {x=fmaxf(0,fminf(1,x));return (uint8_t)roundf(255*(x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f));}
 static void Save(NSData *data,NSString *path) {
-    NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:Width pixelsHigh:Height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:Width*4 bitsPerPixel:32];
+    NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:Width pixelsHigh:Height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:Width*4 bitsPerPixel:32];
     const __fp16 *in=data.bytes;uint8_t *out=image.bitmapData;
     for(int i=0;i<Width*Height;++i){for(int c=0;c<3;c++)out[i*4+c]=sRGB((float)in[i*4+c]);out[i*4+3]=255;}
     CHECK([[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES]);
@@ -70,7 +70,7 @@ static BOOL Plain(SCNMaterial *m) {
 }
 static BOOL Visible(SCNNode *n) {for(;n;n=n.parentNode)if(n.hidden || n.opacity<1)return NO;return YES;}
 static BOOL Layout(SCNGeometrySource *s,SCNGeometrySource *base,NSInteger comps) {
-    return s && s.usesFloatComponents && s.bytesPerComponent==sizeof(float) && s.componentsPerVector==comps &&
+    return s && s.floatComponents && s.bytesPerComponent==sizeof(float) && s.componentsPerVector==comps &&
         s.dataStride==base.dataStride && s.dataOffset%sizeof(float)==0 && s.dataOffset+(size_t)comps*sizeof(float)<=s.dataStride &&
         s.vectorCount==base.vectorCount && (s.data==base.data||[s.data isEqualToData:base.data]);
 }
@@ -231,7 +231,7 @@ int main(int argc,char **argv){@autoreleasepool {
     printf("omitted semantics: %s\n",[[[omitted allObjects] sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "].UTF8String);
     CHECK(rows.count>10&&triangles>1000&&vertexPaint>0&&textures.count>=4);
     SCNRenderer *native=[SCNRenderer rendererWithDevice:device options:nil];native.scene=reference;native.pointOfView=camera;native.autoenablesDefaultLighting=NO;
-    simd_float4x4 view=simd_inverse(camera.simdWorldTransform);WorldFixedFrame frame={.viewProjection=project*view,.view=view};
+    simd_float4x4 view=simd_inverse(camera.simdWorldTransform);WorldFixedFrame frame={.viewProjection=simd_mul(project,view),.view=view};
     NSData *a=NativeFrame(device,queue,native),*b=FixedFrame(device,queue,pass,frame,rows);
     Save(a,[out stringByAppendingPathComponent:@"native-scene-kit.png"]);Save(b,[out stringByAppendingPathComponent:@"fixed-world.png"]);
     [a writeToFile:[out stringByAppendingPathComponent:@"native.raw"] atomically:YES];[b writeToFile:[out stringByAppendingPathComponent:@"fixed.raw"] atomically:YES];
