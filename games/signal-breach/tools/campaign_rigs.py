@@ -232,8 +232,12 @@ def regent():
     lobe(m,'Brood abdomen',j,(0,.478,-.467),(0,.445,-.022),
          [(0,.069,.061),(.19,.176,.143,.044),(.46,.238,.197,.060),(.67,.218,.173,.045),(.91,.116,.119),(1,.061,.047)],CARAPACE,12)
     for s,k in ((-1,'L'),(1,'R')):
-        for n,(x,y,z) in enumerate(((.168,.542,-.248),(.159,.512,-.353),(.135,.568,-.299))):
-            orb(m,'Pearled brood node '+k+str(n),j,(s*x,y,z),.045,.046,.048,SAC)
+        # Brood capsules sit on the dorsal shell, not inside it. The two
+        # swept lateral spines give the gaster a wide crown even in silhouette.
+        for n,(x,y,z,r) in enumerate(((.123,.637,-.180,.060),(.161,.658,-.258,.068),(.112,.657,-.345,.052))):
+            orb(m,'Pearled brood node '+k+str(n),j,(s*x,y,z),r,r*1.05,r*.87,SAC)
+        thorn(m,'Anterior abdominal spine '+k,j,(s*.194,.553,-.214),(s*.445,.647,-.136),.062,SPINE)
+        thorn(m,'Posterior abdominal spine '+k,j,(s*.146,.557,-.337),(s*.347,.745,-.473),.065,SPINE)
         a=(s*.103,.421,.281);g=m.joint('Fang'+k,a)
         biting_palp(m,'Fang '+k,g,a,(s*.127,.357,.376),(s*.055,.303,.421),.057)
         biting_palp(m,'Tactile palp '+k,0,(s*.142,.427,.21),(s*.24,.365,.282),(s*.203,.295,.355),.035)

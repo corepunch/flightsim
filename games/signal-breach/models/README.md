@@ -63,8 +63,8 @@ each individual keeps independent joints, foot plants, windup and confirmed hit/
 | Clamp | Squat trapdoor hunter; eight rooted legs and two hooked chelicerae | 2×2 | 2.20 × 0.82 × 1.57 | 1,708 / 19 | 128² |
 | Prism | Optical orb-weaver; eight slender legs carry a raised, spotted abdomen | 1×1 | 1.04 × 1.03 × 0.82 | 1,548 / 21 | 128² |
 | Burrower | Flattened whip-scorpion ambusher, **not a larva**; six walking legs, a sensory first pair and spined raptorial pedipalps | 2×2 | 2.30 × 0.68 × 1.69 | 1,320 / 17 | 128² |
-| Harrier | Predatory hornet; four veined wings, narrow waist and an articulated sting-bearing abdomen | 1×1 | 1.30 × 0.35 × 0.83 | 870 / 6 | 128² |
-| Regent | Eight-legged broodmother; large raised abdomen, brood nodules and striking fangs | 3×3 | 3.26 × 2.16 × 2.71 | 1,944 / 20 | 256² |
+| Harrier | Predatory hornet; four veined wings, narrow waist and an articulated sting-bearing abdomen | 1×1 | 1.30 × 0.34 × 0.83 | 870 / 6 | 128² |
+| Regent | Eight-legged broodmother; crowned abdomen, six exposed brood capsules and striking fangs | 3×3 | 3.24 × 2.24 × 2.72 | 2,016 / 20 | 256² |
 
 ¹ Rest bounds at tactical scale, not a second collision shape. Each occupied cell
 is **1.5 m**; the wider creatures require the rules to authorize all four or nine
@@ -75,7 +75,7 @@ uses actual sizes rather than scaling every animal to fill a common thumbnail.
 Do not place a larger creature into a mission until the entire footprint is
 supported on routes, inclines, doorways, vents, cover and extraction.
 
-The new packs together are **478,463 bytes**. Each contains one indexed, rigidly
+The new packs together are **482,671 bytes**. Each contains one indexed, rigidly
 skinned mesh and one original sRGB atlas. Abdominal dorsal markings are mapped along
 an elliptical loft with its seam on the belly; repeated chitin, tarsi, eyes,
 veined wings and photophores reuse authored regions with mip gutters. Only the
