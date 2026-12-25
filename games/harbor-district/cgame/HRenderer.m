@@ -22,9 +22,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) int footContacts;
 - (NSDictionary *)animationReceipt;
-- (instancetype)initWithActor:(HPerson *)actor;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant;
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
@@ -40,19 +40,19 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float _lastAnimationSpeed, _height;
     NSString *_requestedSemantic;
 }
-- (instancetype)initWithActor:(HPerson *)actor {
-    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant];
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance {
-    return [self initWithIdentity:identity appearance:appearance clothVariant:0];
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithIdentity:identity appearance:appearance clothVariant:0 characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters {
     if ((self = [super init])) {
         _root = [SCNNode node];
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
-        _visual=HMakeCharacterVisual(identity,appearance,variant);
+        _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];
         if(!_visual) return nil;
         _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
         [_root addChildNode:_visual.node];
@@ -205,6 +205,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @end
 
 @implementation HRenderer {
+    HCharacterVisualLibrary *_characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
     HPersonView *_player;
@@ -227,14 +228,21 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    NSError *error=nil;
+    HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    if (!characters) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
+    return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene characters:characters];
+}
+- (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
+    if (!characters) return nil;
     if ((self = [super init])) {
+        _characters=characters;
         _scene = scene;
         _camera = camera;
         _cameraBoomScale = 1;
         _moving = [SCNNode node];
-        NSError *characterError=nil;
-        if(!HPrepareCharacterVisuals(&characterError)) { NSLog(@"Harbor District: %@",characterError.localizedDescription); return nil; }
-        _player = [[HPersonView alloc] initWithActor:world.player];
+        _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
         if(!_player) return nil;
         _people = [NSMutableDictionary dictionary];
         _offscreenPeople=[NSMutableDictionary dictionary];
@@ -261,7 +269,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (int)playerFootContacts {return _player.footContacts;}
 - (float)soundNight {return _district.nightLighting;}
 - (void)addPerson:(HPerson *)actor {
-    HPersonView *model=_offscreenPeople[actor.identifier]?:[[HPersonView alloc] initWithActor:actor];
+    HPersonView *model=_offscreenPeople[actor.identifier]?:[[HPersonView alloc] initWithActor:actor characters:_characters];
     [_offscreenPeople removeObjectForKey:actor.identifier];
     if(!model)return;
     _people[actor.identifier] = model;
@@ -387,7 +395,7 @@ static int HSeatCompare(const void *a,const void *b) {
         [selected addObject:identifier];
         HPersonView *view=_occupants[identifier];
         if(!view) {
-            view=_offscreenPeople[identifier]?:[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance];
+            view=_offscreenPeople[identifier]?:[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance characters:_characters];
             [_offscreenPeople removeObjectForKey:identifier];
             if(!view)continue;
             view.root.name=[@"Harbor:civilian-occupant:" stringByAppendingString:identifier];

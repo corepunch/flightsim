@@ -28,7 +28,8 @@
     _refresh = refresh;
     NSError *error = nil;
     DTrade *trade = [DTrade loadDefault:&error];
-    BOOL crewReady = trade && [DPeople runtimeReady];
+    DPeople *characters=trade?[DPeople new]:nil;
+    BOOL crewReady = trade && [characters runtimeReady];
     if (!trade || !crewReady) {
         NSString *crewProblem=[DPeople localPackRequested] ? @"Invalid explicitly selected local character pack. No fallback cast was loaded." : @"Crew runtime pack missing or invalid. Rebuild with flightdeck-v3.";
         NSLog(@"Driftline: %@",trade?crewProblem:error.localizedDescription);
@@ -53,7 +54,7 @@
         return self;
     }
     _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
-                                          parent:refresh.localWorld worldScene:refresh.worldScene device:refresh.device];
+                                          parent:refresh.localWorld worldScene:refresh.worldScene device:refresh.device characters:characters];
     if(_renderer.stationLoadError){[self failWithMessage:_renderer.stationLoadError size:size];return self;}
     [refresh enablePracticalBloomWithScene:nil];
     _hud = [[DHUD alloc] initWithWorld:_world];

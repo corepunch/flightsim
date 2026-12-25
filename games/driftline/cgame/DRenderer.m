@@ -465,6 +465,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 @implementation DRenderer {
+    DPeople *_characters;
     DWorld *_world;
     WorldScene *_worldScene;
     WorldDirectShadow *_directShadow;
@@ -503,7 +504,13 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(id<MTLDevice>)device {
+    return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene device:device characters:[DPeople new]];
+}
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(id<MTLDevice>)device
+                       characters:(DPeople *)characters {
     if (!(self = [super init])) return nil;
+    _characters=characters;
     _world = world;
     _worldScene = worldScene;
     _camera = camera;
@@ -946,7 +953,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 }
 
 - (SCNNode *)buildPerson:(DPerson *)person {
-    SCNNode *node=[DPeople nodeForPerson:person];
+    SCNNode *node=[_characters nodeForPerson:person];
     if (!node && [DPeople localPackRequested]) {
         _characterLoadError=[NSString stringWithFormat:@"Local crew appearance missing: %@ / %@",person.appearance,person.uniform?:@""];
         NSLog(@"Driftline: %@",_characterLoadError);

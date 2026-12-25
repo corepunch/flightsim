@@ -15,13 +15,50 @@ static NSDictionary *ReadPlist(NSString *root, NSDictionary *row) {
 static void Stream(NSData *data) {
     HCheck(data && fwrite(data.bytes,1,data.length,stdout)==data.length);
 }
+// The actual selected pack must live exactly as long as its session owner
+// and live actors, not for the lifetime of the review process. Reopening
+// the same manifest yields the same source model and sampled pose.
+static void CheckCharacterLibraryLifetime(void) {
+    NSDictionary *firstReceipt=nil;
+    for (int pass=0;pass<2;++pass) {
+        __weak HCharacterVisualLibrary *priorLibrary=nil;
+        __weak id priorPack=nil,priorProfile=nil,priorVisual=nil,priorNode=nil;
+        @autoreleasepool {
+            NSError *error=nil;
+            __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library=[[HCharacterVisualLibrary alloc]initWithError:&error];
+            HCheck(library&&library.localPackRequested&&!error);
+            priorLibrary=library;priorPack=[library valueForKey:@"pack"];HCheck(priorPack);
+            __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+            id<HCharacterVisual> second=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+            HCheck(actor.externalPack&&second.externalPack&&actor.node!=second.node);
+            priorVisual=actor;priorNode=actor.node;
+            priorProfile=[[(id)actor valueForKey:@"character"] valueForKey:@"profile"];
+            HCheck(priorProfile&&priorProfile==[[(id)second valueForKey:@"character"] valueForKey:@"profile"]);
+            [actor setVisible:YES];
+            HCharacterAction idle={HCharacterActionIdle,HCharacterClockTime,HCharacterAnchorGround,0,0,NSNotFound};
+            HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.5f,NSNotFound};
+            HCheck([actor playAction:idle identity:@"player" player:YES deltaTime:.125f]);
+            HCheck([actor playAction:walk identity:@"player" player:YES deltaTime:.25f]);
+            NSDictionary *receipt=actor.animationReceipt;
+            HCheck([receipt[@"provider"] isEqual:@"external"]&&[receipt[@"worldPose"] length]);
+            if(pass)HCheck([firstReceipt isEqual:receipt]);else firstReceipt=receipt;
+            HCheck(priorLibrary&&priorPack&&priorProfile&&priorVisual&&priorNode);
+        }
+        @autoreleasepool { [SCNTransaction flush]; }
+        HCheck(!priorLibrary&&!priorPack&&!priorProfile&&!priorVisual&&!priorNode);
+    }
+    fprintf(stderr,"PASS owner-local Harbor pack, profile, actor and node release and exact reopening pose\n");
+}
 int main(int argc,const char **argv) { @autoreleasepool {
-    HCheck(argc==2);FSSetGame(@"HarborDistrict");
+    BOOL lifetimeOnly=argc==3&&strcmp(argv[2],"--lifetime-only")==0;
+    HCheck(argc==2||lifetimeOnly);FSSetGame(@"HarborDistrict");
     NSString *path=@(argv[1]), *root=path.stringByDeletingLastPathComponent;
     HCheck([NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"] isEqual:path]);
     // Test the same strict loader as the normal game before reading any
     // profile, including ordered bind signatures and SHA256-pinned streams.
-    NSError *error=nil;HCheck(HPrepareCharacterVisuals(&error));
+    CheckCharacterLibraryLifetime();
+    if(lifetimeOnly)return 0; // Default still compares the complete native key/half-key oracle.
+    NSError *error=nil;
     NSDictionary *manifest=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:&error];
     HCheck(manifest && !error);
     NSMutableDictionary *rigs=[NSMutableDictionary dictionary],*clips=[NSMutableDictionary dictionary];
