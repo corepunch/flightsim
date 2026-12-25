@@ -1,0 +1,55 @@
+name: Stock pedestrian atlas size and visual proof
+on:
+  push:
+    branches: [qa/harbor-stock-ped-atlas-size-dec25]
+permissions:
+  contents: read
+jobs:
+  character-size:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==12.0.0 numpy==2.3.5
+      - name: Build actual native cast and dye validator, without owner-local data
+        run: |
+          set -euxo pipefail
+          mkdir results
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('games/harbor-district/tests/WardrobeDyeReview.m')
+          s=p.read_text();i=s.index('        for(NSString *look in HCivilianCast())')
+          s=s[:i]+'        printf("ALLOC_BASE %llu\\n",(unsigned long long)device.currentAllocatedSize);\n'+s[i:]
+          i=s.index('        printf("PASS: actual 44')
+          s=s[:i]+'        printf("ALLOC_END %llu\\n",(unsigned long long)device.currentAllocatedSize);\n'+s[i:];p.write_text(s)
+          PY
+          make -j3 -f games/harbor-district/tests/Checks.mk review=WardrobeDyeReview build/HarborChecks/Reviews/WardrobeDyeReview/review
+      - name: Baseline, actual 11 stock and four wardrobe recipes per mesh
+        run: |
+          set -euxo pipefail
+          build/HarborChecks/Reviews/WardrobeDyeReview/review "$PWD/results/base" | tee results/base.log
+          python games/harbor-district/tests/check-wardrobe-dyes-native.py results/base --out results/base-guard
+      - name: Cook bounded original stock package without touching any geometry, mask, or animation
+        run: |
+          set -euxo pipefail
+          python tools/review/review_stock_sizes.py derive games/harbor-district/data/people results/small-packs > results/stock-source.json
+          cp results/small-packs/*.usdz games/harbor-district/data/people/
+          git diff --stat
+      - name: Re-render same 88 views, measuring actual contact, head and shoe pixels
+        run: |
+          set -euxo pipefail
+          build/HarborChecks/Reviews/WardrobeDyeReview/review "$PWD/results/small" | tee results/small.log
+          python games/harbor-district/tests/check-wardrobe-dyes-native.py results/small --out results/small-guard
+          python tools/review/review_stock_sizes.py compare results results
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-stock-256-size-native
+          path: |
+            results/*.json
+            results/*.jpg
+            results/*.log
+            results/*-guard/*.json
