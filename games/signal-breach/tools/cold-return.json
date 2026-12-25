@@ -143,6 +143,20 @@
     {"name": "Recovery route barrier bus", "kind": "bus", "at": [-3.7, -68.62], "base": 3.2, "wallX": -10.45, "warm": false, "watts": 67},
     {"name": "Lift feed gantry", "kind": "bus", "at": [3.87, -70.72], "base": 3.3, "wallX": 10.4, "warm": true, "watts": 60}
   ],
+  "outboardAssemblies": [
+    {
+      "name": "Thermal core outboard service and telemetry gantry",
+      "prefab": "OrbitalHeatExchanger",
+      "origin": [41.48, -5.10, -14.0],
+      "envelope": [41.40, -5.15, -16.65, 47.50, -0.65, -11.35],
+      "hostWall": [41.32, -4.98, -17.11, 41.57, -0.19, -10.91],
+      "triangleBudget": 2400,
+      "lights": [
+        {"part": "cyan_underhang_work_lens", "source": "lights/strip-cyan", "at": [2.8, 2.34, -1.96], "normal": [0, -0.82, 0.57], "watts": 25, "range": 3.5},
+        {"part": "amber_upper_amber_lens", "source": "lights/strip-amber", "at": [5.23, 2.31, 0.76], "normal": [-0.38, -0.81, -0.45], "watts": 19, "range": 3.0}
+      ]
+    }
+  ],
   "wallFixtures": [
     [9.4, "left", false], [1.8, "right", false], [-8.75, "left", true], [-6.91, "right", false],
     [-13.4, "right", true], [-22.3, "left", true], [-31.3, "right", false],

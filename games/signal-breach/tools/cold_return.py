@@ -507,6 +507,9 @@ def expand(plan):
                 dz=.15*(near-far)/nz
                 level["emitters"].append({"material":mats["workLamp"],"at":[x-dx,5.6,z-dz],
                                           "normal":[dx,-5.6,dz],"watts":142,"range":9.5,"cone":.78})
+    # These are baked-only Scener details in folded world space. Do not add
+    # them to the tactical deck, collision, nav boxes or moving-actor lights.
+    level["outboardAssemblies"]=plan.get("outboardAssemblies",[])
     return level
 
 

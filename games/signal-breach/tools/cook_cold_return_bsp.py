@@ -7,12 +7,13 @@ from the same authored basis used by the lighting study.
 import argparse, json, math, sys, tempfile
 from collections import defaultdict
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, which
 from PIL import Image
 from cold_return import load
 from cold_return_tactics import compile_grid
 from cold_return_radiosity import box_faces, add, sub, dot, scale, normalize
 from cold_return_props import placed_faces, PAINT, LENSES
+from cold_return_outboard import export_scener
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'tools/bsp'))
 from compile_q3_world import compile_world
@@ -87,7 +88,11 @@ def ase(surfaces):
         rows+=['}','}',f'*MATERIAL_REF {mats.index(k[0])}','}']
     return '\n'.join(rows)+'\n'
 
-def build(level,emit_rgb):
+def build(level,emit_rgb,*,outboard=None):
+    orbital_faces,orbital_lights,orbital_receipts=outboard or ([],[],[])
+    expected=len(level.get("outboardAssemblies",()))
+    if len(orbital_receipts)!=expected or bool(orbital_faces)!=bool(expected):
+        raise ValueError("Explicitly export every authored Cold Return outboard prefab with Scener before BSP assembly")
     solid=[];detail=defaultdict(list);aliases={}
     def surface(role,pts,uv,paint=None):
         key=role_key(role) if paint is None else "cold/prop_"+paint;aliases[key]=role;k=(key,math.floor(pts[0][0]/10),math.floor(pts[0][2]/10))
@@ -106,6 +111,9 @@ def build(level,emit_rgb):
         for pts,uv in faces:surface(role,pts,uv)
     for p in level['props']:
         for paint,pts,normal,uv in placed_faces(level,p):surface('industrial/prop-detail',pts,uv,paint)
+    # Authored exterior detail shares the exact existing equipment atlas and
+    # spatial ASE batches; it creates no structural brush or gameplay clip.
+    for paint,pts,uv in orbital_faces:surface('industrial/prop-detail',pts,uv,paint)
     clips=[]
     for x,y,z,X,Y,Z in level['solids']:
         clips.append(dict(kind='solidclip',min=q3((x,y,Z)),max=q3((X,Y,z))))
@@ -117,6 +125,11 @@ def build(level,emit_rgb):
     for i,(x0,y0,z0,x1,y1,z1,color,power,radius) in enumerate(level['spots']):
         if i not in level['liveOnly']:
             spots.append(dict(origin=q3((x0,y0,z0)),target=q3((x1,y1,z1)),cone=76,strength=power*.44,color=[((color>>s)&255)/255 for s in (16,8,0)]))
+    # Only offboard baked spotlights: deliberately no dynamic actor spot,
+    # tactic grid cell, collision volume or game-level runtime decoration.
+    for e in orbital_lights:
+        p=e['at'];n=normalize(e['normal']);target=add(p,scale(n,e['range']))
+        spots.append(dict(origin=q3(p),target=q3(target),cone=65,strength=5.0*e['watts'],color=emit_rgb[e['source']]))
     world=dict(solids=solid,clip_boxes=clips,start=q3((x,1.3,z)),spotlights=spots,lights=[],modelNames=sorted(aliases),modelEntity='models/cold.ase')
     ext=[q3(vertex) for tris in detail.values() for tri in tris for vertex,st in tri]
     ext.extend(value for s in spots for value in (s['origin'],s['target']))
@@ -131,6 +144,7 @@ def main():
     parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--surfaces',type=Path,default=ROOT/'resources/industrial-surfaces')
     parser.add_argument('--out',type=Path,default=ROOT/'games/signal-breach/environment/cold-return')
     parser.add_argument('--work',type=Path)
+    parser.add_argument('--scener',type=Path,default=which('scener'),help='canonical Scener executable with OBJ exporter for the edited outboard prefab')
     a=parser.parse_args();a.out.mkdir(parents=True,exist_ok=True)
     lib=a.surfaces;reg=json.loads((lib/'materials.json').read_text());level=load()
     with tempfile.TemporaryDirectory() as tmp:
@@ -147,7 +161,10 @@ def main():
                 if suffix:
                     with Image.open(file) as im: c=im.convert('RGB').resize((1,1)).getpixel((0,0))
                     emit[role]=[v/max(1,*c) for v in c]
-        world,side,model=build(level,emit);work=a.work or tmp/'q3'
+        work=a.work or tmp/'q3'
+        outboard=export_scener(level,a.scener,work/'scener')
+        world,side,model=build(level,emit,outboard=outboard)
+        for receipt in outboard[2]: print('Scener exterior:',json.dumps(receipt),flush=True)
         # Every equipment finish uses the same authored detail map in the app.
         # Supply q3map2 the actual finish reflectance during bounce calculation.
         with Image.open(lib/reg['industrial/prop-detail']) as detail:

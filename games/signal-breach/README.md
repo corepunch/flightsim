@@ -46,11 +46,20 @@ GAME=signal-breach DEVICE="<iPhone name or UDID>"` workflow.
 ## Recook the battlefield
 
 Edit [the authored deck](tools/cold-return.json) and recook both outputs together.
-Install Python 3, Pillow and a q3map2 executable (tested with NetRadiant-custom
-2.5.17n). The compiler is a development tool, not a game dependency.
+Install Python 3, Pillow, a q3map2 executable (tested with NetRadiant-custom
+2.5.17n) and the canonical Scener executable/OBJ exporter. These are development
+tools, not game dependencies. The editable outboard heat-exchanger prefab in
+`art/scener/OrbitalHeatExchanger.blk` is exported once per cook and incorporated
+into the same baked Q3 detail ASE and equipment paint atlas, without a new
+runtime texture or prefab. Its two lower service tiers are outside and below the
+existing tactical board, not walkable surfaces; the bridge, existing contacts,
+cover, actor lighting and all legal moves remain unchanged. Two actual lens
+geometries locate localized baked exterior practicals. Geometry and lighting
+must be visually checked in the newly cooked BSP before replacing the shipped
+world.
 
 ```sh
-python3 games/signal-breach/tools/cook_cold_return_bsp.py --q3map2 /path/to/q3map2
+python3 games/signal-breach/tools/cook_cold_return_bsp.py --q3map2 /path/to/q3map2 --scener /path/to/scener
 python3 -B -m unittest discover -s games/signal-breach/tests
 ```
 

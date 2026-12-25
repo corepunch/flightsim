@@ -1,0 +1,164 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="pressure-hull-welded-mounts">
+    <box name="iron_mount_pad_0" color="0.2863 0.3137 0.3529" pos="8 93 -181" size="16 176 53" />
+    <box name="steel_mount_plate_0" color="0.5294 0.5843 0.6039" pos="22 99 -181" size="18 136 68" />
+    <box name="ochre_mount_lock_0" color="0.949 0.6588 0.1961" pos="35 104 -181" size="16 46 74" />
+    <box name="silver_mount_fastener_0_47" color="0.8392 0.8941 0.8863" pos="26 47 -181" size="14 12 58" />
+    <box name="silver_mount_fastener_0_145" color="0.8392 0.8941 0.8863" pos="26 145 -181" size="14 12 58" />
+    <group name="lower_load_girder_0-brace" pos="287 18 -181" rot="0 0 0">
+      <box name="iron_lower_load_girder_0" color="0.2863 0.3137 0.3529" pos="0 0 0" size="558 23 28" />
+    </group>
+    <group name="upper_load_girder_0-brace" pos="285 246 -181" rot="0 0 0">
+      <box name="steel_upper_load_girder_0" color="0.5294 0.5843 0.6039" pos="0 0 0" size="538 18 26" />
+    </group>
+    <group name="diagonal_web_0_0-brace" pos="111.5 139 -181" rot="0 0 48.852">
+      <box name="slate_diagonal_web_0_0" color="0.451 0.5255 0.5569" pos="0 0 0" size="284.1918 11 16" />
+    </group>
+    <group name="diagonal_web_0_1-brace" pos="299 139 -181" rot="0 0 48.7005">
+      <box name="slate_diagonal_web_0_1" color="0.451 0.5255 0.5569" pos="0 0 0" size="284.8508 11 16" />
+    </group>
+    <group name="diagonal_web_0_2-brace" pos="472.5 139 -181" rot="0 0 53.388">
+      <box name="slate_diagonal_web_0_2" color="0.451 0.5255 0.5569" pos="0 0 0" size="266.6027 11 16" />
+    </group>
+    <box name="iron_panel_post_0_205" color="0.2863 0.3137 0.3529" pos="205 132 -181" size="16 229 24" />
+    <box name="iron_panel_post_0_393" color="0.2863 0.3137 0.3529" pos="393 132 -181" size="16 229 24" />
+    <box name="iron_panel_post_0_552" color="0.2863 0.3137 0.3529" pos="552 132 -181" size="16 229 24" />
+    <box name="iron_mount_pad_1" color="0.2863 0.3137 0.3529" pos="8 93 181" size="16 176 53" />
+    <box name="steel_mount_plate_1" color="0.5294 0.5843 0.6039" pos="22 99 181" size="18 136 68" />
+    <box name="ochre_mount_lock_1" color="0.949 0.6588 0.1961" pos="35 104 181" size="16 46 74" />
+    <box name="silver_mount_fastener_1_47" color="0.8392 0.8941 0.8863" pos="26 47 181" size="14 12 58" />
+    <box name="silver_mount_fastener_1_145" color="0.8392 0.8941 0.8863" pos="26 145 181" size="14 12 58" />
+    <group name="lower_load_girder_1-brace" pos="287 18 181" rot="0 0 0">
+      <box name="iron_lower_load_girder_1" color="0.2863 0.3137 0.3529" pos="0 0 0" size="558 23 28" />
+    </group>
+    <group name="upper_load_girder_1-brace" pos="285 246 181" rot="0 0 0">
+      <box name="steel_upper_load_girder_1" color="0.5294 0.5843 0.6039" pos="0 0 0" size="538 18 26" />
+    </group>
+    <group name="diagonal_web_1_0-brace" pos="111.5 139 181" rot="0 0 48.852">
+      <box name="slate_diagonal_web_1_0" color="0.451 0.5255 0.5569" pos="0 0 0" size="284.1918 11 16" />
+    </group>
+    <group name="diagonal_web_1_1-brace" pos="299 139 181" rot="0 0 48.7005">
+      <box name="slate_diagonal_web_1_1" color="0.451 0.5255 0.5569" pos="0 0 0" size="284.8508 11 16" />
+    </group>
+    <group name="diagonal_web_1_2-brace" pos="472.5 139 181" rot="0 0 53.388">
+      <box name="slate_diagonal_web_1_2" color="0.451 0.5255 0.5569" pos="0 0 0" size="266.6027 11 16" />
+    </group>
+    <box name="iron_panel_post_1_205" color="0.2863 0.3137 0.3529" pos="205 132 181" size="16 229 24" />
+    <box name="iron_panel_post_1_393" color="0.2863 0.3137 0.3529" pos="393 132 181" size="16 229 24" />
+    <box name="iron_panel_post_1_552" color="0.2863 0.3137 0.3529" pos="552 132 181" size="16 229 24" />
+  </group>
+  <group name="lower-outboard-service-walk">
+    <box name="slate_lower_grated_pan_0" color="0.451 0.5255 0.5569" pos="299 35 -207" size="510 14 87" />
+    <box name="steel_lower_toe_strip_0" color="0.5294 0.5843 0.6039" pos="299 48 -246" size="510 11 8" />
+    <box name="iron_lower_guard_post_0_68" color="0.2863 0.3137 0.3529" pos="68 90 -246" size="10 98 10" />
+    <box name="iron_lower_guard_post_0_230" color="0.2863 0.3137 0.3529" pos="230 90 -246" size="10 98 10" />
+    <box name="iron_lower_guard_post_0_392" color="0.2863 0.3137 0.3529" pos="392 90 -246" size="10 98 10" />
+    <box name="iron_lower_guard_post_0_554" color="0.2863 0.3137 0.3529" pos="554 90 -246" size="10 98 10" />
+    <box name="steel_lower_guard_rail_0_139" color="0.5294 0.5843 0.6039" pos="309 139 -246" size="503 8 8" />
+    <box name="steel_lower_guard_rail_0_90" color="0.5294 0.5843 0.6039" pos="309 90 -246" size="503 8 8" />
+    <box name="stripe_lower_caution_plate_0" color="1 0.7647 0.298" pos="65 49 -207" size="35 4 70" />
+    <box name="slate_lower_grated_pan_1" color="0.451 0.5255 0.5569" pos="299 35 207" size="510 14 87" />
+    <box name="steel_lower_toe_strip_1" color="0.5294 0.5843 0.6039" pos="299 48 246" size="510 11 8" />
+    <box name="iron_lower_guard_post_1_68" color="0.2863 0.3137 0.3529" pos="68 90 246" size="10 98 10" />
+    <box name="iron_lower_guard_post_1_230" color="0.2863 0.3137 0.3529" pos="230 90 246" size="10 98 10" />
+    <box name="iron_lower_guard_post_1_392" color="0.2863 0.3137 0.3529" pos="392 90 246" size="10 98 10" />
+    <box name="iron_lower_guard_post_1_554" color="0.2863 0.3137 0.3529" pos="554 90 246" size="10 98 10" />
+    <box name="steel_lower_guard_rail_1_139" color="0.5294 0.5843 0.6039" pos="309 139 246" size="503 8 8" />
+    <box name="steel_lower_guard_rail_1_90" color="0.5294 0.5843 0.6039" pos="309 90 246" size="503 8 8" />
+    <box name="stripe_lower_caution_plate_1" color="1 0.7647 0.298" pos="65 49 207" size="35 4 70" />
+    <box name="iron_lower_open_crosswalk" color="0.2863 0.3137 0.3529" pos="563 35 0" size="52 14 415" />
+    <box name="steel_lower_end_rail" color="0.5294 0.5843 0.6039" pos="588 139 0" size="9 9 494" />
+  </group>
+  <group name="two-vertical-coolant-vessels">
+    <shape id="profile_0" closed="0" v="82 0 82 12 69 20 66 20" />
+    <lathe shape="profile_0" segments="8" name="iron_turned_coolant_foot_0" color="0.2863 0.3137 0.3529" pos="210 30 -5" />
+    <shape id="profile_1" closed="0" v="0 0 67 0 75 15 75 138 62 160 42 175 0 175" />
+    <lathe shape="profile_1" segments="10" name="petrol_turned_coolant_pressure_vessel_0" color="0.1922 0.3294 0.4" pos="210 50 -5" />
+    <shape id="profile_2" closed="0" v="74 0 81 4 81 12 74 15" />
+    <lathe shape="profile_2" segments="8" name="steel_turned_coolant_clamp_0_29" color="0.5294 0.5843 0.6039" pos="210 79 -5" />
+    <shape id="profile_3" closed="0" v="74 0 81 4 81 12 74 15" />
+    <lathe shape="profile_3" segments="8" name="steel_turned_coolant_clamp_0_124" color="0.5294 0.5843 0.6039" pos="210 174 -5" />
+    <shape id="profile_4" closed="0" v="28 0 28 12 19 18 19 25 0 25" />
+    <lathe shape="profile_4" segments="6" name="ochre_turned_coolant_top_feed_0" color="0.949 0.6588 0.1961" pos="210 224 -5" />
+    <box name="steel_vessel_outer_feed_0_-1" color="0.5294 0.5843 0.6039" pos="142 129 -80" size="17 161 22" />
+    <box name="steel_vessel_outer_feed_0_1" color="0.5294 0.5843 0.6039" pos="278 129 -80" size="17 161 22" />
+    <box name="black_coolant_gauge_recess_0" color="0.0784 0.1098 0.149" pos="210 126 69" size="75 52 10" />
+    <box name="cyan_coolant_gauge_lens_0" color="0.3137 0.9765 1" pos="210 130 76" size="42 20 5" />
+    <shape id="profile_5" closed="0" v="82 0 82 12 69 20 66 20" />
+    <lathe shape="profile_5" segments="8" name="iron_turned_coolant_foot_1" color="0.2863 0.3137 0.3529" pos="386 30 -5" />
+    <shape id="profile_6" closed="0" v="0 0 67 0 75 15 75 138 62 160 42 175 0 175" />
+    <lathe shape="profile_6" segments="10" name="petrol_turned_coolant_pressure_vessel_1" color="0.1922 0.3294 0.4" pos="386 50 -5" />
+    <shape id="profile_7" closed="0" v="74 0 81 4 81 12 74 15" />
+    <lathe shape="profile_7" segments="8" name="steel_turned_coolant_clamp_1_29" color="0.5294 0.5843 0.6039" pos="386 79 -5" />
+    <shape id="profile_8" closed="0" v="74 0 81 4 81 12 74 15" />
+    <lathe shape="profile_8" segments="8" name="steel_turned_coolant_clamp_1_124" color="0.5294 0.5843 0.6039" pos="386 174 -5" />
+    <shape id="profile_9" closed="0" v="28 0 28 12 19 18 19 25 0 25" />
+    <lathe shape="profile_9" segments="6" name="ochre_turned_coolant_top_feed_1" color="0.949 0.6588 0.1961" pos="386 224 -5" />
+    <box name="steel_vessel_outer_feed_1_-1" color="0.5294 0.5843 0.6039" pos="318 129 -80" size="17 161 22" />
+    <box name="steel_vessel_outer_feed_1_1" color="0.5294 0.5843 0.6039" pos="454 129 -80" size="17 161 22" />
+    <box name="black_coolant_gauge_recess_1" color="0.0784 0.1098 0.149" pos="386 126 69" size="75 52 10" />
+    <box name="cyan_coolant_gauge_lens_1" color="0.3137 0.9765 1" pos="386 130 76" size="42 20 5" />
+  </group>
+  <group name="return-manifold-and-radiator">
+    <shape closed="1" v="-65 -37 -54 -56 56 -56 70 -35 70 35 53 53 -54 53 -65 31" name="iron_beveled_manifold_body" color="0.2863 0.3137 0.3529" pos="306 127 -101">
+      <extrude amount="32" />
+      <bevel amount="3" bevelSegments="1" />
+    </shape>
+    <box name="slate_radiator_frame" color="0.451 0.5255 0.5569" pos="298 131 102" size="237 131 28" />
+    <box name="vent_radiator_fin_0" color="0.5176 0.5647 0.5961" pos="198 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_1" color="0.5176 0.5647 0.5961" pos="231 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_2" color="0.5176 0.5647 0.5961" pos="264 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_3" color="0.5176 0.5647 0.5961" pos="297 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_4" color="0.5176 0.5647 0.5961" pos="330 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_5" color="0.5176 0.5647 0.5961" pos="363 132 126" size="13 126 35" />
+    <box name="vent_radiator_fin_6" color="0.5176 0.5647 0.5961" pos="396 132 126" size="13 126 35" />
+    <box name="steel_radiator_top_header" color="0.5294 0.5843 0.6039" pos="297 200 107" size="245 15 51" />
+    <box name="steel_radiator_lower_header" color="0.5294 0.5843 0.6039" pos="297 63 107" size="245 15 51" />
+    <box name="teal_return_feed_bus" color="0.2157 0.6235 0.6118" pos="297 76 -126" size="238 23 23" />
+  </group>
+  <group name="upper-maintenance-walk-and-access-ladder">
+    <box name="slate_upper_grated_walk" color="0.451 0.5255 0.5569" pos="283 258 -204" size="468 15 92" />
+    <box name="steel_upper_walk_rim" color="0.5294 0.5843 0.6039" pos="283 270 -246" size="468 10 8" />
+    <box name="iron_upper_guard_post_55" color="0.2863 0.3137 0.3529" pos="55 309 -246" size="10 87 10" />
+    <box name="iron_upper_guard_post_208" color="0.2863 0.3137 0.3529" pos="208 309 -246" size="10 87 10" />
+    <box name="iron_upper_guard_post_362" color="0.2863 0.3137 0.3529" pos="362 309 -246" size="10 87 10" />
+    <box name="iron_upper_guard_post_517" color="0.2863 0.3137 0.3529" pos="517 309 -246" size="10 87 10" />
+    <box name="steel_upper_rail_353" color="0.5294 0.5843 0.6039" pos="286 353 -246" size="470 8 8" />
+    <box name="steel_upper_rail_316" color="0.5294 0.5843 0.6039" pos="286 316 -246" size="470 8 8" />
+    <box name="ochre_upper_end_gate" color="0.949 0.6588 0.1961" pos="516 298 -203" size="10 72 81" />
+    <box name="iron_upper_maintenance_platform" color="0.2863 0.3137 0.3529" pos="515 258 5" size="100 16 342" />
+    <box name="steel_upper_platform_rail_-112" color="0.5294 0.5843 0.6039" pos="568 306 -112" size="9 90 9" />
+    <box name="steel_upper_platform_rail_103" color="0.5294 0.5843 0.6039" pos="568 306 103" size="9 90 9" />
+    <box name="steel_upper_platform_end_rail" color="0.5294 0.5843 0.6039" pos="568 353 0" size="9 9 233" />
+    <box name="steel_ladder_stringer_-228" color="0.5294 0.5843 0.6039" pos="540 151 -228" size="12 224 10" />
+    <box name="steel_ladder_stringer_-174" color="0.5294 0.5843 0.6039" pos="540 151 -174" size="12 224 10" />
+    <box name="steel_ladder_rung_56" color="0.5294 0.5843 0.6039" pos="541 56 -201" size="16 7 54" />
+    <box name="steel_ladder_rung_92" color="0.5294 0.5843 0.6039" pos="541 92 -201" size="16 7 54" />
+    <box name="steel_ladder_rung_128" color="0.5294 0.5843 0.6039" pos="541 128 -201" size="16 7 54" />
+    <box name="steel_ladder_rung_164" color="0.5294 0.5843 0.6039" pos="541 164 -201" size="16 7 54" />
+    <box name="steel_ladder_rung_200" color="0.5294 0.5843 0.6039" pos="541 200 -201" size="16 7 54" />
+    <box name="steel_ladder_rung_236" color="0.5294 0.5843 0.6039" pos="541 236 -201" size="16 7 54" />
+    <box name="iron_cyan_practical_housing" color="0.2863 0.3137 0.3529" pos="280 245 -196" size="96 9 20" />
+    <box name="cyan_underhang_work_lens" color="0.3137 0.9765 1" pos="280 239 -196" size="90 4 15" />
+    <box name="iron_amber_practical_housing" color="0.2863 0.3137 0.3529" pos="523 244 76" size="24 11 44" />
+    <box name="amber_upper_amber_lens" color="1 0.5804 0.0784" pos="523 237 76" size="18 4 38" />
+  </group>
+  <group name="tapered-telemetry-mast">
+    <shape id="profile_10" closed="0" v="39 0 39 12 29 19 21 19" />
+    <lathe shape="profile_10" segments="8" name="iron_turned_mast_mount" color="0.2863 0.3137 0.3529" pos="523 263 7" />
+    <shape id="profile_11" closed="0" v="0 0 22 0 20 81 13 115 13 127 0 127" />
+    <lathe shape="profile_11" segments="8" name="steel_turned_mast_taper" color="0.5294 0.5843 0.6039" pos="523 282 7" />
+    <shape id="profile_12" closed="0" v="20 0 25 0 25 11 19 11" />
+    <lathe shape="profile_12" segments="8" name="ochre_turned_mast_collar" color="0.949 0.6588 0.1961" pos="523 327 7" />
+    <box name="iron_antenna_twin_crossbar" color="0.2863 0.3137 0.3529" pos="523 382 7" size="26 16 158" />
+    <box name="petrol_antenna_panel_core_0" color="0.1922 0.3294 0.4" pos="523 382 -65" size="18 47 45" />
+    <box name="steel_antenna_endplate_0" color="0.5294 0.5843 0.6039" pos="523 394 -65" size="27 7 52" />
+    <box name="vent_antenna_facet_0" color="0.5176 0.5647 0.5961" pos="534 381 -65" size="3 38 34" />
+    <box name="petrol_antenna_panel_core_1" color="0.1922 0.3294 0.4" pos="523 382 79" size="18 47 45" />
+    <box name="steel_antenna_endplate_1" color="0.5294 0.5843 0.6039" pos="523 394 79" size="27 7 52" />
+    <box name="vent_antenna_facet_1" color="0.5176 0.5647 0.5961" pos="534 381 79" size="3 38 34" />
+    <shape id="profile_13" closed="0" v="0 0 12 0 12 13 6 20 0 20" />
+    <lathe shape="profile_13" segments="6" name="amber_turned_mast_marker_lens" color="1 0.5804 0.0784" pos="523 411 7" />
+  </group>
+</prefab>
