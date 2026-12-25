@@ -17,6 +17,9 @@ def main():
             data=json.loads(original);roles=data['tactics']['roles']
             subject=next(i for i,row in enumerate(data['tactics']['units']) if row[3])
             assert roles[subject]=='skitter';roles[subject]=role
+            assert data['tactics']['units'][subject][:3] == [18,3,0]
+            data['tactics']['units'][subject][1]+=1  # closed BSP hull requires clearance from north wall
+            data['tactics']['units'][0][:3]=[15,5,0]  # marine on the actual broad chamber approach
             replacement=path.with_suffix('.qa');replacement.write_text(json.dumps(data));replacement.replace(path)
             info=plistlib.loads((app/'Contents/Info.plist').read_bytes());info['CFBundleExecutable']='BreachFootprintsPlay'
             (root/'Info.plist').write_bytes(plistlib.dumps(info))
