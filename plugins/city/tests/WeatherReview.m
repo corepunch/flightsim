@@ -70,6 +70,40 @@ static void VerifySkyQueue(LCCityMap *city) {
         ReviewRequire(scene.background.contents==clearPhoto&&LCWeatherDelta(applied.weather,clearState.weather)==0,@"Obsolete worker overwrote restored exact clear photograph");}
     printf("PASS native exact endpoint photographs, async actual photo pixel blend, stale-worker rejection; async request %.3fms\n",requestMS);
 }
+static void VerifyPreparedSky(LCCityMap *city) {
+    id upper=LCCityImage(city.roots,@"coast/sky.jpg",0),cloud=LCCityImage(city.roots,@"coast/sky-overcast.jpg",0);
+    simd_float3 horizon,cloudHorizon;LCPaint *horizonColor,*cloudColor;
+    LCPreparedSkyRaster *clear=LCCityPrepareSky((__bridge CGImageRef)upper,YES,&horizonColor,&horizon);
+    LCPreparedSkyRaster *overcast=LCCityPrepareSky((__bridge CGImageRef)cloud,NO,&cloudColor,&cloudHorizon);
+    ReviewRequire(clear&&overcast&&clear.width==overcast.width&&clear.height==overcast.height,@"Prepared source photos incompatible");
+    for(LCPreparedSkyRaster *raster in @[clear,overcast]) {
+        CGImageRef image=(__bridge CGImageRef)raster.image;
+        CFDataRef provider=CGDataProviderCopyData(CGImageGetDataProvider(image));
+        ReviewRequire(CGImageGetWidth(image)==raster.width&&CGImageGetHeight(image)==raster.height&&
+            CGImageGetBytesPerRow(image)==raster.width*4&&provider&&CFEqual(provider,(__bridge CFDataRef)raster.pixels),@"Prepared CGImage and blend source must have identical immutable RGBA bytes");
+        if(provider)CFRelease(provider);
+    }
+    LCPhotoSky *prepared=[[LCPhotoSky alloc]initWithRaster:clear overcast:overcast];
+    LCPhotoSky *reference=[[LCPhotoSky alloc]initWithPhoto:(__bridge CGImageRef)clear.image overcast:(__bridge CGImageRef)overcast.image];
+    SCNScene *actualScene=SCNScene.scene,*expectedScene=SCNScene.scene;
+    LCSkyAppearance cases[]={
+        {{{1,1,1},{0,0,0}},{0,0}},
+        {{{1,1,1},{0,0,0}},{1,0}},
+        {{{.99f,.98f,.97f},{.025f,.03f,.035f}},{.46f,.40f}},
+        {{{.15f,.12f,.20f},{.016f,.015f,.024f}},{.77f,.20f}}
+    };
+    for(NSUInteger i=0;i<sizeof(cases)/sizeof(*cases);++i)@autoreleasepool {
+        [prepared applyAppearance:cases[i] toScene:actualScene initial:YES];
+        [reference applyAppearance:cases[i] toScene:expectedScene initial:YES];
+        if(i<2)ReviewRequire(actualScene.background.contents==(i?overcast.image:clear.image),@"Prepared identity endpoints must use their exact source photograph object");
+        CGImageRef a=(__bridge CGImageRef)actualScene.background.contents,b=(__bridge CGImageRef)expectedScene.background.contents;
+        CFDataRef pa=CGDataProviderCopyData(CGImageGetDataProvider(a)),pb=CGDataProviderCopyData(CGImageGetDataProvider(b));
+        ReviewRequire(pa&&pb&&CFEqual(pa,pb),@"Prepared source weather blend must match the independent legacy photo adapter's bytes");
+        if(pa)CFRelease(pa);if(pb)CFRelease(pb);
+    }
+    puts("PASS prepared immutable source rasters and native photo endpoints/grade bytes");
+}
+
 static void VerifyScene(HRenderer *view,float hour,LCWeatherState weather) {
     LCDayState base=LCCityDayState(hour),expected=LCCityWeatherDayState(base,weather);
     LCWeatherFactors f=LCWeatherFactorsAt(weather,1-base.street);
@@ -120,7 +154,9 @@ static void Capture(HWorld *world,HRenderer *view,WorldScene *worldScene,SCNRend
 }
 int main(int argc,char **argv){@autoreleasepool {
     ReviewRequire(argc==3||argc==2,@"WeatherReview MAP [OUTPUT]");VerifyWeatherClock();
-    HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);VerifySkyQueue((LCCityMap *)world.city);
+    HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
+    @autoreleasepool {VerifySkyQueue((LCCityMap *)world.city);}
+    if(argc==2)@autoreleasepool {VerifyPreparedSky((LCCityMap *)world.city);}
     if(argc==2)return 0; // photographed-pixel and native queue review; no Metal captures
     ReviewRequire(MTLCreateSystemDefaultDevice()!=nil,@"Metal unavailable");
     NSDictionary *env=NSProcessInfo.processInfo.environment;

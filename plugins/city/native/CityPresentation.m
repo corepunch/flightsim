@@ -1,7 +1,6 @@
 #import "CityNative.h"
 #import "../src/City.h"
 #import "../render/CityRender.h"
-#import "../../../sources/render/SkyPanorama.h"
 #import <objc/runtime.h>
 
 @interface LCCityPresentationResources : NSObject
@@ -47,59 +46,15 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
     }
 }
 
-static id PreviewSky(NSArray<NSURL *> *roots,NSString *path,BOOL clearStyle,LCPaint **horizonColor,simd_float3 *horizonRGB) {
-    *horizonColor=LCCityPaint(0x9aafc4,1);
-    *horizonRGB=(simd_float3){154,175,196}/255.f;
-    id upper = LCCityImage(roots,path,0);
-    CGImageRef panorama = SkyPanoramaCreate((__bridge CGImageRef)upper);
-    NSCAssert(panorama,@"Expected a 4:1 upper sky");
-    if (!panorama) return upper;
-    id sky = CFBridgingRelease(panorama);
-    size_t width = CGImageGetWidth(panorama), height = CGImageGetHeight(panorama);
-    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context = CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(rgb);
-    if (!context) return sky;
-    CGContextDrawImage(context,CGRectMake(0,0,width,height),panorama);
-    uint8_t *pixels = CGBitmapContextGetData(context);
-    const simd_float3 target = {154,183,207};
-    // Keep the approved clear palette exactly. The new photographed
-    // overcast is already display-toned; preserve its own cloud contrast.
-    if(clearStyle) for (size_t i=0;i<width*height;++i) {
-        uint8_t *p = pixels+4*i;
-        if (!p[3]) continue;
-        float scale = p[3]/255.f;
-        simd_float3 color = (simd_float3){p[0],p[1],p[2]}/scale;
-        float luma = fminf(1,simd_reduce_add(color)/(3*255));
-        float lift = .52f+.42f*(1-luma);
-        color = simd_clamp((color+(target-color)*lift)*scale,0.f,255.f);
-        p[0] = (uint8_t)color.x;
-        p[1] = (uint8_t)color.y;
-        p[2] = (uint8_t)color.z;
+static LCPreparedSkyRaster *PreviewSky(NSArray<NSURL *> *roots,NSString *path,BOOL clearStyle,LCPaint **horizonColor,simd_float3 *horizonRGB) {
+    LCPreparedSkyRaster *raster;
+    LCPaint *color;
+    @autoreleasepool {
+        id upper=LCCityImage(roots,path,0);
+        raster=LCCityPrepareSky((__bridge CGImageRef)upper,clearStyle,&color,horizonRGB);
     }
-    // A flat distance haze should approach the color of the visible horizon,
-    // not unrelated pale grey. Average the equatorial band across all bearings
-    // of the very panorama used by the scene, once, so rotating the camera does
-    // not flicker or re-color the atmosphere. The panorama mirrors at height/2.
-    NSUInteger band=MAX(1,height/64), count=0;
-    simd_float3 horizon={0,0,0};
-    for (NSUInteger y=height/2-band;y<height/2+band;++y) {
-        for (NSUInteger x=0;x<width;++x) {
-            uint8_t *p=pixels+4*(y*width+x);
-            if (!p[3]) continue;
-            horizon+=(simd_float3){p[0],p[1],p[2]}*(255.f/p[3]);
-            ++count;
-        }
-    }
-    if (count) {
-        horizon/=count;
-        *horizonRGB=horizon/255.f;
-        *horizonColor=LCCityPaint(((uint32_t)roundf(horizon.x)<<16)|((uint32_t)roundf(horizon.y)<<8)|
-                                  (uint32_t)roundf(horizon.z),1);
-    }
-    CGImageRef graded = CGBitmapContextCreateImage(context);
-    CGContextRelease(context);
-    return graded ? CFBridgingRelease(graded) : sky;
+    *horizonColor=color;
+    return raster;
 }
 
 static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFloat intensity) {
@@ -146,15 +101,16 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     _city = city;
     _scene=scene;
     LCPaint *horizonColor;
-    id photo=PreviewSky(city.roots,@"coast/sky.jpg",YES,&horizonColor,&_horizonRGB);
+    LCPreparedSkyRaster *photo=PreviewSky(city.roots,@"coast/sky.jpg",YES,&horizonColor,&_horizonRGB);
     LCPaint *overcastColor;
-    id overcast=PreviewSky(city.roots,@"coast/sky-overcast.jpg",NO,&overcastColor,&_overcastHorizonRGB);
+    LCPreparedSkyRaster *overcast=PreviewSky(city.roots,@"coast/sky-overcast.jpg",NO,&overcastColor,&_overcastHorizonRGB);
+    if(!photo||!overcast)return nil;
     NSString *override=NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_WEATHER"];
     _weatherMode=LCWeatherModeForOverride(override.UTF8String,HCityClockForRoots(city.roots).fixedHour>=0);
-    scene.background.contents = photo;
+    scene.background.contents = photo.image;
     scene.fogColor = horizonColor;
     _dayFog=horizonColor;
-    _photoSky=[[LCPhotoSky alloc] initWithPhoto:(__bridge CGImageRef)photo overcast:(__bridge CGImageRef)overcast];
+    _photoSky=[[LCPhotoSky alloc]initWithRaster:photo overcast:overcast];
     if(!_photoSky)return nil;
     // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
     // Keep that architecture readable rather than making it opaque haze. Fully
