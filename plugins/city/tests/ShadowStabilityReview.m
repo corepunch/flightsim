@@ -1,6 +1,7 @@
 #import "Review.h"
 #import "Common.h"
 #import <QuartzCore/QuartzCore.h>
+#include <string.h>
 
 static double Render(SCNRenderer *r,id<MTLCommandQueue> queue,id<MTLTexture> tex,float time,void *bytes) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
@@ -70,7 +71,13 @@ static SCNNode *NearestStreetLamp(SCNNode *root,simd_float2 anchor) {
 }
 
 int main(int argc,char **argv){@autoreleasepool{
-    ReviewRequire(argc==2,@"Expected cooked Harbor map and HARBOR_FIXED_HOUR=12");
+    ReviewRequire(argc>=2&&argc<=4,@"Expected cooked Harbor map [--oblique-only] [--baseline-2560]");
+    BOOL obliqueOnly=NO,baseline=NO;
+    for(int i=2;i<argc;i++) {
+        if(strcmp(argv[i],"--oblique-only")==0)obliqueOnly=YES;
+        else if(strcmp(argv[i],"--baseline-2560")==0)baseline=YES;
+        else ReviewRequire(NO,@"Unsupported shadow review argument");
+    }
     [NSApplication sharedApplication];FSSetGame(@"HarborDistrict");
     HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
     WorldScene *ws;HRenderer *view=ReviewRenderer(world,&ws);
@@ -87,8 +94,12 @@ int main(int argc,char **argv){@autoreleasepool{
     NSMutableData *lit=[NSMutableData dataWithLength:w*h*4],*control=[NSMutableData dataWithLength:w*h*4];
     SCNNode *sun=[view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
     ReviewRequire(sun.light.castsShadow&&sun.simdWorldFront.y<-.5f,@"Expected daytime sun");
+    // Comparison-only override: all other world/caster/range settings remain
+    // actual production values. The default continues testing both routes.
+    if(baseline)sun.light.shadowMapSize=CGSizeMake(2560,2560);
+    printf("Native daylight shadow edge %.0f, oblique only %d\n",sun.light.shadowMapSize.width,obliqueOnly);fflush(stdout);
     simd_float2 anchors[]={{717,-233},{-120,65}};
-    for(int route=0;route<2;route++)@autoreleasepool{
+    for(int route=obliqueOnly?1:0;route<2;route++)@autoreleasepool{
         [world.player enter:HActivityOnFoot vehicle:nil at:anchors[route]];
         world.cameraYaw=world.player.yaw=M_PI_2;
         [view updateWorld:world dt:0 viewport:vp];

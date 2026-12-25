@@ -63,7 +63,18 @@ facades:
 .PHONY: shadow-stability
 shadow-stability:
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
-	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)"
+	@for hour in 10 12 14; do HARBOR_FIXED_HOUR=$$hour HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" || exit $$?; done
+
+# Additional independently testable oblique physical receiver at 15:00.
+# The historical follow-camera route was not a valid illuminated witness
+# at this angle in both original and reduced map tests; never lower its
+# contrast gate. This diagnostic keeps the other real site and tests the
+# original full-size reference and current production size independently.
+.PHONY: shadow-stability-afternoon
+shadow-stability-afternoon:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
+	@HARBOR_FIXED_HOUR=15 HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" --oblique-only --baseline-2560
+	@HARBOR_FIXED_HOUR=15 HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" --oblique-only
 
 # Explicit private service test; the real cooked map must have yardService.
 .PHONY: delivery-kernel delivery-world
