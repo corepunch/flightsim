@@ -27,7 +27,7 @@ architecture = root.parents[2]/'plugins/buildings/textures'
 # All district portfolios consume already calibrated source materials.
 import sys
 sys.path.insert(0,str(plugin/'tools'))
-from city.buildings.art_direction import profiles,district_styles
+from city.buildings.art_direction import profiles,district_styles,validate_ground_sections
 profile_ids=profiles(architecture)
 art_plan=json.loads((root.parent/'maps/Smena.json').read_text())
 assigned=district_styles(art_plan)
@@ -39,6 +39,18 @@ tools = plugin/'tools/textures'
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
 catalog = json.loads((architecture/'catalog.json').read_text())
+# Physical cladding requires both a valid section and an opaque, calibrated
+# material on a fitted grid. Absence of the optional layer is a flush facade.
+sections=json.loads((architecture/'district-art.json').read_text())['groundSectionsMetres']
+validate_ground_sections([],catalog['facades'])
+for bad in ([dict(sections[0],face=.21)], [dict(sections[0],cap=.11)], [dict(sections[0],bandHeight=0)],
+            [dict(sections[0],masonryPx={'limestone':[0,0,10000,10000]})],
+            [dict(sections[0],masonryPx={'limestone':[0,0,256,256]})],
+            [dict(sections[0],masonryPx={'missing-stone':[0,0,10,10]})],
+            [*sections,sections[0]]):
+    try: validate_ground_sections(bad,catalog['facades'])
+    except ValueError: pass
+    else: raise AssertionError(f'Invalid physical ground section accepted: {bad}')
 # No inference of floor UVs at runtime; round-trip the explicit numbered config.
 upper = [dict(entry) for entry in catalog['facades']]
 for entry in upper:

@@ -1523,6 +1523,7 @@ void HCheckBuildings(void) {
         HCheck([upper isSubsetOfSet:shell]);
         HCheck(HBuildingIndexBytes(flat.upper) < HBuildingIndexBytes(close.upper));
     }
+    HCheckGroundCourses(map);
     HCheckVillaMeshes(map);
     HCheckInteriors();
     HCheckPlacement();

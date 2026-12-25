@@ -1,6 +1,23 @@
 #import "LCBuilding.h"
 #import <ImageIO/ImageIO.h>
 
+// Crop once from the actual building photograph. The same Lambert/tint and
+// hardware mip wrapping serve both upper photo piers and ground stone courses.
+SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+    CGImageRef crop=image?CGImageCreateWithImageInRect(image,box):NULL;
+    if(image)CGImageRelease(image); if(src)CFRelease(src);
+    if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
+    SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
+    m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
+    m.diffuse.contents=LCWrapImage(crop);CGImageRelease(crop);
+    m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
+    m.diffuse.minificationFilter=m.diffuse.magnificationFilter=m.diffuse.mipFilter=SCNFilterModeLinear;
+    m.multiply.contents=[LCColor colorWithRed:.94 green:.92 blue:.87 alpha:1];
+    return m;
+}
+
 @interface LCPhotoSource ()
 @property(nonatomic, readwrite) LCPhotoRecord *record;
 @property(nonatomic, readwrite) NSInteger levels, slot;
@@ -18,17 +35,7 @@
         NSArray *r=self.record.floorStrips.firstObject[@"masonryPx"];
         CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
                               [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
-        CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:self.record.path],NULL);
-        CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
-        CGImageRef crop=image?CGImageCreateWithImageInRect(image,box):NULL;
-        if(image)CGImageRelease(image); if(src)CFRelease(src);
-        if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",self.record.name];
-        SCNMaterial *m=[SCNMaterial new];m.name=[self.record.name stringByAppendingString:@".masonry"];
-        m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
-        m.diffuse.contents=LCWrapImage(crop);CGImageRelease(crop);
-        m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
-        m.diffuse.minificationFilter=m.diffuse.magnificationFilter=m.diffuse.mipFilter=SCNFilterModeLinear;
-        m.multiply.contents=[LCColor colorWithRed:.94 green:.92 blue:.87 alpha:1];
+        SCNMaterial *m=LCMasonrySwatch(self.record.path,self.record.name,box);
         _masonryMaterial=m;return m;
     }
 }
@@ -309,6 +316,8 @@ BOOL LCBuildingWallWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalB
         for (NSUInteger i = 0; i < data.length / sizeof(*tiles); i++) {
             LCWindowBay candidate = tiles[i].window;
             if (candidate.measured && LCFacadeRectContains(candidate.rect, point)) {
+                // The glazing remains at its surveyed depth behind the stone.
+                candidate.depth+=LCStreetCladding(plan,wall).face;
                 *bay = candidate;
                 return YES;
             }

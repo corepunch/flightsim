@@ -986,6 +986,18 @@ typedef struct {
 } LCStreetTile;
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade);
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade);
+/// Outward distances from the surveyed structural wall; cap includes the face.
+typedef struct { float face, cap, bandHeight; NSInteger finish; } LCGroundSection;
+typedef struct { LCGroundSection section; vector_float2 turns; } LCStreetCourse;
+LCGroundSection LCGroundSectionForGrid(NSInteger grid);
+NSArray<SCNMaterial *> *LCGroundSectionMaterials(void);
+SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect pixels);
+LCGroundSection LCStreetCladding(LCRegionalBuilding *plan, LCBuildingWall *wall);
+LCStreetCourse LCStreetCourseForWall(LCRegionalBuilding *plan, LCBuildingWall *wall);
+/// Solid quadrilateral cross-sections including mitered returns and open door recesses.
+void LCStreetVolumes(LCRegionalBuilding *plan, LCBuildingWall *wall,
+                     void (^box)(const vector_float2 *corners, float bottom, float top));
+void LCCladGroundFront(LCElevation e, LCStreetCourse course, NSData *tiles);
 float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan);

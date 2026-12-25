@@ -378,12 +378,9 @@ static BOOL ZebraPoint(id value,simd_float2 *out) {
         NSArray *plans = [_architecture plansForKey:key error:error];
         if (!plans) return nil;
         for (LCRegionalBuilding *plan in plans) for (LCBuildingWall *wall in plan.walls) {
-            float depth = LCStreetProjection(plan,wall);
-            if (depth <= 0) continue;
-            simd_float2 a = wall.start, b = a + wall.width * wall.along;
-            simd_float2 out = (simd_float2){wall.along.y,-wall.along.x} * depth;
-            simd_float2 corners[] = {a+out,b+out,b,a};
-            [self indexSolid:Solid(corners,4,nil,wall.base,[plan floorBase:1])];
+            LCStreetVolumes(plan,wall,^(const simd_float2 *corners,float bottom,float top) {
+                [self indexSolid:Solid(corners,4,nil,bottom,top)];
+            });
         }
     }
     return self;
