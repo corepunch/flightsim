@@ -20,14 +20,35 @@ def q3(p): return (p[0],-p[2],p[1])
 def role_key(name,prefix="cold"):
     kind,stem=name.split('/')
     return prefix+'/'+kind.removeprefix('andromeda-')+'_'+stem
+def structural_box(row):
+    if row[1] not in ('box','deckPanel'):return False
+    span=[b-a for a,b in zip(row[2:5],row[5:8])]
+    return min(span)>=.20 and max(span)>=3
+
 def box_polys(row):
-    for i,f in enumerate(box_faces(row)):
+    volume=[row[0],'box',*row[2:8]] if row[1] in ('deckTrimSurface','deckPanel','trimBand') else row
+    for i,f in enumerate(box_faces(volume)):
+        # A flush inlaid deck's explicit surface only needs its exposed
+        # top quad. Structural support and perimeter fascias are separately
+        # authored; hidden side/bottom triangles add no visible surface.
+        if (row[1]=='deckTrimSurface' or row[1]=='deckPanel' and not structural_box(row)) and i!=2:continue
+        if row[1]=='trimBand' and not row[11] & (1<<i):continue
         pts=[add(add(f.centre,scale(f.u,a)),scale(f.v,b)) for a,b in [(-1,-1),(1,-1),(1,1),(-1,1)]]
         if row[1] in ('fit','yawFit'):
             uv=[(0,1),(1,1),(1,0),(0,0)]
-        elif row[1]=='deckTrim' and i==2:
+        elif row[1] in ('deckTrim','deckTrimSurface') and i==2:
             axis,length,start,width=row[8:]
             uv=[(p[0]/length,(p[2]-start)/width) if not axis else (p[2]/length,1-(p[0]-start)/width) for p in pts]
+        elif row[1]=='trimBand':
+            # A metal band follows any X/Y/Z tangent. The broad face has
+            # fixed authoring aspect; thin return faces naturally crop the
+            # same cross chart. No per-object stretching of the strip.
+            axis,length,width=row[8:11];axis=int(axis)
+            if abs(f.normal[axis])>.99:
+                uv=[(0,1),(1,1),(1,0),(0,0)]
+            else:
+                normal_axis=max(range(3),key=lambda j:abs(f.normal[j]));cross=3-axis-normal_axis
+                uv=[(p[axis]/length,min(1,max(0,(p[cross]-row[2+cross])/width))) for p in pts]
         else:
             u,v=normalize(f.u),normalize(f.v)
             uv=[(dot(p,u)/4,dot(p,v)/4) for p in pts]
@@ -100,10 +121,10 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
         for i in range(1,len(pts)-1):detail[k].append([(pts[j],uv[j]) for j in (0,i,i+1)])
     for row in level['art']:
         role,shape,*v=row;key=role_key(role,prefix);aliases[key]=role
-        if shape in ('box','deckTrim','fit','slope','yawFit'):
+        if shape in ('box','deckTrim','deckTrimSurface','deckPanel','trimBand','fit','slope','yawFit'):
             faces=list(box_polys(row))
             # Structural shells carve PVS; tiny fittings must not fracture BSP planes.
-            if shape=='box' and min(b-a for a,b in zip(v,v[3:]))>=.20 and max(b-a for a,b in zip(v,v[3:]))>=3:
+            if structural_box(row):
                 solid.append(dict(material=key,detail=False,faces=[[(*q3(p),*st) for p,st in zip(ps,uv)] for ps,uv in faces]))
                 continue
         elif shape in ('drum','pipe'):faces=round_polys(row)
@@ -155,21 +176,35 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
     grid=compile_grid(level,level['actorSlots'],level['enemySlotsPerGate']) if 'actorSlots' in level else compile_grid(level)
     side.update(schema=3,tactics=grid,shaders=aliases,unitsPerMeter=32,
                 propPaint={k:[PAINT[k.removeprefix(prop_prefix)],k.removeprefix(prop_prefix) in LENSES] for k in aliases if k.startswith(prop_prefix)})
-    for key in ('levelID','orbitalBackdrop','bakeRecipe'):
+    for key in ('levelID','orbitalBackdrop','bakeRecipe','surfacePalette'):
         if key in level:side[key]=level[key]
     return world,side,ase(detail)
 
-def stage_cook_materials(level,lib,registry,textures,prefix):
+def stage_cook_materials(level,lib,registry,textures,prefix,pins=None):
     """The same actual texture inputs feed Q3 and deterministic output recovery."""
-    emit={}
-    for role in sorted({r[0] for r in level['art']}|{'industrial/prop-detail'}):
+    emit={};roles={r[0] for r in level['art']}|{'industrial/prop-detail'};bound=None
+    if level.get('surfacePalette'):
+        sys.path.insert(0,str(ROOT/'tools/art'))
+        from level_surface_palette import PROFILE,resolve,pins as palette_pins
+        identifier=level.get('levelID','')
+        if level['surfacePalette']!=PROFILE or not identifier or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789-'for c in identifier):raise ValueError('Invalid authored original level palette')
+        bound=resolve(roles,lib,ROOT/'games/signal-breach/environment'/identifier/'surfaces',ROOT/'resources/industrial-surfaces')
+        if pins is not None:pins.update(palette_pins(bound))
+    for role in sorted(roles):
         key=role_key(role,prefix)
         for suffix in ('','-emit'):
-            material_file=registry.get(role+suffix)
-            if not material_file and suffix:continue
-            if not material_file:raise ValueError(f'Missing original or CC0 albedo {role}')
-            if Path(material_file).name!=material_file:raise ValueError(f'Nonlocal registry binding {material_file}')
-            file=lib/material_file;out=textures/(key+suffix+file.suffix.lower());out.parent.mkdir(parents=True,exist_ok=True);copyfile(file,out)
+            if bound is not None:
+                item=bound.get(role+suffix)
+                if item is None and suffix:continue
+                if item is None:raise ValueError(f'Missing original palette role {role}')
+                file=item[0]
+            else:
+                material_file=registry.get(role+suffix)
+                if not material_file and suffix:continue
+                if not material_file:raise ValueError(f'Missing original or CC0 albedo {role}')
+                if Path(material_file).name!=material_file:raise ValueError(f'Nonlocal registry binding {material_file}')
+                file=lib/material_file
+            out=textures/(key+suffix+file.suffix.lower());out.parent.mkdir(parents=True,exist_ok=True);copyfile(file,out)
             if suffix:
                 with Image.open(file) as im: c=im.convert('RGB').resize((1,1)).getpixel((0,0))
                 emit[role]=[v/max(1,*c) for v in c]
@@ -208,13 +243,14 @@ def cook_level(level,*,basename,prefix,signs=None):
     lib=a.surfaces;reg=json.loads((lib/'materials.json').read_text())
     with tempfile.TemporaryDirectory() as tmp:
         tmp=Path(tmp);textures=tmp/'textures'
-        emit=stage_cook_materials(level,lib,reg,textures,prefix)
+        palette_pins={};emit=stage_cook_materials(level,lib,reg,textures,prefix,palette_pins)
         work=a.work or tmp/'q3'
         static=None
         if level.get('staticAssemblies'):
             from tactical_scener import export_scener,replay_scener_exports
             static=replay_scener_exports(level,a.scener_exports) if a.scener_exports else export_scener(level,a.scener,work/'scener')
         world,side,model=build(level,emit,prefix=prefix,scener=static)
+        if palette_pins:side['surfacePins']=palette_pins
         if static:
             for receipt in static[2]:print('Scener static:',json.dumps(receipt),flush=True)
         # Every equipment finish uses the same authored detail map in the app.

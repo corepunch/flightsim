@@ -2,7 +2,14 @@
   "schema": 1,
   "default": "cold-return",
   "levels": [
-    {"id": "cold-return", "title": "Cold Return"},
-    {"id": "perihelion-relay", "title": "Perihelion Relay"}
+    {
+      "id": "cold-return",
+      "title": "Cold Return"
+    },
+    {
+      "id": "perihelion-relay",
+      "title": "Perihelion Relay",
+      "surfacePalette": "original-overlay-v1"
+    }
   ]
 }

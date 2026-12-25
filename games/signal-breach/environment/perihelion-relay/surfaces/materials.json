@@ -1,0 +1,86 @@
+{
+  "baseProfile": "cc0",
+  "floor/orbital-bridge": "orbital-floor-bridge.jpg",
+  "floor/orbital-intake": "orbital-floor-intake.jpg",
+  "floor/orbital-loading": "orbital-floor-loading.jpg",
+  "floor/orbital-lock": "orbital-floor-lock.jpg",
+  "floor/orbital-pressure": "orbital-floor-pressure.jpg",
+  "floor/orbital-reactor": "orbital-floor-reactor.jpg",
+  "floor/orbital-recovery": "orbital-floor-recovery.jpg",
+  "floor/orbital-service": "orbital-floor-service.jpg",
+  "floor/orbital-thermal": "orbital-floor-thermal.jpg",
+  "floor/orbital-work": "orbital-floor-work.jpg",
+  "samplers": {
+    "floor/orbital-bridge": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-intake": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-loading": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-lock": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-pressure": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-reactor": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-recovery": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-service": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-thermal": [
+      "repeat",
+      "repeat"
+    ],
+    "floor/orbital-work": [
+      "repeat",
+      "repeat"
+    ],
+    "trim/orbital-cargo": [
+      "repeat",
+      "clamp"
+    ],
+    "trim/orbital-edge": [
+      "repeat",
+      "clamp"
+    ],
+    "trim/orbital-joint": [
+      "repeat",
+      "clamp"
+    ],
+    "trim/orbital-rust": [
+      "repeat",
+      "clamp"
+    ],
+    "trim/orbital-sill": [
+      "repeat",
+      "clamp"
+    ],
+    "trim/orbital-trench": [
+      "repeat",
+      "clamp"
+    ]
+  },
+  "schema": 1,
+  "trim/orbital-cargo": "orbital-trim-cargo.jpg",
+  "trim/orbital-edge": "orbital-trim-edge.jpg",
+  "trim/orbital-joint": "orbital-trim-joint.jpg",
+  "trim/orbital-rust": "orbital-trim-rust.jpg",
+  "trim/orbital-sill": "orbital-trim-sill.jpg",
+  "trim/orbital-trench": "orbital-trim-trench.jpg"
+}
