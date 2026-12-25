@@ -1,0 +1,130 @@
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index d0acc53..a0f28e3 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -604,6 +604,16 @@ enum {
+ - (instancetype)initWithVertices:(NSData *)vertices colors:(NSData *)colors groups:(NSArray<LCMeshGroup *> *)groups;
+ @end
+ 
++// A lossless, temporary handoff for a finished mesh that may sit in a
++// lookahead queue. It is not a disk format or a renderable mesh. Materialize
++// only when a consumer takes the result; keep the original for small or
++// incompressible meshes. Geometry/indices/materials are never requantized.
++@interface LCPreparedMesh : NSObject
+++ (nullable instancetype)prepareIfUseful:(LCMesh *)mesh;
++@property(nonatomic, readonly) NSUInteger expandedBytes,storedBytes;
++- (nullable LCMesh *)materialize;
++@end
++
+ @interface LCMeshBatch : NSObject
+ @property(nonatomic, readonly) uint32_t vertexCount;
+ - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv color:(vector_float4)color;
+diff --git a/plugins/buildings/src/LCMesh.m b/plugins/buildings/src/LCMesh.m
+index dbf52e6..d67f867 100644
+--- a/plugins/buildings/src/LCMesh.m
++++ b/plugins/buildings/src/LCMesh.m
+@@ -142,6 +142,63 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
+ }
+ @end
+ 
++// This private table is transient and native-endian, never persisted or
++// accepted from a file. Bounded input prevents large in-flight slabs; only
++// completed lookahead results use it, never the active renderer/collision.
++typedef struct { uint32_t slot,bytes; } LCReadyGroup;
++@implementation LCPreparedMesh {
++    NSData *_payload,*_directory;
++    uint32_t _verticesLength,_colorsLength;
++    NSUInteger _expandedBytes;
++}
+++ (instancetype)prepareIfUseful:(LCMesh *)mesh {
++    if(!mesh || !mesh.vertices.length || !mesh.colors.length)return nil;
++    const NSUInteger limit=16u*1024u*1024u;
++    if(mesh.vertices.length>limit || mesh.colors.length>limit-mesh.vertices.length ||
++       mesh.groups.count>UINT16_MAX)return nil;
++    NSUInteger raw=mesh.vertices.length+mesh.colors.length;
++    for(LCMeshGroup *g in mesh.groups) {
++        if(g.slot<0 || (NSUInteger)g.slot>UINT32_MAX || g.indices.length>limit-raw)return nil;
++        raw+=g.indices.length;
++    }
++    // Small detail jobs cost less to keep unchanged than to stage/decompress.
++    if(raw<8192)return nil;
++    NSMutableData *source=[NSMutableData dataWithCapacity:raw];
++    [source appendData:mesh.vertices];[source appendData:mesh.colors];
++    NSMutableData *directory=[NSMutableData dataWithLength:mesh.groups.count*sizeof(LCReadyGroup)];
++    LCReadyGroup *entries=directory.mutableBytes;NSUInteger i=0;
++    for(LCMeshGroup *g in mesh.groups){
++        entries[i++]=(LCReadyGroup){(uint32_t)g.slot,(uint32_t)g.indices.length};
++        [source appendData:g.indices];
++    }
++    NSData *encoded=[source compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
++    if(!encoded || encoded.length+directory.length>raw-raw/4)return nil;
++    LCPreparedMesh *transfer=[self new];transfer->_payload=encoded;
++    transfer->_directory=[directory copy];transfer->_expandedBytes=raw;
++    transfer->_verticesLength=(uint32_t)mesh.vertices.length;
++    transfer->_colorsLength=(uint32_t)mesh.colors.length;
++    return transfer;
++}
++- (NSUInteger)storedBytes{return _payload.length+_directory.length;}
++- (LCMesh *)materialize {
++    NSData *raw=[_payload decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
++    if(raw.length!=_expandedBytes || !raw)return nil;
++    NSUInteger offset=_verticesLength;
++    NSData *vertices=[raw subdataWithRange:NSMakeRange(0,offset)];
++    NSData *colors=[raw subdataWithRange:NSMakeRange(offset,_colorsLength)];offset+=_colorsLength;
++    const LCReadyGroup *entries=_directory.bytes;NSUInteger count=_directory.length/sizeof(*entries);
++    NSMutableArray *groups=[NSMutableArray arrayWithCapacity:count];
++    for(NSUInteger i=0;i<count;i++){
++        LCReadyGroup r=entries[i];
++        if(r.bytes>raw.length-offset)return nil;
++        NSData *bytes=[raw subdataWithRange:NSMakeRange(offset,r.bytes)];offset+=r.bytes;
++        [groups addObject:[[LCMeshGroup alloc]initWithSlot:r.slot indices:bytes]];
++    }
++    if(offset!=raw.length)return nil;
++    return [[LCMesh alloc]initWithVertices:vertices colors:colors groups:groups];
++}
++@end
++
+ @implementation LCMeshBatch {
+     NSMutableData *_vertices, *_colors;
+     NSMutableDictionary<NSNumber *, NSMutableData *> *_indices;
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index fb4af22..9d6d53f 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -127,6 +127,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ @property(nonatomic) NSInteger key;
+ @property(nonatomic) BOOL detail;
+ @property(nonatomic,strong) LCMesh *mesh;
++@property(nonatomic,strong) LCPreparedMesh *transfer;
+ @property(nonatomic,strong) NSError *error;
+ @end
+ @implementation LCStreetJob
+@@ -134,8 +135,13 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+     @autoreleasepool {
+         if (self.cancelled) return;
+         NSError *error;
+-        self.mesh = [_city terrainMesh:_key detail:_detail error:&error];
+-        self.error = error;
++        LCMesh *mesh=[_city terrainMesh:_key detail:_detail error:&error];
++        if(self.cancelled)return;
++        // Hold one finished representation until the next ring is adopted.
++        // Existing sync work, active tiles and physics use normal mesh data.
++        self.transfer=[LCPreparedMesh prepareIfUseful:mesh];
++        if(!self.transfer)self.mesh=mesh;
++        self.error=error;
+     }
+ }
+ @end
+@@ -443,7 +449,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     [_streetJobs removeObjectForKey:request];
+     if (job.finished) {
+         NSAssert(!job.error,@"Invalid map cell %@: %@",@(key),job.error);
+-        return job.mesh;
++        if(!job.transfer)return job.mesh;
++        LCMesh *mesh=[job.transfer materialize];
++        if(mesh)return mesh;
++        // Temporary allocation failed: follow the existing exact synchronous
++        // rebuild. Never drop a cell or publish partial geometry.
+     }
+     [job cancel];
+     NSError *error;

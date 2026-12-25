@@ -1,0 +1,56 @@
+name: Lossless city ready-payload owner, true ring adoption and collision
+on:
+  push:
+    branches: ['qa/harbor-city-ready-payload']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 32
+    steps:
+      - name: Fetch exact stock sources
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Cook one stock survey for both arms
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/tool-bootstrap"
+          "$RUNNER_TEMP/tool-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/typed"
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/typed/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/tool-bootstrap/bin:$RUNNER_TEMP/typed/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Same real scene window, collision and resident owner observer
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/ready-review";p="$RUNNER_TEMP/ready-proof"
+          mkdir -p "$p"
+          for arm in old new;do
+            if [[ "$arm" == new ]];then
+              git restore plugins/city/render/CityMapRenderer.m plugins/city/tests/StreamingWindowReview.m
+              git apply --check qa/city-ready/production.diff
+              git apply qa/city-ready/production.diff
+            fi
+            python3 -B qa/city-ready/instrument.py
+            make -s -j4 -f plugins/city/tests/StreamingWindowReview.mk "$d/review" out="$d"
+            cp "$d/review" "$RUNNER_TEMP/$arm"
+          done
+          data=games/harbor-district/data; map="$data/maps/smena"
+          MESH_ALL_CELLS=1 HARBOR_FIXED_HOUR=12 "$RUNNER_TEMP/new" "$map" "$data" drive >"$p/all-cells.log"
+          for i in 0 1 2;do
+            arms='old new'; if [[ "$i" = 1 ]];then arms='new old';fi
+            for arm in $arms;do for mode in drive teleport;do
+              HARBOR_FIXED_HOUR=12 "$RUNNER_TEMP/$arm" "$map" "$data" "$mode" >"$p/$arm-$i-$mode.log" 2>&1 || { tail -30 "$p/$arm-$i-$mode.log";exit 1; }
+            done;done
+          done
+          python3 -B qa/city-ready/compare.py "$p"
+      - name: Keep raw actual ring/route timing and live memory, including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-actual-completed-prefetch-owner
+          path: ${{ runner.temp }}/ready-proof
+          retention-days: 7
+          if-no-files-found: warn
