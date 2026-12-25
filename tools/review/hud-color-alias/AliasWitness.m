@@ -49,8 +49,8 @@ static BOOL Bytes(id<MTLCommandQueue> queue,id<MTLTexture> texture,NSUInteger bp
 }
 int main(int argc,char **argv){@autoreleasepool {
     if(argc!=4)return 2;NSString *mode=@(argv[1]),*out=@(argv[2]);int s=atoi(argv[3]);if(s<1||s>3)return 2;W=400*s;H=224*s;
-    BOOL original=[mode isEqual:@"integrated"],alias=[mode isEqual:@"alias"],srgb=[mode isEqual:@"srgb"],worldOnly=[mode isEqual:@"world"];
-    if(!original&&!alias&&!srgb&&!worldOnly)return 2;
+    BOOL original=[mode isEqual:@"snapshot"],snapshotWorld=[mode isEqual:@"snapshot-world"],alias=[mode isEqual:@"alias"],srgb=[mode isEqual:@"srgb"],worldOnly=[mode isEqual:@"world"];
+    if(!original&&!snapshotWorld&&!alias&&!srgb&&!worldOnly)return 2;
     [NSApplication sharedApplication];NSApp.activationPolicy=NSApplicationActivationPolicyProhibited;
     id<MTLDevice>d=MTLCreateSystemDefaultDevice();id<MTLCommandQueue>q=[d newCommandQueue];if(!q)return 3;
     BOOL ledger=alias&&W==800;if(ledger)HUDStartTextureLedger(d,W,H,mode);
@@ -60,12 +60,26 @@ int main(int argc,char **argv){@autoreleasepool {
     if(ledger)HUDTextureLedgerStage(1);
     id<MTLTexture> overlayColor=alias?[color newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm]:color;
     if(!overlayColor||(alias&&overlayColor.parentTexture!=color))return 5;
-    SCNScene *scene=[SCNScene scene];scene.background.contents=[NSColor colorWithSRGBRed:.30 green:.56 blue:.42 alpha:1];
+    SCNScene *scene=[SCNScene scene];
     SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];cam.camera.usesOrthographicProjection=YES;cam.camera.orthographicScale=3;cam.position=SCNVector3Make(0,0,5);[scene.rootNode addChildNode:cam];
+    // Real opaque geometry makes the stock snapshot and explicit native
+    // framebuffer have identical world color independent of scene.background.
+    SCNNode *background=[SCNNode nodeWithGeometry:[SCNPlane planeWithWidth:30 height:30]];
+    background.position=SCNVector3Make(0,0,-2);background.geometry.firstMaterial.lightingModelName=SCNLightingModelConstant;
+    background.geometry.firstMaterial.diffuse.contents=[NSColor colorWithSRGBRed:.30 green:.56 blue:.42 alpha:1];
+    [scene.rootNode addChildNode:background];
+
     SCNNode *n=[SCNNode nodeWithGeometry:[SCNBox boxWithWidth:1 height:1 length:1 chamferRadius:0]];n.geometry.firstMaterial.lightingModelName=SCNLightingModelConstant;n.geometry.firstMaterial.diffuse.contents=[NSColor colorWithSRGBRed:.55 green:.29 blue:.15 alpha:1];[scene.rootNode addChildNode:n];
     SCNRenderer *r=[SCNRenderer rendererWithDevice:d options:nil];r.scene=scene;r.pointOfView=cam;r.playing=YES;
     Fixture *f=[Fixture new];if(!f)return 6;
-    if(original)r.overlaySKScene=f.scene;
+    if(original||snapshotWorld){
+        if(original)r.overlaySKScene=f.scene;
+        [SCNTransaction flush];
+        NSImage *im=[r snapshotAtTime:1.0 withSize:CGSizeMake(W,H) antialiasingMode:SCNAntialiasingModeNone];
+        NSBitmapImageRep *bitmap=im?[NSBitmapImageRep imageRepWithData:im.TIFFRepresentation]:nil;
+        NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        return png&&[png writeToFile:[out stringByAppendingString:@".png"] atomically:YES]?0:9;
+    }
     SKRenderer*sk=nil;if(alias||srgb){sk=[SKRenderer rendererWithDevice:d];sk.scene=f.scene;sk.ignoresSiblingOrder=NO;}
     if(ledger)HUDTextureLedgerStage(2);
     for(int warm=0;warm<8;warm++)@autoreleasepool{
