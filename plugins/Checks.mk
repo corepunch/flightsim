@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry
-check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility
+check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry bsp-visibility
 
 mesh: $(out)/MeshTests
 	@$<
@@ -12,6 +12,12 @@ bsp-geometry: $(out)/BSPDrawBatchTests
 $(out)/BSPDrawBatchTests: plugins/bsp/tests/BSPDrawBatchTests.m plugins/bsp/render/BSPGeometry.m plugins/bsp/render/BSPGeometry.h plugins/bsp/render/BSPFormat.h plugins/mesh/Mesh.h
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -framework CoreGraphics -o $@
+
+bsp-visibility: $(out)/BSPVisibilityTests
+	@$<
+$(out)/BSPVisibilityTests: plugins/bsp/tests/BSPVisibilityTests.m plugins/bsp/render/BSPVisibility.m plugins/bsp/render/BSPQuake3Visibility.m plugins/bsp/render/BSPVisibilityBatches.m plugins/bsp/render/BSPFormat.h plugins/bsp/render/BSPGeometry.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
 
 vehicle: $(out)/VehicleTests
 	@$<
