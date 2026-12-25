@@ -1,0 +1,195 @@
+"""Expand Perihelion Relay's original orbital ring into one real tactical deck.
+
+The union of region rectangles owns physical floor support. Boundary rails
+follow that union, including the four deep reactor apertures; no hidden
+walkable slabs, separate gameplay sketch or imaginary upper-level cells.
+Curved orbital hull and machinery are separate lower Scener detail assemblies
+that are baked into the same BSP during the shared cook.
+"""
+from collections import defaultdict
+import json,math
+from pathlib import Path
+from cold_return_tactics import supported
+
+PLAN=Path(__file__).with_name('perihelion-relay.json')
+
+
+def require(condition,reason):
+    if not condition:raise ValueError(reason)
+
+
+def rect_ok(r):return len(r)==4 and all(math.isfinite(x)for x in r) and r[0]<r[2] and r[1]<r[3]
+
+
+def partition(regions):
+    """Disjoint exact rectangular partition of an authored region union.
+
+    Later named regions give their actual floor material priority in overlaps;
+    their geometry is never stacked. Merge adjacent equal-role atomic slabs.
+    """
+    require(regions and all(rect_ok(r)for _,r,_ in regions),'Invalid orbital deck region')
+    xs=sorted({a for _,r,_ in regions for a in (r[0],r[2])});zs=sorted({a for _,r,_ in regions for a in (r[1],r[3])})
+    cells={}
+    for i,(l,r) in enumerate(zip(xs,xs[1:])):
+        for j,(f,n) in enumerate(zip(zs,zs[1:])):
+            x,z=(l+r)/2,(f+n)/2
+            owner=next((role for _,a,role in reversed(regions)if a[0]<=x<=a[2] and a[1]<=z<=a[3]),None)
+            if owner:cells[i,j]=owner
+    rows=[]
+    for j in range(len(zs)-1):
+        start=0
+        while start<len(xs)-1:
+            role=cells.get((start,j));end=start+1
+            while end<len(xs)-1 and cells.get((end,j))==role:end+=1
+            if role:rows.append(([xs[start],zs[j],xs[end],zs[j+1]],role))
+            start=end
+    slabs=[];last={}
+    for rect,role in rows:
+        key=(rect[0],rect[2],role)
+        if key in last and slabs[last[key]][0][3]==rect[1]:slabs[last[key]][0][3]=rect[3]
+        else:last[key]=len(slabs);slabs.append((rect,role))
+    # True boundary edges: side is exterior normal, axis 0 is fixed X,
+    # axis 1 fixed Z. Merge collinear neighboring intervals.
+    edges=defaultdict(list)
+    for i,j in cells:
+        for dx,dz,axis,value,a,b in ((-1,0,0,xs[i],zs[j],zs[j+1]),(1,0,0,xs[i+1],zs[j],zs[j+1]),
+                                       (0,-1,1,zs[j],xs[i],xs[i+1]),(0,1,1,zs[j+1],xs[i],xs[i+1])):
+            if (i+dx,j+dz) not in cells:edges[axis,value,dx or dz].append((a,b))
+    boundary=[]
+    for (axis,value,sign),ranges in sorted(edges.items()):
+        a,b=sorted(ranges)[0]
+        for lo,hi in sorted(ranges)[1:]:
+            if lo==b:b=hi
+            else:boundary.append((axis,value,sign,a,b));a,b=lo,hi
+        boundary.append((axis,value,sign,a,b))
+    return slabs,boundary
+
+
+def expand(plan):
+    m=plan['materials'];art=[];solid=[];nav=[];props=[];emit=[];spots=[];signs=[];gates=[];labels=[]
+    def clip(rect,low,high,cover=True):
+        x,z,X,Z=rect;require(rect_ok(rect) and low<high,'Degenerate orbital clip')
+        if cover:nav.append(len(solid))
+        solid.append([x,low,z,X,high,Z])
+    def box(role,rect,low,high,collide=False,fit=False,cover=True):
+        require(rect_ok(rect) and low<high,f'Degenerate {role}')
+        x,z,X,Z=rect;art.append([m[role],'fit' if fit else 'box',x,low,z,X,high,Z])
+        if collide:clip(rect,low,high,cover)
+    def pipe(role,a,b,r):
+        require(math.dist(a,b)>1e-6 and r>0,'Degenerate orbital pipe');art.append([m[role],'pipe',*a,*b,r])
+    def beam(role,x,y,z,w,h,d,yaw):art.append([m[role],'yawFit',x,y,z,w,h,d,yaw])
+    def screen(x,y,z,w,h,side,cell):art.append(['industrial/service-panels','screen',x,y,z,w,h,side,cell])
+    def emitter(role,at,normal,watts,reach,warm=False,actor=False):
+        emit.append({'material':m[role],'at':list(at),'normal':list(normal),'watts':watts,'range':reach})
+        if actor:
+            x,y,z=at;spots.append([x,y,z,x+normal[0]*2.8,.03,z+normal[2]*2.8,0xffa564 if warm else 0x7dc7ff,850,8.5])
+    slabs,boundary=partition(plan['regions']);deck=[r for r,_ in slabs]
+    for rect,role in slabs:
+        box(role,rect,-.30,0,collide=True,cover=False)
+    # The primary ring is visibly articulated by machinery, pressure plate
+    # separation and tapered lower hull. Curved under-deck Scener details do
+    # not turn these true, connected floor support rectangles into a second floor.
+    for axis,value,sign,a,b in boundary:
+        mid=(value,(a+b)/2) if axis==0 else ((a+b)/2,value)
+        inner=math.hypot(*mid)<17.0
+        def rect(p,q,depth,offset=0):
+            lo,hi=sorted((value+sign*offset,value+sign*(offset+depth)))
+            return (lo,p,hi,q) if axis==0 else (p,lo,q,hi)
+        # Bridge and aperture rails stay outside the actual support slab;
+        # nothing hangs over a legal cell/root camera lane.
+        if inner:
+            box('rib',rect(a,b,.15),-.30,.15)
+            clip(rect(a,b,.17),0,.98,False)
+            for h,r in ((.51,.045),(.98,.061)):
+                x=value+sign*.09
+                p,q=((x,h,a),(x,h,b)) if axis==0 else ((a,h,x),(b,h,x))
+                pipe('trim',p,q,r)
+            steps=max(1,math.ceil((b-a)/2.0))
+            for i in range(steps+1):
+                t=a+(b-a)*i/steps;lo=max(a,t-.067);hi=min(b,t+.067)
+                if hi-lo>1e-5:box('rib',rect(lo,hi,.16),.14,1.04)
+            # Cyan guide strip denotes traversable bridge edge, actual tiny
+            # lenses are mounted above the toe lip, with no new collision.
+            for i in range(steps):
+                t=a+(b-a)*(i+.5)/steps
+                if b-a>.5:box('blueGuide',rect(t-.16,t+.16,.17),.16,.205,fit=True)
+        else:
+            box('bulkhead',rect(a,b,.36),-.30,1.04,collide=True,cover=False)
+            box('trim',rect(a,b,.41),1.04,1.18)
+            n=max(1,math.ceil((b-a)/3.2))
+            for i in range(n):
+                t=a+(b-a)*(i+.5)/n;lo,hi=max(a,t-.15),min(b,t+.15)
+                if hi>lo:box('rib',rect(lo,hi,.45),.18,1.26)
+    # Finite checkpoint openings with an authored cross-slab jamb. They
+    # physically stand in this level, not just as objective markers in JSON.
+    for gate in plan['checkpoints']:
+        x,z=gate['at'];nx,nz=gate['normal'];half=gate['halfOpening'];a,b=gate['crossSpan'];warm=gate['warm']
+        require((abs(nx)+abs(nz)==1) and half>1.5,'Invalid orbital checkpoint')
+        at=z if nx else x
+        require(a<at-half<at+half<b,'Invalid opening width')
+        def gate_rect(l,r,thickness=.24):
+            return (x-thickness,l,x+thickness,r) if nx else (l,z-thickness,r,z+thickness)
+        for l,r in ((a,at-half),(at+half,b)):
+            box('bulkhead',gate_rect(l,r),0,1.42,True)
+            box('trim',gate_rect(l,r,.255),1.42,1.55)
+        lamp='amberWallLamp' if warm else 'blueWallLamp'
+        for t in (at-half-.17,at+half+.17):
+            box('orange',gate_rect(t-.16,t+.16,.29),.35,2.64)
+            box(lamp,gate_rect(t-.115,t+.115,.305),1.33,1.83,fit=True)
+            at3=(x-nx*.38,1.62,t) if nx else (t,1.62,z-nz*.38)
+            emitter(lamp,at3,(-nx*.82,-.57,-nz*.82),24,5.5,warm,True)
+        box('rib',gate_rect(at-half-.35,at+half+.35,.11),2.64,3.27)
+        yaw=math.atan2(-nx,-nz)
+        signs.append([gate['sign'],x-nx*.145,2.99,z-nz*.145,3.776,.59,yaw])
+        gates.append([x,z,nx,nz,half,*[v for p in gate['spawns']for v in p]])
+    # Existing shared machinery catalogue, existing material charts and paint
+    # atlas. Each actual selected prop fits a physically authored collision
+    # footprint; only its genuine high portion obstructs sight.
+    for item in plan['cover']:
+        rect=item['rect'];h=item['height'];require(rect_ok(rect) and h>.3,'Invalid orbital cover')
+        x,z,X,Z=rect
+        require(all(supported((a,b),(a,b),deck)for a in (x,X)for b in (z,Z)),f"{item['name']}: off deck")
+        box('rib',rect,0,.105);box('trim',(x+.035,z+.035,X-.035,Z-.035),.105,.15)
+        props.append({'model':item['prop'],'solid':len(solid),'base':.15,'top':h,'turns':item['turns']})
+        clip(rect,0,h-.10)
+        labels.append({'name':item['name'],'at':[(x+X)/2,h,(z+Z)/2]})
+    # Original practical fixtures positioned at the actual hull, illuminating
+    # the outer bays. Raised overhead readers hug the wall, not the camera.
+    for x,z,dx,dz,warm in ((-4.9,24,1,0,False),(4.9,24,-1,0,True),(-25.3,-1.5,1,0,False),
+                           (-25.3,4.5,1,0,False),(-14,-22.3,0,1,False),(-5,-22.3,0,1,False),
+                           (5,-22.3,0,1,True),(14,-22.3,0,1,True),(25.3,-4.5,-1,0,True),
+                           (25.3,4.5,-1,0,True),(18.5,21,-1,0,True),(11,22.95,0,-1,False)):
+        # This support is a slim visual mast exactly outside/at existing
+        # perimeter; existing low railing clip owns movement, not the light.
+        role='amberWallLamp' if warm else 'blueWallLamp';px,pz=x+.25*dx,z+.25*dz
+        box('rib',(x-.14,z-.14,x+.14,z+.14),.12,2.46)
+        box('trim',(px-.27,pz-.26,px+.27,pz+.26),2.36,2.52)
+        box(role,(px-.23,pz-.21,px+.23,pz+.21),2.29,2.36,fit=True)
+        emitter(role,(px+.06*dx,2.26,pz+.06*dz),(dx*.55,-.84,dz*.55),94,9.4,warm,True)
+    # White/cyan bridge practicals delineate the four truly walkable spokes.
+    for x,z in ((-9,0),(9,0),(0,-9),(0,7.5)):
+        alongX=abs(x)>abs(z)
+        for s in (-1,1):
+            a,b=(x,z+s*1.95) if alongX else (x+s*1.95,z)
+            box('rib',(a-.20,b-.20,a+.20,b+.20),.10,.54)
+            box('coolLamp',(a-.14,b-.14,a+.14,b+.14),.54,.60,fit=True)
+            nx,nz=(0,-s) if alongX else (-s,0)
+            emitter('coolLamp',(a+.17*nx,.59,b+.17*nz),(nx*.8,-.6,nz*.8),29,4.4,False,True)
+    # An authored floor recovery marker, and warm back-lit lock, consistent
+    # with the actual designated finite exit cell at this physical deck.
+    x,z=plan['extraction'];box('liftFloor',(x-1.05,z-1.05,x+1.05,z+1.05),.005,.028,fit=True)
+    for s in (-1,1):
+        box('exitLamp',(x+s*1.10-.09,z-.75,x+s*1.10+.09,z+.75),.03,.08,fit=True)
+        box('orange',(x+s*1.38-.12,z+1.2,x+s*1.38+.12,z+1.5),.05,2.3)
+        box('exitLamp',(x+s*1.38-.09,z+1.15,x+s*1.38+.09,z+1.25),.25,2.1,fit=True)
+        emitter('exitLamp',(x+s*1.38,1.2,z+1.1),(0,-.55,-.83),32,5.5,True,True)
+    return {'schema':2,'levelID':plan['id'],'location':plan['location'],'briefing':plan['briefing'],
+            'sectorNames':[x['name'] for x in plan['checkpoints']],'art':art,'deck':deck,'solids':solid,
+            'navBoxes':nav,'props':props,'spots':spots,'emitters':emit,'liveOnly':list(range(len(spots))),
+            'machines':labels,'shadowSpots':[],'signs':signs,
+            'route':{'arrival':plan['arrival'],'gates':gates,'extraction':plan['extraction']},
+            'orbitalBackdrop':plan['orbitalBackdrop'],'staticAssemblies':plan['staticAssemblies'],'propLights':plan['propLights'],
+            'actorSlots':plan['actorSlots'],'enemySlotsPerGate':plan['enemySlotsPerGate']}
+
+
+def load():return expand(json.loads(PLAN.read_text()))

@@ -1,0 +1,107 @@
+"""Original second tactical map: source contracts before actual Q3/native proof."""
+import hashlib,json,os,re,sys,tempfile,unittest
+from pathlib import Path
+from PIL import Image
+
+GAME=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(GAME/'tools'))
+import perihelion_relay as orbit
+from cold_return_tactics import compile_grid,component,WALKABLE,supported
+from cold_return import load as cold_load
+from tactical_bsp_cook import build
+from tactical_scener import export_scener
+from make_perihelion_signs import make_signs
+
+SCENER=os.environ.get('COLD_RETURN_SCENER')
+
+
+class RelayContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.level=orbit.load();cls.grid=compile_grid(cls.level,cls.level['actorSlots'],cls.level['enemySlotsPerGate'])
+        cls.width=cls.grid['width'];cls.free={(i%cls.width,i//cls.width)for i,t in enumerate(cls.grid['tiles'])if t in WALKABLE}
+        cls.start=tuple(cls.grid['units'][0][:2]);cls.destinations={tuple(v[:2])for v in cls.grid['destinations']}
+    def point(self,c):return tuple(v+1.5*k for v,k in zip(self.grid['origin'],c))
+    def reachable(self,forbidden=frozenset()):return component(self.start,self.free,self.grid['edges'],self.width,forbidden)
+
+    def test_original_connected_ring_and_real_spokes(self):
+        self.assertEqual((self.grid['width'],self.grid['height']),(35,35))
+        self.assertEqual(len(self.free),547)
+        self.assertEqual(self.reachable(),self.free)
+        self.assertTrue(self.destinations<=self.free)
+        self.assertEqual(len(self.grid['destinations']),5)
+        self.assertEqual(self.grid['destinations'][-1],self.grid['exit'])
+        self.assertEqual(len(self.grid['units']),16)
+        self.assertEqual(len({tuple(c[:3])for c in self.grid['units']}),16)
+        self.assertEqual([len(x)for x in self.grid['encounters']],[3]*4)
+        self.assertEqual(len(self.level['route']['gates']),4)
+        self.assertEqual(self.grid['levels'],1)
+        cold=cold_load();self.assertNotEqual(self.grid['tiles'],compile_grid(cold)['tiles'])
+        # No fake floor in the four genuinely open quadrants; all real radial
+        # bridge cells and the center platform are inside the actual support.
+        for x,z in ((-7.5,-7.5),(-7.5,7.5),(7.5,-7.5),(7.5,7.5)):
+            self.assertFalse(supported((x,z),(x,z),self.level['deck']))
+        for x,z in ((-9,0),(9,0),(0,-9),(0,7.5)):
+            self.assertTrue(supported((x,z),(x,z),self.level['deck']))
+        # The ring works even if the central platform is completely blocked.
+        central={c for c in self.free if max(map(abs,self.point(c)))<5.0}
+        self.assertGreater(len(central),8)
+        self.assertTrue(self.destinations<=self.reachable(central))
+        # Block a cross-section of northern ring: genuine central spokes
+        # still give the east destination a route through the same deck.
+        north={c for c in self.free if abs(self.point(c)[0])<.1 and self.point(c)[1]<-11.0}
+        self.assertGreater(len(north),2)
+        self.assertTrue(self.destinations<=self.reachable(north))
+
+    def test_floor_partition_and_clips_are_the_same_physical_support(self):
+        deck=self.level['deck']
+        for i,a in enumerate(deck):
+            for b in deck[i+1:]:self.assertFalse(max(a[0],b[0])<min(a[2],b[2]) and max(a[1],b[1])<min(a[3],b[3]))
+        actual=[(r[0],r[2],r[3],r[5])for r in self.level['solids']if r[1]==-.30 and r[4]==0]
+        self.assertEqual(actual,[tuple(v)for v in deck])
+        self.assertEqual(len(self.level['props']),19)
+        self.assertTrue(all(p['solid']in self.level['navBoxes']for p in self.level['props']))
+        self.assertEqual(len(self.level['signs']),4)
+        for x,z in map(self.point,self.free):self.assertTrue(supported((x,z),(x,z),deck))
+
+    def test_original_cold_return_unchanged_shared_cook_sidecar(self):
+        # The existing shipped sidecar retains the original exact authoring
+        # inputs: no level catalog migration rewrites its tactical board.
+        old=json.loads((GAME/'environment/cold-return/battlefield.json').read_text())
+        cold=cold_load();self.assertEqual(compile_grid(cold),old['tactics'])
+        colors={e['material']:[.7,.8,1.] for e in cold['emitters']}
+        world,side,ase=build(cold,colors)
+        self.assertEqual(side,old)
+        self.assertEqual(hashlib.sha256(ase.encode()).hexdigest(),'2dfd6ae31fd6a98ea6f6667347dd2a4d794f1043f89e5292651cf633497973fe')
+
+    def test_wall_signs_have_no_backing_panel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);make_signs(root)
+            self.assertEqual({p.stem for p in root.glob('*.png')},{row[0]for row in self.level['signs']})
+            for p in root.glob('*.png'):
+                with Image.open(p)as image:
+                    self.assertEqual(image.mode,'RGBA');self.assertEqual(image.size,(384,60))
+                    self.assertEqual(image.getchannel('A').getextrema(),(0,255))
+                    self.assertEqual(image.getpixel((0,0))[3],0)
+
+    @unittest.skipUnless(SCENER,'Set COLD_RETURN_SCENER for exact original Scener source export')
+    def test_real_scener_shapes_and_new_q3_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            static=export_scener(self.level,SCENER,tmp);faces,lights,receipts=static
+            self.assertEqual(len(receipts),3);self.assertEqual(len(faces),4260);self.assertEqual(len(lights),2)
+            self.assertTrue(all(r['contactVertices']>0 for r in receipts))
+            colors={e['material']:[.7,.8,1.]for e in self.level['emitters']};colors['lights/strip-cyan']=[.3,.7,1.]
+            world,side,ase=build(self.level,colors,prefix='perihelion',scener=static)
+            self.assertEqual(side['tactics'],self.grid);self.assertEqual(side['levelID'],'perihelion-relay')
+            self.assertEqual(side['orbitalBackdrop'],self.level['orbitalBackdrop']);self.assertEqual(side['spots'],self.level['spots'])
+            self.assertEqual(len(world['clip_boxes']),len(self.level['solids']))
+            self.assertEqual(world['modelEntity'],'models/perihelion.ase')
+            self.assertTrue(all(k.startswith('perihelion/')for k in side['shaders']))
+            self.assertEqual({side['shaders'][k] for k in side['propPaint']},{'industrial/prop-detail'})
+            self.assertLess(sum(map(int,re.findall(r'\*MESH_NUMFACES (\d+)',ase))),32000)
+            self.assertEqual(len(world['spotlights']),32)
+            self.assertGreater(len(world['solids']),40)
+            with self.assertRaisesRegex(ValueError,'explicitly exported'):build(self.level,colors,prefix='perihelion')
+
+
+if __name__=='__main__':unittest.main()
