@@ -27,7 +27,7 @@ static float ReviewShotValue(const BreachTactics *s,int i,int e){
     int hp=s->units[e].hp;float chance=.01f*BreachTacticsHitChance(s->units[i].cell,s->units[e].cell);
     return chance*(fminf(damage,hp)+(damage>=hp?3.f:0.f));
 }
-static ReviewOrder ReviewChoose(const BreachTactics *s){
+static ReviewOrder ReviewChooseGoal(const BreachTactics *s,BreachTacticsCell goal){
     ReviewOrder chosen={.kind=ReviewEndTurn,.unit=-1,.target=-1};
     if(!s->map||s->status!=BreachTacticsPlaying)return chosen;
     bool known[BreachTacticsMaxUnits]={0};
@@ -38,7 +38,6 @@ static ReviewOrder ReviewChoose(const BreachTactics *s){
     }
     const BreachTacticsMap *map=s->map;
     GridSize gs={map->width,map->height,map->levels};
-    BreachTacticsCell goal=BreachTacticsDestination(s);
     int reach[BreachTacticsMaxPath],preceding[BreachTacticsMaxPath],queue[BreachTacticsMaxPath];
     GridSearch(gs,map->edgeMask,goal,BreachTacticsMaxPath,true,ReviewPassage,map,reach,preceding,queue);
     int front=BreachTacticsMaxPath;
@@ -73,4 +72,8 @@ static ReviewOrder ReviewChoose(const BreachTactics *s){
         }
     }
     return chosen;
+}
+
+static ReviewOrder ReviewChoose(const BreachTactics *s){
+    return ReviewChooseGoal(s,BreachTacticsDestination(s));
 }

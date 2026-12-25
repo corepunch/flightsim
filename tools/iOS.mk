@@ -61,6 +61,10 @@ $(IOS_BUILD)/module/%.m.o: %.m Makefile tools/iOS.mk
 	@mkdir -p "$(@D)"
 	@$(IOS_CC) $(IOS_FLAGS) $(MODULE_FLAGS) -MMD -MP -c "$<" -o "$@"
 
+$(IOS_BUILD)/module/%.c.o: %.c Makefile tools/iOS.mk
+	@mkdir -p "$(@D)"
+	@$(IOS_CC) $(IOS_FLAGS) $(MODULE_FLAGS) -MMD -MP -c "$<" -o "$@"
+
 define ios_game_module
 $(IOS_BUILD)/game/$(1)/%.m.o: %.m $(call game_dir,$(1))/game/Prefix.h Makefile tools/iOS.mk
 	@mkdir -p "$$(@D)"

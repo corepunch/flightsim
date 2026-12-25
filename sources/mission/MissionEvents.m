@@ -1,4 +1,5 @@
 #import "Mission.h"
+#import "ActionBindings.h"
 
 MissionObjectiveState MissionObjectiveStateNamed(NSString *name) {
     if ([name isEqualToString:@"failed"]) return MissionObjectiveFailed;
@@ -23,7 +24,7 @@ static BOOL AllUnits(id names, id<MissionEventContext> c, BOOL (^test)(id<Missio
 }
 
 static NSMutableDictionary<NSString *, MissionTrigger> *Triggers(void);
-static NSMutableDictionary<NSString *, MissionAction> *Actions(void);
+static FSActionBindings *Actions(void);
 
 @implementation MissionEvents {
     NSArray<NSDictionary *> *_events;
@@ -37,8 +38,7 @@ static NSMutableDictionary<NSString *, MissionAction> *Actions(void);
 }
 
 + (void)registerAction:(NSString *)name block:(MissionAction)block {
-    NSMutableDictionary *a = Actions();
-    @synchronized (a) { a[name] = [block copy]; }
+    [Actions() registerName:name handler:^(id v,id context){ block(v,context); }];
 }
 
 + (NSArray<NSString *> *)registeredTriggers {
@@ -47,8 +47,7 @@ static NSMutableDictionary<NSString *, MissionAction> *Actions(void);
 }
 
 + (NSArray<NSString *> *)registeredActions {
-    NSMutableDictionary *a = Actions();
-    @synchronized (a) { return [a.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
+    return [Actions() names];
 }
 
 static MissionTrigger TriggerNamed(NSString *name) {
@@ -57,8 +56,7 @@ static MissionTrigger TriggerNamed(NSString *name) {
 }
 
 static MissionAction ActionNamed(NSString *name) {
-    NSMutableDictionary *a = Actions();
-    @synchronized (a) { return a[name]; }
+    return [Actions() handlerNamed:name];
 }
 
 // Keys that qualify another key rather than name a trigger.
@@ -224,11 +222,11 @@ static NSMutableDictionary<NSString *, MissionTrigger> *Triggers(void) {
     return triggers;
 }
 
-static NSMutableDictionary<NSString *, MissionAction> *Actions(void) {
-    static NSMutableDictionary *actions;
+static FSActionBindings *Actions(void) {
+    static FSActionBindings *bindings;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        actions = [NSMutableDictionary dictionary];
+        NSMutableDictionary *actions = [NSMutableDictionary dictionary];
         actions[@"spawn"] = ^(id v, id<MissionEventContext> c) { for (NSString *n in Names(v)) [c.world missionSpawn:n]; };
         actions[@"radio"] = ^(NSDictionary *v, id<MissionEventContext> c) {
             NSArray<NSString *> *lines = JSONStrings(v, @"text");
@@ -251,6 +249,7 @@ static NSMutableDictionary<NSString *, MissionAction> *Actions(void) {
         };
         actions[@"set_flag"] = ^(id v, id<MissionEventContext> c) { for (NSString *n in Names(v)) [c setFlag:n]; };
         actions[@"end"] = ^(id v, id<MissionEventContext> c) { [c endMission:![v isEqual:@"failure"]]; };
+        bindings=[[FSActionBindings alloc] initWithHandlers:actions];
     });
-    return actions;
+    return bindings;
 }
