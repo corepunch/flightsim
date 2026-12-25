@@ -1,0 +1,66 @@
+name: Source-sized Harbor native city A/B
+on:
+  push:
+    branches: [qa/harbor-native-source-sizes-dec25]
+permissions:
+  contents: read
+jobs:
+  source-sized:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify exact base and isolated candidate, not an installed app
+        run: |
+          set -euxo pipefail
+          mkdir results controls
+          cp plugins/city/tests/HarborSizeCityReview.m tools/review/sizing_views.py controls/
+          git fetch origin 2f59fd838e3963b3a35308b07fa5f8620e2a7efc 03db51182b5a901117d9ff1912971218c361681e --depth=1
+          git switch --detach 2f59fd838e3963b3a35308b07fa5f8620e2a7efc
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Record actual material placement cameras and transport fixtures independently of measured frame
+        run: |
+          set -euxo pipefail
+          m=games/harbor-district/data/maps/smena
+          make -j3 -f games/harbor-district/tests/Checks.mk review=StreetArtReview build/HarborChecks/Reviews/StreetArtReview/review
+          build/HarborChecks/Reviews/StreetArtReview/review "$m" > results/placements.txt
+          python controls/sizing_views.py cams results/placements.txt results/cameras.json
+          mkdir -p results/public-map
+          for n in routes.json activity.json terrain.plan; do p=$(find "$m" -name "$n" -print -quit); if [ -n "$p" ]; then cp -p "$p" results/public-map/; fi; done
+          ls -l results/public-map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-source-size-public-map-fixtures
+          path: results/public-map/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Real fixed-seed, matched day/night city without ASTC, with four actual mural walls
+        run: |
+          set -euxo pipefail
+          out="$PWD/results"; map="$PWD/games/harbor-district/data/maps/smena"
+          for mode in control candidate; do
+            if [ "$mode" = candidate ]; then git switch --detach 03db51182b5a901117d9ff1912971218c361681e; fi
+            cp controls/HarborSizeCityReview.m plugins/city/tests/
+            make -j3 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks-$mode review=HarborSizeCityReview build/HarborChecks-$mode/Reviews/HarborSizeCityReview/review
+            for hour in 12 23; do
+              dir="$out/$mode-$hour"; mkdir "$dir"
+              HARBOR_FIXED_HOUR="$hour" build/HarborChecks-$mode/Reviews/HarborSizeCityReview/review "$map" "$out/cameras.json" "$dir" | tee "$dir/log.txt"
+            done
+          done
+          python controls/sizing_views.py verify "$out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-source-size-only-paired-native-frames
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.jpg
+            results/*/log.txt
