@@ -2,6 +2,9 @@ name: Road-lettering source resolution test
 on:
   push:
     branches: [qa/native-road-letters-dec25]
+concurrency:
+  group: native-road-lettering-proof
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
