@@ -1,0 +1,57 @@
+name: Real Freeport pantry material joins
+on:
+  push:
+    branches: [qa/native-freeport-pantry-joins-dec25]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Eight unchanged native station routes, original versus correctly joined pantry
+        run: |
+          set -euxo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
+          python -m pip install numpy pillow
+          mkdir art-results
+          # Freeze the candidate before switching only the three actual baked assets.
+          # The signed native code, models, real textures, contacts and cameras are shared.
+          for f in freeport.bsp freeport.direct.json freeport.world.json; do
+            cp "games/driftline/maps/$f" "$RUNNER_TEMP/new-$f"
+          done
+          git fetch origin a83bbafe83e0e60652d0a21c43dac215512f7042 --depth=1
+          for f in freeport.bsp freeport.direct.json freeport.world.json; do
+            git show a83bbafe83e0e60652d0a21c43dac215512f7042:games/driftline/maps/$f >"games/driftline/maps/$f"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0,'games/driftline/tests')
+          from test_galley_support import pantry_face_owners
+          bad=pantry_face_owners(Path('games/driftline/maps/freeport.bsp'))
+          assert len(bad)==12,bad
+          PY
+          make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=stock
+          for f in freeport.bsp freeport.direct.json freeport.world.json; do
+            cp "$RUNNER_TEMP/new-$f" "games/driftline/maps/$f"
+          done
+          python games/driftline/tests/test_galley_support.py
+          make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=join
+          python tools/review/pantry-material-joins/compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Freeport-pantry-native-material-evidence
+          path: |
+            art-results/*.txt
+            art-results/*.sha256
+            art-results/*.json
+            art-results/*.png
+            art-results/stock0/*.png
+            art-results/join0/*.png
+          retention-days: 7
