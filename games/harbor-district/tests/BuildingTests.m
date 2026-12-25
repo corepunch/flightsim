@@ -1424,7 +1424,27 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
         @autoreleasepool {
             LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
             NSInteger finish=LCBlindWallSlot(plan);
-            HCheck(geometry.shell && HBuildingGroup(geometry.shell,finish));
+            HCheck(geometry.shell);
+            if(!HBuildingGroup(geometry.shell,finish)) {
+                // Sub-four-metre complete photographic lantern panels have
+                // no reserved blind corner strips by the authored margin
+                // policy. Each actual full-width measured run must instead
+                // produce its own calibrated visible finish, at every LOD.
+                // This is not an allowance for missing solid/civic geometry.
+                HCheck(LCBuildingLandmarkMargins(plan.style) && !LCBuildingLandmarkSolid(plan.style) && plan.floors==1);
+                for(LCBuildingWall *wall in plan.walls) {
+                    HCheck(wall.width<4.f && !wall.front && wall.runs.count==1);
+                    LCBuildingRun *run=wall.runs.firstObject;
+                    HCheck(run.count && fabsf(run.left)<.003f && fabsf(run.right-wall.width)<.003f);
+                    NSRange range=[wall exposure:plan floor:0];HCheck(range.location==0 && range.length==1);
+                    NSArray<LCPhotoTile *> *tiles=LCPhotoElevationTiles(plan,run,range);HCheck(tiles.count);
+                    for(LCPhotoTile *tile in tiles) {
+                        NSInteger slot=tile.masonry?tile.source.masonrySlot:tile.source.slot;
+                        HCheck(LCMeshIsElevation(tile.source.slot));
+                        HCheck(HBuildingGroup(geometry.shell,slot).indices.length || HBuildingGroup(geometry.upper,slot).indices.length);
+                    }
+                }
+            }
             // Fixed civic/industrial/harbour components intentionally
             // have no fictional opening/premise in their raised volume.
             if(LCBuildingLandmarkSolid(plan.style)) {
