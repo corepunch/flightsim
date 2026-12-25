@@ -20,7 +20,7 @@
 static void Step(HWorld *w,HarborInput in){
     [w tick:in dt:1.f/60 aspect:16.f/9];HCheck(!w.transitPilotFault);
 }
-static simd_float2 Point(id row){simd_float2 p;HCheck(HPoint(row,&p));return p;}
+static simd_float2 TerminalPoint(id row){simd_float2 p;HCheck(HPoint(row,&p));return p;}
 static BOOL Walk(HWorld *w,NSArray<NSValue *> *route,float *distance){
     for(NSValue *row in route){
         simd_float2 goal=HVec(row);float best=INFINITY,stuck=0;
@@ -78,7 +78,7 @@ int main(int argc,char **argv){@autoreleasepool{
     NSString *mode=@(argv[4]);HCheck([@[@"view",@"walk",@"live"] containsObject:mode]);
     NSDictionary *receipt=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:nil];
     NSArray *sites=receipt[@"terminalWaiting"];HCheck(sites.count==1);NSDictionary *site=sites[0];
-    simd_float2 ingress=Point(site[@"entry"]);
+    simd_float2 ingress=TerminalPoint(site[@"entry"]);
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil]);
     SCNScene*scene=SCNScene.scene;SCNNode*cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     WorldScene*gallery=[[WorldScene alloc]initWithParent:scene.rootNode];
@@ -106,7 +106,7 @@ int main(int argc,char **argv){@autoreleasepool{
         parents[@(b)]=@(a);CheckLand(w.city,points[a],points[b],flags,&samples);
     }
     HCheck(parents.count==end-first);
-    NSDictionary *pier=site[@"pier"];simd_float2 center=Point(pier[@"point"]);float yaw=[pier[@"yaw"] floatValue];
+    NSDictionary *pier=site[@"pier"];simd_float2 center=TerminalPoint(pier[@"point"]);float yaw=[pier[@"yaw"] floatValue];
     simd_float2 along={sinf(yaw),cosf(yaw)},land=center-along*14.5f;
     NSUInteger deckOnly=0,deckSamples=0;
     for(int i=0;i<=130;++i){
