@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run three source and bounded real station traversals through the same normal make witness staging
+      - name: Measure independent source/candidate repeats and isolate redraw order on the exact immutable native scene
         run: |
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
@@ -33,21 +33,24 @@ jobs:
           p.write_text(s.replace(line,'@python3 tools/review/driftline-prop-memory/runreal.py "$<" $(WITNESS_ARGS)'))
           PY
           python tools/review/driftline-prop-memory/observe.py
+          python tools/review/driftline-prop-memory/addprobe.py
           make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=control
           cp "$RUNNER_TEMP/bounded.m" games/driftline/tests/PropWitness.m
           cp "$RUNNER_TEMP/bounded.h" games/driftline/tests/StationWalkWitness.h
           python tools/review/driftline-prop-memory/observe.py
+          python tools/review/driftline-prop-memory/addprobe.py
           make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=bounded
           python tools/review/driftline-prop-memory/repeat.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-driftline-repeat-prop-lifetime-evidence
+          name: real-driftline-immutable-scene-parity
           path: |
             results/*.json
             results/*.txt
             results/*.time
             results/*.log
+            results/*-same-scene/*.hits.json
             results/control0/*.png
             results/bounded0/*.png
           retention-days: 7

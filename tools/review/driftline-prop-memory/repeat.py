@@ -7,7 +7,7 @@ cargo and black-matte/emissive positives remain unmodified. RGBA includes alpha.
 from pathlib import Path
 import numpy as np,itertools,json,hashlib,re
 from PIL import Image
-T=Path('results');groups={k:[f'{k}{i}' for i in range(3)] for k in ('control','bounded')}
+T=Path('results');groups={k:[f'{k}{i}' for i in range(8 if k=='control' else 4)] for k in ('control','bounded')}
 sides=sum(groups.values(),[])
 def log(side):return (T/(side+'.log')).read_text().splitlines()
 def receipt(side):
@@ -65,8 +65,36 @@ def vm(side):
 peaks={side:{'whole_process_physical':vm(side),**{k:max(v[k]for v in rows[side].values())for k in ('physical','malloc_live','malloc_count','malloc_reserved','metal')}}for side in sides}
 for k in ('whole_process_physical','physical','malloc_live','malloc_count','metal'):
  assert max(peaks[s][k]for s in groups['bounded'])<min(peaks[s][k]for s in groups['control']),('no repeatable reduction',k)
-report={'scope':'real signed PropWitness only; six cold test processes, all genuine native captures, no production gameplay or asset changes','contracts_per_run':len(flags),'captures_per_run':len(names),'phase_receipts':rows,'peaks':peaks,'per_capture_repeat_statistics':per,'decoded_rgba_digests':digest,'gates':gates}
+report={'scope':'real signed PropWitness only; twelve cold test processes, all genuine native captures, no production gameplay or asset changes','contracts_per_run':len(flags),'captures_per_run':len(names),'phase_receipts':rows,'peaks':peaks,'per_capture_repeat_statistics':per,'decoded_rgba_digests':digest,'gates':gates}
 (T/'repeat-comparison.json').write_text(json.dumps(report,indent=2))
 print('WHOLE PROCESS',[(s,peaks[s])for s in sides])
 print('RANGES',len(names),'nonoverlap',sum(v['cross_nonoverlap_count'] for v in per.values()),'native tests',len(flags),'gates',gates)
+# Additional independent repeated draws of the exact same live SCNScene, camera, Metal device and render-time.
+probe={}
+for group in groups:
+ for i in range(3):
+  proc=group+str(i)+'-freeze';root=T/(proc+'-same-scene');out={}
+  for initial in root.glob('*.initial.png'):
+   name=initial.name.removesuffix('.initial.png');base=np.asarray(Image.open(initial).convert('RGBA'));audits=[]
+   for ix in [1,2,3]:
+    other=np.asarray(Image.open(root/(name+'.'+str(ix)+'.png')).convert('RGBA'));audits.append(pm(base,other))
+   meta=json.loads((root/(name+'.state.json')).read_text());out[name]={'diffs_count_sum_max_per_redraw':audits,**meta}
+   if not meta['worldStateUnchanged']:gates.append([proc,name,'immutable scene state changed'])
+  assert len(out)>=6,(proc,len(out));probe[proc]=out
+ # All positive contracts must also pass in the diagnostic processes.
+ for i in range(3):
+  p=group+str(i)+'-freeze';observed=[l for l in log(p) if l.startswith('PASS ')];assert observed==flags,p
+# Save every DIFFERING pixel coordinate from the unbiased stock-side A/A envelope, not just aggregates.
+sparse={}
+for name in sorted(names):
+ ims=[read(s,name)for s in sides];base=ims[0];changed=np.zeros(base.shape[:2],dtype=bool)
+ for im in ims[1:]:changed|=np.any(im!=base,axis=2)
+ positions=np.argwhere(changed);assert len(positions)<10000,(name,len(positions));row=[]
+ for y,x in positions:
+  A={tuple(int(c)for c in im[y,x])for im in ims[:len(groups['control'])]};B={tuple(int(c)for c in im[y,x])for im in ims[len(groups['control']):]}
+  row.append([int(x),int(y),sorted(A),sorted(B)])
+ if row:sparse[name]=row
+(T/'frozen-native-scope.json').write_text(json.dumps(probe,indent=2));(T/'all-differing-rgba-samples.json').write_text(json.dumps(sparse))
+print('FIXED SCENE',[(k,{n:(r['diffs_count_sum_max_per_redraw'],r['pre']) for n,r in v.items()}) for k,v in probe.items()])
+print('FULL-DIFF SETS',[(n,len(rows),sum(set(map(tuple,b))-set(map(tuple,a))!=set()for x,y,a,b in rows))for n,rows in sparse.items()])
 assert not gates,gates
