@@ -627,8 +627,22 @@ static inline BOOL LCDetachedUse(LCBuildingUse use) { return use >= LCBuildingUs
 typedef NS_ENUM(NSInteger, LCBuildingStyle) {
     LCBuildingStyleTenement, LCBuildingStyleStucco, LCBuildingStyleOffice, LCBuildingStyleFactory,
     LCBuildingStyleWeathered, LCBuildingStyleModern, LCBuildingStyleVilla, LCBuildingStyleHistoric,
-    LCBuildingStyleArtDeco, LCBuildingStyleGrandHotel, LCBuildingStyleGothic
+    LCBuildingStyleArtDeco, LCBuildingStyleGrandHotel, LCBuildingStyleGothic,
+    LCBuildingStyleClassicalCivic, LCBuildingStyleMarketHall, LCBuildingStyleHeritage,
+    LCBuildingStyleModernGlass, LCBuildingStyleSeasideHotel, LCBuildingStyleIndustrialLandmark,
+    LCBuildingStyleIndustrialStack, LCBuildingStyleIndustrialSilo, LCBuildingStyleMaritime,
+    LCBuildingStyleMaritimeLantern, LCBuildingStyleCivicClock
 };
+
+static inline BOOL LCBuildingLandmarkSolid(LCBuildingStyle style) {
+    return style==LCBuildingStyleIndustrialStack || style==LCBuildingStyleIndustrialSilo ||
+           style==LCBuildingStyleMaritimeLantern || style==LCBuildingStyleCivicClock;
+}
+static inline BOOL LCBuildingLandmarkMargins(LCBuildingStyle style) {
+    return style==LCBuildingStyleArtDeco || style==LCBuildingStyleGrandHotel ||
+           style==LCBuildingStyleClassicalCivic || style==LCBuildingStyleHeritage ||
+           style==LCBuildingStyleModernGlass || style==LCBuildingStyleSeasideHotel || style==LCBuildingStyleMaritime;
+}
 
 typedef NS_ENUM(NSInteger, LCBuildingRecess) {
     LCBuildingRecessFlush, LCBuildingRecessArcade, LCBuildingRecessInset
@@ -837,6 +851,7 @@ NSInteger LCMeshPhotoPierStart(void);
 BOOL LCMeshIsPhotoPier(NSInteger slot);
 NSInteger LCMeshLandmarkAshlar(void);
 NSInteger LCMeshLandmarkStainedGlass(void);
+NSInteger LCMeshLandmarkClock(void);
 NSInteger LCMeshMaterialCount(void);
 // Additional materials are only for the actual front of an authored illuminated fascia.
 NSArray<NSNumber *> *LCNightMarqueeSources(void);

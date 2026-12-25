@@ -264,7 +264,8 @@ NSInteger LCNightMarqueeSlot(NSInteger sourceSlot) {
 NSInteger LCMeshPhotoPierStart(void) {return LCNightMarqueeStart()+LCNightMarqueeSources().count;}
 NSInteger LCMeshLandmarkAshlar(void) {return LCGroundMaterialStart()+[LCDistrictArtLibrary()[@"swatches"] count];}
 NSInteger LCMeshLandmarkStainedGlass(void) {return LCMeshLandmarkAshlar()+1;}
-NSInteger LCMeshMaterialCount(void) {return LCMeshLandmarkStainedGlass()+1;}
+NSInteger LCMeshLandmarkClock(void) {return LCMeshLandmarkStainedGlass()+1;}
+NSInteger LCMeshMaterialCount(void) {return LCMeshLandmarkClock()+1;}
 BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCGroundMaterialStart();}
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
@@ -287,6 +288,13 @@ static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
 
 NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
     if (LCDetachedUse(plan.use)) return LCHouseWallSlot(plan);
+    if (plan.style==LCBuildingStyleIndustrialStack || plan.style==LCBuildingStyleMarketHall || plan.style==LCBuildingStyleHeritage || plan.style==LCBuildingStyleIndustrialLandmark) return LCMeshBrick;
+    if (plan.style==LCBuildingStyleIndustrialSilo) {
+        NSArray *panels=LCArchitectureCatalog()[@"panels"];
+        for (NSInteger i=0;i<panels.count;i++) if ([panels[i][@"name"] isEqual:@"photo_corrugated"]) return LCMeshPanelStart()+i;
+        [NSException raise:NSInternalInconsistencyException format:@"Missing original corrugated silo material"];
+    }
+    if (plan.style==LCBuildingStyleModernGlass) return 8;
     if (plan.style >= LCBuildingStyleArtDeco) return LCMeshLandmarkAshlar();
     switch (plan.facade.profile) {
         case LCBuildingFacadeMetal: return LCPanelSlot(plan);
@@ -328,7 +336,10 @@ NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan) {
     if (plan.use == LCBuildingUseApartments && plan.wear > 0 && plan.floors > 1) return LCMeshApartmentSkyline;
     if (plan.style == LCBuildingStyleArtDeco) return 12 + LCBuildingStyleOffice;
     if (plan.style == LCBuildingStyleGrandHotel) return LCMeshHotelSkyline;
-    if (plan.style == LCBuildingStyleGothic) return 12 + LCBuildingStyleHistoric;
+    if (plan.style == LCBuildingStyleGothic || plan.style==LCBuildingStyleClassicalCivic || plan.style==LCBuildingStyleHeritage || plan.style==LCBuildingStyleCivicClock) return 12 + LCBuildingStyleHistoric;
+    if (plan.style==LCBuildingStyleSeasideHotel) return LCMeshHotelSkyline;
+    if (plan.style==LCBuildingStyleMarketHall || plan.style==LCBuildingStyleIndustrialLandmark || plan.style==LCBuildingStyleIndustrialStack || plan.style==LCBuildingStyleIndustrialSilo) return 12+LCBuildingStyleFactory;
+    if (plan.style==LCBuildingStyleModernGlass || plan.style==LCBuildingStyleMaritime || plan.style==LCBuildingStyleMaritimeLantern) return 12+LCBuildingStyleModern;
     return 12 + plan.style;
 }
 

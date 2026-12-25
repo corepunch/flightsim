@@ -194,6 +194,25 @@ LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
             if([LCPhotoSeries(source.record.name) isEqual:@"cc0-bronze-spine"])return source;
         [NSException raise:NSInternalInconsistencyException format:@"Missing Art Deco bronze elevation"];
     }
+    // Distinct existing measured material families for the new skyline
+    // components, deterministic per authored volume, shared by every LOD.
+    NSArray<NSString *> *landmarkFamilies=nil;
+    switch(plan.style) {
+        case LCBuildingStyleClassicalCivic:landmarkFamilies=@[@"cc0-stone-triplets"];break;
+        case LCBuildingStyleMarketHall:landmarkFamilies=@[@"cc0-dock-arches"];break;
+        case LCBuildingStyleHeritage:landmarkFamilies=@[@"cc0-pebble-court",@"cc0-patchwork-flats"];break;
+        case LCBuildingStyleModernGlass:landmarkFamilies=@[@"cc0-glass-mullions",@"cc0-copper-ribbon"];break;
+        case LCBuildingStyleSeasideHotel:landmarkFamilies=@[@"cc0-pebble-court",@"cc0-stone-triplets"];break;
+        case LCBuildingStyleIndustrialLandmark:landmarkFamilies=@[@"cc0-brick-commercial"];break;
+        case LCBuildingStyleMaritime:landmarkFamilies=@[@"cc0-dock-arches",@"cc0-stone-triplets"];break;
+        default:break;
+    }
+    if(landmarkFamilies.count) {
+        NSString *family=landmarkFamilies[LCFacadeMix(plan.seed)%landmarkFamilies.count];
+        for(LCPhotoSource *source in LCPhotoElevationCatalog())
+            if([LCPhotoSeries(source.record.name) isEqual:family])return source;
+        [NSException raise:NSInternalInconsistencyException format:@"Missing authored landmark elevation %@",family];
+    }
     NSUInteger role=count>=8&&height>width?2:
         plan.style==LCBuildingStyleOffice||plan.style==LCBuildingStyleArtDeco||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
     NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
