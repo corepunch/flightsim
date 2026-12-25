@@ -1111,6 +1111,7 @@ static NSString *TransitSite(float x,float z) {
         if(length<3||length>(ground?30:14)||!ZebraNumber(row[@"paintHalfWidth"],&half)||half<.5f||half>2.f)ZEBRA_REJECT();
         simd_float2 direction=(b-a)/length,normal={-direction.y,direction.x};
         float deckMin=INFINITY,deckMax=-INFINITY,normalMin=INFINITY,normalMax=-INFINITY,minLevel=INFINITY,maxLevel=-INFINITY;
+        simd_float2 minWhere=0,maxWhere=0;
         if(ground){
             // The original ground zebra is baked through the ordinary
             // street paint path, not separate deck triangles. Its exact
@@ -1123,6 +1124,7 @@ static NSString *TransitSite(float x,float z) {
                 simd_float2 delta=q-a;float axial=simd_dot(delta,direction),side=simd_dot(delta,normal);
                 deckMin=fminf(deckMin,axial);deckMax=fmaxf(deckMax,axial);
                 normalMin=fminf(normalMin,side);normalMax=fmaxf(normalMax,side);
+                if(surface.floatValue<minLevel)minWhere=q;if(surface.floatValue>maxLevel)maxWhere=q;
                 minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
             }
             // Validate actual native pedestrian foot support across the
@@ -1138,7 +1140,8 @@ static NSString *TransitSite(float x,float z) {
                 }
                 float axial=length*i/samples;
                 if(axial>=deckMin&&axial<=deckMax){
-                    minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
+                    if(surface.floatValue<minLevel)minWhere=q;if(surface.floatValue>maxLevel)maxWhere=q;
+                minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
                 }
             }
             if(invalidFoot){printf("GROUND_CERT_FOOT_REJECT walk=%ld invalid=%d total=%d\n",(long)w,invalidFoot,3*(samples+1));fflush(stdout);ZEBRA_REJECT();}
@@ -1162,7 +1165,11 @@ static NSString *TransitSite(float x,float z) {
         }
         float tolerance=ground?.035f:.015f;
         if(maxLevel-minLevel>(ground?.47f:.22f)||deckMin<-.02f||deckMax>length+.02f||deckMax-deckMin<3.f||
-           fabsf(normalMin+half)>tolerance||fabsf(normalMax-half)>tolerance)ZEBRA_REJECT();
+           fabsf(normalMin+half)>tolerance||fabsf(normalMax-half)>tolerance){
+            if(ground)printf("GROUND_CERT_NATIVE_GRADE walk=%ld level=(%.9g,%.9g) span=%.9g minXY=(%.9g,%.9g) maxXY=(%.9g,%.9g) axial=(%.9g,%.9g) normal=(%.9g,%.9g) half=%.9g length=%.9g\n",
+                (long)w,minLevel,maxLevel,maxLevel-minLevel,minWhere.x,minWhere.y,maxWhere.x,maxWhere.y,deckMin,deckMax,normalMin,normalMax,half,length);
+            fflush(stdout);ZEBRA_REJECT();
+        }
         NSMutableArray *access=[NSMutableArray array];
         if(!ground){
             id rawAccess=row[@"curbApproaches"];

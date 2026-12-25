@@ -278,10 +278,28 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     simd_float2 offset=p-tile.origin;
     NSData *bin=tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
     const LCCityTriangle *faces=bin.bytes;float height=NAN;
+    const LCCityTriangle *selected=NULL;
     for(NSUInteger i=0;i<bin.length/sizeof(*faces);i++){
-        height=LCTriangleHeight(faces[i],p);if(isfinite(height))break;
+        height=LCTriangleHeight(faces[i],p);if(isfinite(height)){selected=&faces[i];break;}
     }
-    if(!(height>=0))return nil;
+    if(!(height>=0)){
+        // Diagnostic build only. Show the *actual* selected and other
+        // physically covering packed face vertices, material and barycentric
+        // value before the existing strict native query rejects the sample.
+        if(selected&&isfinite(height)&&height>=-.001f){
+            const GroundFace *ground=tile.faces.bytes;
+            printf("GROUND_CERT_NUMERIC_SUPPORT xy=(%.9g,%.9g) selectedHeight=%+.12g\n",p.x,p.y,height);
+            for(NSUInteger i=0;i<tile.faces.length/sizeof(*ground);i++){
+                LCCityTriangle t=ground[i].triangle;float h=LCTriangleHeight(t,p);if(!isfinite(h))continue;
+                simd_float2 u=LCXZ(t.b)-LCXZ(t.a),v=LCXZ(t.c)-LCXZ(t.a),d=p-LCXZ(t.a);
+                float det=LCCross2(u,v),b=LCCross2(d,v)/det,c=LCCross2(u,d)/det;
+                printf("GROUND_CERT_NUMERIC_TRI selected=%d slot=%u y=(%+.12g,%+.12g,%+.12g) bary=(%+.12g,%+.12g,%+.12g) h=%+.12g verts=(%.9g,%.9g,%.9g,%.9g,%.9g,%.9g)\n",
+                    simd_equal(selected->a,t.a)&&simd_equal(selected->b,t.b)&&simd_equal(selected->c,t.c),(unsigned)ground[i].slot,t.a.y,t.b.y,t.c.y,1-b-c,b,c,h,t.a.x,t.a.z,t.b.x,t.b.z,t.c.x,t.c.z);
+            }
+            fflush(stdout);
+        }
+        return nil;
+    }
     const uint32_t *excluded=tile.nonGround.bytes;const GroundFace *ground=tile.faces.bytes;
     for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
         if(isfinite(LCTriangleHeight(ground[excluded[i]].triangle,p)))return nil;
