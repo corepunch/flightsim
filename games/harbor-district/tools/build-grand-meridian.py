@@ -5,13 +5,67 @@ Metre axes are those of every Q3 brush source (+Z up), and convert to runtime
 (x,z,-y). Architecture stays editable here, not in runtime SceneKit code.
 """
 from pathlib import Path
-import argparse, json, math, random, sys, tempfile
-from PIL import Image, ImageDraw, ImageFilter
+import argparse, hashlib, json, math, random, shutil, struct, sys, tempfile
+from PIL import Image, ImageDraw, ImageFont
 
 GAME=Path(__file__).resolve().parents[1]
 REPO=GAME.parents[1]
 sys.path.insert(0,str(REPO/'tools/bsp'))
 from compile_q3_world import compile_world
+from static_model_hpr5 import near_obj
+from static_model_obj import export_obj
+
+FONT=REPO/"games/driftline/art/type/russo-one/RussoOne-Regular.ttf"
+# Original shared Scener furniture; no parallel native mesh or novel asset.
+FURNITURE={"clubSofa":((-7.4,24.6,0),(-3.15,24.6,0)),
+           "clubChair":((-7.7,19.65,180),(-2.7,19.65,180)),
+           "ovalTable":((-7.4,22.4,0),(-3.1,22.4,0))}
+PROP_SLOT={0:"wood1",2:"wood_dark",4:"leather",10:"cream"}
+PROP_SHARED={"wood1","cream"}
+
+def prop_texture(role):
+    area="data" if role in PROP_SHARED else "art"
+    return GAME/area/"street-props"/(role+".jpg")
+
+def furniture_sources():
+    result={}
+    for key in FURNITURE:
+        path=GAME/"art/street-props"/(key+".hprop")
+        editable=REPO/"plugins/city/tools/scener/prefabs/furniture"/(key+".blk")
+        obj,roles,triangles,bounds=near_obj(path,lambda slot:PROP_SLOT[slot])
+        result[key]={"obj":obj,"roles":roles,"triangles":triangles,"bounds":bounds,
+                     "source":str(path.relative_to(REPO)),"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+                     "prefab":str(editable.relative_to(REPO)),"prefabSHA256":hashlib.sha256(editable.read_bytes()).hexdigest()}
+    return result
+
+def furniture_stage(furniture,source,work,textures):
+    modeldir=work/"baseq3/models";modeldir.mkdir(parents=True,exist_ok=True)
+    staging=work/"source-models";staging.mkdir()
+    for name,row in furniture.items():
+        mesh=staging/(name+".obj");mesh.write_text(row["obj"])
+        slug="meridian-"+name.lower()
+        obj,mtl,roles,triangles=export_obj([(name,mesh,(0,0,0),0)],lambda m:"meridian-props/"+m,slug+".mtl")
+        if triangles!=row["triangles"] or roles!=["meridian-props/"+m for m in row["roles"]]:raise ValueError(name)
+        (modeldir/(slug+".obj")).write_text(obj);(modeldir/(slug+".mtl")).write_text(mtl)
+    for role in PROP_SLOT.values():
+        target=textures/"meridian-props"/(role+".jpg");target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(prop_texture(role),target)
+
+def validate_cooked_furniture(data,source,furniture):
+    def lump(i):
+        a,n=struct.unpack_from("<ii",data,8+8*i);return data[a:a+n]
+    roles=[r[0].split(b"\0")[0].decode("ascii")for r in struct.iter_unpack("<64sii",lump(1))]
+    verts=list(struct.iter_unpack("<10f4B",lump(10)));count=0;light=set();seen=set();curved=0;title=0
+    for f in struct.iter_unpack("<26i",lump(13)):
+        role=roles[f[0]]
+        if f[2]==2:curved+=1
+        if role=="textures/meridian/lobby-title" and f[7]>=0:title+=1
+        if not role.startswith("textures/meridian-props/"):continue
+        if f[2]!=3 or f[7]!=-3 or f[6]%3:raise ValueError(f"non-vertex-lit furniture surface: {role}/{f[2]}/{f[7]}")
+        count+=f[6]//3;seen.add(role.removeprefix("textures/"));light.update(v[10:13]for v in verts[f[3]:f[3]+f[4]])
+    expected=sum(len(FURNITURE[name])*row["triangles"]for name,row in furniture.items())
+    if count!=expected or seen!=set(source["vertexModelNames"]) or len(light)<4 or not any(max(c)>0 for c in light) or not curved or not title:
+        raise ValueError(f"compiled hotel mismatch: {count}/{expected} tris, {seen}, {len(light)} RGBs, {curved} patches, {title} painted faces")
+    return {"vertexTriangles":count,"vertexRGBs":len(light),"curvedPatches":curved,"paintedTitleFaces":title,"materialRoles":sorted(seen)}
 
 MATERIALS={
  'pale-stone':(203,193,171), 'ivory':(219,211,190), 'dark-walnut':(76,45,29),
@@ -68,9 +122,27 @@ def rasters(root):
             d.ellipse((186,27,222,63),fill=(212,179,128))
         image.save(out/(name+'.jpg'),quality=92,optimize=True,subsampling=0)
         if name=='glow':image.save(out/'glow-emit.jpg',quality=92,optimize=True,subsampling=0)
+    # Letterform is part of the structural plaster's diffuse albedo; no
+    # extruded glyph, separate decal node, shadow caster or collision shape.
+    title=Image.new('RGB',(512,256));grain=Image.open(out/'ivory.jpg').convert('RGB')
+    title.paste(grain,(0,0));title.paste(grain,(256,0));d=ImageDraw.Draw(title)
+    label='GRAND MERIDIAN';size=50
+    while True:
+        font=ImageFont.truetype(str(FONT),size);bounds=d.textbbox((0,0),label,font=font)
+        if bounds[2]-bounds[0]<=462:break
+        size-=1
+    # Upper middle of the actual tall plaster bay, warm brown/gold paint.
+    d.text(((512-(bounds[2]-bounds[0]))*.5-bounds[0],110-bounds[1]),label,font=font,fill=(113,84,38))
+    title.save(out/'lobby-title.jpg',quality=95,optimize=True,subsampling=0)
+    # Only genuinely new run-time roles live in the room. Already-shipped
+    # wood1/cream remain one shared game resource, not duplicated per world.
+    props=root/'meridian-props';props.mkdir(parents=True,exist_ok=True)
+    for role in PROP_SLOT.values():
+        if role not in PROP_SHARED:shutil.copyfile(prop_texture(role),props/(role+'.jpg'))
 
 
-def box_faces(lo,hi,tile,fitted=False):
+
+def box_faces(lo,hi,tile,fitted=False,top_origin=False):
     for axis in range(3):
         for upper in (False,True):
             a=list(lo);a[axis]=hi[axis] if upper else lo[axis]
@@ -78,15 +150,22 @@ def box_faces(lo,hi,tile,fitted=False):
             b,c,d=a.copy(),a.copy(),a.copy();b[j]=d[j]=hi[j];c[k]=d[k]=hi[k]
             face=(a,b,d,c) if upper else (a,c,d,b)
             u,v=((0,1) if axis==2 else (1,2) if axis==0 else (0,2))
-            yield [p+([(p[u]-lo[u])/(hi[u]-lo[u]),(p[v]-lo[v])/(hi[v]-lo[v])] if fitted else [p[u]/tile,p[v]/tile]) for p in face]
+            yield [p+([(p[u]-lo[u])/(hi[u]-lo[u]),(1 if top_origin else 0)+(-1 if top_origin else 1)*(p[v]-lo[v])/(hi[v]-lo[v])] if fitted else [p[u]/tile,p[v]/tile]) for p in face]
 
 
-def world():
-    solids=[];lights=[];spots=[]
+def world(furniture):
+    solids=[];lights=[];spots=[];patches=[];entities=[]
     def b(mat,x0,y0,z0,x1,y1,z1,*,detail=True,tile=1.):
         lo=[x0,y0,z0];hi=[x1,y1,z1]
         if min(hi[i]-lo[i] for i in range(3))<.035:raise ValueError((mat,lo,hi))
-        solids.append({'material':'meridian/'+mat,'detail':detail,'faces':list(box_faces(lo,hi,tile,mat=='art'))})
+        faces=list(box_faces(lo,hi,tile,mat in ('art','lobby-title'),mat=='lobby-title'))
+        if mat=='lobby-title':
+            for face in faces:
+                if all(abs(p[1]-lo[1])<1e-8 for p in face):continue
+                # Non-public faces use the unlettered left edge of precisely
+                # the same plaster raster; don't print a second title in gallery.
+                for p in face:p[3]*=.025
+        solids.append({'material':'meridian/'+mat,'detail':detail,'faces':faces})
     def point(x,y,z,r,color,intensity):lights.append([x,y,z,r,*color,intensity])
     # True sealed shell, no exit into the compiler's surrounding sky box.
     b('marble',-10,-.5,-.4,10,26,0,detail=False,tile=1.6);b('ivory',-10,-.5,6.1,10,26,6.6,detail=False)
@@ -108,9 +187,17 @@ def world():
         for x in (x0+.20,x1-.27):b('dark-walnut',x,.277,1.48,x+.07,.32,2.45)
     # Low gallery and a modest connected lounge. Rear wall has two real openings.
     b('ivory',-9.6,15,3.5,9.6,25.6,6.1,detail=False)
-    for x0,x1 in ((-9.6,-6.5),(-4.3,4.3),(6.5,9.6)):
+    for x0,x1 in ((-9.6,-6.5),(-4.3,-3.61),(3.61,4.3),(6.5,9.6)):
         b('pale-stone',x0,14.7,0,x1,15.1,3.5,detail=False)
-    b('pale-stone',-9.6,14.7,2.8,9.6,15.1,3.5,detail=False)
+    for x0,x1 in ((-6.5,-4.3),(4.3,6.5)):
+        b('pale-stone',x0,14.7,2.8,x1,15.1,3.5,detail=False)
+    b('pale-stone',-3.61,14.7,0,3.61,15.1,1.46,detail=False)
+    # This is the actual front of the rear structural wall itself. The
+    # title comes from the same lightmapped opaque wall polygon, not a sign
+    # or thin lettering collision brush. Above the gallery door the wall
+    # extends to the original high hall; there is no coplanar overlap.
+    b('lobby-title',-3.61,14.7,1.46,3.61,15.1,4.90,detail=False)
+    b('pale-stone',-3.61,14.7,4.90,3.61,15.1,6.1,detail=False)
     b('pale-stone',-9.6,17.8,0,-7.0,18.2,3.5,detail=False)
     b('pale-stone',-4.6,17.8,0,9.6,18.2,3.5,detail=False)
     b('pale-stone',-7.,17.8,2.8,-4.6,18.2,3.5,detail=False)
@@ -142,20 +229,47 @@ def world():
             b('ivory',lo,y-.05,1.25,hi,y+.05,4.70)
         b('ivory',lo,4.12,4.68,hi,14.54,4.81)
         b('pale-stone',lo-.05,4.12,5.48,hi+.05,14.54,5.65)
-    # Classical tall paired square pilasters and pronounced capitals.
+    # True quadratic Q3 curved masonry, with continuous angular/vertical
+    # UV and convex invisible collision; no square column hiding the patch.
+    def moulding(mat,x,y,profile,tile=.8):
+        # Eight 45° quadratic Bezier spans, tangent-control intersection;
+        # repeated geometric seam, continuous physical-length UV.
+        if len(profile)<3 or len(profile)%2!=1:raise ValueError(profile)
+        points=[];reference=max(r for r,z in profile)
+        for r,z in reversed(profile):
+            # Native Q3 patch winding is row-V crossed with column-U.
+            # Descending z with counterclockwise U faces the room outward.
+            row=[]
+            for i in range(17):
+                theta=i*math.pi/8;control=r/(math.cos(math.pi/8) if i%2 else 1.)
+                if i==16:cx,cy=r,0.
+                else:cx,cy=control*math.cos(theta),control*math.sin(theta)
+                row.append([x+cx,y+cy,z,theta*reference/tile,-z/tile])
+            points.append(row)
+        patches.append({'material':'meridian/'+mat,'points':points})
+    def cylinder_clip(x,y,r,z0,z1):
+        # 16-sided circumscribed hull: no visible/walk-through mismatch;
+        # overbound is <11 mm at the widest moulding, unlike square hulls.
+        ring=[(x+r/math.cos(math.pi/16)*math.cos((i+.5)*math.tau/16),
+               y+r/math.cos(math.pi/16)*math.sin((i+.5)*math.tau/16))for i in range(16)]
+        lo=[[a,c,z0,a,c]for a,c in ring];hi=[[a,c,z1,a,c]for a,c in ring]
+        faces=[lo[::-1],hi]
+        for i in range(16):
+            j=(i+1)%16;a,c=ring[i];d,e=ring[j];w=math.hypot(d-a,e-c)
+            faces.append([[a,c,z0,0,z0],[d,e,z0,w,z0],[d,e,z1,w,z1],[a,c,z1,0,z1]])
+        solids.append({'material':'meridian/ivory','detail':True,'collisionOnly':True,'faces':faces})
     for x in (-7.15,7.15):
         for y in (5.4,10.05,13.4):
-            b('black-marble',x-.49,y-.49,0,x+.49,y+.49,.19)
-            b('pale-stone',x-.41,y-.41,.19,x+.41,y+.41,.29)
-            b('ivory',x-.32,y-.32,.29,x+.32,y+.32,5.50)
-            for k in (-.20,0,.20):
-                b('pale-stone',x+k-.024,y-.358,.38,x+k+.024,y-.32,5.44)
-                b('pale-stone',x+k-.024,y+.32,.38,x+k+.024,y+.358,5.44)
-                b('pale-stone',x-.358,y+k-.024,.38,x-.32,y+k+.024,5.44)
-                b('pale-stone',x+.32,y+k-.024,.38,x+.358,y+k+.024,5.44)
-            b('pale-stone',x-.39,y-.39,5.50,x+.39,y+.39,5.63)
-            b('ivory',x-.47,y-.47,5.63,x+.47,y+.47,5.79)
-            b('pale-stone',x-.53,y-.53,5.79,x+.53,y+.53,5.95)
+            # Marble circular socle, layered torus/plinth, subtly tapered
+            # entasis shaft, necking and stepped echinus/capital. The profile
+            # control rows are physical revolved curves, not textured cubes.
+            moulding('black-marble',x,y,[(.49,0),(.49,.07),(.49,.14),(.49,.18),(.43,.18)])
+            moulding('pale-stone',x,y,[(.43,.18),(.43,.22),(.40,.23),(.37,.23),(.37,.27),(.37,.30),(.34,.30)])
+            moulding('ivory',x,y,[(.34,.30),(.36,1.75),(.34,3.02),(.32,4.48),(.31,5.46)])
+            moulding('pale-stone',x,y,[(.31,5.46),(.31,5.50),(.37,5.50),(.39,5.50),(.39,5.57)])
+            moulding('ivory',x,y,[(.39,5.57),(.39,5.67),(.48,5.73),(.49,5.74),(.49,5.80)])
+            moulding('pale-stone',x,y,[(.49,5.80),(.53,5.80),(.53,5.85),(.53,5.975),(.53,6.10)])
+            cylinder_clip(x,y,.49,0,.30);cylinder_clip(x,y,.35,.30,5.46);cylinder_clip(x,y,.53,5.46,6.10)
     for x0,x1 in ((-9.55,-8.65),(8.65,9.55)):
         b('pale-stone',x0,4.05,5.75,x1,14.7,6.1)
     for x in (-3.35,3.35):
@@ -168,34 +282,6 @@ def world():
     # architecture, not a floating HUD panel.
     for x in (-3.7,3.7): b('ivory',x-.09,14.48,1.38,x+.09,14.58,4.98)
     for z in (1.38,4.90): b('ivory',-3.79,14.48,z,3.79,14.58,z+.08)
-    # Individual original bronze capitals mounted DIRECTLY on the real rear
-    # wall. Each is a thin closed convex brush stroke, not a floating sign.
-    glyphs={
-      'G':[(1,.85),(.82,1),(.18,1),(0,.80),(0,.20),(.18,0),(.82,0),(1,.20),(1,.50),(.56,.50)],
-      'R':[[(0,0),(0,1),(.80,1),(1,.82),(1,.62),(.80,.52),(0,.52)],[(.46,.52),(1,0)]],
-      'A':[[(0,0),(.50,1),(1,0)],[(.22,.42),(.78,.42)]],
-      'N':[(0,0),(0,1),(1,0),(1,1)],'D':[(0,0),(0,1),(.72,1),(1,.78),(1,.22),(.72,0),(0,0)],
-      'M':[(0,0),(0,1),(.5,.46),(1,1),(1,0)],'E':[[(1,0),(0,0),(0,1),(1,1)],[(0,.50),(.80,.50)]],
-      'I':[[(0,1),(1,1)],[(.5,1),(.5,0)],[(0,0),(1,0)]]}
-    def letter_stroke(a,c):
-        dx,dz=c[0]-a[0],c[1]-a[1];m=math.hypot(dx,dz);nx,nz=-dz/m*.024,dx/m*.024
-        points=[(a[0]+nx,a[1]+nz),(c[0]+nx,c[1]+nz),(c[0]-nx,c[1]-nz),(a[0]-nx,a[1]-nz)]
-        front=[[x,14.40,z,x,z] for x,z in points];back=[[x,14.47,z,x,z] for x,z in points]
-        faces=[front,back[::-1]]
-        for i in range(4):
-            j=(i+1)%4;faces.append([front[i],front[j],back[j],back[i]])
-        # UVs on depth edges use a correct local y coordinate, not a
-        # degenerate planar projection. Material is the same bronze raster.
-        for f in faces[2:]:
-            for v in f:v[3]=v[0]+v[2];v[4]=v[1]
-        solids.append({'material':'meridian/brass','detail':True,'faces':faces})
-    label='GRAND MERIDIAN';advance=.42;start=-len(label)*advance*.5
-    for i,letter in enumerate(label):
-        if letter==' ':continue
-        paths=glyphs[letter];paths=[paths] if isinstance(paths[0],tuple) else paths
-        for path in paths:
-            verts=[(start+i*advance+x*.34,3.16+z*.55) for x,z in path]
-            for a,c in zip(verts,verts[1:]):letter_stroke(a,c)
     # Marble floor border and inset runner, slight real thickness only 4 cm.
     for x0,x1 in ((-9.42,-8.85),(8.85,9.42)):
         b('black-marble',x0,4.15,0,x1,14.55,.04)
@@ -236,26 +322,26 @@ def world():
         b('brass',x-.38,y-.28,z+.1,x+.38,y+.28,z+.34)
         b('glow',x-.3,y-.21,z,x+.3,y+.21,z+.12)
         point(x,y,z-.25,6.2,(1,.86,.69),102)
-    # Lounge with actual furniture geometry and unobstructed central circulation.
-    def sofa(x0,y0,x1,y1):
-        b('dark-walnut',x0,y0,0,x1,y1,.15)
-        b('velvet',x0,y0,.15,x1,y1,.49)
-        b('velvet',x0,y1-.25,.49,x1,y1,.96)
-        for z0,z1 in ((x0,x0+.22),(x1-.22,x1)):
-            b('dark-walnut',z0,y0,.15,z1,y1,.58)
-            b('velvet',z0,y0+.05,.58,z1,y1-.05,.76)
-        mid=(x0+x1)*.5
-        for z0,z1 in ((x0+.26,mid-.035),(mid+.035,x1-.26)):
-            b('velvet',z0,y0+.06,.49,z1,y1-.29,.54)
-            b('velvet',z0,y1-.31,.54,z1,y1-.25,.91)
-    sofa(-8.8,24.1,-6.0,25.1);sofa(-4.55,24.1,-1.75,25.1)
-    sofa(-8.85,19.1,-6.6,20.15);sofa(-3.9,19.1,-1.65,20.15)
-    for x in (-7.4,-3.1):
-        b('dark-walnut',x-.13,22.0,.03,x+.13,22.8,.65)
-        b('black-marble',x-.68,21.85,.65,x+.68,22.94,.76)
-        b('brass',x-.09,22.35,.76,x+.09,22.5,.9)
+    # Reuse canonical original Scener HPR5 near meshes. Each placement is
+    # an ordinary Q3 misc_model. Collision only is a closed certified hull
+    # derived from exact oriented extrema, never a second rendered object.
+    for name,placements in FURNITURE.items():
+        row=furniture[name];lo,hi=row['bounds']
+        for x,y,angle in placements:
+            # map +Y corresponds to scene -Z; angle180 reverses both axes.
+            sign=1 if angle==0 else -1
+            X=sorted((x+sign*lo[0],x+sign*hi[0]));Y=sorted((y-sign*lo[2],y-sign*hi[2]))
+            box=[X[0],Y[0],0],[X[1],Y[1],hi[1]]
+            solids.append({'material':'meridian/ivory','collisionOnly':True,'detail':True,'faces':list(box_faces(*box,1.))})
+            entities.append({'model':'models/meridian-'+name.lower()+'.obj','origin':[x,y,-lo[1]],'angle':angle})
     return {'start':[0,1.15,.06], 'ambient':.09,'minlight':.06,'solids':solids,'lights':lights,
-            'surface_lights':{'meridian/glow':85},'spotlights':spots,'brightness':1.0}
+            'surface_lights':{'meridian/glow':85},'spotlights':spots,'brightness':1.0,
+            'patches':patches,'vertexModelEntities':entities,
+            'vertexModelNames':sorted({'meridian-props/'+r for row in furniture.values()for r in row['roles']}),
+            'furnitureSource':{name:{k:v for k,v in row.items()if k!='obj'}for name,row in furniture.items()},
+            'furnitureMaterials':{role:{'source':str(prop_texture(role).relative_to(REPO)),
+                         'sha256':hashlib.sha256(prop_texture(role).read_bytes()).hexdigest()}for role in PROP_SLOT.values()},
+            'titleFontSHA256':hashlib.sha256(FONT.read_bytes()).hexdigest()}
 
 
 def main():
@@ -263,12 +349,16 @@ def main():
     ap.add_argument('--q3map2',type=Path);ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--source-only',action='store_true');ap.add_argument('--direct-shadow',action='store_true',help='optional strict direct-only fixture channel');args=ap.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
-    source=world();world_bytes=(json.dumps(source,separators=(',',':'))+'\n').encode();(args.out/'lobby.world.json').write_bytes(world_bytes)
+    furniture=furniture_sources();source=world(furniture);world_bytes=(json.dumps(source,separators=(',',':'))+'\n').encode();(args.out/'lobby.world.json').write_bytes(world_bytes)
     rasters(args.out/'textures')
     if not args.source_only:
         if not args.q3map2:ap.error('--q3map2 required to compile')
         with tempfile.TemporaryDirectory() as work:
-            data=compile_world(source,args.q3map2,args.out/'textures',Path(work),lightmap_density=1,bounce=4)
+            folder=Path(work);textures=folder/'texture-source';shutil.copytree(args.out/'textures',textures)
+            furniture_stage(furniture,source,folder,textures)
+            data=compile_world(source,args.q3map2,textures,folder,lightmap_density=1,bounce=4)
+            proof=validate_cooked_furniture(data,source,furniture)
+            (args.out/'art-receipt.json').write_text(json.dumps(proof,indent=2)+'\n');print(proof,flush=True)
             if args.direct_shadow:
                 from extract_direct_spot import direct_cook
                 direct=direct_cook(Path(work),world_bytes,0,args.q3map2)

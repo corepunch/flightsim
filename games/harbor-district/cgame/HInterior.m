@@ -56,27 +56,39 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
         interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:error];
     _asset=[loader loadWorldAtURL:[directory URLByAppendingPathComponent:@"lobby.bsp"] unitsPerMeter:32 error:error];
     if (!_asset || !_asset.collision) return nil;
-    NSArray *roles=@[@"pale-stone",@"ivory",@"dark-walnut",@"brass",@"marble",@"black-marble",@"red-carpet",@"velvet",@"glow",@"art",@"book"];
+    NSArray *roles=@[@"pale-stone",@"ivory",@"dark-walnut",@"brass",@"marble",@"black-marble",@"red-carpet",@"velvet",@"glow",@"art",@"book",@"lobby-title"];
+    NSArray *props=@[@"wood1",@"wood_dark",@"leather",@"cream"];
+    NSSet *sharedProps=[NSSet setWithArray:@[@"wood1",@"cream"]];
     NSMutableDictionary *materials=[NSMutableDictionary dictionary];
     __block BOOL missing=NO;
     _renderer=[_asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size){
         if ([name hasPrefix:@"textures/"]) name=[name substringFromIndex:9];
         if ([name hasPrefix:@"depot/"]) return nil; // compiler sealing sky / clip, never draw
-        if (![name hasPrefix:@"meridian/"]) {missing=YES;return nil;}
-        NSString *role=[name substringFromIndex:9];
-        if (![roles containsObject:role]) {missing=YES;return nil;}
-        SCNMaterial *m=materials[role];
+        BOOL bakedFurniture=[name hasPrefix:@"meridian-props/"];
+        if (!bakedFurniture&&![name hasPrefix:@"meridian/"]) {missing=YES;return nil;}
+        NSString *role=[name substringFromIndex:bakedFurniture?15:9];
+        if (![(bakedFurniture?props:roles) containsObject:role]) {missing=YES;return nil;}
+        SCNMaterial *m=materials[name];
         if (!m) {
-            NSURL *url=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@"textures/meridian/%@.jpg",role]];
+            // Reuse the exact already-shipped City source URL for shared
+            // finishes. Only the formerly editor-only two are in this room.
+            NSURL *url=nil;
+            if (bakedFurniture&&[sharedProps containsObject:role]) {
+                NSString *path=[NSString stringWithFormat:@"street-props/%@.jpg",role];
+                for (NSURL *root in HDataDirectories()) {
+                    NSURL *candidate=[root URLByAppendingPathComponent:path];
+                    if ([NSFileManager.defaultManager fileExistsAtPath:candidate.path]) {url=candidate;break;}
+                }
+            } else url=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@"textures/%@.jpg",name]];
             // Source-sized renderer-owned raster. The weak shared provider does
             // not pin an abandoned room's textures or create NSImage wrappers.
-            CGImageRef image=RenderCopyOpaqueJPEG(url);
+            CGImageRef image=url?RenderCopyOpaqueJPEG(url):NULL;
             if (!image) {missing=YES;return nil;}
             m=[SCNMaterial material];m.name=name;m.lightingModelName=SCNLightingModelConstant;
             m.diffuse.contents=CFBridgingRelease(image);m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
             m.diffuse.minificationFilter=m.diffuse.magnificationFilter=SCNFilterModeLinear;m.diffuse.mipFilter=SCNFilterModeLinear;
             if ([role isEqual:@"glow"]) m.emission.contents=m.diffuse.contents;
-            materials[role]=m;
+            materials[name]=m;
         }
         if (size)*size=RenderTextureRasterPixelSize(m.diffuse.contents);
         return m;
