@@ -1,6 +1,7 @@
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
+#import "SkeletalSceneMotion.h"
 #import <TargetConditionals.h>
 
 #if TARGET_OS_OSX
@@ -58,7 +59,7 @@ static void Prepare(void) {
     if ((self=[super init])) {
         _character=character;
         _character.node.name=@"Harbor:character:external";
-        _character.node.simdEulerAngles=(simd_float3){0,M_PI,0};
+        _character.node.simdOrientation=SkeletalModelFacing((simd_float2){0,-1});
     }
     return self;
 }

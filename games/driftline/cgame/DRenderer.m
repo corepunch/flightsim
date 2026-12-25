@@ -273,12 +273,8 @@ static void DPaintProbe(NSArray<SCNMaterial *> *mats, WorldLightSample sample) {
     }
 }
 
-static simd_float3 DWalkForward(float yaw) {
-    return simd_make_float3(sinf(yaw), 0, cosf(yaw));
-}
-
 static simd_float3 DWalkCameraDesired(simd_float3 focus, float yaw, float pitch, NSString *interior, BOOL hangar) {
-    simd_float3 forward = DWalkForward(yaw);
+    simd_float3 forward = SandboxWalkForward(yaw);
     simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
     float reach = [interior isEqualToString:@"ship"] ? 2.8f : hangar ? 5.0f : 3.6f;
     float shoulder = [interior isEqualToString:@"ship"] ? 0.38f : 0.62f;
@@ -1098,8 +1094,6 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         if (!node) continue;
         BOOL show = onFoot;
         node.hidden = !show;
-        node.simdPosition = person.position;
-        node.simdEulerAngles = (simd_float3){0, person.yaw + (float)M_PI, 0};
         BOOL animated=[DPeople pose:node person:person visible:show interiorRevision:_world.interiorRevision dt:dt];
         if (!animated && [DPeople localPackRequested]) {
             _characterLoadError=[NSString stringWithFormat:@"Local crew pose failed: %@",person.identifier];
@@ -1229,7 +1223,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
         // Two legal endpoints may lie either side of a corner. Retract THIS
         // frame's applied pose immediately; only extension is eased.
         _camera.simdPosition = [_world pullCameraFrom:focus to:proposed radius:radius];
-        simd_float3 forward = DWalkForward(_world.lookYaw);
+        simd_float3 forward = SandboxWalkForward(_world.lookYaw);
         simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
         simd_float3 look = focus + forward * 1.15f - right * 0.16f;
         _camera.simdOrientation = LookRotation(look - _camera.simdPosition, simd_make_float3(0, 1, 0));

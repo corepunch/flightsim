@@ -7,7 +7,7 @@ static const float kSandboxSlideSkin = 0.02f;
 static const float kGroundSeparation = 0.0005f;
 
 SandboxWalk SandboxWalkWish(float lookYaw, simd_float2 move, float walkSpeed, float runSpeed, float runAt) {
-    simd_float3 forward = {sinf(lookYaw), 0, cosf(lookYaw)};
+    simd_float3 forward = SandboxWalkForward(lookYaw);
     simd_float3 right = {forward.z, 0, -forward.x};
     simd_float3 wish = forward * move.y + right * move.x;
     float mag = simd_length(wish);
