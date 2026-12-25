@@ -3,6 +3,7 @@
 #import "DWallInk.h"
 #import "App.h"
 #import "Render.h"
+#import "TextureImages.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "Common.h"
 #import "World.h"
@@ -24,6 +25,17 @@ static PlatformImage *DImage(NSURL *url) {
         if(image)[images setObject:image forKey:url];
     }
     return image;
+}
+
+// Only the audited opaque diffuse JPEG recipe bypasses the platform image
+// wrapper. The normal/data maps, emission, alpha ink/contact and screens
+// continue to use their existing image path and blend semantics.
+static id DDiffuseImage(NSURL *url) {
+    if ([@[@"jpg", @"jpeg"] containsObject:url.pathExtension.lowercaseString ?: @""]) {
+        CGImageRef image = RenderCopyOpaqueJPEG(url);
+        if (image) return CFBridgingRelease(image);
+    }
+    return DImage(url);
 }
 
 static NSDictionary *DStudy(void) {
@@ -58,7 +70,7 @@ static SCNMaterial *DTexture(NSString *role) {
     NSURL *normal = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_normal"], @"png") : nil;
     NSURL *rough = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_rough"], @"png") : nil;
     NSURL *metal = stem ? FSURL(@"industrial-surfaces", [stem stringByAppendingString:@"_metal"], @"png") : nil;
-    material.diffuse.contents = DImage(color) ?: [SKColor colorWithWhite:0.28 alpha:1];
+    material.diffuse.contents = DDiffuseImage(color) ?: [SKColor colorWithWhite:0.28 alpha:1];
     if (normal) {
         material.normal.contents = DImage(normal);
         material.normal.intensity = 1.15;
@@ -147,7 +159,12 @@ static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
     material.metalness.contents = @0;
     if (pixelSize) {
         id tex = material.diffuse.contents;
-        *pixelSize = [tex respondsToSelector:@selector(size)] ? [(PlatformImage *)tex size] : CGSizeMake(256,256);
+        if (tex && CFGetTypeID((__bridge CFTypeRef)tex) == CGImageGetTypeID()) {
+            CGImageRef image = (__bridge CGImageRef)tex;
+            *pixelSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
+        } else {
+            *pixelSize = [tex respondsToSelector:@selector(size)] ? [(PlatformImage *)tex size] : CGSizeMake(256,256);
+        }
     }
     return material;
 }
@@ -306,7 +323,7 @@ static SCNMaterial *DPropMaterial(NSString *name) {
     NSDictionary *detail=@{@"PropLabel":@"prop-labels",@"PropDetail":@"prop-details",@"PropPanel":@"prop-panels",@"PropGalley":@"prop-galley",@"PropMess":@"prop-mess",@"PropClinic":@"prop-clinic"};
     NSString *chart=detail[name];
     if(chart){
-        m.diffuse.contents=DImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"]||[name isEqual:@"PropClinic"])?@"jpg":@"png"));
+        m.diffuse.contents=DDiffuseImage(FSURL(@"textures",chart,([name isEqual:@"PropPanel"]||[name isEqual:@"PropGalley"]||[name isEqual:@"PropMess"]||[name isEqual:@"PropClinic"])?@"jpg":@"png"));
         DSample(m.diffuse,YES,YES);
     }else if([name isEqual:@"PropScanStatus"]){
         m=DTexture(@"lights/strip-amber");
@@ -322,7 +339,7 @@ static SCNMaterial *DPropMaterial(NSString *name) {
         if([name isEqual:@"PropHazard"]) m.multiply.contents=[SKColor colorWithRed:.94 green:.74 blue:.22 alpha:1];
 
     }else{
-        m.diffuse.contents=DImage(FSURL(@"textures",name.lowercaseString,@"jpg"));
+        m.diffuse.contents=DDiffuseImage(FSURL(@"textures",name.lowercaseString,@"jpg"));
         DSample(m.diffuse,[name hasPrefix:@"PropHero"],[name hasPrefix:@"PropShell"]);
     }
     // A missing model-specific texture is a visible QA error, not a vague
