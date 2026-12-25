@@ -25,7 +25,7 @@ typedef enum { BreachTacticsPlaying, BreachTacticsWon, BreachTacticsLost } Breac
 typedef enum { BreachSentryRole, BreachSkitterRole, BreachRollerRole, BreachTitanRole,
     BreachLanternRole, BreachClampRole, BreachPrismRole, BreachBurrowerRole, BreachHarrierRole,
     BreachRegentRole, BreachRoleCount } BreachRole;
-typedef struct { const char *key; uint8_t hp, stride, range, damage; } BreachRoleDef;
+typedef struct { const char *key; uint8_t hp, stride, range, damage, side; } BreachRoleDef;
 extern const BreachRoleDef BreachRoles[BreachRoleCount];
 typedef enum { BreachVisit, BreachRally, BreachSecure, BreachUse } BreachGoal;
 typedef struct { uint8_t kind, subject; } BreachObjective;
@@ -37,11 +37,19 @@ typedef struct {
     uint8_t role;
 } BreachTacticsUnit;
 
+// The cell is always the minimum X/Z corner, never a rounded centre.
+static inline int BreachFootprintSide(BreachTacticsUnit unit) {
+    return unit.enemy ? (unit.role<BreachRoleCount ? BreachRoles[unit.role].side : 0) : 1;
+}
+static inline float BreachFootprintOffset(int side) { return .5f*(side-1)*BreachTacticsCellMeters; }
+struct BreachTacticsMap;
+typedef bool (*BreachHullBlocked)(const struct BreachTacticsMap *map, int side, GridCell from, GridCell to);
+
 // Level-major cells. originX/Z are the world coordinates of the center of (0,0).
 // Arrays contain width * height * levels entries. Tiles: " .#CEL~". A gap (~) permits sight only.
 // Edge bits block north (-z), east (+x), south (+z), west (-x), respectively.
 // Either endpoint can block an edge. A null sightMask reuses the movement mask.
-typedef struct {
+typedef struct BreachTacticsMap {
     int width, height, levels;
     float originX, originZ;
     const char *tiles;
@@ -57,6 +65,10 @@ typedef struct {
     BreachObjective objectives[BreachTacticsMaxDestinations];
     bool telegraphArrivals;
     uint16_t heldUnits; // Authored enemies not in the world until a spawn action.
+    // Extra native BSP/mover collision for wide actors. The grid remains authoritative
+    // for occupied cells, pits, closed edges and lift size even on purely tile maps.
+    BreachHullBlocked hullBlocked;
+    const void *hullContext;
 } BreachTacticsMap;
 
 typedef struct {
@@ -75,6 +87,8 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map);
 BreachTacticsCell BreachTacticsDestination(const BreachTactics *game);
 BreachTacticsTile BreachTacticsTileAt(const BreachTacticsMap *map, BreachTacticsCell cell); // Outside is void.
 int BreachTacticsUnitAt(const BreachTactics *game, BreachTacticsCell cell); // -1 when empty.
+// All factions: legal single step for this actor, including both diagonal swings.
+bool BreachTacticsCanStep(const BreachTactics *game,int actor,GridCell from,GridCell to);
 // The preview excludes the origin, honors AP and occupancy, and returns -1 if invalid.
 // Deck changes occur only between the two matching lift cells and cost one AP.
 // Pass NULL for out to obtain only the cost, or provide enough room for the unit's AP.
@@ -110,6 +124,9 @@ typedef struct { uint8_t cells[BreachTacticsMaxPath]; } BreachTacticsFog;
 // Start with an empty fog on retry. Only living marines contribute sight.
 void BreachTacticsUpdateFog(BreachTacticsFog *fog, const BreachTactics *game);
 int BreachTacticsVisibility(const BreachTacticsFog *fog, const BreachTacticsMap *map, BreachTacticsCell cell);
+// Most visible occupied cell (stable row order); useful for fog and native picking.
+int BreachTacticsFootprintVisibility(const BreachTacticsFog *fog,const BreachTacticsMap *map,
+                                      BreachTacticsUnit unit,GridCell *visibleCell);
 // One byte per sample, in deck row order, with soft edges between tiles.
 void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *map, int level, uint8_t *pixels);
 
@@ -118,11 +135,17 @@ void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *m
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
 // For a legal shot, preview its accuracy in percent and damage on a hit.
 int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to);
+// Chosen exposed cells, shared by targeting, HUD and deterministic combat.
+typedef struct { GridCell from,to; int damage,chance; } BreachShotLine;
+BreachShotLine BreachTacticsShotLine(const BreachTacticsMap *map,BreachTacticsUnit from,BreachTacticsUnit to);
+uint8_t BreachTacticsShotLane(BreachShotLine line,BreachTacticsUnit from,BreachTacticsUnit to);
 int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex);
 // A miss still fires and spends AP. Only an illegal order returns false.
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex);
 typedef struct {
-    int unit, target, damage, pathCount; // target -1 means no shot. Zero damage with a target means a miss.
+    uint8_t unit;
+    int8_t target; // -1 means no shot; zero damage on a named target means a miss.
+    uint8_t damage,pathCount,shotLane; // source/target local tile indices use four bits each.
     BreachTacticsCell path[BreachTacticsEnemyAP];
 } BreachTacticsEnemyAction;
 

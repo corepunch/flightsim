@@ -58,3 +58,25 @@ $(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/Cam
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/CampaignCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+
+# One mission is loaded independently of the visible render/Metal gate.
+.PHONY: check-multicell-bsp-native
+check-multicell-bsp-native: $(NATIVE)/BreachFootprintsNative
+	@set -e; dir="$(NATIVE)/BreachFootprintsNative.app/Contents"; mkdir -p "$$dir/MacOS"; \
+	  cp "$<" "$$dir/MacOS/BreachFootprintsNative"; \
+	  ln -sfn "$(abspath build/SignalBreach.app/Contents/Resources)" "$$dir/Resources"; \
+	  cp build/SignalBreach.app/Contents/Info.plist "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable BreachFootprintsNative' "$$dir/Info.plist"; \
+	  "$$dir/MacOS/BreachFootprintsNative"
+$(NATIVE)/BreachFootprintsNative: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachFootprintsNative.m
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachFootprintsNative.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+
+.PHONY: check-multicell-gameplay-native
+check-multicell-gameplay-native: $(NATIVE)/BreachFootprintsPlay
+	@python3 games/signal-breach/tests/test_footprint_native_play.py build/SignalBreach.app "$<" "$(NATIVE)/campaign-review/footprints"
+$(NATIVE)/BreachFootprintsPlay: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachFootprintsPlay.m games/signal-breach/tests/TacticsNativeWitness.h
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachFootprintsPlay.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
