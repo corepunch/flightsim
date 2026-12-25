@@ -126,6 +126,9 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
+// Optional independently fitted site cars follow the original public parking slots.
+// Addresses remain stable across city edits; away windows affect streaming only.
+@property(nonatomic,readonly,nullable) NSArray<NSDictionary *> *fittedParking;
 // Additional validated finite routes indexed after legacy through flows.
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 // Pre-fit optional curb geometry on existing directed ground flows; never a spawn.

@@ -170,6 +170,7 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *fittedParking;
 - (nullable instancetype)initWithDirectory:(NSURL *)directory limit:(simd_float2)limit error:(NSError **)error;
 - (float)speed:(NSInteger)flow;
 - (float)spacing:(NSInteger)flow;
