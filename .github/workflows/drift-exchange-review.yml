@@ -32,6 +32,7 @@ jobs:
         run: |
           bash games/driftline/tests/review_exchange_gallery.sh "$BEFORE" "$RUNNER_TEMP/drift-exchange"
       - name: Preserve public native evidence including source and camera receipts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: drift-exchange-native-${{ github.run_id }}
