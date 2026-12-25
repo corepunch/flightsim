@@ -4,7 +4,7 @@ Authoring space uses metres, +Y up, +Z toward the player. Q3 uses 32 units/m
 and +Z up. Box face orientation, lamp fits and along/cross floor trim UVs come
 from the same authored basis used by the lighting study.
 """
-import argparse, json, math, sys, tempfile
+import argparse, hashlib, json, math, sys, tempfile
 from collections import defaultdict
 from pathlib import Path
 from shutil import copyfile, which
@@ -178,6 +178,9 @@ def cook_level(level,*,basename,prefix,signs=None):
             Image.merge('RGB',bands).save(textures/(key+'.png'))
         mesh=work/'baseq3'/world['modelEntity'];mesh.parent.mkdir(parents=True,exist_ok=True);mesh.write_text(model)
         data=compile_world(world,a.q3map2,textures,work,lightmap_density=.65)
+        # New descriptors pin the exact compiled world they describe. The
+        # legacy Cold Return sidecar remains byte-compatible.
+        if 'levelID' in side:side['bspSHA256']=hashlib.sha256(data).hexdigest()
         (a.out/(basename+'.bsp')).write_bytes(data)
         (a.out/'battlefield.json').write_text(json.dumps(side,separators=(',',':'))+'\n')
         if signs:signs(a.out/'signage')
