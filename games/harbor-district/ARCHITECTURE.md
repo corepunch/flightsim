@@ -532,7 +532,7 @@ lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
 immediately after the four light samples. [Wall.roofBand](../../plugins/buildings/src/LCRegionalPlans.m)
 reserves the same masonry rows for rendering and window hits at every detail level.
 [LCBuildingWallMural](../../plugins/buildings/src/LCBuildingGenerator.m) places one
-context-sized graffiti decal only on a solid wall or verified blind roof band,
+4–8 m wide graffiti design (measured ink, not transparent canvas) only on a solid wall or verified blind roof band,
 avoiding occupied or independent garage/service elevations unless that service
 wall is proven entirely opaque. `LCBuildingWallGhostSign` selects original
 industrial lettering only inside verified cladding bays without existing murals.

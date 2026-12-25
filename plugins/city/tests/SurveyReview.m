@@ -375,10 +375,11 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
             for (LCBuildingWall *wall in plan.walls) {
                 LCBuildingMural art;
                 if (!LCBuildingWallMural(wall,plan,&art)) continue;
-                BOOL roof = art.bottom>plan.street+1;
+                ReviewRequire(art.width>=4 && art.width<=8,@"Painted width outside 4–8 m");
+                BOOL roof = wall.facingRoof || wall.base>plan.street+1;
                 if (roof) ++roofs;
                 else ++streets;
-                BOOL throwup=!roof && art.width>3.f;
+                BOOL throwup=!roof && art.width>=7.f;
                 if (throwup) ++large;
                 [pieces addIndex:art.index];
                 simd_float2 p = wall.start+wall.along*(art.left+art.width/2);
@@ -417,7 +418,7 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
             }
         }
     }
-    printf("Street pieces %lu (%lu large throw-ups), roofs %lu, prints %lu\n",streets,large,roofs,pieces.count);
+    printf("Street pieces %lu (%lu at least 7m wide), roofs %lu, prints %lu\n",streets,large,roofs,pieces.count);
     ReviewRequire(isfinite(streetDistance) && isfinite(roofDistance),@"Missing street or roof mural");
     printf("Street [%g,%g,%g], roof [%g,%g,%g]\n",streetTarget.x,streetTarget.y,streetTarget.z,roofTarget.x,roofTarget.y,roofTarget.z);
     shot(@"Street",streetEye,streetTarget,42);

@@ -191,6 +191,12 @@ with Image.open(folder/'street-art.png') as im:
             pieces.add(alpha.tobytes())
     assert len(pieces)==24
 
+# The placement policy uses the width of ink on the wall, not blank texels.
+# Verify the compiled geometry metadata even without the original source ZIP.
+import runpy
+packer = runpy.run_path(str(Path(__file__).resolve().parents[1]/'tools/textures/pack-street-art.py'))
+assert (folder.parent/'src/LCGraffitiBounds.inc').read_text() == packer['graffiti_bounds']((folder/'street-art.png').read_bytes())
+
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()

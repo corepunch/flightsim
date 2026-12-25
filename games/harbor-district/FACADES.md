@@ -263,8 +263,9 @@ changing the world format. It chooses them deterministically per facade,
 favours factory and weathered/tenement walls, and leaves occupied facades,
 service walls with potential garage doors, small detached homes and
 skybridges undecorated. Ground-level decals must fit an explicitly solid
-wall panel. Occasional bubble-letter throw-ups use a 3–4 m cell on broad
-rough industrial and tenement blind walls; other handstyles stay smaller.
+wall panel. Graffiti measure 4–8 m across the painted alpha silhouette, not the transparent
+atlas cell. The generator preserves the art aspect ratio, fits the piece to the
+blank span (one cladding bay on service walls), and skips sites too small for 4 m.
 A roofline decal must fit the measured blind band. Keep
 the door/window layouts and advertising intact rather than placing artwork
 indiscriminately across them.
