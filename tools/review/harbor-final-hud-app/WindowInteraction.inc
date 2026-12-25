@@ -69,6 +69,11 @@ static void HQInteraction(HSession*s,SceneKitRefresh*r){
   if(HXCapture(@"native-odd-map",s,r)){HXNext();HXResize(HXOriginal);}return;
  case 5:
   if(!CGSizeEqualToSize(r.viewSize,HXOriginal)||!h.mapOpen||!HXNode(h,@"HarborMap:resume"))return;
+  // Before the existing paused game tick, the renderer may already have the new viewport
+  // while the actual HUD still has the OLD 837:547 canvas. Require the real restored HUD,
+  // as case 4 does for the reverse resize; no time advance or forced layout.
+  if(fabs(h.size.width-HXOriginal.width*720/HXOriginal.height)>.00025||h.size.height!=720)return;
+  ReviewRequire([h.waypoint isEqual:HXPin]&&s.world.elapsed==HXPaused&&[HXLabel(h,@"HarborHUD:clock")isEqual:HXClock],@"restored actual HUD keeps the real pin, clock and pause");
   if(HXCapture(@"native-map-restored",s,r)){HXNext();HXTap(HXNode(h,@"HarborMap:resume").position,h.size);}return;
  case 6:
   if(h.mapOpen||r.scene.paused||s.world.elapsed<=HXPaused)return;

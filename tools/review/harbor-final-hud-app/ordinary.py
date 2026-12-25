@@ -43,6 +43,20 @@ for repeat in range(2):
        last=a;previous=a;break
       if last is None:raise AssertionError((i,stage,'owned visible native phase not acknowledged'))
       Image.fromarray(last).save(dest/f'{stage}-full.png')
+      if hour==23 and stage=='B1':
+       # Retain ALL independently acquired real frames at the same fixed tick. Never
+       # select a prettier frame or replace the original first frame in the strict gate.
+       extras=[];prev=last
+       for j in range(6):
+        time.sleep(.12)
+        shot=subprocess.run(['/usr/sbin/screencapture','-x','-o','-l'+str(window),str(temp)],capture_output=True,timeout=8)
+        assert not shot.returncode and temp.exists()
+        with Image.open(temp) as im: a=np.asarray(im.convert('RGB'))[-640:,:,:].copy()
+        assert a.shape==(640,1024,3)
+        v=np.abs(a.astype(np.int16)-prev.astype(np.int16)).max(2)
+        extras.append({'frame':j+1,'pixel590x271':a[271,590].tolist(),'fullMax':int(v.max()),'fullOver8':int((v>8).sum()),'changed':int((v>0).sum()),'whereOver8':np.argwhere(v>8)[:30].tolist()})
+        Image.fromarray(a).save(dest/f'B1-hold-{j+1}.png');prev=a
+       (dest/'B1-hold-series.json').write_text(json.dumps({'initialPixel':last[271,590].tolist(),'sixMoreVisibleFrames':extras},indent=1))
       temp.unlink(missing_ok=True);seen.write_text('owned-window phase observed\n')
      assert proc.wait(timeout=20)==0
      verify(mode,dest)

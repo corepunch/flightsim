@@ -111,6 +111,46 @@ BOOL HarborQAPose(simd_float4x4 *out) { if(!HQReady)return NO;*out=HQPose;return
 @interface RenderTextures (HarborQA)
 + (NSDictionary *)harborQACount;
 @end
+// Read-only visibility provenance for one published native nighttime frame.
+// Report real scene intersections. These hints do not enter or mask the visual gate.
+static void HDNightPixel(NSString *folder,HSession *session,SceneKitRefresh *refresh) {
+    NSWindow *window=NSApp.keyWindow?:NSApp.mainWindow;id surface=window.contentView;
+    id<SCNSceneRenderer> renderer=nil;
+    if([surface conformsToProtocol:@protocol(SCNSceneRenderer)])renderer=surface;
+    else if([surface respondsToSelector:NSSelectorFromString(@"worldRenderer")])renderer=[surface valueForKey:@"worldRenderer"];
+    if(!renderer||renderer.scene!=refresh.scene)return;
+    const CGFloat x=590.5,y=271.5,w=refresh.drawableSize.width,h=refresh.drawableSize.height;
+    if(w!=1024||h!=640)return;
+    NSMutableArray *all=[NSMutableArray array];
+    // Both origins are reported. Camera-space ray & reprojection are recorded to avoid
+    // misattributing a model by a seemingly similar screen coordinate.
+    for(NSNumber *flip in @[@YES,@NO]){
+        CGFloat sy=flip.boolValue?h-y:y;
+        SCNVector3 n=[renderer unprojectPoint:SCNVector3Make(x,sy,0)];
+        SCNVector3 f=[renderer unprojectPoint:SCNVector3Make(x,sy,.99995)];
+        if(!isfinite(n.x)||!isfinite(f.x))continue;
+        NSArray<SCNHitTestResult *> *hits=[renderer.scene.rootNode hitTestWithSegmentFromPoint:n toPoint:f options:@{SCNHitTestBackFaceCullingKey:@NO}];
+        NSMutableArray *rows=[NSMutableArray array];
+        for(SCNHitTestResult *hit in hits){
+            if(rows.count>=24)break;
+            SCNNode *node=hit.node; NSMutableArray *names=[NSMutableArray array];
+            for(SCNNode *p=node;p;p=p.parentNode)[names addObject:p.name?:@""];
+            SCNGeometry *g=node.geometry;SCNMaterial *mat=(g.materials.count&&hit.geometryIndex>=0)?g.materials[(NSUInteger)hit.geometryIndex%g.materials.count]:nil;
+            SCNVector3 p=hit.worldCoordinates,q=[renderer projectPoint:p];float dx=p.x-n.x,dy=p.y-n.y,dz=p.z-n.z;
+            [rows addObject:@{@"ancestry":names,@"geometry":g.name?:@"",@"material":mat.name?:@"",@"element":@(hit.geometryIndex),@"triangle":@(hit.faceIndex),
+             @"point":@[@(p.x),@(p.y),@(p.z)],@"worldDistance":@(sqrtf(dx*dx+dy*dy+dz*dz)),@"projection":@[@(q.x),@(q.y),@(q.z)]}];
+        }
+        [all addObject:@{@"bottom_origin":flip,@"near":@[@(n.x),@(n.y),@(n.z)],@"far":@[@(f.x),@(f.y),@(f.z)],@"hits":rows}];
+    }
+    HHUD*hud=(id)session.hud;NSMutableArray *overlay=[NSMutableArray array];
+    // CGPoint in SKScene local 720 space; the raw full-frame pixel and content aspect are known.
+    CGPoint sk=CGPointMake(x*hud.size.width/w,(h-y)*hud.size.height/h);
+    for(SKNode *a in [hud nodesAtPoint:sk])if(a.name)[overlay addObject:a.name];
+    NSDictionary *d=@{@"pixelTopLeft":@[@590,@271],@"canvas":@[@(hud.size.width),@(hud.size.height)],@"skXY":@[@(sk.x),@(sk.y)],@"SKBoundsNamesNotCoverage":overlay,@"rays":all};
+    NSData *data=[NSJSONSerialization dataWithJSONObject:d options:NSJSONWritingSortedKeys error:NULL];
+    ReviewRequire([data writeToFile:[folder stringByAppendingPathComponent:@"night-van-ray.json"] atomically:YES],@"write completed native visibility diagnostic");
+}
+
 static void HQTake(NSString *stage,NSString *folder,HSession *session,SceneKitRefresh *refresh){
  id<MTLDevice> d=MTLCreateSystemDefaultDevice();
  task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;ReviewRequire(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS,@"footprint");
@@ -118,6 +158,7 @@ static void HQTake(NSString *stage,NSString *folder,HSession *session,SceneKitRe
  NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"directPresented":@(atomic_load(&HQDirectDisplayed)),@"lastFrameIntervals":HQFrameCadence(),@"stageTicks":@(HQTicks),@"renderAttempts":@(HQAttempts),@"submissions":@(atomic_load(&HQSubmits)),@"displayCallbacks":@(atomic_load(&HQDisplayCalls)),@"windowServerDistinctIDs":@(HQWindowProof),@"lastDrawableID":@(atomic_load(&HQLastID)),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"drawableWidth":@(refresh.drawableSize.width),@"drawableHeight":@(refresh.drawableSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
  NSData *data=[NSJSONSerialization dataWithJSONObject:receipt options:NSJSONWritingSortedKeys error:NULL];
  ReviewRequire([data writeToFile:[folder stringByAppendingPathComponent:[stage stringByAppendingString:@"-process.json"]] atomically:YES],@"save host receipt");
+ if([stage isEqual:@"B1"] && atoi(getenv("HARBOR_FIXED_HOUR")?:"0")==23) HDNightPixel(folder,session,refresh);
  if(HObserved) HSnapshot(folder,stage,d,refresh.scene);
  printf("HOST %s %s\n",stage.UTF8String,[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);fflush(stdout);
 }

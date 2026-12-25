@@ -58,6 +58,8 @@ jobs:
             release-results/**/console.txt
             release-results/**/A0-full.png
             release-results/**/B1-full.png
+            release-results/**/B1-hold-1.png
+            release-results/**/B1-hold-6.png
             release-results/**/settled-full.png
             release-events/**/*.json
             release-events/**/*.png
