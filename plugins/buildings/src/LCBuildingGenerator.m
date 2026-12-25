@@ -6,13 +6,19 @@ LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance
     return LCBuildingDetailSkyline;
 }
 
+// Ink bounds, not the transparent square atlas cells. Packed once, never
+// measured from textures during rendering. Coordinates use exclusive ends.
+static const simd_uchar4 LCGraffitiInk[] = {
+#include "LCGraffitiBounds.inc"
+};
+
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
     // Paint only a surveyed blind panel or the verified windowless roof
     // band. Utility/advertising walls may contain independent garage doors,
     // tenant signage or loading entrances and are never painted over, except
     // verified opaque industrial service cladding with no real opening.
     if (LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
-        wall.plate || (wall.utilityWall && !LCIndustrialServiceWallEligible(plan,wall)) || wall.advertising != LCBuildingAdvertisingNone || wall.width < 1.85f) return NO;
+        wall.plate || (wall.utilityWall && !LCIndustrialServiceWallEligible(plan,wall)) || wall.advertising != LCBuildingAdvertisingNone || wall.width < 4.56f) return NO;
     NSNumber *roof = wall.facingRoof;
     if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
     NSRange band = [wall roofBand:plan];
@@ -34,25 +40,43 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
         chance = 12;
     else chance = plan.style == LCBuildingStyleHistoric ? 22 : 40;
     if (code % 100 >= chance) return NO;
+    if (band.location != NSNotFound) floor = fmaxf(floor, [plan floorBase:band.location]);
+    float l = .28f, r = wall.width-.28f;
+    // Bay ribs and recessed vents are not a continuous paintable surface.
+    LCIndustrialServiceLayout layout;
+    if (LCIndustrialServiceWallLayout(plan,wall,&layout)) {
+        NSInteger bay = (code >> 16) % layout.count;
+        // Place on one solid bay, beside rather than across a recessed vent.
+        if (LCIndustrialBayHasVent(plan,wall,layout,bay)) bay = bay+1<layout.count ? bay+1 : bay-1;
+        l = bay*layout.pitch + layout.rib*.5f+.18f;
+        r = (bay+1)*layout.pitch - layout.rib*.5f-.18f;
+        floor = fmaxf(floor,layout.footing);
+        ceiling = fminf(ceiling,layout.top);
+    }
     float bottom = floor + (roof ? .20f + (code >> 8 & 3)*.06f : .34f+(code >> 8 & 7)*.09f);
     if ([wall hasBase:plan] && bottom < [plan floorBase:1]) return NO;
-    // Square atlas cells retain the original artwork proportions. Small
-    // handstyle tags sit around pedestrian height. Some wide bubble-letter
-    // designs become 3–4 m throw-ups, but only on broad rough blind walls.
-    unsigned tag=code>>28;
-    // Original Harbor graphics supplement the CC0 set only on rough
-    // at-grade walls. Roof and clean commercial walls retain their source tags.
+    unsigned tag = code>>28;
     if (!roof && rough && ((code>>22)&3)==0) tag=16+((code>>24)&3);
-    BOOL throwup=!roof && rough && wall.width>=7.f &&
-        (tag==3 || tag==4 || tag==6 || tag==9 || tag==17 || tag==18) && ((code>>5)&3)!=0;
-    float requested = roof ? 2.3f+(code >> 11 & 7)*.15f :
-        throwup ? 3.2f+(code>>11&7)*.14f :
-        rough ? .95f+(code >> 11 & 15)*.10f : .78f+(code >> 11 & 7)*.11f;
-    float size = fminf(requested,fminf(wall.width-.56f,ceiling-bottom-.12f));
-    if (size < .72f) return NO;
+    simd_uchar4 ink = LCGraffitiInk[tag];
+    float aspect = (float)(ink.z-ink.x)/(ink.w-ink.y);
+    float requested = 4.f + ((code>>11)&15)*(4.f/15);
+    float width = fminf(requested,fminf(r-l,(ceiling-bottom-.12f)*aspect));
+    if (width < 4.f) return NO;
     float fraction = .12f + (code >> 17 & 63)*.012f;
-    float left = .28f + (wall.width-size-.56f)*fraction;
-    *mural = (LCBuildingMural){tag,left,bottom,size,size};
+    float center = l+(r-l-width)*fraction+width*.5f;
+    if (!roof && plan.siteGround) {
+        // Only when emitting this static wall, not per frame. Grade can
+        // change along a long mural, especially at the top of a sloping lot.
+        simd_float2 outside = wall.start+LC2(wall.along.y,-wall.along.x)*.04f;
+        NSInteger steps=(NSInteger)ceilf(width);
+        for (NSInteger i=0;i<=steps;i++) {
+            float u=center+width*((float)i/steps-.5f);
+            bottom=fmaxf(bottom,plan.siteGround(outside+wall.along*u)+.25f);
+        }
+        width=fminf(width,(ceiling-bottom-.12f)*aspect);
+        if (width<4.f) return NO;
+    }
+    *mural = (LCBuildingMural){tag,center-width*.5f,bottom,width,width/aspect};
     return YES;
 }
 
@@ -86,10 +110,15 @@ BOOL LCBuildingWallGhostSign(LCBuildingWall *wall,LCRegionalBuilding *plan,LCBui
 static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
     if(LCBuildingWallMural(e.wall,e.plan,&print)) {
-        vector_float2 cell=LC2(print.index%4,print.index/4);
-        // Old twenty squares retain precisely the same atlas pixels.
-        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
-                    print.bottom+print.height,-.024f,LC2(-.25f,1.f/6),(cell+LC2(1,0))/LC2(4,6),LCWHITE);
+        simd_uchar4 ink=LCGraffitiInk[print.index];
+        // Extend by one transparent texel for linear filtering, with the
+        // actual painted silhouette still exactly print.width metres across.
+        const float texel=print.width/(ink.z-ink.x);
+        vector_float2 cell=LC2(print.index%4,print.index/4)*256;
+        vector_float2 extent=LC2(ink.x-ink.z-2,ink.w-ink.y+2)/LC2(1024,1536);
+        vector_float2 origin=(cell+LC2(ink.z+1,ink.y-1))/LC2(1024,1536);
+        LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left-texel,print.left+print.width+texel,
+                    print.bottom-texel,print.bottom+print.height+texel,-.024f,extent,origin,LCWHITE);
     } else if(LCBuildingWallGhostSign(e.wall,e.plan,&print)) {
         NSInteger index=print.index-20;vector_float4 crop=LCGhostCrops[index];
         vector_float2 origin=LC2(index*256+crop.z,1280+crop.y)/LC2(1024,1536);

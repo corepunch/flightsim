@@ -490,6 +490,7 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
     while (reader.offset < data.length) {
         LCRegionalBuilding *plan = [[LCRegionalBuilding alloc] initWithReader:&reader];
         if (!plan) return LCPlanError(error);
+        plan.siteGround = _siteGround;
         [plans addObject:plan];
     }
     LCSeparateNeighborAppearances(plans);

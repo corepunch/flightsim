@@ -346,6 +346,8 @@ static BOOL ZebraPoint(id value,simd_float2 *out) {
     if (!terrain || !(_terrain = [[LCTerrainPlan alloc] initWithData:terrain error:error])) return nil;
     NSData *plans = CityRead(directory,@"buildings.plan",error);
     if (!plans || !(_architecture = [[LCRegionalPlans alloc] initWithData:plans error:error])) return nil;
+    LCTerrainPlan *wallTerrain = _terrain;
+    _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
     _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
     if (!_routes) return nil;

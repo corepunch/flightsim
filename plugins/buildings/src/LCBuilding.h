@@ -722,6 +722,8 @@ typedef struct {
 @end
 
 @interface LCRegionalBuilding : NSObject
+/// Optional surveyed terrain for ground-level wall art; standalone models use their street datum.
+@property(nonatomic,copy,nullable) LCGround siteGround;
 /// The standalone catalog viewer adds its own surveyed crown, vents and HVAC.
 @property(nonatomic) BOOL suppliesRoofEquipment;
 - (nullable instancetype)initWithReader:(LCMeshReader *)reader;
@@ -748,6 +750,7 @@ typedef struct {
 @end
 
 @interface LCRegionalPlans : NSObject
+@property(nonatomic,copy,nullable) LCGround siteGround;
 @property(nonatomic, readonly) vector_float2 low;
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)error;
 - (nullable NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError * _Nullable * _Nullable)error;
@@ -901,6 +904,7 @@ typedef struct {
     float footing, top, ventBottom, pitch, rib;
     NSInteger count;
 } LCIndustrialServiceLayout;
+BOOL LCIndustrialBayHasVent(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout layout, NSInteger bay);
 BOOL LCIndustrialServiceWallLayout(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout * _Nullable out);
 BOOL LCIndustrialServiceWallEligible(LCRegionalBuilding *plan, LCBuildingWall *wall);
 BOOL LCIndustrialServiceWallDraw(LCElevation e);
