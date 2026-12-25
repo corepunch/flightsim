@@ -76,11 +76,17 @@ jobs:
           python -m pip install numpy==2.3.5 Pillow==12.0.0 astc-encoder-py==0.1.12 archspec==0.2.5
           root="$PWD/urban-color-results"
           mkdir "$root"
-          python tools/art/cook_opaque_color.py --metrics --catalog plugins/buildings/textures/catalog.json --source-root plugins/buildings/textures --out "$root/ktx"
+          clang -arch arm64 -fobjc-arc -O2 tools/art/check_plate_equivalence.m sources/render/TextureImages.m build/HarborChecks/libLibertyBuildings.a -framework Cocoa -framework SceneKit -framework ImageIO -framework Metal -framework CoreGraphics -o "$root/plate-proof"
+          "$root/plate-proof" plugins/buildings/textures/catalog.json plugins/buildings/textures "$root/stock-plate-proof.json"
+          python -c "import json; d=json.load(open('$root/stock-plate-proof.json')); assert len(d['approved'])==9 and len(d['rejected'])==21,d"
+          python tools/art/cook_opaque_color.py --plate-proof "$root/stock-plate-proof.json" --metrics --catalog plugins/buildings/textures/catalog.json --source-root plugins/buildings/textures --out "$root/ktx"
+          mkdir "$root/surface-only"
+          for file in "$root"/ktx/*.jpg.ktx; do ln "$file" "$root/surface-only/$(basename "$file")"; done
           for hour in 12 23; do
-            for profile in control eager direct; do
+            for profile in control eager surface direct; do
               out="$root/$hour-$profile"; mkdir "$out"
-              HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/CookedColorCityReview/review "$PWD/games/harbor-district/data/maps/smena" "$root/ktx" "$out" "$profile" | tee "$out/log.txt"
+              mount="$root/ktx"; if [ "$profile" = surface ]; then mount="$root/surface-only"; fi
+              HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/CookedColorCityReview/review "$PWD/games/harbor-district/data/maps/smena" "$mount" "$out" "$profile" | tee "$out/log.txt"
             done
           done
           python tools/review/compare_cooked_city.py "$root"
@@ -93,3 +99,59 @@ jobs:
             urban-color-results/matched-city.json
             urban-color-results/*.jpg
             urban-color-results/ktx/receipt.json
+            urban-color-results/stock-plate-proof.json
+
+  calibrated-plates:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reproduce all 21 exact corrected public rasters, keep 9 originals, no gameplay catalog changes
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.3.5 Pillow==12.0.0 astc-encoder-py==0.1.12 archspec==0.2.5
+          mkdir plate-results
+          python tools/review/stage_calibrated_plates.py plugins/buildings/textures plate-results/art
+          make -j3 -f games/harbor-district/tests/Checks.mk build/HarborChecks/libLibertyBuildings.a
+      - name: Compare exact native legacy raster including backdrop against direct sRGB, then perform typed cook
+        run: |
+          set -euo pipefail
+          root="$PWD/plate-results"
+          clang -arch arm64 -fobjc-arc -O2 tools/art/check_plate_equivalence.m sources/render/TextureImages.m build/HarborChecks/libLibertyBuildings.a -framework Cocoa -framework SceneKit -framework ImageIO -framework Metal -framework CoreGraphics -o "$root/proof"
+          "$root/proof" "$root/art/catalog.json" "$root/art" "$root/proof.json"
+          python -c "import json; d=json.load(open('$root/proof.json')); assert len(d['approved'])==30 and d['rejected']=={'plate-black-cutout.jpg':'legacy processed pixels differ'},d"
+          python tools/art/cook_opaque_color.py --metrics --catalog "$root/art/catalog.json" --source-root "$root/art" --plate-proof "$root/proof.json" --out "$root/ktx"
+          python -c "import json;d=json.load(open('$root/ktx/receipt.json')); assert len(d['entries'])==30 and set(d['skipped'])=={'plate-black-cutout.jpg'},d"
+          clang -std=c99 -O2 tools/review/ColorKTXTests.c -o "$root/check-format"; "$root/check-format" "$root"/ktx/*.plate.ktx
+      - name: Compare the production calibrated material for all qualified plates on real SceneKit and Metal
+        run: |
+          set -euo pipefail
+          root="$PWD/plate-results"
+          clang -arch arm64 -fobjc-arc -DREVIEW_PLATES -O2 tools/review/CookedColorReview.m sources/render/CookedColorLibrary.m sources/render/TextureImages.m build/HarborChecks/libLibertyBuildings.a -framework Metal -framework MetalKit -framework Cocoa -framework SceneKit -framework ImageIO -framework CoreGraphics -framework QuartzCore -o "$root/review"
+          for file in "$root"/ktx/*.plate.ktx; do
+            name="$(basename "$file" .plate.ktx)"
+            for mode in control direct; do "$root/review" "$root/art/$name" "$root/ktx" "$root" "$mode" "$root/art/catalog.json" | tee -a "$root/native.txt"; done
+          done
+          python tools/review/compare_cooked_color.py "$root" 120
+          # Never publish source photos or unneeded frame stacks.
+          python - <<'PY'
+          from PIL import Image,ImageOps
+          from pathlib import Path
+          root=Path('plate-results');frames=sorted(root.glob('*-control-0.png'));assert len(frames)==30
+          board=Image.new('RGB',(960,10*96))
+          for i,f in enumerate(frames): board.paste(Image.open(f).resize((320,96)),((i%3)*320,(i//3)*96))
+          board.save(root/'plate-pairs.jpg',quality=90)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibrated-plate-qualification
+          path: |
+            plate-results/proof.json
+            plate-results/ktx/receipt.json
+            plate-results/matched.json
+            plate-results/native.txt
+            plate-results/plate-pairs.jpg

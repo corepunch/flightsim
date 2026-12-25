@@ -264,6 +264,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// is bound directly; other sources keep the oriented/resized/backdrop raster.
 /// Does not compute the legacy texture average or create a retained LCTexture.
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record;
+/// Register an independently qualified color input before rasterization. NO
+/// preserves the precise orientation/thumbnail/backdrop/fallback behavior.
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record registerColor:(BOOL (^ _Nullable)(SCNMaterial *))registerColor;
 /// Display aspect of one used slice. Shop atlases report the strip, not the whole file.
 @property (nonatomic, readonly) float aspect;
 @property (nonatomic, readonly, copy) LCColor *averageColor;

@@ -1,6 +1,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import "ColorKTX.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -43,6 +44,8 @@ CGSize RenderTextureRasterPixelSize(id _Nullable contents);
 @interface RenderCookedColorLibrary : NSObject
 - (nullable instancetype)initWithDevice:(id<MTLDevice>)device sourceRoot:(NSURL *)sourceRoot cookedRoot:(NSURL *)cookedRoot;
 - (BOOL)hasCandidateForOpaqueSRGB:(NSURL *)url;
+- (BOOL)hasCandidate:(NSURL *)url role:(RenderColorRole)role;
+- (nullable id<MTLTexture>)textureForURL:(NSURL *)url role:(RenderColorRole)role extent:(CGSize)extent;
 - (nullable id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url;
 @end
 

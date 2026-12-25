@@ -18,5 +18,5 @@ for a in sorted(out.glob('*-control-*.rgba')):
     Image.fromarray(np.concatenate([left,right],axis=1)).save(out/(a.stem+'.png'))
     if db<32 or q99>22: print('GATE FAILED',samples[-1])
 print(json.dumps(samples,indent=2));(out/'matched.json').write_text(json.dumps(samples,indent=2))
-if len(samples)!=16 or any(s['psnr']<32 or s['p99']>22 for s in samples): raise SystemExit(1)
+if len(samples)!=(int(sys.argv[2]) if len(sys.argv)>2 else 16) or any(s['psnr']<32 or s['p99']>22 for s in samples): raise SystemExit(1)
 

@@ -1,0 +1,170 @@
+{
+  "facade_center.jpg": {
+    "from": "792f734ec6c386aea6205f2772a0d6b119c46d4753521ac0c0213ccf41031808",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "0276120e02b67ed0da07f89397ac18c74500e2623c9ef81d8121bc977cf838b6"
+  },
+  "facade_center_b.jpg": {
+    "from": "d1290017b7887f63442dc57b379ee42b8c7e003f90d5327f400a9901f19402bf",
+    "raster": [
+      199,
+      512
+    ],
+    "to": "36073b97aac526460e2bbe299638ed87764b2fa9b46167ce75274a28d07a341c"
+  },
+  "facade_center_c.jpg": {
+    "from": "c738093c21c3ea77924a802ee0e155788fb72f789187a8a77d3623601021e166",
+    "raster": [
+      200,
+      512
+    ],
+    "to": "b460a7f9c240205687084f51614aaf39b95f6873308189d449c8da796557285e"
+  },
+  "facade_church.jpg": {
+    "from": "79cfa4c1a2162b4226b628645f1ec6568a80d644e872b552f46b7082e4535ec2",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "45d0fee376c3d11147ed870700d7b71446311662f3abf67ec40e10a01bfc78d5"
+  },
+  "facade_civic.jpg": {
+    "from": "7b85996fe208219b4bb4eaf53f8feba6e763dbc02366be2ccb92660a32a6239b",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "8054ef21f2866320caa61cb682ee1bcb58bdfd1c3480ca5311a5f20253fe2fcb"
+  },
+  "facade_edges.jpg": {
+    "from": "d242c1063fdb2b9619ccfd5c4d865d7ec1a4bfb8a53c96c9ecefdad7162d56ce",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "eaff244ca5865419ce8b68c58c50a62856e40b56ff8a5405593352f9abdf39ce"
+  },
+  "facade_edges_b.jpg": {
+    "from": "4c68bf2571e8ef66db21e3cd7c3f88a1aae4c7f3c37701cc0dccb81c4d0fcf45",
+    "raster": [
+      247,
+      512
+    ],
+    "to": "6350016bd1f80ce8064a4a59006bea950628a14facedc4d0dbabb9f2b69ca428"
+  },
+  "facade_edges_c.jpg": {
+    "from": "221337d25a3e8dbcd948ef714af2b51829d7983c15946ed4a67fba692ed27cef",
+    "raster": [
+      156,
+      512
+    ],
+    "to": "83462cd0164a2c823897ec22ec9f6060d4d9cfd6bc8c2895a1acc3708279200e"
+  },
+  "facade_edges_d.jpg": {
+    "from": "fbb81653329a46a262dddc08ac32bc0903b9d80382b3a3ba2da41dc24c9968a1",
+    "raster": [
+      266,
+      512
+    ],
+    "to": "2212a128684135dd585d5d681c4f060a880c6a47e1e8af8cbdf163646a3d6fc8"
+  },
+  "facade_office.jpg": {
+    "from": "9e61c3b2792cdf339c3886239c647e59f40a8ef1f1de4ea16a56bba229220157",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "db144b66702a707f215f275acbf582bc97dce269fd4eb4d129162316605336e9"
+  },
+  "facade_office_b.jpg": {
+    "from": "c9c1f5da2ed60875a90ddbe5f69c31904ad601868e6a67bb7fc26a524ab9fbcf",
+    "raster": [
+      236,
+      512
+    ],
+    "to": "6ce39d4ce2035b58d96fc89840fa727a9153815499e6472ed8506cd0d8c40e6f"
+  },
+  "facade_office_c.jpg": {
+    "from": "9c7a71dd0c95a9ec4370949977d06022e4217be067d34d01d7a4df41badf041a",
+    "raster": [
+      185,
+      512
+    ],
+    "to": "784ba7c3b21c815fc6b44ad3a964b9abffdfab0caba66a1ac4251de581c63bce"
+  },
+  "facade_office_d.jpg": {
+    "from": "a35f9c863c3d57c9563ca2c1b20050e3331d8e62ba1e71dca2bf29754ccc5cdc",
+    "raster": [
+      250,
+      512
+    ],
+    "to": "a13a6720fb4a0f9d7198293c0f355d1acdb098dba5d8637ef2fcf8aeccd4ede0"
+  },
+  "facade_office_e.jpg": {
+    "from": "e65ab5276c213646a3290fd342cb77247455260dd833363a811a866b4eb83d96",
+    "raster": [
+      140,
+      512
+    ],
+    "to": "15a50677609e2264011bef21e6db3b626226b3bc22c0f8a45e5a63206c5d8270"
+  },
+  "facade_pub.jpg": {
+    "from": "735c79b1cecb592099016fae9fb6f2e337bcc5f9c6d4059e1dbd8775cc0a88fb",
+    "raster": [
+      512,
+      288
+    ],
+    "to": "5aaa9f4cd463e4e0856875c68103676f3ab35aed74cb7b18c89de4fd23579a85"
+  },
+  "facade_tower.jpg": {
+    "from": "41ace2a1c0c5735c0109e3e48e1f87e1e067dfd1de6df2a2473c48eb36025698",
+    "raster": [
+      288,
+      512
+    ],
+    "to": "00dc9e9b7ce4c10aba6baf0355c193e3383c595ee8abb8676e1dbe85c0541af4"
+  },
+  "facade_warehouse.jpg": {
+    "from": "eaf075edf6889321ebbff7148aa5e855a1940d350344b17ea07a65b23b3c7f7a",
+    "raster": [
+      512,
+      288
+    ],
+    "to": "d5478bec373d45920e43bd3747c9fcb817358fedda25639a638fef110e0656cd"
+  },
+  "facade_windows.jpg": {
+    "from": "648e1a0261f3af3043a0146b06261619ae69b11b6228da9a87fbb9647cc13044",
+    "raster": [
+      512,
+      512
+    ],
+    "to": "a2b035970924a2bc03a778610914f188e4e30bec5a17d5b86c5b9d49c909962f"
+  },
+  "facade_windows_b.jpg": {
+    "from": "7f60016cf1a3fb88cb4d1baeae5e6072e4198920432a8d53dd0da5f3641d277a",
+    "raster": [
+      266,
+      512
+    ],
+    "to": "dc1af3ad3740e5766ca3b32c2db067012a15fe41ab4a24612ec7fa9f49692c1a"
+  },
+  "facade_windows_c.jpg": {
+    "from": "7edd0cd36dc8c12d52e15efbe394b5da55e8e6c25dbc732e0098ac0a55db527d",
+    "raster": [
+      244,
+      512
+    ],
+    "to": "ba0a7b69d28b6fcda87ce44e853a4f6ffcf6a10c3ca847069270d8b3c7d1cd61"
+  },
+  "facade_windows_d.jpg": {
+    "from": "e56847adbc48ba790e76ee3b9baceb5c502dee3ec9ddfd3a483b226deb0e2617",
+    "raster": [
+      310,
+      512
+    ],
+    "to": "1e1357431fc1e7caa0e45767190ed933a5f223e42964d153250e35476579f88c"
+  }
+}

@@ -219,9 +219,18 @@ static LCColor *LCFallbackPhotoColor(void) {
 }
 
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
+    return [self materialForRecord:record registerColor:nil];
+}
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record registerColor:(BOOL (^)(SCNMaterial *))registerColor {
+    SCNMaterial *candidate=nil;
+    if(registerColor){
+        candidate=LCTexturedPhotoMaterial(record,NULL);
+        if(registerColor(candidate))return candidate;
+    }
     CGImageRef image = LCLoadPhoto(record.path, YES);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
-    SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
+    SCNMaterial *material = candidate?:LCTexturedPhotoMaterial(record,image);
+    if(candidate)candidate.diffuse.contents=(__bridge id)image;
     CGImageRelease(image);
     return material;
 }

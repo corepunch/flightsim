@@ -4,6 +4,9 @@
 #import <ImageIO/ImageIO.h>
 #import "../../sources/render/TextureImages.h"
 #import "../../sources/render/ColorKTX.h"
+#ifdef REVIEW_PLATES
+#import "../../plugins/buildings/src/LCBuilding.h"
+#endif
 
 static void Check(BOOL ok,NSString *reason) {
     if(!ok){fprintf(stderr,"FAIL: %s\n",reason.UTF8String);exit(1);}
@@ -30,7 +33,7 @@ static void CheckBlocks(id<MTLTexture> tex,NSURL *file,id<MTLCommandQueue> queue
     }
 }
 int main(int argc,char **argv){@autoreleasepool {
-    Check(argc==5,@"source JPEG, cooked mount, output directory, control|direct");
+    Check(argc==5||argc==6,@"source JPEG, cooked mount, output directory, control|direct");
     BOOL direct=!strcmp(argv[4],"direct");
     NSURL *src=File(argv[1]),*cooked=File(argv[2]),*out=File(argv[3]);
     id<MTLDevice> dev=MTLCreateSystemDefaultDevice();
@@ -44,32 +47,61 @@ int main(int argc,char **argv){@autoreleasepool {
     [scene.rootNode addChildNode:ambient];
     id<MTLCommandQueue> queue=[dev newCommandQueue];
     RenderCookedColorLibrary *lib=[[RenderCookedColorLibrary alloc] initWithDevice:r.device sourceRoot:src.URLByDeletingLastPathComponent cookedRoot:cooked];
+    SCNMaterial *mat=nil;RenderColorRole role=RenderColorSurface;CGSize extent=CGSizeZero;
+#ifdef REVIEW_PLATES
+    LCPhotoRecord *record=nil;
+    if(argc==6){
+        NSDictionary *catalog=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@(argv[5])] options:0 error:NULL];
+        for(NSDictionary *entry in catalog[@"facades"])if([entry[@"name"] isEqual:src.lastPathComponent.stringByDeletingPathExtension]){
+            record=[[LCPhotoRecord alloc] initWithEntry:entry directory:src.URLByDeletingLastPathComponent.path];
+            extent=CGSizeMake([entry[@"size"][0] doubleValue],[entry[@"size"][1] doubleValue]);break;
+        }
+        Check(record!=nil,@"missing calibrated plate row");role=RenderColorCalibratedPlate;
+    }
+#endif
     id image=nil; NSUInteger allocated=0;
     if(direct) {
-        id<MTLTexture> tex=[lib textureForOpaqueSRGB:src];Check(tex!=nil,@"expected native ASTC asset, no silent fallback");
-        NSURL *f=[cooked URLByAppendingPathComponent:[src.lastPathComponent stringByAppendingPathExtension:@"ktx"]];
-        Check([lib textureForOpaqueSRGB:src]==tex,@"binding lost texture identity");
+        id<MTLTexture> tex=[lib textureForURL:src role:role extent:extent];Check(tex!=nil,@"expected native ASTC asset, no silent fallback");
+        NSURL *f=[cooked URLByAppendingPathComponent:[src.lastPathComponent stringByAppendingPathExtension:role==RenderColorSurface?@"ktx":@"plate.ktx"]];
+        if(role==RenderColorCalibratedPlate){
+            Check(![lib textureForURL:src role:role extent:CGSizeMake(extent.width+1,extent.height)],@"wrong plate dimensions served after cache hit");
+            Check(![lib textureForOpaqueSRGB:src],@"calibrated plate served to generic source");
+        }
+        Check([lib textureForURL:src role:role extent:extent]==tex,@"binding lost texture identity");
         NSURL *temp=[out URLByAppendingPathComponent:@"stale-test" isDirectory:YES];
         [[NSFileManager defaultManager] createDirectoryAtURL:temp withIntermediateDirectories:YES attributes:nil error:NULL];
         NSURL *bad=[temp URLByAppendingPathComponent:src.lastPathComponent];
         Check([NSData.data writeToURL:bad atomically:YES],@"fixture creation");
         RenderCookedColorLibrary *stale=[[RenderCookedColorLibrary alloc] initWithDevice:r.device sourceRoot:temp cookedRoot:cooked];
-        Check([stale textureForOpaqueSRGB:bad]==nil,@"stale sidecar served wrong source");
-        Check([lib textureForOpaqueSRGB:bad]==nil,@"cross-mount same-name collision");
+        Check([stale textureForURL:bad role:role extent:extent]==nil,@"stale sidecar served wrong source");
+        Check([lib textureForURL:bad role:role extent:extent]==nil,@"cross-mount same-name collision");
         Check([@"different encoded bytes" writeToURL:bad atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"fixture replacement");
-        Check([stale textureForOpaqueSRGB:bad]==nil,@"mismatched nonempty source admitted");
+        Check([stale textureForURL:bad role:role extent:extent]==nil,@"mismatched nonempty source admitted");
 
         CheckBlocks(tex,f,queue); allocated=tex.allocatedSize;Check(allocated>0,@"no allocated device size");image=tex;
         printf("Metal %s, tex %lux%lu, %lu native mips, %lu allocated bytes, format %lu\n",
            dev.name.UTF8String,(unsigned long)tex.width,(unsigned long)tex.height,(unsigned long)tex.mipmapLevelCount,
            (unsigned long)allocated,(unsigned long)tex.pixelFormat);
     } else {
+#ifdef REVIEW_PLATES
+        if(record){mat=[LCTexture materialForRecord:record];image=mat.diffuse.contents;}
+        else
+#endif
         image=CFBridgingRelease(RenderCopyOpaqueJPEG(src));Check(image!=nil,@"legacy control source missing");
     }
-    SCNMaterial *mat=SCNMaterial.material;mat.lightingModelName=SCNLightingModelLambert;
+#ifdef REVIEW_PLATES
+    if(record && direct){
+        mat=[LCTexture materialForRecord:record registerColor:^BOOL(SCNMaterial *candidate){candidate.diffuse.contents=image;return YES;}];
+    }
+    if(!mat){
+#endif
+    mat=SCNMaterial.material;mat.lightingModelName=SCNLightingModelLambert;
     mat.locksAmbientWithDiffuse=YES;mat.diffuse.contents=image;mat.diffuse.wrapS=mat.diffuse.wrapT=SCNWrapModeRepeat;
     mat.diffuse.minificationFilter=mat.diffuse.magnificationFilter=mat.diffuse.mipFilter=SCNFilterModeLinear;
     mat.diffuse.maxAnisotropy=8;mat.multiply.contents=[NSColor colorWithRed:.94 green:.92 blue:.87 alpha:1];
+#ifdef REVIEW_PLATES
+    }
+#endif
     SCNPlane *plane=[SCNPlane planeWithWidth:2 height:2];plane.firstMaterial=mat;
     [scene.rootNode addChildNode:[SCNNode nodeWithGeometry:plane]];
     const NSUInteger N=256,sz=N*N*4;

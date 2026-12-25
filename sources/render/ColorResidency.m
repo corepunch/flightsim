@@ -3,6 +3,9 @@
 
 @interface RenderColorAsset : NSObject
 @property(nonatomic,copy) NSURL *source;
+@property(nonatomic) RenderColorRole role;
+@property(nonatomic) CGSize extent;
+@property(nonatomic,copy) RenderSourceColorFallback fallback;
 @property(nonatomic,strong) NSHashTable<SCNMaterialProperty *> *properties;
 @property(nonatomic,strong) id resident;
 @property(nonatomic) NSUInteger uses,bytes,stamp;
@@ -22,7 +25,7 @@
 @implementation RenderColorResidency {
     RenderCookedColorLibrary *_library;
     RenderSourceColorFallback _fallback;
-    NSMutableDictionary<NSURL *,RenderColorAsset *> *_assets;
+    NSMutableDictionary<NSArray *,RenderColorAsset *> *_assets;
     NSMapTable<SCNMaterial *,NSMutableDictionary<NSString *,RenderColorAsset *> *> *_materials;
     NSMapTable<NSObject *,NSSet<RenderColorAsset *> *> *_owners;
     NSUInteger _budget,_clock,_uploads,_fallbacks,_evictions,_idleBytes;
@@ -45,9 +48,17 @@
     if(a.resident)p.contents=a.resident;
 }
 - (BOOL)registerDiffuse:(NSURL *)url material:(SCNMaterial *)m {
-    if(![_library hasCandidateForOpaqueSRGB:url])return NO;
-    RenderColorAsset *a=_assets[url];
-    if(!a){a=[RenderColorAsset new];a.source=url;a.properties=[NSHashTable weakObjectsHashTable];_assets[url]=a;}
+    return [self registerURL:url material:m role:RenderColorSurface extent:CGSizeZero fallback:_fallback];
+}
+- (BOOL)registerPlate:(NSURL *)url extent:(CGSize)extent material:(SCNMaterial *)m fallback:(RenderSourceColorFallback)oldMaterial {
+    if(extent.width<1||extent.height<1||extent.width>512||extent.height>512||!oldMaterial)return NO;
+    return [self registerURL:url material:m role:RenderColorCalibratedPlate extent:extent fallback:oldMaterial];
+}
+- (BOOL)registerURL:(NSURL *)url material:(SCNMaterial *)m role:(RenderColorRole)role extent:(CGSize)extent fallback:(RenderSourceColorFallback)fallback {
+    if(![_library hasCandidate:url role:role])return NO;
+    NSArray *key=@[url,@(role)];RenderColorAsset *a=_assets[key];
+    if(a && !CGSizeEqualToSize(a.extent,extent))return NO;
+    if(!a){a=[RenderColorAsset new];a.source=url;a.role=role;a.extent=extent;a.fallback=fallback;a.properties=[NSHashTable weakObjectsHashTable];_assets[key]=a;}
     [self record:a material:m name:@"diffuse"];return YES;
 }
 - (void)copyBindingsFrom:(SCNMaterial *)original to:(SCNMaterial *)copy {
@@ -70,15 +81,15 @@
 - (void)retainAsset:(RenderColorAsset *)a {
     if(a.uses++!=0)return;
     if(a.resident){_idleBytes-=a.bytes;return;}
-    id<MTLTexture> tex=[_library textureForOpaqueSRGB:a.source];
+    id<MTLTexture> tex=[_library textureForURL:a.source role:a.role extent:a.extent];
     id pixels=tex;
     if(tex){a.bytes=tex.allocatedSize;++_uploads;}
     else {
-        pixels=_fallback(a.source);
+        pixels=a.fallback(a.source);
         if(!pixels)[NSException raise:NSInternalInconsistencyException format:@"Both cooked and original color missing: %@",a.source.lastPathComponent];
         // The narrow mount's fallback is the old source-sized city raster.
-        CGImageRef image=(__bridge CGImageRef)pixels;
-        a.bytes=CFGetTypeID(image)==CGImageGetTypeID()?CGImageGetBytesPerRow(image)*CGImageGetHeight(image):0;
+        if([pixels isKindOfClass:NSClassFromString(@"NSColor")] || [pixels isKindOfClass:NSClassFromString(@"UIColor")])a.bytes=0;
+        else {CGImageRef image=(__bridge CGImageRef)pixels;a.bytes=CGImageGetBytesPerRow(image)*CGImageGetHeight(image);}
         ++_fallbacks;
     }
     a.resident=pixels;

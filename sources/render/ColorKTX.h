@@ -4,7 +4,8 @@
 #include <string.h>
 // One intentionally small KTX1 profile. Bound the exact contents before handing
 // the immutable, mapped file to MetalKit; reject unknown transfer functions.
-typedef struct { uint32_t width,height,mips; size_t blocks; char source[65]; } RenderColorKTX;
+typedef enum {RenderColorSurface=0,RenderColorCalibratedPlate=1} RenderColorRole;
+typedef struct { uint32_t width,height,mips; RenderColorRole role; size_t blocks; char source[65],equivalentPixels[65]; } RenderColorKTX;
 static inline uint32_t RCKU32(const uint8_t *p) {
     return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
 }
@@ -33,18 +34,21 @@ static inline int RenderReadColorKTX(const void *buf,size_t n,RenderColorKTX *ou
         unsigned bit=0;
         if(RCKV(p+off,z,"KTXorientation","S=r,T=d")) bit=1;
         if(RCKV(p+off,z,"CorePunch.recipe","opaque-srgb-astc4x4-v1")) bit=2;
-        const char key[]="CorePunch.source";
-        if(z==sizeof(key)+65 && !memcmp(p+off,key,sizeof(key))){
-            const uint8_t *s=p+off+sizeof(key);
+        if(RCKV(p+off,z,"CorePunch.recipe","calibrated-plate-nobackdrop-astc4x4-v1")){bit=2;r.role=RenderColorCalibratedPlate;}
+        const char *key="CorePunch.source";size_t keylen=strlen(key)+1;unsigned keybit=4;
+        const char *proof="CorePunch.equivalentPixels";
+        if(z==strlen(proof)+1+65 && !memcmp(p+off,proof,strlen(proof)+1)){key=proof;keylen=strlen(key)+1;keybit=8;}
+        if(z==keylen+65 && !memcmp(p+off,key,keylen)){
+            const uint8_t *s=p+off+keylen;
             for(unsigned i=0;i<64;i++)
                 if(!((s[i]>='a'&&s[i]<='f')||(s[i]>='0'&&s[i]<='9'))) return 0;
             if(s[64]) return 0;
-            memcpy(r.source,s,65);bit=4;
+            memcpy(keybit==4?r.source:r.equivalentPixels,s,65);bit=keybit;
         }
         if(!bit || (flags&bit)) return 0;
         flags|=bit;off+=(z+3)&~(size_t)3;
     }
-    if(flags!=7) return 0;
+    if(flags!=(r.role==RenderColorCalibratedPlate?15U:7U)) return 0;
     uint32_t w=r.width,h=r.height;
     for (unsigned l=0;l<required;l++){
         size_t bytes=((w+3)/4)*((h+3)/4)*16;

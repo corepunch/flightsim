@@ -8,6 +8,7 @@ import astc_encoder as astc
 
 MAGIC=b'\xabKTX 11\xbb\r\n\x1a\n'
 RECIPE='opaque-srgb-astc4x4-v1'
+PLATE='calibrated-plate-nobackdrop-astc4x4-v1'
 
 def catalog_colors(doc):
     names=set()
@@ -40,13 +41,16 @@ def mip_images(im):
         if (w,h)==(1,1): break
         a=area(area(a,1,max(1,w//2)),0,max(1,h//2))
 
-def cook(src,out,ctx,metrics=False):
+def cook(src,out,ctx,metrics=False,plate=None):
     data=src.read_bytes(); sh=hashlib.sha256(data).hexdigest()
     with Image.open(src) as im:
         if (im.format!='JPEG' or im.mode!='RGB' or im.getexif().get(274,1)!=1 or
                 im.info.get('icc_profile') or im.getexif().get(40961,1)!=1 or max(im.size)>512):
             raise ValueError('unsupported source color, orientation or size')
         w,h=im.size
+        if plate is not None and (plate.get('source')!=sh or (w,h)!=(plate.get('width'),plate.get('height')) or
+                len(plate.get('rgba',''))!=64 or any(c not in '0123456789abcdef' for c in plate['rgba'])):
+            raise ValueError('native plate proof does not match exact source/dimensions')
         levels=[]; metric=[]; rgba_bytes=0
         for pix in mip_images(im):
             hh,ww=pix.shape[:2]; rgba=np.empty((hh,ww,4),dtype='uint8')
@@ -62,18 +66,20 @@ def cook(src,out,ctx,metrics=False):
                 delta=raw[:,:,:3].astype('float32')-pix
                 metric.append([round(float(np.square(delta).mean()),6),int(abs(delta).max()),
                                round(float(np.percentile(abs(delta),99)),1)])
-    keys=kv('KTXorientation','S=r,T=d')+kv('CorePunch.recipe',RECIPE)+kv('CorePunch.source',sh)
+    keys=kv('KTXorientation','S=r,T=d')+kv('CorePunch.recipe',PLATE if plate else RECIPE)+kv('CorePunch.source',sh)
+    if plate:keys+=kv('CorePunch.equivalentPixels',plate['rgba'])
     ktx=(MAGIC+struct.pack('<13I',0x04030201,0,1,0,0x93d0,0x1908,w,h,0,0,1,len(levels),len(keys))+keys+
          b''.join(struct.pack('<I',len(b))+b for b in levels))
-    dest=out/(src.name+'.ktx')
+    dest=out/(src.name+('.plate.ktx' if plate else '.ktx'))
     with tempfile.NamedTemporaryFile(dir=out,delete=False) as t: t.write(ktx); temp=Path(t.name)
     temp.replace(dest)
-    return dict(name=src.name,width=w,height=h,levels=len(levels),source_bytes=len(data),source_sha256=sh,
+    return dict(name=src.name,role=PLATE if plate else RECIPE,width=w,height=h,levels=len(levels),source_bytes=len(data),source_sha256=sh,
                 cooked_sha256=hashlib.sha256(ktx).hexdigest(),ktx_bytes=len(ktx),rgba_texels_bytes=rgba_bytes,
                 block_bytes=sum(map(len,levels)),mip_mse_max_p99=metric)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--plate-proof',type=Path,help='Exact native LCTexture color-plate witness for this staged source mount')
     p.add_argument('--catalog',type=Path,required=True)
     p.add_argument('--source-root',type=Path,action='append',required=True)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--metrics',action='store_true')
@@ -85,10 +91,16 @@ def main():
     if any(out.iterdir()): p.error('use an empty staging directory; never leave stale sidecars after a changed cook')
     ctx=astc.ASTCContext(astc.ASTCConfig(astc.ASTCProfile.LDR_SRGB,4,4,quality=astc.ASTCQualityPreset.MEDIUM))
     entries=[];skipped={}
-    for name in catalog_colors(json.loads(a.catalog.read_bytes())):
+    doc=json.loads(a.catalog.read_bytes())
+    plates={r.get('file',r['name']+'.jpg') for r in doc['facades'] if not r.get('family') and 'columns' not in r and r.get('role')}
+    proof=json.loads(a.plate_proof.read_bytes()) if a.plate_proof else {}
+    if proof and proof.get('schema')!=1:p.error('unsupported native plate witness')
+    for name in catalog_colors(doc):
+        if name in plates and name not in proof.get('approved',{}):
+            skipped[name]='missing exact no-backdrop native proof';continue
         src=next((r/name for r in roots if (r/name).is_file() and not (r/name).is_symlink()),None)
         if src is None: skipped[name]='missing';continue
-        try: entries.append(cook(src,out,ctx,a.metrics))
+        try: entries.append(cook(src,out,ctx,a.metrics,proof.get('approved',{}).get(name) if name in plates else None))
         except ValueError as e: skipped[name]=str(e)
     (out/'receipt.json').write_text(json.dumps(dict(recipe=RECIPE,entries=entries,skipped=skipped),indent=2)+'\n')
     print(f'{len(entries)} accepted; {len(skipped)} excluded; '

@@ -21,22 +21,30 @@
     _index=[NSMapTable strongToWeakObjectsMapTable];
     return self;
 }
-- (BOOL)hasCandidateForOpaqueSRGB:(NSURL *)url {
-    return url.fileURL && [url.URLByDeletingLastPathComponent.URLByStandardizingPath.path isEqual:_sourceRoot.path]
-        && [_candidateNames containsObject:[url.lastPathComponent stringByAppendingPathExtension:@"ktx"]];
+static NSString *Candidate(NSURL *url,RenderColorRole role) {
+    return [url.lastPathComponent stringByAppendingPathExtension:role==RenderColorCalibratedPlate?@"plate.ktx":@"ktx"];
 }
-- (id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url {
+- (BOOL)hasCandidateForOpaqueSRGB:(NSURL *)url {return [self hasCandidate:url role:RenderColorSurface];}
+- (BOOL)hasCandidate:(NSURL *)url role:(RenderColorRole)role {
+    return url.fileURL && [url.URLByDeletingLastPathComponent.URLByStandardizingPath.path isEqual:_sourceRoot.path]
+        && [_candidateNames containsObject:Candidate(url,role)];
+}
+- (id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url {return [self textureForURL:url role:RenderColorSurface extent:CGSizeZero];}
+- (id<MTLTexture>)textureForURL:(NSURL *)url role:(RenderColorRole)role extent:(CGSize)extent {
+    if(role!=RenderColorSurface && role!=RenderColorCalibratedPlate)return nil;
+    if(role==RenderColorCalibratedPlate && (extent.width<1 || extent.height<1 || extent.width>512 || extent.height>512))return nil;
     if(!url.fileURL || ![url.URLByDeletingLastPathComponent.URLByStandardizingPath.path isEqual:_sourceRoot.path]) return nil;
     // A library is scoped to one immutable staged mount and the rendering device.
     // The material owns the MTLTexture. No pixels, raw source or global cache is retained.
     @synchronized(self) { @autoreleasepool {
-        NSString *leaf=url.lastPathComponent;
+        NSString *leaf=Candidate(url,role);
         id<MTLTexture> tex=[_index objectForKey:leaf];
-        if(tex) return tex;
-        NSURL *candidate=[_cookedRoot URLByAppendingPathComponent:[leaf stringByAppendingPathExtension:@"ktx"]];
+        if(tex)return role==RenderColorSurface || (tex.width==extent.width && tex.height==extent.height)?tex:nil;
+        NSURL *candidate=[_cookedRoot URLByAppendingPathComponent:leaf];
         NSData *bytes=[[NSData alloc] initWithContentsOfURL:candidate options:NSDataReadingMappedIfSafe error:NULL];
         RenderColorKTX k;
-        if(!bytes || !RenderReadColorKTX(bytes.bytes,bytes.length,&k)) return nil;
+        if(!bytes || !RenderReadColorKTX(bytes.bytes,bytes.length,&k) || k.role!=role) return nil;
+        if(role==RenderColorCalibratedPlate && (k.width!=extent.width || k.height!=extent.height))return nil;
         // A stale local cook must not silently replace amended art. Only inspect the
         // encoded JPEG bytes, never invoke ImageIO or produce a CPU raster here.
         NSData *src=[[NSData alloc] initWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];

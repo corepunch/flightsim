@@ -672,6 +672,9 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
     [domestic setValue:stucco.diffuse forKey:@"weathering"];[colors bindDiffuseOf:stucco to:domestic parameter:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
+    NSMutableDictionary *rasterSizes=colors?[NSMutableDictionary dictionary]:nil;
+    if(colors)for(NSDictionary *entry in catalog[@"facades"])
+        if(!entry[@"family"]&&!entry[@"columns"]&&entry[@"role"]&&[entry[@"size"] count]==2)rasterSizes[entry[@"name"]]=entry[@"size"];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
         // The landmark calibration aliases an existing fitted photograph.
         // Its raw CGImage is owned by the same URL-keyed texture registry.
@@ -689,6 +692,12 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
+        } else if(colors){
+            LCPhotoRecord *record=source.record;NSArray *extent=rasterSizes[record.name];
+            material=[LCTexture materialForRecord:record registerColor:^BOOL(SCNMaterial *target){
+                return [colors registerPlate:[NSURL fileURLWithPath:record.path] extent:CGSizeMake([extent[0] doubleValue],[extent[1] doubleValue])
+                                    material:target fallback:^id(NSURL *url){return [LCTexture materialForRecord:record].diffuse.contents;}];
+            }];
         } else material=[LCTexture materialForRecord:source.record];
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
