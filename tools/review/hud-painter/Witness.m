@@ -3,7 +3,7 @@
 #import <Cocoa/Cocoa.h>
 #import <SpriteKit/SpriteKit.h>
 #import "../../../sources/render/hud-painter/HUDPainter.h"
-static const NSUInteger W=800,H=448;
+static NSUInteger W=800,H=448;
 static const uint8_t art[]={255,0,0,255,255,255,0,255,255,0,255,255,0,255,255,255}; // image top row first
 
 @interface Fixture:NSObject
@@ -50,6 +50,9 @@ static const uint8_t art[]={255,0,0,255,255,255,0,255,255,0,255,255,0,255,255,25
     t.usage=MTLTextureUsageShaderRead;_sprite=[d newTextureWithDescriptor:t];if(!_sprite)return nil;
     [_sprite replaceRegion:MTLRegionMake2D(0,0,2,2) mipmapLevel:0 withBytes:art bytesPerRow:8];
     _line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)f.label.attributedText);
+    CGRect ink=CTLineGetBoundsWithOptions(_line,kCTLineBoundsUseGlyphPathBounds),metric=CTLineGetBoundsWithOptions(_line,0);
+    NSLog(@"Label metrics: node frame=%@ origin=%@ CoreText ink=%@ metric=%@",
+          NSStringFromRect(f.label.frame),NSStringFromPoint(f.label.position),NSStringFromRect(ink),NSStringFromRect(metric));
     CFArrayRef runs=CTLineGetGlyphRuns(_line);if(CFArrayGetCount(runs)!=1)return nil;
     CTRunRef run=CFArrayGetValueAtIndex(runs,0);CGGlyph glyphs[64];CFIndex n=CTRunGetGlyphCount(run);
     if(n<=0||n>64)return nil;
@@ -87,15 +90,19 @@ static BOOL Bytes(id<MTLCommandQueue> queue,id<MTLTexture> texture,NSUInteger bp
     return [packed writeToFile:path atomically:YES];
 }
 int main(int argc,char **argv){@autoreleasepool {
-    if(argc!=4)return 2;[NSApplication sharedApplication];NSString *mode=@(argv[1]),*out=@(argv[3]);BOOL legacy=[mode isEqual:@"legacy"],direct=[mode isEqual:@"direct"];
+    if(argc!=4&&argc!=5)return 2;BOOL ledger=argc==5;
+    if(ledger){int scale=atoi(argv[4]);if(scale<1||scale>3)return 2;W=400*scale;H=224*scale;}
+    [NSApplication sharedApplication];NSString *mode=@(argv[1]),*out=@(argv[3]);BOOL legacy=[mode isEqual:@"legacy"],direct=[mode isEqual:@"direct"];
     if(!legacy&&!direct&&![mode isEqual:@"world"])return 2;
     id<MTLDevice>d=MTLCreateSystemDefaultDevice();id<MTLCommandQueue> q=[d newCommandQueue];if(!q){fprintf(stderr,"NO METAL DEVICE/QUEUE on this runner\n");return 3;}
     NSError *err=nil;id<MTLLibrary> lib=[d newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&err];if(!lib){NSLog(@"%@",err);return 4;}
     id<MTLTexture> color=Target(d,MTLPixelFormatBGRA8Unorm_sRGB),ds=Target(d,MTLPixelFormatDepth32Float_Stencil8);if(!color||!ds)return 5;
+    unsigned long long targetBytes=(unsigned long long)d.currentAllocatedSize;
     Fixture *f=nil;HUDPacket *packet=nil;HUDPainter *p=nil;SKRenderer *sk=nil;
     if(legacy||direct){f=[Fixture new];if(!f)return 6;}
     if(legacy){sk=[SKRenderer rendererWithDevice:d];sk.scene=f.scene;sk.ignoresSiblingOrder=NO;[sk updateAtTime:1];}
     if(direct){packet=Packet(f,d);p=[[HUDPainter alloc]initWithDevice:d compiledLibrary:lib];if(!packet||!p)return 7;}
+    for(int warm=0;warm<8;warm++)@autoreleasepool {
     id<MTLCommandBuffer> cb=[q commandBuffer];
     MTLRenderPassDescriptor *world=[MTLRenderPassDescriptor renderPassDescriptor];
     world.colorAttachments[0].texture=color;world.colorAttachments[0].loadAction=MTLLoadActionClear;world.colorAttachments[0].storeAction=MTLStoreActionStore;
@@ -103,11 +110,15 @@ int main(int argc,char **argv){@autoreleasepool {
     world.depthAttachment.texture=ds;world.depthAttachment.loadAction=MTLLoadActionClear;world.depthAttachment.storeAction=MTLStoreActionStore;world.depthAttachment.clearDepth=.37;
     world.stencilAttachment.texture=ds;world.stencilAttachment.loadAction=MTLLoadActionClear;world.stencilAttachment.storeAction=MTLStoreActionStore;world.stencilAttachment.clearStencil=93;
     id<MTLRenderCommandEncoder> w=[cb renderCommandEncoderWithDescriptor:world];[w endEncoding];
-    if(legacy){MTLRenderPassDescriptor *load=[MTLRenderPassDescriptor renderPassDescriptor];load.colorAttachments[0].texture=color;
+    if(legacy){[sk updateAtTime:1+warm/60.0];MTLRenderPassDescriptor *load=[MTLRenderPassDescriptor renderPassDescriptor];load.colorAttachments[0].texture=color;
         load.colorAttachments[0].loadAction=MTLLoadActionLoad;load.colorAttachments[0].storeAction=MTLStoreActionStore;
         [sk renderWithViewport:CGRectMake(0,0,W,H) commandBuffer:cb renderPassDescriptor:load];}
     if(direct&&![p encodePacket:packet intoColor:color commandBuffer:cb error:&err]){NSLog(@"%@",err);return 8;}
     [cb commit];[cb waitUntilCompleted];if(cb.error){NSLog(@"%@",cb.error);return 9;}
+    }
+    unsigned long long live=(unsigned long long)d.currentAllocatedSize;
+    printf("HUD_LEDGER mode=%s size=%lux%lu after_targets=%llu warmed=%llu difference=%lld device=%s\n",argv[1],(unsigned long)W,(unsigned long)H,targetBytes,live,(long long)live-(long long)targetBytes,d.name.UTF8String);
+    if(ledger)return 0;
     return Bytes(q,color,4,MTLBlitOptionNone,[out stringByAppendingString:@".bgra"])&&
         Bytes(q,ds,4,MTLBlitOptionDepthFromDepthStencil,[out stringByAppendingString:@".depth"])&&
         Bytes(q,ds,1,MTLBlitOptionStencilFromDepthStencil,[out stringByAppendingString:@".stencil"])?0:10;
