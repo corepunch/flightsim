@@ -461,7 +461,7 @@ def pressure_wall(cell):
     return (z==14 and 3<=x<=5) or (z==4 and 39<=x<=41)
 
 def stencil(room,metres):
-    fixed={'B':(16.5,2.52,2.8,.58),'D':(38,4.52,1.8,.47),'E':(8,14.52,1.15,.42),'I':(30,19.52,2.50,.52),'F':(41,16.52,2.15,.50),'C':(29.5,2.52,1.9,.45),'J':(37.5,27.52,1.70,.45)}
+    fixed={'B':(16.5,2.52,2.8,.58),'D':(38.2,4.52,1.60,.47),'E':(8,14.52,1.15,.42),'I':(30,19.52,2.50,.52),'F':(37.5,16.52,2.15,.50),'C':(29.5,2.52,1.9,.45),'J':(37.5,27.52,1.70,.45)}
     if room not in fixed:return None
     x,z,width,height=fixed[room];X,Z=metres((x,z))
     return X,1.38+(1.2 if room in ("B","C") else .6 if room in ("D","F") else 0),Z,width,height,0.
