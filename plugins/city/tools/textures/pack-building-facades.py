@@ -304,6 +304,9 @@ def write_catalog(output, facades, bays, panels):
 
 
 def pack(output, source=None, catalog_only=False, standalone_only=False):
+    # Missing/private originals must fail before touching or rewriting any output.
+    masters = run_path(str(tools/'facade_masters.py'))
+    masters['verify_all'](sheets, masters['lock']())
     output.mkdir(parents=True,exist_ok=True)
     if catalog_only and standalone_only:
         raise ValueError('Choose either catalog-only or standalone-only')

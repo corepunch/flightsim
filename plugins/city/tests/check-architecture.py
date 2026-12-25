@@ -229,16 +229,22 @@ with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()
 
-with Image.open(folder/'panes.jpg') as im, Image.open(kit/'art/building-sheets/windows.png') as sheet:
-    assert sheet.size==(1024,1024)
+from contextlib import nullcontext
+masters=runpy.run_path(str(plugin/'tools/textures/facade_masters.py'))
+pane_records=[r for r in json.loads((folder/'catalog.json').read_bytes())['shared'] if r['name']=='panes']
+sheet_path=masters['check_products']('windows.png',pane_records,folder,masters['lock']())
+with Image.open(folder/'panes.jpg') as im, (Image.open(sheet_path) if sheet_path else nullcontext()) as sheet:
+    if sheet is not None:
+        assert sheet.size==(1024,1024)
     assert im.size == (512,512)
     windows = set()
     for i in range(64):
         x,y = 64*(i%8),64*(i//8)
-        source = sheet.crop((2*x,2*y,2*x+128,2*y+128))
         packed = im.crop((x,y,x+64,y+64))
-        diff = ImageChops.difference(packed,source.resize((64,64),Image.Resampling.LANCZOS))
-        assert max(ImageStat.Stat(diff).mean)<4, i
+        if sheet is not None:
+            source = sheet.crop((2*x,2*y,2*x+128,2*y+128))
+            diff = ImageChops.difference(packed,source.resize((64,64),Image.Resampling.LANCZOS))
+            assert max(ImageStat.Stat(diff).mean)<4, i
         cell = packed.crop((3,3,61,61))
         assert max(ImageStat.Stat(cell).stddev)>1, i
         windows.add(cell.tobytes())
