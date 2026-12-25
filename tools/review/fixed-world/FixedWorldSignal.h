@@ -21,7 +21,6 @@ static int SignalReview(NSString *out,NSString *shader) {@autoreleasepool {
         __block NSUInteger encountered=0,all=0,tris=0,neutral=0,lit=0,emitted=0,cutout=0;
         [depot.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
             if(!n.geometry||!n.geometry.firstMaterial.multiply.contents||!Visible(n))return;
-            if(!n.geometry.firstMaterial.shaderModifiers.count)return; // actual level binding always has this source
             encountered++;
             for(SCNGeometryElement *e in n.geometry.geometryElements)all+=e.primitiveCount;
             [materials addObject:n.geometry.firstMaterial];for(NSString *s in n.geometry.firstMaterial.shaderModifiers.allValues)[strings addObject:s];
@@ -32,9 +31,14 @@ static int SignalReview(NSString *out,NSString *shader) {@autoreleasepool {
             SCNNode *copy=[SCNNode nodeWithGeometry:n.geometry];copy.simdTransform=n.simdWorldTransform;[scene.rootNode addChildNode:copy];
         }];
         printf("ACTUAL Signal Breach %s visible BSP batches=%lu supported=%lu triangles=%lu/%lu materials=%lu original source strings=%lu textures=%lu samplers=%lu lightmapped-v=%lu vertex-lit-neutral-v=%lu emissive=%lu cutout=%lu omitted: %s\n",level.UTF8String,(unsigned long)encountered,(unsigned long)rows.count,(unsigned long)tris,(unsigned long)all,(unsigned long)materials.count,(unsigned long)strings.count,(unsigned long)textures.count,(unsigned long)samplers.count,(unsigned long)lit,(unsigned long)neutral,(unsigned long)emitted,(unsigned long)cutout,[[omitted allObjects] componentsJoinedByString:@", "].UTF8String);
-        CHECK(rows.count==encountered && tris==all && rows.count>10&&lit>0&&neutral>0&&emitted>0);
+        CHECK(rows.count==encountered && tris==all && rows.count>10&&lit>0&&emitted>0);
+        // The real Cold Return cook is all lightmapped; the newer Perihelion
+        // has explicit vertex-lit misc_model surfaces. Require both across
+        // actual maps, not an invented neutral surface on an older map.
+        CHECK([level isEqual:@"cold-return"]?neutral==0:neutral>0);
         SCNRenderer *native=[SCNRenderer rendererWithDevice:device options:nil];native.scene=scene;native.pointOfView=camera;native.autoenablesDefaultLighting=NO;
         simd_float4x4 view=simd_inverse(camera.simdWorldTransform);WorldFixedFrame frame={.viewProjection=simd_mul(projection,view),.view=view};
+        NSData *priorNative=nil,*priorFixed=nil;
         for(int mode=0;mode<2;mode++) {
             BreachEffectLight effect={.position=focus+(simd_float3){-1,.8f,-.5f},.color={1,.55,.25},.radius=8,.energy=mode?1.15f:0};
             [depot updateEffectLight:effect camera:camera.simdWorldPosition orientation:camera.simdOrientation];
@@ -46,6 +50,14 @@ static int SignalReview(NSString *out,NSString *shader) {@autoreleasepool {
             Save(a,[out stringByAppendingPathComponent:[site stringByAppendingString:@"-native.png"]]);
             Save(b,[out stringByAppendingPathComponent:[site stringByAppendingString:@"-fixed.png"]]);
             Compare(a,b);
+            if(mode==0){priorNative=a;priorFixed=b;}else{
+                NSUInteger nativeChanged=0,fixedChanged=0;const __fp16 *ap=a.bytes,*bp=b.bytes,*an=priorNative.bytes,*bn=priorFixed.bytes;
+                for(int pixel=0;pixel<Width*Height;pixel++)for(int channel=0;channel<3;channel++){
+                    NSUInteger k=4*pixel+channel;nativeChanged+=fabsf((float)ap[k]-an[k])>.01f;fixedChanged+=fabsf((float)bp[k]-bn[k])>.01f;
+                }
+                printf("actual dynamic effect changed channels native=%lu fixed=%lu\n",(unsigned long)nativeChanged,(unsigned long)fixedChanged);
+                CHECK(nativeChanged>100&&fixedChanged>100);
+            }
         }
         CHECK(pass.pipelineCount==1);
     }
