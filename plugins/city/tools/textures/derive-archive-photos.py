@@ -40,6 +40,11 @@ def facade_records(raw):
         i=end
 
 def derive(archive_path,out):
+    # Treat fingerprints and physical source measurements as a contract. The
+    # clean-build consumer can then verify the exact derived JPEG without
+    # requiring (or accidentally shipping) the private master archive.
+    kit=Path(__file__).resolve().parents[3]/'buildings'
+    lock=json.loads((kit/'art/runtime-photo-lock.json').read_text())
     out.mkdir(parents=True,exist_ok=False)
     with zipfile.ZipFile(archive_path)as archive:
         manifest,src=verified_sources(archive);raw=src[FOLDER+'catalog.json'][1].decode();records=facade_records(raw);changes=[];photos=[]
@@ -55,9 +60,14 @@ def derive(archive_path,out):
             for a,b in zip(entry.get('floorStrips',[]),new.get('floorStrips',[])):
                 assert {k:v for k,v in b.items()if k!='masonryRasterPx'}==a
             if list(Image.open(target).size)!=new['size']:raise ValueError(f'Derived JPEG size drift: {path}')
+            measured=lock[name]
+            colours={str(i):m['edgeRGB'] for i,m in enumerate(entry['features']) if m['kind']=='marquee'}
+            if (measured['size']!=old or measured['sha256']!=sha(data) or
+                    measured['runtimeSHA256']!=sha(target.read_bytes()) or measured.get('marqueeEdgeRGB',{})!=colours):
+                raise ValueError(f'Original measurement or approved runtime JPEG drift: {path}')
             changes.append((start,end,json.dumps(new,ensure_ascii=False,separators=(',',':'))))
             photos.append(dict(file=path,calibration=old,raster=new['size'],features=len(entry['features']),strips=len(entry.get('floorStrips',[])),originalSHA256=row['sha256'],derivedSHA256=sha(target.read_bytes()),originalEncodedBytes=len(data),derivedEncodedBytes=target.stat().st_size))
-        if not photos:raise ValueError('No verified original facade photos in archive')
+        if {Path(p['file']).name for p in photos}!=set(lock):raise ValueError('Incomplete original facade photo set')
         for start,end,replacement in sorted(changes,reverse=True):raw=raw[:start]+replacement+raw[end:]
         (out/FOLDER/'catalog.json').write_text(raw)
         receipt={'photos':photos,'sourceRevision':manifest['sourceRevision'],'archiveSHA256':sha(archive_path.read_bytes())}

@@ -37,6 +37,7 @@ assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
 assert not any((root.parent/'art/facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
 tools = plugin/'tools/textures'
+sys.path.insert(0,str(tools))
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
 masters = run_path(str(tools/'facade_masters.py'))
@@ -61,8 +62,10 @@ for bad in ([dict(sections[0],face=.21)], [dict(sections[0],cap=.11)], [dict(sec
 upper = [dict(entry) for entry in catalog['facades']]
 for entry in upper:
     entry.pop('floorStrips',None)
+    if 'calibrationSize' in entry:
+        entry['size']=entry.pop('calibrationSize')
 packer['apply_floor_strips'](upper)
-assert upper == catalog['facades'], 'Runtime floor rectangles differ from authoring configuration'
+assert [packer['runtime_photo_record'](entry) for entry in upper] == catalog['facades'], 'Runtime floor rectangles differ from authoring configuration'
 
 street = packer['records'](tools/'urban-street.csv')
 for row in street:
@@ -294,21 +297,26 @@ for art,front in zip(recipe['images'],new_fronts):
     for mark in front['features']:
         assert 0<=mark['u0']<mark['u1']<=1 and 0<=mark['v0']<mark['v1']<=1
         assert mark['kind']=='window' and 0<mark['depth']<=.5
-originals=[]
-for row in full:
-    with Image.open(architecture/row['file']) as image:
-        item={**row,'name':Path(row['file']).stem,'size':list(image.size),'features':packer['mapped_features'](image,row)}
-        item.pop('file')
-        originals.append(item)
+# Retain the old rectified-photo goldens as source measurements. Clean
+# consumers verify actual shipping JPEGs; the authoring archive can replay them.
+lock=json.loads((sheets.parent/'runtime-photo-lock.json').read_text())
+assert set(lock)=={r['file'] for r in full}
+originals=list(packer['surveyed_photo_records']())
 assert len(originals)+len(new_fronts)==len(fronts)
 for before,runtime in zip(originals+new_fronts,fronts):
-    name=before['name']
-    if name not in strips:
-        assert before==runtime,name
-        continue
-    assert len(stamps[name]['source'])==64
-    assert hashlib.sha256((architecture/(name+'.jpg')).read_bytes()).hexdigest()==stamps[name]['rectified']
-    assert warp['apply_one'](before,strips[name])==runtime,name
+    name=before['name']; file=name+'.jpg'; path=architecture/file
+    measured=lock.get(file)
+    actual=hashlib.sha256(path.read_bytes()).hexdigest()
+    if measured:
+        assert actual==measured['runtimeSHA256'] and len(measured['sha256'])==64,name
+        assert before['size']==measured['size']==runtime['calibrationSize'],name
+    with Image.open(path) as image:
+        assert list(image.size)==runtime['size'] and max(image.size)<=512,name
+    if name in strips:
+        assert len(stamps[name]['source'])==64
+        assert (measured['sha256'] if measured else actual)==stamps[name]['rectified'],name
+        before=warp['apply_one'](before,strips[name])
+    assert packer['runtime_photo_record'](before)==runtime,name
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
 with Image.open(architecture/'doors.jpg') as image:
     w,h = image.width//4,image.height//4

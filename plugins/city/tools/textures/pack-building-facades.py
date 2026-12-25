@@ -175,14 +175,27 @@ def upper_floors(output):
             tile = pack_courses(tile,row['head'],row['courses'])
             entry = facade(tile,output,row['name'],(2,4,left,head,1-head))
             yield dict(entry,family=family,source=family+'.png')
+    yield from surveyed_photo_records()
+
+
+def surveyed_photo_records():
+    """Rebuild full-resolution survey geometry without loading a private master raster."""
+    receipt = json.loads((kit/'art/runtime-photo-lock.json').read_text())
     for photo in photos['facades']:
         if 'family' in photo:
             continue
         entry = photo.copy()
         file = entry.pop('file')
-        with Image.open(kit/'textures'/file) as image:
-            entry['features'] = mapped_features(image,photo)
-            yield dict(name=Path(file).stem,size=image.size,**entry)
+        measure = receipt[file]
+        # All geometry is surveyed on the source, not on the smaller shipping JPEG.
+        # The single marquee's sampled source colour is also a source measurement.
+        colours = measure.get('marqueeEdgeRGB', {})
+        marks = entry['features']
+        if set(colours) != {str(i) for i,m in enumerate(marks) if m['kind']=='marquee'}:
+            raise ValueError(f'Invalid source marquee measurements: {file}')
+        entry['features'] = [dict(m,edgeRGB=colours[str(i)]) if str(i) in colours else m
+                             for i,m in enumerate(marks)]
+        yield dict(name=Path(file).stem,size=measure['size'],**entry)
 
 
 def street_photo(tile, row, output):
