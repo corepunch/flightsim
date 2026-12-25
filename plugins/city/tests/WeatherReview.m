@@ -171,9 +171,17 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;
     LCWeatherState weather=LCWeatherAt(0,mode);VerifyScene(view,12,weather);
     LCCityMap *city=(LCCityMap *)world.city;float lower=[city surface:(simd_float2){-485,-972} from:@15];
+    // The existing elevated residential view was authored 30m above a
+    // flat datum. Keep its exact horizontal camera and look direction on
+    // the real terrain: translating both endpoints by the observer's
+    // surveyed bed neither rotates nor relocates this review.
+    float residentialBed=[city bed:(simd_float2){-75,-835}];
+    ReviewRequire(isfinite(residentialBed),@"Residential review terrain unavailable");
+    float residentialAltitude=residentialBed+30.f;
+    printf("Residential original elevated camera: bed %.3fm, eye %.3fm, relative 30m\n",residentialBed,residentialAltitude);
     WeatherShot shots[]={
         {@"downtown",{-120,2.1,65},{-120,5,0}},
-        {@"residential",{-75,30,-835},{-63,30,-810}},
+        {@"residential",{-75,residentialAltitude,-835},{-63,residentialAltitude,-810}},
         {@"bridge",{920,12.2,-805},{920,17,-740}},
         {@"tunnel",{-485,lower+1.6f,-972},{-410,lower+2,-972}},
     };
