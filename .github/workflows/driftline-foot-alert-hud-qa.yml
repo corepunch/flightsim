@@ -1,0 +1,28 @@
+name: Driftline recovery HUD exact native regression
+on:
+  push:
+    branches: [qa/driftline-foot-alert-hud]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          make -j "$(getconf _NPROCESSORS_ONLN)" all GAME=driftline
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=ContractTour witness
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/driftline-checks"
+          py="$RUNNER_TEMP/driftline-checks/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" -B games/driftline/tests/test_sandbox.py
