@@ -11,13 +11,13 @@
 
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 enum {Edge=320,Columns=8,Tiles=Columns*Columns};
-typedef NS_ENUM(unsigned,Path){Stock,Legacy,Fixed};
+typedef NS_ENUM(unsigned,Path){PathStock,PathLegacy,PathFixed};
 typedef struct {float point[3],uv[2],color[4];} Vertex;
 _Static_assert(sizeof(Vertex)==36,"vertex ABI");
 
 @interface ProgramError : NSObject<SCNProgramDelegate> @end
 @implementation ProgramError
-- (void)program:(SCNProgram *)program handleError:(NSError *)error { NSLog(@"Fixed native probe: %@",error);abort();}
+- (void)program:(SCNProgram *)program handleError:(NSError *)error { NSLog(@"PathFixed native probe: %@",error);abort();}
 @end
 
 static void Receipt(const char *point,id<MTLDevice> device,BOOL trace) {
@@ -86,8 +86,8 @@ int main(int argc,char **argv){@autoreleasepool{
     [NSApplication sharedApplication];id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
     if(!strcmp(argv[1],"selftest")){ObserveSelfTest(device);return 0;}
     NSString *label=@(argv[1]),*shader=@(argv[2]),*out=@(argv[3]);
-    CHECK([@[@"stock",@"legacy",@"fixed"] containsObject:label]);
-    Path path=[label isEqual:@"stock"]?Stock:[label isEqual:@"legacy"]?Legacy:Fixed;
+    CHECK(([@[@"stock",@"legacy",@"fixed"] containsObject:label]));
+    Path path=[label isEqual:@"stock"]?PathStock:[label isEqual:@"legacy"]?PathLegacy:PathFixed;
     printf("RUN %s trace=%d device=%s\n",label.UTF8String,trace,device.name.UTF8String);
     if(trace)ObserveDeviceCreations(device);
     id<MTLCommandQueue> queue=[device newCommandQueue];CHECK(queue);
@@ -100,23 +100,23 @@ int main(int argc,char **argv){@autoreleasepool{
         cam.position=SCNVector3Make(0,0,4);[scene.rootNode addChildNode:cam];
         id image=CFBridgingRelease(SourceImage());CHECK(image);
         SCNProgram *program=nil;__attribute__((objc_precise_lifetime)) ProgramError *delegate=nil;
-        if(path==Fixed){
+        if(path==PathFixed){
             CHECK([shader.pathExtension isEqual:@"metallib"]);
             NSError *err=nil;id<MTLLibrary> lib=[device newLibraryWithURL:[NSURL fileURLWithPath:shader] error:&err];if(!lib)NSLog(@"%@",err);CHECK(lib&&lib.functionNames.count==2);
             program=[SCNProgram new];program.library=lib;program.vertexFunctionName=@"fixedProbeVertex";program.fragmentFunctionName=@"fixedProbeFragment";
             program.opaque=YES;delegate=[ProgramError new];program.delegate=delegate;
         }
-        SCNMaterial *stock=path==Stock?Base(image):nil;
+        SCNMaterial *stock=path==PathStock?Base(image):nil;
         for(unsigned i=0;i<Tiles;i++)@autoreleasepool{
             simd_float4 tint=Tint(i);
-            SCNGeometry *g=Quad(path==Stock?tint:(simd_float4){1,1,1,1});
+            SCNGeometry *g=Quad(path==PathStock?tint:(simd_float4){1,1,1,1});
             SCNMaterial *m=stock?:Base(image);
-            if(path==Legacy){
+            if(path==PathLegacy){
                 // Diagnostic emulation of existing avoidable per-value
                 // source assembly, not proposed application code.
                 m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:
                     @"#pragma body\n_surface.diffuse.rgb *= float3(%.6f,%.6f,%.6f);",tint.x,tint.y,tint.z]};
-            }else if(path==Fixed){
+            }else if(path==PathFixed){
                 m.program=program;
                 [m setValue:m.diffuse forKey:@"probeTexture"];
                 [m setValue:[NSData dataWithBytes:&tint length:sizeof tint] forKey:@"probeMaterial"];
