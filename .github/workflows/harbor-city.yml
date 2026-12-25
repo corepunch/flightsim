@@ -45,7 +45,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1161,3 +1161,55 @@ jobs:
           path: ${{ runner.temp }}/actual-fitted-parking/
           retention-days: 1
           if-no-files-found: warn
+      - name: Certify adaptive Q3 curves and run both real street-to-hotel renderers
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-patch-grid]')
+        run: |
+          set -euo pipefail
+          game=games/harbor-district
+          dir="$game/data/interiors/grand-meridian"; world="$dir/lobby.bsp"; grid="$dir/lobby.q3grid"
+          work="$RUNNER_TEMP/q3-curve-comparison"; mkdir -p "$work"
+          # Exercise the actual pack selection as well as a source-root review.
+          python3 -I tools/test_package_selection.py -k driftline_baked_station_bundle
+          python3 -B tools/bsp/test_patch_grids.py
+          OPENBLAS_NUM_THREADS=1 python3 -B tools/bsp/patch_grids.py "$world" --out "$work/certified.q3grid" > "$work/proof.json"
+          clang -fobjc-arc -Wall -Wextra plugins/bsp/render/BSPPatchGrid.m plugins/bsp/tests/PatchGridPacketTests.m -framework Foundation -o "$work/packet-tests"
+          "$work/packet-tests" "$world" "$work/certified.q3grid" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["spans"])' "$work/proof.json")"
+          build/HarborChecks/checks --check-metal
+          if test -f "$grid"; then mv "$grid" "$work/original.q3grid"; fi
+          trap 'if test -f "$work/original.q3grid"; then cp "$work/original.q3grid" "$grid"; else rm -f "$grid"; fi' EXIT
+          HARBOR_PATCH_GRID_RECEIPT="$work/old-owner.json" make -j 4 -f "$game/tests/Checks.mk" grand-meridian-review
+          mv build/HarborChecks/GrandMeridian "$work/base"
+          cp "$work/certified.q3grid" "$grid"
+          HARBOR_PATCH_GRID_RECEIPT="$work/new-owner.json" make -j 4 -f "$game/tests/Checks.mk" grand-meridian-review
+          mv build/HarborChecks/GrandMeridian "$work/candidate"
+          python3 -B plugins/bsp/tests/compare-native-patch-grid.py "$work"
+      - name: Verify the same BSP loader in the two affected Driftline stations
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-patch-grid]')
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/q3-curve-comparison"
+          mkdir -p "$work/space-old" "$work/space-new"
+          DRIFT_PATCH_GRID_RECEIPTS="$work/space-new" make -j 4 -f games/driftline/tests/LightingWitness.mk witness
+          app=build/DriftlineLightingWitness/LightingWitness.app/Contents; maps="$app/Resources/games/driftline/maps"
+          for name in drift helix; do
+            cmp "$maps/$name.q3grid" "games/driftline/maps/$name.q3grid"
+            mv "$maps/$name.q3grid" "$work/space-old/$name.q3grid"
+          done
+          DRIFT_PATCH_GRID_RECEIPTS="$work/space-old" "$app/MacOS/LightingWitness"
+          WORK="$work" python3 - <<'PYTHON'
+          import os,json,pathlib
+          p=pathlib.Path(os.environ['WORK']); result={}
+          for name,expected in [('drift',896),('helix',768)]:
+              old,new=(json.loads((p/k/(name+'.json')).read_text()) for k in ('space-old','space-new'))
+              assert old['triangles']-new['triangles']==expected and old['drawNodes']==new['drawNodes'],(name,old,new)
+              result[name]={'stock':old,'certified':new}
+          (p/'evidence/driftline-worlds.json').write_text(json.dumps(result,indent=2)+'\n')
+          PYTHON
+      - name: Keep compact native Q3 curve comparison and real-owner sizes
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-patch-grid]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-certified-curve-witness
+          path: ${{ runner.temp }}/q3-curve-comparison/evidence
+          retention-days: 1
+          if-no-files-found: error

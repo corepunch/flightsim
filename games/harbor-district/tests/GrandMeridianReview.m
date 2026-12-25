@@ -188,6 +188,31 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
 }
 @end
+static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
+    NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
+    if (!path.length) return;
+    __block uint64_t triangles=0,vertices=0,indices=0,vertexBytes=0,drawNodes=0;
+    @autoreleasepool {
+        void (^visit)(SCNNode *)=^(SCNNode *n) {
+            SCNGeometry *g=n.geometry;if(!g)return;drawNodes++;
+            // BSPDrawBatch binds all semantics into the same interleaved buffer.
+            // Count its position view once; don't depend on NSData wrapper identity.
+            NSArray<SCNGeometrySource *> *positions=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex];
+            HCheck(positions.count==1);SCNGeometrySource *pos=positions.firstObject;
+            HCheck(pos.data.length==pos.dataStride*pos.vectorCount);
+            vertices+=pos.vectorCount;vertexBytes+=pos.data.length;
+            for(SCNGeometryElement *e in g.geometryElements){
+                HCheck(e.primitiveType==SCNGeometryPrimitiveTypeTriangles);triangles+=e.primitiveCount;indices+=e.data.length;
+            }
+        };
+        visit(renderer.node);[renderer.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){visit(n);}];
+    }
+    HCheck(triangles&&vertices&&vertexBytes&&indices&&drawNodes);
+    NSDictionary *receipt=@{@"triangles":@(triangles),@"vertices":@(vertices),@"vertexStreamBytes":@(vertexBytes),
+                            @"indexBytes":@(indices),@"drawNodes":@(drawNodes)};
+    NSData *d=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
+    HCheck([d writeToFile:path atomically:YES]);
+}
 static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
@@ -225,6 +250,7 @@ int main(int argc,char **argv){@autoreleasepool {
         [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:ReviewSize];
         HCheck(session.insideLocalInterior&&[Trace(w) isEqual:before]);
         CheckIndoorCamera(presentation,cam,beforeEntryCamera);
+        CheckInstalledPatchGrid(presentation.renderer);
         HCheck(![session valueForKey:@"renderer"]&&outside!=presentation.renderer);
     }
     // Snapshot one committed frame before judging SceneKit's retired node
