@@ -1,6 +1,6 @@
 # Harbor civic landmarks
 
-These are three **original** Port Fortune designs, not exact reproductions of the
+The first three Port Fortune designs (now extended to twenty below) are **original** works, not exact reproductions of the
 reference buildings or commercial branding. Their dimensional source lives in
 `maps/Smena.json: landmarks`. The normal City generator, collision, skyline
 lighting, window hits, material palette and mesh plugin remain the authorities.
@@ -43,11 +43,11 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
 * `check-landmarks.py` validates physical packets. With `--baseline`, it additionally
   asserts all previous BLD2 collision records, every fitted/ordinary parking
   identity, travel lanes, signals, scheduled buses and navigation remain intact.
-  `HCheckBuildings` checks the actual new 17 plans at close/flat/skyline detail.
+  `HCheckBuildings` checks all 58 actual landmark plans at close/flat/skyline detail.
   `LandmarkStreetReview` runs the real HWorld and HRenderer on paired identical
   street-height views; candidate also walks the actual forecourt to its closed door.
 
-## Grand Meridian interior and porte-cochère (next, not implemented)
+## Grand Meridian interior and porte-cochère (separate local-world work stream)
 
 Do **not** make the outside hotel permanently load an interior, or advertise a
 fake entrance. The next scoped addition should use a verified existing pedestrian
@@ -63,11 +63,79 @@ worlds. Use baked lightmaps/vertex shading and normalized spawn/exit transforms.
 round-trip entry/exit, no duplicate street collision, no active interior render or
 resource ownership until admitted. Native walking from the sidewalk, entering,
 exiting in the same exterior pose, preserved garage operation, and post-exit
-memory/weak-owner release are acceptance requirements. Until such tests pass,
-Grand Meridian and St. Elian remain authentic closed exterior architecture.
+memory/weak-owner release are acceptance requirements. The exterior-only landmark change does not advertise an entrance; Grand Meridian
+interior admission is independently implemented and tested in the separate
+local-world work stream. St. Elian remains a real closed exterior building.
 
 ## Design references (primary architectural records)
 
 * [Empire State Building, architecture and design](https://www.esbnyc.com/about/architecture-design): setbacks, vertical composition and Art Deco stone/metal language.
 * [U.S. National Register, St. Patrick's Cathedral](https://npgallery.nps.gov/NRHP/GetAsset/NRHP/76001250_text) and [NYC LPC cathedral presentation](https://www.nyc.gov/assets/lpc/downloads/pdf/presentation-materials/20180313/St.%20Patrick%27s%20transfer%20air%20rights..pdf): Gothic portal, tracery and twin slender spire silhouette.
 * [NYC LPC Plaza Hotel exterior designation](https://s-media.nyc.gov/agencies/lpc/lp/0265.pdf), [768 Fifth Avenue architectural presentation](https://www.nyc.gov/assets/lpc/downloads/pdf/presentation-materials/20230131/768-Fifth-Avenue.pdf) and [Plaza interior landmark report](https://s-media.nyc.gov/agencies/lpc/lp/2174.pdf): street-level stone, formal mansard, connected public rooms and layered threshold/reception sequence.
+
+## Expanded twenty-landmark result
+
+Twenty original architectural destinations and skyline markers in the existing
+Smena city, not a second map or duplicated facade layer. The original St Elian
+Cathedral/public square, Fortune Crown Tower and Grand Meridian keep their
+approved exact crests. Seventeen additional landmarks reuse surveyed real
+property support roofs with independently authored setbacks, lanterns, clocks,
+sloped roofs, silhouettes, glazing, industrial chimneys and silos. The original
+ground-floor entries, addresses, premises and route demand remain unchanged.
+These are exterior landmarks; their visual names do not promise a playable
+interior or overwrite the existing shop/business identities.
+
+| District landmark | Original identifying architecture |
+|---|---|
+| St Elian | Twin Gothic towers, stained glass and public square |
+| Fortune Crown | Art Deco stepped tower |
+| Grand Meridian | Grand hotel corner skyline |
+| Fortune Civic Offices | Raised stone clock, two pavilions |
+| Covered Market | Gabled clerestory and entry roof |
+| Palace Theatre House | Stepped historic stagehouse crown |
+| Lantern Court | Three distinct slate/heritage roof profiles |
+| West Gardens | Octagonal belvedere lantern |
+| Fortune Exchange | Octagonal exchange rotunda and eastern pavilion |
+| Twin Skyline Centre | Asymmetric paired glass towers |
+| Ocean Needle | Three-tier octagonal shaft and spire |
+| Mill Co-operative Hall | Two gabled roof monitors |
+| Ocean Terrace Offices | Raised gallery and stair tower |
+| Azure Palace Seaside Hotel | Mansard roof and hip-roof turret |
+| West Port Foundry | Two-tier brick chimney, boiler clerestory |
+| Grain Elevators | Three original corrugated silo masses |
+| South Port Powerhouse | Gabled turbine hall and two transformer stacks |
+| Dock Signal Tower | Glazed lantern over octagonal signal shaft |
+| Ferry Quay Hall | Gabled pier pavilion |
+| Boardwalk Belvedere | Compact mansard lookout |
+
+The full standard city compiler maps 1,507 actual building records, including
+58 authored landmark plans and 55 raised components (the original three
+landmarks plus 41 new supports). Compared with the exact previous map, all
+3,770 original BLD2 physical solids survive byte-identical. Each new roof
+volume is supported by its certified underlying physical footprint; none
+intersects prior occupied collision. Original routes, traffic rules/lanes,
+activity/parking identities, world fixtures, existing rail, radar, landcover
+and missions are byte-identical. 535 ordinary dry anchors and 1,896 physically
+certified rooms remain. The three prior crests stay 119.81, 38.50 and 47.12 m.
+
+Seven initially subtle crowns were strengthened within exactly the same
+footprints following real runtime screenshots. Their crests are now 55.60,
+29.47, 57.00, 93.58, 102.64, 56.90 and 60.37 m, respectively for the civic
+clock, theatre house, exchange, twin centre, Ocean Needle, terrace and Azure
+Palace. See [actual matched street-camera crops](docs/review/landmark-silhouette-crops.jpg),
+which omit all owner-local character pixels and are review documentation only.
+The ordinary route-side camera witness confirms all 31 actual screenshots,
+including seven additional surveyed skyline lines of sight, and an 8.356 m
+real on-foot approach to the closed cathedral doorstep (0.182 m max lateral
+error). No decorative collision bypasses or invented interiors.
+
+The independent native Buildings check exercises every actual landmark plan
+at all three LODs, real window/door cut and paint geometry, opaque solid features,
+exact plate material contracts and all original house/shop/collision tests. A
+sub-four-metre complete photographic octagonal lantern wall has its exact
+measured visible plate rather than a nonexistent blind corner strip; the other
+57 plans retain the original blind-finish requirement. The exact full hosted
+[city cook and native verification](https://github.com/corepunch/flightsim/actions/runs/51806809040)
+passed. The optional `tests/landmark-viewpoints.py` uses actual cooked BLD2
+volumes, relief and pedestrian routes to survey camera sightlines, not runtime
+camera shortcuts or generated concept imagery.
