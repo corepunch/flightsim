@@ -20,7 +20,11 @@ The street profile sets the sidewalk width. Projecting curb corners use a
 driveway or crossing to leave the lowered curb and its flares clear.
 Adjoining buildings follow the back of the sidewalk. Only pedestrian paths
 get separate wall aprons and links.
-Keep the rail corridor, garage floors and their approaches on the zero terrace.
+The Port Fortune survey descends from two northern ridges through a saddle.
+Skyline West follows the garden spur. Garden East crests above the seafront
+and drops back to the level promenade. Keep the shoreline and port shelf,
+rail corridor, garage floors and rigid span landings at their surveyed levels;
+do not lift actors or buildings separately to simulate rolling streets.
 
 ## Streets and paths
 
