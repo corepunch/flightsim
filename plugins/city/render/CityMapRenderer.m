@@ -695,22 +695,57 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _lastCell = center;
     _hasLastCell = YES;
     LCSurveyGrid grid = _city.grid;
-    NSMutableSet *visible = [NSMutableSet set], *detailed = [NSMutableSet set];
-    // A cold camera can generate over a hundred cells in one update. The
-    // visible nodes and job outputs retain their completed geometry, but the
-    // decoding/building/SceneKit builder scratch belongs to one cell only.
+    NSMutableSet *visible=[NSMutableSet set],*detailed=[NSMutableSet set],*usefulJobs=[NSMutableSet set];
+    typedef struct { NSInteger key,x,z; LCCityStreamDemand demand; } StreamCell;
+    StreamCell cells[15*15];NSUInteger count=0;
     for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
-        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) @autoreleasepool {
-            simd_float2 delta = {x-center.x,z-center.y};
-            float radius = simd_length_squared(delta);
-            float next = simd_length_squared(simd_max((simd_float2){0},simd_abs(delta)-1));
-            NSInteger key = LCSurveyGridKey(grid,x,z);
-            NSNumber *box = @(key);
-            if (radius>43) {
-                if (next<=43) [self prepareStreet:key detail:NO];
+        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
+            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
+            if(!demand)continue;
+            NSInteger key=LCSurveyGridKey(grid,x,z);NSNumber *box=@(key);
+            cells[count++]=(StreamCell){key,x,z,demand};
+            if(demand&LCStreamBase)[visible addObject:box];
+            if(demand&LCStreamDetail)[detailed addObject:box];
+            if(demand&(LCStreamBase|LCStreamPrefetchBase))[usefulJobs addObject:@(2*key)];
+            if(demand&(LCStreamDetail|LCStreamPrefetchDetail))[usefulJobs addObject:@(2*key+1)];
+        }
+    }
+    // Detach the old out-of-window geometry and cancel obsolete work before
+    // generating the next ring. No old+new mesh crest on camera jumps, and
+    // no discarded cell kept alive by the LOD upload queue. This is purely
+    // presentation residency: the city survey and collision remain available.
+    for(NSNumber *request in _streetJobs.allKeys) {
+        if([usefulJobs containsObject:request])continue;
+        [_streetJobs[request] cancel];
+        [_streetJobs removeObjectForKey:request];
+    }
+    for(NSNumber *key in _close.allKeys) {
+        if([detailed containsObject:key])continue;
+        [_close[key] removeFromParentNode];
+        [_close removeObjectForKey:key];
+    }
+    for(NSNumber *key in _loaded.allKeys) {
+        if([visible containsObject:key])continue;
+        LCHousingCell *housing=_housing[key];
+        [housing.job cancel];
+        if(housing)[_pending removeObjectIdenticalTo:housing];
+        [_housing removeObjectForKey:key];
+        [_damage removeObjectForKey:key];
+        _hasLastEye=NO;
+        [_loaded[key] removeFromParentNode];
+        [_loaded removeObjectForKey:key];
+    }
+    // Preserve the original ordered demand/prefetch requests. The synchronous
+    // path still installs every required cell (a missing prefetch is a rebuild,
+    // never a hole). Completed outputs retain their geometry, temporary
+    // decoding/building/SceneKit objects end at this one-cell boundary.
+    for (NSUInteger i=0;i<count;++i) {
+        @autoreleasepool {
+            StreamCell cell=cells[i];NSInteger key=cell.key,x=cell.x,z=cell.z;NSNumber *box=@(key);
+            if(!(cell.demand&LCStreamBase)) {
+                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
                 continue;
             }
-            [visible addObject:box];
             SCNNode *terrain = _loaded[box];
             if (!terrain) {
                 LCMesh *base = [self takeStreet:key detail:NO];
@@ -763,11 +798,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 [_node addChildNode:terrain];
                 _loaded[box] = terrain;
             }
-            if (radius>8) {
-                if (next<=8) [self prepareStreet:key detail:YES];
+            if(!(cell.demand&LCStreamDetail)) {
+                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
                 continue;
             }
-            [detailed addObject:box];
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
                 LCMesh *controls = [self takeStreet:key detail:YES];
@@ -785,20 +819,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_streetJobs removeObjectForKey:key];
     }
     [_streetRequests removeAllObjects];
-    for (NSNumber *key in _close.allKeys) {
-        if ([detailed containsObject:key]) continue;
-        [_close[key] removeFromParentNode];
-        [_close removeObjectForKey:key];
-    }
-    for (NSNumber *key in _loaded.allKeys) {
-        if ([visible containsObject:key]) continue;
-        [_housing[key].job cancel];
-        [_housing removeObjectForKey:key];
-        [_damage removeObjectForKey:key];
-        _hasLastEye = NO;
-        [_loaded[key] removeFromParentNode];
-        [_loaded removeObjectForKey:key];
-    }
 }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {

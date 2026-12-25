@@ -75,6 +75,20 @@ static inline simd_float3 LCAtHeight(simd_float2 p,float y) { return (simd_float
 static inline simd_float2 LCJSONRenderPoint(NSArray *p) { return (simd_float2){[p[0] floatValue],[p[1] floatValue]}; }
 void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NSInteger slot,BOOL capped);
 
+// Physical map/collision does not use this visual demand window. Base and
+// detail are the existing scene rings; prefetch is their one-cell halo.
+typedef NS_OPTIONS(uint8_t, LCCityStreamDemand) {
+    LCStreamBase=1, LCStreamDetail=2, LCStreamPrefetchBase=4, LCStreamPrefetchDetail=8,
+};
+static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+    simd_float2 d=__builtin_convertvector(offset,simd_float2);
+    float radius=simd_length_squared(d);
+    float next=simd_length_squared(simd_max((simd_float2){0},simd_abs(d)-1));
+    if(radius>43) return next<=43 ? LCStreamPrefetchBase : 0;
+    if(radius<=8) return LCStreamBase|LCStreamDetail;
+    return LCStreamBase|(next<=8 ? LCStreamPrefetchDetail : 0);
+}
+
 @interface LCCityScenery : NSObject <WorldRenderer>
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
