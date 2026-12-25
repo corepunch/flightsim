@@ -1,0 +1,56 @@
+name: Combined stock Harbor native presentation measurement
+on:
+  push:
+    branches: [qa/native-combined-harbor-presented-dec25]
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify unchanged source, then install only the public QA control and observer
+        run: |
+          set -euxo pipefail
+          git diff --exit-code 475780a57a9cd3ddd22c5dad3dfa9e46384d98a9 HEAD -- sources games plugins resources Makefile
+          git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
+          git checkout FETCH_HEAD -- tools/review/harbor-host-retention
+          cp tools/review/combined-harbor/Identity.inc tools/review/harbor-host-retention/
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('tools/review/harbor-host-retention/HarborHost.inc')
+          s=p.read_text();i='#include "HarborResourceLedger.inc"';f='printf("HOST %s %s';assert s.count(i)==s.count(f)==1
+          s=s.replace(i,i+'\n#include "Identity.inc"').replace(f,'if(HObserved&&[stage isEqual:@"settled"])HQIdentification(d,folder);\n '+f);p.write_text(s)
+          PY
+          python tools/review/harbor-host-retention/apply-host.py
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          GAME=harbor-district make macos
+          codesign --verify build/HarborDistrict.app
+          mkdir results
+          for f in landcover.png radar.jpg;do
+            a="games/harbor-district/data/maps/smena/$f"
+            b="$(find build/HarborDistrict.app -name "$f" | head -1)"
+            test -n "$b";cmp "$a" "$b"
+            shasum -a 256 "$a" >>results/cooked-inputs.txt
+          done
+      - name: Actual AppKit window, production world and HUD, three day/night laps. Source readback only AFTER final measurement
+        run: python tools/review/combined-harbor/host.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-combined-stock-normal-host
+          path: |
+            results/**/*.json
+            results/**/*.txt
+            results/cooked-inputs.txt
+          retention-days: 7
