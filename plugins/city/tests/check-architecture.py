@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check shipping photos before running the standalone Mac Metal review."""
-from hashlib import md5
+from hashlib import md5, sha256
 from pathlib import Path
 import json
 import re
@@ -204,6 +204,18 @@ for row in landmarks['elevations']:
             mark=row['features'][index]
             assert mark['kind']=='window' and abs(mark['u0']-(col*128+28)/256)<1e-8
             assert abs(mark['v0']-(1-(floor*128+106)/512))<1e-8
+# Shared neutral sky uses precisely one horizon tile, alongside (not instead
+# of) the six urban reflection cube faces. The catalog guard must verify the
+# new explicit asset rather than silently permitting arbitrary extra files.
+sky = json.loads((folder/'horizon.json').read_text())
+assert sky['schema']==1 and sky['id']=='ts_urban_sky/horizon'
+assert sky['texture']=='horizon.png' and [sky['width'],sky['height']]==[512,256]
+assert sky['sides']==['forward','mirror','forward','mirror'] and sky['zenith']=='solid'
+sky_path = folder/sky['texture']
+assert sha256(sky_path.read_bytes()).hexdigest()==sky['sha256']
+with Image.open(sky_path) as image:
+    assert image.size==(512,256) and image.mode=='RGB'
+expected |= {'horizon.json','horizon.png'}
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 import runpy, io
