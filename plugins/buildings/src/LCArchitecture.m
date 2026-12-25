@@ -262,7 +262,9 @@ NSInteger LCNightMarqueeSlot(NSInteger sourceSlot) {
     return index==NSNotFound ? sourceSlot : LCNightMarqueeStart()+(NSInteger)index;
 }
 NSInteger LCMeshPhotoPierStart(void) {return LCNightMarqueeStart()+LCNightMarqueeSources().count;}
-NSInteger LCMeshMaterialCount(void) {return LCGroundMaterialStart()+[LCDistrictArtLibrary()[@"swatches"] count];}
+NSInteger LCMeshLandmarkAshlar(void) {return LCGroundMaterialStart()+[LCDistrictArtLibrary()[@"swatches"] count];}
+NSInteger LCMeshLandmarkStainedGlass(void) {return LCMeshLandmarkAshlar()+1;}
+NSInteger LCMeshMaterialCount(void) {return LCMeshLandmarkStainedGlass()+1;}
 BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCGroundMaterialStart();}
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
@@ -285,7 +287,7 @@ static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
 
 NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
     if (LCDetachedUse(plan.use)) return LCHouseWallSlot(plan);
-    if (plan.style >= LCBuildingStyleArtDeco) return LCMeshStone;
+    if (plan.style >= LCBuildingStyleArtDeco) return LCMeshLandmarkAshlar();
     switch (plan.facade.profile) {
         case LCBuildingFacadeMetal: return LCPanelSlot(plan);
         case LCBuildingFacadeMasonry: return LCMeshBrick;

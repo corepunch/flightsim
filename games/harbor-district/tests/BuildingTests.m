@@ -1402,7 +1402,7 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
     for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
         @autoreleasepool {
             LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
-            HCheck(geometry.shell && HBuildingGroup(geometry.shell,LCMeshStone));
+            HCheck(geometry.shell && HBuildingGroup(geometry.shell,LCMeshLandmarkAshlar()));
             const HBuildingVertex *v=geometry.shell.vertices.bytes;
             NSUInteger n=geometry.shell.vertices.length/sizeof(*v);
             HCheck(n>0);
@@ -1416,7 +1416,26 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
             HCheck(high>=plan.top-.02f);
             *crest=fmaxf(*crest,high);
             if(plan.style==LCBuildingStyleGothic) {
-                NSData *glass=HBuildingVertices(geometry.shell,LCMeshWindowRecess);
+                for(LCBuildingWall *wall in plan.walls) if(wall.front.openings.count) {
+                    NSData *wood=HBuildingVertices(geometry.shell,LCMeshWoodWalk);
+                    HCheck(wood.length);
+                    const HBuildingVertex *door=wood.bytes;
+                    simd_float2 inward={-wall.along.y,wall.along.x};
+                    for(LCBuildingOpening *opening in wall.front.openings) {
+                        float low=INFINITY,high=-INFINITY,sill=INFINITY,lintel=-INFINITY;
+                        for(NSUInteger j=0;j<wood.length/sizeof(*door);j++) {
+                            simd_float2 delta=LC2(door[j].x,door[j].z)-wall.start;
+                            float x=simd_dot(delta,wall.along),depth=simd_dot(delta,inward);
+                            if(fabsf(depth-.10f)>.025f || x<opening.left-.025f || x>opening.right+.025f)continue;
+                            low=fminf(low,x);high=fmaxf(high,x);sill=fminf(sill,door[j].y);lintel=fmaxf(lintel,door[j].y);
+                        }
+                        HCheck(fabsf(low-opening.left)<.025f && fabsf(high-opening.right)<.025f &&
+                               fabsf(sill-fmaxf(wall.base,opening.sill))<.025f && fabsf(lintel-wall.front.lintel)<.025f);
+                    }
+                    // No generic photo storefront was emitted on the church.
+                    HCheck(!geometry.street || geometry.street.groups.count==0);
+                }
+                NSData *glass=HBuildingVertices(geometry.shell,LCMeshLandmarkStainedGlass());
                 const HBuildingVertex *g=glass.bytes;
                 NSUInteger count=glass.length/sizeof(*g);
                 HCheck(count>=6 && count%3==0);

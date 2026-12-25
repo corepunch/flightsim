@@ -1,22 +1,34 @@
 #import "Checks.h"
+#import "Shared.h"
 #import <Metal/Metal.h>
 
 // Actual normal Harbor host and renderer, camera placed at a legal street eye.
 // A matched baseline/candidate uses the exact same eye, target and lens.
 typedef struct { const char *name; simd_float2 eye; simd_float3 target; float field; } LandmarkShot;
 static const LandmarkShot views[]={
-    {"01-cathedral-from-park",{320,48},{356.5f,20,82},68},
-    {"02-cathedral-square",{356.5f,30},{356.5f,20,74},73},
+    {"01-cathedral-from-park",{315,44},{356.5f,23,82},72},
+    {"02-cathedral-square",{365,30},{356.5f,20,74},73},
     {"03-fortune-crown-avenue",{300,-318},{341,58,-201},62},
     {"04-fortune-crown-street",{341,-260},{341,55,-201},78},
     {"05-hotel-street",{-55,128},{-54,18,91},70},
-    {"06-hotel-corner",{-97,113},{-54,17,91},64}
+    {"06-hotel-corner",{-115,135},{-54,20,91},62}
 };
 static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place) {
     @autoreleasepool {
         HCheck([w clear:shot.eye radius:.38f]);
-        if(place)[w.player enter:HActivityOnFoot vehicle:nil at:shot.eye];
-        HCheck(simd_distance(w.player.position,shot.eye)<.05f);
+        simd_float2 forward=simd_normalize(shot.target.xz-shot.eye),side={-forward.y,forward.x};
+        if(place) {
+            // A legal documentary camera is in front of the observer, never
+            // inside a still-visible third-person head or through a wall.
+            const simd_float2 offsets[]={-forward*2.5f,-forward*4.f,-forward*2.f+side*2.f,-forward*2.f-side*2.f};
+            BOOL found=NO;
+            for(NSUInteger i=0;i<sizeof(offsets)/sizeof(*offsets);i++) {
+                simd_float2 position=shot.eye+offsets[i];
+                if([w clear:position radius:.38f]) { [w.player enter:HActivityOnFoot vehicle:nil at:position];found=YES;break; }
+            }
+            HCheck(found);
+        }
+        HCheck(simd_distance(w.player.position,shot.eye)>1.5f && simd_distance(w.player.position,shot.eye)<4.2f);
         w.cameraYaw=HBearing(shot.target.xz-shot.eye);
         CGSize size=CGSizeMake(1280,768);
         [view updateWorld:w dt:.05f viewport:size];
@@ -31,8 +43,8 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         NSString *file=[NSString stringWithFormat:@"%s.png",shot.name];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:file] atomically:YES]);
-        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f\n",shot.name,
-               cam.simdPosition.x,cam.simdPosition.y,cam.simdPosition.z,shot.target.x,shot.target.y,shot.target.z,shot.field);fflush(stdout);
+        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f observer %.3f %.3f\n",shot.name,
+               cam.simdPosition.x,cam.simdPosition.y,cam.simdPosition.z,shot.target.x,shot.target.y,shot.target.z,shot.field,w.player.position.x,w.player.position.y);fflush(stdout);
     }
 }
 int main(int argc,char **argv) { @autoreleasepool {
@@ -64,7 +76,7 @@ int main(int argc,char **argv) { @autoreleasepool {
         // invented inside-space teleport or advertised open hotel/cathedral.
         HCheck(![w clear:(simd_float2){356.5f,60.1f} radius:.38f]);
         printf("PASS actual civic walk %.3fm to closed cathedral doorstep, max lateral %.3fm\n",travelled,maximumLateral);
-        LandmarkShot entrance={"07-civic-doorstep",w.player.position,{356.5f,6,59.2f},72};
+        LandmarkShot entrance={"07-civic-doorstep",w.player.position-(simd_float2){0,2.5f},{356.5f,6,59.2f},72};
         Shot(w,view,r,out,entrance,NO);
     }
     r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];

@@ -667,7 +667,22 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
-        SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
+        // The landmark calibration aliases an existing fitted photograph.
+        // Its raw CGImage is owned by the same URL-keyed texture registry.
+        SCNMaterial *material=nil;
+        if(source.landmarkOnly) {
+            NSUInteger fitIndex=[LCFittedFacades() indexOfObjectPassingTest:^BOOL(NSDictionary *fit,NSUInteger i,BOOL *stop){
+                return [fit[@"name"] isEqual:source.record.name];
+            }];
+            NSCAssert(fitIndex!=NSNotFound,@"Landmark must reference an existing fitted source");
+            SCNMaterial *shared=slots[LCMeshFittedFacadeStart+fitIndex];
+            material=SCNMaterial.material;material.name=shared.name;
+            material.lightingModelName=SCNLightingModelLambert;material.locksAmbientWithDiffuse=YES;
+            material.diffuse.contents=shared.diffuse.contents;
+            material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
+            material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
+            NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
+        } else material=[[LCTexture alloc] initWithRecord:source.record].material;
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
     }
@@ -681,6 +696,9 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [slots addObject:source.masonryMaterial];
     }
     [slots addObjectsFromArray:LCGroundSectionMaterials()];
+    NSCAssert(slots.count==LCMeshLandmarkAshlar(),@"Landmark material indices changed");
+    [slots addObject:LCArchitecturePhoto(@"landmark-ashlar",YES)];
+    [slots addObject:LCArchitecturePhoto(@"landmark-stained-glass",YES)];
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
     return slots;

@@ -831,6 +831,8 @@ NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
 NSInteger LCMeshPhotoPierStart(void);
 BOOL LCMeshIsPhotoPier(NSInteger slot);
+NSInteger LCMeshLandmarkAshlar(void);
+NSInteger LCMeshLandmarkStainedGlass(void);
 NSInteger LCMeshMaterialCount(void);
 // Additional materials are only for the actual front of an authored illuminated fascia.
 NSArray<NSNumber *> *LCNightMarqueeSources(void);
@@ -843,6 +845,7 @@ BOOL LCMeshIsElevation(NSInteger slot);
 
 @interface LCPhotoSource : NSObject
 @property(nonatomic, readonly) LCPhotoRecord *record;
+@property(nonatomic, readonly) BOOL landmarkOnly;
 @property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
 @property(nonatomic, readonly) SCNMaterial *masonryMaterial;
 @property(nonatomic, readonly) float aspect;

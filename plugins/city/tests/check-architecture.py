@@ -175,6 +175,26 @@ expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}
 expected |= {p['normalMap'] for p in catalog['panels'] if p.get('roofKind')}
 faces = ('px','nx','py','ny','pz','nz')
 expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.png','Side.png'}
+# Original landmark raster recipe is tiny and additive. The calibrated upper
+# limestone alias deliberately references an existing fitted image, not a
+# duplicated bitmap or an ordinary random facade portfolio entry.
+landmarks = json.loads((folder/'landmark-elevations.json').read_text())
+assert landmarks['version']==1
+assert {r['file'] for r in landmarks['materials']}=={'landmark-ashlar.jpg','landmark-stained-glass.jpg'}
+assert {r['file'] for r in landmarks['elevations']}=={'limestone-facade.jpg'}
+for row in landmarks['materials']:
+    with Image.open(folder/row['file']) as image:
+        assert list(image.size)==row['size']==[256,256] and image.mode=='RGB'
+    expected.add(row['file'])
+expected.add('landmark-elevations.json')
+for row in landmarks['elevations']:
+    assert row['file'] in expected and row['rows']==1 and len(row['floorStrips'])==4 and len(row['features'])==8
+    for floor,strip in enumerate(row['floorStrips']):
+        assert strip['pixels']==[0,128*floor,256,128*(floor+1)] and strip['features']==[2*floor,2*floor+1]
+        for col,index in enumerate(strip['features']):
+            mark=row['features'][index]
+            assert mark['kind']=='window' and abs(mark['u0']-(col*128+28)/256)<1e-8
+            assert abs(mark['v0']-(1-(floor*128+106)/512))<1e-8
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 with Image.open(folder/'street-art.png') as im:

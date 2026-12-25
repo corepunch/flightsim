@@ -21,6 +21,7 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 
 @interface LCPhotoSource ()
 @property(nonatomic, readwrite) LCPhotoRecord *record;
+@property(nonatomic, readwrite) BOOL landmarkOnly;
 @property(nonatomic, readwrite) NSInteger levels, slot;
 @property(nonatomic, readwrite) float aspect;
 @end
@@ -73,6 +74,19 @@ NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void) {
             source.aspect = dimensions.x / dimensions.y;
             [sources addObject:source];
         }
+        // A landmark may reuse the same existing photograph with a second
+        // measured elevation calibration. Keep it out of ordinary random
+        // portfolios and bind the shared source image, not another bitmap.
+        NSData *landmarkData=[NSData dataWithContentsOfURL:LCBuildingTextureFile(@"landmark-elevations.json")];
+        NSDictionary *landmarks=landmarkData?[NSJSONSerialization JSONObjectWithData:landmarkData options:0 error:NULL]:nil;
+        NSCAssert(!landmarkData||[landmarks[@"version"] isEqual:@1],@"Invalid landmark elevation catalogue");
+        for(NSDictionary *entry in landmarks[@"elevations"]) {
+            LCPhotoRecord *record=[[LCPhotoRecord alloc] initWithEntry:entry directory:path.path];
+            NSCAssert(record && record.floorStrips.count && record.pixelSize.x>0,@"Invalid calibrated landmark elevation");
+            LCPhotoSource *source=[LCPhotoSource new];source.record=record;source.landmarkOnly=YES;
+            source.levels=record.floorStrips.count;source.slot=LCMeshElevationStart()+sources.count;
+            source.aspect=record.pixelSize.x/record.pixelSize.y;[sources addObject:source];
+        }
         NSCAssert(sources.count, @"No upper elevations in the Buildings catalogue");
         catalog = [sources copy];
     });
@@ -94,7 +108,7 @@ static NSArray *LCPhotoPortfolios(void) {
         NSMutableArray *all=[NSMutableArray array];
         for(NSNumber *role in @[@(LCTextureRoleUpper),@(LCTextureRoleOffice),@(LCTextureRoleStrip)]) {
             NSMutableArray *names=[NSMutableArray array];NSMutableDictionary *byName=[NSMutableDictionary dictionary];
-            for(LCPhotoSource *source in LCPhotoElevationCatalog()) if(source.record.role==role.integerValue) {
+            for(LCPhotoSource *source in LCPhotoElevationCatalog()) if(!source.landmarkOnly && source.record.role==role.integerValue) {
                 NSString *family=LCPhotoSeries(source.record.name);
                 if(!byName[family]){[names addObject:family];byName[family]=[NSMutableArray array];}
                 [byName[family] addObject:source];
@@ -169,6 +183,17 @@ LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan) {
     float height=plan.top-[plan floorBase:1],width=0;
     for(LCBuildingWall *wall in plan.walls) if(wall.mainFront){width=wall.width;break;}
     if(width<=0) width=fmaxf(plan.high.x-plan.low.x,plan.high.z-plan.low.z);
+    if(plan.style==LCBuildingStyleGrandHotel) {
+        for(LCPhotoSource *source in LCPhotoElevationCatalog())
+            if(source.landmarkOnly && [source.record.name isEqual:@"limestone-facade"])return source;
+        [NSException raise:NSInternalInconsistencyException format:@"Missing original calibrated hotel limestone"];
+    }
+    if(plan.style==LCBuildingStyleArtDeco) {
+        // One coherent bronze vertical language across every actual setback.
+        for(LCPhotoSource *source in LCPhotoElevationCatalog())
+            if([LCPhotoSeries(source.record.name) isEqual:@"cc0-bronze-spine"])return source;
+        [NSException raise:NSInternalInconsistencyException format:@"Missing Art Deco bronze elevation"];
+    }
     NSUInteger role=count>=8&&height>width?2:
         plan.style==LCBuildingStyleOffice||plan.style==LCBuildingStyleArtDeco||(plan.style==LCBuildingStyleModern&&width>=height)?1:0;
     NSDictionary *art=LCDistrictArtProfile(plan.districtArt);
