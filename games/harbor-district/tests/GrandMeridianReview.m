@@ -242,6 +242,15 @@ int main(int argc,char **argv){@autoreleasepool {
     uint64_t interiorRAM=Footprint();
     HInterior *inside=nil;@autoreleasepool {inside=[session valueForKey:@"interior"];}HCheck(inside);
     HCheck(simd_distance(inside.position.xz,(simd_float2){0,-1.15f})<.05f);
+    BOOL compareArt=[NSProcessInfo.processInfo.environment[@"HARBOR_MERIDIAN_ART_COMPARE"] boolValue] && !ResidentMode;
+    NSMutableDictionary *registeredViews=[NSMutableDictionary dictionary];
+    void (^registerView)(NSString *)=^(NSString *name) {
+        if(!compareArt)return;
+        simd_float4x4 M=cam.simdWorldTransform;
+        NSMutableArray *v=[NSMutableArray array];
+        for(int col=0;col<4;col++)for(int row=0;row<4;row++)[v addObject:@(M.columns[col][row])];
+        [v addObject:@(cam.camera.fieldOfView)];registeredViews[name]=v;
+    };
     NSMutableArray *route=[NSMutableArray array];BOOL sawFixtureShadow=NO,admittedFixture=NO;
     const simd_float2 goals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
     NSArray *names=@[@"03-reception-entry",@"04-reception-desk",@"05-grand-hall",@"06-gallery",@"07-lounge-entry",@"08-lounge"];
@@ -252,7 +261,19 @@ int main(int argc,char **argv){@autoreleasepool {
         NSDictionary *anim=inside.animationReceipt;sawFixtureShadow|=[anim[@"localDirectShadowActive"] boolValue];
         admittedFixture|=[anim[@"localDirectShadowAvailable"] boolValue];
         [route addObject:@[@(inside.position.x),@(inside.position.y),@(inside.position.z),anim?:@{}]];
-        Shot(session,presentation,renderer,out,names[i]);
+        Shot(session,presentation,renderer,out,names[i]);registerView(names[i]);
+        // Optional normal-input look toward a fitted piece of furniture.
+        // No camera teleport, fake scene, altered FOV or renderer override.
+        if(compareArt && (i==1 || i==5)) {
+            simd_float2 target=i==1 ? (simd_float2){9.3f,-8.95f} : (simd_float2){-.76f,-22.3f};
+            float initial=[[inside valueForKey:@"lookYaw"] floatValue];
+            float delta=HShortAngle(HBearing(target-inside.position.xz)-initial);
+            [session tick:1.f/60 input:(HarborInput){.lookDelta={delta,0}} viewport:ReviewSize];
+            NSString *detail=i==1 ? @"04b-concierge-turn" : @"08b-hearth-turn";
+            Shot(session,presentation,renderer,out,detail);registerView(detail);
+            [session tick:1.f/60 input:(HarborInput){.lookDelta={-delta,0}} viewport:ReviewSize];
+            HCheck([Trace(w) isEqual:before]);
+        }
     }
     // The strict optional channel must actually cast during its route.
     // Ordinary BSP maps explicitly report its absence; no shadow claim.
@@ -285,7 +306,7 @@ int main(int argc,char **argv){@autoreleasepool {
         @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}
         HCheck(!finishedRenderer);RecordStage(@"10-active-exterior-after-renderer-release",scene);
     }
-    NSDictionary *receipt=@{@"route":route,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
+    NSDictionary *receipt=@{@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS Grand Meridian public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",(unsigned long)before.length);

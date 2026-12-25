@@ -1,0 +1,73 @@
+"""Measure built architectural profiles in the actual IBSP46 render triangles."""
+import math
+import struct
+from pathlib import Path
+
+
+def measure(data):
+    if data[:8] != b'IBSP'+struct.pack('<i',46):
+        raise ValueError('Grand Meridian requires a Quake III BSP')
+    def lump(number):
+        start,length=struct.unpack_from('<ii',data,8+number*8)
+        return memoryview(data)[start:start+length]
+    roles=[r[0].split(b'\0')[0].decode('ascii') for r in struct.iter_unpack('<64sii',lump(1))]
+    vertices=[tuple(c/32 for c in r[:3]) for r in struct.iter_unpack('<10f4B',lump(10))]
+    indices=[r[0] for r in struct.iter_unpack('<i',lump(11))]
+    triangles=[]
+    for f in struct.iter_unpack('<26i',lump(13)):
+        # Planar render faces only. No invisible brushes/clip hulls or guesses
+        # from metadata. Landmark features must genuinely be lightmapped.
+        if f[2]!=1 or f[7]<0:continue
+        vs=indices[f[5]:f[5]+f[6]]
+        for k in range(0,len(vs),3):
+            triangles.append((roles[f[0]].removeprefix('textures/meridian/'),
+                              *(vertices[f[3]+j] for j in vs[k:k+3])))
+    def cast(origin,axis):
+        # Positive axis ray, tested by barycentric projection onto its transverse plane.
+        i,j=(axis+1)%3,(axis+2)%3;best=None
+        for role,a,b,c in triangles:
+            if origin[i]<min(a[i],b[i],c[i])-1e-6 or origin[i]>max(a[i],b[i],c[i])+1e-6 or origin[j]<min(a[j],b[j],c[j])-1e-6 or origin[j]>max(a[j],b[j],c[j])+1e-6:continue
+            u,v=b[i]-a[i],b[j]-a[j];s,t=c[i]-a[i],c[j]-a[j];det=u*t-v*s
+            if abs(det)<1e-8:continue
+            p,q=origin[i]-a[i],origin[j]-a[j]
+            h=(p*t-q*s)/det;k=(u*q-v*p)/det
+            if h<-.00001 or k<-.00001 or h+k>1.00001:continue
+            z=a[axis]+h*(b[axis]-a[axis])+k*(c[axis]-a[axis])
+            if z>=origin[axis] and (best is None or z<best[0]):best=(z,role)
+        if best is None:raise ValueError(f'No architectural surface on ray {origin}')
+        return best
+    def close(measured,expected,role):
+        if abs(measured[0]-expected)>.016 or measured[1]!=role:
+            raise ValueError(f'Missing fitted {role}: received {measured}, expected {expected:.3f}')
+    spans=[]
+    for x in (-7.15,7.15):
+        for lo,hi in ((5.4,10.05),(10.05,13.4)):
+            def roof(f):
+                return cast((x,lo+f*(hi-lo),3.7),2)
+            a,b,c=roof(.16),roof(.505),roof(.84)
+            half=(hi-lo)/2; rise=5.52-4.38
+            radius=(half*half+rise*rise)/(2*rise)
+            # The central stone has a flat chord, not the circular limit.
+            expected=5.52-radius+radius*math.cos(math.asin(half/radius)/7)-.13
+            close(b,expected,'ivory')
+            if a[1]!='pale-stone' or c[1]!='pale-stone' or b[0]-max(a[0],c[0])<.17 or abs(a[0]-c[0])>.018:
+                raise ValueError(f'Arch intrados has no symmetric rise: {a,b,c}')
+            spans.append([round(z[0],4) for z in (a,b,c)])
+    wells=[]
+    for y in (7.2,11.8):
+        rows=[cast((x,y,4.0),2) for x in (2.99,2.79,2.69,1.52)]
+        for got,want,role in zip(rows,(5.63,5.78,5.89,6.10),('pale-stone','ivory','brass','ivory')):
+            close(got,want,role)
+        wells.append([round(a[0],3) for a in rows])
+    recess=cast((8.4,7.58,1.41),0);stile=cast((8.4,7.15+.12+(3.70-.24)/6,1.41),0)
+    close(recess,9.38,'dark-walnut');close(stile,9.15,'dark-walnut')
+    under=cast((-1.6,22.30,.90),0);jamb=cast((-1.6,21.29,.90),0)
+    close(under,-.77,'black-marble');close(jamb,-.98,'pale-stone')
+    return {'compiledArchIntradosMetres':spans,'compiledCofferZMetres':wells,
+            'compiledKeyPressDepthMetres':round(recess[0]-stile[0],3),
+            'compiledHearthDepthMetres':round(under[0]-jamb[0],3)}
+
+
+if __name__=='__main__':
+    import sys,json
+    print(json.dumps(measure(Path(sys.argv[1]).read_bytes()),indent=2))
