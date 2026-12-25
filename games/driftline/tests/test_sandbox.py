@@ -1536,6 +1536,41 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertEqual(result['wallInk'],17)
         self.assertEqual(result['unclusteredSurfaces'],0)
 
+    def test_exchange_gallery_camera_and_wall_ink_sightline(self):
+        # Use the actual gallery bridge goal and ordinary DRenderer camera
+        # boom profile. A new physical south pipe legitimately retracts the
+        # old low boom: preserve that collision, and compare the two revisions
+        # at a normal +12 degree look where the full camera fits both maps.
+        import math
+        from check_compiled_stations import Bsp
+        from test_observation_windows import drawn_triangles, RenderRayOracle
+        p=GAME/'maps/drift.bsp'; route=json.loads((GAME/'tests/exchange-gallery-route.json').read_text())
+        self.assertEqual(route['cameraDegrees'][2],{'goal':9,'degrees':[0,12]})
+        x,y,z=route['goals'][9];solid=Bsp(p,include_playerclip=False)
+        near=.10;half_y=near*math.tan(math.radians(68/2))
+        # Conservative initial FOV68 and actual 1280x720 aspect/radius.
+        radius=max(.14,math.hypot(near,half_y,half_y*1280/720)+.005)
+        for dx in (-.15,0,.15):
+            for dz in (-.15,0,.15):
+                focus=(x+dx,y+1.4,z+dz)
+                low=(focus[0]+.62,focus[1]+.58+math.radians(-10)*1.15,focus[2]-5)
+                high=(focus[0]+.62,focus[1]+.58+math.radians(12)*1.15,focus[2]-5)
+                self.assertLess(solid.sweep(focus,low,(radius,)*3),1,('missing physical header camera pull',focus))
+                self.assertEqual(solid.sweep(focus,high,(radius,)*3),1,('raised normal boom obstructed',focus))
+        # Real triangle visibility, not just an invisible collision volume,
+        # establishes the wall-written label is clear from both the observed
+        # native pulled low boom and the ordinary raised matching camera.
+        triangles,_=drawn_triangles(p);oracle=RenderRayOracle(triangles)
+        g=json.loads((GAME/'maps/drift.json').read_text());ink=next(r for r in g['props']if r.get('sign')=='PLANT')
+        self.assertEqual(ink['pos'],[0,4.8,106.8008]);self.assertEqual(ink['inkSize'],[2.9887,.65])
+        low=(.374741,1.703732,96.000961) # actual native low-boom collision receipt
+        high=(x+.62,y+1.98+math.radians(12)*1.15,z-5)
+        for eye in (low,high):
+            for i in range(15):
+                for j in range(7):
+                    q=(ink['inkSize'][0]*(i/14-.5)*.98,ink['pos'][1]+ink['inkSize'][1]*(j/6-.5)*.98,106.785)
+                    self.assertTrue(oracle.visible(eye,q),('plant ink obstructed',eye,q))
+
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"
         manifest = json.loads((ROOT / "resources/industrial-surfaces/materials.json").read_text())
