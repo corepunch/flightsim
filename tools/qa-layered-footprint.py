@@ -136,9 +136,9 @@ def main():
         for native in row['actualApproaches']:
             flow=geo.LineString(flows[native['flow']]['points'])
             footprint=line.buffer(row['paintHalfWidth'],cap_style='flat')
-            stop=flow.interpolate(native['stopAt']);center=flow.interpolate(native['centerAt']);out=flow.interpolate(native['exitAt'])
+            stop=flow.interpolate(native['stopAt']);center=flow.interpolate(native['centerAt']);exit_point=flow.interpolate(native['exitAt'])
             assert math.dist(stop.coords[0],native['stopPoint'])<.003 and footprint.boundary.distance(stop)<.003
-            assert line.distance(center)<.003 and footprint.boundary.distance(out)<.003
+            assert line.distance(center)<.003 and footprint.boundary.distance(exit_point)<.003
             assert .6<native['centerAt']-native['stopAt']<3.0 and .6<native['exitAt']-native['centerAt']<3.
         certified[w]=dict(walk=w,way=row['way'],join=row['join'],curbNodes=row['curbNodes'],actualApproaches=row['actualApproaches'],curbRamps=row['curbRamps'],paintTriangles=len(vertices)//3)
     approved=np.isin(e[:,2],list(certified))
