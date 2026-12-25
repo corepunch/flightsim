@@ -52,11 +52,11 @@ static NSArray<CrewRetirement *> *ObserveCrewRetirement(DWorld *world,id view) {
         for (DPerson *person in world.crew) {
             SCNNode *root=nodes[person.identifier];CHECK(root);
             CrewRetirement *entry=[CrewRetirement new];entry.root=root;
-            entry.geometry=CrewGeometry(root);
-            // The currently sampled probe binding owns this actor's
-            // independent material, not the shared recipe's source image.
+            // Before the first probe a stock clone may still intentionally
+            // share its template's geometry. Observe actual independent
+            // mounted geometry and materials only once that binding exists.
             NSArray *materials=[[probes objectForKey:root] valueForKey:@"materials"];
-            if (materials.count) entry.material=materials.firstObject;
+            if (materials.count) {entry.geometry=CrewGeometry(root);entry.material=materials.firstObject;}
             [weak addObject:entry];
         }
         return weak.copy;
@@ -162,18 +162,18 @@ int main(int argc,char **argv) { @autoreleasepool {
     SceneKitRefresh *refresh=[[SceneKitRefresh alloc]initWithRenderer:metal size:size];[refresh buildLocalWorld];
     id<LocalGameMode> mode=nil;@autoreleasepool {mode=[[modeClass alloc]initWithRefresh:refresh size:size];CHECK(mode.requiresPlayControls);}
     DWorld *world=[(id)mode valueForKey:@"world"];id view=[(id)mode valueForKey:@"renderer"];CHECK(world&&view);
-    Settle(mode,world);
+    NSArray *initialDeparting=nil;
     if(![station isEqual:@"drift"]){
         // Supported disposable career migration sets the initial actual dock.
         // No subsequent player/crew positioning is assigned by this witness.
-        NSArray *old=ObserveCrewRetirement(world,view);
+        initialDeparting=ObserveCrewRetirement(world,view);
         @autoreleasepool {
             NSMutableDictionary *state=[world.careerState mutableCopy];[state removeObjectForKey:@"fleetWorld"];
             state[@"lastDock"]=station;state[@"dock"]=station;CHECK([world loadCareer:state]);
         }
-        Settle(mode,world);NoRetainedCrew(world,view,old);
     }
     CHECK([world.interior isEqual:station]&&world.activity==DOnFoot&&!world.aboard);Settle(mode,world);
+    if(initialDeparting) NoRetainedCrew(world,view,initialDeparting);
     if([station isEqual:@"drift"]){
         DCraft *ship=[world craftNamed:world.trade.ledger.ship];CHECK(ship&&ship.parked);
         simd_float3 p=[world boardingPointForCraft:ship];
