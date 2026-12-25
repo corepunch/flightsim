@@ -11,7 +11,8 @@ static const Entry Roles[] = {
     {@"Sentry",Beetle,0,.64f,1}, {@"Skitter",Skitter,0,.34f,1}, {@"Roller",Roller,0,.52f,1}, {@"Titan",Titan,0,1.18f,2},
     {@"Lantern",Campaign,BreachLantern,1,1}, {@"Clamp",Campaign,BreachClamp,2,2},
     {@"Prism",Campaign,BreachPrism,1,1}, {@"Burrower",Campaign,BreachBurrower,2,2},
-    {@"Harrier",Campaign,BreachHarrier,1,1}, {@"Regent",Campaign,BreachRegent,3,3}
+    {@"Harrier",Campaign,BreachHarrier,1,1}, {@"Regent",Campaign,BreachRegent,3,3},
+    {@"Crawler",Campaign,BreachCrawler,1,1}
 };
 static const Entry *EntryForRole(NSString *role) {
     if (!role.length) return NULL;
