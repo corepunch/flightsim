@@ -160,7 +160,7 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
     }
 }
 
-static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelwork *steel,float height) {
+static void DrawDeck(LCRailTrack *path,NSArray<LCRailTrack *> *paths,LCRailSteelwork *steel,float height) {
     const simd_float2 *points = path.pointsData.bytes;
     NSUInteger count = path.pointsData.length/sizeof(*points);
     NSMutableData *normalData = [NSMutableData dataWithLength:(count-1)*sizeof(simd_float2)];
@@ -187,10 +187,10 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
         plate(0,height-.18f,2.88f,.12f,YES);
         int inner = 0;
         float nearest = 5.5f;
-        for (LCRailLine *line in lines) {
-            if (line.path==path) continue;
-            const simd_float2 *neighbor = line.path.pointsData.bytes;
-            NSUInteger total = line.path.pointsData.length/sizeof(*neighbor);
+        for (LCRailTrack *other in paths) {
+            if (other==path) continue;
+            const simd_float2 *neighbor = other.pointsData.bytes;
+            NSUInteger total = other.pointsData.length/sizeof(*neighbor);
             for (NSUInteger j=0;j+1<total;++j) {
                 simd_float2 p = neighbor[j], edge = neighbor[j+1]-p;
                 float t = simd_clamp(simd_dot(mid-p,edge)/simd_length_squared(edge),0.f,1.f);
@@ -249,6 +249,24 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
     }
 }
 
+LCRailSteelwork *LCRailBuildStatic(NSDictionary *survey,NSArray<LCRailTrack *> *paths,
+    void (NS_NOESCAPE ^sign)(NSString *name, LCMesh *mesh)) {
+    float height = [survey[@"height"] floatValue];
+    LCRailSteelwork *steel = [LCRailSteelwork new];
+    for (LCRailTrack *path in paths) {
+        DrawTrack(path,steel,height);
+        DrawDeck(path,paths,steel,height);
+    }
+    for (NSArray *portal in survey[@"portals"]) DrawPortal(portal,steel,height);
+    for (NSDictionary *station in survey[@"stations"]) {
+        LCMeshBatch *signs = [LCMeshBatch new];
+        LCRailStationBuild(station,height,steel,signs);
+        LCMesh *mesh = signs.mesh;
+        if (mesh) sign(station[@"name"],mesh);
+    }
+    return steel;
+}
+
 @implementation LCElevatedRail {
     float _height;
     NSArray<LCRailLine *> *_lines;
@@ -264,18 +282,11 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
         [lines addObject:[[LCRailLine alloc] initWithTrack:track art:art parent:_root]];
     }
     _lines = lines;
-    LCRailSteelwork *steel = [LCRailSteelwork new];
-    for (LCRailLine *line in _lines) {
-        DrawTrack(line.path,steel,_height);
-        DrawDeck(line.path,_lines,steel,_height);
-    }
-    for (NSArray *portal in survey[@"portals"]) DrawPortal(portal,steel,_height);
-    for (NSDictionary *station in survey[@"stations"]) {
-        LCMeshBatch *signs = [LCMeshBatch new];
-        LCRailStationBuild(station,_height,steel,signs);
-        LCMesh *mesh = signs.mesh;
-        if (mesh) [_root addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(station[@"name"])])];
-    }
+    NSMutableArray *paths = [NSMutableArray arrayWithCapacity:_lines.count];
+    for (LCRailLine *line in _lines) [paths addObject:line.path];
+    LCRailSteelwork *steel = LCRailBuildStatic(survey,paths,^(NSString *name, LCMesh *mesh) {
+        [_root addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(name)])];
+    });
     _covers = [steel.covers copy];
     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
     [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette)]];

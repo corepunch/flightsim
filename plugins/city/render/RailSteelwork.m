@@ -206,7 +206,7 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
     }
 }
 
-- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+- (void)visitSections:(void (NS_NOESCAPE ^)(int64_t key,LCMesh *mesh))visit {
     NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSNumber *,NSMutableData *> *sections = [NSMutableDictionary dictionary];
     const RailMember *members = _members.bytes;
@@ -229,15 +229,24 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
         if (!section) sections[key] = section = [NSMutableData data];
         [section appendBytes:&m length:sizeof(m)];
     }
-    SCNNode *root = [SCNNode node];
-    root.name = @"Elevated steelwork";
-    for (NSData *section in sections.allValues) {
+    // Stable cooker order; member and triangle order inside each cell is unchanged.
+    for (NSNumber *key in [sections.allKeys sortedArrayUsingSelector:@selector(compare:)]) @autoreleasepool {
+        NSData *section = sections[key];
         LCMeshBatch *batch = [LCMeshBatch new];
         const RailMember *group = section.bytes;
         for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
         LCMesh *mesh = batch.mesh;
-        if (mesh) [root addChildNode:LCSceneMeshNode(mesh,palette)];
+        if (mesh) visit(key.longLongValue,mesh);
     }
+}
+
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+    SCNNode *root = [SCNNode node];
+    root.name = @"Elevated steelwork";
+    [self visitSections:^(int64_t key, LCMesh *mesh) {
+        (void)key;
+        [root addChildNode:LCSceneMeshNode(mesh,palette)];
+    }];
     return root;
 }
 @end

@@ -69,7 +69,7 @@ typedef float (^LCPanelShade)(simd_float3 point,simd_float3 normal);
 @end
 
 #import "../../../sources/world/World.h"
-@class LCMeshBatch, LCGarage;
+@class LCMeshBatch, LCMesh, LCGarage;
 
 static inline simd_float3 LCAtHeight(simd_float2 p,float y) { return (simd_float3){p.x,y,p.y}; }
 static inline simd_float2 LCJSONRenderPoint(NSArray *p) { return (simd_float2){[p[0] floatValue],[p[1] floatValue]}; }
@@ -158,12 +158,17 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
         slot:(LCRailFinish)slot segments:(int)segments capped:(BOOL)capped overhead:(BOOL)overhead;
 - (void)strip:(simd_float3)a to:(simd_float3)b startAcross:(simd_float3)startAcross endAcross:(simd_float3)endAcross
         width:(float)width depth:(float)depth overhead:(BOOL)overhead;
+- (void)visitSections:(void (NS_NOESCAPE ^)(int64_t key,LCMesh *mesh))visit;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 @end
 
 NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMaterial *> *city);
 SCNMaterial *LCRailNameplate(NSString *name);
 void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *steel,LCMeshBatch *signs);
+@class LCRailTrack;
+// The offline cook and live reference must use exactly the same geometry producer.
+LCRailSteelwork *LCRailBuildStatic(NSDictionary *survey,NSArray<LCRailTrack *> *paths,
+    void (NS_NOESCAPE ^sign)(NSString *name, LCMesh *mesh));
 
 @interface LCRailCoach : NSObject
 @property(nonatomic,readonly) float pitch, axleSpacing, halfGauge, firstBogie, lastBogie;
