@@ -26,3 +26,15 @@ jobs:
       - name: Actual normal input, ramp grounding, deliberate boarding and career reopen
         if: ${{ !cancelled() }}
         run: make -j4 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Foot witness
+      - name: Real Helix walking tour and visual captures
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/helix-room-evidence"
+          HELIX_SHOTS="$RUNNER_TEMP/helix-room-evidence" make -j4 -f games/driftline/tests/HelixWitness.mk witness
+      - name: Upload real Helix rooms, corridor and observation gallery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driftline-helix-room-entry-9654417a
+          path: ${{ runner.temp }}/helix-room-evidence/*.jpg
+          if-no-files-found: warn
