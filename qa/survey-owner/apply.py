@@ -19,3 +19,19 @@ s=once(s,'            if(trees.count){','            HT(trees);if(trees.count){'
 s=once(s,'            if(sheds){','            HM(sheds);if(sheds){')
 s=once(s,'        printf("Actual dry margin:', '        HDone();\n        printf("Actual dry margin:')
 p.write_text(s);shutil.copy(src/'HorizonWitness.inc',p.parent)
+p=root/'games/harbor-district/tests/GrandMeridianReview.m';s=p.read_text()
+s=once(s,'static void Shot(HSession *session,','#include "NativeEquality.inc"\nstatic void Shot(HSession *session,')
+start=s.index('        NSImage *image=[renderer snapshotAtTime:');end=s.index('\n    }\n}',start)
+s=s[:start]+'        ExactPixels(session,renderer,out,name);'+s[end:]
+needle='    if(argc==4){ResidentMode=YES;'
+s=once(s,needle,'''    if(argc==4&&!strcmp(argv[3],"--only-survey")){
+        NSURL *dir=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*dst=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+        HCheck([NSFileManager.defaultManager createDirectoryAtURL:dst withIntermediateDirectories:YES attributes:nil error:NULL]);
+        LayoutSample(@"00-before-survey");__weak HSurvey *prior=nil;HSurvey *held=nil;
+        @autoreleasepool{NSError*e=nil;held=[[HSurvey alloc]initWithDirectory:dir error:&e];HCheck(held&&held.city&&held.credit.length&&held.gates.count);prior=held;}
+        LayoutSample(@"01-ordinary-survey-held");HCheck(prior!=nil);held=nil;
+        @autoreleasepool{HCheck(!prior);}LayoutSample(@"02-ordinary-survey-retired");
+        method_setImplementation(DecodeMethod,(IMP)RealDecode);return 0;
+    }
+'''+needle)
+p.write_text(s);shutil.copy(src/'NativeEquality.inc',p.parent)
