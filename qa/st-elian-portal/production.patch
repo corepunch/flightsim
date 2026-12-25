@@ -1,0 +1,127 @@
+diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
+index f5bd15b..19efde3 100644
+--- a/plugins/buildings/src/LCBuildingGenerator.m
++++ b/plugins/buildings/src/LCBuildingGenerator.m
+@@ -353,8 +353,91 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float
+         LCLandmarkStrip(e,trim,l+.07f,r-.07f,transom-.035f,transom-.035f,transom+.035f,transom+.035f,.11f);
+     }
+ }
++// Fixed pairs of boards fill the actual surveyed rectangular doorway. The
++// native door trigger is untouched. Door grain runs *up* the leaf; narrow iron
++// straps taper away from each real hinge instead of dividing the wood in four.
++static void LCGothicLeaves(LCElevation e,float l,float r,float b,float t,float depth) {
++    float center=(l+r)*.5f,half=(r-l)*.5f,h=t-b,seam=fminf(.018f,half*.025f);
++    LCPanelMesh(e,e.shell,LCMeshJoint,l,r,b,t,depth+.025f,LC2(1,1),LCZERO,LCWHITE);
++    for(int side=0;side<2;side++) {
++        float a=side?center+seam*.5f:l,c=side?r:center-seam*.5f;
++        LCEmitFace(e,e.shell,LCMeshWoodWalk,LC3(a,t,depth),LC3(c,t,depth),LC3(c,b,depth),LC3(a,b,depth),
++                   LC3(0,0,-1),LC2(h*.52f,(c-a)*.84f),LC2(side*.42f,.11f),LC4(.73f,.73f,.89f,.89f));
++        if(!LCClose(e))continue;
++        float hinge=side?c:a,dir=side?-1:1,leaf=c-a;
++        for(int i=0;i<2;i++){
++            float y=b+h*(i?.76f:.27f),hh=fminf(.033f,h*.018f);
++            float x0=hinge+dir*.035f,x1=hinge+dir*leaf*.73f;
++            float left=fminf(x0,x1),right=fmaxf(x0,x1),h0=side?hh*.30f:hh,h1=side?hh:hh*.30f;
++            LCLandmarkStrip(e,LCMeshJoint,left,right,y-h0,y-h1,y+h0,y+h1,depth-.015f);
++        }
++        // Forged drop pull in front of its escutcheon. Muted metal, not a
++        // glowing marker. Both rings and hinge straps share existing material.
++        float x=center+(side?1:-1)*fminf(.115f,leaf*.30f),y=b+.48f*h,rad=fminf(.067f,leaf*.15f);
++        LCPost(e,x-.031f,x+.031f,y+.005f,y+.11f,depth-.032f,depth,LCMeshJoint);
++        for(int j=0;j<8;j++){
++            float p=2*M_PI*j/8,q=2*M_PI*(j+1)/8;
++            simd_float2 P=LC2(cosf(p),sinf(p)),Q=LC2(cosf(q),sinf(q)),C=LC2(x,y);
++            simd_float2 a0=C+P*rad,b0=C+P*rad*.64f,c0=C+Q*rad*.64f,d0=C+Q*rad;
++            LCLandmarkFace(e,LCMeshGuardCap,LC3(a0.x,a0.y,depth-.065f),LC3(b0.x,b0.y,depth-.065f),
++                           LC3(c0.x,c0.y,depth-.065f),LC3(d0.x,d0.y,depth-.065f));
++        }
++    }
++}
++
++// A stepped archivolt needs both the front stone blocks and their soffits.
++// The three jambs continue into the same three curved orders, not a pair of
++// freestanding pillars with a painted triangle hanging several metres above.
++static void LCGothicDoorway(LCElevation e,float l,float r,float b,float t,float bottom,float top,float margin){
++    NSInteger stone=LCMeshLandmarkAshlar(),trim=LCMeshPlasterTrim(),glass=LCMeshLandmarkStainedGlass();
++    float center=(l+r)*.5f,half=(r-l)*.5f;
++    float band=fminf(.105f,margin*.30f),rise=fmaxf(0,fminf(half*1.52f,top-t-band*3.1f-.045f));
++    float depth=.20f;
++    LCAshlar(e,l,r,bottom,b);
++    LCGothicLeaves(e,l,r,b,t,depth);
++    LCEmitSide(e,e.shell,stone,l,b,t,0,depth,LCUNIT);
++    LCEmitSide(e,e.shell,stone,r,b,t,depth,0,LCUNIT);
++    if(rise<.20f || band<.025f) {
++        LCAshlar(e,l,r,t,top);LCSlab(e,e.shell,stone,l,r,t,depth,0,LCUNIT);
++        return;
++    }
++    const int count=LCClose(e)?12:8;
++    for(int j=0;j<count;j++){
++        float u=-1.f+2.f*j/count,v=-1.f+2.f*(j+1)/count;
++        float y0=LCGothicPoint(u),y1=LCGothicPoint(v);
++        float x0=center+half*u,x1=center+half*v,t0=t+rise*y0,t1=t+rise*y1;
++        // Cut the actual arched infill out of the masonry: a small glazed
++        // tympanum sits back with the oak, under a real shaded stone reveal.
++        LCLandmarkStrip(e,stone,x0,x1,t0,t1,top,top,0);
++        LCLandmarkStrip(e,glass,x0,x1,t,t,t0,t1,depth);
++        LCEmitFace(e,e.shell,trim,LC3(x0,t0,depth),LC3(x0,t0,0),LC3(x1,t1,0),LC3(x1,t1,depth),
++                   simd_normalize(LC3(t1-t0,-(x1-x0),0)),LC2(hypotf(x1-x0,t1-t0),depth),LCZERO,LCWHITE);
++        for(int k=0;k<3;k++){
++            float hi=(k+1)*band,lo=k*band,z=-.055f*(k+1),prev=-.055f*k;
++            float a0=center+(half+lo)*u,a1=center+(half+lo)*v,c0=center+(half+hi)*u,c1=center+(half+hi)*v;
++            float b0=t+(rise+lo)*y0,b1=t+(rise+lo)*y1,d0=t+(rise+hi)*y0,d1=t+(rise+hi)*y1;
++            NSInteger face=k==1?stone:trim;
++            LCLandmarkFace(e,face,LC3(a0,b0,z),LC3(c0,d0,z),LC3(c1,d1,z),LC3(a1,b1,z));
++            LCEmitFace(e,e.shell,face,LC3(a0,b0,prev),LC3(a0,b0,z),LC3(a1,b1,z),LC3(a1,b1,prev),
++                       simd_normalize(LC3(b1-b0,-(a1-a0),0)),LC2(hypotf(a1-a0,b1-b0),prev-z),LCZERO,LCWHITE);
++        }
++    }
++    for(int side=0;side<2;side++)for(int k=0;k<3;k++){
++        float edge=side?r:l,sgn=side?1:-1,a=edge+sgn*k*band,c=edge+sgn*(k+1)*band;
++        float lo=fminf(a,c),hi=fmaxf(a,c);
++        LCPost(e,lo,hi,b,t,-.055f*(k+1),0,k==1?stone:trim);
++        if(k==2) {
++            LCLedge(e,e.shell,lo-.035f,hi+.035f,b+.21f,.17f,.11f,0,stone,NULL);
++            LCLedge(e,e.shell,lo-.04f,hi+.04f,t+.012f,.18f,.095f,0,trim,NULL);
++        }
++    }
++    LCLandmarkStrip(e,trim,l,r,t-.035f,t-.035f,t+.045f,t+.045f,depth-.055f);
++    float m=fminf(.031f,half*.07f);
++    LCLandmarkStrip(e,trim,center-m,center+m,t,t,t+rise*.955f,t+rise*.955f,depth-.04f);
++}
++
+ static void LCGothicPortal(LCElevation e,float bottom,float top) {
+-    float width=e.wall.width;NSInteger stone=LCMeshLandmarkAshlar(),trim=LCMeshPlasterTrim();
++    float width=e.wall.width;
+     if(!e.wall.front.openings.count) {LCAshlar(e,0,width,bottom,top);return;}
+     // The survey owns the real door's location, sill, lintel and width. A
+     // monumental carved arch surrounds the closed leaves, no fake shop bays.
+@@ -370,28 +453,7 @@ static void LCGothicPortal(LCElevation e,float bottom,float top) {
+         NSCAssert(pl>=cursor-.002f&&t>b&&half>=(r-l)*.5f,@"Invalid Gothic surveyed portal clearance");
+         if(pl-cursor>=2.2f) LCGothicBay(e,cursor,pl,bottom,top,NO); else LCAshlar(e,cursor,pl,bottom,top);
+         LCAshlar(e,pl,l,bottom,top);LCAshlar(e,r,pr,bottom,top);
+-        LCAshlar(e,l,r,bottom,b);LCAshlar(e,l,r,t,top);
+-        // Original timber double-leaf detail on the exact surveyed closed
+-        // portal rectangle (stone envelope/collision remains authoritative).
+-        LCLandmarkStrip(e,LCMeshWoodWalk,l,r,b,b,t,t,.10f);
+-        float rail=fminf(.075f,(r-l)*.06f);
+-        for(int i=0;i<3;i++) {
+-            float y=b+(t-b)*(.22f+i*.29f);
+-            LCLandmarkStrip(e,LCMeshJoint,l,r,y-rail*.55f,y-rail*.55f,y+rail*.55f,y+rail*.55f,.07f);
+-        }
+-        LCLandmarkStrip(e,LCMeshJoint,center-rail*.45f,center+rail*.45f,b,b,t,t,.065f);
+-        float spring=fminf(t-.25f,top-1.f),rise=fmaxf(.35f,top-spring-.20f);
+-        for(int j=0;j<12;j++) {
+-            float u0=-1.f+2.f*j/12,u1=-1.f+2.f*(j+1)/12;
+-            float x0=center+half*u0,x1=center+half*u1;
+-            float y0=spring+rise*LCGothicPoint(u0),y1=spring+rise*LCGothicPoint(u1);
+-            LCLandmarkStrip(e,trim,x0,x1,y0-.15f,y1-.15f,y0+.11f,y1+.11f,-.085f);
+-            LCLandmarkStrip(e,stone,x0,x1,y0-.045f,y1-.045f,y0+.035f,y1+.035f,-.13f);
+-        }
+-        LCPost(e,pl-.10f,pl+.10f,bottom,spring,-.12f,0,trim);
+-        LCPost(e,pr-.10f,pr+.10f,bottom,spring,-.12f,0,trim);
+-        LCLedge(e,e.shell,pl-.17f,pl+.17f,spring+.06f,.18f,.18f,0,trim,NULL);
+-        LCLedge(e,e.shell,pr-.17f,pr+.17f,spring+.06f,.18f,.18f,0,trim,NULL);
++        LCGothicDoorway(e,l,r,b,t,bottom,top,fminf(l-pl,pr-r));
+         cursor=pr;
+     }
+     if(width-cursor>=2.2f) LCGothicBay(e,cursor,width,bottom,top,NO); else LCAshlar(e,cursor,width,bottom,top);

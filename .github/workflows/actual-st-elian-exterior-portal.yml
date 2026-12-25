@@ -1,0 +1,57 @@
+name: St Elian exterior portal, same real public street and complete interior walk
+on:
+  push:
+    branches: ['qa/harbor-st-elian-exterior-portal']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout frozen cathedral route
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare city toolchain
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: One unchanged city cook, genuine entrance + original complete wide route
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          python3 -B plugins/city/tests/check-landmarks.py
+          python3 -B qa/st-elian-portal/instrument.py
+          p="$RUNNER_TEMP/portal-proof"; mkdir -p "$p"
+          test "$(git hash-object plugins/buildings/src/LCBuildingGenerator.m)" = f5bd15b46931e78563b77824cb0d44a55d952792
+          export HARBOR_MERIDIAN_ART_COMPARE=1
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk st-elian-review
+          mv build/HarborChecks/StElian "$p/before"
+      - name: Apply exact mesh-only change; identical ordinary camera and surveyed city
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/portal-proof"
+          git apply --check qa/st-elian-portal/production.patch
+          git apply qa/st-elian-portal/production.patch
+          test "$(git hash-object plugins/buildings/src/LCBuildingGenerator.m)" = 19efde36232eb8d0af60446552a0f7831ee6eea5
+          export HARBOR_MERIDIAN_ART_COMPARE=1
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk st-elian-review
+          mv build/HarborChecks/StElian "$p/after"
+          python3 -B qa/st-elian-portal/compare.py "$p"
+      - name: Preserve captures if strict checks reject the candidate
+        if: failure()
+        run: |
+          p="$RUNNER_TEMP/portal-proof";mkdir -p "$p/interrupted"
+          if [[ -d build/HarborChecks/StElian ]]; then cp -R build/HarborChecks/StElian/. "$p/interrupted/";fi
+      - name: Original before and after frames, camera and geometry counts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-st-elian-exterior-portal-real-matched-street
+          path: ${{ runner.temp }}/portal-proof
+          retention-days: 7
+          if-no-files-found: warn
