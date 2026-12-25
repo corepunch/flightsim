@@ -173,13 +173,32 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
         HCheck(simd_distance(indoor?inside.position.xz:session.world.player.position,destination)<.22f);
     }
 }
+// Observe the production call, never update visibility on the game's behalf.
+@interface ReviewedWorldScene : WorldScene
+@property(nonatomic,readonly) NSUInteger delivered;
+@property(nonatomic,readonly,weak) id<WorldRenderer> lastProvider;
+@property(nonatomic,readonly) simd_float3 lastEye;
+@property(nonatomic,readonly) CGSize lastViewport;
+@end
+@implementation ReviewedWorldScene
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    id<WorldRenderer> provider=self.renderer;
+    [super updateForCamera:camera viewport:viewport time:time];
+    if(![provider respondsToSelector:_cmd])return;
+    _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
+}
+@end
+static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
+    HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
+    HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
+}
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){ResidentMode=YES;ResetRendererMode=!strcmp(argv[3],"--resident-reset");HCheck(ResetRendererMode||!strcmp(argv[3],"--resident"));}
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-    WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
+    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(ResidentMode){PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
     // A native app yields back to the event loop after launch. A command-line
@@ -200,10 +219,12 @@ int main(int argc,char **argv){@autoreleasepool {
     Shot(session,presentation,renderer,out,@"01-actual-public-door");
     NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
     __weak id<WorldRenderer> outside=nil;__weak HRenderer *outsideView=nil;__weak SCNNode *outsideRoot=nil;
+    NSUInteger beforeEntryCamera=presentation.delivered;
     @autoreleasepool {
         outside=presentation.renderer;outsideView=[session valueForKey:@"renderer"];outsideRoot=[session valueForKey:@"exteriorRoot"];
         [session tick:1.f/60 input:(HarborInput){.interact=true} viewport:ReviewSize];
         HCheck(session.insideLocalInterior&&[Trace(w) isEqual:before]);
+        CheckIndoorCamera(presentation,cam,beforeEntryCamera);
         HCheck(![session valueForKey:@"renderer"]&&outside!=presentation.renderer);
     }
     // Snapshot one committed frame before judging SceneKit's retired node
@@ -225,7 +246,9 @@ int main(int argc,char **argv){@autoreleasepool {
     const simd_float2 goals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
     NSArray *names=@[@"03-reception-entry",@"04-reception-desk",@"05-grand-hall",@"06-gallery",@"07-lounge-entry",@"08-lounge"];
     for(NSUInteger i=0;i<sizeof(goals)/sizeof(*goals);i++) {
+        NSUInteger earlier=presentation.delivered;
         MoveTo(session,goals[i],YES);HCheck([Trace(w) isEqual:before]);
+        CheckIndoorCamera(presentation,cam,earlier);
         NSDictionary *anim=inside.animationReceipt;sawFixtureShadow|=[anim[@"localDirectShadowActive"] boolValue];
         admittedFixture|=[anim[@"localDirectShadowAvailable"] boolValue];
         [route addObject:@[@(inside.position.x),@(inside.position.y),@(inside.position.z),anim?:@{}]];
