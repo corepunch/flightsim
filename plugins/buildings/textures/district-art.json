@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "groundSectionsMetres": [
+    {"name":"dressed-stone","masonryPx":{"limestone":[118,42,138,88],"alabaster":[105,33,117,86],"ivory":[119,39,136,88]},"face":0.12,"cap":0.18,"bandHeight":0.16},
+    {"name":"thin-slab","masonryPx":{"granite":[115,28,139,92]},"face":0.035,"cap":0.035,"bandHeight":0}
+  ],
   "familyBlind": {"cc0-brick-commercial": "brick", "cc0-bronze-spine": "concrete", "cc0-copper-ribbon": "concrete", "cc0-dark-lintel": "concrete", "cc0-dock-arches": "brick", "cc0-glass-mullions": "concrete", "cc0-patchwork-flats": "concrete", "cc0-pebble-court": "concrete", "cc0-stone-triplets": "concrete", "facade_center": "brick", "facade_edges": "brick", "facade_office": "concrete", "facade_tower": "concrete", "facade_windows": "plaster"},
   "profiles": [
     {"id":1,"name":"old-town","description":"Traditional red masonry and pale stone: narrow punched windows, arched heads and measured old coursing.","upper":["cc0-dock-arches","facade_windows","facade_center"],"office":["cc0-brick-commercial","cc0-stone-triplets"],"tower":["facade_tower","cc0-dark-lintel"],"base":["claret","terrace","limestone","buff"],"blind":"brick","houseRoofs":{"bungalow":["slate-roof","roof-weathered-tile"],"cottage":["slate-roof"]}},

@@ -17,6 +17,7 @@ void HCheckDistrict(void);
 void HCheckTerrainFrames(void);
 void HCheckGeometry(void);
 void HCheckBuildings(void);
+void HCheckGroundCourses(LCCityMap *city);
 void HCheckPlacement(void);
 void HCheckInteriors(void);
 void HCheckPlaythrough(void);

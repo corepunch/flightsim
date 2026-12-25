@@ -680,6 +680,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         NSCAssert(slots.count==source.masonrySlot,@"Masonry photo indices changed");
         [slots addObject:source.masonryMaterial];
     }
+    [slots addObjectsFromArray:LCGroundSectionMaterials()];
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
     return slots;
