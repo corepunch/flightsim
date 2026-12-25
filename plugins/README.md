@@ -47,6 +47,7 @@ silently included in the default Kestrel Frontier app.
 | bsp | | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
+| [character-pack](character-pack/SkeletalLocalCharacterPack.h) | — | Harbor District and Driftline opt into checksum-pinned owner-local character packs. Shared pose/clip math remains in the engine; material images are shared only within their pack. |
 | locomotion | — | Harbor District provides stride metadata. Signal Breach provides its robot stance and joint lengths. |
 | sandbox | locomotion | Harbor District and Driftline share on-foot sliding, follow cameras, proximity prompts and waypoint patrols. |
 | vehicle-damage | — | Harbor District maps its damage fields, texture atlas and launch forces to the shared panel effects. |

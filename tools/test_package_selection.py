@@ -22,8 +22,8 @@ PRODUCTS = {
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
     "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
-    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack"}, set(), {"HarborDistrict"}),
+    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -32,6 +32,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "character-pack": {"SkeletalLocalCharacterPack"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
     "locomotion": {"client/Locomotion"},

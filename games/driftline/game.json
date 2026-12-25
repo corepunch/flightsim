@@ -2,7 +2,7 @@
   "title": "Driftline",
   "base": "KestrelFrontier",
   "mode": "local",
-  "packages": ["mesh", "locomotion", "bsp", "sandbox"],
+  "packages": ["mesh", "locomotion", "bsp", "sandbox", "character-pack"],
   "providers": {"world": "corepunch.bsp"},
   "locales": ["en"]
 }
