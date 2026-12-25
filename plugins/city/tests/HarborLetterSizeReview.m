@@ -1,6 +1,6 @@
 #import "Review.h"
 
-static void Picture(SCNRenderer *r,id<MTLCommandQueue> q,id<MTLTexture> tex,NSString *path) {
+static void HarborRenderSignEvidence(SCNRenderer *r,id<MTLCommandQueue> q,id<MTLTexture> tex,NSString *path) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
     pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
     pass.colorAttachments[0].clearColor=MTLClearColorMake(.12,.15,.2,1);pass.colorAttachments[0].storeAction=MTLStoreActionStore;
@@ -49,7 +49,7 @@ int main(int argc,char **argv){@autoreleasepool{
             cam.simdPosition=eye;[cam simdLookAt:aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
             for(int active=0;active<=1;active++){node.hidden=!active;blank.hidden=active;
                 NSString *f=[NSString stringWithFormat:@"%@-%@-%@.rgba",kind,distance,active?@"ink":@"blank"];
-                Picture(r,q,target,[out stringByAppendingPathComponent:f]);
+                HarborRenderSignEvidence(r,q,target,[out stringByAppendingPathComponent:f]);
                 if(done.count==1&&dist==5)printf("SIGN gpuBytes=%llu ink=%d\n",(unsigned long long)dev.currentAllocatedSize,active);
             }
         }
