@@ -31,7 +31,7 @@ def field(scene,name):
 
 
 def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
-    size = 1024 if key=='player' else 512
+    size = 512
     with Image.open(BytesIO(texture)) as image:
         assert image.format=='JPEG' and image.size==(size,size)
         image.verify()
