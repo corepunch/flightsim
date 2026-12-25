@@ -1,0 +1,60 @@
+name: Native St Elian cathedral registered art and public walk
+on:
+  push:
+    branches: ['qa/harbor-st-elian-native-art']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Compile the real city and verify both surveyed public entrances
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          python3 -B plugins/city/tests/check-landmarks.py
+          python3 -B qa/st-elian/collision.py qa/st-elian/first/nave.bsp games/harbor-district/data/interiors/st-elian/nave.bsp
+      - name: Real stock hotel regression, two cathedral interiors and identical city state
+        run: |
+          set -euo pipefail
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          g=games/harbor-district
+          room="$g/data/interiors/st-elian"
+          proof="$RUNNER_TEMP/cathedral-proof";mkdir -p "$proof"
+          export HARBOR_MERIDIAN_ART_COMPARE=1
+          make -j "$jobs" -f "$g/tests/Checks.mk" grand-meridian-review
+          cp -R "$room" "$RUNNER_TEMP/refined"
+          for arm in first refined; do
+            if [[ "$arm" == first ]]; then cp qa/st-elian/first/nave.* "$room/";cp qa/st-elian/first/rose.jpg "$room/textures/elian/rose.jpg";else cp -R "$RUNNER_TEMP/refined/." "$room/";fi
+            export HARBOR_PATCH_GRID_RECEIPT="$proof/$arm-mesh.json"
+            make -j "$jobs" -f "$g/tests/Checks.mk" st-elian-review
+            mv build/HarborChecks/StElian "$proof/$arm"
+          done
+          python3 -B qa/st-elian/registered.py "$proof"
+      - name: Preserve partial real frames if a native step fails
+        if: failure()
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/cathedral-proof/interrupted";mkdir -p "$out"
+          if [[ -d build/HarborChecks/StElian ]]; then cp -R build/HarborChecks/StElian/. "$out/";fi
+      - name: Retain original game frames and separate measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-st-elian-registered-native-city-walk
+          path: ${{ runner.temp }}/cathedral-proof
+          retention-days: 7
+          if-no-files-found: warn
