@@ -256,7 +256,10 @@ static void ParkingSnapshot(SCNRenderer *__strong *renderer,HRenderer *__strong 
         r=[SCNRenderer rendererWithDevice:device options:nil];HCheck(r);r.scene=v.scene;r.pointOfView=v.camera;
         *renderer=r;*view=v;
     }
-    CGSize size={1280,720};for(int i=0;i<8;i++){[v updateWorld:w dt:1.f/60 viewport:size];[SCNTransaction flush];}
+    CGSize size={1280,720};
+    // Preserve the eight actual updates and native JPEG conversion. Drain
+    // each frame's temporary scene/mesh objects before taking the image.
+    for(int i=0;i<8;i++)@autoreleasepool{[v updateWorld:w dt:1.f/60 viewport:size];[SCNTransaction flush];}
     NSBitmapImageRep *b=[NSBitmapImageRep imageRepWithData:[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeNone].TIFFRepresentation];
     NSData *jpg=[b representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.82}];HCheck([jpg writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);
 }}
@@ -269,93 +272,107 @@ int main(int argc,char **argv){@autoreleasepool {
     NSArray *rows=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:nil];HCheck(rows.count);
     NSFileManager*fm=NSFileManager.defaultManager;HCheck([fm createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil]);
     NSUInteger failed=0,picked=0,restored=0;
+    __weak HWorld *priorWorld=nil;__weak HRenderer *priorView=nil;
+    __weak SCNScene *priorScene=nil;__weak SCNRenderer *priorRenderer=nil;
     for(NSDictionary*q in rows)@autoreleasepool{
+        HCheck(!priorWorld&&!priorView&&!priorScene&&!priorRenderer);
         NSString *identifier=[NSString stringWithFormat:@"sitepark-%@",q[@"address"]];
         HSession *session=[[HSession alloc]initSimulationWithMapDirectory:map];
         HWorld*w=session.world;HRenderer*v=nil;SCNRenderer*r=nil;
-        HCheck(w&&![session valueForKey:@"renderer"]&&!session.hud&&w.ambientPopulationEnabled&&w.transitSchedulePilotEnabled);
-        NSArray *walk=q[@"walk"];simd_float2 ingress,target;
-        HCheck(HPoint(walk[0],&ingress)&&HPoint(walk.lastObject,&target));if(!Free(w,ingress)){printf("UNAVAILABLE real ingress %s\n",identifier.UTF8String);failed++;continue;}
-        // A test-only quest uses an existing real parking pose, not a
-        // manufactured saved car. Completing the ordinary arrive rule over
-        // a genuinely seated player exercises the public checkpoint writer
-        // while all normal ambient traffic and original quests remain live.
-        NSArray *pose=q[@"pose"];
-        NSArray *quest=@[@{@"id":@"real-fitted-parking-boundary",@"title":@"Fitted parking proof",@"steps":@[
-            @{@"kind":@"arrive",@"objective":@"Stop in acquired vehicle",@"zone":@[pose[0],pose[1]],@"radius":@1.2,@"requireVehicle":@YES,@"stop":@YES}
-        ]}];
-        NSError *questError=nil;NSData *questData=[NSJSONSerialization dataWithJSONObject:quest options:0 error:&questError];
-        HCheck(questData&&!questError&&[w installQuestPack:questData error:&questError]&&!questError);
-        NSData *fullPack=[NSJSONSerialization dataWithJSONObject:w.missions.definitions options:0 error:&questError];HCheck(fullPack&&!questError);
-        [w.player enter:HActivityOnFoot vehicle:nil at:ingress];w.player.yaw=w.cameraYaw=HBearing(target-ingress);w.checkpointingEnabled=YES;
-        if(!Walk(w,walk)){printf("FAILED ACTUAL WALK %s %.2f %.2f intended %.2f %.2f\n",identifier.UTF8String,w.player.position.x,w.player.position.y,target.x,target.y);failed++;continue;}
-        HCar *car=nil;for(HCar*c in w.cars)if([c.identifier isEqual:identifier])car=c;
-        if(!car){printf("EXPECTED PARKED SITE ABSENT after normal walk %s\n",identifier.UTF8String);failed++;continue;}
-        HCheck(!car.flow&&!car.civilianDriver&&car.speed==0&&[car.model.identifier isEqual:q[@"model"]]);
-        simd_float2 original=car.position;uint32_t damage=car.damage;BOOL home=[q[@"kind"] isEqual:@"home"];
-        w.cameraYaw=HBearing(car.position-w.player.position);
-        ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-01-approach.jpg"]);
-        Step(w,(HarborInput){.interact=true});
-        for(int t=0;t<60*22&&(![w.occupiedCar isEqual:identifier]||[w valueForKey:@"carTransition"]);t++)@autoreleasepool{
-            Step(w,(HarborInput){0});
-            if(t==55)ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-02-real-door.jpg"]);
-        }
-        if(![w.occupiedCar isEqual:identifier]||w.currentCar!=car||[w valueForKey:@"carTransition"]){printf("FAILED REAL ENTRY %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
-        picked++;
-        NSMutableDictionary *gens=[NSMutableDictionary dictionary];
-        HCheck([w checkpointCarID:car.identifier model:car.model style:car.style generations:gens]);
-        BOOL boundary=NO;NSDictionary *record=nil;
-        for(int tick=0;tick<120&&!record;++tick)@autoreleasepool{
-            record=[w takeCompletedCheckpoint:&boundary];if(record)break;
-            Step(w,(HarborInput){0});
-        }
-        if(!record||!boundary||![record[@"current"] isEqual:identifier]){printf("FAILED ACTUAL QUEST BOUNDARY %s\n",identifier.UTF8String);failed++;continue;}
-        HCheck([record[@"cars"] count]&&w.missions.missionIndex==1);
-        // The cold restart is a separate real world, checked and released
-        // before any further driving. Do not retain both city copies for the
-        // remaining trip or its rendering evidence.
-        __weak HWorld *coldWitness=nil;
-        @autoreleasepool {
-            NSError *coldError=nil;
-            HWorld *cold=[[HWorld alloc]initWithDirectory:map content:fullPack deferTraffic:YES error:&coldError];
-            HCheck(cold&&!coldError&&[cold restoreCompletedCheckpoint:record error:&coldError]&&!coldError);
-            coldWitness=cold;
-            HCheck(cold.currentCar&&[cold.occupiedCar isEqual:identifier]&&[cold.currentCar.model.identifier isEqual:car.model.identifier]&&cold.currentCar.style==car.style&&simd_distance(cold.currentCar.position,car.position)<.02f);
-            HCheck([cold startTraffic:&coldError]&&!coldError);[cold startScheduledPassengers];
-            NSArray *allIDs=[cold.cars valueForKey:@"identifier"];HCheck([NSSet setWithArray:allIDs].count==allIDs.count);
-        }
-        HCheck(coldWitness==nil);
-        restored++;w.checkpointingEnabled=NO; // no user save is written by this standalone witness
-        if(home){
-            simd_float2 mouth,edge,stage;HCheck(HPoint(q[@"roadEdge"],&edge)&&HPoint(q[@"access"][2],&mouth)&&HPoint(q[@"staging"],&stage));
-            simd_float2 u=simd_normalize(mouth-original),roadStart=edge-u*(car.model.halfSize.y+.20f);
-            float length=0;BOOL privatePart=simd_distance(stage,original)>.45f;HRoadTrip roadTrip={.edge=edge,.outward=u};
-            if(!privatePart)stage=original;
-            roadTrip.minWalker=INFINITY;
-            if(privatePart&&!Drive(w,car,original,stage,NO,1.38f,&length,&roadTrip)){printf("FAILED PRIVATE STAGE %s\n",identifier.UTF8String);failed++;continue;}
-            HCheck(fabsf(car.speed)<.10f);
-            if(strictForecast){
-                if(!WaitRealGap(w,car,stage,roadStart,mouth,2.0f)){printf("FAILED REAL ROAD GAP %s\n",identifier.UTF8String);failed++;continue;}
-            }else{
-                float departure=simd_distance(stage,mouth)/(2*.80f)+2.f;NSString *blocker=nil;
-                BOOL projected=GapForManeuver(w,car,roadStart,mouth,departure,&blocker);
-                printf("ACTUAL INCREMENTAL DRIVER %s unchanged private stage; complete projected outbound gap=%d blocker=%s (forecast advisory only, real per-tick hazard enforced)\n",identifier.UTF8String,projected,blocker?blocker.UTF8String:"-");
+        priorWorld=w;
+        @try {
+            HCheck(w&&![session valueForKey:@"renderer"]&&!session.hud&&w.ambientPopulationEnabled&&w.transitSchedulePilotEnabled);
+            NSArray *walk=q[@"walk"];simd_float2 ingress,target;
+            HCheck(HPoint(walk[0],&ingress)&&HPoint(walk.lastObject,&target));if(!Free(w,ingress)){printf("UNAVAILABLE real ingress %s\n",identifier.UTF8String);failed++;continue;}
+            // A test-only quest uses an existing real parking pose, not a
+            // manufactured saved car. Completing the ordinary arrive rule over
+            // a genuinely seated player exercises the public checkpoint writer
+            // while all normal ambient traffic and original quests remain live.
+            NSArray *pose=q[@"pose"];
+            NSArray *quest=@[@{@"id":@"real-fitted-parking-boundary",@"title":@"Fitted parking proof",@"steps":@[
+                @{@"kind":@"arrive",@"objective":@"Stop in acquired vehicle",@"zone":@[pose[0],pose[1]],@"radius":@1.2,@"requireVehicle":@YES,@"stop":@YES}
+            ]}];
+            NSError *questError=nil;NSData *questData=[NSJSONSerialization dataWithJSONObject:quest options:0 error:&questError];
+            HCheck(questData&&!questError&&[w installQuestPack:questData error:&questError]&&!questError);
+            NSData *fullPack=[NSJSONSerialization dataWithJSONObject:w.missions.definitions options:0 error:&questError];HCheck(fullPack&&!questError);
+            [w.player enter:HActivityOnFoot vehicle:nil at:ingress];w.player.yaw=w.cameraYaw=HBearing(target-ingress);w.checkpointingEnabled=YES;
+            if(!Walk(w,walk)){printf("FAILED ACTUAL WALK %s %.2f %.2f intended %.2f %.2f\n",identifier.UTF8String,w.player.position.x,w.player.position.y,target.x,target.y);failed++;continue;}
+            HCar *car=nil;for(HCar*c in w.cars)if([c.identifier isEqual:identifier])car=c;
+            if(!car){printf("EXPECTED PARKED SITE ABSENT after normal walk %s\n",identifier.UTF8String);failed++;continue;}
+            HCheck(!car.flow&&!car.civilianDriver&&car.speed==0&&[car.model.identifier isEqual:q[@"model"]]);
+            simd_float2 original=car.position;uint32_t damage=car.damage;BOOL home=[q[@"kind"] isEqual:@"home"];
+            w.cameraYaw=HBearing(car.position-w.player.position);
+            ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-01-approach.jpg"]);
+            Step(w,(HarborInput){.interact=true});
+            for(int t=0;t<60*22&&(![w.occupiedCar isEqual:identifier]||[w valueForKey:@"carTransition"]);t++)@autoreleasepool{
+                Step(w,(HarborInput){0});
+                if(t==55)ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-02-real-door.jpg"]);
             }
-            if(!Drive(w,car,stage,mouth,NO,2.0f,&length,&roadTrip)){printf("FAILED PRIVATE OUT %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
-            ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-03-real-out.jpg"]);
-            if(!Drive(w,car,stage,mouth,YES,2.0f,&length,&roadTrip)){printf("FAILED PRIVATE ROAD RETURN %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
-            if(privatePart&&!Drive(w,car,original,stage,YES,1.38f,&length,&roadTrip)){printf("FAILED PRIVATE RETURN %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
-            printf("ACTUAL ROAD OCCUPATION %s seconds%.3f longest real stopped%.3f damage%u bodyOverlapSamples%lu ticks%lu nearestSameLevelWalker%.3f\n",identifier.UTF8String,roadTrip.total,roadTrip.maxStationary,car.damage,(unsigned long)roadTrip.bodyOverlaps,(unsigned long)roadTrip.samples,roadTrip.minWalker);
-            if(roadTrip.bodyOverlaps){printf("FAILED ACTUAL PHYSICAL BODY OVERLAP %s\n",identifier.UTF8String);failed++;continue;}
+            if(![w.occupiedCar isEqual:identifier]||w.currentCar!=car||[w valueForKey:@"carTransition"]){printf("FAILED REAL ENTRY %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
+            picked++;
+            NSMutableDictionary *gens=[NSMutableDictionary dictionary];
+            HCheck([w checkpointCarID:car.identifier model:car.model style:car.style generations:gens]);
+            BOOL boundary=NO;NSDictionary *record=nil;
+            for(int tick=0;tick<120&&!record;++tick)@autoreleasepool{
+                record=[w takeCompletedCheckpoint:&boundary];if(record)break;
+                Step(w,(HarborInput){0});
+            }
+            if(!record||!boundary||![record[@"current"] isEqual:identifier]){printf("FAILED ACTUAL QUEST BOUNDARY %s\n",identifier.UTF8String);failed++;continue;}
+            HCheck([record[@"cars"] count]&&w.missions.missionIndex==1);
+            // The cold restart is a separate real world, checked and released
+            // before any further driving. Do not retain both city copies for the
+            // remaining trip or its rendering evidence.
+            __weak HWorld *coldWitness=nil;
+            @autoreleasepool {
+                NSError *coldError=nil;
+                HWorld *cold=[[HWorld alloc]initWithDirectory:map content:fullPack deferTraffic:YES error:&coldError];
+                HCheck(cold&&!coldError&&[cold restoreCompletedCheckpoint:record error:&coldError]&&!coldError);
+                coldWitness=cold;
+                HCheck(cold.currentCar&&[cold.occupiedCar isEqual:identifier]&&[cold.currentCar.model.identifier isEqual:car.model.identifier]&&cold.currentCar.style==car.style&&simd_distance(cold.currentCar.position,car.position)<.02f);
+                HCheck([cold startTraffic:&coldError]&&!coldError);[cold startScheduledPassengers];
+                NSArray *allIDs=[cold.cars valueForKey:@"identifier"];HCheck([NSSet setWithArray:allIDs].count==allIDs.count);
+            }
+            HCheck(coldWitness==nil);
+            restored++;w.checkpointingEnabled=NO; // no user save is written by this standalone witness
+            if(home){
+                simd_float2 mouth,edge,stage;HCheck(HPoint(q[@"roadEdge"],&edge)&&HPoint(q[@"access"][2],&mouth)&&HPoint(q[@"staging"],&stage));
+                simd_float2 u=simd_normalize(mouth-original),roadStart=edge-u*(car.model.halfSize.y+.20f);
+                float length=0;BOOL privatePart=simd_distance(stage,original)>.45f;HRoadTrip roadTrip={.edge=edge,.outward=u};
+                if(!privatePart)stage=original;
+                roadTrip.minWalker=INFINITY;
+                if(privatePart&&!Drive(w,car,original,stage,NO,1.38f,&length,&roadTrip)){printf("FAILED PRIVATE STAGE %s\n",identifier.UTF8String);failed++;continue;}
+                HCheck(fabsf(car.speed)<.10f);
+                if(strictForecast){
+                    if(!WaitRealGap(w,car,stage,roadStart,mouth,2.0f)){printf("FAILED REAL ROAD GAP %s\n",identifier.UTF8String);failed++;continue;}
+                }else{
+                    float departure=simd_distance(stage,mouth)/(2*.80f)+2.f;NSString *blocker=nil;
+                    BOOL projected=GapForManeuver(w,car,roadStart,mouth,departure,&blocker);
+                    printf("ACTUAL INCREMENTAL DRIVER %s unchanged private stage; complete projected outbound gap=%d blocker=%s (forecast advisory only, real per-tick hazard enforced)\n",identifier.UTF8String,projected,blocker?blocker.UTF8String:"-");
+                }
+                if(!Drive(w,car,stage,mouth,NO,2.0f,&length,&roadTrip)){printf("FAILED PRIVATE OUT %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
+                ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-03-real-out.jpg"]);
+                if(!Drive(w,car,stage,mouth,YES,2.0f,&length,&roadTrip)){printf("FAILED PRIVATE ROAD RETURN %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
+                if(privatePart&&!Drive(w,car,original,stage,YES,1.38f,&length,&roadTrip)){printf("FAILED PRIVATE RETURN %s at %.3f %.3f\n",identifier.UTF8String,car.position.x,car.position.y);failed++;continue;}
+                printf("ACTUAL ROAD OCCUPATION %s seconds%.3f longest real stopped%.3f damage%u bodyOverlapSamples%lu ticks%lu nearestSameLevelWalker%.3f\n",identifier.UTF8String,roadTrip.total,roadTrip.maxStationary,car.damage,(unsigned long)roadTrip.bodyOverlaps,(unsigned long)roadTrip.samples,roadTrip.minWalker);
+                if(roadTrip.bodyOverlaps){printf("FAILED ACTUAL PHYSICAL BODY OVERLAP %s\n",identifier.UTF8String);failed++;continue;}
+            }
+            for(int t=0;t<60;++t)Step(w,(HarborInput){0});
+            HCheck(fabsf(car.speed)<.35f&&car.damage==damage);
+            Step(w,(HarborInput){.interact=true});
+            for(int t=0;t<60*18&&(w.occupiedCar||[w valueForKey:@"carTransition"]);t++)@autoreleasepool { Step(w,(HarborInput){0}); }
+            if(w.player.activity!=HActivityOnFoot||w.occupiedCar||[w valueForKey:@"carTransition"]){printf("FAILED REAL EXIT %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
+            HCheck(car.damage==damage);ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-04-real-exit.jpg"]);
+            printf("PASS REAL VEHICLE %s district %s model %s home%d original %.3f,%.3f actual final %.3f,%.3f real door in/out damage%u\n",identifier.UTF8String,[q[@"district"] UTF8String],car.model.identifier.UTF8String,home,original.x,original.y,car.position.x,car.position.y,damage);
+        } @finally {
+            // Every address is an independent cold city. Detach the native
+            // capture even on failed/early-exit cases; do not carry the
+            // old scene or its command resources into the next address.
+            priorView=v;priorScene=v.scene;priorRenderer=r;
+            if(r){r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];}
+            r=nil;v=nil;
         }
-        for(int t=0;t<60;++t)Step(w,(HarborInput){0});
-        HCheck(fabsf(car.speed)<.35f&&car.damage==damage);
-        Step(w,(HarborInput){.interact=true});
-        for(int t=0;t<60*18&&(w.occupiedCar||[w valueForKey:@"carTransition"]);t++)@autoreleasepool { Step(w,(HarborInput){0}); }
-        if(w.player.activity!=HActivityOnFoot||w.occupiedCar||[w valueForKey:@"carTransition"]){printf("FAILED REAL EXIT %s toast %s\n",identifier.UTF8String,w.toast.UTF8String);failed++;continue;}
-        HCheck(car.damage==damage);ParkingSnapshot(&r,&v,w,out,[identifier stringByAppendingString:@"-04-real-exit.jpg"]);
-        printf("PASS REAL VEHICLE %s district %s model %s home%d original %.3f,%.3f actual final %.3f,%.3f real door in/out damage%u\n",identifier.UTF8String,[q[@"district"] UTF8String],car.model.identifier.UTF8String,home,original.x,original.y,car.position.x,car.position.y,damage);
     }
+    HCheck(!priorWorld&&!priorView&&!priorScene&&!priorRenderer);
     printf("ACTUAL FITTED CARS %lu attempted, %lu entered, %lu physical cold boundaries restored, %lu failures\n",(unsigned long)rows.count,(unsigned long)picked,(unsigned long)restored,(unsigned long)failed);
     return failed?1:0;
 }}
