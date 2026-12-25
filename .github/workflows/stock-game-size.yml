@@ -1,0 +1,67 @@
+name: Public stock pedestrian normal game route A/B
+on:
+  push:
+    branches: [qa/harbor-stock-ped-atlas-city-dec25]
+permissions:
+  contents: read
+jobs:
+  source-sized:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify exact base and isolated candidate, not an installed app
+        run: |
+          set -euxo pipefail
+          mkdir results controls
+          cp plugins/city/tests/HarborSizeCityReview.m tools/review/sizing_views.py controls/
+          git fetch origin 2f59fd838e3963b3a35308b07fa5f8620e2a7efc 9ad10b71bcb790ff656d146ddfcb21128c753b99 --depth=1
+          git switch --detach 2f59fd838e3963b3a35308b07fa5f8620e2a7efc
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Set three matched true city route checkpoints
+        run: |
+          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
+      - name: Real stock actor population on a matched day and night without ASTC
+        run: |
+          set -euxo pipefail
+          out="$PWD/results"; map="$PWD/games/harbor-district/data/maps/smena"
+          for mode in control candidate; do
+            if [ "$mode" = candidate ]; then git switch --detach 9ad10b71bcb790ff656d146ddfcb21128c753b99; fi
+            cp controls/HarborSizeCityReview.m plugins/city/tests/
+            make -j3 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks-$mode review=HarborSizeCityReview build/HarborChecks-$mode/Reviews/HarborSizeCityReview/review
+            for hour in 12 23; do
+              dir="$out/$mode-$hour"; mkdir "$dir"
+              HARBOR_FIXED_HOUR="$hour" build/HarborChecks-$mode/Reviews/HarborSizeCityReview/review "$map" "$out/cameras.json" "$dir" | tee "$dir/log.txt"
+            done
+            make -j3 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks-$mode review=WardrobeDyeReview build/HarborChecks-$mode/Reviews/WardrobeDyeReview/review
+            build/HarborChecks-$mode/Reviews/WardrobeDyeReview/review "$out/$mode-wardrobe" | tee "$out/$mode-wardrobe.log"
+            python games/harbor-district/tests/check-wardrobe-dyes-native.py "$out/$mode-wardrobe" --out "$out/$mode-guard"
+          done
+          python - <<'PYCODE'
+          from PIL import Image,ImageDraw
+          from pathlib import Path
+          o=Path('results');data=[('street-3-0','torso',(32,70,187,203)),('cruz-0-0','head',(82,23,149,96)),('drew-0-1','shoes',(61,309,164,397))]
+          im=Image.new('RGB',(480,3*180),(32,34,41));draw=ImageDraw.Draw(im)
+          for i,(name,region,box) in enumerate(data):
+              for j,mode in enumerate(('control','candidate')):
+                  source=Image.open(o/(mode+'-wardrobe')/(name+'.png')); view=source.crop(box);view.thumbnail((225,147)); x=j*240; y=i*180
+                  im.paste(view,(x+(240-view.width)//2,y+25)); draw.text((x+4,y+2),f'{name} {region} {mode}',fill='white')
+          im.save(o/'worst-clothing-face-and-shoe-regions.jpg',quality=97)
+          PYCODE
+          python controls/sizing_views.py verify "$out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-stock-atlas-matched-native-city
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.jpg
+            results/*/log.txt
