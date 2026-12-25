@@ -1,0 +1,114 @@
+name: Perihelion original final full product verification
+
+on:
+  push:
+    branches: [qa/perihelion-original-final-allowlist-dec25]
+
+concurrency:
+  group: perihelion-final-full-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [kestrel-frontier, crosswind-1944, signal-breach, driftline]
+    steps:
+      - name: Build
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          candidate=$(git rev-parse 'FETCH_HEAD^')
+          test "$candidate" = "24f40fad9b084700560e0d9a39d9c973c17037d3"
+          git checkout --detach "$candidate"
+          test "$(git rev-parse HEAD:games/signal-breach/tests/test_andromeda_wip.py)" = "488013871459b090b99e5e1c86c452f4c789be6b"
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+      - name: Test
+        if: matrix.game == 'kestrel-frontier'
+        run: |
+          python3 -I tools/test_package_selection.py
+          ./tools/run-unit-checks.sh
+      - name: Final Signal public app, original compiled world and actual role pins
+        if: matrix.game == 'signal-breach'
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" macos GAME=signal-breach
+          make -j "$jobs" -f games/signal-breach/tests/BSPChecks.mk build/Native/SignalBreach/PerihelionCheck GAME=signal-breach
+          test -x build/Native/SignalBreach/PerihelionCheck
+          python3 -m venv "$RUNNER_TEMP/perihelion-final"
+          py="$RUNNER_TEMP/perihelion-final/bin/python"
+          "$py" -m pip install 'Pillow==11.3.0'
+          "$py" -B games/signal-breach/tests/test_cold_return.py
+          "$py" -B games/signal-breach/tests/test_cold_return_tactics.py
+          "$py" -B games/signal-breach/tests/test_cold_return_bsp.py
+          "$py" -B games/signal-breach/tests/test_perihelion_relay.py
+          "$py" -B games/signal-breach/tests/test_perihelion_bsp.py
+          "$py" -B games/signal-breach/tests/test_perihelion_sight.py
+          "$py" -B games/signal-breach/tests/test_perihelion_playability.py
+          "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B tools/art/test_industrial_surfaces.py
+          "$py" -B games/signal-breach/tests/test_andromeda_wip.py AndromedaWIP.test_cold_return_remains_default_and_uses_shared_bsp AndromedaWIP.test_private_materials_stay_outside_the_app AndromedaWIP.test_only_active_deck_materials_are_staged AndromedaWIP.test_bundle_allowlist_prunes_private_source_and_stale_assets
+          "$py" - <<'PYVERIFY'
+          import json,hashlib
+          from pathlib import Path
+          r=Path('build/SignalBreach.app/Contents/Resources');d=r/'games/signal-breach/environment/perihelion-relay';meta=json.loads((d/'battlefield.json').read_text());o=d/'surfaces';a=json.loads((o/'materials.json').read_text());base=r/'industrial-surfaces';m=json.loads((base/'materials.json').read_text());digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+          assert digest(d/'perihelion-relay.bsp')=='b985e29d00c2812add70c5c08db9543f88eb46196ab64bff1f1e2ad3a1fe8d02'
+          assert digest(d/'battlefield.json')=='bef6f9b89b52d070152fcdb45f078d525c89d2e917a6a39b3b4fd99e33867ade'
+          assert not(o/'clean-base').exists() and not(base/'PRIVATE-PROFILE.json').exists() and len(meta['surfacePins'])==33
+          for k,v in meta['surfacePins'].items(): assert digest(o/a[k] if k in a else base/m[k])==v,k
+          print('exact final clean packaged original role pins: 33; no duplicate base')
+          PYVERIFY
+      - name: Driftline public source and staging-contract checks (no private assets)
+        if: matrix.game == 'driftline'
+        run: |
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/test_crew_gait_timing.py
+          python3 -B tools/art/test_driftline_crew_pack.py
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -f tools/review/TextureImagesChecks.mk check-texture-images
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CrewPopulationWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Facing witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Sky witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewTalk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Bounty witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Traffic witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=ContractTour witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=PreviewSave witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/DirectFixtureWitness.mk witness
+  driftline-public-data:
+    name: Driftline clean map and data checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          candidate=$(git rev-parse 'FETCH_HEAD^')
+          test "$candidate" = "24f40fad9b084700560e0d9a39d9c973c17037d3"
+          git checkout --detach "$candidate"
+          test "$(git rev-parse HEAD:games/signal-breach/tests/test_andromeda_wip.py)" = "488013871459b090b99e5e1c86c452f4c789be6b"
+      - name: Check release data and real compiled IBSP
+        run: |
+          python3 -m venv "$RUNNER_TEMP/driftline-checks"
+          py="$RUNNER_TEMP/driftline-checks/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
+          "$py" -B -m unittest discover -s tools/characters -p 'test_*.py'
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/test_filtration_deck.py
+          "$py" -B games/driftline/tests/check_wall_ink.py
+          "$py" -B games/driftline/tests/check_helix_gallery.py
+          "$py" -B games/driftline/tests/test_observation_windows.py
+          "$py" -B games/driftline/tests/check_ship_lighting.py
