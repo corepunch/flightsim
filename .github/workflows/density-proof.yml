@@ -1,0 +1,55 @@
+name: Harbor facade and storefront source density
+on:
+  push:
+    branches: [qa/harbor-native-material-density-dec25]
+permissions:
+  contents: read
+jobs:
+  density:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          set -euxo pipefail
+          mkdir results
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          make -j3 -f games/harbor-district/tests/Checks.mk review=HarborDensitySites build/HarborChecks/Reviews/HarborDensitySites/review
+          build/HarborChecks/Reviews/HarborDensitySites/review "$PWD/games/harbor-district/data/maps/smena" tools/review/harbor-size-candidates.json results/density.json
+      - name: Exercise actual survey walls, separately from any GPU compression
+        run: |
+          set -euxo pipefail
+          python tools/review/compare_harbor_density.py sites results
+          python tools/review/compare_harbor_density.py cook plugins/buildings/textures tools/review/harbor-size-candidates.json results/half-jpegs
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('plugins/city/render/CityMaterials.m'); s=p.read_text()
+          a='    NSURL *url = LCBuildingTextureFile(file);';assert s.count(a)==1
+          s=s.replace(a,a+'''
+              const char *path = getenv("HARBOR_QA_TEST_RASTERS");
+              if(path && !tile){
+                  NSString *derived=[@(path) stringByAppendingPathComponent:file];
+                  if([NSFileManager.defaultManager fileExistsAtPath:derived])url=[NSURL fileURLWithPath:derived];
+              }''');p.write_text(s)
+          PY
+          make -j3 -f games/harbor-district/tests/Checks.mk review=HarborSizeCityReview build/HarborChecks/Reviews/HarborSizeCityReview/review
+          for p in control half; do
+            mkdir results/$p; if [ "$p" = half ]; then export HARBOR_QA_TEST_RASTERS="$PWD/results/half-jpegs"; else unset HARBOR_QA_TEST_RASTERS; fi
+            HARBOR_FIXED_HOUR=12 build/HarborChecks/Reviews/HarborSizeCityReview/review "$PWD/games/harbor-district/data/maps/smena" "$PWD/results/sites.json" "$PWD/results/$p" | tee results/$p/log.txt
+          done
+          python tools/review/compare_harbor_density.py verify results
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-material-density-native
+          path: |
+            results/*.json
+            results/*.jpg
+            results/*/log.txt
