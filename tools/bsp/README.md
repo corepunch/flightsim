@@ -98,3 +98,38 @@ for any game-specific detail texture.
 - [Quake II BSP records](https://github.com/id-Software/Quake-2/blob/master/qcommon/qfiles.h)
 - [Quake III BSP surface and vertex records](https://github.com/id-Software/Quake-III-Arena/blob/master/code/qcommon/qfiles.h)
 - [Quake III surface loading and vertex colors](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_bsp.c)
+
+### Render-only authored-vertex sections (experiment)
+
+For a streamed scene that already owns dynamic lights, materials, collision
+and actors, `cook_authored_section.py` accepts a schema-1 section manifest
+with a world-space `origin`, an owner `key`, optional certified opaque
+`opaqueOccluders` (`min`/`max` in metres), and named immutable `streams`.
+Each stream records its `role`, unique `id`, little-endian 8×float32
+position/normal/UV `vertices`, 4×float32 RGBA `colors`, and selected material
+`groups` (`slot`, little-endian uint32 triangle `indices`). Optional exact
+SHA256 and vertex/triangle counts are verified. Paths are manifest-relative.
+The host's unselected geometry and materials remain its own responsibility.
+
+```sh
+python3 tools/bsp/cook_authored_section.py section.json section.bsp \
+  --q3map2 /path/to/q3map2 --work /tmp/empty-bsp-section-cook \
+  --shader-namespace section
+```
+
+This invokes normal Q3Map2 BSP and VIS (no fixed light or radiosity bake),
+using a Wavefront model with original authored corner UVs/normals and
+explicit quantized RGB. `q3map_globaltexture` preserves the absolute source
+UVs instead of integer rebiasing them. Original source colors must be opaque
+and inside the standard IBSP UNORM8 range; out-of-range HDR/tag attributes
+are not clipped, silently reinterpreted, or imported. Compiler-only editor
+swatches are never runtime textures. The host resolves the actual original
+palette by shader name `textures/<namespace>/<stream-id>-slot-<number>`.
+A roundtrip audit checks every oriented triangle and source material name,
+position/normal/UV tolerance and exact quantized RGBA; fails closed on drift.
+It writes a receipt beside the validated BSP, not a visual-quality claim.
+
+The `WorldRenderLoaderV1` authored-vertex runtime policy leaves live material
+objects untouched, has no atlas or second collision/grid asset, and is
+conservative about camera-only PVS when live shadows exist. Test actual
+shadow and texture parity before adopting a section backend.
