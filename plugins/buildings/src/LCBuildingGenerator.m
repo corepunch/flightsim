@@ -230,7 +230,7 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
             continue;
         }
         for (LCBuildingRun *run in e.wall.runs) {
-            if(e.plan.style==LCBuildingStyleArtDeco || e.plan.style==LCBuildingStyleGrandHotel) {
+            if(LCBuildingLandmarkMargins(e.plan.style)) {
                 // The authored single run reserves real window-free stone
                 // corner zones. Fill the unoccupied wall, not a second run.
                 float lo=[e.plan floorBase:floor],hi=[e.plan floorBase:NSMaxRange(range)];
@@ -420,9 +420,10 @@ static void LCGothicElevation(LCElevation e) {
 }
 static void LCLandmarkTrim(LCElevation e) {
     float width=e.wall.width,b=e.wall.base,t=e.wall.top;
-    if(width<2.5f||t-b<2.7f||e.plan.style<LCBuildingStyleArtDeco||e.plan.style==LCBuildingStyleGothic)return;
-    BOOL hotel=e.plan.style==LCBuildingStyleGrandHotel;
-    NSInteger stone=LCMeshLandmarkAshlar(),trim=LCMeshPlasterTrim();
+    if(width<2.5f||t-b<2.7f||e.plan.style<LCBuildingStyleArtDeco||e.plan.style==LCBuildingStyleGothic||LCBuildingLandmarkSolid(e.plan.style))return;
+    BOOL hotel=e.plan.style==LCBuildingStyleGrandHotel||e.plan.style==LCBuildingStyleSeasideHotel;
+    NSInteger stone=e.plan.style==LCBuildingStyleIndustrialLandmark||e.plan.style==LCBuildingStyleMarketHall?LCMeshBrick:LCMeshLandmarkAshlar();
+    NSInteger trim=e.plan.style==LCBuildingStyleModernGlass?LCMeshGuardCap:LCMeshPlasterTrim();
     float pier=fminf(hotel?.38f:.24f,width*.065f);
     BOOL left=YES,right=YES;
     for(LCBuildingRun *run in e.wall.runs)if(run.count) {
@@ -439,11 +440,50 @@ static void LCLandmarkTrim(LCElevation e) {
         LCLedge(e,e.shell,0,width,[e.plan floorBase:1]+.06f,.16f,.14f,0,trim,NULL);
 }
 
+// Taller industrial containers, the maritime signal lantern and the civic
+// clock crown are genuine fixed opaque/glazed architectural components, not
+// randomly populated photo windows or invented premises. Their real surveyed
+// supporting/occupied volume is still owned by the city compiler.
+static void LCSolidLandmarkElevation(LCElevation e) {
+    float w=e.wall.width,b=e.wall.base,t=e.wall.top,h=t-b;
+    NSInteger finish=LCBlindWallSlot(e.plan),trim=LCMeshGuardCap;
+    if(e.plan.style==LCBuildingStyleCivicClock && w>3.f && h>3.f) {
+        float half=fminf(w*.35f,h*.34f),l=w*.5f-half,r=w*.5f+half,cy=b+h*.53f;
+        // Clock face is a directly fitted architectural wall panel. Split
+        // the surrounding ashlar instead of hovering a second face over it.
+        LCAshlar(e,0,l,b,t);LCAshlar(e,r,w,b,t);LCAshlar(e,l,r,b,cy-half);LCAshlar(e,l,r,cy+half,t);
+        LCPanelMesh(e,e.shell,LCMeshLandmarkClock(),l,r,cy-half,cy+half,0,LC2(-1,1),LC2(1,0),LCWHITE);
+        LCLedge(e,e.shell,0,w,t,.18f,.18f,0,LCMeshPlasterTrim(),NULL);
+        return;
+    }
+    if(e.plan.style==LCBuildingStyleMaritimeLantern && w>1.f && h>1.f) {
+        float lower=b+h*.19f,upper=t-h*.18f,edge=fminf(w*.16f,.20f);
+        LCPlainPanel(e,e.shell,finish,0,w,b,lower,0);LCPlainPanel(e,e.shell,finish,0,w,upper,t,0);
+        LCPlainPanel(e,e.shell,finish,0,edge,lower,upper,0);LCPlainPanel(e,e.shell,finish,w-edge,w,lower,upper,0);
+        // Recessed dark blue glass plane; genuine visible side returns,
+        // three metal mullions, upper and lower ledges. No false door.
+        LCPlainPanel(e,e.shell,5,edge,w-edge,lower,upper,.14f);
+        LCPost(e,edge-.025f,edge+.025f,lower,upper,-.045f,.14f,trim);
+        LCPost(e,w-edge-.025f,w-edge+.025f,lower,upper,-.045f,.14f,trim);
+        for(int i=1;i<3;i++){float x=edge+(w-2*edge)*i/3;LCPost(e,x-.035f,x+.035f,lower,upper,.06f,.14f,trim);}
+        LCLedge(e,e.shell,0,w,upper,.13f,.10f,0,trim,NULL);
+        return;
+    }
+    // Real continuous brick or corrugated storage shell with architectural
+    // footing/cap rings. The actual container does not acquire fake windows.
+    LCPlainPanel(e,e.shell,finish,0,w,b,t,0);
+    LCLedge(e,e.shell,0,w,b+.15f,.14f,.10f,0,trim,NULL);
+    LCLedge(e,e.shell,0,w,t-.10f,.18f,.15f,0,trim,NULL);
+    if(e.plan.style==LCBuildingStyleIndustrialSilo && h>10)
+        for(int i=1;i<3;i++)LCLedge(e,e.shell,0,w,b+h*i/3,.07f,.05f,0,trim,NULL);
+}
+
 static void LCElevationBuild(LCElevation e) {
     LCBuildingWall *wall = e.wall;
     LCRegionalBuilding *plan = e.plan;
     float width = wall.width;
     if (plan.style==LCBuildingStyleGothic) {LCGothicElevation(e);return;}
+    if (LCBuildingLandmarkSolid(plan.style)) {LCSolidLandmarkElevation(e);return;}
     if (LCDetachedUse(plan.use)) { LCHouseElevation(e); return; }
     if (wall.plate) {
         LCPlateSurface(e, wall.plate, (LCFacadeRect){0, width, wall.base, wall.top}, e.upper);

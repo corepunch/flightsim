@@ -21,6 +21,23 @@ class Style(IntEnum):
     ART_DECO = 8
     GRAND_HOTEL = 9
     GOTHIC = 10
+    CLASSICAL_CIVIC = 11
+    MARKET_HALL = 12
+    HERITAGE = 13
+    MODERN_GLASS = 14
+    SEASIDE_HOTEL = 15
+    INDUSTRIAL_LANDMARK = 16
+    INDUSTRIAL_STACK = 17
+    INDUSTRIAL_SILO = 18
+    MARITIME = 19
+    MARITIME_LANTERN = 20
+    CIVIC_CLOCK = 21
+
+
+# These physically solid raised components cannot acquire synthetic window
+# runs or a fabricated occupied staircase. They have their own opaque/fixed
+# lantern/clock elevation generator. Their surveyed base building is unchanged.
+SOLID_LANDMARK_STYLES = (Style.INDUSTRIAL_STACK,Style.INDUSTRIAL_SILO,Style.MARITIME_LANTERN,Style.CIVIC_CLOCK)
 
 
 @dataclass
@@ -88,7 +105,7 @@ class Elevation:
 
     @property
     def core(self):
-        if self.domestic or len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style in (Style.FACTORY,Style.GOTHIC):
+        if self.domestic or len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style in (Style.FACTORY,Style.GOTHIC,*SOLID_LANDMARK_STYLES):
             return None
         # The lobby and rooftop enclosure share the lift and stair footprint.
         half = 1.65 if self.width>=12 and self.floors>=4 else 1.07
@@ -101,7 +118,7 @@ class Elevation:
 
 
 def bay_count(style,width):
-    pitch = 4.8 if style==Style.FACTORY else 3.35
+    pitch = 4.8 if style in (Style.FACTORY,Style.INDUSTRIAL_LANDMARK,Style.MARKET_HALL) else 3.35
     return max(1,round(width/pitch)) if width>=2.1 else 0
 
 
@@ -129,9 +146,9 @@ def architectural_runs(p,l,r,ground=None):
     The standard VBP run already stores its horizontal bounds. The renderer
     fills the residual margins as masonry, and window hits use the same run.
     """
-    if p.style not in (Style.ART_DECO,Style.GRAND_HOTEL) or r-l<4:
+    if p.style not in (Style.ART_DECO,Style.GRAND_HOTEL,Style.CLASSICAL_CIVIC,Style.HERITAGE,Style.MODERN_GLASS,Style.SEASIDE_HOTEL,Style.MARITIME) or r-l<4:
         return regular_run(p,l,r,ground)
-    margin=.48 if p.style==Style.GRAND_HOTEL else .36
+    margin=.48 if p.style in (Style.GRAND_HOTEL,Style.SEASIDE_HOTEL) else .36
     return regular_run(p,l+margin,r-margin,ground)
 
 

@@ -285,7 +285,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     uint8_t code = LCReadMeshByte(reader);
     _use = code & 31;
     NSUInteger contours = LCReadMeshShort(reader), sides = LCReadMeshShort(reader);
-    if (reader->failed || _style > LCBuildingStyleGothic || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
+    if (reader->failed || _style > LCBuildingStyleCivicClock || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
         _top <= _street || _top <= _bottom) return LCInvalidPlan(reader);
     if (code & 128) {
         _districtArt=LCReadMeshByte(reader);
@@ -429,11 +429,11 @@ static id LCPlanError(NSError **error) {
 static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) {
     NSMutableArray<LCRegionalBuilding *> *done=[NSMutableArray array];
     for(LCRegionalBuilding *p in plans) {
-        if(p.floors<2||p.open||LCDetachedUse(p.use)||p.style==LCBuildingStyleFactory)continue;
+        if(p.floors<2||p.open||LCDetachedUse(p.use)||(p.style==LCBuildingStyleFactory||p.style==LCBuildingStyleIndustrialLandmark||LCBuildingLandmarkSolid(p.style)))continue;
         float cost[8]={};
         for(LCRegionalBuilding *n in done) {
-            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern||p.style==LCBuildingStyleArtDeco||p.style==LCBuildingStyleGrandHotel;
-            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern||n.style==LCBuildingStyleArtDeco||n.style==LCBuildingStyleGrandHotel;
+            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern||p.style==LCBuildingStyleArtDeco||p.style==LCBuildingStyleGrandHotel||p.style==LCBuildingStyleModernGlass||p.style==LCBuildingStyleClassicalCivic||p.style==LCBuildingStyleSeasideHotel;
+            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern||n.style==LCBuildingStyleArtDeco||n.style==LCBuildingStyleGrandHotel||n.style==LCBuildingStyleModernGlass||n.style==LCBuildingStyleClassicalCivic||n.style==LCBuildingStyleSeasideHotel;
             if(office!=other || p.districtArt!=n.districtArt)continue;
             simd_float2 gap=simd_max((simd_float2){0},simd_max(p.low.xz-n.high.xz,n.low.xz-p.high.xz));
             float d=simd_length(gap); if(d>=45)continue;

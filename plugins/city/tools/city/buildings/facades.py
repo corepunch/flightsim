@@ -86,7 +86,7 @@ class DistrictBuildings(SurveyBuildings):
     def style(self,poly,tags,seed):
         landmark=tags.get('landmark_style')
         if landmark:
-            style={'art-deco':Style.ART_DECO,'grand-hotel':Style.GRAND_HOTEL,'gothic':Style.GOTHIC}[landmark]
+            style=Style[landmark.replace('-','_').upper()]
             return style,bool(tags['shops'] or 'hotel_sign' in tags or retail_front(tags))
         home = house(tags)
         if home:

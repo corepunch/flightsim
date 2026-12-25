@@ -250,6 +250,11 @@
       ],
       "repeatMetres": 1,
       "role": "fixed-stained-glass"
+    },
+    {
+      "file": "landmark-clock.jpg",
+      "size": [256, 256],
+      "role": "fixed-ornamental-clock"
     }
   ]
 }

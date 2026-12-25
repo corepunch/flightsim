@@ -15,7 +15,9 @@ from city.buildings.compiler import lot_elevations
 from city.terrain.mesh import rings
 
 GRID=1/32
-STYLES={'art-deco','grand-hotel','gothic'}
+STYLES={'art-deco','grand-hotel','gothic','classical-civic','market-hall','heritage','modern-glass',
+        'seaside-hotel','industrial-landmark','industrial-stack','industrial-silo','maritime',
+        'maritime-lantern','civic-clock'}
 
 
 def outline(row):
@@ -30,7 +32,7 @@ def specs(plan):
     if len({s['id'] for s in result})!=len(result):
         raise ValueError('Duplicate landmark id')
     for spec in result:
-        if spec['style'] not in STYLES or ('existing' in spec)==('ground' in spec):
+        if spec['style'] not in STYLES or ('existing' in spec)==('ground' in spec) or type(spec.get('styleBase',True)) is not bool:
             raise ValueError(f'Unknown or ambiguous landmark: {spec}')
     return result
 
@@ -100,7 +102,9 @@ def design(plan,survey,city,volumes):
         _,top=lot_elevations(tags,h,m,terrain)
         if tags.get('roof:shape','flat')!='flat' or float(tags.get('roof:height',0))>0:
             raise ValueError('Can only place raised landmark geometry on a flat certified support roof')
-        base_styles[p.wkb]=spec['style']
+        # Existing ground frontage owns legal entrance and premise geometry.
+        # Crown-only additions intentionally retain that prior style and use.
+        if spec.get('styleBase',True):base_styles[p.wkb]=spec['style']
         stack={'base':(p,top,True)}; local=[]
         for row in spec['parts']:
             key=row['id']; parent=stack.get(row['on']); shape=outline(row)
@@ -113,8 +117,10 @@ def design(plan,survey,city,volumes):
             if any(shape.intersection(part.shape).area>.001 and min(high,part.top)-max(low,part.bottom)>.001 for part in local):
                 raise ValueError(f'Overlapping occupied landmark volume {spec["id"]}:{key}')
             y=city.elevation(np.concatenate(list(rings(shape))))
-            material=row.get('material','zinc' if spec['style']=='grand-hotel' else 'slate' if spec['style']=='gothic' else 'metal')
-            t={'building':tags['building'],'building:levels':str(floors),'landmark_style':spec['style'],
+            style=row.get('style',spec['style'])
+            if style not in STYLES:raise ValueError(f'Unknown authored landmark component style: {style}')
+            material=row.get('material','zinc' if style in ('grand-hotel','seaside-hotel','classical-civic','maritime-lantern','civic-clock') else 'slate' if style in ('gothic','heritage') else 'metal')
+            t={'building':tags['building'],'building:levels':str(floors),'landmark_style':style,
                'landmark_id':spec['id'],'roof:shape':roof,'roof:height':rise,'roof:material':material,
                'district_art':tags.get('district_art',0),'authored_address':True,'platted':True}
             part=RaisedPart(shape,low,high,t,float(high-y.max()),float(low-y.min()))
@@ -125,6 +131,9 @@ def design(plan,survey,city,volumes):
                             existing='existing' in spec,baseRoof=round(top,4),
                             crest=round(max([top,*[part.top for part in local]]),4),
                             parts=[dict(id=row['id'],bounds=list(part.shape.bounds),bottom=round(part.bottom,4),top=round(part.top,4)) for row,part in zip(spec['parts'],local)])
+        if not spec.get('styleBase',True):
+            record['styleBase']=False
+            for row,part in zip(record['parts'],local):row['style']=part.tags['landmark_style']
         if spec['id'] in getattr(survey,'landmark_entries',{}):
             square,entry=survey.landmark_entries[spec['id']]
             record['square']=dict(bounds=list(square.bounds),area=square.area,door=list(entry.point.coords[0]),

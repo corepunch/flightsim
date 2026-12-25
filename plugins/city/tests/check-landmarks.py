@@ -34,12 +34,14 @@ def check(root,baseline=None):
     layout=json.loads((root/'layout.json').read_text()); rows=solids(root/'buildings.bin')
     expected={s['id']:s for s in plan['landmarks']};records={s['id']:s for s in layout['landmarks']}
     assert expected.keys()==records.keys()
-    assert len(records)==3
+    assert len(records)==20
     for id,rec in records.items():
         source=expected[id];assert len(rec['parts'])==len(source['parts'])
         known={'base':rec['baseRoof']}
+        assert rec.get('styleBase',True)==source.get('styleBase',True)
         for row,part in zip(source['parts'],rec['parts']):
             assert row['id']==part['id'] and abs(known[row['on']]-part['bottom'])<.001
+            if not source.get('styleBase',True):assert part['style']==row.get('style',source['style'])
             shape=geo.box(*row['box']) if 'box' in row else geo.Polygon(row['outline'])
             matches=[p for p,lo,hi,_ in rows if p.equals(shape) and abs(lo-part['bottom'])<.001 and abs(hi-part['top'])<.001]
             assert len(matches)==1,(id,row['id'],matches)
@@ -52,7 +54,12 @@ def check(root,baseline=None):
         previous=solids(baseline/'buildings.bin');old=Counter(r[-1] for r in previous);new=Counter(r[-1] for r in rows)
         assert not old-new, 'Original physical building/garage records changed'
         novel=new-old
-        assert sum(novel.values())==15,'Unexpected physical volume outside the one civic parcel and 14 roof parts'
+        old_layout=json.loads((baseline/'layout.json').read_text());previous_ids={r['id']for r in old_layout.get('landmarks',[])}
+        assert previous_ids<=expected.keys()
+        new_specs=[s for s in plan['landmarks']if s['id']not in previous_ids]
+        count=sum(len(s['parts'])+int('ground'in s)for s in new_specs)
+        assert sum(novel.values())==count,'Unexpected occupied volume outside exact new supported landmark parts'
+        for old_rec in old_layout.get('landmarks',[]):assert records[old_rec['id']]==old_rec,'Changed existing landmark architecture'
         old_tree=geo.STRtree([p[0] for p in previous])
         for shape,lo,hi,record in rows:
             if record not in novel:continue
@@ -76,7 +83,10 @@ def check(root,baseline=None):
         assert [r[:3] for r in old_rooms]==[r[:3] for r in new_rooms], 'Changed a physically certified dry-side crossing anchor'
         assert sum(len(r[3]) for r in old_rooms)==sum(len(r[3]) for r in new_rooms), 'Lost a physically certified recovery room'
         print(f'PASS: all {len(previous)} old physical building solids, original parking identities, navigation and traffic itineraries preserved')
-    print('PASS: 3 original architectural landmarks, 14 exact supported raised collision volumes, 119.81 / 38.5 / 47.12 m crests')
+    assert records['twin-skyline']['crest']>79 and records['ocean-needle']['crest']>92
+    assert records['grain-elevators']['crest']>33 and records['dock-signal-tower']['crest']>29
+    assert all(r['crest']>r['baseRoof'] for r in records.values())
+    print('PASS: 20 original architectural landmarks, 55 exact supported raised collision volumes; original three crests preserved')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--map',type=Path,default=DEFAULT);ap.add_argument('--baseline',type=Path)

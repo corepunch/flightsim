@@ -180,7 +180,7 @@ expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.
 # duplicated bitmap or an ordinary random facade portfolio entry.
 landmarks = json.loads((folder/'landmark-elevations.json').read_text())
 assert landmarks['version']==1
-assert {r['file'] for r in landmarks['materials']}=={'landmark-ashlar.jpg','landmark-stained-glass.jpg'}
+assert {r['file'] for r in landmarks['materials']}=={'landmark-ashlar.jpg','landmark-stained-glass.jpg','landmark-clock.jpg'}
 assert {r['file'] for r in landmarks['elevations']}=={'limestone-facade.jpg'}
 for row in landmarks['materials']:
     with Image.open(folder/row['file']) as image:

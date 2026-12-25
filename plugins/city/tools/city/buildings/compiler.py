@@ -7,7 +7,7 @@ import numpy as np
 import shapely as geo
 from shapely.geometry.polygon import orient
 
-from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, architectural_runs, street_plan
+from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, architectural_runs, street_plan, SOLID_LANDMARK_STYLES
 from city.buildings.doors import Door
 from city.buildings.garages import Bay, open_walls
 from city.buildings.houses import house
@@ -754,11 +754,11 @@ class BuildingCompiler:
                     data.extend(finish)
                 data.extend(self.solid_entrance(front,solid_kind) if opaque else self.entrance(front,local))
                 self.counts['frontage' if j==selected else 'side entrances'] += 1
-                if opaque or use==GARAGE or style==Style.GOTHIC:
+                if opaque or use==GARAGE or style in (Style.GOTHIC,*SOLID_LANDMARK_STYLES):
                     data.extend(struct.pack('<ffH',0,width,0))
                 else:
                     data.extend(architectural_runs(front,0,width))
-            elif plan and not solid_kind and style!=Style.GOTHIC and (external or top-base>=plan.storey) and self.side_windows(plan,tags,a,b,width):
+            elif plan and not solid_kind and style not in (Style.GOTHIC,*SOLID_LANDMARK_STYLES) and (external or top-base>=plan.storey) and self.side_windows(plan,tags,a,b,width):
                 wall(a,b,base,top,2)
                 side = replace(plan,left=a.astype(float),along=(b-a).astype(float)/width,
                                width=width,bottom=base,depth=0,shop=False,secondary=True,
