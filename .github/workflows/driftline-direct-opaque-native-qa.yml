@@ -57,26 +57,59 @@ jobs:
       - name: Native real station image and complete material sampler parity
         if: steps.metal.outputs.available == 'true'
         run: |
-          python3 -m venv "$RUNNER_TEMP/opaque-py"
-          py="$RUNNER_TEMP/opaque-py/bin/python"
-          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
-          "$py" - "$RUNNER_TEMP/opaque-textures" <<'PY'
+          # Use the standard library only: the hosted runner's default Python
+          # can advance independently of binary NumPy/Pillow wheel support.
+          python3 - "$RUNNER_TEMP/opaque-textures" <<'PY'
           from pathlib import Path
-          from PIL import Image
-          import json, sys, numpy as np
-          root=Path(sys.argv[1])
-          for station in ('drift','freeport','helix'):
-              a=json.loads((root/'baseline'/f'{station}.json').read_text())
-              b=json.loads((root/'candidate'/f'{station}.json').read_text())
-              strip=lambda rows:sorted((json.dumps({k:v for k,v in x.items() if k not in ('kind','width','height')},sort_keys=True) for x in rows))
-              assert strip(a)==strip(b),f'{station}: sampler/material contract changed'
-              assert any(x['kind']=='cg' for x in b),f'{station}: no actual native direct textures'
-              x=np.asarray(Image.open(root/'baseline'/f'{station}.png').convert('RGB')).astype(np.int16)
-              y=np.asarray(Image.open(root/'candidate'/f'{station}.png').convert('RGB')).astype(np.int16)
-              assert x.shape==y.shape
-              d=np.abs(x-y); exact=float((d.max(axis=2)==0).mean()); mean=float(d.mean())
-              print(f'{station}: {exact:.6%} exact RGB pixels, mean absolute byte {mean:.6f}, max {d.max()}')
-              assert exact>=.99 and mean<=.02,f'{station}: visible/raster parity not established'
+          import json, struct, sys, zlib
+
+          def rgb_png(file):
+              blob=file.read_bytes()
+              assert blob[:8]==b'\x89PNG\r\n\x1a\n'
+              cursor=8; chunks=[]; wh=None
+              while cursor<len(blob):
+                  n=struct.unpack_from('>I',blob,cursor)[0]; kind=blob[cursor+4:cursor+8]; data=blob[cursor+8:cursor+8+n]
+                  checksum=struct.unpack_from('>I',blob,cursor+8+n)[0]
+                  assert zlib.crc32(kind+data)&0xffffffff==checksum
+                  cursor+=n+12
+                  if kind==b'IHDR':
+                      w,h,depth,color,compression,filtering,interlace=struct.unpack('>IIBBBBB',data)
+                      assert (depth,color,compression,filtering,interlace)==(8,6,0,0,0)
+                      wh=(w,h)
+                  elif kind==b'IDAT': chunks.append(data)
+                  elif kind==b'IEND': break
+              assert wh and cursor==len(blob)
+              w,h=wh;stride=w*4;raw=zlib.decompress(b''.join(chunks));assert len(raw)==h*(stride+1)
+              prev=bytearray(stride);rgba=bytearray()
+              for y in range(h):
+                  start=y*(stride+1);f=raw[start];row=bytearray(raw[start+1:start+1+stride]);assert f<=4
+                  for i in range(stride):
+                      a=row[i-4] if i>=4 else 0;b=prev[i];c=prev[i-4] if i>=4 else 0
+                      if f==1: p=a
+                      elif f==2: p=b
+                      elif f==3: p=(a+b)//2
+                      elif f==4:
+                          pa=abs(b-c);pb=abs(a-c);pc=abs(a+b-2*c);p=a if pa<=pb and pa<=pc else b if pb<=pc else c
+                      else: p=0
+                      row[i]=(row[i]+p)&255
+                  rgba.extend(row);prev=row
+              return wh,rgba
+
+          def compare(root):
+              for station in ('drift','freeport','helix'):
+                  a=json.loads((root/'baseline'/f'{station}.json').read_text());b=json.loads((root/'candidate'/f'{station}.json').read_text())
+                  strip=lambda rows:sorted((json.dumps({k:v for k,v in x.items() if k != 'kind'},sort_keys=True) for x in rows))
+                  assert strip(a)==strip(b),f'{station}: sampler/material/pixel dimensions changed'
+                  assert any(x['kind']=='cg' for x in b),f'{station}: no actual native direct textures'
+                  shape,x=rgb_png(root/'baseline'/f'{station}.png');shape2,y=rgb_png(root/'candidate'/f'{station}.png')
+                  assert shape==shape2 and len(x)==len(y)
+                  exact=total=largest=0;n=shape[0]*shape[1]
+                  for i in range(0,len(x),4):
+                      d=[abs(x[i+j]-y[i+j]) for j in range(3)];exact+=max(d)==0;total+=sum(d);largest=max(largest,*d)
+                  exact/=n;mean=total/(3*n)
+                  print(f'{station}: {exact:.6%} exact RGB pixels, mean absolute byte {mean:.6f}, max {largest}')
+                  assert exact>=.99 and mean<=.02,f'{station}: visible/raster parity not established'
+          if __name__=='__main__': compare(Path(sys.argv[1]))
           PY
       - name: Preserve actual A/B receipts
         if: always() && steps.metal.outputs.available == 'true'
