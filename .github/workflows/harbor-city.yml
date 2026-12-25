@@ -67,6 +67,10 @@ jobs:
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades audio-policy character-actions character-animation
+          # CPU: measure actual painted triangles/UVs throughout the cooked city,
+          # including sparse overpainting and identical ordered draws at all LODs.
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=StreetArtReview build/HarborChecks/Reviews/StreetArtReview/review
+          build/HarborChecks/Reviews/StreetArtReview/review games/harbor-district/data/maps/smena
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-a.txt"
           build/HarborChecks/Reviews/VehicleFinishReview/review > "$RUNNER_TEMP/finish-b.txt"
