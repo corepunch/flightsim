@@ -28,22 +28,38 @@ static NSArray *RPState(SCNScene *s,SCNNode *cam){
 }
 static NSData *RPShot(SCNRenderer *r,CGSize size){NSImage *im=[r snapshotAtTime:1 withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];CHECK(im);
  NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:im.TIFFRepresentation];CHECK(bmp);return [bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}];}
-static void RPRepeat(SCNRenderer *r,SCNScene *s,SCNNode *cam,NSString *file,CGSize size,NSData *original){
- const char *path=getenv("DRIFT_PRISTINE_PROBE");if(!path)return;
- NSDictionary *points=@{@"galley-entry.png":@[@[@552,@313]],@"galley-wash.png":@[@[@987,@327]],@"galley-serving.png":@[@[@469,@327],@[@399,@329]],@"galley-hot.png":@[@[@705,@321]],@"freeport-wall-wayfinding.png":@[@[@233,@305]],@"receiving-game.png":@[]};
- NSArray *samples=points[file];if(!samples)return;
- @autoreleasepool {
- NSString *dest=[@(path) stringByAppendingPathComponent:file];NSArray *a=RPState(s,cam);CHECK([original writeToFile:[dest stringByAppendingString:@".initial.png"] atomically:YES]);
- for(int i=1;i<=3;i++){@autoreleasepool {SCNRenderer *rr=r;if(i==3){rr=[SCNRenderer rendererWithDevice:r.device options:nil];rr.scene=s;rr.pointOfView=cam;rr.autoenablesDefaultLighting=NO;}
- NSData *next=RPShot(rr,size);CHECK(([next writeToFile:[dest stringByAppendingFormat:@".%d.png",i] atomically:YES]));}}
- NSArray *b=RPState(s,cam);simd_float4x4 transform=cam.simdWorldTransform;NSMutableArray *columns=[NSMutableArray array];
- for(int j=0;j<4;j++)for(int k=0;k<4;k++)[columns addObject:@(transform.columns[j][k])];
- NSDictionary *meta=@{@"pre":a,@"post":b,@"worldStateUnchanged":@([a isEqual:b]),@"cameraColumnMajor":columns,@"verticalFOV":@(cam.camera.projectionDirection==SCNCameraProjectionDirectionVertical),@"fovDegrees":@(cam.camera.fieldOfView),@"size":@[@(size.width),@(size.height)]};
- CHECK([[NSJSONSerialization dataWithJSONObject:meta options:0 error:nil] writeToFile:[dest stringByAppendingString:@".state.json"] atomically:YES]);
- for(NSArray *xy in samples){float x=[xy[0] floatValue],y=[xy[1] floatValue],tf=tanf(cam.camera.fieldOfView*(M_PI/360.)),aspect=size.width/size.height;
- float sx=(2*(x+.5)/size.width-1),sy=(1-2*(y+.5)/size.height);float tx=tf,ty=tf;if(cam.camera.projectionDirection==SCNCameraProjectionDirectionVertical)tx*=aspect;else ty/=aspect;
- SCNVector3 start=[cam convertPosition:SCNVector3Zero toNode:s.rootNode],end=[cam convertPosition:SCNVector3Make(400*sx*tx,400*sy*ty,-400) toNode:s.rootNode];
- NSArray *hs=[s.rootNode hitTestWithSegmentFromPoint:start toPoint:end options:@{SCNHitTestBackFaceCullingKey:@NO}];NSMutableArray *hit=[NSMutableArray array];
- for(SCNHitTestResult *v in hs){SCNNode *node=v.node;SCNVector3 p=v.worldCoordinates;[hit addObject:@{@"node":node.name?:@"",@"parent":node.parentNode.name?:@"",@"item":@(v.geometryIndex),@"face":@(v.faceIndex),@"world":@[@(p.x),@(p.y),@(p.z)],@"materials":[node.geometry.materials valueForKey:@"name"]?:@[]}];if(hit.count>=12)break;}
- NSData *hits=[NSJSONSerialization dataWithJSONObject:hit options:0 error:nil];CHECK(([hits writeToFile:[dest stringByAppendingFormat:@".%.0f-%.0f.hits.json",x,y] atomically:YES]));}
+// Scratch-only controlled differential. Full game images and all original tests are separate from these probes.
+static void RFStore(NSData *d,NSString *p,NSString *key){CHECK([d writeToFile:[p stringByAppendingPathComponent:[key stringByAppendingString:@".png"]] atomically:YES]);}
+static void RPRepeat(SCNRenderer *r,SCNScene *scene,SCNNode *cam,NSString *file,CGSize size,NSData *original){
+ const char *path=getenv("DRIFT_PRISTINE_PROBE");if(!path||![file isEqual:@"freeport-wall-wayfinding.png"])return;
+ @autoreleasepool{
+ NSString *dir=@(path);RFStore(original,dir,@"real");NSMutableArray<SCNNode*> *kit=[NSMutableArray array],*geometry=[NSMutableArray array];
+ [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){if(!n.geometry)return;
+ if([n.name isEqual:@"textures/drift-props/propherogalleywashkit0"])[kit addObject:n];
+ [geometry addObject:n];}];CHECK(kit.count>0);
+ NSMutableArray *hashes=[NSMutableArray array],*visibility=[NSMutableArray array],*lights=[NSMutableArray array];
+ NSMapTable *cache=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality|NSPointerFunctionsStrongMemory valueOptions:NSPointerFunctionsStrongMemory];
+ for(SCNNode *n in kit){[hashes addObject:RPNode(n,cache)];[visibility addObject:@(n.hidden)];}
+ [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *st){if(n.light){simd_float4x4 mat=n.simdWorldTransform;[lights addObject:@[n.name?:@"",n.light.type?:@"",@(n.light.intensity),@(n.hidden),@(n.light.castsShadow),@(RPBytes(14695981039346656037ULL,&mat,sizeof mat))]];}}];
+ // Duplicate only this static BSP copy in an otherwise empty control. It receives
+ // the exact gameplay material and transform, not recreated Quake triangles.
+ SCNScene *solo=[SCNScene scene];solo.background.contents=NSColor.blackColor;
+ SCNNode *camera=[SCNNode node];camera.camera=[cam.camera copy];[solo.rootNode addChildNode:camera];camera.simdWorldTransform=cam.simdWorldTransform;
+ NSMutableArray<SCNNode*> *parts=[NSMutableArray array];for(SCNNode *src in kit){SCNNode *p=[SCNNode nodeWithGeometry:src.geometry];p.hidden=src.hidden;p.castsShadow=src.castsShadow;p.categoryBitMask=src.categoryBitMask;
+ [solo.rootNode addChildNode:p];p.simdWorldTransform=src.simdWorldTransform;[parts addObject:p];}
+ SCNRenderer *sr=[SCNRenderer rendererWithDevice:r.device options:nil];sr.scene=solo;sr.pointOfView=camera;sr.autoenablesDefaultLighting=NO;
+ [SCNTransaction flush];RFStore(RPShot(sr,size),dir,@"isolated-real-material");
+ for(SCNNode *p in parts){
+ SCNGeometry *copy=[p.geometry copy];NSMutableArray *m=[NSMutableArray array];for(SCNMaterial *ref in p.geometry.materials){SCNMaterial *plain=[SCNMaterial material];plain.lightingModelName=SCNLightingModelConstant;plain.diffuse.contents=NSColor.whiteColor;plain.doubleSided=ref.doubleSided;plain.cullMode=ref.cullMode;[m addObject:plain];}copy.materials=m;p.geometry=copy;
+ }
+ [SCNTransaction flush];RFStore(RPShot(sr,size),dir,@"isolated-matte");
+ // Diagnostic visibility counterfactual only AFTER untouched normal image. No
+ // mutation to gameplay: restore every original state and recapture before returning.
+ for(SCNNode *n in kit)n.hidden=YES;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"without-wash");
+ for(NSUInteger i=0;i<kit.count;i++)kit[i].hidden=[visibility[i] boolValue];
+ [SCNTransaction flush];RFStore(RPShot(r,size),dir,@"restored");
+ // Record all genuine BSP batch digests and names separately from dynamic nodes.
+ NSMutableArray *worldRows=[NSMutableArray array];for(SCNNode *n in geometry){if(![n.name hasPrefix:@"textures/"])continue;[worldRows addObject:@[n.name?:@"",RPNode(n,cache)]];}
+ NSDictionary *summary=@{@"kit":hashes,@"lights":lights,@"allWorld":worldRows,@"camera":RPNode(cam,cache),@"near":@(cam.camera.zNear),@"far":@(cam.camera.zFar),@"hdr":@(cam.camera.wantsHDR),@"autoZ":@(cam.camera.automaticallyAdjustsZRange)};
+ CHECK([[NSJSONSerialization dataWithJSONObject:summary options:0 error:nil] writeToFile:[dir stringByAppendingPathComponent:@"owner.json"] atomically:YES]);
  }}

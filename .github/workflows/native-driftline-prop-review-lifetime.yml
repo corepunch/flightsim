@@ -1,9 +1,9 @@
-name: Same physically joined Freeport pantry in both lifetime arms
+name: Attribute thin faucet pixels on the real original visit
 on:
   push:
-    branches: [qa/native-driftline-corrected-pantry-lifecycle]
+    branches: [qa/native-driftline-faucet-attribution]
 concurrency:
-  group: native-driftline-corrected-pantry-lifecycle
+  group: native-driftline-faucet-attribution
   cancel-in-progress: true
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Measure independent source/candidate repeats and isolate redraw order on the exact immutable native scene
+      - name: Twelve complete ordinary signed runs and reversible static batch controls
         run: |
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
@@ -39,22 +39,17 @@ jobs:
           python tools/review/driftline-prop-memory/observe.py
           python tools/review/driftline-prop-memory/addprobe.py
           make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=control
-          cp "$RUNNER_TEMP/bounded.m" games/driftline/tests/PropWitness.m
-          cp "$RUNNER_TEMP/bounded.h" games/driftline/tests/StationWalkWitness.h
-          python tools/review/driftline-prop-memory/observe.py
-          python tools/review/driftline-prop-memory/addprobe.py
-          make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=bounded
-          python tools/review/driftline-prop-memory/repeat.py
+          python tools/review/driftline-prop-memory/faucet.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: corrected-pantry-lifecycle-and-frozen-hits
+          name: faucet-owner-and-sampled-native-frames
           path: |
             results/*.json
             results/*.txt
             results/*.time
             results/*.log
-            results/*-same-scene/*.hits.json
-            results/control0/*.png
-            results/bounded0/*.png
+            results/f*-diagnosis/owner.json
+            results/f00-diagnosis/*.png
+            results/f01-diagnosis/*.png
           retention-days: 7
