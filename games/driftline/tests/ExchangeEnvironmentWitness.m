@@ -21,7 +21,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     NSDictionary *route=[NSJSONSerialization JSONObjectWithData:src options:0 error:NULL];
     CHECK([route[@"station"] isEqual:@"drift"] && [route[@"captureEnvironment"] boolValue]);
     NSArray *goals=route[@"goals"], *views=route[@"cameraDegrees"];
-    CHECK(goals.count==16 && views.count==5);
+    CHECK(goals.count==17 && views.count==5);
     FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     CHECK(![DPeople localPackRequested]);
     // The test bundle is staged from this public checkout, not a local app.
@@ -50,7 +50,7 @@ int main(int argc, char **argv) { @autoreleasepool {
         CHECK([w.interior isEqual:@"drift"] && w.activity==DOnFoot && !r.stationLoadError);
     };
     for(int i=0;i<75;i++)step((DInput){0});
-    simd_float3 points[16];
+    simd_float3 points[17];
     for(NSUInteger i=0;i<goals.count;i++){
         NSArray *g=goals[i];CHECK(g.count==3);
         points[i]=(simd_float3){[g[0] floatValue],[g[1] floatValue],[g[2] floatValue]};
