@@ -669,14 +669,16 @@ typedef struct {
     if (!CGRectContainsPoint(safe,point)) { _goalHint.hidden=YES; return; }
     if (_goalIndex!=_game.destinationIndex) {
         _goalIndex=_game.destinationIndex;
-        NSString *text=_goalIndex<(int)_depot.objectiveLabels.count?_depot.objectiveLabels[_goalIndex]:L10nFormat(@"tactics.destination",_goalIndex+1,_map.destinationCount);
+        // Full orders live in the HUD. The in-world marker stays short at
+        // every language and lens, without clipping inside its fixed atlas.
+        NSString *text=L10nFormat(@"tactics.destination",_goalIndex+1,_map.destinationCount);
         _goalHint.geometry=BreachTacticsGoalLabel(text);
     }
     // Place the objective label one metre in front of this frame's camera.
     CGSize size=_hud.size;
     float scale=2*tanf(_shownCamera.fov*M_PI/360)/size.height;
     float x=clampf(point.x,CGRectGetMinX(safe),CGRectGetMaxX(safe))-.5f*size.width;
-    float y=clampf(point.y+12,CGRectGetMinY(safe),CGRectGetMaxY(safe))-.5f*size.height;
+    float y=clampf(point.y+28,CGRectGetMinY(safe),CGRectGetMaxY(safe))-.5f*size.height;
     _goalHint.simdScale=(simd_float3){scale,scale,scale};
     _goalHint.simdPosition=(simd_float3){x*scale,y*scale,-1};
 }

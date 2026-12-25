@@ -25,7 +25,7 @@ int main(int argc,const char **argv){
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
-    int moves=0,shots=0,uses=0;bool sawSpawn=false,caughtBattle=false;unsigned milestones=0;
+    int moves=0,shots=0,uses=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false;unsigned milestones=0;
     for(int orders=0;orders<360;orders++) @autoreleasepool {
         BreachTactics old=[mode presentedTacticsState];REQUIRE(old.map&&old.unitCount>=5,@"No active tactical state");
         if(old.status!=BreachTacticsPlaying)break;
@@ -57,6 +57,15 @@ int main(int argc,const char **argv){
         }else{REQUIRE(TapAction(mode,@"end"),@"End turn not available");}
         REQUIRE(Settle(mode),@"Order animation failed to settle");
         BreachTactics now=[mode presentedTacticsState];
+        if(stage==1&&!sawMuster && now.status==BreachTacticsPlaying){
+            for(int u=0;u<now.unitCount;u++) {
+                if(now.units[u].enemy||now.units[u].hp<=0||!Same(now.units[u].cell,next))continue;
+                REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]),@"Muster portrait not available");
+                Advance(mode,45);
+                REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-muster-center.png"]),@"No actual central marine view at the hoist");
+                sawMuster=true;break;
+            }
+        }
         uint16_t arrivals=(old.heldUnits & ~now.heldUnits);
         if(arrivals&&!sawSpawn) {
             // Use an ordinary marine portrait to show the true vent response
@@ -78,7 +87,7 @@ int main(int argc,const char **argv){
     BreachTactics final=[mode presentedTacticsState];
     REQUIRE(moves&&shots&&uses==1&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
-    REQUIRE(milestones==7,@"Missing a manifest, crane or tug approach frame");
+    REQUIRE(milestones==7&&sawMuster,@"Missing a manifest, crane or tug approach frame");
 
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d\n",argv[3],moves,shots,uses,sawSpawn);return 0;

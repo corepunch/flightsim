@@ -27,3 +27,16 @@ Each intermediate contact sheet renders the *actual new Quake III BSP* from four
 * 32 independent shot seeds. 67–95 accepted player moves (median 75), 9–25 shots (median 14), one explicit console use per winning run. 12–16 movement turns without a player shot (median 13); this is not time-to-think or elapsed human playtime. Optional routes can leave a vent dormant at extraction.
 * Both earlier layouts with genuine losses and this final run use identical playable HP, AP, chance and simulation code. No scripted teleportation, wait-to-win, immunity, hidden enemy lookup or seed rerolls.
 * 2,134,868-byte Q3 BSP (compiled production mesh, VIS, baked lightmaps). 19,986 rendered BSP triangles in the whole asset, not a simultaneous draw count. Four small 256×48 transparent painted labels. Phase-10 evidence is offline; native game frames remain a separate required gate.
+
+## Mac playthrough and two follow-up art passes
+
+The ordinary portrait entry on candidate `65369790` completed all three objectives on a real hosted Metal device: **83 accepted moves, 14 shots, one console interaction and a real vent release**. The first-shot recording has 18 distinct frames, not a held still. The route from the manifest office is a permanently open service doorway; the console reads the manifest and advances the operation, not a door-unlock command.
+
+The genuine camera exposed two defects the wide intermediate images had missed.
+
+|Revision|BSP SHA-256 prefix|Change and measurable result|
+|---|---|---|
+|11: clear the muster lane|`cc352a0342bb`|The pass-10 overhead gantry crossed the heads and torsos of marines. Rebuilt it as a counterweighted wall-mounted jib over the western belt; central crossings are open to the ceiling. At the production portrait camera, blocked upper-body samples changed from **27/180 to 0/180** across the 20 legal central lane cells. No camera, shader or depth override. Replaced the repeating pressure-hatch field with neutral steel; four service hatches remain at equipment stations. 32/32 extractions.|
+|12: operating details and label|`647e914f84cb`|The boarding room now has a closed, locked, modeled pressure hatch with windows, locking dogs and controls. The full instruction remains in the HUD; the short localized stage counter sits above the target ring instead of clipping the sentence through the ring. 2,179,832-byte BSP. Across 2,544 legal movement edges, zero decorative intersections among 13,906 triangles within infantry height. 0/180 overhead sightline obstructions and 32/32 extractions in the same seed panel.|
+
+The hosted gate uses the default portrait camera and ordinary orders all the way through extraction. It fails unless it photographs both the crew approach and a living marine standing on the actual muster square, as well as a real vent response, the manifest, first combat and coach.

@@ -7,7 +7,7 @@ import argparse,json,math,shutil,sys,tempfile
 from collections import defaultdict,deque
 from pathlib import Path
 from campaign_decks import DECKS,ROLES
-from campaign_landmarks import add_landmark
+from campaign_landmarks import add_landmark,add_boarding_seal
 from campaign_signs import FREIGHT_STENCILS,paint as paint_signs
 from tactical_bsp_cook import ROOT,ase,box_polys,q3,write_cooked_level,compile_world,round_polys,role_key
 from cold_return_props import PAINT,LENSES,finish_uv,placed_faces
@@ -59,8 +59,15 @@ def design(d):
             for dx in range(-rx,rx+1):
                 if a in 'ADJ' and abs(dx)+abs(dz)>rx+rz-2:continue
                 if a=='C' and dz>2 and dx<-2:continue
-                fl={'A':'pressure','B':'service-lane','C':'work-pad','D':'intake','E':'pressure','F':'service-lane','G':'work-pad','H':'pressure','I':'bridge','J':'recovery'}[a]
-                if a in 'CFH' and -1<=dz<=0:fl='loading-lane'
+                fl={'A':'industrial/zinc','B':'industrial/zinc','C':'industrial/ceramic','D':'intake',
+                    'E':'industrial/foundry','F':'industrial/zinc','G':'work-pad','H':'industrial/foundry','I':'bridge','J':'recovery'}[a]
+                # Four service hatches inboard of real equipment. Previously
+                # three entire rooms were covered in identical access rings.
+                if (a,dx,dz) in (('A',-2,-2),('E',2,1),('H',-2,-3),('H',2,3)):fl='pressure'
+                if a in 'AEH' and abs(dz)==rz:fl='work-pad'
+                if a in 'BF' and dx==-rx+1:fl='service-lane'
+                if a in 'FH' and dz==0:fl='loading-lane'
+                if a=='C' and dx in (0,1) and dz in (-1,0,1):fl='work-pad'
                 fp[x+dx,z+dz]=fl
     # These are actual service positions: mooring winches near the lock,
     # stack pockets to the side of the transfer line, kit at the crane.
@@ -170,7 +177,7 @@ def package(d):
                 k=left+.37+j*.58
                 pipe('steel',(k,-.62,near+.17),(k,-.62,far-.17),.16)
             for z0 in (near+.045,far-.045):box('ochre',left,-.29,z0-.04,right,-.08,z0+.04)
-        else:brush('andromeda-floor/'+fl,left,-.40,near,right,0,far)
+        else:brush(fl if '/' in fl else 'andromeda-floor/'+fl,left,-.40,near,right,0,far)
     for x,X,wl,z,Z in spans({c:k for c,k in walls.items() if c not in mouth}):
         l,n=metres((x-.5,z-.5));r,b=metres((X+.5,Z+.5))
         brush('industrial/'+wl,l,-.20,n,r,2.52,b)
@@ -205,6 +212,7 @@ def package(d):
     fitted('tug',x-3.75,z-1.50,2.95,1.47,1.42,2)
     pipe('steel',(x-2.16,.65,z-2.10),(x-2.60,.65,z-1.52),.12)
     add_landmark(d,centers,deck,metres,box,drum,pipe)
+    add_boarding_seal(centers,metres,box,pipe)
     # Every vent gets a real inset-grate silhouette in the wall and a visible amber brow.
     for x,z,dx,dz in mouth.values():
         X,Z=metres((x+.48*dx,z+.48*dz));t=(dz,-dx)
@@ -307,11 +315,12 @@ def package(d):
         color=sum(int(c*255)<<shift for c,shift in zip(rgb,(16,8,0)))
         spots.append([lx,2.23,lz,x,0,z,color,790,12])
         if a=='H':
-            # Real worklights on the underside of the moving crane bridge.
-            for k in (-3.15,3.15):
-                box('black',x+k-.4,4.78,z-2.59,x+k+.4,5.02,z-2.23)
-                box('white',x+k-.3,4.735,z-2.55,x+k+.3,4.78,z-2.26)
-                lights.append(dict(origin=q3((x+k,4.60,z-2.40)),radius=13,intensity=720,color=[.91,.96,1]))
+            # Fixture attached to the nose of the western jib, not a floating
+            # light or a crossbar hidden from the camera by engine trickery.
+            bx,bz=x-5.50,z-.75
+            box('black',bx-.48,4.30,bz-.25,bx+.48,4.46,bz+.19)
+            box('white',bx-.35,4.26,bz-.21,bx+.35,4.30,bz+.13)
+            lights.append(dict(origin=q3((bx,4.16,bz)),radius=13,intensity=850,color=[.91,.96,1]))
     x,z=metres(centers['J']);lights.append(dict(origin=q3((x,1.80,z-.40)),radius=8,intensity=380,color=[.61,.91,1]))
     lights.extend(dict(origin=pos,radius=6,intensity=215,color=[.68,.78,1]) for pos in furnishings)
     signs=[]
