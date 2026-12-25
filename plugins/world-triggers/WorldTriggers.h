@@ -14,6 +14,7 @@ typedef struct {
     WTBox bounds;
     uint32_t id, target, teams, cooldownTicks, delayTicks;
     bool once;
+    uint16_t priority; // Occupancy only: lower authored rank wins overlapping rooms.
 } WTVolume;
 typedef struct { uint32_t trigger,target,actor; uint64_t tick; } WTEvent;
 typedef struct WTWorld WTWorld;
@@ -38,6 +39,16 @@ uint64_t WTWorldTick(const WTWorld *world);
 bool WTWorldMove(WTWorld *world,uint32_t actor,uint32_t teams,WTPoint from,WTPoint to,
                  uint64_t tick,WTDispatch dispatch,void *context);
 bool WTWorldAdvance(WTWorld *world,uint64_t tick,WTDispatch dispatch,void *context);
+
+// Stateful occupancy uses closed faces rather than swept entry. Pose updates
+// publish only a change of target (0 = outside); adjacent source boxes may
+// name the same room without duplicate entry. One four-byte contact per actor.
+// Pure query: no timer queues, cooldowns or once flags are mutated. An
+// occupancy adapter can use order-preserving coordinates (not distances).
+typedef struct { uint32_t target; } WTContact;
+bool WTWorldTrackPoint(const WTWorld *world,WTContact *previous,WTPoint point,
+                       uint32_t actor,uint32_t teams,uint64_t tick,
+                       WTDispatch dispatch,void *context);
 
 // Portable little-endian snapshot, bound to the exact authored definitions.
 // Includes current tick, consumed once triggers, cooldowns and queued actor IDs.

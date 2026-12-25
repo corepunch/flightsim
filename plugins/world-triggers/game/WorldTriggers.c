@@ -71,7 +71,7 @@ WTWorld *WTWorldCreate(const WTVolume *v,size_t n,const uint32_t *targets,size_t
         WTVolume a=w->v[i]; WTBox b=a.bounds;
         if(!a.id||!a.teams||!bound(targets,nt,a.target)||(i&&w->v[i-1].id==a.id))goto bad;
         signWord(&w->signature,a.id); signWord(&w->signature,a.target); signWord(&w->signature,a.teams);
-        signWord(&w->signature,a.cooldownTicks); signWord(&w->signature,a.delayTicks); signWord(&w->signature,a.once);
+        signWord(&w->signature,a.cooldownTicks); signWord(&w->signature,a.delayTicks); signWord(&w->signature,a.once); if(a.priority)signWord(&w->signature,a.priority);
         for(int d=0;d<3;d++) {
             if(axis(b.min,d)>=axis(b.max,d))goto bad;
             signWord(&w->signature,(uint32_t)axis(b.min,d)); signWord(&w->signature,(uint32_t)axis(b.max,d));
@@ -88,6 +88,26 @@ size_t WTWorldVolumeCount(const WTWorld *w) { return w?w->n:0; }
 uint64_t WTWorldTick(const WTWorld *w) { return w?w->tick:0; }
 static bool inside(WTBox b,WTPoint p) {
     return p.x>b.min.x&&p.x<b.max.x&&p.y>b.min.y&&p.y<b.max.y&&p.z>b.min.z&&p.z<b.max.z;
+}
+static bool containsFace(WTBox b,WTPoint p) {
+    return p.x>=b.min.x&&p.x<=b.max.x&&p.y>=b.min.y&&p.y<=b.max.y&&p.z>=b.min.z&&p.z<=b.max.z;
+}
+static void locate(const WTWorld *w,uint32_t index,WTPoint p,uint32_t teams,const WTVolume **best) {
+    const Node *n=w->nodes+index;if(!containsFace(n->box,p))return;
+    if(n->left!=n->right) {locate(w,n->left,p,teams,best);locate(w,n->right,p,teams,best);return;}
+    const WTVolume *v=w->v+n->left,*b=*best;
+    if((v->teams&teams)&&(!b||v->priority<b->priority||(v->priority==b->priority&&v->id<b->id)))*best=v;
+}
+bool WTWorldTrackPoint(const WTWorld *w,WTContact *previous,WTPoint p,
+                       uint32_t actor,uint32_t teams,uint64_t t,WTDispatch dispatch,void *ctx) {
+    if(!w||!previous||!actor||!teams||!dispatch)return false;
+    const WTVolume *v=NULL;if(w->n)locate(w,0,p,teams,&v);
+    uint32_t target=v?v->target:0;
+    if(previous->target!=target) {
+        previous->target=target;
+        dispatch(ctx,(WTEvent){v?v->id:0,target,actor,t});
+    }
+    return true;
 }
 static bool clip(WTBox b,WTPoint p,WTPoint q,double *entry) {
     double lo=0.0,hi=1.0;
