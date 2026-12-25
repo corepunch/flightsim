@@ -316,10 +316,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSOperationQueue *_streetQueue,*_housingQueue;
     SCNNode *_fragments,*_node;
     NSMutableArray<SCNNode *> *_tunnelLights;
-    SCNMaterial *_streetLampLens;
     NSArray<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
     NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
-    float _streetGlow,_foliageNight;
+    float _foliageNight;
     simd_float3 _lastEye;
     simd_int2 _lastCell;
     BOOL _hasLastEye,_hasLastCell;
@@ -345,6 +344,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetJobs = [NSMutableDictionary dictionary];
     _streetRequests = [NSMutableSet set];
     _kit = [NSMutableDictionary dictionary];
+    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
+    [_streetProps setLampIntensity:0];
     _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
     _banks = [NSMutableArray array];
@@ -490,11 +491,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (void)industrialLandmarks:(NSInteger)key parent:(SCNNode *)parent {
     for (LCFixture *f in [_city fixturesForKey:key]) {
         if (f.kind!=LCFixtureDecoration || ![f.decorationName hasPrefix:@"industrial"]) continue;
-        SCNGeometry *model=_kit[f.decorationName];
-        if (!model) {
-            model=LCStreetProp(_city.roots,f.decorationName);
-            _kit[f.decorationName]=model;
-        }
+        SCNGeometry *model=[_streetProps geometryNamed:f.decorationName];
         SCNNode *node=[SCNNode nodeWithGeometry:model];
         node.name=@"CityMap:industrial-landmark";
         node.simdPosition=f.position;
@@ -536,12 +533,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             NSString *name = lamp ?: (
                 kind==LCFixtureContainer ? [NSString stringWithFormat:@"container%ld",(long)fixture.containerVariant] :
                 kind==LCFixtureDecoration ? fixture.decorationName : names[kind]);
-            model = _kit[name];
-            if (!model) {
-                model=LCStreetProp(_city.roots,name);
-                if (lamp) [self prepareStreetLamp:model];
-                _kit[name]=model;
-            }
+            model=[_streetProps geometryNamed:name];
         }
         SCNNode *node = [SCNNode nodeWithGeometry:model];
         node.simdPosition = fixture.position;
@@ -570,28 +562,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
 }
 
-- (void)prepareStreetLamp:(SCNGeometry *)model {
-    NSMutableArray<SCNGeometry *> *levels=[NSMutableArray arrayWithObject:model];
-    for (SCNLevelOfDetail *lod in model.levelsOfDetail) if (lod.geometry) [levels addObject:lod.geometry];
-    for (SCNGeometry *mesh in levels) {
-        NSMutableArray<SCNMaterial *> *materials=[mesh.materials mutableCopy];
-        for (NSUInteger i=0;i<materials.count;i++) if ([materials[i].name isEqualToString:@"lampLens"]) {
-            // Scene-local shared lens, instead of mutating the global HPR
-            // material cache (other review worlds may have another clock).
-            if (!_streetLampLens) {
-                _streetLampLens=[materials[i] copy];_streetLampLens.emission.intensity=_streetGlow;
-            }
-            materials[i]=_streetLampLens;
-        }
-        mesh.materials=materials;
-    }
-}
-
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows {
-    _streetGlow=1.15f*street;
+    [_streetProps setLampIntensity:1.15f*street];
     _foliageNight=street;
     for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
-    _streetLampLens.emission.intensity=_streetGlow;
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
     for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];

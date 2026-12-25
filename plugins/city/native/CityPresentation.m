@@ -155,7 +155,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent];
+    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
     [self updateClock:0 initial:YES];
     return self;
 }

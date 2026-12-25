@@ -96,11 +96,11 @@ static void CheckPier(LCCityMap *city,LCFixture *f,SCNGeometry *mesh) {
     NSCAssert([city blocks:post.xz radius:.1f altitude:post.y travelHeight:nil],@"Missing dock pile collider");
 }
 
-static void CheckPort(LCCityMap *city) {
+static void CheckPort(LCStreetPropCatalog *props,LCCityMap *city) {
     NSMutableDictionary *finishes=[NSMutableDictionary dictionary];
     for (NSInteger i=0;i<9;++i) {
         NSString *name=i==8 ? @"gantry" : [NSString stringWithFormat:@"container%ld",(long)i];
-        SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+        SCNGeometry *near=[props geometryNamed:name],*far=near.levelsOfDetail.firstObject.geometry;
         CheckBake(near,finishes); CheckBake(far,finishes);
         NSCAssert(ReviewTriangles(far)<ReviewTriangles(near),@"Port LOD budget");
         SCNVector3 low,high;
@@ -142,13 +142,13 @@ static void CheckPort(LCCityMap *city) {
            (unsigned long)cargo,(unsigned long)stacks,(unsigned long)gantries);
 }
 
-static void CheckWaterfront(LCCityMap *city,NSMutableDictionary *shared) {
+static void CheckWaterfront(LCStreetPropCatalog *props,LCCityMap *city,NSMutableDictionary *shared) {
     NSArray *names = @[@"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
                        @"crate",@"pierBench",@"pierBin",@"launchPier",@"linerPier"];
     NSMutableDictionary *models = [NSMutableDictionary dictionary];
     for (NSUInteger i=0;i<names.count;++i) {
         NSString *name = names[i];
-        SCNGeometry *near = LCStreetProp(city.roots,name),*far = near.levelsOfDetail.firstObject.geometry;
+        SCNGeometry *near = [props geometryNamed:name],*far = near.levelsOfDetail.firstObject.geometry;
         NSMutableDictionary *materials = i==0 || i>=9 ? [NSMutableDictionary dictionary] : shared;
         CheckBake(near,materials);
         CheckBake(far,materials);
@@ -180,7 +180,7 @@ static float DecorationDistance(LCFixture *f,NSDictionary *row,simd_float2 point
     return simd_length(simd_max((simd_float2){0},simd_abs(local)-f.scale*half));
 }
 
-static void CheckDecorations(LCCityMap *city,NSMutableDictionary *shared) {
+static void CheckDecorations(LCStreetPropCatalog *props,LCCityMap *city,NSMutableDictionary *shared) {
     NSDictionary *manifest=nil;
     for (NSURL *root in city.roots) {
         NSData *bytes=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"street-props/decorations.json"]];
@@ -190,7 +190,7 @@ static void CheckDecorations(LCCityMap *city,NSMutableDictionary *shared) {
     NSMutableDictionary *models=[NSMutableDictionary dictionary];
     for (NSDictionary *row in manifest[@"models"]) {
         NSString *name=row[@"name"];
-        SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+        SCNGeometry *near=[props geometryNamed:name],*far=near.levelsOfDetail.firstObject.geometry;
         NSCAssert(near && far && ReviewTriangles(near)>ReviewTriangles(far),@"Decoration %@ lacks a cheaper LOD",name);
         CheckBake(near,shared);CheckBake(far,shared);
         float x=[row[@"half"][0] floatValue], z=[row[@"half"][1] floatValue], h=[row[@"height"] floatValue];
@@ -271,19 +271,20 @@ int main(int argc,const char *argv[]) {
             count++;
         }
         NSCAssert(count,@"No street props");
+        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
         NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
         for (NSString *name in @[@"bench",@"bin",@"hydrant",@"meter",@"news",@"stop",@"phone",@"lamp",@"lampEnclosed",
                                  @"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",@"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"]) {
-            SCNGeometry *near = LCStreetProp(city.roots,name), *far = near.levelsOfDetail.firstObject.geometry;
+            SCNGeometry *near = [props geometryNamed:name], *far = near.levelsOfDetail.firstObject.geometry;
             CheckBake(near,finishes);
             if (far) {
                 CheckBake(far,finishes);
                 NSCAssert(ReviewTriangles(far)<ReviewTriangles(near),@"LOD triangle budget");
             }
         }
-            CheckWaterfront(city,finishes);
-        CheckPort(city);
-        CheckDecorations(city,finishes);
+            CheckWaterfront(props,city,finishes);
+        CheckPort(props,city);
+        CheckDecorations(props,city,finishes);
         puts("PASS: surveyed fixture transforms, shared materials, AO and both levels of detail.");
     }
 }

@@ -21,7 +21,12 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAIN
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV);
 NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes);
-SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name);
+// Own one per presentation, on its scene thread, not per prop or per world file.
+@interface LCStreetPropCatalog : NSObject
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots;
+- (SCNGeometry *)geometryNamed:(NSString *)name;
+- (void)setLampIntensity:(float)value;
+@end
 SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
 SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
 SCNGeometrySource *LCVertexAO(NSData *visibility);
@@ -90,6 +95,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 }
 
 @interface LCCityScenery : NSObject <WorldRenderer>
+@property(nonatomic,readonly) LCStreetPropCatalog *streetProps;
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
@@ -113,7 +119,7 @@ simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight
 @class LCFixture;
 NSString *LCStreetLampModel(LCFixture *fixture);
 @interface LCStreetLighting : NSObject
-- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent;
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent props:(LCStreetPropCatalog *)props;
 - (void)updateEye:(simd_float3)eye time:(float)time strength:(float)strength;
 @end
 
