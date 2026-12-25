@@ -318,6 +318,11 @@ static NSData *DecodeClothColors(id data, NSArray<NSNumber *> *seeds,
 // A stale, incomplete or malformed sidecar never changes the original PWN1
 // route (including zebra direction and signal control). Validate the whole
 // optional packet before using even one extra lane.
+static uint32_t HWalkPacketStamp(NSData *graph) {
+    uint32_t stamp=2166136261u;const uint8_t *raw=graph.bytes;
+    for(NSUInteger i=0;i<graph.length;i++)stamp=(stamp^raw[i])*16777619u;
+    return stamp;
+}
 static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t linkCount,NSUInteger publicCount) {
     if(![sidecar isKindOfClass:NSDictionary.class]||![sidecar[@"version"] isEqual:@1]||
        ![sidecar[@"edgeCount"] isEqual:@(linkCount)])return nil;
@@ -327,9 +332,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     if(decoded.length!=bytes)return nil;
     const uint8_t *raw=graph.bytes,*flags=decoded.bytes;
     if((linkCount&3u)&&(flags[bytes-1]>>(2*(linkCount&3u))))return nil;
-    uint32_t stamp=2166136261u;
-    for(NSUInteger i=0;i<graph.length;i++)stamp=(stamp^raw[i])*16777619u;
-    if(![sidecar[@"sourceStamp"] isEqual:@(stamp)])return nil;
+    if(![sidecar[@"sourceStamp"] isEqual:@(HWalkPacketStamp(graph))])return nil;
     const uint8_t *edge=raw+16+8*(NSUInteger)n;
     for(uint32_t i=0;i<linkCount;++i,edge+=13){
         uint8_t mask=(flags[i>>2]>>(2*(i&3)))&3u;
@@ -337,6 +340,49 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         if(mask&&(signal!=UINT32_MAX||(mask&edge[12])||CFSwapInt32LittleToHost(a)>=publicCount||CFSwapInt32LittleToHost(b)>=publicCount))return nil;
     }
     return decoded;
+}
+
+// Public waiting paths can add real leisure/shop destinations, not
+// implicit home/work origins or shortcuts between existing streets.
+// Verify the optional append-only forest against the actual packed graph.
+// Private bus pads are deliberately outside the public end.
+static int HWalkOriginLimit(id sidecar,NSData *graph,int publicEnd,const uint32_t *off,const HWalkEdge *edges,const HWalkStop *stops,NSUInteger stopCount) {
+    if(!sidecar)return publicEnd;
+    int first;
+    if(![sidecar isKindOfClass:NSDictionary.class]||![sidecar[@"version"] isEqual:@1]||
+       ![sidecar[@"sourceStamp"] isEqual:@(HWalkPacketStamp(graph))]||
+       ![sidecar[@"end"] isEqual:@(publicEnd)]||!Index(sidecar[@"first"],publicEnd,&first)||!first||
+       publicEnd-first>512)return -1;
+    uint8_t seen[512]={0},visit[512]={0};int stack[512];
+    for(NSUInteger i=0;i<stopCount;i++){
+        int node=stops[i].node;
+        if(node<first||node>=publicEnd)continue;
+        if((stops[i].kind!=HWalkShop&&stops[i].kind!=HWalkPark)||!stops[i].waiting||
+           visit[node-first]||off[node+1]-off[node]!=1)return -1;
+        visit[node-first]=1;
+    }
+    for(int start=first;start<publicEnd;++start)if(!seen[start-first]){
+        int head=0,tail=0,boundary=0,internal=0,visits=0;
+        seen[start-first]=1;stack[tail++]=start;
+        while(head<tail){
+            int node=stack[head++];visits+=visit[node-first];
+            for(uint32_t j=off[node];j<off[node+1];++j){
+                HWalkEdge e=edges[j];
+                if(e.crossing>=0||e.to>=publicEnd)return -1;
+                if(e.to<first){
+                    int ordinaryDegree=0;
+                    for(uint32_t t=off[e.to];t<off[e.to+1];++t)
+                        if(edges[t].to<first){if(edges[t].crossing>=0)return -1;ordinaryDegree++;}
+                    if(ordinaryDegree<2)return -1;
+                    ++boundary;continue;
+                }
+                ++internal;
+                if(!seen[e.to-first]){seen[e.to-first]=1;stack[tail++]=e.to;}
+            }
+        }
+        if(boundary!=1||internal!=2*(tail-1)||!visits)return -1;
+    }
+    return first;
 }
 
 @implementation HWalkNetwork {
@@ -571,13 +617,17 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         }
         if(valid)_approachRooms=byNode.copy;
     }
+    if(data[@"visitOnly"]&&!dwell)return nil; // the new destinations must have authored real gaze anchors
+    int originLimit=HWalkOriginLimit(data[@"visitOnly"],graph,(int)_ordinaryNodeCount,off,e,stops,stopCount);
+    if(originLimit<0)return nil;
     // At most one logical person per 3.8m street cell. Nodes on zebra
-    // endpoints are excluded; the actual crowd follows paths across them.
+    // endpoints and real visit-only public tails are excluded; existing
+    // residents still follow the new public path to its actual destination.
     NSMutableDictionary<NSNumber *,NSNumber *> *cells=[NSMutableDictionary dictionary];
     NSMutableArray *seeds=[NSMutableArray array];
     simd_float2 low=city.low;
     int width=(int)ceilf((city.high.x-low.x)/3.8f)+1;
-    for(int i=0;i<(int)_ordinaryNodeCount;i++) {
+    for(int i=0;i<originLimit;i++) {
         if(off[i+1]==off[i]) continue;
         BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].crossing>=0;
         if(crossing) continue;
