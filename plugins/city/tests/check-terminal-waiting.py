@@ -90,7 +90,15 @@ def main(base,after):
     assert flags(pa,len(old[1])+len(old[3]))[:len(old[1])]==flags(pb,len(new[1])+len(new[3]))[:len(old[1])]
     assert [(s,old[4][pad])for s,pad in old[3]]==[(s,new[4][pad])for s,pad in new[3]]
     assert pa.get('clothColors')==pb.get('clothColors')
-    if 'benchSeating'in pa:assert all(row in pb['benchSeating']['anchors']for row in pa['benchSeating']['anchors'])
+    old_benches=pa.get('benchSeating',{}).get('anchors',[])
+    new_benches=pb.get('benchSeating',{}).get('anchors',[])
+    assert len(old_benches)==10,'Expected the ten published original Harbor bench attachments'
+    assert new_benches[:len(old_benches)]==old_benches,'Every published original bench row is unchanged and in original order'
+    extra_benches=new_benches[len(old_benches):]
+    new_park_leaves={node for node,kind in new[2][len(old[2]):] if kind==3}
+    assert len(extra_benches)==2 and len({row[0] for row in extra_benches})==2
+    assert all(row[0] in new_park_leaves and row[1]>=0 for row in extra_benches),extra_benches
+    print('Exact original bench attachment rows',len(old_benches),'and two new physical sheltered bench rows',extra_benches)
     a0,a1=_seeds(pa,(-1000,-1000)),_seeds(pb,(-1000,-1000))
     assert np.array_equal(a0[0],a1[0]) and np.array_equal(a0[1],a1[1]) and a0[2]==a1[2]
     for name in ('activity.json','traffic.bin','elevated-rail.json','buildings.bin','buildings.plan'):
