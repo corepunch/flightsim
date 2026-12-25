@@ -46,13 +46,21 @@ void HTestAcquireReviewSlot(void) {
 }
 
 HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **outScene) {
-    SCNScene *scene = [SCNScene scene];
-    SCNNode *camera = [SCNNode node];
-    [scene.rootNode addChildNode:camera];
-    WorldScene *worldScene = [[WorldScene alloc] initWithParent:scene.rootNode];
-    HRenderer *renderer = [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
-                                                   parent:scene.rootNode worldScene:worldScene];
-    HCheck(renderer);
+    // Renderer construction can decode an entire material palette and stage
+    // the initial streamed city cells. Keep the actual scene alive, not its
+    // temporary construction objects, when the caller begins its Metal draw.
+    HRenderer *renderer=nil;
+    WorldScene *worldScene=nil;
+    @autoreleasepool {
+        SCNScene *scene = [SCNScene scene];
+        SCNNode *camera = [SCNNode node];
+        [scene.rootNode addChildNode:camera];
+        worldScene = [[WorldScene alloc] initWithParent:scene.rootNode];
+        renderer = [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
+                                             parent:scene.rootNode worldScene:worldScene];
+        HCheck(renderer);
+    }
+    // Assign the autoreleasing output only after the inner pool has drained.
     if (outScene) *outScene = worldScene;
     return renderer;
 }
