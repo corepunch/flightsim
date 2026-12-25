@@ -157,6 +157,14 @@ window-repairs: $(build)/window-repairs
 $(build)/window-repairs: $(build)/$(buildings)/tests/WindowRepairReview.o $(build)/libLibertyBuildings.a
 	@clang $(frameworks) $^ -o $@
 
+# Actual Buildings data residency, native projections and all mesh LODs, with no renderer.
+.PHONY: plan-residency
+plan-residency: $(build)/plan-residency
+	@$< $(if $(map),$(map),$(game)/data/maps/smena)/buildings.plan resident
+
+$(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+
 # The fitted regional roof equipment uses the actual cooked building plan.
 .PHONY: roof-equipment
 roof-equipment: $(build)/roof-equipment

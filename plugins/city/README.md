@@ -15,7 +15,9 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    [LCCityScenery](render/CityMapRenderer.m) as the world renderer.
 3. Call `updateCamera:viewport:time:vehicles:` each frame with the camera,
    viewport, simulation time and vehicle floor pans. The renderer streams cells
-   and updates signals, garages, rail and glass.
+   and updates signals, garages, rail and glass. Visible building-cell
+   consumers and transient window-hit queries share the Buildings plugin's
+   weak resident plan view; damage remains separate in each city instance.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
