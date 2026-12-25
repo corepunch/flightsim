@@ -1,4 +1,4 @@
-"""Portable asset contract for six original campaign one-cell rigs (OpenUSD/Pillow)."""
+"""Portable asset contract for six original campaign rigs with one- to three-cell widths (OpenUSD/Pillow)."""
 import io
 import math
 import unittest
@@ -9,10 +9,31 @@ from pxr import Sdf, Usd, UsdGeom, UsdSkel, UsdShade, Gf
 
 MODELS=Path(__file__).resolve().parents[1]/'models'
 EXPECTED={'Lantern':(604,5),'Clamp':(1708,19),'Prism':(1548,21),
-          'Burrower':(1320,17),'Harrier':(870,6),'Regent':(1944,20)}
+          'Burrower':(1320,17),'Harrier':(870,6),'Regent':(2016,20)}
 
 
 class CampaignRigs(unittest.TestCase):
+    def test_brood_capsules_are_visible_on_the_dorsal_shell(self):
+        # Ray cast against shipped triangles (not the recipe). A closed shell
+        # can swallow a correctly weighted nodule without changing its bounds.
+        stage=Usd.Stage.Open(str(MODELS/'Regent.usdz'))
+        mesh=UsdGeom.Mesh.Get(stage,'/Regent/Armor')
+        pts=mesh.GetPointsAttr().Get();tri=mesh.GetFaceVertexIndicesAttr().Get()
+        uv=UsdGeom.PrimvarsAPI(mesh).GetPrimvar('st').Get()
+        for side in (-1,1):
+            for x,z in ((.123,-.180),(.161,-.258),(.112,-.345)):
+                x*=side; top=float('-inf'); brood=False
+                for i in range(0,len(tri),3):
+                    a,b,c=(pts[t] for t in tri[i:i+3])
+                    den=(b[2]-c[2])*(a[0]-c[0])+(c[0]-b[0])*(a[2]-c[2])
+                    if abs(den)<1e-10:continue
+                    wa=((b[2]-c[2])*(x-c[0])+(c[0]-b[0])*(z-c[2]))/den
+                    wb=((c[2]-a[2])*(x-c[0])+(a[0]-c[0])*(z-c[2]))/den
+                    wc=1-wa-wb;y=wa*a[1]+wb*b[1]+wc*c[1]
+                    if min(wa,wb,wc)<0 or y<=top:continue
+                    top=y;u,v=uv[tri[i]];brood=(u<.25 and v<.25)
+                self.assertTrue(brood,f'Brood capsule obscured at {(x,z)}')
+
     def test_packed_geometry(self):
         for name,(tris,bones) in EXPECTED.items():
             with self.subTest(role=name):
@@ -40,7 +61,7 @@ class CampaignRigs(unittest.TestCase):
                     self.assertGreater(Gf.Cross(b-a,c-a).GetLength(),1e-8)
                 xmin,ymin,zmin,xmax,ymax,zmax=(*model.GetExtentAttr().Get()[0],*model.GetExtentAttr().Get()[1])
                 self.assertGreaterEqual(ymin,-.001); self.assertLessEqual(max(abs(xmin),abs(zmin),abs(xmax),abs(zmax)),.75)
-                self.assertLessEqual(max(math.hypot(p[0],p[2]) for p in points),.76) # turning in one cell
+                self.assertLessEqual(max(math.hypot(p[0],p[2]) for p in points),.76) # model metres; footprint and render scale multiply together
                 binding=UsdSkel.BindingAPI(model);indices=binding.GetJointIndicesPrimvar()
                 self.assertEqual(indices.GetElementSize(),1); self.assertEqual(set(indices.Get()),set(range(bones)))
                 self.assertEqual(set(binding.GetJointWeightsPrimvar().Get()),{1.})

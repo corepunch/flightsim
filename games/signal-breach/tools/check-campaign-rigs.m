@@ -59,7 +59,7 @@ static void CheckContact(id<BreachActorView> a,NSString *role) {
 }
 static const int Sides[]={1,1,1,2,1,2,1,2,1,3};
 static void Validate(BreachEnemyArt *factory){
-    const int counts[]={2112,236,180,656,604,1708,1548,1320,870,1944};
+    const int counts[]={2112,236,180,656,604,1708,1548,1320,870,2016};
     const int joints[]={13,5,1,13,5,19,21,17,6,20};
     Require(![factory prepareRole:@"not-a-role"]&&![factory actorForRole:@""],@"Unknown role silently substituted");
     for(NSUInteger i=0;i<Roles().count;i++) @autoreleasepool {

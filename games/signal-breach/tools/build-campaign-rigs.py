@@ -142,7 +142,8 @@ def export(m, output):
                 stamp=time.mktime((2000,1,1,12,0,0,0,0,-1))
                 os.utime(root/file,(stamp,stamp))
                 writer.AddFile(str(root/file),file)
-    print(f'{m.name}: {len(idx)//3} tris, {len(pts)} indexed vertices, {len(m.joints)} joints, {256 if m.name=='Regent' else 128}px atlas, {output.stat().st_size} B')
+    atlas_side = 256 if m.name == "Regent" else 128
+    print(f"{m.name}: {len(idx)//3} tris, {len(pts)} indexed vertices, {len(m.joints)} joints, {atlas_side}px atlas, {output.stat().st_size} B")
 
 
 def native_stances(path):
