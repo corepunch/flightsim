@@ -1,0 +1,85 @@
+name: Prepared sky native clear camera parity (isolated QA)
+on:
+  push:
+    branches: [qa/prepared-sky-clear-parity-dec25]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout the exact original/candidate source pair
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=3 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          test "$(git diff --name-only FETCH_HEAD^ FETCH_HEAD)" = ".github/workflows/prepared-sky-clear-parity-qa.yml"
+          test "$(git rev-parse FETCH_HEAD^)" = "6c36755f7ebf183becb50524b14ea7a00f951bae"
+          git checkout --detach FETCH_HEAD^^
+          test "$(git rev-parse HEAD)" = "1b987abac5127825033f3873fc9a0cc3e8407fed"
+      - name: Prepare identical pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook one exact map and render two independent original clear sessions
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=harbor-district
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=WeatherReview build/HarborChecks/Reviews/WeatherReview/review
+          review=build/HarborChecks/Reviews/WeatherReview/review
+          MAP=games/harbor-district/data/maps/smena
+          "$review" "$MAP"
+          for label in old-a old-b; do
+            HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear "$review" "$MAP" "$RUNNER_TEMP/$label"
+          done
+      - name: Render exact prepared-raster candidate using the same cooked map
+        run: |
+          set -euo pipefail
+          git checkout --detach 6c36755f7ebf183becb50524b14ea7a00f951bae
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=WeatherReview build/HarborChecks/Reviews/WeatherReview/review
+          review=build/HarborChecks/Reviews/WeatherReview/review
+          MAP=games/harbor-district/data/maps/smena
+          "$review" "$MAP"
+          HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear "$review" "$MAP" "$RUNNER_TEMP/prepared"
+      - name: Quantify exact native images and retain the original compact review gate
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/harbor-python/bin/python" - <<'PY'
+          from PIL import Image,ImageStat,ImageChops
+          from pathlib import Path
+          import os,hashlib,math,json
+          root=Path(os.environ['RUNNER_TEMP'])
+          for name in ('downtown','residential','bridge','tunnel'):
+              images={}
+              for label in ('old-a','old-b','prepared'):
+                  path=root/label/(name+'.png')
+                  im=Image.open(path).convert('RGB');assert im.size==(1280,720)
+                  images[label]=im
+                  print('ACTUAL IMAGE',name,label,'rgbSHA256',hashlib.sha256(im.tobytes()).hexdigest(),'stddev',max(ImageStat.Stat(im).stddev))
+              for label in ('old-b','prepared'):
+                  d=ImageChops.difference(images['old-a'],images[label]);h=d.histogram()
+                  hist=[sum(h[i+256*j]for j in range(3))for i in range(256)]
+                  n=sum(hist);mse=sum(v*v*c for v,c in enumerate(hist))/n
+                  print('ACTUAL COMPARISON',name,'old-a',label,json.dumps({'changedChannels':sum(hist[1:]),'over6':sum(hist[7:]),'max':max(i for i,c in enumerate(hist)if c),'mae':sum(v*c for v,c in enumerate(hist))/n,'psnr':None if mse==0 else 10*math.log10(255**2/mse)},sort_keys=True))
+          PY
+          result=0
+          for label in old-a old-b prepared; do
+            mkdir -p "$RUNNER_TEMP/strict-$label"
+            echo "Original strict compact gate: $label"
+            if python3 -B games/harbor-district/tools/compact-review.py --output "$RUNNER_TEMP/strict-$label" --size 1280 720 --max-mib 3 --group "$RUNNER_TEMP/$label" downtown,residential,bridge,tunnel clear; then
+              echo "STRICT RESULT $label PASS"
+            else
+              echo "STRICT RESULT $label FAIL"
+              result=1
+            fi
+          done
+          # Never publish raw screenshots or hide a real strict gate failure.
+          exit "$result"
