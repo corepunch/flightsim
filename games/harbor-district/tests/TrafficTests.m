@@ -214,6 +214,35 @@ static void CheckGradeProfileLoader(void) {
     HCheck([fm removeItemAtURL:directory error:NULL]);
 }
 
+static void CheckPrivateParkingLoader(void) {
+    NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    NSFileManager *fm=NSFileManager.defaultManager;HCheck([fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray *points=@[@[@0,@0],@[@10,@0],@[@20,@0]];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[@{@"points":points,@"speed":@10,@"spacing":@30}],@"walks":@[points],@"signals":@[]} options:0 error:nil];
+    HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+    NSDictionary *home=@{@"kind":@"home",@"address":@1789327061,@"pose":@[@20,@30,@0],@"model":@"cayo",@"away":@[@7.5,@18.5]};
+    NSArray *alternatives=@[NSNull.null,@[home],@[home,home],@[ @{@"kind":@"home",@"address":@YES,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[@7,@7]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@1,@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":@[@501,@30,@0],@"model":@"cayo",@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[@YES,@18]} ]];
+    for(NSUInteger i=0;i<alternatives.count;++i){
+        NSMutableDictionary *activity=[@{@"parked":@[@[@3,@12,@1]],@"parkedModels":@[@"pico"]} mutableCopy];
+        if(i)activity[@"fittedParking"]=alternatives[i];
+        NSData *bytes=[NSJSONSerialization dataWithJSONObject:activity options:0 error:nil];
+        HCheck([bytes writeToURL:[directory URLByAppendingPathComponent:@"activity.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:nil];
+        HCheck((routes!=nil)==(i<2));
+        if(i<2){
+            HCheck(routes.parked.count==i+1&&[routes.parkedModels[0] isEqual:@"pico"]&&routes.fittedParking.count==i);
+            float pose[3];[routes.parked[0] getValue:pose size:sizeof pose];HCheck(pose[0]==3&&pose[1]==12&&pose[2]==1);
+            if(i){[routes.parked[1] getValue:pose size:sizeof pose];HCheck(pose[0]==20&&pose[1]==30&&[routes.parkedModels[1] isEqual:@"cayo"]&&[routes.fittedParking[0][@"address"] isEqual:home[@"address"]]);}
+        }
+    }
+    HCheck([fm removeItemAtURL:directory error:nil]);
+    puts("PASS: optional private parking validates stable addresses/availability and preserves original public slots.");
+}
+
 static void CheckSpeedAndYieldLoader(void) {
     NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -252,6 +281,7 @@ static void CheckSpeedAndYieldLoader(void) {
 
 static void CheckSpeedAndYield(void) {
     CheckSpeedAndYieldLoader();
+    CheckPrivateParkingLoader();
     NSMutableArray *points=[NSMutableArray array];
     for (int i=0;i<11;++i) [points addObject:HBox((simd_float2){10*i,0})];
     HPatrol *path=TrafficPatrol(points,10);path.flow=@0;
