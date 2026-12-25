@@ -18,11 +18,16 @@ NS_ASSUME_NONNULL_BEGIN
 @interface HSkinnedPerson (HCharacterVisual) <HCharacterVisual>
 @end
 
-// No argument means the normal independently authored USD library. An
-// explicitly selected external pack is validated before any actor is created.
-// Invalid external input fails the preview; never silently mix old bodies.
-BOOL HPrepareCharacterVisuals(NSError **error);
-BOOL HLocalCharacterPackRequested(void);
-id<HCharacterVisual> _Nullable HMakeCharacterVisual(NSString *identity, NSString *appearance,
-                                                   NSUInteger clothVariant);
+// Own the selected and validated character library for the lifetime of a
+// session/presentation. The immutable launch choice does not keep a pack
+// resident after the last owner closes. Invalid explicit input never falls
+// back to the stock cast.
+@interface HCharacterLibrary : NSObject
+@property(nonatomic,readonly) BOOL localPackRequested;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (nullable instancetype)initWithError:(NSError **)error;
+- (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
+                                    appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant;
+@end
 NS_ASSUME_NONNULL_END

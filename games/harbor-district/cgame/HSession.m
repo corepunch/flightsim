@@ -7,6 +7,7 @@
 
 @implementation HSession {
     HWorld *_game;
+    HCharacterLibrary *_characters;
     HRenderer *_renderer;
     HHUD *_overlay;
     SCNScene *_scene;
@@ -35,7 +36,7 @@
     if (!chart) return nil;
     _scene = scene;
     _camera = camera;
-    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
+    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene characters:_characters];
     if (!_renderer) return nil;
     _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
@@ -58,8 +59,9 @@
     NSError *error = nil;
     // Validate an explicit local pack before even considering checkpoint
     // restore. The normal stock path remains the original release store.
-    if (!HPrepareCharacterVisuals(&error)) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
-    BOOL localPreview=HLocalCharacterPackRequested();
+    _characters=[[HCharacterLibrary alloc]initWithError:&error];
+    if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
+    BOOL localPreview=_characters.localPackRequested;
     if (enabled&&localPreview&&!checkpointDirectory) {
         NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
         checkpointDirectory=LocalPreviewDirectory(support,@"HarborDistrict",NSBundle.mainBundle.bundleIdentifier);
@@ -102,6 +104,7 @@
 static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (HWorld *)world { return _game; }
+- (HCharacterLibrary *)characterLibrary { return _characters; }
 - (SKScene *)hud { return _overlay; }
 - (void)setSoundEnabled:(BOOL)enabled {
     _soundEnabled=enabled;

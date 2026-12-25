@@ -38,6 +38,9 @@ void HCheckTraffic(int shard, int count);
 // independent test runners or direct review executables overlap.
 void HTestAcquireReviewSlot(void);
 HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **scene);
+// An evidence-only presentation of an existing live simulation session
+// shares its already validated character library instead of reopening it.
+HRenderer *HTestSessionRenderer(HSession *session);
 static inline HRenderer *HTestRenderer(HWorld *world) { return HTestRendererWithScene(world,NULL); }
 typedef struct { NSInteger body, trim, wheels, sections, moving; } HVehicleBudget;
 enum { HNearTarget = 1000, HFarTarget = 800, HSectionLimit = 16 };

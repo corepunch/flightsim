@@ -11,9 +11,10 @@
 @property(nonatomic,readonly) NSNumber *commuteAddress;
 @property(nonatomic,readonly) HWalkTransitOffer *intendedTransitLeg;
 @end
-static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
+static void CaptureRealTransit(HSession *session,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
+    HWorld *world=session.world;
     simd_float2 forward=HForward(bus.yaw),right={-forward.y,forward.x};
     simd_float2 door=[bus worldPoint:(simd_float2){bus.model.halfSize.x,bus.model.hinge.y+.5f}];
     if([phase isEqual:@"resumed"]){door=person.position;forward=HForward(person.yaw);right=(simd_float2){-forward.y,forward.x};}
@@ -32,7 +33,7 @@ static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString 
     }
     if(!found){printf("No known clear street eye for true %s at %.2fs\n",phase.UTF8String,world.elapsed);return;}
     HRenderer *view=*viewRef;SCNRenderer *renderer=*rendererRef;
-    if(!view){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(view&&renderer);
+    if(!view){view=HTestSessionRenderer(session);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(view&&renderer);
         renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;*viewRef=view;*rendererRef=renderer;}
     SCNNode *orientation=SCNNode.node;orientation.simdPosition=eye;[orientation simdLookAt:target up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
     simd_float4x4 pose=orientation.simdTransform;CGSize size=CGSizeMake(960,540);
@@ -141,7 +142,7 @@ int main(int argc,char **argv){@autoreleasepool{
                 phase=(int)world.transitPilotPhase;
                 if(phase==2||phase==4)Require(coach.bus.opening>.89f&&fabsf(coach.speed)<.05f&&coach.bus.next==(phase==2?originStop:exitStop));
                 if(phase==3)Require(r.activity==HActivityRiding&&[coach.identifier isEqual:r.vehicleIdentifier]);
-                CaptureRealTransit(world,r,coach,[NSString stringWithFormat:@"stage-%d",phase],evidence,&view,&renderer);
+                CaptureRealTransit(session,r,coach,[NSString stringWithFormat:@"stage-%d",phase],evidence,&view,&renderer);
                 printf("ACTUAL stage=%d t=%.3f actor=%s bus=%s service=%s anchors=%d->%d scheduled=%d\n",phase,world.elapsed,identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,destination.intValue,planned);fflush(stdout);
             }
         }else if(r){
@@ -176,7 +177,7 @@ int main(int argc,char **argv){@autoreleasepool{
                     return 5;
                 }
                 Require(walked&&r.patrol&&[world.npcs containsObject:r]&&r.agenda==agenda);
-                CaptureRealTransit(world,r,coach,@"resumed",evidence,&view,&renderer);
+                CaptureRealTransit(session,r,coach,@"resumed",evidence,&view,&renderer);
                 printf("ACTUAL complete actor=%s bus=%s service=%s from=%d/%ld to=%d/%ld distance=%.2f at=%.3f planned=%d curbPairSamples=%lu curbPassed=%d curbLowerBound=%.3f\n",identity.UTF8String,coach.identifier.UTF8String,coach.bus.serviceNumber.UTF8String,origin.intValue,(long)originStop,destination.intValue,(long)exitStop,travel,world.elapsed,planned,(unsigned long)samples,passed,minGap);
                 return planned?0:3;
             }

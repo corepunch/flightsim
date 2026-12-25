@@ -4,6 +4,7 @@
 #import "Sandbox.h"
 #import <TargetConditionals.h>
 #import <CommonCrypto/CommonDigest.h>
+#import <objc/runtime.h>
 
 static NSURL *DPeopleDirectory(void) {
     return [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"games/driftline/data/people" isDirectory:YES];
@@ -51,12 +52,33 @@ static float DRunThreshold(NSString *family) {
 @implementation DPlayback @end
 
 static NSMutableDictionary<NSString *,DClipRecipe *> *DRecipes;
-static NSMapTable<SCNNode *,DPlayback *> *DPlaybacks;
+static void DPrepareStockRecipes(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{DRecipes=[NSMutableDictionary dictionary];});
+}
 #if TARGET_OS_OSX
-static SkeletalLocalPack *DLocalPack;
-static BOOL DLocalRequested;
-static BOOL DLocalValid;
+// Immutable launch choice only; no process-owned local assets.
+static NSString *DRequestedPackPath(void) {
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        path=[([NSUserDefaults.standardUserDefaults stringForKey:@"DriftlineCharacterPack"] ?:
+                NSProcessInfo.processInfo.environment[@"DRIFTLINE_LOCAL_CHARACTER_PACK"]) copy];
+    });
+    return path;
+}
 #endif
+
+// Playback belongs to the actual presentation node. The wrapper's retained
+// skin/skeleton is a descendant, not the wrapper itself. A process-global
+// weak-key table can defer lengthy value release until a future lookup.
+static char DPlaybackKey;
+static void DSetPlayback(SCNNode *node,DPlayback *playback) {
+    objc_setAssociatedObject(node,&DPlaybackKey,playback,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static DPlayback *DPlaybackForNode(SCNNode *node) {
+    return node?objc_getAssociatedObject(node,&DPlaybackKey):nil;
+}
 
 static NSString *DGaitDigest(NSData *data) {
     if (!data || !data.length || data.length>UINT32_MAX) return nil;
@@ -72,46 +94,6 @@ static NSString *DGaitDigest(NSData *data) {
 // from the stock appearance and family. The local manifest maps it to models.
 static NSString *DAppearanceKey(NSString *appearance, NSString *uniform) {
     return uniform.length ? [NSString stringWithFormat:@"%@-%@",appearance,uniform] : appearance;
-}
-
-static void DPreparePeople(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        DRecipes=[NSMutableDictionary dictionary];
-        DPlaybacks=[NSMapTable weakToStrongObjectsMapTable];
-#if TARGET_OS_OSX
-        NSString *path=[NSUserDefaults.standardUserDefaults stringForKey:@"DriftlineCharacterPack"] ?:
-                       NSProcessInfo.processInfo.environment[@"DRIFTLINE_LOCAL_CHARACTER_PACK"];
-        DLocalRequested=path.length>0;
-        if (!DLocalRequested) return;
-        DLocalPack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
-        NSDictionary *looks=DLookManifest()[@"appearances"];
-        NSDictionary *interiors=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"];
-        DLocalValid=DLocalPack && !DLocalPack.comparisonOnly && looks.count && interiors.count;
-        NSMutableDictionary *required=[NSMutableDictionary dictionary];
-        if (looks[@"player"][@"family"]) required[@"player"]=looks[@"player"][@"family"];
-        else DLocalValid=NO;
-        for (NSString *interior in interiors) {
-            for (NSDictionary *row in interiors[interior][@"crew"]) {
-                NSString *look=row[@"appearance"],*uniform=row[@"uniform"];
-                if (![look isKindOfClass:NSString.class] || ![uniform isKindOfClass:NSString.class] ||
-                    !uniform.length) { DLocalValid=NO; continue; }
-                NSString *family=looks[look][@"family"];
-                if (![family isKindOfClass:NSString.class] || !family.length) { DLocalValid=NO;continue; }
-                required[DAppearanceKey(look,uniform)]=family;
-            }
-        }
-        // Every actual authored duty must resolve before we load a game.
-        // Dormant optional profiles may also exist in the manifest, but
-        // there is no stock model substitution for any selected identity.
-        for (NSString *key in required)
-            if (![DLocalPack validateAppearance:key family:required[key] requiredClips:@[]]) {
-                NSLog(@"Driftline local character pack: missing or mismatched appearance %@",key);
-                DLocalValid=NO;
-            }
-        if (!DLocalValid) DLocalPack=nil;
-#endif
-    });
 }
 
 static SkeletalClip *DLoadClip(NSURL *url) {
@@ -152,7 +134,7 @@ static NSDictionary *DStockTiming(NSString *family,NSString *semantic,NSDictiona
 }
 
 static DClipRecipe *DRecipe(NSString *appearance) {
-    DPreparePeople();
+    DPrepareStockRecipes();
     if (DRecipes[appearance]) return DRecipes[appearance];
     NSURL *dir=DPeopleDirectory();
     NSDictionary *manifest=DLookManifest(),*look=manifest[@"appearances"][appearance];
@@ -225,7 +207,7 @@ static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
     playback.identity=identity;
     playback.runAt=recipe.runAt;
     if (!playback.stockMotion) return nil;
-    [DPlaybacks setObject:playback forKey:node];
+    DSetPlayback(node,playback);
     return node;
 }
 
@@ -240,36 +222,73 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
     return [playback.stockMotion applyRequest:request identity:playback.identity deltaTime:dt];
 }
 
-@implementation DPeople
-+ (BOOL)localPackRequested {
-    DPreparePeople();
+@implementation DPeople {
 #if TARGET_OS_OSX
-    return DLocalRequested;
+    SkeletalLocalPack *_localPack;
+    BOOL _localValid;
+#endif
+}
++ (BOOL)localPackRequested {
+#if TARGET_OS_OSX
+    return DRequestedPackPath().length>0;
 #else
     return NO;
 #endif
 }
-+ (BOOL)runtimeReady {
-    DPreparePeople();
+- (instancetype)init {
+    if (!(self=[super init])) return nil;
 #if TARGET_OS_OSX
-    if (DLocalRequested) return DLocalValid;
+    if (DPeople.localPackRequested) {
+        _localPack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:DRequestedPackPath()]];
+        NSDictionary *looks=DLookManifest()[@"appearances"];
+        NSDictionary *interiors=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"];
+        _localValid=_localPack && !_localPack.comparisonOnly && looks.count && interiors.count;
+        NSMutableDictionary *required=[NSMutableDictionary dictionary];
+        if (looks[@"player"][@"family"]) required[@"player"]=looks[@"player"][@"family"];
+        else _localValid=NO;
+        for (NSString *interior in interiors) {
+            for (NSDictionary *row in interiors[interior][@"crew"]) {
+                NSString *look=row[@"appearance"],*uniform=row[@"uniform"];
+                if (![look isKindOfClass:NSString.class] || ![uniform isKindOfClass:NSString.class] ||
+                    !uniform.length) { _localValid=NO; continue; }
+                NSString *family=looks[look][@"family"];
+                if (![family isKindOfClass:NSString.class] || !family.length) { _localValid=NO;continue; }
+                required[DAppearanceKey(look,uniform)]=family;
+            }
+        }
+        // Every actual authored duty must resolve before we load a game.
+        // Dormant optional profiles may also exist in the manifest, but
+        // there is no stock model substitution for any selected identity.
+        for (NSString *key in required)
+            if (![_localPack validateAppearance:key family:required[key] requiredClips:@[]]) {
+                NSLog(@"Driftline local character pack: missing or mismatched appearance %@",key);
+                _localValid=NO;
+            }
+        if (!_localValid) _localPack=nil;
+    }
 #endif
+    return self;
+}
+- (BOOL)runtimeReady {
+#if TARGET_OS_OSX
+    if (DPeople.localPackRequested) return _localValid;
+#endif
+    DPrepareStockRecipes();
     for (NSString *appearance in DLookManifest()[@"appearances"])
         if (!DRecipe(appearance)) return NO;
     return DRecipes.count>0;
 }
 
-+ (SCNNode *)nodeForPerson:(DPerson *)person {
-    DPreparePeople();
+- (SCNNode *)nodeForPerson:(DPerson *)person {
     SCNNode *node=nil;
 #if TARGET_OS_OSX
-    if (DLocalRequested) {
-        if (!DLocalValid) return nil;
+    if (DPeople.localPackRequested) {
+        if (!_localValid) return nil;
         NSDictionary *look=DLookManifest()[@"appearances"][person.appearance];
         if (!look[@"family"] || !person.identifier.length) return nil;
         NSString *key=DAppearanceKey(person.appearance,person.uniform);
-        if (![DLocalPack validateAppearance:key family:look[@"family"] requiredClips:@[]]) return nil;
-        SkeletalLocalCharacter *character=[DLocalPack characterForAppearance:key variant:0
+        if (![_localPack validateAppearance:key family:look[@"family"] requiredClips:@[]]) return nil;
+        SkeletalLocalCharacter *character=[_localPack characterForAppearance:key variant:0
                                     identity:person.identifier targetHeight:[look[@"height"] doubleValue]];
         if (!character) return nil;
         // The game owns one stable physics-facing root; the shared skin
@@ -277,11 +296,11 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
         node=[SCNNode node];[node addChildNode:character.node];
         DPlayback *playback=[DPlayback new];playback.localCharacter=character;
         playback.runAt=DRunThreshold(look[@"family"]);
-        [DPlaybacks setObject:playback forKey:node];
+        DSetPlayback(node,playback);
     } else
 #endif
     node=DStockNode(person.appearance,person.identifier);
-    if (node && !DApply([DPlaybacks objectForKey:node],0,0)) return nil;
+    if (node && !DApply(DPlaybackForNode(node),0,0)) return nil;
     return node;
 }
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
@@ -291,7 +310,7 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
     // Place the world root once, without changing joint transforms or gait time.
     node.simdPosition=person.position;
     node.simdOrientation=SkeletalModelFacing(SandboxWalkForward(person.yaw).xz);
-    DPlayback *playback=[DPlaybacks objectForKey:node];
+    DPlayback *playback=DPlaybackForNode(node);
     if (!playback) return NO;
     float travel=0;
     if (visible && playback.hasPosition && playback.previousPerson==person &&
@@ -316,21 +335,21 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
 }
 + (NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node {
 #if TARGET_OS_OSX
-    return [DPlaybacks objectForKey:node].localCharacter.materials;
+    return DPlaybackForNode(node).localCharacter.materials;
 #else
     return nil;
 #endif
 }
 + (NSInteger)footContactsForNode:(SCNNode *)node {
     if (!node) return 0;
-    DPlayback *playback=[DPlaybacks objectForKey:node];
+    DPlayback *playback=DPlaybackForNode(node);
 #if TARGET_OS_OSX
     if (playback.localCharacter) return playback.localCharacter.footContacts;
 #endif
     return playback.stockMotion.footContacts;
 }
 + (NSDictionary *)animationReceipt:(SCNNode *)node {
-    DPlayback *playback=[DPlaybacks objectForKey:node];
+    DPlayback *playback=DPlaybackForNode(node);
     if (!playback) return @{};
     NSDictionary *receipt=playback.stockMotion.animationReceipt;
 #if TARGET_OS_OSX
