@@ -94,6 +94,9 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @property(nonatomic,readonly) BOOL buildingsReady;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages sectionLoader:(nullable id<WorldRenderLoaderV1>)sectionLoader;
+// Presentation-work census; physical map queries are not included.
+- (NSDictionary *)sectionResidencyForKey:(NSInteger)key;
 - (void)updateSignals:(float)time;
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
 @end

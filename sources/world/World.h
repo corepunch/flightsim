@@ -22,9 +22,13 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 // how a particular map format binds materials to its draw batches.
 void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor);
 
+@protocol WorldRenderLoaderV1;
 @interface WorldScene : NSObject
 - (instancetype)initWithParent:(SCNNode *)parent;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
+// Optional host-selected render-only asset provider for compatible streamed
+// child sections. The active renderer, collision, and lighting stay separate.
+@property(nonatomic, strong, nullable) id<WorldRenderLoaderV1> renderLoader;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end

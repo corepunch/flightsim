@@ -120,7 +120,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogStartDistance = 115;
     scene.fogEndDistance = 525;
     scene.fogDensityExponent = 2.4;
-    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages];
+    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages sectionLoader:worldScene.renderLoader];
     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
     NSUInteger count = MIN(city.garages.count,gates.count);
     NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];

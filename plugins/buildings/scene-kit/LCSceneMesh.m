@@ -62,7 +62,10 @@ static NSArray *BalconyMaterials(void) {
 }
 
 void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
-    LCMesh *meshes[] = {output.shell,output.upper,output.street,output.balconies};
+    LCSceneInstallBuildingMeshes(output.shell,output.upper,output.street,output.balconies,root,materials);
+}
+void LCSceneInstallBuildingMeshes(LCMesh *shell, LCMesh *upper, LCMesh *street, LCMesh *balconies, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+    LCMesh *meshes[] = {shell,upper,street,balconies};
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
     for (int i=0; i<4; i++) if (meshes[i]) {
         if(i==0) {
