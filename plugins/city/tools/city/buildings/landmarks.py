@@ -79,7 +79,7 @@ class RaisedPart:
     def volume(self): return self.shape,self.relative_top,self.relative_bottom
 
 
-def design(plan,survey,city,volumes,walk=None,road=None):
+def design(plan,survey,city,volumes,walk=None,road=None,bays=()):
     """Resolve existing surveyed base, then exact physically supported setbacks.
 
     Compiled BLD2 and VBP6 come from the standard compiler; no scene-only
@@ -154,7 +154,15 @@ def design(plan,survey,city,volumes,walk=None,road=None):
             if not paving.buffer(.001).covers(hull) or road.intersects(hull) or any(
                     shape.intersects(hull) for shape,_,_ in volumes):
                 raise ValueError(f'Public interior doorstep lacks unobstructed paving: {spec["id"]}')
-            record['publicInterior']={'id':spec['publicInterior'],'door':door.tolist(),
+            interior=spec['publicInterior'];width=float(interior['width']);depth=float(interior['depth'])
+            if not math.isfinite(width+depth) or min(width,depth)<5:
+                raise ValueError('Invalid authored local-interior physical dimensions')
+            side=np.array([-inward[1],inward[0]])*width*.5
+            footprint=geo.Polygon([door-side,door+side,door+inward*depth+side,door+inward*depth-side])
+            if not p.buffer(.001).covers(footprint) or any(bay.footprint(.4).intersects(footprint) for bay in bays):
+                raise ValueError('Local interior overlaps garage or leaves its existing physical building')
+            record['publicInterior']={'id':interior['id'],'door':door.tolist(),
+                                      'footprint':list(map(list,footprint.exterior.coords)),
                                       'inward':inward.tolist(),'stance':pos.tolist(),
                                       'approach':list(map(list,entry.centerline.coords)) if entry.centerline else []}
         records.append(record)

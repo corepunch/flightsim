@@ -290,7 +290,7 @@
         {"id":"lantern","on":"setback","box":[336,-206,347.5,-197],"floors":3,"wall":9},
         {"id":"crown","on":"lantern","box":[339,-203.5,344.5,-199.5],"floors":1,"wall":3.0,"roof":"pyramidal","rise":5.5}
       ]},
-    {"id":"grand-meridian","name":"Grand Meridian Hotel","style":"grand-hotel","publicInterior":"grand-meridian",
+    {"id":"grand-meridian","name":"Grand Meridian Hotel","style":"grand-hotel","publicInterior":{"id":"grand-meridian","width":20,"depth":26.5},
       "existing":{"anchor":[-54.5,91],"bounds":[-83,72,-26,110],"use":"hotel"},
       "parts":[
         {"id":"mansard","on":"base","box":[-75,77,-34,105],"floors":1,"wall":3.2,"roof":"mansard","rise":5.2},

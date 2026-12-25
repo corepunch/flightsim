@@ -767,7 +767,7 @@ def cook(path,output):
     g.survey.carport_catalog={c.roof.wkb:c for c in getattr(g.survey,'carports',[])}
     g.volumes.extend(c.volume for c in g.survey.carport_catalog.values())
     from city.buildings.landmarks import design
-    parts,styles,records=design(plan,g.survey,g.city,g.volumes,g.walk,g.road)
+    parts,styles,records=design(plan,g.survey,g.city,g.volumes,g.walk,g.road,g.bays)
     g.survey.landmark_parts=parts;g.survey.landmark_base_styles=styles
     g.volumes.extend(part.volume for part in parts.values())
     if records:

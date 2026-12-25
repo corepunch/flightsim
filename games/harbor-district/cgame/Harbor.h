@@ -604,6 +604,7 @@ typedef struct { bool flash, photoTaken; } HEffects;
 // Returns NaN unless the point is an already-visible objective.
 - (float)heightForVisibleTarget:(simd_float2)point;
 @property(nonatomic,readonly,nullable) NSString *missionPrompt;
+@property(nonatomic,readonly) BOOL hasReachableMissionContact;
 @property(nonatomic,readonly) BOOL carClue;
 @property(nonatomic,readonly) float exchangePhase;
 - (BOOL)shotReady:(float)aspect;

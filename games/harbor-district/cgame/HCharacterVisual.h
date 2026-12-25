@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity
             player:(BOOL)player deltaTime:(float)dt;
 - (NSDictionary *)animationReceipt;
+@optional
+@property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
 @end
 
 @interface HSkinnedPerson (HCharacterVisual) <HCharacterVisual>

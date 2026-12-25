@@ -1684,6 +1684,13 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     [self notice:@"harbor.notice.civilian_car_clear"];
 }
 
+- (HPerson *)reachableMissionContact {
+    if (![_missions.step[@"kind"] isEqual:@"talk"]) return nil;
+    HPerson *person=[self personNamed:self.targetID];
+    return person&&person.activity==HActivityOnFoot&&simd_distance(person.position,_player.position)<3.2f&&[self personSharesPlayerLevel:person]?person:nil;
+}
+- (BOOL)hasReachableMissionContact {return [self reachableMissionContact]!=nil;}
+
 - (void)interact {
     if (_photoMode) { _photoMode = NO; _cameraPitch = 0; return; }
     HCar *car = self.currentCar;
@@ -1699,13 +1706,10 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         [self notice:@"harbor.notice.no_room_to_exit"];
         return;
     }
-    if ([_missions.step[@"kind"] isEqual:@"talk"]) {
-        HPerson *p = [self personNamed:self.targetID];
-        if (p && p.activity == HActivityOnFoot && simd_distance(p.position,_player.position) < 3.2f && [self personSharesPlayerLevel:p]) {
-            [p react:HReactionTalking];
-            [self advance:@"talk" actor:p.identifier seen:nil];
-            return;
-        }
+    HPerson *missionPerson=[self reachableMissionContact];
+    if (missionPerson) {
+        [missionPerson react:HReactionTalking];
+        [self advance:@"talk" actor:missionPerson.identifier seen:nil];return;
     }
     float nearest = 4.5f,civilianDistance=4.5f;
     HCar *civilian=nil;
