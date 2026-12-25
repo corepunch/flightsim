@@ -18,13 +18,13 @@ class TextureSets(unittest.TestCase):
 
     def test_isolation_and_union_of_real_game_manifests(self):
         for g, expected in {
-            'HarborDistrict': {'ts_urban_facades','ts_people_civilian'},
+            'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky','ts_people_civilian'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
             'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': set()
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
-                         ['ts_people_civilian','ts_people_crew','ts_urban_facades'])
+                         ['ts_people_civilian','ts_people_crew','ts_urban_facades','ts_urban_graffiti','ts_urban_sky'])
 
     def test_any_game_can_select_facades_without_city_code(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,7 +97,7 @@ class TextureSets(unittest.TestCase):
         flight={'Entrance.png','Front.png','Side.png','Roof.png'}
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); city=root/'plugins/buildings/textures'; terrain=root/'terrain/buildings'
-            ts.stage(root, ['ts_urban_facades','ts_flight_buildings'],self.catalog)
+            ts.stage(root, ['ts_urban_facades','ts_urban_graffiti','ts_urban_sky','ts_flight_buildings'],self.catalog)
             self.assertEqual({p.name for p in city.iterdir()}, original-flight)
             self.assertEqual({p.name for p in terrain.iterdir()},flight)
             for p in [*city.iterdir(),*terrain.iterdir()]:
@@ -106,7 +106,17 @@ class TextureSets(unittest.TestCase):
             (root/'unrelated.bin').write_bytes(b'preserve')
             ts.stage(root, ['ts_urban_facades'],self.catalog)
             self.assertFalse(terrain.exists()); self.assertFalse((city/'retired.jpg').exists())
+            self.assertFalse((city/'nx.png').exists()); self.assertFalse(any(city.glob('street-art*')))
+            self.assertTrue((city/'gallery-facade.jpg').is_file())
             self.assertEqual((root/'unrelated.bin').read_bytes(),b'preserve')
+
+    def test_ambiguous_filename_ownership_fails_before_writing(self):
+        registry = dict(self.catalog)
+        registry['ts_duplicate'] = dict(registry['ts_urban_sky'])
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, 'overlapping filenames'):
+                ts.stage(Path(tmp), ['ts_urban_sky','ts_duplicate'], registry)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_no_path_traversal_or_symlink_destinations(self):
         for path in ('/tmp/a','a/../b','a//b','./b',''):
