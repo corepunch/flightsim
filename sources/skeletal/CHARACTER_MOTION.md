@@ -30,7 +30,7 @@ Simulation and visual model are separate contracts.
   the actual evaluated pose.
 - `SkeletalOffsetSkin` evaluates independent local position **and normal**
   offsets per influence. Different offsets in the same source vertex may not
-  be replaced by one inferred bind point. `SkeletalLocalPack` validates the
+  be replaced by one inferred bind point. The optional [character-pack](../../plugins/character-pack/SkeletalLocalCharacterPack.h) library validates the
   explicit owner-local checksum-pinned hierarchy, source records, profile,
   material, whole-motion family and appearance binding. Each
   `SkeletalLocalCharacter` owns stable scene geometry state and private
