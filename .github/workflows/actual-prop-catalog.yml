@@ -1,0 +1,52 @@
+name: Real prop palette lifetime and native material parity
+on:
+  push:
+    branches: ['qa/harbor-prop-presentation-owner']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch the actual stock engine, prop binaries and licensed stock photos
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set sources plugins games/harbor-district/data resources/texture-sets qa/prop-owner
+          git checkout -q --detach FETCH_HEAD
+      - name: Build old and candidate with the same game sources and observer
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/prop-build"; mkdir -p "$RUNNER_TEMP/prop-proof"
+          make -s -j4 -f qa/prop-owner/Owner.mk prop-owner out="$dir" scoped=0
+          cp "$dir/prop-owner" "$RUNNER_TEMP/old"
+          git apply --check qa/prop-owner/production.diff
+          git apply qa/prop-owner/production.diff
+          touch qa/prop-owner/OwnerReview.m
+          make -s -j4 -f qa/prop-owner/Owner.mk prop-owner out="$dir" scoped=1
+          cp "$dir/prop-owner" "$RUNNER_TEMP/new"
+      - name: Three lifetimes each with identical full-resolution original data and real near/far frames
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/prop-proof"; data=games/harbor-district/data
+          for pair in old-0 new-0 new-1 old-1 old-2 new-2; do
+            arm="${pair%-*}";i="${pair#*-}";mkdir -p "$proof/$pair"
+            pics=0; if [[ "$i" = 2 ]]; then pics=1;fi
+            "$RUNNER_TEMP/$arm" "$data" "$proof/$pair" "$pics" 2>&1 | tee "$proof/$pair/log.txt"
+          done
+          python3 -m venv "$RUNNER_TEMP/props-python"
+          "$RUNNER_TEMP/props-python/bin/pip" -q install Pillow
+          "$RUNNER_TEMP/props-python/bin/python" qa/prop-owner/compare.py "$proof"
+      - name: Keep matched per-process bytes, weak owners, exact data digests and real screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-actual-stock-prop-owner
+          path: ${{ runner.temp }}/prop-proof
+          retention-days: 7
+          if-no-files-found: warn
