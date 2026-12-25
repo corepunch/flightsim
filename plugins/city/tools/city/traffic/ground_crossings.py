@@ -38,10 +38,13 @@ def _fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden
         u=edge[j]/length[j];alignment=float(u@normal)
         if abs(alignment)<.5:return None,'oblique real lane'
         travel_normal=normal if alignment>0 else -normal
-        speed=float(flow['speed'])
-        for row,posted in flow.get('speedZones',[]):
-            if row>j:break
-            speed=float(posted)
+        # Exactly match the native HPatrol postedSpeed segment contract:
+        # the lesser of both endpoint station values. A crossing at a
+        # slower boundary cannot certify insufficient upstream braking
+        # sight if a preceding segment is legally faster.
+        values=np.full(len(points),float(flow['speed']))
+        for row,posted in flow.get('speedZones',[]):values[int(row):]=float(posted)
+        speeds=np.minimum(values[:-1],values[1:]);speed=float(speeds[j])
         if not 0<speed<=MAX_SPEED:return None,'not low-speed posted lane'
         parts=[x for x in geo.get_parts(route.intersection(paint)) if x.geom_type=='LineString' and x.length>.015]
         if len(parts)!=1 or parts[0].distance(hit)>.005:return None,'non-contiguous actual paint approach'
@@ -52,8 +55,15 @@ def _fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden
         # Measure a genuine approach to the upstream physical paint plane.
         # The existing cautionary 2.25m/s² brake plus 3m reaction allowance
         # must fit the actual same-level directed lane and remain visible.
-        need=speed*speed/(2*2.25)+3.
-        if enter<need or route.length-leave<3:return None,'inadequate braking sight'
+        while True:
+            need=speed*speed/(2*2.25)+3.
+            if enter<need or route.length-leave<3:return None,'inadequate braking sight'
+            upstream=(station[1:]>enter-need+.001)&(station[:-1]<leave-.001)
+            if not np.any(upstream):return None,'inadequate braking sight'
+            maximum=float(np.max(speeds[upstream]))
+            if maximum>MAX_SPEED:return None,'not low-speed upstream lane'
+            if maximum<=speed:break
+            speed=maximum
         q=_point(route.interpolate(enter-need))
         lane=substring(route,enter-need,leave)
         if lane.geom_type!='LineString' or not road_envelope.covers(lane) or lane.intersection(hidden).length>.015:

@@ -2528,8 +2528,9 @@ static BOOL CheckLocalRampArrival(LCCityMap *city,HWorld *world,NSDictionary *ro
     NSUInteger carNext=0,pedNext=1;
     float legal=[approach[@"speed"] floatValue],sight=[approach[@"brakingSight"] floatValue];
     HCheck(legal>0&&legal<=10.05f&&sight>=legal*legal/4.5f+2.99f);
-    BOOL emergency=scenario==2;
-    simd_float2 carStart=BackFromIntersection(lane,laneSegment,hit,emergency?4.4f:sight,&carNext);
+    BOOL emergency=scenario==2,ground=[row[@"surface"] isEqual:@"ground"];
+    float arrivalDistance=ground?sight+([approach[@"centerAt"] floatValue]-[approach[@"stopAt"] floatValue]):sight;
+    simd_float2 carStart=BackFromIntersection(lane,laneSegment,hit,emergency?4.4f:arrivalDistance,&carNext);
     if(!emergency) {
         NSArray *reported=approach[@"approach"];
         simd_float2 expected={ [reported[0] floatValue], [reported[1] floatValue] };
@@ -2589,7 +2590,7 @@ static BOOL CheckLocalRampArrival(LCCityMap *city,HWorld *world,NSDictionary *ro
     world.cars=@[car];world.npcs=@[walker];
     float minGap=INFINITY,furthestCar=-INFINITY,furthestPed=-INFINITY,minCarSpeed=INFINITY;
     BOOL stopped=NO,yielded=NO,passed=NO;
-    float clear=fminf(1.7f,simd_dot(last-hit,walkDir)-.18f);
+    float clear=ground?simd_dot(last-hit,walkDir)-.18f:fminf(1.7f,simd_dot(last-hit,walkDir)-.18f);
     HCheck(clear>.8f);
     for(int i=1;i<=1800;i++) {
         Tick(world,(HarborInput){0});
@@ -2608,8 +2609,8 @@ static BOOL CheckLocalRampArrival(LCCityMap *city,HWorld *world,NSDictionary *ro
         }
         if(furthestPed>=clear&&furthestCar>4.0f){passed=YES;break;}
     }
-    printf("RAMP_RESULT scenario=%d reverse=%d flow=%ld legal=%.3f sight=%.3f initial=%.3f minCarspeed=%.3f minBodyGap=%.3f stopped=%d yielded=%d pedAdvance=%.3f carAdvance=%.3f bothResumed=%d.\n",
-           scenario,reverse,(long)flow,legal,sight,initial,minCarSpeed,minGap,stopped,yielded,furthestPed,furthestCar,passed);
+    printf("%s walk=%ld scenario=%d reverse=%d flow=%ld legal=%.3f sight=%.3f initial=%.3f minCarspeed=%.3f minBodyGap=%.3f stopped=%d yielded=%d pedAdvance=%.3f carAdvance=%.3f bothResumed=%d elapsed=%.3f.\n",
+           ground?"GROUND_ZEBRA_RESULT":"RAMP_RESULT",(long)[row[@"walk"] integerValue],scenario,reverse,(long)flow,legal,sight,initial,minCarSpeed,minGap,stopped,yielded,furthestPed,furthestCar,passed,world.elapsed);
     fflush(stdout);
     // A normal crossing that harmlessly clears before the driver reaches it
     // need not force a full stop. The exact emergency witness must stop and
@@ -2621,7 +2622,8 @@ static void CheckRealLocalRampCrossings(void) {
     NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
     if(NSProcessInfo.processInfo.environment[@"HARBOR_REQUIRE_RAMP_CROSSING"])HCheck(rows.count>0);
     NSArray<LCLocalZebraCrossing *> *controls=HTestCity().localYieldCrossings;
-    HCheck(rows.count==controls.count);
+    NSUInteger decks=0;for(LCLocalZebraCrossing *cross in controls)if(!cross.ground)decks++;
+    HCheck(rows.count==decks);
     BOOL all=YES,witnessed=NO;
     for(NSDictionary *row in rows) {
         LCCityMap *city=HTestCity();
@@ -2676,6 +2678,120 @@ static void CheckRealLocalRampCrossings(void) {
     HCheck(all);
 }
 
+// Normal vehicle and two ordinary opposite walkers on the *actual* source
+// zebra and its actual verified passing lanes from the no-progress receipt.
+// Test IDs only select the reproduced fixture; source/runtime fit is generic.
+static BOOL CheckObservedGroundZebraPair(LCCityMap *city,LCLocalZebraCrossing *z,LCLocalZebraApproach *stop) {
+    HWorld *world=HTestWorld();
+    NSArray<NSValue *> *loop=[city walkPoints:z.walk];
+    NSArray<NSValue *> *cross=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+    NSArray<NSValue *> *lane=[city flowPoints:stop.flow];
+    NSUInteger j=stop.stopSegment+1;
+    simd_float2 initial=BackFromIntersection(lane,stop.stopSegment,stop.stopPoint,stop.sight,&j);
+    HCheck(j>0&&j<lane.count&&simd_distance(initial,stop.stopPoint)>21.f);
+    HCarModel *model=nil;
+    for(HCarModel *m in [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil])
+        if(simd_distance(m.halfSize,(simd_float2){.934f,2.766f})<.004f){HCheck(!model);model=m;}
+    HCheck(model!=nil);
+    HCar *car=[[HCar alloc]initWithID:@"actual-ordinary-zebra-body" position:initial yaw:HBearing(HVec(lane[j])-initial) style:1 model:model];
+    car.speed=[city flowSpeed:stop.flow];
+    HCheck(car.speed>9.6f&&car.speed<9.8f);
+    HPatrol *drive=Patrol(lane,car.speed,(int)j);
+    drive.flow=@(stop.flow);drive.heights=[city flowHeights:stop.flow];drive.speedProfile=[city flowSpeedProfile:stop.flow];
+    drive.yieldSegments=[city flowYieldSegments:stop.flow];car.patrol=drive;
+    car.travelHeight=@([city surface:initial from:nil]);
+
+    NSMutableArray *otherSide=[NSMutableArray arrayWithCapacity:cross.count];
+    for(NSValue *v in cross.reverseObjectEnumerator){
+        simd_float2 q=HVec(v)-z.normal*.68f;NSNumber *floor=[city groundSurfaceAt:q];
+        HCheck(floor&&![city blocks:q radius:.24f altitude:-INFINITY travelHeight:floor]);
+        [otherSide addObject:HBox(q)];
+    }
+    HPerson *east=Person(@"actual-zebra-center-walker",HVec(cross.firstObject),HBearing(z.direction),@"local");
+    HPerson *west=Person(@"actual-zebra-opposite-lane-walker",HVec(otherSide.firstObject),HBearing(-z.direction),@"local");
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    NSMutableArray *people=[NSMutableArray arrayWithObjects:east,west,nil];
+    [network setValue:people forKey:@"activePeople"];
+    for(HPerson *p in people){
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"retreat"];
+        p.agenda=agenda;p.patrol=Patrol(p==east?cross:otherSide,p==east?1.82f:1.73f,1);
+    }
+    // A real clear observer does not create another crossing hazard.
+    simd_float2 middle=(z.first+z.last)*.5f;BOOL observed=NO;
+    for(int radius=20;radius<=30&&!observed;radius+=2)for(int a=0;a<16&&!observed;a++){
+        float theta=a*(float)M_PI/8;simd_float2 q=middle+(simd_float2){cosf(theta),sinf(theta)}*radius;
+        NSNumber *floor=[city groundSurfaceAt:q];
+        if(floor&&fabsf(simd_dot(q-middle,z.direction))>15.f&&![city blocks:q radius:.38f altitude:-INFINITY travelHeight:floor]){
+            [world.player enter:HActivityOnFoot vehicle:nil at:q];observed=YES;
+        }
+    }
+    HCheck(observed);world.cars=@[car];world.npcs=people;
+    float minGap=INFINITY,minPeople=INFINITY,minStop=INFINITY,maxForward=-INFINITY;
+    BOOL stopped=NO,eastDone=NO,westDone=NO,passed=NO;
+    for(int tick=1;tick<=2100;tick++){
+        Tick(world,(HarborInput){0});
+        minGap=fminf(minGap,fminf([car bodySignedDistanceTo:east.position],[car bodySignedDistanceTo:west.position]));
+        minPeople=fminf(minPeople,simd_distance(east.position,west.position));
+        eastDone|=simd_distance(east.position,HVec(cross.lastObject))<.20f;
+        westDone|=simd_distance(west.position,HVec(otherSide.lastObject))<.20f;
+        float eastAlong=simd_dot(east.position-z.first,z.direction),westAlong=simd_dot(west.position-z.first,z.direction);
+        BOOL activePaint=(eastAlong>=z.deckMin-.38f&&eastAlong<=z.deckMax+.38f)||
+                         (westAlong>=z.deckMin-.38f&&westAlong<=z.deckMax+.38f);
+        if(activePaint){
+            simd_float2 f=HForward(car.yaw),r={-f.y,f.x};
+            float extent=fabsf(simd_dot(f,stop.normal))*model.halfSize.y+fabsf(simd_dot(r,stop.normal))*model.halfSize.x;
+            minStop=fminf(minStop,simd_dot(stop.stopPoint-car.position,stop.normal)-extent);
+            stopped|=car.speed<.2f;
+        }
+        maxForward=fmaxf(maxForward,simd_dot(car.position-stop.stopPoint,stop.normal));
+        if(eastDone&&westDone&&maxForward>7.f){passed=YES;break;}
+    }
+    printf("ACTUAL_GROUND_OPPOSING_PAIR walk=%ld flow=%ld model=%s carStopped=%d eastFarCurb=%d westFarCurb=%d continued=%d bodyGap=%.3fm pedestrianGap=%.3fm upstreamNose=%.3fm elapsed=%.3fs.\n",
+           (long)z.walk,(long)stop.flow,model.identifier.UTF8String,stopped,eastDone,westDone,passed,minGap,minPeople,minStop,world.elapsed);fflush(stdout);
+    return passed&&stopped&&minGap>=.365f&&minPeople>=.63f&&minStop>=.05f;
+}
+
+static void CheckRealOrdinaryGroundZebras(void) {
+    LCCityMap *city=HTestCity();
+    NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",nil);
+    NSArray *rows=layout[@"transportWayfinding"][@"groundCrossings"];
+    if(!rows.count)return;
+    NSMutableArray<LCLocalZebraCrossing *> *grounds=[NSMutableArray array];
+    for(LCLocalZebraCrossing *z in city.localYieldCrossings)if(z.ground)[grounds addObject:z];
+    HCheck(rows.count==grounds.count);
+    // All source certificates must bind to actual old walk slots, not any
+    // newly authored route or signed signal. Verify native spatial lookup.
+    for(LCLocalZebraCrossing *z in grounds){
+        HCheck(![city crossing:z.walk]&&z.approaches.count&&[[city localYieldCrossingsAt:z.first] containsObject:z]&&[[city localYieldCrossingsAt:z.last] containsObject:z]);
+        for(LCLocalZebraApproach *a in z.approaches)HCheck(isfinite(a.sight)&&a.sight<=45.f&&[city groundSurfaceAt:a.stopPoint]);
+    }
+    LCLocalZebraCrossing *observed=nil;
+    for(LCLocalZebraCrossing *z in grounds)if(z.walk==3117){observed=z;break;}
+    HCheck(observed!=nil);LCLocalZebraApproach *flow=nil;
+    for(LCLocalZebraApproach *a in observed.approaches)if(a.flow==16){flow=a;break;}
+    HCheck(flow!=nil&&CheckObservedGroundZebraPair(city,observed,flow));
+    // Stable geometry/order representatives at three independent ends of
+    // the certified catalogue, not hand-picked successful actor IDs.
+    NSMutableArray *others=[grounds mutableCopy];[others removeObject:observed];
+    if(others.count){
+        NSUInteger indices[]={0,others.count/2,others.count-1};
+        NSMutableSet *done=[NSMutableSet set];
+        for(int i=0;i<3;i++){
+            LCLocalZebraCrossing *z=others[indices[i]];if([done containsObject:z])continue;[done addObject:z];
+            NSDictionary *row=nil;for(NSDictionary *v in rows)if([v[@"walk"] integerValue]==z.walk){row=v;break;}
+            HCheck(row!=nil);NSDictionary *approach=[row[@"actualApproaches"] firstObject];
+            NSArray<NSValue *> *loop=[city walkPoints:z.walk];
+            NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+            for(int side=0;side<2;side++){
+                HWorld *world=HTestWorld();
+                NSArray *path=side?[[zebra reverseObjectEnumerator] allObjects]:zebra;
+                HCheck(CheckLocalRampArrival((LCCityMap *)world.city,world,row,approach,path,side,0));
+            }
+        }
+    }
+}
+
 void HCheckPedestrianTrafficWorld(void) {
     // Select a real authored crosswalk from the active native pedestrian
     // graph. The fixture uses a real car, patrol, physics and world tick.
@@ -2723,6 +2839,7 @@ void HCheckPedestrianTrafficWorld(void) {
     CheckRealLaneCrossing();
     CheckNativeLocalRampCurbSupport();
     CheckRealLocalRampCrossings();
+    CheckRealOrdinaryGroundZebras();
 }
 
 static void CheckPedestrianTrafficBudget(void) {
