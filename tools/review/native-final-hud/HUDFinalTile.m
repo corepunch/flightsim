@@ -48,7 +48,7 @@ static id<MTLRenderPipelineState> HUDTilePSO(id<MTLDevice>d,id<MTLLibrary>lib,NS
     e.label=@"Native HUD on final drawable";
     [e setRenderPipelineState:_save];[e setThreadgroupMemoryLength:1024 offset:0 atIndex:0];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];
     [_renderer renderWithViewport:CGRectMake(0,0,color.width,color.height) renderCommandEncoder:e renderPassDescriptor:p commandQueue:cb.commandQueue];
-    [e setRenderPipelineState:_restore];[e setThreadgroupMemoryLength:1024 offset:0 atIndex:0];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];
+    [e setRenderPipelineState:_restore];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];
     [e endEncoding];return YES;
 }
 @end

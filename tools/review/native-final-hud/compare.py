@@ -11,9 +11,10 @@ def bmp(p):
 def rgb(bgra):return Image.fromarray(bgra[:,:,[2,1,0]])
 names=sorted(x.name.removesuffix('.native-overlay.bgra') for x in p.glob('*.native-overlay.bgra'))
 expected={'street-before-map','city-map','city-map-zoom','city-map-compact','street-with-waypoint','street-odd-resize','city-map-hidden-search'}
-assert expected.issubset(names),(expected,names)
+print('captures present:',names,flush=True)
 r={}
 for name in names:
+ if not (p/f'{name}.png').is_file() or not (p/f'{name}.legacy-world.png').is_file(): continue
  ref=bmp(p/f'{name}.png');bare=bmp(p/f'{name}.legacy-world.png')
  def raw(t):return np.frombuffer((p/f'{name}.{t}.bgra').read_bytes(),dtype=np.uint8).reshape(ref.shape)
  world,actual=raw('world'),raw('native-overlay')
@@ -26,4 +27,5 @@ for name in names:
  a0=rgb(ref);a1=rgb(actual);a0.thumbnail((560,320));a1.thumbnail((560,320));sheet=Image.new('RGB',(1120,350),(30,30,30));sheet.paste(a0,(0,24));sheet.paste(a1,(560,24))
  dd=ImageDraw.Draw(sheet);dd.text((8,5),name+' | original',fill='white');dd.text((568,5),'same tick | final HUD',fill='white');sheet.save(out/f'{name}-pair.jpg',quality=92)
 (out/'navigation-pixels.json').write_text(json.dumps(r,indent=2))
+assert expected.issubset(r),(expected,sorted(r))
 assert all(e['IoU']>=.97 and e['mae']<=4 and e['outsideWorldMismatch']<=.001 and e['fullWorldMismatch']<=.001 for e in r.values()),r

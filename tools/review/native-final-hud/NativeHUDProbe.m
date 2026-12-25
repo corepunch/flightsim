@@ -1,7 +1,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include "HUDFinalTile.m"
 #include "HUDFinalLayer.m"
-// Review-only real HSession path. No new UI model, custom shader or guest input;
+// Review-only real HSession path. No new UI or game material; only the fixed compositor changes;
 // accept ONLY a separate, post-world encoder on final color. Never call from the
 // live SCNView delegate or concurrently with the normal SpriteKit frame owner.
 #import <SceneKit/SceneKit.h>
@@ -27,21 +27,15 @@ static NSData *ReadPixels(id<MTLCommandQueue>q,id<MTLTexture>t,NSUInteger bpp,MT
 // After existing NavigationReview.Save has produced its known-visible reference,
 // call here on the SAME HSession tick. Independent readbacks are instrumentation,
 // not live memory. Call only when HARBOR_HUD_COLOR_PROBE is explicitly selected.
-BOOL HarborNativeColorProbe(SCNRenderer *renderer,NSURL *directory,NSString *name,CGSize size) {
-    if(!NSThread.isMainThread||!renderer.overlaySKScene||!directory||size.width<=0||size.height<=0)return NO;
-    SKScene *hud=renderer.overlaySKScene;
+BOOL HarborNativeColorProbe(SCNRenderer *renderer,SKScene *hud,NSURL *directory,NSString *name,CGSize size) {
+    if(!NSThread.isMainThread||!hud || renderer.overlaySKScene!=nil||!directory||size.width<=0||size.height<=0)return NO;
     id<MTLDevice>d=renderer.device;id<MTLCommandQueue>q=renderer.commandQueue;NSUInteger w=lround(size.width),h=lround(size.height);
     id<MTLTexture> color=ReviewTarget(d,MTLPixelFormatBGRA8Unorm_sRGB,w,h),ds=ReviewTarget(d,MTLPixelFormatDepth32Float_Stencil8,w,h);
     if(!color||!ds)return NO;
     NSString *prefix=[directory.path stringByAppendingPathComponent:name];
     NSData *worldDepth=nil,*worldStencil=nil;
-    renderer.overlaySKScene=nil;
     BOOL ok=YES;
-    @try {
-        NSImage *noHUD=[renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
-        NSBitmapImageRep *noHUDBitmap=noHUD?[NSBitmapImageRep imageRepWithData:noHUD.TIFFRepresentation]:nil;
-        NSData *noHUDPNG=[noHUDBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        if(!noHUDPNG||![noHUDPNG writeToFile:[prefix stringByAppendingString:@".legacy-world.png"] atomically:YES])return NO;
+    {
         id<MTLCommandBuffer> cb=[q commandBuffer];MTLRenderPassDescriptor *world=[MTLRenderPassDescriptor renderPassDescriptor];
         world.colorAttachments[0].texture=color;world.colorAttachments[0].loadAction=MTLLoadActionClear;world.colorAttachments[0].storeAction=MTLStoreActionStore;
         world.depthAttachment.texture=ds;world.depthAttachment.loadAction=MTLLoadActionClear;world.depthAttachment.storeAction=MTLStoreActionStore;
@@ -66,8 +60,6 @@ BOOL HarborNativeColorProbe(SCNRenderer *renderer,NSURL *directory,NSString *nam
         ok=final!=nil&&![final isEqualToData:worldColor]&&[final writeToFile:[prefix stringByAppendingString:@".native-overlay.bgra"] atomically:YES]&&
            [worldDepth isEqualToData:ReadPixels(q,ds,4,MTLBlitOptionDepthFromDepthStencil)]&&[worldStencil isEqualToData:ReadPixels(q,ds,1,MTLBlitOptionStencilFromDepthStencil)];
         if(ok)NSLog(@"Actual Harbor native color-only HUD at %@ (%lux%lu): visible delta and exact world depth/stencil. Compare against bundled reference PNG before accepting.",name,(unsigned long)w,(unsigned long)h);
-    } @finally {
-        renderer.overlaySKScene=hud;
     }
     return ok;
 }

@@ -23,14 +23,21 @@ static NSString *Label(SKScene *hud,NSString *name) {
     return node.attributedText.string?:node.text;
 }
 #include "NativeHUDProbe.m"
-static void Save(SCNRenderer *renderer,NSURL *directory,NSString *name,CGSize size) {
+static void Save(SCNRenderer *renderer,SKScene *hud,NSURL *directory,NSString *name,CGSize size) {
     @autoreleasepool { NSLog(@"HUD_CAMERA begin %@",name);
     [SCNTransaction flush];
-    NSImage *image=[renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
-    NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-    HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    HCheck([png writeToURL:[directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
-    HCheck(HarborNativeColorProbe(renderer,directory,name,size));NSLog(@"HUD_CAMERA end %@",name);
+    if(getenv("HUD_QA_STOCK")||getenv("HUD_QA_BARE")) {
+        NSString *suffix=getenv("HUD_QA_STOCK")?@"png":@"legacy-world.png";
+        NSLog(@"HUD_STOCK_SNAPSHOT %@ %@",name,suffix);
+        NSImage *image=[renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
+        NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+        HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        HCheck([png writeToURL:[directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:suffix]] atomically:YES]);
+    } else {
+        HCheck(renderer.overlaySKScene==nil);
+        HCheck(HarborNativeColorProbe(renderer,hud,directory,name,size));
+    }
+    NSLog(@"HUD_CAMERA end %@",name);
     }
 }
 
@@ -54,7 +61,7 @@ int main(int argc,const char *argv[]) {
         HSession *session=[[HSession alloc]initWithMapDirectory:directory scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
         HCheck(session);HHUD *hud=(HHUD *)session.hud;
         SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];HCheck(renderer.device);
-        renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=hud;
+        renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=getenv("HUD_QA_STOCK")?hud:nil;
         const CGSize wide={1280,720},compact={960,720};
         // Let the authored four-second opening hint expire before opening
         // the map. The map brief must recall it without advancing the clock.
@@ -62,7 +69,7 @@ int main(int argc,const char *argv[]) {
         HCheck(Named(hud,@"HarborHUD:prompt").hidden);
         NSString *clock=[Label(hud,@"HarborHUD:clock") copy];
         simd_float4x4 pose=camera.simdTransform;
-        Save(renderer,out,@"street-before-map",wide);
+        Save(renderer,hud,out,@"street-before-map",wide);
         Tap(hud,Named(hud,@"HarborRadar").position);HCheck(hud.mapOpen);
         HarborInput disruptive={.move={1,1},.look={1,1},.gas=1,.interact=YES,.togglePhoto=YES,.shutter=YES,.jump=YES};
         [session tick:.1f input:disruptive viewport:wide];HCheck(scene.paused);
@@ -81,11 +88,11 @@ int main(int argc,const char *argv[]) {
             __block NSInteger visible=0;[hud enumerateChildNodesWithName:@"//HarborMap:district" usingBlock:^(SKNode *node,BOOL *stop){if(!node.hidden)visible++;}];
             HCheck(visible>=4);
         }
-        Save(renderer,out,@"city-map",wide);
+        Save(renderer,hud,out,@"city-map",wide);
         if(gps){
             Tap(hud,MapPoint(chart,low,high,CGPointMake(980,360)));[session tick:0 input:(HarborInput){0} viewport:wide];
             HCheck(Named(hud,@"HarborMap:route").hidden&&[Label(hud,@"HarborMap:route-distance") isEqual:@"No road route"]);
-            Save(renderer,out,@"city-map-no-road-route",wide);
+            Save(renderer,hud,out,@"city-map-no-road-route",wide);
             Tap(hud,screen);[session tick:0 input:(HarborInput){0} viewport:wide];HCheck(!Named(hud,@"HarborMap:route").hidden);
         }
         // A magnify keeps the exact position under the pointer. Panning is
@@ -105,13 +112,13 @@ int main(int argc,const char *argv[]) {
         [hud moveMapCursor:CGPointMake(-18,10)];[hud confirmMapWaypoint];
         [session tick:0 input:(HarborInput){0} viewport:wide];
         HCheck(PointDistance(UnboxPoint(hud.waypoint),before)>1);
-        Save(renderer,out,@"city-map-zoom",wide);
+        Save(renderer,hud,out,@"city-map-zoom",wide);
         [session tick:.1f input:disruptive viewport:compact];
         HCheck(scene.paused&&hud.mapOpen&&CGSizeEqualToSize(hud.size,compact));
         // The text must reflow at the new width rather than drawing beyond
         // the safe area with a cached wide attributed/plain layout.
         HCheck(CGRectGetMaxX(Named(hud,@"HarborMap:brief").frame)<=compact.width-12);
-        Save(renderer,out,@"city-map-compact",compact);
+        Save(renderer,hud,out,@"city-map-compact",compact);
         for(int i=0;i<60;i++)[session tick:.1f input:disruptive viewport:compact];
         HCheck([Label(hud,@"HarborHUD:clock") isEqual:clock]&&simd_equal(camera.simdTransform.columns[3],pose.columns[3]));
         Tap(hud,Named(hud,@"HarborMap:resume").position);HCheck(!hud.mapOpen);
@@ -127,13 +134,13 @@ int main(int argc,const char *argv[]) {
             Tap(hud,Named(hud,@"HarborMap:resume").position);[session tick:0 input:(HarborInput){0} viewport:wide];
             HCheck(!Named(hud,@"HarborRadar:route").hidden);
         }
-        Save(renderer,out,@"street-with-waypoint",wide);
+        Save(renderer,hud,out,@"street-with-waypoint",wide);
         // A non-tile-aligned drawable exercises partial right/bottom GPU tiles.
         NSString *beforeOdd=[Label(hud,@"HarborHUD:clock") copy];
         const CGSize odd={997,713};
         [session tick:0 input:(HarborInput){0} viewport:odd];
         HCheck(CGSizeEqualToSize(hud.size,odd)&&hud.waypoint&&[Label(hud,@"HarborHUD:clock") isEqual:beforeOdd]);
-        Save(renderer,out,@"street-odd-resize",odd);
+        Save(renderer,hud,out,@"street-odd-resize",odd);
         [session tick:0 input:(HarborInput){0} viewport:wide];
         HCheck(CGSizeEqualToSize(hud.size,wide)&&hud.waypoint);
         // Personal pins are separate from the authored objective. Search packs
@@ -146,13 +153,13 @@ int main(int argc,const char *argv[]) {
         worldScene=[[WorldScene alloc]initWithParent:scene.rootNode];
         session=[[HSession alloc]initWithMapDirectory:directory scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
         HCheck(session&&[session loadQuestPack:pack]);hud=(HHUD *)session.hud;
-        renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=hud;
+        renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=getenv("HUD_QA_STOCK")?hud:nil;
         Tap(hud,Named(hud,@"HarborHUD:map-button").position);[session tick:0 input:(HarborInput){0} viewport:wide];
         HCheck(hud.mapOpen&&scene.paused&&[Label(hud,@"HarborMap:brief") containsString:@"Search the north curb"]);
         for(int i=0;i<3;i++)HCheck(Named(hud,[NSString stringWithFormat:@"HarborMap:objective%d",i]).hidden);
         if(gps)HCheck(Named(hud,@"HarborMap:route").hidden);
         [hud clearMapWaypoint];HCheck(!hud.waypoint&&Named(hud,@"HarborMap:waypoint").hidden);
-        Save(renderer,out,@"city-map-hidden-search",wide);
+        Save(renderer,hud,out,@"city-map-hidden-search",wide);
         if(argc>3){
             // Optional #66 authoring fixture. Show a genuine quest marker on
             // the actual city chart, not an illustrative line or overlay.
@@ -165,14 +172,14 @@ int main(int argc,const char *argv[]) {
             worldScene=[[WorldScene alloc]initWithParent:scene.rootNode];
             session=[[HSession alloc]initWithMapDirectory:directory scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
             HCheck(session&&[session loadQuestPack:relay]);hud=(HHUD *)session.hud;
-            renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=hud;
+            renderer.scene=scene;renderer.pointOfView=camera;renderer.overlaySKScene=getenv("HUD_QA_STOCK")?hud:nil;
             Tap(hud,Named(hud,@"HarborHUD:map-button").position);[session tick:0 input:(HarborInput){0} viewport:wide];
             HCheck(Label(hud,@"HarborMap:brief").length&&[Label(hud,@"HarborMap:brief") containsString:@"THE RIDGE RELAY"]);
             SKSpriteNode *relayChart=(SKSpriteNode *)Named(hud,@"HarborMap:chart");
             SKNode *marker=Named(hud,@"HarborMap:objective0");
             HCheck(!marker.hidden&&PointDistance(marker.position,MapPoint(relayChart,low,high,CGPointMake(pickup.x,pickup.y)))<.01);
             if(gps)HCheck(!Named(hud,@"HarborMap:route").hidden&&[Label(hud,@"HarborMap:route-distance") containsString:@"Road"]);
-            Save(renderer,out,@"city-map-ridge-relay",wide);
+            Save(renderer,hud,out,@"city-map-ridge-relay",wide);
             if(gps){
                 // Initialize the review vehicle at the authored pickup, then
                 // let the production world start the timed delivery on a real
@@ -190,7 +197,7 @@ int main(int argc,const char *argv[]) {
                 HCheck([Label(hud,@"HarborMap:route-distance") containsString:@"2.3 km"]);
                 simd_float2 delivery;HCheck(HPoint(missions[0][@"steps"][1][@"zone"],&delivery));
                 HCheck(PointDistance(Named(hud,@"HarborMap:objective0").position,MapPoint(relayChart,low,high,CGPointMake(delivery.x,delivery.y)))<.01);
-                Save(renderer,out,@"city-map-ridge-relay-route",wide);
+                Save(renderer,hud,out,@"city-map-ridge-relay-route",wide);
                 puts("PASS: actual timed delivery GPS across the ridge highway and suspension bridge.");
             }
             puts("PASS: actual Ridge Relay pickup marker and quest brief on the native city chart.");
