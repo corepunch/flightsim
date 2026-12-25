@@ -1,5 +1,5 @@
 """Original second tactical map: source contracts before actual Q3/native proof."""
-import hashlib,json,math,os,re,sys,tempfile,unittest
+import hashlib,json,math,os,re,sys,tempfile,unittest,shutil
 from collections import Counter
 from pathlib import Path
 from PIL import Image
@@ -9,7 +9,7 @@ sys.path.insert(0,str(GAME/'tools'))
 import perihelion_relay as orbit
 from cold_return_tactics import compile_grid,component,WALKABLE,supported
 from cold_return import load as cold_load
-from tactical_bsp_cook import build,stage_cook_materials,write_cooked_level
+from tactical_bsp_cook import build,stage_cook_materials,write_cooked_level,box_polys
 from tactical_scener import export_scener,replay_scener_exports,read_faces
 from scener_annulus import indexed_annulus
 from make_perihelion_signs import make_signs
@@ -68,11 +68,23 @@ class RelayContracts(unittest.TestCase):
         self.assertEqual(len(self.level['signs']),4)
         # Distinct fixed-aspect flush trim skins exactly partition original
         # support. No second opaque floor or lost physical patch.
-        skins=[r for r in self.level['art']if r[0].startswith(('andromeda-floor/','andromeda-trim/')) and r[3]<0 and r[6]==0]
+        skins=[r for r in self.level['art']if r[0].startswith(('floor/orbital-','trim/orbital-')) and r[3]<0 and r[6]==0]
         rectangles=[(r[2],r[4],r[5],r[7])for r in skins]
         area=lambda r:(r[2]-r[0])*(r[3]-r[1])
         self.assertAlmostEqual(sum(map(area,rectangles)),sum(map(area,deck)),places=6)
-        self.assertGreater(sum(r[1]=='deckTrim'for r in skins),80)
+        self.assertGreater(sum(r[1]=='deckTrimSurface'for r in skins),200)
+        self.assertGreater(sum(r[1]=='trimBand'for r in self.level['art']),100)
+        for row in skins:
+            if row[1]=='deckTrimSurface':
+                [(points,uv)]=list(box_polys(row))
+                self.assertEqual(len(points),4);self.assertTrue(all(abs(p[1])<1e-8 for p in points))
+        for row in self.level['art']:
+            if row[1]=='trimBand':
+                axis,repeat,width,visible=row[8:];self.assertIn(axis,(0,1,2));self.assertGreater(repeat,width)
+                self.assertEqual(len(list(box_polys(row))),visible.bit_count())
+        self.assertFalse(any(r[0].startswith(('andromeda-floor/','andromeda-trim/'))for r in self.level['art']))
+        mark=sum(area(r)for r,row in zip(rectangles,skins)if row[0]=='trim/orbital-cargo')
+        self.assertLess(mark/sum(map(area,deck)),.01) # warning means a physical hazard, not floor decoration
         for i,a in enumerate(rectangles):
             for b in rectangles[i+1:]:
                 self.assertFalse(max(a[0],b[0])<min(a[2],b[2])-1e-7 and max(a[1],b[1])<min(a[3],b[3])-1e-7)
@@ -115,6 +127,63 @@ class RelayContracts(unittest.TestCase):
             self.assertNotIn('bspSHA256',side)
             with self.assertRaisesRegex(ValueError,'basename'):write_cooked_level(out/'level','../other',fixture,side)
             with self.assertRaisesRegex(ValueError,'actual Q3'):write_cooked_level(out/'level','bad',b'',side)
+
+    def test_original_orbital_material_bindings_and_provenance(self):
+        from build_orbital_surfaces import FLOORS,TRIMS,GRAIN,SOURCE_SHA
+        lib=GAME.parents[1]/'resources/industrial-surfaces'
+        shared=json.loads((lib/'materials.json').read_text());shared_credit=json.loads((lib/'provenance.json').read_text())
+        overlay=GAME/'environment/perihelion-relay/surfaces'
+        reg=json.loads((overlay/'materials.json').read_text());provenance=json.loads((overlay/'provenance.json').read_text())
+        sha=lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
+        original=sha(lib/GRAIN)
+        self.assertEqual(original,shared_credit['outputs'][GRAIN]['sha256'])
+        self.assertEqual(provenance['sources']['DiamondPlate008A']['sha256'],SOURCE_SHA)
+        self.assertEqual(provenance['sources']['DiamondPlate008A']['license'],'CC0-1.0')
+        # The old binding is unchanged; original artwork is distinct, not
+        # an overwrite of the Cold Return/Driftline shared fallback.
+        self.assertEqual(shared['andromeda-floor/pressure'],'deck-pressure.jpg')
+        self.assertFalse(any('/orbital-'in r for r in shared))
+        self.assertEqual(sha(lib/'deck-pressure.jpg'),'8da9a27747dee11c25202510bac1f26f48f778319b6dcaef6957e63ed929b3ba')
+        expected={f'{kind}/orbital-{name}' for kind,values in (('floor',FLOORS),('trim',TRIMS))for name in values}
+        bound={r[0]for r in self.level['art']if '/orbital-' in r[0]}
+        self.assertEqual(expected,bound)
+        for role in expected:
+            path=overlay/reg[role];meta=provenance['outputs'][path.name];self.assertEqual(meta['role'],role)
+            self.assertEqual(meta['sha256'],sha(path));self.assertEqual(meta['sourceAssets'],{GRAIN:original})
+            self.assertEqual(meta['sources'],['DiamondPlate008A']);self.assertFalse(meta['alphaTest'])
+            self.assertEqual(reg['samplers'][role],['repeat','repeat'if role.startswith('floor/')else'clamp'])
+            with Image.open(path)as im:
+                self.assertEqual(im.size,(256,256 if role.startswith('floor/')else 32 if role.endswith('joint')else 64))
+                self.assertEqual(im.mode,'RGB')
+        self.assertLess(sum((overlay/reg[r]).stat().st_size for r in expected),300_000)
+
+    def test_scoped_palette_preserves_original_shared_profile_and_bundle(self):
+        sys.path.insert(0,str(GAME.parents[1]/'tools/art'))
+        from level_surface_palette import resolve,pins,stage_original_levels
+        lib=GAME.parents[1]/'resources/industrial-surfaces';overlay=GAME/'environment/perihelion-relay/surfaces'
+        roles={r[0]for r in self.level['art']}|{'industrial/prop-detail'}
+        bound=resolve(roles,lib,overlay,lib)
+        pinset=pins(bound);self.assertEqual(len([v for v in bound.values()if v[-1]=='overlay']),16)
+        self.assertTrue(all(v[-1]=='base'for r,v in bound.items()if '/orbital-'not in r))
+        old_registry=(lib/'materials.json').read_bytes();old_credit=(lib/'provenance.json').read_bytes()
+        with tempfile.TemporaryDirectory()as tmp:
+            t=Path(tmp);source=t/'game';level=source/'environment/perihelion-relay';level.mkdir(parents=True)
+            shutil.copytree(overlay,level/'surfaces')
+            (source/'environment/levels.json').write_text((GAME/'environment/levels.json').read_text())
+            # Synthetic receipt fixture exercises actual package staging, not
+            # a fabricated successful compiler. Actual compiled oracle is separate.
+            bsp=level/'perihelion-relay.bsp';bsp.write_bytes(b'IBSP'+bytes(140))
+            side={'shaders':{str(i):r for i,r in enumerate(sorted(roles))},'surfacePalette':'original-overlay-v1','surfacePins':pinset,'bspSHA256':hashlib.sha256(bsp.read_bytes()).hexdigest()}
+            (level/'battlefield.json').write_text(json.dumps(side))
+            dest=t/'app';stage_original_levels(source,dest,lib,private=True)
+            scope=dest/'environment/perihelion-relay/surfaces/clean-base'
+            base=json.loads((scope/'materials.json').read_text())
+            self.assertEqual({r for r in base if '/'in r},{r for r,v in bound.items()if v[-1]=='base'})
+            for role,path in ((r,scope/base[r])for r in base if '/'in r):self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),pinset[role])
+            stage_original_levels(source,dest,lib,private=False);self.assertFalse(scope.exists())
+            self.assertEqual((lib/'materials.json').read_bytes(),old_registry);self.assertEqual((lib/'provenance.json').read_bytes(),old_credit)
+            broken=next((level/'surfaces').glob('orbital-*.jpg'));broken.write_bytes(b'wrong donor')
+            with self.assertRaisesRegex(ValueError,'checksum'):stage_original_levels(source,t/'wrong',lib,private=True)
 
     def test_wall_signs_have_no_backing_panel(self):
         with tempfile.TemporaryDirectory() as tmp:

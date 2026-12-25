@@ -74,6 +74,8 @@ static NSDictionary *DepotLevelCatalog(void) {
         if (![identifier isKindOfClass:NSString.class] || !identifier.length || identifier.length>64 ||
             [identifier rangeOfCharacterFromSet:invalid].location!=NSNotFound || [seen containsObject:identifier] ||
             ![title isKindOfClass:NSString.class] || !title.length || title.length>64) return nil;
+        id surfacePalette=row[@"surfacePalette"];
+        if (surfacePalette && ![surfacePalette isEqual:@"original-overlay-v1"]) return nil;
         [seen addObject:identifier];
     }
     if (![seen containsObject:catalog[@"default"] ?: @""]) return nil;
@@ -87,7 +89,7 @@ static NSDictionary *DepotLevelDescriptor(NSString *identifier) {
         if ([row[@"id"] isEqual:identifier]) return row;
     return nil;
 }
-static BOOL DepotBSPMatches(NSURL *url,NSString *sha) {
+static BOOL DepotAssetMatchesSHA256(NSURL *url,NSString *sha) {
     if (![sha isKindOfClass:NSString.class] || sha.length!=64) return NO;
     NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet];
     if ([sha rangeOfCharacterFromSet:invalid].location!=NSNotFound || !url) return NO;
@@ -101,19 +103,25 @@ static BOOL DepotBSPMatches(NSURL *url,NSString *sha) {
     return [sha isEqual:actual];
 }
 static BOOL DepotLevelReady(NSString *identifier) {
-    if (!DepotLevelDescriptor(identifier)) return NO;
+    NSDictionary *descriptor=DepotLevelDescriptor(identifier);
+    if (!descriptor) return NO;
     NSString *directory=DepotLevelDirectory(identifier);
     NSDictionary *plan=DepotJSON(directory,@"battlefield");
     if (![plan[@"schema"] isEqual:@3] || ![plan[@"unitsPerMeter"] isEqual:@32]) return NO;
     if (![identifier isEqual:@"cold-return"] && (![plan[@"levelID"] isEqual:identifier] ||
          ![plan[@"bspSHA256"] isKindOfClass:NSString.class] || [plan[@"bspSHA256"] length]!=64)) return NO;
+    id palette=descriptor[@"surfacePalette"];
+    if ((palette || plan[@"surfacePalette"]) && ![plan[@"surfacePalette"] isEqual:palette]) return NO;
+    if (palette && (![plan[@"surfacePalette"] isEqual:palette] ||
+                    ![plan[@"surfacePins"] isKindOfClass:NSDictionary.class] || ![plan[@"surfacePins"] count] ||
+                    !DepotJSON([directory stringByAppendingPathComponent:@"surfaces"],@"materials"))) return NO;
     return FSURL(directory,identifier,@"bsp")!=nil;
 }
-static NSURL *DepotImage(NSDictionary *registry, NSString *role) {
+static NSURL *DepotImage(NSDictionary *registry, NSString *role, NSString *directory) {
     NSString *file=registry[role];
     if (![file isKindOfClass:NSString.class] || ![file isEqual:file.lastPathComponent] ||
         ![@[@"png",@"jpg",@"jpeg"] containsObject:file.pathExtension.lowercaseString]) return nil;
-    return FSURL(@"industrial-surfaces",file.stringByDeletingPathExtension,file.pathExtension);
+    return FSURL(directory,file.stringByDeletingPathExtension,file.pathExtension);
 }
 
 // MARK: - Tactical grid
@@ -295,34 +303,63 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
         if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return nil;
     _escortArmor=[armor copy];
     _node=[SCNNode node];
-    NSDictionary *registry=DepotJSON(@"industrial-surfaces",@"materials");
+    NSString *baseDirectory=@"industrial-surfaces",*overlayDirectory=nil;
+    NSDictionary *registry=DepotJSON(baseDirectory,@"materials"),*overlay=nil,*pins=nil;
+    if (descriptor[@"surfacePalette"]) {
+        // The level declares an original-only overlay. A private game bundle
+        // may stage its exact original base subset here; otherwise the same
+        // clean shared original is used. Pins disallow any mistaken WIP donor
+        // fallback even if a different shared profile is present.
+        overlayDirectory=[directory stringByAppendingPathComponent:@"surfaces"];
+        overlay=DepotJSON(overlayDirectory,@"materials");pins=plan[@"surfacePins"];
+        if (![overlay[@"schema"] isEqual:@1] || ![overlay[@"baseProfile"] isEqual:@"cc0"] ||
+            ![pins isKindOfClass:NSDictionary.class] || !pins.count) return nil;
+        NSString *clean=[overlayDirectory stringByAppendingPathComponent:@"clean-base"];
+        NSDictionary *cleanRegistry=DepotJSON(clean,@"materials");
+        if (cleanRegistry) { registry=cleanRegistry;baseDirectory=clean; }
+        for (NSString *key in overlay)
+            if ([key containsString:@"/"] && registry[key]) return nil;
+    }
     NSDictionary *roles=plan[@"shaders"];
     if (![roles isKindOfClass:NSDictionary.class] || !roles.count || !registry) return nil;
     NSMutableDictionary *palette=[NSMutableDictionary dictionary];
+    NSMutableSet *verified=[NSMutableSet new];
     for (NSString *key in roles) {
         NSString *role=roles[key]; if (![role isKindOfClass:NSString.class]) return nil;
-        NSURL *diffuse=DepotImage(registry,role);if (!diffuse) return nil;
+        NSDictionary *bindings=overlay[role] ? overlay : registry;
+        NSString *materialDirectory=overlay[role] ? overlayDirectory : baseDirectory;
+        NSURL *diffuse=DepotImage(bindings,role,materialDirectory);if (!diffuse) return nil;
+        if (pins && ![verified containsObject:role]) {
+            if (!DepotAssetMatchesSHA256(diffuse,pins[role])) return nil;
+            [verified addObject:role];
+        }
         SCNMaterial *m=[SCNMaterial material];
         m.diffuse.contents=diffuse;
-        NSArray *sampler=registry[@"samplers"][role];
-        if (sampler.count!=2) return nil;
+        NSArray *sampler=bindings[@"samplers"][role];
+        if (![sampler isKindOfClass:NSArray.class] || sampler.count!=2 ||
+            ![@[@"repeat",@"clamp"] containsObject:sampler[0]] || ![@[@"repeat",@"clamp"] containsObject:sampler[1]]) return nil;
         m.diffuse.wrapS=[sampler[0] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
         m.diffuse.wrapT=[sampler[1] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
         m.diffuse.mipFilter=SCNFilterModeLinear;m.diffuse.maxAnisotropy=4;
         NSString *emission=[role stringByAppendingString:@"-emit"];
-        if (registry[emission]) {
-            NSURL *image=DepotImage(registry,emission);if (!image) return nil;
+        if (bindings[emission]) {
+            NSURL *image=DepotImage(bindings,emission,materialDirectory);if (!image) return nil;
+            if (pins && ![verified containsObject:emission]) {
+                if (!DepotAssetMatchesSHA256(image,pins[emission])) return nil;
+                [verified addObject:emission];
+            }
             m.emission.contents=image;m.emission.mipFilter=SCNFilterModeLinear;
             m.emission.intensity=[role hasPrefix:@"andromeda-lamp/guide-"] ? 3.5 : 2.1;
             m.diffuse.wrapS=m.diffuse.wrapT=m.emission.wrapS=m.emission.wrapT=SCNWrapModeClamp;
         }
         m.name=key;palette[[@"textures/" stringByAppendingString:key]]=m;
     }
+    if (pins && ![verified isEqual:[NSSet setWithArray:pins.allKeys]]) return nil;
     NSError *error=nil;
     id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
         interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
     NSURL *url=FSURL(directory,identifier,@"bsp");
-    if (plan[@"bspSHA256"] && !DepotBSPMatches(url,plan[@"bspSHA256"])) {
+    if (plan[@"bspSHA256"] && !DepotAssetMatchesSHA256(url,plan[@"bspSHA256"])) {
         NSLog(@"Signal Breach: selected BSP does not match %@ sidecar",identifier);return nil;
     }
     if (!loader || !url) {NSLog(@"Signal Breach: missing selected BSP or loader: %@",error); return nil;}
