@@ -1,7 +1,7 @@
-name: Rail float-only temporal control vs the same ordered compact run
+name: Rail strict cold-vs-cold and stable-state reference
 on:
   push:
-    branches: ['qa/harbor-rail-time-control']
+    branches: ['qa/harbor-rail-equal-cold-steady']
 permissions:
   contents: read
 jobs:
@@ -37,21 +37,30 @@ jobs:
           # Both fixed precisions are measured, even when the first reports a
           # genuine outlined-edge miss. A compiler/runtime/schema failure is
           # never turned into a successful test by tee or by the other mode.
-          for mode in all-f32 mixed; do
+          # Cold captures come from four entirely fresh processes. No packed
+          # GPU draw precedes the cold reference, or vice versa.
+          for mode in cold-a0 cold-b0 cold-b1 cold-a1 steady-a steady-mixed;do
             d="$RUNNER_TEMP/actual-rail/$mode";mkdir -p "$d"
-            if [[ "$mode" == all-f32 ]]; then export HARBOR_RAIL_ONLY_F32=1;else unset HARBOR_RAIL_ONLY_F32;fi
-            status=0
-            "$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$d" 32 >"$d/actual.log" 2>&1 || status=$?
+            unset HARBOR_RAIL_ONLY_F32 HARBOR_RAIL_FIRST_SHORT HARBOR_RAIL_STEADY
+            case "$mode" in
+              cold-a*) export HARBOR_RAIL_ONLY_F32=1;;
+              cold-b*) export HARBOR_RAIL_FIRST_SHORT=1;;
+              steady-a) export HARBOR_RAIL_STEADY=1 HARBOR_RAIL_ONLY_F32=1;;
+              steady-mixed) export HARBOR_RAIL_STEADY=1;;
+            esac
+            status=0;"$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$d" 32 >"$d/actual.log" 2>&1 || status=$?
             test "$status" = 0 || test "$status" = 3
             grep -E '^native-Q32 (PASS|HOLD):' "$d/actual.log"; echo "$status" > "$d/strict-exit"
-            test "$(find "$d" -name time-\*.json | wc -l | tr -d ' ')" = 3
           done
-          python3 qa/harbor-ordered-world/temporal.py "$RUNNER_TEMP/actual-rail" | tee "$RUNNER_TEMP/actual-rail/control-report.txt"
+          python3 qa/harbor-ordered-world/steady.py "$RUNNER_TEMP/actual-rail" | tee "$RUNNER_TEMP/actual-rail/same-state-report.txt"
+          # The raw uncompressed frames are derivable from the retained native
+          # PNGs; keep only the report and originals, not six duplicate RGBA files.
+          find "$RUNNER_TEMP/actual-rail" -type f -name '*.rgba' -delete
       - name: Keep genuine images, exact isolated allocation numbers and failed gates
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: actual-rail-f32-only-and-mixed-temporal-comparison
+          name: actual-rail-cold-pairs-stable-reference-both-layouts
           path: ${{ runner.temp }}/actual-rail
           if-no-files-found: warn
           retention-days: 3

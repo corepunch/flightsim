@@ -277,9 +277,14 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
         enum {Samples=12};const BOOL compact[Samples]={NO,NO,NO,YES,NO,YES,NO,NO,YES,NO,NO,NO};
         const size_t pitch=((4*Width+255)/256)*256,frameBytes=pitch*Height;
         id<MTLBuffer>readback=[device newBufferWithLength:frameBytes*Samples options:MTLResourceStorageModeShared];CHECK(readback);
+        if(getenv("HARBOR_RAIL_STEADY")) {
+            id<MTLCommandBuffer> warm=queue.commandBuffer;
+            for(unsigned k=0;k<12;k++)Encode(warm,target,depth,ds,pipes,materials,draws,a,ix,pages,vp,0,false,false);
+            [warm commit];[warm waitUntilCompleted];CHECK(warm.status==MTLCommandBufferStatusCompleted);
+        }
         id<MTLCommandBuffer>packet=queue.commandBuffer;CHECK(packet);packet.label=@"same railway / ordered source and compact";
         for(unsigned k=0;k<Samples;k++){
-            BOOL shortPath=compact[k] && !getenv("HARBOR_RAIL_ONLY_F32");Encode(packet,target,depth,ds,pipes,materials,draws,shortPath?b:a,ix,pages,vp,shortPath?fraction:0,k>=7&&k<=9,k>=10);
+            BOOL shortPath=k<10 && (getenv("HARBOR_RAIL_FIRST_SHORT") || (compact[k] && !getenv("HARBOR_RAIL_ONLY_F32")));Encode(packet,target,depth,ds,pipes,materials,draws,shortPath?b:a,ix,pages,vp,shortPath?fraction:0,k>=7&&k<=9,k>=10);
             id<MTLBlitCommandEncoder>capture=[packet blitCommandEncoder];CHECK(capture);
             [capture copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(Width,Height,1) toBuffer:readback destinationOffset:k*frameBytes destinationBytesPerRow:pitch destinationBytesPerImage:frameBytes];
             [capture endEncoding];
@@ -290,6 +295,11 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
             NSMutableData*image=[NSMutableData dataWithLength:Width*Height*4];const uint8_t*src=(const uint8_t*)readback.contents+k*frameBytes;
             for(size_t row=0;row<Height;row++)memcpy((uint8_t*)image.mutableBytes+row*Width*4,src+row*pitch,Width*4);[samples addObject:image];
         }
+        NSData *cold=samples[0];
+        NSString *coldFile=[NSString stringWithFormat:@"first-color-%u.rgba",station];
+        CHECK([cold writeToURL:[out URLByAppendingPathComponent:coldFile] atomically:YES]);
+        NSString *shadowFile=[NSString stringWithFormat:@"first-shadow-%u.rgba",station];
+        CHECK([samples[7] writeToURL:[out URLByAppendingPathComponent:shadowFile] atomically:YES]);
         NSData*base=samples[0],*firstRepeat=samples[1],*candidate=samples[3],*control=samples[4];
         // Count-matched all-F32 baseline: record exact changed source pixel and
         // four byte channels at each time. This does not loosen a release gate.
