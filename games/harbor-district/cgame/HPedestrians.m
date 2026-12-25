@@ -3,6 +3,25 @@
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
 typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
+typedef struct {uint32_t node,incoming,outgoing;} HDryTurn;
+static int HDryTurnCompare(HDryTurn a,HDryTurn b){
+    if(a.node!=b.node)return a.node<b.node?-1:1;
+    if(a.incoming!=b.incoming)return a.incoming<b.incoming?-1:1;
+    return a.outgoing==b.outgoing?0:a.outgoing<b.outgoing?-1:1;
+}
+static BOOL HDryTurnExists(NSData *data,HDryTurn key){
+    const HDryTurn *turns=data.bytes;NSUInteger lo=0,hi=data.length/sizeof(*turns);
+    while(lo<hi){NSUInteger m=lo+(hi-lo)/2;int c=HDryTurnCompare(turns[m],key);
+        if(c==0)return YES;if(c<0)lo=m+1;else hi=m;}
+    return NO;
+}
+static const HWalkEdge *HDirectedEdge(const uint32_t *off,const HWalkEdge *edges,uint32_t a,uint32_t b){
+    for(uint32_t j=off[a];j<off[a+1];++j)if(edges[j].to==b)return edges+j;
+    return NULL;
+}
+static float HCertifiedLaneWidth(const HWalkEdge *e){
+    return !e?0:(e->lanes&1)?.68f:(e->crossing<0&&(e->lanes&4))?.60f:0;
+}
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
@@ -356,6 +375,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
+    NSData *_dryTurns; // actual dry signed-curb lane joins; unchanged graph/gates
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -529,6 +549,43 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSMutableIndexSet *mission=[NSMutableIndexSet indexSet];
     for(id value in reserved ?: @[]) {int i;if(!Index(value,(int)city.walkCount,&i)) return nil;[mission addIndex:i];}
     _reservedWalks=mission.copy;
+    // A native curb join is only permission to connect two already
+    // authorized lane endpoints with a physically cooked dry segment.
+    // The full packet is optional, exact-PWN stamped and fail-closed.
+    id dry=data[@"dryTurns"];int count;
+    if([dry isKindOfClass:NSDictionary.class]&&[dry[@"version"] isEqual:@1]&&
+       Index(dry[@"count"],(int)linkCount*2+1,&count)&&count>0&&[dry[@"packed"] isKindOfClass:NSString.class]&&
+       [dry[@"packed"] length]<=4*((12*(NSUInteger)count+66)/3)){
+        uint32_t stamp=2166136261u;const uint8_t *raw=graph.bytes;
+        for(NSUInteger i=0;i<graph.length;i++)stamp=(stamp^raw[i])*16777619u;
+        uint32_t laneStamp=2166136261u;const uint8_t *laneBits=compactData.bytes;
+        for(NSUInteger i=0;i<compactData.length;i++)laneStamp=(laneStamp^laneBits[i])*16777619u;
+        if([dry[@"sourceStamp"] isEqual:@(stamp)]&&[dry[@"laneStamp"] isEqual:@(laneStamp)]){
+            NSData *compressed=[[NSData alloc] initWithBase64EncodedString:dry[@"packed"] options:0];
+            NSData *decoded=[compressed decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+            if(decoded.length==12*(NSUInteger)count){
+                NSMutableData *values=[NSMutableData dataWithLength:(NSUInteger)count*sizeof(HDryTurn)];HDryTurn *turns=values.mutableBytes;
+                const uint8_t *r=decoded.bytes;BOOL valid=YES;
+                for(int i=0;i<count;++i){
+                    HDryTurn key={Read32(&r),Read32(&r),Read32(&r)};
+                    uint32_t v=key.node,a=key.incoming,b=key.outgoing;
+                    if(v>=_ordinaryNodeCount||a>=_ordinaryNodeCount||b>=_ordinaryNodeCount||a==b||a==v||b==v||
+                       (i&&HDryTurnCompare(turns[i-1],key)>=0)){valid=NO;break;}
+                    const HWalkEdge *incoming=HDirectedEdge(off,e,a,v),*outgoing=HDirectedEdge(off,e,v,b),
+                        *reverseIn=HDirectedEdge(off,e,b,v),*reverseOut=HDirectedEdge(off,e,v,a);
+                    if(!HCertifiedLaneWidth(incoming)||!HCertifiedLaneWidth(outgoing)||!HCertifiedLaneWidth(reverseIn)||!HCertifiedLaneWidth(reverseOut)||
+                       (incoming->crossing<0)==(outgoing->crossing<0)){valid=NO;break;}
+                    int crossing=incoming->crossing>=0?incoming->crossing:outgoing->crossing;
+                    if([_reservedWalks containsIndex:crossing]||![city crossing:crossing]){valid=NO;break;}
+                    turns[i]=key;
+                }
+                if(valid)for(int i=0;i<count;++i){HDryTurn q=turns[i];
+                    if(!HDryTurnExists(values,(HDryTurn){q.node,q.outgoing,q.incoming})){valid=NO;break;}
+                }
+                if(valid)_dryTurns=values.copy;
+            }
+        }
+    }
     // At most one logical person per 3.8m street cell. Nodes on zebra
     // endpoints are excluded; the actual crowd follows paths across them.
     NSMutableDictionary<NSNumber *,NSNumber *> *cells=[NSMutableDictionary dictionary];
@@ -1090,6 +1147,12 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
     return !(routeCost>310);
 }
+- (BOOL)verifiedDryTurnFrom:(simd_float2)from to:(simd_float2)to {
+    if(![_city respondsToSelector:@selector(groundSurfaceAt:)])return NO;
+    int samples=MAX(1,(int)ceilf(simd_distance(from,to)/.16f));
+    for(int k=0;k<=samples;++k)if(![_city groundSurfaceAt:simd_mix(from,to,(float)k/samples)])return NO;
+    return [self verifiedWalkFrom:from to:to];
+}
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
     const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
     const HWalkEdge *via=_searchVia.bytes;
@@ -1105,10 +1168,18 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
         if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4))offset=.60f*side;
         simd_float2 start=points[last]+offset;
-        // Straight adjoining lanes share the exact same offset. At a curve
-        // or junction, step through the verified graph node (both strips
-        // include that node), never a shortcut across private ground.
-        if(simd_distance(HVec(route.lastObject),start)>.025f) {append(points[last]);append(start);}
+        // Straight adjoining lanes share the exact same offset. The
+        // surveyed graph point remains the stock connection at every
+        // ordinary junction or unverified curb. At a certified signed curb
+        // join, the opposite stream has a distinct dry connector too:
+        // do not send two otherwise separate lanes through a shared point.
+        simd_float2 previousEnd=HVec(route.lastObject);
+        if(simd_distance(previousEnd,start)>.025f){
+            BOOL joined=lanes&&last!=from&&HDryTurnExists(_dryTurns,(HDryTurn){(uint32_t)last,(uint32_t)prev[last],(uint32_t)next})&&
+                [self verifiedDryTurnFrom:previousEnd to:start];
+            if(!joined)append(points[last]);
+            append(start);
+        }
         if(w>=0) {
             NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
             BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
