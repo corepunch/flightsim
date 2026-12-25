@@ -10,6 +10,7 @@ from collections import defaultdict
 import json,math
 from pathlib import Path
 from cold_return_tactics import supported
+from cold_return_floor import Strip,tile_rect
 
 PLAN=Path(__file__).with_name('perihelion-relay.json')
 
@@ -84,8 +85,38 @@ def expand(plan):
         if actor:
             x,y,z=at;spots.append([x,y,z,x+normal[0]*2.8,.03,z+normal[2]*2.8,0xffa564 if warm else 0x7dc7ff,850,8.5])
     slabs,boundary=partition(plan['regions']);deck=[r for r,_ in slabs]
+    # Art directs the player: true flush threshold seams, deliberate cable
+    # gutters along bridge/void edges, and industrial material bands in the
+    # observation/loading bays. All are disjoint visible floor skins above
+    # the exact original structural support/clip; no painted second deck.
+    features=[]
+    for axis,value,sign,a,b in boundary:
+        mid=(value,(a+b)/2) if axis==0 else ((a+b)/2,value)
+        inward=value-sign*(.36 if math.hypot(*mid)<17 else .32)
+        lo,hi=sorted((value,inward))
+        bounds=(lo,a,hi,b) if axis==0 else (a,lo,b,hi)
+        role='edgeTrim' if math.hypot(*mid)<17 else 'sillTrim' if mid[1]<-11 else 'rustTrim' if mid[0]>11 else 'edgeTrim'
+        features.append(Strip(role,bounds,1-axis))
+    for gate in plan['checkpoints']:
+        x,z=gate['at'];nx,nz=gate['normal'];half=gate['halfOpening'];at=z if nx else x
+        for a,b,role in ((-.36,-.23,'jointTrim'),(-.23,.24,'rustTrim' if gate['warm'] else 'sillTrim'),(.24,.37,'jointTrim')):
+            bounds=(x+a,at-half,x+b,at+half) if nx else (at-half,z+a,at+half,z+b)
+            features.append(Strip(role,bounds,1 if nx else 0))
+    # Each long guide line has a physically correct fixed-aspect source strip.
+    # North deck is the cleaner observation promenade; the East and South
+    # return paths use heavier rust/cargo joints rather than a single wallpaper.
+    features.extend((Strip('cargoTrim',(-1.64,18.75,-1.34,27.75),1),
+                     Strip('cargoTrim',(1.34,18.75,1.64,27.75),1),
+                     Strip('trenchTrim',(-23.6,-7.2,-23.18,7.2),1),
+                     Strip('sillTrim',(-14.9,-20.3,14.9,-19.94),0),
+                     Strip('jointTrim',(-14.9,-14.5,14.9,-14.32),0),
+                     Strip('rustTrim',(23.0,-7.2,23.42,7.2),1),
+                     Strip('trenchTrim',(14.0,13.7,14.38,17.4),1)))
+    def floor_trim(role,rect,low,high,profile):
+        x,z,X,Z=rect;art.append(['andromeda-trim/'+role.removesuffix('Trim'),'deckTrim',x,low,z,X,high,Z,*profile])
     for rect,role in slabs:
-        box(role,rect,-.30,0,collide=True,cover=False)
+        clip(rect,-.30,0,False)
+        tile_rect(rect,role,features,box,floor_trim)
     # The primary ring is visibly articulated by machinery, pressure plate
     # separation and tapered lower hull. Curved under-deck Scener details do
     # not turn these true, connected floor support rectangles into a second floor.
@@ -114,12 +145,33 @@ def expand(plan):
                 t=a+(b-a)*(i+.5)/steps
                 if b-a>.5:box('blueGuide',rect(t-.16,t+.16,.17),.16,.205,fit=True)
         else:
-            box('bulkhead',rect(a,b,.36),-.30,1.04,collide=True,cover=False)
+            # Distinct station districts: pale pressure panels on the north
+            # observation crown, warm ochre engineering on the east, oxide
+            # cargo/coolant sections elsewhere. Dark plinths, real recessed
+            # inserts and rare warm/cyan practicals tie the architecture.
+            shell='heatShield' if mid[1]<-11 else 'orange' if mid[0]>11 else 'bulkhead'
+            box(shell,rect(a,b,.36),-.30,1.04,collide=True,cover=False)
             box('trim',rect(a,b,.41),1.04,1.18)
+            # Physical layered skirting below panel field, fit-only detail
+            # avoids fracturing PVS or changing the movement wall.
+            box('conduit',rect(a,b,.045,-.012),.08,.29,fit=True)
             n=max(1,math.ceil((b-a)/3.2))
             for i in range(n):
                 t=a+(b-a)*(i+.5)/n;lo,hi=max(a,t-.15),min(b,t+.15)
                 if hi>lo:box('rib',rect(lo,hi,.45),.18,1.26)
+                # Panel cartridge fits on this actual inside face; broad
+                # frame and recess, not uniform rectangular floating signs.
+                if b-a>2.5 and i%2==0:
+                    l,r=max(a,t-.95),min(b,t+.95)
+                    if r-l>1.3:
+                        box('trim',rect(l,r,.045,-.025),.30,.91,fit=True)
+                        box('rib',rect(l+.07,r-.07,.035,-.044),.39,.82,fit=True)
+                        # Recessed detail tile uses existing CC0/original
+                        # service-panel atlas and a real depth offset.
+                        surface=value-sign*.051
+                        side=(1 if sign<0 else 3) if axis==0 else (0 if sign<0 else 2)
+                        if axis==0:screen(surface,.605,(l+r)/2,r-l-.16,.39,side,2 if mid[0]>11 else 0)
+                        else:screen((l+r)/2,.605,surface,r-l-.16,.39,side,1 if mid[1]<-11 else 3)
     # Finite checkpoint openings with an authored cross-slab jamb. They
     # physically stand in this level, not just as objective markers in JSON.
     for gate in plan['checkpoints']:
