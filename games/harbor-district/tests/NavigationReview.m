@@ -1,4 +1,5 @@
 #import "Checks.h"
+#include <float.h>
 #import "Common.h"
 #import "../../../sources/input/Input.h"
 #import <Metal/Metal.h>
@@ -26,7 +27,7 @@ static void Save(SCNRenderer *renderer,NSURL *directory,NSString *name,CGSize si
     [SCNTransaction flush];
     NSImage *image=[renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
     NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-    HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    HCheck(bitmap && bitmap.pixelsWide==(NSInteger)size.width && bitmap.pixelsHigh==(NSInteger)size.height);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     HCheck([png writeToURL:[directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
 }
 
@@ -124,6 +125,19 @@ int main(int argc,const char *argv[]) {
             HCheck(!Named(hud,@"HarborRadar:route").hidden);
         }
         Save(renderer,out,@"street-with-waypoint",wide);
+        // Even a resize between fixed physics ticks must use the new viewport.
+        // Leave the waypoint, mission clock and world simulation untouched.
+        const CGSize odd={997,713};NSValue *beforeOddPin=[hud.waypoint copy];
+        NSString *beforeOddClock=[Label(hud,@"HarborHUD:clock") copy];
+        double beforeOddElapsed=session.world.elapsed;
+        [session tick:0 input:(HarborInput){0} viewport:odd];
+        double expectedWidth=odd.width*720/odd.height;
+        HCheck(fabs(hud.size.width-expectedWidth)<=FLT_EPSILON*expectedWidth && hud.size.height==720);
+        HCheck(beforeOddPin&&[hud.waypoint isEqual:beforeOddPin]);
+        HCheck([Label(hud,@"HarborHUD:clock") isEqual:beforeOddClock] && session.world.elapsed==beforeOddElapsed);
+        Save(renderer,out,@"street-odd-resize",odd);
+        [session tick:0 input:(HarborInput){0} viewport:wide];
+        HCheck(CGSizeEqualToSize(hud.size,wide)&&[hud.waypoint isEqual:beforeOddPin]);
         // Personal pins are separate from the authored objective. Search packs
         // deliberately hide the destination until clues reveal it.
         NSData *pack=[@"[{\"id\":\"nav-search\",\"title\":\"Find the car\",\"steps\":[{\"kind\":\"drive\",\"target\":\"parked-192\",\"search\":[-60,-124.7],\"objective\":\"Search the north curb.\",\"moved\":\"Follow the mark.\"}]}]" dataUsingEncoding:NSUTF8StringEncoding];
