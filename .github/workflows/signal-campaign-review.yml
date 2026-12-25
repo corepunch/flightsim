@@ -23,6 +23,7 @@ jobs:
         run: python3 games/signal-breach/tests/test_campaign.py --seeds 4
       - name: Prove occupied tiles, sweeps, lift cabins and wave atomicity
         run: |
+          python3 games/signal-breach/tests/test_balance.py
           python3 games/signal-breach/tests/test_footprints.py
           python3 games/signal-breach/tests/test_footprint_replays.py
           python3 games/signal-breach/tests/test_world_events.py
@@ -32,6 +33,7 @@ jobs:
           make -j "$(getconf _NPROCESSORS_ONLN)" macos GAME=signal-breach
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-multicell-bsp-native
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-multicell-gameplay-native
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-combat-gameplay-native
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
       - name: Encode the uninterrupted first-shot replay if FFmpeg is installed
         run: |

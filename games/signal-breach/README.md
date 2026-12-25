@@ -1,5 +1,8 @@
 # Signal Breach
 
+**[Enemy and weapon balance → config/balance.json](config/balance.json)** is the single source for the squad's HP/AP, pulse rifle cost/damage/timing, creature stats/footprints/rig IDs, and contact timing. Edit the JSON, run `python3 games/signal-breach/tools/compile_balance.py`, then `python3 games/signal-breach/tests/test_balance.py` from the repository root. See [combat authoring](ARCHITECTURE.md#combat-balance-and-attack-families) for what is implemented.
+
+
 Lead four marines in turn-based combat. Keep the red corporal alive.
 Any marine can cross a checkpoint. Pass the gates in order and finish
 a move on the extraction lift. The iPhone game runs in portrait.

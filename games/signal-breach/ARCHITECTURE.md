@@ -279,3 +279,16 @@ single-cell plays with `test_footprint_replays.py` in the same folder, then
 run `check-multicell-bsp-native` from the BSP checks makefile after a normal
 macOS build. Testing large roles in a copy of Dead Freight never adds them
 to that mission's production encounters.
+
+
+### Combat balance and attack families
+
+**Edit [config/balance.json](config/balance.json), not the generated C headers.** The source is intentionally small enough to read in one sitting. `playerWeapons.pulseRifle` holds the single shipped weapon. Each `enemies` key is the authored mission role; `rig` resolves the native actor (including its attack animation). `ap` is the available action budget each enemy turn; `move` limits how many cells the creature can traverse that turn. Range is in cells, AP is per logical attack (not per rendered round), `side` is the square footprint, and animation times are in milliseconds. Version 1 accepts only `difficulty.standard`, with no modifiers. No fake heat/ammo/overwatch or directional-armor parameters: those systems are not implemented here.
+
+The compiler rejects unknown keys and invalid combinations including duplicate IDs, out-of-bounds HP/AP, noncontiguous IDs and a contact attack with range >1. Append new stable role IDs; do not reorder/reuse them. Run `python3 games/signal-breach/tools/compile_balance.py` after edits. CI and the native Signal Breach make targets reject stale generated files. All simulation lookups are typed, immutable array accesses. JSON is not parsed or copied for individual actors. Authoring a new role in a real mission requires a native rig, readable combat footage, and a played encounter. An unregistered rig fails the mission load rather than silently spawning a different species.
+
+- **Contact:** Crawler, Roller, Clamp, Burrower, Titan, Harrier, Regent. The AI routes to an exposed adjacent tile on the same deck. It cannot reach through glass, solid walls, low-cover corner shoulders or a gap. It spends AP and deals one hit, without a projectile, ballistic roll or muzzle light. The rig winds up before one displayed health change at contact and then recovers. Clamp also pins on contact. The compact enemy action contains the exact attack family and exposed tile pair.
+- **Ranged:** Skitter stays mobile; Sentry preserves legacy fire; Lantern supports allied shots. A hit is distinct from a miss; the ballistic path, tracer, hit presentation and existing squad accuracy stay unchanged.
+- **Charged:** stationary Prism locks an exact cell for the following enemy turn and shows a ring. The squad can hold or vacate it. A moved target is never followed; a closed line cancels the cast. Invalidated locks spawn no projectile. An occupied, visible lock releases an actual projectile and the rig’s cast recoil.
+
+Only Sentry/Skitter appear in the existing three levels. Their rules remain unchanged. The new basic Crawler is a role/rig dependency, not a retroactive roster swap. An opt-in mission uses named enemy keys rather than a mode-specific stats table. No player equipment rebalance or level substitutions belong to this change.

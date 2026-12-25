@@ -185,7 +185,7 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
         if (!ParseDepotCell(row,&cell) || [row count]!=4) return NO;
         int enemy=GridNumber(row[3],-1);
         if (enemy<0 || enemy>1) return NO;
-        map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
+        map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?BreachRoles[BreachSentryRole].hp:BreachMarineHP,
                                           .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
     }
     for(int i=0;roles&&i<map->unitCount;i++) {

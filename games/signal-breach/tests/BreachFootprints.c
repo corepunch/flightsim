@@ -93,10 +93,10 @@ static void aimAndPeriphery(int n) {
         // Keep anchor hidden, reveal its neighbor, select and fire exactly there.
         sight[indexOf(b.cell)]=15;
         assert(!BreachTacticsHasSight(&m,a.cell,b.cell));
-        BreachShotLine line=BreachTacticsShotLine(&m,a,b);
+        BreachAttackLine line=BreachTacticsAttackLine(&g,0,a.cell,1);
         assert(line.damage==2 && !same(line.to,b.cell));
         assert(line.chance==BreachTacticsHitChance(line.from,line.to));
-        assert(BreachTacticsShotLane(line,a,b)%16==(line.to.z-b.cell.z)*n+line.to.x-b.cell.x);
+        assert(BreachTacticsAttackLane(line,a,b)%16==(line.to.z-b.cell.z)*n+line.to.x-b.cell.x);
         BreachTacticsFog f={0};BreachTacticsUpdateFog(&f,&g);GridCell visible;
         assert(BreachTacticsVisibility(&f,&m,b.cell)!=BreachVisible);
         assert(BreachTacticsFootprintVisibility(&f,&m,b,&visible)==BreachVisible && !same(visible,b.cell));
@@ -108,16 +108,17 @@ static void aiRange(void) {
     BreachTacticsMap m=board(2);BreachTactics g;
     m.starts[1].role=BreachClampRole;m.starts[0].cell=C(5,3);
     assert(BreachTacticsInit(&g,&m));
-    BreachShotLine l=BreachTacticsShotLine(&m,g.units[1],g.units[0]);
-    assert(l.damage==2&&l.from.x==3); // Anchor 3 cells away, occupied edge in range 2.
+    BreachAttackLine l=BreachTacticsAttackLine(&g,1,g.units[1].cell,0);
+    assert(!l.damage); // The nearest occupied edge is still two cells away.
     BreachTactics before=g;BreachTacticsEnemyAction a[BreachTacticsMaxUnits];
     assert(BreachTacticsResolveTurn(&g,a)==1&&a[0].target==0);
     GridCell prev=before.units[1].cell;
     for(int i=0;i<a[0].pathCount;i++){assert(BreachTacticsCanStep(&before,1,prev,a[0].path[i]));prev=a[0].path[i];}
+    assert(a[0].attackKind==BreachContact && a[0].pathCount>0);
     assert(same(prev,g.units[1].cell)&&a[0].pathCount+BreachTacticsAttackCost<=4);
 }
 int main(void) {
-    const uint8_t sides[]={1,1,1,2,1,2,1,2,1,3};
+    const uint8_t sides[]={1,1,1,2,1,2,1,2,1,3,1};
     for(int i=0;i<BreachRoleCount;i++)assert(BreachRoles[i].side==sides[i]);
     for(int n=1;n<=3;n++){
         doorsAndCorners(n);lifts(n);arrivalsAndSweep(n);aimAndPeriphery(n);
