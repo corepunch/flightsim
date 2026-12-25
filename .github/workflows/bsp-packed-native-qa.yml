@@ -1,0 +1,60 @@
+name: BSP packed native link QA
+on:
+  push:
+    branches: [qa/bsp-packed-native-link]
+    paths: ['.github/workflows/bsp-packed-native-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Exact candidate ${{ matrix.game }}
+    runs-on: macos-15
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [signal-breach, driftline]
+    steps:
+      - name: Checkout the exact source candidate (not the workflow branch)
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 055c9c1710681210b37b9cc07304fab4fe12a18c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '055c9c1710681210b37b9cc07304fab4fe12a18c'
+          test "$(git show -s --format=%T)" = 'e5a342ef51aa421bc4169bc25d09a4416a0367f7'
+          echo "Exact source/tree: $(git rev-parse HEAD) / $(git show -s --format=%T)"
+      - name: Compile and link the selected macOS game
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+          find build -type f -name KestrelFrontier -exec file {} \;
+      - name: Shared mesh and BSP native layout regression
+        run: make -j 2 -f plugins/Checks.mk mesh bsp-geometry
+      - name: Driftline clean native map and direct-light checks
+        if: matrix.game == 'driftline'
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$jobs" -f games/driftline/tests/DirectFixtureWitness.mk witness
+          make -j "$jobs" -f games/driftline/tests/CareerWitness.mk witness
+      - name: Identify an available native Metal device
+        id: metal
+        run: |
+          printf '%s\n' '#import <Foundation/Foundation.h>' '#import <Metal/Metal.h>' 'int main(void){@autoreleasepool{return MTLCreateSystemDefaultDevice()?0:1;}}' > "$RUNNER_TEMP/metal.m"
+          clang -fobjc-arc -framework Foundation -framework Metal "$RUNNER_TEMP/metal.m" -o "$RUNNER_TEMP/metal"
+          if "$RUNNER_TEMP/metal"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Hosted runner has no Metal device; native render proof is separate. Compilation and public CPU checks still apply."
+          fi
+      - name: Signal Breach packaged native BSP render witness (when Metal is available)
+        if: matrix.game == 'signal-breach' && steps.metal.outputs.available == 'true'
+        run: |
+          make macos GAME=signal-breach
+          make -f games/signal-breach/tests/BSPChecks.mk check-cold-return-bsp-native GAME=signal-breach
+      - name: Driftline native prop and wall-ink witness (when Metal is available)
+        if: matrix.game == 'driftline' && steps.metal.outputs.available == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsp-drift-props"
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS="$RUNNER_TEMP/bsp-drift-props"
