@@ -30,7 +30,7 @@ def main():
         model = basemesh()
         for look,number in bind_wardrobe.CAST.items():
             with tempfile.TemporaryDirectory() as work:
-                size = 1024 if look == 'player' else 512
+                size = 512
                 mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=look,
                                            joined_shoes=args.joined_shoes,merged_hands=args.merged_hands)
                 usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,Path(work)/'Body.jpg')

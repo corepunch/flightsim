@@ -54,7 +54,13 @@ Compact original source art: `women-face-atlas.jpg`, `women-top-atlas.jpg`.
 Their source and exact prompts are recorded in [ART.md](tools/characters/ART.md).
 
 The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
-player is 1024²; civilians are 512². Long trouser cuffs join the shoes, and
+player and civilians use 512² runtime atlases. The former 1024² stock
+player master is retained in the external original-art archive. The
+[bounded replay](tools/characters/derive-stock-player-raster.py) keeps its
+exact authored geometry, skin and UVs, using Pillow 11.3.0 and the official
+OpenUSD 25.11 USDZ writer. It preserves the same package member order,
+64-byte data alignment and resolved material atlas. Only the pixel density
+changes. Long trouser cuffs join the shoes, and
 baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,584 triangles (player 3,428). No extra runtime
