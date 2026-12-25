@@ -31,7 +31,7 @@ def field(scene,name):
 
 
 def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
-    size = 512
+    size = 512 if key == 'player' else 256
     with Image.open(BytesIO(texture)) as image:
         assert image.format=='JPEG' and image.size==(size,size)
         image.verify()
@@ -123,7 +123,7 @@ def main():
     colors=color_dir/'wardrobe-colors.json'
     if color_dir.exists():
         palette=json.loads(colors.read_text())
-        assert palette['version']==1 and palette['atlasSize']==512
+        assert palette['version']==2 and palette['atlasSize']==256
         assert palette['maskSize']==256 and palette['variantCount']==4
         assert set(palette['looks'])==set(CAST)-{'player'}
         expected.add(color_dir.name)

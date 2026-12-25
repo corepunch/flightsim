@@ -1,12 +1,12 @@
 {
-  "version": 1,
-  "atlasSize": 512,
+  "version": 2,
+  "atlasSize": 256,
   "maskSize": 256,
   "variantCount": 4,
   "looks": {
     "street": {
-      "sourceBodySHA256": "1c6b8218d754ac7d79257df66b94b0fe3f8c1a0576081557e370783abe0a0be7",
-      "sourceArchiveBlob": "52eb8ba58909e522b7606a4da0de48d2748987ef",
+      "sourceBodySHA256": "0fcbaffae7ee91199438bf9c3868889f0de0ff14e30b55f2d7a80d9147563ea1",
+      "sourceArchiveBlob": "3f855bfe6c7007914e76e344958be8dcdae10798",
       "mask": "street-cloth-mask.png",
       "baseLuma": [
         0.036760359884470115,
@@ -58,8 +58,8 @@
       ]
     },
     "local": {
-      "sourceBodySHA256": "4df5794d9d82b460e9ffb65f16dbd394e1afd253a3dfabe95e2d3850888a2562",
-      "sourceArchiveBlob": "9a2c5d697a1e7209d64af48f3710033f26a11174",
+      "sourceBodySHA256": "c1459d21aeaa38404e6d3e43cdce12e9e847cedf4f8ac99ad9dd88b4ae87e396",
+      "sourceArchiveBlob": "7e6309a4bfb93c3c2110753f8615b853607f1e5b",
       "mask": "local-cloth-mask.png",
       "baseLuma": [
         0.06821656907996704,
@@ -111,8 +111,8 @@
       ]
     },
     "woman": {
-      "sourceBodySHA256": "24104adf62faf570e1fc6e8a61ad0a7c9de7137bf1e87394e4b5102b901e4548",
-      "sourceArchiveBlob": "0c5fc194217857b732809fd6cbde9bb2cb2a9b31",
+      "sourceBodySHA256": "5eabfc14d09f388859e29d428685df54184c166804007c7be311624809b26d8a",
+      "sourceArchiveBlob": "f167e6b28f28da7769f08d821db236c9e66031b0",
       "mask": "woman-cloth-mask.png",
       "baseLuma": [
         0.06265454913157989,
@@ -164,8 +164,8 @@
       ]
     },
     "hoodie": {
-      "sourceBodySHA256": "8d6c8984d192237f1046d890a7862be7e1068bec09a6a3d7da37146ceb1975dd",
-      "sourceArchiveBlob": "0b8f71ac35840662aa2fb47fdb869dc71f365402",
+      "sourceBodySHA256": "558f276f40b57818bbc9eb6c43c4ea7194a0e016ef7bf524758102e9e0d8aaed",
+      "sourceArchiveBlob": "d3ae1da16ce301aef044076c019fe56a6a74a067",
       "mask": "hoodie-cloth-mask.png",
       "baseLuma": [
         0.195991737281246,
@@ -217,8 +217,8 @@
       ]
     },
     "cruz": {
-      "sourceBodySHA256": "c055b7e917540a7b355e248f8e893280f160c7562d4d1d3488a0a7c4f1a9d515",
-      "sourceArchiveBlob": "014620864b78512447bf7b040af60d89f0250277",
+      "sourceBodySHA256": "7552d03e3da03a37fd3635bb6b18269b580d87e43c12cd5f46f9fc180279fe13",
+      "sourceArchiveBlob": "0df3a7bb8952fb322a77381ae6ca61683fe83be1",
       "mask": "cruz-cloth-mask.png",
       "baseLuma": [
         0.09329111224057697,
@@ -270,8 +270,8 @@
       ]
     },
     "drew": {
-      "sourceBodySHA256": "879dfd1a83198ccb22af12bb8e8523c93f8dd1bd0ebda1e6364ea775b2616daa",
-      "sourceArchiveBlob": "b2e260d20b93aa385f1003dc9b3c19a554eda9cc",
+      "sourceBodySHA256": "9369aa25608cc7a069874592c4c65c1e2de31279b985fd99d0ba132ff8b1e49d",
+      "sourceArchiveBlob": "3d26a015dcda274cd84af5611a7e622f891b9395",
       "mask": "drew-cloth-mask.png",
       "baseLuma": [
         0.20958843415430017,
@@ -323,8 +323,8 @@
       ]
     },
     "hank": {
-      "sourceBodySHA256": "828f10c9b223472dff3f229098903fafc3d94b66fe8bb1eb777bf0926cb3797e",
-      "sourceArchiveBlob": "d5a132c3136770d26f1ae80d26ef918160c6c6fc",
+      "sourceBodySHA256": "f314c49fec042c936b252056ebd8d7e520ae6b3fda5d5b273a17fcdea2c2f69e",
+      "sourceArchiveBlob": "330187d00b1f87e5bf654c14cb1f11ffd144514d",
       "mask": "hank-cloth-mask.png",
       "baseLuma": [
         0.011778991181792422,
@@ -376,8 +376,8 @@
       ]
     },
     "vera": {
-      "sourceBodySHA256": "c47e502e346a8715f87e92575c43ccf52f722b914fd0df6daa0243de4e588e29",
-      "sourceArchiveBlob": "f12e566d8f1139028bf403b3dae476299eeda0d0",
+      "sourceBodySHA256": "96d8a58362188d8d9e7dc5e1dfa50fc8d9eb7d45df4136a5159a0ecae521b166",
+      "sourceArchiveBlob": "1342be4dbab6f688c4919966a7a9218fe3ab1f86",
       "mask": "vera-cloth-mask.png",
       "baseLuma": [
         0.2195379081997323,
@@ -429,8 +429,8 @@
       ]
     },
     "rico": {
-      "sourceBodySHA256": "3d2dfca7da90bc3679e951bf8e68c988fcd131e7112f128d81d34193f9083bf8",
-      "sourceArchiveBlob": "57acde324f461d263eaf39d212ccde70bb96540b",
+      "sourceBodySHA256": "9d33a643cb46d10d0c8a8be7e4f570553d530f84731901f63a1a3da4b0987d06",
+      "sourceArchiveBlob": "f836a2ac6f75bde4a8b49905fe6c57b37635132c",
       "mask": "rico-cloth-mask.png",
       "baseLuma": [
         0.06083237744580314,
@@ -482,8 +482,8 @@
       ]
     },
     "mara": {
-      "sourceBodySHA256": "bf9ca3378955a2effe8898ab7fa6fae9eac8f9ecf18bc31e6d35d3d9e0f6d84a",
-      "sourceArchiveBlob": "22aebc12ef029c2cbdaec1f06153964d88d325f8",
+      "sourceBodySHA256": "4a8b385dfe56653dd5f33b7a8a88eed05e1cb1887622cefe7fe2211b546d04ec",
+      "sourceArchiveBlob": "40fbb2ab494993d6c9d15d66109554cbb0335e2a",
       "mask": "mara-cloth-mask.png",
       "baseLuma": [
         0.09604711071823177,
@@ -535,8 +535,8 @@
       ]
     },
     "ruth": {
-      "sourceBodySHA256": "70ccee684dff4edc07fe9a7e81c394cf80303da65e994e55e441cabd64cf1d75",
-      "sourceArchiveBlob": "9c52758831955a17396cd37d5495e05cec95f2cb",
+      "sourceBodySHA256": "3d23deb1e1f0a3dcb6484ffff13ec8f35d45d4641d38b7a205c3f51d7bf31a8a",
+      "sourceArchiveBlob": "93efeb5317b22557ee6fa4f483d5c8ff53bb6fba",
       "mask": "ruth-cloth-mask.png",
       "baseLuma": [
         0.16177975550611415,

@@ -9,6 +9,7 @@ from wardrobe_rig import Rig
 from wardrobe_actions import punch_clip
 import mixamo_motion
 import cast_design
+from stock_atlases import native_atlas
 import original_doors
 import usd_format as usd
 
@@ -33,7 +34,11 @@ def main():
                 size = 512
                 mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=look,
                                            joined_shoes=args.joined_shoes,merged_hands=args.merged_hands)
-                usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,Path(work)/'Body.jpg')
+                # Lay out UVs at the canonical authoring scale; do not let an integer
+                # half-scale collapse the existing padding or sole swatches.
+                body = Path(work)/'Body.jpg'
+                if look != 'player': body.write_bytes(native_atlas(body.read_bytes()))
+                usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,body)
     manifest = dict(idle='idle',jump='jump',female={'idle':'idle-female'},cast=cast_design.manifest())
     for name in mixamo_motion.TAKES:
         clip,positions,soles = mixamo_motion.transfer(rig,name,details=True)

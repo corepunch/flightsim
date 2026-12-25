@@ -113,8 +113,8 @@ static NSDictionary *HClothPalette(NSURL **folder) {
             directory=[people URLByAppendingPathComponent:@"wardrobe-colors" isDirectory:YES];
             NSData *data=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"wardrobe-colors.json"]];
             id doc=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
-            if ([doc isKindOfClass:NSDictionary.class] && [doc[@"version"] isEqual:@1] &&
-                [doc[@"atlasSize"] isEqual:@512] && [doc[@"maskSize"] isEqual:@256] &&
+            if ([doc isKindOfClass:NSDictionary.class] && [doc[@"version"] isEqual:@2] &&
+                [doc[@"atlasSize"] isEqual:@256] && [doc[@"maskSize"] isEqual:@256] &&
                 [doc[@"variantCount"] isEqual:@4] && [doc[@"looks"] isKindOfClass:NSDictionary.class])
                 looks=[doc[@"looks"] copy];
             break; // Exactly the same original character library selected by HLoadCharacter.
