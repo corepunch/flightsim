@@ -1,4 +1,5 @@
 #import "City.h"
+#import <CommonCrypto/CommonDigest.h>
 
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
@@ -260,7 +261,42 @@ static BOOL ZebraPoint(id value,simd_float2 *out) {
     *out=(simd_float2){x,z};return YES;
 }
 
+// Cooked packages are immutable for the lifetime of a live survey. Include
+// resolved source, ordered root search and file version metadata so another
+// map, a replacement package, or an alternate layout cannot silently reuse
+// the previous survey. Reading a second client's identity must not decode its
+// terrain/route packets again or retain a second copy of the large layout.
+static NSURL *SurveyResolvedURL(NSURL *url) {
+    return url.URLByResolvingSymlinksInPath.URLByStandardizingPath;
+}
+static NSArray *SurveyFileVersion(NSURL *directory,NSString *name) {
+    NSURL *url=SurveyResolvedURL([directory URLByAppendingPathComponent:name]);
+    NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
+    return @[url,attributes[NSFileSystemNumber] ?: NSNull.null,attributes[NSFileSystemFileNumber] ?: NSNull.null,
+        attributes[NSFileModificationDate] ?: NSNull.null,attributes[NSFileSize] ?: NSNull.null];
+}
+static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *layout) {
+    if(!directory.isFileURL || !layout || layout.length>UINT32_MAX)return nil;
+    NSMutableArray *resolvedRoots=[NSMutableArray arrayWithCapacity:roots.count];
+    for(NSURL *root in roots){if(!root.isFileURL)return nil;[resolvedRoots addObject:SurveyResolvedURL(root)];}
+    unsigned char sha[CC_SHA256_DIGEST_LENGTH];CC_SHA256(layout.bytes,(CC_LONG)layout.length,sha);
+    NSURL *resolved=SurveyResolvedURL(directory);
+    NSMutableArray *identity=[NSMutableArray arrayWithArray:@[resolved,resolvedRoots.copy,[NSData dataWithBytes:sha length:sizeof(sha)]]];
+    // Map and LCCityRoutes packet reads; the three root manifests supply
+    // physical fixture/deck volumes. Update this identity with new inputs.
+    for(NSString *name in @[@"terrain.plan",@"buildings.plan",@"routes.json",@"activity.json",@"traffic.bin",@"buildings.bin",@"world.bin",@"elevated-rail.json"])
+        [identity addObject:SurveyFileVersion(resolved,name)];
+    for(NSURL *root in resolvedRoots)
+        for(NSString *name in @[@"waterfront/decks.json",@"waterfront/port-collision.json",@"street-props/decorations.json"])
+            [identity addObject:SurveyFileVersion(root,name)];
+    return identity.copy;
+}
+
 @implementation LCCityMap {
+    // Only the immutable survey owner is registered weakly. Each live client
+    // retains it, while clock, glass damage and hits are its own instance data.
+    LCCityMap *_surveyOwner;
+    NSArray *_surveyIdentity;
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
     NSMutableData *_hits;
     NSMutableArray<LCCitySolid *> *_allSolids;
@@ -279,30 +315,47 @@ static BOOL ZebraPoint(id value,simd_float2 *out) {
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
 + (instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error {
-    static LCCityMap *packaged;
-    @synchronized (self) {
-        if (packaged && (![packaged.directory isEqual:directory] || ![packaged.roots isEqual:roots])) {
-            if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError userInfo:nil];
-            return nil;
-        }
-        // Each client owns its damage state. The loaded survey and indexes are shared.
-        NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:error];
-        if (!survey) return nil;
-        if (![survey isKindOfClass:NSDictionary.class] ||
-            (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
-            LCCityCorrupt(error);
-            return nil;
+    static NSHashTable<LCCityMap *> *surveys;
+    layout=[layout copy];roots=[roots copy];
+    NSArray *identity=SurveyIdentity(directory,roots,layout);
+    if(!identity){LCCityCorrupt(error);return nil;}
+    @synchronized (LCCityMap.class) {
+        if(!surveys)surveys=[NSHashTable weakObjectsHashTable];
+        LCCityMap *packaged=nil;
+        @autoreleasepool {
+            for(LCCityMap *candidate in surveys.allObjects) {
+                if(candidate.class==self && [candidate->_surveyIdentity isEqual:identity]) {packaged=candidate;break;}
+            }
         }
         if (!packaged) {
-            LCCityMap *map = [[self alloc] initWithDirectory:directory roots:roots
-                                                  garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
-                                               wayfinding:survey[@"transportWayfinding"] error:error];
-            if (!map) return nil;
-            packaged = map;
+            // Validate each distinct layout before publishing an owner. No
+            // parse needed for the identical bytes already validated above.
+            NSError *failure=nil;
+            @autoreleasepool {
+                NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:&failure];
+                if (survey) {
+                    if (![survey isKindOfClass:NSDictionary.class] ||
+                        (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
+                        LCCityCorrupt(&failure);
+                    } else {
+                        packaged = [[self alloc] initWithDirectory:directory roots:roots
+                                                            garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
+                                                         wayfinding:survey[@"transportWayfinding"] error:&failure];
+                        if(packaged && ![identity isEqual:SurveyIdentity(directory,roots,layout)]) {
+                            packaged=nil;LCCityCorrupt(&failure); // source changed during decode
+                        }
+                    }
+                }
+                if(!packaged && !failure)LCCityCorrupt(&failure);
+            }
+            if(!packaged){if(error)*error=failure;return nil;}
+            packaged->_surveyIdentity=identity;
+            [surveys addObject:packaged];
         }
         LCCityMap *map = [self new];
-        map->_directory = packaged->_directory;
-        map->_roots = packaged->_roots;
+        map->_surveyOwner=packaged;
+        map->_directory = [directory copy];
+        map->_roots = [roots copy];
         map->_clock = HCityClockForRoots(roots);
         map->_garages = packaged->_garages;
         map->_terrain = packaged->_terrain;
