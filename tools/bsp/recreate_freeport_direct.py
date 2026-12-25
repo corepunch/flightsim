@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """QA-only reconstruct exact compiled map stage for a selected direct channel."""
-import argparse,hashlib,json,shutil,sys,tempfile
+import argparse,hashlib,json,shutil,subprocess,sys,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 GAME=ROOT/'games/driftline'
 sys.path[:0]=[str(GAME/'art'),str(ROOT/'tools/bsp')]
 import build_interiors as author
 from compile_q3_world import write_map,stage_game
-from extract_direct_spot import direct_cook
+from extract_direct_spot import direct_cook,read_bsp
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--q3map2',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
@@ -29,6 +29,20 @@ with tempfile.TemporaryDirectory(prefix='actual-freeport-stage-') as folder:
     path=game/'maps/world.map'
     write_map(spec,path)
     stage_game(spec,textures,game)
+    # Q3 LIGHT also needs the actual compiler-generated surface metadata.
+    # Recreate it from exactly the same model/brush/shader source, using
+    # precisely the original BSP and VIS flags before loading completed RGB.
+    common=[str(a.q3map2.resolve()),'-game','quake3','-fs_basepath',str(stage.resolve())]
+    subprocess.run([*common,'-bsp',*(['-meta']if spec.get('modelEntity')else []),str(path)],check=True)
+    subprocess.run([*common,'-vis',str(path)],check=True)
+    assert path.with_suffix('.srf').is_file(), 'Missing compiler surface metadata'
+    before,bf,bv=read_bsp(path.with_suffix('.bsp').read_bytes());final,ff,fv=read_bsp(compiled)
+    for i in [1,2,3,4,5,6,7,8,9,11,12,16]:
+        assert before[i]==final[i],('Recreated stage geometry/PVS lump differs',i,len(before[i]),len(final[i]))
+    assert len(bf)==len(ff) and len(bv)==len(fv)
+    assert all(x[:7]==y[:7] and x[21:]==y[21:]for x,y in zip(bf,ff)), 'Recreated physical face identity differs'
+    assert all(x[:5]==y[:5] and x[7:10]==y[7:10]for x,y in zip(bv,fv)), 'Recreated physical corner/base UV/normal differs'
+    print('PASS genuine recreated BSP/VIS physical geometry, face/normal and source surface metadata',len(bf),len(bv),path.with_suffix('.srf').stat().st_size,flush=True)
     path.with_suffix('.bsp').write_bytes(compiled)
     assert (maps/'freeport.bsp').read_bytes()==compiled
     direct=direct_cook(stage,raw,0,a.q3map2)
