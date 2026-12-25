@@ -149,6 +149,14 @@ frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framewo
 $(build)/checks: $(test_objects) $(libraries)
 	@clang $(frameworks) $^ -o $@
 
+# Fitted window repairs are checked against the actual cooked city's measured openings.
+.PHONY: window-repairs
+window-repairs: $(build)/window-repairs
+	@$< $(if $(map),$(map),$(game)/data/maps/smena)/buildings.plan $(report)
+
+$(build)/window-repairs: $(build)/$(buildings)/tests/WindowRepairReview.o $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+
 # The fitted regional roof equipment uses the actual cooked building plan.
 .PHONY: roof-equipment
 roof-equipment: $(build)/roof-equipment
