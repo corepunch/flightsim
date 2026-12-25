@@ -58,6 +58,15 @@ typedef struct {
 - (nullable NSData *)samplePhase:(double)phase;
 @end
 
+// A load-scoped exact frame registration for one rig. Clips keep their own
+// semantic/timing/contact wrappers but can share immutable authored world
+// samples and their precomputed local interpolation keys. Release the
+// registration after constructing one rig's authored clip library.
+@interface SkeletalOffsetClipPreparation : NSObject
+- (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig;
+- (nullable SkeletalOffsetClip *)clipWithSemantic:(NSString *)semantic record:(NSDictionary *)record;
+@end
+
 // All ordinary locomotion handoffs use one physical settling/blend window.
 // A one-tick route pause must not restart an authored gait cycle.
 FOUNDATION_EXPORT const double SkeletalMotionTransitionSeconds;

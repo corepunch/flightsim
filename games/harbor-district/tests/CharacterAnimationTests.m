@@ -166,6 +166,27 @@ void HCheckCharacterAnimation(void) {
     HCheck(idle&&walk&&run&&jump);
     HCheck([[walk samplePhase:.5] isEqual:end] && [[walk samplePhase:1] isEqual:bind]);
     HCheck([[jump samplePhase:1] isEqual:end]);
+    // Same exact source pose stream can serve distinct semantic, distance
+    // and finite-action metadata without decoding/interpolating it twice.
+    SkeletalOffsetClipPreparation *preparation=[[SkeletalOffsetClipPreparation alloc]initWithRig:rig];
+    SkeletalOffsetClip *sharedIdle=[preparation clipWithSemantic:@"idle" record:Loop(@[bind,end],0,0,@[])];
+    SkeletalOffsetClip *sharedWalk=[preparation clipWithSemantic:@"walk" record:Loop(@[bind,end],1,.25,@[@.25,@.75])];
+    SkeletalOffsetClip *sharedRun=[preparation clipWithSemantic:@"run" record:Loop(@[end,bind],2,.5,@[@0,@.5])];
+    SkeletalOffsetClip *sharedJump=[preparation clipWithSemantic:@"jump" record:@{@"frames":@[bind,end],@"fps":@20,@"duration":@.05,@"loop":@NO}];
+    HCheck(sharedIdle&&sharedWalk&&sharedRun&&sharedJump&&sharedIdle!=sharedWalk&&sharedWalk!=sharedJump);
+    HCheck([sharedIdle valueForKey:@"frames"]==[sharedWalk valueForKey:@"frames"]&&
+           [sharedWalk valueForKey:@"localFrames"]==[sharedJump valueForKey:@"localFrames"]);
+    HCheck([sharedRun valueForKey:@"localFrames"][0]==[sharedWalk valueForKey:@"localFrames"][1]);
+    HCheck(sharedIdle.distanceMetresPerCycle==0&&sharedWalk.distanceMetresPerCycle==1&&sharedRun.distanceMetresPerCycle==2&&!sharedJump.looping);
+    NSMutableDictionary *invalid=[Loop(@[bind,end],1,.25,@[@.25,@.75]) mutableCopy];invalid[@"loop"]=@1;
+    HCheck(![preparation clipWithSemantic:@"walk" record:invalid]); // Numeric 1 is not an authored Boolean.
+    invalid=[Loop(@[bind,end],1,.25,@[@.25,@.75]) mutableCopy];invalid[@"frames"]=@[bind,[NSMutableData dataWithLength:end.length]];
+    HCheck(![preparation clipWithSemantic:@"walk" record:invalid]);
+    preparation=nil; // Clip owners, not the registration, retain the shared samples.
+    NSArray *ordinary=@[idle,walk,run,jump],*shared=@[sharedIdle,sharedWalk,sharedRun,sharedJump];
+    for (NSUInteger i=0;i<ordinary.count;i++) for (NSUInteger t=0;t<=16;t++) {
+        HCheck([[ordinary[i] samplePhase:t/16.0] isEqual:[shared[i] samplePhase:t/16.0]]);
+    }
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:Loop(@[bind,end],1,0,@[@-.1,@.5])]);
     NSMutableDictionary *wrong=[Loop(@[bind,end],0,0,@[]) mutableCopy];wrong[@"duration"]=@99;
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:wrong]);

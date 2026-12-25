@@ -81,12 +81,12 @@ static BOOL FloatStream(id value, NSUInteger count) {
 - (instancetype)initWithDocument:(NSDictionary *)document family:(NSString *)family;
 - (NSDictionary<NSString *,SkeletalOffsetClip *> *)clipsForMotionSet:(NSString *)motion actionSet:(NSString *)action;
 @end
-static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
+static NSDictionary *DecodeClips(SkeletalOffsetClipPreparation *preparation, NSDictionary *rows) {
     if (!rows || rows.count > 96) return nil;
     NSMutableDictionary *clips = [NSMutableDictionary dictionary];
     for (NSString *semantic in rows) {
         if (!LocalName(semantic)) return nil;
-        SkeletalOffsetClip *clip = [[SkeletalOffsetClip alloc] initWithSemantic:semantic rig:rig record:rows[semantic]];
+        SkeletalOffsetClip *clip = [preparation clipWithSemantic:semantic record:rows[semantic]];
         if (!clip) return nil;
         clips[semantic] = clip;
     }
@@ -98,14 +98,15 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
 - (instancetype)initWithDocument:(NSDictionary *)doc family:(NSString *)family {
     if (!doc || !LocalName(family)) return nil;
     SkeletalOffsetRig *rig = [[SkeletalOffsetRig alloc] initWithNames:doc[@"names"] parents:doc[@"parents"] bindWorld:doc[@"bindWorld"]];
-    NSDictionary *clips = rig ? DecodeClips(rig, Dictionary(doc[@"clips"])) : nil;
+    SkeletalOffsetClipPreparation *preparation=rig?[[SkeletalOffsetClipPreparation alloc]initWithRig:rig]:nil;
+    NSDictionary *clips = preparation ? DecodeClips(preparation, Dictionary(doc[@"clips"])) : nil;
     if (!clips[@"idle"] || !clips[@"walk"] || !clips[@"run"]) return nil;
     NSDictionary *sets = doc[@"actionSets"] ? Dictionary(doc[@"actionSets"]) : @{};
     if (!sets || sets.count > 32) return nil;
     NSMutableDictionary *decoded = [NSMutableDictionary dictionary];
     for (NSString *key in sets) {
         if (!LocalName(key)) return nil;
-        NSDictionary *overrides = DecodeClips(rig, Dictionary(sets[key]));
+        NSDictionary *overrides = DecodeClips(preparation, Dictionary(sets[key]));
         if (!overrides || overrides[@"idle"] || overrides[@"walk"] || overrides[@"run"]) return nil;
         NSMutableDictionary *merged = [clips mutableCopy];
         [merged addEntriesFromDictionary:overrides];
@@ -117,7 +118,7 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
     NSSet *ordinary = [NSSet setWithArray:@[@"idle",@"walk",@"run"]];
     for (NSString *key in motions) {
         if (!LocalName(key) || [key isEqual:@"default"]) return nil;
-        NSDictionary *overrides = DecodeClips(rig,Dictionary(motions[key]));
+        NSDictionary *overrides = DecodeClips(preparation,Dictionary(motions[key]));
         if (!overrides.count || ![[NSSet setWithArray:overrides.allKeys] isSubsetOfSet:ordinary]) return nil;
         decodedMotion[key]=overrides;
     }

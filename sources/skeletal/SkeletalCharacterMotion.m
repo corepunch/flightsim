@@ -145,11 +145,89 @@ static BOOL Similarity(simd_double4x4 m, BOOL rigid) {
 }
 @end
 
+// Authored endpoint poses are not reconstructed from interpolation keys.
+// A preparation can intern exactly identical source bytes for one rig; all
+// resulting clips own their immutable samples independently of registration.
+@interface SkeletalOffsetPreparedFrame : NSObject
+@property(nonatomic,readonly) NSData *world,*local;
+- (instancetype)initWithWorld:(NSData *)world local:(NSData *)local;
+@end
+@implementation SkeletalOffsetPreparedFrame
+- (instancetype)initWithWorld:(NSData *)world local:(NSData *)local {
+    if ((self=[super init])) {_world=world;_local=local;}
+    return self;
+}
+@end
+@interface SkeletalOffsetFramePayload : NSObject
+@property(nonatomic,readonly) NSArray<NSData *> *world,*local;
+- (instancetype)initWithWorld:(NSArray<NSData *> *)world local:(NSArray<NSData *> *)local;
+@end
+@implementation SkeletalOffsetFramePayload
+- (instancetype)initWithWorld:(NSArray<NSData *> *)world local:(NSArray<NSData *> *)local {
+    if ((self=[super init])) {_world=world.copy;_local=local.copy;}
+    return self;
+}
+@end
+@interface SkeletalOffsetClip ()
+- (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig
+                          record:(NSDictionary *)record preparation:(SkeletalOffsetClipPreparation *)preparation;
+@end
+@interface SkeletalOffsetClipPreparation ()
+- (SkeletalOffsetFramePayload *)payloadForFrames:(NSArray<NSData *> *)source;
+@end
+@implementation SkeletalOffsetClipPreparation {
+    SkeletalOffsetRig *_rig;
+    NSMutableDictionary<NSData *,SkeletalOffsetPreparedFrame *> *_frames;
+    NSMutableDictionary<NSArray<NSData *> *,SkeletalOffsetFramePayload *> *_streams;
+}
+- (instancetype)initWithRig:(SkeletalOffsetRig *)rig {
+    if (!rig) return nil;
+    if ((self=[super init])) {_rig=rig;_frames=[NSMutableDictionary dictionary];_streams=[NSMutableDictionary dictionary];}
+    return self;
+}
+- (SkeletalOffsetClip *)clipWithSemantic:(NSString *)semantic record:(NSDictionary *)record {
+    return [[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:_rig record:record preparation:self];
+}
+- (SkeletalOffsetFramePayload *)payloadForFrames:(NSArray<NSData *> *)source {
+    // NSData equality is exact. Never register arbitrary values or accept a
+    // frame from a different hierarchy merely because its dimensions match.
+    for (id frame in source) if (!Data(frame)) return nil;
+    SkeletalOffsetFramePayload *existing=_streams[source];
+    if (existing) return existing;
+    NSMutableArray *world=[NSMutableArray arrayWithCapacity:source.count];
+    NSMutableArray *local=[NSMutableArray arrayWithCapacity:source.count];
+    for (NSData *sample in source) {
+        SkeletalOffsetPreparedFrame *frame=_frames[sample];
+        if (!frame) {
+            NSData *immutable=sample.copy;
+            if (![_rig validWorldPose:immutable]) return nil;
+            frame=[[SkeletalOffsetPreparedFrame alloc]initWithWorld:immutable local:[_rig localTransforms:immutable]];
+            _frames[immutable]=frame;
+        }
+        [world addObject:frame.world];[local addObject:frame.local];
+    }
+    SkeletalOffsetFramePayload *payload=[[SkeletalOffsetFramePayload alloc]initWithWorld:world local:local];
+    _streams[payload.world]=payload;
+    return payload;
+}
+@end
+static SkeletalOffsetFramePayload *PrepareOffsetFrames(SkeletalOffsetRig *rig, NSArray<NSData *> *source) {
+    NSMutableArray *world=[NSMutableArray arrayWithCapacity:source.count],*local=[NSMutableArray arrayWithCapacity:source.count];
+    for (id frame in source) {
+        if (![rig validWorldPose:frame]) return nil;
+        NSData *immutable=[frame copy];[world addObject:immutable];[local addObject:[rig localTransforms:immutable]];
+    }
+    return [[SkeletalOffsetFramePayload alloc]initWithWorld:world local:local];
+}
 static double UnitPhase(double x) { return x - floor(x); }
 @implementation SkeletalOffsetClip {
     NSArray<NSData *> *_frames, *_localFrames;
 }
 - (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig record:(NSDictionary *)record {
+    return [self initWithSemantic:semantic rig:rig record:record preparation:nil];
+}
+- (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig record:(NSDictionary *)record
+                     preparation:(SkeletalOffsetClipPreparation *)preparation {
     if (!Text(semantic) || !rig || ![record isKindOfClass:NSDictionary.class] ||
         !Number(record[@"fps"]) || !Number(record[@"duration"]) || !Flag(record[@"loop"])) return nil;
     NSArray *frames = record[@"frames"];
@@ -168,11 +246,6 @@ static double UnitPhase(double x) { return x - floor(x); }
         blendIn = [record[@"groundBlendInEnd"] doubleValue];
         blendOut = [record[@"groundBlendOutSeconds"] doubleValue];
         if (blendIn < 0 || blendIn >= 1 || blendOut < 0 || blendOut > 1 || (!blendIn && !blendOut)) return nil;
-    }
-    NSMutableArray *locals = [NSMutableArray arrayWithCapacity:frames.count];
-    for (id frame in frames) {
-        if (![rig validWorldPose:frame]) return nil;
-        [locals addObject:[rig localTransforms:frame]];
     }
     double distance = 0, stance = 0;
     NSUInteger strides = 1;
@@ -195,6 +268,10 @@ static double UnitPhase(double x) { return x - floor(x); }
             previous = [phase doubleValue];
         }
     }
+    // Validate every clip's timing, flags and contacts even when an exact
+    // pose stream was prepared under another semantic or action set.
+    SkeletalOffsetFramePayload *payload=preparation?[preparation payloadForFrames:frames]:PrepareOffsetFrames(rig,frames);
+    if (!payload) return nil;
     if ((self = [super init])) {
         _semantic = semantic.copy;
         _rig = rig;
@@ -208,8 +285,8 @@ static double UnitPhase(double x) { return x - floor(x); }
         _stancePhase = stance;
         _stridesPerClip = strides;
         _contactPhases = contacts.copy;
-        _frames = frames.copy;
-        _localFrames = locals.copy;
+        _frames = payload.world;
+        _localFrames = payload.local;
     }
     return self;
 }
