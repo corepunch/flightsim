@@ -92,6 +92,10 @@ class RelayContracts(unittest.TestCase):
         self.assertEqual(catalog['schema'],1)
         self.assertEqual(catalog['default'],'cold-return')
         self.assertEqual([row['id']for row in catalog['levels']],['cold-return','perihelion-relay'])
+        toolbar=json.loads((GAME/'ui/screens/breach-tactics.json').read_text())['children'][0]
+        buttons=[node for node in toolbar['children']if node['type']=='Button']
+        self.assertTrue(all(node.get('icon')for node in buttons))
+        self.assertEqual(next(node['icon']for node in buttons if node['action']=='missions'),'missions')
         new=GAME/'environment/perihelion-relay'; bsp=new/'perihelion-relay.bsp';side=new/'battlefield.json'
         self.assertEqual(bsp.exists(),side.exists(),'A compiled level and its sidecar are one unit')
         if bsp.exists():
