@@ -1501,7 +1501,10 @@ class DriftlineSandbox(unittest.TestCase):
         from test_station_prop_support import check
         check()
         from test_berth_lighting import check as bay_lighting
-        bay_lighting()
+        for station in ('cinder','sluice','freeport'):bay_lighting(station=station)
+
+        from test_drift_berth_lighting import check as drift_berth_lighting
+        drift_berth_lighting()
 
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"

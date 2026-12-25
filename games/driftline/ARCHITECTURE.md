@@ -205,15 +205,20 @@ component checks; controlled component setup is not a continuous playthrough.
 ### Optional direct shadows from baked fixtures
 
 IBSP's total baked RGB remains the static source of illumination. For a selected
-authored spotlight, `build_interiors.py --world freeport --direct-fixture 0`
+authored spotlight, an ordinary `build_interiors.py --world freeport` cook
 also runs the exact Q3 geometry through a one-spot, zero-bounce light pass and a
 no-light control. `tools/bsp/extract_direct_spot.py` accepts only validated
 original face identities and unambiguous integral remaps of the original
 lightmap charts, and stores the positive direct term as sparse RGB luxels.
 A map-specific `*.direct.json` pins the exact BSP and source world digest.
 Missing, stale, unsupported or malformed channels leave ordinary baked rendering
-unchanged. Regenerate the sidecar when rebuilding its matching map; no data from
-a previous light bake may be applied to a different BSP.
+unchanged. The actual Freeport docking spotlight declares its authoring intent
+with `cast_actor_shadow=True`; its index follows that authored light instead of
+being hardcoded in the cook. `--direct-fixture INDEX` overrides it only for a
+controlled single-world bake. Successful cooks generate the matching channel
+before publishing the BSP, and a failed extraction preserves existing outputs.
+An unmarked world does not retain an old experimental cooked channel. No data
+from a previous light bake may be applied to a different BSP.
 
 The world renderer publishes the optional direct channel via
 `WorldBakedDirectLightingV1`. Its standard Lambert forward pass reconstructs
@@ -228,12 +233,18 @@ that bit, or an externally replaced receiver material disables the whole
 optional fixture. Ordinary default all-category lights are safely isolated and
 then restored without stealing another category.
 Version 1 supports one selected spotlight with opaque matte atlas receivers;
-Freeport's first docking spotlight is the initial certified example. The helper
+Freeport's authored docking spotlight is the initial certified example. The helper
 is inactive if no live caster can intersect its finite cone, and restores the
 original materials, categories and lights on exit. Other fixtures remain
 ordinary baked lighting, not a fabricated general shadow approximation.
 
-Tests: `python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py`.
+The extractor requires the real `world.srf` surface metadata produced by the
+same Q3 BSP stage. To re-light a previously compiled exact BSP, reconstruct that
+stage with the identical authored input and compiler, verify physical geometry
+and visibility, then pair its surface metadata with the existing final BSP.
+
+Tests: `python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py`
+and `python3 games/driftline/tests/test_direct_fixture_authoring.py`.
 The actual native `games/driftline/tests/DirectFixtureWitness.mk` checks the
 pinned BSP and malformed-channel rejection with `WITNESS_ARGS=--data-only`.
 For the moving and stationary live shadow proof, stage a verified stock crew
@@ -241,3 +252,47 @@ runtime or explicitly select the existing owner-local pack as in the other
 native character witnesses; the test refuses a placeholder cast. The optional
 `--timing` witness records matched native Metal ABBA samples, not a platform
 FPS claim.
+
+### Physical sector traffic
+
+Actual ambient and pursuing mobile ships share a swept sphere contact path
+using the existing live NPC body bounds, the original authored ambient station
+exclusion spheres, and the previous finite station collision volumes. Player
+pursuit and the existing player-facing collision are preserved; no new
+player-avoidance force or expanded static landmark collision is introduced.
+The authored path still decides each transport's destination. Nearby real
+neighbours provide predictive course deflection, with reciprocal rightward
+passing for head-on traffic. Incoming normal velocity is removed at first
+contact; tangent/outward motion remains free. Lawful patrols now maintain a
+separation based on both hull radii instead of flying into the target centre.
+A defeated raider has no invisible collision sphere. The permanent native
+traffic witness checks all eight real routes over 240s; actual ordinary bounty
+player/no-fire patrol routes retain their complete ledger and reload checks.
+
+### Continuous contracts, customs and wreck salvage
+
+A completed inspection (paid bribe or actual confiscation) closes only its
+continuous detection opportunity. Leaving radar/corridor detection or entering
+a real interior clears that local receipt. A new lawful approach is checked
+normally; no persistent immunity. The confiscation fine is calculated from
+the seized amount before its FIFO cargo receipt is removed. A mandatory scan
+penalty collects at most available credits; any unpaid remainder increases the
+existing outstanding bounty under the same cooling, security and rescue rules.
+Voluntary bribes or lawful docking admission still require full funds. Bounty
+addition and lawful clearance arithmetic saturate rather than wrapping around.
+Customs fees are cash expenditures, distinguished from the commodity margin.
+
+The fixed wreck canisters are authored outside the actual collision envelope
+of the derelict and seeded asteroid bodies, without changing collision or scoop
+radii, pirate behaviour, cargo capacity or the established replenishment on
+real landing. The permanent native ContractTour witness uses seven fresh stock
+careers and ordinary walking, finite gate, market, flight and service inputs:
+courier delivery then an actual Freeport repair and thruster fit, marked patrol
+and return, confiscation and actual security clearance, a separately paid
+outbound/inbound smuggling delivery, legal wreck salvage with a real flyby,
+escape and sale, an insufficient-credit confiscation and refused unpaid
+clearance, and a real no-fire loss checked against the escape pod's actual
+return berth, cargo/fee receipt, restored hull and cold checkpoint reload.
+Independent controlled boundary fixtures check wanted-only fees and saturation.
+It checks all three real pickup envelopes and preserves the existing native
+Career witness (including the separate controlled jettison and FIFO fixtures).

@@ -14,6 +14,7 @@ Gameplay JSON uses SceneKit metres (+Y up). Brush sources use the compiler's
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -184,6 +185,7 @@ class World:
         self.clips = []
         self.lights = []
         self.spotlights = []
+        self.actor_shadow_spot = None
         self.start = scene_to_map(start)
         self.props = []
         self.patrols = []
@@ -217,7 +219,12 @@ class World:
         intensity = 900 if intensity is None else intensity
         self.lights.append([m[0], m[1], m[2], radius, color[0], color[1], color[2], intensity])
 
-    def spot(self, origin, target, cone=70, strength=1800, color=None):
+    def spot(self, origin, target, cone=70, strength=1800, color=None,
+             *, cast_actor_shadow=False):
+        if cast_actor_shadow:
+            if self.actor_shadow_spot is not None:
+                raise ValueError(f'{self.name}: one authored direct shadow fixture is supported')
+            self.actor_shadow_spot = len(self.spotlights)
         self.spotlights.append({
             "origin": list(scene_to_map(origin)),
             "target": list(scene_to_map(target)),
@@ -225,6 +232,12 @@ class World:
             "strength": strength,
             "color": list(color or self.mood["fill"]),
         })
+
+    def direct_fixture(self, override=None):
+        index = self.actor_shadow_spot if override is None else override
+        if index is not None and (type(index) is not int or not 0 <= index < len(self.spotlights)):
+            raise ValueError(f'{self.name}: unknown direct shadow spotlight {index}')
+        return index
 
     def lamp(self, smin, smax, material=None, intensity=1100):
         material = material or self.mood["lamp"]
@@ -385,6 +398,32 @@ class World:
         }
 
 
+def overhead_service_bank(w,x,z):
+    """Suspended dual-bay inspection lighting, above every certified hull.
+
+    Four ceiling-engaged steel drops and a shielded steel housing support a
+    downward-facing work lens. The original overhead fixtures and all global
+    light values are preserved. No additional point light in empty space.
+    """
+    work='andromeda-lamp/work'
+    w.mood['surface'].setdefault(work,8900)
+    # 12.38m minimum elevation, above the 9m transfer + tallest 2.0202m
+    # actual hull. The central release/approach is a separate open volume.
+    w.box('industrial/oxide',(x-1.65,12.50,z-1.8),(x+1.65,12.82,z+1.8))
+    w.box('industrial/zinc',(x-1.65,12.43,z-1.8),(x-1.40,12.61,z+1.8))
+    w.box('industrial/zinc',(x+1.40,12.43,z-1.8),(x+1.65,12.61,z+1.8))
+    for sign in (-1,1):
+        zv=z+sign*1.675
+        w.box('industrial/zinc',(x-1.40,12.43,zv-.125),(x+1.40,12.61,zv+.125))
+        for dx in (-1.36,1.36):
+            w.box('industrial/zinc',(x+dx-.09,12.81,zv-.09),(x+dx+.09,16.05,zv+.09))
+    w.box(work,(x-1.40,12.38,z-1.55),(x+1.40,12.52,z+1.55))
+    # Full lens UV on the actual downward face; the material clamps to its
+    # authored border, so a repeating world projection is not valid.
+    for p in w.solids[-1]['faces'][4]:
+        p[3]=(p[0]-(x-1.4))/2.8
+        p[4]=(-p[1]-(z-1.55))/3.1
+
 def hangar_shell(world: World):
     world.box("industrial/foundry", (-36, -0.4, -48), (36, 0, 48), detail=False)
     world.box("industrial/oxide", (-36, 16, -48), (36, 16.4, 48))
@@ -403,6 +442,9 @@ def hangar_shell(world: World):
         world.lamp((x - 3.1, 15.28, z - 0.7), (x + 3.1, 15.72, z + 0.7), "lights/strip-amber", intensity=2100)
         world.spot((x, 15.1, z), (x, 0.2, z), cone=64, strength=2400, color=(1.0, 0.7, 0.32))
         world.light((x, 8.4, z), 20, (1.0, 0.72, 0.36), 1400)
+    # Four dim inspection pads: leave the two already-lit rear berths alone.
+    for x in (-22,22):
+        for z in (-28,-4):overhead_service_bank(world,x,z)
     for z in range(-40, 41, 8):
         world.rib_x(z, -35.4, 35.4, 15.95, thick=0.28, drop=0.7)
         world.rib_z(-18, z - 3.6, z + 3.6, 15.55, thick=0.18, drop=0.35)
@@ -640,7 +682,10 @@ def outpost(name, floor, wall, spawn_z=2):
         w.lamp((-1.8, 4.55, 1.2), (1.8, 4.9, 2.0), intensity=1200)
         w.light((0, 2.6, 0), 12, intensity=1100)
         w.light(market, 12, intensity=1200)
-        w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500)
+        # Only the actual Freeport docking lamp has a certified v1 direct
+        # shadow receiver; its index follows the authored spotlight itself.
+        w.spot((0, 4.6, 4), (0, 0.1, 4), cone=80, strength=1500,
+               cast_actor_shadow=(name == "freeport"))
     personnel={"sluice":4.8,"cinder":4.4,"helix":4.2,"freeport":5.0}[name]
     if name != "helix":
         program.arrival(w)
@@ -763,24 +808,46 @@ def find_q3map2(explicit: Path | None) -> Path:
 
 
 def emit_map(world: World, q3map2: Path, textures: Path, direct_fixture=None):
-    MAPS.mkdir(parents=True, exist_ok=True)
-    (MAPS / f"{world.name}.world.json").write_text(json.dumps(world.world_json(), indent=2) + "\n")
-    (MAPS / f"{world.name}.json").write_text(json.dumps(world.gameplay(), indent=2) + "\n")
-    bsp = MAPS / f"{world.name}.bsp"
+    selected = world.direct_fixture(direct_fixture)
+    spec = world.world_json()
+    world_data = (json.dumps(spec, indent=2) + "\n").encode()
+    gameplay_data = (json.dumps(world.gameplay(), indent=2) + "\n").encode()
+    direct_data = None
     with tempfile.TemporaryDirectory() as work:
-        density = 0.7 if world.name in ("drift","helix") else 1.0
-        spec=world.world_json()
-        model=stage_static_models(world.props,PROPS,TEXTURES,textures,Path(work)/'baseq3/models')
+        density = 0.7 if world.name in ("drift", "helix") else 1.0
+        model = stage_static_models(world.props, PROPS, TEXTURES, textures, Path(work)/'baseq3/models')
         if model:
-            spec.update({key:model[key]for key in ('vertexModelEntities','vertexModelNames')})
-            print(f"{world.name}: {model['instances']} static props, {model['triangles']} authored triangles",flush=True)
+            spec.update({key:model[key] for key in ('vertexModelEntities', 'vertexModelNames')})
+            print(f"{world.name}: {model['instances']} static props, {model['triangles']} authored triangles", flush=True)
         data = compile_world(spec, q3map2, textures, Path(work), lightmap_density=density, bounce=4)
-        if direct_fixture is not None:
+        if selected is not None:
             from extract_direct_spot import direct_cook
-            direct = direct_cook(Path(work),(MAPS/f"{world.name}.world.json").read_bytes(),
-                                 direct_fixture,q3map2)
-            (MAPS/f"{world.name}.direct.json").write_text(json.dumps(direct,separators=(',',':'))+'\n')
-    bsp.write_bytes(data)
+            direct = direct_cook(Path(work), world_data, selected, q3map2)
+            if (direct['bspSHA256'] != hashlib.sha256(data).hexdigest() or
+                    direct['sourceWorldSHA256'] != hashlib.sha256(world_data).hexdigest()):
+                raise ValueError('Direct shadow channel must match the final exact map and source')
+            direct_data = (json.dumps(direct, separators=(',', ':')) + "\n").encode()
+    # A failed compile/direct extraction cannot disturb the existing map or
+    # any paired output. A later interruption also fails closed at runtime:
+    # the BSP is written last, after its exact digest-pinned channel.
+    MAPS.mkdir(parents=True, exist_ok=True)
+    bsp = MAPS / f"{world.name}.bsp"
+    sidecar = MAPS / f"{world.name}.direct.json"
+    outputs = {MAPS / f"{world.name}.world.json": world_data,
+               MAPS / f"{world.name}.json": gameplay_data}
+    if direct_data is not None:
+        outputs[sidecar] = direct_data
+    outputs[bsp] = data
+    with tempfile.TemporaryDirectory(prefix='.cook-', dir=MAPS) as staged:
+        staging = Path(staged)
+        for path, contents in outputs.items():
+            (staging/path.name).write_bytes(contents)
+        for path in outputs:
+            (staging/path.name).replace(path)
+        if direct_data is None:
+            # An explicit experimental channel is a cooked output, not a durable
+            # authoring choice: ordinary unmarked worlds don't keep stale channels.
+            sidecar.unlink(missing_ok=True)
     print(f"Compiled {bsp.name} ({len(data)} bytes, {len(world.solids)} brushes)")
 
 
@@ -794,7 +861,7 @@ def main():
     parser.add_argument("--signs",action="store_true",help="explicitly regenerate existing authored lettering; ordinary lighting cooks preserve it")
     parser.add_argument("--scener",type=Path,help="optionally regenerate editable props from canonical Scener before the static BSP cook")
     parser.add_argument('--world',choices=profile.NAMES,help='optional single station or ship')
-    parser.add_argument('--direct-fixture',type=int,help='optional direct-only shadow channel for one authored spotlight; requires --world')
+    parser.add_argument('--direct-fixture',type=int,help='override the authored direct-shadow spotlight for a controlled single-world bake')
     args = parser.parse_args()
     if args.direct_fixture is not None and (not args.world or args.direct_fixture<0 or args.skip_compile):
         parser.error('--direct-fixture requires a single compiled --world and a nonnegative authored index')

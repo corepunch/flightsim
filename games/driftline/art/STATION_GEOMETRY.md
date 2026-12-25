@@ -146,3 +146,26 @@ and above-transfer envelopes. They emit into the real Q3 bake and lightgrid;
 no unmounted light, duplicated visible model, camera fill, or global ambient
 boost. The separate compiled gate measures exposed luminous front faces and
 local floor pools and retains the actual all-six parking/crew certificate.
+
+### Narrow satellite inspection lighting
+
+Measured Cinder, Sluice and Freeport service pads use the same wall-engaged
+angled workbanks and four narrow ceiling inspection lamps at the actual pad
+centres. In narrower satellite bays a broad ceiling lens washed out the
+central transfer aisle; these independently visible 1.2 x 3.1m lenses use
+28cm-deep side glare skirts and four actual roof-engaged steel drops. Their
+lowest 11.66m projection is above all real 9m transfer-height and maximum
+hull bounds. All points/spots and existing surface powers are unchanged.
+The real Q3 four-bounce output must retain localized floor contrast and
+actual directional grid response at hull-height sample points. Native
+movable hull materials are validated separately; no global exposure change.
+
+### Drift inspection-pad lighting
+
+Four previously underlit service pads receive steel-suspended downward work
+lenses at 12.38 m minimum height, securely mounted into the 16 m hangar roof.
+Their footprint is entirely above the actual 9 m transfer-height and maximum
+hull bounds. No new point/spot lights or global ambient change; the two rear
+berths retain the original sources. The actual four-bounce BSP is checked by
+`test_drift_berth_lighting.py` and every real parking fit/approach/crew path
+by the existing parking certificate.

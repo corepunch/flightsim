@@ -615,7 +615,7 @@ static BOOL DCargoCostValid(id value) {
 
 - (int)clearanceCostAt:(NSString *)station {
     int cost = MAX(40, _bounty);
-    if ([self lawfulStation:station]) cost = cost + cost / 2;
+    if ([self lawfulStation:station]) return DLedgerInt((int64_t)cost + cost / 2);
     return cost;
 }
 
