@@ -19,6 +19,7 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
       - name: One unchanged city cook, genuine entrance + original complete wide route
         run: |
