@@ -23,7 +23,15 @@ def cut(poly,y,above):
 def check(bsp=None,before=None,prelight=False):
     bsp=bsp or G/'maps/cinder.bsp';w=json.loads((G/'maps/cinder.world.json').read_text());m=json.loads((G/'maps/cinder.json').read_text());p=[r for r in m['props']if r['mesh']=='FurnaceCrucible']
     assert len(p)==3 and sorted(r['pos'][2]for r in p)==list(CENTERS)
-    clips=[s for s in w['solids']if s.get('collisionOnly')];assert len(clips)==15 and all(s['detail']for s in clips)
+    # Count the actual furnace collision bands in their physical chamber,
+    # not unrelated no-draw solids elsewhere in the station (e.g. the new
+    # structural pressure-window glass in the separate public lounge).
+    def in_foundry(s):
+        q=np.array([v[:3] for face in s['faces'] for v in face])[:,[0,2,1]];q[:,2]*=-1
+        lo,hi=q.min(0),q.max(0)
+        return lo[0]>=-24 and hi[0]<=-8 and lo[2]>=26 and hi[2]<=39.5
+    clips=[s for s in w['solids'] if s.get('collisionOnly') and in_foundry(s)]
+    assert len(clips)==15 and all(s['detail']for s in clips)
     physical=Bsp(bsp,prelight=prelight);solid=Bsp(bsp,include_playerclip=False,prelight=prelight)
     max_extension=0.;surface_polys=0
     for row in p:

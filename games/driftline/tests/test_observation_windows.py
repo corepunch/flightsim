@@ -12,7 +12,7 @@ from check_wall_ink import check as wall_ink
 
 GAME=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/'art'))
-from station_observation import HELIX_DECK
+from station_observation import HELIX_DECK,CINDER_DECK
 
 
 def drawn_triangles(bsp,prelight=False):
@@ -89,9 +89,16 @@ def visible(tri,source,target):
     return not np.any(ok&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-5)&(t<.99999))
 
 
-def check(bsp=None, prelight=False):
-    bsp=bsp or GAME/'maps/helix.bsp'
-    data=json.loads((GAME/'maps/helix.json').read_text());w=HELIX_DECK
+DESIGNS={
+    'helix':(HELIX_DECK,9,((13,1.93,20),(14.6,1.93,22),(12.8,1.93,18.3),(17.2,1.93,17.4),(18.1,1.93,22.0),(18.8,1.93,18.8))),
+    'cinder':(CINDER_DECK,7,((12.5,1.93,17),(12.2,1.93,20),(14.7,1.93,17.1),(16.,1.93,15.6),(16.5,1.93,20.6),(15.5,1.93,16.)))
+}
+
+
+def check(bsp=None, prelight=False,station='helix'):
+    w,ink_count,eyes=DESIGNS[station]
+    bsp=bsp or GAME/'maps'/(station+'.bsp')
+    data=json.loads((GAME/'maps'/(station+'.json')).read_text())
     collision=Bsp(bsp,prelight=prelight)
     opaque=Bsp(bsp,prelight=prelight,include_playerclip=False,include_solidclip=False)
     triangles,curve=drawn_triangles(bsp,prelight)
@@ -134,7 +141,7 @@ def check(bsp=None, prelight=False):
     # The new panorama must read as such from actual standing/camera
     # locations inside the old lounge, not only a camera against its pane.
     candidates=[]
-    for p in ((13,1.93,20),(14.6,1.93,22),(12.8,1.93,18.3),(17.2,1.93,17.4),(18.1,1.93,22.0),(18.8,1.93,18.8)):
+    for p in eyes:
         if collision.sweep((p[0],.85,p[2]),(p[0],.85,p[2]),(.32,.8,.32))<1:continue
         count=0
         for a,b in zip(angles[1:-2],angles[2:-1]):
@@ -145,10 +152,26 @@ def check(bsp=None, prelight=False):
     pvs=patch_pvs(bsp,[p for count,p in candidates if count>=7])
     assert pvs>=2
     assert standing>=10,standing
+    # Never intrude on an existing steward/engineer post merely to fit a
+    # round wall or new decorative rib. The occupied lounge must still work.
+    roster=json.loads((GAME/'maps/crew-shifts.json').read_text())['interiors'][station]
+    duty=[p['pos'] for p in roster['posts'].values() if p.get('room')=='lounge']
+    assert duty
+    for pos in duty:
+        q=np.array(pos)+(0,.85,0)
+        assert collision.sweep(q,q,(.32,.8,.32))==1,('Blocked existing lounge worker post',station,pos)
     nav=collision.nav(data);ink=wall_ink(bsp,data,prelight=prelight)
-    assert ink['painted']==9 and ink['projectedWallSupport']==1
-    result=dict(**curve,opticalPaneRays=clear,sealedPressureAndPlayerRays=seals,opaqueShellRays=shells,curveStandingFloorProbes=standing,maximumPanoramaVisiblePanes=max(c[0]for c in candidates),panoramaViewsWithAllCurvesInPVS=pvs,reachableFootSamples=nav['reachableFootSamples'],originalWallInk=ink['painted'])
+    assert ink['painted']==ink_count and ink['projectedWallSupport']==1
+    result=dict(station=station,**curve,opticalPaneRays=clear,sealedPressureAndPlayerRays=seals,opaqueShellRays=shells,curveStandingFloorProbes=standing,maximumPanoramaVisiblePanes=max(c[0]for c in candidates),panoramaViewsWithAllCurvesInPVS=pvs,originalLoungeDutyPosts=len(duty),reachableFootSamples=nav['reachableFootSamples'],originalWallInk=ink['painted'])
     print(('PRELIGHT ONLY ' if prelight else 'PASS lightmapped BSP ')+json.dumps(result,sort_keys=True));return result
 
 if __name__=='__main__':
-    check(Path(sys.argv[1]) if len(sys.argv)>1 else None,'--prelight' in sys.argv)
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('bsp',type=Path,nargs='?')
+    parser.add_argument('--prelight',action='store_true')
+    parser.add_argument('--station',choices=DESIGNS)
+    args=parser.parse_args()
+    if args.bsp or args.station:check(args.bsp,args.prelight,args.station or 'helix')
+    else:
+        for station in DESIGNS:check(station=station)

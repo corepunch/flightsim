@@ -61,7 +61,7 @@ def build_helix_shells(w, floor, wall):
           {"east":((17,3.2,3),),"west":((19,3.2,3.0),)},wall)
     shell(w,(-26,0,13),(-18,3.9,24),[(-24.6,SERVICE),(-19.1,PRESSURE),(-18,SERVICE)],
           {"east":((19,3.2,3.0),)},wall)
-    HELIX_DECK.build(w,wall,OXIDE,door_z=17,door_width=3.2)
+    HELIX_DECK.build(w,wall,OXIDE,doors={"west":((17,3.2,3.),)})
     # Part of the pressure hull continues below the public floor: south
     # portals have real sills at y=0 and matching jambs on both faces.
     shell(w,(-11,-3.2,24),(11,8.4,42),[(11,REACTOR)],
