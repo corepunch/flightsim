@@ -1127,7 +1127,7 @@ static NSString *TransitSite(float x,float z) {
         if(walk.count<4||walk.count%2)ZEBRA_REJECT();
         NSArray *ends=row[@"endpoints"];simd_float2 a,b;
         if(![ends isKindOfClass:NSArray.class]||ends.count!=2||!ZebraPoint(ends[0],&a)||!ZebraPoint(ends[1],&b)||
-           simd_distance(a,HVec(walk.firstObject))>.003f||simd_distance(b,HVec(walk[walk.count/2]))>.003f)ZEBRA_REJECT();
+           simd_distance(a,HRoutePointAt(walk,0))>.003f||simd_distance(b,HRoutePointAt(walk,walk.count/2))>.003f)ZEBRA_REJECT();
         float length=simd_distance(a,b),half;
         if(length<3||length>(ground?30:14)||!ZebraNumber(row[@"paintHalfWidth"],&half)||half<.5f||half>2.f)ZEBRA_REJECT();
         simd_float2 direction=(b-a)/length,normal={-direction.y,direction.x};

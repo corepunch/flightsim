@@ -74,6 +74,26 @@ static inline simd_float2 HVec(NSValue *box) {
     [box getValue:&value size:sizeof(value)];
     return (simd_float2){value.x,value.y};
 }
+// Immutable surveyed route points. Retain one native float2 stream, not a
+// pointer array of individually boxed coordinates. Existing NSArray clients
+// can still request NSValue objects explicitly; simulation uses typed reads.
+@interface HRoutePointPath : NSArray<NSValue *>
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (nullable instancetype)initWithPointData:(NSData *)data;
+/// Point (not byte) range in a shared immutable native float2 store.
+- (nullable instancetype)initWithPointStorage:(NSData *)storage range:(NSRange)range;
+@property(nonatomic, readonly) NSData *pointStorage;
+@property(nonatomic, readonly) NSRange pointRange;
+- (simd_float2)pointAtIndex:(NSUInteger)index;
+/// Explicit compatibility snapshot for a legacy mutable/actor-owned route.
+/// Do not cache this on the surveyed path or use it for point queries.
+- (NSArray<NSValue *> *)boxedPoints;
+@end
+static inline simd_float2 HRoutePointAt(NSArray<NSValue *> *path,NSUInteger index) {
+    if ([path isKindOfClass:HRoutePointPath.class]) return [(HRoutePointPath *)path pointAtIndex:index];
+    return HVec(path[index]);
+}
 typedef struct { simd_float2 center, half; float yaw; } HBarrier;
 static inline NSValue *HBarrierValue(HBarrier b) {
     float fields[5] = {b.center.x,b.center.y,b.half.x,b.half.y,b.yaw};
