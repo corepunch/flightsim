@@ -1,9 +1,9 @@
-name: Attribute thin faucet pixels on the real original visit
+name: Qualify opaque BSP ordering across 18 real game views
 on:
   push:
-    branches: [qa/native-driftline-faucet-attribution]
+    branches: [qa/native-driftline-opaque-order-matrix]
 concurrency:
-  group: native-driftline-faucet-attribution
+  group: native-driftline-opaque-order-matrix
   cancel-in-progress: true
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Twelve complete ordinary signed runs and reversible static batch controls
+      - name: Six real signed routes: all full images, native hit-test identity and matched GPU timings
         run: |
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
@@ -43,13 +43,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: faucet-owner-and-sampled-native-frames
+          name: complete-Driftline-opaque-order-qualification
           path: |
             results/*.json
             results/*.txt
             results/*.time
             results/*.log
-            results/f*-diagnosis/owner.json
-            results/f00-diagnosis/*.png
-            results/f01-diagnosis/*.png
+            results/f*-diagnosis/*/order.json
+            results/proof/*.png
           retention-days: 7

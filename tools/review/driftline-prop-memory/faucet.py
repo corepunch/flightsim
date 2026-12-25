@@ -1,38 +1,40 @@
 from pathlib import Path
-import numpy as np,json,itertools
+import numpy as np,itertools,json,shutil,hashlib,statistics
 from PIL import Image
-T=Path('results');trials=sorted(T.glob('f*-diagnosis'));assert len(trials)==12
-coords=[(238,305),(241,304),(221,308),(221,309),(240,304)]
-out={};sets={}
-def diff(a,b):
- v=np.max(np.abs(a.astype(np.int16)-b.astype(np.int16)),axis=-1);return [int(np.count_nonzero(v)),int(v.sum()),int(v.max())]
-for category in ('real','canonical-opaque-queue','front-to-back-opaque-queue','queue-restored','isolated-real-material','isolated-matte','without-wash','restored'):
- bits=[np.asarray(Image.open(p/(category+'.png')).convert('RGBA'))for p in trials]
- rows=[{str((x,y)):b[y,x].tolist() for x,y in coords}for b in bits];sets[category]=rows
- pairs=[diff(a,b) for a,b in itertools.combinations(bits,2)]
- out[category]={'pairHighWater':[max(v[i] for v in pairs)for i in range(3)],'xyPerTrial':rows}
- print(category,out[category]['pairHighWater'],flush=True)
- if category in('real','restored','without-wash'):
-  assert all(np.ptp(x[:,:,:3])>=10 for x in bits),category
- else:assert all(np.count_nonzero(np.any(x[:,:,:3]>0,axis=2))>100 for x in bits),category
-ori=[json.loads((x/'owner.json').read_text())for x in trials]
-for key in('kit','allWorld','lights','camera','near','far','hdr','autoZ'):print(key,'unique',len({json.dumps(x[key])for x in ori}))
-out['trials']=[p.name for p in trials];out['restorePairs']=[]
-for p in trials:
- a=np.asarray(Image.open(p/'real.png').convert('RGBA'));b=np.asarray(Image.open(p/'restored.png').convert('RGBA'));out['restorePairs'].append(diff(a,b))
-for p in trials:
- f=p.parent/p.name.removesuffix('-diagnosis');log=(p.parent/(f.name+'.log')).read_text();assert len(list(f.glob('*.png')))==29 and sum(l.startswith('PASS ')for l in log.splitlines())==52
-# Paired continuity: compare every actual original frame to the same scene under each
-# certified opaque queue; report rather than discard any pixel that changed.
-out['queueCoverage']={'n':len(ori[0]['opaqueQueues']['certified']),'excluded':ori[0]['opaqueQueues']['unprovenOrAuthored'],'wash':sum(r[0].endswith('/propherogalleywashkit0')for r in ori[0]['opaqueQueues']['certified']),'orderedMetadataVariants':len({json.dumps(x['opaqueQueues']) for x in ori})}
-print('Queue coverage',out['queueCoverage'],flush=True)
-out['continuity']={}
-for mode in ('canonical-opaque-queue','front-to-back-opaque-queue','queue-restored'):
- rows=[]
- for p in trials:
-  a=np.asarray(Image.open(p/'real.png').convert('RGB')).astype(np.int16)
-  b=np.asarray(Image.open(p/(mode+'.png')).convert('RGB')).astype(np.int16)
-  d=np.abs(a-b).max(2);ys,xs=np.where(d>8)
-  rows.append({'max':int(d.max()),'mean':float(np.abs(a-b).mean()),'p99':float(np.percentile(d,99)),'over8':len(xs),'whereOver8':[[int(x),int(y),int(d[y,x])]for x,y in zip(xs[:128],ys[:128])]})
- out['continuity'][mode]=rows;print(mode,'worst actual A/B',max(r['max']for r in rows),max(r['over8'] for r in rows),'average mean',sum(r['mean']for r in rows)/len(rows))
-(T/'faucet-trials.json').write_text(json.dumps(out,indent=2))
+T=Path('results');trials=sorted(T.glob('f*-diagnosis'));assert len(trials)==6
+frames=sorted(x.name for x in trials[0].iterdir()if x.is_dir());assert len(frames)==18
+for t in trials:
+ assert sorted(x.name for x in t.iterdir()if x.is_dir())==frames
+ p=T/t.name.removesuffix('-diagnosis');assert len(list(p.glob('*.png')))==29
+ assert sum(l.startswith('PASS ')for l in (T/(p.name+'.log')).read_text().splitlines())==52
+def read(p):
+ with Image.open(p)as i:return np.asarray(i.convert('RGBA')).copy()
+def pm(a,b):
+ v=np.max(np.abs(a.astype(np.int16)-b.astype(np.int16)),axis=-1)
+ return {'different':int(np.count_nonzero(v)),'over8':int((v>8).sum()),'max':int(v.max()),'meanPerPixel':float(v.mean())}
+def hi(rows):return {k:max(v[k]for v in rows)for k in rows[0]}
+out={};tbudget={};files=T/'proof';files.mkdir(exist_ok=True)
+for f in frames:
+ a=np.stack([read(t/f/'stock.png')for t in trials]);b=np.stack([read(t/f/'canonical.png')for t in trials]);c=np.stack([read(t/f/'restored.png')for t in trials])
+ assert np.all(np.ptp(a[:,:,:,:,:3],axis=(1,2,3))>=10)
+ reports=[json.loads((t/f/'order.json').read_text())for t in trials];assert all(x['matchedBeforeAfterRestore']and x['positiveRays']and x['eligible'] for x in reports)
+ inAA=hi([pm(x,y)for x,y in itertools.combinations(a,2)]);inBB=hi([pm(x,y)for x,y in itertools.combinations(b,2)])
+ paired=[pm(x,y)for x,y in zip(a,b)];pairedRestore=[pm(x,y)for x,y in zip(a,c)]
+ # Test *entire RGBA tuples* against every observed stock realization at the exact
+ # same coordinate. Also quantify, not hide, points whose nearest stock is distant.
+ nearest=np.zeros(a.shape[1:3],np.int16)
+ for cand in b:
+  minerr=np.full(nearest.shape,255,np.int16)
+  for stock in a:np.minimum(minerr,np.abs(stock.astype(np.int16)-cand.astype(np.int16)).max(2),out=minerr)
+  np.maximum(nearest,minerr,out=nearest)
+ worst=int(np.argmax([v['max']for v in paired]));e=nearest.max();where=np.argwhere(nearest>8)[:12,::-1].tolist()
+ z={'stockAA':inAA,'canonicalBB':inBB,'pairedStockCanonical':hi(paired),'pairedStockRestored':hi(pairedRestore),'canonicalVsNearestObservedStock':{'different':int((nearest>0).sum()),'over8':int((nearest>8).sum()),'max':int(e),'firstXYover8':where},'picks':{'rays':reports[0]['positiveRays'],'allHits':reports[0]['allHits'],'countsByRun':[[x['positiveRays'],x['allHits']]for x in reports]},'eligible':len(reports[0]['eligible']),'preserved':reports[0]['unmodifiedNodes']}
+ if 'isolated4xRenderTimingsMs'in reports[0]:
+  rows=[{k:[float(np.median(np.asarray(v)[:,i])) for i in range(2)]for k,v in x['isolated4xRenderTimingsMs'].items()}for x in reports];z['timingMS']={'perRun':rows,'median':{k:[float(np.median([r[k][i]for r in rows]))for i in range(2)]for k in ('stock','canonical')}}
+ if inBB['max'] or e>8 or f in ('freeport-wall-wayfinding','receiving-game','clinical-entry'):
+  for n in ('stock','canonical','restored'):shutil.copy2(trials[worst]/f/(n+'.png'),files/(f+'-'+n+'.png'))
+ out[f]=z;print(f,json.dumps(z,separators=(',',':')),flush=True)
+(T/'broad-order.json').write_text(json.dumps(out,indent=1))
+# This experiment must preserve original states. Cross-mode differences are reported
+# explicitly and never converted to an automatic production approval.
+assert all(z['pairedStockRestored']['max']==0 for z in out.values()),'native original did not restore exactly'
