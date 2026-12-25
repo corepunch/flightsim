@@ -1,0 +1,48 @@
+name: Driftline actual physical sector traffic and retained careers
+on:
+  push:
+    branches: [qa/driftline-sector-traffic-final]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          py="$RUNNER_TEMP/qa-python/bin/python"
+          "$py" -m pip install numpy==2.0.2 Pillow==11.3.0
+          export OPENBLAS_NUM_THREADS=1
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_crew_duties.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real native 240s all eight authored sector craft and continuous contact primitives
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Traffic witness
+      - name: Actual retained stock bounty and ambient patrol paths
+        if: always()
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Bounty witness
+      - name: Actual retained legal economy, fleet, contact and portal routes
+        if: always()
+        run: |
+          set -eux
+          for test in CrewPopulation Career Portal Foot Outpost Fleet; do
+            make -j3 -f "games/driftline/tests/${test}Witness.mk" witness || failures=1
+          done
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness || failures=1
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness WITNESS_ARGS=__stage_only__ || failures=1
+          for station in sluice cinder helix freeport; do
+            build/DriftlineTourWitness/TourWitness.app/Contents/MacOS/TourWitness "$station" || failures=1
+          done
+          test "${failures:-0}" = 0
