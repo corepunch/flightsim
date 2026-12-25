@@ -23,3 +23,23 @@
 - (void)updateDust:(SCNNode *)dust cameraPosition:(simd_float3)cameraPosition velocity:(simd_float3)velocity;
 
 @end
+
+// MARK: - Mirrored horizon background
+
+typedef struct { simd_float3 clear,overcast; } HorizonSkyColors;
+
+// Reads and checks the small authored manifest + adjacent PNG without
+// creating a bitmap or a graphics device. Resource selection is independent
+// of the weather clock and the city implementation.
+BOOL HorizonTileAssetRead(NSURL *manifest, NSURL **tile, HorizonSkyColors *colors, NSError **error);
+NSURL *HorizonTileSkyShaderURL(void);
+
+// Reusable world-space background, independent of Harbor weather, city, and survey.
+@interface HorizonTileSky : NSObject
+@property(nonatomic,readonly) SCNNode *node;
+@property(nonatomic,readonly) id<MTLTexture> tile;
+- (nullable instancetype)initWithDevice:(id<MTLDevice>)device tileURL:(NSURL *)tile shaderURL:(NSURL *)shader error:(NSError **)error;
+- (void)setClearHorizon:(simd_float3)clear overcastHorizon:(simd_float3)overcast;
+- (void)setColorScale:(simd_float3)scale horizonLift:(simd_float3)lift cloudCover:(float)clouds;
+- (void)trackCamera:(SCNNode *)camera;
+@end

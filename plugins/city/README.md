@@ -181,19 +181,18 @@ The independent native check runs without a map or renderer:
 It proves equal live registrations, distinct decode variants, independent
 material state, file replacement, retired raster ownership and compaction.
 
-### Prepared panoramic weather resources
+### Shared single-tile sky
 
-The city weather renderer takes a prepared display-referred RGBA8 raster
-for each authored clear or overcast panorama. The scene's identity
-photograph and its weather-grade source buffer share one immutable
-allocation through a Core Graphics data provider. The original source
-panorama and conversion scratch are retired before the next source is
-prepared. Weather interpolation, horizon color, endpoint object identity,
-and asynchronous appearance installation keep their original contracts.
-The generic `LCPhotoSky` initializer still accepts an independently owned
-arbitrary CGImage and preserves that caller's exact identity endpoints.
-The real weather review compares prepared and legacy adapter bytes and
-exercises the native weather cycle.
+City uses the neutral sky plugin's horizon presentation with the existing
+ts_urban_sky texture set. A single immutable 512×256 upper tile is sampled
+on four horizontal directions, alternating mirrored UVs for continuous
+joins; the zenith is solid blue and lower directions mirror the same tile
+only when visible. No cube conversion, additional sky bitmap or asynchronous
+photo-grade worker remains. Horizon colors, cloudy tint and day/night grade
+are typed shader uniforms and follow the same synchronous fog/light state.
+The sky belongs to the engine background category; the sun excludes only
+that reserved category (no regular caster/receiver is removed). Sun map
+size and the existing dynamic shadow-stability policy are unchanged.
 
 ## Tools and checks
 
@@ -201,10 +200,11 @@ exercises the native weather cycle.
 compiles its `maps/*.json` plans into `data/maps/<plan>`. The
 [district compiler](tools/city/district.py) reads the game title and fleet
 from that directory. [prepare_sky.py](tools/prepare_sky.py) takes the same
-argument. It prepares the two independently checksum-pinned CC0 photographs,
-`data/coast/sky.jpg` and `sky-overcast.jpg` (2048×512 upper hemispheres),
-using separate public-source cache locks/stamps. No original 8K image or
-packed generated scene data belongs in Git. The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
+argument. It validates the one shared checksum-pinned horizon tile and
+manifest in ts_urban_sky (see [texture-set registry](../../resources/texture-sets/README.md)).
+The packager stages that set once; no generated per-game panoramas or authoring
+downloads are needed. Full source masters stay in the authoring archive.
+The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
 covers the plan format and the small offline examples.
 
 ### Visual weather
@@ -214,7 +214,7 @@ clear → overcast → coastal haze → clear across a 720-second smooth cycle.
 Weather returns exact clear at elapsed zero and cycle wrap; the old light
 palette remains exact whenever weather is clear. Overcast softens the direct sun and its shadows while retaining
 ambient fill and photographic sky structure; haze narrows only the distant
-view and matches the installed photograph's horizon. No traffic, physics,
+view and matches the actual rendered tile horizon. No traffic, physics,
 quest, AI or clock changes. Street/window light timing stays unchanged.
 
 For matched native QA, set `HARBOR_FIXED_HOUR=12` with
@@ -222,9 +222,9 @@ For matched native QA, set `HARBOR_FIXED_HOUR=12` with
 an explicit weather mode preserves the old clear day/night QA. To exercise
 the weather cycle with a fixed sun, use `HARBOR_FIXED_WEATHER=cycle`.
 The [WeatherPolicyTests.c](tests/WeatherPolicyTests.c) portable test is the
-same policy header used by SceneKit. `WeatherReview` tests actual photos,
-asynchronous blends and real matched downtown/residential/bridge/tunnel
-captures on macOS.
+same policy header used by SceneKit. `WeatherReview` tests the pinned tile,
+four actual Metal horizon rays per weather state, exact clear restoration
+and real matched downtown/residential/bridge/tunnel captures on macOS.
 
 [Prop packers](tools/props/STREET_PROPS.md) read [Scener sources](tools/scener).
 [Texture tools](tools/textures) prepare building sheets, signs, street surfaces

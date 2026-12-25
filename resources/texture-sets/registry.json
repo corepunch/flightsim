@@ -27,9 +27,9 @@
       "kind": "surface-library",
       "source": "plugins/buildings/textures",
       "mount": "plugins/buildings/textures",
-      "include": ["nx.png", "ny.png", "nz.png", "px.png", "py.png", "pz.png"],
+      "include": ["nx.png", "ny.png", "nz.png", "px.png", "py.png", "pz.png", "horizon.png", "horizon.json"],
       "exclude": [],
-      "provenance": {"fallback": "Existing project working material; no blanket third-party redistribution grant."}
+      "provenance": {"horizon": "plugins/buildings/textures/horizon.json", "fallback": "Existing project working material; no blanket third-party redistribution grant."}
     },
     "ts_flight_buildings": {
       "kind": "surface-library",

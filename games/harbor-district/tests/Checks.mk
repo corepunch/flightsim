@@ -49,7 +49,10 @@ checkpoint-world: $(build)/checks | metal
 	@$< checkpoint-world
 
 # These checks only read the source library and shipped textures.
-assets: storefronts architecture facades
+assets: storefronts architecture facades sky
+.PHONY: sky
+sky:
+	@python3 -B $(city)/tests/check-sky-packer.py
 storefronts:
 	@python3 -B $(city)/tests/check-storefronts.py
 	@python3 -B $(city)/tests/check-storefront-relief.py
@@ -160,7 +163,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Iplugins/sandbox -Iplugins/locomotion $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Iplugins/sandbox -Iplugins/locomotion $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))
@@ -235,7 +238,8 @@ $(build)/cook-vehicle-logos: $(logos)
 
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
-render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
+review_frameworks += -framework MetalKit
+render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 endif

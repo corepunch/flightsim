@@ -23,7 +23,7 @@ PRODUCTS = {
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
     "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
-    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city", "sky", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
     "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
@@ -48,7 +48,7 @@ SOURCES = {
     "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
     "space": {"render/CapitalView"},
-    "sky": {"render/SpaceSky"},
+    "sky": {"render/SpaceSky", "render/HorizonTileSky"},
     "terrain": {"render/Terrain", "render/TerrainMap"},
 }
 
@@ -272,15 +272,14 @@ class ProductSelection(unittest.TestCase):
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
         poster = "data/maps/smena/shelter-posters.jpg"
         expected.add(poster)
-        expected |= {"game.json", "strings/en.json", "data/coast/sky.jpg",
-                     "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
-        authoring = {"maps/Smena.json", "maps/Second.json", "guides/assets.md",
+        expected |= {"game.json", "strings/en.json", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        authoring = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
                      "data/maps/smena/.DS_Store", "data/people/.DS_Store",
                      "data/maps/smena/shelter-posters-preview.jpg"}
-        receiver_only = {"data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
+        receiver_only = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
                          "maps/old-source.json", "guides/old.md",
                          "data/maps/second/shelter-posters.jpg"}
         with tempfile.TemporaryDirectory() as work:
@@ -337,12 +336,12 @@ class ProductSelection(unittest.TestCase):
         # Reuse the same destination to catch stale optional files.
         with tempfile.TemporaryDirectory() as work:
             for game, expected in (
-                ("Crosswind1944", {"sky/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
+                ("Crosswind1944", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal", "terrain/shaders/Terrain.metal",
                                   "terrain/shaders/TerrainCommon.metal"}),
-                ("KestrelFrontier", {"sky/shaders/SpaceSky.metal"}),
-                ("Driftline", {"sky/shaders/SpaceSky.metal"}),
-                ("SignalBreach", {"sky/shaders/SpaceSky.metal"}),
-                ("HarborDistrict", set()),  # neutral sky remains absent from unrelated products
+                ("KestrelFrontier", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("Driftline", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("SignalBreach", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("HarborDistrict", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
             ):
                 with self.subTest(game=game):
                     packages = run("tools/packages.py", "folders", game).split()

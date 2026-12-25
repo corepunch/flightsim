@@ -56,6 +56,10 @@ bundle_game_sources() {
         # Authored plans, guides and the desktop launcher are not runtime.
         # Cooked city map directories are allowlisted by the cooker itself.
         art_filters+=(--filter 'H /maps/')
+        # Deprecated generated panoramas, even if a stale local copy remains.
+        # Sender-only excludes also make --delete prune old bundle copies.
+        art_filters+=(--filter 'H /data/coast/sky.jpg' --filter 'H /data/coast/sky-overcast.jpg'
+                      --filter 'H /data/coast/horizon.png' --filter 'H /data/coast/horizon.json')
         city_filters=$(python3 -B plugins/city/tools/prepare_cities.py "$source_dir" --bundle-filters) || return
         for filter in ${(f)city_filters}; do art_filters+=(--filter "$filter"); done
     fi
