@@ -166,6 +166,15 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
     if (!isfinite(map->originX) || !isfinite(map->originZ)) return NO;
     memcpy(storage->tiles,ascii.bytes,ascii.length);
     map->tiles=storage->tiles; map->edgeMask=storage->movement; map->requireExtraction=true;
+    id elevation=grid[@"elevation"];
+    if(elevation) {
+        if(![elevation isKindOfClass:NSArray.class]||[elevation count]!=(NSUInteger)count)return NO;
+        for(int i=0;i<count;i++){
+            int h=GridNumber(elevation[i],-1);if(h<0||h>BreachElevationMax)return NO;
+            storage->elevation[i]=(uint8_t)h;
+        }
+        map->elevation=storage->elevation;
+    }
     if (grid[@"sightEdges"]) {
         if (!GridMask(grid[@"sightEdges"],count,storage->sight)) return NO;
         map->sightMask=storage->sight;
@@ -419,6 +428,18 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
     } error:&error];
     if (!_levelAsset.collision || !_levelRenderer.node || unknown) {
         NSLog(@"Signal Breach: invalid selected world or material: %@",error);return nil;
+    }
+    if(map->elevation) {
+        // Admit only an exact physical support surface at every stored
+        // terrain centre. A corrupt height map cannot create floating units.
+        for(int z=0;z<map->height;z++)for(int x=0;x<map->width;x++){
+            GridCell c={x,z,0};BreachTacticsTile tile=BreachTacticsTileAt(map,c);
+            if(tile!=BreachTacticsFloor&&tile!=BreachTacticsExit)continue;
+            simd_float3 at=BreachBoardCenter(map,c,0),high=at+(simd_float3){0,.12f,0},low=at-(simd_float3){0,.16f,0};
+            WorldTrace support=[_levelAsset.collision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+            if(!support.hit||support.startSolid||support.normal.y<.8f||
+               fabsf(high.y+(low.y-high.y)*support.fraction-at.y)>.035f)return nil;
+        }
     }
     map->hullBlocked=WideHullBlocked;map->hullContext=(__bridge const void *)self;
     [_node addChildNode:_levelRenderer.node];

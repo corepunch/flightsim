@@ -12,7 +12,8 @@ static int ReviewDistance(BreachTacticsCell a,BreachTacticsCell b){return abs(a.
 static bool ReviewPassage(const void *m,GridCell f,GridCell t,GridDirection d){
     (void)f;
     BreachTacticsTile tile=BreachTacticsTileAt(m,t);
-    return d<=GridWest&&(tile==BreachTacticsFloor||tile==BreachTacticsExit);
+    return d<=GridWest&&(tile==BreachTacticsFloor||tile==BreachTacticsExit)&&
+        abs((int)BreachElevationAt(m,f)-(int)BreachElevationAt(m,t))<=BreachElevationMaxStep;
 }
 static float ReviewRisk(const BreachTactics *s,const bool *known,int i,BreachTacticsCell c){
     float risk=0;

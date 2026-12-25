@@ -33,7 +33,7 @@ int main(int argc,const char **argv){
         r.scene=refresh.scene;r.pointOfView=refresh.cameraNode;r.overlaySKScene=mode.overlay;
         Advance(mode,45);[refresh.worldScene bakeWithQueue:r.commandQueue];
         REQUIRE([((BreachDepot*)refresh.worldScene.renderer).levelIdentifier isEqual:@"perihelion-relay"],@"explicit actual new mission did not load");
-        REQUIRE([BreachDepot availableLevels].count==3 && [[BreachDepot defaultLevelIdentifier] isEqual:@"cold-return"],@"both real matched level pairs not catalogued");
+        REQUIRE([BreachDepot availableLevels].count==4 && [[BreachDepot defaultLevelIdentifier] isEqual:@"cold-return"],@"both real matched level pairs not catalogued");
         REQUIRE(Snapshot(r,portrait,dir,@"01-boarding-portrait.png"),@"initial native portrait capture failed");
         REQUIRE(ActionNode(mode.overlay,@"end"),@"initial real end-turn HUD missing");
         REQUIRE(TapAction(mode,@"missions"),@"mission selector real HUD tap unavailable");Advance(mode,10);

@@ -501,7 +501,11 @@ typedef struct {
 - (BreachTacticsCell)drawnCell:(int)unit {
     float offset=BreachFootprintOffset(BreachFootprintSide(_game.units[unit]));
     simd_float3 p=_drawAt[unit]-(simd_float3){offset,0,offset};
-    return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
+    return BreachCellAtDeckPoint(&_map,p.x,p.z,_map.levels==1?0:(int)lroundf(p.y/BreachTacticsLevelMeters));
+}
+- (simd_float3)presentedActorGroundPoint:(int)unit {
+    if(unit<0||unit>=_game.unitCount||!_actors[unit])return (simd_float3){NAN,NAN,NAN};
+    return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:_actors[unit].node];
 }
 - (BreachTactics)presentedTacticsState {
     // Read-only view shared by fog and settled-state native review. Orders
@@ -821,6 +825,20 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         game:&_game health:_shownHP selected:_selected armor:_armor];
 }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
+    if(_map.elevation) {
+        // Pick the rendered BSP surface, including the individual physical
+        // stair treads between quantised centre heights. A roof/cover hit
+        // remains a blocked cell, never a hidden tile behind it.
+        simd_float3 high,low;
+        if(!DeckPointAt(_shownCamera,_hud.size,p,BreachElevationMax*BreachElevationMeters+3.0f,&high) ||
+           !DeckPointAt(_shownCamera,_hud.size,p,-.7f,&low))return NO;
+        WorldTrace pick=[_depot.staticCollision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+        if(!pick.hit||pick.startSolid)return NO;
+        simd_float3 at=high+(low-high)*pick.fraction;
+        GridCell c=BreachCellAtDeckPoint(&_map,at.x,at.z,0);
+        if(BreachTacticsTileAt(&_map,c)==BreachTacticsVoid)return NO;
+        *cell=c;return YES;
+    }
     // Intersect each deck once, from the highest down. Empty space on
     // an upper floor still lets the pointer reach the floor underneath.
     for (int level=_map.levels-1;level>=0;level--) {
@@ -875,7 +893,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([self busy] || hold.unit!=_selected || _game.status!=BreachTacticsPlaying) return NO;
     // Unproject the finger and the far rim onto the same deck. The short
     // axis of the tilted ring must clear the finger even at minimum zoom.
-    float plane=hold.cell.level*BreachTacticsLevelMeters+.081f;
+    float plane=BreachGroundHeight(&_map,hold.cell)+.081f;
     simd_float3 center,rim;
     if (hold.phase==BreachHoldReady && hold.target<0) {
         _holdRing.hidden=YES;
@@ -1232,7 +1250,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
                 continue;
             }
             simd_float3 vector = target-_drawAt[i];
-            BOOL lifting = fabsf(vector.y)>.001f;
+            BOOL lifting = fabsf(vector.y)>.001f && (!_map.elevation || hypotf(vector.x,vector.z)<.001f);
             // Match the unscaled Mixamo run stride; insects retain their own pace.
             const float pace = lifting ? 4.6f : playerRoute ? 4.42f : 5.7f;
             LocomotionStep step = LocomotionAdvanceWaypoint(&_drawAt[i], target, pace, .001f, &remaining);
@@ -1242,6 +1260,15 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
                 if (playerRoute && !lifting) walkingSeconds+=step.seconds;
 #endif
                 moving = !lifting;
+            }
+            if(_map.elevation && !lifting && !step.arrived) {
+                // Step the actual baked treads, rather than floating along a
+                // straight 3D line between elevated tile centres. Only one
+                // active turn-based actor needs this narrow downward trace.
+                simd_float3 high=_drawAt[i]+(simd_float3){0,.36f,0}, low=_drawAt[i]-(simd_float3){0,.36f,0};
+                WorldTrace support=[_depot.staticCollision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+                if(support.hit && !support.startSolid && support.normal.y>.8f)
+                    _drawAt[i].y=high.y+(low.y-high.y)*support.fraction;
             }
             if (!step.arrived) break;
             ++_cursor;

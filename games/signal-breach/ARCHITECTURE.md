@@ -234,7 +234,7 @@ opening moves, robot access, cover and checkpoint connectivity.
 
 ## Campaign mission contract
 
-Only the two established missions and the polished candidate Dead Freight are in
+Only the two established missions, Dead Freight and Thermal Debt are in
 the chooser. A level record names a cooked `.bsp`, digest-pinned battlefield
 sidecar and optional bounded `world-events.json`. Held unit masks are 16 bits.
 Trigger volumes and named arrivals run in WorldTriggers: the game does not
@@ -244,12 +244,11 @@ console use, joint muster, securing a named defender and extraction.
 Role keys come from `BreachRoles` and resolve to independent poses through
 `BreachEnemyArt`; only roles needed by an actual deck are prepared.
 
-This deck intentionally uses only one-cell enemies. Larger enemy art is not
-proof that multi-cell tactics already works. The rules must reserve an N×N
-footprint from the **minimum X/Z corner**, render at its true center
-`anchor+(N−1)/2`, and certify every occupied/swept cell, door and vent before
-a larger species enters a later mission. Production footprints agreed for later
-work: Titan, Clamp and Burrower 2×2; Regent 3×3. Others 1×1.
+Dead Freight uses one-cell enemies. Thermal Debt deliberately introduces a
+2×2 held Titan into a certified large flat area. Larger enemy art alone is not
+proof of tactical occupancy. Reserve the entire square, certify each swept
+cell and physical clip plane, and render at the true center. A larger creature
+never emerges from a narrow one-cell vent merely because its art exists.
 
 ### Tactical footprints
 
@@ -291,4 +290,42 @@ The compiler rejects unknown keys and invalid combinations including duplicate I
 - **Ranged:** Skitter stays mobile; Sentry preserves legacy fire; Lantern supports allied shots. A hit is distinct from a miss; the ballistic path, tracer, hit presentation and existing squad accuracy stay unchanged.
 - **Charged:** stationary Prism locks an exact cell for the following enemy turn and shows a ring. The squad can hold or vacate it. A moved target is never followed; a closed line cancels the cast. Invalidated locks spawn no projectile. An occupied, visible lock releases an actual projectile and the rig’s cast recoil.
 
-Only Sentry/Skitter appear in the existing three levels. Their rules remain unchanged. The new basic Crawler is a role/rig dependency, not a retroactive roster swap. An opt-in mission uses named enemy keys rather than a mode-specific stats table. No player equipment rebalance or level substitutions belong to this change.
+Only Sentry/Skitter appear in the existing first three levels; their legacy rules stay pinned. Thermal Debt opts into Crawler, ranged Skitter and contact Titan. Crawler is not a retroactive roster swap. Mission data uses named enemy keys, never a private balance table.
+
+
+### Terrain heights in a logical deck
+
+A map may additionally supply a bounded `elevation` array with exactly
+`width * height` one-byte codes (0–8). Each code is 15 cm above the
+logical deck base. Absent array means the exact previous flat/multi-deck
+rules; an elevated map may contain only one logical deck. This does not
+introduce stacked surfaces, a per-cell object, a duplicate render mesh or a
+different collision world. The native depot validates every walkable
+centre against actual BSP support, with 35 mm tolerance.
+
+The cooker builds three genuine axial treads per stair cell; their middle
+top agrees with the authoritative ground centre. It builds physical flush
+material bands into those structural brushes, not decorative floor sheets
+on the sloping route. The underlying tactical cell spacing remains 1.5 m.
+Single-cell axial steps may change by at most three codes (45 cm), with
+genuine physical tread support; diagonals remain level on both shoulders.
+A multi-cell square and each swept seam must be at the same elevation.
+Raised and lowered actors, placement, rings, labels, trigger points and
+rally/use/contact rules share `BreachGroundHeight`. Animated travel follows
+the actual compiled treads; input ray-picks the real BSP surface instead of
+a nominal plane, including an intermediate tread inside a logical cell.
+
+A low-cover box on a height-changing sight line is opaque wherever its
+actual AABB interval intersects the lower portion of the eye-to-eye ray.
+The cover test is symmetric and leaves legacy null-height visibility
+unchanged. The layout save tag hashes all elevation codes, rejecting stale
+event state for ground changes. Moving-door records still use their
+original explicit flat mounting schema; raised maps with those unsupported
+records fail admission. Do not silently flatten a lift, moving door or
+multi-deck room into this optional terrain profile.
+
+`test_elevation_rules.py` checks step bounds, no corner cut, AP, whole
+footprints, contact, rally/use and raised line-of-sight. The compiled geometry
+suite validates actual physical supports and swept clearance, including
+rendered meshes, and the native witness samples actual actor carrier
+positions, support rays and projected stair picking through ordinary orders.

@@ -4,6 +4,7 @@ The compile fixture only decodes the exact package into C. Game orders use unmod
 shared grid, combat, held arrivals and trigger kernels. Time-to-think is never inferred.
 """
 import argparse,hashlib,json,os,struct,subprocess,tempfile
+from test_cold_return_bsp import Compiled
 from pathlib import Path
 BASE=Path(__file__).resolve().parents[1];ROOT=BASE.parents[1]
 def v(row):return '{'+','.join(str(e) for e in row)+'}'
@@ -29,20 +30,52 @@ def fixture(path):
     start=','.join(starts);dest=','.join(map(v,g['destinations']))
     objective=','.join(v([kinds[x['kind']],x.get('target',0)]) for x in g['objectives'])
     vols=','.join('{.bounds={'+v(row['minMM'])+','+v(row['maxMM'])+'},.id=%d,.target=%d,.teams=1,.once=true}'%(row['id'],row['target']) for row in events['volumes'])
+    terrain=g.get('elevation');terrain_decl='static const uint8_t elevation[]='+v(terrain)+';' if terrain else ''
+    terrain_init='.elevation=elevation,' if terrain else ''
     return f"""
+{terrain_decl}
 static const char tiles[]={json.dumps(cells)};
 static const uint8_t edges[]={v(g['edges'])};
-static BreachTacticsMap map={{.width={g['width']},.height={g['height']},.levels=1,.tiles=tiles,.edgeMask=edges,.corporal={g['corporal']},.originX={g['origin'][0]},.originZ={g['origin'][1]},
+static BreachTacticsMap map={{.width={g['width']},.height={g['height']},.levels=1,.tiles=tiles,.edgeMask=edges,{terrain_init}.corporal={g['corporal']},.originX={g['origin'][0]},.originZ={g['origin'][1]},
 .unitCount={len(cm)},.starts={{{start}}},.exit={v(g['exit'])},.destinations={{{dest}}},.destinationCount={len(g['destinations'])},
 .requireExtraction=true,.heldUnits={held},.objectives={{{objective}}},.telegraphArrivals=true}};
 static const WTVolume vols[]={{{vols}}};
 static const uint32_t ids[]={v(sorted(targets))};
 static const uint16_t waves[]={v(waves.values())},plan[]={v([0]+[targets[t] for t in sorted(targets)])};
 """
+def play(path,seeds,trace=False):
+    """Use one exact fixture compiler for ordinary plays and lighting pairs."""
+    with tempfile.TemporaryDirectory() as work:
+        dest=Path(work);(dest/'CampaignFixture.h').write_text(fixture(path))
+        flags=[]
+        roles=json.loads((BASE/'config/balance.json').read_text())['enemies']
+        g=json.loads((path/'battlefield.json').read_text())['tactics']
+        if any(roles[name]['side']>1 for name in g['roles'] if name):
+            bsp=Compiled(path/(path.name+'.bsp'))
+            solids=[]
+            for _,(x,y,z,X,Y,Z) in bsp.solid:
+                if Y<.02 or y>1.82+8*.15:continue
+                solids.append('{{%d,%d,%d},{%d,%d,%d}}'%tuple(round(v*1000) for v in (x,y,z,X,Y,Z)))
+            (dest/'CampaignSolidFixture.h').write_text('static const WTBox solids[]={'+','.join(solids)+'};\n')
+            flags=['-DCAMPAIGN_PHYSICAL_HULL']
+        source=BASE/'tests/CampaignPlay.c'
+        if trace:
+            source=dest/'trace.c'
+            source.write_text('#include "BreachReplayTrace.h"\n#include "CampaignPlay.c"\n')
+        subprocess.run([os.environ.get('CC','cc'),'-O2','-x','c',*flags,'-I',work,'-I',str(BASE/'tests'),'-I',str(BASE/'game'),
+          '-I',str(ROOT/'plugins/world-triggers'),str(source),str(BASE/'game/BreachTactics.m'),
+          str(ROOT/'plugins/grid/game/Grid.m'),str(ROOT/'plugins/world-triggers/game/WorldTriggers.c'),'-lm','-o',str(dest/'witness')],check=True)
+        if trace:return subprocess.check_output([str(dest/'witness'),str(seeds)])
+        subprocess.run([str(dest/'witness'),str(seeds)],check=True)
 def main():
-    p=argparse.ArgumentParser();p.add_argument('ids',nargs='*');p.add_argument('--seeds',type=int,default=3);args=p.parse_args()
+    p=argparse.ArgumentParser()
+    p.add_argument('ids',nargs='*')
+    p.add_argument('--seeds',type=int,default=3)
+    p.add_argument('--compare',type=Path,help='Exact paired package of one selected mission; compare every resolved play record')
+    args=p.parse_args()
     levels=json.loads((BASE/'environment/levels.json').read_text())['levels'][2:]
-    assert [row["id"] for row in levels]==["freight-transfer"]
+    assert [row["id"] for row in levels]==["freight-transfer","thermal-plant"]
+    if args.compare and (len(args.ids)!=1 or args.compare.name!=args.ids[0]):p.error('A paired package must have the selected mission identifier as its folder name')
     with tempfile.TemporaryDirectory() as work:
         binary=Path(work)/'rules'
         subprocess.run([os.environ.get('CC','cc'),'-O2','-x','c',str(BASE/'tests/CampaignRules.c'),
@@ -51,11 +84,11 @@ def main():
     for d in levels:
         id=d['id']
         if args.ids and id not in args.ids:continue
-        with tempfile.TemporaryDirectory() as work:
-            dest=Path(work);(dest/'CampaignFixture.h').write_text(fixture(BASE/'environment'/id))
-            subprocess.run([os.environ.get('CC','cc'),'-O2','-x','c','-I',work,'-I',str(ROOT/'plugins/world-triggers'),
-              str(BASE/'tests/CampaignPlay.c'),str(BASE/'game/BreachTactics.m'),str(ROOT/'plugins/grid/game/Grid.m'),
-              str(ROOT/'plugins/world-triggers/game/WorldTriggers.c'),'-lm','-o',str(dest/'witness')],check=True)
-            print(id,flush=True)
-            subprocess.run([str(dest/'witness'),str(args.seeds)],check=True)
+        print(id,flush=True)
+        folder=BASE/'environment'/id
+        if args.compare:
+            a,b=play(args.compare,args.seeds,True),play(folder,args.seeds,True)
+            assert a==b,'Accepted state/action replays changed across paired packages'
+            print(f'{len(a.splitlines())} identical complete replay records, SHA256 {hashlib.sha256(a).hexdigest()}')
+        else:play(folder,args.seeds)
 if __name__=='__main__':main()

@@ -54,7 +54,7 @@ check-campaign-bsp-native: $(NATIVE)/CampaignCheck
 	  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalcampaign' "$$dir/Info.plist"; \
 	  for m in $(shell python3 -c 'import json;print(" ".join(v["id"] for v in json.load(open("games/signal-breach/environment/levels.json"))["levels"][2:]))'); do \
 	    "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review)" --breach-level "$$m"; done
-$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
+$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/CampaignCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"

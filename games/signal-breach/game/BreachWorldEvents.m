@@ -24,7 +24,7 @@ static bool ReadMillimetres(id a,WTPoint *out) {
 static bool ValidName(id s) { return [s isKindOfClass:NSString.class]&&[s length]>0; }
 static WTPoint CellPoint(const BreachTacticsMap *map,BreachTacticsCell c) {
     return (WTPoint){(int32_t)llround(1000.*(map->originX + c.x*BreachTacticsCellMeters)),
-                     (int32_t)llround(1000.*c.level*BreachTacticsLevelMeters)+1000,
+                     (int32_t)llround(1000.*BreachGroundHeight(map,c))+1000,
                      (int32_t)llround(1000.*(map->originZ + c.z*BreachTacticsCellMeters))};
 }
 static WTPoint ActorCenter(const BreachTacticsMap *m,GridCell a,int side) {
@@ -73,6 +73,9 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     for(id a in @[doors?:NSNull.null,waves?:NSNull.null,plans?:NSNull.null,vol?:NSNull.null])
         if(![a isKindOfClass:NSArray.class]||[a count]>1024)return nil;
     if(!plans.count||!vol.count)return nil;
+    // Older moving gate records are defined at Y=0. Raised worlds need a
+    // separately authored/certified mount height before admitting movers.
+    if(map->elevation&&doors.count)return nil;
     NSArray *gates=field[@"route"][@"gates"],*groups=field[@"tactics"][@"encounters"];
     if(![gates isKindOfClass:NSArray.class]||![groups isKindOfClass:NSArray.class])return nil;
     _map=map; _doorCount=doors.count; _doorBytes=[NSMutableData dataWithLength:doors.count*sizeof(DoorState)];
@@ -176,6 +179,12 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
         _layout=(_layout^i)*UINT64_C(1099511628211);
         _layout=(_layout^map->starts[i].role)*UINT64_C(1099511628211);
         _layout=(_layout^BreachFootprintSide(map->starts[i]))*UINT64_C(1099511628211);
+    }
+    if(map->elevation){
+        _layout=(_layout^UINT64_C(0x484549474854))*UINT64_C(1099511628211);
+        _layout=(_layout^map->width)*UINT64_C(1099511628211);
+        _layout=(_layout^map->height)*UINT64_C(1099511628211);
+        for(int i=0;i<map->width*map->height;i++)_layout=(_layout^map->elevation[i])*UINT64_C(1099511628211);
     }
     _baseMove=map->edgeMask; _baseSight=map->sightMask?:map->edgeMask;
     NSUInteger count=(NSUInteger)map->width*map->height;

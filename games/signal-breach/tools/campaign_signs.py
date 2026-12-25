@@ -4,9 +4,9 @@ from make_cold_return_signs import lettering,width
 
 FREIGHT_STENCILS={'A':('lock','AIRLOCK',(.60,.83,.88)),'C':('dispatch','MANIFEST',(.88,.81,.62)),
                   'H':('crane','TRANSFER',(.91,.76,.49)),'J':('tug','TUG / EXIT',(.67,.89,.76))}
-def paint(directory):
+def paint(directory, stencils=FREIGHT_STENCILS):
     directory.mkdir(parents=True,exist_ok=True)
-    for name,label,rgb in FREIGHT_STENCILS.values():
+    for name,label,rgb in stencils.values():
         image=Image.new('RGBA',(768,128))
         ink=tuple(round(c*255) for c in rgb)+(220,)
         draw=ImageDraw.Draw(image);scale=min(14.5,715/width(label))

@@ -2,6 +2,7 @@
 // Captures are live, with tactical HUD/fog, default lens and actual accepted orders.
 #import "TacticsNativeWitness.h"
 #include <limits.h>
+#import "BreachElevationNativeWitness.h"
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)
 int main(int argc,const char **argv){
  @autoreleasepool {
@@ -18,25 +19,39 @@ int main(int argc,const char **argv){
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
-    REQUIRE([BreachDepot availableLevels].count==3&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
+    REQUIRE(catalog.count==4&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     if(!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level])){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
-    int moves=0,shots=0,uses=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false;unsigned milestones=0;
-    for(int orders=0;orders<360;orders++) @autoreleasepool {
+    BOOL thermal=[level isEqual:@"thermal-plant"];
+    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:@[@"manifest",@"crane",@"tug"];
+    int moves=0,shots=0,uses=0,wideSteps=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false;unsigned milestones=0;
+    BreachElevationEvidence elevation={0};
+    int rallyStage=thermal?2:1,wideTarget=-1;
+    BreachTactics initial=[mode presentedTacticsState];
+    REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
+    if(thermal)REQUIRE(ElevationAuditWide(initial.map),@"Native wide hull census failed");
+    for(int u=0;u<initial.unitCount;u++)
+        if(initial.units[u].enemy&&BreachFootprintSide(initial.units[u])>1){
+            REQUIRE(wideTarget<0,@"Expected only one large creature in this mission");wideTarget=u;
+        }
+    REQUIRE((thermal&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!thermal&&wideTarget<0),@"The new mission must load its actual two-cell Titan");
+
+    for(int orders=0;orders<520;orders++) @autoreleasepool {
         BreachTactics old=[mode presentedTacticsState];REQUIRE(old.map&&old.unitCount>=5,@"No active tactical state");
         if(old.status!=BreachTacticsPlaying)break;
         int stage=old.destinationIndex;
         GridCell next=BreachTacticsDestination(&old);
-        for(int u=0;u<old.unitCount && stage<3 && !(milestones&(1u<<stage));u++) {
+        for(int u=0;u<old.unitCount && stage<(int)labels.count && !(milestones&(1u<<stage));u++) {
             GridCell a=old.units[u].cell;
             if(old.units[u].enemy||old.units[u].hp<=0||MAX(abs(a.x-next.x),abs(a.z-next.z))>BreachTacticsMaxAP)continue;
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]),@"Cannot center regular tactical lens");
             Advance(mode,38);
-            REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-%@.png",level,(@[@"manifest",@"crane",@"tug"])[stage]]),@"No objective approach frame");
+            REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-%@.png",level,labels[stage]]),@"No objective approach frame");
             milestones|=1u<<stage;
         }
         int use=-1;for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
@@ -48,16 +63,28 @@ int main(int argc,const char **argv){
             [mode commitHeldMoveTo:order.cell unit:order.unit heading:BreachFacingNone];REQUIRE([mode busy],@"Ordinary movement rejected");moves++;
         }else if(order.kind==ReviewShot){
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"Marine portrait missing");
-            [mode previewCell:old.units[order.target].cell];REQUIRE(TapAction(mode,@"execute")&&[mode busy],@"Shot did not begin");shots++;
+            BreachAttackLine line=BreachTacticsAttackLine(&old,order.unit,old.units[order.unit].cell,order.target);
+            REQUIRE(line.damage>0,@"QA selected an illegal exposed target cell");
+            [mode previewCell:line.to];
+            if(thermal&&order.target==wideTarget&&!caughtTitan&&wideSteps>0) {
+                REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-titan-target.png"]),@"No actual native Titan target");
+                REQUIRE(TapAction(mode,@"execute")&&[mode busy],@"Titan target shot refused");shots++;
+                for(int f=0;f<18;f++) {Advance(mode,4);REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-titan-%03d.png",level,f]),@"Real Titan shot sequence missing");}
+                caughtTitan=true;
+                if(!caughtBattle)caughtBattle=true;
+            }else {
+                REQUIRE(TapAction(mode,@"execute")&&[mode busy],@"Shot did not begin");shots++;
+            }
             if(!caughtBattle){
                 // One uninterrupted sequence of frames from the live first shot.
                 for(int f=0;f<18;f++) { Advance(mode,4); REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-shot-%03d.png",level,f]),@"Real shot sequence capture failed"); }
                 REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-first-shot.png"]),@"No encounter frame");caughtBattle=true;
             }
         }else{REQUIRE(TapAction(mode,@"end"),@"End turn not available");}
-        REQUIRE(Settle(mode),@"Order animation failed to settle");
+        REQUIRE(order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
-        if(stage==1&&!sawMuster && now.status==BreachTacticsPlaying){
+        if(wideTarget>=0&&!(old.heldUnits&(1u<<wideTarget))&&old.units[wideTarget].hp>0&&now.units[wideTarget].hp>0&&!Same(old.units[wideTarget].cell,now.units[wideTarget].cell))wideSteps+=MAX(abs(old.units[wideTarget].cell.x-now.units[wideTarget].cell.x),abs(old.units[wideTarget].cell.z-now.units[wideTarget].cell.z));
+        if(stage==rallyStage&&!sawMuster && now.status==BreachTacticsPlaying){
             for(int u=0;u<now.unitCount;u++) {
                 if(now.units[u].enemy||now.units[u].hp<=0||!Same(now.units[u].cell,next))continue;
                 REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]),@"Muster portrait not available");
@@ -67,7 +94,7 @@ int main(int argc,const char **argv){
             }
         }
         uint16_t arrivals=(old.heldUnits & ~now.heldUnits);
-        if(arrivals&&!sawSpawn) {
+        if(arrivals&&(!sawSpawn||thermal)) {
             // Use an ordinary marine portrait to show the true vent response
             // turn with the normal fog/OCC state, never an omniscient camera.
             int ally=-1,nearest=INT_MAX;
@@ -80,16 +107,19 @@ int main(int argc,const char **argv){
                 }
             REQUIRE(ally>=0&&TapAction(mode,[NSString stringWithFormat:@"unit-%d",ally]),@"Vent response turn had no living squad view");
             Advance(mode,38);
-            REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-vent-response.png"]),@"No actual emergence response frame");
+            NSString *frame=ventFrames==0?[level stringByAppendingString:@"-vent-response.png"]:[NSString stringWithFormat:@"%@-vent-response-%02d.png",level,ventFrames];
+            REQUIRE(Snapshot(r,lens,out,frame),@"No actual emergence response frame");ventFrames++;
             sawSpawn=true;
         }
     }
     BreachTactics final=[mode presentedTacticsState];
     REQUIRE(moves&&shots&&uses==1&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
-    REQUIRE(milestones==7&&sawMuster,@"Missing a manifest, crane or tug approach frame");
+    REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
+    if(thermal)REQUIRE(caughtTitan&&wideSteps>0,@"Missing genuine wide-creature movement and target sequence");
 
+    if(thermal)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
-    printf("%s actual game moves=%d shots=%d console=%d vent=%d\n",argv[3],moves,shots,uses,sawSpawn);return 0;
+    printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan);return 0;
  }
 }

@@ -11,9 +11,10 @@ enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
     BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
     BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16,
+    BreachElevationMax = 8, BreachElevationMaxStep = 3,
 };
 
-extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters;
+extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters, BreachElevationMeters;
 
 typedef GridCell BreachTacticsCell;
 typedef enum {
@@ -55,6 +56,9 @@ typedef struct BreachTacticsMap {
     float originX, originZ;
     const char *tiles;
     const uint8_t *edgeMask, *sightMask;
+    // Optional single-deck terrain centres, in 15 cm units (0..1.20 m).
+    // NULL keeps existing flat/deck behavior exactly; no per-tile objects.
+    const uint8_t *elevation;
     BreachTacticsUnit starts[BreachTacticsMaxUnits];
     int unitCount;
     int corporal; // Friendly spawn that must survive, independent of selection.
@@ -71,6 +75,13 @@ typedef struct BreachTacticsMap {
     BreachHullBlocked hullBlocked;
     const void *hullContext;
 } BreachTacticsMap;
+static inline uint8_t BreachElevationAt(const BreachTacticsMap *map,GridCell cell) {
+    return map && map->elevation && cell.level==0 && cell.x>=0 && cell.x<map->width &&
+        cell.z>=0 && cell.z<map->height ? map->elevation[cell.z*map->width+cell.x] : 0;
+}
+static inline float BreachGroundHeight(const BreachTacticsMap *map,GridCell cell) {
+    return cell.level*BreachTacticsLevelMeters+BreachElevationAt(map,cell)*BreachElevationMeters;
+}
 
 typedef struct {
     const BreachTacticsMap *map;
