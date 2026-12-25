@@ -1,0 +1,121 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import texture_sets as ts
+
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).digest()
+
+
+class TextureSets(unittest.TestCase):
+    def setUp(self):
+        self.catalog = ts.library()
+
+    def test_isolation_and_union_of_real_game_manifests(self):
+        for g, expected in {
+            'HarborDistrict': {'ts_urban_facades','ts_people_civilian'},
+            'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
+            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': set()
+        }.items():
+            self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
+        self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
+                         ['ts_people_civilian','ts_people_crew','ts_urban_facades'])
+
+    def test_any_game_can_select_facades_without_city_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d/'game.json').write_text('{"textureSets":["ts_urban_facades"]}')
+            with patch.dict(ts.packages.GAME_DIRS, {'Fixture':d}):
+                self.assertEqual(ts.selected(['Fixture'], self.catalog), ['ts_urban_facades'])
+                (d/'game.json').write_text('{"textureSets":["ts_typo"]}')
+                with self.assertRaisesRegex(ValueError,'unknown'): ts.selected(['Fixture'], self.catalog)
+
+    def test_actual_city_catalog_and_provenance(self):
+        records = ts.materials('ts_urban_facades', self.catalog['ts_urban_facades'])['materials']
+        by_id = {r['id']:r for r in records}
+        self.assertEqual(len(by_id),len(records))
+        row = by_id['ts_urban_facades/facade/cc0-dock-arches']
+        self.assertEqual(row['provenance']['license'], 'CC0-1.0')
+        self.assertEqual(row['provenance']['author'], 'Scouser')
+        key = 'ts_urban_facades/panel/villa-roof'
+        self.assertEqual(by_id[key]['tileMetres'], 2.5)
+        self.assertEqual(by_id[key]['provenance']['author'], 'Amal Kumar')
+        self.assertTrue(by_id['ts_urban_facades/storefront/market']['record']['glass'])
+        self.assertEqual(by_id['ts_urban_facades/storefront/market']['wrap'],'clamp')
+        self.assertEqual(by_id['ts_urban_facades/panel/photo_brick']['wrap'],'repeat')
+
+    def test_raster_is_not_calibration(self):
+        spec = self.catalog['ts_urban_facades']
+        orig = ts.read
+        def resized(path):
+            result = orig(path)
+            if path.name == spec['catalog']:
+                row = next(r for r in result['facades'] if r['name']=='facade_center')
+                row.update(calibrationSize=[1024,1024],size=[512,512])
+            return result
+        with patch.object(ts, 'read', side_effect=resized):
+            row = next(r for r in ts.materials('ts_urban_facades',spec)['materials']
+                       if r['id'].endswith('/facade/facade_center'))
+            self.assertEqual(row['rasterPx'],[512,512])
+            self.assertEqual(row['calibrationPx'],[1024,1024])
+            self.assertTrue(row['record']['floorStrips'])
+
+    def test_person_sets_never_stage_raw_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('ts_people_civilian','ts_people_crew'):
+                ts.stage(Path(tmp), [name], self.catalog)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+                spec = ts.materials(name,self.catalog[name])['atlas']
+                self.assertEqual(spec['derived']['targets'],{'pedestrian':[256,256],'hero':[512,512]})
+                self.assertEqual(spec['derived']['footwearRegionMax'],[64,64])
+                self.assertEqual(spec['runtimeCopiesOfSources'],0)
+
+    def test_actor_source_resolution_is_explicit_and_never_opens_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'private.json'
+            spec = self.catalog['ts_people_civilian']
+            source = '1' * 64
+            fixture = {'schemaVersion':1, 'id':'ts_people_civilian','workingOnly':True,
+                       'bindingsByProfileAndSlot':{'fixture/2':{'source':source,'role':'shirt'}},
+                       'sourcesBySHA256':{source:{'role':'clothing','sourcePixels':[512,256]}}}
+            path.write_text(json.dumps(fixture))
+            m = ts.actor_material('ts_people_civilian',spec,path,'fixture/2')
+            self.assertEqual(m['sha256'],source)
+            self.assertEqual(m['id'],'ts_people_civilian/fixture/2')
+            with self.assertRaises(ValueError): ts.actor_material('ts_people_crew',spec,path,'fixture/2')
+            fixture['workingOnly'] = False; path.write_text(json.dumps(fixture))
+            with self.assertRaises(ValueError): ts.actor_material('ts_people_civilian',spec,path,'fixture/2')
+
+    def test_same_bytes_as_preexisting_bundle_layout_and_stale_pruning(self):
+        source=ts.ROOT/'plugins/buildings/textures'
+        original={p.name for p in source.iterdir() if p.is_file() and not p.name.startswith('.')}
+        flight={'Entrance.png','Front.png','Side.png','Roof.png'}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); city=root/'plugins/buildings/textures'; terrain=root/'terrain/buildings'
+            ts.stage(root, ['ts_urban_facades','ts_flight_buildings'],self.catalog)
+            self.assertEqual({p.name for p in city.iterdir()}, original-flight)
+            self.assertEqual({p.name for p in terrain.iterdir()},flight)
+            for p in [*city.iterdir(),*terrain.iterdir()]:
+                self.assertEqual(digest(p),digest(source/p.name),p.name)
+            (city/'retired.jpg').write_bytes(b'obsolete')
+            (root/'unrelated.bin').write_bytes(b'preserve')
+            ts.stage(root, ['ts_urban_facades'],self.catalog)
+            self.assertFalse(terrain.exists()); self.assertFalse((city/'retired.jpg').exists())
+            self.assertEqual((root/'unrelated.bin').read_bytes(),b'preserve')
+
+    def test_no_path_traversal_or_symlink_destinations(self):
+        for path in ('/tmp/a','a/../b','a//b','./b',''):
+            with self.assertRaises(ValueError): ts.safe_relative(path)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); (root/'keep').mkdir(); (root/'plugins').symlink_to(root/'keep')
+            with self.assertRaisesRegex(ValueError,'unsafe'): ts.stage(root, [], self.catalog)
+            self.assertTrue((root/'keep').is_dir())
+
+
+if __name__ == '__main__':
+    unittest.main()
