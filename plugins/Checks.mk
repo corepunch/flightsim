@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility
-check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry bsp-visibility
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility bsp-render-loader
+check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry bsp-visibility bsp-render-loader
 
 mesh: $(out)/MeshTests
 	@$<
@@ -18,6 +18,12 @@ bsp-visibility: $(out)/BSPVisibilityTests
 $(out)/BSPVisibilityTests: plugins/bsp/tests/BSPVisibilityTests.m plugins/bsp/render/BSPVisibility.m plugins/bsp/render/BSPQuake3Visibility.m plugins/bsp/render/BSPVisibilityBatches.m plugins/bsp/render/BSPFormat.h plugins/bsp/render/BSPGeometry.h
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
+
+bsp-render-loader: $(out)/BSPRenderLoaderTests
+	@$<
+$(out)/BSPRenderLoaderTests: plugins/bsp/tests/BSPRenderLoaderTests.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) sources/shared/EngineRegistry.m sources/world/World.m $(wildcard plugins/bsp/render/*.h) sources/world/World.h sources/shared/Shared.h plugins/mesh/Mesh.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/shared -Isources/world $(filter %.m,$^) -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -o $@
 
 vehicle: $(out)/VehicleTests
 	@$<
