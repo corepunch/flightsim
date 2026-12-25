@@ -3,6 +3,62 @@
 static BOOL Equal(HVehicleFinish a,HVehicleFinish b) {
     return a.paint==b.paint && a.disc==b.disc && a.livery==b.livery && a.wear==b.wear;
 }
+// Use the original authored float values as an independent oracle for the
+// new geometry-source deformation path, including every stock near/far model.
+static simd_float3 AuthoredVector(NSArray *values,NSUInteger j) {
+    return (simd_float3){[values[j] floatValue],[values[j+1] floatValue],[values[j+2] floatValue]};
+}
+static void ExactVectorSource(SCNGeometrySource *actual,SCNGeometrySource *expected) {
+    HCheck(actual.vectorCount==expected.vectorCount && actual.componentsPerVector==expected.componentsPerVector &&
+        actual.bytesPerComponent==expected.bytesPerComponent && actual.floatComponents==expected.floatComponents &&
+        actual.dataOffset==expected.dataOffset && actual.dataStride==expected.dataStride && [actual.data isEqual:expected.data]);
+}
+static NSUInteger CheckDent(HVehicleArtLibrary *library,HCarModel *model,NSURL *directory) {
+    NSURL *folder=[model.identifier isEqual:HCarModel.sedan.identifier]?directory:[directory URLByAppendingPathComponent:@"lineup"];
+    NSData *file=[NSData dataWithContentsOfURL:[folder URLByAppendingPathComponent:[model.identifier stringByAppendingPathExtension:@"json"]]];
+    NSDictionary *mesh=[NSJSONSerialization JSONObjectWithData:file options:0 error:nil];HCheck(mesh);
+    NSDictionary *roof=nil,*body=nil;
+    for(NSDictionary *part in mesh[@"parts"]){
+        if(!roof&&[part[@"material"] isEqual:@"ivory"])roof=part;
+        if(!body&&[part[@"material"] isEqual:@"body"])body=part;
+    }
+    float crown=-INFINITY;NSArray *roofValues=(roof?:body)[@"positions"];
+    for(NSUInteger i=0;i<roofValues.count;i+=3){simd_float3 p=AuthoredVector(roofValues,i);if(p.x==0&&p.y>crown)crown=p.y;}
+    HCheck(isfinite(crown));
+    // A real multi-panel impact profile, including asymmetric front/rear,
+    // doors and roof. The direct math below is the original pre-import path.
+    const uint32_t damage=(3u<<HDamageNose)|(2u<<HDamageLeftFront)|(4u<<HDamageRightFront)|
+        (2u<<HDamageTail)|(3u<<HDamageLeftRear)|(1u<<HDamageRightRear)|
+        (2u<<HDamageFrontLeftDoor)|(3u<<HDamageFrontRightDoor)|(1u<<HDamageRearLeftDoor)|(2u<<HDamageRearRightDoor)|(2u<<30);
+    VehicleDent *oracle=[[VehicleDent alloc]initWithProfile:(VehicleDentProfile){
+        .front={3,2,4},.rear={2,3,1},.frontLeftDoor=2,.frontRightDoor=3,.rearLeftDoor=1,.rearRightDoor=2,.roof=2,
+        .halfWidth=model.halfSize.x,.halfLength=model.halfSize.y,.lift=model.lift,.hinge=model.hinge.y,.pillar=HDamagePillar(model),.crown=crown}];
+    HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node;
+    HVehicleMounted *mount=[art mountOn:root finish:(HVehicleFinish){0x407786,3,-1,0}];
+    [art setDamage:damage model:model on:mount departing:nil];
+    NSUInteger total=0;
+    for(int lod=0;lod<2;++lod){
+        NSArray *parts=mesh[lod?@"farParts":@"parts"];NSArray<SCNNode *> *nodes=(lod?mount.far:mount.near).childNodes;
+        HCheck(nodes.count>=parts.count);
+        for(NSUInteger k=0;k<parts.count;++k)@autoreleasepool{
+            NSDictionary *part=parts[k];NSArray *positions=part[@"positions"],*normals=part[@"normals"];NSUInteger count=positions.count/3;
+            NSMutableData *pv=[NSMutableData dataWithLength:count*sizeof(SCNVector3)],*nv=[NSMutableData dataWithLength:pv.length];
+            SCNVector3 *v=pv.mutableBytes,*d=nv.mutableBytes;
+            for(NSUInteger i=0;i<count;++i){
+                simd_float3 p=AuthoredVector(positions,3*i),n=AuthoredVector(normals,3*i),q=[oracle point:p];
+                simd_float3 x=[oracle point:p+(simd_float3){.005,0,0}]-q,y=[oracle point:p+(simd_float3){0,.005,0}]-q,z=[oracle point:p+(simd_float3){0,0,.005}]-q;
+                simd_float3 normal=simd_cross(y,z)*n.x+simd_cross(z,x)*n.y+simd_cross(x,y)*n.z;
+                normal=simd_length_squared(normal)>1e-16f?simd_normalize(normal):n;
+                v[i]=SCNVector3Make(q.x,q.y,q.z);d[i]=SCNVector3Make(normal.x,normal.y,normal.z);
+            }
+            SCNGeometry *actual=nodes[k].geometry;HCheck([actual.name isEqual:[@"Vehicle:" stringByAppendingString:part[@"material"]]]);
+            ExactVectorSource([actual geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject,[SCNGeometrySource geometrySourceWithVertices:v count:count]);
+            ExactVectorSource([actual geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject,[SCNGeometrySource geometrySourceWithNormals:d count:count]);
+            total+=count;
+        }
+    }
+    return total;
+}
 int main(void) {@autoreleasepool {
     NSError *error=nil;
     NSURL *directory=[HDataDirectory() URLByAppendingPathComponent:@"vehicles"];
@@ -17,5 +73,9 @@ int main(void) {@autoreleasepool {
         printf("%s %d %06x %ld %ld %ld\n",identifier.UTF8String,style,finish.paint,(long)finish.disc,(long)finish.livery,(long)finish.wear);
     }
     HCheck(paints.count>=16&&discs.count==10&&liveries.count>=10&&wear.count==4);
+    HVehicleArtLibrary *library=[HVehicleArtLibrary new];NSUInteger vectors=0;
+    NSArray *all=[models arrayByAddingObjectsFromArray:[HCarModel busesIn:directory error:&error]];HCheck(all.count==13&&!error);
+    for(HCarModel *model in all)@autoreleasepool{vectors+=CheckDent(library,model,directory);}
+    HCheck(vectors>20000);fprintf(stderr,"PASS: %lu original authored vertex and normal pairs have byte-identical native dent deformation across all %lu vehicle packs.\n",(unsigned long)vectors,(unsigned long)all.count);
     fprintf(stderr,"PASS: 7040 actual fleet finishes retain variety and copied/restored identity; %lu paints, %lu discs, %lu liveries, %lu wear levels.\n",(unsigned long)paints.count,(unsigned long)discs.count,(unsigned long)liveries.count,(unsigned long)wear.count);
 }return 0;}
