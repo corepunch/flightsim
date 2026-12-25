@@ -398,6 +398,32 @@ class World:
         }
 
 
+def overhead_service_bank(w,x,z):
+    """Suspended dual-bay inspection lighting, above every certified hull.
+
+    Four ceiling-engaged steel drops and a shielded steel housing support a
+    downward-facing work lens. The original overhead fixtures and all global
+    light values are preserved. No additional point light in empty space.
+    """
+    work='andromeda-lamp/work'
+    w.mood['surface'].setdefault(work,8900)
+    # 12.38m minimum elevation, above the 9m transfer + tallest 2.0202m
+    # actual hull. The central release/approach is a separate open volume.
+    w.box('industrial/oxide',(x-1.65,12.50,z-1.8),(x+1.65,12.82,z+1.8))
+    w.box('industrial/zinc',(x-1.65,12.43,z-1.8),(x-1.40,12.61,z+1.8))
+    w.box('industrial/zinc',(x+1.40,12.43,z-1.8),(x+1.65,12.61,z+1.8))
+    for sign in (-1,1):
+        zv=z+sign*1.675
+        w.box('industrial/zinc',(x-1.40,12.43,zv-.125),(x+1.40,12.61,zv+.125))
+        for dx in (-1.36,1.36):
+            w.box('industrial/zinc',(x+dx-.09,12.81,zv-.09),(x+dx+.09,16.05,zv+.09))
+    w.box(work,(x-1.40,12.38,z-1.55),(x+1.40,12.52,z+1.55))
+    # Full lens UV on the actual downward face; the material clamps to its
+    # authored border, so a repeating world projection is not valid.
+    for p in w.solids[-1]['faces'][4]:
+        p[3]=(p[0]-(x-1.4))/2.8
+        p[4]=(-p[1]-(z-1.55))/3.1
+
 def hangar_shell(world: World):
     world.box("industrial/foundry", (-36, -0.4, -48), (36, 0, 48), detail=False)
     world.box("industrial/oxide", (-36, 16, -48), (36, 16.4, 48))
@@ -416,6 +442,9 @@ def hangar_shell(world: World):
         world.lamp((x - 3.1, 15.28, z - 0.7), (x + 3.1, 15.72, z + 0.7), "lights/strip-amber", intensity=2100)
         world.spot((x, 15.1, z), (x, 0.2, z), cone=64, strength=2400, color=(1.0, 0.7, 0.32))
         world.light((x, 8.4, z), 20, (1.0, 0.72, 0.36), 1400)
+    # Four dim inspection pads: leave the two already-lit rear berths alone.
+    for x in (-22,22):
+        for z in (-28,-4):overhead_service_bank(world,x,z)
     for z in range(-40, 41, 8):
         world.rib_x(z, -35.4, 35.4, 15.95, thick=0.28, drop=0.7)
         world.rib_z(-18, z - 3.6, z + 3.6, 15.55, thick=0.18, drop=0.35)
