@@ -86,6 +86,50 @@ static void CheckCompactTracks(void){
     bad=base.mutableCopy;bad[@"duration"]=@99;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
 }
 
+static void CheckInterleavedSkin(void) {
+    // Distinct per-influence offsets on eight source bones, multiple vertex
+    // strides and independent normal directions. A four-weight/shared-bind
+    // conversion must not accidentally pass this exact layout oracle.
+    NSMutableArray *names=[NSMutableArray array],*parents=[NSMutableArray array];
+    simd_double4x4 bind[8],pose[8],next[8];
+    for (NSUInteger i=0;i<8;i++) {
+        [names addObject:[NSString stringWithFormat:@"joint%lu",(unsigned long)i]];
+        [parents addObject:i?@0:@-1];bind[i]=matrix_identity_double4x4;
+        pose[i]=simd_matrix4x4(simd_quaternion(.071*i,simd_normalize((simd_double3){1,2,3})));
+        pose[i].columns[3]=(simd_double4){.13*i,-.041*i,.03*i,1};
+        next[i]=simd_matrix4x4(simd_quaternion(-.097*i,simd_normalize((simd_double3){3,1,2})));
+        next[i].columns[3]=(simd_double4){-.011*i,.19*i,.23*i,1};
+    }
+    SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents
+                                            bindWorld:[NSData dataWithBytes:bind length:sizeof(bind)]];
+    HCheck(rig);
+    typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
+    W rows[14];NSUInteger j=0;
+    for (NSUInteger i=0;i<8;i++)rows[j++]=(W){(uint32_t)i,.125f,.2f*i,.11f*i,-.037f*i,.04f*i,.21f,1};
+    for (NSUInteger i=0;i<5;i++)rows[j++]=(W){(uint32_t)i,i<4?.125f:.5f,-.2f*i,.31f,-.01f*i,.17f,.07f*i,1};
+    rows[j++]=(W){7,1,.4f,.3f,.2f,0,1,0};HCheck(j==14);
+    uint32_t offsets[]={0,8,13,14};
+    simd_double4x4 basis=matrix_identity_double4x4;basis.columns[0].x=.0254;basis.columns[1].y=.0254;basis.columns[2].z=.0254;basis.columns[3].z=.4;
+    SkeletalOffsetSkin *skin=[[SkeletalOffsetSkin alloc]initWithRig:rig
+        starts:[NSData dataWithBytes:offsets length:sizeof(offsets)] records:[NSData dataWithBytes:rows length:sizeof(rows)]
+        basis:[NSData dataWithBytes:&basis length:sizeof(basis)] vertexCount:3];
+    HCheck(skin);NSData *firstPose=[NSData dataWithBytes:pose length:sizeof(pose)],*secondPose=[NSData dataWithBytes:next length:sizeof(next)];
+    NSData *first=[skin interleavedVertices:firstPose];HCheck(first.length==3*sizeof(SkeletalSkinnedVertex)&&![first isKindOfClass:NSMutableData.class]);
+    NSString *preserved=Digest(first);
+    for (NSData *sample in @[firstPose,secondPose]) {
+        NSData *p=nil,*n=nil;HCheck([skin evaluate:sample positions:&p normals:&n]);
+        NSData *data=[skin interleavedVertices:sample];HCheck(data.length==3*sizeof(SkeletalSkinnedVertex));
+        for (NSUInteger v=0;v<3;v++) {
+            SkeletalSkinnedVertex vertex;memcpy(&vertex,(const uint8_t *)data.bytes+v*sizeof(vertex),sizeof(vertex));
+            HCheck(!memcmp(vertex.position,(const float *)p.bytes+3*v,sizeof(vertex.position))&&
+                   !memcmp(vertex.normal,(const float *)n.bytes+3*v,sizeof(vertex.normal)));
+        }
+    }
+    HCheck([Digest(first) isEqual:preserved]&&![skin interleavedVertices:[NSData data]]);
+    next[7].columns[0].x=0;next[7].columns[0].y=0;next[7].columns[0].z=0;
+    HCheck(![skin interleavedVertices:[NSData dataWithBytes:next length:sizeof(next)]]);
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -148,9 +192,24 @@ static void CheckLocalPack(void) {
             HCheck(!aMat.doubleSided && sameMat.doubleSided && aMat.writesToDepthBuffer && !sameMat.writesToDepthBuffer);
             sameMat.diffuse.wrapT=SCNWrapModeRepeat;
             HCheck(aMat.diffuse.wrapT==SCNWrapModeClamp);
+            SCNGeometry *originalGeometry=a.node.geometry;
+            SCNGeometrySource *originalPosition=[originalGeometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            SCNGeometrySource *originalNormal=[originalGeometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+            SCNGeometrySource *originalUV=[originalGeometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
+            HCheck(originalPosition && originalNormal && originalUV &&
+                   originalPosition.dataStride==sizeof(SkeletalSkinnedVertex)&&originalNormal.dataStride==sizeof(SkeletalSkinnedVertex)&&
+                   originalPosition.dataOffset==offsetof(SkeletalSkinnedVertex,position)&&originalNormal.dataOffset==offsetof(SkeletalSkinnedVertex,normal)&&
+                   originalPosition.data.bytes==originalNormal.data.bytes&&originalPosition.data.length==3*sizeof(SkeletalSkinnedVertex));
+            NSString *originalVertexDigest=Digest(originalPosition.data);
             SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
             HCheck([a applyRequest:request deltaTime:0]);
-            HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
+            HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject&&a.node.geometry!=originalGeometry);
+            SCNGeometry *unchanged=a.node.geometry;
+            HCheck([a applyRequest:request deltaTime:0]&&a.node.geometry==unchanged);
+            HCheck([Digest(originalPosition.data) isEqual:originalVertexDigest]);
+            SCNGeometrySource *currentUV=[unchanged geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
+            HCheck([currentUV.data isEqual:originalUV.data]&&currentUV.dataStride==originalUV.dataStride&&
+                   [unchanged.geometryElements.firstObject.data isEqual:originalGeometry.geometryElements.firstObject.data]);
             SkeletalLocalCharacter *shown=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
             SkeletalLocalCharacter *concealed=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
             HCheck(shown && concealed);
@@ -196,6 +255,7 @@ static void CheckLocalPack(void) {
 
 void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
+    CheckInterleavedSkin();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];

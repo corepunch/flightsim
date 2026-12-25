@@ -1,5 +1,7 @@
 #import "SkeletalCharacterMotion.h"
 #import <math.h>
+#include <stddef.h>
+#include <stdlib.h>
 
 typedef struct {
     simd_quatd rotation;
@@ -603,6 +605,45 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
 }
 @end
 
+_Static_assert(sizeof(SkeletalSkinnedVertex) == 6 * sizeof(float), "packed skinned position and normal");
+_Static_assert(offsetof(SkeletalSkinnedVertex, normal) == 3 * sizeof(float), "packed normal offset");
+
+static BOOL SkinMatrices(NSData *pose, NSUInteger bones, simd_double4x4 basis, simd_double4x4 *matrices) {
+    if (!Data(pose) || pose.length != bones * sizeof(simd_double4x4)) return NO;
+    const uint8_t *poseBytes = pose.bytes;
+    for (NSUInteger i = 0; i < bones; ++i) {
+        simd_double4x4 world = MatrixAtBytes(poseBytes, i);
+        if (!Similarity(world,YES)) return NO;
+        matrices[i] = simd_mul(basis, world);
+    }
+    return YES;
+}
+
+// Both the authoring/test split streams and the native interleaved presentation
+// use exactly the same double precision offset skinning kernel. Only the
+// output memory layout differs; all authored influences and normals survive.
+static BOOL SkinWrite(NSUInteger count, const uint8_t *offsets, const uint8_t *rows,
+                      const simd_double4x4 *matrices, float *p, float *n, NSUInteger stride) {
+    for (NSUInteger i = 0; i < count; ++i) {
+        simd_double3 pos = {0,0,0}, normal = {0,0,0};
+        uint32_t begin=OffsetAt(offsets,i), end=OffsetAt(offsets,i+1);
+        for (NSUInteger j = begin; j < end; ++j) {
+            Influence row = InfluenceAt(rows,j);
+            simd_double4x4 matrix = matrices[row.bone];
+            pos += simd_mul(matrix, (simd_double4){row.x,row.y,row.z,1}).xyz * row.weight;
+            normal += simd_mul(matrix, (simd_double4){row.nx,row.ny,row.nz,0}).xyz * row.weight;
+        }
+        double length = simd_length(normal);
+        if (!Finite3(pos) || !isfinite(length) || length < 1e-12) return NO;
+        normal /= length;
+        for (NSUInteger k = 0; k < 3; ++k) {
+            p[stride * i + k] = (float)pos[k];
+            n[stride * i + k] = (float)normal[k];
+        }
+    }
+    return YES;
+}
+
 @implementation SkeletalOffsetSkin {
     SkeletalOffsetRig *_rig;
     NSData *_starts, *_records;
@@ -641,38 +682,31 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     return self;
 }
 - (BOOL)evaluate:(NSData *)pose positions:(NSData **)positions normals:(NSData **)normals {
-    if (!positions || !normals || !Data(pose) || pose.length != _rig.names.count * sizeof(simd_double4x4)) return NO;
+    if (!positions || !normals) return NO;
     NSUInteger bones = _rig.names.count, count = _vertexCount;
     simd_double4x4 matrices[bones];
-    const uint8_t *poseBytes = pose.bytes;
-    for (NSUInteger i = 0; i < bones; ++i) {
-        simd_double4x4 world = MatrixAtBytes(poseBytes, i);
-        if (!Similarity(world,YES)) return NO;
-        matrices[i] = simd_mul(_basis, world);
-    }
-    const uint8_t *offsets = _starts.bytes, *rows = _records.bytes;
+    if (!SkinMatrices(pose,bones,_basis,matrices)) return NO;
     NSMutableData *pd = [NSMutableData dataWithLength:count * 3 * sizeof(float)];
     NSMutableData *nd = [NSMutableData dataWithLength:pd.length];
-    float *p = pd.mutableBytes, *n = nd.mutableBytes;
-    for (NSUInteger i = 0; i < count; ++i) {
-        simd_double3 pos = {0,0,0}, normal = {0,0,0};
-        uint32_t begin=OffsetAt(offsets,i), end=OffsetAt(offsets,i+1);
-        for (NSUInteger j = begin; j < end; ++j) {
-            Influence row = InfluenceAt(rows,j);
-            simd_double4x4 matrix = matrices[row.bone];
-            pos += simd_mul(matrix, (simd_double4){row.x,row.y,row.z,1}).xyz * row.weight;
-            normal += simd_mul(matrix, (simd_double4){row.nx,row.ny,row.nz,0}).xyz * row.weight;
-        }
-        double length = simd_length(normal);
-        if (!Finite3(pos) || !isfinite(length) || length < 1e-12) return NO;
-        normal /= length;
-        for (NSUInteger k = 0; k < 3; ++k) {
-            p[3 * i + k] = (float)pos[k];
-            n[3 * i + k] = (float)normal[k];
-        }
-    }
+    if (!SkinWrite(count,_starts.bytes,_records.bytes,matrices,pd.mutableBytes,nd.mutableBytes,3)) return NO;
     *positions = pd;
     *normals = nd;
     return YES;
+}
+- (NSData *)interleavedVertices:(NSData *)pose {
+    NSUInteger bones = _rig.names.count, count = _vertexCount;
+    simd_double4x4 matrices[bones];
+    if (!SkinMatrices(pose,bones,_basis,matrices)) return nil;
+    NSUInteger length = count * sizeof(SkeletalSkinnedVertex);
+    float *vertices = malloc(length);
+    if (!vertices) return nil;
+    // Every component is written by the kernel. Ownership transfers to NSData
+    // only after a valid full result. SceneKit receives an immutable allocation
+    // and may retain it as long as needed by older in-flight geometry.
+    if (!SkinWrite(count,_starts.bytes,_records.bytes,matrices,vertices,vertices+3,6)) {
+        free(vertices);
+        return nil;
+    }
+    return [NSData dataWithBytesNoCopy:vertices length:length freeWhenDone:YES];
 }
 @end

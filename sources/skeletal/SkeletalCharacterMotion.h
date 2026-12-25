@@ -120,6 +120,14 @@ typedef struct {
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt evaluatePose:(BOOL)evaluate;
 @end
 
+// The dynamic render stream is one immutable array of these six float
+// components; position and normal are separate semantics over the same
+// backing. UVs, colors and index elements remain immutable profile assets.
+typedef struct {
+    float position[3];
+    float normal[3];
+} SkeletalSkinnedVertex;
+
 // Exact per-influence local position *and normal* offset encoding. A point
 // with several different source offsets cannot be reduced to one bind point.
 @interface SkeletalOffsetSkin : NSObject
@@ -131,6 +139,9 @@ typedef struct {
                          vertexCount:(NSUInteger)vertexCount;
 - (BOOL)evaluate:(NSData *)pose positions:(NSData * _Nullable * _Nonnull)positions
           normals:(NSData * _Nullable * _Nonnull)normals;
+// Exact same skinning as evaluate:, in one immutable, already interleaved
+// render allocation. A published pose is never overwritten or repurposed.
+- (nullable NSData *)interleavedVertices:(NSData *)pose;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -5,6 +5,8 @@
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
 #import <CommonCrypto/CommonDigest.h>
+#import "../mesh/Mesh.h"
+#include <stddef.h>
 
 static NSDictionary *Dictionary(id value) {
     return [value isKindOfClass:NSDictionary.class] ? value : nil;
@@ -152,11 +154,6 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPrepa
 }
 @end
 
-static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger count, int components) {
-    return [SCNGeometrySource geometrySourceWithData:data semantic:semantic vectorCount:count
-        floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
-        dataOffset:0 dataStride:components*sizeof(float)];
-}
 static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelLambert;
@@ -251,19 +248,18 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
         _skin = skin;
         _elements = elements.copy;
         _materials = materials.copy;
-        NSMutableArray *streams = [NSMutableArray arrayWithObject:Stream(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,n,2)];
-        if (doc[@"colors"]) [streams addObject:Stream(doc[@"colors"],SCNGeometrySourceSemanticColor,n,4)];
+        NSMutableArray *streams = [NSMutableArray arrayWithObject:MeshFloatSource(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,2,0,2*sizeof(float))];
+        if (doc[@"colors"]) [streams addObject:MeshFloatSource(doc[@"colors"],SCNGeometrySourceSemanticColor,4,0,4*sizeof(float))];
         _staticSources = streams.copy;
     }
     return self;
 }
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials {
-    NSData *positions = nil, *normals = nil;
-    if (![_skin evaluate:pose positions:&positions normals:&normals]) return nil;
-    NSUInteger n = _skin.vertexCount;
+    NSData *vertices = [_skin interleavedVertices:pose];
+    if (!vertices) return nil;
     NSMutableArray *sources = [NSMutableArray arrayWithObjects:
-        Stream(positions,SCNGeometrySourceSemanticVertex,n,3),
-        Stream(normals,SCNGeometrySourceSemanticNormal,n,3),nil];
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticVertex,3,offsetof(SkeletalSkinnedVertex,position),sizeof(SkeletalSkinnedVertex)),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticNormal,3,offsetof(SkeletalSkinnedVertex,normal),sizeof(SkeletalSkinnedVertex)),nil];
     [sources addObjectsFromArray:_staticSources];
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
     geometry.materials = materials;

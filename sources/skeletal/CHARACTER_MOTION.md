@@ -50,6 +50,12 @@ Simulation and visual model are separate contracts.
   `SkeletalLocalCharacter` owns stable scene geometry state and private
   instance materials; the renderer can update real environmental lighting
   without copying a new material or reverting to a default body each frame.
+  The CPU skin evaluator can publish a single immutable interleaved stream
+  of three position floats and three normal floats per vertex. Both SceneKit
+  semantics share that backing while indices, UV/color sources and actor
+  materials stay stable. Publishing a later pose never mutates the old
+  backing: SceneKit may retain it for an in-flight render. The separate
+  packed position/normal evaluation API uses the same exact skin kernel.
 
 A reference pack is never discovered by scanning a source folder, bundled,
 downloaded by CI, or substituted for the independently authored release art.

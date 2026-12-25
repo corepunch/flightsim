@@ -77,6 +77,21 @@ static NSArray<NSDictionary *> *MovieSections(NSDictionary *env) {
     }
     return rows;
 }
+// Native geometry sources may have interleaved backing. Preserve the exact
+// packed per-semantic float3 oracle instead of assuming a renderer layout.
+static NSData *PackedFloat3(SCNGeometrySource *source) {
+    HCheck(source && source.floatComponents && source.componentsPerVector==3 &&
+           source.bytesPerComponent==sizeof(float) && source.vectorCount>0);
+    NSUInteger size=3*sizeof(float),count=source.vectorCount,offset=source.dataOffset,stride=source.dataStride;
+    NSData *data=source.data;
+    HCheck(stride>=size && offset<=data.length && size<=data.length-offset &&
+           count-1<=(data.length-offset-size)/stride);
+    if (!offset && stride==size && data.length==count*size) return data;
+    NSMutableData *packed=[NSMutableData dataWithLength:count*size];
+    for(NSUInteger i=0;i<count;++i)memcpy((uint8_t*)packed.mutableBytes+i*size,
+        (const uint8_t*)data.bytes+offset+i*stride,size);
+    return packed;
+}
 static NSDictionary *ReadActor(HRenderer *view,HWorld *world,NSString *identity,BOOL geometry) {
     HPerson *person=Person(world,identity);
     NSDictionary *receipt=[view characterReceiptForIdentity:identity];
@@ -92,8 +107,8 @@ static NSDictionary *ReadActor(HRenderer *view,HWorld *world,NSString *identity,
         if(mesh&&!mesh.hidden) {
             SCNGeometrySource *p=[mesh.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
             SCNGeometrySource *n=[mesh.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
-            HCheck(p && n && p.vectorCount==n.vectorCount && p.dataOffset==0 && p.dataStride==12 && n.dataOffset==0 && n.dataStride==12);
-            row[@"nativePositions"]=p.data;row[@"nativeNormals"]=n.data;
+            HCheck(p && n && p.vectorCount==n.vectorCount);
+            row[@"nativePositions"]=PackedFloat3(p);row[@"nativeNormals"]=PackedFloat3(n);
             simd_float4x4 transform=mesh.simdWorldTransform;
             row[@"meshWorldTransform"]=[NSData dataWithBytes:&transform length:sizeof(transform)];
         }
