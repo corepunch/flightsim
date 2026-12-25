@@ -1,0 +1,200 @@
+diff --git a/plugins/city/tests/RealRailWorldReview.m b/plugins/city/tests/RealRailWorldReview.m
+index ee23075..8de90ef 100644
+--- a/plugins/city/tests/RealRailWorldReview.m
++++ b/plugins/city/tests/RealRailWorldReview.m
+@@ -41,7 +41,7 @@ static simd_float4 Color(id content){
+ static id<MTLTexture> Photo(MTKTextureLoader *loader,id image){
+     CHECK(image && CFGetTypeID((__bridge CFTypeRef)image)==CGImageGetTypeID());
+     NSError*error=nil;id<MTLTexture> t=[loader newTextureWithCGImage:(__bridge CGImageRef)image
+-        options:@{MTKTextureLoaderOptionSRGB:@YES,MTKTextureLoaderOptionGenerateMipmaps:@YES} error:&error];
++        options:@{MTKTextureLoaderOptionSRGB:@YES,MTKTextureLoaderOptionAllocateMipmaps:@YES,MTKTextureLoaderOptionGenerateMipmaps:@NO} error:&error];
+     if(!t)NSLog(@"photo %@",error);CHECK(t);return t;
+ }
+ static Finish *Material(SCNMaterial *m,id<MTLDevice>device,MTKTextureLoader *loader,id<MTLTexture>white){
+@@ -160,7 +160,7 @@ static NSData *Frame(id<MTLCommandQueue>queue,id<MTLTexture>target,id<MTLTexture
+     for(NSUInteger i=0;i<draws.length/sizeof(*items);i++){
+         const Draw *d=&items[i];Finish*f=materials[d->material];bool pack=fraction!=0;
+         [e setRenderPipelineState:pipes[pack?1:0]];
+-        Params p={.vp=vp,.tint=f.tint,.scale=f.scale,.finish={f.effect,f.lit,shadow,0}};p.scale.z=ldexpf(1,-(int)fraction);
++        Params p={.vp=vp,.tint=f.tint,.scale=f.scale,.finish={f.effect,f.lit,shadow,0}};p.scale.z=fraction==MESH_WORLD_EXACT_CELLS?0.f:ldexpf(1,-(int)fraction);
+         [e setVertexBuffer:verts offset:pack?d->b:d->a atIndex:0];[e setVertexBytes:&p length:sizeof(p) atIndex:1];
+         if(pack)[e setVertexBuffer:origins offset:d->page atIndex:2];
+         [e setFragmentBytes:&p length:sizeof(p) atIndex:1];[e setFragmentTexture:f.texture atIndex:0];[e setFragmentTexture:f.concrete atIndex:1];[e setFragmentSamplerState:f.sampler atIndex:0];
+@@ -198,7 +198,7 @@ static PixelStats Compare(NSData*a,NSData*b){
+ static void Print(const char*name,unsigned station,PixelStats s){printf("%s station=%u covered=%u coverage-changed=%u over8=%u p95=%u max=%u mean-max=%.6f silhouette=%u internal-edge=%u flat-interior=%u\n",name,station,s.covered,s.changedCoverage,s.over8,s.p95,s.max,s.mean,s.silhouette,s.interiorEdge,s.flatInterior);}
+ int main(int argc,const char *argv[]){ @autoreleasepool {
+     setvbuf(stdout,NULL,_IONBF,0);CHECK(argc==6);FSSetGame(@"HarborDistrict");
+-    unsigned fraction=atoi(argv[5]);CHECK(fraction==12||fraction==16); NSURL *map=[NSURL fileURLWithPath:@(argv[1])],*data=[NSURL fileURLWithPath:@(argv[2])],*out=[NSURL fileURLWithPath:@(argv[4])];
++    unsigned fraction=atoi(argv[5]);CHECK(fraction==20||fraction==MESH_WORLD_EXACT_CELLS); NSURL *map=[NSURL fileURLWithPath:@(argv[1])],*data=[NSURL fileURLWithPath:@(argv[2])],*out=[NSURL fileURLWithPath:@(argv[4])];
+     NSError *error=nil;NSData *railJson=[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"elevated-rail.json"]];
+     NSDictionary *survey=railJson?[NSJSONSerialization JSONObjectWithData:railJson options:0 error:&error]:nil;CHECK(survey);
+     id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);printf("Metal device: %s\n",device.name.UTF8String);
+@@ -225,9 +225,20 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
+             }cells++;
+         }
+     }
++    // Make all derived levels ready on this very queue before the first
++    // measured F32 frame. The old witness delegated mip generation to an
++    // internal loader queue with no receipt. Keep the genuine cold A/A test.
++    NSHashTable *photos=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    id<MTLCommandBuffer> mip=queue.commandBuffer;id<MTLBlitCommandEncoder> blit=[mip blitCommandEncoder];
++    for(Finish*f in materials)for(id<MTLTexture> tex in @[f.texture,f.concrete]){
++        if(tex.mipmapLevelCount<2||[photos containsObject:tex])continue;
++        [photos addObject:tex];[blit generateMipmapsForTexture:tex];
++    }
++    [blit endEncoding];[mip commit];[mip waitUntilCompleted];CHECK(mip.status==MTLCommandBufferStatusCompleted&&photos.count>0);
++    printf("Mip chain readiness: %lu unique photos, same command queue, completed before first render.\n",(unsigned long)photos.count);
+     CHECK(stats.indices==sourceI&&stats.vertices==sourceV&&sourceV==247948&&sourceI==164024*3&&cells==52&&stats.groups==260);
+     CHECK(full.length==sourceV*48&&packed.length==sourceV*16&&origins.length==stats.origins*12);
+-    CHECK(stats.errorPos<=ldexp(.5,-(int)fraction)&&stats.errorUV<=.5/65536&&stats.errorTexel<=.125&&stats.errorNormal<.0041&&stats.errorAO<.002);
++    CHECK(stats.errorPos<=(fraction==MESH_WORLD_EXACT_CELLS?0:ldexp(.5,-(int)fraction))&&stats.errorUV<=.5/65536&&stats.errorTexel<=.125&&stats.errorNormal<.0041&&stats.errorAO<.002);
+     Seams(seams);
+     printf("ACTUAL RAIL Q%u: %u sections %llu grouped draws / %lu vertices / %lu triangles; original %lu B, packed %lu B + %lu B origins (%llu), identical %lu B indices. maxPosition=%.9g maxUV=%.9g texel=%.9g normal=%.9g visibility=%.9g\n",
+        fraction,cells,stats.groups,(unsigned long)sourceV,(unsigned long)(sourceI/3),(unsigned long)full.length,(unsigned long)packed.length,(unsigned long)origins.length,stats.origins,(unsigned long)indices.length,stats.errorPos,stats.errorUV,stats.errorTexel,stats.errorNormal,stats.errorAO);
+@@ -248,6 +259,9 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
+         simd_float2 p=LCJSONRenderPoint(site[@"center"]);
+         simd_float4x4 vp=Camera((simd_float3){p.x+13,14,p.y+23},(simd_float3){p.x,6.7,p.y});
+         NSData*base=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,nil,vp,0,false);
++        NSData*firstRepeat=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,nil,vp,0,false);
++        PixelStats cold=Compare(base,firstRepeat);Print("F32-COLD-REPEAT",station,cold);
++        pass &= cold.max==0&&cold.changedCoverage==0;
+         NSData*candidate=Frame(queue,target,depth,ds,pipes,materials,draws,b,ix,pages,vp,fraction,false);
+         NSData*control=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,nil,vp,0,false);
+         PixelStats s=Compare(base,candidate),aa=Compare(base,control);Print("F32-SHORT",station,s);Print("F32-F32",station,aa);
+@@ -256,6 +270,8 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
+         pass &= aa.max==0&&aa.changedCoverage==0&&s.changedCoverage==0&&s.p95<=3&&s.over8<=.005*s.covered;
+         PNG(base,[out URLByAppendingPathComponent:[NSString stringWithFormat:@"q%u-%u-f32.png",fraction,station]]);
+         PNG(candidate,[out URLByAppendingPathComponent:[NSString stringWithFormat:@"q%u-%u-short.png",fraction,station]]);
++        PNG(firstRepeat,[out URLByAppendingPathComponent:[NSString stringWithFormat:@"q%u-%u-f32-first-repeat.png",fraction,station]]);
++        PNG(control,[out URLByAppendingPathComponent:[NSString stringWithFormat:@"q%u-%u-f32-last-repeat.png",fraction,station]]);
+         // Native directional hard-shadow coverage on the same flat ground
+         // receiver. Project along the actual diagnostic sun (0.25,1,0.4)
+         // before camera clipping. This is not a full-city PCF shadow map.
+diff --git a/plugins/mesh/packed/WorldSurface.c b/plugins/mesh/packed/WorldSurface.c
+index d32ce20..c9a4d90 100644
+--- a/plugins/mesh/packed/WorldSurface.c
++++ b/plugins/mesh/packed/WorldSurface.c
+@@ -15,12 +15,30 @@ static float decode(int16_t c,uint16_t r,unsigned fraction){
+     int32_t ticks=(int32_t)c*65536+(int32_t)r;
+     return ldexpf((float)ticks,-(int)fraction);
+ }
++static bool validPositionFormat(unsigned bits) {
++    return bits==12 || bits==16 || bits==20 || bits==MESH_WORLD_EXACT_CELLS;
++}
++// The shared signed dyadic cell index encodes sign, exponent, and the leading
++// seven fraction bits. The offset has 65,536 representable values per cell.
++// Reconstructing the exact binary32 pattern avoids both multiply rounding and
++// register contraction at edges, including negative numbers and signed zero.
++static bool position(float v,unsigned bits,int16_t *cell,uint16_t *offset) {
++    if(bits!=MESH_WORLD_EXACT_CELLS)return encode(v,bits,cell,offset);
++    if(!isfinite(v))return false;
++    _Static_assert(sizeof(v)==sizeof(uint32_t),"binary32 position");
++    uint32_t b;memcpy(&b,&v,4);uint16_t high=(uint16_t)(b>>16);
++    memcpy(cell,&high,sizeof(high));*offset=(uint16_t)b;return true;
++}
++static float readPosition(int16_t cell,uint16_t offset,unsigned bits) {
++    if(bits!=MESH_WORLD_EXACT_CELLS)return decode(cell,offset,bits);
++    uint32_t b=((uint32_t)(uint16_t)cell<<16)|offset;float f;memcpy(&f,&b,4);return f;
++}
+ void MeshWorldSurfaceDestroy(MeshWorldSurface *s){
+     if(!s)return;
+     free(s->vertices);free(s->origins);*s=(MeshWorldSurface){0};
+ }
+ bool MeshWorldSurfaceCreate(const void *source,MeshWorldSourceLayout l,uint32_t n,unsigned fraction,MeshWorldSurface *out){
+-    if(!source||!out||!n||n>65536||(fraction!=12&&fraction!=16)||
++    if(!source||!out||!n||n>65536||!validPositionFormat(fraction)||
+        !field(l.position,12,l.stride)||!field(l.normal,12,l.stride)||!field(l.uv,8,l.stride)||
+        !field(l.visibility,4,l.stride)||l.stride>SIZE_MAX/n)return false;
+     MeshWorldSurface s={.count=n,.positionFractionBits=(uint8_t)fraction};
+@@ -33,7 +51,7 @@ bool MeshWorldSurfaceCreate(const void *source,MeshWorldSourceLayout l,uint32_t
+         const uint8_t *src=(const uint8_t*)source+i*l.stride;MeshWorldSurfaceVertex *v=s.vertices+i;
+         MeshWorldSurfaceOrigin o={{0},0};float p[3],nm[3],uv[2],vis;
+         floats(p,src+l.position,3);floats(nm,src+l.normal,3);floats(uv,src+l.uv,2);floats(&vis,src+l.visibility,1);
+-        for(unsigned j=0;j<3;j++)if(!encode(p[j],fraction,&o.cell[j],&v->pos[j]))goto bad;
++        for(unsigned j=0;j<3;j++)if(!position(p[j],fraction,&o.cell[j],&v->pos[j]))goto bad;
+         for(unsigned j=0;j<2;j++)if(!encode(uv[j],16,&o.cell[3+j],&v->uv[j]))goto bad;
+         double len=sqrt((double)nm[0]*nm[0]+(double)nm[1]*nm[1]+(double)nm[2]*nm[2]);
+         if(!isfinite(len)||fabs(len-1)>.001||!isfinite(vis)||vis<0||vis>1)goto bad;
+@@ -55,10 +73,10 @@ bad:
+ }
+ bool MeshWorldSurfaceRead(const MeshWorldSurface *s,uint32_t i,float p[3],float nm[3],float uv[2],float *vis){
+     if(!s||i>=s->count||!s->vertices||!s->origins||!p||!nm||!uv||!vis||
+-        (s->positionFractionBits!=12&&s->positionFractionBits!=16))return false;
++        !validPositionFormat(s->positionFractionBits))return false;
+     const MeshWorldSurfaceVertex *v=s->vertices+i;if(v->originID>=s->originCount)return false;
+     const MeshWorldSurfaceOrigin *o=s->origins+v->originID;
+-    for(int k=0;k<3;k++){p[k]=decode(o->cell[k],v->pos[k],s->positionFractionBits);nm[k]=v->normal[k]*(1.f/127.f);}
++    for(int k=0;k<3;k++){p[k]=readPosition(o->cell[k],v->pos[k],s->positionFractionBits);nm[k]=v->normal[k]*(1.f/127.f);}
+     for(int k=0;k<2;k++)uv[k]=decode(o->cell[3+k],v->uv[k],16);
+     *vis=v->visibility*(1.f/255.f);return true;
+ }
+diff --git a/plugins/mesh/packed/WorldSurface.h b/plugins/mesh/packed/WorldSurface.h
+index 3a1449e..92846de 100644
+--- a/plugins/mesh/packed/WorldSurface.h
++++ b/plugins/mesh/packed/WorldSurface.h
+@@ -18,7 +18,12 @@ typedef struct {
+ } MeshWorldSurface;
+ // Choose ONE position precision for the entire connected world, not per mesh,
+ // so equal source vertices at neighboring draw boundaries decode identically.
+-// 12 = 1/4096 metre, 16 = 1/65536 metre. UV always has 16 fraction bits.
++// 12, 16 or 20: fixed fraction bits in metres. MESH_WORLD_EXACT_CELLS encodes
++// a signed, exponent-aligned dyadic cell per axis with a 16-bit residual, so
++// finite binary32 coordinates decode losslessly even at the origin. The table
++// includes 3 x 16-bit cell keys plus 2 x 16-bit UV pages. Count it explicitly;
++// this is NOT a zero-overhead six-byte position nor a second float stream.
++enum { MESH_WORLD_EXACT_CELLS=32 };
+ bool MeshWorldSurfaceCreate(const void *src, MeshWorldSourceLayout layout, uint32_t n,
+                             unsigned positionFractionBits, MeshWorldSurface *out);
+ bool MeshWorldSurfaceRead(const MeshWorldSurface *,uint32_t i,float pos[3], float normal[3],float uv[2],float *visibility);
+diff --git a/plugins/mesh/packed/WorldSurfaceDecode.metalh b/plugins/mesh/packed/WorldSurfaceDecode.metalh
+index 5f00ebb..af7e775 100644
+--- a/plugins/mesh/packed/WorldSurfaceDecode.metalh
++++ b/plugins/mesh/packed/WorldSurfaceDecode.metalh
+@@ -11,6 +11,11 @@ static inline void meshDecodeWorldSurface(ushort4 positionPage,ushort2 st,
+     const device short *row=pages+uint(positionPage.w)*6u;
+     int3 i=int3(row[0],row[1],row[2])*65536+int3(positionPage.xyz);
+     int2 t=int2(row[3],row[4])*65536+int2(st);
+-    position=float3(i)*metresPerTick;uv=float2(t)*(1.f/65536.f);
++    // A zero step declares an exponent-aligned exact cell, not a different
++    // material program. Prefixes and residuals are both integer attributes.
++    if(metresPerTick==0.f) {
++        uint3 hi=uint3(as_type<ushort>(row[0]),as_type<ushort>(row[1]),as_type<ushort>(row[2]));
++        position=as_type<float3>((hi<<16)|uint3(positionPage.xyz));
++    } else position=float3(i)*metresPerTick;uv=float2(t)*(1.f/65536.f);
+ }
+ #endif
+diff --git a/tools/review/static-vertex/world-surface-test.c b/tools/review/static-vertex/world-surface-test.c
+index 48de9c9..ba557e1 100644
+--- a/tools/review/static-vertex/world-surface-test.c
++++ b/tools/review/static-vertex/world-surface-test.c
+@@ -13,11 +13,13 @@ int main(void){
+         a[i].normal[0]=.6f;a[i].normal[2]=-.8f;a[i].uv[0]=(int)i-32768+.1875f;
+         a[i].uv[1]=-(float)(i%1063)*.0351f;a[i].rgba[0]=(i%1001)/1000.f;
+     }
+-    for(unsigned frac=12;frac<=16;frac+=4){
++    unsigned formats[]={12,16,20,MESH_WORLD_EXACT_CELLS};
++    for(size_t mode=0;mode<sizeof(formats)/sizeof(formats[0]);mode++){unsigned frac=formats[mode];
+         MeshWorldSurface s={0};assert(MeshWorldSurfaceCreate(a,layout,N,frac,&s)&&s.count==N&&s.originCount==N);
+         assert(s.vertices[N-1].originID==UINT16_MAX);
+         for(unsigned i=0;i<N;i++){
+             float p[3],n[3],uv[2],vis=0;assert(MeshWorldSurfaceRead(&s,i,p,n,uv,&vis));
++            if(frac==MESH_WORLD_EXACT_CELLS)assert(!memcmp(p,a[i].pos,12));
+             for(int j=0;j<3;j++){assert(fabsf(p[j]-a[i].pos[j])<=ldexpf(.5f,-(int)frac)); assert(fabsf(n[j]-a[i].normal[j])<.004f);}
+             for(int j=0;j<2;j++)assert(fabsf(uv[j]-a[i].uv[j])<=.5f/65536.f);
+             assert(fabsf(vis-a[i].rgba[0])<.002f);
+@@ -28,6 +30,15 @@ int main(void){
+         bad=a[0];bad.uv[0]=32768.f;assert(!MeshWorldSurfaceCreate(&bad,layout,1,frac,&s)&&s.vertices==old);
+         MeshWorldSurfaceDestroy(&s);assert(!s.vertices&&!s.origins);
+     }
++    // The global Q20 open positive boundary is explicit; never wrap or
++    // silently clamp if another map is too large. Exact cells cover it.
++    Source edge=a[0];edge.pos[0]=2048;
++    MeshWorldSurface test={0};assert(!MeshWorldSurfaceCreate(&edge,layout,1,20,&test));
++    float probes[]={-0.f,0.f,0x1p-149f,-0x1p-149f,-2048.f,2048.f,0x1.fffffep127f,-0x1.fffffep127f};
++    for(size_t k=0;k<sizeof(probes)/sizeof(probes[0]);k++){
++        edge.pos[0]=probes[k];assert(MeshWorldSurfaceCreate(&edge,layout,1,MESH_WORLD_EXACT_CELLS,&test));
++        float p[3],n[3],uv[2],ao;assert(MeshWorldSurfaceRead(&test,0,p,n,uv,&ao)&&!memcmp(p,edge.pos,12));MeshWorldSurfaceDestroy(&test);
++    }
+     for(int k=0;k<8;k++)a[k]=a[0];
+     MeshWorldSurface s={0};assert(MeshWorldSurfaceCreate(a,layout,8,16,&s)&&s.originCount==1&&s.vertices[7].originID==0);
+     MeshWorldSurfaceDestroy(&s);free(a);puts("PASS: real layout offsets; all 65,536 origin IDs; packed position, normal, UV with negative/long repeats; shared pages and invalid input.");
