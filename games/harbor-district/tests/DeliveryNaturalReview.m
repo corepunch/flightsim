@@ -1,5 +1,6 @@
 #import "Checks.h"
 #import <Metal/Metal.h>
+#import <objc/runtime.h>
 #define Check(x) NSCAssert((x),@"DeliveryNaturalReview: %s",#x)
 // Read-only observation of the normal crowd/fleet. The observer
 // moves only the player to an existing public footway, never a service
@@ -28,6 +29,55 @@ static void FreightFrame(HWorld *w,HCar *van,NSString *name,NSURL *dir,HRenderer
     NSString *filename=[NSString stringWithFormat:@"%@-%@-%.1fs.jpg",name,van.identifier,w.elapsed];Check(jpg&&[jpg writeToURL:[dir URLByAppendingPathComponent:filename] atomically:YES]);
 }
 
+
+// Passive actual source acquisition call trace; original method is
+// invoked exactly once with the live car/path/time. No new role, route,
+// actor, pose, speed, traffic signal or delivery call is synthesized.
+static BOOL (*OriginalConsider)(id,SEL,HCar*,id<HCity>,HPatrol*,float);
+static NSInteger ActualSourceFlow,ActualSourceBegin;static NSUInteger ConsiderCalls,ConsiderGranted;
+static NSMutableDictionary<NSString*,NSNumber*> *LastConsiderPrint,*LastActorPrint;
+static NSMutableDictionary<NSString*,NSNumber*> *ActualReasons;
+static void RearEvidence(HCar *car,id<HCity> city,float *offset,float *lat,float *heading,BOOL *sameGround){
+    NSArray *points=[city flowPoints:ActualSourceFlow];simd_float2 a=HVec(points[ActualSourceBegin]),u=simd_normalize(HVec(points[ActualSourceBegin+1])-a);
+    simd_float2 rear=car.position-HForward(car.yaw)*car.model.rearOffset;*offset=simd_dot(rear-a,u);*lat=simd_length(rear-a-u*(*offset));*heading=simd_dot(HForward(car.yaw),u);
+    NSNumber *g=[city groundSurfaceAt:car.position];*sameGround=g&&(!car.travelHeight||fabsf(g.floatValue-car.travelHeight.floatValue)<.5f);
+}
+static BOOL ObserveConsider(id service,SEL cmd,HCar *car,id<HCity> city,HPatrol *path,float time){
+    float offset,lat,heading;BOOL same;RearEvidence(car,city,&offset,&lat,&heading,&same);
+    NSInteger index=car.patrol.next;BOOL passenger=car.civilianPassenger!=nil,driver=car.civilianDriver!=nil,
+        damaged=car.damage!=0,bus=car.bus!=nil,journey=car.patrol.journeyDestination!=nil,grade=car.patrol.heights!=nil;
+    BOOL result=OriginalConsider(service,cmd,car,city,path,time);ConsiderCalls++;ConsiderGranted+=result;
+    NSString *reason=[NSString stringWithFormat:@"exact%d/driver%d/passenger%d/damage%d/bus%d/journey%d/grade%d/reverse%d/rear%d/lat%d/heading%d/ground%d",
+        index>=ActualSourceBegin&&index<=ActualSourceBegin+1,driver,passenger,damaged,bus,journey,grade,car.speed<0,fabsf(offset)<=.45f,lat<=.5f,heading>=.995f,same];
+    ActualReasons[reason]=@([ActualReasons[reason] unsignedIntegerValue]+1);
+    NSNumber *last=LastConsiderPrint[car.identifier];
+    if(!last||time-last.floatValue>=15||result){
+        LastConsiderPrint[car.identifier]=@(time);
+        printf("ACTUAL_CONSIDER t%.3f id=%s index%ld speed%.3f offset%.4f lat%.4f heading%.6f ground%d passenger%d result%d %s\n",time,car.identifier.UTF8String,(long)index,car.speed,offset,lat,heading,same,passenger,result,reason.UTF8String);
+    }
+    return result;
+}
+static void InstallConsiderTrace(NSInteger flow,NSInteger begin){
+    ActualSourceFlow=flow;ActualSourceBegin=begin;LastConsiderPrint=[NSMutableDictionary dictionary];LastActorPrint=[NSMutableDictionary dictionary];ActualReasons=[NSMutableDictionary dictionary];
+    Method m=class_getInstanceMethod(NSClassFromString(@"HDeliveryService"),NSSelectorFromString(@"consider:city:path:time:"));Check(m);
+    OriginalConsider=(BOOL(*)(id,SEL,HCar*,id<HCity>,HPatrol*,float))method_getImplementation(m);method_setImplementation(m,(IMP)ObserveConsider);
+}
+static void SourceRoleEvidence(HWorld *w,HCar *car,float time){
+    NSNumber *last=LastActorPrint[car.identifier];if(last&&time-last.floatValue<15)return;LastActorPrint[car.identifier]=@(time);
+    float off,lat,heading;BOOL same;RearEvidence(car,w.city,&off,&lat,&heading,&same);
+    printf("ACTUAL_SOURCE_ROLE t%.3f id=%s flow%ld index%ld/%ld center%.3f %.3f speed%.3f rearOffset%.4f lat%.4f heading%.6f exact%d passenger%d ground%d\n",time,car.identifier.UTF8String,(long)car.flow.integerValue,(long)car.patrol.next,(long)ActualSourceBegin,car.position.x,car.position.y,car.speed,off,lat,heading,car.patrol.next>=ActualSourceBegin&&car.patrol.next<=ActualSourceBegin+1,car.civilianPassenger!=nil,same);
+    NSMutableDictionary *red=[NSMutableDictionary dictionary];for(HCar *c in w.cars)if(c.flow&&c.patrol.next>0&&c.patrol.next<c.patrol.route.count&&w.city.hasSignals)
+        red[c.identifier]=[c signalLimitIn:w.city time:w.elapsed];
+    NSDictionary *limits=[HCar approachLimits:w.cars signals:red gradeCity:w.city];
+    simd_float2 front=HForward(car.yaw),right={-front.y,front.x};
+    printf("ACTUAL_SOURCE_LIMIT id=%s approach%.3f signal%.3f",car.identifier.UTF8String,limits[car.identifier]?[limits[car.identifier] floatValue]:INFINITY,red[car.identifier]?[red[car.identifier] floatValue]:INFINITY);
+    for(HCar *c in w.cars)if(c!=car&&simd_distance(c.position,car.position)<18){simd_float2 delta=c.position-car.position;
+        printf(" %s(flow%ld index%ld FR%.2f/%.2f yaw%.3f speed%.2f)",c.identifier.UTF8String,(long)c.flow.integerValue,(long)c.patrol.next,simd_dot(delta,front),simd_dot(delta,right),c.yaw,c.speed);}
+    for(HPerson *person in w.npcs)if(person.activity==HActivityOnFoot&&simd_distance(person.position,car.position)<12){simd_float2 delta=person.position-car.position;printf(" %s(foot %.2f/%.2f v%.2f)",person.identifier.UTF8String,simd_dot(delta,front),simd_dot(delta,right),person.speed);}
+    printf("\n");fflush(stdout);
+}
+static void ConsiderReceipt(void){printf("ACTUAL NATURAL CONSIDER calls%lu granted%lu reasons%s\n",(unsigned long)ConsiderCalls,(unsigned long)ConsiderGranted,ActualReasons.description.UTF8String);}
+
 int main(int argc,char **argv){@autoreleasepool {
     if(argc!=2||!MTLCreateSystemDefaultDevice())return 2;
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];NSError *error=nil;
@@ -36,7 +86,7 @@ int main(int argc,char **argv){@autoreleasepool {
     Check(![world.city blocks:stance radius:.38f altitude:[world.city surface:stance from:nil] travelHeight:nil]);
     [world.player enter:HActivityOnFoot vehicle:nil at:stance];
     NSDictionary *r=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"routes.json"]] options:0 error:NULL][@"yardService"];Check(r);
-    NSInteger source=[r[@"sourceFlow"] integerValue],begin=[r[@"sourceBegin"] integerValue],rejoin=[r[@"sourceRejoin"] integerValue];
+    NSInteger source=[r[@"sourceFlow"] integerValue],begin=[r[@"sourceBegin"] integerValue],rejoin=[r[@"sourceRejoin"] integerValue];InstallConsiderTrace(source,begin);
     NSArray<NSNumber *> *checks=r[@"checkpoints"];simd_float2 apron;Check(HPoint(r[@"points"][[checks[3] unsignedIntegerValue]],&apron));
     NSMutableSet *roles=[NSMutableSet set],*sourceRoles=[NSMutableSet set];HCar *owner=nil;HVehicleOccupant *driver=nil;NSUInteger count=0;
     float dwell=0,stopped=0,nearest=INFINITY,stepMax=0;HRenderer *view=nil;SCNRenderer *renderer=nil;BOOL shotDwell=NO,shotLeave=NO;NSString *folder=NSProcessInfo.processInfo.environment[@"HARBOR_FREIGHT_EVIDENCE"];NSURL *shots=folder?[NSURL fileURLWithPath:folder isDirectory:YES]:nil;
@@ -44,7 +94,7 @@ int main(int argc,char **argv){@autoreleasepool {
     for(int tick=0;tick<30*600;tick++)@autoreleasepool{
         [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
         for(HCar *car in world.cars){
-            if(car.industrialDelivery){[roles addObject:car.identifier];if(car.flow.integerValue==source&&car.flow){[sourceRoles addObject:car.identifier];if(car.patrol.next>=begin-15&&car.patrol.next<=begin+15)++count;}}
+            if(car.industrialDelivery){[roles addObject:car.identifier];if(car.flow.integerValue==source&&car.flow){[sourceRoles addObject:car.identifier];if(car.patrol.next>=begin-15&&car.patrol.next<=begin+15){++count;SourceRoleEvidence(world,car,world.elapsed);}}}
             if(car.patrol.serviceSourceFlow){Check(car.civilianDriver&&car.industrialDelivery&&[car.model.identifier isEqual:r[@"model"]]);if(!owner){owner=car;driver=car.civilianDriver;FreightFrame(world,owner,@"enter",shots,&view,&renderer);printf("NATURAL acquired %s existing role at %.2fs; source %ld\n",car.identifier.UTF8String,world.elapsed,(long)source);}Check(owner==car&&car.civilianDriver==driver);}
         }
         if(owner){
@@ -56,7 +106,7 @@ int main(int argc,char **argv){@autoreleasepool {
             if(!shotDwell&&stopped>2){FreightFrame(world,owner,@"actual-apron-work",shots,&view,&renderer);shotDwell=YES;}
             if(!shotLeave&&shotDwell&&dist>7&&fabsf(owner.speed)>.12f){FreightFrame(world,owner,@"leaving",shots,&view,&renderer);shotLeave=YES;}
             if(!owner.patrol.serviceSourceFlow){Check(owner.flow&&owner.flow.integerValue==source&&owner.patrol.next>=rejoin+1&&fabsf(owner.speed)>.1f&&dwell>=9.9f);
-                FreightFrame(world,owner,@"moving-on-original-public-flow",shots,&view,&renderer);printf("PASS physical natural visit: %s same original driver, %.2fs stopped at actual apron, moved to public flow %ld index %ld at %.2fs; max step %.3f.\n",owner.identifier.UTF8String,dwell,(long)source,(long)owner.patrol.next,world.elapsed,stepMax);return 0;}
+                FreightFrame(world,owner,@"moving-on-original-public-flow",shots,&view,&renderer);printf("PASS physical natural visit: %s same original driver, %.2fs stopped at actual apron, moved to public flow %ld index %ld at %.2fs; max step %.3f.\n",owner.identifier.UTF8String,dwell,(long)source,(long)owner.patrol.next,world.elapsed,stepMax);ConsiderReceipt();return 0;}
         }
         // Physical observation only: the production priority evaluator uses
         // copied routes. No progress, signal, gear, steering or clocks changed.
@@ -73,5 +123,6 @@ int main(int argc,char **argv){@autoreleasepool {
         }
         if(tick%(30*60)==0){printf("NATURAL %.0fs roles %lu original-source roles %lu source-window samples %lu owner %s apron min %.3f dwell %.2f\n",world.elapsed,(unsigned long)roles.count,(unsigned long)sourceRoles.count,(unsigned long)count,owner?owner.identifier.UTF8String:"none",nearest,dwell);fflush(stdout);}
     }
+    ConsiderReceipt();
     fprintf(stderr,"OPEN: no completed normal private-yard service; actual eligible %lu source %lu approach samples %lu acquired %s dwell %.2fs apron min %.3f.\n",(unsigned long)roles.count,(unsigned long)sourceRoles.count,(unsigned long)count,owner?owner.identifier.UTF8String:"none",dwell,nearest);return 2;
 }}
