@@ -2,11 +2,11 @@
 The observer moves; the original pedestrians, coaches and schedules do not.
 A wait without a native transfer is an explicit result, not a passenger.
 """
-import base64,concurrent.futures,heapq,json,math,os,re,struct,subprocess,sys,zlib
+import argparse,base64,concurrent.futures,heapq,json,math,os,re,struct,subprocess,zlib
 from pathlib import Path
 from review_workers import review_worker_count
 from PIL import Image,ImageDraw
-def main(game,exe,geometry,out):
+def main(game,exe,geometry,out,origin=None,expect=None):
     game=Path(game).resolve();out=Path(out).resolve();out.mkdir(parents=True,exist_ok=True)
     rows=Path(geometry).read_text().splitlines();origins={}
     for l in rows:
@@ -14,6 +14,12 @@ def main(game,exe,geometry,out):
         if hit: origins.setdefault(int(hit[5]),[]).append(hit[1])
     assert 49925 in origins
     assert len(origins)==9
+    # Focused verification is only for a named real legal origin and an
+    # explicit successful native outcome; a no-ride is never a passing
+    # selected witness. The normal census still requires all nine origins.
+    if (origin is None)!=(expect is None) or (origin is not None and (origin not in origins or expect not in (0,3,5))):
+        raise ValueError('selected review requires a legal origin and expected actual native result 0, 3 or 5')
+    selected=sorted(origins) if origin is None else [origin]
     d=json.loads((game/'routes.json').read_text());raw=zlib.decompress(base64.b64decode(d['pedestrians']['packed']),-15)
     magic,n,e,places=struct.unpack_from('<4sIII',raw);assert magic==b'PWN1'
     xy=list(struct.iter_unpack('<ff',raw[16:16+8*n]));off=16+8*n;walk=set();zebra=set()
@@ -31,12 +37,15 @@ def main(game,exe,geometry,out):
             if l.startswith(('NATIVE SESSION','ACTUAL stage=','ACTUAL complete','NO NATURAL TRANSFER','ACTUAL street witness','No known clear')) or 'failed' in l.lower() or 'exception' in l.lower(): print('BOARD',node,l,flush=True)
         if q.returncode not in (0,2,3,5): print('FAULT',node,q.returncode,*ls[-12:],sep='\n',flush=True)
         return node,q.returncode
-    with concurrent.futures.ThreadPoolExecutor(max_workers=review_worker_count(3)) as pool:outcomes=dict(pool.map(run,sorted(origins)))
-    print('All authored physically boardable origins:',len(origins),'native result codes (0=complete planned,2=no ride,3=spontaneous completed,4=unfinished actual ride (failure),5=physical exit with verified cold continuation and stable home/work/goal; no visible onward steps credited):',outcomes,flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=review_worker_count(min(3,len(selected)))) as pool:outcomes=dict(pool.map(run,selected))
+    if origin is None:
+        print('All authored physically boardable origins:',len(origins),'native result codes (0=complete planned,2=no ride,3=spontaneous completed,4=unfinished actual ride (failure),5=physical exit with verified cold continuation and stable home/work/goal; no visible onward steps credited):',outcomes,flush=True)
+    else:
+        print('Selected actual origin (not a city census):',origin,'expected native result code:',expect,'observed:',outcomes[origin],flush=True)
     # A compact review artifact, not full raw render dumps. All completed and
     # partial physical stage photographs are labelled by actor/coach & anchor.
     dest=out/'compact';dest.mkdir(exist_ok=True)
-    for k in sorted(origins):
+    for k in selected:
         imgs=sorted((out/str(k)).glob('*.jpg'),key=lambda p:(p.name.startswith('resumed'),p.name));cols=2
         if not imgs:continue
         tile=Image.new('RGB',(800,249*((len(imgs)+1)//2)),(19,23,29));draw=ImageDraw.Draw(tile)
@@ -45,6 +54,12 @@ def main(game,exe,geometry,out):
         tile.save(dest/(str(k)+'-real-steps.jpg'),quality=80,optimize=True)
     assert sum(i.stat().st_size for i in dest.glob('*.jpg'))<4*1024*1024
     if any(c not in (0,2,3,5) for c in outcomes.values()):return 1
+    if origin is not None:return 0 if outcomes[origin]==expect else 1
     # An out-of-range logical continuation can never replace an observed street walk.
     return 0 if 0 in outcomes.values() else 2
-if __name__=='__main__':raise SystemExit(main(*sys.argv[1:]))
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    for key in ('game','exe','geometry','out'):parser.add_argument(key)
+    parser.add_argument('--origin',type=int,help='one existing legal origin, instead of the nine-origin census')
+    parser.add_argument('--expect',type=int,choices=(0,3,5),help='required actual native result for the selected origin')
+    raise SystemExit(main(**vars(parser.parse_args())))

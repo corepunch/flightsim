@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-review-memory]') && 32 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1041,6 +1041,40 @@ jobs:
         with:
           name: harbor-native-scheduled-coach-passengers
           path: ${{ runner.temp }}/scheduled-observations/compact
+          retention-days: 1
+          if-no-files-found: warn
+
+      - name: Verify lean production review startup and one actual scheduled passenger
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-review-memory]')
+        run: |
+          set -euo pipefail
+          build/HarborChecks/checks --check-metal
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          G=games/harbor-district;map="$PWD/$G/data/maps/smena";out="$RUNNER_TEMP/actual-review-memory"
+          mkdir -p "$out"
+          make -j "$jobs" -f "$G/tests/Checks.mk" review-worker-budget review-session-startup
+          shasum -a 256 build/HarborChecks/SessionStartup/{display,simulation}.bin
+          for review in TransitPassengerReview ScheduledRideReview;do
+            make -j "$jobs" -f "$G/tests/Checks.mk" review="$review" "build/HarborChecks/Reviews/$review/review"
+          done
+          build/HarborChecks/Reviews/TransitPassengerReview/review "$map" --bends --geometry > "$out/origins.log"
+          # Original East service observation: code 5 proves a real door exit
+          # with the same cold resident/agenda, not a no-ride or a visible walk
+          # across the streaming boundary. All other origins retain the full census gate.
+          python3 -B "$G/tests/observe-scheduled-passengers.py" "$map" build/HarborChecks/Reviews/ScheduledRideReview/review "$out/origins.log" "$out/observation" --origin 49926 --expect 5 |
+            tee "$out/observed.log"
+          for stage in 1 2 3 4 5;do
+            images=("$out/observation/49926/stage-${stage}-"*.jpg)
+            test -s "${images[0]}" # each genuinely captured physical transition
+          done
+      - name: Keep compact actual review-memory scheduled witness for one day
+        if: ${{ !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-review-memory]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-review-memory-witness
+          path: |
+            ${{ runner.temp }}/actual-review-memory/observation/compact
+            ${{ runner.temp }}/actual-review-memory/observed.log
           retention-days: 1
           if-no-files-found: warn
 
