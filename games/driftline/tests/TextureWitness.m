@@ -4,6 +4,7 @@
 #import "../cgame/Driftline.h"
 #import "Shared.h"
 #import "World.h"
+#import "TextureImages.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #import <mach/mach.h>
@@ -19,23 +20,31 @@ static void Memory(NSString *station, NSString *phase, id<MTLDevice> device) {
         printf("MEM %s %s physical=%llu resident=%llu metal=%lu\n",station.UTF8String,phase.UTF8String,
                (unsigned long long)vm.phys_footprint,(unsigned long long)vm.resident_size,(unsigned long)device.currentAllocatedSize);
 }
-static NSDictionary *MaterialRow(NSString *name, SCNMaterial *material) {
-    SCNMaterialProperty *p=material.diffuse; id image=p.contents;
-    NSString *kind=@"other"; NSUInteger w=0,h=0;
-    if([image isKindOfClass:NSImage.class]) {
-        kind=@"platform";
-        for(NSImageRep *rep in [(NSImage *)image representations]) if(rep.pixelsWide*rep.pixelsHigh>w*h){w=rep.pixelsWide;h=rep.pixelsHigh;}
-    } else if(image && CFGetTypeID((__bridge CFTypeRef)image)==CGImageGetTypeID()) {
-        CGImageRef cg=(__bridge CGImageRef)image;kind=@"cg";w=CGImageGetWidth(cg);h=CGImageGetHeight(cg);
-    } else if([image conformsToProtocol:@protocol(MTLTexture)]) {
-        id<MTLTexture> tex=image;kind=@"metal";w=tex.width;h=tex.height;
+static NSString *RasterKindName(id contents) {
+    switch (RenderTextureRasterRepresentation(contents)) {
+        case RenderTextureRasterCGImage:return @"cg";
+        case RenderTextureRasterMetal:return @"metal";
+        case RenderTextureRasterPlatformImage:return @"platform";
+        case RenderTextureRasterNone:return @"other";
     }
-    return @{ @"shader":name, @"name":material.name?:@"", @"kind":kind,
-              @"width":@(w),@"height":@(h), @"wrapS":@(p.wrapS),@"wrapT":@(p.wrapT),@"mip":@(p.mipFilter),
+    return @"other";
+}
+static NSDictionary *MaterialRow(NSString *name, SCNMaterial *material) {
+    SCNMaterialProperty *p=material.diffuse,*emit=material.emission;
+    CGSize size=RenderTextureRasterPixelSize(p.contents),emissionSize=RenderTextureRasterPixelSize(emit.contents);
+    return @{ @"shader":name, @"name":material.name?:@"", @"kind":RasterKindName(p.contents),
+              @"width":@(size.width),@"height":@(size.height), @"wrapS":@(p.wrapS),@"wrapT":@(p.wrapT),@"mip":@(p.mipFilter),
               @"min":@(p.minificationFilter),@"mag":@(p.magnificationFilter),@"anisotropy":@(p.maxAnisotropy),
               @"intensity":@(p.intensity),@"mapping":@(p.mappingChannel),@"lightmapChannel":@(material.multiply.mappingChannel),
-              @"lighting":material.lightingModelName?:@"",@"emission":@(material.emission.intensity) };
+              @"lighting":material.lightingModelName?:@"",@"emission":@(emit.intensity),@"emissionKind":RasterKindName(emit.contents),
+              @"emissionWidth":@(emissionSize.width),@"emissionHeight":@(emissionSize.height),
+              @"emissionWrapS":@(emit.wrapS),@"emissionWrapT":@(emit.wrapT),@"emissionMip":@(emit.mipFilter),
+              @"emissionMin":@(emit.minificationFilter),@"emissionMag":@(emit.magnificationFilter),@"emissionAnisotropy":@(emit.maxAnisotropy),
+              @"emissionMapping":@(emit.mappingChannel),@"blend":@(material.blendMode),@"transparencyMode":@(material.transparencyMode),
+              @"transparency":@(material.transparency),@"writesDepth":@(material.writesToDepthBuffer),@"readsDepth":@(material.readsFromDepthBuffer),
+              @"doubleSided":@(material.doubleSided),@"shaderModifiers":material.shaderModifiers?:@{} };
 }
+
 static BOOL SaveFrame(SCNRenderer *renderer,NSURL *file) {
     CGSize size=CGSizeMake(800,450); [SCNTransaction flush];
     NSImage *image=[renderer snapshotAtTime:1 withSize:size antialiasingMode:SCNAntialiasingModeNone];

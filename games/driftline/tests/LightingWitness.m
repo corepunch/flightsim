@@ -2,6 +2,7 @@
 #import "../cgame/Driftline.h"
 #import "Shared.h"
 #import "World.h"
+#import "TextureImages.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 
@@ -57,7 +58,8 @@ static void CheckSelfIllumination(WorldScene *sw) {
     __block SCNMaterial *fixture=nil;
     [sw.renderer.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
         for (SCNMaterial *m in n.geometry.materials) {
-            if (![m.emission.contents isKindOfClass:NSImage.class]) continue;
+            if (RenderTextureRasterRepresentation(m.emission.contents)==RenderTextureRasterNone) continue;
+            CGSize raster=RenderTextureRasterPixelSize(m.emission.contents);CHECK(raster.width>0&&raster.height>0);
             fixture=[m copy]; *stop=YES; break;
         }
     }];

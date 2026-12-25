@@ -3,6 +3,7 @@
 #import "../cgame/Driftline.h"
 #import "Shared.h"
 #import "World.h"
+#import "TextureImages.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);exit(1);}}while(0)
@@ -115,7 +116,8 @@ static void CheckBakedScene(SCNScene *s,NSString *station,NSDictionary *map,NSDi
     [s.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
         if(![n.name hasPrefix:@"textures/drift-props/"])return;
         SCNGeometry *g=n.geometry;CHECK(g&&[g.firstMaterial.lightingModelName isEqual:SCNLightingModelConstant]);
-        CHECK([g.firstMaterial.diffuse.contents isKindOfClass:NSImage.class]);
+        CHECK(RenderTextureRasterRepresentation(g.firstMaterial.diffuse.contents)!=RenderTextureRasterNone);
+        CGSize raster=RenderTextureRasterPixelSize(g.firstMaterial.diffuse.contents);CHECK(raster.width>0&&raster.height>0);
         SCNGeometrySource *normal=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
         SCNGeometrySource *color=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
         SCNGeometrySource *position=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -178,7 +180,10 @@ static void CheckScene(SCNScene *s,NSString *station) {
                 side|=fabsf(y)<.2f;lo=fminf(lo,c);hi=fmaxf(hi,c);
             }
             for(SCNGeometryElement *e in g.geometryElements)tris+=e.primitiveCount;
-            for(SCNMaterial *m in g.materials) CHECK([m.diffuse.contents isKindOfClass:NSImage.class]);
+            for(SCNMaterial *m in g.materials) {
+                CHECK(RenderTextureRasterRepresentation(m.diffuse.contents)!=RenderTextureRasterNone);
+                CGSize raster=RenderTextureRasterPixelSize(m.diffuse.contents);CHECK(raster.width>0&&raster.height>0);
+            }
             CHECK(n.castsShadow);
         }];
         CHECK(side&&lo<.98f&&hi>lo&&tris==[row[@"triangles"] unsignedIntegerValue]);
@@ -215,7 +220,8 @@ static NSData *Snapshot(SCNScene *s,SCNNode *cam,NSString *file,CGSize size) {
 static float ScreenColorWitness(SCNNode *source,BOOL white,BOOL emit,BOOL neutralTint,NSString *file) {
     SCNScene *scene=[SCNScene scene];scene.background.contents=NSColor.blackColor;
     SCNMaterial *material=[source.geometry.firstMaterial copy];
-    if(emit)CHECK([material.emission.contents isKindOfClass:NSImage.class]);
+    if(emit){CHECK(RenderTextureRasterRepresentation(material.emission.contents)!=RenderTextureRasterNone);
+        CGSize raster=RenderTextureRasterPixelSize(material.emission.contents);CHECK(raster.width>0&&raster.height>0);}
     else material.emission.contents=NSColor.blackColor;
     if(neutralTint)material.shaderModifiers=nil;
     SCNGeometrySource *atlas=[source.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord][1];
