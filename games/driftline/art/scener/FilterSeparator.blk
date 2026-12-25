@@ -1,0 +1,82 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="cast-circulation-casing">
+    <shape id="p1" closed="0" v="0 0 88 0 88 7 82 10 0 10" />
+    <lathe shape="p1" segments="12" name="PropSteel_turned_anchor_flange" color=".36 .42 .41" pos="0 0 0" rot="0 0 0" />
+    <shape id="p2" closed="0" v="0 7 68 7 73 16 73 97 62 120 37 130 0 130" />
+    <lathe shape="p2" segments="12" name="PropTeal_turnedSmooth_dished_pressure_housing" color=".21 .48 .46" pos="0 0 0" rot="0 0 0" />
+    <shape id="p3" closed="0" v="73.9 66 73.9 85" />
+    <lathe shape="p3" segments="12" name="PropIvory_turned_painted_identification_band" color=".74 .76 .65" pos="0 0 0" rot="0 0 0" />
+    <shape id="p4" closed="0" v="70 102 78 103 78 110 70 110" />
+    <lathe shape="p4" segments="8" name="PropSilver_turned_upper_split_flange" color=".68 .73 .69" pos="0 0 0" rot="0 0 0" />
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="3 0 1.5 2.598 -1.5 2.598 -3 3.674e-16 -1.5 -2.598 1.5 -2.598" closed="1" pos="56.57 7.8 56.57" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="2.6 0 1.3 2.252 -1.3 2.252 -2.6 3.184e-16 -1.3 -2.252 1.3 -2.252" closed="1" pos="51.97 109.5 51.97" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="3 0 1.5 2.598 -1.5 2.598 -3 3.674e-16 -1.5 -2.598 1.5 -2.598" closed="1" pos="-56.57 7.8 56.57" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="2.6 0 1.3 2.252 -1.3 2.252 -2.6 3.184e-16 -1.3 -2.252 1.3 -2.252" closed="1" pos="-51.97 109.5 51.97" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="3 0 1.5 2.598 -1.5 2.598 -3 3.674e-16 -1.5 -2.598 1.5 -2.598" closed="1" pos="-56.57 7.8 -56.57" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="2.6 0 1.3 2.252 -1.3 2.252 -2.6 3.184e-16 -1.3 -2.252 1.3 -2.252" closed="1" pos="-51.97 109.5 -51.97" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="3 0 1.5 2.598 -1.5 2.598 -3 3.674e-16 -1.5 -2.598 1.5 -2.598" closed="1" pos="56.57 7.8 -56.57" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+    <shape name="PropSilver_hex_clamp_stud" color=".68 .73 .69" v="2.6 0 1.3 2.252 -1.3 2.252 -2.6 3.184e-16 -1.3 -2.252 1.3 -2.252" closed="1" pos="51.97 109.5 -51.97" rot="-90 0 0">
+      <extrude amount="3.0" />
+    </shape>
+  </group>
+  <group name="removable-membrane-cartridge-bank">
+    <shape id="p5" closed="0" v="19 0 19 11 14 12" />
+    <lathe shape="p5" segments="8" name="PropSteel_turned_cartridge_socket" color=".36 .42 .41" pos="-33 123 -12" rot="0 0 0" />
+    <shape id="p6" closed="0" v="14 0 16 4 16 51 8 60" />
+    <lathe shape="p6" segments="8" name="PropIvory_turnedSmooth_membrane_cartridge" color=".74 .76 .65" pos="-33 133 -12" rot="0 0 0" />
+    <shape id="p7" closed="0" v="7 0 7 15" />
+    <lathe shape="p7" segments="8" name="PropSilver_turned_header_takeoff" color=".68 .73 .69" pos="-33 192 -12" rot="0 0 0" />
+    <shape id="p8" closed="0" v="19 0 19 11 14 12" />
+    <lathe shape="p8" segments="8" name="PropSteel_turned_cartridge_socket" color=".36 .42 .41" pos="33 123 -12" rot="0 0 0" />
+    <shape id="p9" closed="0" v="14 0 16 4 16 51 8 60" />
+    <lathe shape="p9" segments="8" name="PropIvory_turnedSmooth_membrane_cartridge" color=".74 .76 .65" pos="33 133 -12" rot="0 0 0" />
+    <shape id="p10" closed="0" v="7 0 7 15" />
+    <lathe shape="p10" segments="8" name="PropSilver_turned_header_takeoff" color=".68 .73 .69" pos="33 192 -12" rot="0 0 0" />
+    <shape id="p11" closed="0" v="19 0 19 11 14 12" />
+    <lathe shape="p11" segments="8" name="PropSteel_turned_cartridge_socket" color=".36 .42 .41" pos="0 123 32" rot="0 0 0" />
+    <shape id="p12" closed="0" v="14 0 16 4 16 51 8 60" />
+    <lathe shape="p12" segments="8" name="PropIvory_turnedSmooth_membrane_cartridge" color=".74 .76 .65" pos="0 133 32" rot="0 0 0" />
+    <shape id="p13" closed="0" v="7 0 7 15" />
+    <lathe shape="p13" segments="8" name="PropSilver_turned_header_takeoff" color=".68 .73 .69" pos="0 192 32" rot="0 0 0" />
+    <shape name="PropTeal_cast_manifold_plenum" color=".21 .48 .46" v="-47 -8 -40 -13 40 -13 47 -8 47 7 40 12 -40 12 -47 7" closed="1" pos="0 207 -25" rot="0 0 0">
+      <extrude amount="60" />
+      <bevel amount="0.9" bevelSegments="1" />
+    </shape>
+    <shape id="p14" closed="0" v="13 0 13 5 10 7 10 13 15 13 15 19" />
+    <lathe shape="p14" segments="8" name="PropSteel_turned_process_union" color=".36 .42 .41" pos="0 218 0" rot="0 0 0" />
+  </group>
+  <group name="backwash-valve-and-differential-gauge">
+    <shape name="PropIron_cast_instrument_backing" color=".23 .28 .28" v="-30 -18 -23 -24 23 -24 30 -18 30 14 21 23 -21 23 -30 14" closed="1" pos="0 68 67" rot="0 0 0">
+      <extrude amount="6.5" />
+      <bevel amount="0.6" bevelSegments="1" />
+    </shape>
+    <box name="PropDetail_PRESSURE" color=".38 .42 .4" pos="0 69 74" size="30 30 0.55" />
+    <box name="PropLabel_FILTER" color=".38 .42 .4" pos="0 40 73.5" size="29 10 1" />
+    <shape id="p15" closed="0" v="7 0 7 18.3 0 18.3" />
+    <lathe shape="p15" segments="8" name="PropSteel_turned_isolation_valve_stem" color=".36 .42 .41" pos="0 20 71" rot="90 0 0" />
+    <shape id="p16" closed="0" v="12.6 0 16 0 16 3.8 12.6 3.8 12.6 0" />
+    <lathe shape="p16" segments="12" name="PropOchre_turned_handwheel" color=".71 .56 .26" pos="0 20 88" rot="90 0 0" />
+    <box name="PropOchre_wheel_spoke" color=".71 .56 .26" pos="0 29.25 89.9" size="2.6 10.2 2.1" rot="0 0 0" />
+    <box name="PropOchre_wheel_spoke" color=".71 .56 .26" pos="8.011 15.38 89.9" size="2.6 10.2 2.1" rot="0 0 -120" />
+    <box name="PropOchre_wheel_spoke" color=".71 .56 .26" pos="-8.011 15.37 89.9" size="2.6 10.2 2.1" rot="0 0 -240" />
+    <box name="PropSteel_strap_clamp_foot" color=".36 .42 .41" pos="-53 61 51" size="6 12 8" />
+    <box name="PropSilver_latch_throw" color=".68 .73 .69" pos="-53 65 56" size="3.1 14 4" rot="0 0 -15" />
+    <box name="PropSteel_strap_clamp_foot" color=".36 .42 .41" pos="53 61 51" size="6 12 8" />
+    <box name="PropSilver_latch_throw" color=".68 .73 .69" pos="53 65 56" size="3.1 14 4" rot="0 0 15" />
+  </group>
+</prefab>

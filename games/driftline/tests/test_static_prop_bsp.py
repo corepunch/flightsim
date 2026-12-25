@@ -136,7 +136,8 @@ def authored_layout(folder):
         assert json.loads(json.dumps(w.world_json()))==json.loads((GAME/'maps'/(w.name+'.world.json')).read_text()),w.name
         assert json.loads(json.dumps(w.gameplay()))==json.loads((folder/(w.name+'.json')).read_text()),w.name
     assert runtime_models(folder)==['Crate'],'duplicate independent static model in runtime resource set'
-    print('PASS all six actual generated layouts, 46 exact original wall ink mounts and only the movable Crate runtime model',flush=True)
+    marks=sum(bool(p.get('sign')) for w in worlds for p in w.gameplay()['props'])
+    print(f'PASS all six actual generated layouts, {marks} painted wall markings and only the movable Crate runtime model',flush=True)
 if __name__=='__main__':
     folder=Path(sys.argv[1])if len(sys.argv)>1 else GAME/'maps'
     authored_layout(folder)

@@ -46,6 +46,7 @@ STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
            'TradeTerminal': 1,
            'WallInk': 14},
  'sluice': {'Airlock': 1,
+            'FilterSeparator': 2,
             'BarCounter': 1,
             'Console': 2,
             'ContractTerminal': 1,
@@ -62,7 +63,7 @@ STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
             'ToolCart': 1,
             'TradeTerminal': 1,
             'ValvePanel': 1,
-            'WallInk': 7},
+            'WallInk': 8},
  'cinder': {'Airlock': 1,
             'BarCounter': 1,
             'CargoLoader': 1,
@@ -499,7 +500,8 @@ class DriftlineSandbox(unittest.TestCase):
     def test_navigation_paint_is_alpha_only(self):
         from PIL import Image
         decals=list((GAME/"textures").glob("signs_*.png"))
-        self.assertEqual(len(decals),25)
+        self.assertEqual(len(decals),26)
+        self.assertIn(GAME/"textures/signs_water_reclaim.png",decals)
         self.assertFalse(list((GAME/"textures").glob("signs_*.jpg")))
         for file in decals:
             with Image.open(file) as im:

@@ -1,0 +1,15 @@
+newmtl PropDetail
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-details.png
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl PropHeroFilterSeparator0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofilterseparator0.jpg
+
+newmtl PropHeroFilterSeparator1
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofilterseparator1.jpg

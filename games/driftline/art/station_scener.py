@@ -13,7 +13,7 @@ from station_prop_mesh import Mesh,atlas_uv,body_uv,detail_uv,label_uv,screen_uv
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'plugins/city/tools/props'))
 from prop_geometry import objects,islands,turned,faceted_panels,cross,dot,sub,unit
-HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel')
+HERO=('BridgeConsole','CargoLoader','Crane','CryoCanister','ReceivingDeskControls','GalleyWashKit','GalleyDishRack','GalleyHotLine','GalleyCookware','GalleyChiller','GalleyMealTray','GalleyTrayStack','MessTable','MessBench','MessNotice','MessWasteSort','ClinicalBed','ClinicalHeadwall','ClinicalPrepCabinet','ClinicalAnalyzer','FurnaceCrucible','FurnaceServicePanel','FilterSeparator')
 PIXELS=512
 def geometric(tri):
     a,b,c=(v[0] for v in tri)
