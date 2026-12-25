@@ -227,3 +227,20 @@ for UV/area preservation and the native Blue Plate LOD regression.
 An authored hotel is a lodging lease, not a financial business. The district cook chooses one of four real lodging photographs for the final lot, preferring the identity with the most separation from earlier hotels within 120 metres. The seed breaks ties; street fronts and their corner returns share the same packed lease. Maps without the newer per-lot key use the same lodging pool. The legacy bank shot keeps its material index but can only represent a bank. A real, unlettered entrance takes its place when an old generic entrance previously selected the bank.
 
 The four CC0 photographs are the Raspail exterior (Dinkum), Kastanienhof exterior (Singlespeedfahrer), the Plaza Hotel Oak Room vestibule doorway (Thomson200) and a hotel reception entrance (Alex Borland). Scouser's dark-green mullioned shopfront supplies the unlettered alternative. The door, glass and any real projecting sign are measured separately. No reassigned shop logo or generated wall is used. Original URLs, license, author, pixel crop and original / packed hashes are in `art/building-sheets/photo-records.json`. To verify from original files, run `python3 plugins/city/tools/textures/rebuild-street-surveys.py ORIGINALS...`. Only the five compressed runtime crops (244,428 bytes total) ship.
+
+### Restoring the large facade authoring sheets
+
+The renderer reads cooked files in `textures/`. The twelve PNG sheets larger than 512 pixels are authoring inputs only (22,634,263 bytes total). Six smaller measured photo inputs remain in `art/building-sheets/`. Normal checkouts, normal game builds and clean CI do not fetch or require private material.
+
+For a **full recook** or source-pixel QA, download the individual originals from the private CorePunch working-materials shelf: **Reusable texture sets → ts_urban_facades → Authoring sheets — facade cooker inputs**. Keep the original filenames in a single directory. Do not copy the files into other game folders or upload originals to Git. From the repository root:
+
+```sh
+python3 plugins/city/tools/textures/facade_masters.py --verify /path/to/download
+python3 plugins/city/tools/textures/facade_masters.py --restore /path/to/download
+python3 plugins/city/tests/check-facade-catalog.py --assets-only --require-master-sheets
+python3 plugins/city/tests/check-architecture.py
+```
+
+The offline tool verifies every source against its full SHA-256 and exact length *before* copying any missing file. The restored names are ignored by Git. It never authenticates, contacts Drive or replaces a modified sheet. The original cooker keeps its paths; use a scratch copy of the complete cooked-texture directory as its output when comparing results. Its existing marquee fonts are required for an art recook on macOS.
+
+`masters.lock.json` pins the exact encoded JPEGs, calibrated material records and the authoritative source survey rows per sheet (125 products including the window atlas). Clean checks compare the shipping results to these receipts and still check geometry, materials and the small tracked source photos. With restored inputs, the original pixel/lettering comparisons run too. When intentionally changing an archived group, verify it with the original inputs and review the visual result before updating that group's receipt. The source availability check runs before the cooker touches any output.

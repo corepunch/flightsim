@@ -11,6 +11,7 @@ from PIL import Image, ImageChops, ImageStat
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--assets-only", action="store_true", help="Check art without generated city plans")
+parser.add_argument("--require-master-sheets", action="store_true", help="Also require exact private source inputs and run the original pixel comparisons")
 args = parser.parse_args()
 plugin = Path(__file__).resolve().parents[1]
 root = plugin.parents[1]/"games/harbor-district/data"
@@ -38,6 +39,11 @@ assert not any((root.parent/'art/facades').rglob('*.png')), "Loose façade sourc
 tools = plugin/'tools/textures'
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
+masters = run_path(str(tools/'facade_masters.py'))
+master_receipts = masters['lock']()
+if args.require_master_sheets:
+    masters['verify_all'](sheets, master_receipts)
+source_checks = set()
 catalog = json.loads((architecture/'catalog.json').read_text())
 # Physical cladding requires both a valid section and an opaque, calibrated
 # material on a fitted grid. Absence of the optional layer is a flush facade.
@@ -92,7 +98,17 @@ for entry in facades+catalog['bays']+catalog['panels']:
             assert max(ImageStat.Stat(image).stddev)>1, path
 
 def check_sheet(name, columns, rows, entries, size=(1024,1024), source_records=None):
-    with Image.open(sheets/(name+'.png')) as image:
+    filename = name + '.png'
+    src = masters['check_products'](filename, entries, architecture, master_receipts, args.require_master_sheets)
+    if src is None:
+        # The exact JPEG bytes AND full calibrated records above match the approved source-checked run.
+        w,h = master_receipts[filename]['pixels']
+        assert (w,h) == size and len(entries) == columns*rows
+        assert all(e['source']==filename and e['size']==[w//columns,h//rows] for e in entries)
+        return
+    if filename in master_receipts:
+        source_checks.add(filename)
+    with Image.open(src) as image:
         assert image.size==size and len(entries)==columns*rows
         w,h = image.width//columns,image.height//rows
         for i,entry in enumerate(entries):
@@ -301,6 +317,7 @@ with Image.open(architecture/'doors.jpg') as image:
         for x in range(4):
             tile = image.crop((x*w,y*h,(x+1)*w,(y+1)*h))
             assert max(ImageStat.Stat(tile).stddev)>1, (x,y)
-print("PASS: building sheets, facade fits, street bays and doors.")
+print(f"PASS: building fits, street bays and doors. All archived facade product hashes matched; "
+      f"{len(source_checks)} large source sheets available for additional full pixel comparisons.")
 if regions:
     print("PASS: runtime facade plans.")
