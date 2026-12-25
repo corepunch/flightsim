@@ -74,7 +74,12 @@ The curved annular hull, lower rotor/maintenance tier and exterior telemetry
 spire are editable Scener prefabs baked into one Q3 world, not a second map
 or a set of runtime props. Only the single actual primary deck is playable.
 The optional neutral `sky` package reuses Kestrel/Driftline’s procedural
-planet/star renderer without importing Flight, ships or campaign packages.
+planet/star renderer without importing Flight, ships or campaign packages. The authored orbital
+bake uses Q3 vertex RGB for actual static equipment and Scener meshes; broad
+structural floors, panels and trims retain baked lightmaps. A low warm exterior
+key aligns with the rotated shared procedural sun, while localized cyan and
+amber fixtures and four radiosity bounces preserve the interior variations.
+The original Cold Return cook and lightmapping remain byte-compatible.
 Perihelion’s planet is oriented below the orbital ring; its sky is real
 background geometry outside the tactical fog and BSP collision. Cold Return
 continues to use its original background without allocating a sky.
@@ -89,6 +94,10 @@ python3 -B games/signal-breach/tests/test_perihelion_playability.py
 python3 -B games/signal-breach/tests/test_perihelion_bsp.py
 make -f games/signal-breach/tests/BSPChecks.mk check-perihelion-bsp-native GAME=signal-breach
 ```
+
+For a build-only host, pass `--scener-exports /path/to/verified/exports` in
+place of `--scener`. The original canonical OBJ/MTL and source `.blk` SHA-256
+receipt are all mandatory; the same topology, mount, UV and light checks run.
 
 The compiled `environment/perihelion-relay/` contains the exact BSP, a
 SHA-256-pinned matching sidecar and original wall signage. It does not replace

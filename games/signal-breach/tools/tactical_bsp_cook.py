@@ -131,11 +131,28 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
     ext=[q3(vertex) for tris in detail.values() for tri in tris for vertex,st in tri]
     ext.extend(value for s in spots for value in (s['origin'],s['target']))
     world['extraBounds']=[list(map(min,zip(*ext))),list(map(max,zip(*ext)))]
+    recipe=level.get('bakeRecipe')
+    if recipe is not None:
+        # Explicit per-world production recipe. Missing recipes retain the old
+        # exact lightmapped Cold Return cooker and output bytes. Q3 bakes prop
+        # illumination into real vertex RGB using its existing shared shader
+        # path; structural/floor detail retains independent UV1 lightmaps.
+        expected={'id','propLighting','surfaceLighting','lightmapDensity','radiosityBounces','ambient','minlight','sunDirectionWorld','sunStrength','sunColor'}
+        if set(recipe)!=expected or recipe['propLighting']!='vertex' or recipe['surfaceLighting']!='lightmap' or not isinstance(recipe['id'],str):
+            raise ValueError('Invalid explicit tactical bake recipe')
+        density,bounces=recipe['lightmapDensity'],recipe['radiosityBounces']
+        if not math.isfinite(density) or density<=0 or type(bounces)is not int or not 0<=bounces<=8:
+            raise ValueError('Invalid tactical lightmap density/bounce count')
+        ambient,minlight=recipe['ambient'],recipe['minlight']
+        direction,color=recipe['sunDirectionWorld'],recipe['sunColor'];strength=recipe['sunStrength']
+        if not (0<=minlight<=ambient<.25) or len(direction)!=3 or len(color)!=3 or not all(math.isfinite(v)for v in (*direction,*color,strength)) or not .99<=math.dist(direction,(0,0,0))<=1.01 or direction[1]<=0 or strength<=0 or not all(0<=v<=1 for v in color):
+            raise ValueError('Invalid authored exterior diffuse key')
+        world.update(vertexModelNames=sorted(k for k in aliases if k.startswith(prop_prefix)),ambient=ambient,minlight=minlight,sun=(*q3(direction),strength,*color))
     side={key:level[key] for key in ('location','briefing','sectorNames','route','spots','shadowSpots','signs')}
     grid=compile_grid(level,level['actorSlots'],level['enemySlotsPerGate']) if 'actorSlots' in level else compile_grid(level)
     side.update(schema=3,tactics=grid,shaders=aliases,unitsPerMeter=32,
                 propPaint={k:[PAINT[k.removeprefix(prop_prefix)],k.removeprefix(prop_prefix) in LENSES] for k in aliases if k.startswith(prop_prefix)})
-    for key in ('levelID','orbitalBackdrop'):
+    for key in ('levelID','orbitalBackdrop','bakeRecipe'):
         if key in level:side[key]=level[key]
     return world,side,ase(detail)
 
@@ -144,7 +161,10 @@ def cook_level(level,*,basename,prefix,signs=None):
     parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--surfaces',type=Path,default=ROOT/'resources/industrial-surfaces')
     parser.add_argument('--out',type=Path,default=ROOT/'games/signal-breach/environment'/basename)
     parser.add_argument('--work',type=Path)
-    if level.get('staticAssemblies'):parser.add_argument('--scener',type=Path,default=which('scener'),help='canonical Scener executable with OBJ exporter')
+    if level.get('staticAssemblies'):
+        export=parser.add_mutually_exclusive_group()
+        export.add_argument('--scener',type=Path,default=which('scener'),help='canonical Scener executable with OBJ exporter')
+        export.add_argument('--scener-exports',type=Path,help='verified canonical OBJ/MTL exports plus SHA receipt from the original .blk source')
     a=parser.parse_args();a.out.mkdir(parents=True,exist_ok=True)
     lib=a.surfaces;reg=json.loads((lib/'materials.json').read_text())
     with tempfile.TemporaryDirectory() as tmp:
@@ -164,8 +184,8 @@ def cook_level(level,*,basename,prefix,signs=None):
         work=a.work or tmp/'q3'
         static=None
         if level.get('staticAssemblies'):
-            from tactical_scener import export_scener
-            static=export_scener(level,a.scener,work/'scener')
+            from tactical_scener import export_scener,replay_scener_exports
+            static=replay_scener_exports(level,a.scener_exports) if a.scener_exports else export_scener(level,a.scener,work/'scener')
         world,side,model=build(level,emit,prefix=prefix,scener=static)
         if static:
             for receipt in static[2]:print('Scener static:',json.dumps(receipt),flush=True)
@@ -177,7 +197,9 @@ def cook_level(level,*,basename,prefix,signs=None):
             bands=[grain.point([round(i*((paint>>s)&255)/255) for i in range(256)]) for s in (16,8,0)]
             Image.merge('RGB',bands).save(textures/(key+'.png'))
         mesh=work/'baseq3'/world['modelEntity'];mesh.parent.mkdir(parents=True,exist_ok=True);mesh.write_text(model)
-        data=compile_world(world,a.q3map2,textures,work,lightmap_density=.65)
+        recipe=level.get('bakeRecipe')
+        options=dict(lightmap_density=recipe['lightmapDensity'],bounce=recipe['radiosityBounces']) if recipe else dict(lightmap_density=.65)
+        data=compile_world(world,a.q3map2,textures,work,**options)
         # New descriptors pin the exact compiled world they describe. The
         # legacy Cold Return sidecar remains byte-compatible.
         if 'levelID' in side:side['bspSHA256']=hashlib.sha256(data).hexdigest()

@@ -562,7 +562,8 @@
       0.2,
       -0.87,
       -0.45
-    ]
+    ],
+    "rollRadians": -0.6981317007977318
   },
   "propLights": [
     {
@@ -664,5 +665,25 @@
       "triangleBudget": 800,
       "host": "PerihelionHull"
     }
-  ]
+  ],
+  "bakeRecipe": {
+    "id": "orbital-vertex-props-v1",
+    "propLighting": "vertex",
+    "surfaceLighting": "lightmap",
+    "lightmapDensity": 0.65,
+    "radiosityBounces": 4,
+    "ambient": 0.025,
+    "minlight": 0.015,
+    "sunDirectionWorld": [
+      0.39407257237484006,
+      0.09781913898706819,
+      -0.913858973665907
+    ],
+    "sunStrength": 144,
+    "sunColor": [
+      1,
+      0.84,
+      0.68
+    ]
+  }
 }
