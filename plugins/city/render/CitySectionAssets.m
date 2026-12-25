@@ -82,6 +82,7 @@ static NSString *Shader(NSString *stream,NSUInteger slot){return [NSString strin
 
 @interface LCCitySectionCatalogue ()
 @property(nonatomic) NSDictionary<NSNumber *,LCCitySectionVariant *> *variants;
+@property(nonatomic) NSArray<NSNumber *> *keys;
 @property(nonatomic) id<WorldRenderLoaderV1> loader;
 @end
 @implementation LCCitySectionCatalogue
@@ -95,7 +96,7 @@ static NSString *Shader(NSString *stream,NSUInteger slot){return [NSString strin
     NSDictionary *packets=source[@"mapPacketSHA256"];NSArray *required=@[@"activity.json",@"buildings.bin",@"buildings.plan",@"layout.json",@"routes.json",@"terrain.plan",@"traffic.bin",@"world.bin"];
     if(!SectionCheck(Dict(packets)&&packets.count==required.count&&String(source[@"nativeRevision"])&&SHAString(source[@"buildingCatalogueSHA256"])&&SHAString(source[@"districtArtSHA256"]),error,@"Incomplete section source identity"))return nil;
     for(NSString *name in required)@autoreleasepool{if(!Verified(city.directory,name,packets[name],64*1024*1024,error))return nil;}
-    @autoreleasepool{NSData *catalogue=[NSData dataWithContentsOfURL:LCBuildingTextureFile(@"catalog.json") options:NSDataReadingMappedIfSafe error:error],*art=[NSData dataWithContentsOfURL:LCBuildingTextureFile(@"district-art.json") options:NSDataReadingMappedIfSafe error:error];if(!SectionCheck([SHA(catalogue) isEqual:source[@"buildingCatalogueSHA256"]]&&[SHA(art) isEqual:source[@"districtArtSHA256"]],error,@"Section source material catalogue changed"))return nil;}
+    @autoreleasepool{NSURL *catalogueURL=LCBuildingTextureFile(@"catalog.json"),*artURL=LCBuildingTextureFile(@"district-art.json");if(!SectionCheck(catalogueURL&&artURL,error,@"Section source material catalogue missing"))return nil;NSData *catalogue=[NSData dataWithContentsOfURL:catalogueURL options:NSDataReadingMappedIfSafe error:error],*art=[NSData dataWithContentsOfURL:artURL options:NSDataReadingMappedIfSafe error:error];if(!SectionCheck([SHA(catalogue) isEqual:source[@"buildingCatalogueSHA256"]]&&[SHA(art) isEqual:source[@"districtArtSHA256"]],error,@"Section source material catalogue changed"))return nil;}
     NSMutableDictionary *variants=[NSMutableDictionary dictionary];LCSurveyGrid grid=city.grid;
     for(NSString *text in entries)@autoreleasepool{
         NSInteger key=text.integerValue;NSDictionary *entry=entries[text];
@@ -115,9 +116,8 @@ static NSString *Shader(NSString *stream,NSUInteger slot){return [NSString strin
         for(NSDictionary *row in plans){if(!SectionCheck(Dict(row)&&Integer(row[@"level"],LCBuildingDetailClose)&&[row[@"seed"] isKindOfClass:NSNumber.class]&&Integer(row[@"use"],UINT16_MAX)&&Integer(row[@"walls"],UINT16_MAX),error,@"Malformed section LOD plan"))return nil;[levels addObject:row[@"level"]];}
         LCCitySectionVariant *variant=[LCCitySectionVariant new];variant.key=key;variant.levels=levels.copy;variant.directory=sub;variant.manifest=m;variants[@(key)]=variant;
     }
-    if((self=[super init])){_variants=variants.copy;_loader=loader;}return self;
+    if((self=[super init])){_variants=variants.copy;_keys=[_variants.allKeys sortedArrayUsingSelector:@selector(compare:)];_loader=loader;}return self;
 }
-- (NSArray<NSNumber *> *)keys{return _variants.allKeys;}
 - (LCCitySectionVariant *)variantForKey:(NSInteger)key{return _variants[@(key)];}
 
 static BOOL AllFinite(NSData *data){const float *values=data.bytes;for(NSUInteger i=0;i<data.length/sizeof(float);++i)if(!isfinite(values[i]))return NO;return YES;}

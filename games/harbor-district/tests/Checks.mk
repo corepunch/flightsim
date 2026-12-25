@@ -219,6 +219,10 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
+ifeq ($(review),DirectSectionReview)
+# Opt-in actual cooked-section renderer; stock City remains on its native path.
+support += $(call objects,$(wildcard plugins/bsp/render/*.m) plugins/bsp/BSP.m sources/shared/EngineRegistry.m $(tests)/Review.m)
+endif
 ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
 else
