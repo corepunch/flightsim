@@ -68,10 +68,10 @@ int main(int argc,char**argv){@autoreleasepool{
  for(NSString*f in projects)if([f.pathExtension isEqual:@"hprop"])@autoreleasepool{
    NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPropModelsOnDevice(@[root],p,mats,dev):OriginalPropModels(@[root],p,mats);mountedGeometry[p]=gs;mountedParents[p]=[NSMutableArray new];files++;
    if(pack){SCNGeometry *first=gs.firstObject;SCNGeometrySource *normal=[first geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
-     id<MTLBuffer> buffer=MeshAttributeBuffer(first,normal);ReviewRequire(buffer!=nil,[NSString stringWithFormat:@"missing real normal owner: %@ (stride=%ld, components=%ld)",p,(long)normal.dataStride,(long)normal.componentsPerVector]);
+     id<MTLBuffer> buffer=MeshAttributeBuffer(first,normal);ReviewRequire(buffer!=nil,([NSString stringWithFormat:@"missing real normal owner: %@ (stride=%ld, components=%ld)",p,(long)normal.dataStride,(long)normal.componentsPerVector]));
      [explicit addObject:buffer];
      for(SCNGeometry *level in gs){SCNGeometrySource *n=[level geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject,*c=[level geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
-       ReviewRequire(MeshAttributeBuffer(level,n)==buffer && MeshAttributeBuffer(level,c)==buffer && n.dataStride==4 && c.dataStride==4,[NSString stringWithFormat:@"separate or untyped LOD owners: %@",p]);}
+       ReviewRequire(MeshAttributeBuffer(level,n)==buffer && MeshAttributeBuffer(level,c)==buffer && n.dataStride==4 && c.dataStride==4,([NSString stringWithFormat:@"separate or untyped LOD owners: %@",p]));}
    }
    for(SCNGeometry*g in gs){SCNVector3 lo,hi;ReviewRequire([g getBoundingBoxMin:&lo max:&hi],@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=[SCNNode nodeWithGeometry:g];
      SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];[mountedParents[p] addObject:w];
@@ -83,7 +83,7 @@ int main(int argc,char**argv){@autoreleasepool{
      parts++;verts+=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.vectorCount;groups+=g.geometryElementCount;for(SCNGeometryElement*e in g.geometryElements)indices+=e.primitiveCount*3;
    }
  }
- ReviewRequire(files==72&&parts==143&&verts==79674&&groups==455&&indices==163170,@"real stock fixtures/topology");ReviewRequire(explicit.count==(pack?72:0),[NSString stringWithFormat:@"genuine source owners expected %d got %lu",pack?72:0,(unsigned long)explicit.count]);
+ ReviewRequire(files==72&&parts==143&&verts==79674&&groups==455&&indices==163170,@"real stock fixtures/topology");ReviewRequire(explicit.count==(pack?72:0),([NSString stringWithFormat:@"genuine source owners expected %d got %lu",pack?72:0,(unsigned long)explicit.count]));
  [SCNTransaction flush];ReviewRequire([r prepareObject:s shouldAbortBlock:nil],@"native prepare");for(int k=0;k<4;k++)draw();
  Save([dir stringByAppendingPathComponent:@"mounted.json"],dev,explicit,pack,@"mounted");
  // Save the rendered image and quality witnesses after the owner census.
