@@ -1,0 +1,69 @@
+name: Palette-local night-window mask native A/B
+on:
+  push:
+    branches: [qa/native-window-mask-identity-dec25]
+permissions:
+  contents: read
+jobs:
+  identity-and-real-city:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          set -euxo pipefail
+          mkdir results controls
+          cp plugins/city/tests/{HarborSizeCityReview,WindowMaskIdentityReview}.m tools/review/sizing_views.py controls/
+          git fetch origin 2f59fd838e3963b3a35308b07fa5f8620e2a7efc d0940462ef575df544b67213f8201ec7b29c5bbf --depth=1
+          git switch --detach 2f59fd838e3963b3a35308b07fa5f8620e2a7efc
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
+      - name: Every authored GPU mask as RGBA8 bytes and identity; true populated Harbor day/night
+        run: |
+          set -euxo pipefail
+          out="$PWD/results"; map="$PWD/games/harbor-district/data/maps/smena"
+          for mode in control candidate; do
+            expected=0
+            if [ "$mode" = candidate ]; then
+              mv plugins/city/tests/WindowMaskIdentityReview.m controls/legacy-readback.m
+              git switch --detach d0940462ef575df544b67213f8201ec7b29c5bbf
+              expected=1
+            fi
+            cp controls/{HarborSizeCityReview,WindowMaskIdentityReview}.m plugins/city/tests/
+            root=build/HarborChecks-$mode
+            for n in WindowMaskIdentityReview HarborSizeCityReview; do make -j3 -f games/harbor-district/tests/Checks.mk root="$root" review="$n" "$root/Reviews/$n/review"; done
+            "$root/Reviews/WindowMaskIdentityReview/review" "$map" "$expected" | tee "$out/masks-$mode.txt"
+            for hour in 12 23; do
+              dir="$out/$mode-$hour"; mkdir "$dir"
+              HARBOR_FIXED_HOUR="$hour" "$root/Reviews/HarborSizeCityReview/review" "$map" "$out/cameras.json" "$dir" | tee "$dir/log.txt"
+            done
+          done
+          python controls/sizing_views.py verify "$out"
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          r=Path('results')
+          for h in (12,23):
+           for p in (r/f'control-{h}').glob('*.rgba'):
+            assert p.read_bytes()==(r/f'candidate-{h}'/p.name).read_bytes(),(h,p.name)
+          def mask(k):return dict((s,int(v))for s,v in re.findall(r'(\w+)=(\d+)',(r/f'masks-{k}.txt').read_text()))
+          a,b=mask('control'),mask('candidate')
+          assert a['nativeTextures']>b['nativeTextures'] and a['properties']==b['properties'] and a['uniquePixelImages']==b['uniquePixelImages'] and a['uniqueAllocatedBytes']>b['uniqueAllocatedBytes']
+          print('VERIFIED_MASK_BYTES',a['uniqueAllocatedBytes'],b['uniqueAllocatedBytes'],'saved',a['uniqueAllocatedBytes']-b['uniqueAllocatedBytes'])
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-window-mask-identity-and-native-route
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.jpg
+            results/*/log.txt
