@@ -1,0 +1,42 @@
+name: Engine memory union exact native qualification
+on:
+  push:
+    branches: [qa/engine-memory-union-native-v2-dec25]
+permissions:
+  contents: read
+jobs:
+  product:
+    name: Native product and witnesses
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [driftline, kestrel-frontier, signal-breach, crosswind-1944]
+    steps:
+      - name: Check out the exact proposed product, without this QA harness
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          test "$(git rev-parse 'FETCH_HEAD^')" = "584f93d3f70e5bfc030a0c8bd8359fc2a88dadf5"
+          git checkout --detach "584f93d3f70e5bfc030a0c8bd8359fc2a88dadf5"
+          test "$(git rev-parse 'HEAD^{tree}')" = "2ba6a6fea9b9881a380f69dfbf80d2f2ab460668"
+      - name: Build native product
+        run: make -j "$(getconf _NPROCESSORS_ONLN)" all GAME="${{ matrix.game }}"
+      - name: Engine packages and unit checks
+        if: matrix.game == 'kestrel-frontier'
+        run: |
+          python3 -I tools/test_package_selection.py
+          ./tools/run-unit-checks.sh
+      - name: Driftline real six-interior traversal, transitions and public rendering
+        if: matrix.game == 'driftline'
+        run: |
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/test_crew_gait_timing.py
+          python3 -B tools/art/test_driftline_crew_pack.py
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -f tools/review/TextureImagesChecks.mk check-texture-images
+          for witness in CrewPopulation Tour Facing PreviewSave; do
+            make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS="$witness" witness
+          done
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/LightingWitness.mk witness
