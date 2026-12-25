@@ -50,6 +50,24 @@ static NSData *Pixel(uint8_t green) {
     return [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
+// Sample the actual decoded native one-pixel image (not just the encoded
+// source hash). The same immutable file must produce the same color after
+// its last mounted raster owner has released and it is realized again.
+static NSData *RasterPixel(id value) {
+    HCheck([value isKindOfClass:NSImage.class]);
+    NSImage *image=value;
+    for (NSImageRep *rep in image.representations) if ([rep isKindOfClass:NSBitmapImageRep.class]) {
+        NSBitmapImageRep *bitmap=(NSBitmapImageRep *)rep;
+        HCheck(bitmap.pixelsWide==1&&bitmap.pixelsHigh==1&&bitmap.samplesPerPixel>0&&bitmap.samplesPerPixel<=8);
+        NSUInteger samples[8]={0};[bitmap getPixel:samples atX:0 y:0];
+        return [NSData dataWithBytes:samples length:bitmap.samplesPerPixel*sizeof(NSUInteger)];
+    }
+    HCheck(NO);return nil;
+}
+static id RasterDescriptor(id profile) {
+    return [[[profile valueForKey:@"materialRecipes"] firstObject] valueForKey:@"raster"];
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -100,44 +118,108 @@ static void CheckLocalPack(void) {
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
+        NSDictionary *loaded=[pack valueForKey:@"profiles"];
+        id testProfile=loaded[@"test"],sameProfile=loaded[@"same"],differentProfile=loaded[@"different"];
+        id testRaster=RasterDescriptor(testProfile),sameRaster=RasterDescriptor(sameProfile),differentRaster=RasterDescriptor(differentProfile);
+        HCheck(testRaster&&sameRaster==testRaster&&differentRaster&&differentRaster!=testRaster);
+        // Validation has already accepted every profile and image, but no
+        // unused SceneKit template or decoded NSImage is retained by it.
+        for (id profile in loaded.allValues) HCheck(![profile valueForKey:@"liveMaterials"]);
+        HCheck(![testRaster valueForKey:@"liveImage"]&&![differentRaster valueForKey:@"liveImage"]);
         if (!loop.boolValue) {
-            SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
-            SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
-            HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
-            SkeletalLocalCharacter *same=[pack characterForAppearance:@"fixture" variant:1 identity:@"c" targetHeight:1.8];
-            SkeletalLocalCharacter *different=[pack characterForAppearance:@"fixture" variant:2 identity:@"d" targetHeight:1.8];
-            SCNMaterial *aMat=a.materials.firstObject,*sameMat=same.materials.firstObject;
-            HCheck(aMat!=sameMat && aMat.diffuse.contents==sameMat.diffuse.contents);
-            HCheck(aMat.diffuse.contents!=different.materials.firstObject.diffuse.contents);
-            HCheck(!aMat.doubleSided && sameMat.doubleSided && aMat.writesToDepthBuffer && !sameMat.writesToDepthBuffer);
-            sameMat.diffuse.wrapT=SCNWrapModeRepeat;
-            HCheck(aMat.diffuse.wrapT==SCNWrapModeClamp);
-            SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
-            HCheck([a applyRequest:request deltaTime:0]);
-            HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
-            SkeletalLocalCharacter *shown=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
-            SkeletalLocalCharacter *concealed=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
-            HCheck(shown && concealed);
-            SCNGeometry *retained=concealed.node.geometry;
-            [concealed setVisible:NO];
-            SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,.7f};
-            for (NSUInteger i=0;i<30;i++) {
+            __weak SkeletalLocalCharacter *releasedActor=nil;
+            __weak SCNMaterial *releasedMaterial=nil;
+            __weak SCNGeometry *releasedGeometry=nil;
+            __weak SCNNode *releasedNode=nil;
+            __weak NSImage *releasedImage=nil;
+            __weak NSArray *releasedTemplates=nil;
+            NSData *firstPixel=nil;
+            @autoreleasepool {
+                SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
+                SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
+                HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
+                releasedActor=a;
+                SkeletalLocalCharacter *same=[pack characterForAppearance:@"fixture" variant:1 identity:@"c" targetHeight:1.8];
+                // A distinct dormant profile still has neither a native template
+                // nor a decoded raster, even with other variants mounted.
+                HCheck(![differentProfile valueForKey:@"liveMaterials"]&&![differentRaster valueForKey:@"liveImage"]);
+                SkeletalLocalCharacter *different=[pack characterForAppearance:@"fixture" variant:2 identity:@"d" targetHeight:1.8];
+                SCNMaterial *aMat=a.materials.firstObject,*sameMat=same.materials.firstObject;
+                releasedImage=aMat.diffuse.contents;releasedTemplates=[testProfile valueForKey:@"liveMaterials"];releasedMaterial=aMat;releasedGeometry=a.node.geometry;releasedNode=a.node;
+                HCheck(releasedImage&&releasedTemplates&&releasedTemplates==[a valueForKey:@"materialTemplates"]&&releasedTemplates==[b valueForKey:@"materialTemplates"]);
+                firstPixel=RasterPixel(aMat.diffuse.contents);
+                HCheck(aMat!=sameMat && aMat.diffuse.contents==sameMat.diffuse.contents);
+                HCheck(aMat.diffuse.contents!=different.materials.firstObject.diffuse.contents);
+                HCheck(!aMat.doubleSided && sameMat.doubleSided && aMat.writesToDepthBuffer && !sameMat.writesToDepthBuffer);
+                HCheck([aMat.lightingModelName isEqual:SCNLightingModelLambert]&&[sameMat.lightingModelName isEqual:SCNLightingModelLambert]);
+                HCheck(aMat.diffuse.wrapS==SCNWrapModeClamp&&aMat.diffuse.wrapT==SCNWrapModeClamp&&aMat.diffuse.minificationFilter==SCNFilterModeLinear&&aMat.diffuse.magnificationFilter==SCNFilterModeLinear&&aMat.diffuse.mipFilter==SCNFilterModeLinear);
+                HCheck(sameMat.transparencyMode==SCNTransparencyModeAOne&&sameMat.blendMode==SCNBlendModeAlpha);
+                sameMat.diffuse.wrapT=SCNWrapModeRepeat;
+                HCheck(aMat.diffuse.wrapT==SCNWrapModeClamp);
+                SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
+                HCheck([a applyRequest:request deltaTime:0]);
+                HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
+                SkeletalLocalCharacter *shown=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
+                SkeletalLocalCharacter *concealed=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
+                HCheck(shown && concealed);
+                SCNGeometry *retained=concealed.node.geometry;
+                [concealed setVisible:NO];
+                SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,.7f};
+                for (NSUInteger i=0;i<30;i++) {
+                    HCheck([shown applyRequest:gait deltaTime:1./60] &&
+                           [concealed applyRequest:gait deltaTime:1./60]);
+                    HCheck(concealed.node.hidden && concealed.node.geometry==retained &&
+                           shown.footContacts==concealed.footContacts);
+                }
+                [concealed setVisible:YES];
                 HCheck([shown applyRequest:gait deltaTime:1./60] &&
                        [concealed applyRequest:gait deltaTime:1./60]);
-                HCheck(concealed.node.hidden && concealed.node.geometry==retained &&
-                       shown.footContacts==concealed.footContacts);
+                HCheck(!concealed.node.hidden && concealed.node.geometry!=retained &&
+                       [shown.animationReceipt isEqual:concealed.animationReceipt] &&
+                       concealed.node.geometry.materials.firstObject==concealed.materials.firstObject);
+                for (SCNGeometrySourceSemantic semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]) {
+                    SCNGeometrySource *actual=[concealed.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                    SCNGeometrySource *expected=[shown.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                    HCheck(actual && expected && [actual.data isEqual:expected.data]);
+                }
+                // Keep both same-profile actors alive through all material checks.
+                HCheck([a valueForKey:@"materialTemplates"]==[b valueForKey:@"materialTemplates"]);
             }
-            [concealed setVisible:YES];
-            HCheck([shown applyRequest:gait deltaTime:1./60] &&
-                   [concealed applyRequest:gait deltaTime:1./60]);
-            HCheck(!concealed.node.hidden && concealed.node.geometry!=retained &&
-                   [shown.animationReceipt isEqual:concealed.animationReceipt] &&
-                   concealed.node.geometry.materials.firstObject==concealed.materials.firstObject);
-            for (SCNGeometrySourceSemantic semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]) {
-                SCNGeometrySource *actual=[concealed.node.geometry geometrySourcesForSemantic:semantic].firstObject;
-                SCNGeometrySource *expected=[shown.node.geometry geometrySourcesForSemantic:semantic].firstObject;
-                HCheck(actual && expected && [actual.data isEqual:expected.data]);
+            // SceneKit retires the former geometry/material properties on
+            // its normal transaction/run-loop boundary, not synchronously at
+            // the actor's ARC release. Allow only a bounded normal drain.
+            for(int turn=0;turn<20&&(releasedImage||releasedTemplates||releasedActor||releasedMaterial||releasedGeometry||releasedNode);++turn) @autoreleasepool {
+                [SCNTransaction flush];[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.025]];
             }
+            // The pack still lives. Its recipes retain validated encoded
+            // bytes; neither the former native images nor templates do.
+            HCheck(!releasedImage&&!releasedTemplates&&!releasedActor&&!releasedMaterial&&!releasedGeometry&&!releasedNode);
+            for (id profile in loaded.allValues) HCheck(![profile valueForKey:@"liveMaterials"]);
+            HCheck(![testRaster valueForKey:@"liveImage"]&&![differentRaster valueForKey:@"liveImage"]);
+            // The validated snapshot is immutable: re-materializing after
+            // a source-file change uses the already pinned source bytes,
+            // not unverified disk content or a fallback raster.
+            NSURL *packet=[folder URLByAppendingPathComponent:@"model.plist"];
+            NSData *original=[NSData dataWithContentsOfURL:packet];HCheck(original.length>0);
+            HCheck([[@"not the pinned packet" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:packet atomically:YES]);
+            @autoreleasepool {
+                SkeletalLocalCharacter *again=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
+                HCheck(again&&[RasterPixel(again.materials.firstObject.diffuse.contents) isEqual:firstPixel]);
+                HCheck(again.materials.firstObject.diffuse.wrapT==SCNWrapModeClamp);
+            }
+            HCheck([original writeToURL:packet atomically:YES]);
+            // An unused dormant profile still cannot conceal malformed
+            // image bytes behind lazy material realization. It has a valid
+            // packet SHA and matching rig, but the raster itself is invalid.
+            NSMutableDictionary *badMesh=mesh.mutableCopy,*badPart=[mesh[@"elements"][0] mutableCopy];
+            badPart[@"imageBytes"]=[@"not an image" dataUsingEncoding:NSUTF8StringEncoding];badMesh[@"elements"]=@[badPart];
+            NSMutableDictionary *badRow=WritePacket(folder,@"unused-bad.plist",badMesh).mutableCopy;
+            badRow[@"rig"]=@"test";badRow[@"height"]=@1.8;
+            NSMutableDictionary *badProfiles=profiles.mutableCopy;badProfiles[@"unused-bad"]=badRow;
+            NSMutableDictionary *badManifest=manifest.mutableCopy;badManifest[@"profiles"]=badProfiles;
+            HCheck([[NSJSONSerialization dataWithJSONObject:badManifest options:0 error:NULL] writeToURL:url atomically:YES]);
+            @autoreleasepool { HCheck(![[SkeletalLocalPack alloc]initWithURL:url]); }
+            puts("PASS: dormant local raster/material admission, exact native source sharing and sampler/side/alpha, actual final-owner image/template release, pinned-pixel remount and invalid unused image rejection.");
         }
     }
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);

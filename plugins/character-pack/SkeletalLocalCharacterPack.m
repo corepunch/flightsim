@@ -154,41 +154,111 @@ static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger co
         floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
         dataOffset:0 dataStride:components*sizeof(float)];
 }
-static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
-    SCNMaterial *m = [SCNMaterial material];
-    m.lightingModelName = SCNLightingModelLambert;
-    // The part's own imported/authorial material controls the side mode.
-    // Original thin source hair/eye/garment sheets may be two-sided.
-    m.doubleSided = [element[@"doubleSided"] boolValue];
-    m.diffuse.wrapS = m.diffuse.wrapT = SCNWrapModeClamp;
-    m.diffuse.minificationFilter = m.diffuse.mipFilter = m.diffuse.magnificationFilter = SCNFilterModeLinear;
-    NSArray *c = Array(element[@"color"]);
-    if (element[@"color"] && (c.count != 3 || !Number(c[0]) || !Number(c[1]) || !Number(c[2]))) return nil;
-    if (c.count == 3) {
-        for (NSNumber *v in c) if (v.doubleValue < 0 || v.doubleValue > 255) return nil;
-        m.diffuse.contents = [NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255 blue:[c[2] doubleValue]/255 alpha:1];
-    } else m.diffuse.contents = NSColor.whiteColor;
-    NSData *image = element[@"imageBytes"];
-    if (image) {
-        if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
-        // Identical encoded bytes (not a filename, dimension or short hash)
-        // identify one read-only raster within this pack load. The material
-        // and its sampler/side/alpha state never enter the interning table.
-        NSImage *raster = images[image];
-        if (!raster) {
-            raster = [[NSImage alloc] initWithData:image];
-            if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
-            images[image] = raster;
+// Keep the verified encoded source, not a decoded raster, in the pack's
+// immutable asset graph. A mounted template/actor owns the actual NSImage;
+// identical local source bytes can reuse it for as long as that owner lives.
+static NSImage *DecodeRaster(NSData *bytes) {
+    NSImage *image=[[NSImage alloc] initWithData:bytes];
+    return image && image.size.width>0 && image.size.height>0 ? image : nil;
+}
+@interface SkeletalLocalRaster : NSObject
+@property(nonatomic,readonly) NSData *encoded;
+- (nullable instancetype)initWithEncodedBytes:(NSData *)bytes;
+- (nullable NSImage *)image;
+@end
+@implementation SkeletalLocalRaster {
+    NSData *_encoded;
+    __weak NSImage *_liveImage;
+}
+- (instancetype)initWithEncodedBytes:(NSData *)bytes {
+    if (!Bytes(bytes) || !bytes.length || bytes.length>16*1024*1024) return nil;
+    // Detach the one canonical encoded snapshot from the parsed packet's
+    // storage. An immutable NSData copy can otherwise alias mapped bytes.
+    NSData *encoded=[NSData dataWithBytes:bytes.bytes length:bytes.length];
+    // Every distinct source must pass the same native image/extent admission
+    // check before a pack is valid, including unselected dormant profiles.
+    // Only the encoded immutable source survives this validation pool.
+    @autoreleasepool { if (!DecodeRaster(encoded)) return nil; }
+    if ((self=[super init])) _encoded=encoded;
+    return self;
+}
+- (NSImage *)image {
+    @synchronized(self) {
+        NSImage *image=_liveImage;
+        if (!image) {
+            image=DecodeRaster(_encoded);
+            _liveImage=image;
         }
-        m.diffuse.contents = raster;
+        return image;
     }
-    if ([element[@"alpha"] isEqual:@"blend"]) {
-        m.transparencyMode = SCNTransparencyModeAOne;
-        m.blendMode = SCNBlendModeAlpha;
-        m.writesToDepthBuffer = NO;
+}
+@end
+
+// A recipe has only the previously validated immutable material settings
+// and canonical encoded image reference. No SceneKit template or decoded
+// raster is needed until a live character requests this profile.
+@interface SkeletalLocalMaterialRecipe : NSObject
+- (nullable instancetype)initWithElement:(NSDictionary *)element rasters:(NSMutableDictionary<NSData *,SkeletalLocalRaster *> *)rasters;
+- (nullable SCNMaterial *)material;
+@end
+@implementation SkeletalLocalMaterialRecipe {
+    NSColor *_color;
+    SkeletalLocalRaster *_raster;
+    BOOL _doubleSided,_blend;
+}
+- (instancetype)initWithElement:(NSDictionary *)element rasters:(NSMutableDictionary<NSData *,SkeletalLocalRaster *> *)rasters {
+    NSArray *c=Array(element[@"color"]);
+    if (element[@"color"] && (c.count!=3 || !Number(c[0]) || !Number(c[1]) || !Number(c[2]))) return nil;
+    NSColor *color=NSColor.whiteColor;
+    if (c.count==3) {
+        for (NSNumber *v in c) if (v.doubleValue<0 || v.doubleValue>255) return nil;
+        color=[NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255 blue:[c[2] doubleValue]/255 alpha:1];
+    }
+    NSData *image=element[@"imageBytes"];
+    SkeletalLocalRaster *raster=nil;
+    if (image) {
+        if (!Bytes(image) || !image.length || image.length>16*1024*1024) return nil;
+        // Exact encoded bytes, not a filename, dimension or short hash,
+        // canonicalize one source per pack. All distinct images still pass
+        // native validation; no sampler, side or blend state is shared.
+        raster=rasters[image];
+        if (!raster) {
+            raster=[[SkeletalLocalRaster alloc]initWithEncodedBytes:image];
+            if (!raster) return nil;
+            rasters[raster.encoded]=raster;
+        }
+    }
+    id side=element[@"doubleSided"];
+    if (side && ![side respondsToSelector:@selector(boolValue)]) return nil;
+    if ((self=[super init])) {
+        _color=color;_raster=raster;
+        _doubleSided=[side boolValue];_blend=[element[@"alpha"] isEqual:@"blend"];
+    }
+    return self;
+}
+- (SCNMaterial *)material {
+    // Same native material construction, assignment order and exact image
+    // decoder as the eager backend. A profile still shares its immutable
+    // templates among associated actors; each actor copies mutable state.
+    SCNMaterial *m=[SCNMaterial material];
+    m.lightingModelName=SCNLightingModelLambert;
+    m.doubleSided=_doubleSided;
+    m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeClamp;
+    m.diffuse.minificationFilter=m.diffuse.mipFilter=m.diffuse.magnificationFilter=SCNFilterModeLinear;
+    m.diffuse.contents=_color;
+    if (_raster) {
+        NSImage *image=_raster.image;
+        if (!image) return nil;
+        m.diffuse.contents=image;
+    }
+    if (_blend) {
+        m.transparencyMode=SCNTransparencyModeAOne;
+        m.blendMode=SCNBlendModeAlpha;
+        m.writesToDepthBuffer=NO;
     }
     return m;
 }
+@end
 
 @interface SkeletalLocalProfile : NSObject
 @property(nonatomic,readonly) NSString *key;
@@ -197,13 +267,18 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
-@property(nonatomic,readonly) NSArray<SCNMaterial *> *materials;
+@property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images;
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet rasters:(NSMutableDictionary<NSData *,SkeletalLocalRaster *> *)rasters;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
 @end
-@implementation SkeletalLocalProfile
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images {
+@implementation SkeletalLocalProfile {
+    NSArray<SkeletalLocalMaterialRecipe *> *_materialRecipes;
+    // This cache never creates a process/session-retained raster. Actor
+    // wrappers hold the array exactly while a profile is actually mounted.
+    __weak NSArray<SCNMaterial *> *_liveMaterials;
+}
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet rasters:(NSMutableDictionary<NSData *,SkeletalLocalRaster *> *)rasters {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
         (motionSet && (!LocalName(motionSet) || !rig.motionSets[motionSet])) ||
@@ -216,7 +291,7 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
                                                         basis:doc[@"rawToScene"] vertexCount:n];
     NSArray *rows = Array(doc[@"elements"]);
     if (!skin || !rows.count || rows.count > 128) return nil;
-    NSMutableArray *elements = [NSMutableArray array], *materials = [NSMutableArray array];
+    NSMutableArray *elements = [NSMutableArray array], *recipes = [NSMutableArray array];
     NSUInteger triangles = 0;
     for (NSDictionary *row in rows) {
         if (!Dictionary(row)) return nil;
@@ -230,12 +305,12 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
             if (value >= n) return nil;
         }
         triangles += count / 3;
-        SCNMaterial *material = Material(row,images);
-        if (!material) return nil;
+        SkeletalLocalMaterialRecipe *recipe=[[SkeletalLocalMaterialRecipe alloc]initWithElement:row rasters:rasters];
+        if (!recipe) return nil;
         SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:bytes
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:4];
         [elements addObject:element];
-        [materials addObject:material];
+        [recipes addObject:recipe];
     }
     if (triangles != triangleCount) return nil;
     NSData *positions = nil, *normals = nil;
@@ -247,12 +322,28 @@ static SCNMaterial *Material(NSDictionary *element, NSMutableDictionary<NSData *
         _motionSet = motionSet.copy;
         _skin = skin;
         _elements = elements.copy;
-        _materials = materials.copy;
+        _materialRecipes = recipes.copy;
         NSMutableArray *streams = [NSMutableArray arrayWithObject:Stream(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,n,2)];
         if (doc[@"colors"]) [streams addObject:Stream(doc[@"colors"],SCNGeometrySourceSemanticColor,n,4)];
         _staticSources = streams.copy;
     }
     return self;
+}
+- (NSArray<SCNMaterial *> *)materials {
+    @synchronized(self) {
+        NSArray<SCNMaterial *> *templates=_liveMaterials;
+        if (!templates) {
+            NSMutableArray<SCNMaterial *> *built=[NSMutableArray arrayWithCapacity:_materialRecipes.count];
+            for (SkeletalLocalMaterialRecipe *recipe in _materialRecipes) {
+                SCNMaterial *material=recipe.material;
+                if (!material) return nil;
+                [built addObject:material];
+            }
+            templates=built.copy;
+            _liveMaterials=templates;
+        }
+        return templates;
+    }
 }
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials {
     NSData *positions = nil, *normals = nil;
@@ -298,7 +389,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableDictionary *rigs = [NSMutableDictionary dictionary], *profiles = [NSMutableDictionary dictionary];
     // The pinned plist and validation scratch are temporary per record; only
     // validated runtime assets survive into the next iteration.
-    NSMutableDictionary<NSData *,NSImage *> *images = [NSMutableDictionary new];
+    NSMutableDictionary<NSData *,SkeletalLocalRaster *> *rasters = [NSMutableDictionary new];
     for (NSString *key in rigRows) @autoreleasepool {
         NSDictionary *row = Dictionary(rigRows[key]);
         if (!LocalName(key) || !row) return nil;
@@ -312,7 +403,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
         SkeletalLocalRig *rig = rigs[row[@"rig"]];
         NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
-        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] images:images];
+        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] rasters:rasters];
         if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
         profiles[key] = profile;
     }
@@ -372,6 +463,10 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     SCNNode *_node;
     BOOL _visible;
     NSString *_identity;
+    // A live actor owns its profile's immutable template set in addition to
+    // the independent mutable per-actor material copies. The profile only
+    // has a weak reference; the final mounted actor releases both.
+    NSArray<SCNMaterial *> *_materialTemplates;
     NSArray<SCNMaterial *> *_materials;
     NSData *_drawnPose;
     NSMutableSet<NSString *> *_missingActions;
@@ -385,14 +480,17 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     // One stable independent material set per actor. Dynamic light-grid
     // sampling can update these without cross-actor changes or losing the
     // shader on subsequent exact skinned geometry updates.
-    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:profile.materials.count];
-    for(SCNMaterial *material in profile.materials)[materials addObject:material.copy];
+    NSArray<SCNMaterial *> *templates=profile.materials;
+    if (templates.count!=profile.elements.count) return nil;
+    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:templates.count];
+    for(SCNMaterial *material in templates)[materials addObject:material.copy];
     SCNGeometry *geometry = animation ? [profile geometry:animation.worldPose materials:materials] : nil;
     if (!geometry) return nil;
     if ((self = [super init])) {
         _profile = profile;
         _animation = animation;
         _identity = identity.copy;
+        _materialTemplates=templates;
         _materials = materials.copy;
         _node = [SCNNode nodeWithGeometry:geometry];
         _node.name = @"Skeletal:character:external";
