@@ -5,6 +5,7 @@
 #import "../cgame/BreachCampaignRig.h"
 #import "../../../plugins/locomotion/Locomotion.h"
 #include "../cgame/BreachCampaignStances.inc"
+#include "../cgame/BreachAttackMotion.h"
 
 // In the game this symbol uses the selected game bundle. The standalone
 // witness points exactly the same factory at its caller-supplied models folder.
@@ -30,16 +31,17 @@ static uint64_t Pose(id<BreachActorView> a){
 static void Step(id<BreachActorView> a,float x,float z,float yaw,BOOL moving,BOOL attack){
     [a poseX:x z:z angle:yaw moving:moving attack:attack dt:1.f/60]; (void)Pose(a);
 }
-static NSArray *Roles(void){return @[@"sentry",@"skitter",@"roller",@"titan",@"lantern",@"clamp",@"prism",@"burrower",@"harrier",@"regent"];}
+static NSArray *Roles(void){return @[@"sentry",@"skitter",@"roller",@"titan",@"lantern",@"clamp",@"prism",@"burrower",@"harrier",@"regent",@"crawler"];}
 // The exact pointed shin tips are validated against the USD vertex weights by
 // the portable test. Follow those same tips through SceneKit's real hierarchy.
 static void CheckContact(id<BreachActorView> a,NSString *role) {
-    NSArray *walking=@[@"clamp",@"prism",@"burrower",@"regent"];NSUInteger which=[walking indexOfObject:role];
+    NSArray *walking=@[@"clamp",@"prism",@"burrower",@"regent",@"crawler"];NSUInteger which=[walking indexOfObject:role];
     if(which==NSNotFound)return;
-    const BreachCampaignMorph morph[]={BreachClamp,BreachPrism,BreachBurrower,BreachRegent};
+    const BreachCampaignMorph morph[]={BreachClamp,BreachPrism,BreachBurrower,BreachRegent,BreachCrawler};
     LocomotionGaitConfig config=Stances[morph[which]];const simd_float3 *feet=config.stance;
     int count=config.legCount,plantedFrames=0;
-    SCNNode *bones[8]={};simd_float3 tips[8];BreachMonster *monster=(BreachMonster *)a;
+    Require(count==4,@"%@ does not have exactly four planted feet",role);
+    SCNNode *bones[4]={};simd_float3 tips[4];BreachMonster *monster=(BreachMonster *)a;
     for(int j=0;j<count;j++){
         bones[j]=[monster.body childNodeWithName:[NSString stringWithFormat:@"Lower%d",j] recursively:YES];
         tips[j]=feet[j]-monster.body.simdPosition-bones[j].simdPosition;
@@ -57,10 +59,59 @@ static void CheckContact(id<BreachActorView> a,NSString *role) {
     }
     printf("%s: planted contact over %d real native frames\n",role.UTF8String,plantedFrames);
 }
-static const int Sides[]={1,1,1,2,1,2,1,2,1,3};
+static void CheckAttack(id<BreachActorView> a,NSString *role){
+    NSArray *melee=@[@"roller",@"titan",@"clamp",@"burrower",@"harrier",@"regent",@"crawler"];
+    BreachMonster *monster=(BreachMonster *)a;
+    if ([role isEqual:@"prism"]) {
+        for(int i=0;i<80;i++)Step(a,0,0,0,NO,YES);
+        SCNNode *iris=[monster.body childNodeWithName:@"Iris" recursively:YES];
+        float hold=iris.simdEulerAngles.x;
+        Require(hold<-.10f,@"Prism lost its held charge");
+        [monster releaseCast];Step(a,0,0,0,NO,NO);
+        Require(iris.simdEulerAngles.x>.12f,@"Prism discharge did not release its charged iris");
+        for(int i=0;i<40;i++)Step(a,0,0,0,NO,NO);
+        Require(fabsf(iris.simdEulerAngles.x)<.02f,@"Prism failed to recover");
+        for(int i=0;i<40;i++)Step(a,0,0,0,NO,YES);
+        Step(a,0,0,0,NO,NO);
+        Require(iris.simdEulerAngles.x<0,@"A canceled charge faked a discharge");
+        printf("prism: charge hold, confirmed discharge and cancel/recover distinct\n");
+        return;
+    }
+    if(![melee containsObject:role])return;
+    NSString *markerName=[@{@"clamp":@"JawL", @"burrower":@"PalpL", @"harrier":@"Gaster",
+                           @"regent":@"FangL", @"crawler":@"JawL"} objectForKey:role];
+    SCNNode *marker=markerName?[monster.body childNodeWithName:markerName recursively:YES]:monster.body;
+    // Settle all gait contacts. Observe real native joint transforms rather
+    // than comparing only an animation timer or accepting any differing pose.
+    for(int t=0;t<45;t++)Step(a,0,0,0,NO,NO);
+    SCNVector3 rest=marker.eulerAngles;
+    const float z0=monster.body.simdPosition.z;
+    [a poseX:0 z:0 angle:0 moving:NO attack:YES dt:0];
+    for(int t=0;t<7;t++)Step(a,0,0,0,NO,YES);
+    float back=monster.body.simdPosition.z;
+    SCNVector3 wind=marker.eulerAngles;
+    for(int t=7;t<12;t++)Step(a,0,0,0,NO,YES);
+    float forward=monster.body.simdPosition.z;
+    SCNVector3 strike=marker.eulerAngles;
+    if(markerName){
+        simd_float3 delta={wind.x-strike.x,wind.y-strike.y,wind.z-strike.z};
+        Require(simd_length(delta)>.23f,@"%@ has no distinct attack-specific joint stroke",role);
+    }
+    Require([role isEqual:@"harrier"] || forward-back>.052f,@"%@ lack a contact thrust",role);
+    for(int t=12;t<30;t++)Step(a,0,0,0,NO,YES);
+    Step(a,0,0,0,NO,NO);
+    for(int t=0;t<36;t++)Step(a,0,0,0,NO,NO);
+    SCNVector3 recover=marker.eulerAngles;
+    Require(fabsf(monster.body.simdPosition.z-z0)<.075f,@"%@ did not recover its neutral stance",role);
+    if(markerName)Require(fabsf(rest.y-recover.y)<.13f,@"%@ did not recover its jaw/wing stroke",role);
+    printf("%s: anticipation %.3f, contact %.3f, recovered %.3f native body Z; no root displacement\n",
+           role.UTF8String,back,forward,monster.body.simdPosition.z);
+    Require(simd_length(a.node.simdPosition)<1e-5f,@"%@ art modified the authoritative world anchor",role);
+}
+static const int Sides[]={1,1,1,2,1,2,1,2,1,3,1};
 static void Validate(BreachEnemyArt *factory){
-    const int counts[]={2112,236,180,656,604,1708,1548,1320,870,2016};
-    const int joints[]={13,5,1,13,5,19,21,17,6,20};
+    const int counts[]={2112,236,180,656,532,1240,1194,1290,798,1582,1150};
+    const int joints[]={13,5,1,13,5,11,13,13,6,12,11};
     Require(![factory prepareRole:@"not-a-role"]&&![factory actorForRole:@""],@"Unknown role silently substituted");
     for(NSUInteger i=0;i<Roles().count;i++) @autoreleasepool {
         NSString *r=Roles()[i];
@@ -79,6 +130,7 @@ static void Validate(BreachEnemyArt *factory){
             Require(armor.skinner.bones[j]!=other.skinner.bones[j],@"%@ shares a mutable joint",r);
         CheckContact(a,r);
         Step(a,0,0,0,NO,NO);Step(b,3,4,0,NO,NO);uint64_t frozen=Pose(b);
+        CheckAttack(a,r);
         if([r isEqual:@"prism"]){
             simd_float3 eye=[((BreachMonster *)a).aimNode simdConvertPosition:(simd_float3){0,0,0} toNode:a.node];
             Require(eye.y>.7f,@"Prism targeting the floor instead of its optical crown");
@@ -103,7 +155,7 @@ static void Validate(BreachEnemyArt *factory){
         printf("%s: %ld tris, %lu independent joints, shared geometry, walk/run/turn/windup/impact/death OK\n",
                r.UTF8String,(long)tris,(unsigned long)armor.skinner.bones.count);
     }
-    Require(loads==10,@"Expected exactly ten native loads for twenty actors; got %d",loads);
+    Require(loads==11,@"Expected exactly eleven native loads for twenty-two actors; got %d",loads);
 }
 static void Capture(BreachEnemyArt *factory,NSString *folder){
     [NSApplication sharedApplication];
@@ -112,7 +164,7 @@ static void Capture(BreachEnemyArt *factory,NSString *folder){
     SCNScene *scene=[SCNScene scene];renderer.scene=scene;
     scene.background.contents=[NSColor colorWithRed:.055 green:.070 blue:.09 alpha:1];
     SCNNode *root=scene.rootNode,*camera=[SCNNode node];camera.camera=[SCNCamera camera];
-    camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=4.72;
+    camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=5.04;
     camera.simdPosition=(simd_float3){.65,10.6,10.1};
     [camera lookAt:SCNVector3Make(0,.35,0)];[root addChildNode:camera];renderer.pointOfView=camera;
     SCNNode *key=[SCNNode node];key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;
@@ -121,10 +173,10 @@ static void Capture(BreachEnemyArt *factory,NSString *folder){
     fill.light.color=[NSColor colorWithRed:.72 green:.79 blue:.90 alpha:1];fill.light.intensity=410;[root addChildNode:fill];
     // Every ground square is one real 1.5m cell. Enemies and floors use the same
     // world metres. Do not frame-fit the boss into the small units' tile.
-    const simd_float2 centers[]={ {-5.25,-2.65},{-3.75,-2.65},{-2.25,-2.65},{4.70,-2.4},
-        {-.75,-2.65},{-4.50,1.35},{.75,-2.65},{-1.25,1.35},{2.25,-2.65},{2.80,1.95} };
+    const simd_float2 centers[]={ {-5.85,-2.65},{-4.35,-2.65},{-2.85,-2.65},{5.40,-2.4},
+        {-1.35,-2.65},{-4.80,1.35},{.15,-2.65},{-1.55,1.35},{1.65,-2.65},{2.55,1.95},{3.15,-2.65} };
     NSMutableArray *actors=[NSMutableArray array];
-    for(int i=0;i<10;i++){
+    for(int i=0;i<11;i++){
         float x=centers[i].x,z=centers[i].y;
         SCNBox *tile=[SCNBox boxWithWidth:1.45 height:.06 length:1.45 chamferRadius:.02];
         tile.firstMaterial.diffuse.contents=[NSColor colorWithRed:.19 green:.22 blue:.24 alpha:1];
@@ -135,17 +187,19 @@ static void Capture(BreachEnemyArt *factory,NSString *folder){
         }
         id<BreachActorView> actor=[factory actorForRole:Roles()[i] footprintSide:Sides[i]];[actors addObject:actor];[root addChildNode:actor.node];
     }
-    for(int frame=0;frame<=96;frame++){
-        for(int i=0;i<10;i++){
+    for(int frame=0;frame<=108;frame++){
+        for(int i=0;i<11;i++){
             float x=centers[i].x,z=centers[i].y;
-            Step(actors[i],x,z+.14f*sinf(frame*.06f),.2f+sinf(frame*.04f)*.43f,frame<48,frame>=64);
+            if(i==6&&frame==76)[(BreachMonster *)actors[i] releaseCast];
+            Step(actors[i],x,z+.14f*sinf(frame*.06f),.2f+sinf(frame*.04f)*.43f,frame<48,
+                 i==6?frame>=30&&frame<76:frame>=64&&frame<93);
         }
-        if(frame==24||frame==76){
+        if(frame==24||frame==71||frame==76||frame==93){
             [SCNTransaction flush];
             NSImage *img=[renderer snapshotAtTime:frame/60. withSize:CGSizeMake(1460,900) antialiasingMode:SCNAntialiasingModeMultisampling4X];
             NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithCGImage:[img CGImageForProposedRect:NULL context:nil hints:nil]];
             NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-            Require(png.length>12000 && [png writeToFile:[folder stringByAppendingPathComponent:frame==24?@"advance.png":@"windup.png"] atomically:YES],@"No substantive native render");
+            Require(png.length>12000 && [png writeToFile:[folder stringByAppendingPathComponent:frame==24?@"advance.png":frame==71?@"windup.png":frame==76?@"contact.png":@"recover.png"] atomically:YES],@"No substantive native render");
         }
     }
 }

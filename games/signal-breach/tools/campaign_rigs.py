@@ -21,18 +21,17 @@ class Stance:
     cells: int
 
 
-def paired(front,outer,back,mid=None):
-    a,b,c=front,outer,back
-    if mid is None: return ((-a[0],a[1]),(c[0],c[1]),(a[0],a[1]),(-c[0],c[1]),(-b[0],b[1]),b)
-    d=mid
-    return ((-a[0],a[1]),c,(a[0],a[1]),(-c[0],c[1]),(-b[0],b[1]),d,b,(-d[0],d[1]))
+def quadruped(front,rear):
+    # Diagonal pairs alternate. A separate set of mandibles is never a foot.
+    return ((-front[0],front[1]),rear,front,(-rear[0],rear[1]))
 
 
 STANCES={
-    'Clamp':Stance((0,.24,.065),paired((.38,.38),(.545,.16),(.41,-.36),(.55,-.13)),(.37,.45),(.255,.39),.11,.064,.073,2),
-    'Prism':Stance((0,.405,.055),paired((.33,.43),(.49,.20),(.36,-.39),(.52,-.13)),(.28,.28),(.30,.505),.13,.061,.14,1),
-    'Burrower':Stance((0,.166,.026),paired((.32,.19),(.498,-.06),(.36,-.34)),(.45,.44),(.241,.319),.09,.043,.039,2),
-    'Regent':Stance((0,.42,.074),paired((.38,.39),(.53,.19),(.412,-.40),(.536,-.157)),(.35,.39),(.326,.487),.14,.085,.164,3)}
+    'Clamp':Stance((0,.365,-.035),quadruped((.485,.355),(.43,-.425)),(.40,.41),(.326,.455),.10,.104,.14,2),
+    'Prism':Stance((0,.405,.055),quadruped((.40,.37),(.38,-.37)),(.28,.28),(.285,.475),.15,.077,.14,1),
+    'Burrower':Stance((0,.235,-.075),quadruped((.485,.285),(.45,-.40)),(.50,.40),(.259,.337),.083,.076,.08,2),
+    'Regent':Stance((0,.45,-.025),quadruped((.485,.36),(.44,-.42)),(.38,.44),(.326,.51),.135,.112,.164,3),
+    'Crawler':Stance((0,.252,-.015),quadruped((.34,.235),(.25,-.255)),(.37,.43),(.213,.308),.083,.062,.105,1)}
 
 
 def child(m,parent,name,p):
@@ -90,9 +89,24 @@ def plate(m,name,j,outline,peak,finish=WING,under=BELLY):
             chart.extend([p,outline[k],add(mid,(0,offset,0))],[rigid(j)]*3,[uv[i],uv[k],average(uv)],mid)
 
 
+def blade_lobe(m,name,j,a,b,profiles,finish=CARAPACE):
+    # Broad ventral plates, clipped shoulders, and a raised dorsal keel. Hard
+    # chamfers make the exoskeleton read as armour at the top-down game lens.
+    dv=sub(b,a); length=math.dist(a,b);z=unit(dv)
+    x=unit(cross((0,1,0),z)) if abs(z[1])<.98 else (1,0,0)
+    y=unit(cross(z,x));x=unit(cross(y,z));rings=[]
+    section=((0,-.68),(.62,-.52),(1,0),(.72,.53),(.20,1),(-.20,1),(-.72,.53),(-1,0),(-.62,-.52))
+    for f,w,h,*off in profiles:
+        rings.append([(w*u,h*v+(off[0] if off else 0),f*length) for u,v in section])
+    loft(m,name,rings,transform(a,x,y,z),[rigid(j)]*len(rings),finish,(BELLY,finish))
+    # The geometry preserves sharp tapered sections. Averaging belt normals
+    # shares vertices across adjoining panels and avoids triangle-split skin data.
+    m.charts[-3].smooth=True
+
+
 def anchored_legs(m,style):
     spec=STANCES[m.name];h=spec.origin
-    thick={'trapdoor':.039,'weaver':.022,'whip':.030,'brood':.051}[style]
+    thick={'clamp':.053,'prism':.032,'spade':.041,'brood':.062,'crawler':.034}[style]
     upper_len,lower_len=spec.lengths
     for i,(x,z) in enumerate(spec.feet):
         foot=(x,0,z);hip=add(h,(x*spec.hip[0],0,z*spec.hip[1]))
@@ -100,21 +114,32 @@ def anchored_legs(m,style):
         along=(upper_len**2-lower_len**2+reach**2)/(2*reach)
         bend=unit(cross(cross(axis,(x,.48,z*.35)),axis))
         knee=add(add(hip,scale(axis,along)),scale(bend,math.sqrt(upper_len**2-along**2)))
+        # Actual body-side attachment: sockets reach from the abdomen/thorax
+        # through the rotating femur's pivot, with positive overlap at both ends.
+        base=(hip[0]*.37,hip[1]-.013,hip[2]);axis2=unit(sub(hip,base))
+        distal=add(hip,scale(axis2,thick*.47))
+        spindle(m,'Integrated coxa '+str(i),0,base,distal,thick*1.21,thick*.91,CHITIN)
         u=m.joint('Upper'+str(i),hip);l=m.joint('Lower'+str(i),knee)
-        # A swollen proximal femur, raised patella and an angular tapered tibia/tarsus.
-        lobe(m,'Femur '+str(i),u,hip,knee,[(0,thick*.63,thick*.70),(.26,thick*1.39,thick*1.27),
-             (.62,thick*1.12,thick*.96),(1,thick*.59,thick*.63)],CHITIN,6)
-        orb(m,'Patella '+str(i),l,knee,thick*.80,thick*.72,thick*.80,SPINE)
+        # One purposeful upper and lower chitin plate per leg, high joint and
+        # tapered hooked foot. No extra appendage can be mistaken for a leg.
+        blade_lobe(m,'Femur '+str(i),u,hip,knee,[(0,thick*.63,thick*.72),(.33,thick*1.52,thick*1.28),
+             (.74,thick*.92,thick*.84),(1,thick*.50,thick*.54)],CHITIN)
+        orb(m,'Patella '+str(i),l,knee,thick*.76,thick*.74,thick*.75,SPINE)
         d=unit(sub(foot,knee));side=unit(cross((0,1,0),d));perp=unit(cross(d,side))
-        # Bow the tibia medially, then hook it out to the actual sole point.
-        rings=[ring(thick*.62,thick*.76,0,5),ring(thick*.79,thick*.73,.20*lower_len,5),
-               ring(thick*.44,thick*.47,.66*lower_len,5,-thick*.68),ring(thick*.27,thick*.23,.87*lower_len,5,-thick*.39)]
+        rings=[ring(thick*.62,thick*.76,0,5),ring(thick*.81,thick*.79,.28*lower_len,5),
+               ring(thick*.47,thick*.41,.68*lower_len,5,-thick*.61),ring(thick*.27,thick*.23,.87*lower_len,5,-thick*.39)]
         loft(m,'Tibia '+str(i),rings,transform(knee,side,perp,d),[rigid(l)]*4,CHITIN,(BELLY,TIP),tip=(foot,rigid(l)))
         m.charts[-3].smooth=True
-        if style in ('brood','trapdoor'):
-            # Directional setae along the big species' legs, readable at a normal tactics lens.
-            anchor=add(knee,scale(sub(hip,knee),.32))
-            thorn(m,'Seta '+str(i),u,anchor,add(anchor,(math.copysign(.045,x),.054,-.032)),thick*.37,TIP)
+        if style in ('brood','clamp'):
+            # Directional chitin ridge grows out of the knee, not another leg.
+            a=add(knee,scale(sub(hip,knee),.17))
+            thorn(m,'Patellar ridge '+str(i),u,a,add(a,(math.copysign(.041,x),.086,-.035)),thick*.58,SPINE)
+
+
+def jaw_blade(m,name,j,a,b,c,r):
+    # Two short articulated jaw sections ending in a pointed cutting edge.
+    blade_lobe(m,name+' basal cuticle',j,a,b,[(0,r*.60,r*.48),(.47,r,r*.75),(1,r*.69,r*.55)],CHITIN)
+    thorn(m,name+' inner cutting edge',j,b,c,r*.82,TIP)
 
 
 def feeler(m,name,j,a,b,c,r=.012):
@@ -136,7 +161,7 @@ def lantern():
         c=m.joint('Cover'+k,(s*.053,.78,.062))
         plate(m,'Elytron '+k,c,[(s*.032,.79,.096),(s*.089,.803,.067),(s*.135,.792,-.075),
               (s*.118,.762,-.203),(s*.071,.733,-.274),(s*.038,.748,-.201)],.021,CARAPACE)
-        for n in range(3):
+        for n in range(2):
             a=(s*.054,.696,.118-.047*n);b=(s*(.074+.014*n),.627,.11-.075*n)
             feeler(m,'Tucked tarsus'+k+str(n),0,a,b,(b[0]+s*.03,.608,b[2]-.033),.009)
     return m
@@ -148,54 +173,62 @@ def biting_palp(m,name,j,a,b,c,r):
 
 
 def clamp():
-    m=EnemyMesh('Clamp','Body',STANCES['Clamp'].origin);anchored_legs(m,'trapdoor')
-    lobe(m,'Opisthosoma',0,(0,.249,-.353),(0,.258,.017),
-         [(0,.072,.077),(.20,.167,.129),(.49,.194,.151),(.79,.156,.118),(1,.079,.069)],CARAPACE,10)
-    lobe(m,'Low prosoma',0,(0,.247,-.017),(0,.241,.294),
-         [(0,.106,.065),(.29,.159,.117),(.69,.146,.094),(1,.090,.061)],CARAPACE,10)
-    eyes(m,0,.044,.304,.265,.028)
-    for s,k in ((-1,'L'),(1,'R')):
-        a=(s*.092,.225,.224);b=(s*.143,.194,.367);c=(s*.083,.127,.416)
-        j=m.joint('Jaw'+k,a);biting_palp(m,'Chelicera '+k,j,a,b,c,.047)
-        p=(s*.144,.211,.158)
-        biting_palp(m,'Palp '+k,0,p,(s*.227,.186,.265),(s*.203,.135,.323),.030)
+    # A heavily armed close-quarters chitin crawler. Raised body, four strong
+    # legs, narrow posterior carapace, broad head and two hooked jaws.
+    m=EnemyMesh('Clamp','Body',STANCES['Clamp'].origin);anchored_legs(m,'clamp')
+    blade_lobe(m,'Angular rear carapace',0,(0,.377,-.355),(0,.375,.05),
+        [(0,.057,.061),(.19,.132,.107),(.50,.169,.155),(.74,.183,.16),(1,.067,.071)],CARAPACE)
+    blade_lobe(m,'Wedge thorax',0,(0,.354,-.095),(0,.39,.245),
+        [(0,.075,.085),(.36,.149,.129),(.72,.175,.128),(1,.080,.069)],CHITIN)
+    blade_lobe(m,'Shovel-like face',0,(0,.386,.158),(0,.37,.352),
+        [(0,.075,.062),(.40,.137,.080),(1,.091,.029)],CARAPACE)
+    eyes(m,0,.066,.427,.309,.032,False)
+    for sign,k in ((-1,'L'),(1,'R')):
+        a=(sign*.083,.356,.285);b=(sign*.27,.365,.382);c=(sign*.085,.326,.56)
+        j=m.joint('Jaw'+k,a);jaw_blade(m,'Massive hooking jaw '+k,j,a,b,c,.069)
+        thorn(m,'Cheek flare '+k,0,(sign*.094,.396,.247),(sign*.205,.461,.275),.038,SPINE)
     return m
 
 
 def prism():
-    m=EnemyMesh('Prism','Body',STANCES['Prism'].origin);anchored_legs(m,'weaver')
-    orb(m,'Pearled prosoma',0,(0,.432,.111),.108,.109,.138,CHITIN)
-    root=(0,.478,-.028);j=m.joint('Turret',root)
-    lobe(m,'Tall prism abdomen',j,root,(0,1.016,-.182),
-         [(0,.044,.046),(.19,.084,.085),(.49,.165,.161),(.70,.151,.137),(.92,.088,.081),(1,.033,.031)],CARAPACE,8)
+    # Long-legged, narrow, upright ranged bug. Its optical organ projects above
+    # scenery while the two front appendages stay distinctly non-load-bearing.
+    m=EnemyMesh('Prism','Body',STANCES['Prism'].origin);anchored_legs(m,'prism')
+    blade_lobe(m,'Wasp-like thoracic keel',0,(0,.43,-.24),(0,.455,.238),
+        [(0,.041,.045),(.21,.105,.083),(.56,.115,.132),(1,.052,.059)],CHITIN)
+    root=(0,.465,-.025);j=m.joint('Turret',root)
+    blade_lobe(m,'Blade-shaped optical carapace',j,root,(0,1.016,-.182),
+         [(0,.042,.044),(.29,.089,.092),(.53,.140,.148),(.76,.111,.111),(1,.015,.022)],CARAPACE)
     focus=(0,.776,-.011); iris=child(m,j,'Iris',focus)
-    orb(m,'Iridescent folium',iris,focus,.086,.145,.041,SAC)
-    eyes(m,0,.043,.471,.231,.028)
-    for s,k in ((-1,'L'),(1,'R')):
-        a=(s*.107,.747,-.106);b=(s*.209,.957,-.167)
-        c=child(m,j,'Blade'+k,a)
-        spindle(m,'Refracting abdominal spine '+k,c,a,b,.039,.037,SPINE)
-        biting_palp(m,'Forepalp '+k,0,(s*.069,.405,.209),(s*.112,.381,.264),(s*.081,.343,.315),.022)
+    orb(m,'Iridescent folium',iris,focus,.088,.145,.041,SAC)
+    eyes(m,0,.045,.505,.218,.028,False)
+    for sign,k in ((-1,'L'),(1,'R')):
+        a=(sign*.090,.728,-.08);b=(sign*.188,.981,-.143)
+        c=child(m,j,'Blade'+k,a);thorn(m,'Refracting hood '+k,c,a,b,.056,SPINE)
+        jaw_blade(m,'Downturned oral plate '+k,0,(sign*.062,.424,.204),
+            (sign*.121,.408,.285),(sign*.049,.39,.388),.028)
     return m
 
 
 def burrower():
-    # A tailless whip-scorpion. Three pairs of walking legs and one long, tactile
-    # first pair; separate grasping pedipalps distinguish it from the eight-foot walkers.
-    m=EnemyMesh('Burrower','Body',STANCES['Burrower'].origin);anchored_legs(m,'whip')
-    lobe(m,'Flattened abdomen',0,(0,.138,-.378),(0,.159,-.014),
-         [(0,.027,.036),(.18,.101,.063),(.50,.136,.075),(.77,.116,.061),(1,.063,.042)],CARAPACE,8)
-    lobe(m,'Broad head shield',0,(0,.157,-.025),(0,.157,.215),
-         [(0,.103,.043),(.32,.189,.078),(.73,.163,.072),(1,.108,.042)],CARAPACE,10)
-    eyes(m,0,.043,.212,.195,.026)
-    for s,k in ((-1,'L'),(1,'R')):
-        a=(s*.128,.173,.088);b=(s*.358,.140,.264);tip=(s*.233,.109,.458)
-        j=m.joint('Palp'+k,a);spindle(m,'Raptorial femur '+k,j,a,b,.057,.044,CHITIN)
-        spindle(m,'Grasping tibia '+k,j,b,tip,.037,.036,SPINE)
-        for i,t in enumerate((.20,.43,.65)):
-            c=add(b,scale(sub(tip,b),t));thorn(m,'Basket thorn '+k+str(i),j,c,add(c,(-s*(.056-.010*i),.006,.043)),.014,TIP)
-        a=(s*.158,.152,.073);j=m.joint('Feeler'+k,a)
-        feeler(m,'Antenniform leg '+k,j,a,(s*.398,.118,.123),(s*.575,.154,.247),.014)
+    # Ground ambusher with a low aerodynamic shell, four sturdy legs and two
+    # genuinely large serrated shovel claws. No feeler legs or larval segments.
+    m=EnemyMesh('Burrower','Body',STANCES['Burrower'].origin);anchored_legs(m,'spade')
+    blade_lobe(m,'Flat tunnelling cuirass',0,(0,.230,-.388),(0,.225,.113),
+         [(0,.031,.034),(.25,.137,.101),(.55,.187,.117),(.80,.147,.089),(1,.081,.052)],CARAPACE)
+    blade_lobe(m,'Spade head shield',0,(0,.252,-.015),(0,.22,.33),
+         [(0,.089,.044),(.40,.187,.100),(.74,.201,.079),(1,.132,.026)],CARAPACE)
+    eyes(m,0,.066,.275,.293,.029,False)
+    for sign,k in ((-1,'L'),(1,'R')):
+        a=(sign*.106,.226,.199);b=(sign*.238,.261,.329);tip=(sign*.255,.185,.506)
+        j=m.joint('Palp'+k,a)
+        blade_lobe(m,'Excavator arm '+k,j,a,b,[(0,.044,.035),(.34,.078,.054),(1,.042,.033)],CHITIN)
+        t=child(m,j,'Spade'+k,b)
+        blade_lobe(m,'Broad serrated claw '+k,t,b,tip,
+            [(0,.051,.035),(.43,.089,.043),(.78,.069,.028),(1,.016,.018)],SPINE)
+        for i,knot in enumerate((.27,.50,.70)):
+            p=add(b,scale(sub(tip,b),knot));p=add(p,(-sign*.05,0,0))
+            thorn(m,'Cutting tooth '+k+str(i),t,p,add(p,(-sign*.052,.014,.042)),.017,TIP)
     return m
 
 
@@ -218,7 +251,7 @@ def harrier():
                 course=[(.059,.952,.129),(.282,.986,.222),(.535,.975,.149),(.648,.962,.026),(.536,.950,-.025),(.241,.944,.018),(.064,.938,.075)]
             else:course=[(.062,.932,.066),(.223,.94,.037),(.384,.928,-.082),(.367,.904,-.156),(.224,.905,-.115),(.066,.917,-.035)]
             plate(m,p+' membrane '+k,w,[(s*x,y,z) for x,y,z in course],.023,WING,WING)
-        for i in range(3):
+        for i in range(2):
             a=(s*.053,.83,.116-i*.059);b=(s*(.092+.015*i),.745,.13-i*.095)
             feeler(m,'Hanging leg '+k+str(i),0,a,b,(b[0]+s*.028,.699,b[2]-.042),.012)
         biting_palp(m,'Hornet mandible '+k,0,(s*.051,.864,.254),(s*.059,.84,.29),(s*.019,.828,.318),.018)
@@ -226,23 +259,48 @@ def harrier():
 
 
 def regent():
+    # A massive four-legged command arthropod. Crown, armour and the broad
+    # armored jaw shield make it distinct from the lean melee pursuers.
     m=EnemyMesh('Regent','Body',STANCES['Regent'].origin);anchored_legs(m,'brood')
-    orb(m,'Cephalothorax',0,(0,.441,.139),.165,.134,.194,CARAPACE)
-    root=(0,.439,.008);j=m.joint('Brood',root)
-    lobe(m,'Brood abdomen',j,(0,.478,-.467),(0,.445,-.022),
-         [(0,.069,.061),(.19,.176,.143,.044),(.46,.238,.197,.060),(.67,.218,.173,.045),(.91,.116,.119),(1,.061,.047)],CARAPACE,12)
-    for s,k in ((-1,'L'),(1,'R')):
-        # Brood capsules sit on the dorsal shell, not inside it. The two
-        # swept lateral spines give the gaster a wide crown even in silhouette.
-        for n,(x,y,z,r) in enumerate(((.123,.637,-.180,.060),(.161,.658,-.258,.068),(.112,.657,-.345,.052))):
-            orb(m,'Pearled brood node '+k+str(n),j,(s*x,y,z),r,r*1.05,r*.87,SAC)
-        thorn(m,'Anterior abdominal spine '+k,j,(s*.194,.553,-.214),(s*.445,.647,-.136),.062,SPINE)
-        thorn(m,'Posterior abdominal spine '+k,j,(s*.146,.557,-.337),(s*.347,.745,-.473),.065,SPINE)
-        a=(s*.103,.421,.281);g=m.joint('Fang'+k,a)
-        biting_palp(m,'Fang '+k,g,a,(s*.127,.357,.376),(s*.055,.303,.421),.057)
-        biting_palp(m,'Tactile palp '+k,0,(s*.142,.427,.21),(s*.24,.365,.282),(s*.203,.295,.355),.035)
-    eyes(m,0,.053,.49,.307,.034)
+    blade_lobe(m,'Command thorax',0,(0,.455,-.135),(0,.45,.26),
+         [(0,.094,.084),(.38,.179,.137),(.67,.197,.133),(1,.110,.056)],CARAPACE)
+    root=(0,.445,-.028);j=m.joint('Brood',root)
+    blade_lobe(m,'Crowned abdomen',j,(0,.492,-.47),(0,.47,-.025),
+         [(0,.052,.061),(.22,.169,.149,.021),(.48,.219,.208,.045),(.72,.195,.162,.04),(.91,.101,.078),(1,.041,.041)],CARAPACE)
+    blade_lobe(m,'Predatory armored face',0,(0,.458,.179),(0,.423,.361),
+         [(0,.097,.069),(.5,.164,.091),(1,.102,.035)],CHITIN)
+    for sign,k in ((-1,'L'),(1,'R')):
+        for n,(x,y,z,r) in enumerate(((.110,.637,-.180,.060),(.145,.659,-.258,.068),(.103,.66,-.345,.052))):
+            orb(m,'Exposed brood node '+k+str(n),j,(sign*x,y,z),r,r*1.05,r*.87,SAC)
+        thorn(m,'Anterior abdominal spine '+k,j,(sign*.176,.555,-.214),(sign*.369,.685,-.136),.062,SPINE)
+        thorn(m,'Posterior abdominal spine '+k,j,(sign*.142,.557,-.337),(sign*.291,.77,-.44),.065,SPINE)
+        a=(sign*.110,.414,.310);g=m.joint('Fang'+k,a)
+        jaw_blade(m,'Heavy opening mouth plate '+k,g,a,(sign*.248,.425,.416),(sign*.085,.384,.558),.076)
+    eyes(m,0,.073,.505,.328,.041,True)
+    orb(m,'Oral sac',0,(0,.407,.379),.058,.044,.038,SAC)
     return m
 
 
-MODELS=(lantern,clamp,prism,burrower,harrier,regent)
+def crawler():
+    # Teaching enemy: compact, fast, and recognisably melee-only. Long narrow
+    # abdomen, raised diamond-shaped thorax, four short springy legs and a
+    # pair of scythes (never floor contacts). Unlike the broad Clamp this one
+    # has a blade-like longitudinal silhouette rather than a round carapace.
+    m=EnemyMesh('Crawler','Body',STANCES['Crawler'].origin);anchored_legs(m,'crawler')
+    blade_lobe(m,'Lance rear shell',0,(0,.268,-.371),(0,.255,.042),
+       [(0,.014,.017),(.24,.062,.060),(.53,.095,.105),(.76,.106,.133),(1,.067,.055)],CARAPACE)
+    blade_lobe(m,'Raised diamond thorax',0,(0,.254,-.066),(0,.293,.177),
+       [(0,.057,.046),(.36,.103,.119),(.72,.084,.085),(1,.047,.044)],CHITIN)
+    blade_lobe(m,'Small shield face',0,(0,.290,.130),(0,.278,.270),
+       [(0,.047,.040),(.42,.083,.051),(1,.055,.022)],CARAPACE)
+    thorn(m,'Dorsal swept keel',0,(0,.335,-.069),(0,.425,-.257),.040,SPINE)
+    eyes(m,0,.039,.316,.242,.023,False)
+    for sign,k in ((-1,'L'),(1,'R')):
+        a=(sign*.063,.268,.192);b=(sign*.169,.346,.300);c=(sign*.042,.305,.455)
+        j=m.joint('Jaw'+k,a)
+        blade_lobe(m,'Raised scythe arm '+k,j,a,b,[(0,.033,.030),(.40,.049,.043),(1,.041,.032)],CHITIN)
+        thorn(m,'Bright hooked scythe '+k,j,b,c,.047,SPINE)
+    return m
+
+
+MODELS=(lantern,clamp,prism,burrower,harrier,regent,crawler)

@@ -1,4 +1,5 @@
 #import "BreachRollingMonster.h"
+#import "BreachAttackMotion.h"
 #import <string.h>
 
 static const simd_float3 Up = {0, 1, 0};
@@ -48,6 +49,7 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
     simd_float3 _lastPosition;
     simd_quatf _spin;
     BOOL _started;
+    BreachAttackMotionClock _attackClock;
 }
 
 - (instancetype)initWithName:(NSString *)name art:(BreachRollingArt *)art radius:(float)radius {
@@ -89,11 +91,14 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
     const float roll = -.46f * self.recoil + 2.45f * fall + .3f * sinf(fall * (float)M_PI);
     const simd_float3 axis = simd_normalize((simd_float3){1, 0, .35f});
     const simd_quatf tumble = simd_quaternion(roll, axis);
-    const simd_quatf local = simd_mul(tumble, simd_mul(simd_inverse(facing), _spin));
+    const BreachAttackMotionSample cue=BreachSampleContactMotion(&_attackClock,attack,dt);
+    const float stride=(.23f*cue.strike-.095f*cue.anticipation)*(1-fall);
+    const simd_quatf impactRoll=simd_quaternion(stride/fmaxf(.14f,_supportHeight),(simd_float3){1,0,0});
+    const simd_quatf local = simd_mul(impactRoll,simd_mul(tumble, simd_mul(simd_inverse(facing), _spin)));
     // Include the reaction in the floor contact, but never feed it back into travel.
     _supportHeight = [self supportHeightForSpin:local];
     self.body.simdOrientation = local;
-    self.body.simdPosition = Up * _supportHeight;
+    self.body.simdPosition = Up * _supportHeight + (simd_float3){0,0,stride};
 }
 @end
 
