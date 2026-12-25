@@ -161,7 +161,7 @@ static void CheckDrive(HWorld *world) {
     SCNGeometry *farSkin = skin.levelsOfDetail.firstObject.geometry;
     ReviewRequire(skin && farSkin,@"Missing near or far atlas model");
     for (SCNGeometry *geometry in @[skin,farSkin]) {
-        ReviewRequire(CheckImage(geometry.firstMaterial.diffuse.contents,1024,512) &&
+        ReviewRequire(CheckImage(geometry.firstMaterial.diffuse.contents,512,512) &&
                       [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count,@"Missing rail coach atlas or UVs");
     }
     ReviewRequire(trucks==2 && wheelLODs.count==4,@"Missing rail coach wheel detail");

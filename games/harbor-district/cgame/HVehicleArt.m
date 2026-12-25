@@ -888,10 +888,17 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     _impact = library.stamps;
     if (!library.signs) {
-        id sheet = sharedMap(@"Logos.png",512,1024);
-        if (!sheet) { ArtError(error,MissingAtlas,shared); return nil; }
-        NSMutableArray *signs = [NSMutableArray array];
-        for (int i = 0; i < 16; i++) [signs addObject:Map(Crop(sheet,CGRectMake(i%2*256,i/2*128,256,128)))];
+        id first = sharedMap(@"Logos-0.png",512,512), second = sharedMap(@"Logos-1.png",512,512);
+        if (!first || !second) { ArtError(error,MissingAtlas,shared); return nil; }
+        NSArray *pages = @[first,second];
+        NSMutableArray *signs = [NSMutableArray arrayWithCapacity:16];
+        for (int i = 0; i < 16; i++) {
+            // Each page owns four rows in the original stable livery index.
+            // Keep the 256x128 crop and its alpha-safe mip behaviour.
+            id sign = Crop(pages[i/8],CGRectMake(i%2*256,(i%8)/2*128,256,128));
+            if (!sign) { ArtError(error,MissingAtlas,shared); return nil; }
+            [signs addObject:Map(sign)];
+        }
         library.signs = signs;
     }
     _signs = library.signs;
