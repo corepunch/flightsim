@@ -347,3 +347,36 @@ retiring the original repository.
 
 - [Signal Breach](signal-breach/README.md) is a turn-based squad tactics game for iPhone and Mac. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.
 - [Driftline](driftline/README.md) is a station hangar sandbox. Start on foot, board a parked Kestrel hull, fly the sector, trade, then land and swap ships. Build with `make macos GAME=driftline`.
+
+### Asset history budget
+
+Git stores every committed revision of a binary, even after it is optimized or
+deleted. Keep code, small authored/runtime assets, recipes, source checksums and
+provenance in Git. Archive high-resolution original masters and complete
+owner-local character pack folders in the private working-materials library;
+retain their exact version, manifest hash and restore instructions. Raw reference
+installations, private pack packets, temporary render/video captures, Xcode
+bundles and build caches are not repository assets. Use the build directory or
+external review artifacts instead. Do not copy private donor media into that
+shared library.
+
+Before pushing a branch, check its actual introduced commits:
+
+    python3 tools/check_asset_history.py --base origin/main --head HEAD
+
+For an already published branch, use its previous published commit as the
+baseline to check only that push. The asset-history CI job repeats the check on
+main pushes and pull requests. It inspects all newly reachable commits, not just
+the final tree: adding then deleting a generated packet within the same push
+still fails. This is a local preflight and CI check, not a remote pre-receive
+filter; keep private files outside the checkout in the first place.
+
+A new or changed Git blob above 5 MiB needs a reviewed, exact path and byte cap
+in [the asset history policy](../tools/asset-history-policy.json), with a reason
+it belongs in the runtime/source repository. Existing untouched files are
+grandfathered. The explicit current capital-ship source and production-Q3-map
+exceptions preserve normal asset rebuilding without granting an exemption to
+all files of those types. Forbidden private packets or temporary output cannot
+be excepted. A large aggregate introduced-byte batch is also reported for review.
+The byte count is raw changed Git object data, not compressed clone size, runtime
+RAM or GPU memory.

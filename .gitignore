@@ -55,7 +55,29 @@ __pycache__/
 
 # A BaseMesh preview is an owner-local library, never tracked game content.
 LocalCharacterPacks/
-/games/**/model-*.plist
-/games/**/rig-*.plist
-/games/**/*.skb
-/games/**/*.ska
+# Owner-local generated packets are private from every repo directory, not just games/.
+model-*.plist
+rig-*.plist
+*.skb
+*.ska
+harbor-roster-v[0-9]*/
+driftline-roster-v[0-9]*/
+harbor-roster-v[0-9]*.zip
+driftline-roster-v[0-9]*.zip
+harbor-roster-v[0-9]*.tar*
+driftline-roster-v[0-9]*.tar*
+
+# Render/capture receipts travel as review artifacts, not tracked generated files.
+DerivedData/
+review-output/
+review-captures/
+capture-output/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pyc
+*.xcarchive/
+*.app/
+.smbdelete*
+/Tools/GUI/ReleaseReview/
+/tools/gui/ReleaseReview/

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "largeBlobExceptions": [
+    {
+      "path": "games/kestrel-frontier/models/capital/Carrier.obj",
+      "maxBytes": 6291456,
+      "reason": "Existing licensed capital-ship source mesh; baked at build time."
+    },
+    {
+      "path": "games/kestrel-frontier/models/capital/Cruiser.obj",
+      "maxBytes": 8388608,
+      "reason": "Existing licensed capital-ship source mesh; baked at build time."
+    },
+    {
+      "path": "games/kestrel-frontier/models/capital/Dreadnought.obj",
+      "maxBytes": 8388608,
+      "reason": "Existing licensed capital-ship source mesh; baked at build time."
+    },
+    {
+      "path": "games/kestrel-frontier/models/capital/Shipyard.obj",
+      "maxBytes": 6291456,
+      "reason": "Existing licensed capital-ship source mesh; baked at build time."
+    },
+    {
+      "path": "games/signal-breach/environment/cold-return/cold-return.bsp",
+      "maxBytes": 12582912,
+      "reason": "Required compiled production Quake III map, collision, visibility and baked lighting contract."
+    },
+    {
+      "path": "games/driftline/maps/drift.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production station map including collision and baked lighting."
+    },
+    {
+      "path": "games/driftline/maps/freeport.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production station map including collision and baked lighting."
+    },
+    {
+      "path": "games/driftline/maps/helix.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production station map including collision and baked lighting."
+    },
+    {
+      "path": "games/driftline/maps/cinder.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production station map including collision and baked lighting."
+    },
+    {
+      "path": "games/driftline/maps/sluice.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production station map including collision and baked lighting."
+    },
+    {
+      "path": "games/driftline/maps/ship.bsp",
+      "maxBytes": 8388608,
+      "reason": "Required compiled production ship interior including collision and baked lighting."
+    }
+  ]
+}
