@@ -9,11 +9,11 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
     SCNGeometrySource *ao = colors.firstObject;
     NSCAssert(colors.count==1 && ao.vectorCount==uv.vectorCount,@"Missing ambient occlusion");
     SCNGeometrySource *normal=[mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
-    id<MTLBuffer> storage=MeshAttributeBuffer(ao);
-    NSCAssert(storage && storage==MeshAttributeBuffer(normal) && ao.dataStride==sizeof(MeshShadingVertex) &&
+    id<MTLBuffer> storage=MeshAttributeBuffer(mesh,ao);
+    NSCAssert(storage && storage==MeshAttributeBuffer(mesh,normal) && ao.dataStride==sizeof(MeshShadingVertex) &&
               normal.dataStride==sizeof(MeshShadingVertex) && ao.dataOffset==normal.dataOffset+offsetof(MeshShadingVertex,ambientVisibility),
               @"A real Metal presentation must share its declared normal/visibility bytes");
-    NSUInteger length=0;const uint8_t *base=MeshAttributeBytes(ao,&length);
+    NSUInteger length=0;const uint8_t *base=MeshAttributeBytes(mesh,ao,&length);
     NSCAssert(base && ao.vectorCount>0 && ao.dataOffset+(ao.vectorCount-1)*ao.dataStride<length,@"Missing native AO bytes");
     float low=1,high=0;
     for(NSInteger i=0;i<ao.vectorCount;i++){
@@ -59,10 +59,10 @@ static simd_float3 LocalToWorld(LCFixture *fixture,simd_float3 p) {
     return fixture.position+fixture.scale*(simd_float3){p.x*c+p.z*s,p.y,p.z*c-p.x*s};
 }
 
-static simd_float3 VectorAt(SCNGeometrySource *source,uint16_t index) {
-    if(MeshAttributeBuffer(source)){
+static simd_float3 VectorAt(SCNGeometry *mesh,SCNGeometrySource *source,uint16_t index) {
+    if(MeshAttributeBuffer(mesh,source)){
         NSCAssert([source.semantic isEqual:SCNGeometrySourceSemanticNormal],@"Unexpected packed vector");
-        NSUInteger n=0;const uint8_t *bytes=MeshAttributeBytes(source,&n);
+        NSUInteger n=0;const uint8_t *bytes=MeshAttributeBytes(mesh,source,&n);
         NSUInteger offset=source.dataOffset+index*source.dataStride;
         NSCAssert(bytes&&offset+3<=n,@"Missing normal");
         const int8_t *q=(const int8_t *)(bytes+offset);
@@ -83,8 +83,8 @@ static void CheckPier(LCCityMap *city,LCFixture *f,SCNGeometry *mesh) {
         SCNGeometryElement *element = [mesh geometryElementAtIndex:i];
         const uint16_t *idx = element.data.bytes;
         for (NSInteger j=0;j<element.primitiveCount;++j) {
-            simd_float3 a = VectorAt(points,idx[3*j]), b = VectorAt(points,idx[3*j+1]), c = VectorAt(points,idx[3*j+2]);
-            if (VectorAt(normals,idx[3*j]).y<.9f || fmaxf(a.y,fmaxf(b.y,c.y))>.05f) continue;
+            simd_float3 a = VectorAt(mesh,points,idx[3*j]), b = VectorAt(mesh,points,idx[3*j+1]), c = VectorAt(mesh,points,idx[3*j+2]);
+            if (VectorAt(mesh,normals,idx[3*j]).y<.9f || fmaxf(a.y,fmaxf(b.y,c.y))>.05f) continue;
             simd_float3 center = LocalToWorld(f,(a+b+c)/3);
             NSNumber *deck = [city deck:center.xz];
             NSCAssert(deck && fabsf(deck.floatValue-center.y)<.001f,@"Pier top is not the collision surface");
@@ -280,7 +280,7 @@ int main(int argc,const char *argv[]) {
         NSUInteger count = 0;
         for (SCNNode *cell in ReviewNodes(view.scene.rootNode,@"CityMap:fixtures")) for (SCNNode *node in cell.childNodes) {
             if (node.geometry.levelsOfDetail.firstObject.worldSpaceDistance!=22) continue;
-            NSCAssert(MeshAttributeBuffer([node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject),@"Mounted fixture bypassed the presentation device");
+            NSCAssert(MeshAttributeBuffer(node.geometry,[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject),@"Mounted fixture bypassed the presentation device");
             NSCAssert(ReviewPlacement(city,node,NO),@"Misplaced fixture");
             count++;
         }

@@ -1,15 +1,16 @@
 #import "MeshPickableAttributes.h"
 #import <objc/runtime.h>
 static char MeshAttributeOwnerKey;
-id<MTLBuffer> MeshAttributeBuffer(SCNGeometrySource *source){
-    return objc_getAssociatedObject(source,&MeshAttributeOwnerKey);
+id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source){
+    if(![source.semantic isEqual:SCNGeometrySourceSemanticNormal] && ![source.semantic isEqual:SCNGeometrySourceSemanticColor])return nil;
+    return objc_getAssociatedObject(geometry,&MeshAttributeOwnerKey);
 }
-const void *MeshAttributeBytes(SCNGeometrySource *source,NSUInteger *length){
-    id<MTLBuffer> bytes=MeshAttributeBuffer(source);
+const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length){
+    id<MTLBuffer> bytes=MeshAttributeBuffer(geometry,source);
     if(bytes){if(length)*length=bytes.length;return bytes.contents;}
     NSData *cpu=source.data;if(length)*length=cpu.length;return cpu.bytes;
 }
-NSArray<SCNGeometrySource *> *MeshPickableSources(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count){
+SCNGeometry *MeshPickableGeometry(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count,NSArray<SCNGeometryElement *> *elements){
     if(!count||!shading||shading.storageMode!=MTLStorageModeShared ||
        first>surface.length/sizeof(MeshPickableVertex)||count>surface.length/sizeof(MeshPickableVertex)-first ||
        first>shading.length/sizeof(MeshShadingVertex)||count>shading.length/sizeof(MeshShadingVertex)-first)return nil;
@@ -19,7 +20,9 @@ NSArray<SCNGeometrySource *> *MeshPickableSources(NSData *surface,id<MTLBuffer> 
     SCNGeometrySource*U=[SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:cpu+offsetof(MeshPickableVertex,uv) dataStride:sizeof(MeshPickableVertex)];
     SCNGeometrySource*C=[SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatUCharNormalized semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:gpu+offsetof(MeshShadingVertex,ambientVisibility) dataStride:sizeof(MeshShadingVertex)];
     if(!P||!N||!U||!C)return nil;
-    objc_setAssociatedObject(N,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(C,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return @[P,N,U,C];
+    SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[P,N,U,C] elements:elements];
+    // SceneKit may vend fresh SCNGeometrySource wrappers on enumeration.
+    // The owning geometry is stable; both LODs point to the same Metal bytes.
+    if(geometry)objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return geometry;
 }

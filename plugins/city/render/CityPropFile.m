@@ -95,8 +95,8 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
     }
     NSMutableArray *models=[NSMutableArray arrayWithCapacity:parts.count];NSUInteger first=0;
     for(LCPropPart *p in parts){
-        NSArray *sources;
-        if(compact)sources=MeshPickableSources(surface,shading,first,p.vertices);
+        SCNGeometry *g=nil;
+        if(compact)g=MeshPickableGeometry(surface,shading,first,p.vertices,p.elements);
         else {
             // Non-Metal inspection or a legacy file with non-unit source
             // normals: preserve its original semantics without an invented device.
@@ -104,10 +104,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
             NSArray *meaning=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
             for(NSUInteger i=0;i<3;i++)[legacy addObject:[SCNGeometrySource geometrySourceWithData:data semantic:meaning[i] vectorCount:p.vertices floatComponents:YES componentsPerVector:i==2?2:3 bytesPerComponent:4 dataOffset:p.posOffset+12*i dataStride:32]];
             [legacy addObject:LCVertexAO([data subdataWithRange:NSMakeRange(p.visOffset,p.vertices)])];
-            sources=legacy;
+            g=[SCNGeometry geometryWithSources:legacy elements:p.elements];
         }
-        RequireProp(sources.count==4,path);
-        SCNGeometry *g=[SCNGeometry geometryWithSources:sources elements:p.elements];
+        RequireProp(g!=nil,path);
         g.materials=p.materials;[models addObject:g];first+=p.vertices;
     }
     return models;
