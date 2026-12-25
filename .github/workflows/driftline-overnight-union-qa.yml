@@ -1,0 +1,89 @@
+name: Driftline overnight union exact official matrix and public receipts
+
+on:
+  push:
+    branches: [qa/driftline-overnight-union]
+
+concurrency:
+  group: driftline-overnight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: macos-15
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [kestrel-frontier, crosswind-1944, signal-breach, driftline]
+    steps:
+      - name: Build
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+      - name: Test
+        if: matrix.game == 'kestrel-frontier'
+        run: |
+          python3 -I tools/test_package_selection.py
+          ./tools/run-unit-checks.sh
+      - name: Driftline public source and staging-contract checks (no private assets)
+        if: matrix.game == 'driftline'
+        run: |
+          python3 -B games/driftline/tests/test_crew_duties.py
+          python3 -B games/driftline/tests/test_crew_gait_timing.py
+          python3 -B tools/art/test_driftline_crew_pack.py
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CrewPopulationWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewTalk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Tour witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Bounty witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Traffic witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=ContractTour witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=PreviewSave witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/DirectFixtureWitness.mk witness
+  driftline-public-data:
+    name: Driftline clean map and data checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Check release data and real compiled IBSP
+        run: |
+          python3 -m venv "$RUNNER_TEMP/driftline-checks"
+          py="$RUNNER_TEMP/driftline-checks/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B games/driftline/tests/test_sandbox.py
+          "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
+          "$py" -B -m unittest discover -s tools/characters -p 'test_*.py'
+          "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/check_helix_gallery.py
+          "$py" -B games/driftline/tests/check_ship_lighting.py
+          python3 tools/validate_strings.py
+          "$py" -B -m unittest discover -s tools/bsp -p 'test_extract_direct_spot.py'
+          "$py" -B games/driftline/tests/test_static_prop_bsp.py
+          "$py" -B games/driftline/tests/test_parking_slots.py
+          base=986e296bb10f3798006f2d720f1629acc757a6a8
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$base"
+          for sid in cinder sluice freeport drift; do
+            git show "$base:games/driftline/maps/$sid.bsp" > "$RUNNER_TEMP/$sid-before.bsp"
+            git show "$base:games/driftline/maps/$sid.world.json" > "$RUNNER_TEMP/$sid-before.world.json"
+            if [ "$sid" = drift ]; then
+              "$py" -B games/driftline/tests/test_drift_berth_lighting.py --before "$RUNNER_TEMP/$sid-before.bsp" --before-source "$RUNNER_TEMP/$sid-before.world.json"
+            else
+              "$py" -B games/driftline/tests/test_berth_lighting.py --station "$sid" --before "$RUNNER_TEMP/$sid-before.bsp" --before-source "$RUNNER_TEMP/$sid-before.world.json"
+            fi
+            "$py" -B games/driftline/art/build_interiors.py --skip-compile --world "$sid"
+            git diff --exit-code -- "games/driftline/maps/$sid.world.json" "games/driftline/maps/$sid.json"
+          done
