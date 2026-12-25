@@ -1,0 +1,69 @@
+name: Native fixed shader creation lifecycle diagnostic
+on:
+  push:
+    branches: ['codex/fixed-world-lifecycle-dec25']
+permissions:
+  contents: read
+concurrency:
+  group: fixed-world-lifecycle-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact witness only
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compile static library and tiny isolated diagnostic
+        id: build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          p=tools/review/fixed-world-lifecycle
+          out="$RUNNER_TEMP/fixed-shader-lifecycle"
+          mkdir -p "$out"
+          xcrun -sdk macosx metal -c "$p/FixedProbe.metal" -o "$out/Probe.air"
+          xcrun -sdk macosx metallib "$out/Probe.air" -o "$out/Probe.metallib"
+          xcrun -sdk macosx clang -O2 -fno-objc-arc -fblocks -c "$p/Observe.m" -o "$out/Observe.o"
+          xcrun -sdk macosx clang -O2 -fobjc-arc -fblocks "$p/Review.m" "$out/Observe.o" -framework Cocoa -framework SceneKit -framework Metal -framework QuartzCore -o "$out/Review"
+      - name: Qualify observer using actual documented creation calls in separate process
+        id: selftest
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/fixed-shader-lifecycle"
+          "$out/Review" selftest "$out/Probe.metallib" "$out" | tee "$out/selftest.log"
+      - name: Fresh actual native uninstrumented pixel and resource comparison
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/fixed-shader-lifecycle"
+          for mode in stock legacy fixed; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" 2>&1 | tee "$out/$mode.log" || exit $?; done
+          python3 tools/review/fixed-world-lifecycle/compare.py "$out" | tee "$out/pixels.log"
+      - name: Separate native observed public source and pipeline lifecycle
+        if: always() && steps.selftest.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/fixed-shader-lifecycle"
+          for mode in stock legacy fixed; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" trace 2>&1 | tee "$out/$mode-trace.log" || exit $?; done
+      - name: Compact actual native images for inspection
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for x in "$RUNNER_TEMP"/fixed-shader-lifecycle/*.ppm; do sips -s format jpeg -s formatOptions 90 "$x" --out "${x%.ppm}.jpg" >/dev/null; done
+      - name: Keep only compact actual evidence for one day
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fixed-shader-lifecycle
+          path: |
+            ${{ runner.temp }}/fixed-shader-lifecycle/*.jpg
+            ${{ runner.temp }}/fixed-shader-lifecycle/*.log
+          retention-days: 1
+          if-no-files-found: warn
