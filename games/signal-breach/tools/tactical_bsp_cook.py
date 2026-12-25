@@ -156,6 +156,42 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
         if key in level:side[key]=level[key]
     return world,side,ase(detail)
 
+def stage_cook_materials(level,lib,registry,textures,prefix):
+    """The same actual texture inputs feed Q3 and deterministic output recovery."""
+    emit={}
+    for role in sorted({r[0] for r in level['art']}|{'industrial/prop-detail'}):
+        key=role_key(role,prefix)
+        for suffix in ('','-emit'):
+            material_file=registry.get(role+suffix)
+            if not material_file and suffix:continue
+            if not material_file:raise ValueError(f'Missing original or CC0 albedo {role}')
+            if Path(material_file).name!=material_file:raise ValueError(f'Nonlocal registry binding {material_file}')
+            file=lib/material_file;out=textures/(key+suffix+file.suffix.lower());out.parent.mkdir(parents=True,exist_ok=True);copyfile(file,out)
+            if suffix:
+                with Image.open(file) as im: c=im.convert('RGB').resize((1,1)).getpixel((0,0))
+                emit[role]=[v/max(1,*c) for v in c]
+    return emit
+
+
+def write_cooked_level(out,basename,data,side,signs=None):
+    """Publish the actual completed compiler bytes with their exact paired metadata.
+
+    Kept separate from material filenames/cook work so a post-cook packaging
+    failure is recoverable without a second, expensive radiosity calculation.
+    """
+    if not basename or not basename.isascii() or not all(c.isalnum()or c=='-'for c in basename):
+        raise ValueError('Invalid tactical world output basename')
+    if len(data)<144 or data[:4]!=b'IBSP':raise ValueError('Missing actual Q3 BSP output')
+    out=Path(out);out.mkdir(parents=True,exist_ok=True)
+    side=dict(side)
+    # New descriptors pin the exact compiled world they describe. The
+    # legacy Cold Return sidecar remains byte-compatible.
+    if 'levelID' in side:side['bspSHA256']=hashlib.sha256(data).hexdigest()
+    (out/(basename+'.bsp')).write_bytes(data)
+    (out/'battlefield.json').write_text(json.dumps(side,separators=(',',':'))+'\n')
+    if signs:signs(out/'signage')
+
+
 def cook_level(level,*,basename,prefix,signs=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--surfaces',type=Path,default=ROOT/'resources/industrial-surfaces')
@@ -169,18 +205,7 @@ def cook_level(level,*,basename,prefix,signs=None):
     lib=a.surfaces;reg=json.loads((lib/'materials.json').read_text())
     with tempfile.TemporaryDirectory() as tmp:
         tmp=Path(tmp);textures=tmp/'textures'
-        emit={}
-        for role in sorted({r[0] for r in level['art']}|{'industrial/prop-detail'}):
-            key=role_key(role,prefix)
-            for suffix in ('','-emit'):
-                basename=reg.get(role+suffix)
-                if not basename and suffix:continue
-                if not basename:raise ValueError(f'Missing original or CC0 albedo {role}')
-                if Path(basename).name!=basename:raise ValueError(f'Nonlocal registry binding {basename}')
-                file=lib/basename;out=textures/(key+suffix+file.suffix.lower());out.parent.mkdir(parents=True,exist_ok=True);copyfile(file,out)
-                if suffix:
-                    with Image.open(file) as im: c=im.convert('RGB').resize((1,1)).getpixel((0,0))
-                    emit[role]=[v/max(1,*c) for v in c]
+        emit=stage_cook_materials(level,lib,reg,textures,prefix)
         work=a.work or tmp/'q3'
         static=None
         if level.get('staticAssemblies'):
@@ -200,10 +225,5 @@ def cook_level(level,*,basename,prefix,signs=None):
         recipe=level.get('bakeRecipe')
         options=dict(lightmap_density=recipe['lightmapDensity'],bounce=recipe['radiosityBounces']) if recipe else dict(lightmap_density=.65)
         data=compile_world(world,a.q3map2,textures,work,**options)
-        # New descriptors pin the exact compiled world they describe. The
-        # legacy Cold Return sidecar remains byte-compatible.
-        if 'levelID' in side:side['bspSHA256']=hashlib.sha256(data).hexdigest()
-        (a.out/(basename+'.bsp')).write_bytes(data)
-        (a.out/'battlefield.json').write_text(json.dumps(side,separators=(',',':'))+'\n')
-        if signs:signs(a.out/'signage')
+        write_cooked_level(a.out,basename,data,side,signs)
         print(f'{len(world["solids"])} structural brushes; {len(world["clip_boxes"])} authored collision brushes; {len(side["shaders"])} shaders; BSP bytes {len(data)}')
