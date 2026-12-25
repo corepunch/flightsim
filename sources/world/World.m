@@ -1,5 +1,21 @@
 #import "World.h"
 
+void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor) {
+    if (!renderer || !visitor) return;
+    if ([renderer respondsToSelector:@selector(enumerateStaticMaterials:)]) {
+        [renderer enumerateStaticMaterials:visitor];
+        return;
+    }
+    NSHashTable *seen=[[NSHashTable alloc] initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    [renderer.node enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+        for (SCNMaterial *material in node.geometry.materials) {
+            if ([seen containsObject:material]) continue;
+            [seen addObject:material];
+            visitor(node.name ?: material.name ?: @"",material);
+        }
+    }];
+}
+
 @implementation WorldScene {
     __weak SCNNode *_parent;
 }

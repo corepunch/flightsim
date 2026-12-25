@@ -135,7 +135,7 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
     return textures.copy;
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct) {
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -266,7 +266,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
         [batch orientTrianglesToNormals];
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page]];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:bindings];
         if (!mesh) return nil;
         [node addChildNode:mesh];
         if (batch.receivesDirectFixture)

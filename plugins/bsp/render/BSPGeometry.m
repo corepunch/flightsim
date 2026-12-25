@@ -47,6 +47,41 @@ enum { PageSize=1024 };
 }
 @end
 
+@implementation BSPMaterialBindings {
+    NSMutableDictionary<NSArray *, SCNMaterial *> *_build;
+    NSMutableArray<NSArray *> *_bindings;
+}
+- (instancetype)init {
+    if ((self=[super init])) {
+        _build=[NSMutableDictionary dictionary];
+        _bindings=[NSMutableArray array];
+    }
+    return self;
+}
+- (SCNMaterial *)bindSource:(SCNMaterial *)source name:(NSString *)name lightmap:(CGImageRef)image {
+    NSParameterAssert(_build && source && name && image);
+    // The loader holds the resolver's prototypes and atlas pages throughout
+    // registration. The exact source object, shader name and image identity
+    // distinguish visually different variants even if their names coincide.
+    NSArray *key=@[[NSValue valueWithNonretainedObject:source],name,[NSValue valueWithPointer:image]];
+    SCNMaterial *material=_build[key];
+    if (material) return material;
+    material=[source copy];
+    material.multiply.contents=(__bridge id)image;
+    material.multiply.mappingChannel=1;
+    material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
+    material.multiply.mipFilter=SCNFilterModeNone;
+    material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
+    _build[key]=material;
+    [_bindings addObject:@[name,material]];
+    return material;
+}
+- (void)finishRegistration { _build=nil; }
+- (void)enumerateMaterials:(WorldStaticMaterialVisitor)visitor {
+    for (NSArray *binding in _bindings) visitor(binding[0],binding[1]);
+}
+@end
+
 // The interpolation type uses SIMD-aligned vectors. Its padding, and the
 // optional channels from the other BSP dialect, never belong in the static
 // mesh. Store only exact authored float components in one interleaved buffer.
@@ -88,7 +123,7 @@ enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFlo
         }
     }
 }
-- (SCNNode *)nodeWithImage:(CGImageRef)image {
+- (SCNNode *)nodeWithImage:(CGImageRef)image bindings:(BSPMaterialBindings *)bindings {
     NSUInteger count=self.vertexCount;
     float *verts=_vertices.mutableBytes;
     simd_float2 size=simd_make_float2(CGImageGetWidth(image),CGImageGetHeight(image));
@@ -111,13 +146,7 @@ enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFlo
     // Both streams now belong to SceneKit. In the 16-bit case this also
     // releases the expanded cooking indices before the next batch.
     _vertices=nil; _indices=nil;
-    SCNMaterial *material=[_material copy];
-    material.multiply.contents=(__bridge id)image;
-    material.multiply.mappingChannel=1;
-    material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
-    material.multiply.mipFilter=SCNFilterModeNone;
-    material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
-    mesh.firstMaterial=material;
+    mesh.firstMaterial=[bindings bindSource:_material name:_name lightmap:image];
     SCNNode *node=[SCNNode nodeWithGeometry:mesh];
     node.name=_name;
     return node;
