@@ -30,7 +30,7 @@ int main(void) {
         }
         CHECK(fit&&moved&&doesNotFit);
         m.starts[1].cell=pose;CHECK(BreachTacticsInit(&game,&m));
-        NSString *key=@(BreachRoles[role].key);
+        NSString *key=@(BreachRoles[role].rig);
         CHECK(![art actorForRole:key footprintSide:1]);
         BreachMonster *unit=(BreachMonster *)[art actorForRole:key footprintSide:(NSUInteger)n];
         CHECK(unit.node&&unit.aimNode);

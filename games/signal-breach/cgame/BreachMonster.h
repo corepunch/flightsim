@@ -13,6 +13,8 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @property(nonatomic, readonly) float radius;
 // Sampled after the base pose. Recoil returns to zero, collapse settles at one.
 @property(nonatomic, readonly) float recoil, collapse;
+// Only on a confirmed artillery discharge, never on a cancelled lock.
+- (void)releaseCast;
 - (instancetype)initWithName:(NSString *)name radius:(float)radius;
 - (void)attachRig:(SCNNode *)templateNode bodyNamed:(NSString *)name;
 @end
