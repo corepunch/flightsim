@@ -1,0 +1,34 @@
+name: Native production compact skin evaluator proof
+on:
+  push:
+    branches: ['qa/qualified-skin-runtime-16']
+permissions: {contents: read}
+defaults:
+  run: {shell: bash}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          git init
+          git fetch --depth=1 --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Native scalar storage and Apple SceneKit comparison
+        run: |
+          set -euo pipefail
+          clang -std=c11 -O2 -Wall -Wextra -Werror -Isources/skeletal tools/review/compact-influence/check.c -o "$RUNNER_TEMP/records"
+          "$RUNNER_TEMP/records"
+          clang -fobjc-arc -O3 -Wall -Wno-deprecated-declarations -Isources/skeletal sources/skeletal/SkeletalCharacterMotion.m tools/review/compact-influence/NativeInfluenceReview.m -framework AppKit -framework Metal -framework SceneKit -framework QuartzCore -o "$RUNNER_TEMP/skin"
+          export OUTPUT_DIR="$RUNNER_TEMP/influence-proof"
+          mkdir -p "$OUTPUT_DIR"
+          "$RUNNER_TEMP/skin" | tee "$OUTPUT_DIR/report.txt"
+          grep -q '^PASS: actual CPU skinning and native lit/mask frame parity' "$OUTPUT_DIR/report.txt"
+          test "$(find "$OUTPUT_DIR" -name '*.png' | wc -l)" -eq 32
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: character-influence-native-proof
+          path: ${{ runner.temp }}/influence-proof
+          retention-days: 7
