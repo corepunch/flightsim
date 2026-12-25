@@ -120,12 +120,24 @@ int main(int argc,const char **argv){
             WorldTrace h=[depot.collision traceFrom:p to:p-(simd_float3){0,.6f,0} mins:zero maxs:zero purpose:WorldTraceSolid];
             REQUIRE(!h.hit&&!h.startSolid,@"one of four genuine deck apertures has an unexpected solid floor");
         }
-        __block int charts=0,missing=0;NSMutableSet *materials=[NSMutableSet set];
+        __block int charts=0,missing=0,propBatches=0,propRGB=0;NSMutableSet *materials=[NSMutableSet set];
         [depot.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
             SCNMaterial *m=n.geometry.firstMaterial;if(![m.name hasPrefix:@"perihelion/"])return;
             ++charts;[materials addObject:m];if(!m.diffuse.contents||!m.multiply.contents||m.multiply.mappingChannel!=1||[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count<2)++missing;
+            if([m.name hasPrefix:@"perihelion/prop_"]){
+                ++propBatches;SCNGeometrySource *color=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+                if(!color || !color.usesFloatComponents || color.componentsPerVector!=4 || color.bytesPerComponent!=sizeof(float)){++missing;return;}
+                const uint8_t *bytes=color.data.bytes;NSUInteger stride=color.dataStride,offset=color.dataOffset;
+                for(NSUInteger i=0;i<color.vectorCount;++i){
+                    simd_float4 rgb;NSUInteger at=offset+i*stride;
+                    if(at>color.data.length||color.data.length-at<sizeof(rgb)){++missing;break;}
+                    memcpy(&rgb,bytes+at,sizeof(rgb));
+                    if(!isfinite(rgb.x)||!isfinite(rgb.y)||!isfinite(rgb.z)){++missing;break;}
+                    if(rgb.x<.98f||rgb.y<.98f||rgb.z<.98f)++propRGB;
+                }
+            }
         }];
-        REQUIRE(charts>0&&!missing,@"actual orbital BSP UV/lightmap materials missing");
+        REQUIRE(charts>0&&!missing&&propBatches>0&&propRGB>4000,@"actual orbital BSP structural lightmaps or real prop RGB streams missing");
         int corporal=[g[@"corporal"]intValue];BreachTacticsCell start=Cell(units[corporal]),goal=start;
         REQUIRE(Same([mode drawnCell:corporal],start),@"actual corporal starts on wrong deck cell");
         for(int d=0;d<4;++d)if(OpenEdge(tiles,edges,w,h,start.x,start.z,d)){
@@ -208,7 +220,7 @@ int main(int argc,const char **argv){
             [depot updateForCamera:camera viewport:landscape time:2];[SCNTransaction flush];
             REQUIRE(Snapshot(r,landscape,dir,@(shots[i].name)),@"actual environment-only capture failed");
         }
-        printf("PASS actual mission chooser and order playback, native GPU=%s physicalFloor=%d cardinal=%d diagonal=%d openSight=%d blockedSight=%d charts=%d sharedMaterials=%lu\n",device.name.UTF8String,floor,cardinal,diagonal,sightOpen,sightBlocked,charts,(unsigned long)materials.count);
+        printf("PASS actual mission chooser and order playback, native GPU=%s physicalFloor=%d cardinal=%d diagonal=%d openSight=%d blockedSight=%d charts=%d sharedMaterials=%lu vertexPropBatches=%d nonwhitePropVertices=%d\n",device.name.UTF8String,floor,cardinal,diagonal,sightOpen,sightBlocked,charts,(unsigned long)materials.count,propBatches,propRGB);
         return 0;
     }
 }

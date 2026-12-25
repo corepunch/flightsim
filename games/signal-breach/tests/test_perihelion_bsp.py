@@ -24,6 +24,7 @@ class CompiledPerihelion(unittest.TestCase):
         self.assertEqual(self.meta['bspSHA256'],hashlib.sha256(self.path.read_bytes()).hexdigest())
         self.assertEqual(self.grid,compile_grid(self.plan,self.plan['actorSlots'],self.plan['enemySlotsPerGate']))
         self.assertEqual(self.meta['orbitalBackdrop'],self.plan['orbitalBackdrop'])
+        self.assertEqual(self.meta['bakeRecipe'],self.plan['bakeRecipe'])
         self.assertEqual(self.meta['route'],self.plan['route'])
         self.assertEqual(self.meta['unitsPerMeter'],32)
         self.assertFalse(any(k in self.meta for k in ('art','solids','props','mesh','radiosity')))
@@ -74,27 +75,32 @@ class CompiledPerihelion(unittest.TestCase):
         n_pages=len(b.lumps[14])//(128*128*3);self.assertGreater(n_pages,1);self.assertEqual(len(b.lumps[14]),n_pages*128*128*3)
         indices=array.array('i');indices.frombytes(b.lumps[11]);
         if sys.byteorder!='little':indices.byteswap()
-        visible=set();pages=set();floor_brightness=[];props=0
+        visible=set();pages=set();floor_brightness=[];props=0;prop_triangles=0;prop_colors=set()
         for shader,_,kind,first,count,idx,icount,page in b.faces:
             name,flags,_=b.shaders[shader]
             if flags&(4|128)or kind not in (1,2,3):continue
             self.assertTrue(name.startswith('textures/'));role=name[9:];self.assertIn(role,roles)
-            self.assertTrue(0<=page<n_pages,(role,page));pages.add(page);visible.add(role)
+            visible.add(role)
+            if role in paints:self.assertLess(page,0,(role,page))
+            else:self.assertTrue(0<=page<n_pages,(role,page));pages.add(page)
             self.assertTrue(icount>0 and icount%3==0)
             self.assertTrue(all(0<=i<count for i in indices[idx:idx+icount]))
             verts=b.verts[first:first+count]
-            self.assertTrue(all(0<=v[5]<=1 and 0<=v[6]<=1 for v in verts))
+            if role not in paints:self.assertTrue(all(0<=v[5]<=1 and 0<=v[6]<=1 for v in verts))
             self.assertTrue(all(.99<math.sqrt(sum(x*x for x in v[7:10]))<1.01 for v in verts))
-            if role in paints:props+=1
+            if role in paints:
+                props+=1;prop_triangles+=icount//3;prop_colors.update(v[10:13]for v in verts)
             if role.startswith('perihelion/floor_'):
                 for _,_,_,_,_,u,v,*_ in verts[:9]:
                     j=(page*128*128+min(127,int(v*128))*128+min(127,int(u*128)))*3
                     floor_brightness.append(sum(b.lumps[14][j:j+3])//3)
         self.assertEqual(visible,set(roles));self.assertEqual(pages,set(range(n_pages)))
-        self.assertTrue(set(paints)<=visible);self.assertGreater(props,200)
+        self.assertTrue(set(paints)<=visible);self.assertGreater(prop_triangles,4000)
+        self.assertGreater(len(prop_colors),32);self.assertTrue(any(max(c)-min(c)>3 for c in prop_colors))
+        self.assertTrue(any(max(c)>40 for c in prop_colors));self.assertTrue(any(max(c)<180 for c in prop_colors))
         self.assertTrue(any(lens for rgb,lens in paints.values()))
         self.assertGreater(len(set(floor_brightness)),24);self.assertGreater(max(floor_brightness)-min(floor_brightness),40)
-        print(f'actual PVS={clusters} lightmap pages={n_pages} baked prop surfaces={props} shaders={len(roles)}',flush=True)
+        print(f'actual PVS={clusters} lightmap pages={n_pages} vertex-lit prop surfaces={props} triangles={prop_triangles} vertex RGB values={len(prop_colors)} shaders={len(roles)}',flush=True)
 
 
 if __name__=='__main__':unittest.main()
