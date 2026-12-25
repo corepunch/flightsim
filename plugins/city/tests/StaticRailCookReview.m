@@ -76,11 +76,11 @@ static NSData *Map(NSURL *url) {
     int fd=open(url.fileSystemRepresentation,O_RDONLY);struct stat st;
     CHECK(fd>=0&&fstat(fd,&st)==0&&S_ISREG(st.st_mode)&&st.st_size>=MSHeaderBytes&&st.st_size<=UINT32_MAX);
     size_t n=(size_t)st.st_size;void *p=mmap(NULL,n,PROT_READ,MAP_PRIVATE,fd,0);close(fd);CHECK(p!=MAP_FAILED);
-    return [NSData dataWithBytesNoCopy:p length:n deallocator:^(void *base, NSUInteger len){CHECK(munmap(base,len)==0);}];
+    return [[NSData alloc] initWithBytesNoCopy:p length:n deallocator:^(void *base, NSUInteger len){CHECK(munmap(base,len)==0);}];
 }
 static NSData *Slice(NSData *owner,MSSpan span) {
     // Foundation calls the block on release; it retains the mapping for precisely the slice lifetime.
-    return [NSData dataWithBytesNoCopy:(void *)span.p length:span.n deallocator:^(void *p,NSUInteger n){
+    return [[NSData alloc] initWithBytesNoCopy:(void *)span.p length:span.n deallocator:^(void *p,NSUInteger n){
         (void)p;(void)n; (void)owner.length;
     }];
 }
