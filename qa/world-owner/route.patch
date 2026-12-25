@@ -1,0 +1,457 @@
+From 1820fabb28249038e90e36e7cc5692b8480be7ac Mon Sep 17 00:00:00 2001
+From: OpenAI <noreply@openai.com>
+Date: Fri, 25 Dec 2026 18:08:40 +0100
+Subject: [PATCH] Share immutable surveyed vehicle routes across traffic actors
+
+---
+ games/harbor-district/cgame/HDelivery.m    |  8 ++---
+ games/harbor-district/cgame/HServiceDock.m |  8 ++---
+ games/harbor-district/cgame/HTransit.m     | 14 ++++----
+ games/harbor-district/cgame/HTypes.m       | 20 +++++------
+ games/harbor-district/cgame/HWorld.m       | 42 +++++++++++-----------
+ plugins/city/src/CityRoutes.m              | 33 ++++++++++-------
+ plugins/city/tests/RouteStorageReview.m    |  5 ++-
+ 7 files changed, 70 insertions(+), 60 deletions(-)
+
+diff --git a/games/harbor-district/cgame/HDelivery.m b/games/harbor-district/cgame/HDelivery.m
+index 0d4c275..0b689d2 100644
+--- a/games/harbor-district/cgame/HDelivery.m
++++ b/games/harbor-district/cgame/HDelivery.m
+@@ -14,7 +14,7 @@ static BOOL OnWalkContact(HCar *c,NSArray *crossings){for(NSArray *r in crossing
+ static BOOL AtApron(HCar *c,NSArray *yard,simd_float2 center,float radius){simd_float2 pts[4];Corners(c,.12f,pts);for(int i=0;i<4;i++)if(!Inside(pts[i],yard)||simd_distance(pts[i],center)>radius)return NO;return YES;}
+ 
+ static simd_float2 Rear(HCar *c){return c.position-HForward(c.yaw)*c.model.rearOffset;}
+-static float Progress(HCar *c,const float *s,float *error){simd_float2 p=Rear(c);[c.patrol lookAheadFrom:p metres:0];NSInteger next=c.patrol.next;if(next<=0||next>=c.patrol.route.count){*error=INFINITY;return NAN;}simd_float2 a=HVec(c.patrol.route[next-1]),v=HVec(c.patrol.route[next])-a;float k=HClamp(simd_dot(p-a,v)/simd_length_squared(v),0,1);simd_float2 closest=a+v*k;*error=simd_distance(p,closest);return s[next-1]+k*(s[next]-s[next-1]);}
++static float Progress(HCar *c,const float *s,float *error){simd_float2 p=Rear(c);[c.patrol lookAheadFrom:p metres:0];NSInteger next=c.patrol.next;if(next<=0||next>=c.patrol.route.count){*error=INFINITY;return NAN;}simd_float2 a=HRoutePointAt(c.patrol.route,next-1),v=HRoutePointAt(c.patrol.route,next)-a;float k=HClamp(simd_dot(p-a,v)/simd_length_squared(v),0,1);simd_float2 closest=a+v*k;*error=simd_distance(p,closest);return s[next-1]+k*(s[next]-s[next-1]);}
+ static BOOL SameGround(id<HCity> city,HCar *car){NSNumber *ground=[city groundSurfaceAt:car.position];return ground && (!car.travelHeight || fabsf(ground.floatValue-car.travelHeight.floatValue)<.5f);}
+ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger first,NSUInteger last,NSUInteger stride){
+     // Current and approach occupancy, both same-layer checked by caller.
+@@ -22,10 +22,10 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
+     simd_float2 future=other.position+HForward(other.yaw)*fmaxf(0,other.speed)*1.1f;
+     if(HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
+        HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
+-    simd_float2 end=HVec(route[last]),forward=simd_normalize(end-HVec(route[last-1])),tail=end+forward*own.model.rearOffset;
++    simd_float2 end=HRoutePointAt(route,last),forward=simd_normalize(end-HRoutePointAt(route,last-1)),tail=end+forward*own.model.rearOffset;
+     if(HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
+        HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
+-    for(NSUInteger i=first;i<last;i+=stride){simd_float2 p=HVec(route[i]),u=simd_normalize(HVec(route[i+1])-p),center=p+u*own.model.rearOffset;
++    for(NSUInteger i=first;i<last;i+=stride){simd_float2 p=HRoutePointAt(route,i),u=simd_normalize(HRoutePointAt(route,i+1)-p),center=p+u*own.model.rearOffset;
+         if(HFootprintsOverlap(center,HBearing(u),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
+            HFootprintsOverlap(center,HBearing(u),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;}
+     return YES;
+@@ -48,7 +48,7 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
+     if(!model || ![model.identifier isEqual:record[@"model"]]||!HPoint(record[@"halfSize"],&half)||simd_distance(half,model.halfSize)>.005f||fabsf(model.wheelbase-[record[@"wheelbase"] floatValue])>.005f||fabsf(model.rearOffset-[record[@"rearOffset"] floatValue])>.005f){HInvalid(error,@"Private delivery model differs from its fitted geometry");return nil;}
+     _record=record;_sourceFlow=[record[@"sourceFlow"] integerValue];_sourceBegin=[record[@"sourceBegin"] integerValue];_sourceRejoin=[record[@"sourceRejoin"] integerValue];_flow=[record[@"flow"] integerValue];
+     _route=[city flowPoints:_flow];_source=[city flowPoints:_sourceFlow];_rejoin=[record[@"rejoin"] unsignedIntegerValue];NSArray *checks=record[@"checkpoints"];
+-    NSMutableData *data=[NSMutableData dataWithLength:_route.count*sizeof(float)];float *s=data.mutableBytes;for(NSUInteger i=1;i<_route.count;i++)s[i]=s[i-1]+simd_distance(HVec(_route[i-1]),HVec(_route[i]));_stationData=data.copy;
++    NSMutableData *data=[NSMutableData dataWithLength:_route.count*sizeof(float)];float *s=data.mutableBytes;for(NSUInteger i=1;i<_route.count;i++)s[i]=s[i-1]+simd_distance(HRoutePointAt(_route,i-1),HRoutePointAt(_route,i));_stationData=data.copy;
+     _exitFirst=[checks[5] unsignedIntegerValue];_plan=(HDeliveryPlan){(unsigned)_sourceFlow,(unsigned)_sourceBegin,(unsigned)_sourceRejoin,s[[checks[0] unsignedIntegerValue]],s[[checks[1] unsignedIntegerValue]],s[[checks[2] unsignedIntegerValue]],s[[checks[3] unsignedIntegerValue]],s[[checks[4] unsignedIntegerValue]],s[_exitFirst],s[[checks[6] unsignedIntegerValue]],s[_rejoin],[record[@"speed"] floatValue],[record[@"dwell"] floatValue]};
+     NSMutableArray *rings=[NSMutableArray array];for(NSArray *ring in record[@"crossingRings"]){NSArray *q=Points(ring);if(!q){HInvalid(error,@"Invalid private sidewalk reserve");return nil;}[rings addObject:q];}_crossings=rings.copy;_yard=Points(record[@"yardRing"]);_turnRadius=[record[@"clearTurnRadius"] floatValue];
+     if(!HDeliveryPlanValid(_plan)||!_yard||!HPoint(record[@"clearTurnCenter"],&_turnCenter)){HInvalid(error,@"Invalid private service checkpoints");return nil;}
+diff --git a/games/harbor-district/cgame/HServiceDock.m b/games/harbor-district/cgame/HServiceDock.m
+index b7213de..1b71f1f 100644
+--- a/games/harbor-district/cgame/HServiceDock.m
++++ b/games/harbor-district/cgame/HServiceDock.m
+@@ -24,13 +24,13 @@
+         NSInteger s=j<a ? j : j>=dock->_rejoin ? b+j-dock->_rejoin : previous;
+         if(j>=a&&j<dock->_rejoin){
+             // Monotone map, bounded by the two actual source stations.
+-            simd_float2 q=(HVec(route[j])+HVec(route[j+1]))*.5f;float best=INFINITY;
++            simd_float2 q=(HRoutePointAt(route,j)+HRoutePointAt(route,j+1))*.5f;float best=INFINITY;
+             for(NSInteger k=previous;k<b;k++){simd_float2 p=HVec(lane[k]),v=HVec(lane[k+1])-p;
+                 float d=simd_distance_squared(q,p+v*HClamp(simd_dot(q-p,v)/simd_length_squared(v),0,1));
+                 if(d<best){best=d;s=k;}}
+             previous=s;
+         }
+-        idx[j]=(uint32_t)s;distance[j+1]=distance[j]+simd_distance(HVec(route[j]),HVec(route[j+1]));
++        idx[j]=(uint32_t)s;distance[j+1]=distance[j]+simd_distance(HRoutePointAt(route,j),HRoutePointAt(route,j+1));
+         if(speed)spd[j]=old[s];if([source.yieldSegments containsIndex:s])[yields addIndex:j];
+     }
+     if(speed)spd[route.count-1]=old[lane.count-1];dock->_stations=stations;dock->_index=indices;
+@@ -50,7 +50,7 @@
+     if(_stopped){_elapsed+=dt;if(_elapsed>=_hold)_departed=YES;return _departed?INFINITY:0;}
+     NSInteger j=path.next;if(j<1||j>=path.route.count)return 0;
+     const float *s=_stations.bytes;simd_float2 dir=HForward(car.yaw),rear=car.position-dir*car.model.rearOffset;
+-    simd_float2 a=HVec(path.route[j-1]),v=simd_normalize(HVec(path.route[j])-a);
++    simd_float2 a=HRoutePointAt(path.route,j-1),v=simd_normalize(HRoutePointAt(path.route,j)-a);
+     float remain=s[_stop]-s[j-1]-simd_dot(rear-a,v);
+     if(remain>55)return INFINITY;
+     // At low speed use actual body-center to finish the last fraction, not
+@@ -61,7 +61,7 @@
+ }
+ - (BOOL)rejoined:(HPatrol *)path car:(HCar *)car {
+     if(!_departed||path.next<_rejoin+2||path.next>=path.route.count)return NO;
+-    NSInteger seg=[self sourceSegment:path.next-1];simd_float2 a=HVec(_original.route[seg]),v=HVec(_original.route[seg+1])-a;
++    NSInteger seg=[self sourceSegment:path.next-1];simd_float2 a=HRoutePointAt(_original.route,seg),v=HRoutePointAt(_original.route,seg+1)-a;
+     simd_float2 rear=car.position-HForward(car.yaw)*car.model.rearOffset;
+     float gap=simd_distance(rear,a+v*HClamp(simd_dot(rear-a,v)/simd_length_squared(v),0,1));
+     if(gap>.75f)return NO;_original.next=seg+1;return YES;
+diff --git a/games/harbor-district/cgame/HTransit.m b/games/harbor-district/cgame/HTransit.m
+index 1effcb1..9cbdb8d 100644
+--- a/games/harbor-district/cgame/HTransit.m
++++ b/games/harbor-district/cgame/HTransit.m
+@@ -29,11 +29,11 @@ static const float HBusDwellDuration = 5;
+ - (instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error {
+     if (!(self = [super init])) return nil;
+     if (route.count<3 || !signs.count) return nil;
+-    BOOL closed=simd_distance(HVec(route.firstObject),HVec(route.lastObject))<.015f;
++    BOOL closed=simd_distance(HRoutePointAt(route,0),HRoutePointAt(route,route.count-1))<.015f;
+     NSUInteger segments=route.count-(closed?1:0);
+     NSMutableArray<NSNumber *> *lengths = [NSMutableArray arrayWithObject:@0];
+     for (NSUInteger i = 0; i < segments; ++i) {
+-        float span = simd_distance(HVec(route[i]), HVec(route[(i + 1) % route.count]));
++        float span = simd_distance(HRoutePointAt(route,i), HRoutePointAt(route,(i + 1) % route.count));
+         if (span <= 0.01f) {
+             if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
+             return nil;
+@@ -49,7 +49,7 @@ static const float HBusDwellDuration = 5;
+         HBusStop *best = nil;
+         float nearest = 6;
+         for (NSUInteger i = 0; i < segments; ++i) {
+-            simd_float2 a = HVec(route[i]), b = HVec(route[(i + 1) % route.count]);
++            simd_float2 a = HRoutePointAt(route,i), b = HRoutePointAt(route,(i + 1) % route.count);
+             simd_float2 direction = simd_normalize(b - a);
+             float along = HClamp(simd_dot(sign - a, direction), 0, simd_length(b - a));
+             simd_float2 delta = sign - (a + direction * along);
+@@ -149,7 +149,7 @@ static const float HBusDwellDuration = 5;
+     if(stop==_next&&_dwell>0)return 0;
+     NSInteger i=path.next==0?path.route.count:path.next;
+     if(i<1||i>_stations.count-1)return INFINITY;
+-    simd_float2 a=HVec(path.route[i-1]),b=HVec(path.route[path.next]);
++    simd_float2 a=HRoutePointAt(path.route,i-1),b=HRoutePointAt(path.route,path.next);
+     float length=simd_distance(a,b);if(length<.01f)return INFINITY;
+     float along=HClamp(simd_dot(rear-a,(b-a)/length),0,length);
+     float at=_stations[i-1].floatValue+along,total=_stations.lastObject.floatValue;
+@@ -174,9 +174,9 @@ static const float HBusDwellDuration = 5;
+     if(stop==_next&&_dwell>0)return 0;
+     NSInteger i=path.next;if(i<0||i>=(NSInteger)path.route.count)return INFINITY;
+     NSInteger aIndex=i?i-1:path.route.count-1;
+-    if(!i&&simd_distance(HVec(path.route.firstObject),HVec(path.route.lastObject))<.015f)--aIndex;
++    if(!i&&simd_distance(HRoutePointAt(path.route,0),HRoutePointAt(path.route,path.route.count-1))<.015f)--aIndex;
+     if(aIndex<0||aIndex>=(NSInteger)_stations.count)return INFINITY;
+-    simd_float2 a=HVec(path.route[aIndex]),seg=HVec(path.route[i])-a;float len=simd_length(seg);
++    simd_float2 a=HRoutePointAt(path.route,aIndex),seg=HRoutePointAt(path.route,i)-a;float len=simd_length(seg);
+     if(len<.01f)return INFINITY;
+     float at=_stations[aIndex].floatValue+HClamp(simd_dot(rear-a,seg/len),0,len);
+     float lap=_stations.lastObject.floatValue,eta=0;
+@@ -203,7 +203,7 @@ static const float HBusDwellDuration = 5;
+         return 0;
+     }
+     NSInteger i = path.next == 0 ? path.route.count : path.next;
+-    simd_float2 a = HVec(path.route[i - 1]), b = HVec(path.route[path.next]);
++    simd_float2 a = HRoutePointAt(path.route,i - 1), b = HRoutePointAt(path.route,path.next);
+     float along = simd_dot(rear - a, simd_normalize(b - a));
+     float remaining = _stops[_next].metres - _stations[i - 1].floatValue - along;
+     if (remaining < -8) remaining += _stations.lastObject.floatValue;
+diff --git a/games/harbor-district/cgame/HTypes.m b/games/harbor-district/cgame/HTypes.m
+index 30291ab..2b51400 100644
+--- a/games/harbor-district/cgame/HTypes.m
++++ b/games/harbor-district/cgame/HTypes.m
+@@ -70,7 +70,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
+     // never an overlapping deck later in the journey.
+     float reach=fmaxf(45,self.postedSpeed*self.postedSpeed/4.5f+14);
+     for (NSInteger i=MAX(1,_next-1);i<_route.count && run<reach;++i) {
+-        simd_float2 a=HVec(_route[i-1]),v=HVec(_route[i])-a;
++        simd_float2 a=HRoutePointAt(_route,i-1),v=HRoutePointAt(_route,i)-a;
+         float length2=simd_length_squared(v);
+         if (length2<1e-6f) continue;
+         float t=HClamp(simd_dot(point-a,v)/length2,0,1),d=simd_distance_squared(point,a+v*t);
+@@ -88,10 +88,10 @@ static uint32_t HCivilianSeed(NSString *identity) {
+ - (float)remainingFrom:(simd_float2)point maximum:(float)maximum {
+     if (!_journeyDestination || _next<=0 || _next>=_route.count) return maximum;
+     NSInteger i=_next;
+-    simd_float2 previous=HVec(_route[i-1]), end=HVec(_route[i]);
++    simd_float2 previous=HRoutePointAt(_route,i-1), end=HRoutePointAt(_route,i);
+     float length=simd_distance(previous,end);
+     float total=length>.001f ? fmaxf(0,simd_dot(end-point,(end-previous))/length) : 0;
+-    for (;i+1<_route.count && total<maximum;++i) total+=simd_distance(HVec(_route[i]),HVec(_route[i+1]));
++    for (;i+1<_route.count && total<maximum;++i) total+=simd_distance(HRoutePointAt(_route,i),HRoutePointAt(_route,i+1));
+     return fminf(maximum,total);
+ }
+ - (BOOL)yielding { return _next>0 && [_yieldSegments containsIndex:_next-1]; }
+@@ -116,15 +116,15 @@ static uint32_t HCivilianSeed(NSString *identity) {
+ - (float)remainingTripTimeFrom:(simd_float2)point {
+     if (!_speedProfile || _speedProfile.length!=_route.count*sizeof(float) || _next<=0 || _next>=_route.count) return NAN;
+     const float *v=_speedProfile.bytes;NSInteger i=_next;
+-    simd_float2 a=HVec(_route[i-1]),b=HVec(_route[i]),direction=b-a;
++    simd_float2 a=HRoutePointAt(_route,i-1),b=HRoutePointAt(_route,i),direction=b-a;
+     float distance=fmaxf(0,simd_dot(b-point,direction)/fmaxf(.001f,simd_length(direction)));
+     float time=distance/fmaxf(3,fminf(v[i-1],v[i])*.72f);
+-    for (;i+1<_route.count;++i) time+=simd_distance(HVec(_route[i]),HVec(_route[i+1]))/fmaxf(3,fminf(v[i],v[i+1])*.72f);
++    for (;i+1<_route.count;++i) time+=simd_distance(HRoutePointAt(_route,i),HRoutePointAt(_route,i+1))/fmaxf(3,fminf(v[i],v[i+1])*.72f);
+     return time;
+ }
+ - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake {
+     NSInteger count = _route.count, i = _next;
+-    simd_float2 start = HVec(_route[(i+count-1)%count]), end = HVec(_route[i]);
++    simd_float2 start = HRoutePointAt(_route,(i+count-1)%count), end = HRoutePointAt(_route,i);
+     simd_float2 delta = end - start;
+     float run = fmaxf(0, simd_dot(end-point,delta)/fmaxf(.001f,simd_length(delta)));
+     float posted=self.postedSpeed,limit=posted*posted;
+@@ -136,9 +136,9 @@ static uint32_t HCivilianSeed(NSString *identity) {
+         // Future lower speed limits are braking constraints, just like
+         // curve radii. Apply before reaching a sign or merging lane.
+         if (speeds) limit=fminf(limit,speeds[i]*speeds[i]+approach);
+-        simd_float2 a = HVec(_route[(i+count-1)%count]), b = HVec(_route[i]);
++        simd_float2 a = HRoutePointAt(_route,(i+count-1)%count), b = HRoutePointAt(_route,i);
+         i = [self after:i];
+-        simd_float2 c = HVec(_route[i]), u = b-a, v = c-b;
++        simd_float2 c = HRoutePointAt(_route,i), u = b-a, v = c-b;
+         float cross = fabsf(u.x*v.y-u.y*v.x);
+         if (cross > .00001f) {
+             float radius = simd_length(u)*simd_length(v)*simd_length(c-a)/(2*cross);
+@@ -152,7 +152,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
+     NSInteger count = _route.count;
+     simd_float2 origin = point;
+     for (NSInteger n = 0; n < count; n++) {
+-        simd_float2 start = HVec(_route[(_next+count-1)%count]), segment = HVec(_route[_next])-start;
++        simd_float2 start = HRoutePointAt(_route,(_next+count-1)%count), segment = HRoutePointAt(_route,_next)-start;
+         float span = simd_length_squared(segment), projection = simd_dot(point-start,segment);
+         if (projection < span || self.lastLeg) {
+             origin = start + segment*fmaxf(0,projection/span);
+@@ -162,7 +162,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
+     }
+     NSInteger i = _next;
+     for (NSInteger n = 0; n < count; n++) {
+-        simd_float2 end = HVec(_route[i]), delta = end-origin;
++        simd_float2 end = HRoutePointAt(_route,i), delta = end-origin;
+         float span = simd_length(delta);
+         if (span >= metres) return origin + delta*(metres/span);
+         if (_flow && !_circuit && i == count-1) return end;
+diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
+index 96dd813..ad6298c 100644
+--- a/games/harbor-district/cgame/HWorld.m
++++ b/games/harbor-district/cgame/HWorld.m
+@@ -18,7 +18,7 @@ static BOOL HZebraPathIntends(LCLocalZebraCrossing *cross,HPatrol *path,simd_flo
+     // Exact upcoming crossing waypoints, never merely a person facing a road.
+     simd_float2 prior=p;float walk=0;
+     for(NSUInteger i=path.next;i<path.route.count;i++){
+-        simd_float2 q=HVec(path.route[i]),v=q-prior,z=q-cross.first;
++        simd_float2 q=HRoutePointAt(path.route,i),v=q-prior,z=q-cross.first;
+         float len=simd_length(v);walk+=len;
+         if(walk>distance)break;
+         float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
+@@ -70,12 +70,12 @@ static NSNumber *HZebraVehicleLimit(LCLocalZebraCrossing *cross,LCLocalZebraAppr
+     if(!path.flow||path.flow.integerValue!=approach.flow||path.serviceDock||path.next<=0||path.next>=path.route.count)return nil;
+     NSInteger i=path.next-1,stop=approach.stopSegment;
+     if(stop<i||stop+1>=path.route.count||simd_distance(car.position,approach.stopPoint)>45.f)return nil;
+-    simd_float2 a=HVec(path.route[i]),v=HVec(path.route[i+1])-a;
++    simd_float2 a=HRoutePointAt(path.route,i),v=HRoutePointAt(path.route,i+1)-a;
+     float segmentLength=simd_length(v);if(segmentLength<.015f)return nil;
+     simd_float2 lane=v/segmentLength;
+     float at=simd_dot(car.position-a,lane),remaining=approach.stopOffset-at;
+     for(NSInteger j=i;j<stop;j++){
+-        remaining+=simd_distance(HVec(path.route[j]),HVec(path.route[j+1]));
++        remaining+=simd_distance(HRoutePointAt(path.route,j),HRoutePointAt(path.route,j+1));
+         if(remaining>50.f)return nil;
+     }
+     simd_float2 nose=HForward(car.yaw),right={-nose.y,nose.x},half=car.model.halfSize;
+@@ -540,9 +540,9 @@ static const float StreamExit = 480, StreamCatchment = 84;
+ }
+ - (HCar *)trafficCar:(NSInteger)flow style:(NSInteger)style start:(NSInteger)start {
+     NSArray *points = [_city flowPoints:flow];
+-    simd_float2 pos = HVec(points[start]);
++    simd_float2 pos = HRoutePointAt(points,start);
+     HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
+-        position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
++        position:pos yaw:HBearing(HRoutePointAt(points,start+1)-pos) style:style model:_models[style%_models.count]];
+     car.patrol=[self flowRoute:flow next:start+1];
+     [self updateRouteHeight:car];
+     [car assignCivilianOccupants];
+@@ -568,14 +568,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
+         NSArray *points = [_city flowPoints:i];
+         NSArray<NSNumber *> *spawns=[_city respondsToSelector:@selector(flowSpawns:)] ? [_city flowSpawns:i] : nil;
+         if (spawns) {
+-            for (NSNumber *j in spawns) if ([self available:HVec(points[j.integerValue])])
++            for (NSNumber *j in spawns) if ([self available:HRoutePointAt(points,j.integerValue)])
+                 [self seedThrough:i style:style++ start:j.integerValue];
+             continue;
+         }
+         float spacing = [_city flowSpacing:i], remaining = spacing*.5f;
+         for (NSInteger j = 1; j < points.count; j++) {
+-            simd_float2 p = HVec(points[j-1]);
+-            remaining -= simd_distance(p,HVec(points[j]));
++            simd_float2 p = HRoutePointAt(points,j-1);
++            remaining -= simd_distance(p,HRoutePointAt(points,j));
+             if (remaining > 0) continue;
+             if ([self available:p]) [self seedThrough:i style:style++ start:j-1];
+             remaining += spacing;
+@@ -603,7 +603,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+             // All service vehicles seed once at load, after ordinary traffic.
+             for (NSInteger n=0;n<count;++n) {
+                 NSInteger step=(n+1)/2*(n%2?1:-1),i=(preferred+step+count)%count;
+-                simd_float2 p=HVec(points[i]),u=simd_normalize(HVec(points[i+1])-p);
++                simd_float2 p=HRoutePointAt(points,i),u=simd_normalize(HRoutePointAt(points,i+1)-p);
+                 at=p+u*model.rearOffset;yaw=HBearing(u);
+                 if ([self available:at]) {start=i;break;}
+             }
+@@ -674,7 +674,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+             // retire only far outside even the follow camera's visibility.
+             float length=0;BOOL returns=NO;simd_float2 previous=car.position;
+             for (NSInteger i=path.next;i<path.route.count;++i) {
+-                simd_float2 point=HVec(path.route[i]);length+=simd_distance(previous,point);previous=point;
++                simd_float2 point=HRoutePointAt(path.route,i);length+=simd_distance(previous,point);previous=point;
+                 if (length<800 && simd_distance(point,observer)<StreamEntryFar) { returns=YES;break; }
+             }
+             if (returns) { ++nearby;continue; }
+@@ -693,7 +693,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+         float metres=INFINITY; NSInteger routeLoad=0;
+         for (HCar *other in _fleet) if ([other.flow isEqual:@(flow)] && simd_distance(other.position,observer)<StreamExit) ++routeLoad;
+         for (NSInteger i=(NSInteger)route.count-3;i>1;--i) {
+-            simd_float2 at=HVec(route[i]), forward=HVec(route[i+1])-at;
++            simd_float2 at=HRoutePointAt(route,i), forward=HRoutePointAt(route,i+1)-at;
+             float step=simd_length(forward),distance=simd_distance(at,observer);
+             if (distance<StreamCatchment) {
+                 BOOL reachesLevel=YES;
+@@ -712,7 +712,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+             if (simd_dot(forward,observer-at)<distance*.28f) continue;
+             // Mount on straight lane segments with clear spacing, not inside
+             // a tight turn or alongside a stopped car at a junction.
+-            simd_float2 before=HVec(route[i-2]),after=HVec(route[i+2]);
++            simd_float2 before=HRoutePointAt(route,i-2),after=HRoutePointAt(route,i+2);
+             if (simd_dot(simd_normalize(at-before),forward)<.985f || simd_dot(simd_normalize(after-at),forward)<.985f) continue;
+             float gap=85; BOOL blocked=NO;
+             for (HCar *other in _fleet) {
+@@ -736,7 +736,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     }
+     if (bestFlow<0) return;
+     NSArray *points=[_city flowPoints:bestFlow];HCar *car=available.car;
+-    car.position=HVec(points[bestPoint]);car.yaw=HBearing(HVec(points[bestPoint+1])-car.position);
++    car.position=HRoutePointAt(points,bestPoint);car.yaw=HBearing(HRoutePointAt(points,bestPoint+1)-car.position);
+     car.speed=0;car.steering=0;car.travelHeight=nil;
+     car.patrol=[self flowRoute:bestFlow next:bestPoint+1];[self updateRouteHeight:car];
+     available.active=YES;[_fleet addObject:car];
+@@ -775,17 +775,17 @@ static const float StreamExit = 480, StreamCatchment = 84;
+             float best=INFINITY;
+             NSInteger phase=(points.count*(26+style*23%48))/100;
+             for (NSInteger i=12;i+12<points.count;i+=4) {
+-                simd_float2 p=HVec(points[i]);
++                simd_float2 p=HRoutePointAt(points,i);
+                 float distance=fabsf((float)i-phase);
+                 if (distance<best && [self available:p]) { best=distance; begin=i; }
+             }
+         }
+-        simd_float2 at=HVec(points[begin]);
++        simd_float2 at=HRoutePointAt(points,begin);
+         if (![self available:at] || ![self journeyFree:path.journeyDestination excluding:nil]) continue;
+         NSString *identifier=[NSString stringWithFormat:@"commuter-%ld",(long)style];
+         if([_persistent containsObject:identifier]){++style;continue;}
+         HCar *car=[[HCar alloc] initWithID:identifier position:at
+-                                      yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
++                                      yaw:HBearing(HRoutePointAt(points,begin+1)-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
+         path.next=begin+1;car.patrol=path;[self updateRouteHeight:car];
+         [car assignCivilianOccupants];
+         [_fleet addObject:car];
+@@ -824,14 +824,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     NSMutableArray *waiting = [NSMutableArray array], *departed=[NSMutableArray array];
+     for (HCar *slot in _arrivals) {
+         NSInteger flow = slot.flow.integerValue;
+-        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
++        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HRoutePointAt(slot.patrol.route,0)]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
+         else [waiting addObject:slot];
+     }
+     for (HCar *car in _fleet) {
+         HPatrol *path = car.patrol;
+         if(car==_delivery.owner)continue;
+         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
+-        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
++        if (path.lastLeg && simd_distance(car.position,HRoutePointAt(path.route,path.next)) < 2.5f) {
+             HThroughSlot *stream=_throughSlots[car.identifier];
+             if (stream) { [self finishStream:stream remaining:0];[departed addObject:car];continue; }
+             [waiting addObject:car];
+@@ -1259,7 +1259,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
+                 // still on its original segment. A moved contact remains
+                 // stationed rather than walking straight through a block.
+                 NSArray *route=original.patrol.route;
+-                simd_float2 a=HVec(route[(next+route.count-1)%route.count]),b=HVec(route[next]),ab=b-a;
++                simd_float2 a=HRoutePointAt(route,(next+route.count-1)%route.count),b=HRoutePointAt(route,next),ab=b-a;
+                 float t=HClamp(simd_dot(p-a,ab)/fmaxf(.0001f,simd_length_squared(ab)),0,1);
+                 if(simd_distance(a+t*ab,p)<.65f){contact.patrol=[original.patrol copy];contact.patrol.next=next;}
+             }
+@@ -1954,8 +1954,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
+             if(!routine&&(simd_distance(q,(simd_float2){place.x,place.z})>28.f||fabsf([_city trafficGround:q]-place.elevation)>1.5f||simd_distance(car.position,q)>205))continue;
+             NSInteger entry=[bay[@"enter"] integerValue],next=car.patrol.next;
+             if(next<1||entry<=next||entry+1>=car.patrol.route.count)continue;
+-            float run=simd_distance(car.position,HVec(car.patrol.route[next]));
+-            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HVec(car.patrol.route[j]),HVec(car.patrol.route[j+1]));
++            float run=simd_distance(car.position,HRoutePointAt(car.patrol.route,next));
++            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HRoutePointAt(car.patrol.route,j),HRoutePointAt(car.patrol.route,j+1));
+             if(run<8||run>300||run>bestDistance+.01f||(fabsf(run-bestDistance)<.01f&&car.style>=bestStyle))continue;
+             BOOL free=YES;for(HCar *other in _fleet)if(other!=car&&simd_distance(other.position,q)<7){free=NO;break;}
+             for(HCivicDuty *d in _serviceDuties)if(simd_distance(d.route.serviceDock.destination,q)<8)free=NO;
+diff --git a/plugins/city/src/CityRoutes.m b/plugins/city/src/CityRoutes.m
+index 58197a4..f435517 100644
+--- a/plugins/city/src/CityRoutes.m
++++ b/plugins/city/src/CityRoutes.m
+@@ -55,24 +55,31 @@ BOOL LCJSONPoint(id value, simd_float2 *point) {
+ static BOOL RoutePoint(id value, simd_float2 limit, simd_float2 *point) {
+     return LCJSONPoint(value,point) && fabsf(point->x)<limit.x && fabsf(point->y)<limit.y;
+ }
+-static NSArray<NSValue *> *RoutePath(id input, simd_float2 limit, NSMutableData *stations) {
+-    if (![input isKindOfClass:NSArray.class] || [input count]<3) return nil;
+-    NSMutableArray *points = [NSMutableArray arrayWithCapacity:[input count]];
+-    simd_float2 previous = {0};
+-    float total = 0;
++// Flow ownership: HPatrol copies its route. Publish an immutable float2
++// path so every vehicle on the same itinerary retains that one owner.
++// Distances use the same validated float coordinates in the same order.
++static HRoutePointPath *RoutePath(id input, simd_float2 limit, NSMutableData *stations) {
++    if (![input isKindOfClass:NSArray.class] || [input count]<3 ||
++        [input count]>NSUIntegerMax/sizeof(HRoutePoint)) return nil;
++    NSUInteger count=[input count], i=0;
++    HRoutePoint *points=malloc(count*sizeof(*points));
++    if (!points) return nil;
++    simd_float2 previous={0};
++    float total=0;
+     for (id value in input) {
+         simd_float2 point;
+-        if (!RoutePoint(value,limit,&point)) return nil;
++        if (!RoutePoint(value,limit,&point)) { free(points); return nil; }
+         if (stations) {
+-            float step = points.count ? simd_distance(previous,point) : 0;
+-            if (points.count && step <= 0.001f) return nil;
+-            total += step;
++            float step=i ? simd_distance(previous,point) : 0;
++            if (i && step<=.001f) { free(points); return nil; }
++            total+=step;
+             [stations appendBytes:&total length:sizeof(total)];
+         }
+-        previous = point;
+-        [points addObject:HBox(point)];
++        points[i++]=(HRoutePoint){point.x,point.y};
++        previous=point;
+     }
+-    return points;
++    NSData *storage=[NSData dataWithBytesNoCopy:points length:count*sizeof(*points) freeWhenDone:YES];
++    return [[HRoutePointPath alloc] initWithPointData:storage];
+ }
+ 
+ // Walk paths have no per-point stations. Keep all validated source coordinates
+@@ -283,7 +290,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
+             for (NSUInteger i=0;i<path.count;++i) {
+                 float y=JSONFloat(profile[i]);
+                 // No vertical steps or impassably steep roadway segments.
+-                if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HVec(path[i]),HVec(path[i-1]))+.025f)) {
++                if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HRoutePointAt(path,i),HRoutePointAt(path,i-1))+.025f)) {
+                     LCCityCorrupt(error);return nil;
+                 }
+                 values[i]=y;
+diff --git a/plugins/city/tests/RouteStorageReview.m b/plugins/city/tests/RouteStorageReview.m
+index d63c732..565caaf 100644
+--- a/plugins/city/tests/RouteStorageReview.m
++++ b/plugins/city/tests/RouteStorageReview.m
+@@ -72,7 +72,10 @@ int main(int argc,const char *argv[]){@autoreleasepool{
+         if(raw[@"busServices"])[flows addObjectsFromArray:raw[@"busServices"]];if(raw[@"yardService"])[flows addObject:raw[@"yardService"]];
+         CHECK(routes.throughCount==[raw[@"flows"] count]&&routes.flows.count==flows.count&&routes.walks.count==[raw[@"walks"] count]);
+         for(NSUInteger i=0;i<flows.count;i++)@autoreleasepool{
+-            NSDictionary *row=flows[i];NSArray *path=routes.flows[i];pointCount+=path.count;h=CheckPath(h,path,row[@"points"]);
++            NSDictionary *row=flows[i];NSArray *path=routes.flows[i];
++        CHECK([path isKindOfClass:HRoutePointPath.class] && [path copy]==path);
++        CHECK(((HRoutePointPath *)path).pointStorage.length==path.count*sizeof(HRoutePoint));
++        pointCount+=path.count;h=CheckPath(h,path,row[@"points"]);
+             float speed=[routes speed:i],spacing=[routes spacing:i];CHECK(speed==[row[@"speed"] floatValue]&&spacing==[row[@"spacing"] floatValue]);
+             settings=Float(Float(settings,speed),spacing);NSArray *spawn=[routes spawns:i];
+             CHECK((!spawn&&!row[@"spawns"])||[spawn isEqual:row[@"spawns"]]);settings=Value(settings,spawn!=nil);settings=Value(settings,spawn.count);
+-- 
+2.56.1
+
