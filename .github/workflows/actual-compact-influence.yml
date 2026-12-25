@@ -15,7 +15,9 @@ jobs:
           git init
           git fetch --depth=1 --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach "$GITHUB_SHA"
-          git apply qa/character-compact/native.patch
+          test "$(git hash-object tools/review/compact-influence/NativeInfluenceReview.m)" = '13cb45c78a36bf39e38213eeaa2d84205daffa41'
+          git apply --exclude='tools/review/compact-influence/NativeInfluenceReview.m' qa/character-compact/native.patch
+          git diff --check
       - name: Native scalar storage and Apple SceneKit comparison
         run: |
           set -euo pipefail
