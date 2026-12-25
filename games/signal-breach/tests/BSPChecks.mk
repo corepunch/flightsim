@@ -14,3 +14,19 @@ $(NATIVE)/ColdReturnCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/C
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
 
+
+# New orbital mission independently checks the exact real cooked pair and
+# production chooser. It does not replace the original Cold Return witness.
+.PHONY: check-perihelion-bsp-native
+check-perihelion-bsp-native: $(NATIVE)/PerihelionCheck
+	@set -e; dir="$(NATIVE)/PerihelionCheck.app/Contents"; mkdir -p "$$dir/MacOS" "$(NATIVE)/perihelion-review"; \
+	  cp "$<" "$$dir/MacOS/PerihelionCheck"; \
+	  ln -sfn "$(abspath build/SignalBreach.app/Contents/Resources)" "$$dir/Resources"; \
+	  cp build/SignalBreach.app/Contents/Info.plist "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable PerihelionCheck' "$$dir/Info.plist"; \
+	  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalperihelion' "$$dir/Info.plist"; \
+	  "$$dir/MacOS/PerihelionCheck" "$(abspath $(NATIVE)/perihelion-review)" --breach-level perihelion-relay
+$(NATIVE)/PerihelionCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/PerihelionCheck.m
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/PerihelionCheck.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
