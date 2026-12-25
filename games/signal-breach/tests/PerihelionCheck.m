@@ -56,6 +56,22 @@ static BOOL OpenSweep(id<WorldCollisionV1> world,simd_float3 a,simd_float3 b){
     return !move.hit&&!move.startSolid;
 }
 static BOOL Occupied(NSArray *units,BreachTacticsCell p){for(NSArray *row in units)if(Same(Cell(row),p))return YES;return NO;}
+static SKNode *ActionNode(SKNode *parent,NSString *name){
+    if(parent.hidden)return nil;
+    if([parent.name isEqual:name])return parent;
+    for(SKNode *child in parent.children){SKNode *found=ActionNode(child,name);if(found)return found;}
+    return nil;
+}
+static BOOL TapAction(id<PerihelionWitnessMode> mode,NSString *name){
+    SKScene<ScreenInput> *overlay=mode.overlay;SKNode *node=ActionNode(overlay,name);if(!node)return NO;
+    CGPoint p=[node convertPoint:CGPointZero toNode:overlay];CGSize size=overlay.size;
+    CGPoint at=CGPointMake(p.x/size.width,p.y/size.height);
+    if(!PointerInside(at))return NO;
+    ScreenInputDeliver(overlay,(PointerEvent){PointerEventDown,at});
+    ScreenInputDeliver(overlay,(PointerEvent){PointerEventUp,at});
+    ScreenInputDeliver(overlay,(PointerEvent){PointerEventClick,at});
+    return YES;
+}
 
 int main(int argc,const char **argv){
     @autoreleasepool {
@@ -73,14 +89,15 @@ int main(int argc,const char **argv){
         REQUIRE([((BreachDepot*)refresh.worldScene.renderer).levelIdentifier isEqual:@"perihelion-relay"],@"explicit actual new mission did not load");
         REQUIRE([BreachDepot availableLevels].count==2 && [[BreachDepot defaultLevelIdentifier] isEqual:@"cold-return"],@"both real matched level pairs not catalogued");
         REQUIRE(Snapshot(r,portrait,dir,@"01-boarding-portrait.png"),@"initial native portrait capture failed");
-        [mode command:@"missions"];Advance(mode,10);
+        REQUIRE(ActionNode(mode.overlay,@"end"),@"initial real end-turn HUD missing");
+        REQUIRE(TapAction(mode,@"missions"),@"mission selector real HUD tap unavailable");Advance(mode,10);
         REQUIRE(Snapshot(r,portrait,dir,@"02-mission-chooser.png"),@"actual mission chooser capture failed");
         __weak SCNNode *oldSky=[refresh.scene.rootNode childNodeWithName:@"Procedural sky" recursively:YES];
         REQUIRE(oldSky&&oldSky.parentNode==refresh.scene.rootNode,@"real shared sky must be an independent scene sibling");
-        [mode command:@"mission:cold-return"];Advance(mode,25);
+        REQUIRE(TapAction(mode,@"mission:cold-return"),@"Cold Return mission real HUD tap unavailable");Advance(mode,25);
         REQUIRE([((BreachDepot*)refresh.worldScene.renderer).levelIdentifier isEqual:@"cold-return"],@"native chooser did not load original Cold Return");
         REQUIRE(![refresh.scene.rootNode childNodeWithName:@"Procedural sky" recursively:YES]&&!oldSky.parentNode,@"old orbital sky remains mounted in Cold Return");
-        [mode command:@"missions"];[mode command:@"mission:perihelion-relay"];Advance(mode,45);
+        REQUIRE(TapAction(mode,@"missions")&&TapAction(mode,@"mission:perihelion-relay"),@"Perihelion mission real HUD tap unavailable");Advance(mode,45);
         [refresh.worldScene bakeWithQueue:r.commandQueue];
         BreachDepot *depot=(BreachDepot*)refresh.worldScene.renderer;
         REQUIRE([depot.levelIdentifier isEqual:@"perihelion-relay"]&&depot.collision,@"chooser could not return to native new map");
@@ -179,6 +196,7 @@ int main(int argc,const char **argv){
         [mode orbitBy:1.04 zoomBy:.4 about:CGPointMake(portrait.width/2,portrait.height/2)];Advance(mode,25);
         REQUIRE(Snapshot(r,portrait,dir,@"05-native-orbit-zoom.png"),@"real orbit and pinch capture failed");
         REQUIRE(simd_distance(sky.simdWorldPosition,refresh.cameraNode.simdWorldPosition)<.01f,@"shared sky lost real camera after orbit/zoom");
+        REQUIRE(!ActionNode(mode.overlay,@"missions"),@"mission selector visible mid-encounter");
         [mode command:@"missions"];[mode command:@"mission:cold-return"];
         REQUIRE(refresh.worldScene.renderer==depot,@"in-progress encounter must not accept mission switch");
         // Complete the genuine mission through normal game commands. This
@@ -187,22 +205,22 @@ int main(int argc,const char **argv){
         int won=0,totalMoves=0,totalShots=0;
         for(int attempt=1;attempt<=3&&!won;++attempt){
             BreachTactics old=[mode presentedTacticsState];int moves=0,shots=0,orders=0;
-            if(attempt>1){[mode command:@"retry"];Advance(mode,35);old=[mode presentedTacticsState];}
+            if(attempt>1){REQUIRE(TapAction(mode,@"retry"),@"retry real HUD button missing");Advance(mode,35);old=[mode presentedTacticsState];}
             while(old.status==BreachTacticsPlaying&&old.turn<80&&orders++<1000){
                 ReviewOrder order=ReviewChoose(&old);BreachTacticsCell cell={0};int cost=0;
                 if(order.kind==ReviewMove){
                     cost=BreachTacticsPath(&old,order.unit,order.cell,NULL);REQUIRE(cost>0,@"policy requested an illegal live move");
-                    [mode command:[NSString stringWithFormat:@"unit-%d",order.unit]];
+                    REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"real squad portrait unavailable");
                     [mode commitHeldMoveTo:order.cell unit:order.unit heading:BreachFacingNone];
                     REQUIRE([mode busy],@"actual campaign move did not start");moves++;
                 }else if(order.kind==ReviewShot){
                     REQUIRE(BreachTacticsCanAttack(&old,order.unit,order.target),@"policy requested an illegal live shot");
                     cell=old.units[order.target].cell;cost=BreachTacticsAttackCost;
-                    [mode command:[NSString stringWithFormat:@"unit-%d",order.unit]];
-                    [mode previewCell:cell];[mode command:@"execute"];
+                    REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"real squad portrait unavailable");
+                    [mode previewCell:cell];REQUIRE(TapAction(mode,@"execute"),@"real attack button unavailable");
                     REQUIRE([mode busy],@"actual campaign shot did not start");shots++;
                     if(shots==1){Advance(mode,18);REQUIRE(Snapshot(r,portrait,dir,[NSString stringWithFormat:@"campaign-%d-first-live-shot.png",attempt]),@"native aimed shot capture failed");}
-                }else{[mode command:@"end"];}
+                }else{REQUIRE(TapAction(mode,@"end"),@"real end-turn button unavailable");}
                 REQUIRE(Settle(mode),@"actual campaign order did not settle");
                 BreachTactics next=[mode presentedTacticsState];
                 if(order.kind==ReviewMove){
@@ -243,7 +261,7 @@ int main(int argc,const char **argv){
             {"10-environment-only-warm-loading.png",{-10,3,14},{9,0,17}}
         };
         for(int i=0;i<(int)(sizeof(shots)/sizeof(shots[0]));++i){
-            camera.simdPosition=shots[i].pos;[camera simdLookAt:shots[i].target];sky.simdWorldPosition=camera.simdWorldPosition;
+            camera.simdPosition=shots[i].pos;[camera simdLookAt:shots[i].target up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];sky.simdWorldPosition=camera.simdWorldPosition;
             [depot updateForCamera:camera viewport:landscape time:2];[SCNTransaction flush];
             REQUIRE(Snapshot(r,landscape,dir,@(shots[i].name)),@"actual environment-only capture failed");
         }
