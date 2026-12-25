@@ -12,7 +12,7 @@ from check_wall_ink import check as wall_ink
 
 GAME=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/'art'))
-from station_observation import HELIX_DECK,CINDER_DECK
+from station_observation import HELIX_DECK,CINDER_DECK,DRIFT_DECK
 
 
 def drawn_triangles(bsp,prelight=False):
@@ -89,9 +89,51 @@ def visible(tri,source,target):
     return not np.any(ok&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-5)&(t<.99999))
 
 
+
+def departure_practicals(bsp,collision,prelight):
+    """Independent actual faces, roof contacts and lightmap pools at Drift."""
+    from check_ship_lighting import FloorProbe
+    from test_drift_berth_lighting import bounds
+    f=FloorProbe(bsp)
+    source=json.loads((GAME/'maps/drift.world.json').read_text())
+    lens='andromeda-lamp/work'
+    expected=((33.35,64.1),(35.45,68),(33.35,71.9))
+    authored=[(b,a,c)for b in source['solids']if b['material']==lens
+              for a,c in [bounds(b)]if abs(a[1]-6.09)<.001]
+    assert len(authored)==len(expected)
+    total=0.;pools=[]
+    for x,z in expected:
+        hit=[q for q in authored if np.allclose((q[1]+q[2])[[0,2]]*.5,[x,z],atol=.001)]
+        assert len(hit)==1,(x,z,'Missing real roof lens');r,lo,hi=hit[0]
+        uv=np.asarray(r['faces'][4],float)[:,3:]
+        assert np.allclose(uv.min(0),[0,0]) and np.allclose(uv.max(0),[1,1]),(x,z,'Fitted luminous chart')
+        # The steel recess actually touches the convex ceiling. A wholly
+        # detached emitter suspended in empty space is a failed fixture.
+        for y in (6.28,6.395,6.42):
+            p=(x-1.07,y,z)
+            assert collision.sweep(p,p,(.002,)*3)==0,(x,z,y,'Missing pressure-roof contact')
+        area=0.
+        for sh,_,ty,first,count,idx,ni,lm in f.faces:
+            if f.names[sh].removeprefix('textures/')!=lens or ty not in(1,3):continue
+            for off in range(idx,idx+ni,3):
+                vv=np.asarray([f.vertices[first+i][:3]for i in f.indices[off:off+3]],float)[:,[0,2,1]]/32;vv[:,2]*=-1
+                if (vv<lo-.017).any() or (vv>hi+.017).any():continue
+                norm=np.mean([f.vertices[first+i][9]for i in f.indices[off:off+3]])
+                if norm<-.95:area+=np.linalg.norm(np.cross(vv[1]-vv[0],vv[2]-vv[0]))*.5
+        assert area>.85,(x,z,'Actual emitting underside area',area)
+        total+=area
+        if not prelight:
+            values=[np.dot(f.floor((x+dx,1.2,z+dz)).rgb,[.2126,.7152,.0722])
+                    for dx in (-.4,0,.4) for dz in (-.4,0,.4)]
+            median=float(np.median(values));pools.append(round(median,2))
+            assert 8<median<160 and max(values)<225,(x,z,'Unreadably dark/flat or clipped local baked receiver',values)
+    return dict(localMountedLenses=len(expected),actualDownwardEmittingArea=round(total,4),localBakedFloorMedians=pools)
+
+
 DESIGNS={
     'helix':(HELIX_DECK,9,((13,1.93,20),(14.6,1.93,22),(12.8,1.93,18.3),(17.2,1.93,17.4),(18.1,1.93,22.0),(18.8,1.93,18.8))),
-    'cinder':(CINDER_DECK,7,((12.5,1.93,17),(12.2,1.93,20),(14.7,1.93,17.1),(16.,1.93,15.6),(16.5,1.93,20.6),(15.5,1.93,16.)))
+    'cinder':(CINDER_DECK,7,((12.5,1.93,17),(12.2,1.93,20),(14.7,1.93,17.1),(16.,1.93,15.6),(16.5,1.93,20.6),(15.5,1.93,16.))),
+    'drift':(DRIFT_DECK,14,((24,3.13,65),(24,3.13,70),(26.2,3.13,67),(29.2,3.13,65),(31.5,3.13,68),(28.8,3.13,72)))
 }
 
 
@@ -107,7 +149,7 @@ def check(bsp=None, prelight=False,station='helix'):
     for i,(a,b) in enumerate(zip(angles,angles[1:])):
         mid=(a+b)/2
         for offset in (-.034,0,.034):
-            for y in (w.sill+.38,1.66,w.head-.40):
+            for y in (w.sill+.38,w.floor+1.66,w.head-.40):
                 angle=mid+offset;r=w.radius_at(y)
                 start,end=w.point(angle,y,r-.56),w.point(angle,y,r+w.thickness+.27)
                 if i in (0,w.bays-1):
@@ -119,6 +161,7 @@ def check(bsp=None, prelight=False,station='helix'):
                     assert collision.sweep(start,end,(.003,)*3)<1,(i,'missing actual pressure seal')
                     clear+=1;seals+=1
             for y,h in ((.85,(.32,.8,.32)),(1.75,(.32,.8,.32)),(2.35,(.14,.14,.14))):
+                y+=w.floor
                 angle=mid+offset;r=w.radius_at(y)
                 assert collision.sweep(w.point(angle,y,r-.85),w.point(angle,y,r+.67),h)<1,(i,'character/camera escapes arc')
                 seals+=1
@@ -130,39 +173,44 @@ def check(bsp=None, prelight=False,station='helix'):
         # Actual expanded deck carries weight, including the newly curved
         # outer walkway. Standable near the ring, without invisible air steps.
         for r in (w.radius-1.6,w.radius-.74):
-            p=w.point(mid,.85,r)
+            p=w.point(mid,w.floor+.85,r)
             if collision.sweep(p,p,(.32,.8,.32))==1:
-                assert collision.sweep(w.point(mid,.25,r),w.point(mid,-.3,r),(.05,.025,.05))<1
+                assert collision.sweep(w.point(mid,w.floor+.25,r),w.point(mid,w.floor-.3,r),(.05,.025,.05))<1
                 standing+=1
     for angle in angles[1:-1]:
-        y=2.;r=w.radius_at(y)
+        y=w.floor+2.;r=w.radius_at(y)
         assert collision.sweep(w.point(angle,y,r-.6),w.point(angle,y,r+.67),(.01,)*3)<1,('leaking pressure section seam',angle)
         seals+=1
     # The new panorama must read as such from actual standing/camera
     # locations inside the old lounge, not only a camera against its pane.
     candidates=[]
     for p in eyes:
-        if collision.sweep((p[0],.85,p[2]),(p[0],.85,p[2]),(.32,.8,.32))<1:continue
+        if collision.sweep((p[0],w.floor+.85,p[2]),(p[0],w.floor+.85,p[2]),(.32,.8,.32))<1:continue
         count=0
         for a,b in zip(angles[1:-2],angles[2:-1]):
-            mid=(a+b)/2;r=w.radius_at(2.19)
-            count+=visible(triangles,p,w.point(mid,2.19,r+w.thickness+.23))
+            mid=(a+b)/2;y=w.floor+2.19;r=w.radius_at(y)
+            count+=visible(triangles,p,w.point(mid,y,r+w.thickness+.23))
         candidates.append((count,p))
-    assert max(c[0] for c in candidates)>=7,candidates
-    pvs=patch_pvs(bsp,[p for count,p in candidates if count>=7])
+    minimum_panorama=max(7,w.bays-4)
+    assert max(c[0] for c in candidates)>=minimum_panorama,candidates
+    pvs=patch_pvs(bsp,[p for count,p in candidates if count>=minimum_panorama])
     assert pvs>=2
     assert standing>=10,standing
     # Never intrude on an existing steward/engineer post merely to fit a
     # round wall or new decorative rib. The occupied lounge must still work.
     roster=json.loads((GAME/'maps/crew-shifts.json').read_text())['interiors'][station]
-    duty=[p['pos'] for p in roster['posts'].values() if p.get('room')=='lounge']
+    duty=[p['pos'] for p in roster['posts'].values() if p.get('room') in ('lounge','crew-lounge')]
     assert duty
     for pos in duty:
         q=np.array(pos)+(0,.85,0)
         assert collision.sweep(q,q,(.32,.8,.32))==1,('Blocked existing lounge worker post',station,pos)
-    nav=collision.nav(data);ink=wall_ink(bsp,data,prelight=prelight)
+    # Demand a real route from the original station start to the curved
+    # observation path, including the existing 1.2m Drift access ramp.
+    best=max(candidates)[1]
+    nav=collision.nav(data,required_extra={"observationDeck":[best[0],w.floor,best[2]]});ink=wall_ink(bsp,data,prelight=prelight)
     assert ink['painted']==ink_count and ink['projectedWallSupport']==1
     result=dict(station=station,**curve,opticalPaneRays=clear,sealedPressureAndPlayerRays=seals,opaqueShellRays=shells,curveStandingFloorProbes=standing,maximumPanoramaVisiblePanes=max(c[0]for c in candidates),panoramaViewsWithAllCurvesInPVS=pvs,originalLoungeDutyPosts=len(duty),reachableFootSamples=nav['reachableFootSamples'],originalWallInk=ink['painted'])
+    if station=='drift':result.update(departure_practicals(bsp,collision,prelight))
     print(('PRELIGHT ONLY ' if prelight else 'PASS lightmapped BSP ')+json.dumps(result,sort_keys=True));return result
 
 if __name__=='__main__':

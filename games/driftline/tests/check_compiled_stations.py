@@ -43,7 +43,7 @@ class Bsp:
                 elif v>u:t1=min(t1,u/(u-v))
             if t0<=t1:best=min(best,t0)
         return best
-    def nav(self,g):
+    def nav(self,g,required_extra=None):
         box=g['zones'] or [{'min':[-5,0,-1],'max':[5,3.8,30.2]}]
         x0=min(z['min'][0] for z in box)-GRID;z0=min(z['min'][2] for z in box)-GRID
         x1=max(z['max'][0] for z in box)+GRID;z1=max(z['max'][2] for z in box)+GRID
@@ -95,7 +95,7 @@ class Bsp:
                   'cinder':{'furnaceApproach':[-18,0,30.6],'furnaceOverlook':[-13.8,0,37.25]},
                   'ship':{'avionicsTrunk':[.3,.7,18.3],'crewCockpit':[.3,.7,27.0]},
                   'drift':{'customsEntry':[0,0,74.9]}}
-        for label,target in required.get(g['id'],{}).items():
+        for label,target in {**required.get(g['id'],{}),**(required_extra or {})}.items():
             terminals[label]=access(target);assert terminals[label]<.62,(label,terminals[label])
         if g['id']=='sluice':
             assert self.sweep((0,.12,29.5),(0,-1.,29.5),(.05,.035,.05))==1,'filter pit painted over'

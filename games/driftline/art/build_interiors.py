@@ -500,8 +500,11 @@ def build_drift():
     w.ramp("industrial/foundry", (10, 0, 50.4), (16, 1.2, 57.6), axis="x", low=0.0, high=1.2)
     w.room((16,1.2,50),(32,6.4,60),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
            doors={"west":((54,3.2,3.2),),"north":((24,5.4,3.3),)})
-    w.room((18,1.2,60),(32,6.4,76),"andromeda-floor/lift","industrial/ceramic","industrial/oxide",
-           doors={"south":((24,5.4,3.3),)})
+    from station_observation import DRIFT_DECK,dress_departure_arc
+    DRIFT_DECK.build(w,"industrial/ceramic","industrial/oxide",
+                    doors={"south":((24,5.4,3.3),)},
+                    floor_role="andromeda-floor/pressure",dress_access=True)
+    dress_departure_arc(w,DRIFT_DECK)
     w.room((-18, 0, 60), (18, 6.6, 86), "andromeda-floor/loading-lane", "industrial/oxide", "industrial/oxide",
            doors={"south": ((0, 6.4, 3.6),), "north": ((-10, 3.4, 3.1), (10, 3.4, 3.1)), "west": ((70,3.8,3.2),)})
     w.lamp((-2.4, 6.2, 72), (2.4, 6.45, 74.2), "lights/strip-amber", intensity=1400)
@@ -561,7 +564,8 @@ def build_drift():
         {"name": "{#driftline.zone.cargo}", "min": [-28, 0, 50], "max": [-4, 5.6, 60]},
         {"name": "{#driftline.zone.cargo}", "min": [-28,0,60], "max": [-18,5.6,76]},
         {"name": "{#driftline.zone.lounge}", "min": [16, 1.2,50], "max": [32,6.4,60]},
-        {"name": "{#driftline.zone.lounge}", "min": [18,1.2,60], "max": [32,6.4,76]},
+        {"name": "{#driftline.zone.lounge}", "min": [DRIFT_DECK.west,DRIFT_DECK.floor,DRIFT_DECK.south],
+         "max": [DRIFT_DECK.outer_edge,DRIFT_DECK.ceiling,DRIFT_DECK.north]},
         {"name": "{#driftline.zone.exchange}", "min": [-18, 0, 60], "max": [18, 6.6, 86]},
     ]
     for i, (x, z) in enumerate(((-22, -28), (22, -28), (-22, -4), (22, -4), (-22, 20), (22, 20)), start=1):

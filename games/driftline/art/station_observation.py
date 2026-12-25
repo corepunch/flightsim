@@ -179,3 +179,27 @@ class ObservationDeck:
 HELIX_DECK=ObservationDeck(8,17.2,18,6,0,4.6,.94,3.38)
 
 CINDER_DECK=ObservationDeck(8,15.3,16,6,0,4.8,1.12,3.25,bays=10,taper=.38)
+
+# Drift's elevated departure hall occupies the outer side of the original
+# crew lounge. The straight south entry shares the old raised floor and
+# its exact clear door, while the west cargo/exchange wall stays opaque.
+# The arc starts beyond the attached southern hall: actual optical rays
+# must clear the prior hall's outer hull, not look into the adjoining room.
+DRIFT_DECK=ObservationDeck(18,30.3,68,8,1.2,6.4,2.22,4.85,bays=14,taper=.48)
+
+def dress_departure_arc(w,deck):
+    """Three compact shielded passenger roof lenses, mounted on the arc roof.
+
+    Only the real local luminous faces are added; the original direct/fill
+    parameters and other rooms remain unchanged. The arc's new radial
+    circulation has actual light pools rather than an unlit black silhouette.
+    """
+    # The fixtures are wholly inside the actual convex roof, including the
+    # two outer corners of their steel enclosure. No independent light
+    # entity and no rail/circulation clearance change.
+    for dx,dz in ((3.05,-3.9),(5.15,0),(3.05,3.9)):
+        cx,cz=deck.cx+dx,deck.cz+dz
+        y=deck.ceiling
+        w.recess((cx-1.10,y-.34,cz-.40),(cx+1.10,y,cz+.40),material=FRAME)
+        w.lamp((cx-.93,y-.31,cz-.25),(cx+.93,y-.10,cz+.25),
+               "andromeda-lamp/work")

@@ -200,3 +200,15 @@ existing steward/engineer work position. As with Helix, only the affected
 SHIPYARD stencil moves to a real retained opaque wall, never a sign panel.
 The eye-height panorama and actual worker posts are checked against the real
 compiled draw triangles and pressure hull, not source-reported dimensions.
+
+Drift's departure lounge uses a larger fourteen-section, twelve-pane pressure
+arc on the original raised 1.2m crew deck. Its original 5.4m south door and
+uphill approach remain exactly as authored; the west exchange partition
+remains opaque. The floor uses a flush repeatable pressure finish, not the
+single fitted hangar-platform artwork. Three recessed shielded neutral work
+lenses light the radial circulation with real baked emitting surfaces. No
+extra point/spot, ambient, exposure, or existing hung fixture power changes.
+The existing lounge broker, steward, visitors and cleaner keep their exact
+work and aisle anchors. The compiled oracle measures collision, optical
+coverage and navigable access relative to the actual elevated floor; all
+original route stencils and interactions remain where authored.
