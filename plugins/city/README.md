@@ -389,3 +389,54 @@ geometry/visibility compiler. Before wider adoption, check native matched
 views, day/night lights, section boundary transitions, real damage/LOD and
 resource retirement; do not infer whole-city frame or memory wins from one
 static cell.
+
+The opt-in host supplies `WorldScene.renderLoader` from its selected shared
+`WorldRenderLoaderV1` plugin; an ordinary City scene has no loader and uses
+its existing native generator. A map that enables the trial places the
+verified package under `sections/catalog.json`. The complete detached asset
+is chosen only when the actual owner, close-detail demand, immutable plan
+identity, existing building LOD hysteresis and damage state match. It
+constructs the residual ground/building nodes through the existing Mesh and
+material installers and loads standard authored Q3 BSP directly. No full
+selected source LCMesh arrays are present in the package or generated during a
+compatible cold load. The City survey, traffic, actors, fixtures, bridges,
+lighting, and collision remain authoritative. Unsupported owner boundaries,
+missing/stale packages or incompatible LOD/damage explicitly restore the
+native whole-cell representation. Source geometry ABI changes must be
+versioned by the raw native exporter and package writer together.
+
+Build the real native source exporter with `make -f
+games/harbor-district/tests/Checks.mk section-mesh-export`. Run it against the
+real cooked map and asset roots. Use the actual Q3Map2 compiler and strict
+interchange audit, then `tools/pack_authored_sections.py` to construct the
+residual-only catalogue. The optional native direct witness is built with
+`make -f games/harbor-district/tests/Checks.mk review=DirectSectionReview
+build/HarborChecks/Reviews/DirectSectionReview/review` and run as `review MAP
+OUTPUT before|cooked REVISION`, with identical owner-local character setup
+and fixed clock in separate serial processes. The witness verifies the
+actual constructor before setting an explicit review camera, then draws and
+times normal Metal frames, checks opposite-facing seam views, exact physical
+traces, full unload/reentry, actual window damage and an independent undamaged
+native LOD change. Its scene census uses scoped pools so the diagnostic does
+not itself retain the retired nodes being measured.
+
+**Measured trial, not a production rollout.** The actual adjacent Skyline
+East keys 136/137 comprise 14,006 source triangles, 9,008 exact authored BSP
+triangles and 4,998 City residual triangles. Cold and reentry compatible
+loads requested zero original native base/detail/housing meshes for both
+owners, versus one each per owner at baseline cold load and two each after
+reentry. Exact selected source payload is removed. Whole two-cell unique
+geometry backing including fixtures fell 1,766,944 to 1,651,600 bytes; both
+actual scenes draw 36,030 triangles. However a matched M1 run measured cold
+assembly 10.762 to 10.975 s, physical footprint 822.12 to 823.20 MB, and
+post-profile footprint 995.17 to 1,016.07 MB. The small raw geometry saving
+was not a demonstrated whole-process memory or frame-time improvement.
+This direct path remains an isolated experiment, not the default engine
+or City renderer. All physical contact traces and canonical host states
+matched. One raw inspection receipt at the final LOD step differed solely
+in a hidden player's `travelMetres` (0 vs 19 m), because the original needed
+two zero-simulation-time presentation publications while the direct cell
+settled after one. The additional identical publication matched completely;
+actual player position, clock, cars, people and physical contacts were
+unchanged. This is retained in the raw diagnostic rather than hidden by
+normalizing the first comparison.
