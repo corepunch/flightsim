@@ -8,10 +8,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: asset-history-${{ github.ref }}
-  cancel-in-progress: true
-
+# Every pushed range must be checked; canceling an older push could hide a
+# transient blob whose commit is already in the next push baseline.
 jobs:
   asset-history:
     runs-on: ubuntu-latest
