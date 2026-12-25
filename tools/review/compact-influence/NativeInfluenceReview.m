@@ -50,7 +50,7 @@ static NSData *Render(id<MTLDevice>d,SCNGeometry *g,unsigned view){
     CHECK(cb.status==MTLCommandBufferStatusCompleted);NSMutableData *bytes=[NSMutableData dataWithLength:W*H*4];
     [tex getBytes:bytes.mutableBytes bytesPerRow:W*4 fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];return bytes;
 }
-static void Picture(NSString*name,NSData*data){
+static void SaveInfluenceFrame(NSString*name,NSData*data){
     NSBitmapImageRep*rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:NULL pixelsWide:W pixelsHigh:H bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
         isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:4*W bitsPerPixel:32];
     const uint8_t *in=data.bytes;uint8_t *out=rep.bitmapData;
@@ -66,8 +66,8 @@ static void Compare(NSData*a,NSData*b,unsigned ti,unsigned view,BOOL mask){
     unsigned p99=0,n=0;while(p99<255&&n+hist[p99]<.99*cover)n+=hist[p99++];
     double rms=sqrt(s/(3.*cover));printf("image key=%u view=%u mask=%d coverage=%u swaps=%u p99=%u rms=%.4f\n",ti,view,mask,cover,swaps,p99,rms);
     CHECK(cover>1000&&swaps<=MAX(1,.0005*cover)&&p99<=3&&rms<3);
-    Picture([NSString stringWithFormat:@"key-%02u-view-%u-%@-source.png",ti,view,mask?@"mask":@"lit"],a);
-    Picture([NSString stringWithFormat:@"key-%02u-view-%u-%@-compact.png",ti,view,mask?@"mask":@"lit"],b);
+    SaveInfluenceFrame([NSString stringWithFormat:@"key-%02u-view-%u-%@-source.png",ti,view,mask?@"mask":@"lit"],a);
+    SaveInfluenceFrame([NSString stringWithFormat:@"key-%02u-view-%u-%@-compact.png",ti,view,mask?@"mask":@"lit"],b);
 }
 static double Bench(SkeletalOffsetSkin*skin,NSArray<NSData*>*poses){
     double t=CPU();for(unsigned k=0;k<256;k++)@autoreleasepool{NSData *p=nil,*n=nil;CHECK([skin evaluate:poses[k%poses.count]positions:&p normals:&n]);}
