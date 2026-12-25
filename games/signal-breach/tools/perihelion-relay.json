@@ -1,0 +1,668 @@
+{
+  "id": "perihelion-relay",
+  "location": "PERIHELION RELAY // ORBITAL TELEMETRY RING",
+  "briefing": "Board the relay, cross its sensor ring, disable the telemetry banks and reach the recovery lock.",
+  "coordinateSystem": "Folded-world metres, X right, Y above deck, Z towards the tactical camera; primary gameplay deck Y=0",
+  "materials": {
+    "pressureFloor": "andromeda-floor/pressure",
+    "intakeFloor": "andromeda-floor/intake",
+    "warmFloor": "andromeda-floor/warm-bypass",
+    "bridgeFloor": "andromeda-floor/bridge",
+    "reactorFloor": "andromeda-floor/reactor",
+    "recoveryFloor": "andromeda-floor/recovery",
+    "loadingLane": "andromeda-floor/loading-lane",
+    "workPad": "andromeda-floor/work-pad",
+    "serviceLane": "andromeda-floor/service-lane",
+    "liftFloor": "andromeda-floor/lift",
+    "grate": "industrial/grate",
+    "well": "industrial/foundry",
+    "bulkhead": "industrial/oxide",
+    "trim": "industrial/zinc",
+    "heatShield": "industrial/ceramic",
+    "warning": "industrial/hazard",
+    "coolLamp": "lights/strip-cyan",
+    "reactorSlot": "lights/panel-cyan",
+    "warmLamp": "lights/strip-amber",
+    "blueWallLamp": "andromeda-lamp/blue",
+    "amberWallLamp": "andromeda-lamp/amber",
+    "blueGuide": "andromeda-lamp/guide-blue",
+    "amberGuide": "andromeda-lamp/guide-amber",
+    "gateLamp": "andromeda-lamp/gate",
+    "workLamp": "andromeda-lamp/work",
+    "exitLamp": "andromeda-lamp/exit",
+    "rib": "masonry/basalt",
+    "conduit": "industrial/skirting",
+    "orange": "industrial/ochre"
+  },
+  "regions": [
+    [
+      "Boarding umbilical",
+      [
+        -5.25,
+        16.5,
+        5.25,
+        27.75
+      ],
+      "pressureFloor"
+    ],
+    [
+      "South loading ring",
+      [
+        -15.75,
+        9.75,
+        15.75,
+        18.75
+      ],
+      "loadingLane"
+    ],
+    [
+      "Southwest transfer shoulder",
+      [
+        -20.25,
+        3.75,
+        -12.75,
+        13.5
+      ],
+      "intakeFloor"
+    ],
+    [
+      "West coolant gallery",
+      [
+        -25.5,
+        -8.25,
+        -12.75,
+        7.5
+      ],
+      "workPad"
+    ],
+    [
+      "Northwest sensor shoulder",
+      [
+        -20.25,
+        -15.75,
+        -10.5,
+        -5.25
+      ],
+      "serviceLane"
+    ],
+    [
+      "North observation crown",
+      [
+        -15.75,
+        -22.5,
+        15.75,
+        -12.75
+      ],
+      "pressureFloor"
+    ],
+    [
+      "Northeast receiver shoulder",
+      [
+        10.5,
+        -15.75,
+        20.25,
+        -5.25
+      ],
+      "serviceLane"
+    ],
+    [
+      "East telemetry gallery",
+      [
+        12.75,
+        -8.25,
+        25.5,
+        7.5
+      ],
+      "reactorFloor"
+    ],
+    [
+      "Southeast transfer shoulder",
+      [
+        12.75,
+        3.75,
+        20.25,
+        13.5
+      ],
+      "warmFloor"
+    ],
+    [
+      "Recovery umbilical",
+      [
+        9.75,
+        13.5,
+        18.75,
+        23.25
+      ],
+      "recoveryFloor"
+    ],
+    [
+      "West radial bridge",
+      [
+        -13.5,
+        -2.25,
+        -3.75,
+        2.25
+      ],
+      "bridgeFloor"
+    ],
+    [
+      "East radial bridge",
+      [
+        3.75,
+        -2.25,
+        13.5,
+        2.25
+      ],
+      "bridgeFloor"
+    ],
+    [
+      "North radial bridge",
+      [
+        -2.25,
+        -13.5,
+        2.25,
+        -3.75
+      ],
+      "bridgeFloor"
+    ],
+    [
+      "South radial bridge",
+      [
+        -2.25,
+        3.75,
+        2.25,
+        10.5
+      ],
+      "bridgeFloor"
+    ],
+    [
+      "Central relay platform",
+      [
+        -4.5,
+        -4.5,
+        4.5,
+        4.5
+      ],
+      "reactorFloor"
+    ]
+  ],
+  "arrival": [
+    0,
+    24,
+    3.141592653589793
+  ],
+  "extraction": [
+    15,
+    21
+  ],
+  "checkpoints": [
+    {
+      "name": "WEST COOLANT",
+      "sign": "coolant",
+      "at": [
+        -12,
+        13.5
+      ],
+      "normal": [
+        -1,
+        0
+      ],
+      "halfOpening": 3.0,
+      "crossSpan": [
+        9.75,
+        18.75
+      ],
+      "spawns": [
+        [
+          -18,
+          7.5
+        ],
+        [
+          -18,
+          4.5
+        ],
+        [
+          -19.5,
+          0
+        ]
+      ],
+      "warm": false
+    },
+    {
+      "name": "NORTH SENSOR CROWN",
+      "sign": "crown",
+      "at": [
+        -12,
+        -17.25
+      ],
+      "normal": [
+        1,
+        0
+      ],
+      "halfOpening": 3.25,
+      "crossSpan": [
+        -22.5,
+        -12.75
+      ],
+      "spawns": [
+        [
+          -7.5,
+          -16.5
+        ],
+        [
+          -3,
+          -16.5
+        ],
+        [
+          3,
+          -15
+        ]
+      ],
+      "warm": false
+    },
+    {
+      "name": "EAST TELEMETRY",
+      "sign": "telemetry",
+      "at": [
+        16.5,
+        -7.5
+      ],
+      "normal": [
+        0,
+        1
+      ],
+      "halfOpening": 3.0,
+      "crossSpan": [
+        10.5,
+        25.5
+      ],
+      "spawns": [
+        [
+          18,
+          -4.5
+        ],
+        [
+          22.5,
+          0
+        ],
+        [
+          16.5,
+          3
+        ]
+      ],
+      "warm": true
+    },
+    {
+      "name": "RECOVERY LOCK",
+      "sign": "recovery",
+      "at": [
+        15,
+        18.0
+      ],
+      "normal": [
+        0,
+        1
+      ],
+      "halfOpening": 3.0,
+      "crossSpan": [
+        9.75,
+        18.75
+      ],
+      "spawns": [
+        [
+          12,
+          15
+        ],
+        [
+          18,
+          16.5
+        ],
+        [
+          16.5,
+          22.5
+        ]
+      ],
+      "warm": true
+    }
+  ],
+  "cover": [
+    {
+      "name": "Boarding cargo pallet",
+      "rect": [
+        -4.5,
+        19.5,
+        -2.25,
+        21.5
+      ],
+      "height": 0.88,
+      "prop": "freight",
+      "turns": 0
+    },
+    {
+      "name": "Boarding power terminal",
+      "rect": [
+        2.25,
+        17.1,
+        4.4,
+        18.9
+      ],
+      "height": 1.05,
+      "prop": "terminal",
+      "turns": 2
+    },
+    {
+      "name": "South cargo buffer",
+      "rect": [
+        -7.5,
+        15.75,
+        -4.5,
+        17.45
+      ],
+      "height": 0.85,
+      "prop": "freight",
+      "turns": 1
+    },
+    {
+      "name": "South coupling cabinet",
+      "rect": [
+        3.75,
+        10.5,
+        6.0,
+        12.15
+      ],
+      "height": 1.45,
+      "prop": "dewar",
+      "turns": 1
+    },
+    {
+      "name": "Southwest bulk capacitor",
+      "rect": [
+        -19.5,
+        8.25,
+        -17.25,
+        11.25
+      ],
+      "height": 1.8,
+      "prop": "dewar",
+      "turns": 0
+    },
+    {
+      "name": "West tall heat exchanger",
+      "rect": [
+        -23.8,
+        -4.5,
+        -20.4,
+        1.5
+      ],
+      "height": 2.4,
+      "prop": "substation",
+      "turns": 1
+    },
+    {
+      "name": "West coolant winch",
+      "rect": [
+        -18,
+        -5.25,
+        -15.75,
+        -3.0
+      ],
+      "height": 0.9,
+      "prop": "winch",
+      "turns": 2
+    },
+    {
+      "name": "West low intake drum",
+      "rect": [
+        -22,
+        3.0,
+        -19.7,
+        5.0
+      ],
+      "height": 0.94,
+      "prop": "turbine",
+      "turns": 0
+    },
+    {
+      "name": "Northwest server tower",
+      "rect": [
+        -18.75,
+        -12.75,
+        -16.5,
+        -10.5
+      ],
+      "height": 1.8,
+      "prop": "terminal",
+      "turns": 1
+    },
+    {
+      "name": "North telemetry console",
+      "rect": [
+        -7.5,
+        -21.0,
+        -4.5,
+        -19.2
+      ],
+      "height": 0.95,
+      "prop": "console",
+      "turns": 2
+    },
+    {
+      "name": "Crown duty substation",
+      "rect": [
+        -3.0,
+        -21.2,
+        3.0,
+        -19.2
+      ],
+      "height": 2.2,
+      "prop": "substation",
+      "turns": 0
+    },
+    {
+      "name": "North east guard equipment",
+      "rect": [
+        6.0,
+        -15.9,
+        8.5,
+        -14.0
+      ],
+      "height": 0.85,
+      "prop": "freight",
+      "turns": 0
+    },
+    {
+      "name": "Northeast high accumulator",
+      "rect": [
+        17.25,
+        -12.75,
+        19.25,
+        -10.5
+      ],
+      "height": 1.9,
+      "prop": "dewar",
+      "turns": 0
+    },
+    {
+      "name": "East high telemetry bank",
+      "rect": [
+        20.25,
+        -5.25,
+        23.25,
+        -2.25
+      ],
+      "height": 2.4,
+      "prop": "substation",
+      "turns": 1
+    },
+    {
+      "name": "East service console",
+      "rect": [
+        16.5,
+        0.75,
+        19.5,
+        2.25
+      ],
+      "height": 0.94,
+      "prop": "console",
+      "turns": 1
+    },
+    {
+      "name": "East signal rack tower",
+      "rect": [
+        19.5,
+        4.5,
+        21.4,
+        6.6
+      ],
+      "height": 1.8,
+      "prop": "terminal",
+      "turns": 3
+    },
+    {
+      "name": "Central relay control",
+      "rect": [
+        -1.1,
+        -1.1,
+        1.1,
+        1.1
+      ],
+      "height": 0.92,
+      "prop": "terminal",
+      "turns": 0
+    },
+    {
+      "name": "Recovery cargo tray",
+      "rect": [
+        10.3,
+        19.5,
+        12.1,
+        21.0
+      ],
+      "height": 0.85,
+      "prop": "freight",
+      "turns": 0
+    },
+    {
+      "name": "Recovery fluid coupling",
+      "rect": [
+        16.7,
+        19.5,
+        18.2,
+        21.0
+      ],
+      "height": 0.9,
+      "prop": "valve",
+      "turns": 1
+    }
+  ],
+  "orbitalBackdrop": {
+    "seed": 41831,
+    "planetOrientationDegrees": [
+      76,
+      27,
+      0
+    ],
+    "artDirection": "Warm sunlit crescent across a dark distant planet, cyan/white station practicals. Separate infinite sky provider; do not make a BSP collision object."
+  },
+  "propLights": [
+    {
+      "prefab": "PerihelionCore",
+      "part": "cyan_core_practical_0",
+      "at": [
+        -3.77,
+        4.2,
+        0
+      ],
+      "normal": [
+        -0.8,
+        -0.6,
+        0
+      ],
+      "source": "lights/strip-cyan",
+      "watts": 48,
+      "range": 7
+    },
+    {
+      "prefab": "PerihelionCore",
+      "part": "cyan_core_practical_1",
+      "at": [
+        3.77,
+        4.2,
+        0
+      ],
+      "normal": [
+        0.8,
+        -0.6,
+        0
+      ],
+      "source": "lights/strip-cyan",
+      "watts": 48,
+      "range": 7
+    }
+  ],
+  "actorSlots": 4,
+  "enemySlotsPerGate": 3,
+  "staticAssemblies": [
+    {
+      "name": "Curved outer pressure hull",
+      "prefab": "PerihelionHull",
+      "origin": [
+        0,
+        -3.5,
+        0
+      ],
+      "quarterTurns": 0,
+      "bounds": [
+        -24,
+        -3.5,
+        -24,
+        24,
+        -0.3,
+        24
+      ],
+      "triangleBudget": 1800,
+      "kind": "lower"
+    },
+    {
+      "name": "Central telemetry rotor",
+      "prefab": "PerihelionCore",
+      "origin": [
+        0,
+        -7.0,
+        0
+      ],
+      "quarterTurns": 0,
+      "bounds": [
+        -7.5,
+        -7,
+        -7.5,
+        7.5,
+        -0.29,
+        7.5
+      ],
+      "triangleBudget": 2200,
+      "kind": "lower"
+    },
+    {
+      "name": "North perimeter telemetry spire",
+      "prefab": "PerihelionSpire",
+      "kind": "exterior",
+      "origin": [
+        0,
+        -1.05,
+        -23.2
+      ],
+      "quarterTurns": 0,
+      "bounds": [
+        -1.0,
+        -1.06,
+        -23.8,
+        1.0,
+        4.6,
+        -22.55
+      ],
+      "triangleBudget": 800,
+      "host": "PerihelionHull"
+    }
+  ]
+}
