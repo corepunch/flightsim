@@ -100,6 +100,8 @@ void LCCladGroundFront(LCElevation e, LCStreetCourse c, NSData *data) {
         left=face.r;
         LCPlatePhoto image={tile.slot,tile.uvOrigin,tile.uvSize};
         LCPlatePhoto crop=LCPlateCrop(image,face,tile.area);
+        BOOL damaged=tile.window.measured && e.broken.count && e.detail!=LCBuildingDetailSkyline &&
+            e.broken[LCWindowBayKey(tile.window,e.wall)]!=nil;
         if(tile.slot==LCMeshEntrance) {
             // Door leaf and threshold stay at their original coordinates;
             // the new cladding adds real jambs, not an outward-moving door.
@@ -111,11 +113,14 @@ void LCCladGroundFront(LCElevation e, LCStreetCourse c, NSData *data) {
             LCSlab(e,e.shell,c.section.finish,face.l,face.r,face.t,depth,0,LC2(.80f,1));
             if(inset>depth) LCLining(e,(LCFacadeCut){face,inset-depth,NO},e.shell,c.section.finish,depth,.72f,nil);
             LCPanelMesh(e,e.shell,tile.slot,face.l,face.r,face.b,face.t,inset,crop.size,crop.origin,LCWHITE);
-        } else if(tile.window.measured && (LCClose(e) || e.broken[LCWindowBayKey(tile.window,e.wall)])) {
+        } else if(tile.window.measured && (LCClose(e) || damaged)) {
             LCPlate *plate=[LCPlate new];plate.photo=crop;
             LCFacadeRect window=tile.window.rect;
             [plate insert:window depth:depth photo:LCPlateCrop(image,window,tile.area) lining:NSNotFound area:face];
-            LCPlateSurface(e,plate,face,e.street);
+            // The new intact architectural reveal is part of the static
+            // wall, just like an ordinary ground-floor photograph. Only an
+            // actually broken window belongs to the replaceable street batch.
+            LCPlateSurface(e,plate,face,damaged?e.street:e.shell);
         } else {
             LCPanelMesh(e,e.shell,tile.slot,face.l,face.r,face.b,face.t,0,crop.size,crop.origin,LCWHITE);
         }
