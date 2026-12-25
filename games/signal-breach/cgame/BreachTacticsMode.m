@@ -9,6 +9,7 @@
 #import "BreachFlyingInsect.h"
 #import "../game/BreachTactics.h"
 #import "../game/BreachTacticsShot.h"
+#import "../game/BreachContact.h"
 #import "../game/BreachTacticsPan.h"
 #import <QuartzCore/QuartzCore.h>
 #import "../game/BreachTacticsGesture.h"
@@ -231,6 +232,7 @@ typedef struct {
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
     BreachRound _rounds[BreachBurstCount];
     int _inFlight;
+    BreachContactClock _contact;
     BreachEffectLight _pulseLight;
     float _impactTime, _pulseDuration;
     RefCamera _shownCamera;
@@ -341,7 +343,7 @@ typedef struct {
     }
     _enemyArt=nil;_map=(BreachTacticsMap){0};_game=(BreachTactics){0};_storage=(BreachBoardStorage){0};
     _selected=_target=_moving=_attacker=-1;_enemyCount=_enemyIndex=_cursor=_count=_inFlight=0;
-    _attackTime=_impactTime=0;_shot.clock=(BreachShotClock){0};_pulseLight=(BreachEffectLight){0};
+    _contact=(BreachContactClock){0};_attackTime=_impactTime=0;_shot.clock=(BreachShotClock){0};_pulseLight=(BreachEffectLight){0};
     _order=TacticsNoOrder;_notice=nil;
     [_hud.controls resetMissionPortraits];
 }
@@ -403,7 +405,7 @@ typedef struct {
 }
 - (BOOL)loadActors {
     _enemyArt=[BreachEnemyArt new];
-    for(int i=0;i<_map.unitCount;i++)if(_map.starts[i].enemy && ![_enemyArt prepareRole:@(BreachRoles[_map.starts[i].role].key)])return NO;
+    for(int i=0;i<_map.unitCount;i++)if(_map.starts[i].enemy && ![_enemyArt prepareRole:@(BreachRoles[_map.starts[i].role].rig)])return NO;
     NSArray<NSString *> *escort=_depot.escortArmor;
     NSString *name=@"tactics-soldier";
     BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
@@ -521,7 +523,7 @@ typedef struct {
 }
 - (void)createLiveActor:(int)i {
     BreachTacticsUnit u=_game.units[i];
-    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].key) footprintSide:BreachFootprintSide(u)]
+    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].rig) footprintSide:BreachFootprintSide(u)]
       : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
     BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
     if (marine) {
@@ -566,7 +568,7 @@ typedef struct {
         [_rounds[i].impact removeFromParentNode];
         _rounds[i]=(BreachRound){0};
     }
-    _inFlight=0; _impactTime=0;
+    _inFlight=0; _impactTime=0; _contact=(BreachContactClock){0};
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
     _selected=_map.corporal; _notice=nil;
@@ -610,6 +612,11 @@ typedef struct {
         }
     }
     if (!_available || _selected<0 || !showUnits || [self busy]) return;
+    for(int i=0;i<_game.unitCount;i++){
+        GridCell cell;
+        if(BreachTacticsChargeCell(&_game,i,&cell) && [self visibleCell:cell] && [self visibleUnit:i at:_game.units[i].cell])
+            [self mark:cell material:_targetMark];
+    }
     [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
@@ -799,7 +806,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         L10nFormat(@"tactics.readout",_selected+1,_game.units[_selected].ap));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_available && _target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
-    int chance=damage ? BreachTacticsShotLine(&_map,_game.units[_selected],_game.units[_target]).chance : 0;
+    int chance=damage ? BreachTacticsAttackLine(&_game,_selected,_game.units[_selected].cell,_target).chance : 0;
     BOOL useConsole=_order!=TacticsPulse && BreachTacticsCanUse(&_game,_selected);
     NSString *action=useConsole?L10n(@"tactics.use"):L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
     ScreenInsets insets={};
@@ -1021,6 +1028,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     capsule.radialSegmentCount=8;
     capsule.firstMaterial=Highlight(enemy ? 0xedff86 : 0xe4faff);
     round->tracer=[SCNNode nodeWithGeometry:capsule];
+    round->tracer.name=enemy?@"hostile-projectile":@"squad-projectile";
     round->tracer.castsShadow=NO;
     round->tracer.simdPosition=origin;
     round->tracer.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(bullet.travel));
@@ -1087,7 +1095,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     [_fireFeedback prepare];
 #endif
     BreachTacticsUnit a=_game.units[_shot.attacker],b=_game.units[target];
-    _shot.lane=BreachTacticsShotLane(BreachTacticsShotLine(&_map,a,b),a,b);
+    _shot.lane=BreachTacticsAttackLane(BreachTacticsAttackLine(&_game,_shot.attacker,a.cell,target),a,b);
     const simd_float3 d=_drawAt[target]+[self laneOffset:_shot.lane&15 unit:target]-_drawAt[_shot.attacker];
     _yaw[_shot.attacker]=atan2f(d.x,d.z);
 }
@@ -1196,6 +1204,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     _attackTime=fmaxf(0,_attackTime-dt);
     _impactTime=fmaxf(0,_impactTime-dt);
     for (int i=0;i<BreachBurstCount;i++) [self advanceRound:&_rounds[i] dt:dt];
+    if (BreachContactAdvance(&_contact,dt))
+        [self showHitOn:_contact.target health:MAX(0,_shownHP[_contact.target]-_contact.damage)];
     if (_attackTime==0) _attacker=-1;
     BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
     const BOOL visible=enemy && [self visibleUnit:enemy->unit at:[self drawnCell:enemy->unit]];
@@ -1260,16 +1270,31 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         BOOL falling=actor.keepsFallPose;
         actor.node.hidden=!alive && !falling;
         if (alive || falling) [actor poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
-                              moving:moving attack:i==_attacker dt:dt];
+                              moving:moving attack:(i==_attacker || BreachTacticsChargeCell(&_game,i,NULL)) dt:dt];
     }
     if (enemy && !follow.wait && _attackTime==0 && !_inFlight) {
         if (_cursor>=enemy->pathCount) {
             if (enemy->target>=0) {
-                _attacker=enemy->unit; _attackTime=.31;
-                simd_float3 d=_drawAt[enemy->target]+[self laneOffset:enemy->shotLane&15 unit:enemy->target]
-                             -_drawAt[enemy->unit]-[self laneOffset:enemy->shotLane>>4 unit:enemy->unit];
+                _attacker=enemy->unit;
+                simd_float3 d=_drawAt[enemy->target]+[self laneOffset:enemy->attackLane&15 unit:enemy->target]
+                             -_drawAt[enemy->unit]-[self laneOffset:enemy->attackLane>>4 unit:enemy->unit];
                 _yaw[enemy->unit]=atan2f(d.x,d.z);
-                [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0 lane:enemy->shotLane];
+                if(enemy->attackKind==BreachCharged) {
+                    // The armed posture and visible floor mark persist for the player's turn.
+                    // No projectile or damage is produced by the telegraph.
+                    _attackTime=.31f;
+                } else if(enemy->attackKind==BreachContact) {
+                    _attackTime=BreachContactDurationSeconds;
+                    _contact=(BreachContactClock){.phase=BreachContactWindup,.target=(uint8_t)enemy->target,.damage=enemy->damage};
+                    [_actors[_attacker] poseX:_drawAt[_attacker].x z:_drawAt[_attacker].z angle:_yaw[_attacker] moving:NO attack:YES dt:0];
+                } else {
+                    _attackTime=.31f;
+                    if(BreachRoles[_game.units[enemy->unit].role].attackKind==BreachCharged) {
+                        _attacker=-1; // release the deployed hood, then play its genuine cast recoil
+                        [(BreachMonster *)_actors[enemy->unit] releaseCast];
+                    }
+                    [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0 lane:enemy->attackLane];
+                }
                 enemy->target=-1;
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }

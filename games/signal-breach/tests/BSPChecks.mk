@@ -80,3 +80,11 @@ $(NATIVE)/BreachFootprintsPlay: $(NATIVE)/KestrelFrontier games/signal-breach/te
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachFootprintsPlay.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
+
+.PHONY: check-combat-gameplay-native
+check-combat-gameplay-native: $(NATIVE)/BreachCombatNative
+	@python3 games/signal-breach/tests/test_footprint_native_play.py build/SignalBreach.app "$<" "$(NATIVE)/campaign-review/combat"
+$(NATIVE)/BreachCombatNative: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachCombatNative.m games/signal-breach/tests/TacticsNativeWitness.h
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachCombatNative.m \
+	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
+	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
