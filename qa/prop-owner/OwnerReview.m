@@ -71,7 +71,8 @@ static void Screens(id<MTLDevice>dev,NSDictionary *models,NSURL*out,int number){
   [SCNTransaction flush];MTLRenderPassDescriptor*pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1);pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;pass.depthAttachment.clearDepth=1;
   for(int j=0;j<3;j++){id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:1 viewport:CGRectMake(0,0,W,H) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];CHECK(cb.status==MTLCommandBufferStatusCompleted);}
   NSMutableData*img=[NSMutableData dataWithLength:(NSUInteger)W*H*4];[target getBytes:img.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];
-  CHECK([img writeToURL:[out URLByAppendingPathComponent:[NSString stringWithFormat:@"%d-%d.bgra",number,lod]] atomically:YES]);for(SCNNode *p in nodes)[p removeFromParentNode];
+  NSString *filename=[NSString stringWithFormat:@"%d-%d.bgra",number,lod];
+  CHECK([img writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);for(SCNNode *p in nodes)[p removeFromParentNode];
  }
  r.scene=nil;r.pointOfView=nil;[SCNTransaction flush];
 }
