@@ -19,3 +19,12 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: Compile Metal and compare visible native HUD paths
         run: python3 tools/review/hud-painter/check.py --out "$RUNNER_TEMP/hud-frames"
+      - name: Save actual donor-free frame readbacks, including rejected comparisons
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hud-native-frames
+          path: ${{ runner.temp }}/hud-frames/
+          if-no-files-found: warn
+          compression-level: 9
+          retention-days: 3
