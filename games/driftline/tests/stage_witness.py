@@ -17,6 +17,10 @@ for folder in ('driftline','kestrel-frontier'):
         if folder=='driftline' and (p.name.endswith('.world.json') or rel.parts[:2]==('data','people')):wanted=False
         if wanted:
             q=out/p;q.parent.mkdir(parents=True,exist_ok=True);copyfile(p,q);n+=1
+# The local game now consumes the inherited production sky renderer. Stage
+# the actual Metal source in native witnesses, like the normal app packer.
+shader=Path('plugins/space/shaders/SpaceSky.metal')
+q=out/shader;q.parent.mkdir(parents=True,exist_ok=True);copyfile(shader,q);n+=1
 assert (out/'games/driftline/data/trade/commodities.json').is_file()
 assert (out/'games/driftline/maps/drift.bsp').stat().st_size>10000
 print('Staged',n,'real catalog, map and model files in app Resources/games without symlinks')

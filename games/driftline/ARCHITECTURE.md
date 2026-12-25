@@ -26,7 +26,13 @@ camera follows the pilot on foot before blending into ship flight.
 [DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe rigs in
 [data/people](data/people) and poses them with the shared gait helper.
 [DRenderer](cgame/DRenderer.m) draws the BSP shell with baked Quake III
-lightmaps, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
+lightmaps, separate prop meshes, ships, capitals and crew. The inherited
+`corepunch.space` provider supplies the same infinite procedural stars, sun,
+nebula and ringed planet as Kestrel. The local view rotates that one sky by the
+inverse physical sector/port or cabin frame; translating the camera cannot
+shift its celestial directions. Opaque BSP and props still occlude it, and
+Driftline does not attach the sky's global environment probe, speed dust or
+HDR pipeline over existing baked interior lighting. [DHUD](cgame/DHUD.m)
 shows credits, cargo, the market list, flight nav/radar and the on-foot
 zone plus floorplan markers. Ambient freighters, shuttles and patrols fly
 the trade lanes in [data/sector.json](data/sector.json).

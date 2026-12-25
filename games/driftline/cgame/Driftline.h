@@ -2,6 +2,7 @@
 
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
+#import <Metal/Metal.h>
 #import "Input.h"
 #import "../game/Driftline.h"
 
@@ -193,7 +194,7 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 @property (nonatomic,readonly,nullable) NSString *stationLoadError;
 @property (nonatomic,readonly) NSInteger playerFootContacts;
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(nullable id<MTLDevice>)device;
 - (void)sync:(float)dt viewport:(CGSize)viewport;
 @end
 

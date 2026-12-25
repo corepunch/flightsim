@@ -413,7 +413,7 @@ int main(int argc,char **argv){@autoreleasepool{
     DWorld *w=[[PropSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
     SCNScene *scene=[SCNScene scene];SCNNode *camera=[SCNNode node];camera.camera=[SCNCamera camera];[scene.rootNode addChildNode:camera];
     WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];
-    DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:scene.rootNode worldScene:sw];[r sync:0 viewport:vp];
+    DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:scene.rootNode worldScene:sw device:nil];[r sync:0 viewport:vp];
     if(expectMismatch){
         CHECK(w&&!sw.renderer&&r.stationLoadError.length>0&&!props(scene));
         printf("PASS actual native mismatched station resource pair fails closed: %s\n",r.stationLoadError.UTF8String);return 0;

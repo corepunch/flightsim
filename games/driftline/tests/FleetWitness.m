@@ -60,7 +60,7 @@ static void Aim(DWorld *w,simd_float3 p){
     _out=out;_scene=[SCNScene scene];_root=[SCNNode node];_camera=[SCNNode node];_camera.camera=[SCNCamera camera];
     [_scene.rootNode addChildNode:_root];[_scene.rootNode addChildNode:_camera];
     _worldScene=[[WorldScene alloc]initWithParent:_root];
-    _renderer=[[DRenderer alloc]initWithWorld:w scene:_scene camera:_camera parent:_root worldScene:_worldScene];
+    _renderer=[[DRenderer alloc]initWithWorld:w scene:_scene camera:_camera parent:_root worldScene:_worldScene device:nil];
     CHECK(!_renderer.stationLoadError);
     _hud=[[DHUD alloc]initWithWorld:w];_hud.size=CGSizeMake(1280,720);
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
