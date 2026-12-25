@@ -1,0 +1,44 @@
+name: Driftline direct opaque texture ownership census
+on:
+  push:
+    branches: [qa/driftline-direct-opaque-ownership]
+    paths: ['.github/workflows/driftline-direct-opaque-ownership-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Exact candidate versus platform-image source ownership (no capture)
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact tested renderer with scoped ownership witness
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" eccf5856dc2d903ec3168037b8334a3b90f19661
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'eccf5856dc2d903ec3168037b8334a3b90f19661'
+          test "$(git show -s --format=%T)" = '3a5812c86ec17bc507f267b4618492203ab23e53'
+      - name: Actual station-exclusive shader release census, same exact resources
+        run: |
+          set -euo pipefail
+          app='build/DriftlineTextureWitness/TextureWitness.app/Contents'
+          baker='build/DriftlineWitnessModelCache/BakeModels'
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Texture "$app/MacOS/TextureWitness" "$baker"
+          python3 games/driftline/tests/stage_witness.py "$app/Resources" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
+          mkdir -p "$RUNNER_TEMP/opaque-ownership"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-ownership/candidate" --cpu-only | tee "$RUNNER_TEMP/opaque-ownership/candidate.log"
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" bc37c6cd98070f4be3ae5dbfa8b1c1eb40317d73
+          git show bc37c6cd98070f4be3ae5dbfa8b1c1eb40317d73:games/driftline/cgame/DRenderer.m > games/driftline/cgame/DRenderer.m
+          test "$(git diff --name-only)" = 'games/driftline/cgame/DRenderer.m'
+          make -j "$jobs" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Texture "$app/MacOS/TextureWitness"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-ownership/baseline" --cpu-only | tee "$RUNNER_TEMP/opaque-ownership/baseline.log"
+          grep '^RELEASED ' "$RUNNER_TEMP/opaque-ownership/candidate.log"
+          grep '^RELEASED ' "$RUNNER_TEMP/opaque-ownership/baseline.log"
+      - name: Preserve exact weak ownership and process receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driftline-direct-opaque-ownership
+          path: ${{ runner.temp }}/opaque-ownership
