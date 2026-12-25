@@ -55,7 +55,9 @@ static BOOL StrikeSection(LCCityMap *city,NSInteger key){
 }
 
 static NSArray<NSNumber *> *Keys(void){return @[@136,@137];}
-static NSDictionary *Residency(LCCityScenery *scenery){
+static NSDictionary *Residency(LCCityScenery *scenery){@autoreleasepool{
+    // The scene query returns an autoreleased array of actual SCNNodes.
+    // Scope the entire census so it cannot retain the owners it measures.
     NSMutableArray *rows=[NSMutableArray array];NSMutableDictionary *backing=[NSMutableDictionary dictionary];NSUInteger nodeCount=0,triangles=0;
     for(NSNumber *key in Keys())@autoreleasepool{
         [rows addObject:[scenery sectionResidencyForKey:key.integerValue]];
@@ -65,7 +67,7 @@ static NSDictionary *Residency(LCCityScenery *scenery){
     }
     NSUInteger cookedNodes=[scenery.node childNodesPassingTest:^BOOL(SCNNode *n,BOOL *stop){return [n.name hasPrefix:@"CookedCitySection:"];}].count;
     return @{@"owners":rows,@"cookedSceneRoots":@(cookedNodes),@"wholeCellUniqueBackingBytes":@(Total(backing)),@"wholeCellDrawTriangles":@(triangles),@"wholeCellGeometryNodes":@(nodeCount)};
-}
+} }
 static void ExactColdOwners(LCCityScenery *scenery,BOOL cooked,NSUInteger mounts){
     NSUInteger nodes=0;
     for(NSNumber *key in Keys()){
