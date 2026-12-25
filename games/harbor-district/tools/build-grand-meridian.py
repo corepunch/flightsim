@@ -244,15 +244,24 @@ def world(furniture):
     for y0,y1 in ((4.1,14.65),(15.1,17.75),(18.2,25.55)):
         for x0,x1 in ((-9.58,-9.43),(9.43,9.58)):
             b('dark-walnut',x0,y0,.0,x1,y1,1.08);b('brass',x0,y0,1.08,x1,y1,1.15)
-    for y,spans in ((4.10,((-9.42,-3.35),(3.35,9.42))),
-                    (14.58,((-9.42,-6.50),(-4.30,4.30),(6.50,9.42)))):
+    gallery_doors=((-6.50,-4.30),(4.30,6.50)); jamb_width=.28
+    # The rear dado butts against the outer jambs. Ending the timber at
+    # the clear opening instead would also give it a face on the reveal.
+    rear_dado=((-9.42,gallery_doors[0][0]-jamb_width),
+               (gallery_doors[0][1]+jamb_width,gallery_doors[1][0]-jamb_width),
+               (gallery_doors[1][1]+jamb_width,9.42))
+    for y,spans in ((4.10,((-9.42,-3.35),(3.35,9.42))),(14.58,rear_dado)):
         for x0,x1 in spans:
             b('dark-walnut',x0,y,0,x1,y+.12,1.08);b('brass',x0,y,1.08,x1,y+.12,1.15)
     # Door surround, projecting jambs and moulded lintels. Their inner edges
     # are OUTSIDE the certified 2.2 m clear opening, never across it.
-    for x0,x1 in ((-6.5,-4.3),(4.3,6.5)):
-        for a,z in ((x0-.28,x0),(x1,x1+.28)):
-            b('ivory',a,14.43,0,z,14.70,2.86);b('black-marble',a-.045 if z==x0 else a,14.38,0,z if z==x0 else z+.045,14.70,.20)
+    for x0,x1 in gallery_doors:
+        for a,z in ((x0-jamb_width,x0),(x1,x1+jamb_width)):
+            # The marble plinth owns the bottom 20 cm, including its
+            # opening-facing reveal. Stacking the jamb above it preserves
+            # the exact solid union without two different coplanar finishes.
+            b('black-marble',a-.045 if z==x0 else a,14.38,0,z if z==x0 else z+.045,14.70,.20)
+            b('ivory',a,14.43,.20,z,14.70,2.80)
         b('ivory',x0-.32,14.4,2.8,x1+.32,14.70,3.10)
         b('brass',x0-.36,14.36,3.10,x1+.36,14.70,3.17)
     # Gallery rear has a genuine single open arch to the lounge. Side trim

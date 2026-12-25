@@ -228,3 +228,18 @@ wall moulding visible through the key press. The corrected backing sits ahead
 of the old bead; compiled rays prove all three rows now see only the lining.
 
 [The final native comparison](https://github.com/corepunch/flightsim/actions/runs/51823059221) follows six stops with no actor-position difference, checks eight identical cameras and restores the complete 42,933-byte city state on both exits. The [four registered before/after plates and raw-frame receipts](docs/review/grand-meridian-depth/) are documentation only, not packaged game textures.
+
+### One opaque finish per gallery-door reveal
+
+The four jambs beside the two rear openings stand **on** 20 cm marble plinths.
+The side panels end at the outer jambs and the lintels sit on top. Do not extend
+the stone shaft to the floor or the walnut panels to the edge of the opening:
+the solid outline stays the same, but the compiled BSP then has differently lit
+materials at exactly the same depth. In two stock native launches, one triangular
+part of the base could appear ivory in one launch and black in another.
+
+`meridian_depth_proof.py` clips the real compiled material triangles to the
+bottom and upper portion of every reveal and checks each area has one finish.
+The old map covered the same 0.0432 m² bottom test region with both ivory and
+marble. No shader depth bias, hidden replacement mesh or new raster is needed.
+The original 2.2 m openings and the walking hull remain unchanged.
