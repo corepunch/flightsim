@@ -1,0 +1,24 @@
+newmtl PropPanel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-panels.jpg
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl PropDetail
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-details.png
+
+newmtl PropHeroFurnaceCrucible0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofurnacecrucible0.jpg
+
+newmtl PropHeroFurnaceCrucible1
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofurnacecrucible1.jpg
+
+newmtl PropHeroFurnaceCrucible2
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherofurnacecrucible2.jpg
+

@@ -73,7 +73,7 @@ def check(paths=None):
         for row in rows:
             p=np.asarray(row['pos']);mount=row.get('mount');triangle=mesh_triangles(row)
             if not mount:
-                if row['mesh'] in ('MessTable','MessBench','ClinicalBed','ClinicalPrepCabinet'):
+                if row['mesh'] in ('MessTable','MessBench','ClinicalBed','ClinicalPrepCabinet','FurnaceCrucible'):
                     continue # exact component solidclip union tested below
                 if row.get('cargo'):
                     # Ten existing dynamic slots are off the physical central
@@ -157,5 +157,7 @@ def check(paths=None):
     mess(paths['freeport'])
     from test_clinical_furniture import check as clinical
     clinical(paths['helix'])
+    from test_foundry_furniture import check as foundry
+    foundry(paths['cinder'])
     print(f'PASS {floors} static props, {low_triangles} actual low visual triangles inside original compiled movement envelopes, {mounts} other actual mounted supports + separate 1 receiving and 20 galley checks; {route_checks} continuous original duty-post/segment clearance probes')
 if __name__=='__main__':check()
