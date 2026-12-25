@@ -81,7 +81,7 @@ class RelayContracts(unittest.TestCase):
         for row in self.level['art']:
             if row[1]=='trimBand':
                 axis,repeat,width,visible=row[8:];self.assertIn(axis,(0,1,2));self.assertGreater(repeat,width)
-                self.assertEqual(len(list(box_polys(row))),visible.bit_count())
+                self.assertEqual(len(list(box_polys(row))),bin(visible).count('1'))
         self.assertFalse(any(r[0].startswith(('andromeda-floor/','andromeda-trim/'))for r in self.level['art']))
         mark=sum(area(r)for r,row in zip(rectangles,skins)if row[0]=='trim/orbital-cargo')
         self.assertLess(mark/sum(map(area,deck)),.01) # warning means a physical hazard, not floor decoration
