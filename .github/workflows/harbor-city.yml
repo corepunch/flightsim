@@ -11,7 +11,7 @@ concurrency:
   group: harbor-city-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  exact-capture-isolation:
+  exact-capture-one-variable:
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -19,22 +19,14 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - variant: combined-49921-original
+          - variant: combined-49921-fresh-renderer-2x
             sha: 24408e24e0486d401fc78731ac559996b63e9959
             origin: 49921
-            mode: original
-          - variant: combined-49921-no-snapshot
+            mode: fresh
+          - variant: combined-49921-reused-renderer-no-msaa
             sha: 24408e24e0486d401fc78731ac559996b63e9959
             origin: 49921
-            mode: no-snapshot
-          - variant: shipping-49901-no-snapshot
-            sha: 37862c4172b077083baf26cc5f0733e8899e5522
-            origin: 49901
-            mode: no-snapshot
-          - variant: combined-49901-no-snapshot
-            sha: 24408e24e0486d401fc78731ac559996b63e9959
-            origin: 49901
-            mode: no-snapshot
+            mode: msaa0
     steps:
       - name: Checkout exact unchanged source plus only diagnostic observer
         run: |
