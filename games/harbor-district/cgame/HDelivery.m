@@ -14,7 +14,7 @@ static BOOL OnWalkContact(HCar *c,NSArray *crossings){for(NSArray *r in crossing
 static BOOL AtApron(HCar *c,NSArray *yard,simd_float2 center,float radius){simd_float2 pts[4];Corners(c,.12f,pts);for(int i=0;i<4;i++)if(!Inside(pts[i],yard)||simd_distance(pts[i],center)>radius)return NO;return YES;}
 
 static simd_float2 Rear(HCar *c){return c.position-HForward(c.yaw)*c.model.rearOffset;}
-static float Progress(HCar *c,const float *s,float *error){simd_float2 p=Rear(c);[c.patrol lookAheadFrom:p metres:0];NSInteger next=c.patrol.next;if(next<=0||next>=c.patrol.route.count){*error=INFINITY;return NAN;}simd_float2 a=HVec(c.patrol.route[next-1]),v=HVec(c.patrol.route[next])-a;float k=HClamp(simd_dot(p-a,v)/simd_length_squared(v),0,1);simd_float2 closest=a+v*k;*error=simd_distance(p,closest);return s[next-1]+k*(s[next]-s[next-1]);}
+static float Progress(HCar *c,const float *s,float *error){simd_float2 p=Rear(c);[c.patrol lookAheadFrom:p metres:0];NSInteger next=c.patrol.next;if(next<=0||next>=c.patrol.route.count){*error=INFINITY;return NAN;}simd_float2 a=HRoutePointAt(c.patrol.route,next-1),v=HRoutePointAt(c.patrol.route,next)-a;float k=HClamp(simd_dot(p-a,v)/simd_length_squared(v),0,1);simd_float2 closest=a+v*k;*error=simd_distance(p,closest);return s[next-1]+k*(s[next]-s[next-1]);}
 static BOOL SameGround(id<HCity> city,HCar *car){NSNumber *ground=[city groundSurfaceAt:car.position];return ground && (!car.travelHeight || fabsf(ground.floatValue-car.travelHeight.floatValue)<.5f);}
 static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger first,NSUInteger last,NSUInteger stride){
     // Current and approach occupancy, both same-layer checked by caller.
@@ -22,10 +22,10 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
     simd_float2 future=other.position+HForward(other.yaw)*fmaxf(0,other.speed)*1.1f;
     if(HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
        HFootprintsOverlap(own.position,own.yaw,own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
-    simd_float2 end=HVec(route[last]),forward=simd_normalize(end-HVec(route[last-1])),tail=end+forward*own.model.rearOffset;
+    simd_float2 end=HRoutePointAt(route,last),forward=simd_normalize(end-HRoutePointAt(route,last-1)),tail=end+forward*own.model.rearOffset;
     if(HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
        HFootprintsOverlap(tail,HBearing(forward),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;
-    for(NSUInteger i=first;i<last;i+=stride){simd_float2 p=HVec(route[i]),u=simd_normalize(HVec(route[i+1])-p),center=p+u*own.model.rearOffset;
+    for(NSUInteger i=first;i<last;i+=stride){simd_float2 p=HRoutePointAt(route,i),u=simd_normalize(HRoutePointAt(route,i+1)-p),center=p+u*own.model.rearOffset;
         if(HFootprintsOverlap(center,HBearing(u),own.model.halfSize,other.position,other.yaw,other.model.halfSize,.6f)||
            HFootprintsOverlap(center,HBearing(u),own.model.halfSize,future,other.yaw,other.model.halfSize,.6f))return NO;}
     return YES;
@@ -48,7 +48,7 @@ static BOOL DownstreamClear(HCar *other,HCar *own,NSArray *route,NSUInteger firs
     if(!model || ![model.identifier isEqual:record[@"model"]]||!HPoint(record[@"halfSize"],&half)||simd_distance(half,model.halfSize)>.005f||fabsf(model.wheelbase-[record[@"wheelbase"] floatValue])>.005f||fabsf(model.rearOffset-[record[@"rearOffset"] floatValue])>.005f){HInvalid(error,@"Private delivery model differs from its fitted geometry");return nil;}
     _record=record;_sourceFlow=[record[@"sourceFlow"] integerValue];_sourceBegin=[record[@"sourceBegin"] integerValue];_sourceRejoin=[record[@"sourceRejoin"] integerValue];_flow=[record[@"flow"] integerValue];
     _route=[city flowPoints:_flow];_source=[city flowPoints:_sourceFlow];_rejoin=[record[@"rejoin"] unsignedIntegerValue];NSArray *checks=record[@"checkpoints"];
-    NSMutableData *data=[NSMutableData dataWithLength:_route.count*sizeof(float)];float *s=data.mutableBytes;for(NSUInteger i=1;i<_route.count;i++)s[i]=s[i-1]+simd_distance(HVec(_route[i-1]),HVec(_route[i]));_stationData=data.copy;
+    NSMutableData *data=[NSMutableData dataWithLength:_route.count*sizeof(float)];float *s=data.mutableBytes;for(NSUInteger i=1;i<_route.count;i++)s[i]=s[i-1]+simd_distance(HRoutePointAt(_route,i-1),HRoutePointAt(_route,i));_stationData=data.copy;
     _exitFirst=[checks[5] unsignedIntegerValue];_plan=(HDeliveryPlan){(unsigned)_sourceFlow,(unsigned)_sourceBegin,(unsigned)_sourceRejoin,s[[checks[0] unsignedIntegerValue]],s[[checks[1] unsignedIntegerValue]],s[[checks[2] unsignedIntegerValue]],s[[checks[3] unsignedIntegerValue]],s[[checks[4] unsignedIntegerValue]],s[_exitFirst],s[[checks[6] unsignedIntegerValue]],s[_rejoin],[record[@"speed"] floatValue],[record[@"dwell"] floatValue]};
     NSMutableArray *rings=[NSMutableArray array];for(NSArray *ring in record[@"crossingRings"]){NSArray *q=Points(ring);if(!q){HInvalid(error,@"Invalid private sidewalk reserve");return nil;}[rings addObject:q];}_crossings=rings.copy;_yard=Points(record[@"yardRing"]);_turnRadius=[record[@"clearTurnRadius"] floatValue];
     if(!HDeliveryPlanValid(_plan)||!_yard||!HPoint(record[@"clearTurnCenter"],&_turnCenter)){HInvalid(error,@"Invalid private service checkpoints");return nil;}
