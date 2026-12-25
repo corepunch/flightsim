@@ -1443,7 +1443,7 @@ static void ValidateActualLandingRooms(HWalkNetwork *network,LCCityMap *city){
     HCheck(rows.count&&decoded.count==rows.count);
     NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];HCheck(models.count);
     NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
-    NSUInteger examined=0,samples=0;
+    NSUInteger examined=0,samples=0,allBad=0,badRooms=0;
     for(NSArray *row in rows){
         typedef struct {simd_float2 center;float radius;} HOracleLandingRoom;
         NSData *bytes=decoded[row[0]];HCheck(bytes.length==[row[1] count]*sizeof(HOracleLandingRoom));NSUInteger index=0;
@@ -1459,17 +1459,30 @@ static void ValidateActualLandingRooms(HWalkNetwork *network,LCCityMap *city){
                 float clearance=simd_length(simd_max(q,(simd_float2){0,0}))+fminf(fmaxf(q.x,q.y),0);
                 HCheck(clearance>=radius+.37f); // native actual body, original .38m cooker margin (1cm float/quantization)
             }
-            int rings=MAX(1,(int)ceilf(radius/.22f));
+            int rings=MAX(1,(int)ceilf(radius/.22f));NSUInteger bad=0,noGround=0,colliders=0;
             for(int j=0;j<=rings;++j){
                 float r=radius*j/rings;int steps=MAX(1,(int)ceilf(2*M_PI*r/.22f));
                 for(int k=0;k<steps;++k){
                     float angle=2*M_PI*k/steps;simd_float2 p=center+r*(simd_float2){cosf(angle),sinf(angle)};
-                    NSNumber *ground=[city groundSurfaceAt:p];HCheck(ground&&![city blocks:p radius:.24f altitude:[city surface:p from:nil] travelHeight:nil]);samples++;
+                    NSNumber *ground=[city groundSurfaceAt:p];float surface=[city surface:p from:nil];
+                    BOOL collision=[city blocks:p radius:.24f altitude:surface travelHeight:nil];samples++;
+                    if(ground&&!collision)continue;
+                    allBad++;bad++;noGround+=!ground;colliders+=collision;
+                    if(bad<=2){
+                        printf("ACTUAL BAD ROOM node%ld index%lu center%.3f %.3f radius%.3f sample%.3f %.3f ground%s level%.3f blocked%d bed%.3f actualDeck%s barriers%lu\n",
+                               (long)[row[0] integerValue],(unsigned long)(index-1),center.x,center.y,radius,p.x,p.y,ground?"yes":"none",surface,collision,[city bed:p],[city deck:p]?"yes":"none",(unsigned long)[[city barriersNear:p radius:2 level:surface] count]);
+                        for(LCFixture *f in city.fixtures)if(simd_distance_squared(LCXZ(f.position),p)<36)
+                            printf(" NEAR ACTUAL PROP kind%ld name%s center%.3f %.3f level%.3f yaw%.3f scale%.3f canopy%.3f %.3f\n",(long)f.kind,f.decorationName?f.decorationName.UTF8String:"-",f.position.x,f.position.z,f.position.y,f.yaw,f.scale,f.canopy.x,f.canopy.y);
+                        for(LCCitySolid *solid in [city.buildings arrayByAddingObjectsFromArray:city.railSupports])
+                            if([solid blocks:p radius:.24f])printf(" ACTUAL SOLID %.3f %.3f %.3f %.3f vertical%.3f %.3f\n",solid.low.x,solid.low.y,solid.high.x,solid.high.y,solid.bottom,solid.top);
+                    }
                 }
             }
             examined++;
+            if(bad){badRooms++;printf("BAD ROOM TOTAL node%ld index%lu samples%lu noGround%lu physicalCollision%lu\n",(long)[row[0] integerValue],(unsigned long)(index-1),(unsigned long)bad,(unsigned long)noGround,(unsigned long)colliders);}
         }
     }
+    printf("ACTUAL ROOM PHYSICS TOTAL examined%lu samples%lu badRooms%lu badSamples%lu\n",(unsigned long)examined,(unsigned long)samples,(unsigned long)badRooms,(unsigned long)allBad);fflush(stdout);HCheck(!allBad);
     printf("PASS: %lu actual signed landing rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
 }
 static void CheckSearchActual(void) {
