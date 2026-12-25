@@ -144,9 +144,11 @@ int main(int argc,char **argv){@autoreleasepool {
             fp.colorAttachments[0].texture=rawDrawable;fp.colorAttachments[0].loadAction=MTLLoadActionLoad;fp.colorAttachments[0].storeAction=MTLStoreActionStore;
             fp.tileWidth=16;fp.tileHeight=16;fp.threadgroupMemoryLength=16*16*4;
             id<MTLRenderCommandEncoder> e=[cb renderCommandEncoderWithDescriptor:fp];
+            fprintf(stderr,"tile %u before initial persistent binding\n",warm);
             [e setRenderPipelineState:tSave];[e setThreadgroupMemoryLength:1024 offset:0 atIndex:0];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];
+            fprintf(stderr,"tile %u after save\n",warm);
             [sk renderWithViewport:CGRectMake(0,0,W,H) renderCommandEncoder:e renderPassDescriptor:fp commandQueue:q];
-            [e setRenderPipelineState:tMerge];[e setThreadgroupMemoryLength:1024 offset:0 atIndex:0];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];[e endEncoding];
+            fprintf(stderr,"tile %u before merge without reinterpreting threadgroup memory\n",warm);[e setRenderPipelineState:tMerge];[e dispatchThreadsPerTile:MTLSizeMake(16,16,1)];[e endEncoding];
         }else if(tile||band||plain){
             [sk updateAtTime:1+warm/60.];
             // Reuse a single capped color region; no world rerender, no full-screen depth/stencil.
