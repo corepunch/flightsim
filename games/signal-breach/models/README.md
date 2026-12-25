@@ -130,7 +130,7 @@ positions to the floor shadow renderer.
 
 ## Marines
 
-The [squad armor guide](TACTICS-SOLDIER.md) covers the common skeleton
+The [squad armor guide](../docs/TACTICS-SOLDIER.md) covers the common skeleton
 and the clips used for movement, shooting and hit reactions.
 
 ## Check and package

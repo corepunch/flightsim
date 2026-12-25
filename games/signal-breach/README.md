@@ -62,5 +62,5 @@ Do not commit intermediate data or any third-party study pack.
 ## Implementation
 
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and
-checks, [squad armor](models/TACTICS-SOLDIER.md) for marine animation and
+checks, [squad armor](docs/TACTICS-SOLDIER.md) for marine animation and
 the [enemy lineup](models/README.md#enemy-lineup) for enemy rigs.

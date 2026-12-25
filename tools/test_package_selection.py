@@ -215,6 +215,44 @@ class ProductSelection(unittest.TestCase):
                     selected.update(manifest.get("providers", {}))
                 self.assertEqual(selected, providers)
 
+    def test_every_game_uses_a_positive_resource_layout(self):
+        # Exercise the actual copier for every product on clean AND dirty outputs.
+        public = {"game.json", "data/stats.json", "ui/icon.png", "CREDITS.md",
+                  "models/LICENSE.txt", "LICENSE.txt", "data/people/atlas.png"}
+        private = {"art/paint.png", "game/Main.m", "cgame/HUD.m", "build/old",
+                   "tools/script.sh", "tests/log", "docs/design.md", "unknown/draft.png",
+                   "packaging/apple/Info.plist", "README.md", "models/NOTES.md",
+                   "data/.DS_Store", "data/LocalCharacterPacks/sample/manifest.json",
+                   "data/copied/model-civilian.plist", "data/copied/rig-humanoid.plist",
+                   "data/copied/donor.skb", "data/copied/donor.ska"}
+        with tempfile.TemporaryDirectory() as work:
+            for game in PRODUCTS:
+                with self.subTest(game=game):
+                    source = Path(work)/game/"source"
+                    shipped = public if game != "Driftline" else public - {"data/people/atlas.png"}
+                    for rel in public | private:
+                        target = source / rel
+                        target.parent.mkdir(exist_ok=True, parents=True)
+                        target.write_text(rel)
+                    if game == "HarborDistrict":
+                        (source/"maps").mkdir()
+                        (source/"maps/Smena.json").write_text("{}")
+                    baked = {"models/props/Bed.scn", "models/capital/Freighter.meshpack", "terrain/map/floor.scn"}
+                    for kind in ("clean", "incremental"):
+                        dest = Path(work)/game/kind
+                        dest.mkdir()
+                        if kind == "incremental":
+                            for rel in public | private | baked | {"old-draft/leftover.png", "old-draft/stray.scn"}:
+                                target = dest / rel
+                                target.parent.mkdir(exist_ok=True, parents=True)
+                                target.write_text("stale")
+                        run("zsh", "tools/flight-packs.sh", game, str(source), str(dest))
+                        files = {str(f.relative_to(dest)) for f in dest.rglob("*") if f.is_file()}
+                        self.assertEqual(files, shipped | (baked if kind == "incremental" else set()), (game, kind))
+                        for rel in shipped:
+                            self.assertEqual((dest/rel).read_text(), rel)
+                    self.assertTrue(all((source / rel).is_file() for rel in private))
+
     def test_harbor_runtime_resource_selection_and_pruning(self):
         # Independent exact runtime manifest. Exercise the same rsync copy as
         # the production bundler, including incremental receiver-only debris.

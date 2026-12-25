@@ -23,7 +23,7 @@ same motion library with independent playback.
 The base idle and run come from [Harbor's source
 table](../../harbor-district/CHARACTERS.md#mixamo-sources). The standing combat
 downloads use the same X Bot bind and are recorded separately in
-[`tactics-combat-sources.json`](tactics-combat-sources.json).
+[`tactics-combat-sources.json`](../data/people/tactics-combat-sources.json).
 All takes retain their sampled rotations; only horizontal combat placement
 is made relative to the starting cell. Raw FBX and intermediate BVH files
 stay out of the bundle.

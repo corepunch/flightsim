@@ -1,6 +1,6 @@
 # Cold Return trooper armor studies
 
-The [Sentry production notes](README.md#enemy-design-and-production) are the
+The [Sentry production notes](../models/README.md#enemy-design-and-production) are the
 reference for this pass. Its diffuse starts from detailed ImageGen paint,
 unlike the initial marine builder's flat material colors and procedural
 speckle. Keep major volumes in the mesh and keep seams, chipped enamel and

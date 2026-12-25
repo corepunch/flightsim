@@ -36,6 +36,7 @@ games/<folder>/
   game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
                  registered as <ID>Register.
+  data/people/   complete runtime humanoid cast: wardrobe meshes with their textures, and motion files
   data/ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
   data/capitals/ capital ships and props: hp, class name, style, flags
   data/styles/   hull material sets
@@ -53,9 +54,65 @@ games/<folder>/
   models/        .obj sources, baked to .meshpack under capital/ and .scn elsewhere
   textures/
   strings/       <locale>.json: overrides and additions to the engine's catalog
+  docs/          design and production notes (root README, contracts and credits stay addressable)
+  packaging/apple/  native bundle metadata, not content in the game search path
   art/           source art and generators (.blend, build_*.py) that write into
                  models/, textures/ and briefing/. Not bundled.
 ```
+
+**The same layout applies to all six games.** Use only the categories a game
+actually needs. `game.json`, `default.cfg`, distribution notices and the
+runtime directories (`audio`, `briefing`, `campaign`, `data`, `environment`,
+`levels`, `maps`, `menu`, `models`, `story`, `strings`, `terrain`, `textures`,
+`ui`) may enter the game's resource search path.
+Source code, project docs, tools, artwork masters, private packets, build
+output and unknown root directories do not. [The shared copier](../tools/flight-packs.sh)
+also prunes stale files from incrementally staged bundles. Native modules,
+model baking, localized strings, Apple app metadata and asset catalogs keep
+their existing build/install paths.
+
+| Game | Level/world content | Cast or presentation content |
+| --- | --- | --- |
+| Arcline | procedural track definitions in client code | story portraits in `story/`; `audio/`, `ui/` |
+| Crosswind 1944 | `levels/`, `campaign/`, `terrain/` | aircraft in `models/`, paint in `textures/`; inherits Kestrel's module |
+| Driftline | `maps/` compiled BSP and gameplay descriptors | staged crew in `data/people/`; optional owner-local BaseMesh pack |
+| Harbor District | authored `maps/` → cooked `data/maps/` | stock roster in `data/people/`; optional owner-local BaseMesh pack |
+| Kestrel Frontier | `levels/`, `campaign/` | `briefing/` portraits, `story/` cast definitions, `models/` ships |
+| Signal Breach | `environment/` tactical battlefield | `data/people/` six soldier bodies/six motion slots (idle contains both); procedural enemies in `models/` |
+
+### Character packs
+
+Treat a roster as one folder, not as a set of loose models. For a shipped USDZ
+roster, keep characters, the gameplay actions they use and any shared wardrobe
+textures beside one another in `data/people/`. A texture embedded in a USDZ
+travels with its mesh; don't make a second copy as a loose texture. Keep
+authoring masters in `art/`, importers in `tools/` and license/provenance
+with the pack.
+
+An owner-local BaseMesh roster can instead be selected by its explicit manifest.
+Its complete runtime unit is `LocalCharacterPacks/<pack-version>/`: copy or
+back up **the whole directory**, including `manifest.json`, its file receipts,
+every `model-*.plist` (mesh, skin weights, UVs **and texture bytes**) and
+every `rig-*.plist` (bind skeleton and shared animation clips). Do not combine
+files from two versions. No loose head textures, clips or donor files need to
+travel with it. These are private local previews; neither the packets nor raw
+reference data belong in Git, an app archive or a public release. The repo
+keeps only the approved pack name and manifest hash under
+`games/<game>/art/characters/basemesh-pack.json`.
+
+```sh
+python3 tools/characters/verify_pack.py --game harbor-district
+python3 tools/characters/verify_pack.py --game driftline
+# Check the actual restored payload against the same production pin:
+python3 tools/characters/verify_pack.py --game harbor-district --root "/path/to/LocalCharacterPacks"
+```
+
+This checks all profiles, rig links, checksum-pinned packets, embedded images
+and clip streams, even for characters not spawned in the current scene. Runtime
+still validates the selected manifest and will not silently substitute stock
+actors after explicit opt-in. See [Harbor character staging](harbor-district/CHARACTERS.md)
+and [Driftline's separate licensed release wardrobe](driftline/art/crew/INTEGRATION.md).
+The independently distributable stock path remains available without the private BaseMesh folders.
 
 Lookups go through `sources/shared/Shared.h`: the game's folder first,
 then the engine's own `resources/`. A game can therefore also replace the

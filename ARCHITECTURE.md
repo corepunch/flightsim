@@ -241,6 +241,10 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 
 ## Data and contracts
 
+[The game directory contract](games/README.md#games) and its
+[portable character packs](games/README.md#character-packs) apply to every title;
+[flight-packs.sh](tools/flight-packs.sh) stages only recognized runtime roots.
+
 Game content is JSON in the game folder, found through the search path: the
 game's folder, then its base's, then the engine's `resources/`. A game ships only
 what it adds or overrides. `tools/bundle-resources.sh` copies and bakes it into the

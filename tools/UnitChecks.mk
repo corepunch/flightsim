@@ -40,7 +40,7 @@ BREACH_CHECKS := $(OUT)/check-character-models $(OUT)/check-tactics-soldier
 .PHONY: check-breach-models
 check-breach-models: $(BREACH_CHECKS)
 	@$(OUT)/check-character-models games/signal-breach/models
-	@$(OUT)/check-tactics-soldier games/signal-breach/models --require-combat
+	@$(OUT)/check-tactics-soldier games/signal-breach/data/people --require-combat
 
 BREACH_RIG := sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h games/signal-breach/cgame/BreachActors.h
 BREACH_ENEMIES := $(addprefix games/signal-breach/cgame/Breach,ActorShadow Monster FlyingInsect Arachnid RollingMonster SpiderGait)

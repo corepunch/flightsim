@@ -52,3 +52,10 @@ __pycache__/
 # Driftline crew binaries stay in an explicit external owner-authorized cache.
 /games/driftline/data/people/*
 !/games/driftline/data/people/motions.json
+
+# A BaseMesh preview is an owner-local library, never tracked game content.
+LocalCharacterPacks/
+/games/**/model-*.plist
+/games/**/rig-*.plist
+/games/**/*.skb
+/games/**/*.ska

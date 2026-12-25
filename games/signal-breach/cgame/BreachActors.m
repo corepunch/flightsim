@@ -4,7 +4,7 @@
 #import "Render.h"
 
 static SCNScene *ActorScene(NSString *name, NSString *clip) {
-    NSURL *asset = FSURL(@"models", [NSString stringWithFormat:@"%@-%@", name, clip], @"usdz");
+    NSURL *asset = FSURL(@"data/people", [NSString stringWithFormat:@"%@-%@", name, clip], @"usdz");
     if (!asset) return nil;
     NSError *error;
     SCNScene *s = [SCNScene sceneWithURL:asset options:@{SCNSceneSourceAnimationImportPolicyKey:

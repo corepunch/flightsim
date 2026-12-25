@@ -8,7 +8,7 @@
 #
 # Each folder also holds the signed .app and its dSYMs. The version and build come
 # from the app's source Info.plist (resources/Info-iOS.plist, resources/Info.plist,
-# games/arcline/resources/Info.plist). Signing needs an Apple
+# games/arcline/packaging/apple/Info.plist). Signing needs an Apple
 # Distribution identity and the app's App Store profile (tools/sign-distribution.py);
 # the Mac package also needs a Mac Installer Distribution identity. Nothing is
 # uploaded: send the package with `asc builds upload` (tools/APPSTORE.md).
