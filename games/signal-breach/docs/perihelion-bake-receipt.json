@@ -341,6 +341,18 @@
       }
     }
   },
+  "nativeVerification": {
+    "actualGameplayBoardSHA256": "0d0cffedf9546cbc533bfb4fafd53e81b51a46e35620eb757c4975f04c1868bd",
+    "actualWitnessSHA256": "9d227e40fd3ee86f119b73dc80cb70143b14398aa8fab09e6036eb051d0668b2",
+    "environmentInspectionBoardSHA256": "1216e88df8042702bde5bdb99b8a6019766043bf988d602883148d396845b6d7",
+    "mission": "PASS first actual gameplay attempt, turn 20, five objectives, 73 moves, 16 shots, corporal 2 HP; actual HUD portrait/End/Execute pointer path",
+    "nativeCollision": "PASS actual floor547 cardinal908 diagonal702; 38730 clear,110601 blocked and119 exact corner grazes",
+    "nativeRendering": "PASS actual 508 spatial render charts,46 shared materials,256 vertex prop batches,39673 nonwhite actual rendered vertex colors",
+    "negativeOriginalRole": "PASS actual native explicit Perihelion mission rejected a deliberately different original albedo under a pinned name; no fallback gameplay screenshot",
+    "normalPublicBundle": "PASS exact compiled BSP, paired sidecar, all 33 pinned images; no duplicated original base or private profile",
+    "platform": "Apple M1 native Metal / SceneKit actual game",
+    "testedProductionSource": "f2493c7181403bd3ef53f561437d7d39f910977c"
+  },
   "physicalOracle": "test_every_real_floor_and_move_and_sight_edge (test_perihelion_bsp.CompiledPerihelion.test_every_real_floor_and_move_and_sight_edge) ... physical movement edges=908+702 diagonals, adjacent open/blocked sight=1156/0\nok\ntest_exact_paired_world_and_board (test_perihelion_bsp.CompiledPerihelion.test_exact_paired_world_and_board) ... ok\ntest_real_baked_faces_atlas_lightmaps_and_visibility (test_perihelion_bsp.CompiledPerihelion.test_real_baked_faces_atlas_lightmaps_and_visibility) ... actual PVS=310 lightmap pages=7 vertex-lit prop surfaces=1431 triangles=22798 vertex RGB values=2963 shaders=46\nok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.455s\n\nOK\ntest_all_real_compiled_sight_lines (test_perihelion_sight.PhysicalSight.test_all_real_compiled_sight_lines) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.678s\n\nOK\nexact full-board physical sight: clear=38730 blocked=110601 real obstacles=32266 zero-length single corner grazes=119",
   "purpose": "Original shipping-safe Perihelion Relay, final four-bounce static BSP and exact level-scoped clean material set; no private donor pixels",
   "pvsClusters": 310,
