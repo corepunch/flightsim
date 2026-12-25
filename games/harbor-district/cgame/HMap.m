@@ -7,6 +7,10 @@ static SKColor *MapMint(void) { return [SKColor colorWithRed:.45 green:.96 blue:
 static SKColor *MapGold(void) { return [SKColor colorWithRed:1 green:.76 blue:.38 alpha:1]; }
 static SKColor *MapBlue(void) { return [SKColor colorWithRed:.57 green:.72 blue:1 alpha:1]; }
 
+// Relative layers in the opaque full map; chart symbols already use 0...6
+// below their parent. Cover bands go above its ink but beneath all controls.
+enum { MapCartographyZ=1, MapSurroundZ=9, MapPanelZ=11, MapControlsZ=12 };
+
 SKShapeNode *HMapSymbolNode(HMapSymbol symbol) {
     SKShapeNode *node;
     switch(symbol) {
@@ -136,8 +140,9 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     CGRect _safe,_pane;
     BOOL _panActive,_restartAvailable,_restartArmed,_restartRequested,_restartDone;
     SKSpriteNode *_shade,*_chart;
-    SKCropNode *_crop;
-    SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler,*_restart;
+    SKNode *_cartography;
+    SKSpriteNode *_surround[4];
+    SKShapeNode *_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler,*_restart;
     SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_destination,*_controls,*_north,*_scaleBar;
     NSArray<SKNode *> *_legend;
     HMapRoute *_roadRoute;
@@ -156,22 +161,28 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _shade=[SKSpriteNode spriteNodeWithColor:MapInk() size:CGSizeZero];_shade.anchorPoint=CGPointZero;[self addChild:_shade];
     _title=MapText(L10n(@"harbor.map.title"),29,MapPaper(),YES);
     _subtitle=MapText(credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
-    _crop=[SKCropNode node];_crop.zPosition=1;[self addChild:_crop];
-    _mask=[SKShapeNode node];_mask.fillColor=SKColor.whiteColor;_mask.strokeColor=SKColor.clearColor;_crop.maskNode=_mask;
-    _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_crop addChild:_chart];
-    _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_crop addChild:_roadRoute];
+    // The full chart already owns an opaque, uniform background. Four
+    // rectangles in that same ink cover the outside of its interactive pane;
+    // a separate screen-sized stencil mask is unnecessary.
+    _cartography=[SKNode node];_cartography.zPosition=MapCartographyZ;[self addChild:_cartography];
+    for (int i=0;i<4;i++) {
+        SKSpriteNode *bar=[SKSpriteNode spriteNodeWithColor:_shade.color size:CGSizeZero];
+        bar.anchorPoint=CGPointZero;bar.zPosition=MapSurroundZ;_surround[i]=bar;[self addChild:bar];
+    }
+    _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_cartography addChild:_chart];
+    _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_cartography addChild:_roadRoute];
     _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
     _parked=HMapSymbolNode(HMapParked);_parked.name=@"HarborMap:parked";
     _pin=HMapSymbolNode(HMapWaypoint);_pin.name=@"HarborMap:waypoint";
-    for(int i=0;i<3;i++){_targets[i]=HMapSymbolNode(i?HMapAlternative:HMapObjective);_targets[i].name=[NSString stringWithFormat:@"HarborMap:objective%d",i];_targets[i].zPosition=3;[_crop addChild:_targets[i]];}
+    for(int i=0;i<3;i++){_targets[i]=HMapSymbolNode(i?HMapAlternative:HMapObjective);_targets[i].name=[NSString stringWithFormat:@"HarborMap:objective%d",i];_targets[i].zPosition=3;[_cartography addChild:_targets[i]];}
     _parked.zPosition=2;_player.zPosition=4;_pin.zPosition=5;
-    for(SKShapeNode *symbol in @[_parked,_player,_pin]){[symbol setScale:1.35];[_crop addChild:symbol];}
+    for(SKShapeNode *symbol in @[_parked,_player,_pin]){[symbol setScale:1.35];[_cartography addChild:symbol];}
     // Cursor is a light cross, not the persistent waypoint. A gamepad can
     // navigate without accidentally adding pins while moving the cursor.
     CGMutablePathRef path=CGPathCreateMutable();
     for(int i=-1;i<=1;i+=2){CGPathMoveToPoint(path,NULL,i*14,0);CGPathAddLineToPoint(path,NULL,i*7,0);CGPathMoveToPoint(path,NULL,0,i*14);CGPathAddLineToPoint(path,NULL,0,i*7);}
     _crosshair=[SKShapeNode shapeNodeWithPath:path];CGPathRelease(path);_crosshair.strokeColor=MapInk();_crosshair.lineWidth=4;_crosshair.zPosition=6;_crosshair.name=@"HarborMap:cursor";
-    SKShapeNode *cross=[SKShapeNode shapeNodeWithPath:_crosshair.path];cross.strokeColor=SKColor.whiteColor;cross.lineWidth=1.5;[_crosshair addChild:cross];[_crop addChild:_crosshair];
+    SKShapeNode *cross=[SKShapeNode shapeNodeWithPath:_crosshair.path];cross.strokeColor=SKColor.whiteColor;cross.lineWidth=1.5;[_crosshair addChild:cross];[_cartography addChild:_crosshair];
     _frame=[SKShapeNode node];_frame.fillColor=SKColor.clearColor;_frame.strokeColor=[MapPaper() colorWithAlphaComponent:.35];_frame.lineWidth=2;
     _panel=MapPanel(CGRectZero,[MapPaper() colorWithAlphaComponent:.065]);
     _briefTitle=MapText(L10n(@"harbor.map.brief"),17,MapGold(),YES);
@@ -194,10 +205,10 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     for(int i=0;i<keys.count;i++) {
         SKNode *item=[SKNode node];SKShapeNode *symbol=HMapSymbolNode((HMapSymbol)i);symbol.position=CGPointMake(9,-9);[item addChild:symbol];
         SKLabelNode *label=MapText(L10n(keys[i]),15,MapPaper(),NO);label.position=CGPointMake(28,0);[item addChild:label];
-        [legend addObject:item];[self addChild:item];item.zPosition=2;
+        [legend addObject:item];[self addChild:item];item.zPosition=MapControlsZ;
     }
     _legend=legend;
-    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
+    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=n==_panel?MapPanelZ:MapControlsZ;[self addChild:n];}
     return self;
 }
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts {
@@ -214,7 +225,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeCenter;label.verticalAlignmentMode=SKLabelVerticalAlignmentModeCenter;
         label.name=@"HarborMap:district";label.zPosition=2;
         SKShapeNode *paper=MapPanel(CGRectInset(label.frame,-3,-1),[MapPaper() colorWithAlphaComponent:.83]);
-        paper.zPosition=-1;[label addChild:paper];[_crop addChild:label];[labels addObject:label];
+        paper.zPosition=-1;[label addChild:paper];[_cartography addChild:label];[labels addObject:label];
     }
     _districtLabels=[labels copy];
 }
@@ -265,8 +276,15 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         _title.position=CGPointMake(groupLeft,top);_subtitle.position=CGPointMake(groupLeft,top-37);
         _close.position=CGPointMake(CGRectGetMaxX(panel)-70,top-17);
     }
-    CGPathRef path=CGPathCreateWithRect(_pane,NULL);_mask.path=_frame.path=path;CGPathRelease(path);
-    path=CGPathCreateWithRoundedRect(panel,6,6,NULL);_panel.path=path;CGPathRelease(path);
+    _frame.position=_pane.origin;
+    CGPathRef path=CGPathCreateWithRect((CGRect){.size=_pane.size},NULL);_frame.path=path;CGPathRelease(path);
+    _panel.position=panel.origin;
+    path=CGPathCreateWithRoundedRect((CGRect){.size=panel.size},6,6,NULL);_panel.path=path;CGPathRelease(path);
+    const CGSize size=self.scene.size;
+    const CGFloat x0=CGRectGetMinX(_pane),x1=CGRectGetMaxX(_pane),y0=CGRectGetMinY(_pane),y1=CGRectGetMaxY(_pane);
+    const CGRect outside[]={CGRectMake(0,0,x0,size.height),CGRectMake(x1,0,MAX(0,size.width-x1),size.height),
+        CGRectMake(x0,0,_pane.size.width,y0),CGRectMake(x0,y1,_pane.size.width,MAX(0,size.height-y1))};
+    for (int i=0;i<4;i++) {_surround[i].size=outside[i].size;_surround[i].position=outside[i].origin;}
     _north.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-10);
     _scaleBar.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+24);
     _plus.position=CGPointMake(CGRectGetMaxX(_pane)-20,CGRectGetMaxY(_pane)-20);
@@ -328,7 +346,8 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         // A real scale bar in round world metres, never a fabricated route length.
         CGFloat metres=100/scale,power=pow(10,floor(log10(metres))),rounded=metres/power;
         metres=power*(rounded>=5?5:rounded>=2?2:1);
-        CGPoint bar=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+9);
+        _ruler.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+9);
+        CGPoint bar=CGPointZero;
         CGFloat spanPixels=metres*scale;
         CGMutablePathRef path=CGPathCreateMutable();
         CGPathMoveToPoint(path,NULL,bar.x,bar.y+4);CGPathAddLineToPoint(path,NULL,bar.x,bar.y);

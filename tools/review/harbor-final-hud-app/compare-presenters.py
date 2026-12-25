@@ -23,6 +23,7 @@ for name,flags in configs:
       x=json.loads((dest/(stage+'-process.json')).read_text());gpu=json.loads((dest/(stage+'.json')).read_text())
       assert x['drawnFrames']>=88*(i+1) and x['activeNPCs'] and x['stageTicks']==(180 if i==7 else 90)
       proof=json.loads((dest/'window-server.json').read_text())
+      assert (x['width'],x['height'],x['drawableWidth'],x['drawableHeight'])==(1024,640,1024,640),(name,hour,stage,'actual window drifted',x)
       expected=178 if i==7 else 88
       assert x['windowServerDistinctIDs']>=expected and proof['actualDistinct'][i]>=x['windowServerDistinctIDs'],(name,stage,'independent visible WindowServer frames missing',x,proof['actualDistinct'])
       assert len(proof['frames'][i])==proof['actualDistinct'][i] and not proof['error']
@@ -36,7 +37,8 @@ for name,flags in configs:
       assert abs(x['cameraX']-(862 if i in (0,2,4,6,7) else -566))<1
       if name!='current' and str(hour)+'/'+stage in allrows['current']:
         b=allrows['current'][str(hour)+'/'+stage]
-        for k in ('width','height','cameraX','cameraZ','activeCars','activeNPCs'):assert x[k]==b[k],(name,stage,k,x[k],b[k])
+        for k in ('width','height','drawableWidth','drawableHeight','cameraX','cameraZ','activeCars','activeNPCs','simulation'):
+          if x[k]!=b[k]:failed.append((name,hour,stage,k,x[k],b[k]));print('REJECT comparability',failed[-1],flush=True)
       rows[str(hour)+'/'+stage]=x
       print('HOST',name,hour,stage,*[round(x[k]/1e6,3) for k in ('physical','device','mallocLive')],'hw-timestamps',x['directPresented'],'window-IDs',x['windowServerDistinctIDs'],'attempts',x['renderAttempts'],flush=True)
   allrows[name]=rows

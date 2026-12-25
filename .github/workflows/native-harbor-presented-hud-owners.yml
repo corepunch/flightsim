@@ -10,7 +10,7 @@ permissions:
 jobs:
   presented:
     runs-on: macos-15
-    timeout-minutes: 95
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +38,13 @@ jobs:
           QUALIFY_FINAL_HUD=1 GAME=harbor-district make macos
           codesign --verify --deep --strict build/HarborDistrict.app
           test -s build/HarborDistrict.app/Contents/Resources/shaders/FinalHUD.metallib
-          python tools/review/harbor-final-hud-app/compare-presenters.py
+          # Run every independent gate on the already cooked and signed game; do not hide later results after one failure.
+          set +e
+          python tools/review/harbor-final-hud-app/compare-presenters.py; marked=$?
+          python tools/review/harbor-final-hud-app/interaction.py; events=$?
+          python tools/review/harbor-final-hud-app/compare-unmarked.py; plain=$?
+          echo "Marked / real events / unmarked results: $marked $events $plain"
+          exit $((marked || events || plain))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -48,4 +54,10 @@ jobs:
             results/**/console.txt
             results/**/public-window-stage-*.jpg
             results/**/first-unrecognized.png
+            clean-results/**/*.json
+            clean-results/**/console.txt
+            clean-results/**/*-public.jpg
+            interaction-results/**/*.json
+            interaction-results/**/*.png
+            interaction-results/**/console.txt
           retention-days: 7

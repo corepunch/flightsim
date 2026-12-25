@@ -31,7 +31,7 @@
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [self buildMenu];
-    NSRect frame = NSMakeRect(0, 0, 1600, 900);
+    NSRect frame = (getenv("HARBOR_HOST_OUTPUT")||getenv("HARBOR_WINDOW_INTERACTION")) ? NSMakeRect(0,0,1024,640) : NSMakeRect(0,0,1600,900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                         NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable

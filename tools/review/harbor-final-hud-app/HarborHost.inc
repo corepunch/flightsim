@@ -57,6 +57,21 @@ static NSUInteger HQObservedStage(NSString *folder,NSUInteger stage) {
     FILE *f=fopen(p,"r");if(!f)return 0;unsigned long count=0;if(fscanf(f,"%lu",&count)!=1)count=0;fclose(f);return (NSUInteger)count;
 }
 
+// Unmarked control: after the fixed input ticks & actual native submission barrier,
+// export this game's window once per phase. Independently validate a nonblank
+// on-window A/B frame rather than draw a test tag or continuously acquire the desktop.
+static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase) {
+    static NSInteger announced=-1;
+    if(announced!=(NSInteger)phase) {
+      announced=phase;
+      dispatch_async(dispatch_get_main_queue(),^{
+        NSWindow*w=NSApp.keyWindow?:NSApp.mainWindow;ReviewRequire(w.windowNumber>0&&w.visible,@"owned ordinary window");
+        NSString*p=[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.want",(unsigned long)phase]];
+        [[@(w.windowNumber) stringValue] writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+      });
+    }
+    return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
+}
 static NSUInteger HQStage,HQTicks,HQAttempts,HQWindowProof;
 static unsigned long long HQPostFinalDraw;
 static unsigned long long HQInitialDraw;
@@ -95,7 +110,7 @@ static void HQTake(NSString *stage,NSString *folder,HSession *session,SceneKitRe
  id<MTLDevice> d=MTLCreateSystemDefaultDevice();
  task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;ReviewRequire(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS,@"footprint");
  malloc_statistics_t h={0};malloc_zone_statistics(NULL,&h);
- NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"directPresented":@(atomic_load(&HQDirectDisplayed)),@"lastFrameIntervals":HQFrameCadence(),@"stageTicks":@(HQTicks),@"renderAttempts":@(HQAttempts),@"submissions":@(atomic_load(&HQSubmits)),@"displayCallbacks":@(atomic_load(&HQDisplayCalls)),@"windowServerDistinctIDs":@(HQWindowProof),@"lastDrawableID":@(atomic_load(&HQLastID)),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
+ NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"directPresented":@(atomic_load(&HQDirectDisplayed)),@"lastFrameIntervals":HQFrameCadence(),@"stageTicks":@(HQTicks),@"renderAttempts":@(HQAttempts),@"submissions":@(atomic_load(&HQSubmits)),@"displayCallbacks":@(atomic_load(&HQDisplayCalls)),@"windowServerDistinctIDs":@(HQWindowProof),@"lastDrawableID":@(atomic_load(&HQLastID)),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"drawableWidth":@(refresh.drawableSize.width),@"drawableHeight":@(refresh.drawableSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
  NSData *data=[NSJSONSerialization dataWithJSONObject:receipt options:NSJSONWritingSortedKeys error:NULL];
  ReviewRequire([data writeToFile:[folder stringByAppendingPathComponent:[stage stringByAppendingString:@"-process.json"]] atomically:YES],@"save host receipt");
  if(HObserved) HSnapshot(folder,stage,d,refresh.scene);
@@ -120,8 +135,11 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  }
  // Measure exactly the same simulation tick. If a drawable is late, continue
  // rendering and waiting for actual delivery, not extra vehicle/NPC movement.
- if(HQTicks>=frames)HQWindowProof=HQObservedStage(folder,HQStage);
- if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1||atomic_load(&HQCompleted)<=HQPostFinalDraw||HQWindowProof<frames-2){
+ BOOL unmarked=getenv("HARBOR_UNMARKED_PHASES")!=NULL;
+ if(!unmarked && HQTicks>=frames)HQWindowProof=HQObservedStage(folder,HQStage);
+ BOOL delivered=atomic_load(&HQCompleted)-HQInitialDraw>=frames-1&&atomic_load(&HQCompleted)>HQPostFinalDraw;
+ BOOL windowSeen=unmarked?(HQTicks>=frames&&delivered&&HQOrdinaryPhase(folder,HQStage)):HQWindowProof>=frames-2;
+ if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1||atomic_load(&HQCompleted)<=HQPostFinalDraw||!windowSeen){
     if(HQAttempts==120||HQAttempts==300)fprintf(stderr,"PRESENT_BARRIER ticks=%lu tries=%lu encoded=%llu callback=%llu confirmed=%llu\n",(unsigned long)HQTicks,(unsigned long)HQAttempts,atomic_load(&HQSubmits),atomic_load(&HQDisplayCalls),atomic_load(&HQCompleted));
     ReviewRequire(HQAttempts<2600,@"Missing independently decoded visible window frames at matched native phase; see observer report");return;
  }
