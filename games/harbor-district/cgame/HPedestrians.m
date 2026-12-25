@@ -1678,8 +1678,12 @@ static BOOL HLandingWaitingFor(HPerson *p,HWalkAgenda *a,HPerson *other) {
     // Consult it only after the actual route solver failed and two actual
     // walkers prevent each other's movement (or an existing yield wait).
     if(!_landingRooms.count||![self mutualLandingBlock:a person:p dt:dt])return NO;
-    if([self findPassingPath:a person:p landingRooms:YES])return YES;
-    return [self yieldAtCertifiedLanding:a person:p dt:dt];
+    if([self findPassingPath:a person:p landingRooms:YES]){
+        printf("ROOMPASS\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);return YES;
+    }
+    BOOL shoulder=[self yieldAtCertifiedLanding:a person:p dt:dt];
+    if(shoulder)printf("ROOMSHOULDER\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);
+    return shoulder;
 }
 
 // No eight-second constant per crossing: the original walk window is seven
@@ -2553,7 +2557,11 @@ static int Sector(simd_float2 delta) {
         // other traveller is a mission character, ambient walkers yield.
         BOOL lower=(!other.agenda || (self.network?[self.network resident:other.agenda.seed orderedBefore:self.seed]:self.seed>other.agenda.seed));
         if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
-            if([self.network yieldRetreatFromQueuedGate:self person:p blocker:other])return;
+            if([self.network yieldRetreatFromQueuedGate:self person:p blocker:other]){
+                simd_float2 old=HVec(path.route[path.next-1]),chosen=HVec(p.patrol.route[0]);
+                printf("EARLYREFUGE\t%.3f\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%s\n",time,p.identifier.UTF8String,p.position.x,p.position.y,old.x,old.y,chosen.x,chosen.y,other.identifier.UTF8String);
+                return;
+            }
             self.retreat=path.next-1;self.yieldTo=other;
         }
         return;
