@@ -91,11 +91,12 @@ def read_section(manifest,shader_namespace='section'):
     origin = tuple(doc['origin'])
     if len(origin) != 3 or not all(isfinite(x) for x in origin):
         raise ValueError('Invalid section origin')
-    streams = []
+    streams = [];seen_streams=set()
     for stream in doc['streams']:
         role=stream['role']; ident=stream['id']
-        if not ROLE.fullmatch(role) or not ROLE.fullmatch(ident):
-            raise ValueError(f'Invalid stream role/id {role}/{ident}')
+        if not ROLE.fullmatch(role) or not ROLE.fullmatch(ident) or ident in seen_streams:
+            raise ValueError(f'Invalid or repeated stream role/id {role}/{ident}')
+        seen_streams.add(ident)
         vertex_path=asset(manifest.parent,stream['vertices'])
         color_path=asset(manifest.parent,stream['colors'])
         for path,sha in ((vertex_path,stream.get('verticesSHA256')),(color_path,stream.get('colorsSHA256'))):
@@ -104,11 +105,12 @@ def read_section(manifest,shader_namespace='section'):
         vertices=records(vertex_path,'<8f');colors=records(color_path,'<4f')
         if not vertices or len(vertices)!=len(colors) or ('vertexCount' in stream and len(vertices)!=stream['vertexCount']):
             raise ValueError('Mismatched vertex color stream')
-        groups=[];used=set()
+        groups=[];used=set();seen_slots=set()
         for group in stream['groups']:
             slot=group['slot']
-            if isinstance(slot,bool) or not isinstance(slot,int) or not 0<=slot<=99999:
-                raise ValueError('Invalid palette slot')
+            if isinstance(slot,bool) or not isinstance(slot,int) or not 0<=slot<=99999 or slot in seen_slots:
+                raise ValueError('Invalid or repeated palette slot')
+            seen_slots.add(slot)
             path=asset(manifest.parent,group['indices'])
             if group.get('sha256') and hashlib.sha256(path.read_bytes()).hexdigest()!=group['sha256']:
                 raise ValueError(f'Input checksum mismatch: {path.name}')

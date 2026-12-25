@@ -5,6 +5,7 @@ import struct
 import tempfile
 import unittest
 from cook_authored_section import read_section, compare, obj_color, quantize
+from partition_authored_section import partition
 
 
 class AuthoredSectionTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class AuthoredSectionTests(unittest.TestCase):
         (self.root/'i').write_bytes(struct.pack('<3I',0,1,2))
         self.manifest=self.root/'section.json'
         self.manifest.write_text(json.dumps({'schema':1,'key':0,'origin':[10,20,30],
-            'streams':[{'role':'opaque','id':'sample','vertices':'v','colors':'c','groups':[{'slot':3,'indices':'i'}]}]}))
+            'streams':[{'role':'opaque','id':'sample','vertices':'v','colors':'c','selectedTriangles':1,'retainedTriangles':0,'excludedGroups':[],'groups':[{'slot':3,'indices':'i','triangles':1}]}]}))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -59,6 +60,18 @@ class AuthoredSectionTests(unittest.TestCase):
         p,n,uv,c=tri[0]
         for row in ((p,n,(uv[0],uv[1]-1),c),(p,n,uv,(c[0],c[1]+1,c[2],c[3]))):
             with self.assertRaises(ValueError):compare(expected,{name:[(row,*tri[1:])]})
+
+    def test_partition_hdr_leaves_exact_source_group(self):
+        data=self.manifest.read_bytes()
+        original=partition(self.manifest)
+        self.assertEqual(original['representability']['selectedTriangles'],1)
+        self.colors[0]=(0.,2.,0.,1.);self.write_colors()
+        out=partition(self.manifest)
+        self.assertEqual(self.manifest.read_bytes(),data)
+        self.assertEqual(out['representability']['selectedTriangles'],0)
+        self.assertEqual(out['representability']['retainedTriangles'],1)
+        self.assertEqual(out['streams'][0]['excludedGroups'][0]['indices'],'i')
+        self.assertEqual(out['streams'][0]['excludedGroups'][0]['reason'],'float-color-out-of-unorm8')
 
     def test_invalid_indices(self):
         (self.root/'i').write_bytes(struct.pack('<3I',0,1,100))

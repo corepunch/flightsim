@@ -110,6 +110,9 @@ position/normal/UV `vertices`, 4×float32 RGBA `colors`, and selected material
 `groups` (`slot`, little-endian uint32 triangle `indices`). Optional exact
 SHA256 and vertex/triangle counts are verified. Paths are manifest-relative.
 The host's unselected geometry and materials remain its own responsibility.
+Use `partition_authored_section.py source.json section.json` to retain entire
+unsupported UNORM8 or alpha groups in the host residual; original streams
+and prior exclusions remain untouched.
 
 ```sh
 python3 tools/bsp/cook_authored_section.py section.json section.bsp \
