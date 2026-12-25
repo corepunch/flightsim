@@ -1,0 +1,57 @@
+name: Real rail shared world position and UV packing
+on:
+  push:
+    branches: ['qa/harbor-world-short-rail-dec25']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact diagnostic and existing game materials
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set sources plugins games/harbor-district/data resources/texture-sets tools/review/static-vertex
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Native Q12 and Q16 on the same real stock railway, no city bake
+        run: |
+          set -euo pipefail
+          FROZEN=tools/review/static-vertex/frozen-rail
+          printf '4ac5a317371c985df4ab570a13da56b6266f487407cf475a36d5134e4b6d4c03  %s/elevated-rail.json\n' "$FROZEN" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/actual-rail"
+          OUT="$RUNNER_TEMP/world-build"
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined tools/review/static-vertex/world-surface-test.c plugins/mesh/packed/WorldSurface.c -o "$RUNNER_TEMP/schema"
+          "$RUNNER_TEMP/schema"
+          make -s -j4 -f plugins/city/tests/RealRailWorldReview.mk rail-world out="$OUT"
+          cat plugins/mesh/packed/WorldSurfaceDecode.metalh plugins/city/tests/RealRailWorldReview.metal > "$RUNNER_TEMP/rail-review.metal"
+          # Both fixed precisions are measured, even when the first reports a
+          # genuine outlined-edge miss. A compiler/runtime/schema failure is
+          # never turned into a successful test by tee or by the other mode.
+          passed=false
+          for q in 12 16; do
+            log="$RUNNER_TEMP/actual-rail/Q$q.log"
+            if "$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$RUNNER_TEMP/actual-rail" "$q" > "$log" 2>&1; then
+              cat "$log"; grep -q "^native-Q$q PASS: actual 52 sections/260 material draws/3 station + 3 shadow pairs." "$log"; passed=true
+            else
+              status=$?; cat "$log"; test "$status" = 3
+              grep -q "^native-Q$q HOLD: actual 52 sections/260 material draws/3 station + 3 shadow pairs." "$log"
+            fi
+            test "$(find "$RUNNER_TEMP/actual-rail" -name "q$q-*.png" -type f | wc -l | tr -d ' ')" = 12
+          done
+          "$passed"
+      - name: Keep genuine images, exact isolated allocation numbers and failed gates
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: actual-rail-world-short
+          path: ${{ runner.temp }}/actual-rail
+          if-no-files-found: warn
+          retention-days: 3

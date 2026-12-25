@@ -17,14 +17,16 @@ static SCNMaterial *RailPhoto(NSArray<NSURL *> *roots,NSString *name,float metre
     return material;
 }
 
+extern NSArray<SCNMaterial*> *LCReviewCreateRailCityInputs(void);
 NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMaterial *> *city) {
+    NSArray<SCNMaterial*> *s=city?@[city[7],city[8],city[11],city[LCMeshWarning]]:LCReviewCreateRailCityInputs();
     SCNMaterial *cream = LCArchitecturePhoto(@"plastered_wall_02",YES);
     cream.multiply.contents = LCCityPaint(0xf5f1d1,1);
-    SCNMaterial *tactile = [city[LCMeshWarning] copy];
+    SCNMaterial *tactile = [s[3] copy];
     tactile.multiply.contents = LCCityPaint(0x25c6ff,1);
-    NSArray *materials = @[city[7],city[8],city[11],RailPhoto(roots,@"steel",1),cream,RailPhoto(roots,@"roof",2),
+    NSArray *materials = @[s[0],s[1],s[2],RailPhoto(roots,@"steel",1),cream,RailPhoto(roots,@"roof",2),
              RailPhoto(roots,@"deck",2),tactile,RailPhoto(roots,@"tile",2),RailPhoto(roots,@"wall",0),
-             LCCityMaterial(0xfff3cf,YES),city[8]];
+             LCCityMaterial(0xfff3cf,YES),s[1]];
     for (SCNMaterial *material in materials) LCUseVertexVisibility(material,NO);
     return materials;
 }

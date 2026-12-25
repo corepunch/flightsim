@@ -501,13 +501,27 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering) {
     return letter;
 }
 
+// Shared by the actual city table and the isolated real-rail qualification.
+// Exactly the four existing City slots consumed by the ordinary rail factory.
+static NSArray<SCNMaterial*> *RailCityInputs(SCNMaterial *cast,SCNMaterial *plaster,SCNMaterial *steel){
+    SCNMaterial *concrete=CityTint(cast,0xe2dfd1),*trim=CityTint(plaster,0xfff9e6);
+    [trim setValue:cast.diffuse forKey:@"concrete"];SetSurface(trim,TrimShader);
+    SCNMaterial *warning=CityTint(plaster,0xf5bd53);SetSurface(warning,WarningShader);
+    return @[trim,concrete,steel,warning];
+}
+NSArray<SCNMaterial*> *LCReviewCreateRailCityInputs(void){
+    NSArray *a=RailCityInputs(LCArchitecturePhoto(@"concrete_wall_006",YES),LCArchitecturePhoto(@"plastered_wall_02",YES),LCArchitecturePhoto(@"metal_plate_02",YES));
+    for(SCNMaterial *m in a)LCUseVertexVisibility(m,NO);
+    return a;
+}
 static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
     SCNMaterial *steel = LCArchitecturePhoto(@"metal_plate_02",YES);
     NSDictionary<NSString *,SCNMaterial *> *street = LCStreetMaterials(city.roots,city.low,landCover,deck,cast);
-    SCNMaterial *concrete = CityTint(cast,0xe2dfd1), *trim = CityTint(plaster,0xfff9e6);
+    NSArray<SCNMaterial*> *railCityInputs=RailCityInputs(cast,plaster,steel);
+    SCNMaterial *concrete=railCityInputs[1],*trim=railCityInputs[0];
     SCNMaterial *door = LCCityMaterial(0xffffff,NO);
     door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
     door.diffuse.mipFilter = SCNFilterModeLinear;
@@ -519,8 +533,6 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     windows.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:WindowShader};
     SCNMaterial *shutter = CityTint(steel,0x758586);
     SetSurface(shutter,ShutterShader);
-    [trim setValue:cast.diffuse forKey:@"concrete"];
-    SetSurface(trim,TrimShader);
     SCNMaterial *roof = CityTint(deck,0xbca791);
     roof.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RoofGeometry,SCNShaderModifierEntryPointSurface:RoofShader};
     [roof setValue:cast.diffuse forKey:@"mineral"];
@@ -541,8 +553,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         Enamel(0x125bb0),Enamel(0x23252b),Lens(0xff2519,0),Lens(0xffc22a,1),Lens(0x00f399,2),WindowGlass(cast),
         street[@"repair"],street[@"dust"],concrete,windows,CityTint(trim,0x467966),shutter,CityTint(trim,0xff7324),
         street[@"groundConcrete"],street[@"yellow"]]];
-    SCNMaterial *warning = CityTint(plaster,0xf5bd53);
-    SetSurface(warning,WarningShader);
+    SCNMaterial *warning=railCityInputs[3];
     SCNMaterial *timber = [SCNMaterial material];
     timber.lightingModelName = SCNLightingModelLambert;
     timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);

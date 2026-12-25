@@ -1,0 +1,16 @@
+#ifndef MESH_WORLD_SURFACE_DECODE_METAL
+#define MESH_WORLD_SURFACE_DECODE_METAL
+#include <metal_stdlib>
+using namespace metal;
+// Data decode only. No material shader, Metal library, lighting choice,
+// program object, or per-page draw is created. Packed origin rows have a
+// 12-byte stride even though an MSL short3 by itself is 8-byte aligned.
+static inline void meshDecodeWorldSurface(ushort4 positionPage,ushort2 st,
+                                    const device short *pages,float metresPerTick,
+                                    thread float3 &position,thread float2 &uv){
+    const device short *row=pages+uint(positionPage.w)*6u;
+    int3 i=int3(row[0],row[1],row[2])*65536+int3(positionPage.xyz);
+    int2 t=int2(row[3],row[4])*65536+int2(st);
+    position=float3(i)*metresPerTick;uv=float2(t)*(1.f/65536.f);
+}
+#endif
