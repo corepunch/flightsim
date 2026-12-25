@@ -83,7 +83,11 @@ def check(root,baseline=None):
         assert [r[:3] for r in old_rooms]==[r[:3] for r in new_rooms], 'Changed a physically certified dry-side crossing anchor'
         assert sum(len(r[3]) for r in old_rooms)==sum(len(r[3]) for r in new_rooms), 'Lost a physically certified recovery room'
         print(f'PASS: all {len(previous)} old physical building solids, original parking identities, navigation and traffic itineraries preserved')
-    assert records['twin-skyline']['crest']>79 and records['ocean-needle']['crest']>92
+    # These crowns must be distinct from the ordinary street skyline, not
+    # merely valid additions hidden behind their own city's roofs.
+    for key,minimum in {'civic-offices':55,'palace-theatre-house':29,'fortune-exchange':56,
+                        'twin-skyline':93,'ocean-needle':102,'ocean-terrace':56,'azure-palace':60}.items():
+        assert records[key]['crest']>minimum, (key,records[key]['crest'])
     assert records['grain-elevators']['crest']>33 and records['dock-signal-tower']['crest']>29
     assert all(r['crest']>r['baseRoof'] for r in records.values())
     print('PASS: 20 original architectural landmarks, 55 exact supported raised collision volumes; original three crests preserved')
