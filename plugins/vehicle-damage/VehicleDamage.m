@@ -144,6 +144,26 @@ void VehicleDamageStamp(CGImageRef image, CGContextRef canvas, CGRect rect, CGFl
 
 // MARK: - Deformation
 
+// SceneKit geometry source layouts are not necessarily tightly packed. The
+// importer generated float vectors; accept the native float/double layout,
+// checking the final byte via division so malformed lengths cannot wrap.
+static BOOL ValidVectorStream(SCNGeometrySource *source, NSData *bytes, NSUInteger count) {
+    if (!source || !count || source.vectorCount != count || !source.floatComponents || source.componentsPerVector != 3 ||
+        source.dataOffset < 0 || source.dataStride <= 0 ||
+        (source.bytesPerComponent != sizeof(float) && source.bytesPerComponent != sizeof(double))) return NO;
+    NSUInteger width = source.bytesPerComponent*3, offset = source.dataOffset, stride = source.dataStride;
+    return stride >= width && offset <= bytes.length && width <= bytes.length-offset &&
+        count-1 <= (bytes.length-offset-width)/stride;
+}
+static simd_float3 StreamVector(const uint8_t *bytes, NSUInteger width) {
+    if (width == sizeof(float)) {
+        float value[3]; memcpy(value,bytes,sizeof(value));
+        return (simd_float3){value[0],value[1],value[2]};
+    }
+    double value[3]; memcpy(value,bytes,sizeof(value));
+    return (simd_float3){(float)value[0],(float)value[1],(float)value[2]};
+}
+
 @implementation VehicleDent {
     VehicleDentProfile _profile;
 }
@@ -178,15 +198,25 @@ static float DoorDent(float z, float center, int level) {
     float collapse = .075f*_profile.roof*header*(1-.44f*side);
     return p+(simd_float3){left ? inset : -inset,lift-collapse,shorten};
 }
-- (SCNGeometry *)bend:(SCNGeometry *)source positions:(NSArray<NSNumber *> *)positions normals:(NSArray<NSNumber *> *)normals {
-    NSUInteger count = positions.count/3;
+- (SCNGeometry *)bend:(SCNGeometry *)source {
+    SCNGeometrySource *positions = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    SCNGeometrySource *normals = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+    // These are the imported intact near/far buffers. Keep their data alive
+    // for the raw reads even when SceneKit supplies a transient NSData view.
+    __attribute__((objc_precise_lifetime)) NSData *positionData = positions.data, *normalData = normals.data;
+    NSUInteger count = positions.vectorCount;
+    if (!ValidVectorStream(positions,positionData,count) || !ValidVectorStream(normals,normalData,count))
+        [NSException raise:NSInvalidArgumentException format:@"Invalid intact vehicle vector sources: %@",source.name];
+    const uint8_t *pBytes = (const uint8_t *)positionData.bytes + positions.dataOffset;
+    const uint8_t *nBytes = (const uint8_t *)normalData.bytes + normals.dataOffset;
+    NSUInteger pStride = positions.dataStride, nStride = normals.dataStride;
+    NSUInteger pWidth = positions.bytesPerComponent, nWidth = normals.bytesPerComponent;
     NSMutableData *vertices = [NSMutableData dataWithLength:count*sizeof(SCNVector3)];
     NSMutableData *directions = [NSMutableData dataWithLength:vertices.length];
     SCNVector3 *v = vertices.mutableBytes, *d = directions.mutableBytes;
     for (NSUInteger i = 0; i < count; i++) {
-        NSUInteger j = 3*i;
-        simd_float3 p = {positions[j].floatValue,positions[j+1].floatValue,positions[j+2].floatValue};
-        simd_float3 n = {normals[j].floatValue,normals[j+1].floatValue,normals[j+2].floatValue};
+        simd_float3 p = StreamVector(pBytes + i*pStride,pWidth);
+        simd_float3 n = StreamVector(nBytes + i*nStride,nWidth);
         simd_float3 q = [self point:p];
         simd_float3 x = [self point:p+(simd_float3){.005,0,0}]-q;
         simd_float3 y = [self point:p+(simd_float3){0,.005,0}]-q;

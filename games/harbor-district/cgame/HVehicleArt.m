@@ -476,7 +476,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 @interface HArtPart : NSObject
 @property SCNGeometry *geometry;
-@property NSArray<NSNumber *> *positions, *normals;
+@property simd_float3 lowBounds, highBounds, centerCrown;
 @property NSDictionary<NSNumber *,NSData *> *sections;
 @property NSArray<SCNGeometryElement *> *twoTone;
 @end
@@ -547,7 +547,9 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 }
 - (HVehicleArt *)required:(HCarModel *)model {
     HVehicleArt *art = _models[model.identifier];
-    if (!art) {
+    if (!art) @autoreleasepool {
+        // Parse and cook one model at a time; the library retains its actual
+        // geometry and materials, not all prior models' JSON import scratch.
         NSError *error;
         art = [self loadDirectory:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] profile:model error:&error];
         if (!art) [NSException raise:NSInternalInconsistencyException format:@"Invalid vehicle %@: %@",model.identifier,error];
@@ -586,8 +588,6 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
     }
 
     HArtPart *result = [HArtPart new];
-    result.positions = pos;
-    result.normals = norms;
     NSArray *ranges = OptionalValue(part[@"panels"]);
     if (ranges) {
         if (![ranges isKindOfClass:NSArray.class]) return nil;
@@ -618,13 +618,18 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
     NSMutableData *normals = [NSMutableData dataWithLength:vertices.length];
     SCNVector3 *p = vertices.mutableBytes, *n = normals.mutableBytes;
     simd_float3 low = {INFINITY,INFINITY,INFINITY}, high = -low;
+    simd_float3 crown = {0,-INFINITY,0};
     for (NSUInteger i = 0; i < count; i++) {
         simd_float3 point = Vector(pos,3*i);
         p[i] = S(point);
         n[i] = S(Vector(norms,3*i));
         low = simd_min(low,point);
         high = simd_max(high,point);
+        if (point.x == 0 && point.y > crown.y) crown = point;
     }
+    result.lowBounds = low;
+    result.highBounds = high;
+    result.centerCrown = crown;
     NSMutableArray *sources = [NSMutableArray arrayWithArray:@[[SCNGeometrySource geometrySourceWithVertices:p count:count],
                                                                [SCNGeometrySource geometrySourceWithNormals:n count:count]]];
     if (surface == Window) {
@@ -959,11 +964,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     if (!finish) _sill = _floorPan.center.y;
     roof = roof ?: painted;
-    _roof = (simd_float3){0,-INFINITY,0};
-    for (NSUInteger i = 0; i < roof.positions.count; i += 3) {
-        simd_float3 point = Vector(roof.positions,i);
-        if (point.x == 0 && point.y > _roof.y) _roof = point;
-    }
+    if (!roof) { ArtError(error,MalformedMesh,url); return nil; }
+    _roof = roof.centerCrown;
     if (!isfinite(_roof.y)) { ArtError(error,MalformedMesh,url); return nil; }
 
     NSMutableArray *discs = [NSMutableArray array];
@@ -987,8 +989,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     for (SCNMaterial *material in palette.allValues) [self trackNightMaterial:material];
     if (bus) for (HArtPart *part in _body) if ([part.geometry.name isEqual:@"Vehicle:fascia"]) {
         // The coach has a dedicated mirrored headlamp strip; find its actual face.
-        simd_float3 lo={INFINITY,INFINITY,INFINITY},hi=-lo;
-        for (NSUInteger i=0;i<part.positions.count;i+=3) {simd_float3 p=Vector(part.positions,i);lo=simd_min(lo,p);hi=simd_max(hi,p);}
+        simd_float3 lo=part.lowBounds, hi=part.highBounds;
         _headLamp=(simd_float3){hi.x*.69f,(lo.y+hi.y)*.5f,lo.z-.025f};
         break;
     }
@@ -1414,8 +1415,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
         for (NSUInteger i = 0; i < parts.count; i++) {
             SCNGeometry *base = [self geometry:geometries[i] powered:mounted.lampsPowered];
             if (dent) {
-                HArtPart *part = parts[i];
-                SCNGeometry *bent = [dent bend:base positions:part.positions normals:part.normals];
+                SCNGeometry *bent = [dent bend:base];
                 bent.materials = [dent materialsFor:base];
                 for (SCNMaterial *m in bent.materials) [self trackNightMaterial:m powered:mounted.lampsPowered];
                 nodes[i].geometry = bent;

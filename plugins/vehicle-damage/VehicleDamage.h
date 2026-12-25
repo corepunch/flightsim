@@ -16,7 +16,9 @@ typedef struct {
 @interface VehicleDent : NSObject
 - (instancetype)initWithProfile:(VehicleDentProfile)profile;
 - (simd_float3)point:(simd_float3)point;
-- (SCNGeometry *)bend:(SCNGeometry *)source positions:(NSArray<NSNumber *> *)positions normals:(NSArray<NSNumber *> *)normals;
+// Deform the actual intact geometry. Its authored vertex and normal buffers
+// are the source of truth; no duplicate boxed vertex archive is needed.
+- (SCNGeometry *)bend:(SCNGeometry *)source;
 @end
 
 // MARK: - Marks
