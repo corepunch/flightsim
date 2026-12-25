@@ -40,6 +40,16 @@ static NSDictionary *WritePacket(NSURL *folder,NSString *filename,NSDictionary *
     HCheck(data && [data writeToURL:[folder URLByAppendingPathComponent:filename] atomically:YES]);
     return @{@"file":filename,@"sha256":Digest(data)};
 }
+// Authored synthetic pixels: same dimensions, different content. No owner assets.
+static NSData *Pixel(uint8_t green) {
+    NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:1 pixelsHigh:1 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:4 bitsPerPixel:32];
+    const uint8_t rgba[]={127,green,32,255};
+    memcpy(image.bitmapData,rgba,sizeof(rgba));
+    return [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -55,14 +65,26 @@ static void CheckLocalPack(void) {
     const W rows[]={{0,1,0,0,0,0,0,1},{0,1,1,0,0,0,0,1},{0,1,0,1,0,0,0,1}};
     const uint32_t starts[]={0,1,2,3},triangles[]={0,1,2};
     const float uv[]={0,0,1,0,0,1};
+    NSData *green=Pixel(255),*black=Pixel(0);
     NSDictionary *mesh=@{@"privateLocalOnly":@YES,@"names":names,@"parents":parents,
         @"bindWorldSHA256":Digest(bind),@"vertexCount":@3,@"triangleCount":@1,
         @"starts":[NSData dataWithBytes:starts length:sizeof(starts)],
         @"records":[NSData dataWithBytes:rows length:sizeof(rows)],@"rawToScene":bind,
         @"uv":[NSData dataWithBytes:uv length:sizeof(uv)],
-        @"elements":@[@{@"triangles":[NSData dataWithBytes:triangles length:sizeof(triangles)]}]};
+        @"elements":@[@{@"triangles":[NSData dataWithBytes:triangles length:sizeof(triangles)],@"imageBytes":green}]};
     NSMutableDictionary *model=WritePacket(folder,@"model.plist",mesh).mutableCopy;
     model[@"rig"]=@"test";model[@"height"]=@1.8;
+    NSMutableDictionary *profiles=[@{@"test":model} mutableCopy];
+    for (NSString *key in @[@"same",@"different"]) {
+        NSMutableDictionary *variant=mesh.mutableCopy,*part=[mesh[@"elements"][0] mutableCopy];
+        part[@"imageBytes"]=[key isEqual:@"same"]?green:black;
+        part[@"doubleSided"]=@YES;
+        part[@"alpha"]=@"blend";
+        variant[@"elements"]=@[part];
+        NSMutableDictionary *descriptor=WritePacket(folder,[key stringByAppendingPathExtension:@"plist"],variant).mutableCopy;
+        descriptor[@"rig"]=@"test"; descriptor[@"height"]=@1.8;
+        profiles[key]=descriptor;
+    }
     for (NSNumber *loop in @[@YES,@NO]) {
         NSMutableDictionary *clips=base.mutableCopy;
         clips[@"action"]=@{@"frames":keys,@"fps":@20,@"duration":loop.boolValue?@.1:@.05,@"loop":loop};
@@ -70,8 +92,8 @@ static void CheckLocalPack(void) {
             @"names":names,@"parents":parents,@"bindWorld":bind,@"clips":clips}).mutableCopy;
         rig[@"family"]=@"test";
         NSDictionary *manifest=@{@"schema":@2,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,
-            @"rigs":@{@"test":rig},@"profiles":@{@"test":model},
-            @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test"]}}};
+            @"rigs":@{@"test":rig},@"profiles":profiles,
+            @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different"]}}};
         NSURL *url=[folder URLByAppendingPathComponent:@"manifest.json"];
         HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
         SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
@@ -82,6 +104,14 @@ static void CheckLocalPack(void) {
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
             SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
             HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
+            SkeletalLocalCharacter *same=[pack characterForAppearance:@"fixture" variant:1 identity:@"c" targetHeight:1.8];
+            SkeletalLocalCharacter *different=[pack characterForAppearance:@"fixture" variant:2 identity:@"d" targetHeight:1.8];
+            SCNMaterial *aMat=a.materials.firstObject,*sameMat=same.materials.firstObject;
+            HCheck(aMat!=sameMat && aMat.diffuse.contents==sameMat.diffuse.contents);
+            HCheck(aMat.diffuse.contents!=different.materials.firstObject.diffuse.contents);
+            HCheck(!aMat.doubleSided && sameMat.doubleSided && aMat.writesToDepthBuffer && !sameMat.writesToDepthBuffer);
+            sameMat.diffuse.wrapT=SCNWrapModeRepeat;
+            HCheck(aMat.diffuse.wrapT==SCNWrapModeClamp);
             SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
             HCheck([a applyRequest:request deltaTime:0]);
             HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
