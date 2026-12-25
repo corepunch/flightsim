@@ -221,6 +221,8 @@ static inline HShadow HShadowValue(NSValue *value) {
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end
+@class RenderCookedColorLibrary;
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
+id<HCityPresentation> _Nullable HCityPresentationCreateWithCookedPhotos(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates, RenderCookedColorLibrary * _Nullable colors);
 CGImageRef _Nullable HCityChart(id<HCity> map);
 NS_ASSUME_NONNULL_END

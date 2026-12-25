@@ -235,6 +235,10 @@ ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
 review_sources += $(tests)/VehicleBudget.m
 endif
 endif
+ifeq ($(review),CookedColorCityReview)
+review_sources += sources/render/CookedColorLibrary.m
+review_frameworks += -framework MetalKit
+endif
 review_objects := $(call objects,$(review_sources))
 -include $(review_objects:.o=.d) $(support:.o=.d)
 $(review_dir)/review: $(review_objects) $(support) $(libraries)

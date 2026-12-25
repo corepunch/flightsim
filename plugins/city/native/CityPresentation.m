@@ -73,7 +73,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 
 @interface LCNativePresentation : NSObject <HCityPresentation>
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
-                      parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates;
+                      parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates colors:(RenderCookedColorLibrary *)colors;
 @end
 
 @implementation LCNativePresentation {
@@ -95,7 +95,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 }
 
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
-                      parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
+                      parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates colors:(RenderCookedColorLibrary *)colors {
     if (!(self = [super init])) return nil;
     _worldScene = worldScene;
     _city = city;
@@ -120,7 +120,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogStartDistance = 115;
     scene.fogEndDistance = 525;
     scene.fogDensityExponent = 2.4;
-    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages];
+    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages cookedPhotos:colors];
     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
     NSUInteger count = MIN(city.garages.count,gates.count);
     NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
@@ -224,9 +224,13 @@ CGImageRef HCityChart(id<HCity> map) {
 
 id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNNode *parent,
                                              WorldScene *worldScene,NSArray *gates) {
+    return HCityPresentationCreateWithCookedPhotos(map,scene,parent,worldScene,gates,nil);
+}
+id<HCityPresentation> HCityPresentationCreateWithCookedPhotos(id<HCity> map,SCNScene *scene,SCNNode *parent,
+                                             WorldScene *worldScene,NSArray *gates,RenderCookedColorLibrary *colors) {
     LCCityMap *city = (LCCityMap *)map;
     LCCityPresentationResources *resources = PresentationResources(city);
     if (!resources) return nil;
     return [[LCNativePresentation alloc] initWithCity:city resources:resources scene:scene
-                                              parent:parent worldScene:worldScene gates:gates];
+                                              parent:parent worldScene:worldScene gates:gates colors:colors];
 }

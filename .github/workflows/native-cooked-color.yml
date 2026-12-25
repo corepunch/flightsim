@@ -50,3 +50,43 @@ jobs:
             results/*.png
             results/matched.json
 
+  harbor-city-colors:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare real Smena city and GPU texture review
+        run: |
+          set -euo pipefail
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          make -j3 -f games/harbor-district/tests/Checks.mk review=CookedColorCityReview build/HarborChecks/Reviews/CookedColorCityReview/review
+      - name: Cook public stock catalog and compare actual world presentation
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.3.5 Pillow==12.0.0 astc-encoder-py==0.1.12 archspec==0.2.5
+          root="$PWD/urban-color-results"
+          mkdir "$root"
+          python tools/art/cook_opaque_color.py --metrics --catalog plugins/buildings/textures/catalog.json --source-root plugins/buildings/textures --out "$root/ktx"
+          for hour in 12 23; do
+            for profile in control direct; do
+              out="$root/$hour-$profile"; mkdir "$out"
+              HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/CookedColorCityReview/review "$PWD/games/harbor-district/data/maps/smena" "$root/ktx" "$out" "$profile" | tee "$out/log.txt"
+            done
+          done
+          python tools/review/compare_cooked_city.py "$root"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-city-native-color-comparison
+          path: |
+            urban-color-results/*/log.txt
+            urban-color-results/matched-city.json
+            urban-color-results/*.jpg
+            urban-color-results/ktx/receipt.json

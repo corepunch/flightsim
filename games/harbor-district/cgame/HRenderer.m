@@ -235,6 +235,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene characters:characters cookedPhotos:nil];
+}
+- (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters cookedPhotos:(RenderCookedColorLibrary *)colors {
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;
@@ -250,7 +254,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _vehicles = [NSMutableDictionary dictionary];
         _vehicleArt = [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
-        _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
+        _district = HCityPresentationCreateWithCookedPhotos(world.city, scene, parent, worldScene, world.gates,colors);
         if (!_district) return nil;
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
