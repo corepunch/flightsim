@@ -17,14 +17,14 @@ from packages import GAME_DIRS, ROOT
 PRODUCTS = {
     # product: (packages, game modules, client modules)
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
-    "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
+    "KestrelFrontier": ({"flight", "space", "sky", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
-    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
+    "Crosswind1944": ({"flight", "space", "sky", "mission", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
-    "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
+    "SignalBreach": ({"grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
     "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "Driftline": ({"flight", "space", "sky", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -46,7 +46,8 @@ SOURCES = {
     "sandbox": {"SandboxMove", "SandboxCamera", "SandboxInteract", "SandboxPatrol"},
     "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
-    "space": {"render/SpaceSky", "render/CapitalView"},
+    "space": {"render/CapitalView"},
+    "sky": {"render/SpaceSky"},
     "terrain": {"render/Terrain", "render/TerrainMap"},
 }
 
@@ -329,11 +330,12 @@ class ProductSelection(unittest.TestCase):
         # Reuse the same destination to catch stale optional files.
         with tempfile.TemporaryDirectory() as work:
             for game, expected in (
-                ("Crosswind1944", {"space/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
+                ("Crosswind1944", {"sky/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
                                   "terrain/shaders/TerrainCommon.metal"}),
-                ("KestrelFrontier", {"space/shaders/SpaceSky.metal"}),
-                ("Driftline", {"space/shaders/SpaceSky.metal"}),
-                ("SignalBreach", set()),
+                ("KestrelFrontier", {"sky/shaders/SpaceSky.metal"}),
+                ("Driftline", {"sky/shaders/SpaceSky.metal"}),
+                ("SignalBreach", {"sky/shaders/SpaceSky.metal"}),
+                ("HarborDistrict", set()),  # neutral sky remains absent from unrelated products
             ):
                 with self.subTest(game=game):
                     packages = run("tools/packages.py", "folders", game).split()

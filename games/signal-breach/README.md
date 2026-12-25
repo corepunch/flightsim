@@ -68,6 +68,11 @@ checkpoints, real waist-level cover and large lower reactor apertures.
 The curved annular hull, lower rotor/maintenance tier and exterior telemetry
 spire are editable Scener prefabs baked into one Q3 world, not a second map
 or a set of runtime props. Only the single actual primary deck is playable.
+The optional neutral `sky` package reuses Kestrel/Driftline’s procedural
+planet/star renderer without importing Flight, ships or campaign packages.
+Perihelion’s planet is oriented below the orbital ring; its sky is real
+background geometry outside the tactical fog and BSP collision. Cold Return
+continues to use its original background without allocating a sky.
 
 Cook the new world separately with the same BSP provider and no third-party art:
 

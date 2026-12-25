@@ -1,4 +1,4 @@
-#import "SpaceRender.h"
+#import "SkyRender.h"
 #import "Common.h"
 
 typedef struct {
@@ -102,7 +102,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     static id<MTLLibrary> library;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"SpaceSky" withExtension:@"metal" subdirectory:@"plugins/space/shaders"];
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"SpaceSky" withExtension:@"metal" subdirectory:@"plugins/sky/shaders"];
         NSString *source = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
         NSError *error = nil;
         library = [device newLibraryWithSource:source ?: @"" options:nil error:&error];
