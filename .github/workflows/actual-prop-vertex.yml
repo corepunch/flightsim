@@ -3,6 +3,9 @@ on:
   push:
     branches: ['qa/harbor-real-native-compact-props']
 permissions: {contents: read}
+defaults:
+  run:
+    shell: bash
 jobs:
   native:
     runs-on: macos-15
@@ -16,11 +19,15 @@ jobs:
           git apply qa/hpr-compact/production.patch
       - name: Compare stock packet CPU semantics and native Metal SceneKit frames
         run: |
+          set -euo pipefail
           clang -std=c11 -O2 -Wall -Wextra -Werror tools/review/static-vertex/check-stock.c -o "$RUNNER_TEMP/records"
           find games/harbor-district/data -name '*.hprop' -print0 | xargs -0 "$RUNNER_TEMP/records"
           clang -fobjc-arc -O2 -Wall -Wno-deprecated-declarations plugins/mesh/MeshStaticProp.m plugins/city/render/CityPropFile.m plugins/buildings/src/LCAmbient.m tools/review/static-vertex/ActualPropReview.m -framework Cocoa -framework Metal -framework SceneKit -o "$RUNNER_TEMP/hpr"
           mkdir -p "$RUNNER_TEMP/hpr-frames"
           OUTPUT_DIR="$RUNNER_TEMP/hpr-frames" "$RUNNER_TEMP/hpr" games/harbor-district/data | tee "$RUNNER_TEMP/hpr-frames/receipt.txt"
+          grep -Eq '^source=72 files / 79674 real vertices 455 groups ' "$RUNNER_TEMP/hpr-frames/receipt.txt"
+          frames=$(find "$RUNNER_TEMP/hpr-frames" -type f -name '*-packed.bgra' -size 393216c | wc -l)
+          test "$frames" -ge 20
       - name: Save genuine matched frames
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
