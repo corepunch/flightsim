@@ -682,7 +682,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
-        } else material=[[LCTexture alloc] initWithRecord:source.record].material;
+        } else material=[LCTexture materialForRecord:source.record];
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
     }

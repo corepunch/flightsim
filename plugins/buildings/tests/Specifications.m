@@ -56,28 +56,130 @@ static CGImageRef RequirePhotoRaster(SCNMaterial *material) {
     return image;
 }
 
+// Compare actual full-resolution color-managed pixels, not CGImage padding
+// layout: native opaque JPEG and its oriented thumbnail may put the unused
+// byte at opposite ends of each pixel without changing any rendered color.
+static NSData *PhotoPixels(CGImageRef image) {
+    size_t w=CGImageGetWidth(image),h=CGImageGetHeight(image),stride=w*4;
+    assert(w && h && w<=1024 && h<=1024);
+    NSMutableData *bytes=[NSMutableData dataWithLength:h*stride];
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx=CGBitmapContextCreate(bytes.mutableBytes,w,h,8,stride,space,
+                                         (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);assert(ctx);
+    CGContextSetInterpolationQuality(ctx,kCGInterpolationNone);
+    CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,1,-1);
+    CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);CGContextRelease(ctx);
+    return bytes;
+}
+static LCColor *PhotoAverageReference(CGImageRef image) {
+    unsigned char px[16*16*4]={0};
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx=CGBitmapContextCreate(px,16,16,8,16*4,space,
+                                         (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);assert(ctx);
+    CGContextDrawImage(ctx,CGRectMake(0,0,16,16),image);CGContextRelease(ctx);
+    unsigned long r=0,g=0,b=0;
+    for(int i=0;i<16*16;++i){r+=px[i*4];g+=px[i*4+1];b+=px[i*4+2];}
+    float d=16*16*255.f;
+    return [LCColor colorWithRed:r/d green:g/d blue:b/d alpha:1];
+}
+static void CheckMaterialOnlyRaster(LCPhotoRecord *record, LCTexture *legacy, CGImageRef authored) {
+    SCNMaterial *old=legacy.material,*material=[LCTexture materialForRecord:record];
+    CGImageRef image=RequirePhotoRaster(old),direct=RequirePhotoRaster(material);
+    assert(CGImageGetWidth(direct)==CGImageGetWidth(image) && CGImageGetHeight(direct)==CGImageGetHeight(image));
+    NSData *pixels=PhotoPixels(image);
+    assert([pixels isEqualToData:PhotoPixels(direct)]);
+    assert(material.diffuse.wrapS==old.diffuse.wrapS && material.diffuse.wrapT==old.diffuse.wrapT);
+    assert(SCNMatrix4EqualToMatrix4(material.diffuse.contentsTransform,old.diffuse.contentsTransform));
+    assert(material.doubleSided==old.doubleSided);
+    // The full-resolution direct JPEG may downsample differently in Quartz.
+    // The legacy color getter must still use its historical thumbnail, except
+    // when the same established black-corner backdrop repair changed pixels.
+    CGImageRef averageSource=[pixels isEqualToData:PhotoPixels(authored)]?authored:image;
+    LCColor *average=legacy.averageColor;
+    assert([average isEqual:PhotoAverageReference(averageSource)]);
+    old.diffuse.contents=[LCColor magentaColor];
+    assert([legacy.averageColor isEqual:average]);
+}
+static LCPhotoRecord *PhotoFixture(NSString *directory,NSString *name,size_t w,size_t h,
+                                  NSInteger orientation,BOOL transparent,NSInteger lightCorner,BOOL jpeg) {
+    NSMutableData *bytes=[NSMutableData dataWithLength:w*h*4];uint8_t *p=bytes.mutableBytes;
+    for(size_t y=0;y<h;++y)for(size_t x=0;x<w;++x){
+        BOOL edge=(x<3||x>=w-3)&&(y<3||y>=h-3);size_t i=(y*w+x)*4;
+        NSInteger corner=(x>=w-3?1:0)+(y>=h-3?2:0);
+        if(!edge){p[i]=156;p[i+1]=132;p[i+2]=98;p[i+3]=255;}
+        else if(corner==lightCorner){p[i]=19;p[i+1]=19;p[i+2]=19;p[i+3]=255;}
+        else p[i+3]=transparent?0:255;
+    }
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)bytes);
+    CGImageRef image=CGImageCreate(w,h,8,32,w*4,space,
+        (CGBitmapInfo)(kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big),provider,NULL,NO,kCGRenderingIntentDefault);
+    assert(image);CGDataProviderRelease(provider);CGColorSpaceRelease(space);
+    NSString *file=[name stringByAppendingPathExtension:jpeg?@"jpg":@"png"];
+    NSURL *url=[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:file]];
+    CGImageDestinationRef dest=CGImageDestinationCreateWithURL((__bridge CFURLRef)url,
+        jpeg?CFSTR("public.jpeg"):CFSTR("public.png"),1,NULL);assert(dest);
+    NSDictionary *options=@{(__bridge NSString*)kCGImagePropertyOrientation:@(orientation),
+                            (__bridge NSString*)kCGImageDestinationLossyCompressionQuality:@1.0};
+    CGImageDestinationAddImage(dest,image,(__bridge CFDictionaryRef)options);
+    assert(CGImageDestinationFinalize(dest));CFRelease(dest);CGImageRelease(image);
+    return [[LCPhotoRecord alloc] initWithEntry:@{@"file":file,@"role":@"upper",@"rows":@1} directory:directory];
+}
+static CGImageRef PhotoReferenceThumbnail(LCPhotoRecord *record) {
+    CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:record.path],NULL);
+    assert(source);
+    NSDictionary *options=@{(__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@1024,
+      (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+      (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES};
+    CGImageRef authored=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+    CFRelease(source);assert(authored);return authored;
+}
+static void CheckMaterialOnlyFallbackFixtures(void) {
+    NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    assert([NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL]);
+    NSMutableArray *records=[NSMutableArray arrayWithArray:@[
+        PhotoFixture(directory,@"dark-corners",48,32,1,NO,-1,NO),
+        PhotoFixture(directory,@"clear-black-corners",48,32,1,YES,-1,NO),
+        PhotoFixture(directory,@"rotated-jpeg",64,24,6,NO,-1,YES),
+        PhotoFixture(directory,@"oversized",1100,24,1,NO,3,NO),
+        PhotoFixture(directory,@"tiny",4,4,1,NO,-1,NO),
+        PhotoFixture(directory,@"upright-jpeg",40,60,1,NO,0,YES)]];
+    for(NSInteger corner=0;corner<4;++corner)
+        [records addObject:PhotoFixture(directory,[NSString stringWithFormat:@"light-corner-%ld",(long)corner],48,32,1,NO,corner,NO)];
+    for(LCPhotoRecord *record in records) @autoreleasepool {
+        CGImageRef authored=PhotoReferenceThumbnail(record);
+        if([record.name isEqual:@"rotated-jpeg"])assert(CGImageGetWidth(authored)==24 && CGImageGetHeight(authored)==64);
+        if([record.name isEqual:@"oversized"])assert(CGImageGetWidth(authored)==1024);
+        LCTexture *legacy=[[LCTexture alloc] initWithRecord:record];
+        CheckMaterialOnlyRaster(record,legacy,authored);CGImageRelease(authored);
+    }
+    LCPhotoRecord *missing=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"missing.jpg",@"role":@"upper"} directory:directory];
+    LCTexture *legacy=[[LCTexture alloc] initWithRecord:missing];
+    SCNMaterial *fallback=[LCTexture materialForRecord:missing];
+    assert([fallback.diffuse.contents isEqual:legacy.material.diffuse.contents]);
+    assert([fallback.lightingModelName isEqual:legacy.material.lightingModelName]);
+    assert([NSFileManager.defaultManager removeItemAtPath:directory error:NULL]);
+}
+
 static void CheckTextureRasters(NSString *directory) {
     for (LCPhotoRecord *record in [LCPhotoRecord recordsInDirectory:directory]) {
         @autoreleasepool {
             LCTexture *texture=[[LCTexture alloc] initWithRecord:record];
             // Compare against the actual oriented source thumbnail dimensions;
             // the existing backdrop repair may change pixels, never dimensions.
-            CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:record.path],NULL);
-            assert(source);
-            NSDictionary *options=@{(__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@1024,
-              (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-              (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES};
-            CGImageRef authored=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
-            CFRelease(source);assert(authored);
+            CGImageRef authored=PhotoReferenceThumbnail(record);
             CGImageRef image=RequirePhotoRaster(texture.material);
             assert(CGImageGetWidth(image)==CGImageGetWidth(authored) && CGImageGetHeight(image)==CGImageGetHeight(authored));
-            CGImageRelease(authored);
             BOOL repeat=record.role==LCTextureRoleWall || record.role==LCTextureRoleIndustrialSide;
             assert(texture.material.diffuse.wrapS==(repeat?SCNWrapModeRepeat:SCNWrapModeClamp));
             assert(texture.material.diffuse.wrapT==(repeat?SCNWrapModeRepeat:SCNWrapModeClamp));
             assert(SCNMatrix4EqualToMatrix4(texture.material.diffuse.contentsTransform,SCNMatrix4Identity));
+            CheckMaterialOnlyRaster(record,texture,authored);CGImageRelease(authored);
         }
     }
+    CheckMaterialOnlyFallbackFixtures();
     // Ground-course crops retain their authored pixel rectangle and metric
     // UV transform; the optional district library can be absent in a viewer.
     NSArray<SCNMaterial *> *ground=LCGroundSectionMaterials();

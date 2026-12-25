@@ -260,6 +260,10 @@ NS_ASSUME_NONNULL_END
 NS_ASSUME_NONNULL_BEGIN
 
 @interface LCTexture : LCPhotoRecord
+/// Material-only renderer path. An already-sized opaque upright sRGB JPEG
+/// is bound directly; other sources keep the oriented/resized/backdrop raster.
+/// Does not compute the legacy texture average or create a retained LCTexture.
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record;
 /// Display aspect of one used slice. Shop atlases report the strip, not the whole file.
 @property (nonatomic, readonly) float aspect;
 @property (nonatomic, readonly, copy) LCColor *averageColor;

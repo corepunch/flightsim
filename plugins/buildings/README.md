@@ -79,6 +79,20 @@ the USDZ without the save panel. `--plugin` keeps the catalogue spec demo.
 `~/Developer/buildings` runs that same makefile and writes the app into its
 own `build/`. Harbor builds from the game checkout alone.
 
+
+Renderer-only photo consumers use `+[LCTexture materialForRecord:]` rather
+than constructing a texture catalogue entry just to obtain a material. An
+upright, unscaled, opaque 8-bit sRGB JPEG binds its original `CGImage` directly
+(no same-size thumbnail raster, UI image, or unused average-color resample).
+A clipped pixel probe preserves the exact existing black-corner classification;
+all-dark corners use the established full backdrop repair. Non-sRGB, alpha,
+rotated, oversized, and unqualified inputs retain the original oriented
+thumbnail/backdrop path. `LCTexture.averageColor` deliberately still samples
+that legacy thumbnail: Quartz can downsample the original JPEG differently
+even when full-resolution pixels are identical. SceneKit samplers and
+material slots are unchanged. The source photo's own authored size is
+preserved when it already fits; the art cooker owns output-size policy.
+
 ## Textures
 
 [Textures](textures) owns the runtime images. The [source sheets](art/building-sheets)
