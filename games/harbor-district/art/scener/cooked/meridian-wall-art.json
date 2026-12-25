@@ -1,0 +1,48 @@
+{
+  "MeridianHarborRelief": {
+    "bounds": [
+      [
+        -0.56,
+        -0.45,
+        -0.017
+      ],
+      [
+        0.56,
+        0.45,
+        0.1195
+      ]
+    ],
+    "exportSHA256": "6a9293d0cf6b8840c3fa988b63fc6e9c317b847bcdb51bce3496540dd4c720c5",
+    "roles": [
+      "brass",
+      "cream",
+      "wood_dark"
+    ],
+    "scenerObjects": 11,
+    "sourceSHA256": "524084ee66dd2061c2d890675bf721041e829115a64eae109ac87bf9b3604e7e",
+    "triangles": 564
+  },
+  "MeridianSunburst": {
+    "bounds": [
+      [
+        -0.58,
+        -0.45,
+        -0.016
+      ],
+      [
+        0.58,
+        0.45,
+        0.112
+      ]
+    ],
+    "exportSHA256": "385a8363a9e3377db8e6a19be6a88ffe8f6a870582fe7a55f37399522c9315d0",
+    "roles": [
+      "brass",
+      "cream",
+      "wood_dark"
+    ],
+    "scenerObjects": 12,
+    "sourceSHA256": "86b41fc3c3cb794ed74ec5071419cc1976f2499b9321c5c5c3374bdc67178840",
+    "triangles": 552
+  }
+}

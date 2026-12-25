@@ -56,8 +56,8 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
         interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:error];
     _asset=[loader loadWorldAtURL:[directory URLByAppendingPathComponent:@"lobby.bsp"] unitsPerMeter:32 error:error];
     if (!_asset || !_asset.collision) return nil;
-    NSArray *roles=@[@"pale-stone",@"ivory",@"dark-walnut",@"brass",@"marble",@"black-marble",@"red-carpet",@"velvet",@"glow",@"art",@"book",@"lobby-title"];
-    NSArray *props=@[@"wood1",@"wood_dark",@"leather",@"cream"];
+    NSArray *roles=@[@"pale-stone",@"ivory",@"dark-walnut",@"brass",@"marble",@"black-marble",@"red-carpet",@"velvet",@"glow",@"book",@"lobby-title"];
+    NSArray *props=@[@"wood1",@"wood_dark",@"leather",@"cream",@"brass"];
     NSSet *sharedProps=[NSSet setWithArray:@[@"wood1",@"cream"]];
     NSMutableDictionary *materials=[NSMutableDictionary dictionary];
     __block BOOL missing=NO;
@@ -79,6 +79,10 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
                     NSURL *candidate=[root URLByAppendingPathComponent:path];
                     if ([NSFileManager.defaultManager fileExistsAtPath:candidate.path]) {url=candidate;break;}
                 }
+            } else if (bakedFurniture&&[role isEqual:@"brass"]) {
+                // The Q3 vertex shader and wall lightmap shader need separate
+                // material roles, but share one exact authored source raster.
+                url=[directory URLByAppendingPathComponent:@"textures/meridian/brass.jpg"];
             } else url=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@"textures/%@.jpg",name]];
             // Source-sized renderer-owned raster. The weak shared provider does
             // not pin an abandoned room's textures or create NSImage wrappers.
