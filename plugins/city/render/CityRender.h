@@ -48,9 +48,9 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled);
 SCNMaterial *LCRoomMaterial(void);
 SCNMaterial *LCParkingLetter(SCNMaterial *lettering);
 
-@class LCCityMap, RenderCookedColorLibrary;
+@class LCCityMap, RenderCookedColorLibrary, RenderColorResidency;
 NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover);
-NSMutableArray<SCNMaterial *> *LCCityPaletteWithCookedPhotos(LCCityMap *city,id landCover,RenderCookedColorLibrary *colors);
+NSMutableArray<SCNMaterial *> *LCCityPaletteWithColorRecipes(LCCityMap *city,id landCover,RenderColorResidency *colors);
 
 #import "../native/CityNative.h"
 
@@ -93,6 +93,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @interface LCCityScenery : NSObject <WorldRenderer>
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
+@property(nonatomic,readonly) RenderColorResidency *colorResidency;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages cookedPhotos:(RenderCookedColorLibrary *)colors;

@@ -34,6 +34,8 @@ jobs:
         run: |
           set -eu
           clang -arch arm64 -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 tools/review/CookedColorReview.m sources/render/CookedColorLibrary.m sources/render/TextureImages.m -framework Metal -framework MetalKit -framework Cocoa -framework SceneKit -framework ImageIO -framework CoreGraphics -framework QuartzCore -o results/check
+          clang -arch arm64 -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 tools/review/ColorResidencyReview.m sources/render/CookedColorLibrary.m sources/render/ColorResidency.m -framework Metal -framework MetalKit -framework Cocoa -framework SceneKit -framework CoreGraphics -o results/residency-check
+          results/residency-check "$PWD/plugins/buildings/textures" "$PWD/results/ktx" | tee results/residency.txt
           for name in market alabaster-facade bodega books; do
             for profile in control direct; do
               results/check "$PWD/plugins/buildings/textures/$name.jpg" "$PWD/results/ktx" "$PWD/results" "$profile" | tee -a results/native.txt
@@ -46,6 +48,7 @@ jobs:
           name: native-cooked-color-evidence
           path: |
             results/native.txt
+            results/residency.txt
             results/ktx/receipt.json
             results/*.png
             results/matched.json
@@ -75,7 +78,7 @@ jobs:
           mkdir "$root"
           python tools/art/cook_opaque_color.py --metrics --catalog plugins/buildings/textures/catalog.json --source-root plugins/buildings/textures --out "$root/ktx"
           for hour in 12 23; do
-            for profile in control direct; do
+            for profile in control eager direct; do
               out="$root/$hour-$profile"; mkdir "$out"
               HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/CookedColorCityReview/review "$PWD/games/harbor-district/data/maps/smena" "$root/ktx" "$out" "$profile" | tee "$out/log.txt"
             done

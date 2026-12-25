@@ -42,6 +42,7 @@ CGSize RenderTextureRasterPixelSize(id _Nullable contents);
 @protocol MTLDevice, MTLTexture;
 @interface RenderCookedColorLibrary : NSObject
 - (nullable instancetype)initWithDevice:(id<MTLDevice>)device sourceRoot:(NSURL *)sourceRoot cookedRoot:(NSURL *)cookedRoot;
+- (BOOL)hasCandidateForOpaqueSRGB:(NSURL *)url;
 - (nullable id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url;
 @end
 

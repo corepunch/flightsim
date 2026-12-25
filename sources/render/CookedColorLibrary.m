@@ -8,6 +8,7 @@
     NSURL *_sourceRoot,*_cookedRoot;
     NSMapTable<NSString *,id<MTLTexture>> *_index;
     id<MTLDevice> _device;
+    NSSet<NSString *> *_candidateNames;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device sourceRoot:(NSURL *)sourceRoot cookedRoot:(NSURL *)cookedRoot {
     if(!(self=[super init])) return nil;
@@ -15,8 +16,14 @@
     if(!device || ![device supportsFamily:MTLGPUFamilyApple2] || !sourceRoot.fileURL || !cookedRoot.fileURL) return nil;
     _device=device;_sourceRoot=sourceRoot.URLByStandardizingPath;_cookedRoot=cookedRoot.URLByStandardizingPath;
     _loader=[[MTKTextureLoader alloc] initWithDevice:device];
+    NSArray *names=[NSFileManager.defaultManager contentsOfDirectoryAtPath:_cookedRoot.path error:NULL];
+    _candidateNames=[NSSet setWithArray:names?:@[]]; // immutable build mount, filenames only
     _index=[NSMapTable strongToWeakObjectsMapTable];
     return self;
+}
+- (BOOL)hasCandidateForOpaqueSRGB:(NSURL *)url {
+    return url.fileURL && [url.URLByDeletingLastPathComponent.URLByStandardizingPath.path isEqual:_sourceRoot.path]
+        && [_candidateNames containsObject:[url.lastPathComponent stringByAppendingPathExtension:@"ktx"]];
 }
 - (id<MTLTexture>)textureForOpaqueSRGB:(NSURL *)url {
     if(!url.fileURL || ![url.URLByDeletingLastPathComponent.URLByStandardizingPath.path isEqual:_sourceRoot.path]) return nil;

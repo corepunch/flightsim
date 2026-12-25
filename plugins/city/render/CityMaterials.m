@@ -1,5 +1,5 @@
 #import "CityRender.h"
-#import "../../../sources/render/TextureImages.h"
+#import "../../../sources/render/ColorResidency.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
 
@@ -408,14 +408,14 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
     return CFBridgingRelease(image);
 }
 
-static SCNMaterial *ArchitecturePhoto(NSString *name,BOOL tiled,RenderCookedColorLibrary *colors) {
+static SCNMaterial *ArchitecturePhoto(NSString *name,BOOL tiled,RenderColorResidency *colors) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
     SCNMaterial *material = [SCNMaterial material];
     material.name = LCBuildingTextureFile(path).path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    material.diffuse.contents = (!tiled ? [colors textureForOpaqueSRGB:LCBuildingTextureFile(path)] : nil)
-                             ?: ArchitectureImage(path,tiled ? 256 : 0,NO);
+    if(tiled || ![colors registerDiffuse:LCBuildingTextureFile(path) material:material])
+        material.diffuse.contents=ArchitectureImage(path,tiled?256:0,NO);
     if (tiled) LCSurfaceTile(material,(simd_float2){1,1});
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
@@ -505,7 +505,7 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering) {
     return letter;
 }
 
-static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover,RenderCookedColorLibrary *colors) {
+static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover,RenderColorResidency *colors) {
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
@@ -612,8 +612,9 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [pane setValue:[NSValue valueWithSCNVector3:grid] forKey:@"bayGrid"];
         [pane setValue:panes forKey:@"panes"];
         [pane setValue:wall.diffuse forKey:@"facadePhoto"];
+        [colors bindDiffuseOf:wall to:pane parameter:@"facadePhoto"];
         [pane setValue:@0.f forKey:@"nightWindows"];
-        [walls addObject:[wall copy]];
+        [walls addObject:wall];
         [glazing addObject:pane];
     }
     for (NSInteger slot=12;slot<20;++slot) {
@@ -658,6 +659,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     SCNMaterial *weathered = [plaster copy];
     SCNMaterial *stucco = panels[@"photo_stucco"];
     [weathered setValue:stucco.diffuse forKey:@"weathering"];
+    [colors bindDiffuseOf:stucco to:weathered parameter:@"weathering"];
     SetSurface(weathered,PlasterShader);
     [slots addObject:weathered];
     // Real clean plaster with modest shared photographic stucco grain,
@@ -668,7 +670,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         @"float2 uv=_surface.diffuseTexcoord; float3 grain=weathering.sample(tiled,uv*1.12).rgb;\n"
         @"float3 patches=weathering.sample(tiled,float2(uv.y,-uv.x)*.51).rgb;\n"
         @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
-    [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
+    [domestic setValue:stucco.diffuse forKey:@"weathering"];[colors bindDiffuseOf:stucco to:domestic parameter:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
         // The landmark calibration aliases an existing fitted photograph.
@@ -683,6 +685,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
             material=SCNMaterial.material;material.name=shared.name;
             material.lightingModelName=SCNLightingModelLambert;material.locksAmbientWithDiffuse=YES;
             material.diffuse.contents=shared.diffuse.contents;
+            [colors bindDiffuseOf:shared to:material parameter:@"diffuse"];
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
@@ -693,7 +696,8 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     for (NSNumber *source in LCNightMarqueeSources()) {
         NSInteger slot=source.integerValue;
         NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
-        [slots addObject:NightMarqueeMaterial(slots[slot],LCNightMarqueeProfile(slot))];
+        SCNMaterial *marquee=NightMarqueeMaterial(slots[slot],LCNightMarqueeProfile(slot));
+        [colors copyBindingsFrom:slots[slot] to:marquee];[slots addObject:marquee];
     }
     for(LCPhotoSource *source in LCPhotoElevationCatalog()) {
         NSCAssert(slots.count==source.masonrySlot,@"Masonry photo indices changed");
@@ -709,10 +713,10 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
 }
 
 NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
-    return LCCityPaletteWithCookedPhotos(city,landCover,nil);
+    return LCCityPaletteWithColorRecipes(city,landCover,nil);
 }
 
-NSMutableArray<SCNMaterial *> *LCCityPaletteWithCookedPhotos(LCCityMap *city,id landCover,RenderCookedColorLibrary *colors) {
+NSMutableArray<SCNMaterial *> *LCCityPaletteWithColorRecipes(LCCityMap *city,id landCover,RenderColorResidency *colors) {
     // Material owners retain their final properties. Decode, mask and
     // temporary material construction must not keep an entire frame's
     // scratch alive while SceneKit builds the city mesh and actors.

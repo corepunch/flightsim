@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../sources/render/ColorResidency.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
@@ -355,9 +356,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-    NSMutableArray *materials = LCCityPaletteWithCookedPhotos(city,landCover,colors);
+    _colorResidency = [colors newResidencyWithIdleBudget:2*1024*1024 fallback:^id(NSURL *url){
+        return CFBridgingRelease(LCCityImageAtURL(url,0));
+    }];
+    NSMutableArray *materials = LCCityPaletteWithColorRecipes(city,landCover,_colorResidency);
     _palette = [materials copy];
     _buildingPalette = LCBuildingLightPalette(_palette,city);
+    for(NSUInteger i=0;_colorResidency && i<_palette.count;i++)
+        [_colorResidency copyBindingsFrom:_palette[i] to:_buildingPalette[i]];
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
@@ -374,6 +380,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
     _nightWindows=windows.allObjects;_nightMarquees=marquees.allObjects;_skyReflection=glass.allObjects;
     [self installSignals];
+    [_colorResidency prepareNode:_node]; // static signal geometry, before adding independent streamed owners
     return self;
 }
 
@@ -619,6 +626,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
     if (damage) _damage[key] = [damage copy];
     [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+    [_colorResidency prepareNode:cell.node];
     [parent addChildNode:cell.node];
     _housing[key] = cell;
     _hasLastEye = NO;
@@ -640,6 +648,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             _hasLastEye = NO;
         }
     }
+    [_colorResidency releaseOwner:_fragments];
     [_fragments removeFromParentNode];
     _fragments = nil;
     if (!hits || time-[_city windowHitTime:hits-1]>=.9f) return;
@@ -647,6 +656,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     if (debris) {
         _fragments = LCSceneMeshNode(debris,_palette);
         _fragments.castsShadow = NO;
+        [_colorResidency prepareNode:_fragments];
         [_node addChildNode:_fragments];
     }
 }
@@ -672,6 +682,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             cell.job = nil;
             if (job.geometry && [job.levels isEqual:cell.requested]) {
                 [cell install:job.geometry palette:_buildingPalette];
+                [_colorResidency prepareNode:cell.node];
                 cell.levels = job.levels;
                 cell.dirty = NO;
                 if (++uploads==2) break;
@@ -725,6 +736,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
     for(NSNumber *key in _close.allKeys) {
         if([detailed containsObject:key])continue;
+        [_colorResidency releaseOwner:_close[key]];
         [_close[key] removeFromParentNode];
         [_close removeObjectForKey:key];
     }
@@ -733,6 +745,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         LCHousingCell *housing=_housing[key];
         [housing.job cancel];
         if(housing)[_pending removeObjectIdenticalTo:housing];
+        [_colorResidency releaseOwner:housing.node];
+        [_colorResidency releaseOwner:_loaded[key]];
         [_housing removeObjectForKey:key];
         [_damage removeObjectForKey:key];
         _hasLastEye=NO;
@@ -798,6 +812,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
                 if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
                 [self industrialLandmarks:key parent:terrain];
+                [_colorResidency prepareNode:terrain]; // before attaching the independent housing owner
                 [self loadHousing:box parent:terrain eye:eye];
                 [_node addChildNode:terrain];
                 _loaded[box] = terrain;
@@ -812,6 +827,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 if (controls) [node addChildNode:LCSceneMeshNode(controls,_streetPalette)];
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
+                [_colorResidency prepareNode:node];
                 [terrain addChildNode:node];
                 _close[box] = node;
             }
@@ -831,6 +847,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [self updateGlass:(float)time];
     [self updateEye:eye];
     [self updateHousing:eye];
+    [_colorResidency trimIdle];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {

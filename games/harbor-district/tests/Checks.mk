@@ -236,7 +236,7 @@ review_sources += $(tests)/VehicleBudget.m
 endif
 endif
 ifeq ($(review),CookedColorCityReview)
-review_sources += sources/render/CookedColorLibrary.m
+review_sources += sources/render/CookedColorLibrary.m sources/render/ColorResidency.m
 review_frameworks += -framework MetalKit
 endif
 review_objects := $(call objects,$(review_sources))

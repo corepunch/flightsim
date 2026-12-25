@@ -1,6 +1,6 @@
 #import "Review.h"
 #import "../../../games/harbor-district/cgame/HCharacterVisual.h"
-#import "../../../sources/render/TextureImages.h"
+#import "../../../sources/render/ColorResidency.h"
 #import <mach/mach.h>
 #import <malloc/malloc.h>
 
@@ -25,8 +25,8 @@ static void Draw(SCNRenderer *r,id<MTLCommandQueue> queue,id<MTLTexture> tex,flo
     ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,cb.error.localizedDescription?:@"Metal draw failed");
 }
 int main(int argc,char **argv){@autoreleasepool{
-    ReviewRequire(argc==5,@"map, cooked-dir, output-dir, direct|control");
-    BOOL direct=!strcmp(argv[4],"direct");
+    ReviewRequire(argc==5,@"map, cooked-dir, output-dir, direct|eager|control");
+    BOOL direct=strcmp(argv[4],"control")!=0,eager=!strcmp(argv[4],"eager");
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();ReviewRequire(device!=nil,@"native Metal required");
     SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];id<MTLCommandQueue> q=[device newCommandQueue];
     NSURL *art=LCBuildingTextureDirectory(),*mount=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
@@ -40,12 +40,11 @@ int main(int argc,char **argv){@autoreleasepool{
     HRenderer *game=[[HRenderer alloc] initWithWorld:world scene:ss camera:camera parent:ss.rootNode worldScene:ws characters:actors cookedPhotos:library];
     ReviewRequire(game!=nil,@"ordinary Harbor presentation not constructed");r.scene=ss;r.pointOfView=camera;
     LCCityScenery *scenery=(id)ws.renderer;
-    NSMutableSet *resources=[NSMutableSet set];
-    for(SCNMaterial *m in scenery.palette){id x=m.diffuse.contents;
-        if([x conformsToProtocol:@protocol(MTLTexture)] && [((id<MTLTexture>)x).label hasPrefix:@"cooked-color/"]) [resources addObject:x];}
-    NSUInteger bytes=0;for(id<MTLTexture> t in resources)bytes+=t.allocatedSize;
-    printf("MOUNT %s bindings=%lu allocated=%lu\n",argv[4],(unsigned long)resources.count,(unsigned long)bytes);
-    ReviewRequire(direct?resources.count>60:!resources.count,@"wrong profile or fewer than 61 real bound resources");
+    if(eager) [scenery.colorResidency prepareMaterials:scenery.palette owner:game];
+    NSDictionary *start=scenery.colorResidency.statistics;
+    printf("MOUNT %s catalog=%lu live=%lu bytes=%lu\n",argv[4],[start[@"catalog"] unsignedLongValue],[start[@"live"] unsignedLongValue],[start[@"bytes"] unsignedLongValue]);
+    ReviewRequire(direct?[start[@"catalog"] unsignedLongValue]>60:!start,@"wrong profile or fewer than 61 registered source colors");
+    if(eager)ReviewRequire([start[@"live"] unsignedLongValue]==[start[@"catalog"] unsignedLongValue],@"eager benchmark not fully admitted");
     const NSUInteger W=800,H=480;
     MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:W height:H mipmapped:NO];
     d.usage=MTLTextureUsageRenderTarget;d.storageMode=MTLStorageModeShared;id<MTLTexture> target=[device newTextureWithDescriptor:d];
@@ -62,10 +61,14 @@ int main(int argc,char **argv){@autoreleasepool{
         simd_float4x4 pose=c.simdTransform;camera.camera.fieldOfView=60;
         for(int j=0;j<600;j++){@autoreleasepool{
             [game publishWorld:world dt:0 viewport:CGSizeMake(W,H) cameraPose:&pose];
+            if(direct)ReviewRequire([scenery.colorResidency allInputsReadyInNode:ss.rootNode],@"unbound color in published scene graph");
             if(scenery.buildingsReady)break;[NSThread sleepForTimeInterval:.02];
         }}
         ReviewRequire(scenery.buildingsReady,@"real city stream did not finish");
         for(int j=0;j<12;j++){@autoreleasepool{Draw(r,q,target,world.elapsed);}}
+        NSDictionary *st=scenery.colorResidency.statistics;
+        if(direct)ReviewRequire([st[@"idle"] unsignedLongValue]<=[st[@"budget"] unsignedLongValue] && ![st[@"fallbacks"] unsignedLongValue],@"lost residency budget or decoded an original instead of KTX");
+        printf("RESIDENCY %s live=%lu active=%lu bytes=%lu idle=%lu uploads=%lu evictions=%lu fallbacks=%lu\n",stage.UTF8String,[st[@"live"] unsignedLongValue],[st[@"active"] unsignedLongValue],[st[@"bytes"] unsignedLongValue],[st[@"idle"] unsignedLongValue],[st[@"uploads"] unsignedLongValue],[st[@"evictions"] unsignedLongValue],[st[@"fallbacks"] unsignedLongValue]);
         Measure(stage,device,world,ws); // no per-view pixels retained while measuring
         @autoreleasepool{
             NSMutableData *px=[NSMutableData dataWithLength:W*H*4];
