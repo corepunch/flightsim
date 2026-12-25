@@ -2616,10 +2616,36 @@ static BOOL CheckLocalRampArrival(LCCityMap *city,HWorld *world,NSDictionary *ro
     // resume; the same collision safety bound is retained for every case.
     return passed&&minGap>=.24f&&(!emergency||stopped);
 }
+static void CheckSeaLevelTriangleContact(LCCityMap *city) {
+    // Exact 14 real packed curb-edge probes revealed by the native audit:
+    // chosen physical WALK triangles have Y=(.125,0,0), a rounding-only
+    // negative barycentric weight <6e-8, adjacent ROAD/STRIPE triangles Y=0.
+    // Their physical support is zero metres, not sea/water/hidden terrain.
+    const float z[]={129.1f,200.9f,219.1f,265.9f,284.1f,400.9f,419.1f};
+    const float x[]={-641.5f,-648.5f};
+    NSUInteger supported=0;
+    for(int i=0;i<7;i++)for(int j=0;j<2;j++){
+        simd_float2 point={x[j],z[i]};NSNumber *ground=[city groundSurfaceAt:point];
+        HCheck(ground&&ground.floatValue>=0&&ground.floatValue<.00001f);
+        HCheck(![city blocks:point radius:.38f altitude:-INFINITY travelHeight:ground]);
+        ++supported;
+    }
+    // Existing independently verified actual MissionLayerReview sites:
+    // a real water bridge and hidden cut remain non-ground, while the
+    // real ground surface high above the Summit tunnel remains valid.
+    simd_float2 water={918,-700},cut={-650,-972},underpass={-120,-968};
+    HCheck(![city groundSurfaceAt:water]&&[city deckSurfaceAt:water elevation:10.5f tolerance:.5f]);
+    HCheck(![city groundSurfaceAt:cut]&&[city deckSurfaceAt:cut elevation:17.8f tolerance:2.f]);
+    NSNumber *ground=[city groundSurfaceAt:underpass],*tunnel=[city deckSurfaceAt:underpass elevation:15.02f tolerance:.5f];
+    HCheck(ground&&tunnel&&ground.floatValue-tunnel.floatValue>10.f);
+    printf("ACTUAL_SEA_LEVEL_CONTACT corrected=%lu/14 exact physical curb samples; real water/hidden cut rejected and separated tunnel retained.\n",(unsigned long)supported);fflush(stdout);
+}
+
 static void CheckRealLocalRampCrossings(void) {
     NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",NULL);
     NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
     if(NSProcessInfo.processInfo.environment[@"HARBOR_REQUIRE_RAMP_CROSSING"])HCheck(rows.count>0);
+    if(rows.count)CheckSeaLevelTriangleContact(HTestCity());
     NSArray<LCLocalZebraCrossing *> *controls=HTestCity().localYieldCrossings;
     HCheck(rows.count==controls.count);
     BOOL all=YES,witnessed=NO;
