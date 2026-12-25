@@ -250,3 +250,32 @@ footprint from the **minimum X/Z corner**, render at its true center
 `anchor+(N−1)/2`, and certify every occupied/swept cell, door and vent before
 a larger species enters a later mission. Production footprints agreed for later
 work: Titan, Clamp and Burrower 2×2; Regent 3×3. Others 1×1.
+
+### Tactical footprints
+
+A spawn cell is the minimum-X, minimum-Z corner of an axis-aligned square.
+The typed role table specifies its width: Titan, Clamp and Burrower occupy
+2×2; Regent occupies 3×3; marines and the other current roles occupy 1×1.
+Rotation never changes occupancy. Native art is centered by half the distance
+between the first and last cell centers; never infer occupancy from a mesh.
+
+A move consumes one AP per horizontal or diagonal step, or per valid lift
+transition. All occupied tiles and internal movement edges must be clear,
+both orthogonal swings of a diagonal must fit, and the physical BSP/mover
+hull must clear the actual swept segment. A lift needs a full matching
+square of lift tiles at both ends. The native depot currently admits
+single-deck maps only; do not author multi-deck content until that loader
+also verifies its physical cabin. A named wave retries atomically if any
+cell is occupied, never resurrecting a spent slot. A moving door cannot
+close through the occupied body. Authored entry sensors sample the
+committed actor center. Only live slots reserve cells; no per-tile actor
+objects, reservation grid copies, widened path arrays or new runtime heap.
+
+Sight and fire use exposed occupied cells; they cannot shoot through the same
+body to ignore its cover. The HUD, combat roll and playback use the same
+deterministically chosen ray. Test tile rules and compiled brush sweeps via
+`python3 games/signal-breach/tests/test_footprints.py`, pin pre-change
+single-cell plays with `test_footprint_replays.py` in the same folder, then
+run `check-multicell-bsp-native` from the BSP checks makefile after a normal
+macOS build. Testing large roles in a copy of Dead Freight never adds them
+to that mission's production encounters.

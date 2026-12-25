@@ -3,15 +3,17 @@
 #include <math.h>
 #include <stdlib.h>
 
+_Static_assert(BreachTacticsMaxUnits<=INT8_MAX && BreachTacticsMaxHP<=UINT8_MAX &&
+               BreachTacticsEnemyAP<=UINT8_MAX, "Tactical action fields must represent every legal order");
 const float BreachTacticsCellMeters = 1.5f, BreachTacticsLevelMeters = 2.4f;
 
 // Exact same role catalog is consumed by spawn validation, AI, combat and native art.
 const BreachRoleDef BreachRoles[BreachRoleCount]={
-    [BreachSentryRole]={"sentry",3,4,255,2}, [BreachSkitterRole]={"skitter",2,4,5,1},
-    [BreachRollerRole]={"roller",3,4,1,2}, [BreachTitanRole]={"titan",5,2,4,3},
-    [BreachLanternRole]={"lantern",2,3,7,1}, [BreachClampRole]={"clamp",4,3,2,2},
-    [BreachPrismRole]={"prism",3,0,15,3}, [BreachBurrowerRole]={"burrower",3,4,2,2},
-    [BreachHarrierRole]={"harrier",2,4,8,2}, [BreachRegentRole]={"regent",5,2,8,3},
+    [BreachSentryRole]={"sentry",3,4,255,2,1}, [BreachSkitterRole]={"skitter",2,4,5,1,1},
+    [BreachRollerRole]={"roller",3,4,1,2,1}, [BreachTitanRole]={"titan",5,2,4,3,2},
+    [BreachLanternRole]={"lantern",2,3,7,1,1}, [BreachClampRole]={"clamp",4,3,2,2,2},
+    [BreachPrismRole]={"prism",3,0,15,3,1}, [BreachBurrowerRole]={"burrower",3,4,2,2,2},
+    [BreachHarrierRole]={"harrier",2,4,8,2,1}, [BreachRegentRole]={"regent",5,2,8,3,3},
 };
 static int Range(GridCell a,GridCell b) { return abs(a.x-b.x)>abs(a.z-b.z)?abs(a.x-b.x):abs(a.z-b.z); }
 
@@ -38,6 +40,34 @@ BreachTacticsTile BreachTacticsTileAt(const BreachTacticsMap *map, BreachTactics
 
 static bool Walkable(BreachTacticsTile tile) {
     return tile==BreachTacticsFloor || tile==BreachTacticsExit || tile==BreachTacticsLift;
+}
+
+static GridCell Offset(GridCell a,int dx,int dz) { return (GridCell){a.x+dx,a.z+dz,a.level}; }
+static bool Inside(GridCell a,int side,GridCell p) {
+    return a.level==p.level && p.x>=a.x && p.x-a.x<side && p.z>=a.z && p.z-a.z<side;
+}
+static bool Overlap(GridCell a,int n,GridCell b,int m) {
+    return a.level==b.level && a.x<b.x+m && b.x<a.x+n && a.z<b.z+m && b.z<a.z+n;
+}
+static bool OpenEdge(const BreachTacticsMap *m,GridCell a,GridCell b,GridDirection dir) {
+    if(!m->edgeMask)return true;
+    GridSize sz=TacticsGridSize(m);
+    return !(m->edgeMask[GridIndex(sz,a)]&(1u<<dir)) && !(m->edgeMask[GridIndex(sz,b)]&(1u<<((dir+2)%4)));
+}
+// Includes seams inside the bounding square, not merely its outermost corners.
+static bool Fits(const BreachTacticsMap *m,GridCell a,int n) {
+    GridSize sz=TacticsGridSize(m);
+    if(n<1||n>3||!GridContains(sz,a)||a.x>sz.width-n||a.z>sz.height-n)return false;
+    for(int z=0;z<n;z++)for(int x=0;x<n;x++) {
+        GridCell p=Offset(a,x,z);
+        if(!Walkable(BreachTacticsTileAt(m,p)) ||
+           (x && !OpenEdge(m,Offset(p,-1,0),p,GridEast)) ||
+           (z && !OpenEdge(m,Offset(p,0,-1),p,GridSouth)))return false;
+    }
+    return true;
+}
+static bool HullOpen(const BreachTacticsMap *map,int n,GridCell a,GridCell b) {
+    return n==1 || !map->hullBlocked || !map->hullBlocked(map,n,a,b);
 }
 
 bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
@@ -75,9 +105,10 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
     if (map->corporal<0 || map->corporal>=map->unitCount || map->starts[map->corporal].enemy) return false;
     for (int i=0; i<map->unitCount; ++i) {
         const BreachTacticsUnit unit=map->starts[i];
-        if (!Walkable(BreachTacticsTileAt(map,unit.cell)) || Same(unit.cell,map->exit) ||
+        int n=BreachFootprintSide(unit);
+        if (!Fits(map,unit.cell,n) || !HullOpen(map,n,unit.cell,unit.cell) || Inside(unit.cell,n,map->exit) ||
             unit.role>=BreachRoleCount || unit.hp<=0 || unit.hp>BreachTacticsMaxHP || unit.ap<0 || unit.ap>BreachTacticsMaxAP) return false;
-        for (int j=0; j<i; ++j) if (Same(unit.cell,map->starts[j].cell)) return false;
+        for (int j=0; j<i; ++j) if (Overlap(unit.cell,n,map->starts[j].cell,BreachFootprintSide(map->starts[j]))) return false;
     }
     if((uint32_t)map->heldUnits>>map->unitCount)return false;
     for(int i=0;i<map->unitCount;i++)
@@ -96,7 +127,7 @@ static bool Live(const BreachTactics *game, int index) {
 
 int BreachTacticsUnitAt(const BreachTactics *game, BreachTacticsCell cell) {
     for (int i=0; i<game->unitCount; ++i)
-        if (Live(game,i) && Same(game->units[i].cell,cell)) return i;
+        if (Live(game,i) && Inside(game->units[i].cell,BreachFootprintSide(game->units[i]),cell)) return i;
     return -1;
 }
 
@@ -109,21 +140,42 @@ typedef struct {
     int mover;
 } Movement;
 
-static bool Passage(const void *context, GridCell from, GridCell to, GridDirection direction) {
-    const Movement *movement = context;
-    const BreachTactics *game = movement->game;
-    const BreachTacticsTile tile = BreachTacticsTileAt(game->map, to);
-    if (!Walkable(tile)) return false;
-    if (direction >= GridUp && (tile != BreachTacticsLift ||
-                               BreachTacticsTileAt(game->map, from) != BreachTacticsLift)) return false;
-    const int occupant = BreachTacticsUnitAt(game, to);
-    return occupant < 0 || occupant == movement->mover;
+static bool Unoccupied(const BreachTactics *g,int except,GridCell a,int side) {
+    for(int i=0;i<g->unitCount;i++)if(i!=except && Live(g,i) &&
+        Overlap(a,side,g->units[i].cell,BreachFootprintSide(g->units[i])))return false;
+    return true;
+}
+static bool Passage(const void *context,GridCell from,GridCell to,GridDirection dir) {
+    const Movement *v=context;const BreachTactics *g=v->game;const BreachTacticsMap *m=g->map;
+    int n=BreachFootprintSide(g->units[v->mover]);
+    if(!Fits(m,to,n) || !Unoccupied(g,v->mover,to,n))return false;
+    // GridSearch supplies each orthogonal limb of a diagonal. Every offset
+    // must clear its seam; vertical motion needs a full matching cabin.
+    for(int z=0;z<n;z++)for(int x=0;x<n;x++) {
+        GridCell a=Offset(from,x,z),b=Offset(to,x,z);
+        if(dir==GridUp || dir==GridDown) {
+            if(BreachTacticsTileAt(m,a)!=BreachTacticsLift || BreachTacticsTileAt(m,b)!=BreachTacticsLift)return false;
+        } else if(!OpenEdge(m,a,b,dir))return false;
+    }
+    return true;
+}
+static bool HullSegmentBlocked(const void *context,GridCell from,GridCell to) {
+    const Movement *v=context;
+    return !HullOpen(v->game->map,BreachFootprintSide(v->game->units[v->mover]),from,to);
+}
+
+bool BreachTacticsCanStep(const BreachTactics *game,int actor,GridCell a,GridCell b) {
+    if(!game || !game->map || !Live(game,actor))return false;
+    int side=BreachFootprintSide(game->units[actor]);const Movement v={game,actor};
+    return Fits(game->map,a,side) && Unoccupied(game,actor,a,side) &&
+           GridCanStep(TacticsGridSize(game->map),NULL,a,b,Passage,&v) && !HullSegmentBlocked(&v,a,b);
 }
 
 static void Search(const BreachTactics *game, int unitIndex, int limit, Paths *paths) {
     int queue[BreachTacticsMaxPath];
     const Movement movement = {game, unitIndex};
-    GridSearch(TacticsGridSize(game->map), game->map->edgeMask, game->units[unitIndex].cell, limit, true, Passage, &movement,
+    GridSearchSwept(TacticsGridSize(game->map), NULL, game->units[unitIndex].cell,limit,true,Passage,
+               BreachFootprintSide(game->units[unitIndex])>1 && game->map->hullBlocked ? HullSegmentBlocked : NULL,&movement,
                paths->distance, paths->preceding, queue);
 }
 
@@ -250,7 +302,10 @@ bool BreachTacticsSpawnHeld(BreachTactics *game,uint16_t slots) {
     if(!game||!game->map||!slots||(slots&~game->map->heldUnits))return false;
     uint16_t pending=slots&game->heldUnits;
     for(int i=0;i<game->unitCount;i++)if(pending&(1u<<i))
-        if(BreachTacticsUnitAt(game,game->map->starts[i].cell)>=0)return false;
+        {
+            BreachTacticsUnit u=game->map->starts[i];int n=BreachFootprintSide(u);
+            if(!Fits(game->map,u.cell,n)||!HullOpen(game->map,n,u.cell,u.cell)||!Unoccupied(game,i,u.cell,n))return false;
+        }
     for(int i=0;i<game->unitCount;i++)if(pending&(1u<<i))
         game->units[i]=game->map->starts[i];
     game->heldUnits&=~pending;
@@ -274,6 +329,16 @@ int BreachTacticsVisibility(const BreachTacticsFog *fog, const BreachTacticsMap 
     return GridContains(size,cell) ? fog->cells[GridIndex(size,cell)] : BreachUnseen;
 }
 
+int BreachTacticsFootprintVisibility(const BreachTacticsFog *fog,const BreachTacticsMap *map,
+                                      BreachTacticsUnit unit,GridCell *visibleCell) {
+    int best=BreachUnseen,n=BreachFootprintSide(unit);
+    if(visibleCell)*visibleCell=unit.cell;
+    for(int z=0;z<n;z++)for(int x=0;x<n;x++) {
+        GridCell p=Offset(unit.cell,x,z);int v=BreachTacticsVisibility(fog,map,p);
+        if(v>best) { best=v;if(visibleCell)*visibleCell=p;if(v==BreachVisible)return v; }
+    }
+    return best;
+}
 void BreachTacticsUpdateFog(BreachTacticsFog *fog, const BreachTactics *game) {
     const BreachTacticsMap *map=game->map;
     const GridSize size=TacticsGridSize(map);
@@ -335,16 +400,43 @@ static int EnemyImpact(const BreachTacticsMap *map,int role,GridCell from,GridCe
     int base=ShotDamage(map,from,to);
     return !base?0:base==1&&role!=BreachHarrierRole?1:BreachRoles[role].damage;
 }
-static int AttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
-    if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) || !Live(game,targetIndex)) return 0;
-    const BreachTacticsUnit from=game->units[unitIndex], to=game->units[targetIndex];
-    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost) return 0;
-    return from.enemy?EnemyImpact(game->map,from.role,from.cell,to.cell):ShotDamage(game->map,from.cell,to.cell);
+// Do not aim through another tile of the same creature. Otherwise selecting
+// an interior tile would bypass a whole, genuinely covered facing.
+static bool Exposed(GridCell anchor,int side,GridCell end,GridCell toward) {
+    if(side==1)return true;
+    int x=toward.x-end.x,z=toward.z-end.z,dx=abs(x),dz=abs(z);
+    return (dx>=dz && dx && !Inside(anchor,side,Offset(end,x>0?1:-1,0))) ||
+           (dz>=dx && dz && !Inside(anchor,side,Offset(end,0,z>0?1:-1)));
 }
-
-int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
-    if (!Live(game,unitIndex) || game->units[unitIndex].enemy) return 0;
-    return AttackDamage(game,unitIndex,targetIndex);
+// Evaluate real exposed lanes. Resolve ties in fixed local row order so previews,
+// recorded events and native playback all use the same shot without advancing RNG.
+BreachShotLine BreachTacticsShotLine(const BreachTacticsMap *map,BreachTacticsUnit shooter,BreachTacticsUnit target) {
+    BreachShotLine best={.from=shooter.cell,.to=target.cell};
+    int a=BreachFootprintSide(shooter),b=BreachFootprintSide(target);
+    if(!a||!b || shooter.cell.level!=target.cell.level || shooter.enemy==target.enemy)return best;
+    for(int z=0;z<a;z++)for(int x=0;x<a;x++)for(int t=0;t<b;t++)for(int j=0;j<b;j++) {
+        GridCell from=Offset(shooter.cell,x,z),to=Offset(target.cell,j,t);
+        if(!Exposed(shooter.cell,a,from,to)||!Exposed(target.cell,b,to,from))continue;
+        int d=shooter.enemy?EnemyImpact(map,shooter.role,from,to):ShotDamage(map,from,to);
+        if(!d)continue;
+        int c=BreachTacticsHitChance(from,to);
+        if(d*c>best.damage*best.chance)best=(BreachShotLine){from,to,d,c};
+    }
+    return best;
+}
+uint8_t BreachTacticsShotLane(BreachShotLine line,BreachTacticsUnit from,BreachTacticsUnit to) {
+    int a=(line.from.z-from.cell.z)*BreachFootprintSide(from)+line.from.x-from.cell.x;
+    int b=(line.to.z-to.cell.z)*BreachFootprintSide(to)+line.to.x-to.cell.x;
+    return (uint8_t)((a<<4)|b);
+}
+static BreachShotLine AttackLine(const BreachTactics *game,int u,int t) {
+    if(!game || game->status!=BreachTacticsPlaying || !Live(game,u) || !Live(game,t) ||
+       game->units[u].ap<BreachTacticsAttackCost)return (BreachShotLine){0};
+    return BreachTacticsShotLine(game->map,game->units[u],game->units[t]);
+}
+int BreachTacticsAttackDamage(const BreachTactics *game,int u,int t) {
+    if(!game || !Live(game,u) || game->units[u].enemy)return 0;
+    return AttackLine(game,u,t).damage;
 }
 
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex) {
@@ -365,20 +457,20 @@ int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
     return chance>0 ? chance : 1;
 }
 
-static int Fire(BreachTactics *game, int unitIndex, int targetIndex, int damage) {
+static int Fire(BreachTactics *game, int unitIndex, int targetIndex, BreachShotLine line) {
     BreachTacticsUnit *shooter=&game->units[unitIndex];
     BreachTacticsUnit *target=&game->units[targetIndex];
     shooter->ap-=BreachTacticsAttackCost;
     // Draw once per committed shot, independent of animation and AI previews.
     game->shotSeed=game->shotSeed*1664525u+1013904223u;
     const int roll=(int)(((uint64_t)game->shotSeed*100)>>32);
-    int chance=BreachTacticsHitChance(shooter->cell,target->cell);
+    int chance=line.chance,damage=line.damage;
     // A Lantern tags for another nearby ally, never itself. One spotter bonus
     // per shot, with actual sight required by both units; no extra target scan in HUD.
     if(shooter->enemy && chance<100)for(int k=0;k<game->unitCount;k++){
         BreachTacticsUnit eye=game->units[k];
-        if(k!=unitIndex&&eye.enemy&&eye.role==BreachLanternRole&&eye.hp>0&&Range(eye.cell,shooter->cell)<=4&&
-            BreachTacticsHasSight(game->map,eye.cell,target->cell)){chance+=12;break;}
+        if(k!=unitIndex&&eye.enemy&&eye.role==BreachLanternRole&&eye.hp>0&&eye.cell.level==line.from.level && Range(eye.cell,line.from)<=4&&
+            BreachTacticsHasSight(game->map,eye.cell,line.to)){chance+=12;break;}
     }
     if (roll>=chance) return 0;
     if(shooter->enemy&&shooter->role==BreachClampRole)game->pinned|=(uint16_t)(1u<<targetIndex);
@@ -389,51 +481,54 @@ static int Fire(BreachTactics *game, int unitIndex, int targetIndex, int damage)
 }
 
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex) {
-    const int damage=BreachTacticsAttackDamage(game,unitIndex,targetIndex);
-    if (!damage) return false;
-    Fire(game,unitIndex,targetIndex,damage);
+    BreachShotLine line=AttackLine(game,unitIndex,targetIndex);
+    if (!line.damage || game->units[unitIndex].enemy) return false;
+    Fire(game,unitIndex,targetIndex,line);
     return true;
 }
 
 static int EnemyTarget(const BreachTactics *game, int enemy) {
     int best=-1;
     for (int k=0; k<game->unitCount; ++k)
-        if (AttackDamage(game,enemy,k)>0 && (best<0 || game->units[k].hp<game->units[best].hp)) best=k;
+        if (AttackLine(game,enemy,k).damage>0 && (best<0 || game->units[k].hp<game->units[best].hp)) best=k;
     return best;
 }
 
 // Keep a clear shot, but spend spare AP to improve accuracy or flank cover.
-static int BetterShot(const BreachTacticsMap *map,int role, const Paths *paths, int origin, BreachTacticsCell target) {
+static int BetterShot(const BreachTacticsMap *map,BreachTacticsUnit shooter,const Paths *paths,int origin,BreachTacticsUnit target) {
     const GridSize size=TacticsGridSize(map);
     int best=origin;
-    BreachTacticsCell from=GridCellAt(size,origin);
-    int score=EnemyImpact(map,role,from,target)*BreachTacticsHitChance(from,target);
+    BreachShotLine bestLine=BreachTacticsShotLine(map,shooter,target);
+    int score=bestLine.damage*bestLine.chance;
     for (int i=0;i<GridCellCount(size);++i) {
         if (paths->distance[i]<=0) continue;
         const BreachTacticsCell cell=GridCellAt(size,i);
-        const int value=EnemyImpact(map,role,cell,target)*BreachTacticsHitChance(cell,target);
+        shooter.cell=cell;
+        BreachShotLine line=BreachTacticsShotLine(map,shooter,target);
+        int value=line.damage*line.chance;
         if (value<score) continue;
         if (value==score) {
             // Close the distance even where long-range accuracy rounds to the same percent.
-            const int range=BeyondGuaranteedRange(cell,target), previous=BeyondGuaranteedRange(from,target);
+            const int range=BeyondGuaranteedRange(line.from,line.to), previous=BeyondGuaranteedRange(bestLine.from,bestLine.to);
             if (range>previous || (range==previous && paths->distance[i]>=paths->distance[best])) continue;
         }
         best=i;
-        from=cell;
+        bestLine=line;
         score=value;
     }
     return best;
 }
 
-static int FirstSight(const BreachTactics *game, int role, const Paths *paths) {
+static int FirstSight(const BreachTactics *game,BreachTacticsUnit shooter,const Paths *paths) {
     const BreachTacticsMap *map=game->map;
     int goal=-1;
     // Find the closest reachable attack position, including those beyond this turn.
     for (int i=0; i<GridCellCount(TacticsGridSize(map)); ++i) {
         if (paths->distance[i]<=0 || (goal>=0 && paths->distance[i]>=paths->distance[goal])) continue;
+        shooter.cell=GridCellAt(TacticsGridSize(map),i);
         for (int j=0; j<game->unitCount; ++j)
             if (Live(game,j) && !game->units[j].enemy &&
-                EnemyImpact(map,role,GridCellAt(TacticsGridSize(map),i),game->units[j].cell)>0) {
+                BreachTacticsShotLine(map,shooter,game->units[j]).damage>0) {
                 goal=i;
                 break;
             }
@@ -452,7 +547,7 @@ static void EnemyMove(BreachTactics *game, int enemy, int target, BreachTacticsE
     Paths p;
     // Unengaged defenders only pursue firing positions within two turns.
     Search(game,enemy,target>=0 ? aimBudget : 2*BreachTacticsEnemyAP,&p);
-    int goal=target>=0 ? BetterShot(map,unit->role,&p,origin,game->units[target].cell) : FirstSight(game,unit->role,&p);
+    int goal=target>=0 ? BetterShot(map,*unit,&p,origin,game->units[target]) : FirstSight(game,*unit,&p);
     if (goal<0) return;
     const int budget=p.distance[goal]<=aimBudget?aimBudget:stride;
     while (p.distance[goal]>budget) goal=p.preceding[goal];
@@ -478,12 +573,14 @@ int BreachTacticsResolveTurnObserving(BreachTactics *game,BreachTacticsEnemyActi
             observer(ctx,game,i,origin,action.path,action.pathCount);
             // Do not reroll target selection just because the map observes
             // movement. Only reconsider a previously valid but now occluded shot.
-            if(target>=0&&!AttackDamage(game,i,target))target=-1;
+            if(target>=0&&!AttackLine(game,i,target).damage)target=-1;
         }
         if (target<0) target=EnemyTarget(game,i);
         if (target>=0) {
             action.target=target;
-            action.damage=Fire(game,i,target,AttackDamage(game,i,target));
+            BreachShotLine line=BreachTacticsShotLine(game->map,game->units[i],game->units[target]);
+            action.shotLane=BreachTacticsShotLane(line,game->units[i],game->units[target]);
+            action.damage=Fire(game,i,target,line);
         }
         if (action.pathCount || action.target>=0) {
             if (out) out[count]=action;

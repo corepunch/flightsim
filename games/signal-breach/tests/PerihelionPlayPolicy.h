@@ -10,6 +10,7 @@ typedef enum { ReviewEndTurn,ReviewMove,ReviewShot } ReviewOrderKind;
 typedef struct { ReviewOrderKind kind;int unit,target;BreachTacticsCell cell; } ReviewOrder;
 static int ReviewDistance(BreachTacticsCell a,BreachTacticsCell b){return abs(a.x-b.x)+abs(a.z-b.z);}
 static bool ReviewPassage(const void *m,GridCell f,GridCell t,GridDirection d){
+    (void)f;
     BreachTacticsTile tile=BreachTacticsTileAt(m,t);
     return d<=GridWest&&(tile==BreachTacticsFloor||tile==BreachTacticsExit);
 }

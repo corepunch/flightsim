@@ -32,8 +32,36 @@ static int BlockedArrival(void) {
     CHECK(!g.heldUnits&&g.units[2].hp==3&&g.units[3].hp==3&&![[events checkpointFor:&g][@"pending"]intValue]);
     return 0;
 }
+// A real open command sweeps a sideways door into the outer cell, not the
+// creature's anchor. It must wait, then resume after an ordinary killing shot.
+static int LargeDoor(int n) {
+    char tiles[70];memset(tiles,'.',sizeof tiles);tiles[9]='E';uint8_t edges[70]={0};
+    BreachTacticsMap m={.width=10,.height=7,.levels=1,.tiles=tiles,.edgeMask=edges,.sightMask=edges,
+        .starts={{{0,0,0},5,4,false},{{2,2,0},1,0,true,n==2?BreachTitanRole:BreachRegentRole}},
+        .unitCount=2,.exit={9,0,0},.requireExtraction=true};
+    double x=(2+n)*1.5+.5,z=(2+(n-1)*.5)*1.5;
+    NSDictionary *field=@{@"route":@{@"gates":@[@[@(x),@(z),@1,@0,@0.3]]},@"tactics":@{@"encounters":@[]}};
+    NSDictionary *doc=@{@"schema":@1,@"doors":@[@{@"name":@"slider",@"surface":@"panel",@"gate":@0,
+        @"heightMM":@2200,@"depthMM":@160,@"durationTicks":@2,@"travelMM":@[@(-3000),@0,@0]}],@"waves":@[],
+        @"targets":@[@{@"id":@1,@"actions":@[@{@"open":@"slider"}]}],
+        @"volumes":@[@{@"id":@4,@"target":@1,@"teamBits":@1,@"once":@1,@"minMM":@[@700,@0,@(-100)],
+            @"maxMM":@[@800,@2000,@100]}]};
+    BreachWorldEvents *events=[[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m];
+    BreachTactics g;CHECK(events&&BreachTacticsInit(&g,&m));
+    int closed=[events boundsForDoor:0].min.x;
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){1,0,0},NULL,NULL)==1);
+    CHECK([events boundsForDoor:0].min.x==closed);
+    BreachTactics live=g;
+    CHECK(BreachTacticsAttack(&g,0,1)&&!g.units[1].hp);
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){1,1,0},NULL,NULL)==1);
+    CHECK([events boundsForDoor:0].min.x==closed-1500);
+    NSDictionary *opened=[events checkpointFor:&g];
+    CHECK(![events restoreCheckpoint:opened game:&live]); // Would clip living wing.
+    CHECK([events restoreCheckpoint:opened game:&g]);
+    return 0;
+}
 int main(int argc,char **argv){@autoreleasepool{
-    CHECK(argc==3&&!BlockedArrival());
+    CHECK(argc==3&&!BlockedArrival()&&!LargeDoor(2)&&!LargeDoor(3));
     BreachTacticsMap live=map;NSDictionary *field=Read(argv[1]),*doc=Read(argv[2]);CHECK(field&&doc);
     NSMutableDictionary *broken=[doc mutableCopy];broken[@"targets"]=@[@{@"id":@1,@"actions":@[@{@"open":@"bad-reference"}]}];
     CHECK(![[BreachWorldEvents alloc]initWithDocument:broken battlefield:field map:&live]&&live.edgeMask==map.edgeMask);
