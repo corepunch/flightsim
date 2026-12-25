@@ -13,12 +13,13 @@ static inline bool PrismMeaningfulChargeFrame(id<PerihelionWitnessMode> mode,Sce
        BreachTacticsUnitAt(&actual,mark)!=response.victim||!ChargeWarningNode(r,rf,actual.map,mark))return false;
     CGPoint p;simd_float3 centre=BreachBoardCenter(actual.map,mark,.026f);CGSize visible=mode.overlay.size;
     if(![rf projectPoint:centre to:&p]||p.x<5||p.y<5||p.x>visible.width-5||p.y>visible.height-5)return false;
-    int red=0;if(!ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,actual.map,mark),&red))return false;
+    // Capture the real scene even if the visual witness fails.
     if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge.png"))return false;
+    int red=0;if(!ChargeWarningPixels(r,lens,ChargeHintNode(r,rf,actual.map,mark,lens),&red))return false;
     // An ordinary cyan route preview must not overwrite the warning.
     [mode previewCell:response.escape];Advance(mode,1);
-    if(!ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,actual.map,mark),&red))return false;
-    return Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge-preview.png");
+    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge-preview.png"))return false;
+    return ChargeWarningPixels(r,lens,ChargeHintNode(r,rf,actual.map,mark,lens),&red);
 }
 static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,CGSize lens,NSURL *out,
                                       PrismReviewDodge response) {
@@ -51,7 +52,7 @@ static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefr
        !Same(now.units[response.attacker].cell,before.units[response.attacker].cell)||
        BreachTacticsChargeCell(&now,response.attacker,NULL)||ChargeWarningNode(r,rf,now.map,response.locked))return false;
     __block bool stale=false;
-    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){if([n.name isEqual:@"Tactical charge warning"]&&!n.hidden){stale=true;*stop=YES;}}];
+    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){if(([n.name isEqual:@"Tactical charge warning"]||[n.name isEqual:@"Tactical charge hint"])&&!n.hidden){stale=true;*stop=YES;}}];
     if(stale||!Snapshot(r,lens,out,@"quarantine-infirmary-prism-cleared.png"))return false;
     printf("Native Prism: actual visible marked tile (%d,%d), lawful escape (%d,%d), living stationary Prism, %d ordinary turn playback ticks, no retargeted attack or stale ring\n",
            response.locked.x,response.locked.z,response.escape.x,response.escape.z,tick);

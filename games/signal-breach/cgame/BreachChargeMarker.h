@@ -25,3 +25,20 @@ static inline simd_float3 BreachChargeWarningCenter(const BreachTacticsMap *map,
     }
     center.y=top+.045f;return center;
 }
+
+// Critical tactical HUD information is not a wall surface. This small
+// camera-facing glyph is anchored to the projected same known cell, and
+// only admitted if that cell is in the actual viewport. The ground
+// brackets remain depth-tested. No new render target or shader is needed.
+static inline CGPoint BreachChargeHintAnchor(CGPoint projected,CGSize viewport) {
+    const CGFloat edge=18;
+    return CGPointMake(fmin(fmax(projected.x,edge),viewport.width-edge),
+                       fmin(fmax(projected.y+54,edge),viewport.height-edge));
+}
+static inline float BreachChargeHintScale(CGSize viewport,float fov) {
+    return 2*tanf(fov*(float)M_PI/360)/viewport.height;
+}
+static inline simd_float3 BreachChargeHintPosition(CGPoint projected,CGSize viewport,float fov) {
+    CGPoint p=BreachChargeHintAnchor(projected,viewport);float scale=BreachChargeHintScale(viewport,fov);
+    return (simd_float3){(p.x-.5f*viewport.width)*scale,(p.y-.5f*viewport.height)*scale,-1};
+}

@@ -12,12 +12,12 @@ static BOOL ChargeMarker(SCNRenderer *r,SceneKitRefresh *rf,id<PerihelionWitness
     if(has!=charged)return NO;
     BOOL visible=has&&BreachTacticsVisibility(&fog,state.map,c)==BreachVisible&&
         BreachTacticsFootprintVisibility(&fog,state.map,state.units[unit],NULL)==BreachVisible;
-    __block NSUInteger live=0,total=0;
+    __block NSUInteger live=0,total=0,hintLive=0,hintTotal=0;
     [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){
-        if(![n.name isEqual:@"Tactical charge warning"])return;
-        total++;if(!n.hidden)live++;
+        if([n.name isEqual:@"Tactical charge warning"]){total++;if(!n.hidden)live++;}
+        if([n.name isEqual:@"Tactical charge hint"]){hintTotal++;if(!n.hidden)hintLive++;}
     }];
-    if(live!=(visible?1:0)||total>1)return NO;
+    if(live!=(visible?1:0)||total>1||hintTotal>1||(!charged&&hintLive))return NO;
     if(!charged)return YES;
     if(!visible)return NO;
     // Select the genuinely threatened living marine through the normal HUD;
@@ -25,7 +25,7 @@ static BOOL ChargeMarker(SCNRenderer *r,SceneKitRefresh *rf,id<PerihelionWitness
     int victim=BreachTacticsUnitAt(&state,c);
     if(victim<0||state.units[victim].enemy||!TapAction(mode,[NSString stringWithFormat:@"unit-%d",victim]))return NO;
     Advance(mode,38);
-    return ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,state.map,c),NULL);
+    return ChargeWarningPixels(r,lens,ChargeHintNode(r,rf,state.map,c,lens),NULL);
 }
 int main(int argc,const char **argv){@autoreleasepool{
     CHECK(argc==5&&!strcmp(argv[2],"--breach-level")&&!strcmp(argv[3],"freight-transfer"));
