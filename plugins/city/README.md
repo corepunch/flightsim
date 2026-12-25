@@ -19,9 +19,15 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    to 137 base cells and 25 detail cells in one update. Completed scene nodes
    and background jobs own their immutable geometry; temporary decoder,
    building and SceneKit conversion objects have one-cell/one-job lifetime,
-   not a lifetime spanning an entire ring or frame. Visible building-cell
-   consumers and transient window-hit queries share the Buildings plugin's
-   weak resident plan view; damage remains separate in each city instance.
+   not a lifetime spanning an entire ring or frame. Compute the next visual
+   demand window before changing the scene: cancel work outside that window,
+   detach obsolete nodes and clear their queued LOD uploads before building
+   newly visible cells. The one-cell prefetch halo and synchronous fallback
+   still install the entire requested base/detail ring in that update. This
+   does not evict the terrain, route or collision survey used by simulation.
+   Visible building-cell consumers and transient window-hit queries share the
+   Buildings plugin's weak resident plan view; damage remains separate in
+   each city instance.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
@@ -57,6 +63,25 @@ contour with overlapping water/cuts, an isolated negative triangle, and
 exclusive bin boundaries. Use a fresh process for footprint comparisons;
 the probe instantiates no SceneKit renderer or GPU scene. Its memory
 numbers are not whole-game memory.
+
+### Visual demand-window review
+
+Run the native City renderer without a presenting GPU, using the same cooked
+map and packaged game assets in both fresh release-optimization processes:
+
+```sh
+make -f plugins/city/tests/StreamingWindowReview.mk check \
+  map=games/harbor-district/data/maps/smena data=games/harbor-district/data
+```
+
+The review checks every cell demand mask, makes a distant camera jump and
+returns, follows the actual first surveyed through road (735 coordinates),
+checks base/detail attachment and pending work at every cell transition, and
+compares the settled SceneKit geometry/material/transform and independent
+physical contact digests. It reports sampled physical footprint and idle,
+road and cell-transition update times, not GPU frame rate. Run the same
+probe against the previous source and map, in serial fresh processes, before
+attributing a difference to streaming rather than host memory pressure.
 
 ### Runtime route storage
 
