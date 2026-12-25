@@ -1,5 +1,5 @@
 {
   "privateLocalOnly": true,
-  "directory": "harbor-roster-v6-compact512",
-  "manifestSHA256": "de940a8a4670cf41045f05f57ebe608616a40c457c47b28ad90e62866f6b7771"
+  "directory": "harbor-roster-v7-atlas256-512",
+  "manifestSHA256": "0abfcd17fae6b5db50f68457572f99b014cc097c9f072a514cd7483e0f25f731"
 }
