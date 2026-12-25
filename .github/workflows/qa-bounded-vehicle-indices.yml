@@ -1,0 +1,69 @@
+name: Test bounded immutable vehicle topology in actual Harbor
+on:
+  push:
+    branches: [qa/native-harbor-bounded-indices-dec25]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lifetime, primitive range, exact hit faces and native colors for both stock LODs
+        run: |
+          set -euxo pipefail
+          make -f plugins/Checks.mk mesh
+          clang -O2 -fobjc-arc -Wall -Iplugins/mesh -framework Cocoa -framework SceneKit -framework Metal tools/review/bounded-index/IndexProof.m -o "$RUNNER_TEMP/proof"
+          files=(games/harbor-district/data/vehicles/lineup/{bahia,bus1,bus2,cayo,coral,estero,marlin,muelle,pico,regent,sierra,sirocco}.json)
+          for lod in near far; do
+            mkdir -p results/$lod/{data,bounded}
+            if [[ "$lod" == far ]]; then export HQ_FAR_LOD=1; fi
+            for mode in data bounded; do "$RUNNER_TEMP/proof" "$mode" "results/$lod/$mode" "${files[@]}"; done
+            python3 tools/review/bounded-index/verify.py results/$lod
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-bounded-index-pick-visuals
+          path: results/**/*.json
+          retention-days: 7
+  host:
+    needs: contracts
+    runs-on: macos-15
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cook normal public city and install fixed day/night camera and weak observers on both sides
+        run: |
+          set -euxo pipefail
+          mkdir results
+          git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
+          git checkout FETCH_HEAD -- tools/review/harbor-host-retention
+          python tools/review/harbor-host-retention/apply-host.py
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          for p in before after; do
+            ref=ef0f81a1e7783a5147eca69e355f629a951259e1
+            if [[ "$p" == after ]]; then ref=a5acb3f8979347229ebea7045bd251bb4bdb9f2e; fi
+            git checkout "$ref" -- plugins/mesh/Mesh.h games/harbor-district/cgame/HVehicleArt.m
+            GAME=harbor-district make macos
+            codesign --verify build/HarborDistrict.app
+            python tools/review/bounded-index/hosts.py "$p"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-bounded-index-real-presented-host
+          path: |
+            results/**/*.json
+            results/**/console.txt
+          retention-days: 7
