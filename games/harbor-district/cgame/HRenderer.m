@@ -412,6 +412,20 @@ static int HSeatCompare(const void *a,const void *b) {
     }
 }
 
+// Dedicated test branch: selected engine LOD/residency, not GPU visibility or draw calls.
+- (NSDictionary *)hpSelectedLODCounts {
+    int near=0,far=0,ped=0;
+    for(HVehicleView *car in _vehicles.allValues)if(!car.root.hidden){
+        near+=!car.mounted.near.hidden;far+=!car.mounted.far.hidden;
+    }
+    for(HPersonView *p in _people.allValues)ped+=!p.root.hidden;
+    // The test requires the regular Smena city module; observe its actual cache, no building or decode.
+    id scenery=[(NSObject *)_district valueForKey:@"scenery"];
+    return @{@"nearCars":@(near),@"farCars":@(far),@"activePedModels":@(ped),
+      @"mountedTerrainCells":@([[scenery valueForKey:@"loaded"]count]),
+      @"mountedCloseDetailCells":@([[scenery valueForKey:@"close"]count])};
+}
+
 - (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
     // Publish visual changes at the end of this frame, before the next physics step.
     [SCNTransaction begin];
