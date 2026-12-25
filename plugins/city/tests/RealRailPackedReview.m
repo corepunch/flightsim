@@ -15,7 +15,7 @@ typedef struct {float pos[3],normal[3],uv[2],rgba[4];} F32;
 _Static_assert(sizeof(F32)==FloatStride,"actual city vertex layout");
 typedef struct {simd_float4x4 vp; simd_int4 origin,tile;simd_float4 tint,scale;simd_int4 finish;} Params;
 _Static_assert(sizeof(Params)==144,"Metal parameters");
-typedef struct {size_t a,b,index;uint32_t count,vertices,material;bool packed;MPDescriptor d;} Draw;
+typedef struct {size_t a,b,c,index;uint32_t count,vertices,material;bool packed;MPDescriptor d;} Draw;
 typedef struct {uint32_t original[3];float decoded[3];uint32_t cell;bool packed;} Seam;
 typedef struct {uint64_t groups,vertices,indices,bytes;double errorPos,errorUV,errorTexel,errorNormal,errorAO;} Stats;
 
@@ -180,9 +180,54 @@ static void AddGroup(SCNGeometry *g,NSUInteger j,Finish*f,NSUInteger material,ui
     [draws appendBytes:&d length:sizeof(d)];
 }
 static void Attr(MTLVertexDescriptor*d,unsigned i,MTLVertexFormat format,unsigned off){d.attributes[i].format=format;d.attributes[i].offset=off;d.attributes[i].bufferIndex=0;}
-static id<MTLRenderPipelineState> Pipeline(id<MTLDevice>device,id<MTLLibrary>lib,const MPDescriptor *desc){
+typedef struct{unsigned stride,normal,uv,payload;} ExactLayout;
+// Naturally 4-byte aligned, distinct QA-only layout; no disk ABI or game switch.
+static ExactLayout Exact(const MPDescriptor*d){
+    bool wide=d->uv==MPUVWide;
+    return (ExactLayout){d->lit?(wide?28:24):(wide?24:20),d->lit?12:255,d->lit?16:12,d->lit?(wide?24:20):(wide?20:16)};
+}
+static NSMutableData *ExtractExact(NSData*full,NSData*packed,NSMutableData*draws){
+    NSMutableData *data=[NSMutableData data];
+    Draw *items=draws.mutableBytes;
+    for(NSUInteger i=0;i<draws.length/sizeof(*items);i++){
+        Draw *d=&items[i];d->c=data.length;const F32 *source=(const F32*)((const uint8_t*)full.bytes+d->a);
+        if(!d->packed){AppendPadded(data,source,d->vertices*sizeof(F32));continue;}
+        MPLayout old;CHECK(MPDescribe(&d->d,&old));ExactLayout l=Exact(&d->d);NSMutableData *group=[NSMutableData dataWithLength:d->vertices*l.stride];
+        const uint8_t*b=(const uint8_t*)packed.bytes+d->b;uint8_t*o=group.mutableBytes;
+        for(uint32_t j=0;j<d->vertices;j++,b+=old.stride,o+=l.stride){
+            memcpy(o,source[j].pos,12);
+            if(d->d.lit)memcpy(o+l.normal,b+old.normal,3);
+            memcpy(o+l.uv,b+old.uv,d->d.uv==MPUVWide?8:4);memcpy(o+l.payload,b+old.payload,4);
+        }
+        AppendPadded(data,group.bytes,group.length);
+    }
+    return data;
+}
+enum { MixPosition=1,MixNormal=2,MixUV=4,MixAO=8 };
+static void Mix(NSMutableData*buffer,NSData*full,NSData*packed,NSData*draws,unsigned flags){
+    CHECK(buffer.length==full.length);memcpy(buffer.mutableBytes,full.bytes,full.length);
+    const Draw *items=draws.bytes;
+    for(NSUInteger i=0;i<draws.length/sizeof(*items);i++){
+        const Draw*d=&items[i];if(!d->packed)continue;MPLayout l;CHECK(MPDescribe(&d->d,&l));
+        const uint8_t*in=(const uint8_t*)packed.bytes+d->b;F32*out=(F32*)((uint8_t*)buffer.mutableBytes+d->a);
+        for(uint32_t j=0;j<d->vertices;j++){
+            MPVertex v;CHECK(MPDecodeVertex(&d->d,in+j*l.stride,l.stride,&v));
+            if(flags&MixPosition)memcpy(out[j].pos,v.position,12);
+            if((flags&MixNormal)&&d->d.lit)memcpy(out[j].normal,v.normal,12);
+            if(flags&MixUV)memcpy(out[j].uv,v.uv,8);
+            if(flags&MixAO)memcpy(out[j].rgba,v.rgba,16);
+        }
+    }
+}
+static id<MTLRenderPipelineState> Pipeline(id<MTLDevice>device,id<MTLLibrary>lib,const MPDescriptor *desc,bool exact){
     MTLVertexDescriptor *d=MTLVertexDescriptor.vertexDescriptor;NSString *name=@"railFloat";
-    if(desc){
+    if(desc&&exact){
+        ExactLayout l=Exact(desc);Attr(d,0,MTLVertexFormatFloat3,0);
+        if(desc->lit)Attr(d,1,MTLVertexFormatChar3Normalized,l.normal);
+        Attr(d,2,desc->uv==MPUVWide?MTLVertexFormatFloat2:MTLVertexFormatUShort2,l.uv);
+        Attr(d,3,MTLVertexFormatUChar4Normalized,l.payload);d.layouts[0].stride=l.stride;
+        name=desc->uv==MPUVWide?(desc->lit?@"railExactWideLit":@"railExactWideBaked"):(desc->lit?@"railExactLit":@"railExactBaked");
+    }else if(desc){
         MPLayout l;CHECK(MPDescribe(desc,&l));
         Attr(d,0,MTLVertexFormatUShort3,0);
         if(desc->lit)Attr(d,1,MTLVertexFormatChar3Normalized,l.normal);
@@ -207,7 +252,7 @@ static simd_float4x4 Camera(simd_float3 eye,simd_float3 target){
 }
 static NSData *Frame(id<MTLCommandQueue>queue,id<MTLTexture>target,id<MTLTexture>depth,id<MTLDepthStencilState>ds,
                      NSArray<id<MTLRenderPipelineState>> *pipes,NSArray<Finish*>*materials,NSData*draws,
-                     id<MTLBuffer>verts,id<MTLBuffer>indices,simd_float4x4 vp,bool packed){
+                     id<MTLBuffer>verts,id<MTLBuffer>indices,simd_float4x4 vp,unsigned mode){
     MTLRenderPassDescriptor*pass=MTLRenderPassDescriptor.renderPassDescriptor;
     pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(.02,.025,.04,0);
@@ -217,12 +262,12 @@ static NSData *Frame(id<MTLCommandQueue>queue,id<MTLTexture>target,id<MTLTexture
     [e setDepthStencilState:ds];[e setCullMode:MTLCullModeNone];
     const Draw *items=draws.bytes;
     for(NSUInteger i=0;i<draws.length/sizeof(*items);i++){
-        const Draw *d=&items[i];Finish*f=materials[d->material];bool pack=packed&&d->packed;
-        unsigned pipe=pack?(d->d.uv==MPUVWide?(d->d.lit?4:3):(d->d.lit?2:1)):0;
+        const Draw *d=&items[i];Finish*f=materials[d->material];bool pack=mode&&d->packed;
+        unsigned pipe=pack?(d->d.uv==MPUVWide?(d->d.lit?4:3):(d->d.lit?2:1)):0;if(pipe&&mode==2)pipe+=4;
         [e setRenderPipelineState:pipes[pipe]];
         const MPDescriptor c=d->d;Params p={.vp=vp,.origin={c.origin[0],c.origin[1],c.origin[2],0},.tile={c.tile[0],c.tile[1],c.uv,c.payload},
             .tint=f.tint,.scale=f.scale,.finish={f.effect,f.lit,0,0}};
-        [e setVertexBuffer:verts offset:packed?d->b:d->a atIndex:0];[e setVertexBytes:&p length:sizeof(p) atIndex:1];
+        [e setVertexBuffer:verts offset:mode==2?d->c:mode==1?d->b:d->a atIndex:0];[e setVertexBytes:&p length:sizeof(p) atIndex:1];
         [e setFragmentBytes:&p length:sizeof(p) atIndex:1];[e setFragmentTexture:f.texture atIndex:0];[e setFragmentTexture:f.concrete atIndex:1];[e setFragmentSamplerState:f.sampler atIndex:0];
         [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:d->count indexType:MTLIndexTypeUInt16 indexBuffer:indices indexBufferOffset:d->index];
     }
@@ -235,20 +280,29 @@ static void PNG(NSData*data,NSURL*url){
     CGImageDestinationRef out=CGImageDestinationCreateWithURL((__bridge CFURLRef)url,CFSTR("public.png"),1,NULL);CHECK(image&&out);
     CGImageDestinationAddImage(out,image,NULL);CHECK(CGImageDestinationFinalize(out));CFRelease(out);CGImageRelease(image);CGDataProviderRelease(p);CGColorSpaceRelease(s);
 }
-typedef struct {unsigned covered,changedCoverage,over8,p95,max;double mean;} PixelStats;
+typedef struct {unsigned covered,changedCoverage,over8,p95,max,silhouette,interiorEdge,flatInterior;double mean;} PixelStats;
 static PixelStats Compare(NSData*a,NSData*b){
     CHECK(a.length==b.length&&a.length==Width*Height*4);const uint8_t*x=a.bytes,*y=b.bytes;PixelStats s={0};unsigned hist[256]={0};double sum=0;
     for(NSUInteger i=0;i<a.length;i+=4){
         bool aa=x[i+3]!=0,bb=y[i+3]!=0;if(aa!=bb)s.changedCoverage++;if(!aa||!bb)continue;
         unsigned delta=0;for(unsigned k=0;k<3;k++)delta=MAX(delta,(unsigned)abs(x[i+k]-y[i+k]));
         s.covered++;s.max=MAX(s.max,delta);s.over8+=delta>8;hist[delta]++;sum+=delta;
+        if(delta>8){
+            int px=(int)(i/4%Width),py=(int)(i/4/Width);bool silhouette=false;
+            uint8_t lo[3]={255,255,255},hi[3]={0,0,0};
+            for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+                int qx=px+dx,qy=py+dy;if(qx<0||qy<0||qx>=Width||qy>=Height)continue;
+                const uint8_t*q=x+4*(qy*Width+qx);silhouette|=!q[3];for(unsigned k=0;k<3;k++){lo[k]=MIN(lo[k],q[k]);hi[k]=MAX(hi[k],q[k]);}
+            }
+            if(silhouette)s.silhouette++;else if(MAX(hi[0]-lo[0],MAX(hi[1]-lo[1],hi[2]-lo[2]))>=16)s.interiorEdge++;else s.flatInterior++;
+        }
     }
     CHECK(s.covered>Width*Height/50);unsigned count=0;for(unsigned i=0;i<256;i++){count+=hist[i];if(count>=.95*s.covered){s.p95=i;break;}}
     s.mean=sum/s.covered;return s;
 }
-static void Print(char*name,unsigned station,PixelStats s){printf("%s station=%u covered=%u coverage-changed=%u over8=%u p95=%u max=%u mean-max=%.6f\n",name,station,s.covered,s.changedCoverage,s.over8,s.p95,s.max,s.mean);}
+static void Print(const char*name,unsigned station,PixelStats s){printf("%s station=%u covered=%u coverage-changed=%u over8=%u p95=%u max=%u mean-max=%.6f silhouette=%u internal-edge=%u flat-interior=%u\n",name,station,s.covered,s.changedCoverage,s.over8,s.p95,s.max,s.mean,s.silhouette,s.interiorEdge,s.flatInterior);}
 int main(int argc,const char *argv[]){ @autoreleasepool {
-    CHECK(argc==5);FSSetGame(@"HarborDistrict");
+    setvbuf(stdout,NULL,_IONBF,0);CHECK(argc==5);FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1])],*data=[NSURL fileURLWithPath:@(argv[2])],*out=[NSURL fileURLWithPath:@(argv[4])];
     NSError *error=nil;NSData *layout=[NSData dataWithContentsOfURL:[map URLByAppendingPathComponent:@"layout.json"]];
     LCCityMap*city=[LCCityMap open:map roots:@[data] layout:layout error:&error];if(!city)NSLog(@"%@",error);CHECK(city&&city.elevatedRail);
@@ -290,28 +344,53 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     id<MTLBuffer>a=[device newBufferWithBytes:full.bytes length:full.length options:MTLResourceStorageModeShared];CHECK(a);uint64_t an=device.currentAllocatedSize-old;
     old=device.currentAllocatedSize;id<MTLBuffer>b=[device newBufferWithBytes:packed.bytes length:packed.length options:MTLResourceStorageModeShared];CHECK(b);uint64_t bn=device.currentAllocatedSize-old;
     id<MTLBuffer>ix=[device newBufferWithBytes:indices.bytes length:indices.length options:MTLResourceStorageModeShared];CHECK(ix);
+    NSMutableData*exactData=ExtractExact(full,packed,draws);old=device.currentAllocatedSize;
+    id<MTLBuffer>exact=[device newBufferWithBytes:exactData.bytes length:exactData.length options:MTLResourceStorageModeShared];CHECK(exact);
+    printf("EXACT-POS candidate bytes=%lu allocatedSize=%lu currentAllocatedSize delta=%llu\n",(unsigned long)exactData.length,(unsigned long)exact.allocatedSize,(unsigned long long)(device.currentAllocatedSize-old));
     printf("ACTUAL native allocatedSize F32=%lu V2=%lu index=%lu; device increments F32=%llu V2=%llu\n",(unsigned long)a.allocatedSize,(unsigned long)b.allocatedSize,(unsigned long)ix.allocatedSize,(unsigned long long)an,(unsigned long long)bn);
     NSString *source=[NSString stringWithContentsOfFile:@(argv[3]) encoding:NSUTF8StringEncoding error:&error];CHECK(source);
     id<MTLLibrary> lib=[device newLibraryWithSource:source options:nil error:&error];if(!lib)NSLog(@"%@",error);CHECK(lib);
     MPDescriptor baked={.uv=MPUVRepeat,.payload=MPAO},lit=baked,bakedWide=baked,litWide=baked;lit.lit=true;litWide.lit=true;litWide.uv=bakedWide.uv=MPUVWide;
-    NSArray*pipes=@[Pipeline(device,lib,NULL),Pipeline(device,lib,&baked),Pipeline(device,lib,&lit),Pipeline(device,lib,&bakedWide),Pipeline(device,lib,&litWide)];
+    NSArray*pipes=@[Pipeline(device,lib,NULL,false),Pipeline(device,lib,&baked,false),Pipeline(device,lib,&lit,false),Pipeline(device,lib,&bakedWide,false),Pipeline(device,lib,&litWide,false),
+        Pipeline(device,lib,&baked,true),Pipeline(device,lib,&lit,true),Pipeline(device,lib,&bakedWide,true),Pipeline(device,lib,&litWide,true)];
+    id<MTLBuffer>scratch=[device newBufferWithLength:full.length options:MTLResourceStorageModeShared];CHECK(scratch);
+    NSMutableData*mixed=[NSMutableData dataWithLength:full.length];
     MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:Width height:Height mipmapped:NO];
     desc.storageMode=MTLStorageModeShared;desc.usage=MTLTextureUsageRenderTarget;id<MTLTexture>target=[device newTextureWithDescriptor:desc];
     desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:Width height:Height mipmapped:NO];desc.storageMode=MTLStorageModePrivate;desc.usage=MTLTextureUsageRenderTarget;id<MTLTexture>depth=[device newTextureWithDescriptor:desc];CHECK(target&&depth);
     MTLDepthStencilDescriptor*state=[MTLDepthStencilDescriptor new];state.depthCompareFunction=MTLCompareFunctionLessEqual;state.depthWriteEnabled=YES;id<MTLDepthStencilState>ds=[device newDepthStencilStateWithDescriptor:state];
-    unsigned station=0;bool visualPass=true;
+    unsigned station=0;bool visualPass=true,exactPass=true;
     for(NSDictionary *site in city.elevatedRail[@"stations"])@autoreleasepool{
         simd_float2 p=LCJSONRenderPoint(site[@"center"]);
         simd_float4x4 vp=Camera((simd_float3){p.x+13,14,p.y+23},(simd_float3){p.x,6.7,p.y});
-        NSData*base=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,vp,false);
-        NSData*candidate=Frame(queue,target,depth,ds,pipes,materials,draws,b,ix,vp,true);
-        NSData*control=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,vp,false);
+        NSData*base=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,vp,0);
+        NSData*candidate=Frame(queue,target,depth,ds,pipes,materials,draws,b,ix,vp,1);
+        NSData*control=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,vp,0);
         PixelStats s=Compare(base,candidate),aa=Compare(base,control);Print("F32-V2",station,s);Print("F32-F32",station,aa);
-        visualPass &= aa.max==0&&aa.changedCoverage==0&&s.changedCoverage<=.0015*s.covered&&s.p95<=3&&s.over8<=.005*s.covered;
+        bool stable=aa.max==0&&aa.changedCoverage==0;
+        visualPass &= stable&&s.changedCoverage<=.0015*s.covered&&s.p95<=3&&s.over8<=.005*s.covered;
         NSURL *path=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"real-rail-%u-f32.png",station]];PNG(base,path);
-        path=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"real-rail-%u-v2.png",station]];PNG(candidate,path);station++;
+        path=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"real-rail-%u-v2.png",station]];PNG(candidate,path);
+        NSData*ep=Frame(queue,target,depth,ds,pipes,materials,draws,exact,ix,vp,2);
+        PixelStats ex=Compare(base,ep);Print("F32-EXACT-POS",station,ex);
+        exactPass &= stable&&ex.changedCoverage==0&&ex.p95<=3&&ex.over8<=.005*ex.covered;
+        path=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"real-rail-%u-exact-pos.png",station]];PNG(ep,path);
+        const unsigned masks[]={MixPosition,MixNormal,MixUV,MixAO,MixPosition|MixNormal|MixUV|MixAO,MixNormal|MixUV|MixAO};
+        const char*names[]={"F32-POSITION-ONLY","F32-NORMAL-ONLY","F32-UV-ONLY","F32-AO-ONLY","F32-ALL-DECODED","F32-OTHER-ONLY"};
+        for(unsigned test=0;test<6;test++)@autoreleasepool{
+            Mix(mixed,full,packed,draws,masks[test]);memcpy(scratch.contents,mixed.bytes,mixed.length);
+            NSData*p=Frame(queue,target,depth,ds,pipes,materials,draws,scratch,ix,vp,0);
+            Print(names[test],station,Compare(base,p));
+            if(test==0){path=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"real-rail-%u-pos-only.png",station]];PNG(p,path);}
+            if(test==4)Print("DECODED-V2",station,Compare(p,candidate));
+            if(test==5)Print("OTHER-DECODED-EXACT-POS",station,Compare(p,ep));
+        }
+        NSData*control2=Frame(queue,target,depth,ds,pipes,materials,draws,a,ix,vp,0);
+        PixelStats aa2=Compare(base,control2);Print("F32-F32-SECOND",station,aa2);
+        stable=aa2.max==0&&aa2.changedCoverage==0;visualPass&=stable;exactPass&=stable;
+        station++;
     }
-    printf("REVIEW %s visual error gate; %s mixed exact seam gate; no production enablement\n",visualPass?"PASS":"HOLD",mixedDrift?"HOLD":"PASS");
+    printf("REVIEW %s V2 visual error gate; %s mixed exact seam gate; %s exact-position stricter coverage gate; no production enablement\n",visualPass?"PASS":"HOLD",mixedDrift?"HOLD":"PASS",exactPass?"PASS":"HOLD");
     CHECK(station>0);
-    return visualPass&&!mixedDrift?0:3;
+    return visualPass&&!mixedDrift&&exactPass?0:3;
 }}
