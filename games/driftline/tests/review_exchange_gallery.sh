@@ -24,7 +24,7 @@ git show "$base:resources/industrial-surfaces/provenance.json" >"$tmp/before-pro
 cmp "$tmp/before-provenance.json" "$res/industrial-surfaces/provenance.json"
 for version in before after; do
     mkdir -p "$out/$version"
-    for path in maps/drift.bsp maps/drift.json data/station-props.json; do
+    for path in maps/drift.bsp maps/drift.q3grid maps/drift.json data/station-props.json; do
         if test "$version" = before; then git show "$base:games/driftline/$path" >"$game/$path";
         else cp "games/driftline/$path" "$game/$path"; fi
     done
@@ -39,7 +39,7 @@ import json,sys,math,hashlib,struct
 from pathlib import Path
 out=Path(sys.argv[1])
 a,b=[json.loads((out/n/'native.json').read_text()) for n in ('before','after')]
-assert a['moveGoals']==b['moveGoals']==16 and a['ticks']==b['ticks']
+assert a['moveGoals']==b['moveGoals']==17 and a['ticks']==b['ticks']
 assert a['castExcluded']==b['castExcluded'] and abs(a['travelMetres']-b['travelMetres'])<1e-4
 assert len(a['camera'])==len(b['camera'])==5 and all(math.dist(x,y)<1e-4 for x,y in zip(a['camera'],b['camera']))
 for i in range(5):
