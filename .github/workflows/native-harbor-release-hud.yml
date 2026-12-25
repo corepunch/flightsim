@@ -1,7 +1,7 @@
-name: Release macOS final drawable and real fallback controls
+name: Isolate actual Harbor van pixel from HUD at a held game tick
 on:
   push:
-    branches: [qa/native-harbor-release-hud-dec25]
+    branches: [qa/native-harbor-held-hud-world]
 permissions:
   contents: read
 jobs:
@@ -43,25 +43,11 @@ jobs:
           codesign --verify --deep --strict build/HarborDistrict.app
           test -s build/HarborDistrict.app/Contents/Resources/shaders/FinalHUD.metallib
           ls -l build/HarborDistrict.app/Contents/Resources/games/harbor-district/game.json
-          set +e
-          python tools/review/harbor-final-hud-app/ordinary.py; normal=$?
-          python tools/review/harbor-final-hud-app/interaction.py; events=$?
-          echo "Actual full frames / live events including fault injection: $normal $events"
-          exit $((normal || events))
+          python tools/review/harbor-final-hud-app/held.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: harbor-final-drawable-release-evidence
+          name: actual-same-tick-HUD-world-restore
           path: |
-            release-results/*.json
-            release-results/**/*.json
-            release-results/**/console.txt
-            release-results/**/A0-full.png
-            release-results/**/B1-full.png
-            release-results/**/B1-hold-1.png
-            release-results/**/B1-hold-6.png
-            release-results/**/settled-full.png
-            release-events/**/*.json
-            release-events/**/*.png
-            release-events/**/console.txt
+            held-world-results/**
           retention-days: 7

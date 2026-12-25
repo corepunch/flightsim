@@ -60,7 +60,32 @@ static NSUInteger HQObservedStage(NSString *folder,NSUInteger stage) {
 // Unmarked control: after the fixed input ticks & actual native submission barrier,
 // export this game's window once per phase. Independently validate a nonblank
 // on-window A/B frame rather than draw a test tag or continuously acquire the desktop.
-static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase) {
+// Isolate the already visible source image AFTER taking its original unmodified screenshot.
+// No clock advance, camera change, custom renderer, different material or new frame target.
+static BOOL HDWaitForRealHUDPairs(NSString *folder,HSession *session) {
+    static NSArray<SKNode*> *nodes;
+    static NSArray<NSNumber*> *saved;
+    static unsigned step=0;
+    static uint64_t barrier=0;
+    SKScene *hud=(id)session.hud;NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *(^at)(NSString*)=^NSString*(NSString*n){return[folder stringByAppendingPathComponent:n];};
+    void (^marker)(NSString*)=^(NSString*n){ReviewRequire([@"visible matched stage" writeToFile:at(n) atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"save independent displayed-frame handshake");};
+    if(step==0&&[fm fileExistsAtPath:at(@"hide-hud.request")]){
+        nodes=[hud.children copy]; ReviewRequire(nodes.count>0,@"actual original populated HUD");
+        NSMutableArray *flags=[NSMutableArray array];NSUInteger wasVisible=0;
+        for(SKNode*c in nodes){[flags addObject:@(c.hidden)];wasVisible+=!c.hidden;c.hidden=YES;}
+        ReviewRequire(wasVisible>0,@"genuine original HUD has visible nodes");saved=[flags copy];
+        barrier=atomic_load(&HQCompleted);step=1;
+    }else if(step==1&&atomic_load(&HQCompleted)>=barrier+4){ marker(@"world-only.ready");step=2;
+    }else if(step==2&&[fm fileExistsAtPath:at(@"restore-hud.request")]){
+        ReviewRequire([nodes isEqualToArray:hud.children],@"HUD scene graph unchanged throughout witness");
+        for(NSUInteger i=0;i<nodes.count;i++)nodes[i].hidden=saved[i].boolValue;
+        barrier=atomic_load(&HQCompleted);step=3;
+    }else if(step==3&&atomic_load(&HQCompleted)>=barrier+4){marker(@"restored-hud.ready");step=4;}
+    return step==4&&[fm fileExistsAtPath:at(@"ordinary-1.seen")];
+}
+
+static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) {
     static NSInteger announced=-1;
     if(announced!=(NSInteger)phase) {
       announced=phase;
@@ -70,7 +95,8 @@ static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase) {
         [[@(w.windowNumber) stringValue] writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
       });
     }
-    return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
+    if(phase==1 && getenv("HARBOR_HUD_WORLD_CONTROL"))return HDWaitForRealHUDPairs(folder,session);
+ return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
 }
 static NSUInteger HQStage,HQTicks,HQAttempts,HQWindowProof;
 static unsigned long long HQPostFinalDraw;
@@ -113,6 +139,46 @@ BOOL HarborQAPose(simd_float4x4 *out) { if(!HQReady)return NO;*out=HQPose;return
 @end
 // Read-only visibility provenance for one published native nighttime frame.
 // Report real scene intersections. These hints do not enter or mask the visual gate.
+static float HVScalar(const uint8_t*p,NSUInteger n){if(n==4){float x;memcpy(&x,p,4);return x;}if(n==8){double x;memcpy(&x,p,8);return(float)x;}return NAN;}
+static simd_float3 HVPoint(SCNGeometrySource* src,NSUInteger i){
+ const uint8_t*p=(const uint8_t*)src.data.bytes+src.dataOffset+i*src.dataStride;NSUInteger b=src.bytesPerComponent;
+ return (simd_float3){HVScalar(p,b),HVScalar(p+b,b),HVScalar(p+2*b,b)};
+}
+static BOOL HVIntersect(simd_float3 o,simd_float3 d,simd_float3 a,simd_float3 b,simd_float3 c,float*out){
+ simd_float3 e=b-a,f=c-a,h=simd_cross(d,f);float det=simd_dot(e,h);if(fabsf(det)<1e-10)return NO;
+ simd_float3 p=o-a;float u=simd_dot(p,h)/det;if(u<-.00001||u>1.00001)return NO;
+ simd_float3 q=simd_cross(p,e);float v=simd_dot(d,q)/det;if(v<-.00001||u+v>1.00001)return NO;
+ float t=simd_dot(f,q)/det;if(t<0||t>1)return NO;*out=t;return YES;
+}
+static NSArray *HVRays(SCNNode*root,SCNVector3 n,SCNVector3 f){
+ const simd_float4 ws={n.x,n.y,n.z,1},wf={f.x,f.y,f.z,1};const float wd=simd_length(wf.xyz-ws.xyz);
+ NSMutableArray *out=[NSMutableArray array];
+ [root enumerateHierarchyUsingBlock:^(SCNNode*node,BOOL*stop){
+  SCNGeometry*g=node.geometry;if(!g||![g.name hasPrefix:@"Vehicle:"])return;for(SCNNode*p=node;p;p=p.parentNode)if(p.hidden||p.opacity==0)return;
+  SCNVector3 lo,hi;if(![node getBoundingBoxMin:&lo max:&hi])return;
+  simd_float4x4 inv=simd_inverse(node.presentationNode.simdWorldTransform);simd_float3 o=simd_mul(inv,ws).xyz,d=simd_mul(inv,wf).xyz-o;
+  for(unsigned k=0;k<3;k++)if(!isfinite(o[k])||!isfinite(d[k]))return;
+  float tmin=0,tmax=1;simd_float3 mn={lo.x,lo.y,lo.z},mx={hi.x,hi.y,hi.z};for(unsigned k=0;k<3;k++){
+   if(fabsf(d[k])<1e-9f){if(o[k]<mn[k]||o[k]>mx[k])return;continue;}
+   float a=(mn[k]-o[k])/d[k],b=(mx[k]-o[k])/d[k];tmin=fmaxf(tmin,fminf(a,b));tmax=fminf(tmax,fmaxf(a,b));if(tmin>tmax)return;
+  }
+  SCNGeometrySource*vs=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+  if(!vs.floatComponents||vs.componentsPerVector<3||(vs.bytesPerComponent!=4&&vs.bytesPerComponent!=8)||!vs.data||!vs.vectorCount||vs.dataStride<3*vs.bytesPerComponent||vs.dataOffset>vs.data.length||3*vs.bytesPerComponent>vs.data.length-vs.dataOffset||(vs.vectorCount-1)>(vs.data.length-vs.dataOffset-3*vs.bytesPerComponent)/vs.dataStride)return;
+  for(NSUInteger ei=0;ei<g.geometryElementCount;ei++){
+   SCNGeometryElement*e=[g geometryElementAtIndex:ei];NSUInteger b=e.bytesPerIndex;NSData*data=e.data;if(e.primitiveType!=SCNGeometryPrimitiveTypeTriangles||!data||(b!=1&&b!=2&&b!=4)||e.primitiveCount>data.length/(3*b))continue;
+   const uint8_t *index=data.bytes;SCNMaterial *mat=g.materials.count?g.materials[ei%g.materials.count]:nil;
+   for(NSUInteger i=0;i<e.primitiveCount;i++){uint32_t t[3]={};for(int k=0;k<3;k++)memcpy(t+k,index+(3*i+k)*b,b);if(t[0]>=vs.vectorCount||t[1]>=vs.vectorCount||t[2]>=vs.vectorCount)continue;
+     float distance=0;if(!HVIntersect(o,d,HVPoint(vs,t[0]),HVPoint(vs,t[1]),HVPoint(vs,t[2]),&distance))continue;
+     NSMutableArray *ances=[NSMutableArray array];for(SCNNode*p=node;p;p=p.parentNode)if(p.name)[ances addObject:p.name];
+     [out addObject:@{@"geometry":g.name,@"material":mat.name?:@"",@"ordered":@(node.renderingOrder),@"element":@(ei),@"tri":@(i),@"distance":@(distance*wd),
+        @"transparent":@(mat.transparency),@"writesDepth":@(mat.writesToDepthBuffer),@"ancestry":ances}];
+   }
+  }
+ }];
+ [out sortUsingComparator:^NSComparisonResult(NSDictionary*a,NSDictionary*b){return [a[@"distance"] compare:b[@"distance"]];}];
+ return out;
+}
+
 static void HDNightPixel(NSString *folder,HSession *session,SceneKitRefresh *refresh) {
     NSWindow *window=NSApp.keyWindow?:NSApp.mainWindow;id surface=window.contentView;
     id<SCNSceneRenderer> renderer=nil;
@@ -129,7 +195,7 @@ static void HDNightPixel(NSString *folder,HSession *session,SceneKitRefresh *ref
         SCNVector3 n=[renderer unprojectPoint:SCNVector3Make(x,sy,0)];
         SCNVector3 f=[renderer unprojectPoint:SCNVector3Make(x,sy,.99995)];
         if(!isfinite(n.x)||!isfinite(f.x))continue;
-        NSArray<SCNHitTestResult *> *hits=[renderer.scene.rootNode hitTestWithSegmentFromPoint:n toPoint:f options:@{SCNHitTestBackFaceCullingKey:@NO}];
+        NSArray<SCNHitTestResult *> *hits=[renderer.scene.rootNode hitTestWithSegmentFromPoint:n toPoint:f options:@{SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestBackFaceCullingKey:@NO}];
         NSMutableArray *rows=[NSMutableArray array];
         for(SCNHitTestResult *hit in hits){
             if(rows.count>=24)break;
@@ -140,7 +206,7 @@ static void HDNightPixel(NSString *folder,HSession *session,SceneKitRefresh *ref
             [rows addObject:@{@"ancestry":names,@"geometry":g.name?:@"",@"material":mat.name?:@"",@"element":@(hit.geometryIndex),@"triangle":@(hit.faceIndex),
              @"point":@[@(p.x),@(p.y),@(p.z)],@"worldDistance":@(sqrtf(dx*dx+dy*dy+dz*dz)),@"projection":@[@(q.x),@(q.y),@(q.z)]}];
         }
-        [all addObject:@{@"bottom_origin":flip,@"near":@[@(n.x),@(n.y),@(n.z)],@"far":@[@(f.x),@(f.y),@(f.z)],@"hits":rows}];
+        [all addObject:@{@"bottom_origin":flip,@"near":@[@(n.x),@(n.y),@(n.z)],@"far":@[@(f.x),@(f.y),@(f.z)],@"hits":rows,@"visibleVehicleRay":HVRays(renderer.scene.rootNode,n,f)}];
     }
     HHUD*hud=(id)session.hud;NSMutableArray *overlay=[NSMutableArray array];
     // CGPoint in SKScene local 720 space; the raw full-frame pixel and content aspect are known.
@@ -184,7 +250,7 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  BOOL unmarked=getenv("HARBOR_UNMARKED_PHASES")!=NULL;
  if(!unmarked && HQTicks>=frames)HQWindowProof=HQObservedStage(folder,HQStage);
  BOOL delivered=atomic_load(&HQCompleted)-HQInitialDraw>=frames-1&&atomic_load(&HQCompleted)>HQPostFinalDraw;
- BOOL windowSeen=unmarked?(HQTicks>=frames&&delivered&&HQOrdinaryPhase(folder,HQStage)):HQWindowProof>=frames-2;
+ BOOL windowSeen=unmarked?(HQTicks>=frames&&delivered&&HQOrdinaryPhase(folder,HQStage,session)):HQWindowProof>=frames-2;
  if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1||atomic_load(&HQCompleted)<=HQPostFinalDraw||!windowSeen){
     if(HQAttempts==120||HQAttempts==300)fprintf(stderr,"PRESENT_BARRIER ticks=%lu tries=%lu encoded=%llu callback=%llu confirmed=%llu\n",(unsigned long)HQTicks,(unsigned long)HQAttempts,atomic_load(&HQSubmits),atomic_load(&HQDisplayCalls),atomic_load(&HQCompleted));
     ReviewRequire(HQAttempts<2600,@"Missing independently decoded visible window frames at matched native phase; see observer report");return;
@@ -192,6 +258,6 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  LCCityScenery *city=(id)refresh.worldScene.renderer;
  if(!city.buildingsReady){ReviewRequire(HQAttempts<650,@"normal app timed out assembling street");return;}
  HQTake(labels[HQStage],folder,session,refresh);
- if(++HQStage>=labels.count){HQDone=YES;dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return;}
+ if(++HQStage>=labels.count||(getenv("HARBOR_HUD_WORLD_CONTROL") && HQStage>=2)){HQDone=YES;dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return;}
  HQTicks=HQAttempts=HQWindowProof=0;
 }
