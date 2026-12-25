@@ -56,7 +56,7 @@ check-campaign-bsp-native: $(NATIVE)/CampaignCheck
 	    "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review)" --breach-level "$$m"; done; \
 	  mkdir -p "$(NATIVE)/campaign-review/thermal-west"; \
 	  "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review/thermal-west)" --breach-level thermal-plant --optional-west
-$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
+$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachPrismNativeWitness.h games/signal-breach/tests/PrismReview.h games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/CampaignCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"

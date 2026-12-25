@@ -1,6 +1,7 @@
 // This QA agent issues ordinary legal orders. It cannot read future rolls or held units
 // when picking a move. WorldTriggers is the same swept-entry kernel used by the app.
 #include "PerihelionPlayPolicy.h"
+#include "PrismReview.h"
 #include "WorldTriggers.h"
 #include "CampaignFixture.h"
 #ifdef CAMPAIGN_PHYSICAL_HULL
@@ -28,20 +29,23 @@ int main(int argc,char **argv){
         Context c={.w=WTWorldCreate(vols,COUNT(vols),ids,COUNT(ids))};assert(c.w);
         BreachTactics s;assert(BreachTacticsInit(&s,&map));s.shotSeed=987654321u+2654435761u*n;
         int uses=0,moves=0,shots=0,stale=0,prev=-1,phase=-1,quiet=0;
+        int prism=-1,charges=0,visibleCharges=0,dodges=0;bool pendingDodge=false;PrismReviewDodge response={0};
+        for(int u=0;u<s.unitCount;u++)if(s.units[u].enemy&&s.units[u].role==BreachPrismRole){assert(prism<0);prism=u;}
 #ifdef CAMPAIGN_PHYSICAL_HULL
         int wideMoves=0,wideContacts=0,wideShots=0,contactAttacks=0;
 #endif
         while(s.status==BreachTacticsPlaying && s.turn<=200 && stale<=8){
             int at=moves+shots,shotsBefore=shots;
             while(s.status==BreachTacticsPlaying){
-                bool used=false;
-                for(int u=0;u<s.unitCount;u++)if(BreachTacticsUse(&s,u)){uses++;used=true;break;}
+                bool used=false,dodge=prism>=0&&!dodges&&ReviewVisiblePrismDodge(&s,&response);
+                if(!dodge)for(int u=0;u<s.unitCount;u++)if(BreachTacticsUse(&s,u)){uses++;used=true;break;}
                 if(used)continue;
-                ReviewOrder o=ReviewChoose(&s);
+                ReviewOrder o=dodge?(ReviewOrder){.kind=ReviewMove,.unit=response.victim,.cell=response.escape}:ReviewChoose(&s);
                 if(o.kind==ReviewEndTurn)break;
                 if(o.kind==ReviewShot){assert(BreachTacticsAttack(&s,o.unit,o.target));shots++;}
                 else {GridCell start,path[BreachTacticsMaxAP];int steps=BreachTacticsCommitMove(&s,o.unit,o.cell,&start,path);
-                    assert(steps);moved(&c,&s,o.unit,start,path,steps);moves++;}
+                    assert(steps);moved(&c,&s,o.unit,start,path,steps);moves++;
+                    if(dodge){assert(ReviewPrismLockVacated(&s,response));pendingDodge=true;break;}}
             }
             if(s.status==BreachTacticsPlaying){
                 assert(WTWorldAdvance(c.w,++c.tick,emit,&c));apply(&c,&s);
@@ -58,7 +62,21 @@ int main(int argc,char **argv){
                     }
                 }
 #else
-                BreachTacticsResolveTurnObserving(&s,NULL,moved,&c);
+                if(prism>=0){
+                    bool before=BreachTacticsChargeCell(&s,prism,NULL);
+                    BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
+                    int count=BreachTacticsResolveTurnObserving(&s,actions,moved,&c);
+                    GridCell mark;bool after=BreachTacticsChargeCell(&s,prism,&mark);
+                    if(after&&!before){
+                        charges++;BreachTacticsFog fog={0};BreachTacticsUpdateFog(&fog,&s);
+                        visibleCharges+=BreachTacticsVisibility(&fog,&map,mark)==BreachVisible&&
+                            BreachTacticsFootprintVisibility(&fog,&map,s.units[prism],NULL)==BreachVisible;
+                    }
+                    if(pendingDodge){
+                        assert(before&&!after&&s.units[prism].hp>0&&ReviewPrismNoRetarget(actions,count,prism));
+                        pendingDodge=false;dodges++;
+                    }
+                }else BreachTacticsResolveTurnObserving(&s,NULL,moved,&c);
 #endif
             }
             if(prev==s.destinationIndex && phase==s.heldUnits && at==moves+shots)stale++;else stale=0;
@@ -70,6 +88,10 @@ int main(int argc,char **argv){
         printf("footprint seed=%d wideSteps=%d wideContacts=%d wideProjectiles=%d contactAttacks=%d\n",n,wideMoves,wideContacts,wideShots,contactAttacks);
         assert(wideShots==0);
 #endif
+        if(prism>=0){
+            printf("prism seed=%d realCharges=%d visibleCharges=%d lawfulDodgeAndClearedWithoutRetarget=%d\n",n,charges,visibleCharges,dodges);
+            assert(s.status==BreachTacticsWon&&visibleCharges>0&&dodges==1&&s.heldUnits==0);
+        }
         WTWorldDestroy(c.w);
     }
     return wins&&!stalls?0:1;

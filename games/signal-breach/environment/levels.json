@@ -13,15 +13,20 @@
     },
     {
       "id": "freight-transfer",
-      "title": "03 · Dead Freight"
+      "title": "03 \u00b7 Dead Freight"
     },
     {
       "id": "thermal-plant",
-      "title": "04 · Thermal Debt"
+      "title": "04 \u00b7 Thermal Debt"
     },
     {
       "id": "flooded-maintenance",
-      "title": "05 · The Sump",
+      "title": "05 \u00b7 The Sump",
+      "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "quarantine-infirmary",
+      "title": "06 \u00b7 Quarantine Ward",
       "surfacePalette": "original-overlay-v1"
     }
   ]

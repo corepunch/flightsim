@@ -235,7 +235,7 @@ opening moves, robot access, cover and checkpoint connectivity.
 ## Campaign mission contract
 
 Only complete compiled missions enter the chooser: Cold Return, Perihelion
-Relay, Dead Freight, Thermal Debt and The Sump. A level record names a cooked `.bsp`, digest-pinned battlefield
+Relay, Dead Freight, Thermal Debt, The Sump and Quarantine Ward. A level record names a cooked `.bsp`, digest-pinned battlefield
 sidecar and optional bounded `world-events.json`. Held unit masks are 16 bits.
 Trigger volumes and named arrivals run in WorldTriggers: the game does not
 append free-floating enemies, duplicate a role per level, or revive a spent vent.
@@ -292,7 +292,7 @@ The compiler rejects unknown keys and invalid combinations including duplicate I
 - **Ranged:** Skitter stays mobile; Sentry preserves legacy fire; Lantern supports allied shots. A hit is distinct from a miss; the ballistic path, tracer, hit presentation and existing squad accuracy stay unchanged.
 - **Charged:** stationary Prism locks an exact cell for the following enemy turn and shows a ring. The squad can hold or vacate it. A moved target is never followed; a closed line cancels the cast. Invalidated locks spawn no projectile. An occupied, visible lock releases an actual projectile and the rig’s cast recoil.
 
-Only Sentry/Skitter appear in the existing first three levels; their legacy rules stay pinned. Thermal Debt introduces Crawler, ranged Skitter and contact Titan; The Sump reuses this canonical roster with six authored objectives. Crawler is not a retroactive roster swap. Mission data uses named enemy keys, never a private balance table.
+Only Sentry/Skitter appear in the existing first three levels; their legacy rules stay pinned. Thermal Debt introduces Crawler, ranged Skitter and contact Titan; The Sump reuses this canonical roster with six authored objectives. Quarantine Ward introduces the stationary Prism with an explicit visible charge/dodge opportunity and actual physical clean/dirty ward routes, not a new game-specific balance table. Crawler is not a retroactive roster swap. Mission data uses named enemy keys, never a private balance table.
 
 
 ### Terrain heights in a logical deck

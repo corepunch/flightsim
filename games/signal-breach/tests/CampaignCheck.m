@@ -3,6 +3,7 @@
 #import "TacticsNativeWitness.h"
 #include <limits.h>
 #import "BreachElevationNativeWitness.h"
+#import "BreachPrismNativeWitness.h"
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)
 int main(int argc,const char **argv){
  @autoreleasepool {
@@ -22,22 +23,23 @@ int main(int argc,const char **argv){
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
-    REQUIRE(catalog.count==5&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    REQUIRE(catalog.count==6&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
-    BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],raised=thermal||sump;
+    BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],
+         infirmary=[level isEqual:@"quarantine-infirmary"],wideMission=thermal||sump,raised=wideMission||infirmary;
     REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
     const GridCell westGoal={8,28,0},westMouth={5,28,0};
     int westSlot=-1,westReleaseTurn=0,westGrace=0;
     bool westVisited=false,westReleased=false;
-    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:@[@"manifest",@"crane",@"tug"];
+    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
-    int rallyStage=thermal?2:1,wideTarget=-1;
+    int rallyStage=infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
     if(optionalWest){
@@ -51,7 +53,9 @@ int main(int argc,const char **argv){
         if(initial.units[u].enemy&&BreachFootprintSide(initial.units[u])>1){
             REQUIRE(wideTarget<0,@"Expected only one large creature in this mission");wideTarget=u;
         }
-    REQUIRE((raised&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!raised&&wideTarget<0),@"The new mission must load its actual two-cell Titan");
+    for(int u=0;u<initial.unitCount;u++)if(initial.units[u].enemy&&initial.units[u].role==BreachPrismRole){REQUIRE(prismTarget<0,@"Expected one actual Prism");prismTarget=u;}
+    REQUIRE((wideMission&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!wideMission&&wideTarget<0),@"The wide mission must load its actual two-cell Titan");
+    REQUIRE((infirmary&&prismTarget>=0)||(!infirmary&&prismTarget<0),@"The quarantine mission must load the actual Prism");
 
     for(int orders=0;orders<520;orders++) @autoreleasepool {
         BreachTactics old=[mode presentedTacticsState];REQUIRE(old.map&&old.unitCount>=5,@"No active tactical state");
@@ -76,9 +80,12 @@ int main(int argc,const char **argv){
                 westVisited=true;break;
             }
         const bool exploring=optionalWest&&!(westVisited&&westReleased);
-        int use=-1;if(!exploring)for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
+        const bool dodge=infirmary&&!prismDodged&&ReviewVisiblePrismDodge(&old,&dodgeResponse);
+        if(dodge)REQUIRE(PrismMeaningfulChargeFrame(mode,rf,r,lens,out,dodgeResponse),@"Missing actual visible Prism marked tile in the normal camera");
+        int use=-1;if(!exploring&&!dodge)for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
         bool wideWalk=false;
-        ReviewOrder order=use>=0?(ReviewOrder){0}:exploring?ReviewChooseGoal(&old,westGoal):ReviewChoose(&old);
+        ReviewOrder order=dodge?(ReviewOrder){.kind=ReviewMove,.unit=dodgeResponse.victim,.cell=dodgeResponse.escape}:
+                           use>=0?(ReviewOrder){0}:exploring?ReviewChooseGoal(&old,westGoal):ReviewChoose(&old);
         if(use>=0) {
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",use])&&TapAction(mode,@"execute"),@"Console HUD action refused");uses++;
         }else if(order.kind==ReviewMove) {
@@ -112,8 +119,12 @@ int main(int argc,const char **argv){
             wideWalk=raised&&!optionalWest&&wideTarget>=0&&!wideWalkFrames&&
                 old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget));
         }
-        REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
+        REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMoveNamed(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation,dodge?@"prism-dodge":nil) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
+        if(dodge){
+            REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,r,lens,out,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
+            prismDodged=true;now=[mode presentedTacticsState];
+        }
         if(sump&&!sawWetGallery&&order.kind==ReviewMove && use<0){
             GridCell c=now.units[order.unit].cell;
             // Document the real upper wet-well overlook without moving or
@@ -164,10 +175,10 @@ int main(int argc,const char **argv){
         }
     }
     BreachTactics final=[mode presentedTacticsState];
-    REQUIRE(moves&&shots&&uses==(sump?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
+    REQUIRE(moves&&shots&&uses==((sump||infirmary)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
-    if(raised&&!optionalWest){
+    if(wideMission&&!optionalWest){
         printf("Native wide evidence: %d actual settled anchor displacement, %d visible walk frames, %d genuine target sequence\n",wideSteps,wideWalkFrames,caughtTitan);
         REQUIRE(caughtTitan&&wideSteps>0&&wideWalkFrames>=3,@"Missing genuine visible wide-creature walk and target sequence");
     }
@@ -177,6 +188,7 @@ int main(int argc,const char **argv){
     }
 
     if(raised)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
+    if(infirmary)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
     if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;

@@ -37,5 +37,8 @@ DECKS = (
       (), '', 0, 'A',
       (('B','use','Prime the intake'),('D','rally','Crew the filter relay'),('E','use','Restart the east gauge'),('F','secure','Clear the dewatering bay'),('H','use','Prime the return pump'),('A','extract','Reach the dry lock')),
       'B/crawler/- C/skitter/- D/crawler/B E/skitter/D F/titan/E G/crawler/F H/skitter/H I/crawler/I',(25,35)),
-
+ Deck('quarantine-infirmary','06 · Quarantine Ward','Restore triage and isolation. Clear the observation ward of its charged sentry, muster at surgery, restore emergency power and return through decontamination.','infirmary',
+      (), '', 0, 'A',
+      (('B','use','Restore triage'),('D','use','Restore isolation'),('F','secure','Clear the observation ward'),('H','rally','Muster at surgery'),('E','use','Restore emergency power'),('A','extract','Reach decontamination')),
+      'B/crawler/- C/skitter/- D/crawler/B I/skitter/D F/prism/- H/crawler/F E/skitter/H G/crawler/E',(25,40)),
 )

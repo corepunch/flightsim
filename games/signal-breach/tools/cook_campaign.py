@@ -9,6 +9,7 @@ from pathlib import Path
 from campaign_decks import DECKS,ROLES
 import campaign_thermal as thermal
 import campaign_sump as sump
+import campaign_infirmary as infirmary
 from campaign_landmarks import add_landmark,add_boarding_seal
 from campaign_signs import FREIGHT_STENCILS,paint as paint_signs
 from tactical_bsp_cook import ROOT,ase,box_polys,q3,write_cooked_level,compile_world,round_polys,role_key
@@ -55,6 +56,7 @@ def shortest(floor,start,end,elevation=None):
 def design(d):
     if d.scheme=='thermal':return thermal.design(d.goals)
     if d.scheme=='sump':return sump.design(d.goals)
+    if d.scheme=='infirmary':return infirmary.design(d.goals)
     cells={a:(col,row) for row,line in enumerate(d.rooms) for col,a in enumerate(line) if a!='.'}
     dims=(len(d.rooms[0])*d.pitch+1,len(d.rooms)*d.pitch+1);w,h=dims
     assert max(dims)<=64 and all(len(line)==len(d.rooms[0]) for line in d.rooms)
@@ -140,7 +142,7 @@ def design(d):
 
 def package(d):
     layout=design(d)
-    theme={'thermal':thermal,'sump':sump}.get(d.scheme)
+    theme={'thermal':thermal,'sump':sump,'infirmary':infirmary}.get(d.scheme)
     if theme:centers,deck,walls,cover,(w,h),elevation,stairs=layout
     else:centers,deck,walls,cover,(w,h)=layout;elevation={};stairs={}
     def ground(cell):return elevation.get(cell,0)*.15 if elevation else 0
@@ -174,6 +176,8 @@ def package(d):
         room,role,_=spec.split('/');cx,cz=centers[room]
         if theme and role=='titan':
             x,z=theme.titan_anchor(centers);vents[room]=(x,z);used.update((x+i,z+j) for i in range(2) for j in range(2));continue
+        if d.scheme=='infirmary' and role=='prism':
+            x,z=infirmary.prism_anchor(centers);assert (x,z) in deck and (x,z) not in used;vents[room]=(x,z);used.add((x,z));continue
         if role not in ROLES:raise ValueError(('unknown enemy',role))
         candidates=[]
         for (x,z) in deck:
@@ -184,21 +188,24 @@ def package(d):
         if not candidates:raise ValueError(('no fitted vent',room))
         _,z,x,dx,dz=min(candidates)
         used.add((x,z));vents[room]=(x,z);mouth[(x+dx,z+dz)]=(x,z,dx,dz)
-    for x,X,tag,z,Z in spans({c:(fl,elevation.get(c,0)) for c,fl in deck.items() if c not in stairs} if elevation else deck):
-        fl,code=tag if elevation else (tag,0)
-        y=code*.15 if elevation else 0
-        left,near=metres((x-.5,z-.5));right,far=metres((X+.5,Z+.5))
-        if fl=='water-pit':sump.water_basin(left,near,right,far,box,pipe,brush)
-        elif fl=='heat-pit':thermal.heat_channel(left,near,right,far,box,pipe,brush)
-        elif fl=='cold-trench':thermal.cold_trench(left,near,right,far,box,pipe,brush)
-        elif fl=='conveyor-pit':
-            brush('industrial/grate',left,-1.23,near,right,-1.02,far)
-            for x0 in (left+.15,right-.15):box('iron',x0-.12,-.93,near+.08,x0+.12,-.39,far-.08)
-            for j in range(round((right-left)/.58)):
-                k=left+.37+j*.58
-                pipe('steel',(k,-.62,near+.17),(k,-.62,far-.17),.16)
-            for z0 in (near+.045,far-.045):box('ochre',left,-.29,z0-.04,right,-.08,z0+.04)
-        else:brush(fl if '/' in fl else 'andromeda-floor/'+fl,left,-.40,near,right,y,far)
+    if d.scheme=='infirmary':
+        infirmary.floor(deck,stairs,ground,metres,brush,spans)
+    else:
+        for x,X,tag,z,Z in spans({c:(fl,elevation.get(c,0)) for c,fl in deck.items() if c not in stairs} if elevation else deck):
+            fl,code=tag if elevation else (tag,0)
+            y=code*.15 if elevation else 0
+            left,near=metres((x-.5,z-.5));right,far=metres((X+.5,Z+.5))
+            if fl=='water-pit':sump.water_basin(left,near,right,far,box,pipe,brush)
+            elif fl=='heat-pit':thermal.heat_channel(left,near,right,far,box,pipe,brush)
+            elif fl=='cold-trench':thermal.cold_trench(left,near,right,far,box,pipe,brush)
+            elif fl=='conveyor-pit':
+                brush('industrial/grate',left,-1.23,near,right,-1.02,far)
+                for x0 in (left+.15,right-.15):box('iron',x0-.12,-.93,near+.08,x0+.12,-.39,far-.08)
+                for j in range(round((right-left)/.58)):
+                    k=left+.37+j*.58
+                    pipe('steel',(k,-.62,near+.17),(k,-.62,far-.17),.16)
+                for z0 in (near+.045,far-.045):box('ochre',left,-.29,z0-.04,right,-.08,z0+.04)
+            else:brush(fl if '/' in fl else 'andromeda-floor/'+fl,left,-.40,near,right,y,far)
     for (x,z),(dx,dz) in stairs.items():
         # Three genuine 15cm-high treads per stair cell. The middle tread
         # top agrees exactly with its authoritative centre height.
@@ -210,7 +217,7 @@ def package(d):
             # Real flush textured nosing. A ten-centimetre axial band is
             # part of the actual tread brush rather than a second raised prop.
             # The vertical riser shares the same trim material and clearance.
-            nose= 'andromeda-trim/sill' if d.scheme=='sump' or x<16 or z<9 else 'andromeda-trim/cargo'
+            nose= 'andromeda-trim/sill' if d.scheme in ('sump','infirmary') or x<16 or z<9 else 'andromeda-trim/cargo'
             if dx>0:
                 brush(nose,X-hx,-.4,Z-hz,X-hx+.10,top,Z+hz)
                 brush('industrial/zinc',X-hx+.10,-.4,Z-hz,X+hx,top,Z+hz)
@@ -225,6 +232,8 @@ def package(d):
                 brush('industrial/zinc',X-hx,-.4,Z-hz,X+hx,top,Z+hz-.10)
     if d.scheme=='sump':
         sump.shell(deck,walls,mouth,metres,brush,box,ground)
+    elif d.scheme=='infirmary':
+        infirmary.shell(deck,walls,mouth,metres,brush,box,ground)
     else:
         wall_fields={c:(k,elevation.get(c,0)) if elevation else k for c,k in walls.items() if c not in mouth}
         for x,X,tag,z,Z in spans(wall_fields):
@@ -241,19 +250,21 @@ def package(d):
         def duct(role,u,depth,y,U,far,Y):
             a=(X+tx*u+dx*depth,y,Z+tz*u+dz*depth);b=(X+tx*U+dx*far,Y,Z+tz*U+dz*far)
             brush(role,*map(min,zip(a,b)),*map(max,zip(a,b)))
-        duct('industrial/'+walls[(x+dx,z+dz)],-.75,.71,-.2 if elevation else 0,.75,1.5,top)
-        duct('industrial/'+walls[(x+dx,z+dz)],-.75,0,-.2 if elevation else 0,-.66,.72,top);duct('industrial/'+walls[(x+dx,z+dz)],.66,0,-.2 if elevation else 0,.75,.72,top)
-        duct('industrial/'+walls[(x+dx,z+dz)],-.66,0,base+1.64,.66,.72,top)
-        if elevation and base>0:duct('industrial/'+walls[(x+dx,z+dz)],-.66,0,-.2,.66,.72,base)
-        duct('andromeda-trim/'+trim if d.scheme=='freight' else 'industrial/'+walls[(x+dx,z+dz)],-.75,0,top,.75,1.5,top+.18)
+        wallRole=walls[(x+dx,z+dz)] if '/' in walls[(x+dx,z+dz)] else 'industrial/'+walls[(x+dx,z+dz)]
+        duct(wallRole,-.75,.71,-.2 if elevation else 0,.75,1.5,top)
+        duct(wallRole,-.75,0,-.2 if elevation else 0,-.66,.72,top);duct(wallRole,.66,0,-.2 if elevation else 0,.75,.72,top)
+        duct(wallRole,-.66,0,base+1.64,.66,.72,top)
+        if elevation and base>0:duct(wallRole,-.66,0,-.2,.66,.72,base)
+        duct('andromeda-trim/'+trim if d.scheme=='freight' else wallRole,-.75,0,top,.75,1.5,top+.18)
     # Model furniture is baked, vertex lit; collision boxes below DON'T draw a second copy.
     clips=[]
     for (cx,cz),(style,i) in cover.items():
         x,z=metres((cx,cz));base=ground((cx,cz));a,b=.72,.72;tall=style in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')
         H={'stack':1.61,'crew-pod':2.17,'tractor':1.42,'feedbank':1.95,'heatbank':1.72,'controlbank':.88,'compressorbank':2.13,'workbench':.84,'inspectionbank':1.96,'pumpbank':.84,'exitbank':1.94}.get(style,.84)
         if d.scheme=='sump' and style in sump.HEIGHTS:H=sump.HEIGHTS[style]
+        if d.scheme=='infirmary' and style in infirmary.HEIGHTS:H=infirmary.HEIGHTS[style]
         clips.append(dict(kind='solidclip',min=q3((x-a,base,z+b)),max=q3((x+a,base+H,z-b))))
-        if style in sump.HEIGHTS or style in ('crew-pod','tractor','feedbank','returnbank','heatbank','controlbank','compressorbank','workbench','inspectionbank','pumpbank','exitbank'):continue # one shared mesh across the contiguous occupied area
+        if style in sump.HEIGHTS or style in infirmary.HEIGHTS or style in ('crew-pod','tractor','feedbank','returnbank','heatbank','controlbank','compressorbank','workbench','inspectionbank','pumpbank','exitbank'):continue # one shared mesh across the contiguous occupied area
         if style in ('winch','dewar','freight','stack','console','turbine','valve'):
             fitted('freight' if style=='stack' else style,x,z,1.44,1.44,H,(cx+cz)%4,base)
         elif style=='case':
@@ -270,6 +281,8 @@ def package(d):
         add_boarding_seal(centers,metres,box,pipe)
     elif d.scheme=='sump':
         sump.art(deck,walls,mouth,metres,box,drum,pipe,ground,stairs)
+    elif d.scheme=='infirmary':
+        infirmary.art(deck,walls,mouth,metres,box,drum,pipe,ground,stairs,cover)
     else:
         thermal.landmark(centers,deck,metres,box,drum,pipe)
         thermal.wall_features(deck,walls,mouth,metres,box,ground)
@@ -380,12 +393,21 @@ def package(d):
         def rail(key,u,dep,y,U,D,Y):
             a=(X+tx*u+dx*dep,base+y,Z+tz*u+dz*dep);b=(X+tx*U+dx*D,base+Y,Z+tz*U+dz*D)
             box(key,*map(min,zip(a,b)),*map(max,zip(a,b)))
-        rail('iron',-.42,-.19,2.1,.42,.04,2.63)
-        for k in (-.26,.26):rail('steel',k-.06,-1.7,2.53,k+.06,.02,2.66)
-        rail('iron',-1.08,-1.86,2.38,1.08,-1.48,2.60)
-        rail(lens,-.91,-1.84,2.34,.91,-1.51,2.38)
-        lx,lz=X-1.76*dx,Z-1.76*dz
-        lights.append(dict(origin=q3((lx,base+2.23,lz)),radius=14,intensity=860,color=rgb))
+        if d.scheme=='infirmary':
+            # Real wall-mounted medical strip, not a long opaque arm
+            # crossing the isometric tactical lens.
+            rail('steel',-.96,-.24,2.06,.96,.04,2.45)
+            rail('black',-.87,-.27,2.11,.87,-.23,2.40)
+            rail(lens,-.81,-.29,2.15,.81,-.27,2.35)
+            lx,lz=X-.58*dx,Z-.58*dz
+            lights.append(dict(origin=q3((lx,base+2.18,lz)),radius=14,intensity=700,color=rgb))
+        else:
+            rail('iron',-.42,-.19,2.1,.42,.04,2.63)
+            for k in (-.26,.26):rail('steel',k-.06,-1.7,2.53,k+.06,.02,2.66)
+            rail('iron',-1.08,-1.86,2.38,1.08,-1.48,2.60)
+            rail(lens,-.91,-1.84,2.34,.91,-1.51,2.38)
+            lx,lz=X-1.76*dx,Z-1.76*dz
+            lights.append(dict(origin=q3((lx,base+2.23,lz)),radius=14,intensity=860,color=rgb))
         color=sum(int(c*255)<<shift for c,shift in zip(rgb,(16,8,0)))
         spots.append([lx,base+2.23,lz,x,ground((cx,cz)),z,color,790,12])
         if d.scheme=='freight' and a=='H':
@@ -398,12 +420,13 @@ def package(d):
     if d.scheme=='freight':
         x,z=metres(centers['J']);lights.append(dict(origin=q3((x,1.80,z-.40)),radius=8,intensity=380,color=[.61,.91,1]))
     if d.scheme=='sump':lights.extend(sump.local_lights(metres,box,q3,ground,deck,stairs))
+    if d.scheme=='infirmary':lights.extend(infirmary.local_lights(metres,box,q3,ground,deck,stairs))
     if d.scheme=='thermal':
         lights.extend(thermal.flood_lights(centers,deck,walls,mouth,metres,box,q3,ground))
         lights.extend(thermal.stair_lighting(stairs,deck,metres,box,q3,ground))
     lights.extend(dict(origin=pos,radius=6,intensity=215,color=[.68,.78,1]) for pos in furnishings)
     signs=[]
-    stencils=FREIGHT_STENCILS if not theme else thermal.THERMAL_STENCILS if theme==thermal else sump.STENCILS
+    stencils=FREIGHT_STENCILS if not theme else thermal.THERMAL_STENCILS if theme==thermal else theme.STENCILS
     for room,(name,label,color) in stencils.items():
         if theme:
             placement=theme.stencil(room,metres)
@@ -447,7 +470,7 @@ def package(d):
     chars=[' ']*(w*h)
     for (x,z),fl in deck.items():chars[z*w+x]='~' if fl in gaps else '.'
     for x,z in walls:chars[z*w+x]='#'
-    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if (what in sump.TALL or what in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')) else 'C'
+    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if (what in sump.TALL or what in infirmary.TALL or what in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')) else 'C'
     chars[exit[1]*w+exit[0]]='E'
     # Unknown geometry outside this cutaway deck is void to movement and vision.
     # Border walls and cover are actual solids, so no additional edge mask is needed.
@@ -458,7 +481,7 @@ def package(d):
     route=dict(arrival=[*metres(centers[d.start]),0],extraction=list(metres(exit[:2])),gates=[])
     side=dict(schema=3,levelID=d.key,unitsPerMeter=32,location=d.title,briefing=d.brief,sectorNames=[g['label'] for g in goals],route=route,
               shaders=aliases,propPaint=paints,signs=signs,spots=spots,shadowSpots=[0],tactics=grid)
-    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14 if d.scheme=='freight' else .20 if d.scheme=='sump' else .23,minlight=.070 if d.scheme=='freight' else .10 if d.scheme=='sump' else .12,
+    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14 if d.scheme=='freight' else .20 if d.scheme=='sump' else .22 if d.scheme=='infirmary' else .23,minlight=.070 if d.scheme=='freight' else .10 if d.scheme=='sump' else .13 if d.scheme=='infirmary' else .12,
                modelNames=sorted(aliases),vertexModelNames=sorted(paints),modelEntity='models/deck.ase',singleSky=True,
                sun=(.30,-.30,.905,60,1,.92,.82))
     ext=[q3(vertex) for triangles in faces.values() for tri in triangles for vertex,_ in tri]
@@ -493,8 +516,8 @@ def cook(d,q3map2,out,bounce=2):
                     if not file:continue
                     src=MAT/file
                 p=(tex/(key+suf)).with_suffix(src.suffix);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,p)
-        data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.48,bounce=bounce)
-    folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,FREIGHT_STENCILS if d.scheme=='freight' else sump.STENCILS if d.scheme=='sump' else thermal.THERMAL_STENCILS))
+        data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.65 if d.scheme=='infirmary' else .48,bounce=bounce)
+    folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,FREIGHT_STENCILS if d.scheme=='freight' else sump.STENCILS if d.scheme=='sump' else infirmary.STENCILS if d.scheme=='infirmary' else thermal.THERMAL_STENCILS))
     (folder/'world-events.json').write_text(json.dumps(events,separators=(',',':'))+'\n')
     if overlay and overlay.resolve()!=(folder/'surfaces').resolve():
         shutil.copytree(overlay,folder/'surfaces',dirs_exist_ok=True)

@@ -1,0 +1,151 @@
+{
+  "bake": {
+    "actualBytes": 2921444,
+    "actualRenderedTriangles": 28662,
+    "actualSHA256": "8b873eb77f5f5302328f2fc83ab1c4d7738fc149b72d2e76a7cc4307d451bc0d",
+    "lightmapDensity": 0.65,
+    "lightmapPages": 5,
+    "radiosityBounces": 2,
+    "visClusters": 529
+  },
+  "compiler": "NetRadiant q3map2 2.5.17n-git-68ecbed",
+  "design": {
+    "designMinutes": [
+      25,
+      40
+    ],
+    "enemies": 8,
+    "id": "quarantine-infirmary",
+    "regionalWaves": 0,
+    "rooms": 9,
+    "routeCells": [
+      9,
+      23,
+      24,
+      17,
+      20,
+      19
+    ],
+    "soloRouteSteps": 112,
+    "ventWaves": 5,
+    "walkable": 781
+  },
+  "independentPhysicalAudit": {
+    "legalUndirectedBodySweeps": 2172,
+    "propBodyIntersections": 0,
+    "renderedPropTrianglesChecked": 17026,
+    "signDecals": 6,
+    "standable": 781,
+    "trueHeightTransitions": 36,
+    "wide2x2": {
+      "directedSweeps": 716,
+      "legalAnchors": 177
+    },
+    "wide3x3": {
+      "directedSweeps": 142,
+      "legalAnchors": 60
+    }
+  },
+  "level": "quarantine-infirmary",
+  "package": {
+    "battlefieldSHA256": "45b27e83f3115e92012bbb5a53882bea1cc07153a26e6dd5e0aaebe684e3608e",
+    "eventsSHA256": "f750800382f2f0da1528f97e69317c1ea3df8f4f6f38a8c44711fef251c664a0",
+    "originalScopedSurfaceBytes": 28466,
+    "originalScopedSurfacesSHA256": {
+      "clinic-blue-lane.png": "55a3120b5c387b59558ad671a9187a69af0dccdbc52e20a4f7f5895dfe087c0c",
+      "clinic-decon.png": "9b425febe0e7d010f15256c723387bf57ad88d219146f4cc6fed0863eebb61e1",
+      "clinic-panel.png": "68b41b4cd830796654d67b63dc5c6c842265dca2c46bbebebec9e491060c0d55",
+      "clinic-vinyl.png": "92302a9b3228496f7c30eb9755593aecccb9488975434aed1aa03779f20f01ba"
+    },
+    "signSHA256": {
+      "infirmary-emergency.png": "66bc1e2f2268e8ca3d479c726e69a10a12862dde076c9ad318ae1bf8244d12c8",
+      "infirmary-exit.png": "ddc436cb1106d7d314526efe1415242bfee8f6801d80d100b1fa5467414b8dbb",
+      "infirmary-isolation.png": "4ff0552509baea762c5325e2a7ad8f045c65ba07bf6898f72c46bda1b06259ae",
+      "infirmary-observation.png": "bce17cbdc8db0c51e20009ca08a0d06d4a33434fb358ec23b5cf5c6e6c0ae1a9",
+      "infirmary-surgery.png": "422ad41bcd7840e99f6da39fb6c9be52188ad13ddfbc7062d5fa350f82465572",
+      "infirmary-triage.png": "4bd7f75a337206a33983162688ca392efe265b2fae8e0f09c3733b10142be04f"
+    },
+    "surfacePins": {
+      "andromeda-trim/joint": "4c56912a3319285e43b19e8a6d5f456cbd2c6f91126624f4de279fd55042c5c9",
+      "andromeda-trim/sill": "880c72feb1d3e06ed73ee9c6af6e3e50a036085afcf59f835c323e6ab45107a3",
+      "clinical/blue-lane": "55a3120b5c387b59558ad671a9187a69af0dccdbc52e20a4f7f5895dfe087c0c",
+      "clinical/decon": "9b425febe0e7d010f15256c723387bf57ad88d219146f4cc6fed0863eebb61e1",
+      "clinical/panel": "68b41b4cd830796654d67b63dc5c6c842265dca2c46bbebebec9e491060c0d55",
+      "clinical/vinyl": "92302a9b3228496f7c30eb9755593aecccb9488975434aed1aa03779f20f01ba",
+      "industrial/foundry": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b",
+      "industrial/grate": "06daaf154fe428bc79889dc1d5bc83be125288a0e00d5d93e1441a592841e805",
+      "industrial/oxide": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+      "industrial/prop-detail": "650feabc64e1bdeddcc20b69a46a9dcc1da2db444b77b8d5d10378537b714c3f",
+      "industrial/skirting": "706fa48c25de8ba42e738bb20aa5b1d33014bba736c6bc7a663c3ef69f82aea2",
+      "industrial/zinc": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813"
+    }
+  },
+  "portablePlay": {
+    "allDormantReleased": true,
+    "completeWins": 32,
+    "consoleUsesEach": 3,
+    "genuineVisibleChargeAndDodgeWithoutRetargetEach": true,
+    "humanMinutesNotMeasured": true,
+    "moveTurnsWithoutPlayerShot": {
+      "max": 25,
+      "min": 19,
+      "total": 696
+    },
+    "moves": {
+      "max": 136,
+      "min": 116,
+      "total": 4109
+    },
+    "objectivesEach": 6,
+    "pairedDirectAndFullSHA256": "ea12e7f7326027da5882e2da20a101360eb1375ac4f5556dcc7466acc0835cb7",
+    "realCharges": {
+      "max": 3,
+      "min": 2,
+      "total": 66
+    },
+    "seedCount": 32,
+    "shots": {
+      "max": 49,
+      "min": 14,
+      "total": 938
+    },
+    "traceRecords": 6265,
+    "turns": {
+      "max": 37,
+      "min": 32,
+      "total": 1090
+    },
+    "visibleCharges": {
+      "max": 3,
+      "min": 2,
+      "total": 66
+    }
+  },
+  "reviewFrameSHA256": {
+    "00-baseline": "525b558dc0bbb2ef61f9726a88992cc4b83d206b70cff3ff11ca4b3cc6bb9f42",
+    "01-medical-furniture": "2f0776810403b33226c9cb6ab6f9e74e15500b48d607655e8634d76091fa4ffc",
+    "02-flush-clinical-floor-trim": "63254fd2676b98330eca71a832b56ca2613d5a68c700cf3cc44b910c54715e1b",
+    "03-real-observation-overlook": "acbb715c32b2197a14a3837f9fb7d83b2a5b70280296d3bba2ddf29e7421ade9",
+    "04-practical-clinical-lighting": "85f22d427f9eb711054bc3314b6b4d193cc49372fb6e212864eb0fdba62ba657",
+    "05-triage-privacy-signage": "49ecf8470194d3342901a04dee44378068e49d15a14901e30fd07ea58ee4cec9",
+    "06-operating-theatre": "8c0b6dca8cff990ef49bf4ee5c66623eb0b67171aa3605d4f475f9489e941e75",
+    "07-decon-exit-threshold": "6841f991e428512776fd73500f35f75f20496a35cb81fb38b34e6ca475902289",
+    "08-life-support-power-bay": "81c9cd804114954f09379b46a13f76c0f84647b534f69ee358552d9f93385b6d",
+    "09-quarantine-cover-layer-fix": "8b412e971b0c5368ea8c416a924c4e1380f4d4bb6718af30619eccef935cae59",
+    "10-stair-light-and-rails": "2489980af182316702e39ce9061f8e6fc4f9d191708b6ec70c781f825e00a713",
+    "11-final-two-bounce": "f7ecf6a5a24fea16f2cd7a606d2770d97923353caf77d349efb8c43d1e533fee"
+  },
+  "schema": 1,
+  "source": {
+    "aseSHA256": "f1b225c0eb450ddbc9f32b1d329eef83707dbd988755b5561080156e52e87384",
+    "authoredBattlefieldCanonicalSHA256": "a088ff5edaf996ce565e3de442eba7c2b3bfc5c67553d63e439dcd41f3b8deef",
+    "eventCanonicalSHA256": "fd2aa4f1bbebed7b5a6cc248ec2b876940969de93523a0b342f5e3527c3d3435",
+    "scriptSHA256": {
+      "games/signal-breach/tools/build_infirmary_surfaces.py": "d64cbd19af9bf06f616a61a308f53d27b8016299667683b989ebda9e34b1f2b3",
+      "games/signal-breach/tools/campaign_decks.py": "6c76c11216ad8244d78de95d4aa0895eced8aa42ba5b86351db848fa04681282",
+      "games/signal-breach/tools/campaign_infirmary.py": "dcf5df238bbb4d750ad81dcad6bb8fb9b4fcbe8443ecd230a2476be2b11b70df",
+      "games/signal-breach/tools/cook_campaign.py": "ba420aea387d8ffb24e5630a90c09fbab15155e6c6a0f00dceb46397a68a053c"
+    },
+    "worldCanonicalSHA256": "8e27c57ac26165605605441ec802d55d46f32690f3b27ba7f9cc1ab258fbc8c3"
+  }
+}
