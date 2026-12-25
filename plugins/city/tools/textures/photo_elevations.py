@@ -34,6 +34,10 @@ def elevation_records():
                    size=art['loadedSize'],features=features)
 
 def rebuild(directory, output):
+    # These are canonical calibrated photo masters, not runtime raster art.
+    # Re-derive the ≤512 package through the shared photo-budget recipe.
+    if output.resolve()==(KIT/'textures').resolve():
+        raise ValueError('Write original calibrated photos to a separate master directory, not the runtime texture folder')
     output.mkdir(parents=True,exist_ok=True)
     for art in json.loads(MANIFEST.read_text())['images']:
         path=directory/art['source']

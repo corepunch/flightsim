@@ -9,6 +9,7 @@ import math
 from runpy import run_path
 from pathlib import Path
 from PIL import Image, ImageFont, ImageStat
+from photo_budget import runtime_photo_record
 
 
 def join_edges(tile, bands=(4, 4)):
@@ -288,6 +289,20 @@ def apply_floor_strips(facades):
 
 def write_catalog(output, facades, bays, panels):
     apply_floor_strips(facades)
+    # The original measured rows are compiled first. Runtime raster sizing
+    # must not recalculate physical bay/door geometry from rounded dimensions.
+    facades=[runtime_photo_record(row) for row in facades]
+    # This catalog pass never re-encodes standalone surveyed photos. Produce
+    # their actual derived JPEG files with derive-archive-photos.py first.
+    # A caller may stage just the catalog in an empty authoring directory;
+    # existing runtime image files may never disagree with their raster size.
+    for row in facades:
+        if "calibrationSize" not in row:continue
+        file=output/(row['name']+'.jpg')
+        if file.exists():
+            with Image.open(file) as raster:
+                if list(raster.size)!=row['size']:
+                    raise ValueError(f'Use derive-archive-photos.py to stage the calibrated runtime raster: {file}')
     extras = {record['file']:record.copy() for record in photos['textures']}
     for panel in panels:
         record = extras.pop(panel['name']+'.jpg',None)

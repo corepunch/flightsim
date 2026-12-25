@@ -34,7 +34,11 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
         if(_masonryMaterial) return _masonryMaterial;
         // One cached mipmapped crop of the very same photograph; no new
         // image in the bundle, repeated scene geometry or night-window mask.
-        NSArray *r=self.record.floorStrips.firstObject[@"masonryPx"];
+        NSDictionary *strip=self.record.floorStrips.firstObject;
+        // Metre pitch and whole-bay layout continue using the original
+        // calibrated masonryPx. The image sampler alone uses the exact
+        // derived source-safe interior pixel crop for reduced raster art.
+        NSArray *r=strip[@"masonryRasterPx"] ?: strip[@"masonryPx"];
         CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
                               [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
         SCNMaterial *m=LCMasonrySwatch(self.record.path,self.record.name,box);

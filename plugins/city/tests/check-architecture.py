@@ -66,7 +66,16 @@ for entry in facades:
         if path.name in compact:
             assert list(image.size)==compact[path.name]['loadedSize'] and max(image.size)<=512, path
         else:
-            assert max(image.size)==1024, path
+            # The legacy whole-front photographed calibration is kept exactly
+            # while the runtime texture has a strict 512-pixel budget.
+            assert max(image.size)==512 and max(entry['calibrationSize'])==1024, path
+            old=entry['calibrationSize'];actual=entry['size']
+            assert [int(k*512/max(old)+.5) for k in old]==actual
+            for strip in entry.get('floorStrips',[]):
+                from math import ceil,floor
+                x0,y0,x1,y1=strip['masonryPx'];W,H=old;w,h=actual
+                expected=[ceil(x0*w/W),ceil(y0*h/H),floor(x1*w/W),floor(y1*h/H)]
+                assert strip['masonryRasterPx']==expected and min(expected[2]-expected[0],expected[3]-expected[1])>=2
         if entry in fronts:
             photo = image.convert('L')
             transposed = photo.transpose(Image.Transpose.TRANSPOSE)

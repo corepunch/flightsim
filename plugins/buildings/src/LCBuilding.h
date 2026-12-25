@@ -238,7 +238,12 @@ typedef struct {
 + (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path;
 - (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)directory;
 - (instancetype)initWithRecord:(LCPhotoRecord *)record;
+/// Immutable authored calibration grid used for whole-bay geometry/UVs.
+/// Legacy photographs use their actual file dimensions; reduced rasters
+/// retain the surveyed original calibration independently of pixel density.
 @property (nonatomic, readonly) vector_float2 pixelSize;
+/// Actual packaged diffuse pixel dimensions, never display points.
+@property (nonatomic, readonly) vector_float2 rasterSize;
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) LCTextureRole role;
