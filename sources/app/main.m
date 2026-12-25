@@ -3,6 +3,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import "App.h"
+#import "DesktopFinalSurface.h"
 #import "Render.h"
 #import "Shared.h"
 #import "Common.h"
@@ -30,7 +31,7 @@
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [self buildMenu];
-    NSRect frame = NSMakeRect(0, 0, 1600, 900);
+    NSRect frame = NSMakeRect(0,0,1600,900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                         NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
@@ -41,14 +42,45 @@
     [self.window center];
 
     self.input = [Input new];
-    GameView *view = [[GameView alloc] initWithFrame:frame options:@{ SCNPreferredRenderingAPIKey : @(SCNRenderingAPIMetal) }];
-    view.antialiasingMode = SCNAntialiasingModeNone;
-    view.input = self.input;
-    self.window.contentView = view;
-    self.host = [[EngineHostClass() alloc] initWithView:view input:self.input];
-
+    NSView *responder=nil;
+    BOOL startedLocalMode=NO;
+    if ([EngineHostClass() isSubclassOfClass:LocalHost.class] && [LocalHost canUseFinalColorHUD]) {
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        NSURL *url=[NSBundle.mainBundle URLForResource:@"FinalHUD" withExtension:@"metallib" subdirectory:@"shaders"];
+        NSError *error=nil;
+        id<MTLLibrary> library=url ? [device newLibraryWithURL:url error:&error] : nil;
+        DesktopFinalSurface *surface=library ? [[DesktopFinalSurface alloc] initWithFrame:frame device:device hudLibrary:library] : nil;
+        if (surface) {
+            DesktopControlsView *controls=[[DesktopControlsView alloc] initWithFrame:surface.bounds];
+            controls.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+            [surface addSubview:controls];
+            startedLocalMode=YES;
+            self.host=[(LocalHost *)[EngineHostClass() alloc] initWithSurface:surface controls:controls input:self.input];
+            if (self.host) {
+                self.window.contentView=surface;
+                responder=controls;
+                surface.paused=NO;
+            }
+        }
+        if (!surface) NSLog(@"Using standard SceneKit HUD presenter: %@",error.localizedDescription ?: @"unsupported Metal device or library");
+    }
+    if (startedLocalMode && !self.host) {
+        // A game-mode initialization failure is not a GPU capability failure. Do not
+        // instantiate a second copy of the game or run a second startup side effect.
+        NSLog(@"Cannot initialize the selected local game mode.");
+        [NSApp terminate:nil];
+        return;
+    }
+    if (!self.host) {
+        GameView *view=[[GameView alloc] initWithFrame:frame options:@{SCNPreferredRenderingAPIKey:@(SCNRenderingAPIMetal)}];
+        view.antialiasingMode=SCNAntialiasingModeNone;
+        view.input=self.input;
+        self.window.contentView=view;
+        responder=view;
+        self.host=[[EngineHostClass() alloc] initWithView:view input:self.input];
+    }
     [self.window makeKeyAndOrderFront:nil];
-    [self.window makeFirstResponder:view];
+    [self.window makeFirstResponder:responder];
     [NSApp activateIgnoringOtherApps:YES];
 }
 
