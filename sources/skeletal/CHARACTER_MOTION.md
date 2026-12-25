@@ -66,3 +66,18 @@ concrete configuration. Native source tests use mathematical fixtures;
 owner-local source oracle and gameplay reviews use explicitly supplied
 actual complete rigs, clips, maps and normal controls. Captures are actual
 native images/frames, not generated character or gameplay simulations.
+
+### Local character skin storage
+
+Cooked schema-3 runtime profiles compact the validated, pinned source on load.
+Each influence keeps its own bone-local position, bone-local (possibly non-unit)
+normal, exact float weight and 16-bit joint. A 28-byte per-joint table decodes
+three U16 position components and three signed-byte normal components. No bind
+vertex is inferred. The one 16-byte backing replaces the original 32-byte rows,
+not the dynamic float skinned streams needed for drawing and picking.
+
+Tiny profiles with no net savings and data outside the human-scale precision
+checks keep the exact rows. Schema 2 and explicit comparisons are always exact.
+The pose evaluator builds one temporary transform per bone per pose; it never
+retains a second expanded influence stream. Use `retainedSkinInfluenceBytes` for
+logical source bytes; that number is not process/GPU memory.

@@ -252,7 +252,7 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,id> *)images;
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
 @end
 @implementation SkeletalLocalProfile {
@@ -261,7 +261,7 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     // The immutable layout belongs to this profile, not to every actor.
     NSData *_materialLayout;
 }
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,id> *)images {
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
         (motionSet && (!LocalName(motionSet) || !rig.motionSets[motionSet])) ||
@@ -270,8 +270,11 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
         !Integer(doc[@"vertexCount"],50000,&n) || !n || !Integer(doc[@"triangleCount"],100000,&triangleCount) ||
         !triangleCount || !FloatStream(doc[@"uv"], n*2) ||
         (doc[@"colors"] && !FloatStream(doc[@"colors"], n*4))) return nil;
-    SkeletalOffsetSkin *skin = [[SkeletalOffsetSkin alloc] initWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
-                                                        basis:doc[@"rawToScene"] vertexCount:n];
+    SkeletalOffsetSkin *skin = compactSkin
+        ? [[SkeletalOffsetSkin alloc] initCompactWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
+                                                  basis:doc[@"rawToScene"] vertexCount:n]
+        : [[SkeletalOffsetSkin alloc] initWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
+                                            basis:doc[@"rawToScene"] vertexCount:n];
     NSArray *rows = Array(doc[@"elements"]);
     if (!skin || !rows.count || rows.count > LocalElementLimit) return nil;
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
@@ -405,7 +408,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
         SkeletalLocalRig *rig = rigs[row[@"rig"]];
         NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
-        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] images:images];
+        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] compactSkin:compact && !comparison images:images];
         if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
         profiles[key] = profile;
     }
@@ -433,6 +436,11 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
               (unsigned long)profiles.count,(unsigned long)rigs.count,comparison?@"comparison only":@"complete");
     }
     return self;
+}
+- (NSUInteger)retainedSkinInfluenceBytes {
+    NSUInteger n=0;
+    for (NSString *key in _profiles) n+=_profiles[key].skin.retainedInfluenceBytes;
+    return n;
 }
 - (NSArray<NSString *> *)appearanceKeys { return [_appearances.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
 - (BOOL)validateAppearance:(NSString *)appearance family:(NSString *)family requiredClips:(NSArray<NSString *> *)required {

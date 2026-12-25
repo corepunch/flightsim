@@ -129,6 +129,15 @@ typedef struct {
                              records:(NSData *)records
                                basis:(NSData *)basis
                          vertexCount:(NSUInteger)vertexCount;
+// For cooked runtime profiles only. Falls back to the exact source representation
+// when packing would cost more memory or exceed the local error budget.
+- (nullable instancetype)initCompactWithRig:(SkeletalOffsetRig *)rig
+                                     starts:(NSData *)starts
+                                    records:(NSData *)records
+                                      basis:(NSData *)basis
+                                vertexCount:(NSUInteger)vertexCount;
+// Index offsets, influence rows and their decode table only (not GPU/RSS).
+@property(nonatomic,readonly) NSUInteger retainedInfluenceBytes;
 - (BOOL)evaluate:(NSData *)pose positions:(NSData * _Nullable * _Nonnull)positions
           normals:(NSData * _Nullable * _Nonnull)normals;
 @end
