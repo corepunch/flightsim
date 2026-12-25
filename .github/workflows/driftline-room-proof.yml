@@ -1,0 +1,28 @@
+name: Driftline physical room entry proof
+on:
+  push:
+    branches: [qa/driftline-world-occupancy-dec25]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9654417ad65a0fab0741f7ad727cc68a03c1e63d
+          persist-credentials: false
+      - name: Shared occupancy and swept trigger regression
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror plugins/world-triggers/game/*.c plugins/world-triggers/tests/WorldTriggerTests.c -o "$RUNNER_TEMP/regions"
+          "$RUNNER_TEMP/regions"
+      - name: Exact six-map room semantics (13,034 face, seam and near-boundary checks)
+        if: ${{ !cancelled() }}
+        run: sh games/driftline/tests/check_station_rooms.sh
+      - name: Package graph - macOS, iOS and tvOS
+        if: ${{ !cancelled() }}
+        run: python3 -I tools/test_package_selection.py
+      - name: Actual normal input, ramp grounding, deliberate boarding and career reopen
+        if: ${{ !cancelled() }}
+        run: make -j4 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Foot witness
