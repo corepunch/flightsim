@@ -108,8 +108,19 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
         return m;
     } error:error];
     if (!_renderer || missing) {HInvalid(error,@"Public interior BSP texture contract failed");return nil;}
-    // Start just inside the sealed doors (map +Y inward is engine -Z).
-    _position=SandboxStickToFloor(_asset.collision,(simd_float3){0,.08f,-1.15f},IndoorHull,.25f,.45f);
+    // The exit uses the real threshold. An authored landing may put a third-
+    // person entrant farther inside a deep vestibule, not alter the camera.
+    const simd_float2 threshold={0,-1.15f};
+    simd_float2 landing=threshold;
+    if (manifest[@"entryLanding"]) {
+        if (!HPoint(manifest[@"entryLanding"],&landing)||simd_distance(landing,threshold)>4.f) {
+            HInvalid(error,@"Invalid public interior entry landing");return nil;
+        }
+        simd_float3 from={threshold.x,.08f,threshold.y},to={landing.x,.08f,landing.y};
+        WorldTrace approach=[_asset.collision traceFrom:from to:to mins:IndoorHull.mins maxs:IndoorHull.maxs purpose:WorldTraceMovement];
+        if (approach.startSolid || approach.fraction<1.f) {HInvalid(error,@"Blocked public interior entry landing");return nil;}
+    }
+    _position=SandboxStickToFloor(_asset.collision,(simd_float3){landing.x,.08f,landing.y},IndoorHull,.25f,.45f);
     WorldTrace start=[_asset.collision traceFrom:_position to:_position mins:IndoorHull.mins maxs:IndoorHull.maxs purpose:WorldTraceMovement];
     if (start.startSolid || !isfinite(_position.y) || _position.y>.10f || _position.y<-.01f) {HInvalid(error,@"Public interior entry hull obstructed");return nil;}
     _actors=[SCNNode node];_actors.name=[NSString stringWithFormat:@"Harbor:interior:%@:actors",portal.identifier];

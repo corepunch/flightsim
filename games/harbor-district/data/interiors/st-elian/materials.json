@@ -1,5 +1,6 @@
 {
   "map": "nave",
+  "entryLanding": [0, -3.72],
   "materials": {
     "elian/ashlar": "elian/ashlar",
     "elian/limestone": "elian/limestone",
