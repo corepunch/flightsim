@@ -1,4 +1,5 @@
 #import "Driftline.h"
+#import "WorldDirectShadow.h"
 #import "DWallInk.h"
 #import "App.h"
 #import "Render.h"
@@ -456,6 +457,8 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 @implementation DRenderer {
     DWorld *_world;
     WorldScene *_worldScene;
+    WorldDirectShadow *_directShadow;
+    BOOL _directReviewed;
     SCNNode *_camera, *_parent, *_hangar, *_cues, *_stars, *_props, *_propContacts;
     NSMutableDictionary<NSString *,SCNNode *> *_propTemplates;
     NSArray<SCNMaterial *> *_bakedScannerLights;
@@ -591,6 +594,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 
 - (void)showInterior:(NSString *)name {
     if (!name.length || [name isEqualToString:_loadedInterior]) return;
+    [_directShadow invalidate]; _directShadow=nil; _directReviewed=NO;
     _loadedInterior = [name copy];_stationLoadError=nil;
     _interiorMap=FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
     NSURL *url = FSURL(@"maps", name, @"bsp");
@@ -1005,6 +1009,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     } else if (sectorBerth) [self showInterior:port];
     else if (hangarView) [self showInterior:@"drift"];
     else {
+        [_directShadow invalidate]; _directShadow=nil; _directReviewed=NO;
         _worldScene.renderer = nil;
         _viewCollision = nil;
         _viewIllumination=nil;
@@ -1233,6 +1238,18 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _wasWalking = onFoot;
     _lastBoom = _camera.simdPosition - focus;
     _cameraInterior = onFoot ? _world.interior : nil;
+    // The optional fixture channel is already in the static BSP. It only
+    // removes that source's direct contribution when real people block it;
+    // no change to the shared gait, original lights, or baked ambient.
+    if(onFoot&&_bspReady){
+        id<WorldRenderer> renderer=_worldScene.renderer;
+        if(!_directReviewed){
+            _directReviewed=YES;
+            if([renderer conformsToProtocol:@protocol(WorldBakedDirectLightingV1)])
+                _directShadow=[[WorldDirectShadow alloc] initWithRenderer:(id<WorldRenderer,WorldBakedDirectLightingV1>)renderer parent:_parent];
+        }
+        if(_directShadow) [_directShadow updateCasters:_people.allValues];
+    }else [_directShadow invalidate];
 }
 
 @end

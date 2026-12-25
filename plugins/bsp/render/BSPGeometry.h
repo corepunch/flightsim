@@ -1,6 +1,7 @@
 #pragma once
 #import "BSPFormat.h"
 #import "BSPWorld.h"
+#import "BSPDirectFixture.h"
 
 // A page owns chart placement and a one-luxel bilinear gutter. Coordinates stay
 // in pixels until the last face is packed and the page's actual height is known.
@@ -17,7 +18,7 @@ typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; 
 @property(nonatomic) NSString *name;
 @property(nonatomic) NSMutableData *vertices,*indices;
 @property(nonatomic) NSMutableIndexSet *clusters;
-@property(nonatomic) BOOL alwaysVisible, vertexColors;
+@property(nonatomic) BOOL alwaysVisible, vertexColors, receivesDirectFixture;
 @property(nonatomic) NSUInteger page;
 - (SCNNode *)nodeWithImage:(CGImageRef)image authoredUVs:(BOOL)authored;
 @end
@@ -35,7 +36,7 @@ typedef struct { float xyz[3],diffuse[2],detail[2]; } BSPMaterialVertex;
 NSData *BSPDecodeLightmapJPEG(NSData *file, Lump lump);
 
 // Load the static world model in a Quake III IBSP v46 file.
-SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility);
+SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct);
 @interface BSPQuake3Visibility : BSPVisibility
 - (instancetype)initWithFile:(NSData *)file;
 @end

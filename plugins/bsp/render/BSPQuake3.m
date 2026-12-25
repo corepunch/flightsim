@@ -34,7 +34,108 @@ static BSPVertex Q3Blend(BSPVertex a,BSPVertex b,BSPVertex c,float t) {
         a.color*x+b.color*y+c.color*z};
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility) {
+// A sparse direct-only texel must belong to a declared physical receiving
+// face, and cannot be shared with another face through Q3's collapsed atlas.
+// Reject ambiguous or stale channels rather than paint an unrelated surface.
+static BOOL Q3DirectCharts(BSPDirectFixture *direct,const Q3Face *faces,int first,int count,
+                           const Q3Vertex *vertices,int vertexCount,int lightCount,float scale) {
+    if (!direct) return NO;
+    NSMutableSet *facesSeen=[NSMutableSet set];
+    NSMutableDictionary<NSNumber *,NSMutableIndexSet *> *used=[NSMutableDictionary dictionary];
+    for (int i=first;i<first+count;i++) {
+        Q3Face f=faces[i];
+        BOOL receiver=[direct.faces containsObject:@(i)];
+        NSArray *rows=direct.texels[@(f.lightmap)];
+        if (!rows) { if (receiver) return NO; continue; }
+        if (f.lightmap<0 || f.lightmap>=lightCount || !BSPRange(f.firstVertex,f.vertexCount,vertexCount) ||
+            !f.vertexCount || (receiver && f.type!=1 && f.type!=2 && f.type!=3)) return NO;
+        simd_float2 lo={FLT_MAX,FLT_MAX},hi={-FLT_MAX,-FLT_MAX};
+        for (int j=0;j<f.vertexCount;j++) {
+            Q3Vertex v=vertices[f.firstVertex+j];
+            if (!Q3Finite(v)) return NO;
+            if (receiver) {
+                simd_float3 toLight=direct.source.origin-Q3Scene(Q3Vector(v.position))/scale;
+                simd_float3 normal=Q3Scene(Q3Vector(v.normal));
+                float distance=simd_length(toLight);
+                // V1 uses standard Lambert reconstruction: its actual
+                // receiving geometric normal must face the real source.
+                if (distance<.01f || distance>direct.source.rangeMetres+.001f ||
+                    simd_length_squared(normal)<.0001f ||
+                    simd_dot(simd_normalize(normal),toLight/distance)<.01f) return NO;
+            }
+            simd_float2 p=simd_make_float2(v.light[0],v.light[1])*128.f-.5f;
+            lo=simd_min(lo,p); hi=simd_max(hi,p);
+        }
+        BOOL touches=NO;
+        for (NSArray *row in rows) {
+            NSUInteger x=[row[0] unsignedIntegerValue], y=[row[1] unsignedIntegerValue];
+            if (x<floorf(lo.x) || x>ceilf(hi.x) || y<floorf(lo.y) || y>ceilf(hi.y)) continue;
+            if (!receiver) return NO;
+            touches=YES;
+            NSMutableIndexSet *seen=used[@(f.lightmap)];
+            if (!seen) used[@(f.lightmap)]=seen=[NSMutableIndexSet indexSet];
+            [seen addIndex:y*128+x];
+        }
+        if (receiver) {
+            if (!touches) return NO;
+            [facesSeen addObject:@(i)];
+        }
+    }
+    if (![facesSeen isEqualToSet:direct.faces]) return NO;
+    for (NSNumber *tile in direct.texels) if (used[tile].count!=direct.texels[tile].count) return NO;
+    return YES;
+}
+
+static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFixture *direct,
+    NSArray *pages,NSDictionary *placements,NSArray *baseImages) {
+    if (!direct) return nil;
+    NSMutableDictionary<NSNumber *,NSMutableData *> *pixels=[NSMutableDictionary dictionary];
+    for (NSNumber *lightmap in direct.texels) {
+        NSArray *placement=placements[lightmap];
+        if (!placement) return nil;
+        NSNumber *page=placement[0];
+        NSUInteger i=page.unsignedIntegerValue;
+        if (i>=pages.count) return nil;
+        CGImageRef image=(__bridge CGImageRef)baseImages[i];
+        NSUInteger w=CGImageGetWidth(image),h=CGImageGetHeight(image);
+        CGPoint origin; [placement[1] getValue:&origin size:sizeof origin];
+        NSInteger ox=(NSInteger)floor(origin.x),oy=(NSInteger)floor(origin.y);
+        if (ox<1 || oy<1 || ox+128>=w || oy+128>=h) return nil;
+        NSMutableData *rgba=pixels[page];
+        if (!rgba) pixels[page]=rgba=[NSMutableData dataWithLength:w*h*4];
+        uint8_t *dst=rgba.mutableBytes;
+        for (NSArray *row in direct.texels[lightmap]) {
+            int u=[row[0] intValue],v=[row[1] intValue];
+            // Reproduce the original page's one-luxel bilinear gutter.
+            for (int dy=v==0?-1:0;dy<=(v==127?1:0);dy++)
+                for (int dx=u==0?-1:0;dx<=(u==127?1:0);dx++) {
+                    uint8_t *p=dst+4*((oy+v+dy)*w+ox+u+dx);
+                    for (int k=0;k<3;k++) p[k]=[row[k+2] unsignedCharValue];
+                    p[3]=255;
+                }
+        }
+    }
+    NSMutableDictionary *textures=[NSMutableDictionary dictionary];
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+    for (NSNumber *page in pixels) {
+        CGImageRef baseImage=(__bridge CGImageRef)baseImages[page.unsignedIntegerValue];
+        NSUInteger w=CGImageGetWidth(baseImage),h=CGImageGetHeight(baseImage);
+        CGDataProviderRef data=CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels[page]);
+        CGImageRef image=CGImageCreate(w,h,8,32,w*4,space,(CGBitmapInfo)kCGImageAlphaNoneSkipLast,data,NULL,false,kCGRenderingIntentDefault);
+        CGDataProviderRelease(data);
+        if (!image) { CGColorSpaceRelease(space); return nil; }
+        SCNMaterialProperty *directMap=[SCNMaterialProperty materialPropertyWithContents:(__bridge id)image];
+        CGImageRelease(image);
+        directMap.wrapS=directMap.wrapT=SCNWrapModeClamp;
+        directMap.minificationFilter=directMap.magnificationFilter=SCNFilterModeLinear;
+        directMap.mipFilter=SCNFilterModeNone;
+        textures[page]=directMap;
+    }
+    CGColorSpaceRelease(space);
+    return textures.copy;
+}
+
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -51,6 +152,11 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     const int lightBytes=128*128*3;
     if (l[14].length%lightBytes || !modelsCount || !BSPRange(models[0].first,models[0].count,facesCount)) return nil;
     int lightCount=l[14].length/lightBytes;
+    if (direct && !Q3DirectCharts(direct,faces,models[0].first,models[0].count,vertices,verticesCount,lightCount,scale)) {
+        NSLog(@"Ignored ambiguous optional BSP direct fixture charts");
+        direct=nil;
+    }
+    NSMutableSet *renderedDirectFaces=[NSMutableSet set];
     BSPVisibility *vis=[[BSPQuake3Visibility alloc] initWithFile:file];
     if (!vis) return nil;
     NSMutableArray<BSPLightmapPage *> *pages=[NSMutableArray arrayWithObject:[BSPLightmapPage new]];
@@ -111,6 +217,10 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
                       batch.vertexColors=YES; batches[key]=batch; }
         if (clusters.count) [batch.clusters addIndexes:clusters];
         else batch.alwaysVisible=YES;
+        if ([direct.faces containsObject:@(i)]) {
+            batch.receivesDirectFixture=YES;
+            [renderedDirectFaces addObject:@(i)];
+        }
         if (f.type==2) {
             enum { Steps=8 };
             for (int y=0;y<f.patch[1]-2;y+=2) for (int x=0;x<f.patch[0]-2;x+=2) {
@@ -149,6 +259,9 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         [images addObject:image];
     }
     CGColorSpaceRelease(linearRGB);
+    NSDictionary *directTextures=nil;
+    if (direct && [renderedDirectFaces isEqualToSet:direct.faces])
+        directTextures=Q3DirectAtlas(direct,pages,placements,images);
     SCNNode *node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
@@ -164,6 +277,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         }
         SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:NO];
         [node addChildNode:mesh];
+        if (batch.receivesDirectFixture)
+            [direct registerReceiver:mesh irradiance:directTextures[@(batch.page)]];
         if (!batch.alwaysVisible) [vis registerNode:mesh clusters:batch.clusters];
     }
     *visibility=vis;

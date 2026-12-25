@@ -42,7 +42,7 @@ SOURCES = {
     "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
     "sandbox": {"SandboxMove", "SandboxCamera", "SandboxInteract", "SandboxPatrol"},
-    "bsp": {"render/BSPCollision", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
+    "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
     "space": {"render/SpaceSky", "render/CapitalView"},
     "terrain": {"render/Terrain", "render/TerrainMap"},
@@ -268,11 +268,11 @@ class ProductSelection(unittest.TestCase):
             self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
 
     def test_driftline_baked_station_bundle_prunes_authoring_model_sources(self):
-        # The actual baked triangle packet and gameplay sidecar stay in the
-        # bundle; authoring source and private crew never leak or linger.
+        # The baked BSP, gameplay sidecar and optional cooked fixture channel
+        # stay in the bundle; authoring source and private crew never leak.
         with tempfile.TemporaryDirectory() as work:
             source,destination=Path(work)/"game",Path(work)/"bundle"
-            keep={"maps/helix.bsp","maps/helix.json","maps/crew-shifts.json",
+            keep={"maps/helix.bsp","maps/helix.json","maps/helix.direct.json","maps/crew-shifts.json",
                   "data/station-props.json","textures/prop-clinic.jpg","game.json"}
             remove={"maps/helix.world.json","data/people/body.usdz"}
             excluded={"models/props/ClinicalBed.obj","models/props/ClinicalBed.mtl"}

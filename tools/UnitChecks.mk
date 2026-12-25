@@ -22,9 +22,9 @@ TACTICS_OBJECTS := $(call objects,$(BREACH_TACTICS))
 SPIDER_OBJECTS := $(call objects,$(BREACH_SPIDER))
 OBJECTS := $(CORE_OBJECTS) $(TACTICS_OBJECTS) $(SPIDER_OBJECTS)
 
-.PHONY: check check-core check-breach-tactics check-breach-spider check-strings check-ships check-story FORCE
+.PHONY: check check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct FORCE
 include plugins/buildings/Buildings.mk
-check: check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story
+check: check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct
 
 check-core: $(OUT)/UnitChecks
 	@./tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"
@@ -48,6 +48,9 @@ $(OUT)/check-character-models: $(addsuffix .m,$(BREACH_ENEMIES)) $(addsuffix .h,
                               plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
 $(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(BREACH_RIG) $(TOOLCHAIN) $(RULES)
 	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"
+
+check-bsp-direct:
+	@python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py
 
 check-strings:
 	@python3 -I tools/validate_strings.py

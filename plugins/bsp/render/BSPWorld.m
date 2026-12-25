@@ -10,6 +10,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 @implementation BSPWorld {
     BSPVisibility *_visibility;
     float _scale;
+    BSPDirectFixture *_direct;
 }
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 p=[_node simdConvertPosition:camera.simdWorldPosition fromNode:nil];
@@ -24,7 +25,14 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     return self;
 }
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
+    return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil error:error];
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error {
     if (!(self=[super init])) return nil;
+    if (document.length) {
+        _direct=[[BSPDirectFixture alloc] initWithBSP:file document:document];
+        if (!_direct) NSLog(@"Ignored mismatched or invalid optional BSP direct fixture");
+    }
     if (![self load:file scale:scale materialFor:resolve]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
             NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
@@ -32,13 +40,20 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     }
     return self;
 }
+- (BOOL)directFixture:(WorldDirectFixture *)result {
+    if (!_direct.receivers.count || !result) return NO;
+    *result=_direct.source;
+    return YES;
+}
+- (NSArray<SCNNode *> *)directReceivers { return _direct.receivers ?: @[]; }
+- (SCNMaterialProperty *)directIrradianceForReceiver:(SCNNode *)node { return [_direct irradianceForReceiver:node]; }
 - (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve {
     if (file.length<8 || !isfinite(scale) || scale<=0 || !resolve) return NO;
     const int32_t *prefix=file.bytes;
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct);
         _visibility=visibility;
         _bspVersion=46;
         return _node!=nil;

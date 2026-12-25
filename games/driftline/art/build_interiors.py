@@ -762,7 +762,7 @@ def find_q3map2(explicit: Path | None) -> Path:
     raise FileNotFoundError("q3map2 not found; pass --q3map2")
 
 
-def emit_map(world: World, q3map2: Path, textures: Path):
+def emit_map(world: World, q3map2: Path, textures: Path, direct_fixture=None):
     MAPS.mkdir(parents=True, exist_ok=True)
     (MAPS / f"{world.name}.world.json").write_text(json.dumps(world.world_json(), indent=2) + "\n")
     (MAPS / f"{world.name}.json").write_text(json.dumps(world.gameplay(), indent=2) + "\n")
@@ -775,6 +775,11 @@ def emit_map(world: World, q3map2: Path, textures: Path):
             spec.update({key:model[key]for key in ('vertexModelEntities','vertexModelNames')})
             print(f"{world.name}: {model['instances']} static props, {model['triangles']} authored triangles",flush=True)
         data = compile_world(spec, q3map2, textures, Path(work), lightmap_density=density, bounce=4)
+        if direct_fixture is not None:
+            from extract_direct_spot import direct_cook
+            direct = direct_cook(Path(work),(MAPS/f"{world.name}.world.json").read_bytes(),
+                                 direct_fixture,q3map2)
+            (MAPS/f"{world.name}.direct.json").write_text(json.dumps(direct,separators=(',',':'))+'\n')
     bsp.write_bytes(data)
     print(f"Compiled {bsp.name} ({len(data)} bytes, {len(world.solids)} brushes)")
 
@@ -789,7 +794,10 @@ def main():
     parser.add_argument("--signs",action="store_true",help="explicitly regenerate existing authored lettering; ordinary lighting cooks preserve it")
     parser.add_argument("--scener",type=Path,help="optionally regenerate editable props from canonical Scener before the static BSP cook")
     parser.add_argument('--world',choices=profile.NAMES,help='optional single station or ship')
+    parser.add_argument('--direct-fixture',type=int,help='optional direct-only shadow channel for one authored spotlight; requires --world')
     args = parser.parse_args()
+    if args.direct_fixture is not None and (not args.world or args.direct_fixture<0 or args.skip_compile):
+        parser.error('--direct-fixture requires a single compiled --world and a nonnegative authored index')
     wip=profile.profile()=='andromeda-wip'
     if wip:
         if args.signs:raise ValueError("private development cook cannot overwrite checked-in lettering")
@@ -826,7 +834,7 @@ def main():
         textures=Path(temp)/'textures'
         stage_compile_textures(textures)
         for world in worlds:
-            emit_map(world,q3map2,textures)
+            emit_map(world,q3map2,textures,args.direct_fixture)
             if wip:
                 profile.sign_world(MAPS/(world.name+'.bsp'),TEXTURES,profile.drift_inputs(world.name,MAPS))
 

@@ -4,21 +4,22 @@
 #import <math.h>
 
 @interface BSPAsset : NSObject <WorldAssetV1, WorldCollisionV1, WorldIlluminationV1>
-- (instancetype)initWithFile:(NSData *)file scale:(float)scale;
+- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document;
 @end
 
 @implementation BSPAsset {
-    NSData *_file;
+    NSData *_file, *_directDocument;
     float _scale;
     BSPQuake3Collision *_brushes;
     BSPGridLight *_lightGrid;
 }
 
-- (instancetype)initWithFile:(NSData *)file scale:(float)scale {
+- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document {
     if (!(self = [super init])) return nil;
     _brushes = [[BSPQuake3Collision alloc] initWithFile:file scale:scale];
     if (!_brushes) return nil;
     _file = file;
+    _directDocument=document;
     _scale = scale;
     _lightGrid=[[BSPGridLight alloc] initWithFile:file scale:scale];
     return self;
@@ -31,7 +32,7 @@
 }
 
 - (id<WorldRenderer>)rendererWithMaterials:(WorldMaterialResolver)materials error:(NSError **)error {
-    return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials error:error];
+    return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials directDocument:_directDocument error:error];
 }
 
 - (WorldTrace)traceFrom:(simd_float3)start to:(simd_float3)end
@@ -55,7 +56,14 @@
     }
     NSData *file = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!file) return nil;
-    BSPAsset *asset = [[BSPAsset alloc] initWithFile:file scale:scale];
+    // Cooked direct data are optional and pinned to the exact BSP by the
+    // renderer. A stale sidecar cannot replace or brighten the baked map.
+    NSURL *directURL=[[url URLByDeletingPathExtension] URLByAppendingPathExtension:@"direct.json"];
+    NSNumber *size=nil;
+    [directURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    NSData *direct=size.unsignedLongLongValue<=1024*1024 && size
+        ?[NSData dataWithContentsOfURL:directURL options:NSDataReadingMappedIfSafe error:NULL]:nil;
+    BSPAsset *asset = [[BSPAsset alloc] initWithFile:file scale:scale directDocument:direct];
     if (!asset && error) *error = [NSError errorWithDomain:@"FlightSim.BSP" code:2 userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP collision: %@", url.lastPathComponent]}];
     return asset;

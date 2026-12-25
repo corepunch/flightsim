@@ -54,7 +54,7 @@ bundle_game_sources() {
         # The owner-private crew cache is the sole binary source. A manually
         # copied or historical people directory must not leak via ordinary rsync.
         # Editable convex source geometry belongs in the source checkout;
-        # the runtime needs the final BSP and actual gameplay sidecar only.
+        # the runtime needs the final BSP, gameplay and cooked lighting sidecars.
         art_filters+=(--filter 'H /data/people/' --filter 'H /maps/*.world.json')
     fi
     for webp in "$source_dir"/briefing/**/*.webp(N.); do

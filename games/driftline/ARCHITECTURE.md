@@ -201,3 +201,43 @@ walk, board, launch and full live-player hunt, plus an ordinary no-fire flight
 in which an existing lawful patrol defeats a full-health target first. It
 also isolates checkpoint/expiry/repeated-callsign and projectile attribution
 component checks; controlled component setup is not a continuous playthrough.
+
+### Optional direct shadows from baked fixtures
+
+IBSP's total baked RGB remains the static source of illumination. For a selected
+authored spotlight, `build_interiors.py --world freeport --direct-fixture 0`
+also runs the exact Q3 geometry through a one-spot, zero-bounce light pass and a
+no-light control. `tools/bsp/extract_direct_spot.py` accepts only validated
+original face identities and unambiguous integral remaps of the original
+lightmap charts, and stores the positive direct term as sparse RGB luxels.
+A map-specific `*.direct.json` pins the exact BSP and source world digest.
+Missing, stale, unsupported or malformed channels leave ordinary baked rendering
+unchanged. Regenerate the sidecar when rebuilding its matching map; no data from
+a previous light bake may be applied to a different BSP.
+
+The world renderer publishes the optional direct channel via
+`WorldBakedDirectLightingV1`. Its standard Lambert forward pass reconstructs
+only that contribution (cancelling the already-baked incident cosine), while
+all remaining baked light is preserved. The real live actor meshes are the
+shadow casters; the bounded source follows the original fixture, not the player.
+No direct light is added to emissive, unrelated or already nonmatte surfaces.
+The local pass reserves SceneKit category bit 12 only while active. It accepts
+only actual Constant-shaded caster materials; a future PBR actor, foreign
+geometry/category owner (including broad geometry masks), explicit light on
+that bit, or an externally replaced receiver material disables the whole
+optional fixture. Ordinary default all-category lights are safely isolated and
+then restored without stealing another category.
+Version 1 supports one selected spotlight with opaque matte atlas receivers;
+Freeport's first docking spotlight is the initial certified example. The helper
+is inactive if no live caster can intersect its finite cone, and restores the
+original materials, categories and lights on exit. Other fixtures remain
+ordinary baked lighting, not a fabricated general shadow approximation.
+
+Tests: `python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py`.
+The actual native `games/driftline/tests/DirectFixtureWitness.mk` checks the
+pinned BSP and malformed-channel rejection with `WITNESS_ARGS=--data-only`.
+For the moving and stationary live shadow proof, stage a verified stock crew
+runtime or explicitly select the existing owner-local pack as in the other
+native character witnesses; the test refuses a placeholder cast. The optional
+`--timing` witness records matched native Metal ABBA samples, not a platform
+FPS claim.
