@@ -18,6 +18,15 @@ static inline BOOL BSPRange(int64_t start,int64_t count,int64_t limit) {
     return start>=0 && count>=0 && start<=limit && count<=limit-start;
 }
 BOOL BSPReadExtensions(NSData *file, const BSPXEntry **entries, int32_t *count);
+// Shared Q2/Q3 static batch membership. Geometry nodes stay independent;
+// packed cluster rows are render-time data, not a second map/PVS. A NULL
+// camera row means outside the clustered world (all registered batches).
+@interface BSPVisibilityBatches : NSObject
+- (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters;
+- (void)finishRegistration;
+- (void)applyVisibleBits:(const uint8_t *)row byteCount:(NSUInteger)bytes;
+@end
+
 @interface BSPVisibility : NSObject
 - (instancetype)initWithFile:(NSData *)file head:(int)head;
 - (NSIndexSet *)clustersForFace:(NSUInteger)face;

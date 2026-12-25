@@ -18,7 +18,17 @@ keep 32-bit indices. Geometry sources share one vertex buffer per batch.
 The per-face cluster memberships are only a *building* index. Once batching
 has grouped final nodes by their union of leaf memberships, it releases that
 index; the mapped BSP visibility tree, actual PVS and node group membership
-remain intact. There is no change to visibility or level geometry.
+remain intact. As in the original [Quake III renderer](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_world.c),
+visibility is recomputed only when the camera cluster changes. Static
+batch memberships freeze into packed inclusive cluster spans; clustered
+nodes remain independent. Quake II expands the current compressed PVS row
+into one reusable buffer; Quake III reads its mapped row in place. The
+cluster span intersects that row, so no dense per-camera copy or scene graph
+enumeration is required. Only nodes whose actual hidden state differs are
+mutated. External visibility changes are reconciled on the next cluster
+transition, not by an additional frame-based cache. Unclustered/outside
+world and absent-PVS behavior is unchanged. No change to visibility or level
+geometry.
 
 ## Shader and lightmap bindings
 
@@ -32,5 +42,7 @@ name. Per-instance changes (e.g. direct fixture reconstruction) must copy
 the shared base before changing it, just as movable models do. The temporary
 binding lookup is discarded at the end of registration.
 
-Run `make -f plugins/Checks.mk mesh bsp-geometry` for all buffer layouts,
-16/32-bit boundary, logical float attributes and baked-light coordinate tests.
+Run `make -f plugins/Checks.mk mesh bsp-geometry bsp-visibility` for all buffer layouts,
+16/32-bit boundary, logical float attributes, baked-light coordinates and
+Quake II/III visibility, invalid rows, external mutation and independent world
+ownership tests.

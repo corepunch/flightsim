@@ -13,7 +13,7 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     const uint8_t *_bits;
     int _clusters,_rowBytes,_lastCluster;
     NSMutableArray<NSMutableIndexSet *> *_faceClusters;
-    NSMutableDictionary<NSIndexSet *,NSMutableArray<SCNNode *> *> *_groups;
+    BSPVisibilityBatches *_batches;
 }
 - (instancetype)initWithFile:(NSData *)file {
     if (!(self=[super init])) return nil;
@@ -27,9 +27,6 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     _planes=(const void *)(base+l[2].offset); _nodes=(const void *)(base+l[3].offset);
     _leaves=(const void *)(base+l[4].offset);
     const int32_t *leafFaces=(const void *)(base+l[5].offset);
-    _faceClusters=[NSMutableArray arrayWithCapacity:faces];
-    for (int i=0;i<faces;i++) [_faceClusters addObject:[NSMutableIndexSet indexSet]];
-    _groups=[NSMutableDictionary dictionary];
     if (!l[16].length) return self;
     if (l[16].length<8 || !nodes) return nil;
     const int32_t *vis=(const void *)(base+l[16].offset);
@@ -37,6 +34,9 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     if (_clusters<1 || _rowBytes<((int64_t)_clusters+7)/8 ||
         !BSPRange(8,(int64_t)_clusters*_rowBytes,l[16].length)) return nil;
     _bits=(const uint8_t *)(vis+2);
+    _faceClusters=[NSMutableArray arrayWithCapacity:faces];
+    for (int i=0;i<faces;i++) [_faceClusters addObject:[NSMutableIndexSet indexSet]];
+    _batches=[BSPVisibilityBatches new];
     for (int i=0;i<leaves;i++) {
         Q3VisLeaf leaf=_leaves[i];
         if (leaf.cluster < -1 || leaf.cluster>=_clusters || !BSPRange(leaf.firstFace,leaf.faceCount,l[5].length/4)) return nil;
@@ -65,12 +65,11 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     return self;
 }
 - (NSIndexSet *)clustersForFace:(NSUInteger)face { return _faceClusters[face]; }
-- (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters {
-    if (!clusters.count) return;
-    if (!_groups[clusters]) _groups[clusters]=[NSMutableArray array];
-    [_groups[clusters] addObject:node];
+- (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters { [_batches registerNode:node clusters:clusters]; }
+- (void)finishRegistration {
+    _faceClusters=nil;
+    [_batches finishRegistration];
 }
-- (void)finishRegistration { _faceClusters=nil; }
 - (void)updateAtMapPoint:(simd_float3)p {
     if (!_bits) return;
     int i=0;
@@ -83,11 +82,6 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
     if (cluster==_lastCluster) return;
     _lastCluster=cluster;
     const uint8_t *row=cluster<0 ? NULL : _bits+(NSUInteger)cluster*_rowBytes;
-    for (NSIndexSet *membership in _groups) {
-        BOOL show=!row;
-        for (NSUInteger c=membership.firstIndex;!show && c!=NSNotFound;c=[membership indexGreaterThanIndex:c])
-            show=(row[c/8] & (1<<(c%8)))!=0;
-        for (SCNNode *node in _groups[membership]) node.hidden=!show;
-    }
+    [_batches applyVisibleBits:row byteCount:_rowBytes];
 }
 @end
