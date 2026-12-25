@@ -186,6 +186,7 @@ void LCRoofAccess(LCElevation e, vector_float2 core) {
 static void LCUpperFloors(LCElevation e, NSInteger first) {
     LCBuildingFront *front = e.wall.front;
     LCBuildingRoof *roof = e.plan.roofDetails;
+    LCWindowRepairRun repair=LCWindowRepairForWall(e.plan,e.wall);
     if (LCClose(e) && front.hasCore) LCRoofAccess(e, front.core);
     if (e.detail != LCBuildingDetailSkyline && front && roof.vertices.length &&
         roof.finish != LCBuildingRoofGlass && roof.finish != LCBuildingRoofPlanted) {
@@ -208,7 +209,8 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
             } else {
                 LCMeshBatch *batch = floor == 0 ? e.street : e.upper;
                 for (LCPhotoTile *tile in LCPhotoElevationTiles(e.plan, run, range)) {
-                    LCPlateSurface(e, LCPhotoElevationPlate(tile, e.detail), tile.area, batch);
+                    NSInteger course=repair.finish?[e.plan floorIndexAt:LCFacadeRectCenter(tile.area).y]:0;
+                    LCPlateSurface(e,LCPhotoElevationPlateForWall(tile,e.detail,repair,course),tile.area,batch);
                 }
             }
         }
