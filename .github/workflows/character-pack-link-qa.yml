@@ -1,0 +1,38 @@
+name: Character pack product linkage (isolated QA)
+on:
+  push:
+    branches: [qa/character-pack-final-links-dec25]
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: macos-15
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {game: kestrel-frontier, platform: macos}
+          - {game: crosswind-1944, platform: macos}
+          - {game: signal-breach, platform: macos}
+          - {game: harbor-district, platform: macos}
+          - {game: driftline, platform: macos}
+          - {game: arcline, platform: iphonesimulator}
+          - {game: arcline, platform: appletvsimulator}
+    steps:
+      - name: Compile and link the exact product parent
+        env:
+          GAME: ${{ matrix.game }}
+          TARGET: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          test "$(git diff --name-only FETCH_HEAD^ FETCH_HEAD)" = ".github/workflows/character-pack-link-qa.yml"
+          git checkout --detach FETCH_HEAD^
+          test "$(git rev-parse HEAD)" = "9103c15d88f752f79c4634e3f564a682b03d948e"
+          if [[ "$TARGET" == macos ]]; then
+            make -j3 all GAME="$GAME"
+          else
+            make -j3 ios GAME="$GAME" IOS_PLATFORM="$TARGET"
+          fi
