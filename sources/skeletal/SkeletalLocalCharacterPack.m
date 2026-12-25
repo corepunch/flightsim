@@ -397,7 +397,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (int)footContacts { return (int)_animation.footContacts; }
 - (void)setVisible:(BOOL)visible { _visible = visible; }
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
-    if (![_animation applyRequest:action deltaTime:dt]) {
+    if (![_animation applyRequest:action deltaTime:dt evaluatePose:_visible]) {
         NSString *semantic = action.semantic ?: @"invalid";
         if (![_missingActions containsObject:semantic]) {
             [_missingActions addObject:semantic];

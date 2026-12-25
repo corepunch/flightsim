@@ -45,9 +45,11 @@ static void CheckLocalPack(void) {
     // without owner assets, hardcoded source bones or authored data.
     NSURL *folder=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
-    simd_double4x4 identity=matrix_identity_double4x4;
+    simd_double4x4 identity=matrix_identity_double4x4,moved=identity;
+    moved.columns[3].x=.3;
     NSData *bind=[NSData dataWithBytes:&identity length:sizeof(identity)];
-    NSArray *names=@[@"root"],*parents=@[@-1],*keys=@[bind,bind];
+    NSData *other=[NSData dataWithBytes:&moved length:sizeof(moved)];
+    NSArray *names=@[@"root"],*parents=@[@-1],*keys=@[bind,other];
     NSDictionary *base=@{@"idle":Loop(keys,0,0,@[]),@"walk":Loop(keys,1,0,@[@0,@.5]),@"run":Loop(keys,2,0,@[@0,@.5])};
     typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
     const W rows[]={{0,1,0,0,0,0,0,1},{0,1,1,0,0,0,0,1},{0,1,0,1,0,0,0,1}};
@@ -83,6 +85,29 @@ static void CheckLocalPack(void) {
             SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
             HCheck([a applyRequest:request deltaTime:0]);
             HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
+            SkeletalLocalCharacter *shown=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
+            SkeletalLocalCharacter *concealed=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
+            HCheck(shown && concealed);
+            SCNGeometry *retained=concealed.node.geometry;
+            [concealed setVisible:NO];
+            SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,.7f};
+            for (NSUInteger i=0;i<30;i++) {
+                HCheck([shown applyRequest:gait deltaTime:1./60] &&
+                       [concealed applyRequest:gait deltaTime:1./60]);
+                HCheck(concealed.node.hidden && concealed.node.geometry==retained &&
+                       shown.footContacts==concealed.footContacts);
+            }
+            [concealed setVisible:YES];
+            HCheck([shown applyRequest:gait deltaTime:1./60] &&
+                   [concealed applyRequest:gait deltaTime:1./60]);
+            HCheck(!concealed.node.hidden && concealed.node.geometry!=retained &&
+                   [shown.animationReceipt isEqual:concealed.animationReceipt] &&
+                   concealed.node.geometry.materials.firstObject==concealed.materials.firstObject);
+            for (SCNGeometrySourceSemantic semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal]) {
+                SCNGeometrySource *actual=[concealed.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                SCNGeometrySource *expected=[shown.node.geometry geometrySourcesForSemantic:semantic].firstObject;
+                HCheck(actual && expected && [actual.data isEqual:expected.data]);
+            }
         }
     }
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
@@ -198,6 +223,41 @@ void HCheckCharacterAnimation(void) {
     HCheck([ground applyRequest:stand deltaTime:.05] && ground.transitioning && fabs(ground.blendFraction-.5)<1e-12);
     HCheck([ground applyRequest:stand deltaTime:.05] && !ground.transitioning);
 
+    // The hidden actor must carry the same timeline and physical event
+    // state, but need not materialize an undisplayed, unblended raw pose.
+    // Avoid reading deferred worldPose during long hidden runs; compare
+    // interrupted fades, reveals and explicitly requested receipts exactly.
+    SkeletalOffsetClip *seat=[[SkeletalOffsetClip alloc]initWithSemantic:@"seat" rig:rig record:@{
+        @"frames":@[end,bind],@"fps":@20,@"duration":@.05,@"loop":@NO}];
+    NSDictionary *complete=@{@"idle":idle,@"walk":walk,@"run":run,@"jump":groundJump,@"seat":seat};
+    SkeletalOffsetPlayback *eager=[[SkeletalOffsetPlayback alloc]initWithRig:rig clips:complete identity:@"deferred" scale:1];
+    SkeletalOffsetPlayback *deferred=[[SkeletalOffsetPlayback alloc]initWithRig:rig clips:complete identity:@"deferred" scale:1];
+    HCheck(eager && deferred && [eager.worldPose isEqual:deferred.worldPose]);
+    SkeletalMotionRequest sprint=Action(HCharacterActionRun,HCharacterClockDistance,3.8,0);
+    for (NSUInteger i=0;i<240;i++) {
+        SkeletalMotionRequest request=stand;
+        if ((i>=21 && i<82) || i>=170) request=(i%19==0)?stand:stroll;
+        if (i>=73 && i<82) request=sprint; // interrupt a distance fade
+        if (i>=100 && i<127) request=Action(HCharacterActionJump,HCharacterClockNormalized,0,(float)(i-100)/26);
+        if (i>=145 && i<154) request=(SkeletalMotionRequest){@"seat",SkeletalMotionClockNormalized,1,NO,NO,(float)(i-145)/8,0};
+        if (i>=154 && i<162) request=(SkeletalMotionRequest){@"seat",SkeletalMotionClockHold,1,NO,NO,1,0};
+        BOOL reveal=(i>=86 && i<92) || (i>=165 && i<169) || i>=235;
+        double step=i%17==0?0:1./60;
+        HCheck([eager applyRequest:request deltaTime:step] &&
+               [deferred applyRequest:request deltaTime:step evaluatePose:reveal]);
+        HCheck([eager.semantic isEqual:deferred.semantic] &&
+               ((eager.outgoingSemantic==deferred.outgoingSemantic)||
+                 [eager.outgoingSemantic isEqual:deferred.outgoingSemantic]) &&
+               eager.sourcePhase==deferred.sourcePhase &&
+               eager.outgoingPhase==deferred.outgoingPhase &&
+               eager.blendFraction==deferred.blendFraction &&
+               eager.transitioning==deferred.transitioning &&
+               eager.footContacts==deferred.footContacts);
+        if (reveal || i==39 || i==110 || i==158 || i==200)
+            HCheck([eager.worldPose isEqual:deferred.worldPose]);
+    }
+    HCheck([eager.worldPose isEqual:deferred.worldPose]);
+
     // Nonidentical source offsets on two different joints cannot be
     // collapsed to one conventional bind-space vertex.
     typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
@@ -216,5 +276,5 @@ void HCheckCharacterAnimation(void) {
     weights[1].bone=9;HCheck(![[SkeletalOffsetSkin alloc]initWithRig:rig starts:starts
         records:[NSData dataWithBytes:weights length:sizeof(weights)] basis:transform vertexCount:1]);
     CheckLocalPack();
-    puts("PASS: common deterministic simulation clock, 60-way dt partition, stance-aligned transitions, transient root stop phase continuity, bounded ground-event blends, exact authored key/finite endpoint, hierarchical rotation and distinct per-influence source offsets.");
+    puts("PASS: common deterministic simulation clock, 60-way dt partition, stance-aligned transitions, transient root stop phase continuity, bounded ground-event blends, exact deferred hidden pose/reveal/anchor transitions, exact authored key/finite endpoint, hierarchical rotation and distinct per-influence source offsets.");
 }

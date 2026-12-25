@@ -21,7 +21,13 @@ Simulation and visual model are separate contracts.
   source sample it returns the unchanged world-matrix record; intermediate
   samples use parent-local quaternion/translation interpolation. Finite
   actions may explicitly declare ground-entry and exit blend bounds. No
-  interpolation mixes distinct physical coordinate anchors.
+  interpolation mixes distinct physical coordinate anchors. The validated
+  rig's packed parent indices and raw frame byte spans are reused by the
+  sampling kernel. Hidden local actors advance the exact same timeline,
+  contact counts, and transition state without materializing unused unblended
+  matrices. Reveals, explicit pose receipts, and outgoing blend endpoints
+  materialize the exact pending source sample; interrupted blends still use
+  the actual evaluated pose.
 - `SkeletalOffsetSkin` evaluates independent local position **and normal**
   offsets per influence. Different offsets in the same source vertex may not
   be replaced by one inferred bind point. `SkeletalLocalPack` validates the
