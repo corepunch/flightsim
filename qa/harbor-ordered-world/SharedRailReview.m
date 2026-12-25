@@ -279,7 +279,7 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
         id<MTLBuffer>readback=[device newBufferWithLength:frameBytes*Samples options:MTLResourceStorageModeShared];CHECK(readback);
         id<MTLCommandBuffer>packet=queue.commandBuffer;CHECK(packet);packet.label=@"same railway / ordered source and compact";
         for(unsigned k=0;k<Samples;k++){
-            BOOL shortPath=compact[k];Encode(packet,target,depth,ds,pipes,materials,draws,shortPath?b:a,ix,pages,vp,shortPath?fraction:0,k>=7&&k<=9,k>=10);
+            BOOL shortPath=compact[k] && !getenv("HARBOR_RAIL_ONLY_F32");Encode(packet,target,depth,ds,pipes,materials,draws,shortPath?b:a,ix,pages,vp,shortPath?fraction:0,k>=7&&k<=9,k>=10);
             id<MTLBlitCommandEncoder>capture=[packet blitCommandEncoder];CHECK(capture);
             [capture copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(Width,Height,1) toBuffer:readback destinationOffset:k*frameBytes destinationBytesPerRow:pitch destinationBytesPerImage:frameBytes];
             [capture endEncoding];
@@ -291,6 +291,22 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
             for(size_t row=0;row<Height;row++)memcpy((uint8_t*)image.mutableBytes+row*Width*4,src+row*pitch,Width*4);[samples addObject:image];
         }
         NSData*base=samples[0],*firstRepeat=samples[1],*candidate=samples[3],*control=samples[4];
+        // Count-matched all-F32 baseline: record exact changed source pixel and
+        // four byte channels at each time. This does not loosen a release gate.
+        NSMutableArray *receipt=[NSMutableArray new];
+        for(unsigned k=0;k<Samples;k++){NSData*ref=(k>=7&&k<=9)?samples[7]:base;NSData *obs=samples[k];
+           const uint8_t*x=ref.bytes,*y=obs.bytes;NSMutableArray*diff=[NSMutableArray new];
+           for(NSUInteger i=0;i<ref.length;i+=4)if(memcmp(x+i,y+i,4)) {
+                if(diff.count<12000){uint32_t a,b;memcpy(&a,x+i,4);memcpy(&b,y+i,4);
+                   [diff addObject:@[@(i/4),@(a),@(b)]];}
+                else {NSLog(@"large difference beyond sparse receipt");break;}
+           }
+           [receipt addObject:diff];
+        }
+        NSData*json=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
+        NSString*filename=[NSString stringWithFormat:@"time-%u.json",station];
+        CHECK([json writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);
+
         for(NSNumber *k in @[@1,@2,@4,@6]){
             PixelStats ident=Compare(base,samples[k.unsignedIntValue]);Print("ORDERED-F32-F32",station,ident);pass &= ident.max==0&&ident.changedCoverage==0;
         }

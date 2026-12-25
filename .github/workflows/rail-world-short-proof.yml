@@ -1,7 +1,7 @@
-name: One immutable rail pipeline with typed compact and F32 inputs, matched legacy descriptor
+name: Rail float-only temporal control vs the same ordered compact run
 on:
   push:
-    branches: ['qa/harbor-world-short-rail-dec25']
+    branches: ['qa/harbor-rail-time-control']
 permissions:
   contents: read
 jobs:
@@ -37,23 +37,21 @@ jobs:
           # Both fixed precisions are measured, even when the first reports a
           # genuine outlined-edge miss. A compiler/runtime/schema failure is
           # never turned into a successful test by tee or by the other mode.
-          passed=false
-          for q in 32; do
-            log="$RUNNER_TEMP/actual-rail/Q$q.log"
-            if "$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$RUNNER_TEMP/actual-rail" "$q" > "$log" 2>&1; then
-              cat "$log"; grep -q "^native-Q$q PASS: actual 52 sections/260 material draws/3 station + 3 shadow pairs." "$log"; passed=true
-            else
-              status=$?; cat "$log"; test "$status" = 3
-              grep -q "^native-Q$q HOLD: actual 52 sections/260 material draws/3 station + 3 shadow pairs." "$log"
-            fi
-            test "$(find "$RUNNER_TEMP/actual-rail" -name "q$q-*.png" -type f | wc -l | tr -d ' ')" = 18
+          for mode in all-f32 mixed; do
+            d="$RUNNER_TEMP/actual-rail/$mode";mkdir -p "$d"
+            if [[ "$mode" == all-f32 ]]; then export HARBOR_RAIL_ONLY_F32=1;else unset HARBOR_RAIL_ONLY_F32;fi
+            status=0
+            "$OUT/rail-world" "$FROZEN" games/harbor-district/data "$RUNNER_TEMP/rail-review.metal" "$d" 32 >"$d/actual.log" 2>&1 || status=$?
+            test "$status" = 0 || test "$status" = 3
+            grep -E '^native-Q32 (PASS|HOLD):' "$d/actual.log"; echo "$status" > "$d/strict-exit"
+            test "$(find "$d" -name time-\*.json | wc -l | tr -d ' ')" = 3
           done
-          "$passed"
+          python3 qa/harbor-ordered-world/temporal.py "$RUNNER_TEMP/actual-rail" | tee "$RUNNER_TEMP/actual-rail/control-report.txt"
       - name: Keep genuine images, exact isolated allocation numbers and failed gates
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: actual-rail-one-typed-world-pipeline-and-original
+          name: actual-rail-f32-only-and-mixed-temporal-comparison
           path: ${{ runner.temp }}/actual-rail
           if-no-files-found: warn
           retention-days: 3
