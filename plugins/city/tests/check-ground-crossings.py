@@ -16,9 +16,9 @@ PAINT=geo.box(-5,-1.45,5,1.45)
 PATH=[[-7,0],[-4,0],[0,0],[4,0],[7,0],[4,0],[0,0],[-4,0]]
 PEOPLE={'edges':[[0,1,0,3]],'reservedWalks':[]}
 FLEET=[{'halfSize':[1.1,2.4]}]
-def run(*,speed=9.72,hidden=geo.Polygon(),solids=(),controls=(),paint=PAINT,flow=None,people=PEOPLE,road=ROAD):
+def run(*,speed=9.72,hidden=geo.Polygon(),solids=(),controls=(),paint=PAINT,flow=None,people=PEOPLE,road=ROAD,city=None):
     flows=flow or [{'points':[[0,-42],[0,-25],[0,-10],[0,5],[0,40]],'speed':speed}]
-    return fit([(paint,{})],people,[PATH],controls,flows,WALK,road,hidden,list(solids),Flat(),FLEET)
+    return fit([(paint,{})],people,[PATH],controls,flows,WALK,road,hidden,list(solids),city or Flat(),FLEET)
 class Cross(unittest.TestCase):
     def test_exact_paint_planes_and_opposite_lanes(self):
         flows=[{'points':[[2,-42],[2,-25],[2,-10],[2,5],[2,40]],'speed':9.72},
@@ -33,8 +33,29 @@ class Cross(unittest.TestCase):
         self.assertEqual(run(people={'edges':[[0,1,0,3]],'reservedWalks':[0]})[0],[])
     def test_reject_speed(self):
         self.assertEqual(run(speed=12)[1].get('not low-speed posted lane'),1)
+    def test_reject_faster_upstream_lane(self):
+        flow=[{'points':[[0,-42],[0,-13],[0,-5],[0,5],[0,40]],'speed':12,
+               'speedZones':[[0,12],[2,8.0]]}]
+        # The crossing segment is low speed, but lawful faster preceding
+        # lane still lies inside the measured stopping sight corridor.
+        self.assertEqual(run(flow=flow)[1].get('not low-speed upstream lane'),1)
     def test_reject_hidden_real_ground(self):
         self.assertEqual(run(hidden=geo.box(-1,-.4,1,.4))[1].get('actual ground/curb or physical body obstruction'),1)
+    def test_reject_real_endpoint_body_overlap(self):
+        # Entirely beyond start of the directed centerline but inside the
+        # same .38m native body at that endpoint. Flat caps miss this.
+        obstacle=geo.Point(7.21,0).buffer(.04)
+        self.assertEqual(run(solids=[obstacle])[1].get('actual ground/curb or physical body obstruction'),1)
+    def test_actual_curb_raise_can_exceed_base_grade_limit(self):
+        class Grade:
+            def elevation(self,p):return (np.asarray(p)[...,0]+9)*.04
+        # Base source corners span .40m, but the actual physical curb can
+        # reach .53m. A center-only base-height test would falsely certify.
+        self.assertEqual(run(city=Grade())[1].get('not one at-grade crossing (actual paint/curb bound)'),1)
+    def test_genuine_below_sea_is_not_certified(self):
+        class Negative:
+            def elevation(self,p):return np.zeros(np.asarray(p).shape[:-1])-.02
+        self.assertEqual(run(city=Negative())[1].get('not one at-grade crossing (actual paint/curb bound)'),1)
     def test_reject_real_obscured_approach(self):
         self.assertEqual(run(solids=[geo.box(-.25,-13,.25,-12)])[1].get('physical approach sight blocked'),1)
     def test_reject_missing_real_road(self):

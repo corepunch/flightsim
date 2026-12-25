@@ -18,6 +18,60 @@ MAX_GROUND_SPAN=.45
 def _point(x):return np.asarray(x.coords[0],float)
 def _height(city,p):return float(city.elevation(np.asarray(p,float)))
 
+def _paint_grade(city,first,last,outline,walk,ground_road,road_boundary,relief_field):
+    """Conservative native painted-foot elevation span, not just survey corners.
+
+    TerrainPlan tessellates every physical 5m relief square. Inside one
+    square the source elevation is bilinear; the difference between that
+    value and any interpolated triangle of source vertex elevations is
+    bounded by |bilinear cross-term|/4 (the max coordinate covariance).
+    At a true curb interface the adjoining raised surface can be sampled
+    by native shared triangles. Include the actual authored 13cm maximum
+    rise, not an arbitrary extra grade or a building/route-specific value.
+    Material contour quantization is 1/256m, so test its exact near-edge
+    tolerance, not only the unquantized line centre.
+    """
+    from city.terrain.mesh import FLOOR,PLAN_UNIT
+    a=np.asarray(first,float).round(3);b=np.asarray(last,float).round(3)
+    corners=np.asarray(outline,float).round(3)
+    axis=b-a;length=np.linalg.norm(axis);u=axis/length;v=np.array([-u[1],u[0]])
+    axial=(corners-a)@u;lo,hi=min(axial),max(axial)
+    # Mirror native center plus two actual foot support offsets at <=.25m.
+    samples=np.linspace(0,length,max(1,int(np.ceil(length/.25)))+1)
+    samples=samples[(samples>=lo-1e-5)&(samples<=hi+1e-5)]
+    points=np.vstack([corners,*[a+samples[:,None]*u+v*d for d in (-.35,0,.35)]])
+    relief=np.asarray(city.elevation(points),float)
+    if not np.isfinite(relief).all() or np.any(relief<0):return None
+    # Quantized city field uses centimetres exactly as the native pack.
+    # The conservative bound remains valid for partial material contours,
+    # not only regular full squares with a predetermined diagonal.
+    err=np.zeros(len(points));safe_lower=relief.copy()
+    field=relief_field;origin=getattr(city,'low',None)
+    if field is not None and origin is not None:
+        shape=np.asarray(field.shape[::-1])-1
+        span=np.asarray(origin,float);nonnegative=np.ones(len(points),bool)
+        # The source/native XZ quantization can place a boundary point in
+        # either adjacent cell. Cover both using the material-grid extent.
+        grid_tolerance=math.sqrt(2)*PLAN_UNIT+.001
+        for ox,oz in ((-grid_tolerance,-grid_tolerance),(-grid_tolerance,grid_tolerance),
+                      (grid_tolerance,-grid_tolerance),(grid_tolerance,grid_tolerance)):
+            q=np.minimum(np.maximum((points+[ox,oz]-span)/5,0),shape-1e-8)
+            x,z=q.astype(int).T
+            h=np.array([field[z,x],field[z,x+1],field[z+1,x],field[z+1,x+1]])
+            cross=abs(h[0]-h[1]-h[2]+h[3])*.25
+            err=np.maximum(err,cross)
+            nonnegative&=(h.min(axis=0)>=0)
+        # Never certify truly negative supporting terrain from a survey
+        # height alone. Convex interpolation of nonnegative actual source
+        # vertices cannot be below zero, including exact sea-level land.
+        if not nonnegative.all():return None
+        safe_lower=np.maximum(0,relief-err)
+    upper=relief+err
+    q=geo.points(points)
+    curb=geo.dwithin(walk,q,math.sqrt(2)*PLAN_UNIT+.001)&(~geo.covers(ground_road,q)|geo.dwithin(road_boundary,q,math.sqrt(2)*PLAN_UNIT+.001))
+    upper+=np.where(curb,FLOOR,0.)
+    return float(np.max(upper)-np.min(safe_lower))
+
 def _fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden,solids,flow_index,flows,body_half):
     accepted=[]
     for i in flow_index.query(paint,predicate='intersects'):
@@ -38,10 +92,13 @@ def _fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden
         u=edge[j]/length[j];alignment=float(u@normal)
         if abs(alignment)<.5:return None,'oblique real lane'
         travel_normal=normal if alignment>0 else -normal
-        speed=float(flow['speed'])
-        for row,posted in flow.get('speedZones',[]):
-            if row>j:break
-            speed=float(posted)
+        # Exactly match the native HPatrol postedSpeed segment contract:
+        # the lesser of both endpoint station values. A crossing at a
+        # slower boundary cannot certify insufficient upstream braking
+        # sight if a preceding segment is legally faster.
+        values=np.full(len(points),float(flow['speed']))
+        for row,posted in flow.get('speedZones',[]):values[int(row):]=float(posted)
+        speeds=np.minimum(values[:-1],values[1:]);speed=float(speeds[j])
         if not 0<speed<=MAX_SPEED:return None,'not low-speed posted lane'
         parts=[x for x in geo.get_parts(route.intersection(paint)) if x.geom_type=='LineString' and x.length>.015]
         if len(parts)!=1 or parts[0].distance(hit)>.005:return None,'non-contiguous actual paint approach'
@@ -52,8 +109,15 @@ def _fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden
         # Measure a genuine approach to the upstream physical paint plane.
         # The existing cautionary 2.25m/s² brake plus 3m reaction allowance
         # must fit the actual same-level directed lane and remain visible.
-        need=speed*speed/(2*2.25)+3.
-        if enter<need or route.length-leave<3:return None,'inadequate braking sight'
+        while True:
+            need=speed*speed/(2*2.25)+3.
+            if enter<need or route.length-leave<3:return None,'inadequate braking sight'
+            upstream=(station[1:]>enter-need+.001)&(station[:-1]<leave-.001)
+            if not np.any(upstream):return None,'inadequate braking sight'
+            maximum=float(np.max(speeds[upstream]))
+            if maximum>MAX_SPEED:return None,'not low-speed upstream lane'
+            if maximum<=speed:break
+            speed=maximum
         q=_point(route.interpolate(enter-need))
         lane=substring(route,enter-need,leave)
         if lane.geom_type!='LineString' or not road_envelope.covers(lane) or lane.intersection(hidden).length>.015:
@@ -80,6 +144,10 @@ def fit(crossings,people,patrols,controls,flows,walk,ground_road,hidden,solids,c
     blockers=geo.STRtree(solids)
     road_envelope=ground_road.buffer(.012);walk_envelope=walk.buffer(.005)
     geo.prepare(road_envelope);geo.prepare(walk_envelope)
+    road_boundary=ground_road.boundary
+    geo.prepare(ground_road);geo.prepare(walk);geo.prepare(road_boundary)
+    field=getattr(city,'field',None)
+    relief_field=None if field is None else np.asarray(field,float)*.01
     signed={int(i) for row in controls for i in row['walks']}
     reserved=set(people.get('reservedWalks',()))
     candidates=sorted(set(int(row[2]) for row in people['edges'] if row[2]>=0)-signed-reserved)
@@ -117,14 +185,17 @@ def fit(crossings,people,patrols,controls,flows,walk,ground_road,hidden,solids,c
         axial=(outline-first)@along;start,end=float(min(axial)),float(max(axial))
         if not .1<start<end<length-.1:
             reject(w,'paint does not terminate at real curb approaches');continue
-        full=line.buffer(WALK_MARGIN,cap_style='flat')
+        # A person's native circular body still occupies both route
+        # endpoints. A flat-cap sweep omits exactly the physical footprint
+        # beyond the first and last center and can certify a real collision.
+        full=line.buffer(WALK_MARGIN,cap_style='round')
         outside=full.difference(paint.buffer(.012))
         if (not road_envelope.covers(paint) or full.intersection(hidden).area>.005 or
             not walk_envelope.covers(outside) or ground_road.intersection(outside).area>.005 or blockers.query(full,predicate='intersects').size):
             reject(w,'actual ground/curb or physical body obstruction');continue
-        grade=np.asarray(city.elevation(outline))
-        if not np.isfinite(grade).all() or np.ptp(grade)>MAX_GROUND_SPAN:
-            reject(w,'not one at-grade crossing');continue
+        span=_paint_grade(city,first,last,outline,walk,ground_road,road_boundary,relief_field)
+        if span is None or span>MAX_GROUND_SPAN:
+            reject(w,'not one at-grade crossing (actual paint/curb bound)');continue
         approaches,why=_fit_approaches(line,paint,first,along,normal,half,city,road_envelope,hidden,blockers,flow_index,flows,max_half)
         if approaches is None:
             reject(w,why);continue
