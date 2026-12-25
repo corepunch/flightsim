@@ -361,3 +361,31 @@ offer normal standing park visits, not a seated pose or a population override.
 `check-public-square.py BEFORE AFTER` checks the packed graph, surface
 locality and unchanged records. `[harbor-public-square]` opts into paired
 native captures and observation of unstaged resident arrivals.
+
+## Experimental direct cooked scenery sections
+
+The optional authored-BSP path uses the same City owner tile, dynamic material
+palette and collision/simulation state. `tools/pack_authored_sections.py`
+packages previously validated Q3Map2 section BSPs and exact compact residual
+City geometry. It does not regenerate or modify BSP data, or copy the original
+full selected vertex buffers. The writer validates the source and cook
+receipts, actual oriented BSP triangles/attributes, and complete original
+selected+residual group partition before atomically writing `catalog.json`
+and one directory per owner. The catalog and owner manifest declare
+`geometryABI:1` (current certified legacy schema-1 source exports did not yet
+carry the field; subsequent source exporters emit it explicitly, and packer
+rejects any unknown ABI), exact City map/art source digests, original material slot
+ordering, palette binding/visibility/shadow descriptors and building LOD rows.
+If a source dependency, owner, LOD, damage or format does not match, use the
+usual City generator, not a stale cooked render section. Retained decals and
+mutable features use City materials and original visibility; optional texture
+compression is a distinct asset choice.
+
+The shared BSP plugin's authored-vertex renderer does not allocate a lightmap
+atlas or collision asset, and preserves live host material object identity.
+Its camera-only PVS is conservative because City live sun shadow casters can
+be outside the camera's visible cluster. Build-time Q3Map2 remains the actual
+geometry/visibility compiler. Before wider adoption, check native matched
+views, day/night lights, section boundary transitions, real damage/LOD and
+resource retirement; do not infer whole-city frame or memory wins from one
+static cell.
