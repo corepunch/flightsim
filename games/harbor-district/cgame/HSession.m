@@ -29,6 +29,31 @@
 - (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    if (!(self = [self initSimulationWithMapDirectory:map questPack:pack checkpoints:enabled
+                                  checkpointDirectory:checkpointDirectory])) return nil;
+    CGImageRef chart = HCityChart(_game.city);
+    if (!chart) return nil;
+    _scene = scene;
+    _camera = camera;
+    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
+    if (!_renderer) return nil;
+    _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
+    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
+    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    return self;
+}
+
+- (instancetype)initSimulationWithMapDirectory:(NSURL *)map {
+    return [self initSimulationWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil];
+}
+
+// One production startup for both the interactive session and numerical
+// witnesses. A review can own the real world without constructing a chart,
+// HUD, materials, city renderer or a duplicate presentation of the same city.
+- (instancetype)initSimulationWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                          checkpointDirectory:(NSURL *)checkpointDirectory {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
     // Validate an explicit local pack before even considering checkpoint
@@ -71,22 +96,12 @@
     // The session has restored its real checkpoint/quest and seeded the
     // complete authored fleet. No passengers or stops are created here.
     if(packOK)[_game startScheduledPassengers];
-    CGImageRef chart = HCityChart(_game.city);
-    if (!chart) return nil;
-    _scene = scene;
-    _camera = camera;
-    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
-    if (!_renderer) return nil;
-    _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
-    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
-    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
-    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
-    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
     return self;
 }
 
 static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
+- (HWorld *)world { return _game; }
 - (SKScene *)hud { return _overlay; }
 - (void)setSoundEnabled:(BOOL)enabled {
     _soundEnabled=enabled;
@@ -164,6 +179,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
+    NSAssert(_renderer&&_overlay,@"Simulation-only sessions tick their world, not a display frame");
     const float step = 1.0f / 60;
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
     if(_overlay.mapOpen||_mapPaused){

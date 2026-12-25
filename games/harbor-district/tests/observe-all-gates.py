@@ -1,6 +1,7 @@
 """Read-only, held-out neighborhood census. No worker, trip, time, or traffic injection."""
 import base64,concurrent.futures,heapq,json,math,os,struct,subprocess,sys,zlib
 from pathlib import Path
+from review_workers import review_worker_count
 def main(game,review,out):
     game=Path(game).resolve();out=Path(out).resolve();out.mkdir(parents=True,exist_ok=True)
     layout=json.loads((game/'layout.json').read_text());routes=json.loads((game/'routes.json').read_text())
@@ -31,6 +32,6 @@ def main(game,review,out):
             if row.startswith('GATE '):print(row,flush=True)
         if q.returncode:print(key,'FAILED',q.returncode,rows[-5:],flush=True)
         return q.returncode==0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool: ok=list(pool.map(run,keys))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=review_worker_count(2)) as pool: ok=list(pool.map(run,keys))
     if not all(ok):raise SystemExit(2)
 if __name__=='__main__':main(*sys.argv[1:])

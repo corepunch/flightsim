@@ -16,6 +16,25 @@ For other art use its focused validator. For renderer changes choose the smalles
 check exercising the behavior. Use the [existing reviews](tests/build-review.sh)
 for requested views. Build their tools as needed.
 
+## Full-city review memory
+
+The scheduled-passenger and industrial-gate observation runners default to
+one concurrent native city. On a larger review host, set
+`HARBOR_REVIEW_JOBS` to opt in to parallelism; the worker count is still capped
+at one per 8 GiB of installed RAM and by each runner's original fan-out.
+The scheduled-ride, ordinary-transit, fitted-parking and industrial-work
+review executables share a per-user process permit before creating a world,
+so independent launchers also respect the same hardware ceiling. Permits are
+released on process exit, including failure or interruption.
+
+Use the simulation-only `HSession` initializer for an observation that ticks
+`HWorld` directly. It shares the interactive production startup (quests,
+service, traffic and scheduled passengers) without allocating an unused chart,
+HUD and city presentation. Keep display-path tests on the interactive session;
+physical stage evidence still instantiates the native renderer with the real
+world at that stage. Give long numerical loops a bounded autorelease pool and
+release any cold checkpoint verification world before resuming the live trip.
+
 ## On-demand guides
 
 Read only the guide relevant to the change.

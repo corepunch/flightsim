@@ -265,6 +265,7 @@ static int SurveyGate(NSDictionary *sample,NSString *key,NSURL *out) {
 }
 
 int main(int argc,const char *argv[]) {@autoreleasepool {
+    HTestAcquireReviewSlot();
     if(argc==5&&!strcmp(argv[1],"--survey-gate")){
         NSURL *spec=[NSURL fileURLWithPath:@(argv[2])];NSDictionary *samples=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:spec] options:0 error:NULL];HCheck(samples[@(argv[3])]);return SurveyGate(samples[@(argv[3])],@(argv[3]),[NSURL fileURLWithPath:@(argv[4]) isDirectory:YES]);
     }

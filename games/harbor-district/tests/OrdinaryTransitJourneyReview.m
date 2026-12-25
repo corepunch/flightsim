@@ -9,14 +9,13 @@
 @end
 
 int main(int argc,char **argv){@autoreleasepool {
-    HCheck(argc==4);
+    HCheck(argc==4);HTestAcquireReviewSlot();
     FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     simd_float2 stance={atof(argv[2]),atof(argv[3])};
-    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-    WorldScene *gallery=[[WorldScene alloc]initWithParent:scene.rootNode];
-    __attribute__((objc_precise_lifetime)) HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:gallery];
-    HWorld *w=[session valueForKey:@"game"];HWalkNetwork *net=[w valueForKey:@"walkNetwork"];
+    HSession *session=[[HSession alloc]initSimulationWithMapDirectory:map];
+    HCheck(![session valueForKey:@"renderer"]&&!session.hud);
+    HWorld *w=session.world;HWalkNetwork *net=[w valueForKey:@"walkNetwork"];
     HCheck(net&&w.ambientPopulationEnabled&&w.transitSchedulePilotEnabled&&[w.serviceResponseReview[@"enabled"] boolValue]);
     NSNumber *g=[w.city groundSurfaceAt:stance];HCheck(g&&![w.city blocks:stance radius:.38f altitude:g.floatValue travelHeight:nil]);
     w.checkpointingEnabled=NO;[w.player enter:HActivityOnFoot vehicle:nil at:stance];

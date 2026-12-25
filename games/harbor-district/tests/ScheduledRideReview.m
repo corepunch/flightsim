@@ -51,13 +51,22 @@ static float NativeHullGap(HCar *a,HCar *b) {
 }
 
 int main(int argc,char **argv){@autoreleasepool{
-    Require(argc==3&&MTLCreateSystemDefaultDevice());FSSetGame(@"HarborDistrict");
+    Require(argc==3);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*evidence=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     NSDictionary *env=NSProcessInfo.processInfo.environment;BOOL full=[env[@"HARBOR_DISPLAY"] boolValue];
-    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-    WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
-    HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
-    HWorld *world=[session valueForKey:@"game"]; // existing NavigationReview inspection; no game setting is written
+    HSession *session;
+    if(full){
+        Require(MTLCreateSystemDefaultDevice());
+        SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+        WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
+        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+    }else{
+        session=[[HSession alloc]initSimulationWithMapDirectory:map];
+    }
+    HWorld *world=session.world;
+    // The full origin retains the real HUD/render path. The other observers
+    // must not allocate a silent, never-updated renderer before evidence.
+    Require((([session valueForKey:@"renderer"]!=nil)==full)&&(([session hud]!=nil)==full));
     Require(session&&world&&world.transitPassengerPilotEnabled&&world.transitSchedulePilotEnabled&&world.transitBendConnectorsEnabled);
     Require([world.serviceResponseReview[@"enabled"] boolValue] && ![world startScheduledPassengers]);
     NSArray *choices=[NSJSONSerialization JSONObjectWithData:[env[@"HARBOR_BOARD_CANDIDATES"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
@@ -145,7 +154,7 @@ int main(int argc,char **argv){@autoreleasepool{
                 Require([landing isEqual:destination]||[landing isEqual:[landingNet reservePadAtStop:destination]]);
                 Require(agenda.lastNode==landing.integerValue&&!r.transitLanding);
                 Require(simd_distance(r.position,[landingNet transitAnchorPosition:landing])<.065f);
-                for(int j=0;j<18*30&&!walked;j++){
+                for(int j=0;j<18*30&&!walked;j++)@autoreleasepool{
                     if(![world.npcs containsObject:r]){cold=YES;break;}
                     simd_float2 was=r.position;step();Require(simd_distance(was,r.position)<.09f);walked=simd_distance(r.position,exit)>.75f;
                 }
