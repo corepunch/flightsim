@@ -20,7 +20,8 @@ static NSDictionary *HQFrameCadence(void){
  qsort(v,n,sizeof(v[0]),HQSortU32);
  return @{@"n":@(n),@"medianUs":@(v[(n-1)/2]),@"p95Us":@(v[(n-1)*95/100]),@"p99Us":@(v[(n-1)*99/100])};
 }
-static NSUInteger HQStage,HQTicks;
+static NSUInteger HQStage,HQTicks,HQAttempts;
+static unsigned long long HQPostFinalDraw;
 static unsigned long long HQInitialDraw;
 static BOOL HQReady,HQDone;
 static simd_float4x4 HQPose;
@@ -32,8 +33,15 @@ void HarborQADidRender(id<SCNSceneRenderer> r,SCNView *presenter) {
 }
 // The new presenter's callback is strictly stronger than a submitted render:
 // it fires only when an actual CAMetalDrawable completed presentation.
-static _Atomic unsigned long long HQDirectDisplayed;
+static _Atomic unsigned long long HQDirectDisplayed,HQDisplayCalls,HQSubmits;
+static _Atomic uint64_t HQLastID;
+void HarborQAWillPresent(id<CAMetalDrawable> drawable,NSWindow *w){
+    unsigned long long i=atomic_fetch_add(&HQSubmits,1);
+    if(i<3||i%120==0) { fprintf(stderr,"PRESENT_REQUEST %llu window=%ld visible=%d occluded=%d id=%llu fmt=%lu drawableSize=%lux%lu\n",i,(long)w.windowNumber,w.visible,(w.occlusionState&NSWindowOcclusionStateVisible)==0,(unsigned long long)drawable.drawableID,(unsigned long)drawable.texture.pixelFormat,(unsigned long)drawable.texture.width,(unsigned long)drawable.texture.height);fflush(stderr); }
+}
 void HarborQADidDisplay(id<CAMetalDrawable> drawable) {
+ unsigned long long i=atomic_fetch_add(&HQDisplayCalls,1);atomic_store(&HQLastID,drawable.drawableID);
+ if(i<4||i%120==0){fprintf(stderr,"PRESENT_CALLBACK %llu id=%llu at=%.9f now=%.9f\n",i,(unsigned long long)drawable.drawableID,drawable.presentedTime,CACurrentMediaTime());fflush(stderr);}
  if(getenv("HARBOR_HOST_OUTPUT") && drawable.presentedTime>0 && drawable.drawableID>0){
     HQCadence();atomic_fetch_add(&HQDirectDisplayed,1); atomic_fetch_add(&HQCompleted,1);
  }
@@ -46,7 +54,7 @@ static void HQTake(NSString *stage,NSString *folder,HSession *session,SceneKitRe
  id<MTLDevice> d=MTLCreateSystemDefaultDevice();
  task_vm_info_data_t vm={0};mach_msg_type_number_t n=TASK_VM_INFO_COUNT;ReviewRequire(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS,@"footprint");
  malloc_statistics_t h={0};malloc_zone_statistics(NULL,&h);
- NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"directPresented":@(atomic_load(&HQDirectDisplayed)),@"lastFrameIntervals":HQFrameCadence(),@"stageTicks":@(HQTicks),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
+ NSDictionary *receipt=@{@"physical":@(vm.phys_footprint),@"mallocLive":@(h.size_in_use),@"mallocBlocks":@(h.blocks_in_use),@"mallocAllocated":@(h.size_allocated),@"device":@(d.currentAllocatedSize),@"urlCache":[RenderTextures harborQACount],@"drawnFrames":@(atomic_load(&HQCompleted)),@"directPresented":@(atomic_load(&HQDirectDisplayed)),@"lastFrameIntervals":HQFrameCadence(),@"stageTicks":@(HQTicks),@"renderAttempts":@(HQAttempts),@"submissions":@(atomic_load(&HQSubmits)),@"displayCallbacks":@(atomic_load(&HQDisplayCalls)),@"lastDrawableID":@(atomic_load(&HQLastID)),@"activeCars":@(session.world.cars.count),@"activeNPCs":@(session.world.npcs.count),@"simulation":@(session.world.elapsed),@"width":@(refresh.viewSize.width),@"height":@(refresh.viewSize.height),@"cameraX":@(refresh.cameraNode.simdWorldPosition.x),@"cameraZ":@(refresh.cameraNode.simdWorldPosition.z)};
  NSData *data=[NSJSONSerialization dataWithJSONObject:receipt options:NSJSONWritingSortedKeys error:NULL];
  ReviewRequire([data writeToFile:[folder stringByAppendingPathComponent:[stage stringByAppendingString:@"-process.json"]] atomically:YES],@"save host receipt");
  if(HObserved) HSnapshot(folder,stage,d,refresh.scene);
@@ -58,18 +66,26 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  BOOL b=(HQStage==1||HQStage==3||HQStage==5)&&!getenv("HARBOR_STATIONARY");
  simd_float3 eye=b?(simd_float3){-566,2.42,-141.16}:(simd_float3){862,1.8,-426};
  simd_float3 aim=b?(simd_float3){-585,.91,-143.80}:(simd_float3){849,1.5,-405};
- if(!HQTicks){atomic_store(&HStage,(unsigned)(HQStage+1));HQInitialDraw=atomic_load(&HQCompleted);
+ if(!HQAttempts){atomic_store(&HStage,(unsigned)(HQStage+1));HQInitialDraw=atomic_load(&HQCompleted);
    SCNNode *c=SCNNode.node;c.simdPosition=eye;[c simdLookAt:aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];HQPose=c.simdTransform;HQReady=YES;
    session.world.photoMode=YES;session.world.player.position=eye.xz;
  }
  // Only replace the user's controls by zero and fix step size for reproducibility.
  // The actual game's session updates the simulation, gameplay, HUD and presentation.
- [session tick:1.f/60 input:(HarborInput){0} viewport:refresh.viewSize];HQTicks++;
  NSUInteger frames=HQStage==7?180:90;
- if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1)return;
+ HQAttempts++;
+ if(HQTicks<frames){[session tick:1.f/60 input:(HarborInput){0} viewport:refresh.viewSize];HQTicks++;
+    if(HQTicks==frames)HQPostFinalDraw=atomic_load(&HQCompleted);
+ }
+ // Measure exactly the same simulation tick. If a drawable is late, continue
+ // rendering and waiting for actual delivery, not extra vehicle/NPC movement.
+ if(HQTicks<frames||atomic_load(&HQCompleted)-HQInitialDraw<frames-1||atomic_load(&HQCompleted)<=HQPostFinalDraw){
+    if(HQAttempts==120||HQAttempts==300)fprintf(stderr,"PRESENT_BARRIER ticks=%lu tries=%lu encoded=%llu callback=%llu confirmed=%llu\n",(unsigned long)HQTicks,(unsigned long)HQAttempts,atomic_load(&HQSubmits),atomic_load(&HQDisplayCalls),atomic_load(&HQCompleted));
+    ReviewRequire(HQAttempts<560,@"Missing real display event at matched native phase; check PRESENT receipts");return;
+ }
  LCCityScenery *city=(id)refresh.worldScene.renderer;
- if(!city.buildingsReady){ReviewRequire(HQTicks<650,@"normal app timed out assembling street");return;}
+ if(!city.buildingsReady){ReviewRequire(HQAttempts<650,@"normal app timed out assembling street");return;}
  HQTake(labels[HQStage],folder,session,refresh);
  if(++HQStage>=labels.count){HQDone=YES;dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return;}
- HQTicks=0;
+ HQTicks=HQAttempts=0;
 }

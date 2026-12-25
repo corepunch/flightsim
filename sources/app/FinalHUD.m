@@ -21,7 +21,7 @@ static id<MTLRenderPipelineState> HUDLayerPipeline(id<MTLDevice>d,id<MTLLibrary>
 }
 @implementation FXFinalHUD {
     id<MTLRenderPipelineState> _save,_restore,_compose;
-    id<MTLTexture> _layer;
+    id<MTLTexture> _layer,_cropStencil;
     SKRenderer *_renderer;
 }
 -(instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)lib mode:(FXHUDComposition)mode {
@@ -40,6 +40,18 @@ static id<MTLRenderPipelineState> HUDLayerPipeline(id<MTLDevice>d,id<MTLLibrary>
     if(_renderer.scene!=scene)_renderer.scene=scene; [_renderer updateAtTime:time];
     const CGRect bounds=CGRectMake(0,0,color.width,color.height);
     MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
+    // SpriteKit can implement existing crop nodes with stencil. The HUD has no
+    // depth history, and this pass never samples, loads or stores prior stencil.
+    // Tile memory only; never silently allocate a stand-alone persistent depth/stencil.
+    if(![cb.device supportsFamily:MTLGPUFamilyApple4])return NO;
+    if(!_cropStencil || _cropStencil.width!=color.width || _cropStencil.height!=color.height) {
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatStencil8 width:color.width height:color.height mipmapped:NO];
+        d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModeMemoryless;
+        _cropStencil=[cb.device newTextureWithDescriptor:d];if(!_cropStencil)return NO;
+        _cropStencil.label=@"Native HUD crop bits (transient tile memory only)";
+    }
+    pass.stencilAttachment.texture=_cropStencil;pass.stencilAttachment.loadAction=MTLLoadActionClear;
+    pass.stencilAttachment.clearStencil=0;pass.stencilAttachment.storeAction=MTLStoreActionDontCare;
     if(_save) {
         id<MTLTexture> raw=[color newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm];
         if(!raw||raw.parentTexture!=color)return NO;

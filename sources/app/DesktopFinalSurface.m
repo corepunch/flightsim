@@ -10,7 +10,8 @@
     if (!device || !(self=[super initWithFrame:frame device:device])) return nil;
     _hudComposer=[[FXFinalHUD alloc] initWithDevice:device library:library mode:mode];
     if(!_hudComposer)return nil;
-    self.framebufferOnly=YES;
+    // The tile path creates a temporary raw-format view of this same drawable.
+    self.framebufferOnly=(mode!=FXHUDCompositionTile);
     self.sampleCount=1;
     self.colorPixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
     self.depthStencilPixelFormat=MTLPixelFormatDepth32Float;

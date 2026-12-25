@@ -31,7 +31,7 @@ jobs:
           git checkout FETCH_HEAD -- tools/review/harbor-host-retention
           cp tools/review/harbor-final-hud-app/HarborHost.inc tools/review/harbor-host-retention/
           python tools/review/harbor-final-hud-app/install.py
-          python -m pip install uv
+          python -m pip install uv pillow
           uv venv --python 3.12 "$RUNNER_TEMP/city"
           uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt
           export PATH="$RUNNER_TEMP/city/bin:$PATH"
@@ -46,4 +46,5 @@ jobs:
           path: |
             results/**/*.json
             results/**/console.txt
+            results/**/window-server.png
           retention-days: 7

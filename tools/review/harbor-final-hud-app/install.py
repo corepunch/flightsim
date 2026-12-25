@@ -21,7 +21,7 @@ p='sources/render/Textures.m';a='+ (void)printStats {';sub(p,a,'''+ (NSDictionar
 p='sources/app/DesktopFinalSurface.m'
 a='    [cb presentDrawable:drawable];'
 sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.scene) {
-        extern void HarborQADidDisplay(id<CAMetalDrawable>);
+        extern void HarborQADidDisplay(id<CAMetalDrawable>); extern void HarborQAWillPresent(id<CAMetalDrawable>,NSWindow *); HarborQAWillPresent(drawable,self.window);
         [drawable addPresentedHandler:^(id<MTLDrawable> displayed){HarborQADidDisplay((id<CAMetalDrawable>)displayed);}];
     }
 '''+a)
