@@ -138,7 +138,7 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
         # illumination into real vertex RGB using its existing shared shader
         # path; structural/floor detail retains independent UV1 lightmaps.
         expected={'id','propLighting','surfaceLighting','lightmapDensity','radiosityBounces','ambient','minlight','sunDirectionWorld','sunStrength','sunColor'}
-        if set(recipe)!=expected or recipe['propLighting']!='vertex' or recipe['surfaceLighting']!='lightmap' or not isinstance(recipe['id'],str):
+        if set(recipe)not in (expected,expected|{'singleSky'}) or recipe['propLighting']!='vertex' or recipe['surfaceLighting']!='lightmap' or not isinstance(recipe['id'],str):
             raise ValueError('Invalid explicit tactical bake recipe')
         density,bounces=recipe['lightmapDensity'],recipe['radiosityBounces']
         if not math.isfinite(density) or density<=0 or type(bounces)is not int or not 0<=bounces<=8:
@@ -148,6 +148,9 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
         if not (0<=minlight<=ambient<.25) or len(direction)!=3 or len(color)!=3 or not all(math.isfinite(v)for v in (*direction,*color,strength)) or not .99<=math.dist(direction,(0,0,0))<=1.01 or direction[1]<=0 or strength<=0 or not all(0<=v<=1 for v in color):
             raise ValueError('Invalid authored exterior diffuse key')
         world.update(vertexModelNames=sorted(k for k in aliases if k.startswith(prop_prefix)),ambient=ambient,minlight=minlight,sun=(*q3(direction),strength,*color))
+        if 'singleSky' in recipe:
+            if type(recipe['singleSky'])is not bool:raise ValueError('singleSky must be a boolean')
+            world['singleSky']=recipe['singleSky']
     side={key:level[key] for key in ('location','briefing','sectorNames','route','spots','shadowSpots','signs')}
     grid=compile_grid(level,level['actorSlots'],level['enemySlotsPerGate']) if 'actorSlots' in level else compile_grid(level)
     side.update(schema=3,tactics=grid,shaders=aliases,unitsPerMeter=32,

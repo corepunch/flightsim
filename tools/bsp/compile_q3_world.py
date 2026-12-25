@@ -264,6 +264,12 @@ def compile_world(world, q3map2, textures, folder, lightmap_density=1.0, bounce=
     if not isinstance(bounce, int) or bounce < 0:
         raise ValueError('Radiosity bounce count must be a non-negative integer')
     light = ['-samplesize', str(8 / lightmap_density), '-bounce', str(bounce)]
+    # Original Q3 single-environment sky mode. NetRadiant's indexed multi-sky
+    # path is useful for maps with multiple different sky shaders; one authored
+    # orbital sky uses the standard single sky trace semantics instead.
+    if 'singleSky' in world:
+        if type(world['singleSky'])is not bool:raise ValueError('singleSky must be a boolean')
+        if world['singleSky']:light.append('-onesky')
     brightness = world.get('brightness')
     if brightness is not None:
         if not math.isfinite(brightness) or brightness <= 0:

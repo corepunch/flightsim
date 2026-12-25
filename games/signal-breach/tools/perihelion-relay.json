@@ -556,14 +556,14 @@
     }
   ],
   "orbitalBackdrop": {
-    "seed": 41831,
     "artDirection": "Warm sunlit crescent across a dark distant planet, cyan/white station practicals. Separate infinite sky provider; do not make a BSP collision object.",
     "planetDirectionWorld": [
       0.2,
-      -0.87,
-      -0.45
+      -0.72,
+      -0.66
     ],
-    "rollRadians": -0.6981317007977318
+    "rollRadians": -0.6981317007977318,
+    "seed": 41831
   },
   "propLights": [
     {
@@ -580,8 +580,8 @@
         0
       ],
       "source": "lights/strip-cyan",
-      "watts": 48,
-      "range": 7
+      "watts": 64,
+      "range": 8
     },
     {
       "prefab": "PerihelionCore",
@@ -597,8 +597,8 @@
         0
       ],
       "source": "lights/strip-cyan",
-      "watts": 48,
-      "range": 7
+      "watts": 64,
+      "range": 8
     }
   ],
   "actorSlots": 4,
@@ -675,15 +675,16 @@
     "ambient": 0.025,
     "minlight": 0.015,
     "sunDirectionWorld": [
-      0.39407257237484006,
-      0.09781913898706819,
-      -0.913858973665907
+      0.44592156998327515,
+      0.3268002784868635,
+      -0.8332799838016988
     ],
     "sunStrength": 144,
     "sunColor": [
       1,
       0.84,
       0.68
-    ]
+    ],
+    "singleSky": true
   }
 }

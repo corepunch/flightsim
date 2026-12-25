@@ -217,16 +217,41 @@ def expand(plan):
         box('rib',(x-.14,z-.14,x+.14,z+.14),.12,2.46)
         box('trim',(px-.27,pz-.26,px+.27,pz+.26),2.36,2.52)
         box(role,(px-.23,pz-.21,px+.23,pz+.21),2.29,2.36,fit=True)
-        emitter(role,(px+.06*dx,2.26,pz+.06*dz),(dx*.55,-.84,dz*.55),94,9.4,warm,True)
+        emitter(role,(px+.06*dx,2.26,pz+.06*dz),(dx*.78,-.63,dz*.78),112,11.8,warm,True)
     # White/cyan bridge practicals delineate the four truly walkable spokes.
     for x,z in ((-9,0),(9,0),(0,-9),(0,7.5)):
         alongX=abs(x)>abs(z)
         for s in (-1,1):
-            a,b=(x,z+s*1.95) if alongX else (x+s*1.95,z)
-            box('rib',(a-.20,b-.20,a+.20,b+.20),.10,.54)
-            box('coolLamp',(a-.14,b-.14,a+.14,b+.14),.54,.60,fit=True)
             nx,nz=(0,-s) if alongX else (-s,0)
-            emitter('coolLamp',(a+.17*nx,.59,b+.17*nz),(nx*.8,-.6,nz*.8),29,4.4,False,True)
+            if s<0:
+                # Preserve the short wash light on one side of each bridge.
+                a,b=(x,z+s*1.95) if alongX else (x+s*1.95,z)
+                box('rib',(a-.20,b-.20,a+.20,b+.20),.10,.54)
+                box('coolLamp',(a-.14,b-.14,a+.14,b+.14),.54,.60,fit=True)
+                emitter('coolLamp',(a+.17*nx,.59,b+.17*nz),(nx*.8,-.6,nz*.8),29,4.4,False,True)
+                continue
+            # The opposite bridge-edge fixture is an actual raised service
+            # mast, bolted into the existing physical rail outside all legal
+            # soldier sweep cells. Its hood makes a wider inward wash without
+            # adding an extra runtime actor light or painting brightness.
+            a,b=(x,z+s*2.345) if alongX else (x+s*2.345,z)
+            foot=(a-.15,b-.15,a+.15,b+.15)
+            box('rib',foot,-.24,2.24,collide=True,cover=False)
+            box('trim',(a-.19,b-.19,a+.19,b+.19),-.30,.21,fit=True)
+            box('orange',(a-.17,b-.17,a+.17,b+.17),1.02,1.24,fit=True)
+            hx,hz=a+.23*nx,b+.23*nz
+            hood=(hx-.31,hz-.28,hx+.31,hz+.28)
+            box('trim',hood,2.09,2.36,fit=True)
+            box('heatShield',(hx-.28,hz-.25,hx+.28,hz+.25),2.33,2.42,fit=True)
+            box('blueWallLamp',(hx-.24,hz-.21,hx+.24,hz+.21),2.02,2.09,fit=True)
+            tx,tz=(-math.copysign(1,x),0)if alongX else(0,-math.copysign(1,z))
+            emitter('blueWallLamp',(hx+.07*nx,1.99,hz+.07*nz),(nx*.64+tx*.42,-.65,nz*.64+tz*.42),120,9.5,False,True)
+            # A separate, real cyan underside lens at the same bolted fixture
+            # faces toward the open reactor, lighting lower machinery rather
+            # than pretending the player deck extends below. Baked only.
+            box('trim',(a-.20,b-.20,a+.20,b+.20),-.29,-.16,fit=True)
+            box('coolLamp',(a-.16,b-.16,a+.16,b+.16),-.36,-.29,fit=True)
+            emitter('coolLamp',(a+.10*tx,-.38,b+.10*tz),(tx*.78-nx*.12,-.60,tz*.78-nz*.12),78,8.0,False,False)
     # An authored floor recovery marker, and warm back-lit lock, consistent
     # with the actual designated finite exit cell at this physical deck.
     x,z=plan['extraction'];box('liftFloor',(x-1.05,z-1.05,x+1.05,z+1.05),.005,.028,fit=True)
