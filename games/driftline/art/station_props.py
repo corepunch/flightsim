@@ -267,6 +267,80 @@ def tray_return_badge(m):
     box(m,I,(0,.13,.012),(.96,.24,.028),.03)
     m.panel('PropGalley',(0,.13,.029),.91,.19,galley='TRAY-RETURN')
 
+def exchange_circulator(m):
+    """Low pressure pump, its motor and flanged outlet on one welded skid."""
+    box(m,I,(0,.11,0),(3.10,.22,2.24),.12)
+    for x in (-1.05,.88):
+        box(m,S,(x,.27,0),(.40,.21,1.52),.06)
+    m.lathe(T,(-1.43,.68,0),(1,0,0),[(0,.25),(.12,.42),(.24,.48),(.70,.48),(.81,.38),(.91,.28)],12)
+    m.tube(S,(-1.39,.68,0),(-1.24,.68,0),.49,12)
+    m.tube(I,(-.52,.68,0),(.36,.68,0),.31,12)
+    m.lathe(O,(.30,.68,0),(1,0,0),[(0,.29),(.12,.37),(.84,.37),(.98,.30)],12)
+    for x in (.46,.71,.96,1.13):m.tube(I,(x,.68,0),(x+.045,.68,0),.40,12)
+    m.tube(S,(1.28,.68,0),(1.43,.68,0),.24,10)
+    # The upper union physically joins the pipe authored in the level.
+    m.tube(I,(-.90,.68,0),(-.90,1.33,0),.17,12)
+    m.tube(S,(-.90,1.23,0),(-.90,1.38,0),.25,12)
+    box(m,S,(.66,.56,-.52),(.62,.44,.30),.04)
+    m.panel('PropDetail',(.66,.56,-.676),.50,.32,yaw=pi,detail='MOTOR')
+    for x in (-.99,.99):
+        for z in (-.84,.84):bolt(m,x,.23,z)
+
+
+def exchange_receiver(m):
+    """A tall smooth pressure receiver, anchored to a low service skid."""
+    box(m,I,(0,.10,0),(2.72,.20,2.24),.12)
+    for x in (-.57,.57):
+        for z in (-.57,.57):box(m,S,(x,.38,z),(.20,.56,.20),.034)
+    m.lathe(T,(0,.6,0),(0,1,0),[(0,.43),(.16,.71),(.40,.83),(1.72,.83),(2.72,.83),(3.23,.83),(3.47,.72),(3.65,.42)],16)
+    # The visible collars are actual curved parts; dark/warm restrained metal
+    # bands identify valve service and welded pressure vessel seams.
+    for y,p in ((1.22,S),(2.83,O),(3.73,S)):
+        m.tube(p,(0,y,0),(0,y+.12,0),.86,16)
+    m.tube(I,(0,4.12,0),(0,4.83,0),.195,12)
+    m.tube(S,(0,4.69,0),(0,4.85,0),.26,12)
+    # South-facing sealed service gauge and working side union. Source faces
+    # retain the common detail atlas and smooth pressure shell normals.
+    box(m,I,(0,2.57,-.78),(.80,.51,.29),.055)
+    m.panel('PropDetail',(0,2.57,-.931),.67,.39,yaw=pi,detail='PRESSURE')
+    m.tube(S,(.71,1.45,0),(1.14,1.45,0),.19,12)
+    m.tube(O,(1.08,1.45,0),(1.25,1.45,0),.29,12)
+    for x in (-1.04,1.04):
+        for z in (-.83,.83):bolt(m,x,.21,z)
+
+def exchange_header(m,level,outlet,branches):
+    """One smooth welded transverse main, two risers and two floor returns.
+
+    This is plant equipment, not vented wall paneling wrapped onto a pipe.
+    Reuses the existing small metal tiles; braces and collision remain BSP.
+    """
+    # Keep only useful added axial rings. With endpoints alone, all 13 m
+    # interpolate between distant unlit samples: the actual overhead lamps
+    # cannot produce their local pools in a vertex-lit header. These rings
+    # capture each lamp, return and intervening shadow without another atlas.
+    stations=sorted({0.0,.13,2.10,4.30,6.50,8.70,10.90,12.87,13.0,
+                     *(round(x+6.5,6)for x in branches)})
+    m.lathe(S,(-6.50,level,0),(1,0,0),[(x,.205 if x in (0.,13.) else .235)for x in stations],16)
+    for x in (-6.34,*branches,6.34):
+        m.tube(I,(x-.075,level,0),(x+.075,level,0),.305,12)
+    for x in branches:
+        start=outlet-.045;h=level-start
+        profile=[(0,.162),*([(h*.5,.162)]if h>2 else []),(h,.162)]
+        m.lathe(S,(x,start,0),(0,1,0),profile,12)
+        m.tube(O,(x,level-.28,0),(x,level-.12,0),.235,12)
+    for x in (-6.34,6.34):
+        h=level-.03
+        m.lathe(S,(x,.03,0),(0,1,0),[(y,.195)for y in (0,1.25,2.7,*([4.3]if h>5.0 else []),h)],12)
+        m.tube(I,(x,0,0),(x,.25,0),.29,12)
+        m.tube(O,(x,level-.21,0),(x,level-.10,0),.28,12)
+
+def exchange_pump_header(m):exchange_header(m,4.42,1.38,(-5.3,3.5))
+def exchange_receiver_header(m):exchange_header(m,6.34,4.85,(-4.4,4.4))
+
+# These fixed, noninteractive fixtures are compiled into BSP vertex-lit
+# surfaces only. A partial procedural update must not touch the runtime atlas.
+PROCEDURAL_BAKED_ONLY={'ExchangeCirculator','ExchangeReceiver','ExchangePumpHeader','ExchangeReceiverHeader'}
+
 MODELS={
  'Crate':crate,'FreightCase':freight_case,'MedSupply':med_supply,'CryoCanister':None,
  'Console':console,'MedConsole':med_console,'BridgeConsole':None,'Helm':helm,
@@ -281,6 +355,8 @@ MODELS={
  'ClinicalBed':None,'ClinicalHeadwall':None,'ClinicalPrepCabinet':None,'ClinicalAnalyzer':None,
  'FurnaceCrucible':None,'FurnaceServicePanel':None,'FilterSeparator':None,
  'OrbitalDish':None,'RadiatorWing':None,'ObservationCounter':None,'ObservationSeat':None,
+ 'ExchangeCirculator':exchange_circulator,'ExchangeReceiver':exchange_receiver,
+ 'ExchangePumpHeader':exchange_pump_header,'ExchangeReceiverHeader':exchange_receiver_header,
 }
 WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
 # Exact original playerclip envelopes in all six stations. Small explicit
@@ -297,9 +373,9 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None,baked_only
     meshes={};hero_receipts={}
     prefabs=Path(__file__).parent/'scener'
     wanted=set(MODELS) if only is None else set(only)
-    baked_only={'FilterSeparator',*SHARED_SCENER}
-    if baked_only_update and (not only or not wanted<=SHARED_SCENER):
-        raise ValueError("A baked-only update must select shared-texture canonical exterior props")
+    baked_only={'FilterSeparator',*SHARED_SCENER,*PROCEDURAL_BAKED_ONLY}
+    if baked_only_update and (not only or not wanted<=(SHARED_SCENER|PROCEDURAL_BAKED_ONLY)):
+        raise ValueError("A baked-only update must select approved independent BSP-only props")
     if wanted.intersection(HERO) and not (scener or exports):
         raise ValueError('Hero models require canonical Scener export; pass --scener or verified --exports')
     if exports:
@@ -370,12 +446,13 @@ def build(out,textures,data,font,only=None,*,scener=None,exports=None,baked_only
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
-    source=parser.add_mutually_exclusive_group(required=True)
+    source=parser.add_mutually_exclusive_group()
     source.add_argument('--scener',type=Path,help='canonical Scener executable, with OBJ exporter installed')
     source.add_argument('--exports',type=Path,help='verified native Scener export artifact from the exact authored sources')
-    parser.add_argument('--update-shared-baked',nargs='+',help='rebuild only canonical BSP-only shared-texture props; preserve existing atlas and inventory')
+    parser.add_argument('--update-baked','--update-shared-baked',dest='update_baked',nargs='+',help='rebuild only approved BSP-only fixtures; preserve existing atlas and inventory')
     a=parser.parse_args()
+    if not (a.scener or a.exports or a.update_baked):parser.error('full kit requires --scener or --exports')
     game=Path(__file__).resolve().parents[1]
     build(game/'models/props',game/'textures',game/'data',
-          game/'art/type/russo-one/RussoOne-Regular.ttf',only=a.update_shared_baked,
-          scener=a.scener,exports=a.exports,baked_only_update=bool(a.update_shared_baked))
+          game/'art/type/russo-one/RussoOne-Regular.ttf',only=a.update_baked,
+          scener=a.scener,exports=a.exports,baked_only_update=bool(a.update_baked))

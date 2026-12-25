@@ -54,6 +54,40 @@ version as the clean compiler and run the actual corner verification below.
 3. Run `python3 games/driftline/tests/test_static_prop_bsp.py` to check every compiled original triangle/corner UV and normal, actual color range, PVS membership and no additional collision. Run `test_static_prop_shadows.py --before /path/to/old/cooked/maps` to compare real shadow luxels and exact physical collision. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
 4. For interactive acceptance, capture genuine game views from both sides of the main bridge, on a dark-to-lit passage, at the uphill endpoint, and looking into an outpost from the approach. Python BSP visualizations are diagnostic previews, **not** native screenshots.
 
+### Drift exchange service gallery
+
+The existing exchange's two 4.5 m landings and 4 m-wide suspended bridge
+remain above a real 2.8 m pit. `station_exchange_plant.py` fits the actual
+process equipment around that route: two low circulator skids and two raised
+pressure receivers, connected by separate smooth supply/return
+header meshes, flanged pipe unions, roof-supported downward inspection practicals,
+edge girders and directly wall-written PLANT wayfinding. No extra light
+sources float in the room; the existing ambient, bounce scale and global
+point/spot inventory are unchanged. The retained room is an internal pressure
+plant, not another exterior observation lounge.
+
+The original low-poly mesh recipes use the existing paint and label materials.
+Rebuild only these four independently reusable fixtures from source, without repacking any
+other station texture or contact atlas:
+
+```sh
+python3 games/driftline/art/station_props.py --update-baked ExchangeCirculator ExchangeReceiver ExchangePumpHeader ExchangeReceiverHeader
+python3 games/driftline/art/build_interiors.py --world drift --q3map2 /path/to/q3map2
+python3 tools/bsp/patch_grids.py games/driftline/maps/drift.bsp -o games/driftline/maps/drift.q3grid
+python3 games/driftline/tests/check_compiled_stations.py drift
+python3 games/driftline/tests/test_static_prop_bsp.py
+python3 games/driftline/tests/test_station_prop_support.py
+```
+
+Each fixed fixture is a compiled `misc_model` with actual Q3 vertex RGB,
+not a runtime independent node, texture-only prop, or new contact card.
+The authored playerclip and internal solid base/pipe-core collision are independently validated against
+actual BSP brushes and real floor support. The gallery witness additionally
+walks the actual exchange loop, photographs five matched stock/candidate
+views with the native DRenderer/SceneKit camera, then returns to the real
+market terminal and buys food. Review PNG outputs and camera/source receipts
+are retained as Actions artifacts rather than committed to the repository.
+
 ## Local Andromeda WIP, never for distribution
 
 **Working art profile:** use `andromeda-wip` during private development; a new clone / App Store build still defaults to the completely independent CC0 artwork. Use the owner's already-authorized **original** folder or mount a private Drive cache. There is no network fetch or credential in the build. With a checkout-local pack, only an entirely untracked, ignored `resources/ts_andromeda` is accepted. Do not copy unlicensed images, derivative normals, lightmaps or WIP screenshots to Git/GitHub/CI.

@@ -488,6 +488,93 @@
       ]
     },
     {
+      "mesh": "ExchangeCirculator",
+      "pos": [
+        -4.4,
+        -2.8,
+        95.3
+      ],
+      "yaw": 0,
+      "baked": true
+    },
+    {
+      "mesh": "ExchangeReceiver",
+      "pos": [
+        -4.4,
+        -2.8,
+        104.1
+      ],
+      "yaw": 0,
+      "baked": true
+    },
+    {
+      "mesh": "ExchangeCirculator",
+      "pos": [
+        4.4,
+        -2.8,
+        95.3
+      ],
+      "yaw": 0,
+      "baked": true
+    },
+    {
+      "mesh": "ExchangeReceiver",
+      "pos": [
+        4.4,
+        -2.8,
+        104.1
+      ],
+      "yaw": 0,
+      "baked": true
+    },
+    {
+      "mesh": "ExchangePumpHeader",
+      "pos": [
+        0,
+        -2.8,
+        95.3
+      ],
+      "yaw": 0.0,
+      "mount": "exchange-process-header",
+      "baked": true
+    },
+    {
+      "mesh": "ExchangeReceiverHeader",
+      "pos": [
+        0,
+        -2.8,
+        104.1
+      ],
+      "yaw": 0.0,
+      "mount": "exchange-process-header",
+      "baked": true
+    },
+    {
+      "mesh": "ValvePanel",
+      "pos": [
+        0,
+        2.0,
+        93.205
+      ],
+      "yaw": 0,
+      "mount": "exchange-south-wall",
+      "baked": true
+    },
+    {
+      "mesh": "WallInk",
+      "sign": "PLANT",
+      "pos": [
+        0,
+        4.5,
+        106.8008
+      ],
+      "yaw": 3.1415927,
+      "inkSize": [
+        2.9887,
+        0.65
+      ]
+    },
+    {
       "mesh": "WallInk",
       "sign": "CUSTOMS",
       "pos": [

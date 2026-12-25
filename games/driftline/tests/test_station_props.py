@@ -8,7 +8,7 @@ import unittest
 G=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(G/'art'))
 from build_interiors import build_drift,outpost,build_ship
-from station_props import MODELS
+from station_props import MODELS,PROCEDURAL_BAKED_ONLY
 from station_scener import HERO,SHARED_SCENER
 from station_prop_mesh import SCREENS,GALLEY_CHARTS,MESS_CHARTS,CLINIC_CHARTS,TILES,SHARED_STATION_SURFACES
 # Exact existing PR 056f94c approved sign-row hashes.
@@ -52,7 +52,7 @@ class StationProps(unittest.TestCase):
    total+=len(faces)
   # Keep the existing 48-model kit at its original budget. Two installed
   # filter heads reuse one new source mesh, already capped at 1,400 above.
-  baked_only={'FilterSeparator',*SHARED_SCENER}
+  baked_only={'FilterSeparator',*SHARED_SCENER,*PROCEDURAL_BAKED_ONLY}
   self.assertLess(total-sum(self.catalog[n]['triangles']for n in baked_only),30000)
   for n,row in self.catalog.items():
    self.assertEqual('shadow' in row,n not in baked_only,n)
@@ -162,6 +162,13 @@ class StationProps(unittest.TestCase):
     self.assertEqual(mounted,[{'mesh':'WallInk','sign':'DRIFT STATION','pos':[25.8,4.52,75.8008],'yaw':3.1415927,'inkSize':[5.1287,.5]},
                               {'mesh':'WallInk','sign':'LOUNGE','pos':[25.8,3.72,75.8008],'yaw':3.1415927,'inkSize':[2.0618,.38]}])
     signs=[r for r in signs if r not in mounted]
+    plant=[r for r in signs if r['sign']=='PLANT']
+    self.assertEqual(len(plant),1)
+    self.assertEqual(plant,[{'mesh':'WallInk','sign':'PLANT','pos':[0,4.5,106.8008],'yaw':3.1415927,'inkSize':[2.9887,.65]}])
+    from PIL import Image
+    with Image.open(G/'textures/signs_plant.png') as im:
+     self.assertEqual(im.size,(446,97));self.assertEqual(im.getchannel('A').getextrema(),(0,255))
+    signs=[r for r in signs if r not in plant]
    if w.name=='sluice':
     self.assertEqual(sum(r['sign']=='WATER RECLAIM' for r in signs),1)
     signs=[r for r in signs if r['sign']!='WATER RECLAIM']

@@ -107,6 +107,37 @@ def check(bsp,sidecar,prelight=False):
     assert not any(shader[b[2]][0].startswith(PREFIX)for b in struct.iter_unpack('<iii',lump(8)))
     assert unclustered==0,(doc['id'],'static model missing clustered PVS leaves')
     rgb=np.concatenate(all_colors);assert prelight or (rgb.min()<rgb.max() and np.unique(rgb,axis=0).shape[0]>16)
+    # The first otherwise valid service-gallery bake had every visible teal
+    # receiver vertex at raw ambient [5,5,5] because its opaque invisible
+    # collision envelope swallowed actual mesh surfaces. Global station RGB
+    # variation does not catch that failure. Check both actual upper shells
+    # facing the working bridge (Q3 +Y normal = station -Z here).
+    if doc['id']=='drift':
+        receivers=[p for p in doc['props'] if p['mesh']=='ExchangeReceiver']
+        assert len(receivers)==2
+        teal=np.concatenate([vv[f[3]:f[3]+f[4]] for f in faces if shader[f[0]][0]==PREFIX+'propteal'])
+        for p in receivers:
+            x,_,z=p['pos'];mask=(abs(teal['pos'][:,0]/32-x)<.9)&(abs(-teal['pos'][:,1]/32-z)<.9)&(teal['pos'][:,2]>0)&(teal['normal'][:,1]>.10)
+            brightness=np.max(teal['color'][mask,:3],axis=1);assert len(brightness)>=16,(p,'missing visible pressure shell')
+            if not prelight:
+                assert np.median(brightness)>32 and np.mean(brightness>12)>.70 and len(np.unique(brightness))>=8,(p,'unlit or flat receiver',brightness.tolist())
+                print(f"PASS pressure shell at {x:+g}m: {len(brightness)} real bridge-facing vertices, median {np.median(brightness):g}, {np.mean(brightness>12):.1%} above ambient floor",flush=True)
+        # Long vertex-lit metal needs real axial stations under the local
+        # banks as well as between them; two endpoint rings make an otherwise
+        # correct cylinder look uniformly dark/interpolated over 13 metres.
+        steel=np.concatenate([vv[f[3]:f[3]+f[4]] for f in faces if shader[f[0]][0]==PREFIX+'propsteel'])
+        for z,y in ((95.3,1.62),(104.1,3.54)):
+            radius=np.hypot(steel['pos'][:,2]/32-y,-steel['pos'][:,1]/32-z)
+            pipe=steel[(radius>.225)&(radius<.245)&(abs(steel['normal'][:,0])<.12)&(steel['normal'][:,1]>.10)]
+            high=[]
+            for x in (-6.37,-4.4,-2.2,0,2.2,4.4,6.37):
+                values=np.max(pipe['color'][abs(pipe['pos'][:,0]/32-x)<.02,:3],axis=1)
+                assert len(values)>=6,('missing axial light ring',z,x)
+                high.append(int(values.max()))
+            if not prelight:
+                assert min(high[1],high[5])>high[3]+16,('flat process header under real workbanks',z,high)
+                print(f"PASS axial pipe light pools at z{z:g}: visible maximum RGB by ring {high}",flush=True)
+
     pvs=lump(16);cluster_count,row_bytes=struct.unpack_from('<ii',pvs)
     pvs=np.frombuffer(pvs[8:],dtype=np.uint8).reshape(cluster_count,row_bytes)
     def visible(i,cl):return any(pvs[i,c>>3]&(1<<(c&7))for c in cl)

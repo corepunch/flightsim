@@ -46,7 +46,12 @@ STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
            'ServiceJunction': 1,
            'Stanchion': 4,
            'TradeTerminal': 1,
-           'WallInk': 16},
+           'ExchangeCirculator': 2,
+           'ExchangeReceiver': 2,
+           'ExchangePumpHeader': 1,
+           'ExchangeReceiverHeader': 1,
+           'ValvePanel': 1,
+           'WallInk': 17},
  'sluice': {'Airlock': 1,
             'FilterSeparator': 2,
             'BarCounter': 1,
@@ -502,8 +507,9 @@ class DriftlineSandbox(unittest.TestCase):
     def test_navigation_paint_is_alpha_only(self):
         from PIL import Image
         decals=list((GAME/"textures").glob("signs_*.png"))
-        self.assertEqual(len(decals),26)
+        self.assertEqual(len(decals),27)
         self.assertIn(GAME/"textures/signs_water_reclaim.png",decals)
+        self.assertIn(GAME/"textures/signs_plant.png",decals)
         self.assertFalse(list((GAME/"textures").glob("signs_*.jpg")))
         for file in decals:
             with Image.open(file) as im:
@@ -1520,6 +1526,15 @@ class DriftlineSandbox(unittest.TestCase):
 
         from test_drift_berth_lighting import check as drift_berth_lighting
         drift_berth_lighting()
+
+    def test_exchange_plant_real_baked_vertex_lighting(self):
+        # The standard public-data CI must catch both accidentally unlit
+        # pressure shells and long pipes missing their local light rings,
+        # not merely check station-wide RGB variation and total triangles.
+        from test_static_prop_bsp import check as compiled_static_props
+        result=compiled_static_props(GAME/'maps/drift.bsp',GAME/'maps/drift.json')
+        self.assertEqual(result['wallInk'],17)
+        self.assertEqual(result['unclusteredSurfaces'],0)
 
     def test_station_lightmaps_are_baked_and_not_flat(self):
         maps = GAME / "maps"
