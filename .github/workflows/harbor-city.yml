@@ -39,7 +39,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-terminal-waiting]') && 60 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -1083,3 +1083,29 @@ jobs:
           path: ${{ runner.temp }}/actual-fitted-parking/
           retention-days: 1
           if-no-files-found: warn
+
+      - name: Review genuine sheltered waterfront destinations and unchanged original resident addresses
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-terminal-waiting]')
+        run: |
+          set -euo pipefail
+          G=games/harbor-district;map="$PWD/$G/data/maps/smena";base="$RUNNER_TEMP/terminal-stock";target="$RUNNER_TEMP/actual-terminal"
+          mkdir -p "$target/before" "$target/after" "$target/player" "$target/visitors"
+          build/HarborChecks/checks --check-metal
+          make -j3 -f "$G/tests/Checks.mk" review=TerminalWaitingReview build/HarborChecks/Reviews/TerminalWaitingReview/review
+          git worktree add --detach "$base" "$GITHUB_SHA"
+          python3 -B -c 'import json,sys,pathlib;p=pathlib.Path(sys.argv[1]);d=json.loads(p.read_text());assert d["waterfront"].pop("terminalWaiting");p.write_text(json.dumps(d,ensure_ascii=False))' "$base/$G/maps/Smena.json"
+          (cd "$base";make terrain-assets GAME=harbor-district)
+          old="$base/$G/data/maps/smena"
+          PYTHONPATH=plugins/city/tools python3 -B plugins/city/tests/check-terminal-waiting.py "$old" "$map" | tee "$target/exact-packets.txt"
+          review=build/HarborChecks/Reviews/TerminalWaitingReview/review
+          HARBOR_FIXED_HOUR=12 "$review" "$old" "$map/layout.json" "$target/before" view
+          HARBOR_FIXED_HOUR=12 "$review" "$map" "$map/layout.json" "$target/after" view
+          HARBOR_FIXED_HOUR=12 "$review" "$map" "$map/layout.json" "$target/player" walk | tee "$target/real-player.txt"
+          HARBOR_FIXED_HOUR=12 "$review" "$map" "$map/layout.json" "$target/visitors" liveBench | tee "$target/real-visitors.txt"
+      - name: Keep matched actual native waiting place, ordinary player and resident event captures
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-terminal-waiting]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-real-terminal-waiting
+          path: ${{ runner.temp }}/actual-terminal/
+          retention-days: 1
