@@ -4,8 +4,12 @@ import math,pathlib,struct,sys
 root=pathlib.Path(sys.argv[1])
 edge=320
 data={}
-for name in ('stock','legacy','fixed'):
-    raw=(root/f'{name}.raw').read_bytes()
+modes=('stock','shared-vertex','shared-geometry')
+missing=[]
+for name in modes:
+    path=root/f'{name}.raw'
+    if not path.is_file():missing.append(name);continue
+    raw=path.read_bytes()
     assert len(raw)==edge*edge*8
     data[name]=tuple(struct.iter_unpack('<4e',raw))
     assert all(math.isfinite(c) for pixel in data[name] for c in pixel)
@@ -25,5 +29,9 @@ def srgb(x):
 for name,pixels in data.items():
     # Compact inspection images are derived from actual native frame bytes.
     (root/f"{name}.ppm").write_bytes(f"P6\n{edge} {edge}\n255\n".encode()+bytes(srgb(c) for pixel in pixels for c in pixel[:3]))
-ok=compare('legacy','stock')&compare('legacy','fixed')
+ok='stock' in data
+for name in modes[1:]:
+    if 'stock' in data and name in data:ok &= compare('stock',name)
+    else:ok=False
+print('Missing native frames:',missing)
 assert ok, "Native pixel parity not established; source/owner counters cannot justify migration"

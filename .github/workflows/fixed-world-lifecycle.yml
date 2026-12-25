@@ -1,4 +1,4 @@
-name: Native fixed shader creation lifecycle diagnostic
+name: Native fixed shader shared material factor diagnostic
 on:
   push:
     branches: ['codex/fixed-world-lifecycle-dec25']
@@ -42,15 +42,19 @@ jobs:
         run: |
           set -o pipefail
           out="$RUNNER_TEMP/fixed-shader-lifecycle"
-          for mode in stock legacy fixed; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" 2>&1 | tee "$out/$mode.log" || exit $?; done
-          python3 tools/review/fixed-world-lifecycle/compare.py "$out" | tee "$out/pixels.log"
+          status=0
+          for mode in stock shared-vertex shared-geometry; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" 2>&1 | tee "$out/$mode.log" || status=1; done
+          python3 tools/review/fixed-world-lifecycle/compare.py "$out" | tee "$out/pixels.log" || status=1
+          exit "$status"
       - name: Separate native observed public source and pipeline lifecycle
         if: always() && steps.selftest.outcome == 'success'
         shell: bash
         run: |
           set -o pipefail
           out="$RUNNER_TEMP/fixed-shader-lifecycle"
-          for mode in stock legacy fixed; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" trace 2>&1 | tee "$out/$mode-trace.log" || exit $?; done
+          status=0
+          for mode in stock shared-vertex shared-geometry; do "$out/Review" "$mode" "$out/Probe.metallib" "$out" trace 2>&1 | tee "$out/$mode-trace.log" || status=1; done
+          exit "$status"
       - name: Compact actual native images for inspection
         if: always()
         shell: bash

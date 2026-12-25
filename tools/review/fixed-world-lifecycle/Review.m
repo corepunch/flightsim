@@ -11,7 +11,7 @@
 
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 enum {Edge=320,Columns=8,Tiles=Columns*Columns};
-typedef NS_ENUM(unsigned,Path){PathStock,PathLegacy,PathFixed};
+typedef NS_ENUM(unsigned,Path){PathStock,PathLegacy,PathFixed,PathSharedVertex,PathSharedGeometry};
 typedef struct {float point[3],uv[2],color[4];} Vertex;
 _Static_assert(sizeof(Vertex)==36,"vertex ABI");
 
@@ -86,8 +86,9 @@ int main(int argc,char **argv){@autoreleasepool{
     [NSApplication sharedApplication];id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
     if(!strcmp(argv[1],"selftest")){ObserveSelfTest(device);return 0;}
     NSString *label=@(argv[1]),*shader=@(argv[2]),*out=@(argv[3]);
-    CHECK(([@[@"stock",@"legacy",@"fixed"] containsObject:label]));
-    Path path=[label isEqual:@"stock"]?PathStock:[label isEqual:@"legacy"]?PathLegacy:PathFixed;
+    CHECK(([@[@"stock",@"legacy",@"fixed",@"shared-vertex",@"shared-geometry"] containsObject:label]));
+    Path path=[label isEqual:@"stock"]?PathStock:[label isEqual:@"legacy"]?PathLegacy:
+        [label isEqual:@"shared-vertex"]?PathSharedVertex:[label isEqual:@"shared-geometry"]?PathSharedGeometry:PathFixed;
     printf("RUN %s trace=%d device=%s\n",label.UTF8String,trace,device.name.UTF8String);
     if(trace)ObserveDeviceCreations(device);
     id<MTLCommandQueue> queue=[device newCommandQueue];CHECK(queue);
@@ -100,16 +101,26 @@ int main(int argc,char **argv){@autoreleasepool{
         cam.position=SCNVector3Make(0,0,4);[scene.rootNode addChildNode:cam];
         id image=CFBridgingRelease(SourceImage());CHECK(image);
         SCNProgram *program=nil;__attribute__((objc_precise_lifetime)) ProgramError *delegate=nil;
-        if(path==PathFixed){
+        if(path==PathFixed||path==PathSharedVertex||path==PathSharedGeometry){
             CHECK([shader.pathExtension isEqual:@"metallib"]);
             NSError *err=nil;id<MTLLibrary> lib=[device newLibraryWithURL:[NSURL fileURLWithPath:shader] error:&err];if(!lib)NSLog(@"%@",err);CHECK(lib&&lib.functionNames.count==2);
             program=[SCNProgram new];program.library=lib;program.vertexFunctionName=@"fixedProbeVertex";program.fragmentFunctionName=@"fixedProbeFragment";
             program.opaque=YES;delegate=[ProgramError new];program.delegate=delegate;
         }
-        SCNMaterial *stock=path==PathStock?Base(image):nil;
+        // This factor test holds one native material identity for all 64
+        // tiles, unlike the already verified 64-material fixed comparison.
+        // Test an ordinary baked vertex value and the documented geometry-
+        // owned typed buffer/texture binding with the exact same program.
+        SCNMaterial *stock=(path==PathStock||path==PathSharedVertex||path==PathSharedGeometry)?Base(image):nil;
+        if(path==PathSharedVertex){
+            stock.program=program;
+            [stock setValue:stock.diffuse forKey:@"probeTexture"];
+            simd_float4 white={1,1,1,1};
+            [stock setValue:[NSData dataWithBytes:&white length:sizeof white] forKey:@"probeMaterial"];
+        }
         for(unsigned i=0;i<Tiles;i++)@autoreleasepool{
             simd_float4 tint=Tint(i);
-            SCNGeometry *g=Quad(path==PathStock?tint:(simd_float4){1,1,1,1});
+            SCNGeometry *g=Quad((path==PathStock||path==PathSharedVertex)?tint:(simd_float4){1,1,1,1});
             SCNMaterial *m=stock?:Base(image);
             if(path==PathLegacy){
                 // Diagnostic emulation of existing avoidable per-value
@@ -120,6 +131,10 @@ int main(int argc,char **argv){@autoreleasepool{
                 m.program=program;
                 [m setValue:m.diffuse forKey:@"probeTexture"];
                 [m setValue:[NSData dataWithBytes:&tint length:sizeof tint] forKey:@"probeMaterial"];
+            }else if(path==PathSharedGeometry){
+                g.program=program;
+                [g setValue:stock.diffuse forKey:@"probeTexture"];
+                [g setValue:[NSData dataWithBytes:&tint length:sizeof tint] forKey:@"probeMaterial"];
             }
             g.firstMaterial=m;SCNNode *node=[SCNNode nodeWithGeometry:g];
             node.position=SCNVector3Make(((float)(i%Columns)-3.5f)*.25f,((float)(i/Columns)-3.5f)*.25f,0);[scene.rootNode addChildNode:node];
