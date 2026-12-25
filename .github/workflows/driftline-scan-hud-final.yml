@@ -1,0 +1,29 @@
+name: Driftline actual native stock inspection HUD and contract tour
+on:
+  push:
+    branches: [qa/driftline-scan-hud-final]
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          python3 tools/validate_strings.py
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          "$RUNNER_TEMP/qa-python/bin/python" -m pip install numpy==2.0.2 Pillow==11.3.0
+          "$RUNNER_TEMP/qa-python/bin/python" -B games/driftline/tests/test_sandbox.py
+  native:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual five stock careers with real SpriteKit scan layout at both inspections
+        run: make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=ContractTour witness
+      - name: Existing real direct fixture and character dialogue
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/DirectFixtureWitness.mk witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewTalk witness
