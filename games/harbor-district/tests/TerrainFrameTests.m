@@ -26,6 +26,55 @@ static NSData *CoastalFixture(int extent,BOOL lightTrough) {
     return plan;
 }
 
+// Wide contours exercise many spatial bins with one canonical face.
+// Overlapping contours are intentional here: preserve first-hit collision,
+// explicit rejection of water/cuts, and the original exclusive max boundary.
+static void FixtureContour(NSMutableData *packet,uint8_t slot,const uint16_t points[][2],uint16_t count){
+    [packet appendBytes:&slot length:1];[packet appendBytes:&count length:sizeof(count)];
+    [packet appendBytes:points length:count*2*sizeof(uint16_t)];
+}
+static void CheckPackedGroundBins(void) {
+    NSMutableData *heights=[NSMutableData dataWithLength:21*21*sizeof(int16_t)];
+    int16_t *h=heights.mutableBytes;for(int i=0;i<21*21;++i)h[i]=270;
+    NSData *field=[heights compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    NSMutableData *packet=[NSMutableData dataWithLength:13+400];
+    uint8_t *b=packet.mutableBytes;b[0]=5;b[1]=4;
+    memset(b+13,255,400); // all coverage comes from the four contours
+    const uint16_t dry[][2]={{10*256,10*256},{90*256,10*256},{90*256,90*256},{10*256,90*256}};
+    const uint16_t wet[][2]={{20*256,20*256},{30*256,20*256},{30*256,40*256},{20*256,40*256}};
+    const uint16_t cut[][2]={{50*256,50*256},{60*256,50*256},{60*256,60*256},{50*256,60*256}};
+    const uint16_t isolated[][2]={{2*256,2*256},{8*256,2*256},{2*256,8*256}};
+    FixtureContour(packet,LCMeshSand,dry,4);FixtureContour(packet,LCMeshWater,wet,4);
+    FixtureContour(packet,250,cut,4);FixtureContour(packet,LCMeshWater,isolated,3);
+    uint8_t sky[101*101];memset(sky,255,sizeof(sky));[packet appendBytes:sky length:sizeof(sky)];
+    NSData *tile=[packet compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    uint32_t header[]={0x34505456,(uint32_t)-50,(uint32_t)-50,(uint32_t)field.length,(uint32_t)tile.length};
+    NSMutableData *plan=[NSMutableData dataWithBytes:header length:sizeof(header)];
+    [plan appendData:field];[plan appendData:tile];
+    NSError *error=nil;LCTerrainPlan *p=[[LCTerrainPlan alloc]initWithData:plan error:&error];
+    HCheck(p && !error);
+    for(int z=2;z<18;++z) for(int x=2;x<18;++x){
+        simd_float2 q=(simd_float2){x*5+2.5f,z*5+2.5f};
+        BOOL excluded=(q.x>=20 && q.x<=30 && q.y>=20 && q.y<=40) ||
+                      (q.x>=50 && q.x<=60 && q.y>=50 && q.y<=60);
+        q+=p.low;
+        // The earlier dry contour always wins the bed query. Neither
+        // later water nor the hidden survey cut is playable.
+        HCheck(fabsf([p bed:q]-2.7f)<.001f);
+        NSNumber *ground=[p playableGroundAt:q];
+        HCheck(excluded ? !ground : (ground && fabsf(ground.floatValue-2.7f)<.001f));
+    }
+    HCheck([p playableGroundAt:p.low+(simd_float2){10,45}]);
+    HCheck([p playableGroundAt:p.low+(simd_float2){89.99f,45}]);
+    HCheck(![p playableGroundAt:p.low+(simd_float2){90,45}]);
+    HCheck(![p playableGroundAt:p.low+(simd_float2){95,45}]);
+    HCheck(![p playableGroundAt:p.low+(simd_float2){30,25}]);
+    simd_float2 sea=p.low+(simd_float2){3,3},nearSea=p.low+(simd_float2){7.5f,7.5f};
+    HCheck([p bed:sea]<0 && ![p playableGroundAt:sea]);
+    HCheck([p bed:nearSea]<0 && ![p playableGroundAt:nearSea]); // nearest-edge fallback
+    puts("PASS: packed ground bins retain multi-bin contours, overlapping layer order, exact boundaries and negative support.");
+}
+
 static void CheckGroundLightSeam(void) {
     NSError *error=nil;
     LCTerrainPlan *p=[[LCTerrainPlan alloc] initWithData:CoastalFixture(200,YES) error:&error];
@@ -56,6 +105,7 @@ static void CheckGroundLightSeam(void) {
 
 void HCheckTerrainFrames(void) {
     CheckGroundLightSeam();
+    CheckPackedGroundBins();
     for (NSNumber *extent in @[@1000,@2000]) @autoreleasepool {
         int n=extent.intValue, edge=n/2, tiles=n/100;
         NSError *error=nil;

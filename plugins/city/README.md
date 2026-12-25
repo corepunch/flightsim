@@ -21,6 +21,37 @@ supplies the building meshes and textures. Both plugins link without startup hoo
 presents actors and controls the camera. Harbor supplies the
 map selection, garage rules, clock, missions and HUD.
 
+### Streamed ground storage
+
+[TerrainPlan](src/TerrainPlan.m) owns each decoded city's ground patch. Its
+5 m contact bins contain one contiguous stream of face indices and bin
+offsets; the decoded face array is the sole owner of triangle coordinates.
+The index order follows the original decoded faces, so overlapping layers,
+water/cut exclusions, closest-edge fallback, and contact at bin and tile
+boundaries keep their existing behavior. Both the render cache and hot
+physics cache hold complete patches; a contact query keeps the patch alive
+until it has finished reading its immutable buffers, even if it is evicted
+concurrently. No render distance, LOD, mesh or collision thresholds change.
+
+[TerrainStorageReview](tests/TerrainStorageReview.m) is a CPU-only native
+probe of a cooked map. It prints independent digests for every base/detail
+terrain mesh, dense grid/border contacts, real route contacts, and two
+million resident physics lookups, together with process footprint and CPU
+time. From the repository root:
+
+```sh
+make -f games/harbor-district/tests/Checks.mk review=TerrainStorageReview \
+  build/HarborChecks/Reviews/TerrainStorageReview/review
+build/HarborChecks/Reviews/TerrainStorageReview/review games/harbor-district/data/maps/smena
+```
+
+Compare identical native builds and the same cooked map; the digest must
+match exactly. The regular geometry test also includes a synthetic wide
+contour with overlapping water/cuts, an isolated negative triangle, and
+exclusive bin boundaries. Use a fresh process for footprint comparisons;
+the probe instantiates no SceneKit renderer or GPU scene. Its memory
+numbers are not whole-game memory.
+
 ## Tools and checks
 
 [prepare_cities.py](tools/prepare_cities.py) takes a game directory and
