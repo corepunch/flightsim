@@ -36,10 +36,13 @@ static BOOL Text(id value) { return [value isKindOfClass:NSString.class] && [val
 static BOOL Finite3(simd_double3 v) {
     return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
 }
-static simd_double4x4 MatrixAt(NSData *data, NSUInteger index) {
+static simd_double4x4 MatrixAtBytes(const uint8_t *bytes, NSUInteger index) {
     simd_double4x4 result;
-    memcpy(&result, (const uint8_t *)data.bytes + index * sizeof(result), sizeof(result));
+    memcpy(&result, bytes + index * sizeof(result), sizeof(result));
     return result;
+}
+static simd_double4x4 MatrixAt(NSData *data, NSUInteger index) {
+    return MatrixAtBytes(data.bytes, index);
 }
 static BOOL Affine(simd_double4x4 m) {
     for (NSUInteger i = 0; i < 4; ++i) {
@@ -64,7 +67,12 @@ static BOOL Similarity(simd_double4x4 m, BOOL rigid) {
 - (NSData *)interpolateLocals:(NSData *)a toward:(NSData *)b fraction:(double)fraction;
 @end
 
-@implementation SkeletalOffsetRig
+@implementation SkeletalOffsetRig {
+    // The immutable validated hierarchy is shared by every clip and actor.
+    // Avoid re-boxing parent indices on every joint of every sampled pose.
+    int32_t _parentIndices[512];
+    NSUInteger _boneCount;
+}
 - (instancetype)initWithNames:(NSArray<NSString *> *)names parents:(NSArray<NSNumber *> *)parents
                     bindWorld:(NSData *)bindWorld {
     if (![names isKindOfClass:NSArray.class] || ![parents isKindOfClass:NSArray.class] ||
@@ -82,42 +90,50 @@ static BOOL Similarity(simd_double4x4 m, BOOL rigid) {
         _names = names.copy;
         _parents = parents.copy;
         _bindWorld = bindWorld.copy;
+        _boneCount = names.count;
+        for (NSUInteger i = 0; i < _boneCount; ++i)
+            _parentIndices[i] = (int32_t)parents[i].integerValue;
     }
     return self;
 }
 - (BOOL)validWorldPose:(NSData *)pose {
-    if (!Data(pose) || pose.length != _names.count * sizeof(simd_double4x4)) return NO;
-    for (NSUInteger i = 0; i < _names.count; ++i) {
-        if (!Similarity(MatrixAt(pose, i), YES)) return NO;
+    if (!Data(pose) || pose.length != _boneCount * sizeof(simd_double4x4)) return NO;
+    const uint8_t *bytes = pose.bytes;
+    for (NSUInteger i = 0; i < _boneCount; ++i) {
+        if (!Similarity(MatrixAtBytes(bytes, i), YES)) return NO;
     }
     return YES;
 }
 - (NSData *)localTransforms:(NSData *)world {
-    NSUInteger count = _names.count;
+    NSUInteger count = _boneCount;
     NSMutableData *data = [NSMutableData dataWithLength:count * sizeof(LocalTransform)];
+    const uint8_t *source = world.bytes;
+    uint8_t *destination = data.mutableBytes;
     for (NSUInteger i = 0; i < count; ++i) {
-        simd_double4x4 m = MatrixAt(world, i);
-        NSInteger parent = _parents[i].integerValue;
-        if (parent >= 0) m = simd_mul(simd_inverse(MatrixAt(world, parent)), m);
+        simd_double4x4 m = MatrixAtBytes(source, i);
+        int32_t parent = _parentIndices[i];
+        if (parent >= 0) m = simd_mul(simd_inverse(MatrixAtBytes(source, (NSUInteger)parent)), m);
         LocalTransform local = {simd_normalize(simd_quaternion(m)), m.columns[3].xyz};
-        memcpy((uint8_t *)data.mutableBytes+i*sizeof(local),&local,sizeof(local));
+        memcpy(destination+i*sizeof(local),&local,sizeof(local));
     }
     return data;
 }
 - (NSData *)interpolateLocals:(NSData *)a toward:(NSData *)b fraction:(double)t {
-    NSUInteger count = _names.count;
+    NSUInteger count = _boneCount;
     NSMutableData *data = [NSMutableData dataWithLength:count * sizeof(simd_double4x4)];
+    const uint8_t *firstLocals = a.bytes, *secondLocals = b.bytes;
+    uint8_t *destination = data.mutableBytes;
     for (NSUInteger i = 0; i < count; ++i) {
         LocalTransform first,second;
-        memcpy(&first,(const uint8_t *)a.bytes+i*sizeof(first),sizeof(first));
-        memcpy(&second,(const uint8_t *)b.bytes+i*sizeof(second),sizeof(second));
+        memcpy(&first,firstLocals+i*sizeof(first),sizeof(first));
+        memcpy(&second,secondLocals+i*sizeof(second),sizeof(second));
         simd_quatd q = simd_slerp(first.rotation, second.rotation, t);
         simd_double3 p = (1 - t) * first.translation + t * second.translation;
         simd_double4x4 local = simd_matrix4x4(q);
         local.columns[3] = (simd_double4){p.x, p.y, p.z, 1};
-        NSInteger parent = _parents[i].integerValue;
-        simd_double4x4 world = parent < 0 ? local : simd_mul(MatrixAt(data,parent),local);
-        memcpy((uint8_t *)data.mutableBytes+i*sizeof(world),&world,sizeof(world));
+        int32_t parent = _parentIndices[i];
+        simd_double4x4 world = parent < 0 ? local : simd_mul(MatrixAtBytes(destination,(NSUInteger)parent),local);
+        memcpy(destination+i*sizeof(world),&world,sizeof(world));
     }
     return data;
 }
@@ -352,7 +368,8 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     NSString *_previousSemantic;
     SkeletalMotionTimeline *_timeline;
     double _blendAge, _blendDuration, _normalizedBlendEnd;
-    NSData *_blendFrom;
+    NSData *_blendFrom, *_worldPose;
+    BOOL _posePending;
 }
 - (instancetype)initWithRig:(SkeletalOffsetRig *)rig clips:(NSDictionary<NSString *,SkeletalOffsetClip *> *)clips
                    identity:(NSString *)identity scale:(double)scale {
@@ -377,7 +394,20 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     }
     return self;
 }
+- (NSData *)worldPose {
+    // A hidden actor still owns the same clock, source phase and transitions.
+    // Materialize its exact raw pose only when a transition needs it or a
+    // consumer requests it (receipt, visibility return). Never quantize time.
+    if (_posePending) {
+        _worldPose = [_active samplePhase:_sourcePhase];
+        _posePending = NO;
+    }
+    return _worldPose;
+}
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
+    return [self applyRequest:action deltaTime:dt evaluatePose:YES];
+}
+- (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt evaluatePose:(BOOL)evaluate {
     if (!Text(action.semantic) || !isfinite(dt) || dt < 0 || !isfinite(action.progress) || !isfinite(action.speed) ||
         action.speed < 0 || action.progress < 0 || action.progress > 1) return NO;
     action = [_timeline resolveRequest:action deltaTime:&dt];
@@ -404,7 +434,8 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         _blendClip = ordinaryFade && !_transitioning &&
                      action.clock == SkeletalMotionClockDistance &&
                      _previous.clock == SkeletalMotionClockDistance ? _active : nil;
-        _blendFrom = fade && !_blendClip ? _worldPose : nil;
+        _blendFrom = fade && !_blendClip ? self.worldPose : nil;
+        _posePending = NO;
         _outgoingSemantic = fade ? (_transitioning ? @"evaluated-pose" : _active.semantic) : nil;
         _outgoingPhase = _sourcePhase;
         _blendAge = 0;
@@ -414,10 +445,12 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         _semantic = semantic.copy;
     }
     double phase = _timeline.sourcePhase;
-    NSData *target = [clip samplePhase:phase];
-    if (!target) return NO;
+    if (!isfinite(phase)) return NO;
     _sourcePhase = phase;
     if (_blendFrom || _blendClip) {
+        NSData *target = [clip samplePhase:phase];
+        if (!target) return NO;
+        _posePending = NO;
         _blendAge += dt;
         double t = fmin(1, _normalizedBlendEnd > 0 ? phase / _normalizedBlendEnd : _blendAge / _blendDuration);
         _blendFraction = t * t * (3 - 2 * t);
@@ -430,14 +463,15 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (_blendFraction == 1) { _blendFrom = nil; _blendClip = nil; _outgoingSemantic = nil; }
     } else {
         _blendFraction = 1;
-        _worldPose = target;
+        _posePending = YES;
+        if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;
     _previous.semantic = _previousSemantic;
-    return _worldPose != nil;
+    return _posePending || _worldPose != nil;
 }
 @end
 
@@ -482,8 +516,9 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     if (!positions || !normals || !Data(pose) || pose.length != _rig.names.count * sizeof(simd_double4x4)) return NO;
     NSUInteger bones = _rig.names.count, count = _vertexCount;
     simd_double4x4 matrices[bones];
+    const uint8_t *poseBytes = pose.bytes;
     for (NSUInteger i = 0; i < bones; ++i) {
-        simd_double4x4 world = MatrixAt(pose, i);
+        simd_double4x4 world = MatrixAtBytes(poseBytes, i);
         if (!Similarity(world,YES)) return NO;
         matrices[i] = simd_mul(_basis, world);
     }

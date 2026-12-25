@@ -107,6 +107,9 @@ typedef struct {
                            identity:(NSString *)identity
                               scale:(double)scale;
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt;
+// Deferred sampling is exact: the logical timeline advances, transition
+// endpoints are preserved, and worldPose can materialize on demand.
+- (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt evaluatePose:(BOOL)evaluate;
 @end
 
 // Exact per-influence local position *and normal* offset encoding. A point
