@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7229665e861a01a9f6d0694c1de3e032098db30f
+          ref: 08d9f16d48608f9ea456f41b57bb8b89620a7d10
           persist-credentials: false
       - name: Portable kernel tests
         run: |
@@ -53,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: world-triggers-two-games-7229665e
+          name: world-triggers-two-games-08d9f16d
           path: |
             build/**/world-events-review/*.png
             ${{ runner.temp }}/helix-room-evidence/*.jpg
