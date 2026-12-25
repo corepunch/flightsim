@@ -1,6 +1,6 @@
 city := plugins/city
 city_src := $(wildcard $(city)/src/*.m) $(city)/native/CityNative.m
-city_render := $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
+city_render := plugins/mesh/MeshPickableAttributes.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
 city_headers := $(city)/src/City.h $(city)/src/CitySolid.h $(city)/render/CityRender.h $(city)/native/CityNative.h
 # The package scanner already picks up render/*.m.
 city_engine := $(city_src) $(city)/native/CityPresentation.m

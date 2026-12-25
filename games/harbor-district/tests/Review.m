@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import <Metal/Metal.h>
 #import <sys/file.h>
 #import <sys/stat.h>
 #import <fcntl.h>
@@ -55,7 +56,7 @@ static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterVisualLibrary 
         SCNScene *scene = [SCNScene scene];
         SCNNode *camera = [SCNNode node];
         [scene.rootNode addChildNode:camera];
-        worldScene = [[WorldScene alloc] initWithParent:scene.rootNode];
+        worldScene = [[WorldScene alloc] initWithParent:scene.rootNode device:MTLCreateSystemDefaultDevice()];
         renderer = characters ? [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
                                              parent:scene.rootNode worldScene:worldScene characters:characters] :
                                [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
