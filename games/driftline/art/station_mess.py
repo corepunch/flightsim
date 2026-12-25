@@ -83,9 +83,14 @@ def stores(w):
     # Original chiller structural case (including tapered top) and its real
     # readiness lens stay; separate removable door, seal, latch and motor grille.
     fixture(w,AMBER,(6.98,2.28,z0+.31),(7.04,2.36,z1-.31))
-    for zz in (32.47,33.23):
-        w.box(STEEL,(7.05,0,zz-.065),(8.61,1.98,zz+.065))
-    for y in (.22,.84,1.52):w.box(METAL,(7.05,y,32.47),(8.61,y+.09,33.23))
+    # Each outer face has one material owner. Cut the boards to the inside
+    # faces of the uprights, keeping the complete physical pantry envelope.
+    # Extending them into the posts leaves coplanar zinc and oxide end faces.
+    left, right, half_post = 32.47, 33.23, .065
+    for z in (left, right):
+        w.box(STEEL,(7.05,0,z-half_post),(8.61,1.98,z+half_post))
+    for y in (.22,.84,1.52):
+        w.box(METAL,(7.05,y,left+half_post),(8.61,y+.09,right-half_post))
     # Pantry contents are independent utensils and sealed meal storage props.
 
 
