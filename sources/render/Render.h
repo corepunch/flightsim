@@ -313,9 +313,16 @@ void ApplyHullRolloff(SCNMaterial *m);
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) BOOL hdr;
 @property (nonatomic, readonly) simd_float3 sunDirection;
+@property (nonatomic, readonly) simd_float3 planetDirection;
 @property (nonatomic, readonly) NSArray<PlatformImage *> *lightingEnvironment;
 - (SCNNode *)makeDustNode;
 - (void)updateDust:(SCNNode *)dust cameraPosition:(simd_float3)cameraPosition velocity:(simd_float3)velocity;
+@end
+
+// Neutral shared procedural sky: tactical worlds need no flight, capital
+// vessel, mission or campaign assets to render the same infinite space.
+@protocol OrbitalSkyV1 <NSObject>
+- (id<FlightSkyRenderer>)makeSkyWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr;
 @end
 
 @protocol FlightCapitalRenderer <NSObject>

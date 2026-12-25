@@ -168,6 +168,9 @@ def stage_worlds(dest,game):
             if not current.is_file():raise FileNotFoundError('missing checked-in clean game BSP: '+str(current))
             if not out.is_file() or sha(out)!=sha(current):
                 out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(current,out)
+        if game=='signal-breach':
+            from level_surface_palette import stage_original_levels
+            stage_original_levels(ROOT/'games'/game,dest,CLEAN)
         return
     assert_dev(dest);src=world_dir(game);art=prepare()
     if game=='driftline':
@@ -185,6 +188,9 @@ def stage_worlds(dest,game):
         pairs=[(p,dest/'environment/cold-return'/p.name)]
     else:return
     for p,out in pairs:out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,out)
+    if game=='signal-breach':
+        from level_surface_palette import stage_original_levels
+        stage_original_levels(ROOT/'games'/game,dest,CLEAN,private=True)
 def cold_inputs(src):
     base=ROOT/'games/signal-breach/tools'
     files=[*base.glob('cold_return*.py'),base/'cold-return.json',base/'cook_cold_return_bsp.py',

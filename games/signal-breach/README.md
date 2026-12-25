@@ -59,6 +59,61 @@ and `battlefield.json`. To inspect the intermediate Radiant map, shaders,
 ASE, portal and light compiler outputs, add `--work /tmp/cold-return-cook`.
 Do not commit intermediate data or any third-party study pack.
 
+## Second mission: Perihelion Relay
+
+The original orbital station is independently authored in
+[perihelion-relay.json](tools/perihelion-relay.json). It has a connected
+ring with four radial bridges and central control platform, four ordered
+checkpoints, real waist-level cover and large lower reactor apertures.
+Four squad members face four simultaneously active defenders (one at each
+checkpoint); all twelve authored encounter positions are retained for future
+mission variation. The unchanged native combat rules make the open ring rather
+difficult with eight or twelve active enemies; legitimate tactical play was
+checked over independent deterministic seeds before settling the first mission.
+The curved annular hull, lower rotor/maintenance tier and exterior telemetry
+spire are editable Scener prefabs baked into one Q3 world, not a second map
+or a set of runtime props. Only the single actual primary deck is playable.
+The optional neutral `sky` package reuses Kestrel/Driftline’s procedural
+planet/star renderer without importing Flight, ships or campaign packages. The authored orbital
+bake uses Q3 vertex RGB for actual static equipment and Scener meshes; broad
+structural floors, panels and trims retain baked lightmaps. A low warm exterior
+key aligns with the rotated shared procedural sun, while localized cyan and
+amber fixtures and four radiosity bounces preserve the interior variations.
+The original Cold Return cook and lightmapping remain byte-compatible.
+Perihelion’s planet is oriented below the orbital ring; its sky is real
+background geometry outside the tactical fog and BSP collision. Cold Return
+continues to use its original background without allocating a sky.
+
+Cook the new world separately with the same BSP provider and no third-party art:
+
+```sh
+python3 games/signal-breach/tools/cook_perihelion_relay_bsp.py \
+  --q3map2 /path/to/q3map2 --scener /path/to/scener
+COLD_RETURN_SCENER=/path/to/scener python3 -B games/signal-breach/tests/test_perihelion_relay.py
+python3 -B games/signal-breach/tests/test_perihelion_playability.py
+python3 -B games/signal-breach/tests/test_perihelion_bsp.py
+python3 -B games/signal-breach/tests/test_perihelion_sight.py
+make -f games/signal-breach/tests/BSPChecks.mk check-perihelion-bsp-native GAME=signal-breach
+```
+
+For a build-only host, pass `--scener-exports /path/to/verified/exports` in
+place of `--scener`. The original canonical OBJ/MTL and source `.blk` SHA-256
+receipt are all mandatory; the same topology, mount, UV and light checks run.
+
+The compiled `environment/perihelion-relay/` contains the exact BSP, a
+SHA-256-pinned matching sidecar, original wall signage and scoped original
+material extension. The paired sidecar binds all 33 actual albedo/emission
+role images; the [final bake receipt](docs/perihelion-bake-receipt.json)
+records all 57 actual Q3 texture/shader inputs, compiler and geometry hashes,
+7 genuine lightmap pages, 310 PVS clusters, and independent physical/sight
+checks for the final 4-bounce world. No authored world texture exceeds 512
+texels; the original new deck and trim roles are 256 or smaller. It does not
+replace Cold Return. `environment/levels.json` lists both mission identifiers; the
+launcher deliberately presents only complete compiled pairs. Choose **Missions**
+before making the first move or once an encounter ends. Native Mac testing can
+select the new level directly with `--breach-level perihelion-relay`. An invalid
+explicit selection reports failure rather than substituting another map.
+
 ## Implementation
 
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and

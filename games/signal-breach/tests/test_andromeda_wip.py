@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -14,25 +15,31 @@ import andromeda_wip as kit
 
 
 class AndromedaWIP(unittest.TestCase):
-    def test_cold_return_is_the_only_deck(self):
+    def test_cold_return_remains_default_and_uses_shared_bsp(self):
         manifest=json.loads((GAME/"game.json").read_text())
         self.assertIn("bsp",manifest["packages"])
         self.assertEqual(manifest["providers"]["world"],"corepunch.bsp")
         mode=(GAME/"cgame/BreachTacticsMode.m").read_text()
-        self.assertIn("initWithColdReturnMap:&_map storage:&_storage",mode)
+        self.assertIn("initWithLevelIdentifier:",mode)
+        catalog=json.loads((GAME/"environment/levels.json").read_text())
+        self.assertEqual(catalog["default"],"cold-return")
+        self.assertEqual(catalog["levels"][0],{"id":"cold-return","title":"Cold Return"})
         self.assertNotIn("WorldLoaderV1",mode)
         depot=(GAME/"cgame/BreachDepot.m").read_text()
         self.assertIn('FSGameProviderIdentifier(@"world")',depot)
-        self.assertIn('FSURL(@"environment/cold-return",@"cold-return",@"bsp")',depot)
-        self.assertIn('DepotJSON(@"environment/cold-return",@"battlefield")',depot)
+        self.assertIn('DepotLevelDirectory(identifier)',depot)
+        self.assertIn('FSURL(directory,identifier,@"bsp")',depot)
+        self.assertIn('DepotJSON(directory,@"battlefield")',depot)
         self.assertNotIn("RelayStation",depot)
 
     def test_private_materials_stay_outside_the_app(self):
         source=(GAME/"cgame/BreachDepot.m").read_text()
         # Shipping and development use the same bundle. No legacy private
         # directory, receipt check or launch argument can substitute its art.
-        self.assertIn('DepotJSON(@"industrial-surfaces",@"materials")',source)
-        self.assertIn('FSURL(@"industrial-surfaces",file.stringByDeletingPathExtension,file.pathExtension)',source)
+        self.assertIn('baseDirectory=@"industrial-surfaces"',source)
+        self.assertIn('DepotJSON(baseDirectory,@"materials")',source)
+        self.assertIn('FSURL(directory,file.stringByDeletingPathExtension,file.pathExtension)',source)
+        self.assertIn('DepotAssetMatchesSHA256(diffuse,pins[role])',source)
         for marker in ("--breach-study","ColdReturnDevelopment","Private/Andromeda","ts_andromeda",
                        "NSApplicationSupportDirectory","appStoreReceiptURL","mobileprovision"):
             self.assertNotIn(marker,source)
@@ -42,7 +49,14 @@ class AndromedaWIP(unittest.TestCase):
         self.assertIn("source tools/flight-packs.sh",bundler)
         self.assertIn('bundle_game_sources "$game" "$source_dir" "$output_dir"',bundler)
         copy=helper.split("bundle_game_sources() {",1)[1]
-        self.assertIn("--exclude '/art/'",copy)
+        # Sender-only root allowlist excludes source art and prunes stale bundle copies.
+        roots=copy.split("for root in ",1)[1].split("; do",1)[0].split()
+        self.assertIn("environment",roots)
+        self.assertIn("textures",roots)
+        self.assertNotIn("art",roots)
+        self.assertIn("--filter 'H /*'",copy)
+        self.assertIn("--filter 'H LocalCharacterPacks/'",copy)
+        self.assertIn("--delete",copy)
         self.assertIn("for directory in audio fonts shaders particles strings ui; do",bundler)
         self.assertNotIn("ts_andromeda",bundler)
         self.assertNotIn("ts_andromeda",helper)
@@ -56,6 +70,24 @@ class AndromedaWIP(unittest.TestCase):
         subprocess.run(["git","check-ignore","--quiet",str(original/"textures/andromeda_floors/u_floor.jpg")],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(original)],cwd=ROOT))
 
+    @unittest.skipUnless(shutil.which("zsh") and shutil.which("rsync"), "requires native resource bundler tools")
+    def test_bundle_allowlist_prunes_private_source_and_stale_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source=Path(temp)/"source"; output=Path(temp)/"bundle"
+            for relative in ("environment/public.txt","textures/public.txt","art/private.txt",
+                             "LocalCharacterPacks/private.txt","unknown-source/private.txt"):
+                path=source/relative
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text(relative)
+            for relative in ("art/private.txt","LocalCharacterPacks/private.txt","unknown-source/private.txt"):
+                path=output/relative
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text("stale")
+            subprocess.run(["zsh",str(ROOT/"tools/flight-packs.sh"),"SignalBreach",
+                            str(source),str(output)],cwd=ROOT,check=True)
+            self.assertEqual({str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()},
+                             {"environment/public.txt","textures/public.txt"})
+
     def test_only_active_deck_materials_are_staged(self):
         used={row[0] for row in kit.cold_return.load()["art"]}
         used.update(role+"-emit" for role in list(used) if role.startswith(("lights/","andromeda-lamp/")))
@@ -63,7 +95,7 @@ class AndromedaWIP(unittest.TestCase):
         source=(GAME/"cgame/BreachDepot.m").read_text()
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
-        self.assertIn('registry[emission]',source)
+        self.assertIn('bindings[emission]',source)
         self.assertIn("multiply.mappingChannel=1;",(ROOT/"plugins/bsp/render/BSPGeometry.m").read_text())
         self.assertIn('material.lightingModelName=SCNLightingModelConstant;',source)
         self.assertEqual(kit.WALL_LAMPS, {

@@ -10,6 +10,12 @@
 - (void)updateEffectLight:(BreachEffectLight)light
                      camera:(simd_float3)camera orientation:(simd_quatf)orientation;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
+@property(nonatomic, readonly, copy) NSString *levelIdentifier;
+@property(nonatomic, readonly, copy) NSString *levelTitle;
+@property(nonatomic, readonly, copy) NSDictionary *orbitalBackdrop;
++ (NSString *)defaultLevelIdentifier;
++ (NSArray<NSDictionary *> *)availableLevels;
+- (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
 - (void)updateSector:(int)sector;
 @end

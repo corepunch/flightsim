@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="north_hull_socket_and_mast">
+    <box name="iron_base_hull_socket" color="0.2863 0.3137 0.3529" pos="0 30 0" size="165 60 107" />
+    <box name="ochre_base_mount_flange" color="0.949 0.6588 0.1961" pos="0 62 0" size="140 15 96" />
+    <box name="steel_mast_column_0_-34" color="0.5294 0.5843 0.6039" pos="-19.72 300 -27" size="12 463 12" />
+    <box name="steel_mast_column_0_34" color="0.5294 0.5843 0.6039" pos="19.72 300 -27" size="12 463 12" />
+    <group name="mast_web_a_0_0_brace" pos="0 143.5 -27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_0_0" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_0_0_brace" pos="0 143.5 -27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_0_0" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_a_0_1_brace" pos="0 276.5 -27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_0_1" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_0_1_brace" pos="0 276.5 -27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_0_1" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_a_0_2_brace" pos="0 409.5 -27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_0_2" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_0_2_brace" pos="0 409.5 -27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_0_2" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <box name="steel_mast_column_1_-34" color="0.5294 0.5843 0.6039" pos="-19.72 300 27" size="12 463 12" />
+    <box name="steel_mast_column_1_34" color="0.5294 0.5843 0.6039" pos="19.72 300 27" size="12 463 12" />
+    <group name="mast_web_a_1_0_brace" pos="0 143.5 27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_1_0" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_1_0_brace" pos="0 143.5 27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_1_0" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_a_1_1_brace" pos="0 276.5 27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_1_1" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_1_1_brace" pos="0 276.5 27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_1_1" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_a_1_2_brace" pos="0 409.5 27" rot="0 0 67.1663">
+      <box name="slate_mast_web_a_1_2" color="0.451 0.5255 0.5569" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <group name="mast_web_b_1_2_brace" pos="0 409.5 27" rot="0 0 112.8337">
+      <box name="iron_mast_web_b_1_2" color="0.2863 0.3137 0.3529" pos="0 0 0" size="144.3087 8 9" />
+    </group>
+    <shape id="profile_0" closed="0" v="0 0 47 0 47 22 35 30 0 30" />
+    <lathe shape="profile_0" segments="8" name="iron_turned_mast_drive" color="0.2863 0.3137 0.3529" pos="0 475 0" />
+    <box name="petrol_wide_telemetry_receiver" color="0.1922 0.3294 0.4" pos="0 516 0" size="182 48 69" />
+    <box name="steel_receiver_endcap_-67" color="0.5294 0.5843 0.6039" pos="-67 516 0" size="36 57 79" />
+    <box name="vent_receiver_vents_-67" color="0.5176 0.5647 0.5961" pos="-67 516 -40" size="22 32 8" />
+    <box name="steel_receiver_endcap_67" color="0.5294 0.5843 0.6039" pos="67 516 0" size="36 57 79" />
+    <box name="vent_receiver_vents_67" color="0.5176 0.5647 0.5961" pos="67 516 -40" size="22 32 8" />
+    <box name="cyan_receiver_beacon" color="0.3137 0.9765 1" pos="0 519 36" size="96 11 7" />
+    <shape id="profile_1" closed="0" v="0 0 12 0 12 14 6 20 0 20" />
+    <lathe shape="profile_1" segments="6" name="amber_turned_obstruction_lamp" color="1 0.5804 0.0784" pos="0 540 0" />
+  </group>
+</prefab>

@@ -207,6 +207,7 @@ typedef struct {
     BreachTacticsMap _map;
     BreachBoardStorage _storage;
     BreachDepot *_depot;
+    id<FlightSkyRenderer> _orbitalSky;
     BreachTacticsFog _fog;
     BreachDepotFog *_depotFog;
     SCNNode *_board,*_grid,*_objective,*_holdRing,*_holdFill;
@@ -256,7 +257,9 @@ typedef struct {
     float _metresPerPoint,_zoomDistanceScale,_orbitYaw,_arrivalYaw;
     CGSize _lastSize;
     ScreenInsets _lastInsets;
-    NSString *_notice;
+    NSString *_notice,*_levelIdentifier,*_missionError;
+    NSArray<NSDictionary *> *_missionOptions;
+    BOOL _choosingMission,_bloomReady;
 }
 - (SKScene<ScreenInput> *)overlay { return _hud; }
 - (BOOL)requiresPlayControls { return NO; }
@@ -294,23 +297,20 @@ typedef struct {
     _hud.scaleMode=SKSceneScaleModeResizeFill;
     _hud.backgroundColor=SKColor.clearColor;
     refresh.scene.background.contents=Tint(0x0b121a);
-    _depot=[[BreachDepot alloc] initWithColdReturnMap:&_map storage:&_storage];
-    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors];
-    if (!_available) {
-        NSLog(@"SignalBreach: Could not load Cold Return or its actors");
-        _selected=-1;
-        [self layout];
-        return self;
+    _missionOptions=[BreachDepot availableLevels];
+    NSString *identifier=[BreachDepot defaultLevelIdentifier];
+#if TARGET_OS_OSX
+    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
+    NSUInteger level=[args indexOfObject:@"--breach-level"];
+    if (level!=NSNotFound) identifier=level+1<args.count ? args[level+1] : @"";
+#endif
+    if (![self loadMission:identifier]) {
+        _missionError=L10n(@"tactics.missing");_choosingMission=_missionOptions.count>0;
     }
-    [refresh enablePracticalBloomWithScene:[BreachActorShadow deckTechniqueDescription]];
-    refresh.worldScene.renderer=_depot;
-    _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
-    [self makeOverlay];
-    [self reset];
     [self layout];
 #if TARGET_OS_OSX
     // The offline renderer can replay a legal volley from a staged encounter.
-    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
+    if (!_available) return self;
     NSUInteger volley=[args indexOfObject:@"--breach-volley"];
     if ([args containsObject:@"--render-play"] && volley!=NSNotFound && volley+1<args.count) {
         _reviewVolley=YES;
@@ -318,6 +318,84 @@ typedef struct {
     }
 #endif
     return self;
+}
+// Release the old world and its fog/actor graph before loading another
+// mission. The game never holds two BSPs or two copies of the actor art.
+- (void)releaseMission {
+    _available=NO;[self endPanWithMomentum:NO];_pan=NO;
+    [_orbitalSky.node removeFromParentNode];_orbitalSky=nil;
+    _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
+    [_board removeFromParentNode];[_goalHint removeFromParentNode];
+    _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
+    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_litMarks=nil;
+    _pathMark=_selection=_targetMark=nil;
+    for (int i=0;i<BreachTacticsMaxUnits;++i) {
+        [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_soldiers[i]=nil;_armor[i]=nil;
+        _unitSight[i]=nil;_selectionSight[i]=nil;
+    }
+    for (int i=0;i<BreachBurstCount;++i) {
+        [_rounds[i].tracer removeFromParentNode];[_rounds[i].impact removeFromParentNode];_rounds[i]=(BreachRound){0};
+    }
+    _beetle=nil;_map=(BreachTacticsMap){0};_game=(BreachTactics){0};_storage=(BreachBoardStorage){0};
+    _selected=_target=_moving=_attacker=-1;_enemyCount=_enemyIndex=_cursor=_count=_inFlight=0;
+    _attackTime=_impactTime=0;_shot.clock=(BreachShotClock){0};_pulseLight=(BreachEffectLight){0};
+    _order=TacticsNoOrder;_notice=nil;
+    [_hud.controls resetMissionPortraits];
+}
+- (BOOL)prepareOrbitalBackdrop {
+    NSDictionary *recipe=_depot.orbitalBackdrop;
+    if (!recipe) return YES; // Cold Return never allocates a sky renderer.
+    NSNumber *seed=recipe[@"seed"];NSArray *direction=recipe[@"planetDirectionWorld"];
+    if (![seed isKindOfClass:NSNumber.class] || ![direction isKindOfClass:NSArray.class] || direction.count!=3) return NO;
+    double n=seed.doubleValue;simd_float3 target={0,0,0};
+    if (!isfinite(n) || n<0 || n>UINT32_MAX || trunc(n)!=n) return NO;
+    for (NSUInteger i=0;i<3;++i) {
+        if (![direction[i] isKindOfClass:NSNumber.class]) return NO;
+        target[i]=[direction[i] floatValue];if (!isfinite(target[i])) return NO;
+    }
+    if (simd_length(target)<.9f || simd_length(target)>1.1f || target.y>-.6f) return NO;
+    NSError *error=nil;
+    id<OrbitalSkyV1> provider=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"sky")
+                                      interface:@protocol(OrbitalSkyV1) version:PluginInterfaceV1 error:&error];
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    _orbitalSky=device?[provider makeSkyWithDevice:device seed:(uint32_t)n hdr:NO]:nil;
+    if (!_orbitalSky.node) {NSLog(@"Signal Breach: shared orbital sky unavailable: %@",error);return NO;}
+    // Real infinite procedural Kestrel/Driftline sky, oriented under the
+    // station and kept OUTSIDE the depot fog/material/collision hierarchy.
+    simd_float3 planet=simd_normalize(target);
+    NSNumber *roll=recipe[@"rollRadians"];
+    if (roll && (![roll isKindOfClass:NSNumber.class] || !isfinite(roll.doubleValue) || fabs(roll.doubleValue)>M_PI)) return NO;
+    _orbitalSky.node.simdWorldOrientation=simd_mul(simd_quaternion(roll.floatValue,planet),simd_quaternion(_orbitalSky.planetDirection,planet));
+    [_refresh.scene.rootNode addChildNode:_orbitalSky.node];
+    return YES;
+}
+- (BOOL)loadMission:(NSString *)identifier {
+    [self releaseMission];_levelIdentifier=[identifier copy];
+    _depot=[[BreachDepot alloc] initWithLevelIdentifier:identifier map:&_map storage:&_storage];
+    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors] && [self prepareOrbitalBackdrop];
+    if (!_available) {
+        NSLog(@"SignalBreach: could not load selected mission %@",identifier);
+        [self releaseMission];return NO;
+    }
+    if (!_bloomReady) {
+        [_refresh enablePracticalBloomWithScene:[BreachActorShadow deckTechniqueDescription]];_bloomReady=YES;
+    }
+    _refresh.worldScene.renderer=_depot;
+    _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
+    _zoomDistanceScale=BreachZoomDefault;_orbitYaw=0;_choosingMission=NO;_missionError=nil;
+    [self makeOverlay];[self reset];return YES;
+}
+- (BOOL)mayChooseMission {
+    if (!_available || [self busy] || _missionOptions.count<2) return NO;
+    if (_game.status!=BreachTacticsPlaying) return YES;
+    // Offer a deliberate selection before the first move, or once the
+    // encounter is finished. Never discard an in-progress fight.
+    if (_game.turn!=1 || _game.destinationIndex || _game.unitCount!=_map.unitCount) return NO;
+    for (int i=0;i<_game.unitCount;++i) {
+        BreachTacticsUnit a=_game.units[i],b=_map.starts[i];
+        if (a.ap!=b.ap || a.hp!=b.hp || a.cell.x!=b.cell.x || a.cell.z!=b.cell.z || a.cell.level!=b.cell.level) return NO;
+    }
+    return YES;
 }
 - (BOOL)loadActors {
     _beetle=[[BreachInsectArt alloc] initWithURL:FSURL(@"models",@"Sentry",@"usdz") kind:BreachSentry];
@@ -414,13 +492,19 @@ typedef struct {
     simd_float3 p=_drawAt[unit];
     return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
 }
-- (void)updateFog {
-    // Orders resolve before playback. Reveal only the steps and casualties already shown.
-    BreachTactics shown=_game;
+- (BreachTactics)presentedTacticsState {
+    // Read-only view shared by fog and settled-state native review. Orders
+    // resolve before playback; reveal only steps and casualties already shown.
+    // The view does not leak the next combat roll or modify the authoritative game.
+    BreachTactics shown=_game;shown.shotSeed=0;
     for (int i=0;i<shown.unitCount;i++) {
         shown.units[i].cell=[self drawnCell:i];
         shown.units[i].hp=_shownHP[i];
     }
+    return shown;
+}
+- (void)updateFog {
+    BreachTactics shown=[self presentedTacticsState];
     BreachTacticsUpdateFog(&_fog,&shown);
     [_depotFog update:&_fog map:&_map];
     for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)
@@ -543,6 +627,9 @@ typedef struct {
     _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
     _shownCamera=cam;
     [_refresh setCamera:cam];
+    // The infinity shader ignores translation, while SceneKit's actual sky
+    // node is centered on the same finalized camera to prevent culling.
+    _orbitalSky.node.simdWorldPosition=_refresh.cameraNode.simdWorldPosition;
     [_apBadges faceRight:_cameraRight up:_cameraUp diameter:clampf(_metresPerPoint*16,.14f,.54f)];
     [self updateObjective];
 }
@@ -635,7 +722,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 }
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p {
     CGSize size=_hud.size;
-    if (!_available || _shot.clock.phase!=BreachShotIdle || size.width<1 || size.height<1) return;
+    if (!_available || _choosingMission || _shot.clock.phase!=BreachShotIdle || size.width<1 || size.height<1) return;
     const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)pinchLog);
     const float yaw=BreachOrbitYaw(_orbitYaw,(float)radians);
     if (zoom==_zoomDistanceScale && yaw==_orbitYaw) return;
@@ -664,6 +751,14 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)updateHUD {
     if (!_refreshHUD) return;
     _refreshHUD=NO;
+    if (_choosingMission) {
+        ScreenInsets insets={};
+#if TARGET_OS_IOS || TARGET_OS_TV
+        insets=_lastInsets;
+#endif
+        [_hud.controls layoutMissions:_missionOptions current:_levelIdentifier size:_hud.size insets:insets canCancel:_available error:_missionError];
+        return;
+    }
     BOOL busy=[self busy], over=!busy && _game.status!=BreachTacticsPlaying;
     NSString *status = !_available ? L10n(@"tactics.missing") : over && _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
                         over && _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
@@ -682,7 +777,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     NSString *turn=_available && !over ? L10nFormat(@"tactics.turn",_game.turn,
         MIN(_game.destinationIndex+1,_map.destinationCount),_map.destinationCount) : @"";
     [_hud.controls layout:_hud.size insets:insets values:@{@"status":status,@"turn":turn,@"action":action,
-        @"showOrder":@(!over&&_order==TacticsPulse),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy)}
+        @"showOrder":@(!over&&_order==TacticsPulse),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy),@"mayChooseMission":@([self mayChooseMission])}
         game:&_game health:_shownHP selected:_selected armor:_armor];
 }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
@@ -978,7 +1073,20 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
 }
 - (void)command:(NSString *)action {
+    if (_choosingMission) {
+        if ([action isEqual:@"mission-cancel"] && _available) {_choosingMission=NO;[self layout];return;}
+        if (![action hasPrefix:@"mission:"]) return;
+        NSString *identifier=[action substringFromIndex:8];BOOL allowed=NO;
+        for (NSDictionary *row in _missionOptions) if ([row[@"id"] isEqual:identifier]) {allowed=YES;break;}
+        if (!allowed) return;
+        if (_available && [_levelIdentifier isEqual:identifier]) {_choosingMission=NO;[self layout];return;}
+        if (![self loadMission:identifier]) {_choosingMission=YES;_missionError=L10n(@"tactics.missing");}
+        [self layout];return;
+    }
     if (!_available || [self busy]) return;
+    if ([action isEqual:@"missions"] && [self mayChooseMission]) {
+        _choosingMission=YES;[self endPanWithMomentum:NO];[self clearOrder];[self layout];return;
+    }
     _notice=nil;
     if ([action hasPrefix:@"unit-"] && _game.status==BreachTacticsPlaying) {
         int i=[action substringFromIndex:5].intValue;
@@ -1020,7 +1128,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     ScreenInsets insets=_hud.view ? _hud.view.safeAreaInsets : (ScreenInsets){};
     if (memcmp(&insets,&_lastInsets,sizeof insets)!=0) [self layout];
 #endif
-    if (!_available) return;
+    if (!_available || _choosingMission) return;
 #if TARGET_OS_OSX
     if (_reviewVolley && ![self busy]) {
         _reviewVolley=NO;
