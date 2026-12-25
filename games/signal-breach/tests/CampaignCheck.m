@@ -122,7 +122,7 @@ int main(int argc,const char **argv){
         REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMoveNamed(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation,dodge?@"prism-dodge":nil) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
         if(dodge){
-            REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,r,lens,out,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
+            REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,rf,r,lens,out,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
             prismDodged=true;now=[mode presentedTacticsState];
         }
         if(sump&&!sawWetGallery&&order.kind==ReviewMove && use<0){

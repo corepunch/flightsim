@@ -56,7 +56,7 @@ check-campaign-bsp-native: $(NATIVE)/CampaignCheck
 	    "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review)" --breach-level "$$m"; done; \
 	  mkdir -p "$(NATIVE)/campaign-review/thermal-west"; \
 	  "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review/thermal-west)" --breach-level thermal-plant --optional-west
-$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachPrismNativeWitness.h games/signal-breach/tests/PrismReview.h games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
+$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachPrismNativeWitness.h games/signal-breach/tests/BreachChargeNativeWitness.h games/signal-breach/cgame/BreachChargeMarker.h games/signal-breach/tests/PrismReview.h games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/CampaignCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
@@ -86,7 +86,7 @@ $(NATIVE)/BreachFootprintsPlay: $(NATIVE)/KestrelFrontier games/signal-breach/te
 .PHONY: check-combat-gameplay-native
 check-combat-gameplay-native: $(NATIVE)/BreachCombatNative
 	@python3 games/signal-breach/tests/test_footprint_native_play.py build/SignalBreach.app "$<" "$(NATIVE)/campaign-review/combat"
-$(NATIVE)/BreachCombatNative: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachCombatNative.m games/signal-breach/tests/TacticsNativeWitness.h
+$(NATIVE)/BreachCombatNative: $(NATIVE)/KestrelFrontier games/signal-breach/tests/BreachCombatNative.m games/signal-breach/tests/BreachChargeNativeWitness.h games/signal-breach/cgame/BreachChargeMarker.h games/signal-breach/tests/TacticsNativeWitness.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/BreachCombatNative.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"

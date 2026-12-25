@@ -14,6 +14,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "../game/BreachTacticsGesture.h"
 #import "BreachBoard.h"
+#import "BreachChargeMarker.h"
 #import "BreachEnemyArt.h"
 #import "../../../plugins/locomotion/Locomotion.h"
 
@@ -48,6 +49,24 @@ static SCNNode *DeckMarker(const SCNVector3 *vertices,int vertexCount,const uint
     node.castsShadow=NO;
     node.renderingOrder=order;
     return node;
+}
+
+static SCNGeometry *ChargeWarningGeometry(void) {
+    // Eight ordinary quads, one shared immutable vertex-lit UI geometry.
+    // Corners avoid the selected soldier's gold .53 m circle entirely.
+    SCNVector3 vertices[32];uint16_t indices[48];int q=0;
+    for(int sx=-1;sx<=1;sx+=2)for(int sz=-1;sz<=1;sz+=2)for(int leg=0;leg<2;leg++) {
+        float x0=leg?.585f:.36f,x1=.68f,z0=leg?.36f:.585f,z1=leg?.585f:.68f;
+        int a=4*q;
+        vertices[a]=SCNVector3Make(sx*x0,0,sz*z0);
+        vertices[a+1]=SCNVector3Make(sx*x1,0,sz*z0);
+        vertices[a+2]=SCNVector3Make(sx*x1,0,sz*z1);
+        vertices[a+3]=SCNVector3Make(sx*x0,0,sz*z1);
+        const uint16_t pair[]={a,a+1,a+2,a,a+2,a+3};memcpy(&indices[6*q],pair,sizeof pair);q++;
+    }
+    SCNNode *prototype=DeckMarker(vertices,32,indices,16,BreachChargeWarningColor,0);
+    prototype.geometry.firstMaterial.writesToDepthBuffer=NO;
+    return prototype.geometry;
 }
 
 enum { HoldSegments=64 };
@@ -231,6 +250,9 @@ typedef struct {
     NSMutableArray<SCNNode *> *_markPool;
     NSMutableDictionary<NSNumber *,SCNNode *> *_marks;
     NSUInteger _markedCount;
+    SCNGeometry *_chargeGeometry;
+    SCNNode *_chargeWarnings[BreachTacticsMaxUnits];
+    int _chargeWarningCount;
     BreachTacticsBadges *_apBadges;
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
     BreachRound _rounds[BreachBurstCount];
@@ -335,11 +357,11 @@ typedef struct {
     _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
     [_board removeFromParentNode];[_goalHint removeFromParentNode];
     _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
-    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;
+    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;_chargeGeometry=nil;_chargeWarningCount=0;
     _pathMark=_selection=_targetMark=nil;
     for (int i=0;i<BreachTacticsMaxUnits;++i) {
         [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_soldiers[i]=nil;_armor[i]=nil;
-        _unitSight[i]=nil;_selectionSight[i]=nil;
+        _unitSight[i]=nil;_selectionSight[i]=nil;_chargeWarnings[i]=nil;
     }
     for (int i=0;i<BreachBurstCount;++i) {
         [_rounds[i].tracer removeFromParentNode];[_rounds[i].impact removeFromParentNode];_rounds[i]=(BreachRound){0};
@@ -618,11 +640,27 @@ typedef struct {
     }
     node.geometry.firstMaterial=m; node.hidden=NO;
 }
+- (void)markCharge:(GridCell)cell {
+    if(_chargeWarningCount>=BreachTacticsMaxUnits)return;
+    if(!_chargeGeometry)_chargeGeometry=ChargeWarningGeometry();
+    int slot=_chargeWarningCount++;
+    SCNNode *node=_chargeWarnings[slot];
+    if(!node) {
+        node=[SCNNode nodeWithGeometry:_chargeGeometry];node.name=@"Tactical charge warning";
+        node.castsShadow=NO;node.renderingOrder=2;
+        [_grid addChildNode:node];_chargeWarnings[slot]=node;
+    }
+    [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+    node.simdPosition=BreachChargeWarningCenter(&_map,cell,_depot.staticCollision);
+    node.hidden=NO;[SCNTransaction commit];
+}
 - (void)highlight {
     [_depot updateSector:_game.destinationIndex];
     [self updateObjective];
     for (NSUInteger i=0;i<_markedCount;++i) _markPool[i].hidden=YES;
     _markedCount=0;
+    for(int i=0;i<_chargeWarningCount;i++)_chargeWarnings[i].hidden=YES;
+    _chargeWarningCount=0;
     [_marks removeAllObjects];
     _apBadges.hidden=YES;
     const BOOL showUnits=_game.status==BreachTacticsPlaying && _shot.clock.phase==BreachShotIdle;
@@ -635,10 +673,15 @@ typedef struct {
         }
     }
     if (!_available || _selected<0 || !showUnits || [self busy]) return;
+    // Distinct per simultaneously threatened cell; never overwrite it with
+    // path preview, selection, shot target or another charger's red ring.
+    uint16_t charged[BreachTacticsMaxUnits];int chargedCount=0;
     for(int i=0;i<_game.unitCount;i++){
         GridCell cell;
-        if(BreachTacticsChargeCell(&_game,i,&cell) && [self visibleCell:cell] && [self visibleUnit:i at:_game.units[i].cell])
-            [self mark:cell material:_targetMark];
+        if(!BreachTacticsChargeCell(&_game,i,&cell)||![self visibleCell:cell]||![self visibleUnit:i at:_game.units[i].cell])continue;
+        uint16_t index=(uint16_t)((cell.level*_map.height+cell.z)*_map.width+cell.x);
+        bool duplicate=false;for(int j=0;j<chargedCount;j++)duplicate|=charged[j]==index;
+        if(!duplicate){charged[chargedCount++]=index;[self markCharge:cell];}
     }
     [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;

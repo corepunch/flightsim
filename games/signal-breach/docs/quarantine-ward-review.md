@@ -80,3 +80,23 @@ actual visible charge/ring, lawful dodge and complete move playback,
 ordinary hostile response without retargeted Prism projectile, physical
 support and picks on stairs, visible responses, all six objectives and a
 genuine win. Offline art inspection is not evidence that native has passed.
+
+## Native visual follow-up
+
+The first exact native complete battle won (121 legal moves, 22 shots,
+three console uses; 17 true ascents and 17 descents, 9,883 ground samples
+with zero measured support error). The rules proved a real marked tile
+(21,19), lawful escape (20,21), and ordinary End Turn cancellation. The
+actual frame exposed a separate visual defect: the old red torus was
+obscured by the selected marine's gold ring and stair tread. A node
+being present was not sufficient visual acceptance.
+
+The charged-cell warning is now a separate shared 16-triangle corner glyph
+with a bounded lazy pool, actual compiled floor support under its corners,
+depth testing, no shadow or custom shader, and no effect on existing path
+markers. Native acceptance must show actual red pixels in the ordinary
+selected-marine view and after a legal route preview. A frozen real frame
+with the warning hidden only for the QA control, then restored, must show
+positive red pixel coverage and exact restored RGBA equality. The actual
+accepted escape and normal turn still must clear the warning. First-run
+art and rule evidence alone do not qualify this corrected candidate.

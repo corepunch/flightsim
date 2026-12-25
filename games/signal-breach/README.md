@@ -213,7 +213,7 @@ The four 128² clinical textures are original procedural scoped extensions of
 the existing common surface pack, not external photographs or donor assets.
 
 Prism is a stationary charged ranged species: it visibly locks an exact cell
-for its next turn, and the player can step aside. It cannot retarget. The
+for its next turn with four distinct red warning corners, and the player can step aside. It cannot retarget. The
 ordinary acceptance player explicitly takes a real permitted step away from
 a visible marked square and ends that response turn, verifying that the living
 Prism cancels the exact lock without issuing an attack. No balancing data or

@@ -1,28 +1,31 @@
 // Real SceneKit level, regular End Turn input. Only one authored unheld enemy.
 #import "TacticsNativeWitness.h"
 #import "../cgame/BreachBoard.h"
+#import "BreachChargeNativeWitness.h"
 #define CHECK(v) do { if(!(v)){fprintf(stderr,"combat playback: %s (%d)\n",#v,__LINE__);return 1;} } while(0)
 // The marked cell comes from the actual charged role and the same fog
 // rules as normal play. A later turn must hide that real ring rather than
 // retaining a visible stale target at the old coordinate.
-static BOOL ChargeMarker(SCNRenderer *r,BreachTactics state,int unit,BOOL charged){
+static BOOL ChargeMarker(SCNRenderer *r,SceneKitRefresh *rf,id<PerihelionWitnessMode> mode,BreachTactics state,int unit,BOOL charged,CGSize lens){
     GridCell c={0};BreachTacticsFog fog={0};BreachTacticsUpdateFog(&fog,&state);
     bool has=BreachTacticsChargeCell(&state,unit,&c);
     if(has!=charged)return NO;
     BOOL visible=has&&BreachTacticsVisibility(&fog,state.map,c)==BreachVisible&&
         BreachTacticsFootprintVisibility(&fog,state.map,state.units[unit],NULL)==BreachVisible;
-    __block NSUInteger live=0,total=0;__block BOOL wrong=NO;
-    NSColor *red=[NSColor colorWithRed:0xf7/255.f green:0x83/255.f blue:0x75/255.f alpha:1];
+    __block NSUInteger live=0,total=0;
     [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){
-        if(![n.name isEqual:@"Tactical preview marker"])return;
-        total++;if(n.hidden)return;live++;
-        if(!visible||simd_distance(n.simdPosition,BreachBoardCenter(state.map,c,.026f))>.0001f||
-           ![n.geometry.firstMaterial.diffuse.contents isEqual:red]||n.castsShadow)wrong=YES;
+        if(![n.name isEqual:@"Tactical charge warning"])return;
+        total++;if(!n.hidden)live++;
     }];
-    if(wrong||live!=(visible?1:0)||total>1)return NO;
-    // The test fixture places the Prism within the real entrance's visible
-    // space. Require a real telegraph, not merely an invisible simulation.
-    return !charged||visible;
+    if(live!=(visible?1:0)||total>1)return NO;
+    if(!charged)return YES;
+    if(!visible)return NO;
+    // Select the genuinely threatened living marine through the normal HUD;
+    // no forced camera position or synthetic scene is used for pixel proof.
+    int victim=BreachTacticsUnitAt(&state,c);
+    if(victim<0||state.units[victim].enemy||!TapAction(mode,[NSString stringWithFormat:@"unit-%d",victim]))return NO;
+    Advance(mode,38);
+    return ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,state.map,c),NULL);
 }
 int main(int argc,const char **argv){@autoreleasepool{
     CHECK(argc==5&&!strcmp(argv[2],"--breach-level")&&!strcmp(argv[3],"freight-transfer"));
@@ -51,9 +54,9 @@ int main(int argc,const char **argv){@autoreleasepool{
             old=now;
         }
         CHECK(f<1200);
-        if(prism&&turn==0)CHECK(!turnProjectile&&!damageEvents&&ChargeMarker(r,old,subject,YES));
+        if(prism&&turn==0)CHECK(!turnProjectile&&!damageEvents&&ChargeMarker(r,rf,mode,old,subject,YES,lens));
     }
-    if(prism)CHECK(!moved&&projectile&&ChargeMarker(r,old,subject,NO));
+    if(prism)CHECK(!moved&&projectile&&ChargeMarker(r,rf,mode,old,subject,NO,lens));
     else CHECK(moved && !projectile && damageEvents==1);
     printf("%s native normal turn: movement=%d projectile=%d shown damage events=%d\n",argv[4],moved,projectile,damageEvents);
     return 0;
