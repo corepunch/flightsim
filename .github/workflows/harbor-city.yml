@@ -11,30 +11,18 @@ concurrency:
   group: harbor-city-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  exact-capture-isolation:
+  exact-normal-session-photo:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         include:
-          - variant: combined-49921-original
+          - variant: combined-49921-normal-session-photo
             sha: 24408e24e0486d401fc78731ac559996b63e9959
             origin: 49921
-            mode: original
-          - variant: combined-49921-no-snapshot
-            sha: 24408e24e0486d401fc78731ac559996b63e9959
-            origin: 49921
-            mode: no-snapshot
-          - variant: shipping-49901-no-snapshot
-            sha: 37862c4172b077083baf26cc5f0733e8899e5522
-            origin: 49901
-            mode: no-snapshot
-          - variant: combined-49901-no-snapshot
-            sha: 24408e24e0486d401fc78731ac559996b63e9959
-            origin: 49901
-            mode: no-snapshot
+            mode: session-fresh
     steps:
       - name: Checkout exact unchanged source plus only diagnostic observer
         run: |
@@ -83,10 +71,11 @@ jobs:
           ordinary=walk-zebra;g=xy[node]
           choices=heapq.nsmallest(32,((abs(math.dist(xy[j],g)-23.),xy[j],j)for j in ordinary if 16<math.dist(xy[j],g)<34))
           assert choices
-          env=dict(os.environ,HARBOR_DISPLAY='0',HARBOR_BOARD_CANDIDATES=json.dumps([pt for _,pt,j in choices]),HARBOR_TRANSIT_CAPTURE_MODE=capture)
+          display=1 if capture=='session-fresh' else 0
+          env=dict(os.environ,HARBOR_DISPLAY=str(display),HARBOR_BOARD_CANDIDATES=json.dumps([pt for _,pt,j in choices]),HARBOR_TRANSIT_CAPTURE_MODE=capture)
           if node==49901:
               env.update(HARBOR_TRACE_ORIGIN='49901',HARBOR_TRACE_SEED='2402',HARBOR_TRACE_COACH='bus-1-0')
-          (out/'native-observer-candidates.json').write_text(json.dumps(dict(node=node,points=choices,display=0,capture=capture)))
+          (out/'native-observer-candidates.json').write_text(json.dumps(dict(node=node,points=choices,display=display,capture=capture)))
           exe=Path('build/HarborChecks/Reviews/ScheduledRideReview/review').resolve()
           logfile=out/'native.log'
           with logfile.open('w') as stream:

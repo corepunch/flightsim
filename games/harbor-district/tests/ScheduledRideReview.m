@@ -14,6 +14,8 @@
 @end
 // Isolated observer diagnostics only: unchanged simulation and acceptance
 // assertions. Capture choices never change a rider, bus or schedule.
+static SCNScene *DiagnosticSessionScene;
+static SCNNode *DiagnosticSessionCamera;
 static NSString *CaptureMode(void) {
     return NSProcessInfo.processInfo.environment[@"HARBOR_TRANSIT_CAPTURE_MODE"]?:@"original";
 }
@@ -66,6 +68,24 @@ static void LogNativeStage(HWorld *world,HPerson *person,HCar *bus,NSString *pha
 static void CaptureRealTransit(HWorld *world,HPerson *person,HCar *bus,NSString *phase,NSURL *dir,
                                HRenderer **viewRef,SCNRenderer **rendererRef) {
     if(!dir||!bus||!person)return;
+    if([CaptureMode() isEqual:@"session-fresh"]){
+        // Diagnostic of the existing production HSession.savePhoto rendering
+        // entry point: actual full session ticks update its own scene and
+        // camera; a fresh renderer captures that exact camera, 960x540/2x.
+        // No player-camera override, second HRenderer or user photo path.
+        Require(DiagnosticSessionScene&&DiagnosticSessionCamera);
+        SCNRenderer *normal=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];Require(normal);
+        normal.scene=DiagnosticSessionScene;normal.pointOfView=DiagnosticSessionCamera;
+        simd_float3 eye=DiagnosticSessionCamera.simdWorldPosition;
+        printf("DIAG SESSION_PHOTO_BEFORE phase=%s time=%.3f id=%s bus=%s eye=%.3f,%.3f,%.3f msaa=2x renderer=fresh\n",
+               phase.UTF8String,world.elapsed,person.identifier.UTF8String,bus.identifier.UTF8String,eye.x,eye.y,eye.z);fflush(stdout);
+        NSImage *img=[normal snapshotAtTime:world.elapsed withSize:CGSizeMake(960,540) antialiasingMode:SCNAntialiasingModeMultisampling2X];
+        NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:img.TIFFRepresentation];
+        NSData *jpg=[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.80}];
+        NSString *filename=[NSString stringWithFormat:@"session-%@-%@-%@-%.1fs.jpg",phase,bus.identifier,person.identifier,world.elapsed];
+        Require(jpg&&[jpg writeToURL:[dir URLByAppendingPathComponent:filename] atomically:YES]);
+        printf("DIAG SESSION_PHOTO_COMPLETE %s\n",filename.UTF8String);fflush(stdout);return;
+    }
     simd_float2 forward=HForward(bus.yaw),right={-forward.y,forward.x};
     simd_float2 door=[bus worldPoint:(simd_float2){bus.model.halfSize.x,bus.model.hinge.y+.5f}];
     if([phase isEqual:@"resumed"]){door=person.position;forward=HForward(person.yaw);right=(simd_float2){-forward.y,forward.x};}
@@ -120,6 +140,7 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
     HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+    if([CaptureMode() isEqual:@"session-fresh"]){Require(full);DiagnosticSessionScene=scene;DiagnosticSessionCamera=cam;}
     HWorld *world=[session valueForKey:@"game"]; // existing NavigationReview inspection; no game setting is written
     Require(session&&world&&world.transitPassengerPilotEnabled&&world.transitSchedulePilotEnabled&&world.transitBendConnectorsEnabled);
     Require([world.serviceResponseReview[@"enabled"] boolValue] && ![world startScheduledPassengers]);
