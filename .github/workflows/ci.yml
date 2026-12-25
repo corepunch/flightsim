@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/shared-skeletal-performance-final-9461]
   pull_request:
 
 concurrency:
@@ -13,7 +13,7 @@ jobs:
   build-test:
     name: Build and test
     runs-on: macos-15
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.ref == 'refs/heads/qa/shared-skeletal-performance-final-9461' && 22 || 5 }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +49,13 @@ jobs:
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=ContractTour witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=PreviewSave witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/DirectFixtureWitness.mk witness
+      - name: Compile shared character native review entry points (public source only)
+        if: matrix.game == 'driftline' && github.ref == 'refs/heads/qa/shared-skeletal-performance-final-9461'
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          for review in CrewDuty CrewWorld InteriorMotion; do
+            make -j "$jobs" -f games/driftline/tests/Witness.mk DRIFT_WITNESS="$review" "build/Driftline${review}Witness/${review}Witness.app/Contents/MacOS/${review}Witness"
+          done
   driftline-public-data:
     name: Driftline clean map and data checks
     runs-on: ubuntu-latest
