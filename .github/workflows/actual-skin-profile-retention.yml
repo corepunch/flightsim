@@ -1,0 +1,51 @@
+name: Real shared pack loader retained source and live heap
+on:
+  push:
+    branches: ['qa/harbor-skin-packet-real-retention']
+permissions: {contents: read}
+defaults:
+  run: {shell: bash}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Fetch true production compact loader without any private art
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set qa/runtime-skin-owner sources/skeletal plugins/character-pack
+          git checkout -q --detach FETCH_HEAD
+      - name: Build actual native pack loader and weak diagnostics
+        run: |
+          set -euo pipefail
+          python3 qa/runtime-skin-owner/models.py "$RUNNER_TEMP/fixture"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('sources/skeletal/SkeletalCharacterMotion.m');s=p.read_text()
+          q='    NSMutableData *encoded=nil;';assert s.count(q)==1
+          p.write_text(s.replace(q,'    extern void ObserveSkinRecord(NSData *); ObserveSkinRecord(records);\n'+q))
+          PY
+          clang -fobjc-arc -O3 -Wall -Wno-deprecated-declarations -Isources/skeletal -Iplugins/character-pack sources/skeletal/SkeletalCharacterMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m qa/runtime-skin-owner/PackOwner.m -framework AppKit -framework ImageIO -framework Metal -framework SceneKit -framework QuartzCore -o "$RUNNER_TEMP/pack"
+      - name: Measure ten fresh processes with identical cooked model files, never take a snapshot
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/skin-owner"
+          for i in 0 1 2 3 4; do
+            arms=(source runtime);if (( i % 2 ));then arms=(runtime source);fi
+            for arm in "${arms[@]}";do "$RUNNER_TEMP/pack" "$arm" "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/skin-owner/$arm-$i.json";done
+          done
+          python3 qa/runtime-skin-owner/compare.py "$RUNNER_TEMP/skin-owner" | tee "$RUNNER_TEMP/skin-owner/summary.txt"
+      - name: Retain numeric owner evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: real-37-generated-profile-source-ownership
+          path: ${{ runner.temp }}/skin-owner
+          retention-days: 7
+          if-no-files-found: warn
