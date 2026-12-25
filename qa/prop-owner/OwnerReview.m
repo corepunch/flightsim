@@ -51,7 +51,7 @@ static NSArray *LevelSignature(SCNGeometry*g,NSHashTable*mats,NSHashTable*meshes
  }return a;
 }
 static SCNMaterial *Lens(SCNGeometry*g){for(SCNMaterial*m in g.materials)if([m.name isEqual:@"lampLens"])return m;return nil;}
-static void Screens(id<MTLDevice>dev,NSDictionary *models,NSURL*out,int number){
+static void DrawMountedModels(id<MTLDevice>dev,NSDictionary *models,NSURL*out,int number,BOOL capture){
  NSArray*show=@[@"lampCobra",@"hydrant",@"container2",@"gantry",@"vendorCart",@"industrialTankTall",@"parkPergola",@"wheelieBin",@"parasol",@"bench",@"launchPier",@"bikeRack"];
  SCNScene*scene=SCNScene.scene;scene.background.contents=[NSColor colorWithRed:.055 green:.070 blue:.085 alpha:1];
  SCNNode*camera=SCNNode.node;camera.camera=SCNCamera.camera;camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=3.65;camera.simdPosition=(simd_float3){0,0,9};camera.camera.zNear=.01;camera.camera.zFar=100;[scene.rootNode addChildNode:camera];
@@ -70,9 +70,9 @@ static void Screens(id<MTLDevice>dev,NSDictionary *models,NSURL*out,int number){
   }
   [SCNTransaction flush];MTLRenderPassDescriptor*pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1);pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;pass.depthAttachment.clearDepth=1;
   for(int j=0;j<3;j++){id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:1 viewport:CGRectMake(0,0,W,H) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];CHECK(cb.status==MTLCommandBufferStatusCompleted);}
-  NSMutableData*img=[NSMutableData dataWithLength:(NSUInteger)W*H*4];[target getBytes:img.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];
+  if(capture){NSMutableData*img=[NSMutableData dataWithLength:(NSUInteger)W*H*4];[target getBytes:img.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];
   NSString *filename=[NSString stringWithFormat:@"%d-%d.bgra",number,lod];
-  CHECK([img writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);for(SCNNode *p in nodes)[p removeFromParentNode];
+  CHECK([img writeToURL:[out URLByAppendingPathComponent:filename] atomically:YES]);}for(SCNNode *p in nodes)[p removeFromParentNode];
  }
  r.scene=nil;r.pointOfView=nil;[SCNTransaction flush];
 }
@@ -101,7 +101,10 @@ int main(int argc,char**argv){@autoreleasepool{
      record[@"semanticDigest"]=Hash([NSJSONSerialization dataWithJSONObject:signatures options:NSJSONWritingSortedKeys error:NULL]);record[@"mountedModels"]=@(Count(meshes));record[@"mountedMaterials"]=@(Count(mats));record[@"mountedImagePayload"]=@(ImageBytes(mats.allObjects));
      // Drop inspection strings/maps before measuring mounted memory. Do not retain source models in the receipt.
      }
-     if(pics)Screens(d,models,out,cycle);
+     // No-readback controls must still be real rendered presentations. An
+     // uncommitted geometry-only construction leaves SceneKit transactions
+     // holding every source until the first frame; that is not game teardown.
+     DrawMountedModels(d,models,out,cycle,pics);
      record[@"mounted"]=Stats(Memory(d));
 #if SCOPED
      // Two live presentations must own independent shutters; don't disable the originals.
