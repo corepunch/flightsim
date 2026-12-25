@@ -10,11 +10,11 @@ import perihelion_relay as orbit
 from cold_return_tactics import compile_grid,component,WALKABLE,supported
 from cold_return import load as cold_load
 from tactical_bsp_cook import build
-from tactical_scener import export_scener,read_faces
+from tactical_scener import export_scener,replay_scener_exports,read_faces
 from scener_annulus import indexed_annulus
 from make_perihelion_signs import make_signs
 
-SCENER=os.environ.get('COLD_RETURN_SCENER')
+SCENER=os.environ.get('COLD_RETURN_SCENER');SCENER_EXPORTS=os.environ.get('PERIHELION_SCENER_EXPORTS')
 
 
 class RelayContracts(unittest.TestCase):
@@ -120,14 +120,16 @@ class RelayContracts(unittest.TestCase):
         self.assertEqual(len(faces)-len(edges)+len(vertices),0)  # closed annulus genus one
         with self.assertRaisesRegex(ValueError,'strictly positive'):indexed_annulus([(0.,0.),(1.,0.),(1.,1.)],24)
 
-    @unittest.skipUnless(SCENER,'Set COLD_RETURN_SCENER for exact original Scener source export')
+    @unittest.skipUnless(SCENER or SCENER_EXPORTS,'Set COLD_RETURN_SCENER or PERIHELION_SCENER_EXPORTS for actual original Scener source export')
     def test_real_scener_shapes_and_new_q3_input(self):
         with tempfile.TemporaryDirectory() as tmp:
-            static=export_scener(self.level,SCENER,tmp);faces,lights,receipts=static
+            directory=Path(SCENER_EXPORTS)if SCENER_EXPORTS else Path(tmp)
+            static=replay_scener_exports(self.level,directory)if SCENER_EXPORTS else export_scener(self.level,SCENER,directory)
+            faces,lights,receipts=static
             self.assertEqual(len(receipts),3);self.assertEqual(len(faces),4036);self.assertEqual(len(lights),2)
             self.assertTrue(all(r['contactVertices']>0 for r in receipts))
-            hull,_,_,_=read_faces(Path(tmp)/'PerihelionHull.obj')
-            core,_,_,_=read_faces(Path(tmp)/'PerihelionCore.obj')
+            hull,_,_,_=read_faces(directory/'PerihelionHull.obj')
+            core,_,_,_=read_faces(directory/'PerihelionCore.obj')
             radius=lambda p:math.hypot(p[0],p[2])
             self.assertGreaterEqual(min(radius(p)for _,tri,_ in hull for p in tri),16.3)
             self.assertFalse(any(min(map(radius,tri))<1 and max(map(radius,tri))>5 for _,tri,_ in core))
@@ -139,6 +141,12 @@ class RelayContracts(unittest.TestCase):
             self.assertEqual(world['modelEntity'],'models/perihelion.ase')
             self.assertTrue(all(k.startswith('perihelion/')for k in side['shaders']))
             self.assertEqual({side['shaders'][k] for k in side['propPaint']},{'industrial/prop-detail'})
+            self.assertEqual(side['bakeRecipe'],self.level['bakeRecipe'])
+            self.assertEqual(set(world['vertexModelNames']),set(side['propPaint']))
+            self.assertTrue(all(not k.startswith('perihelion/floor_')for k in world['vertexModelNames']))
+            self.assertGreater(world['sun'][2],0)  # actual warm exterior key above deck
+            self.assertLess(world['ambient'],.05)
+            self.assertEqual(side['bakeRecipe']['radiosityBounces'],4)
             self.assertLess(sum(map(int,re.findall(r'\*MESH_NUMFACES (\d+)',ase))),35000)
             self.assertEqual(len(world['spotlights']),32)
             self.assertGreater(len(world['solids']),40)

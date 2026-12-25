@@ -240,7 +240,7 @@ def expand(plan):
             'navBoxes':nav,'props':props,'spots':spots,'emitters':emit,'liveOnly':list(range(len(spots))),
             'machines':labels,'shadowSpots':[],'signs':signs,
             'route':{'arrival':plan['arrival'],'gates':gates,'extraction':plan['extraction']},
-            'orbitalBackdrop':plan['orbitalBackdrop'],'staticAssemblies':plan['staticAssemblies'],'propLights':plan['propLights'],
+            'orbitalBackdrop':plan['orbitalBackdrop'],'bakeRecipe':plan['bakeRecipe'],'staticAssemblies':plan['staticAssemblies'],'propLights':plan['propLights'],
             'actorSlots':plan['actorSlots'],'enemySlotsPerGate':plan['enemySlotsPerGate']}
 
 

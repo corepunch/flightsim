@@ -362,7 +362,10 @@ typedef struct {
     if (!_orbitalSky.node) {NSLog(@"Signal Breach: shared orbital sky unavailable: %@",error);return NO;}
     // Real infinite procedural Kestrel/Driftline sky, oriented under the
     // station and kept OUTSIDE the depot fog/material/collision hierarchy.
-    _orbitalSky.node.simdWorldOrientation=simd_quaternion(_orbitalSky.planetDirection,simd_normalize(target));
+    simd_float3 planet=simd_normalize(target);
+    NSNumber *roll=recipe[@"rollRadians"];
+    if (roll && (![roll isKindOfClass:NSNumber.class] || !isfinite(roll.doubleValue) || fabs(roll.doubleValue)>M_PI)) return NO;
+    _orbitalSky.node.simdWorldOrientation=simd_mul(simd_quaternion(roll.floatValue,planet),simd_quaternion(_orbitalSky.planetDirection,planet));
     [_refresh.scene.rootNode addChildNode:_orbitalSky.node];
     return YES;
 }

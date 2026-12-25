@@ -5,7 +5,7 @@ charts, map existing equipment atlas finishes, and feed static world-space
 triangles to the shared Q3 detail cook. Never load Scener models at runtime.
 """
 from collections import defaultdict
-import math
+import math,hashlib,json
 from pathlib import Path
 import subprocess
 import sys
@@ -161,3 +161,23 @@ def export_scener(level,scener,directory):
         require(output.is_file()and output.with_suffix('.mtl').is_file(),f'{name}: incomplete Scener export')
         exports[name]=output
     return assemble(level,exports)
+
+
+def replay_scener_exports(level,directory):
+    """Use canonical previously exported OBJ/MTL on a build-only host.
+
+    This is not a replacement exporter: every actual source .blk and export
+    byte hash is pinned, and the same geometry/winding/UV/contact checks run.
+    No unverified intermediary mesh is admitted to a production Q3 bake.
+    """
+    directory=Path(directory);receipt=json.loads((directory/'export-receipt.json').read_text())
+    names={row['prefab']for row in level.get('staticAssemblies',())}
+    expected_blks={name+'.blk'for name in names};expected_exports={name+ext for name in names for ext in ('.obj','.mtl')}
+    require(names and expected_blks==set(receipt.get('sourceBlks',{})) and expected_exports==set(receipt.get('exports',{})), 'Canonical Scener export receipt does not match assembly list')
+    def verify(path,expected):
+        require(path.is_file()and not path.is_symlink()and hashlib.sha256(path.read_bytes()).hexdigest()==expected,f'{path.name}: canonical Scener export hash mismatch')
+    for fname in expected_blks:verify(PREFABS/fname,receipt['sourceBlks'][fname])
+    for fname in expected_exports:verify(directory/fname,receipt['exports'][fname])
+    digest=receipt.get('canonicalScenerBinarySHA256','')
+    require(isinstance(digest,str)and len(digest)==64 and all(c in '0123456789abcdef'for c in digest),'Missing canonical Scener exporter identity')
+    return assemble(level,{name:directory/(name+'.obj')for name in names})
