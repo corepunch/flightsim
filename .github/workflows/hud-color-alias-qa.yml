@@ -1,0 +1,39 @@
+name: Native HUD same-storage color-space gate
+on:
+  push:
+    branches: [qa/harbor-hud-color-alias-dec25]
+permissions:
+  contents: read
+jobs:
+  native-color:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact isolated donor-free QA source
+        run: |
+          git init .
+          git remote add origin https://github.com/corepunch/flightsim.git
+          git config core.sparseCheckout true
+          printf 'tools/review/hud-color-alias/\n' > .git/info/sparse-checkout
+          git fetch --no-tags --filter=blob:none --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compile and run independent real SceneKit and SpriteKit encoders
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/hud-alias-out
+          cd tools/review/hud-color-alias
+          xcrun clang -O2 -Wno-deprecated-declarations -fno-objc-arc -c TextureLedger.m -o "$RUNNER_TEMP/ledger.o"
+          xcrun clang -O2 -Wno-deprecated-declarations -fobjc-arc AliasWitness.m "$RUNNER_TEMP/ledger.o" -framework Cocoa -framework SpriteKit -framework SceneKit -framework Metal -o "$RUNNER_TEMP/witness"
+          for scale in 1 2 3; do
+            for mode in world integrated alias srgb; do
+              "$RUNNER_TEMP/witness" "$mode" "/tmp/hud-alias-out/$mode-$scale" "$scale" 2>&1 | tee "/tmp/hud-alias-out/$mode-$scale.log"
+            done
+          done
+          python3 compare.py
+      - name: Preserve donor-free raw readbacks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hud-color-alias-native
+          path: /tmp/hud-alias-out/
+          retention-days: 1
