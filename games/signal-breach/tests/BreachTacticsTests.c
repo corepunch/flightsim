@@ -30,8 +30,8 @@ static const BreachTacticsMap Fixture = {
            "          "
            "          ",
     .starts={
-        {{4,8,0},5,BreachTacticsMaxAP,false}, {{3,8,0},5,BreachTacticsMaxAP,false}, {{6,8,0},5,BreachTacticsMaxAP,false},
-        {{6,6,0},3,0,true}, {{2,2,1},3,0,true}, {{7,2,1},3,0,true},
+        {{4,8,0},5,BreachTacticsMaxAP,false,BreachSentryRole}, {{3,8,0},5,BreachTacticsMaxAP,false,BreachSentryRole}, {{6,8,0},5,BreachTacticsMaxAP,false,BreachSentryRole},
+        {{6,6,0},3,0,true,BreachSentryRole}, {{2,2,1},3,0,true,BreachSentryRole}, {{7,2,1},3,0,true,BreachSentryRole},
     },
     .unitCount=6,.exit={4,0,1},
 };
@@ -109,7 +109,7 @@ static void DiagonalMovement(void) {
     uint8_t edges[W*H]={0};
     BreachTacticsMap map={
         .width=W,.height=H,.levels=1,.tiles=tiles,.edgeMask=edges,.exit={4,4,0},
-        .starts={{start,5,1,false},{far,3,0,true}},.unitCount=2,
+        .starts={{start,5,1,false,BreachSentryRole},{far,3,0,true,BreachSentryRole}},.unitCount=2,
     };
     BreachTactics game;
     BreachTacticsCell cells[W*H], path[BreachTacticsMaxAP];
@@ -166,7 +166,7 @@ static void DiagonalMovement(void) {
 static void OpenGap(void) {
     const BreachTacticsMap map = {
         .width=4, .height=1, .levels=1, .tiles=".~.E", .exit={3,0,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false}, {{2,0,0},3,0,true}}, .unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole}, {{2,0,0},3,0,true,BreachSentryRole}}, .unitCount=2,
     };
     BreachTactics game;
     assert(BreachTacticsInit(&game,&map));
@@ -229,8 +229,8 @@ static void TurnsAndEndStates(void) {
 static void ProtectCorporal(void) {
     BreachTacticsMap map={
         .width=6,.height=1,.levels=1,.tiles=".....E",
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{1,0,0},1,BreachTacticsMaxAP,false},
-                 {{2,0,0},3,0,true},{{3,0,0},3,0,true}},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{1,0,0},1,BreachTacticsMaxAP,false,BreachSentryRole},
+                 {{2,0,0},3,0,true,BreachSentryRole},{{3,0,0},3,0,true,BreachSentryRole}},
         .unitCount=4,.corporal=1,.exit={5,0,0},.requireExtraction=true,
     };
     BreachTactics game;
@@ -315,8 +315,8 @@ static void SquadFog(void) {
     enum { W=12, N=BreachFogSamples, Stride=W*N };
     const BreachTacticsMap map={
         .width=W,.height=1,.levels=1,.tiles="...C....#..E",.exit={11,0,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{1,0,0},5,BreachTacticsMaxAP,false},
-                 {{7,0,0},3,0,true},{{10,0,0},3,0,true}},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{1,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},
+                 {{7,0,0},3,0,true,BreachSentryRole},{{10,0,0},3,0,true,BreachSentryRole}},
         .unitCount=4,
     };
     BreachTactics game;
@@ -355,7 +355,7 @@ static void EnemyApproach(void) {
     uint8_t sight[16]={[5]=1u<<GridEast};
     BreachTacticsMap map={
         .width=16,.height=1,.levels=1,.tiles="...............E",.sightMask=sight,
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{14,0,0},3,0,true}},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{14,0,0},3,0,true,BreachSentryRole}},
         .unitCount=2,.exit={15,0,0},.requireExtraction=true,
     };
     BreachTactics game;
@@ -372,7 +372,7 @@ static void EnemyReposition(void) {
     uint8_t edges[7]={0}, sight[7]={0};
     BreachTacticsMap map={
         .width=7,.height=1,.levels=1,.tiles="......E",.exit={6,0,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{5,0,0},3,0,true}},.unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{5,0,0},3,0,true,BreachSentryRole}},.unitCount=2,
         .edgeMask=edges,.sightMask=sight,
     };
     BreachTactics game;
@@ -397,7 +397,7 @@ static void EnemyReposition(void) {
     // Sidestep the marine's low cover to deal full damage.
     map=(BreachTacticsMap){
         .width=4,.height=2,.levels=1,.tiles=".C.E....",.exit={3,0,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{2,1,0},3,0,true}},.unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{2,1,0},3,0,true,BreachSentryRole}},.unitCount=2,
     };
     assert(BreachTacticsInit(&game,&map));
     assert(BreachTacticsResolveTurn(&game,events)==1);
@@ -470,7 +470,7 @@ static void ImportedEdgeContracts(void) {
                "...E"
                "....",
         .edgeMask=move,.sightMask=shot,
-        .starts={{{0,1,0},5,BreachTacticsMaxAP,false},{{2,1,0},2,0,true}},
+        .starts={{{0,1,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{2,1,0},2,0,true,BreachSentryRole}},
         .unitCount=2,.exit={3,1,0},.requireExtraction=true,
     };
     BreachTactics game;
@@ -510,7 +510,7 @@ static void OrderedDestinations(void) {
     BreachTacticsMap map={
         .width=8,.height=2,.levels=1,.tiles="        "
                                             "..E.....",
-        .starts={{{0,1,0},5,BreachTacticsMaxAP,false},{{7,1,0},2,0,true}},
+        .starts={{{0,1,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{7,1,0},2,0,true,BreachSentryRole}},
         .unitCount=2,.exit={2,1,0},
         .destinations={{5,1,0},{4,1,0},{2,1,0}},.destinationCount=3,
     };
@@ -646,7 +646,7 @@ static void Footsteps(void) {
 static void ShotOutcomes(void) {
     const BreachTacticsMap map={
         .width=6,.height=2,.levels=1,.tiles="......E.....",.exit={0,1,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{5,0,0},3,0,true}},.unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{5,0,0},3,0,true,BreachSentryRole}},.unitCount=2,
     };
     BreachTactics initial;
     assert(BreachTacticsInit(&initial,&map));
@@ -676,7 +676,7 @@ static void ShotOutcomes(void) {
 static void LongShots(void) {
     BreachTacticsMap map={
         .width=16,.height=1,.levels=1,.tiles="..............CE",.exit={15,0,0},
-        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{13,0,0},3,0,true}},.unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false,BreachSentryRole},{{13,0,0},3,0,true,BreachSentryRole}},.unitCount=2,
     };
     BreachTactics game;
     BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
