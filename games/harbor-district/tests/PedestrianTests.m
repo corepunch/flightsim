@@ -1,5 +1,6 @@
 #import "Checks.h"
 #import "../cgame/HAction.h"
+#import "../cgame/HWalkEdge.h"
 static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
@@ -1283,6 +1284,16 @@ static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,u
 // decoded edges and congestion snapshot. Compare the search state, not
 // merely its endpoint: tie order and the bounded failure must stay exact.
 typedef struct {uint32_t to;int32_t crossing;float cost;uint8_t lanes;} HSearchOracleEdge;
+// The independent old A* still uses its full-width record and heap. Only
+// this test boundary understands the storage layout it reads via KVC.
+static NSData *OracleEdges(HWalkNetwork *net) {
+    NSData *src=[net valueForKey:@"edges"];HCheck(src.length%sizeof(HWalkEdge)==0);
+    NSUInteger n=src.length/sizeof(HWalkEdge);const HWalkEdge *in=src.bytes;
+    NSMutableData *copy=[NSMutableData dataWithLength:n*sizeof(HSearchOracleEdge)];
+    HSearchOracleEdge *out=copy.mutableBytes;
+    for(NSUInteger i=0;i<n;++i)out[i]=(HSearchOracleEdge){in[i].to,in[i].crossing,in[i].cost,in[i].lanes};
+    return copy;
+}
 typedef struct {int node;float score;} HSearchOracleItem;
 static void OraclePush(NSMutableData *heap,HSearchOracleItem item) {
     NSUInteger i=heap.length/sizeof(item);[heap appendBytes:&item length:sizeof(item)];
@@ -1314,7 +1325,7 @@ static void CheckCompactFootwaySidecar(void) {
         if(test==3)side[@"bits"]=@"gQ==";if(test==4)side[@"bits"]=@"AAEA";
         g[@"compactWalks"]=side;
         HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:g city:(id<HCity>)[HDetourCityFixture new]];HCheck(net);
-        NSData *info=[net valueForKey:@"edges"],*offData=[net valueForKey:@"offsets"];
+        __attribute__((objc_precise_lifetime)) NSData *info=OracleEdges(net),*offData=[net valueForKey:@"offsets"];
         const uint32_t *off=offData.bytes;const HSearchOracleEdge *edges=info.bytes;int correct=0;
         for(int a=0;a<4;a++)for(uint32_t j=off[a];j<off[a+1];j++){
             uint8_t expected=(test||!((a==0&&edges[j].to==1)||(a==1&&edges[j].to==0)))?0:a==0?4:8;
@@ -1361,7 +1372,7 @@ static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     const uint8_t *p=(const uint8_t *)raw.bytes+4;uint32_t n=ChoiceRead(&p),e=ChoiceRead(&p);(void)ChoiceRead(&p);p+=8ull*n;
     NSData *data=[[NSData alloc] initWithBase64EncodedString:side[@"bits"] options:0];
     HCheck(data.length==(e+3)/4&&[side[@"sourceStamp"] isEqual:@(WalkPacketStamp(raw))]);
-    const uint8_t *mask=data.bytes;NSData *edgesData=[net valueForKey:@"edges"],*offData=[net valueForKey:@"offsets"];
+    const uint8_t *mask=data.bytes;__attribute__((objc_precise_lifetime)) NSData *edgesData=OracleEdges(net),*offData=[net valueForKey:@"offsets"];
     const HSearchOracleEdge *edges=edgesData.bytes;const uint32_t *off=offData.bytes;
     NSUInteger compact=0;
     for(uint32_t i=0;i<e;i++){
@@ -1434,7 +1445,7 @@ static void CheckSearchActual(void) {
     ValidateActualApproachRooms(network,city);
     NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
     HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
-    NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=[reference valueForKey:@"edges"],
+    __attribute__((objc_precise_lifetime)) NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=OracleEdges(reference),
         *offData=[reference valueForKey:@"offsets"],*rootData=[reference valueForKey:@"components"];
     // Every extra terminal really connects in both directions. The original
     // 768 searches below run on exactly the old streets/indices, and the
@@ -1444,6 +1455,8 @@ static void CheckSearchActual(void) {
         HCheck([network searchFrom:canonical to:pad avoid:no]&&[network searchFrom:pad to:canonical avoid:no]);
     }
     const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
+    __attribute__((objc_precise_lifetime)) NSData *liveEdges=OracleEdges(network);
+    const HSearchOracleEdge *live=liveEdges.bytes;NSUInteger liveCount=liveEdges.length/sizeof(*live);
     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
     float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
     HSearchOracleEdge *via=malloc(n*sizeof(*via));uint8_t *closed=malloc(n);
@@ -1503,9 +1516,12 @@ static void CheckSearchActual(void) {
         if(expected){float length=0;for(int i=goal;i!=from;i=prev[i])length+=via[i].cost;expected=!(length>310);}
         oldTime+=CFAbsoluteTimeGetCurrent()-start;
         HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
-        const int *ap=actualPrev.bytes;const HSearchOracleEdge *av=actualVia.bytes;
-        for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i]))
-            HCheck(ap[i]==prev[i]&&av[i].to==via[i].to&&av[i].crossing==via[i].crossing&&av[i].cost==via[i].cost&&(av[i].lanes&3u)==via[i].lanes);
+        const int *ap=actualPrev.bytes;const uint32_t *av=actualVia.bytes;
+        HCheck(actualVia.length>=n*sizeof(*av));
+        for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i])){
+            HCheck(av[i]<liveCount); HSearchOracleEdge actual=live[av[i]];
+            HCheck(ap[i]==prev[i]&&actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
+        }
         queries++;failures+=!found;caps+=expanded==3500;
         candidateWork+=expanded;legacyWork+=expanded*(found?1:2);
     }
