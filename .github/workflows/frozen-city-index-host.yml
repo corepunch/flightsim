@@ -1,0 +1,68 @@
+name: Frozen city index owners – fixed real window and separate attribute census
+on:
+  push:
+    branches: ['qa/harbor-frozen-triangle-fixed-view']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - name: Fetch pinned paired sources and cook same public map once
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=4 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD~2)" = 463f78820edf5165cf3fb39be22198bbc77f6a84
+          test "$(git rev-parse HEAD~3)" = 27e88a1a19e68b5ad12b5949278b5cd345196235
+          python3 -m venv "$RUNNER_TEMP/boot";"$RUNNER_TEMP/boot/bin/python" -m pip install uv
+          "$RUNNER_TEMP/boot/bin/uv" venv --python 3.12 "$RUNNER_TEMP/city"
+          "$RUNNER_TEMP/boot/bin/uv" pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/boot/bin:$RUNNER_TEMP/city/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Eight fresh app launches interleaved at exactly 960x540 native content points
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/boot/bin:$RUNNER_TEMP/city/bin:$PATH"
+          p="$RUNNER_TEMP/frozen-host";mkdir -p "$p"
+          git diff-tree --name-only --no-commit-id -r HEAD~3 HEAD~2 > "$RUNNER_TEMP/paths"
+          python3 tools/review/harbor-host-retention/apply-host.py
+          python3 qa/frozen-indices/pin-viewport.py
+          for arm in old new;do
+            target=HEAD~3; [[ "$arm" != new ]] || target=HEAD~2
+            git restore --source="$target" --worktree --pathspec-from-file="$RUNNER_TEMP/paths"
+            GAME=harbor-district make -j4 macos > "$p/$arm-build.log" 2>&1 || { tail -50 "$p/$arm-build.log";exit 1; }
+            mkdir -p "$RUNNER_TEMP/products/$arm"
+            ditto build/HarborDistrict.app "$RUNNER_TEMP/products/$arm/HarborDistrict.app"
+            codesign --verify "$RUNNER_TEMP/products/$arm/HarborDistrict.app"
+          done
+          for i in 0 1 2 3;do
+            arms='old new'; if ((i%2));then arms='new old';fi
+            for arm in $arms;do
+              d="$p/host-$arm-$i";mkdir -p "$d"
+              HARBOR_HOST_OUTPUT="$d" HARBOR_FIXED_HOUR=12 "$RUNNER_TEMP/products/$arm/HarborDistrict.app/Contents/MacOS/KestrelFrontier" +set cl_harborAudio 0 > "$d/console.txt" 2>&1 || { tail -30 "$d/console.txt";exit 1; }
+            done
+          done
+          python3 qa/frozen-indices/host-report.py "$p"
+      - name: Attribute provenance only in separate processes after uninstrumented host measurements
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/boot/bin:$RUNNER_TEMP/city/bin:$PATH"
+          p="$RUNNER_TEMP/frozen-host";mkdir -p "$p"
+          git restore --source=HEAD~2 --worktree --pathspec-from-file="$RUNNER_TEMP/paths"
+          python3 qa/color-census/instrument.py .
+          d="$RUNNER_TEMP/census-native"
+          make -s -j4 -f plugins/city/tests/StreamingWindowReview.mk "$d/review" out="$d" > "$p/census-build.log" 2>&1 || { tail -50 "$p/census-build.log";exit 1; }
+          for m in drive teleport;do
+            HARBOR_FIXED_HOUR=12 "$d/review" games/harbor-district/data/maps/smena games/harbor-district/data "$m" > "$p/census-$m.log" 2>&1 || { tail -30 "$p/census-$m.log";exit 1; }
+            grep '^color_semantic' "$p/census-$m.log"
+            grep -q '^PASS all real demand windows/collision' "$p/census-$m.log"
+          done
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-fixed-viewport-index-host-and-color-owners
+          path: ${{ runner.temp }}/frozen-host
+          retention-days: 7
