@@ -1,4 +1,5 @@
 #import "BSPGeometry.h"
+#import "BSPPatchGrid.h"
 
 static const float Q3DrawCellMeters=16.f; // Shared Q2/Q3 spatial grouping scale.
 
@@ -135,7 +136,7 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
     return textures.copy;
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings) {
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,NSData *patchGrid) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -152,6 +153,21 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     const int lightBytes=128*128*3;
     if (l[14].length%lightBytes || !modelsCount || !BSPRange(models[0].first,models[0].count,facesCount)) return nil;
     int lightCount=l[14].length/lightBytes;
+    // Scanning is required only when optional certified grid data is present.
+    // Validate its complete count before exposing any levels, including
+    // faces subsequently hidden by a game material resolver.
+    __attribute__((objc_precise_lifetime)) NSData *gridBytes=patchGrid;
+    uint32_t cursor=0;const uint8_t *levels=NULL;
+    if (gridBytes.length) {
+        uint64_t spans=0;
+        for (int i=models[0].first;i<models[0].first+models[0].count;i++) if (faces[i].type==2) {
+            int w=faces[i].patch[0],h=faces[i].patch[1];
+            if (w<3||h<3||!(w&h&1)||(int64_t)w*h!=faces[i].vertexCount) return nil;
+            spans+=(uint64_t)(w/2)*(uint64_t)(h/2);
+            if (spans>UINT32_MAX) break;
+        }
+        if (spans<=UINT32_MAX) levels=BSPPatchGridLevels(gridBytes,file,scale,(uint32_t)spans);
+    }
     if (direct && !Q3DirectCharts(direct,faces,models[0].first,models[0].count,vertices,verticesCount,lightCount,scale)) {
         NSLog(@"Ignored ambiguous optional BSP direct fixture charts");
         direct=nil;
@@ -172,6 +188,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         if (f.type==2 && (f.patch[0]<3 || f.patch[1]<3 || !(f.patch[0]&1) || !(f.patch[1]&1) ||
             (int64_t)f.patch[0]*f.patch[1]!=f.vertexCount)) return nil;
         if (f.type!=2 && (f.indexCount%3 || !f.indexCount)) return nil;
+        uint32_t firstSpan=cursor;
+        if (levels && f.type==2) cursor+=(uint32_t)(f.patch[0]/2)*(uint32_t)(f.patch[1]/2);
         for (int j=0;j<f.vertexCount;j++) if (!Q3Finite(vertices[f.firstVertex+j])) return nil;
         for (int j=0;j<f.indexCount;j++) if (!BSPRange(indices[f.firstIndex+j],1,f.vertexCount)) return nil;
         Q3Shader shader=shaders[f.shader];
@@ -222,22 +240,23 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
             [renderedDirectFaces addObject:@(i)];
         }
         if (f.type==2) {
-            enum { Steps=8 };
             for (int y=0;y<f.patch[1]-2;y+=2) for (int x=0;x<f.patch[0]-2;x+=2) {
+                uint8_t code=levels?levels[firstSpan+(uint32_t)(y/2)*(uint32_t)(f.patch[0]/2)+(uint32_t)(x/2)]:15;
+                int us=1<<(code&3),vs=1<<((code>>2)&3);
                 BSPVertex control[3][3];
                 for (int v=0;v<3;v++) for (int u=0;u<3;u++)
                     control[v][u]=Q3Convert(vertices[f.firstVertex+(y+v)*f.patch[0]+x+u],scale,origin,f.lightmap>=0);
-                if (batch.vertexCount>UINT32_MAX-(Steps+1)*(Steps+1)) return nil;
+                if (batch.vertexCount>UINT32_MAX-(us+1)*(vs+1)) return nil;
                 uint32_t first=(uint32_t)(batch.vertexCount);
-                for (int v=0;v<=Steps;v++) for (int u=0;u<=Steps;u++) {
+                for (int v=0;v<=vs;v++) for (int u=0;u<=us;u++) {
                     BSPVertex rows[3];
-                    for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/Steps);
-                    BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/Steps);
+                    for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/us);
+                    BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/vs);
                     if (simd_length_squared(out.normal)>0) out.normal=simd_normalize(out.normal);
                     [batch appendVertex:out];
                 }
-                for (int v=0;v<Steps;v++) for (int u=0;u<Steps;u++) {
-                    uint32_t a=first+v*(Steps+1)+u,b=a+1,c=a+Steps+1,d=c+1;
+                for (int v=0;v<vs;v++) for (int u=0;u<us;u++) {
+                    uint32_t a=first+v*(us+1)+u,b=a+1,c=a+us+1,d=c+1;
                     uint32_t tri[]={a,c,b,b,c,d}; [batch.indices appendBytes:tri length:sizeof tri];
                 }
             }

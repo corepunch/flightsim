@@ -20,6 +20,20 @@ static BOOL Visible(SCNNode *node) {
     for (;node;node=node.parentNode) if (node.hidden || node.opacity<=0) return NO;
     return YES;
 }
+// Optional authoring receipt from the installed production BSP renderer. No
+// resources are regenerated or injected by this observation.
+static void CountInstalledCurves(WorldScene *scene,NSString *station) {
+    NSString *root=NSProcessInfo.processInfo.environment[@"DRIFT_PATCH_GRID_RECEIPTS"];
+    if(!root.length)return;
+    __block uint64_t triangles=0,nodes=0;
+    [scene.renderer.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        if(!n.geometry)return;nodes++;
+        for(SCNGeometryElement *e in n.geometry.geometryElements){CHECK(e.primitiveType==SCNGeometryPrimitiveTypeTriangles);triangles+=e.primitiveCount;}
+    }];
+    CHECK(nodes&&triangles);
+    NSData *d=[NSJSONSerialization dataWithJSONObject:@{@"triangles":@(triangles),@"drawNodes":@(nodes)} options:0 error:NULL];
+    CHECK([d writeToFile:[root stringByAppendingPathComponent:[station stringByAppendingPathExtension:@"json"]] atomically:YES]);
+}
 static void CheckScene(SCNNode *root, WorldScene *sw, BOOL expectBSP, BOOL drift, BOOL onFoot) {
     __block NSUInteger fixtures=0,groups=0,localSpot=0,suns=0,materialBatches=0;
     [root enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop) {
@@ -99,7 +113,7 @@ int main(void) { @autoreleasepool {
     WorldScene *sw=[[WorldScene alloc] initWithParent:root];
     DRenderer *r=[[DRenderer alloc] initWithWorld:w scene:scene camera:cam parent:root worldScene:sw device:nil];
     CGSize view=CGSizeMake(1280,720);
-    [r sync:0 viewport:view]; CheckScene(root,sw,YES,YES,YES); CheckSelfIllumination(sw);
+    [r sync:0 viewport:view]; CheckScene(root,sw,YES,YES,YES); CountInstalledCurves(sw,@"drift"); CheckSelfIllumination(sw);
     DCraft *ship=[w craftNamed:w.trade.ledger.ship]; CHECK(ship);
     w.player.position=ship.position+(simd_float3){0,0,4}; [w step:1.f/60 input:(DInput){.confirm=true}];
     CHECK(w.aboard && [w.interior isEqual:@"ship"]);
@@ -108,7 +122,7 @@ int main(void) { @autoreleasepool {
     ship.position=(simd_float3){-500,300,-600}; [r sync:0 viewport:view]; CheckScene(root,sw,NO,NO,NO);
     NSMutableDictionary *st=[[w careerState] mutableCopy];[st removeObjectForKey:@"fleetWorld"]; st[@"dock"]=@"helix"; st[@"lastDock"]=@"helix";
     CHECK([w loadCareer:st] && [w.interior isEqual:@"helix"]);
-    [r sync:0 viewport:view]; CheckScene(root,sw,YES,NO,YES);
+    [r sync:0 viewport:view]; CheckScene(root,sw,YES,NO,YES); CountInstalledCurves(sw,@"helix");
     puts("PASS native lighting: 4 distinct frames (Drift -> cabin -> open space -> Helix), bounded lights, HUD-independent BSP lightmaps.");
     return 0;
 } }

@@ -320,7 +320,7 @@ class ProductSelection(unittest.TestCase):
         # stay in the bundle; authoring source and private crew never leak.
         with tempfile.TemporaryDirectory() as work:
             source,destination=Path(work)/"game",Path(work)/"bundle"
-            keep={"maps/helix.bsp","maps/helix.json","maps/helix.direct.json","maps/crew-shifts.json",
+            keep={"maps/helix.bsp","maps/helix.q3grid","maps/helix.json","maps/helix.direct.json","maps/crew-shifts.json",
                   "data/station-props.json","textures/prop-clinic.jpg","game.json"}
             remove={"maps/helix.world.json","data/people/body.usdz"}
             excluded={"models/props/ClinicalBed.obj","models/props/ClinicalBed.mtl"}

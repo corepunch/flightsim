@@ -16,5 +16,10 @@ typedef SCNMaterial *(^BSPTextureMaterial)(NSString *name, CGSize *pixelSize);
                 materialFor:(BSPTextureMaterial)resolve error:(NSError **)error;
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
                 materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error;
+// Optional compile-time curve-grid certificate. Existing loading entry points
+// remain the exact legacy fallback when no map-matched certificate exists.
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
+                materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document
+                  patchGrid:(NSData *)grid error:(NSError **)error;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end

@@ -1,25 +1,26 @@
 #import "BSP.h"
 #import "render/BSPGridLight.h"
+#import "render/BSPPatchGrid.h"
 #import "Shared.h"
 #import <math.h>
 
 @interface BSPAsset : NSObject <WorldAssetV1, WorldCollisionV1, WorldIlluminationV1>
-- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document;
+- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document patchGrid:(NSData *)grid;
 @end
 
 @implementation BSPAsset {
-    NSData *_file, *_directDocument;
+    NSData *_file, *_directDocument, *_patchGrid;
     float _scale;
     BSPQuake3Collision *_brushes;
     BSPGridLight *_lightGrid;
 }
 
-- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document {
+- (instancetype)initWithFile:(NSData *)file scale:(float)scale directDocument:(NSData *)document patchGrid:(NSData *)grid {
     if (!(self = [super init])) return nil;
     _brushes = [[BSPQuake3Collision alloc] initWithFile:file scale:scale];
     if (!_brushes) return nil;
     _file = file;
-    _directDocument=document;
+    _directDocument=document;_patchGrid=grid;
     _scale = scale;
     _lightGrid=[[BSPGridLight alloc] initWithFile:file scale:scale];
     return self;
@@ -32,7 +33,7 @@
 }
 
 - (id<WorldRenderer>)rendererWithMaterials:(WorldMaterialResolver)materials error:(NSError **)error {
-    return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials directDocument:_directDocument error:error];
+    return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials directDocument:_directDocument patchGrid:_patchGrid error:error];
 }
 
 - (WorldTrace)traceFrom:(simd_float3)start to:(simd_float3)end
@@ -63,7 +64,7 @@
     [directURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
     NSData *direct=size.unsignedLongLongValue<=1024*1024 && size
         ?[NSData dataWithContentsOfURL:directURL options:NSDataReadingMappedIfSafe error:NULL]:nil;
-    BSPAsset *asset = [[BSPAsset alloc] initWithFile:file scale:scale directDocument:direct];
+    BSPAsset *asset = [[BSPAsset alloc] initWithFile:file scale:scale directDocument:direct patchGrid:BSPReadPatchGrid(url,file)];
     if (!asset && error) *error = [NSError errorWithDomain:@"FlightSim.BSP" code:2 userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP collision: %@", url.lastPathComponent]}];
     return asset;

@@ -12,7 +12,7 @@ for folder in ('driftline','kestrel-frontier'):
     for p in game.rglob('*'):
         if not p.is_file(): continue
         rel=p.relative_to(game)
-        wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps','strings') and p.suffix in ('.json','.bsp')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
+        wanted=p.name=='game.json' or (rel.parts[0] in ('data','maps','strings') and p.suffix in ('.json','.bsp','.q3grid')) or (rel.parts[0]=='models' and p.suffix=='.meshpack')
         if folder=='kestrel-frontier' and rel.parts[0]=='models' and p.suffix.lower() in ('.jpg','.png'):wanted=True
         if folder=='driftline' and (p.name.endswith('.world.json') or rel.parts[:2]==('data','people')):wanted=False
         if wanted:

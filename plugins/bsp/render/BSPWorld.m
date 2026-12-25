@@ -1,4 +1,5 @@
 #import "BSPGeometry.h"
+#import "BSPPatchGrid.h"
 
 static simd_float3 Vector(const float xyz[3]) { return simd_make_float3(xyz[0],xyz[1],xyz[2]); }
 static simd_float3 ToScene(simd_float3 p) { return simd_make_float3(p.x,p.z,-p.y); }
@@ -20,7 +21,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 - (instancetype)initWithURL:(NSURL *)url unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
     NSData *file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!file) return nil;
-    self=[self initWithFile:file unitsPerMeter:scale materialFor:resolve error:error];
+    self=[self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil patchGrid:BSPReadPatchGrid(url,file) error:error];
     if (!self && error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP world in %@",url.lastPathComponent]}];
     return self;
@@ -29,13 +30,16 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil error:error];
 }
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error {
+    return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:document patchGrid:nil error:error];
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document patchGrid:(NSData *)grid error:(NSError **)error {
     if (!(self=[super init])) return nil;
     if (document.length) {
         _direct=[[BSPDirectFixture alloc] initWithBSP:file document:document];
         if (!_direct) NSLog(@"Ignored mismatched or invalid optional BSP direct fixture");
     }
     _bindings=[BSPMaterialBindings new];
-    if (![self load:file scale:scale materialFor:resolve]) {
+    if (![self load:file scale:scale materialFor:resolve patchGrid:grid]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
             NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
         return nil;
@@ -51,13 +55,13 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 }
 - (NSArray<SCNNode *> *)directReceivers { return _direct.receivers ?: @[]; }
 - (SCNMaterialProperty *)directIrradianceForReceiver:(SCNNode *)node { return [_direct irradianceForReceiver:node]; }
-- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve {
+- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve patchGrid:(NSData *)grid {
     if (file.length<8 || !isfinite(scale) || scale<=0 || !resolve) return NO;
     const int32_t *prefix=file.bytes;
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,grid);
         _visibility=visibility;
         _bspVersion=46;
         return _node!=nil;
