@@ -78,7 +78,8 @@
     _scanBack.strokeColor = [SKColor colorWithRed:1 green:0.45 blue:0.2 alpha:0.9];
     _scanFill = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(4, 8) cornerRadius:2];
     _scanFill.fillColor = [SKColor colorWithRed:1 green:0.55 blue:0.18 alpha:0.95];
-    _scanFill.strokeColor = _scanFill.fillColor;
+    _scanFill.strokeColor = [SKColor clearColor];
+    _scanFill.lineWidth = 0;
     for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini, _heat, _scan, _job, _scanBack, _scanFill, _helpBack, _help, _hint])
         [self addChild:node];
     return self;
@@ -184,6 +185,12 @@
     _nav.position = CGPointMake(size.width - 28, size.height - 99);
     _prompt.position = CGPointMake(size.width * 0.5, 36);
     _toast.position = CGPointMake(size.width * 0.5, 64);
+    _prompt.fontSize=16;_toast.fontSize=18;
+    _prompt.numberOfLines=1;_toast.numberOfLines=1;
+    _prompt.preferredMaxLayoutWidth=0;_toast.preferredMaxLayoutWidth=0;
+    _prompt.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
+    _toast.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
+    _scan.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
     _market.position = CGPointMake(28, size.height - 118);
     _zone.position = CGPointMake(28, size.height - 76);
     _radar.position = CGPointMake(28, 168);
@@ -192,6 +199,8 @@
     _pip.position = CGPointMake(size.width * 0.5, size.height * 0.5);
     _heat.position = CGPointMake(size.width - 28, size.height - 78);
     _job.position = CGPointMake(28, 214);
+    _job.fontSize=14;_job.numberOfLines=3;_job.preferredMaxLayoutWidth=0;
+    _job.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
     _scan.position = CGPointMake(size.width * 0.5, 92);
     _scanBack.position = CGPointMake(size.width * 0.5, 74);
     _scanFill.position = CGPointMake(size.width * 0.5 - 108, 74);
@@ -232,9 +241,10 @@
     _hint.hidden = _world.helpOpen;
     NSDictionary *job = trade.activeContract;
     if (job) {
-        _job.text = [NSString stringWithFormat:@"%@\n%@  %.0fs  %d CR%@",
+        // contractTitle already includes the actual reward.
+        _job.text = [NSString stringWithFormat:@"%@\n%@  %.0fs%@",
                      L10n(@"driftline.contract.active"), [self contractTitle:job],
-                     trade.contractLeft, [job[@"reward"] intValue],
+                     trade.contractLeft,
                      trade.contractReady ? [NSString stringWithFormat:@"  %@", L10n(@"driftline.contract.ready")] : @""];
         _job.hidden = _heat.hidden;
     } else {
@@ -246,9 +256,7 @@
     _scanFill.hidden = !scanning;
     if (scanning) {
         _scan.text = [NSString stringWithFormat:@"%@  %.0f%%", L10n(@"driftline.scan.label"), _world.scanProgress * 100.f];
-        float width = MAX(4.f, 216.f * _world.scanProgress);
-        _scanFill.xScale = width / 4.f;
-        _scanFill.position = CGPointMake(size.width * 0.5f - 108.f + width * 0.5f, 74);
+        // Position/size after the actual radar and prompt bounds are known.
     }
 
     BOOL onFoot = _world.activity == DOnFoot;
@@ -452,6 +460,84 @@
             _market.fontSize=fmax(9,14*fmin(width/fmax(1,f.size.width),height/fmax(1,f.size.height)));
         f=CGRectInset(_market.frame,-12,-12);
         CGPathRef shape=CGPathCreateWithRoundedRect(f,6,6,NULL);_marketBack.path=shape;CGPathRelease(shape);
+    }
+    [self layoutActiveContract:size];
+    if(scanning)[self layoutScan:size];
+}
+
+- (void)layoutActiveContract:(CGSize)size {
+    if(_job.hidden)return;
+    CGRect box=_job.frame,nav=_nav.frame;
+    BOOL overlaps=!_nav.hidden&&CGRectIntersectsRect(box,nav);
+    if(!overlaps&&CGRectGetMaxX(box)<=size.width-28)return;
+    CGFloat width=MAX(160,size.width-56);
+    // On a short landscape viewport the NAV readout shares this row.
+    // Wrap the existing active job within its true left-hand area instead
+    // of crossing the NAV labels. Tall viewports keep the full width.
+    CGFloat side=CGRectGetMinX(nav)-40;
+    if(overlaps&&side>=160)width=MIN(width,side);
+    _job.fontSize=width<300?13:14;
+    _job.numberOfLines=0;_job.preferredMaxLayoutWidth=width;
+    _job.lineBreakMode=NSLineBreakByWordWrapping;
+    _job.verticalAlignmentMode=SKLabelVerticalAlignmentModeBottom;
+    _job.position=CGPointMake(28,_radar.hidden?190:CGRectGetMaxY(_radar.frame)+10);
+}
+
+- (void)layoutScan:(CGSize)size {
+    // The scan is a stack above the actual prompt and current toast rather
+    // than a fixed y=74 bar over the toast's font. Reserve the existing
+    // radar's true label/ring bounds, with a vertical fallback when a narrow
+    // window cannot fit the 220px bar between them.
+    CGFloat left=CGRectGetMaxX(_radar.frame)+12, right=CGRectGetMinX(_radarRing.frame)-12;
+    CGFloat center=size.width*.5, width=right-left, bottom=26;
+    BOOL fitsBetweenRadar=width>=232;
+    if(fitsBetweenRadar){
+        CGFloat symmetric=2*MIN(center-left,right-center);
+        if(symmetric>=320)width=symmetric;
+        else center=(left+right)*.5;
+    }else{
+        width=MAX(160,size.width-40);
+        bottom=MAX(CGRectGetMaxY(_radar.frame),CGRectGetMaxY(_radarRing.frame))+12;
+        if(!_job.hidden)bottom=MAX(bottom,CGRectGetMaxY(_job.frame)+12);
+    }
+    _prompt.fontSize=width<300?14:16;
+    _toast.fontSize=width<300?16:18;
+    for(SKLabelNode *label in @[_prompt,_toast]){
+        label.numberOfLines=0;
+        label.preferredMaxLayoutWidth=width;
+        label.lineBreakMode=NSLineBreakByWordWrapping;
+        label.verticalAlignmentMode=SKLabelVerticalAlignmentModeBottom;
+    }
+    _prompt.position=CGPointMake(center,bottom);
+    CGFloat y=CGRectGetMaxY(_prompt.frame)+8;
+    _toast.position=CGPointMake(center,y);
+    if(_toast.alpha>.001f)y=CGRectGetMaxY(_toast.frame)+8;
+    else y+=8;
+    CGFloat barY=y+8;
+    _scanBack.position=CGPointMake(center,barY);
+    // Keep the fill in the 216px inner track; size the actual path (not a
+    // scaled stroked shape), including true empty and full endpoints.
+    CGFloat fill=216*clampf(_world.scanProgress,0,1);
+    _scanFill.hidden=fill<=0;
+    if(fill>0){
+        CGFloat radius=MIN(2,fill*.5f);
+        CGPathRef path=CGPathCreateWithRoundedRect(CGRectMake(-fill*.5,-4,fill,8),radius,radius,NULL);
+        _scanFill.path=path;CGPathRelease(path);
+        _scanFill.position=CGPointMake(center-108+fill*.5,barY);
+    }
+    _scan.verticalAlignmentMode=SKLabelVerticalAlignmentModeBottom;
+    _scan.position=CGPointMake(center,CGRectGetMaxY(_scanBack.frame)+7);
+    // A longer destination alert on a short landscape window can reach
+    // the bottom of the NAV text. Use any spare lower margin as a whole
+    // stack, preserving the measured spacing between its elements.
+    CGRect stack=CGRectUnion(CGRectUnion(_prompt.frame,_scanBack.frame),_scan.frame),nav=_nav.frame;
+    if(_toast.alpha>.001)stack=CGRectUnion(stack,_toast.frame);
+    CGFloat shift=CGRectGetMaxY(stack)+6-CGRectGetMinY(nav);
+    if(!_nav.hidden&&fitsBetweenRadar&&shift>0&&CGRectGetMinY(nav)>bottom&&
+       CGRectGetMinX(stack)<CGRectGetMaxX(nav)&&CGRectGetMaxX(stack)>CGRectGetMinX(nav)){
+        shift=MIN(shift,bottom-10);
+        for(SKNode *n in @[_prompt,_toast,_scan,_scanBack,_scanFill])
+            n.position=CGPointMake(n.position.x,n.position.y-shift);
     }
 }
 
