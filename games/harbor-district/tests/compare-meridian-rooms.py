@@ -2,6 +2,7 @@
 """Compare two actual native GrandMeridianReview runs. Save only compact public plates."""
 import hashlib
 import json
+import os
 import plistlib
 import sys
 from pathlib import Path
@@ -37,7 +38,7 @@ def main(base,candidate,out):
         plate.paste(b.resize((w,h),Image.Resampling.LANCZOS),(w+2,30))
         plate.save(out/(name+'.jpg'),quality=87,optimize=True)
         stats[name]={'meanAbsoluteRGB':change,'beforeRGB':hashlib.sha256(a.tobytes()).hexdigest(),'afterRGB':hashlib.sha256(b.tobytes()).hexdigest()}
-    (out/'comparison.json').write_text(json.dumps({'actual':True,'cityFrozenBytes':plistlib.loads((base/'receipt.plist').read_bytes())['frozenStateBytes'],
+    (out/'comparison.json').write_text(json.dumps({'actual':True,'baselineCommit':os.environ.get('HARBOR_MERIDIAN_BASELINE'),'candidateCommit':os.environ.get('GITHUB_SHA'),'cityFrozenBytes':plistlib.loads((base/'receipt.plist').read_bytes())['frozenStateBytes'],
          'maximumPositionDeltaMetres':poses,'maximumViewDelta':camera,'registeredViews':len(v1),'views':stats},indent=2)+'\n')
 
 if __name__=='__main__':main(*map(Path,sys.argv[1:]))

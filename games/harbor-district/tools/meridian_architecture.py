@@ -1,7 +1,7 @@
 """Grand Meridian architectural kit. Metres, +Z up; all renderable solids are Q3 brushes.
 
 These built-ins stay in the shared offline light/visibility pass. There are no
-runtime nodes, new material roles, images, translucent layers or effect shaders.
+standalone runtime props, new material roles, images, translucent layers or effects.
 """
 import math
 
@@ -71,16 +71,19 @@ def build_joinery(box, solids, point):
     # side of the check-in counter. Depth and shadow close to a real cabinet;
     # the far wall is its base instead of one flat picture of a shelf.
     y0,y1=7.15,10.85
-    box('dark-walnut',9.38,y0,.16,9.52,y1,3.06)
+    # A former plaster wall bead starts at x=9.34: the visible backing must
+    # stand proud of it across the entire cabinet. Keep the 23 cm divider
+    # depth; warm leather makes the recesses legible at the public counter.
+    box('book',9.30,y0,.16,9.52,y1,3.06)
     box('dark-walnut',9.02,y0,.12,9.45,y1,1.05)
     box('black-marble',8.95,y0-.09,1.05,9.51,y1+.09,1.17)
     for y in (y0, y1-.12):
-        box('dark-walnut',9.11,y,1.17,9.50,y+.12,2.91)
+        box('dark-walnut',9.03,y,1.17,9.50,y+.12,2.91)
     for i in range(1,6):
         y=y0+.12+i*(y1-y0-.24)/6
-        box('dark-walnut',9.15,y-.032,1.17,9.38,y+.032,2.91)
+        box('dark-walnut',9.07,y-.032,1.17,9.30,y+.032,2.91)
     for z in (1.69,2.23,2.83):
-        box('dark-walnut',9.13,y0+.12,z,9.38,y1-.12,z+.08)
+        box('dark-walnut',9.05,y0+.12,z,9.30,y1-.12,z+.08)
     box('pale-stone',9.04,y0-.13,2.91,9.51,y1+.13,3.06)
     box('brass',9.10,y0-.07,3.06,9.51,y1+.07,3.13)
     # Paired rear-portal sconces sit on the side masonry, not the lettering
