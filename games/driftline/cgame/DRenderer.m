@@ -1010,8 +1010,17 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     DProbeBinding *binding=[_probeMaterials objectForKey:node];
     if (!binding) {
         NSArray *mats=[DPeople externalMaterialsForNode:node];
-        if (mats) for (SCNMaterial *material in mats) DConfigureProbeMaterial(material);
-        else mats=DProbeMaterials(node);
+        if (mats) {
+            // External geometry keeps its original element/material slots.
+            // A probe changes one actor-wide uniform, once per actual binding.
+            NSMutableArray *bound=[NSMutableArray array];
+            for (SCNMaterial *material in mats) {
+                if ([bound indexOfObjectIdenticalTo:material]!=NSNotFound) continue;
+                [bound addObject:material];
+                DConfigureProbeMaterial(material);
+            }
+            mats=bound.copy;
+        } else mats=DProbeMaterials(node);
         binding=[DProbeBinding new];binding.materials=mats;
         [_probeMaterials setObject:binding forKey:node];
     }

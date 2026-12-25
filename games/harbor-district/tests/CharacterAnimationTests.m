@@ -86,6 +86,56 @@ static void CheckCompactTracks(void){
     bad=base.mutableCopy;bad[@"duration"]=@99;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
 }
 
+// Slots 0, 1 and 11 are the same draw state but have different geometry;
+// 6 and 7 share a fractional authored color. Opaque/blend, front/two-sided,
+// distinct pixels, implicit white and explicit calibrated RGB stay distinct.
+static NSArray *PaletteRows(NSData *green,NSData *black) {
+    NSArray *sources=@[@{@"imageBytes":green},
+            @{@"imageBytes":green,@"color":@[@1,@2,@3],@"name":@"different part"},
+            @{@"imageBytes":green,@"doubleSided":@YES},
+            @{@"imageBytes":green,@"alpha":@"blend"},
+            @{@"imageBytes":green,@"doubleSided":@YES,@"alpha":@"blend"},
+            @{@"imageBytes":black},@{@"color":@[@12.25,@23,@45]},@{@"color":@[@12.25,@23.,@45]},
+            @{@"color":@[@12.2501,@23,@45]},@{},@{@"color":@[@255,@255,@255]},@{@"imageBytes":green}];
+    NSMutableArray *rows=[NSMutableArray array];
+    for (NSUInteger i=0;i<sources.count;++i) {
+        uint32_t first=(uint32_t)(i%3);
+        const uint32_t tri[]={first,(first+1)%3,(first+2)%3};
+        NSMutableDictionary *part=[sources[i] mutableCopy];
+        part[@"triangles"]=[NSData dataWithBytes:tri length:sizeof(tri)];[rows addObject:part];
+    }
+    return rows;
+}
+static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
+    const uint8_t group[]={0,0,1,2,3,4,5,5,6,7,8,0};
+    SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteA" targetHeight:1.8];
+    SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteB" targetHeight:1.8];
+    HCheck(a && b && parts.count==sizeof(group) && a.materials.count==parts.count && b.materials.count==parts.count);
+    HCheck(a.node.geometry.geometryElementCount==(NSInteger)parts.count && [a.node.geometry.materials isEqualToArray:a.materials]);
+    for (NSUInteger i=0;i<parts.count;++i) {
+        SCNMaterial *m=a.materials[i];
+        HCheck([[a.node.geometry geometryElementAtIndex:(NSInteger)i].data isEqual:parts[i][@"triangles"]]);
+        HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.diffuse.wrapS==SCNWrapModeClamp &&
+               m.diffuse.wrapT==SCNWrapModeClamp && m.diffuse.minificationFilter==SCNFilterModeLinear &&
+               m.diffuse.mipFilter==SCNFilterModeLinear && m.diffuse.magnificationFilter==SCNFilterModeLinear);
+        HCheck(m.doubleSided==(i==2||i==4) && m.writesToDepthBuffer!=(i==3||i==4));
+        if (i==3 || i==4) HCheck(m.transparencyMode==SCNTransparencyModeAOne && m.blendMode==SCNBlendModeAlpha);
+        for (NSUInteger j=0;j<parts.count;++j) {
+            HCheck((m==a.materials[j])==(group[i]==group[j]));
+            HCheck((b.materials[i]==b.materials[j])==(group[i]==group[j]) && m!=b.materials[j]);
+        }
+    }
+    HCheck([a.materials[6].diffuse.contents isEqual:[NSColor colorWithRed:12.25/255 green:23./255 blue:45./255 alpha:1]]);
+    a.materials[1].diffuse.wrapT=SCNWrapModeRepeat;
+    HCheck(a.materials[11].diffuse.wrapT==SCNWrapModeRepeat && a.materials[2].diffuse.wrapT==SCNWrapModeClamp &&
+           b.materials[1].diffuse.wrapT==SCNWrapModeClamp);
+    NSArray *slots=a.materials;
+    SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,.7f};
+    HCheck([a applyRequest:gait deltaTime:.04] && slots==a.materials && [a.node.geometry.materials isEqualToArray:slots]);
+    HCheck([a suspendPresentation] && !a.materials && [a resumePresentation] && a.materials!=slots);
+    HCheck(a.materials[0]!=slots[0] && a.materials[0]==a.materials[1] && a.materials[0].diffuse.wrapT==SCNWrapModeClamp);
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -121,6 +171,11 @@ static void CheckLocalPack(void) {
         descriptor[@"rig"]=@"test"; descriptor[@"height"]=@1.8;
         profiles[key]=descriptor;
     }
+    NSArray *paletteRows=PaletteRows(green,black);
+    NSMutableDictionary *palette=mesh.mutableCopy;
+    palette[@"elements"]=paletteRows;palette[@"triangleCount"]=@(paletteRows.count);
+    NSMutableDictionary *paletteModel=WritePacket(folder,@"palette.plist",palette).mutableCopy;
+    paletteModel[@"rig"]=@"test";paletteModel[@"height"]=@1.8;profiles[@"palette"]=paletteModel;
     for (NSNumber *loop in @[@YES,@NO]) {
         NSMutableDictionary *clips=base.mutableCopy;
         clips[@"action"]=@{@"frames":keys,@"fps":@20,@"duration":loop.boolValue?@.1:@.05,@"loop":loop};
@@ -129,7 +184,7 @@ static void CheckLocalPack(void) {
         rig[@"family"]=@"test";
         NSDictionary *manifest=@{@"schema":@2,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,
             @"rigs":@{@"test":rig},@"profiles":profiles,
-            @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different"]}}};
+            @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different",@"palette"]}}};
         NSURL *url=[folder URLByAppendingPathComponent:@"manifest.json"];
         HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
         SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
@@ -137,6 +192,7 @@ static void CheckLocalPack(void) {
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
         if (!loop.boolValue) {
+            CheckMaterialSlots(pack,paletteRows);
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
             SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
             HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
@@ -216,7 +272,7 @@ static void CheckLocalPack(void) {
     for(NSString *semantic in compactClips.allKeys){NSMutableDictionary *record=[compactClips[semantic] mutableCopy];[record removeObjectForKey:@"frames"];record[@"compactPoseBytes"]=CompactTestTranslation();record[@"authoredWorldSHA256"]=Digest(bind);compactClips[semantic]=record;}
     NSDictionary *compactDocument=@{@"privateLocalOnly":@YES,@"names":names,@"parents":parents,@"bindWorld":bind,@"animationCodec":@"offset-cpk1",@"sourceRigSHA256":sourceRig,@"clips":compactClips};
     NSMutableDictionary *compactRig=WritePacket(folder,@"rig.plist",compactDocument).mutableCopy;compactRig[@"family"]=@"test";compactRig[@"sourceRigSHA256"]=sourceRig;
-    NSMutableDictionary *compactManifest=[@{@"schema":@3,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,@"animationCodec":@"offset-cpk1",@"authoredSourceManifestSHA256":sourceManifest,@"rigs":@{@"test":compactRig},@"profiles":profiles,@"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different"]}}} mutableCopy];
+    NSMutableDictionary *compactManifest=[@{@"schema":@3,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,@"animationCodec":@"offset-cpk1",@"authoredSourceManifestSHA256":sourceManifest,@"rigs":@{@"test":compactRig},@"profiles":profiles,@"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different",@"palette"]}}} mutableCopy];
     HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);
     SkeletalLocalPack *compactPack=[[SkeletalLocalPack alloc]initWithURL:manifestURL];HCheck(compactPack&&[compactPack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]);
     SkeletalLocalCharacter *compactActor=[compactPack characterForAppearance:@"fixture" variant:0 identity:@"compact-fixture" targetHeight:1.8];HCheck(compactActor);
