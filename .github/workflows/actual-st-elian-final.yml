@@ -1,0 +1,67 @@
+name: Final St Elian lancet daylight and registered playable route
+on:
+  push:
+    branches: ['qa/harbor-st-elian-final-daylight']
+permissions: {contents: read, actions: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Compile the real city and verify both surveyed public entrances
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          python3 -B plugins/city/tests/check-landmarks.py
+          python3 -B qa/st-elian/collision.py games/harbor-district/data/interiors/st-elian/nave.bsp
+      - name: Bring forward the exact previously successful native structural route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          expected=a474d72bec2592eeefe09d1929b5b00e90348796
+          repo="$GITHUB_REPOSITORY";run=51845926469
+          info=$(gh api "repos/$repo/actions/runs/$run")
+          test "$(jq -r '.head_sha' <<<"$info")" = "$expected"
+          test "$(jq -r '.conclusion' <<<"$info")" = success
+          id=$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq '.artifacts[]|select(.name=="harbor-st-elian-registered-native-city-walk" and .expired==false)|.id')
+          test -n "$id"
+          gh api "repos/$repo/actions/artifacts/$id/zip" > "$RUNNER_TEMP/structural.zip"
+          mkdir -p "$RUNNER_TEMP/prior" "$RUNNER_TEMP/cathedral-proof"
+          unzip -q "$RUNNER_TEMP/structural.zip" -d "$RUNNER_TEMP/prior"
+          cp -R "$RUNNER_TEMP/prior/refined" "$RUNNER_TEMP/cathedral-proof/first"
+      - name: Actual final stock city approach, sanctuary stairs, both chapels and outdoor restoration
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/cathedral-proof"
+          export HARBOR_MERIDIAN_ART_COMPARE=1 HARBOR_PATCH_GRID_RECEIPT="$proof/daylight-mesh.json"
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk st-elian-review
+          mv build/HarborChecks/StElian "$proof/refined"
+          python3 -B qa/st-elian/registered.py "$proof"
+      - name: Preserve partial real frames if a native step fails
+        if: failure()
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/cathedral-proof/interrupted";mkdir -p "$out"
+          if [[ -d build/HarborChecks/StElian ]]; then cp -R build/HarborChecks/StElian/. "$out/";fi
+      - name: Retain original game frames and separate measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-st-elian-real-daylight-and-public-route
+          path: ${{ runner.temp }}/cathedral-proof
+          retention-days: 7
+          if-no-files-found: warn
