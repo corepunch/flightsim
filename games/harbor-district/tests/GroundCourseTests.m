@@ -75,7 +75,24 @@ void HCheckGroundCourses(LCCityMap *city) {
                     HCheck(VertexAt(geometry.shell,LCMeshEntrance,LC3(d.x,entry.sill,d.y),LC3(out.x,0,out.y)));
                     if(lod==LCBuildingDetailClose) {
                         simd_float2 g=w.start+along*hit.rect.l;
-                        HCheck(VertexAt(geometry.street,bays[0].slot,LC3(g.x,hit.rect.b,g.y),LC3(out.x,0,out.y)));
+                        simd_float3 paneNormal=LC3(out.x,0,out.y),back=LC3(g.x,hit.rect.b,g.y);
+                        HCheck(VertexAt(geometry.shell,bays[0].slot,back,paneNormal));
+                        HCheck(!VertexAt(geometry.street,bays[0].slot,back,paneNormal));
+                        // The surveyed backing plane does not move when a
+                        // real pane is shattered, but its ownership does.
+                        NSData *panes=LCWindowBayPanes(hit);
+                        HCheck(hit.finish==LCWindowOriginal&&panes.length>=sizeof(LCFacadeRect));
+                        const LCFacadeRect *lights=panes.bytes;
+                        LCBuildingDamage *damage=@{LCWindowBayKey(hit,w):[NSSet setWithObject:LCFacadeRectKey(lights[0])]};
+                        LCBuildingOutput *broken=LCBuildingGenerate(@[p],@[@(lod)],damage,nil);
+                        simd_float2 damaged=w.start+along*lights[0].l;
+                        simd_float3 hole=LC3(damaged.x,lights[0].b,damaged.y);
+                        HCheck(VertexAt(broken.street,LCMeshWindowRecess,hole,paneNormal));
+                        HCheck(!VertexAt(broken.shell,bays[0].slot,hole,paneNormal));
+                        if(panes.length>=2*sizeof(LCFacadeRect)){
+                            simd_float2 adjacent=w.start+along*lights[1].l;
+                            HCheck(VertexAt(broken.street,bays[0].slot,LC3(adjacent.x,lights[1].b,adjacent.y),paneNormal));
+                        }
                     }
                 }
             }
