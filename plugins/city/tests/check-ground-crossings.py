@@ -33,6 +33,12 @@ class Cross(unittest.TestCase):
         self.assertEqual(run(people={'edges':[[0,1,0,3]],'reservedWalks':[0]})[0],[])
     def test_reject_speed(self):
         self.assertEqual(run(speed=12)[1].get('not low-speed posted lane'),1)
+    def test_reject_faster_upstream_lane(self):
+        flow=[{'points':[[0,-42],[0,-13],[0,-5],[0,5],[0,40]],'speed':12,
+               'speedZones':[[0,12],[2,8.0]]}]
+        # The crossing segment is low speed, but lawful faster preceding
+        # lane still lies inside the measured stopping sight corridor.
+        self.assertEqual(run(flow=flow)[1].get('not low-speed upstream lane'),1)
     def test_reject_hidden_real_ground(self):
         self.assertEqual(run(hidden=geo.box(-1,-.4,1,.4))[1].get('actual ground/curb or physical body obstruction'),1)
     def test_reject_real_obscured_approach(self):
