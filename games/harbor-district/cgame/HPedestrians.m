@@ -1688,8 +1688,12 @@ static BOOL HLandingWaitingFor(HPerson *p,HWalkAgenda *a,HPerson *other) {
     // Consult it only after the actual route solver failed and two actual
     // walkers prevent each other's movement (or an existing yield wait).
     if(!_landingRooms.count||![self mutualLandingBlock:a person:p dt:dt])return NO;
-    if([self findPassingPath:a person:p landingRooms:YES])return YES;
-    return [self yieldAtCertifiedLanding:a person:p dt:dt];
+    if([self findPassingPath:a person:p landingRooms:YES]){
+        printf("ROOMPASS\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);return YES;
+    }
+    BOOL shoulder=[self yieldAtCertifiedLanding:a person:p dt:dt];
+    if(shoulder)printf("ROOMSHOULDER\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);
+    return shoulder;
 }
 
 // No eight-second constant per crossing: the original walk window is seven
@@ -2503,8 +2507,12 @@ static int Sector(simd_float2 delta) {
                 return;
             }
             NSInteger nextRetreat=self.retreat-1;
+            NSInteger priorHold=self.retreat;
             if((nextRetreat==0||self.gates[@(nextRetreat)])&&
-               [self.network yieldRetreatFromQueuedGate:self person:p blocker:other targetIndex:nextRetreat resume:self.retreat+1])return;
+               [self.network yieldRetreatFromQueuedGate:self person:p blocker:other targetIndex:nextRetreat resume:self.retreat+1]){
+                simd_float2 old=HVec(path.route[nextRetreat]),chosen=HVec(p.patrol.route[0]);
+                printf("FINALREFUGE\t%.3f\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%ld\t%ld\n",time,p.identifier.UTF8String,p.position.x,p.position.y,old.x,old.y,chosen.x,chosen.y,other.identifier.UTF8String,(long)priorHold,(long)nextRetreat);return;
+            }
             self.retreat=nextRetreat;return;
         }
         float turn=HBearing(delta);
@@ -2568,7 +2576,10 @@ static int Sector(simd_float2 delta) {
         if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo && !path.crossing && !path.waiting) {
             NSInteger target=path.next-1;
             if((target==0||self.gates[@(target)])&&
-               [self.network yieldRetreatFromQueuedGate:self person:p blocker:other targetIndex:target resume:path.next])return;
+               [self.network yieldRetreatFromQueuedGate:self person:p blocker:other targetIndex:target resume:path.next]){
+                simd_float2 old=HVec(path.route[target]),chosen=HVec(p.patrol.route[0]);
+                printf("FINALREFUGE\t%.3f\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t-1\t%ld\n",time,p.identifier.UTF8String,p.position.x,p.position.y,old.x,old.y,chosen.x,chosen.y,other.identifier.UTF8String,(long)target);return;
+            }
             self.retreat=target;self.yieldTo=other;
         }
         return;
