@@ -79,30 +79,23 @@ def patch_pvs(bsp,cameras):
     return len(cameras)
 
 
-def visible(tri,source,target):
-    source,target=np.array(source),np.array(target);delta=target-source
-    a,b=tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]
-    p=source-tri[:,0];h=np.cross(delta,b);q=np.cross(p,a)
-    det=np.einsum('ij,ij->i',a,h);ok=np.abs(det)>1e-8
-    inv=np.zeros_like(det);np.divide(1,det,out=inv,where=ok)
-    u=inv*np.einsum('ij,ij->i',p,h);v=inv*np.einsum('ij,j->i',q,delta);t=inv*np.einsum('ij,ij->i',b,q)
-    return not np.any(ok&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-5)&(t<.99999))
-
-
-
-class PaneRayOracle:
-    """Independent finite-segment/triangle check for every optically clear pane.
+class RenderRayOracle:
+    """Independent finite-segment/triangle check on the actual drawn mesh.
 
     An AABB overlap is only a conservative broad phase. Test both sides of
     every remaining triangle in scalar float64; return its exact vertices if
-    it obstructs the eye. Keep the existing vector oracle for the independent
-    panorama and exterior sightline suites.
+    it obstructs the eye. The same geometry test covers panes, opaque shell,
+    passenger panoramas and actual exterior machinery.
     """
     def __init__(self,triangles):
         self.tri=triangles
         self.lo=triangles.min(axis=1);self.hi=triangles.max(axis=1)
 
+    def visible(self,start,end):
+        return self.first_hit(start,end) is None
+
     def first_hit(self,start,end):
+        start=tuple(float(v) for v in start);end=tuple(float(v) for v in end)
         lo=np.minimum(start,end);hi=np.maximum(start,end)
         ids=np.flatnonzero(((self.lo<=hi)&(self.hi>=lo)).all(axis=1))
         def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -121,10 +114,10 @@ class PaneRayOracle:
         return None
 
 
-def pane_oracle_controls():
+def render_ray_controls():
     # A true solid must be hit in both directions, including triangle edges;
     # intersections with its plane outside the triangle or segment must not.
-    oracle=PaneRayOracle(np.array([[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]]]))
+    oracle=RenderRayOracle(np.array([[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]]]))
     for x,y in ((.25,.25),(.5,.5),(0.,0.)):
         assert oracle.first_hit((x,y,-1),(x,y,1)) and oracle.first_hit((x,y,1),(x,y,-1))
     assert oracle.first_hit((.8,.8,-1),(.8,.8,1)) is None
@@ -219,7 +212,7 @@ def departure_service_practicals(bsp,collision,prelight):
     return dict(serviceMountedLenses=len(expected),serviceEmittingAreas=areas,serviceBakedFloorMedians=pools)
 
 
-def departure_exterior_hardware(bsp,collision,triangles,prelight):
+def departure_exterior_hardware(bsp,collision,oracle,prelight):
     """Real BSP PVS + visible triangle rays for exterior pressure-side props.
 
     We do not accept source positions or forcing exterior runtime visibility.
@@ -277,7 +270,7 @@ def departure_exterior_hardware(bsp,collision,triangles,prelight):
             valid=np.flatnonzero(np.einsum('ij,ij->i',normal,toward)>1e-8)
             if len(valid):
                 sample=valid[np.linspace(0,len(valid)-1,min(48,len(valid)),dtype=int)]
-                hit=[i for i in sample if visible(triangles,p,centers[i])]
+                hit=[i for i in sample if oracle.visible(p,centers[i])]
                 hits=len(hit);optical[name]=max(optical[name],hits);visible_counts[name]=hits
                 if p in eyes[:2] and not prelight and hits:
                     route_luminance[name].append(round(float(np.median(color[hit]@[.2126,.7152,.0722])),2))
@@ -356,7 +349,7 @@ def check(bsp=None, prelight=False,station='helix'):
     collision=Bsp(bsp,prelight=prelight)
     opaque=Bsp(bsp,prelight=prelight,include_playerclip=False,include_solidclip=False)
     triangles,curve=drawn_triangles(bsp,prelight)
-    pane_oracle_controls();pane_oracle=PaneRayOracle(triangles)
+    render_ray_controls();pane_oracle=RenderRayOracle(triangles)
     clear=seals=shells=standing=0
     angles=w.angles
     for i,(a,b) in enumerate(zip(angles,angles[1:])):
@@ -366,7 +359,7 @@ def check(bsp=None, prelight=False,station='helix'):
                 angle=mid+offset;r=w.radius_at(y)
                 start,end=w.point(angle,y,r-.56),w.point(angle,y,r+w.thickness+.27)
                 if i in (0,w.bays-1):
-                    assert not visible(triangles,start,end),(i,'missing opaque end of arc')
+                    assert not pane_oracle.visible(start,end),(i,'missing opaque end of arc')
                     shells+=1
                 else:
                     assert opaque.sweep(start,end,(.003,)*3)==1,(i,'blocked optical pane',start,end)
@@ -382,7 +375,7 @@ def check(bsp=None, prelight=False,station='helix'):
         for y in (w.sill-.23,w.head+.22):
             r=w.radius_at(y);start=w.point(mid,y,r-.58);end=w.point(mid,y,r+w.thickness+.27)
             assert opaque.sweep(start,end,(.005,)*3)<1,(i,'missing opaque pressure sill/lintel')
-            assert not visible(triangles,start,end),(i,'missing visible pressure shell')
+            assert not pane_oracle.visible(start,end),(i,'missing visible pressure shell')
             shells+=1
         # Actual expanded deck carries weight, including the newly curved
         # outer walkway. Standable near the ring, without invisible air steps.
@@ -403,7 +396,7 @@ def check(bsp=None, prelight=False,station='helix'):
         count=0
         for a,b in zip(angles[1:-2],angles[2:-1]):
             mid=(a+b)/2;y=w.floor+2.19;r=w.radius_at(y)
-            count+=visible(triangles,p,w.point(mid,y,r+w.thickness+.23))
+            count+=pane_oracle.visible(p,w.point(mid,y,r+w.thickness+.23))
         candidates.append((count,p))
     minimum_panorama=max(7,w.bays-4)
     assert max(c[0] for c in candidates)>=minimum_panorama,candidates
@@ -427,7 +420,7 @@ def check(bsp=None, prelight=False,station='helix'):
     if station=='drift':
         result.update(departure_practicals(bsp,collision,prelight))
         result.update(departure_service_practicals(bsp,collision,prelight))
-        result.update(departure_exterior_hardware(bsp,collision,triangles,prelight))
+        result.update(departure_exterior_hardware(bsp,collision,pane_oracle,prelight))
         result.update(departure_viewing_practicals(bsp,collision,prelight))
     print(('PRELIGHT ONLY ' if prelight else 'PASS lightmapped BSP ')+json.dumps(result,sort_keys=True));return result
 

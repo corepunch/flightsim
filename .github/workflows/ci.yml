@@ -73,6 +73,12 @@ jobs:
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
+      # NumPy 2.0.2 provides supported binary wheels for Python 3.12. Do not
+      # silently compile this old pin against the runner's moving system Python.
+      - name: Select a supported Python for the pinned geometry dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Check release data and real compiled IBSP
         run: |
           python3 -m venv "$RUNNER_TEMP/driftline-checks"
