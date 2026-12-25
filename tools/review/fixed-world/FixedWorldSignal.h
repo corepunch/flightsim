@@ -19,8 +19,27 @@ static int SignalReview(NSString *out,NSString *shader) {@autoreleasepool {
         MTKTextureLoader *loader=[[MTKTextureLoader alloc]initWithDevice:device];
         NSMutableSet *materials=[NSMutableSet set],*strings=[NSMutableSet set],*omitted=[NSMutableSet set];
         __block NSUInteger encountered=0,all=0,tris=0,neutral=0,lit=0,emitted=0,cutout=0;
-        [depot.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
-            if(!n.geometry||!n.geometry.firstMaterial.multiply.contents||!Visible(n))return;
+        // BreachDepot mounts the provider's actual model-zero renderer as
+        // its first child, then builds doors/movers, signs, beacons and lights
+        // outside that subtree. Some ordinary SceneKit runtime materials
+        // expose a nonnil default multiply color. That is not UV1 irradiance.
+        // Verify the exact static batch owner and report the other native
+        // passes separately rather than weakening the all-BSP coverage gate.
+        SCNNode *world=depot.node.childNodes.firstObject;
+        CHECK(world&&!world.geometry&&world.childNodes.count>10);
+        __block NSUInteger fullWorldTri=0,runtimeBatches=0,runtimeTriangles=0;
+        for(SCNNode *sibling in depot.node.childNodes)if(sibling!=world) {
+            [sibling enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+                if(!n.geometry)return;
+                runtimeBatches++;
+                for(SCNGeometryElement *e in n.geometry.geometryElements)runtimeTriangles+=e.primitiveCount;
+            }];
+        }
+        [world enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
+            if(!n.geometry)return;
+            CHECK([n.name hasPrefix:@"textures/"]&&n.geometry.firstMaterial.multiply.mappingChannel==1&&n.geometry.firstMaterial.multiply.contents);
+            for(SCNGeometryElement *e in n.geometry.geometryElements)fullWorldTri+=e.primitiveCount;
+            if(!Visible(n))return;
             encountered++;
             for(SCNGeometryElement *e in n.geometry.geometryElements)all+=e.primitiveCount;
             [materials addObject:n.geometry.firstMaterial];for(NSString *s in n.geometry.firstMaterial.shaderModifiers.allValues)[strings addObject:s];
@@ -31,7 +50,8 @@ static int SignalReview(NSString *out,NSString *shader) {@autoreleasepool {
             SCNNode *copy=[SCNNode nodeWithGeometry:n.geometry];copy.simdTransform=n.simdWorldTransform;[scene.rootNode addChildNode:copy];
         }];
         printf("ACTUAL Signal Breach %s visible BSP batches=%lu supported=%lu triangles=%lu/%lu materials=%lu original source strings=%lu textures=%lu samplers=%lu lightmapped-v=%lu vertex-lit-neutral-v=%lu emissive=%lu cutout=%lu omitted: %s\n",level.UTF8String,(unsigned long)encountered,(unsigned long)rows.count,(unsigned long)tris,(unsigned long)all,(unsigned long)materials.count,(unsigned long)strings.count,(unsigned long)textures.count,(unsigned long)samplers.count,(unsigned long)lit,(unsigned long)neutral,(unsigned long)emitted,(unsigned long)cutout,[[omitted allObjects] componentsJoinedByString:@", "].UTF8String);
-        CHECK(rows.count==encountered && tris==all && rows.count>10&&lit>0&&emitted>0);
+        printf("actual complete model-zero triangles=%lu; separate native runtime batches=%lu triangles=%lu\n",(unsigned long)fullWorldTri,(unsigned long)runtimeBatches,(unsigned long)runtimeTriangles);
+        CHECK(rows.count==encountered && tris==all && rows.count>10&&lit>0&&emitted>0&&fullWorldTri>=all&&runtimeBatches>0);
         // The real Cold Return cook is all lightmapped; the newer Perihelion
         // has explicit vertex-lit misc_model surfaces. Require both across
         // actual maps, not an invented neutral surface on an older map.
