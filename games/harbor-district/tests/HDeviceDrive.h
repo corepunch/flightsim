@@ -64,6 +64,115 @@ static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnch
     HPAppendRoutePoint(out,last.point);
     return out.count>=2?out:nil;
 }
+#include "HDeviceHazard.h"
+
+enum {HPForecastCapacity=24};
+static const float HPForecastInterval=.20f;
+typedef struct {
+    HPForecastPose v[HPForecastCapacity];
+    simd_float2 low,high;
+    int count;
+} HPForecastTrace;
+
+// Follow the *current* directed patrol without advancing the real patrol.
+// Keep the observed chassis position/rotation at t=0; carry its transverse
+// tracking offset into the future and gradually converge over its actual
+// wheelbase. A stopped car stays at its real pose. For a rolling vehicle
+// without a route, only its current observed heading/speed is extrapolated.
+static HPForecastTrace HPBuildForecast(HWorld *world,HCar *car,HPatrol *path,
+                                       float pace,float level,int count) {
+    HPForecastTrace trace={.count=count,.low=car.position,.high=car.position};
+    simd_float2 nose=HForward(car.yaw),start=car.position,offset=0;
+    HPatrol *shadow=path.route.count>1&&path.next>=0&&path.next<path.route.count&&pace>.15f?[path copy]:nil;
+    if(shadow){
+        // Update only the copied cursor. Project explicitly because a
+        // zero-distance lookahead at the exact final vertex may be 0/0.
+        [shadow lookAheadFrom:start metres:.001f];
+        NSInteger n=shadow.route.count,j=shadow.next;
+        simd_float2 a=HVec(shadow.route[(j+n-1)%n]),v=HVec(shadow.route[j])-a;
+        float len=simd_length_squared(v);
+        if(len>.000001f)offset=start-(a+v*HClamp(simd_dot(start-a,v)/len,0,1));
+        else shadow=nil;
+    }
+    const float settle=fmaxf(2,car.model.wheelbase*1.5f);
+    trace.v[0]=(HPForecastPose){start,nose,level,0};
+    for(int i=1;i<count;i++){
+        float distance=pace*HPForecastInterval*i;
+        simd_float2 q=shadow?[shadow lookAheadFrom:start metres:distance]+offset*expf(-distance/settle):start+nose*distance;
+        HPForecastPose prior=trace.v[i-1];
+        float moved=simd_distance(q,prior.center);
+        float reference=prior.level;
+        if(moved>.001f){
+            // Preserve actual layer continuity and any authoritative route
+            // elevations. This does not select a convenient overlapping deck.
+            float authored=shadow.heights?[shadow routeHeightNear:q]:NAN;
+            reference=[world.city surface:q from:@(isfinite(authored)?authored:prior.level)];
+        }
+        trace.v[i]=(HPForecastPose){q,nose,reference,prior.travelled+moved};
+        trace.low=simd_min(trace.low,q);trace.high=simd_max(trace.high,q);
+    }
+    for(int i=1;i<count;i++){
+        simd_float2 v=trace.v[MIN(count-1,i+1)].center-trace.v[i-1].center;
+        if(simd_length_squared(v)>.0001f)trace.v[i].forward=simd_normalize(v);
+        else trace.v[i].forward=trace.v[i-1].forward;
+    }
+    return trace;
+}
+
+// Current-input hazard guard. It supplements (never removes) the original
+// driver following/stop cone. Search overlapping actual hull forecasts
+// on the same road level within the normal braking sight, instead of
+// judging moving cross-traffic from its current center only. A 0.4s relative
+// phase window accounts for ordinary acceleration/braking; body support is
+// the real model halfSize and the speed limit uses the existing 3.1m/s²
+// cautionary brake and 1.6m comfort margin. This is not a game traffic rule.
+static float HPForecastDriveLimit(HWorld *world,HCar *player,HPatrol *route,float ordinaryGoal,
+                                  NSString **responsible,NSUInteger *tested) {
+    *responsible=nil;*tested=0;
+    if(ordinaryGoal<.25f)return ordinaryGoal;
+    float pace=fmaxf(1.f,fmaxf(player.speed,ordinaryGoal));
+    // The projected sight covers the true constant-speed distance to the
+    // normal stopping-distance frontier, plus ordinary reaction time.
+    float horizon=fmaxf(2.5f,pace/(2.f*3.1f)+.9f);
+    int count=MIN(HPForecastCapacity,1+(int)ceilf(horizon/HPForecastInterval));
+    horizon=(count-1)*HPForecastInterval;
+    HPForecastTrace driverTrace=HPBuildForecast(world,player,route,pace,world.playerBase,count);
+    float best=ordinaryGoal,ownRadius=simd_length(player.model.halfSize);
+    for(HCar *car in world.cars){
+        if(car==player)continue;
+        float otherPace=fabsf(car.speed)<.15f?0:car.speed;
+        float reach=fabsf(otherPace)*horizon+ownRadius+simd_length(car.model.halfSize);
+        // Guaranteed broad phase around the predicted own path. It does
+        // not inspect any actor outside its physically reachable envelope.
+        simd_float2 nearest=simd_clamp(car.position,driverTrace.low,driverTrace.high);
+        if(simd_distance_squared(nearest,car.position)>reach*reach)continue;
+        float level=[world.city surface:car.position from:car.travelHeight];
+        HPForecastTrace other=HPBuildForecast(world,car,car.patrol,otherPace,level,count);
+        (*tested)++;
+        if(other.low.x>driverTrace.high.x+ownRadius+simd_length(car.model.halfSize)||
+           other.high.x<driverTrace.low.x-ownRadius-simd_length(car.model.halfSize)||
+           other.low.y>driverTrace.high.y+ownRadius+simd_length(car.model.halfSize)||
+           other.high.y<driverTrace.low.y-ownRadius-simd_length(car.model.halfSize))continue;
+        for(int i=0;i+1<count;i++){
+            // Stop testing once this time sample is beyond the candidate
+            // brake bound; subsequent samples cannot make it stricter.
+            if(driverTrace.v[i].travelled-1.6f>=best*best/(2.f*3.1f))break;
+            float earliest=INFINITY;
+            for(int j=MAX(0,i-2);j<=MIN(count-2,i+2);j++){
+                float t=HPSweptHullContact(driverTrace.v[i],driverTrace.v[i+1],player.model.halfSize,
+                                          other.v[j],other.v[j+1],car.model.halfSize);
+                earliest=fminf(earliest,t);
+            }
+            if(!isfinite(earliest))continue;
+            float entry=driverTrace.v[i].travelled+earliest*(driverTrace.v[i+1].travelled-driverTrace.v[i].travelled);
+            float limit=sqrtf(2.f*3.1f*fmaxf(0,entry-1.6f));
+            if(limit<best){best=limit;*responsible=car.identifier;}
+            break;
+        }
+    }
+    return best;
+}
+
 @interface HRenderer (HPDeviceDiagnostic)
 - (NSDictionary *)hpSelectedLODCounts;
 @end
@@ -87,6 +196,8 @@ static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnch
     NSInteger _drawCaptureCheckpoint,_drawCaptureFrames;
     BOOL _drawCaptureAttempted,_drawCaptureActive;
     NSURL *_drawCaptureURL;
+    NSUInteger _forecastCalls,_forecastLimited,_forecastActors; double _forecastMillis;
+    NSString *_forecastActor;
 }
 - (void)write:(NSDictionary *)record {
     NSData *line=[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
@@ -120,6 +231,7 @@ static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnch
     return probe;
 }
 - (BOOL)configure:(HWorld *)w {
+    if(!HPForecastGeometrySelfCheck())return NO;
     _world=w;_gpu=MTLCreateSystemDefaultDevice();if(!_gpu)return NO;_points=os_log_create("com.corepunch.harbor.perfcheck",OS_LOG_CATEGORY_POINTS_OF_INTEREST);
     NSString *hour=NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_HOUR"];
     if(![@[@"12",@"22"] containsObject:hour])return NO;
@@ -286,6 +398,17 @@ static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnch
         float forward=simd_dot(d,f);if(forward<=0||forward>28||fabsf(simd_dot(d,r))>_car.model.halfSize.x+.52f)continue;
         goal=fminf(goal,sqrtf(6.f*fmaxf(0,forward-_car.model.halfSize.y-1.4f)));
     }
+    NSString *hazard=nil;NSUInteger checked=0;
+    double forecastStart=CACurrentMediaTime();float ordinaryGoal=goal;
+    goal=HPForecastDriveLimit(_world,_car,_route,goal,&hazard,&checked);
+    _forecastMillis+=(CACurrentMediaTime()-forecastStart)*1000.;++_forecastCalls;_forecastActors+=checked;
+    if(goal<ordinaryGoal-.05f){
+        ++_forecastLimited;
+        if(NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"]&&![hazard isEqualToString:_forecastActor])
+            printf("PHYSICAL_DRIVER_FORECAST t=%.3f actor=%s ordinary=%.3f limited=%.3f speed=%.3f xy=(%.3f,%.3f) bodies=%lu\n",
+                   _world.elapsed,hazard.UTF8String?:"-",ordinaryGoal,goal,speed,pos.x,pos.y,(unsigned long)checked);
+        _forecastActor=hazard;
+    }else _forecastActor=nil;
     float gas=HClamp((goal-speed)*.34f,0,1),brake=HClamp((speed-goal)*.48f,0,1);
     if(goal<.25f&&speed<.5f){gas=0;brake=0;}
     return (HarborInput){.move={HClamp(error*2.7f,-1,1),0},.gas=gas,.brake=brake};
@@ -349,6 +472,12 @@ static NSArray<NSValue *> *HPFixedLaneSlice(NSArray<NSValue *> *path,HPFixedAnch
     d[@"batteryLevel"]=@(UIDevice.currentDevice.batteryLevel);d[@"batteryState"]=@(UIDevice.currentDevice.batteryState);
 #endif
     d[@"selectedLOD"]=[_renderView hpSelectedLODCounts]?:@{};
+    d[@"driverForecast"]=@{@"calls":@(_forecastCalls),@"limited":@(_forecastLimited),@"bodiesTested":@(_forecastActors),
+                            @"totalCPUms":@(_forecastMillis),@"meanCPUms":@(_forecastCalls?_forecastMillis/_forecastCalls:0)};
+    if(status&&NSProcessInfo.processInfo.environment[@"HARBOR_FIXTURE_ONLY"])
+        printf("PHYSICAL_DRIVER_FORECAST_SUMMARY calls=%lu limited=%lu bodies=%lu meanCPUms=%.5f totalCPUms=%.3f\n",
+               (unsigned long)_forecastCalls,(unsigned long)_forecastLimited,(unsigned long)_forecastActors,
+               _forecastCalls?_forecastMillis/_forecastCalls:0,_forecastMillis);
     if(status){[self finishDrawCapture];os_signpost_event_emit(_points,OS_SIGNPOST_ID_EXCLUSIVE,"Drive stopped","checkpoint=%d",_reached);d[@"all"]=[self stats:_all];_done=YES;NSLog(@"Harbor physical drive %@ after %.1f m, see %@",status,_driven,_log.lastPathComponent);}
     [self write:d];_window.length=0;_lastSample=now;
 }
