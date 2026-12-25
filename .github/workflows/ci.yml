@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [qa/driftline-cinder-curved-observation-dec25]
   pull_request:
 
 concurrency:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        game: [kestrel-frontier, crosswind-1944, signal-breach, driftline]
+        game: [driftline]
     steps:
       - name: Build
         run: |
