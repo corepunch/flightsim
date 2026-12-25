@@ -1,4 +1,9 @@
 #import "Harbor.h"
+#import <TargetConditionals.h>
+#import <stdio.h>
+#if TARGET_OS_OSX
+extern BOOL HPRouteTraceAtSite(simd_float2 point,float radius);
+#endif
 
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
@@ -1150,6 +1155,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     BOOL found=NO;
     for(uint32_t j=offsets[a.lastNode];j<offsets[a.lastNode+1];++j) {
         if(edges[j].to!=nextNode)continue;
+    #if TARGET_OS_OSX
+        if(HPRouteTraceAtSite(person.position,16.f))printf("ACTUAL_WALKER_DETOUR_EDGE t=%.3f id=%s from=%ld to=%ld walk=%d flags=%u\n",time,person.identifier.UTF8String?:"-",(long)a.lastNode,(long)nextNode,edges[j].crossing,(unsigned)edges[j].lanes);
+#endif
         if(edges[j].crossing>=0)return NO; // never backtrack an occupied zebra
         found=YES;
     }
@@ -1830,6 +1838,9 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     simd_float2 left=[self point:start],right=[self point:finish],axis=right-left;
     float length=simd_length(axis);if(length<3)return NO;axis/=length;simd_float2 side={-axis.y,axis.x};
     float progress=simd_dot(p.position-left,axis),lateral=simd_dot(p.position-left,side);
+#if TARGET_OS_OSX
+    if(HPRouteTraceAtSite(p.position,16.f))printf("ACTUAL_WALKER_RETREAT_PROBE t=%.3f id=%s zebra=%d start=%d finish=%d progress=%.5f length=%.5f lateral=%.5f withinExistingCenterline=%d\n",time,p.identifier.UTF8String?:"-",zebra,start,finish,progress,length,lateral,fabsf(lateral)<=.16f);
+#endif
     if(progress<.7f||progress>length-1.6f||fabsf(lateral)>.16f)return NO;
     NSArray *marked=[_city walkPoints:zebra];for(NSUInteger i=0;i<=marked.count/2;++i)if(fabsf(simd_dot(HVec(marked[i])-left,side))>.05f)return NO;
     // Do not infer curb width from its texture. Both the packed permission
@@ -1872,6 +1883,12 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
         // pair instead of freezing both in contact.
         if(d<best&&d<simd_distance_squared(other.position,person.position)+.0001f){best=d;result=other;}
     }
+#if TARGET_OS_OSX
+    if(result&&HPRouteTraceAtSite(person.position,16.f)){
+        HWalkAgenda *a=person.agenda,*b=result.agenda;
+        printf("ACTUAL_WALKER_PEER id=%s other=%s from=(%.5f,%.5f) step=(%.5f,%.5f) otherXY=(%.5f,%.5f) before=%.5f after=%.5f yawDot=%.4f retreat=%ld/%ld yieldTo=%s/%s blockAge=%.3f/%.3f otherNext=%ld\n",person.identifier.UTF8String?:"-",result.identifier.UTF8String?:"-",person.position.x,person.position.y,point.x,point.y,result.position.x,result.position.y,simd_distance(person.position,result.position),simd_distance(point,result.position),simd_dot(HForward(person.yaw),HForward(result.yaw)),(long)a.retreat,(long)b.retreat,a.yieldTo.identifier.UTF8String?:"-",b.yieldTo.identifier.UTF8String?:"-",a.blockedAge,b.blockedAge,(long)result.patrol.next);
+    }
+#endif
     return result;
 }
 // Shortest distances *along the connected footway graph* from the current
@@ -2106,6 +2123,15 @@ static int Sector(simd_float2 delta) {
 }
 
 - (void)follow:(HPerson *)p dt:(float)dt time:(float)time traffic:(HWalkTrafficCheck)traffic {
+#if TARGET_OS_OSX
+    if(HPRouteTraceAtSite(p.position,16.f)){
+        HPatrol *route=p.patrol;NSInteger j=route.next;simd_float2 prev={NAN,NAN},target=prev,retreatTarget=prev;
+        if(route&&j>0&&j<route.route.count){prev=HVec(route.route[j-1]);target=HVec(route.route[j]);}
+        if(route&&self.retreat>=0&&self.retreat<route.route.count)retreatTarget=HVec(route.route[self.retreat]);
+        NSInteger following=-1;for(NSInteger k=MAX(0,j);k<route.route.count;k++){NSNumber *node=self.nodesAt[@(k)];if(node){following=node.integerValue;break;}}
+        printf("ACTUAL_WALKER_AGENDA t=%.3f id=%s xy=(%.5f,%.5f) yaw=%.4f speed=%.4f nominal=%.4f lastNode=%ld nextNode=%ld current=%ld goal=%ld next=%ld prev=(%.5f,%.5f) target=(%.5f,%.5f) retreat=%ld retreatTarget=(%.5f,%.5f) yield=%s blockedAge=%.3f trafficHold=%d trafficSince=%.3f waiting=%d cross=%d dwelling=%d retry=%.3f crossingRetry=%.3f\n",time,p.identifier.UTF8String?:"-",p.position.x,p.position.y,p.yaw,p.speed,route.speed,(long)self.lastNode,(long)following,(long)self.current,(long)self.goal,(long)j,prev.x,prev.y,target.x,target.y,(long)self.retreat,retreatTarget.x,retreatTarget.y,self.yieldTo.identifier.UTF8String?:"-",self.blockedAge,self.trafficHolding,self.trafficSince,route.waiting,route.crossing!=nil,self.dwelling,self.pedestrianRetryAt,self.crossingRetryAt);
+    }
+#endif
     if(self.benchVisit){
         if(![self.network advanceBench:self.benchVisit person:p dt:dt time:time until:self.dwellUntil traffic:traffic])return;
         self.benchVisit=nil;return; // exact old leaf before the next ordinary trip

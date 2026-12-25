@@ -1,5 +1,6 @@
 #import "Review.h"
 #import "../../../games/harbor-district/tests/HDeviceDrive.h"
+extern void HPRouteTraceSnapshot(BOOL active);
 // Host-only read-only evidence: use the real world's exact collision-level
 // predicates, never a new traffic rule, route, extra actor, or teleport.
 @interface HWorld (HPNoonStallDiagnostic)
@@ -64,7 +65,12 @@ int main(int argc,char **argv){
       BOOL nearPriorImpact=simd_distance(p,(simd_float2){834.72f,-471.46f})<55.f||simd_distance(p,(simd_float2){825.0f,298.0f})<55.f;
       if(nearPriorImpact&&tick%30==0)HPNoonStallSnapshot(world,input,tick/60.f);
       uint32_t previousDamage=world.currentCar.damage;
+      float sim=tick/60.f;
+      BOOL near=test.checkpointCount==1&&simd_distance(world.currentCar.position,(simd_float2){651.9f,-732.9f})<48.f;
+      BOOL dense=(sim>=279.f&&sim<286.f&&tick%6==0)||(sim>=354.f&&sim<363.f&&tick%3==0)||(sim>=399.f&&sim<407.f&&tick%3==0)||(sim>=426.f&&sim<432.f&&tick%6==0);
+      HPRouteTraceSnapshot(near&&(dense||tick%300==0));
       [world tick:input dt:1.f/60 aspect:16.f/9];
+      HPRouteTraceSnapshot(NO);
       if(previousDamage!=world.currentCar.damage){
           printf("ACTUAL_DRIVER_DAMAGE tick=%d t=%.4f old=%u new=%u prior=(%.4f,%.4f) now=(%.4f,%.4f)\n",
                  tick,tick/60.f,previousDamage,world.currentCar.damage,p.x,p.y,world.currentCar.position.x,world.currentCar.position.y);

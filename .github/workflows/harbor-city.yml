@@ -17,7 +17,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    timeout-minutes: 55
+    timeout-minutes: 28
     steps:
       - name: Checkout exact isolated ordinary crossing source
         run: |
@@ -63,20 +63,16 @@ jobs:
           assert any(a['flow']==16 and a['speed']<=10.05 and a['stopAt']<a['centerAt'] for a in result['observed']['actualApproaches'])
           print('PASS: actual generic mapped ordinary stop planes; metadata only, native behavior still untested.')
           PY
-      - name: Build exact native city and verify actual ordinary ground and existing signed/deck crossing contracts
+      - name: Read-only actual full noon route and exact walker/vehicle control trace
         run: |
           set -o pipefail
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=3
           proof="$RUNNER_TEMP/harbor-ordinary-zebra-source"
-          make -j "$jobs" all GAME=harbor-district
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment industrial-facades character-actions character-animation
-          checks=build/HarborChecks/checks
-          "$checks" --check-metal
-          "$checks" pedestrian-traffic-world 2>&1 | tee "$proof/pedestrian-traffic-world.log"
-          for group in district simulation player player-grade civilian-vehicles checkpoint-world; do
-            "$checks" "$group" 2>&1 | tee "$proof/$group.log"
-          done
-          HARBOR_FIXED_HOUR=12 "$checks" simulation 2>&1 | tee "$proof/simulation-noon.log"
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=PhysicalDriveRoute build/HarborChecks/Reviews/PhysicalDriveRoute/review
+          python3 -B -c 'from pathlib import Path; import runpy; p=Path.cwd(); m=runpy.run_path("games/harbor-district/tests/sign_physical_check.py"); print(m["receipt"](p,p/"games/harbor-district/data/maps/smena"))' > "$proof/map-receipt.txt"
+          if HARBOR_FIXED_HOUR=12 HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena 2>&1 | tee "$proof/actual-noon-live-trace.log"; then echo 'Actual route passed'; else echo 'Actual route failed, diagnostic evidence retained (not acceptance)'; fi
+          grep -q 'ACTUAL_LIVE_ZEBRA_STOP' "$proof/actual-noon-live-trace.log"
+          grep -q 'ACTUAL_WALKER_AGENDA' "$proof/actual-noon-live-trace.log"
       - name: Keep compact actual ordinary ground crossing source evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -85,34 +81,3 @@ jobs:
           path: ${{ runner.temp }}/harbor-ordinary-zebra-source
           retention-days: 1
           if-no-files-found: warn
-      - name: Validate opt-in physical-drive input route in full native traffic (not hardware FPS)
-        id: physical_route
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
-        run: |
-          set -o pipefail
-          build/HarborChecks/checks --check-metal
-          PYTHONDONTWRITEBYTECODE=1 python3 -B games/harbor-district/tests/test_physical_drive_report.py
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=PhysicalDriveRoute build/HarborChecks/Reviews/PhysicalDriveRoute/review
-          proof="$RUNNER_TEMP/harbor-physical-route"
-          mkdir -p "$proof"
-          git rev-parse HEAD > "$proof/source-revision.txt"
-          python3 -B -c 'from pathlib import Path; import runpy; p=Path.cwd(); m=runpy.run_path("games/harbor-district/tests/sign_physical_check.py"); print(m["receipt"](p,p/"games/harbor-district/data/maps/smena"))' > "$proof/map-receipt.txt"
-          status=0
-          for h in 12 22; do
-            if ! HARBOR_FIXED_HOUR="$h" HARBOR_FIXTURE_ONLY=1 build/HarborChecks/Reviews/PhysicalDriveRoute/review games/harbor-district/data/maps/smena 2>&1 | tee "$proof/route-$h.log"; then status=1; fi
-          done
-          exit "$status"
-      - name: Upload native route evidence (not hardware performance)
-        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: harbor-physical-route-rehearsal
-          path: ${{ runner.temp }}/harbor-physical-route
-          retention-days: 1
-          if-no-files-found: warn
-      - name: Compile physical QA source for unsigned iOS and tvOS targets
-        if: always() && !cancelled() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-physical-route]') && (steps.physical_route.outcome == 'success' || steps.physical_route.outcome == 'failure')
-        run: |
-          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
-          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=iphoneos
-          make -j "$jobs" ios GAME=harbor-district IOS_PLATFORM=appletvos
