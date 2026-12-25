@@ -1466,7 +1466,7 @@ static NSString *TransitSite(float x,float z) {
     NSValue *targetPane = nil;
     WindowHit hit = {0};
     for (NSNumber *key in [self facadeCellsNear:origin radius:reach]) {
-        for (LCRegionalBuilding *plan in [_architecture plansForKey:key.integerValue error:NULL]) {
+        for (LCRegionalBuilding *plan in [_architecture residentPlansForKey:key.integerValue error:NULL]) {
             if (!(height>plan.bottom && height<plan.top)) continue;
             for (LCBuildingWall *wall in plan.walls) {
                 if (!wall.runs.count) continue;

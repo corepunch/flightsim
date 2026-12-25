@@ -753,7 +753,11 @@ typedef struct {
 @property(nonatomic,copy,nullable) LCGround siteGround;
 @property(nonatomic, readonly) vector_float2 low;
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)error;
+/// Independent editable decode for authoring and standalone catalogue clients.
 - (nullable NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError * _Nullable * _Nullable)error;
+/// Runtime immutable view. Consumers retain the returned array while using its
+/// plans; the index shares that exact decode without owning its lifetime.
+- (nullable NSArray<LCRegionalBuilding *> *)residentPlansForKey:(NSInteger)key error:(NSError * _Nullable * _Nullable)error;
 @end
 
 typedef struct { float l, r, b, t; } LCFacadeRect;

@@ -454,6 +454,8 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
 @implementation LCRegionalPlans {
     NSData *_bytes;
     NSArray<NSValue *> *_cells;
+    LCGround _siteGround;
+    NSMapTable<NSNumber *,NSArray<LCRegionalBuilding *> *> *_residentCells;
 }
 - (instancetype)initWithData:(NSData *)data error:(NSError **)error {
     if (!(self = [super init])) return nil;
@@ -475,10 +477,21 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
     if (reader.failed || end != data.length) return LCPlanError(error);
     _bytes = [data copy];
     _cells = [cells copy];
+    _residentCells = [NSMapTable strongToWeakObjectsMapTable];
     return self;
 }
 
-- (NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError **)error {
+- (LCGround)siteGround { @synchronized(self) { return _siteGround; } }
+- (void)setSiteGround:(LCGround)siteGround {
+    @synchronized(self) {
+        _siteGround = [siteGround copy];
+        // A new ground context must not reach an older decoded plan. Existing
+        // retained readers keep their own immutable previous context.
+        [_residentCells removeAllObjects];
+    }
+}
+
+- (NSArray<LCRegionalBuilding *> *)decodePlansForKey:(NSInteger)key ground:(LCGround)ground error:(NSError **)error {
     if (key < 0 || (NSUInteger)key >= _cells.count) return LCPlanError(error);
     NSRange range = _cells[key].rangeValue;
     if (!range.length) return @[];
@@ -490,10 +503,31 @@ static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) 
     while (reader.offset < data.length) {
         LCRegionalBuilding *plan = [[LCRegionalBuilding alloc] initWithReader:&reader];
         if (!plan) return LCPlanError(error);
-        plan.siteGround = _siteGround;
+        plan.siteGround = ground;
         [plans addObject:plan];
     }
     LCSeparateNeighborAppearances(plans);
     return [plans copy];
+}
+
+- (NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError **)error {
+    return [self decodePlansForKey:key ground:self.siteGround error:error];
+}
+
+- (NSArray<LCRegionalBuilding *> *)residentPlansForKey:(NSInteger)key error:(NSError **)error {
+    if (key < 0 || (NSUInteger)key >= _cells.count) return LCPlanError(error);
+    if (!_cells[key].rangeValue.length) return @[];
+    // The short cell decode and neighbour-facade assignment form one
+    // publication: concurrent physics/render queries cannot install two
+    // mutable copies, race a new ground context, or resurrect an old cell.
+    @synchronized(self) {
+        NSNumber *number=@(key);
+        NSArray<LCRegionalBuilding *> *plans=[_residentCells objectForKey:number];
+        if (!plans) {
+            plans=[self decodePlansForKey:key ground:_siteGround error:error];
+            if (plans) [_residentCells setObject:plans forKey:number];
+        }
+        return plans;
+    }
 }
 @end

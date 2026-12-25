@@ -599,7 +599,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
     NSError *error;
-    NSArray *plans = [_city.architecture plansForKey:key.integerValue error:&error];
+    NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
     if (!plans.count) return;
     LCHousingCell *cell = [LCHousingCell new];

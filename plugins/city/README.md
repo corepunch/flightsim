@@ -19,7 +19,9 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    to 137 base cells and 25 detail cells in one update. Completed scene nodes
    and background jobs own their immutable geometry; temporary decoder,
    building and SceneKit conversion objects have one-cell/one-job lifetime,
-   not a lifetime spanning an entire ring or frame.
+   not a lifetime spanning an entire ring or frame. Visible building-cell
+   consumers and transient window-hit queries share the Buildings plugin's
+   weak resident plan view; damage remains separate in each city instance.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the

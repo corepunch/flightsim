@@ -9,6 +9,17 @@ positions, normals, UVs, colors and indices grouped by material slot.
 [LCSceneInstallBuilding](scene-kit/LCSceneMesh.m) binds materials after
 generation, keeping streaming workers independent of SceneKit.
 
+`LCRegionalPlans` maps the compressed building-plan cells and can decode an
+independent editable copy for authoring. `residentPlansForKey:` is the
+read-only runtime path: its synchronized weak registry publishes one exact
+cell decode while render or collision consumers retain the returned array.
+Dropping all consumers releases the plans; no second owning cache, geometry
+or dynamic window/damage state belongs to this registry. Publishing a new
+survey ground callback invalidates the old context without changing retained
+readers. The native `plan-residency` review compares the actual cooked map's
+projection/opening lookups and all LOD mesh streams, concurrent publication
+and full release across repeated map traversal.
+
 - [LCBuilding](src/LCBuilding.m) assembles both the [studio survey](scene-kit/LCDistrictPreview.m)
   and the catalogue demo. [LCScenePhotoLayout](scene-kit/LCPhotoLayout.m) fits
   whole street photos below the upper walls and binds the
