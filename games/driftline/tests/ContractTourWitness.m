@@ -2,6 +2,7 @@
 // overrides. Dedicated temporary save only. Actual DWorld + compiled IBSP.
 #import "../cgame/Driftline.h"
 #import "../cgame/DGate.h"
+#import "Common.h"
 #import <Cocoa/Cocoa.h>
 #include <limits.h>
 #define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);exit(1);}}while(0)
@@ -45,6 +46,27 @@ static void CheckScanHUD(DWorld *w) {
         if(expected<=0)CHECK(fill.hidden);
         else{CHECK(!fill.hidden&&fabsf(fill.frame.size.width-expected)<.1f&&CGRectContainsRect(back.frame,fill.frame));}
         printf("PASS real scan HUD %.0fx%.0f prompt/alerts/progress/active contract/NAV clear, actual progress %.1f%% fill %.2fpx\n",size.width,size.height,w.scanProgress*100,expected);
+    }
+}
+// Actual escape event uses the complete localized toast and normal prompt.
+static void CheckRecoveryHUD(DWorld *w) {
+    CHECK(w.activity==DOnFoot&&[w.toast isEqual:@"driftline.toast.escape"]);
+    DHUD *hud=[[DHUD alloc]initWithWorld:w];
+    const CGSize sizes[]={{1280,720},{844,390},{640,360},{390,844}};
+    for(NSUInteger i=0;i<sizeof(sizes)/sizeof(*sizes);i++){
+        CGSize size=sizes[i];hud.size=size;[hud refresh];
+        SKLabelNode *prompt=[hud valueForKey:@"prompt"],*toast=[hud valueForKey:@"toast"];
+        SKNode *mini=[hud valueForKey:@"mini"],*hint=[hud valueForKey:@"hint"],*job=[hud valueForKey:@"job"];
+        CHECK(!mini.hidden&&toast.alpha>.001f&&prompt.alpha>.001f&&[toast.text isEqual:L10n(@"driftline.toast.escape")]);
+        CHECK(!CGRectIntersectsRect(prompt.frame,toast.frame));
+        CGRect screen=CGRectMake(0,0,size.width,size.height);
+        for(SKNode *n in @[prompt,toast]){
+            CHECK(CGRectContainsRect(screen,n.frame));
+            CHECK(!CGRectIntersectsRect(n.frame,mini.frame));
+            CHECK(hint.hidden||!CGRectIntersectsRect(n.frame,hint.frame));
+            CHECK(job.hidden||!CGRectIntersectsRect(n.frame,job.frame));
+        }
+        printf("PASS real recovery HUD %.0fx%.0f complete localized escape notice, prompt/minimap/hint/job non-overlap\n",size.width,size.height);
     }
 }
 static void CheckRestoredHUD(DWorld *w) {
@@ -265,9 +287,16 @@ static void Rescue(void) {
         if(ticks%120==0||w.hull!=prior)printf("ACTUAL no-fire rescue tick%d hull%.1f credits%d nearest pirate %s %.1f activity%ld toast%s\n",ticks,w.hull,w.trade.ledger.credits,pirate.callsign.UTF8String?:"none",gap,(long)w.activity,w.toast.UTF8String?:"-");
     }
     CHECK(w.activity==DOnFoot&&[w.lastDock isEqual:@"drift"]&&[w.interior isEqual:@"drift"]&&[w.toast isEqual:@"driftline.toast.escape"]);
+    CheckRecoveryHUD(w);
     CHECK(closeThreats>0&&damageEvents>0&&minHull<50&&w.trade.ledger.credits==cash-fee&&w.trade.ledger.owned.count==1&&w.hull==w.maxHull&&w.trade.ratingPoints==0);
     CHECK(!w.trade.heat&&!w.trade.bounty&&[w.trade.ledger tonnageOnShip:@"kite"]==0&&[[w careerState][@"fleetWorld"] isEqual:fleet]&&c.parked);
     VerifyReload(w);w=Reload();CHECK(w.hull==w.maxHull&&w.trade.ledger.credits==cash-fee&&[[w careerState][@"fleetWorld"] isEqual:fleet]&&[[w ownedCraftStation:@"kite"] isEqual:@"drift"]);
+    // Ordinary short loaded notification must retain the previous desktop
+    // placement instead of forcing the responsive stack every frame.
+    DHUD *ordinary=[[DHUD alloc]initWithWorld:w];ordinary.size=CGSizeMake(1280,720);[ordinary refresh];
+    SKLabelNode *prompt=[ordinary valueForKey:@"prompt"],*toast=[ordinary valueForKey:@"toast"];
+    CHECK(prompt.fontSize==16&&toast.fontSize==18&&prompt.position.y==36&&toast.position.y==64);
+    puts("PASS ordinary on-foot HUD retains exact original desktop message placement after recovery reload");
     printf("PASS ordinary actual no-fire loss from real pirates after %d ticks, %d damage events, min hull %.1f; rescue fee%dCR, cargo1 luxury lost, exact original physical berth/instance and restored full hull, cold reload balance%d\n",ticks,damageEvents,minHull,fee,w.trade.ledger.credits);
 }
 

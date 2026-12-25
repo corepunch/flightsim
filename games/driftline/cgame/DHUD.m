@@ -463,6 +463,7 @@
     }
     [self layoutActiveContract:size];
     if(scanning)[self layoutScan:size];
+    else if(onFoot&&_mini&&!_mini.hidden)[self layoutFootMessages:size];
 }
 
 - (void)layoutActiveContract:(CGSize)size {
@@ -483,6 +484,55 @@
     _job.position=CGPointMake(28,_radar.hidden?190:CGRectGetMaxY(_radar.frame)+10);
 }
 
+// Shared measured prompt/toast stack; scan keeps its existing bar layout.
+- (CGFloat)layoutMessageStack:(CGFloat)width center:(CGFloat)center bottom:(CGFloat)bottom {
+    _prompt.fontSize=width<300?14:16;
+    _toast.fontSize=width<300?16:18;
+    for(SKLabelNode *label in @[_prompt,_toast]){
+        label.numberOfLines=0;
+        label.preferredMaxLayoutWidth=width;
+        label.lineBreakMode=NSLineBreakByWordWrapping;
+        label.verticalAlignmentMode=SKLabelVerticalAlignmentModeBottom;
+    }
+    _prompt.position=CGPointMake(center,bottom);
+    CGFloat y=CGRectGetMaxY(_prompt.frame)+8;
+    _toast.position=CGPointMake(center,y);
+    if(_toast.alpha>.001f)y=CGRectGetMaxY(_toast.frame)+8;
+    else y+=8;
+    return y;
+}
+- (void)layoutFootMessages:(CGSize)size {
+    // Preserve the original single-line positions unless a visible on-foot
+    // message really intersects the minimap/hint or extends off the viewport.
+    // The full localized escape-pod notice is a real example at 1280x720.
+    CGRect bounds=CGRectMake(8,8,MAX(0,size.width-16),MAX(0,size.height-16));
+    BOOL move=NO;
+    for(SKLabelNode *label in @[_prompt,_toast]){
+        if(label.hidden||label.alpha<=.001f||!label.text.length)continue;
+        if(!CGRectContainsRect(bounds,label.frame)||
+           CGRectIntersectsRect(label.frame,CGRectInset(_mini.frame,-4,-4))||
+           (!_hint.hidden&&CGRectIntersectsRect(label.frame,_hint.frame)))move=YES;
+    }
+    if(_prompt.alpha>.001f&&_toast.alpha>.001f&&CGRectIntersectsRect(_prompt.frame,_toast.frame))move=YES;
+    if(!move)return;
+    CGFloat left=12,right=CGRectGetMinX(_mini.frame)-12;
+    CGFloat width=right-left,center=size.width*.5,bottom=26;
+    if(!_hint.hidden)bottom=MAX(bottom,CGRectGetMaxY(_hint.frame)+8);
+    if(width>=232){
+        CGFloat symmetric=2*MIN(center-left,right-center);
+        if(symmetric>=320)width=symmetric;
+        else center=(left+right)*.5;
+    }else{
+        // A portrait-width map leaves too little horizontal space beside it.
+        // Use the entire usable width above its actual top, and above any
+        // visible active job occupying that same band.
+        width=MAX(160,size.width-32);
+        bottom=MAX(bottom,CGRectGetMaxY(_mini.frame)+12);
+        if(!_job.hidden)bottom=MAX(bottom,CGRectGetMaxY(_job.frame)+12);
+    }
+    [self layoutMessageStack:width center:center bottom:bottom];
+}
+
 - (void)layoutScan:(CGSize)size {
     // The scan is a stack above the actual prompt and current toast rather
     // than a fixed y=74 bar over the toast's font. Reserve the existing
@@ -500,19 +550,7 @@
         bottom=MAX(CGRectGetMaxY(_radar.frame),CGRectGetMaxY(_radarRing.frame))+12;
         if(!_job.hidden)bottom=MAX(bottom,CGRectGetMaxY(_job.frame)+12);
     }
-    _prompt.fontSize=width<300?14:16;
-    _toast.fontSize=width<300?16:18;
-    for(SKLabelNode *label in @[_prompt,_toast]){
-        label.numberOfLines=0;
-        label.preferredMaxLayoutWidth=width;
-        label.lineBreakMode=NSLineBreakByWordWrapping;
-        label.verticalAlignmentMode=SKLabelVerticalAlignmentModeBottom;
-    }
-    _prompt.position=CGPointMake(center,bottom);
-    CGFloat y=CGRectGetMaxY(_prompt.frame)+8;
-    _toast.position=CGPointMake(center,y);
-    if(_toast.alpha>.001f)y=CGRectGetMaxY(_toast.frame)+8;
-    else y+=8;
+    CGFloat y=[self layoutMessageStack:width center:center bottom:bottom];
     CGFloat barY=y+8;
     _scanBack.position=CGPointMake(center,barY);
     // Keep the fill in the 216px inner track; size the actual path (not a
