@@ -135,6 +135,11 @@ allocation and malloc live bytes overlap and are **not additive**:
 | Exterior constructed, before first returned draw | 605.8 | 74.3 | 210.6 | 2,914 |
 | Fully streamed returned street | 727.5 | 270.9 | 206.5 | 2,922 |
 
+The lounge figure predates forwarding the real indoor camera to BSP visibility;
+it is a diagnostic sample, not the final visibility-correct room budget. The
+review also requires the production owner to deliver the collision-adjusted
+camera on entrance and all six indoor route segments, without a test override.
+
 The same per-room movement/pose receipts and 42,933-byte frozen exterior state
 passed. The old handoff issued **zero** camera updates on the ordinary resumed
 tick and was still incomplete after 180 ordinary presentation polls (2,914

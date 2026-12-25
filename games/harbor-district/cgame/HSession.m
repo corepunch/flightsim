@@ -126,7 +126,13 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 - (BOOL)insideLocalInterior {return _interior!=nil;}
 
-- (BOOL)enterGrandMeridian {
+// Publish the actor/camera first, then resolve the active BSP visibility
+// from that exact native camera (including collision-adjusted third person).
+- (void)publishInteriorCameraInViewport:(CGSize)viewport dt:(float)dt {
+    [_interior publishToCamera:_camera dt:dt];
+    [_worldScene updateForCamera:_camera viewport:viewport time:_game.elapsed];
+}
+- (BOOL)enterGrandMeridianInViewport:(CGSize)viewport {
     if (!_hotelPortal || ![_hotelPortal allowsEntry:_game] || !_hostParent) return NO;
     NSError *error=nil;
     HInterior *next=[[HInterior alloc]initWithPortal:_hotelPortal player:_game.player characters:_characters error:&error];
@@ -138,7 +144,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     [_exteriorRoot removeFromParentNode];_exteriorRoot=nil;_renderer=nil;
     _scene.background.contents=nil;_scene.fogStartDistance=10000;_scene.fogEndDistance=10001;
     _interior=next;_worldScene.renderer=next.renderer;[_hostParent addChildNode:next.actors];
-    [_interior publishToCamera:_camera dt:0];
+    [self publishInteriorCameraInViewport:viewport dt:0];
     [_sound setPaused:YES];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
     return YES;
 }
@@ -290,7 +296,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
             _accumulator-=step;elapsed+=step;continue;
         }
         if (fixed.interact&&[_hotelPortal allowsEntry:_game]) {
-            [self enterGrandMeridian];_accumulator=0;_pending=(HarborInput){0};
+            [self enterGrandMeridianInViewport:viewport];_accumulator=0;_pending=(HarborInput){0};
             [self updateHUD:viewport aspect:aspect];return;
         }
         NSDictionary *before = _game.missions.step;
@@ -310,7 +316,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         elapsed += step;
     }
     if (_interior) {
-        [_interior publishToCamera:_camera dt:elapsed];_transitionNotice=nil;
+        [self publishInteriorCameraInViewport:viewport dt:elapsed];_transitionNotice=nil;
         [self updateHUD:viewport aspect:aspect];return;
     }
     [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
