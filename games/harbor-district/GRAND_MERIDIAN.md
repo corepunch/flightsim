@@ -108,3 +108,41 @@ readback or just the renderer instance. These independent
 metrics must not be added as if all separate physical allocations. A renderer
 recreation diagnostic is not a production cache-purge policy. The user-facing
 world replacement memory and actual host ownership must be proven before merge.
+
+### Hotel return: camera ownership and memory
+
+A prepared exterior is transferred to the display's WorldScene only after
+validation. Its city presentation ticks its own scenery; the temporary staging
+scene is never the camera-update target after handoff. The ordinary session
+publish, not a direct test call to the world renderer, must complete the
+returned street's streaming work.
+
+The original command-line review kept startup autoreleases alive under the
+pool surrounding its entire `main`. That gave 760.9 MB on the doorstep and
+1,033.9 MB on return; it was **not a demonstrated 273 MB game leak**. Unlike
+that review, a normal app yields back to its event loop after launch. Scope
+startup separately in the review and take samples only after it has drained.
+Do not reset SceneKit or flush asset caches to make these numbers smaller.
+
+Owner-local M1, same V4 BSP, 37-profile V7 cast, 12 completed 1280×768 Metal
+draws per stop, no snapshot/readback. Decimal MB; physical footprint, Metal
+allocation and malloc live bytes overlap and are **not additive**:
+
+| Same corrected run | Physical MB | Metal MB | Malloc live MB | Nodes |
+|---|---:|---:|---:|---:|
+| Public doorway | 728.3 | 271.1 | 216.1 | 2,922 |
+| Lounge | 325.5 | 62.6 | 117.6 | 40 |
+| Exterior constructed, before first returned draw | 605.8 | 74.3 | 210.6 | 2,914 |
+| Fully streamed returned street | 727.5 | 270.9 | 206.5 | 2,922 |
+
+The same per-room movement/pose receipts and 42,933-byte frozen exterior state
+passed. The old handoff issued **zero** camera updates on the ordinary resumed
+tick and was still incomplete after 180 ordinary presentation polls (2,914
+nodes). With the corrected handoff the resumed tick issued one update and the
+returned street completed after 11 polls in this run. Both complete street
+samples had 250 distinct attached CGImages, nominally 115.29 MB. In the
+lounge, weak observation of the original street found only the two persistent
+scene/camera nodes, seven of 1,050 geometries, 40 of 1,196 materials, and 90
+of 250 CGImages (24.11 MB nominal) still alive. The old exterior renderer,
+lobby renderer, lobby actors and exterior root were all released. No visual
+payload was replaced or hidden to reduce residency.

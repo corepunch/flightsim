@@ -152,16 +152,15 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
     CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;
     HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_scene camera:_camera parent:root worldScene:staging characters:_characters];
-    if (!next || !staging.renderer) {
+    if (!next || ![_worldScene takeRendererFrom:staging]) {
         staging.renderer=nil;_camera.camera=oldLens;_camera.simdTransform=oldPose;
         _scene.background.contents=oldBackground;_scene.fogColor=oldFog;
         _scene.fogStartDistance=fogStart;_scene.fogEndDistance=fogEnd;_scene.fogDensityExponent=fogDensity;
         _transitionNotice=L10n(@"harbor.interior.unavailable");return NO;
     }
-    id<WorldRenderer> scenery=staging.renderer;staging.renderer=nil;
-    _worldScene.renderer=nil;[_interior.actors removeFromParentNode];_interior=nil;
+    [_interior.actors removeFromParentNode];_interior=nil;
     _exteriorRoot=root;_renderer=next;[_hostParent addChildNode:root];
-    _worldScene.renderer=scenery;_exteriorStatic=scenery;
+    _exteriorStatic=_worldScene.renderer;
     [_sound setPaused:!_soundEnabled];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
     return YES;
 }

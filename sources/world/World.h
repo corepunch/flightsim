@@ -25,6 +25,9 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
 @interface WorldScene : NSObject
 - (instancetype)initWithParent:(SCNNode *)parent;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
+// Commit a prepared renderer without leaving the same node installed in two
+// owners. A failed transfer leaves both scenes unchanged.
+- (BOOL)takeRendererFrom:(WorldScene *)staging;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end
