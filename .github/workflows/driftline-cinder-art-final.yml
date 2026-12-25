@@ -1,0 +1,36 @@
+name: Driftline Cinder exact art-only reachable control and genuine four-bounce local worklights
+on:
+  push:
+    branches: [qa/driftline-cinder-direct-final]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual Cinder model, physical route and shipping renderer
+        run: |
+          set -eux
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CinderArt build/DriftlineCinderArtWitness/CinderArtWitness.app/Contents/MacOS/CinderArtWitness
+          baker="$RUNNER_TEMP/BakeModels"
+          clang -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 -Itools -Isources/collision -Isources/shared tools/BakeModels.m tools/ObjLoader.m tools/PackModel.m sources/collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
+          res="$PWD/build/DriftlineCinderArtWitness/CinderArtWitness.app/Contents/Resources"
+          python3 games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache "$RUNNER_TEMP/witness-model-cache"
+          zsh -euc 'source tools/flight-packs.sh; bundle_game_sources Driftline games/driftline "$@"' -- "$res/games/driftline"
+          python3 games/driftline/tests/stage_prop_witness.py "$res" "$baker" --runtime-only
+          for file in prop-screen-foundry.png propherofurnacecrucible0.jpg propherofurnacecrucible1.jpg propherofurnacecrucible2.jpg propherofurnaceservicepanel0.jpg prop-shadows.png; do
+            cmp "games/driftline/textures/$file" "$res/games/driftline/textures/$file"
+          done
+          build/DriftlineCinderArtWitness/CinderArtWitness.app/Contents/MacOS/CinderArtWitness "$RUNNER_TEMP/cinder-native/after" | tee "$RUNNER_TEMP/after.log"
+          test -z "$(find "$res/games/driftline/models/props" -name 'Furnace*.scn' -print)"
+          test -z "$(find "$res/games/driftline/maps" -name '*.world.json' -print)"
+          base=798d5e2eaed8dc4f59c7b7212015192138de1bc1
+          git fetch --no-tags --depth=1 origin "$base"
+          for file in maps/cinder.bsp maps/cinder.json data/station-props.json textures/prop-shadows.png; do
+            git show "$base:games/driftline/$file" > "$res/games/driftline/$file"
+          done
+          build/DriftlineCinderArtWitness/CinderArtWitness.app/Contents/MacOS/CinderArtWitness "$RUNNER_TEMP/cinder-native/before" | tee "$RUNNER_TEMP/before.log"
+      - name: Genuine direct-light fixture with Cinder renderer union
+        run: make -j3 -f games/driftline/tests/DirectFixtureWitness.mk witness
