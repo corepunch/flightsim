@@ -44,12 +44,22 @@ uint8_t GridSampleEdges(GridCell cell, GridTrace blocked, const void *context);
 typedef bool (*GridPassage)(const void *context, GridCell from, GridCell to, GridDirection direction);
 typedef bool (*GridOpacity)(const void *context, GridCell cell);
 
+// Exact single neighboring transition, with the same orthogonal corner rule as GridSearch.
+bool GridCanStep(GridSize size,const uint8_t *edgeMask,GridCell from,GridCell to,
+                 GridPassage passage,const void *context);
+
 // The grid dimensions must be positive. The three arrays each hold GridCellCount entries.
 // Search visits the six orthogonal directions first. If enabled, a diagonal costs one step
 // and requires both orthogonal routes around its corner to satisfy passage and edge checks.
 // Passage receives only orthogonal directions. Unreached distances and predecessors are -1.
 void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
                 GridPassage passage, const void *context, int *distance, int *preceding, int *queue);
+
+// Optional solid-hull rejection on the actual segment (including a diagonal),
+// after the usual passage and corner checks. A NULL trace is exactly GridSearch.
+void GridSearchSwept(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
+                     GridPassage passage, GridTrace blocked, const void *context,
+                     int *distance, int *preceding, int *queue);
 
 // Copy the path after the origin, indexed by step. The output holds distance[endpoint] cells.
 void GridPath(GridSize size, int endpoint, int steps, const int *preceding, GridCell *out);

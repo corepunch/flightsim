@@ -295,6 +295,17 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
 
 // MARK: - Scenery
 
+// A wide body needs more than a soldier-centre trace along each grid edge:
+// include the direct diagonal and the present door position in the solid sweep.
+static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,GridCell to) {
+    BreachDepot *depot=(__bridge BreachDepot *)map->hullContext;
+    float half=side*.5f*BreachTacticsCellMeters;
+    simd_float3 start=BreachActorCenter(map,from,side,0),end=BreachActorCenter(map,to,side,0);
+    WorldTrace tr=[depot.collision traceFrom:start to:end mins:(simd_float3){-half,.02f,-half}
+                                     maxs:(simd_float3){half,1.82f,half} purpose:WorldTraceSolid];
+    return tr.hit || tr.startSolid;
+}
+
 @implementation BreachDepot {
     NSArray<SCNNode *> *_beacons;
     NSArray<SCNMaterial *> *_bspEffectMaterials;
@@ -409,6 +420,7 @@ static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString 
     if (!_levelAsset.collision || !_levelRenderer.node || unknown) {
         NSLog(@"Signal Breach: invalid selected world or material: %@",error);return nil;
     }
+    map->hullBlocked=WideHullBlocked;map->hullContext=(__bridge const void *)self;
     [_node addChildNode:_levelRenderer.node];
     if(_worldEvents) {
         NSMutableArray *nodes=[NSMutableArray arrayWithCapacity:_worldEvents.doorCount];

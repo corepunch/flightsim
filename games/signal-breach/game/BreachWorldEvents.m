@@ -27,6 +27,17 @@ static WTPoint CellPoint(const BreachTacticsMap *map,BreachTacticsCell c) {
                      (int32_t)llround(1000.*c.level*BreachTacticsLevelMeters)+1000,
                      (int32_t)llround(1000.*(map->originZ + c.z*BreachTacticsCellMeters))};
 }
+static WTPoint ActorCenter(const BreachTacticsMap *m,GridCell a,int side) {
+    WTPoint p=CellPoint(m,a);int32_t d=(int32_t)lroundf(1000*BreachFootprintOffset(side));
+    p.x+=d;p.z+=d;return p;
+}
+static bool BodyBlocksDoor(const BreachTacticsMap *map,BreachTacticsUnit unit,WTBox old,WTBox next) {
+    int n=BreachFootprintSide(unit);
+    WTPoint p=ActorCenter(map,unit.cell,n);
+    int half=n==1?325:(int)lroundf(500*n*BreachTacticsCellMeters);
+    WTPoint q={p.x-(next.min.x-old.min.x),p.y-(next.min.y-old.min.y),p.z-(next.min.z-old.min.z)};
+    return WTMoverTrace(old,p,q,(WTPoint){-half,-1000,-half},(WTPoint){half,820,half},NULL);
+}
 static int CompareU32(const void *p,const void *q) {
     uint32_t a=*(const uint32_t*)p,b=*(const uint32_t*)q; return (a>b)-(a<b);
 }
@@ -159,6 +170,13 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     _layout=UINT64_C(14695981039346656037);
     const uint8_t *bytes=canonical.bytes;
     for(NSUInteger i=0;i<canonical.length;i++)_layout=(_layout^bytes[i])*UINT64_C(1099511628211);
+    // A wide-role revision changes the meaning of a saved door pose. Preserve
+    // old one-cell layout IDs, but do not load a snapshot from another roster.
+    for(int i=0;i<map->unitCount;i++)if(BreachFootprintSide(map->starts[i])>1){
+        _layout=(_layout^i)*UINT64_C(1099511628211);
+        _layout=(_layout^map->starts[i].role)*UINT64_C(1099511628211);
+        _layout=(_layout^BreachFootprintSide(map->starts[i]))*UINT64_C(1099511628211);
+    }
     _baseMove=map->edgeMask; _baseSight=map->sightMask?:map->edgeMask;
     NSUInteger count=(NSUInteger)map->width*map->height;
     _move=[NSMutableData dataWithLength:count]; _sight=[NSMutableData dataWithLength:count];
@@ -221,6 +239,8 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
         WTBox b;WTMoverState state={(uint16_t)(p[0]|(p[1]<<8)),(int8_t)(p[2]-1)};
         if(p[2]>2||(!state.phase&&state.direction<0)||(state.phase==doors[i].definition.duration&&state.direction>0)||
            !WTMoverBounds(&doors[i].definition,state,&b))return NO;
+        for(int u=0;u<g->unitCount;u++)if(g->units[u].hp>0 && BreachFootprintSide(g->units[u])>1 &&
+            BodyBlocksDoor(g->map,g->units[u],b,b))return NO;
     }
     if(!WTWorldRestore(_world,kernel.bytes,kernel.length))return NO;
     p=poses.bytes;for(NSUInteger i=0;i<_doorCount;i++,p+=3)
@@ -230,11 +250,8 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
 - (void)dispatch:(WTEvent)e { FSBoundActions plan=_plans[@(e.target)]; plan(self); }
 static bool Obstructed(void *ctx,WTBox old,WTBox next) {
     const BreachTactics *game=ctx;
-    for(int i=0;i<game->unitCount;i++)if(game->units[i].hp>0) {
-        WTPoint p=CellPoint(game->map,game->units[i].cell);
-        WTPoint relative={p.x-(next.min.x-old.min.x),p.y-(next.min.y-old.min.y),p.z-(next.min.z-old.min.z)};
-        if(WTMoverTrace(old,p,relative,(WTPoint){-325,-1000,-325},(WTPoint){325,820,325},NULL))return true;
-    }
+    for(int i=0;i<game->unitCount;i++)if(game->units[i].hp>0 &&
+        BodyBlocksDoor(game->map,game->units[i],old,next))return true;
     return false;
 }
 - (void)applyIn:(BreachTactics *)game {
@@ -249,9 +266,10 @@ static bool Obstructed(void *ctx,WTBox old,WTBox next) {
 - (void)commitFrom:(GridCell)origin steps:(const GridCell *)steps count:(int)n actor:(int)actor game:(BreachTactics *)g {
     if(g->map!=_map||actor<0||actor>=g->unitCount||!steps||n<1||n>BreachTacticsMaxAP)return;
     if(_tick==UINT64_MAX)return;
+    int side=BreachFootprintSide(g->units[actor]);
     ++_tick;
     for(int j=0;j<n;j++) {
-        WTWorldMove(_world,(uint32_t)actor+1,g->units[actor].enemy?2:1,CellPoint(_map,origin),CellPoint(_map,steps[j]),_tick,Dispatch,(__bridge void*)self);
+        WTWorldMove(_world,(uint32_t)actor+1,g->units[actor].enemy?2:1,ActorCenter(_map,origin,side),ActorCenter(_map,steps[j],side),_tick,Dispatch,(__bridge void*)self);
         origin=steps[j];
     }
     [self applyIn:g]; // Each accepted order uses one physical collision pose.

@@ -237,6 +237,7 @@ typedef struct {
     struct {
         BreachShotClock clock;
         int attacker, target, damage;
+        uint8_t lane;
     } _shot;
     SCNMaterial *_pathMark,*_selection,*_targetMark;
     NSString *_armor[BreachTacticsMaxUnits];
@@ -491,8 +492,13 @@ typedef struct {
 - (BOOL)visibleCell:(BreachTacticsCell)cell {
     return BreachTacticsVisibility(&_fog,&_map,cell)==BreachVisible;
 }
+- (BOOL)visibleUnit:(int)i at:(GridCell)anchor {
+    BreachTacticsUnit u=_game.units[i];u.cell=anchor;
+    return BreachTacticsFootprintVisibility(&_fog,&_map,u,NULL)==BreachVisible;
+}
 - (BreachTacticsCell)drawnCell:(int)unit {
-    simd_float3 p=_drawAt[unit];
+    float offset=BreachFootprintOffset(BreachFootprintSide(_game.units[unit]));
+    simd_float3 p=_drawAt[unit]-(simd_float3){offset,0,offset};
     return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
 }
 - (BreachTactics)presentedTacticsState {
@@ -511,11 +517,11 @@ typedef struct {
     BreachTacticsUpdateFog(&_fog,&shown);
     [_depotFog update:&_fog map:&_map];
     for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)
-        _carriers[i].hidden=![self visibleCell:shown.units[i].cell];
+        _carriers[i].hidden=![self visibleUnit:i at:shown.units[i].cell];
 }
 - (void)createLiveActor:(int)i {
     BreachTacticsUnit u=_game.units[i];
-    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].key) footprintSide:1]
+    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].key) footprintSide:BreachFootprintSide(u)]
       : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
     BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
     if (marine) {
@@ -536,7 +542,7 @@ typedef struct {
     [root addChildNode:arc];
     _unitSight[i]=arc;
     [_refresh.localWorld addChildNode:_carriers[i]];
-    _drawAt[i]=BreachBoardCenter(&_map,u.cell,0);
+    _drawAt[i]=BreachActorCenter(&_map,u.cell,BreachFootprintSide(u),0);
     [_carriers[i] setDeckHeight:_drawAt[i].y];
     _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
     [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
@@ -545,7 +551,7 @@ typedef struct {
     uint16_t spawned=before&~_game.heldUnits;
     for(int i=0;i<_game.unitCount;i++)if(spawned&(1u<<i)) {
         [self createLiveActor:i];
-        _carriers[i].hidden=![self visibleCell:_game.units[i].cell];
+        _carriers[i].hidden=![self visibleUnit:i at:_game.units[i].cell];
     }
     if(spawned && _map.telegraphArrivals)_notice=L10n(@"tactics.vent");
     [_depot syncMovers];
@@ -566,7 +572,7 @@ typedef struct {
     _selected=_map.corporal; _notice=nil;
     for(int i=0;i<_game.unitCount;i++) {
         [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_unitSight[i]=nil;
-        _shownHP[i]=0;_drawAt[i]=BreachBoardCenter(&_map,_game.units[i].cell,0);
+        _shownHP[i]=0;_drawAt[i]=BreachActorCenter(&_map,_game.units[i].cell,BreachFootprintSide(_game.units[i]),0);
         if(!(_game.heldUnits&(1u<<i)))[self createLiveActor:i];
     }
     _fog=(BreachTacticsFog){0};
@@ -607,7 +613,13 @@ typedef struct {
     [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
-    if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
+    if (_order==TacticsPulse && _target>=0) {
+        BreachTacticsUnit u=_game.units[_target];int side=BreachFootprintSide(u);
+        for(int z=0;z<side;z++)for(int x=0;x<side;x++){
+            GridCell c={u.cell.x+x,u.cell.z+z,u.cell.level};
+            if([self visibleCell:c])[self mark:c material:_targetMark];
+        }
+    }
 }
 - (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _inFlight || _shot.clock.phase!=BreachShotIdle; }
 - (void)layout {
@@ -787,7 +799,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         L10nFormat(@"tactics.readout",_selected+1,_game.units[_selected].ap));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_available && _target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
-    int chance=damage ? BreachTacticsHitChance(_game.units[_selected].cell,_game.units[_target].cell) : 0;
+    int chance=damage ? BreachTacticsShotLine(&_map,_game.units[_selected],_game.units[_target]).chance : 0;
     BOOL useConsole=_order!=TacticsPulse && BreachTacticsCanUse(&_game,_selected);
     NSString *action=useConsole?L10n(@"tactics.use"):L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
     ScreenInsets insets={};
@@ -825,8 +837,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         if (d<distance) { tapped=i; distance=d; }
     }
     if (tapped<0) return [self cellAt:p into:cell];
-    *cell=_game.units[tapped].cell;
-    return YES;
+    return BreachTacticsFootprintVisibility(&_fog,&_map,_game.units[tapped],cell)==BreachVisible;
 }
 - (void)boardClick:(CGPoint)p {
     if (!_available || [self busy] || _game.status!=BreachTacticsPlaying) return;
@@ -969,7 +980,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
     return _drawAt[unit]+(simd_float3){0,1.16f,0};
 }
-- (void)fireFrom:(int)attacker to:(int)target damage:(int)damage round:(int)index {
+- (simd_float3)laneOffset:(int)index unit:(int)unit {
+    int side=BreachFootprintSide(_game.units[unit]);float center=BreachFootprintOffset(side);
+    return (simd_float3){(index%side)*BreachTacticsCellMeters-center,0,(index/side)*BreachTacticsCellMeters-center};
+}
+- (void)fireFrom:(int)attacker to:(int)target damage:(int)damage round:(int)index lane:(uint8_t)lane {
     const BOOL enemy=_game.units[attacker].enemy;
     BreachRound *round=&_rounds[index];
     round->target=target;
@@ -981,6 +996,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
                                [self aimPoint:attacker];
     const float miss=damage ? 0 : ((_game.shotSeed & 0x10000) ? .9f : -.9f);
     simd_float3 aim=[self aimPoint:target];
+    // A partially exposed large actor can shoot/be hit at an occupied edge.
+    // Use the accepted lane, not a future door pose or a rounded anchor.
+    origin += [self laneOffset:lane>>4 unit:attacker];
+    aim += [self laneOffset:lane&15 unit:target];
     // A wide round should clear the target and continue into the scenery.
     if (miss) aim.y=fmaxf(aim.y,_drawAt[target].y+.93f);
     BreachBullet bullet=BreachBulletLaunch(origin,aim,miss);
@@ -1067,7 +1086,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 #if TARGET_OS_IOS
     [_fireFeedback prepare];
 #endif
-    const simd_float3 d=_drawAt[target]-_drawAt[_shot.attacker];
+    BreachTacticsUnit a=_game.units[_shot.attacker],b=_game.units[target];
+    _shot.lane=BreachTacticsShotLane(BreachTacticsShotLine(&_map,a,b),a,b);
+    const simd_float3 d=_drawAt[target]+[self laneOffset:_shot.lane&15 unit:target]-_drawAt[_shot.attacker];
     _yaw[_shot.attacker]=atan2f(d.x,d.z);
 }
 - (void)advanceShot:(float)dt {
@@ -1085,7 +1106,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         [marine poseX:_drawAt[attacker].x z:_drawAt[attacker].z angle:_yaw[attacker] moving:NO attack:YES dt:0];
         _refreshHUD=YES;
     }
-    [self fireFrom:attacker to:target damage:_shot.damage round:index];
+    [self fireFrom:attacker to:target damage:_shot.damage round:index lane:_shot.lane];
 #if TARGET_OS_IOS
     [_fireFeedback impactOccurred];
     if (index<BreachBurstCount-1) [_fireFeedback prepare];
@@ -1177,7 +1198,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     for (int i=0;i<BreachBurstCount;i++) [self advanceRound:&_rounds[i] dt:dt];
     if (_attackTime==0) _attacker=-1;
     BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
-    const BOOL visible=enemy && [self visibleCell:[self drawnCell:enemy->unit]];
+    const BOOL visible=enemy && [self visibleUnit:enemy->unit at:[self drawnCell:enemy->unit]];
     const BreachCameraFollow follow=BreachCameraSubject(_selected,enemy,visible,
         visible ? simd_distance(_focus,_drawAt[enemy->unit]) : 0);
     for (int i=0;i<_game.unitCount;i++) {
@@ -1193,9 +1214,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         // Each segment still ends exactly at the resolved cell center.
         while (_cursor<steps && remaining>0) {
             BreachTacticsCell cell = playerRoute ? _path[_cursor] : enemy->path[_cursor];
-            simd_float3 target = BreachBoardCenter(&_map,cell,0);
+            simd_float3 target = BreachActorCenter(&_map,cell,BreachFootprintSide(_game.units[i]),0);
             // Unobserved travel should not hold the player on an empty board.
-            if (enemyRoute && ![self visibleCell:[self drawnCell:i]] && ![self visibleCell:cell]) {
+            if (enemyRoute && ![self visibleUnit:i at:[self drawnCell:i]] && ![self visibleUnit:i at:cell]) {
                 _drawAt[i]=target;
                 ++_cursor;
                 continue;
@@ -1231,7 +1252,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             moving=NO; _moving=-1; [self clearOrder];
         }
         if (enemyRoute) {
-            _carriers[i].hidden=![self visibleCell:[self drawnCell:i]];
+            _carriers[i].hidden=![self visibleUnit:i at:[self drawnCell:i]];
             _unitSight[i].hidden=!alive || _cursor<steps || _game.status!=BreachTacticsPlaying;
         }
         if (_carriers[i].simdPosition.y!=_drawAt[i].y) [_carriers[i] setDeckHeight:_drawAt[i].y];
@@ -1245,9 +1266,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         if (_cursor>=enemy->pathCount) {
             if (enemy->target>=0) {
                 _attacker=enemy->unit; _attackTime=.31;
-                simd_float3 d=_drawAt[enemy->target]-_drawAt[enemy->unit];
+                simd_float3 d=_drawAt[enemy->target]+[self laneOffset:enemy->shotLane&15 unit:enemy->target]
+                             -_drawAt[enemy->unit]-[self laneOffset:enemy->shotLane>>4 unit:enemy->unit];
                 _yaw[enemy->unit]=atan2f(d.x,d.z);
-                [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0];
+                [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0 lane:enemy->shotLane];
                 enemy->target=-1;
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }
