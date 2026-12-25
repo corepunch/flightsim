@@ -266,6 +266,24 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     return tile;
 }
 
+// Ground eligibility uses the *actual* selected triangle. Its barycentric
+// coverage tolerance allows a sub-texel near-edge sample; the resulting
+// height must nevertheless lie in the convex range of its actual vertex
+// elevations. For an otherwise finite hit with numerical extrapolation,
+// renormalize only the admitted barycentric weights to nonnegative values.
+// This neither creates a ground face nor lifts actual negative terrain.
+static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+    float h=LCTriangleHeight(face,p);
+    if(!isfinite(h))return h;
+    float lo=fminf(face.a.y,fminf(face.b.y,face.c.y));
+    float hi=fmaxf(face.a.y,fmaxf(face.b.y,face.c.y));
+    if(h>=lo&&h<=hi)return h;
+    simd_float2 u=LCXZ(face.b)-LCXZ(face.a),v=LCXZ(face.c)-LCXZ(face.a),d=p-LCXZ(face.a);
+    float det=LCCross2(u,v),b=LCCross2(d,v)/det,c=LCCross2(u,d)/det;
+    float a=fmaxf(0,1-b-c);b=fmaxf(0,b);c=fmaxf(0,c);
+    return (a*face.a.y+b*face.b.y+c*face.c.y)/(a+b+c);
+}
+
 // Authored spatial objectives need a real ground face, not the retained
 // survey bed within an open cut or beneath the sea. Keep the existing hot
 // physics bed query and its triangle bins unchanged; water/cut indices are
@@ -279,7 +297,7 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     NSData *bin=tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
     const LCCityTriangle *faces=bin.bytes;float height=NAN;
     for(NSUInteger i=0;i<bin.length/sizeof(*faces);i++){
-        height=LCTriangleHeight(faces[i],p);if(isfinite(height))break;
+        height=PlayableContactHeight(faces[i],p);if(isfinite(height))break;
     }
     if(!(height>=0))return nil;
     const uint32_t *excluded=tile.nonGround.bytes;const GroundFace *ground=tile.faces.bytes;

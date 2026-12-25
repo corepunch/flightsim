@@ -13,6 +13,21 @@ static float HZebraSegmentDistance(simd_float2 p,simd_float2 a,simd_float2 b) {
     float t=HClamp(simd_dot(p-a,v)/fmaxf(.0001f,simd_length_squared(v)),0,1);
     return simd_distance(p,a+v*t);
 }
+static BOOL HZebraPathIntends(LCLocalZebraCrossing *cross,HPatrol *path,simd_float2 p,
+                                BOOL reverse,float distance,float maxOffset) {
+    // Exact upcoming crossing waypoints, never merely a person facing a road.
+    simd_float2 prior=p;float walk=0;
+    for(NSUInteger i=path.next;i<path.route.count;i++){
+        simd_float2 q=HVec(path.route[i]),v=q-prior,z=q-cross.first;
+        float len=simd_length(v);walk+=len;
+        if(walk>distance)break;
+        float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
+        float intended=simd_dot(v,cross.direction)*(reverse?-1.f:1.f);
+        if(len>.015f&&x>=cross.deckMin+.05f&&x<=cross.deckMax-.05f&&offset<maxOffset&&intended/len>.7f)return YES;
+        prior=q;
+    }
+    return NO;
+}
 static BOOL HZebraPedestrianEngaged(LCLocalZebraCrossing *cross,HPerson *person,float level) {
     if(person.activity!=HActivityOnFoot||!isfinite(level)||fabsf(level-cross.level)>.5f)return NO;
     simd_float2 p=person.position,delta=p-cross.first;
@@ -21,6 +36,17 @@ static BOOL HZebraPedestrianEngaged(LCLocalZebraCrossing *cross,HPerson *person,
     if(along>=cross.deckMin-radius&&along<=cross.deckMax+radius&&side<=cross.paintHalfWidth+radius)return YES;
     HPatrol *path=person.patrol;
     if(!path||path.next<0||path.next>=path.route.count)return NO;
+    if(cross.ground){
+        // Original ground walk already extended from real painted road to
+        // its two safe sidewalk endpoints. Its existing .68m legal passing
+        // lanes fit inside the actual paint; a parallel sidewalk route
+        // whose next points never enter it does not reserve anything.
+        const float allowed=cross.paintHalfWidth-radius;
+        if(along< -radius||along>cross.length+radius||side>allowed)return NO;
+        BOOL reverse=along>cross.deckMax;
+        float reach=reverse?along-cross.deckMax:cross.deckMin-along;
+        return HZebraPathIntends(cross,path,p,reverse,fmaxf(0,reach)+2.5f+radius,allowed);
+    }
     for(NSUInteger curb=0;curb<cross.curbApproaches.count;curb++){
         NSArray<NSValue *> *access=cross.curbApproaches[curb];float accessLength=0,near=INFINITY;
         for(NSUInteger i=1;i<access.count;i++){
@@ -28,19 +54,8 @@ static BOOL HZebraPedestrianEngaged(LCLocalZebraCrossing *cross,HPerson *person,
             accessLength+=simd_distance(a,b);near=fminf(near,HZebraSegmentDistance(p,a,b));
         }
         if(near>radius+.015f)continue;
-        // Exact crossing waypoints, not merely a pedestrian facing a road.
-        // Look only as far as this actual certified sidewalk connector plus
-        // one 2.5m packed zebra segment and the physical walking radius.
-        simd_float2 prior=p;float walk=0;
-        for(NSUInteger i=path.next;i<path.route.count;i++){
-            simd_float2 q=HVec(path.route[i]),v=q-prior,z=q-cross.first;
-            float len=simd_length(v);walk+=len;
-            if(walk>accessLength+2.5f+radius)break;
-            float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
-            float intended=simd_dot(v,cross.direction)*(curb?-1.f:1.f);
-            if(len>.015f&&x>=cross.deckMin+.05f&&x<=cross.deckMax-.05f&&offset<.12f&&intended/len>.7f)return YES;
-            prior=q;
-        }
+        // Preserve the verified deck sidewalk and actual centerline contract.
+        if(HZebraPathIntends(cross,path,p,curb!=0,accessLength+2.5f+radius,.12f))return YES;
     }
     return NO;
 }
@@ -1757,17 +1772,21 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         NSArray<LCLocalZebraCrossing *> *local=[_city respondsToSelector:@selector(localYieldCrossings)]?_city.localYieldCrossings:nil;
         NSMutableArray<LCLocalZebraCrossing *> *occupied=nil;
         if(local.count){
-            occupied=[NSMutableArray arrayWithCapacity:local.count];
-            for(LCLocalZebraCrossing *cross in local){
-                BOOL engaged=HZebraPedestrianEngaged(cross,_player,self.playerBase);
-                if(!engaged)for(HPerson *person in _people){
-                    // Reject far actors before a physical height lookup.
-                    if(simd_distance(person.position,cross.first)>cross.length+34.f)continue;
-                    float level=person.transitHeight?person.transitHeight.floatValue:[_city surface:person.position from:nil];
-                    if(HZebraPedestrianEngaged(cross,person,level)){engaged=YES;break;}
+            occupied=[NSMutableArray array];
+            NSMutableSet<LCLocalZebraCrossing *> *seen=[NSMutableSet set];
+            BOOL spatial=[_city respondsToSelector:@selector(localYieldCrossingsAt:)];
+            void (^inspect)(HPerson *)=^(HPerson *person){
+                if(person.activity!=HActivityOnFoot)return;
+                NSArray<LCLocalZebraCrossing *> *near=spatial?[self->_city localYieldCrossingsAt:person.position]:local;
+                if(!near.count)return;
+                float level=NAN;
+                for(LCLocalZebraCrossing *cross in near){
+                    if([seen containsObject:cross]||simd_distance(person.position,cross.first)>cross.length+34.f)continue;
+                    if(!isfinite(level))level=person==self->_player?self.playerBase:(person.transitHeight?person.transitHeight.floatValue:[self->_city surface:person.position from:nil]);
+                    if(HZebraPedestrianEngaged(cross,person,level)){[seen addObject:cross];[occupied addObject:cross];}
                 }
-                if(engaged)[occupied addObject:cross];
-            }
+            };
+            inspect(_player);for(HPerson *person in _people)inspect(person);
         }
         for (HCar *other in _fleet) {
             if (_gradeTraffic && other.patrol.heights && !other.travelHeight) [self updateRouteHeight:other];
