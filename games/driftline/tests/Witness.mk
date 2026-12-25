@@ -1,7 +1,7 @@
 override GAME := driftline
 include Makefile
 include games/driftline/tests/WitnessAssets.mk
-ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost Foot Lighting Career Prop Fleet CrewPopulation CrewContact CrewTalk Tour CrewWorld CrewDuty InteriorMotion PreviewSave),)
+ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost Foot Lighting Career Prop Fleet CrewPopulation CrewContact CrewTalk Tour CrewWorld CrewDuty InteriorMotion PreviewSave Bounty),)
 $(error Unknown Driftline witness)
 endif
 camdir := build/Driftline$(DRIFT_WITNESS)Witness/$(DRIFT_WITNESS)Witness.app/Contents
