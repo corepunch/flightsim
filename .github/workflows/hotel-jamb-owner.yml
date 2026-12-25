@@ -1,0 +1,53 @@
+name: Grand Meridian one real opaque finish per fitted reveal
+on:
+  push:
+    branches: ['qa/harbor-meridian-fitted-jambs']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - name: Fetch candidate and the matching old map resources
+        run: |
+          set -euo pipefail
+          git init
+          repo="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 "$repo" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "$repo" 5ae3030e6b77d6f3926944e37fe1845f31cca07d
+          room=games/harbor-district/data/interiors/grand-meridian
+          mkdir -p "$RUNNER_TEMP/stock" "$RUNNER_TEMP/fitted"
+          for file in lobby.bsp lobby.q3grid;do git show "FETCH_HEAD:$room/$file" > "$RUNNER_TEMP/stock/$file"; cp "$room/$file" "$RUNNER_TEMP/fitted/"; done
+          test "$(shasum -a 256 "$RUNNER_TEMP/stock/lobby.bsp" | cut -d' ' -f1)" = '99d2b0f4b79f2c5794aa404763b13cd379ae51e9c4b2ad2817b8a6cfa9171ae4'
+          test "$(shasum -a 256 "$RUNNER_TEMP/fitted/lobby.bsp" | cut -d' ' -f1)" = '05fac4fd3098656c010a2dea81f16fb234b19c83e3544d6def3ede56781c5228'
+          python3 games/harbor-district/tools/meridian_depth_proof.py "$RUNNER_TEMP/fitted/lobby.bsp"
+          if python3 games/harbor-district/tools/meridian_depth_proof.py "$RUNNER_TEMP/stock/lobby.bsp"; then echo 'old geometry should fail'; exit 1;fi
+      - name: Run three fresh actual city, hotel and return routes per arm
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/bootstrap"
+          "$RUNNER_TEMP/bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/pinned"
+          "$RUNNER_TEMP/bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/pinned/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/pinned/bin:$RUNNER_TEMP/bootstrap/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          python3 qa/meridian-jamb/install.py
+          exe=build/HarborChecks/Reviews/GrandMeridianReview/review; make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk review=GrandMeridianReview "$exe"
+          assets="$(dirname "$exe")/games/harbor-district";mkdir -p "$assets/strings"; cp games/harbor-district/game.json "$assets/";cp games/harbor-district/strings/en.json "$assets/strings/"
+          export HARBOR_FIXED_HOUR=12 HARBOR_MERIDIAN_ART_COMPARE=1
+          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
+          proof="$RUNNER_TEMP/jamb-proof";mkdir -p "$proof";room=games/harbor-district/data/interiors/grand-meridian
+          for i in 0 1 2;do
+            case "$i" in 1) arms='fitted control';; *) arms='control fitted';;esac
+            for arm in $arms;do src="$arm";[[ "$arm" != control ]] || src=stock;cp "$RUNNER_TEMP/$src/"{lobby.bsp,lobby.q3grid} "$room/";"$exe" "$HARBOR_TEST_MAP" "$proof/$arm-$i";done
+          done
+          python3 qa/meridian-jamb/check.py "$proof"
+      - name: Retain actual registered images and measures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-meridian-jamb-native
+          path: ${{ runner.temp }}/jamb-proof
+          retention-days: 2
+          if-no-files-found: warn
