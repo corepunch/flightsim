@@ -407,10 +407,10 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         if(w>=0) {
             NSArray *path=[city walkPoints:w]; NSUInteger end=path.count/2;
             if(end<1) return nil;
-            simd_float2 p=HVec(path[0]),q=HVec(path[end]);
+            simd_float2 p=HRoutePointAt(path,0),q=HRoutePointAt(path,end);
             if (fminf(simd_distance(p,xy[a])+simd_distance(q,xy[b]),
                       simd_distance(q,xy[a])+simd_distance(p,xy[b]))>.4f) return nil;
-            cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HVec(path[j]),HVec(path[j-1]));
+            cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HRoutePointAt(path,j),HRoutePointAt(path,j-1));
             if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
         } else if(cost>26 || cost<.015f) return nil;
         off[a+1]++;off[b+1]++;
@@ -1158,9 +1158,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         if(simd_distance(HVec(route.lastObject),start)>.025f) {append(points[last]);append(start);}
         if(w>=0) {
             NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
-            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+            BOOL forward=simd_distance(points[last],HRoutePointAt(cross,0))<simd_distance(points[last],HRoutePointAt(cross,end));
             id<HSignal> signal=[_city crossing:w];if(signal)gates[@(route.count)]=signal;
-            for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
+            for(NSUInteger j=1;j<=end;j++)append(HRoutePointAt(cross,forward?j:end-j)+offset);
         }
         append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
         last=next;
@@ -2061,7 +2061,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     float length=simd_length(axis);if(length<3)return NO;axis/=length;simd_float2 side={-axis.y,axis.x};
     float progress=simd_dot(p.position-left,axis),lateral=simd_dot(p.position-left,side);
     if(progress<.7f||progress>length-1.6f||fabsf(lateral)>.16f)return NO;
-    NSArray *marked=[_city walkPoints:zebra];for(NSUInteger i=0;i<=marked.count/2;++i)if(fabsf(simd_dot(HVec(marked[i])-left,side))>.05f)return NO;
+    NSArray *marked=[_city walkPoints:zebra];for(NSUInteger i=0;i<=marked.count/2;++i)if(fabsf(simd_dot(HRoutePointAt(marked,i)-left,side))>.05f)return NO;
     // Do not infer curb width from its texture. Both the packed permission
     // above and the final exact city's swept 24 cm body must be clear.
     simd_float2 origin=p.position,edge=left+axis*progress+side*.68f;
