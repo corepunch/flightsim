@@ -73,3 +73,27 @@ sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.
         [drawable addPresentedHandler:^(id<MTLDrawable> displayed){HarborQADidDisplay((id<CAMetalDrawable>)displayed);}];
     }
 '''+a)
+
+# Sequentially use both released composition implementations on the same display view.
+# The ordinary stock fallback always remains one-way in the release build.
+p='sources/app/DesktopFinalSurface.m'
+sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
+    FXFinalHUD *_qaHeldComposer;
+    uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;''')
+a='    BOOL previouslyDirect=(_composer!=nil);'
+sub(p,a,r'''    if(getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene) {
+        extern unsigned HQDesiredComposition(void);extern void HQCompositionApplied(unsigned);
+        unsigned want=HQDesiredComposition() ^ (getenv("HARBOR_HUD_QA_STOCK_FIRST")?1u:0u);
+        uintptr_t sc=(uintptr_t)(__bridge void*)_worldRenderer.scene,cam=(uintptr_t)(__bridge void*)_worldRenderer.pointOfView;
+        uintptr_t ui=(uintptr_t)(__bridge void*)_hud, layer=(uintptr_t)(__bridge void*)self.layer;
+        uintptr_t dev=(uintptr_t)(__bridge void*)_worldRenderer.device,queue=(uintptr_t)(__bridge void*)_worldRenderer.commandQueue;
+        if(!cam || !sc || !ui || !layer || !dev || !queue) abort();
+        if(!_qaHeldComposer){_qaHeldComposer=_composer;_qaScene=sc;_qaCamera=cam;_qaHUD=ui;_qaView=layer;_qaDevice=dev;_qaQueue=queue;if(!_qaHeldComposer)abort();}
+        if(sc!=_qaScene||cam!=_qaCamera||ui!=_qaHUD||layer!=_qaView||dev!=_qaDevice||queue!=_qaQueue)abort();
+        if(want&&_composer){[self useStockHUD];fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
+        if(!want&&!_composer){_worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
+             fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
+        if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud))||(!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene)))abort();
+        HQCompositionApplied(want);
+    }
+'''+a)

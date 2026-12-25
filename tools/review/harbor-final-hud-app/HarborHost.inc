@@ -62,27 +62,28 @@ static NSUInteger HQObservedStage(NSString *folder,NSUInteger stage) {
 // on-window A/B frame rather than draw a test tag or continuously acquire the desktop.
 // Isolate the already visible source image AFTER taking its original unmodified screenshot.
 // No clock advance, camera change, custom renderer, different material or new frame target.
-static BOOL HDWaitForRealHUDPairs(NSString *folder,HSession *session) {
-    static NSArray<SKNode*> *nodes;
-    static NSArray<NSNumber*> *saved;
+// QA owns the retained composer solely for a reversible same-process experiment.
+static _Atomic unsigned HQCompositorCall;
+static _Atomic unsigned HQCompositorActual;
+unsigned HQDesiredComposition(void) { return atomic_load(&HQCompositorCall); }
+void HQCompositionApplied(unsigned stock) { atomic_store(&HQCompositorActual,stock+1); }
+static BOOL HDWaitForRealHUDPairs(NSString *folder,HSession *session,NSUInteger phase) {
+    static NSInteger previous=-1;
     static unsigned step=0;
     static uint64_t barrier=0;
-    SKScene *hud=(id)session.hud;NSFileManager *fm=NSFileManager.defaultManager;
-    NSString *(^at)(NSString*)=^NSString*(NSString*n){return[folder stringByAppendingPathComponent:n];};
-    void (^marker)(NSString*)=^(NSString*n){ReviewRequire([@"visible matched stage" writeToFile:at(n) atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"save independent displayed-frame handshake");};
-    if(step==0&&[fm fileExistsAtPath:at(@"hide-hud.request")]){
-        nodes=[hud.children copy]; ReviewRequire(nodes.count>0,@"actual original populated HUD");
-        NSMutableArray *flags=[NSMutableArray array];NSUInteger wasVisible=0;
-        for(SKNode*c in nodes){[flags addObject:@(c.hidden)];wasVisible+=!c.hidden;c.hidden=YES;}
-        ReviewRequire(wasVisible>0,@"genuine original HUD has visible nodes");saved=[flags copy];
-        barrier=atomic_load(&HQCompleted);step=1;
-    }else if(step==1&&atomic_load(&HQCompleted)>=barrier+4){ marker(@"world-only.ready");step=2;
-    }else if(step==2&&[fm fileExistsAtPath:at(@"restore-hud.request")]){
-        ReviewRequire([nodes isEqualToArray:hud.children],@"HUD scene graph unchanged throughout witness");
-        for(NSUInteger i=0;i<nodes.count;i++)nodes[i].hidden=saved[i].boolValue;
-        barrier=atomic_load(&HQCompleted);step=3;
-    }else if(step==3&&atomic_load(&HQCompleted)>=barrier+4){marker(@"restored-hud.ready");step=4;}
-    return step==4&&[fm fileExistsAtPath:at(@"ordinary-1.seen")];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *(^at)(NSString*)=^NSString*(NSString*n){return[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"pair-%lu-%@",(unsigned long)phase,n]];};
+    void (^mark)(NSString*)=^(NSString*n){ReviewRequire([@"visible matched stage" writeToFile:at(n) atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"save independent displayed-frame handshake");};
+    unsigned initial=getenv("HARBOR_HUD_QA_STOCK_FIRST")?1u:0u;
+    if(previous!=(NSInteger)phase){previous=(NSInteger)phase;step=0;}
+    if(step==0&&[fm fileExistsAtPath:at(@"switch.request")]){
+        ReviewRequire(atomic_load(&HQCompositorActual)==initial+1 && [(SKScene*)session.hud children].count>0,@"actual original populated HUD and initial present path");
+        atomic_store(&HQCompositorCall,1);barrier=atomic_load(&HQCompleted);step=1;
+    }else if(step==1&&atomic_load(&HQCompositorActual)==2u-initial&&atomic_load(&HQCompleted)>=barrier+6){mark(@"changed.ready");step=2;
+    }else if(step==2&&[fm fileExistsAtPath:at(@"restore.request")]){
+        atomic_store(&HQCompositorCall,0);barrier=atomic_load(&HQCompleted);step=3;
+    }else if(step==3&&atomic_load(&HQCompositorActual)==initial+1&&atomic_load(&HQCompleted)>=barrier+6){mark(@"restored.ready");step=4;}
+    return step==4&&[fm fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
 }
 
 static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) {
@@ -95,7 +96,7 @@ static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) 
         [[@(w.windowNumber) stringValue] writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
       });
     }
-    if(phase==1 && getenv("HARBOR_HUD_WORLD_CONTROL"))return HDWaitForRealHUDPairs(folder,session);
+    if(getenv("HARBOR_HUD_WORLD_CONTROL"))return HDWaitForRealHUDPairs(folder,session,phase);
  return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
 }
 static NSUInteger HQStage,HQTicks,HQAttempts,HQWindowProof;

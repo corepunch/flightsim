@@ -1,7 +1,7 @@
-name: Isolate actual Harbor van pixel from HUD at a held game tick
+name: Compare actual stock and direct HUD on one native Harbor renderer
 on:
   push:
-    branches: [qa/native-harbor-held-hud-world]
+    branches: [qa/native-harbor-same-world-composers]
 permissions:
   contents: read
 jobs:
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: actual-same-tick-HUD-world-restore
+          name: eight-actual-game-same-world-composer-pairs
           path: |
-            held-world-results/**
+            same-world-results/**
           retention-days: 7
