@@ -1,0 +1,48 @@
+#ifndef FS_WORLD_TRIGGERS_H
+#define FS_WORLD_TRIGGERS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// MARK: - World volumes
+// Coordinates are map-local integers in one author-selected unit (e.g. mm).
+// IDs are stable nonzero authored IDs, never pointers or array positions.
+typedef struct { int32_t x,y,z; } WTPoint;
+typedef struct { WTPoint min,max; } WTBox;
+typedef struct {
+    WTBox bounds;
+    uint32_t id, target, teams, cooldownTicks, delayTicks;
+    bool once;
+} WTVolume;
+typedef struct { uint32_t trigger,target,actor; uint64_t tick; } WTEvent;
+typedef struct WTWorld WTWorld;
+typedef void (*WTDispatch)(void *context, WTEvent event);
+
+// Compile and own an immutable BVH and value records. targets must be sorted,
+// unique, nonzero bound action-program IDs. Every volume must resolve at load.
+WTWorld *WTWorldCreate(const WTVolume *volumes, size_t count,
+                       const uint32_t *targets, size_t targetCount);
+void WTWorldDestroy(WTWorld *world);
+size_t WTWorldVolumeCount(const WTWorld *world);
+
+// Call only from the simulation, with the collision-resolved movement segment.
+// A segment activates on entering the INTERIOR, including complete pass-through.
+// Starting inside/on the entering boundary after a preceding segment is handled
+// without per-actor occupancy storage. Merely touching or following a face
+// does not enter. Commit order breaks ties between actors; along one segment
+// dispatch order is physical entry, then stable ID. Team masks may overlap.
+// A repeat trigger can have one queued activation; re-entry while pending or
+// cooling down is ignored. Dispatch must not re-enter or destroy this world.
+bool WTWorldMove(WTWorld *world,uint32_t actor,uint32_t teams,WTPoint from,WTPoint to,
+                 uint64_t tick,WTDispatch dispatch,void *context);
+bool WTWorldAdvance(WTWorld *world,uint64_t tick,WTDispatch dispatch,void *context);
+
+// Portable little-endian snapshot, bound to the exact authored definitions.
+// Includes current tick, consumed once triggers, cooldowns and queued actor IDs.
+// Restore validates the entire record before changing live state.
+size_t WTWorldSaveSize(const WTWorld *world);
+bool WTWorldSave(const WTWorld *world,void *bytes,size_t size);
+bool WTWorldRestore(WTWorld *world,const void *bytes,size_t size);
+
+#endif
