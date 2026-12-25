@@ -547,6 +547,8 @@ enum {
     LCMeshCycleway = 37,
     LCMeshWindowRecess = 28,
     LCMeshEntrance = 29,
+    LCMeshFacadeWindow = 31,
+    LCMeshReflectiveGlass = 45,
     LCMeshStreetWindow = 49,
     LCMeshGreenPaintedTrim = 50, // existing shared green painted surface
     LCMeshOrange = 52,

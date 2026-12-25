@@ -2,7 +2,7 @@
 buildings := plugins/buildings
 building_src := $(wildcard $(buildings)/src/*.m)
 building_scene := $(wildcard $(buildings)/scene-kit/*.m)
-building_headers := $(buildings)/src/LCBuilding.h $(buildings)/scene-kit/LCScene.h
+building_headers := $(buildings)/src/LCBuilding.h $(buildings)/scene-kit/LCScene.h $(buildings)/scene-kit/LCStaticVertex.h $(buildings)/scene-kit/LCScenePackedMesh.h
 building_objects = $(patsubst $(buildings)/%.m,$(1)/Buildings/%.o,$(building_src) $(building_scene))
 
 # Arguments are the target object directory, compiler, flags and toolchain stamp.
@@ -31,3 +31,11 @@ $(footprint_objects): $(buildings)/Buildings.mk
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Werror -MMD -MP -c $(filter %.m,$^) -o $@
 -include $(footprint_objects:.o=.d)
+
+# Renderer-only vertex conversion is also independently checked without Metal.
+.PHONY: check-static-vertices
+check-static-vertices: build/UnitChecks/StaticVertexTests
+	@$<
+build/UnitChecks/StaticVertexTests: $(buildings)/tests/StaticVertexTests.c $(buildings)/scene-kit/LCStaticVertex.m $(buildings)/scene-kit/LCStaticVertex.h $(buildings)/Buildings.mk
+	@mkdir -p $(@D)
+	@clang -x c -std=gnu11 -O2 -Wall -Wextra -Werror $(filter %.c %.m,$^) -o $@

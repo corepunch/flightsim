@@ -155,6 +155,24 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 }
 @end
 
+// Only static housing leaves use packed renderer data. Their parent cell,
+// terrain, fixtures, garage mechanisms, collision and animation stay in the
+// original world coordinate system and keep the neutral geometry path.
+static LCSceneStaticVertexFlags HousingVertexPolicy(NSInteger slot,SCNMaterial *material,BOOL balcony) {
+    // Ordinary building RGBA is actual tint/visibility with exact zero-alpha
+    // roof sentinel. Window roles carry numeric contact size and encoded UV
+    // image cells, not normalized color/atlas channels. Extended values in
+    // any other role still trigger the codec's numeric fallback.
+    BOOL coded=!balcony&&(slot==LCMeshFacadeWindow||slot==LCMeshReflectiveGlass||
+                         slot==LCMeshStreetWindow||LCMeshIsFittedWindow(slot));
+    LCSceneStaticVertexFlags flags=coded?0:LCSceneStaticUnitColor|LCSceneStaticUnitUV;
+    // A truly constant unmodified material does not consume any normal.
+    // Custom shader roles and every lit material conservatively retain it.
+    if (![material.lightingModelName isEqual:SCNLightingModelConstant] || material.shaderModifiers.count || material.normal.contents || material.reflective.contents)
+        flags|=LCSceneStaticNeedsNormals;
+    return flags;
+}
+
 @interface LCHousingCell : NSObject
 @property(nonatomic) NSInteger key;
 @property(nonatomic,strong) SCNNode *node;
@@ -164,7 +182,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic) float distance;
 @property(nonatomic) BOOL dirty;
 - (void)measure:(simd_float3)eye;
-- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
+- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 @end
 @implementation LCHousingCell
 - (void)measure:(simd_float3)eye {
@@ -178,9 +196,11 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
     }
     _requested = levels;
 }
-- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
+- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
-    LCSceneInstallBuilding(geometry,_node,palette);
+    LCSceneInstallStaticBuilding(geometry,_node,palette,device,^LCSceneStaticVertexFlags(NSInteger slot,SCNMaterial *material,BOOL balcony){
+        return HousingVertexPolicy(slot,material,balcony);
+    });
 }
 @end
 
@@ -302,6 +322,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 @implementation LCCityScenery {
     LCCityMap *_city;
+    id<MTLDevice> _staticMeshDevice;
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
@@ -332,6 +353,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
     if (!(self = [super init])) return nil;
     _city = city;
+    // The same native device used by City material/culling textures. A nil
+    // device (CPU-only tooling) retains the ordinary neutral float geometry.
+    _staticMeshDevice=MTLCreateSystemDefaultDevice();
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
     _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
     _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
@@ -614,7 +638,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     cell.node.name = @"CityMap:buildings";
     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
     if (damage) _damage[key] = [damage copy];
-    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette device:_staticMeshDevice];
     [parent addChildNode:cell.node];
     _housing[key] = cell;
     _hasLastEye = NO;
@@ -667,7 +691,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!job.finished) continue;
             cell.job = nil;
             if (job.geometry && [job.levels isEqual:cell.requested]) {
-                [cell install:job.geometry palette:_buildingPalette];
+                [cell install:job.geometry palette:_buildingPalette device:_staticMeshDevice];
                 cell.levels = job.levels;
                 cell.dirty = NO;
                 if (++uploads==2) break;

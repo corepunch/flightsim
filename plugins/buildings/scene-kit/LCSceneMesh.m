@@ -1,4 +1,5 @@
 #import "LCScene.h"
+#import "LCScenePackedMesh.h"
 #import "../../mesh/Mesh.h"
 
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
@@ -13,7 +14,7 @@ static NSArray<SCNGeometrySource *> *LCSceneSources(LCMesh *mesh) {
     SCNGeometrySource *color=MeshFloatSource(mesh.colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
     return [LCSceneMeshSources(mesh.vertices) arrayByAddingObject:color];
 }
-static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
+static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette,const LCVertexLayout *packed) {
     if(!groups.count)return nil;
     NSUInteger vertexCount=sources.firstObject.vectorCount;
     NSMutableArray *elements=[NSMutableArray array],*materials=[NSMutableArray array];
@@ -26,11 +27,13 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
     }
     SCNGeometry *geometry=[SCNGeometry geometryWithSources:sources elements:elements];
     geometry.materials=materials;
-    return [SCNNode nodeWithGeometry:geometry];
+    SCNNode *node=[SCNNode nodeWithGeometry:geometry];
+    if (packed) LCSceneBindPackedBounds(node,packed);
+    return node;
 }
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
     if(!mesh)return nil;
-    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette);
+    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette,NULL);
 }
 
 SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled) {
@@ -61,10 +64,27 @@ static NSArray *BalconyMaterials(void) {
     return materials;
 }
 
-void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+static void InstallBuilding(LCBuildingOutput *output,SCNNode *root,NSArray<SCNMaterial *> *materials,
+                            id<MTLDevice> device,LCSceneStaticVertexPolicy policy) {
     LCMesh *meshes[] = {output.shell,output.upper,output.street,output.balconies};
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
     for (int i=0; i<4; i++) if (meshes[i]) {
+        NSArray<SCNMaterial *> *palette=i==3 ? BalconyMaterials() : materials;
+        NSArray<SCNGeometrySource *> *sources=nil;
+        LCVertexLayout layout={0};
+        if (device && policy) {
+            LCSceneStaticVertexFlags flags=LCSceneStaticUnitColor|LCSceneStaticUnitUV;
+            for (LCMeshGroup *group in meshes[i].groups) {
+                if (group.slot<0 || (NSUInteger)group.slot>=palette.count)
+                    [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld",(long)group.slot];
+                LCSceneStaticVertexFlags role=policy(group.slot,palette[group.slot],i==3);
+                flags|=role&LCSceneStaticNeedsNormals;
+                flags&=~((LCSceneStaticUnitColor|LCSceneStaticUnitUV)&~role);
+            }
+            sources=LCScenePackedSources(meshes[i],device,flags,&layout);
+        }
+        const LCVertexLayout *packed=sources?&layout:NULL;
+        if (!sources) sources=LCSceneSources(meshes[i]);
         if(i==0) {
             // SceneKit sorts transparency at the node level. A clear decal
             // mixed into the opaque shell can be drawn before its own wall
@@ -74,16 +94,23 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
             NSMutableArray *opaque=[NSMutableArray array],*art=[NSMutableArray array];
             for(LCMeshGroup *g in meshes[i].groups)[(g.slot==LCMeshStreetArt?art:opaque) addObject:g];
             if(art.count) {
-                NSArray *sources=LCSceneSources(meshes[i]);
-                SCNNode *node=LCSceneGroups(opaque,sources,materials);
+                SCNNode *node=LCSceneGroups(opaque,sources,palette,packed);
                 if(node){node.name=names[i];[root addChildNode:node];}
-                SCNNode *decal=LCSceneGroups(art,sources,materials);
+                SCNNode *decal=LCSceneGroups(art,sources,palette,packed);
                 decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;
                 [root addChildNode:decal];continue;
             }
         }
-        SCNNode *node = LCSceneMeshNode(meshes[i],i==3 ? BalconyMaterials() : materials);
+        SCNNode *node=LCSceneGroups(meshes[i].groups,sources,palette,packed);
         node.name = names[i];
         [root addChildNode:node];
     }
+}
+
+void LCSceneInstallBuilding(LCBuildingOutput *output,SCNNode *root,NSArray<SCNMaterial *> *materials) {
+    InstallBuilding(output,root,materials,nil,nil);
+}
+void LCSceneInstallStaticBuilding(LCBuildingOutput *output,SCNNode *root,NSArray<SCNMaterial *> *materials,
+                                  id<MTLDevice> device,LCSceneStaticVertexPolicy policy) {
+    InstallBuilding(output,root,materials,device,policy);
 }

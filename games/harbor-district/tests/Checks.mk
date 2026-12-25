@@ -17,7 +17,7 @@ test_objects := $(call objects,$(checks) $(people))
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: audio-policy checkpoint character-actions character-animation review-worker-budget $(groups) survey assets urban
+check: audio-policy checkpoint character-actions character-animation review-worker-budget check-static-vertices $(groups) survey assets urban
 
 .PHONY: review-worker-budget
 review-worker-budget:
@@ -262,3 +262,11 @@ $(build)/audio-graph-review: $(build)/$(tests)/AudioGraphReview.o $(build)/Audio
 $(build)/AudioGraphReview-HAudio.o: $(game)/cgame/HAudio.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -DHARBOR_AUDIO_REVIEW=1 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Iplugins/sandbox -Iplugins/locomotion -MMD -MP -c $< -o $@
+
+# Native Metal geometry attribute contract on the real cooked building owner.
+.PHONY: packed-buildings
+packed-buildings: $(build)/packed-buildings
+	@$< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" 137
+$(build)/packed-buildings: $(build)/$(buildings)/tests/PackedBuildingReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+-include $(build)/$(buildings)/tests/PackedBuildingReview.d
