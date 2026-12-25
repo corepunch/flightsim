@@ -1,0 +1,54 @@
+name: Road-lettering source resolution test
+on:
+  push:
+    branches: [qa/native-road-letters-dec25]
+permissions:
+  contents: read
+jobs:
+  letters:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          set -euxo pipefail
+          mkdir -p results/{control,candidate}
+          python -m pip install uv numpy==2.3.5 Pillow==12.0.0
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Same map, same survey boards, production UVs, native sampler and alpha cutoff unchanged
+        run: |
+          set -euxo pipefail
+          M=games/harbor-district/data/maps/smena
+          for mode in control candidate; do
+            cell=48
+            if [ "$mode" = candidate ]; then
+              cell=32
+              python - <<'PY'
+          from pathlib import Path
+          p=Path('plugins/city/render/CityMaterials.m'); s=p.read_text()
+          a='CGBitmapContextCreate(NULL,768,336,8,0,rgb,'
+          b='CGContextSetRGBFillColor(ink,1,1,1,1);'
+          assert s.count(a)==s.count(b)==1
+          s=s.replace(a,a.replace('768,336','512,224')).replace(b,'CGContextScaleCTM(ink,2.0/3.0,2.0/3.0);\n    '+b)
+          p.write_text(s)
+          PY
+            fi
+            make -j3 -f games/harbor-district/tests/Checks.mk review=HarborLetterSizeReview build/HarborChecks/Reviews/HarborLetterSizeReview/review
+            build/HarborChecks/Reviews/HarborLetterSizeReview/review "$M" "results/$mode" "$cell" | tee "results/$mode/log.txt"
+          done
+          python tools/review/compare_harbor_letters.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-road-letter-rendered-size-pairs
+          path: |
+            results/*.json
+            results/*.jpg
+            results/*/log.txt
+            results/*/atlas.png
