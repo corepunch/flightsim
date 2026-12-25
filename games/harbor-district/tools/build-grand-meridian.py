@@ -54,18 +54,33 @@ def validate_cooked_furniture(data,source,furniture):
     def lump(i):
         a,n=struct.unpack_from("<ii",data,8+8*i);return data[a:a+n]
     roles=[r[0].split(b"\0")[0].decode("ascii")for r in struct.iter_unpack("<64sii",lump(1))]
-    verts=list(struct.iter_unpack("<10f4B",lump(10)));count=0;light=set();seen=set();curved=0;title=0
+    verts=list(struct.iter_unpack("<10f4B",lump(10)));count=0;light=set();seen=set();curved=0;title=0;titleFront=0;outward=[]
     for f in struct.iter_unpack("<26i",lump(13)):
         role=roles[f[0]]
-        if f[2]==2:curved+=1
-        if role=="textures/meridian/lobby-title" and f[7]>=0:title+=1
+        rows=verts[f[3]:f[3]+f[4]]
+        if f[2]==2:
+            if f[7]<0:raise ValueError("Column patches must receive real BSP lightmaps")
+            curved+=1
+            for v in rows:
+                x,y,z=(p/32 for p in v[:3]);cx,cy=min(((a,c)for a in (-7.15,7.15)for c in (5.4,10.05,13.4)),key=lambda p:math.hypot(x-p[0],y-p[1]))
+                radius=math.hypot(x-cx,y-cy)
+                if .31<z<5.43 and radius>.01:outward.append(((x-cx)*v[7]+(y-cy)*v[8])/radius)
+        if role=="textures/meridian/lobby-title":
+            if f[7]<0:raise ValueError("Painted lettering must receive the wall's actual lightmap")
+            title+=1
+            if max(v[3] for v in rows)>.95:
+                if any(v[8]>-.99 or abs(v[1]/32-14.7)>.003 for v in rows):raise ValueError("Title is not on its actual wall front")
+                low=min(rows,key=lambda v:v[2]);high=max(rows,key=lambda v:v[2]);left=min(rows,key=lambda v:v[0]);right=max(rows,key=lambda v:v[0])
+                if not (low[4]>.95 and high[4]<.05 and left[3]<.05 and right[3]>.95):raise ValueError("Mirrored or inverted title diffuse UV")
+                titleFront+=1
+            elif max(v[3]for v in rows)>.04:raise ValueError("A second face contains visible lettering")
         if not role.startswith("textures/meridian-props/"):continue
         if f[2]!=3 or f[7]!=-3 or f[6]%3:raise ValueError(f"non-vertex-lit furniture surface: {role}/{f[2]}/{f[7]}")
         count+=f[6]//3;seen.add(role.removeprefix("textures/"));light.update(v[10:13]for v in verts[f[3]:f[3]+f[4]])
     expected=sum(len(FURNITURE[name])*row["triangles"]for name,row in furniture.items())
-    if count!=expected or seen!=set(source["vertexModelNames"]) or len(light)<4 or not any(max(c)>0 for c in light) or not curved or not title:
-        raise ValueError(f"compiled hotel mismatch: {count}/{expected} tris, {seen}, {len(light)} RGBs, {curved} patches, {title} painted faces")
-    return {"vertexTriangles":count,"vertexRGBs":len(light),"curvedPatches":curved,"paintedTitleFaces":title,"materialRoles":sorted(seen)}
+    if count!=expected or seen!=set(source["vertexModelNames"]) or len(light)<4 or not any(max(c)>0 for c in light) or curved!=len(source["patches"]) or titleFront!=1 or len(outward)<200 or min(outward)<.985:
+        raise ValueError(f"compiled hotel mismatch: {count}/{expected} tris, {seen}, {len(light)} RGBs, {curved} patches, {title} painted faces, {titleFront} front lettering faces; normal min {min(outward,default=-1)}")
+    return {"vertexTriangles":count,"vertexRGBs":len(light),"curvedPatches":curved,"paintedTitleFaces":title,"paintedFrontFaces":titleFront,"outwardShaftNormals":len(outward),"minimumOutwardNormalDot":min(outward),"materialRoles":sorted(seen)}
 
 MATERIALS={
  'pale-stone':(203,193,171), 'ivory':(219,211,190), 'dark-walnut':(76,45,29),
@@ -236,9 +251,9 @@ def world(furniture):
         # repeated geometric seam, continuous physical-length UV.
         if len(profile)<3 or len(profile)%2!=1:raise ValueError(profile)
         points=[];reference=max(r for r,z in profile)
-        for r,z in reversed(profile):
-            # Native Q3 patch winding is row-V crossed with column-U.
-            # Descending z with counterclockwise U faces the room outward.
+        for r,z in profile:
+            # Q3Map2 computes the authored patch normal from increasing
+            # angular U and the increasing height V, the outward normal.
             row=[]
             for i in range(17):
                 theta=i*math.pi/8;control=r/(math.cos(math.pi/8) if i%2 else 1.)
@@ -336,7 +351,7 @@ def world(furniture):
             entities.append({'model':'models/meridian-'+name.lower()+'.obj','origin':[x,y,-lo[1]],'angle':angle})
     return {'start':[0,1.15,.06], 'ambient':.09,'minlight':.06,'solids':solids,'lights':lights,
             'surface_lights':{'meridian/glow':85},'spotlights':spots,'brightness':1.0,
-            'patches':patches,'vertexModelEntities':entities,
+            'patches':patches,'patchShadows':True,'vertexModelEntities':entities,
             'vertexModelNames':sorted({'meridian-props/'+r for row in furniture.values()for r in row['roles']}),
             'furnitureSource':{name:{k:v for k,v in row.items()if k!='obj'}for name,row in furniture.items()},
             'furnitureMaterials':{role:{'source':str(prop_texture(role).relative_to(REPO)),
@@ -348,6 +363,8 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--q3map2',type=Path);ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--source-only',action='store_true');ap.add_argument('--direct-shadow',action='store_true',help='optional strict direct-only fixture channel');args=ap.parse_args()
+    if args.direct_shadow:
+        ap.error('Grand Meridian currently ships only the certified baked world; direct fixture extraction requires the same patch-shadow compiler contract')
     args.out.mkdir(parents=True,exist_ok=True)
     furniture=furniture_sources();source=world(furniture);world_bytes=(json.dumps(source,separators=(',',':'))+'\n').encode();(args.out/'lobby.world.json').write_bytes(world_bytes)
     rasters(args.out/'textures')
@@ -359,17 +376,9 @@ def main():
             data=compile_world(source,args.q3map2,textures,folder,lightmap_density=1,bounce=4)
             proof=validate_cooked_furniture(data,source,furniture)
             (args.out/'art-receipt.json').write_text(json.dumps(proof,indent=2)+'\n');print(proof,flush=True)
-            if args.direct_shadow:
-                from extract_direct_spot import direct_cook
-                direct=direct_cook(Path(work),world_bytes,0,args.q3map2)
-                import hashlib
-                if direct['bspSHA256']!=hashlib.sha256(data).hexdigest() or direct['sourceWorldSHA256']!=hashlib.sha256(world_bytes).hexdigest():
-                    raise ValueError('Direct shadow channel must match exact cooked Q3 world')
-                (args.out/'lobby.direct.json').write_text(json.dumps(direct,separators=(',',':'))+'\n')
-            else:
-                # Standard four-bounce world; never retain a stale rejected
-                # fixture channel or substitute an unverified shadow layer.
-                (args.out/'lobby.direct.json').unlink(missing_ok=True)
+            # Standard four-bounce world; no stale rejected fixture channel
+            # or unverified shadow layer accompanies the baked art.
+            (args.out/'lobby.direct.json').unlink(missing_ok=True)
         (args.out/'lobby.bsp').write_bytes(data)
     print(f'Grand Meridian: {len(source["solids"])} real Q3 brushes, {len(source["lights"])} point lights')
 
