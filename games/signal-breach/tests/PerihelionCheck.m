@@ -126,7 +126,7 @@ int main(int argc,const char **argv){
             ++charts;[materials addObject:m];if(!m.diffuse.contents||!m.multiply.contents||m.multiply.mappingChannel!=1||[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count<2)++missing;
             if([m.name hasPrefix:@"perihelion/prop_"]){
                 ++propBatches;SCNGeometrySource *color=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
-                if(!color || !color.usesFloatComponents || color.componentsPerVector!=4 || color.bytesPerComponent!=sizeof(float)){++missing;return;}
+                if(!color || !color.floatComponents || color.componentsPerVector!=4 || color.bytesPerComponent!=sizeof(float)){++missing;return;}
                 const uint8_t *bytes=color.data.bytes;NSUInteger stride=color.dataStride,offset=color.dataOffset;
                 for(NSUInteger i=0;i<color.vectorCount;++i){
                     simd_float4 rgb;NSUInteger at=offset+i*stride;
