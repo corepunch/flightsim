@@ -1,0 +1,47 @@
+{
+  "actual": true,
+  "baselineCommit": "2f59fd838e3963b3a35308b07fa5f8620e2a7efc",
+  "candidateCommit": "f453140a64b84b60c720f6b27801c9dd204d36a8",
+  "cityFrozenBytes": 42933,
+  "maximumPositionDeltaMetres": 0.0,
+  "maximumViewDelta": 0.0,
+  "registeredViews": 8,
+  "views": {
+    "03-reception-entry": {
+      "meanAbsoluteRGB": [
+        7.388887532552084,
+        6.025576782226563,
+        4.6111328125
+      ],
+      "beforeRGB": "36969a8651f596e2ed568ba42b62f2b78ece00bf13907e8854cd124a6c3ede26",
+      "afterRGB": "41cd38dfe39b0871299de8299cb8f830b5c4b2fd7d82cb0dfe28956fa08a1676"
+    },
+    "04b-concierge-turn": {
+      "meanAbsoluteRGB": [
+        5.151895141601562,
+        4.351278686523438,
+        3.354320271809896
+      ],
+      "beforeRGB": "215e6fc3c1ce2406b13c0180bd9c2073dbb8e8fd7622f4d7a16d106b3e3262b4",
+      "afterRGB": "8ccdacd5808dbce37d93e79bb3984c9594332e7e39cfc8c97c8c69b95b87ebe5"
+    },
+    "05-grand-hall": {
+      "meanAbsoluteRGB": [
+        14.605962117513021,
+        11.699463907877604,
+        8.631223551432292
+      ],
+      "beforeRGB": "d4ac9486d4bf89d43ba89a47b9adb14a9dcc362bc1b7408c26abb4f7ceb3dfc1",
+      "afterRGB": "9e85481973101d99a897b0cec5f7bcf01ef09eb2bc8772ed316413f480c8834a"
+    },
+    "08b-hearth-turn": {
+      "meanAbsoluteRGB": [
+        3.619921875,
+        3.231464640299479,
+        2.6458109537760417
+      ],
+      "beforeRGB": "b4be9b92d528d18250560b7934ee7ad5edc28aaaa0d0eeb32b9d7a0b80559b55",
+      "afterRGB": "aefccf116516f87ea1369030a0a89a6c57a1a6c9926b9e94b038af4fab89a8dd"
+    }
+  }
+}
