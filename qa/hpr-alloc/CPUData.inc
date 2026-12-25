@@ -1,8 +1,8 @@
 // Isolated capability probe: genuine NSData U16 position, normal SceneKit element,
 // authored placement parent. No float position source or CPU collision surrogate.
 typedef struct {simd_float3 low, high, origin;float ticks;BOOL normalized;} UFrame;
-static NSMapTable<SCNGeometry*,NSValue*>*Frames;
-static BOOL CPUFrame(SCNGeometry*g,UFrame *out){NSValue*v=[Frames objectForKey:g];if(!v)return NO;[v getValue:out size:sizeof(*out)];return YES;}
+static NSMapTable<SCNGeometry*,NSData*>*Frames;
+static BOOL CPUFrame(SCNGeometry*g,UFrame *out){NSData*v=[Frames objectForKey:g];if(!v)return NO;ReviewRequire(v.length==sizeof(*out),@"full SIMD frame storage");memcpy(out,v.bytes,sizeof(*out));return YES;}
 static NSArray*U16Positions(NSArray *levels,BOOL normalized){
     simd_float3 lo={INFINITY,INFINITY,INFINITY},hi=-lo;
     for(SCNGeometry*g in levels){SCNGeometrySource*s=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -27,7 +27,7 @@ static NSArray*U16Positions(NSArray *levels,BOOL normalized){
         SCNGeometry*n=[SCNGeometry geometryWithSources:attrs elements:g.geometryElements];n.materials=g.materials;
         BOOL nonfloat=NO;for(SCNGeometrySource *x in [n geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex]){ReviewRequire(!x.floatComponents&&x.bytesPerComponent==2,@"no silently expanded source exposure");nonfloat=YES;}ReviewRequire(nonfloat,@"needs real position");
         UFrame row={.low=mini,.high=maxi,.origin=origin,.ticks=(float)f.ticks,.normalized=normalized};
-        [Frames setObject:[NSValue valueWithBytes:&row objCType:@encode(UFrame)] forKey:n];
+        [Frames setObject:[NSData dataWithBytes:&row length:sizeof(row)] forKey:n];
         float inv=normalized?1.f/65535.f:1.f;
         SCNVector3 a=SCNVector3FromFloat3((mini-origin)*f.ticks*inv),b=SCNVector3FromFloat3((maxi-origin)*f.ticks*inv);[n setBoundingBoxMin:&a max:&b];
         [out addObject:n];
