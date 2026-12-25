@@ -114,9 +114,15 @@ static void CheckIndexPicking(SCNGeometry *posed, NSData *source) {
         primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:1 bytesPerIndex:4];
     SCNGeometry *original=[SCNGeometry geometryWithSources:posed.geometrySources elements:@[u32]];
     original.materials=posed.materials;
-    SCNNode *roots[2]={[SCNNode node],[SCNNode node]};
-    [roots[0] addChildNode:[SCNNode nodeWithGeometry:original]];
-    [roots[1] addChildNode:[SCNNode nodeWithGeometry:posed]];
+    // Query a real, prepared scene, as the city's native facade/selection
+    // path does. A detached node hierarchy has no active SceneKit scene.
+    SCNRenderer *renderers[2];
+    for(unsigned i=0;i<2;++i){
+        renderers[i]=[SCNRenderer rendererWithDevice:nil options:nil];
+        SCNScene *scene=[SCNScene scene];renderers[i].scene=scene;
+        [scene.rootNode addChildNode:[SCNNode nodeWithGeometry:i?posed:original]];
+        HCheck([renderers[i] prepareObject:scene shouldAbortBlock:nil]);
+    }
     SCNGeometrySource *positions=[posed geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
     HCheck(positions.vectorCount==3 && positions.dataStride==3*sizeof(float));
     const uint8_t *bytes=positions.data.bytes;
@@ -125,10 +131,14 @@ static void CheckIndexPicking(SCNGeometry *posed, NSData *source) {
     for (unsigned ray=0;ray<3;++ray) {
         CGFloat z=ray==1?-2:2,dx=ray==2?4:0;
         SCNVector3 start=SCNVector3Make(x+dx,y,z),end=SCNVector3Make(x+dx,y,-z);
-        NSDictionary *opts=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO};
-        NSArray<SCNHitTestResult *> *a=[roots[0] hitTestWithSegmentFromPoint:start toPoint:end options:opts];
-        NSArray<SCNHitTestResult *> *b=[roots[1] hitTestWithSegmentFromPoint:start toPoint:end options:opts];
-        HCheck(a.count==(ray==2?0:1) && b.count==a.count);
+        NSDictionary *opts=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,
+            SCNHitTestIgnoreChildNodesKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
+        NSArray<SCNHitTestResult *> *a=[renderers[0].scene.rootNode hitTestWithSegmentFromPoint:start toPoint:end options:opts];
+        NSArray<SCNHitTestResult *> *b=[renderers[1].scene.rootNode hitTestWithSegmentFromPoint:start toPoint:end options:opts];
+        fprintf(stderr,"skeletal pick ray=%u U32=%lu U16=%lu origin=(%.3f %.3f %.3f)\n",
+                ray,(unsigned long)a.count,(unsigned long)b.count,(double)start.x,(double)start.y,(double)start.z);
+        HCheck(a.count==(ray==2?0:1));
+        HCheck(b.count==a.count);
         if (a.count) {
             HCheck(a[0].geometryIndex==b[0].geometryIndex && a[0].faceIndex==b[0].faceIndex &&
                    SCNVector3EqualToVector3(a[0].localCoordinates,b[0].localCoordinates) &&
@@ -190,7 +200,9 @@ static void CheckLocalPack(void) {
     NSArray *names=@[@"root"],*parents=@[@-1],*keys=@[bind,other];
     NSDictionary *base=@{@"idle":Loop(keys,0,0,@[]),@"walk":Loop(keys,1,0,@[@0,@.5]),@"run":Loop(keys,2,0,@[@0,@.5])};
     typedef struct {uint32_t bone;float weight,x,y,z,nx,ny,nz;} W;
-    const W rows[]={{0,1,0,0,0,0,0,1},{0,1,1,0,0,0,0,1},{0,1,0,1,0,0,0,1}};
+    // Include depth like a real mesh; a zero-volume broad-phase bound is
+    // not a portable witness for triangle hit testing.
+    const W rows[]={{0,1,0,0,0,0,0,1},{0,1,1,0,0,0,0,1},{0,1,0,1,.25f,0,0,1}};
     const uint32_t starts[]={0,1,2,3},triangles[]={0,1,2};
     const float uv[]={0,0,1,0,0,1};
     NSData *green=Pixel(255),*black=Pixel(0);
