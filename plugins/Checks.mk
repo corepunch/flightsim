@@ -62,6 +62,12 @@ capture-video: $(out)/CaptureTests
 $(out)/CaptureTests: frameworks := -framework AVFoundation -framework CoreVideo -framework CoreMedia -framework CoreGraphics
 $(out)/CaptureTests: plugins/capture/tests/CaptureTests.m plugins/capture/Capture.m plugins/capture/Capture.h
 
+# Shared, actual SceneKit material/uniform binding used in Driftline and Harbor interiors.
+.PHONY: world-probe
+world-probe: $(out)/WorldProbeMaterialTests
+	@$<
+$(out)/WorldProbeMaterialTests: plugins/bsp/tests/WorldProbeMaterialTests.m sources/world/WorldProbeMaterial.m sources/world/WorldProbeMaterial.h
+
 $(out)/%Tests:
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra $(filter %.m,$^) -framework Foundation -framework SceneKit $(frameworks) -o $@
