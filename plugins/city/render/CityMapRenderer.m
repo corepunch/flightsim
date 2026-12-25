@@ -666,8 +666,13 @@ typedef struct { uint32_t baseRequests,detailRequests,housingRequests,cookedPrep
     [_close[key] removeFromParentNode];[_close removeObjectForKey:key];
     LCHousingCell *housing=_housing[key];[housing.job cancel];if(housing)[_pending removeObjectIdenticalTo:housing];
     [_housing removeObjectForKey:key];[_damage removeObjectForKey:key];
+    // The container can survive in the renderer's prior presentation graph.
+    // Explicitly detach the complete cooked owner's own subtrees before
+    // dropping the container, so that obsolete provider children do not stay
+    // retained merely because SceneKit still holds the old parent node.
+    LCCookedCitySection *owner=_cookedOwners[key];
+    if(owner){[owner.renderer.node removeFromParentNode];[owner.buildings removeFromParentNode];[owner.detail removeFromParentNode];[_cookedOwners removeObjectForKey:key];[self workForKey:key.integerValue]->cookedRetirements++;}
     [_loaded[key] removeFromParentNode];[_loaded removeObjectForKey:key];
-    if(_cookedOwners[key]){[_cookedOwners removeObjectForKey:key];[self workForKey:key.integerValue]->cookedRetirements++;}
     _hasLastEye=NO;
 }
 - (LCCookedCitySection *)prepareSection:(NSNumber *)key {
