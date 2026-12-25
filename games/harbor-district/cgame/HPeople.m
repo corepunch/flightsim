@@ -35,26 +35,16 @@ static NSArray<NSString *> *HClipSlots(void) {
 }
 
 static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
-    static NSMutableDictionary<NSString *, SkeletalClip *> *cache;
-    if (!cache) cache = [NSMutableDictionary dictionary];
-
-    if (cache[url.path]) return cache[url.path];
-    NSDictionary *options = @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase};
-    SCNScene *scene = [SCNScene sceneWithURL:url options:options error:error];
-    if (!scene) return nil;
-    SCNNode *rig = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
-    BOOL looping = [slot isEqualToString:@"idle"] || [slot isEqualToString:@"walk"] || [slot isEqualToString:@"run"];
-    SkeletalClip *clip = [SkeletalClip clipFromNode:rig looping:looping
-                                      blendDuration:SkeletalMotionTransitionSeconds];
-    if (!clip) {
-        *error = HCharacterError(NSFileReadCorruptFileError);
-        return nil;
-    }
-    clip.key = [@"Harbor:locomotion:" stringByAppendingString:slot];
-    // Every Harbor clip is sampled by the same simulation timeline.
-    clip.usesPlayerClock = NO;
-    cache[url.path] = clip;
-    return clip;
+    static SkeletalClipLibrary *library;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{library=[SkeletalClipLibrary new];});
+    BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
+    // The recipe retains the registered clip; each actor samples its own
+    // simulation timeline with independently owned animation tracks.
+    return [library clipAtURL:url armature:@"Armature" looping:looping
+                blendDuration:SkeletalMotionTransitionSeconds
+                     trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
+               usesPlayerClock:NO error:error];
 }
 
 static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {

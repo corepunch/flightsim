@@ -1,14 +1,16 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 // MARK: - Rig instances
 
 // Clone a complete model hierarchy. All skins share geometry but bind to
 // the instance's own bones. Returns nil for bones outside the hierarchy.
-SCNNode *SkeletalCloneRig(SCNNode *root);
+SCNNode * _Nullable SkeletalCloneRig(SCNNode * _Nullable root);
 
 // Copy just the mesh for a second material pass, following the same live joints.
-SCNNode *SkeletalCopyMesh(SCNNode *source);
+SCNNode * _Nullable SkeletalCopyMesh(SCNNode * _Nullable source);
 
 // MARK: - Clip playback
 
@@ -20,15 +22,26 @@ typedef struct {
 
 @interface SkeletalClip : NSObject
 @property(nonatomic, readonly) NSTimeInterval duration;
-// Optional settings for the clip library, set before sharing it between actors.
-@property(nonatomic, copy) NSString *key;
-@property(nonatomic) BOOL usesPlayerClock;
-+ (instancetype)clipFromNode:(SCNNode *)node looping:(BOOL)looping blendDuration:(NSTimeInterval)duration;
+// Shared clips are immutable. Each player's mutable clock and animation
+// tracks belong to the instance, not to the registered source clip.
+@property(nonatomic, readonly, copy, nullable) NSString *key;
+@property(nonatomic, readonly) BOOL usesPlayerClock;
++ (nullable instancetype)clipFromNode:(nullable SCNNode *)node looping:(BOOL)looping blendDuration:(NSTimeInterval)duration;
+@end
+
+// Optional registration of authored SceneKit/USD clips. A game or asset
+// pack owns its library, and recipes own any clips they use. The index
+// itself does not keep retired clips or temporary imported scenes alive.
+@interface SkeletalClipLibrary : NSObject
+- (nullable SkeletalClip *)clipAtURL:(NSURL *)url armature:(NSString *)armature
+                            looping:(BOOL)looping blendDuration:(NSTimeInterval)duration
+                           trackKey:(nullable NSString *)trackKey usesPlayerClock:(BOOL)usesPlayerClock
+                             error:(NSError * _Nullable * _Nullable)error;
 @end
 
 @interface SkeletalPlayer : NSObject
 // Takes over animation on the instance's armature. Clips can be shared by all instances.
-- (instancetype)initWithNode:(SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips;
+- (nullable instancetype)initWithNode:(nullable SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips;
 @property(nonatomic, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, getter=isBlending) BOOL blending;
 - (void)reset;
@@ -38,3 +51,5 @@ typedef struct {
 // Synchronize a fading clip without making it the new target.
 - (void)sampleFrame:(SkeletalFrame)frame;
 @end
+
+NS_ASSUME_NONNULL_END
