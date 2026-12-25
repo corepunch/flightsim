@@ -24,22 +24,31 @@ jobs:
           set -euo pipefail
           python3 plugins/mesh/tests/sections/check.py
           make -j3 -f plugins/city/tests/StaticRailCookReview.mk build/CityStaticRailCookReview/rail-review
-      - name: Verify identical freshly-cooked public survey from run 51811879668
-        run: |
-          echo '4ac5a317371c985df4ab570a13da56b6266f487407cf475a36d5134e4b6d4c03  .github/qa/elevated-rail.json' | shasum -a 256 -c -
-          make -f plugins/city/tests/StaticRailCookReview.mk check-rail rail_survey=.github/qa/elevated-rail.json rail_pack="$RUNNER_TEMP/rail.fss"
-      - name: Compare eight independent matched native rail mounts and actual Metal frames
+      - name: Cook actual Harbor map and normal public runtime resources
         run: |
           set -euo pipefail
-          for mode in live mapped mapped live mapped live live mapped; do
-            build/CityStaticRailCookReview/rail-review "bench-$mode" .github/qa/elevated-rail.json games/harbor-district/data/vehicles/rail/loop-coach.json "$RUNNER_TEMP/rail.fss"
+          python3 -m venv "$RUNNER_TEMP/rail-bootstrap"
+          "$RUNNER_TEMP/rail-bootstrap/bin/python" -m pip install uv
+          export PATH="$RUNNER_TEMP/rail-bootstrap/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          echo '4ac5a317371c985df4ab570a13da56b6266f487407cf475a36d5134e4b6d4c03  games/harbor-district/data/maps/smena/elevated-rail.json' | shasum -a 256 -c -
+          make -f plugins/city/tests/StaticRailCookReview.mk check-rail rail_pack="$RUNNER_TEMP/rail.fss"
+      - name: Compare one host ABBA, three real stations, authoritative collision, covers and actual moving coaches
+        run: |
+          set -euo pipefail
+          for mode in live mapped mapped live; do
+            build/CityStaticRailCookReview/rail-review "bench-$mode" games/harbor-district/data/maps/smena/elevated-rail.json games/harbor-district/data/vehicles/rail/loop-coach.json "$RUNNER_TEMP/rail.fss"
           done | tee "$RUNNER_TEMP/real-mesh-meters.txt"
           python3 - "$RUNNER_TEMP/real-mesh-meters.txt" <<'PY'
           import sys, re, statistics
           lines=open(sys.argv[1]).read().splitlines()
           digests=[x.split('SHA256=')[1] for x in lines if x.startswith('visible-different=')]
-          assert len(digests)==8 and len(set(digests))==1, digests
-          print('PASS 8 matched nonempty render SHA256:',digests[0])
+          assert len(digests)==12 and len(set(digests[:3]))==3 and all(digests[k:k+3]==digests[:3] for k in (3,6,9)), digests
+          for name in ('cover-collision-sha=','motion-sha='):
+              found=[x.split(name)[1] for x in lines if name in x]
+              assert len(found)==4 and len(set(found))==1, found
+              print('PASS 4 matched '+name,found[0])
+          print('PASS 12 matched real station views:',digests[:3])
           by={}
           for l in lines:
               if not l.startswith('RAIL-METER'):continue
@@ -48,6 +57,6 @@ jobs:
                   k,v=m.split('=');by.setdefault((mode,phase,k),[]).append(int(v))
           for phase in ('empty','mounted','drawn','closed'):
               for k in ('physical','live','gpu'):
-                  l=by['live',phase,k];m=by['mapped',phase,k];assert len(l)==len(m)==4
+                  l=by['live',phase,k];m=by['mapped',phase,k];assert len(l)==len(m)==2
                   print(phase,k,'baseline',statistics.median(l),'mapped',statistics.median(m),'delta',statistics.median(m)-statistics.median(l))
           PY

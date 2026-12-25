@@ -1,5 +1,7 @@
 // Isolated two-stage integration probe, NOT an alternate shipping or startup path.
 #import "../render/CityRender.h"
+#import "../src/City.h"
+#import "Common.h"
 #import "../../buildings/src/LCBuilding.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
@@ -147,19 +149,10 @@ static void Meter(const char *mode,const char *phase,id<MTLDevice> device) {
     printf("RAIL-METER %s %s physical=%llu live=%zu gpu=%llu\n",mode,phase,(unsigned long long)vm.phys_footprint,
            ms.size_in_use,(unsigned long long)device.currentAllocatedSize);
 }
-static NSArray *AuditPalette(void) {
-    NSMutableArray *palette=[NSMutableArray array];
-    // Same twelve geometry-inspection materials in both processes, no texture residency claims.
-    for(unsigned i=0;i<=LCRailTread;i++){
-        SCNMaterial *m=SCNMaterial.material;m.lightingModelName=SCNLightingModelLambert;
-        m.diffuse.contents=[NSColor colorWithRed:(.30+.055*i) green:(.72-.032*i) blue:(.25+.041*i) alpha:1];
-        [palette addObject:m];
-    }
-    return palette;
-}
-static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture> tex,BOOL pixelCheck) {
+static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture> tex,id<MTLTexture> depth,BOOL pixelCheck) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
-    pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+    pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    pass.depthAttachment.clearDepth=1;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(.02,.02,.02,1);
     id<MTLCommandBuffer> cb=queue.commandBuffer;
     [renderer renderAtTime:0 viewport:CGRectMake(0,0,tex.width,tex.height) commandBuffer:cb passDescriptor:pass];
@@ -173,35 +166,88 @@ static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture
         for(unsigned i=0;i<sizeof(h);i++)printf("%02x",h[i]);puts("");
     }
 }
-static void Profile(const char *mode,NSDictionary *survey,float gauge,NSData *identity,NSURL *url){
+static void Fields(CC_SHA256_CTX *c,const void *p,size_t n){CHECK(n<=UINT32_MAX);CC_SHA256_Update(c,p,(CC_LONG)n);}
+static void Hex(CC_SHA256_CTX *c,const char *label){
+    uint8_t h[32];CC_SHA256_Final(h,c);printf("%s=",label);for(unsigned j=0;j<32;j++)printf("%02x",h[j]);puts("");
+}
+static void Sources(LCElevatedRail *rail,LCCityMap *city) {
+    CC_SHA256_CTX h;CC_SHA256_Init(&h);const LCRailCover *cover=rail.covers.bytes;
+    NSUInteger n=rail.covers.length/sizeof(*cover);CHECK(n&&rail.covers.length==n*sizeof(*cover));
+    for(NSUInteger i=0;i<n;++i){
+        Fields(&h,&cover[i].center,sizeof(simd_float2));Fields(&h,&cover[i].along,sizeof(simd_float2));
+        Fields(&h,&cover[i].half,sizeof(simd_float2));Fields(&h,&cover[i].underside,4);
+        simd_float3 p=LCAtHeight(cover[i].center,1.3f),b=[rail.cameraClearance fit:p boom:(simd_float3){1.1f,8.2f,3.8f}];
+        float hit[]={b.x,b.y,b.z};Fields(&h,hit,sizeof(hit));
+    }
+    NSUInteger samples=0;unsigned hits=0,miss=0;
+    for(NSArray *portal in city.elevatedRail[@"portals"])for(NSArray *foot in portal){
+        simd_float2 p=LCJSONRenderPoint(foot);
+        for(unsigned j=0;j<4;j++) {
+            simd_float2 q=p+(simd_float2){j==1?1.7f:0,j==2?1.7f:0};
+            float altitude=j==3?15:1;
+            uint8_t hit=[city blocks:q radius:.15f altitude:altitude travelHeight:nil]?1:0;
+            Fields(&h,&hit,1);if(hit)++hits;else ++miss;samples++;
+        }
+    }
+    CHECK(hits&&miss);printf("covers=%lu collision samples=%lu hits=%u misses=%u ",(unsigned long)n,(unsigned long)samples,hits,miss);
+    Hex(&h,"cover-collision-sha");
+}
+static void Motion(LCElevatedRail *rail) {
+    CC_SHA256_CTX h;CC_SHA256_Init(&h);NSUInteger count=0,visible=0,bogies=0;
+    for(unsigned tick=0;tick<120;++tick){
+        [rail update:tick*0.25f];
+        for(SCNNode *n in rail.root.childNodes)if([n.name isEqual:@"Loop coach"]){
+            uint8_t hidden=n.hidden?1:0;Fields(&h,&hidden,1);count++;
+            simd_float4x4 mat=n.simdTransform;Fields(&h,&mat,sizeof(mat));if(!hidden)visible++;
+            for(SCNNode *t in n.childNodes)if([t.name isEqual:@"Loop coach truck"]){
+                mat=t.simdTransform;Fields(&h,&mat,sizeof(mat));bogies++;
+            }
+        }
+    }
+    CHECK(visible&&visible<count&&bogies==2*count);
+    printf("coach samples=%lu visible=%lu truck samples=%lu ",(unsigned long)count,(unsigned long)visible,(unsigned long)bogies);Hex(&h,"motion-sha");
+}
+static void Profile(const char *mode,NSURL *dir,NSURL *data,NSData *identity,NSURL *url){
+    FSSetGame(@"HarborDistrict");
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);id<MTLCommandQueue> queue=[device newCommandQueue];
     printf("HOST GPU %s\n",device.name.UTF8String);
     @autoreleasepool {
         SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];SCNScene *scene=SCNScene.scene;
         SCNNode *cam=SCNNode.node;cam.camera=SCNCamera.camera;cam.camera.zNear=.2;cam.camera.zFar=400;
-        cam.position=SCNVector3Make(12,18,24);[cam lookAt:SCNVector3Make(0,6.7,0)];[scene.rootNode addChildNode:cam];
-        SCNNode *light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeOmni;light.light.intensity=900;
-        light.position=SCNVector3Make(1,30,8);[scene.rootNode addChildNode:light];scene.background.contents=NSColor.blackColor;
+        [scene.rootNode addChildNode:cam];
+        SCNNode *light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeOmni;light.light.intensity=1100;
+        [scene.rootNode addChildNode:light];scene.background.contents=NSColor.blackColor;
         r.scene=scene;r.pointOfView=cam;r.autoenablesDefaultLighting=YES;
         MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:640 height:360 mipmapped:NO];
         desc.usage=MTLTextureUsageRenderTarget;desc.storageMode=MTLStorageModeShared;id<MTLTexture> tex=[device newTextureWithDescriptor:desc];CHECK(tex);
-        NSArray *palette=AuditPalette();@autoreleasepool{Frame(r,queue,tex,NO);}
+        desc.pixelFormat=MTLPixelFormatDepth32Float;desc.storageMode=MTLStorageModePrivate;id<MTLTexture> depth=[device newTextureWithDescriptor:desc];CHECK(depth);
+        LCCityMap *city;NSArray *palette;LCRailCoach *coach;LCElevatedRail *rail;
+        @autoreleasepool {
+            NSError *err=nil;NSData *layout=[NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"layout.json"]];
+            city=[LCCityMap open:dir roots:@[data] layout:layout error:&err];if(!city)NSLog(@"city input %@",err);CHECK(city&&city.elevatedRail);
+            id cover=CFBridgingRelease(LCCityImageAtURL([dir URLByAppendingPathComponent:@"landcover.png"],0));CHECK(cover);
+            palette=LCCityPalette(city,cover);coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&err];CHECK(coach);
+            Frame(r,queue,tex,depth,NO);
+        }
         Meter(mode,"empty",device);
         @autoreleasepool {
-            SCNNode *root;
-            if(!strcmp(mode,"live")) {
-                NSMutableArray *paths=[NSMutableArray array];
-                for(NSDictionary *t in survey[@"tracks"])[paths addObject:[[LCRailTrack alloc]initWithPoints:t[@"points"] halfGauge:gauge]];
-                LCRailSteelwork *steel=LCRailBuildStatic(survey,paths,^(NSString *n,LCMesh *m){(void)n;(void)m;});
-                root=[steel nodeWithPalette:palette];
-            }else{
-                NSData *mapping=Map(url);MSFile f;CHECK(MSValidate(mapping.bytes,mapping.length,identity.bytes,LCRailTread+1,&f));
-                root=Mount(mapping,&f,palette);
-            }
-            [scene.rootNode addChildNode:root];
+            rail=[[LCElevatedRail alloc]initWithSurvey:city.elevatedRail roots:city.roots palette:palette art:coach
+                staticNode:^SCNNode *(LCRailSteelwork *steel,NSArray *realPalette){
+                    if(!strcmp(mode,"live"))return [steel nodeWithPalette:realPalette];
+                    NSData *mapping=Map(url);MSFile f;CHECK(MSValidate(mapping.bytes,mapping.length,identity.bytes,LCRailTread+1,&f));
+                    return Mount(mapping,&f,realPalette);
+                }];
+            CHECK(rail);[scene.rootNode addChildNode:rail.root];
         }
         Meter(mode,"mounted",device);
-        for(unsigned frame=0;frame<10;frame++)@autoreleasepool {Frame(r,queue,tex,frame==9);}
+        @autoreleasepool{Sources(rail,city);Motion(rail);}
+        for(unsigned frame=0;frame<6;frame++)@autoreleasepool {
+            unsigned station=frame/2;NSArray *center=city.elevatedRail[@"stations"][station][@"center"];
+            simd_float2 p=LCJSONRenderPoint(center);
+            cam.simdPosition=LCAtHeight(p+(simd_float2){13,23},14);
+            [cam lookAt:SCNVector3Make(p.x,6.7f,p.y)];light.simdPosition=LCAtHeight(p+(simd_float2){3,8},20);
+            [rail update:5.f+station*9.f];[SCNTransaction flush];Frame(r,queue,tex,depth,frame%2);
+        }
         Meter(mode,"drawn",device);
     }
     Meter(mode,"closed",device);
@@ -218,7 +264,9 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     [source appendBytes:&gauge length:4];[source appendData:surveyData];
     uint8_t h[CC_SHA256_DIGEST_LENGTH];CHECK(source.length<=UINT32_MAX);CC_SHA256(source.bytes,(CC_LONG)source.length,h);
     NSData *identity=[NSData dataWithBytes:h length:sizeof(h)]; NSURL *url=[NSURL fileURLWithPath:@(argv[4])];
-    if(bench){Profile(argv[1]+5,survey,gauge,identity,url);return 0;}
+    if(bench){NSURL *dir=[[NSURL fileURLWithPath:@(argv[2])] URLByDeletingLastPathComponent];
+        NSURL *data=[NSURL fileURLWithPath:@(argv[3])];for(unsigned j=0;j<3;j++)data=[data URLByDeletingLastPathComponent];
+        Profile(argv[1]+5,dir,data,identity,url);return 0;}
     if(cook){NSData *d=Cook(survey,gauge,identity,nil);CHECK([d writeToURL:url options:NSDataWritingAtomic error:NULL]);printf("cooked %lu bytes\n",(unsigned long)d.length);return 0;}
     NSMutableArray *palette=[NSMutableArray array];for(NSUInteger i=0;i<=LCRailTread;++i)[palette addObject:SCNMaterial.material];
     MSFile f;SCNNode *root;NSUInteger size;
