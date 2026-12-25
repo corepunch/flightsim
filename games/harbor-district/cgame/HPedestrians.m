@@ -1355,7 +1355,7 @@ static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
     if(!permitted||![self clearMergeSleeves:origin node:v]||![_city respondsToSelector:@selector(groundSurfaceAt:)])return NO;
     NSNumber *ground=[_city groundSurfaceAt:origin];
     if(!ground||[_city blocks:origin radius:.24f altitude:[_city surface:origin from:nil] travelHeight:nil])return NO;
-    BOOL earlier=NO;
+    BOOL earlier=NO;HPerson *owner=nil;
     for(HPerson *other in _activePeople)if(other!=p&&other.activity==HActivityOnFoot&&simd_distance_squared(other.position,origin)<25){
         HMergeMouth m=HNextMergeMouth(other.agenda,other);
         if(HSameMergeMouth(mouth,m)){
@@ -1363,7 +1363,7 @@ static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
                 // A mere wait is allowed only if the real earlier owner
                 // can finish its current ingress without hitting us.
                 if(!HClearOwnerApproach(origin,other,m))return NO;
-                earlier=YES;
+                earlier=YES;owner=other;
             }
         }else{
             // Do not turn a dry holding point into a nuisance for an
@@ -1373,6 +1373,12 @@ static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
                 simd_float2 d=HVec(r.route[r.next])-other.position;float l=simd_length(d);
                 if(l>.05f&&HMergePointGap(origin,other.position,other.position+d*fminf(1,1.34f/l))<.66f)return NO;
             }
+        }
+    }
+    if(earlier){static NSMutableSet<NSString*> *seen=nil;if(!seen)seen=[NSMutableSet new];
+        NSString *key=[NSString stringWithFormat:@"%@/%ld/%ld/%ld",p.identifier,(long)a.goal,(long)a.lastNode,(long)path.next];
+        if(![seen containsObject:key]){[seen addObject:key];
+            printf("MERGEHOLD\t%s\t%s\t%ld\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\n",p.identifier.UTF8String,owner.identifier.UTF8String,(long)a.goal,origin.x,origin.y,mouth.start.x,mouth.start.y,mouth.distance);
         }
     }
     return earlier;
