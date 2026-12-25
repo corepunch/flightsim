@@ -104,7 +104,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     }
     if(candidate) {
         // Real on-foot input along the existing path across new civic paving
-        // to the closed cathedral doorstep. No teleport during this walk.
+        // to the exterior cathedral doorstep without interacting. No teleport during this walk.
         simd_float2 start={356.5f,50},finish={356.5f,58.4f};
         HCheck([w clear:start radius:.38f]&&[w clear:finish radius:.38f]);
         [w.player enter:HActivityOnFoot vehicle:nil at:start];w.cameraYaw=HBearing(finish-start);
@@ -120,7 +120,7 @@ int main(int argc,char **argv) { @autoreleasepool {
         // Closed architectural entrance remains an actual physical wall; no
         // invented inside-space teleport or advertised open hotel/cathedral.
         HCheck(![w clear:(simd_float2){356.5f,60.1f} radius:.38f]);
-        printf("PASS actual civic walk %.3fm to closed cathedral doorstep, max lateral %.3fm\n",travelled,maximumLateral);
+        printf("PASS actual civic walk %.3fm to exterior cathedral doorstep, max lateral %.3fm\n",travelled,maximumLateral);
         LandmarkShot entrance={"07-civic-doorstep",w.player.position-(simd_float2){0,2.5f},{356.5f,6,59.2f},72};
         Shot(w,view,r,out,entrance,NO);
     }
