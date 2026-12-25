@@ -96,8 +96,22 @@ every `model-*.plist` (mesh, skin weights, UVs **and texture bytes**) and
 every `rig-*.plist` (bind skeleton and shared animation clips). Do not combine
 files from two versions. No loose head textures, clips or donor files need to
 travel with it. These are private local previews; neither the packets nor raw
-reference data belong in Git, an app archive or a public release. The repo
-keeps only the approved pack name and manifest hash under
+reference data belong in Git, an app archive or a public release.
+
+For cooked animation packs, schema 3 declares `animationCodec: "offset-cpk1"`
+and pins the original schema-2 manifest/rig hashes. CPK1 keeps fixed authored
+sample times and clip metadata but stores rigid local tracks: constant
+translations or per-axis FP32 min/extent with uint16 keys, constant rotations
+or three signed 8/16-bit normalized quaternion components plus a packed
+2-bit omitted index. Range-tight 8-bit tracks carry per-omitted-index min/extent.
+The runtime validates every compact record and retains only two recently
+sampled local keys per shared packed clip payload; original full world
+matrices stay in the separately preserved authored pack, not a second RAM
+array. A schema-2 pack continues on the exact authored path. Use the same
+whole-folder checksum verifier for either format; never mix a cooked rig
+with mismatched profile pins.
+
+The repo keeps only the approved pack name and manifest hash under
 `games/<game>/art/characters/basemesh-pack.json`.
 
 ```sh

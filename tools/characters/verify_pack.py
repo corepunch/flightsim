@@ -7,6 +7,7 @@ import plistlib
 import re
 
 from stage_local_character_pack import compatible_model, digest, name, rig_signature
+from compact_offset_tracks import CODEC
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,8 +31,12 @@ def verify(folder, expected=None):
 
     raw = read("manifest.json", 256 * 1024, expected)
     m = json.loads(raw)
-    if m.get("schema") != 2 or m.get("privateLocalOnly") is not True:
-        raise ValueError("Expected an owner-local schema 2 pack")
+    compact = m.get("schema") == 3
+    if m.get("schema") not in (2, 3) or m.get("privateLocalOnly") is not True:
+        raise ValueError("Expected an owner-local schema 2 or cooked schema 3 pack")
+    if compact and (m.get("animationCodec") != CODEC or not isinstance(m.get("authoredSourceManifestSHA256"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", m["authoredSourceManifestSHA256"])):
+        raise ValueError("Missing compact source manifest provenance")
     rigs, profiles, appearances = (m[k] for k in ("rigs", "profiles", "appearances"))
     if not (1 <= len(rigs) <= 16 and 1 <= len(profiles) <= 256 and appearances):
         raise ValueError("Incomplete or oversized roster")
@@ -49,7 +54,12 @@ def verify(folder, expected=None):
     signatures = {}
     textures = set()
     for key, row in rigs.items():
-        signatures[key] = rig_signature(packet(key, row, 64 * 1024**2))
+        doc = packet(key, row, 64 * 1024**2)
+        if compact and (doc.get("animationCodec") != CODEC or not isinstance(row.get("sourceRigSHA256"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", row["sourceRigSHA256"])
+                        or row["sourceRigSHA256"] != doc.get("sourceRigSHA256")):
+            raise ValueError("Missing or inconsistent compact source rig provenance")
+        signatures[key] = rig_signature(doc, compact=compact)
     for key, row in profiles.items():
         doc = packet(key, row, 32 * 1024**2)
         compatible_model(doc, signatures[row["rig"]])

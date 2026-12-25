@@ -145,23 +145,145 @@ static BOOL Similarity(simd_double4x4 m, BOOL rigid) {
 }
 @end
 
+// CPK1 is the cooked rigid local transform stream. It keeps uniformly
+// sampled clip timing separate from quantized per-joint tracks. No authored
+// world matrix array or precomputed full local frame table is retained.
+enum { CompactRotation16=1,CompactRotationConstant=2,CompactTranslationX=4,CompactRotationRange8=32 };
+typedef struct {
+    uint32_t omitted,rotation,range,translation[3];
+    float base[3],extent[3];
+    uint8_t flags;
+} CompactOffsetTrack;
+static uint16_t CompactU16(const uint8_t *p){return (uint16_t)p[0]|(uint16_t)p[1]<<8;}
+static float CompactFloat(const uint8_t *p){uint32_t bits=(uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;float v;memcpy(&v,&bits,sizeof(v));return v;}
+static BOOL CompactTake(NSUInteger *at,NSUInteger bytes,NSUInteger limit){if(*at>limit||bytes>limit-*at)return NO;*at+=bytes;return YES;}
+static int CompactSigned8(uint8_t v){return v>=128?(int)v-256:(int)v;}
+static int CompactSigned16(uint16_t v){return v>=32768?(int)v-65536:(int)v;}
+static unsigned CompactOmitted(const uint8_t *bytes,const CompactOffsetTrack *t,NSUInteger frame){return (bytes[t->omitted+frame/4]>>((frame%4)*2))&3;}
+static BOOL CompactQuaternion(const uint8_t *bytes,const CompactOffsetTrack *t,NSUInteger frame,simd_quatd *out){
+    simd_double4 vector={0,0,0,0};
+    if(t->flags&CompactRotationConstant){for(unsigned c=0;c<4;c++)vector[c]=CompactFloat(bytes+t->rotation+c*4);double length=simd_length(vector);if(!isfinite(length)||fabs(length-1)>1e-4)return NO;}
+    else {
+        unsigned omitted=CompactOmitted(bytes,t,frame);double values[3];BOOL wide=(t->flags&CompactRotation16)!=0;
+        if(t->flags&CompactRotationRange8){
+            uint8_t mask=bytes[t->range];if(!(mask&(1<<omitted)))return NO;NSUInteger range=t->range+1;
+            for(unsigned g=0;g<omitted;g++)if(mask&(1<<g))range+=24;
+            for(unsigned c=0;c<3;c++){int q=CompactSigned8(bytes[t->rotation+frame*3+c]);if(q==-128)return NO;
+                double base=CompactFloat(bytes+range+c*4),extent=CompactFloat(bytes+range+12+c*4);values[c]=base+extent*(q+127)/254.;}
+        }else{
+            const double range=0.707106781186547524400844362104849,scale=range/(wide?32767.:127.);
+            for(unsigned c=0;c<3;c++){const uint8_t *key=bytes+t->rotation+(frame*3+c)*(wide?2:1);int q=wide?CompactSigned16(CompactU16(key)):CompactSigned8(*key);
+                if(q==(wide?-32768:-128))return NO;values[c]=q*scale;}
+        }
+        double sum=0;unsigned value=0;for(unsigned c=0;c<4;c++)if(c!=omitted){double x=values[value++];if(!isfinite(x))return NO;vector[c]=x;sum+=x*x;}
+        if(sum>=1.)return NO;vector[omitted]=sqrt(fmax(0.,1.-sum));
+    }
+    out->vector=simd_normalize(vector);return YES;
+}
+@interface SkeletalCompactOffsetFrames : NSObject
+@property(nonatomic,readonly) NSUInteger frameCount;
+- (instancetype)initWithData:(NSData *)data rig:(SkeletalOffsetRig *)rig;
+- (NSData *)localFrame:(NSUInteger)frame;
+@end
+@implementation SkeletalCompactOffsetFrames {
+    NSData *_data,*_tracks;
+    NSUInteger _bones;
+    // The two recently sampled interpolation keys are the only decoded
+    // frame ownership. Never expand a whole authored clip into runtime RAM.
+    NSUInteger _firstIndex,_secondIndex;
+    NSData *_firstFrame,*_secondFrame;
+}
+- (instancetype)initWithData:(NSData *)data rig:(SkeletalOffsetRig *)rig {
+    if(!Data(data)||data.length<8||data.length>UINT32_MAX||!rig)return nil;
+    NSData *immutable=data.copy;const uint8_t *bytes=immutable.bytes;NSUInteger limit=immutable.length;
+    if(memcmp(bytes,"CPK1",4))return nil;
+    NSUInteger bones=CompactU16(bytes+4),frames=CompactU16(bytes+6);
+    if(!bones||bones!=rig.names.count||bones>512||!frames||frames>4096)return nil;
+    NSMutableData *tracks=[NSMutableData dataWithLength:bones*sizeof(CompactOffsetTrack)];CompactOffsetTrack *out=tracks.mutableBytes;NSUInteger at=8;
+    for(NSUInteger bone=0;bone<bones;bone++){
+        CompactOffsetTrack t={0};if(!CompactTake(&at,1,limit))return nil;t.flags=bytes[at-1];
+        if((t.flags&~63)||((t.flags&CompactRotationRange8)&&(t.flags&(CompactRotation16|CompactRotationConstant))))return nil;
+        for(unsigned c=0;c<3;c++){if(!CompactTake(&at,4,limit))return nil;t.base[c]=CompactFloat(bytes+at-4);if(!isfinite(t.base[c]))return nil;}
+        for(unsigned c=0;c<3;c++)if(t.flags&(CompactTranslationX<<c)){if(!CompactTake(&at,4,limit))return nil;t.extent[c]=CompactFloat(bytes+at-4);if(!isfinite(t.extent[c])||t.extent[c]<=0)return nil;}
+        if(t.flags&CompactRotationConstant){t.rotation=(uint32_t)at;if(!CompactTake(&at,16,limit))return nil;simd_quatd q;if(!CompactQuaternion(bytes,&t,0,&q))return nil;}
+        else{
+            if(t.flags&CompactRotationRange8){t.range=(uint32_t)at;if(!CompactTake(&at,1,limit))return nil;uint8_t mask=bytes[at-1];if(!mask||(mask&~15))return nil;
+                for(unsigned g=0;g<4;g++)if(mask&(1<<g)){float base[3],extent[3];
+                    for(unsigned c=0;c<3;c++){if(!CompactTake(&at,4,limit))return nil;base[c]=CompactFloat(bytes+at-4);if(!isfinite(base[c])||fabs(base[c])>.707107)return nil;}
+                    for(unsigned c=0;c<3;c++){if(!CompactTake(&at,4,limit))return nil;extent[c]=CompactFloat(bytes+at-4);if(!isfinite(extent[c])||extent[c]<0||(double)base[c]+extent[c]>.707107)return nil;}
+                }
+            }
+            t.omitted=(uint32_t)at;if(!CompactTake(&at,(frames+3)/4,limit))return nil;
+            if((frames%4)&&((bytes[at-1]>>(2*(frames%4)))!=0))return nil;
+            t.rotation=(uint32_t)at;if(!CompactTake(&at,frames*3*((t.flags&CompactRotation16)?2:1),limit))return nil;
+            // Validate every coded rotation, including unused motion in the
+            // private roster. The index and signed sample range are checked
+            // before any frame can be selected; parsing never builds matrices.
+            for(NSUInteger f=0;f<frames;f++){simd_quatd q;if(!CompactQuaternion(bytes,&t,f,&q))return nil;}
+        }
+        for(unsigned c=0;c<3;c++)if(t.flags&(CompactTranslationX<<c)){t.translation[c]=(uint32_t)at;if(!CompactTake(&at,frames*2,limit))return nil;}
+        out[bone]=t;
+    }
+    if(at!=limit)return nil;
+    if((self=[super init])){_data=immutable;_tracks=tracks;_bones=bones;_frameCount=frames;}
+    return self;
+}
+- (NSData *)localFrame:(NSUInteger)frame {
+    if(frame>=_frameCount)return nil;
+    @synchronized(self){if(_firstFrame&&_firstIndex==frame)return _firstFrame;if(_secondFrame&&_secondIndex==frame)return _secondFrame;}
+    NSMutableData *decoded=[NSMutableData dataWithLength:_bones*sizeof(LocalTransform)];uint8_t *out=decoded.mutableBytes;
+    const uint8_t *bytes=_data.bytes;const CompactOffsetTrack *tracks=_tracks.bytes;
+    for(NSUInteger bone=0;bone<_bones;bone++){
+        const CompactOffsetTrack *t=tracks+bone;LocalTransform key={0};if(!CompactQuaternion(bytes,t,frame,&key.rotation))return nil;
+        for(unsigned c=0;c<3;c++){double x=t->base[c];if(t->flags&(CompactTranslationX<<c))x+=(double)t->extent[c]*CompactU16(bytes+t->translation[c]+frame*2)/65535.;key.translation[c]=x;}
+        memcpy(out+bone*sizeof(key),&key,sizeof(key));
+    }
+    @synchronized(self){if(_firstFrame&&_firstIndex==frame)return _firstFrame;if(_secondFrame&&_secondIndex==frame)return _secondFrame;
+        _secondIndex=_firstIndex;_secondFrame=_firstFrame;_firstIndex=frame;_firstFrame=decoded;return _firstFrame;}
+}
+@end
+@interface SkeletalOffsetClip ()
+- (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig record:(NSDictionary *)record
+                       compact:(SkeletalCompactOffsetFrames *)compact;
+@end
+@implementation SkeletalCompactClipPreparation {
+    SkeletalOffsetRig *_rig;
+    NSMutableDictionary<NSData *,SkeletalCompactOffsetFrames *> *_frames;
+}
+- (instancetype)initWithRig:(SkeletalOffsetRig *)rig {if(!rig)return nil;if((self=[super init])){_rig=rig;_frames=[NSMutableDictionary dictionary];}return self;}
+- (SkeletalOffsetClip *)clipWithSemantic:(NSString *)semantic record:(NSDictionary *)record {
+    if(![record isKindOfClass:NSDictionary.class])return nil;
+    NSData *bytes=record[@"compactPoseBytes"];if(!Data(bytes)||record[@"frames"])return nil;
+    SkeletalCompactOffsetFrames *frames=_frames[bytes];
+    if(!frames){frames=[[SkeletalCompactOffsetFrames alloc]initWithData:bytes rig:_rig];if(!frames)return nil;_frames[bytes]=frames;}
+    return [[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:_rig record:record compact:frames];
+}
+@end
+
 static double UnitPhase(double x) { return x - floor(x); }
 @implementation SkeletalOffsetClip {
     NSArray<NSData *> *_frames, *_localFrames;
+    SkeletalCompactOffsetFrames *_compactFrames;
 }
 - (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig record:(NSDictionary *)record {
+    return [self initWithSemantic:semantic rig:rig record:record compact:nil];
+}
+- (instancetype)initWithSemantic:(NSString *)semantic rig:(SkeletalOffsetRig *)rig record:(NSDictionary *)record
+                       compact:(SkeletalCompactOffsetFrames *)compact {
     if (!Text(semantic) || !rig || ![record isKindOfClass:NSDictionary.class] ||
         !Number(record[@"fps"]) || !Number(record[@"duration"]) || !Flag(record[@"loop"])) return nil;
-    NSArray *frames = record[@"frames"];
-    if (![frames isKindOfClass:NSArray.class] || !frames.count || frames.count > 4096) return nil;
+    NSArray *frames=record[@"frames"];id compactBytes=record[@"compactPoseBytes"];
+    if(compactBytes){if(frames||!Data(compactBytes))return nil;if(!compact)compact=[[SkeletalCompactOffsetFrames alloc]initWithData:compactBytes rig:rig];if(!compact)return nil;}
+    else if(compact||![frames isKindOfClass:NSArray.class]||!frames.count||frames.count>4096)return nil;
+    NSUInteger frameCount=compact?compact.frameCount:frames.count;
     double fps = [record[@"fps"] doubleValue], duration = [record[@"duration"] doubleValue];
     BOOL loop = [record[@"loop"] boolValue];
     if (fps < 1 || fps > 240 || duration <= 0 || duration > 180) return nil;
     // A looping sampled clip owns N intervals of duration 1/fps; a finite
     // action spans the first and last of N keys. Allow a one-sample hold.
-    double intervals = loop ? frames.count : MAX(1, frames.count - 1);
+    double intervals = loop ? frameCount : MAX(1, frameCount - 1);
     if (fabs(duration - intervals / fps) > (0.50001 / fps)) return nil;
-    if (loop && frames.count < 2) return nil;
+    if (loop && frameCount < 2) return nil;
     double blendIn = 0, blendOut = 0;
     if (record[@"groundBlendInEnd"] || record[@"groundBlendOutSeconds"]) {
         if (loop || !Number(record[@"groundBlendInEnd"]) || !Number(record[@"groundBlendOutSeconds"])) return nil;
@@ -169,11 +291,8 @@ static double UnitPhase(double x) { return x - floor(x); }
         blendOut = [record[@"groundBlendOutSeconds"] doubleValue];
         if (blendIn < 0 || blendIn >= 1 || blendOut < 0 || blendOut > 1 || (!blendIn && !blendOut)) return nil;
     }
-    NSMutableArray *locals = [NSMutableArray arrayWithCapacity:frames.count];
-    for (id frame in frames) {
-        if (![rig validWorldPose:frame]) return nil;
-        [locals addObject:[rig localTransforms:frame]];
-    }
+    NSMutableArray *locals=nil;
+    if(!compact){locals=[NSMutableArray arrayWithCapacity:frames.count];for(id frame in frames){if(![rig validWorldPose:frame])return nil;[locals addObject:[rig localTransforms:frame]];}}
     double distance = 0, stance = 0;
     NSUInteger strides = 1;
     NSArray *contacts = record[@"contactPhases"] ?: @[];
@@ -200,7 +319,7 @@ static double UnitPhase(double x) { return x - floor(x); }
         _rig = rig;
         _duration = duration;
         _framesPerSecond = fps;
-        _frameCount = frames.count;
+        _frameCount = frameCount;
         _looping = loop;
         _groundBlendInEnd = blendIn;
         _groundBlendOutSeconds = blendOut;
@@ -210,6 +329,7 @@ static double UnitPhase(double x) { return x - floor(x); }
         _contactPhases = contacts.copy;
         _frames = frames.copy;
         _localFrames = locals.copy;
+        _compactFrames=compact;
     }
     return self;
 }
@@ -220,6 +340,14 @@ static double UnitPhase(double x) { return x - floor(x); }
     NSUInteger index = (NSUInteger)floor(key);
     if (index >= _frameCount) index = _frameCount - 1;
     double fraction = key - index;
+    if(_compactFrames){
+        // Unlike the legacy exact source format, CPK1 is a validated cooked
+        // numeric approximation even at endpoints; the original authored
+        // matrices remain in the private source pack, not a second RAM array.
+        NSUInteger next=(!_looping&&index==_frameCount-1)?index:(index+1)%_frameCount;
+        NSData *a=[_compactFrames localFrame:index],*b=[_compactFrames localFrame:next];
+        if(!a||!b)return nil;return [_rig interpolateLocals:a toward:b fraction:fraction];
+    }
     if (fraction < 1e-12 || (!_looping && index == _frameCount - 1)) return _frames[index];
     NSUInteger next = (index + 1) % _frameCount;
     if (1 - fraction < 1e-12) return _frames[next];

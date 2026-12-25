@@ -1,4 +1,6 @@
 import json
+import plistlib
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +54,53 @@ class PortablePackTests(unittest.TestCase):
         backup.rename(path)
         (self.pack / "stray.png").write_bytes(b"not in manifest")
         with self.assertRaisesRegex(ValueError, "Unmanifested"):
+            verify(self.pack)
+
+    def test_compact_schema3_and_pinned_provenance(self):
+        descriptor = self.m["rigs"]["one"]
+        path = self.pack / descriptor["file"]
+        source_rig_hash = descriptor["sha256"]
+        doc = plistlib.loads(path.read_bytes())
+        # Synthetic CPK1: one joint, two frames, constant identity rotation
+        # and a varying X translation. No owner source data in the test.
+        packed = (b"CPK1" + struct.pack("<HHB", 1, 2, 6)
+                  + struct.pack("<4f", 0, 0, 0, .3)
+                  + struct.pack("<4f", 0, 0, 0, 1)
+                  + struct.pack("<HH", 0, 65535))
+        for semantic, source in list(doc["clips"].items()):
+            clip = dict(source)
+            frames = clip.pop("frames")
+            clip["authoredWorldSHA256"] = digest(b"".join(frames))
+            clip["compactPoseBytes"] = packed
+            doc["clips"][semantic] = clip
+        doc["animationCodec"] = "offset-cpk1"
+        doc["sourceRigSHA256"] = source_rig_hash
+        self.m["schema"] = 3
+        self.m["animationCodec"] = "offset-cpk1"
+        self.m["authoredSourceManifestSHA256"] = self.sha
+        descriptor["sourceRigSHA256"] = source_rig_hash
+
+        def write():
+            raw = plistlib.dumps(doc, fmt=plistlib.FMT_BINARY)
+            path.write_bytes(raw)
+            descriptor["sha256"] = digest(raw)
+            (self.pack / "manifest.json").write_text(json.dumps(self.m))
+
+        write()
+        self.assertEqual(verify(self.pack)["profiles"], 1)
+        self.m["schema"] = 2
+        write()
+        with self.assertRaisesRegex(ValueError, "Malformed sampled source clip"):
+            verify(self.pack)
+        self.m["schema"] = 3
+        doc["clips"]["idle"]["compactPoseBytes"] += b"bad"
+        write()  # The packet is correctly pinned, but structurally malformed.
+        with self.assertRaisesRegex(ValueError, "trailing compact"):
+            verify(self.pack)
+        doc["clips"]["idle"]["compactPoseBytes"] = packed
+        descriptor["sourceRigSHA256"] = "0" * 64
+        write()
+        with self.assertRaisesRegex(ValueError, "source rig provenance"):
             verify(self.pack)
 
     def test_broken_appearance_rejected(self):

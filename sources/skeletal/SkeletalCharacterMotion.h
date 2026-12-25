@@ -58,6 +58,14 @@ typedef struct {
 - (nullable NSData *)samplePhase:(double)phase;
 @end
 
+// One rig's load-scoped compact track registration. Distinct clip metadata
+// retains independently validated semantics, but identical cooked bytes share
+// a compact frame owner and its bounded two-key decode cache.
+@interface SkeletalCompactClipPreparation : NSObject
+- (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig;
+- (nullable SkeletalOffsetClip *)clipWithSemantic:(NSString *)semantic record:(NSDictionary *)record;
+@end
+
 // All ordinary locomotion handoffs use one physical settling/blend window.
 // A one-tick route pause must not restart an authored gait cycle.
 FOUNDATION_EXPORT const double SkeletalMotionTransitionSeconds;

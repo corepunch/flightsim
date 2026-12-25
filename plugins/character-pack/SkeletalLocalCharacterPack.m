@@ -78,15 +78,17 @@ static BOOL FloatStream(id value, NSUInteger count) {
 @property(nonatomic,readonly) NSDictionary<NSString *, SkeletalOffsetClip *> *clips;
 @property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *sets;
 @property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *motionSets;
-- (instancetype)initWithDocument:(NSDictionary *)document family:(NSString *)family;
+- (instancetype)initWithDocument:(NSDictionary *)document family:(NSString *)family compact:(BOOL)compact;
 - (NSDictionary<NSString *,SkeletalOffsetClip *> *)clipsForMotionSet:(NSString *)motion actionSet:(NSString *)action;
 @end
-static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
+static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPreparation *compact,NSDictionary *rows) {
     if (!rows || rows.count > 96) return nil;
     NSMutableDictionary *clips = [NSMutableDictionary dictionary];
     for (NSString *semantic in rows) {
         if (!LocalName(semantic)) return nil;
-        SkeletalOffsetClip *clip = [[SkeletalOffsetClip alloc] initWithSemantic:semantic rig:rig record:rows[semantic]];
+        NSDictionary *record=Dictionary(rows[semantic]);if(!record)return nil;
+        if(compact?(!Bytes(record[@"compactPoseBytes"])||record[@"frames"]||!Sha(record[@"authoredWorldSHA256"])):(!Array(record[@"frames"])||record[@"compactPoseBytes"]))return nil;
+        SkeletalOffsetClip *clip=compact?[compact clipWithSemantic:semantic record:record]:[[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:rig record:record];
         if (!clip) return nil;
         clips[semantic] = clip;
     }
@@ -95,17 +97,18 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
 @implementation SkeletalLocalRig {
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedSets;
 }
-- (instancetype)initWithDocument:(NSDictionary *)doc family:(NSString *)family {
-    if (!doc || !LocalName(family)) return nil;
+- (instancetype)initWithDocument:(NSDictionary *)doc family:(NSString *)family compact:(BOOL)compact {
+    if (!doc || !LocalName(family) || (compact&&(!Flag(doc[@"privateLocalOnly"])||![doc[@"privateLocalOnly"] boolValue]||![doc[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(doc[@"sourceRigSHA256"])))) return nil;
     SkeletalOffsetRig *rig = [[SkeletalOffsetRig alloc] initWithNames:doc[@"names"] parents:doc[@"parents"] bindWorld:doc[@"bindWorld"]];
-    NSDictionary *clips = rig ? DecodeClips(rig, Dictionary(doc[@"clips"])) : nil;
+    SkeletalCompactClipPreparation *preparation=compact&&rig?[[SkeletalCompactClipPreparation alloc]initWithRig:rig]:nil;
+    NSDictionary *clips = rig ? DecodeClips(rig,preparation,Dictionary(doc[@"clips"])) : nil;
     if (!clips[@"idle"] || !clips[@"walk"] || !clips[@"run"]) return nil;
     NSDictionary *sets = doc[@"actionSets"] ? Dictionary(doc[@"actionSets"]) : @{};
     if (!sets || sets.count > 32) return nil;
     NSMutableDictionary *decoded = [NSMutableDictionary dictionary];
     for (NSString *key in sets) {
         if (!LocalName(key)) return nil;
-        NSDictionary *overrides = DecodeClips(rig, Dictionary(sets[key]));
+        NSDictionary *overrides = DecodeClips(rig,preparation,Dictionary(sets[key]));
         if (!overrides || overrides[@"idle"] || overrides[@"walk"] || overrides[@"run"]) return nil;
         NSMutableDictionary *merged = [clips mutableCopy];
         [merged addEntriesFromDictionary:overrides];
@@ -117,7 +120,7 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig, NSDictionary *rows) {
     NSSet *ordinary = [NSSet setWithArray:@[@"idle",@"walk",@"run"]];
     for (NSString *key in motions) {
         if (!LocalName(key) || [key isEqual:@"default"]) return nil;
-        NSDictionary *overrides = DecodeClips(rig,Dictionary(motions[key]));
+        NSDictionary *overrides = DecodeClips(rig,preparation,Dictionary(motions[key]));
         if (!overrides.count || ![[NSSet setWithArray:overrides.allKeys] isSubsetOfSet:ordinary]) return nil;
         decodedMotion[key]=overrides;
     }
@@ -289,7 +292,11 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (![file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 256*1024) return nil;
     NSData *bytes = [NSData dataWithContentsOfURL:file];
     NSDictionary *m = bytes ? Dictionary([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]) : nil;
-    if (![m[@"schema"] isEqual:@2] || ![m[@"privateLocalOnly"] isEqual:@YES]) return nil;
+    BOOL compact=[m[@"schema"] isEqual:@3];
+    if ((!compact&&![m[@"schema"] isEqual:@2]) || ![m[@"privateLocalOnly"] isEqual:@YES]) return nil;
+    // Schema 3 is an explicitly cooked numeric approximation of the private
+    // authored schema 2 source. Never silently mix or downselect formats.
+    if(compact&&(!Flag(m[@"privateLocalOnly"])||![m[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(m[@"authoredSourceManifestSHA256"])))return nil;
     if (m[@"comparisonOnly"] && !Flag(m[@"comparisonOnly"])) return nil;
     BOOL comparison = [m[@"comparisonOnly"] boolValue];
     NSDictionary *rigRows = Dictionary(m[@"rigs"]), *profileRows = Dictionary(m[@"profiles"]), *appearances = Dictionary(m[@"appearances"]);
@@ -303,7 +310,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         NSDictionary *row = Dictionary(rigRows[key]);
         if (!LocalName(key) || !row) return nil;
         NSDictionary *data = PinnedPlist(folder,row,64*1024*1024);
-        SkeletalLocalRig *rig = [[SkeletalLocalRig alloc] initWithDocument:data family:row[@"family"]];
+        if(compact&&(!Sha(row[@"sourceRigSHA256"])||![row[@"sourceRigSHA256"] isEqual:data[@"sourceRigSHA256"]]))return nil;
+        SkeletalLocalRig *rig = [[SkeletalLocalRig alloc] initWithDocument:data family:row[@"family"] compact:compact];
         if (!rig) { NSLog(@"Local skeletal pack: invalid rig %@",key); return nil; }
         rigs[key] = rig;
     }
