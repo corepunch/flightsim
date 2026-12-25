@@ -106,6 +106,39 @@ static NSArray *PaletteRows(NSData *green,NSData *black) {
     }
     return rows;
 }
+// Compare the actual posed geometry returned by the pack with its original
+// U32 triangle stream: identical material/face choice, position, normal, UV
+// and misses. SceneKit receives the original skinned vertex sources in both.
+static void CheckIndexPicking(SCNGeometry *posed, NSData *source) {
+    SCNGeometryElement *u32=[SCNGeometryElement geometryElementWithData:source
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:1 bytesPerIndex:4];
+    SCNGeometry *original=[SCNGeometry geometryWithSources:posed.geometrySources elements:@[u32]];
+    original.materials=posed.materials;
+    SCNNode *roots[2]={[SCNNode node],[SCNNode node]};
+    [roots[0] addChildNode:[SCNNode nodeWithGeometry:original]];
+    [roots[1] addChildNode:[SCNNode nodeWithGeometry:posed]];
+    SCNGeometrySource *positions=[posed geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    HCheck(positions.vectorCount==3 && positions.dataStride==3*sizeof(float));
+    const uint8_t *bytes=positions.data.bytes;
+    float xyz[9];memcpy(xyz,bytes+positions.dataOffset,sizeof(xyz));
+    CGFloat x=(xyz[0]+xyz[3]+xyz[6])/3,y=(xyz[1]+xyz[4]+xyz[7])/3;
+    for (unsigned ray=0;ray<3;++ray) {
+        CGFloat z=ray==1?-2:2,dx=ray==2?4:0;
+        SCNVector3 start=SCNVector3Make(x+dx,y,z),end=SCNVector3Make(x+dx,y,-z);
+        NSDictionary *opts=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO};
+        NSArray<SCNHitTestResult *> *a=[roots[0] hitTestWithSegmentFromPoint:start toPoint:end options:opts];
+        NSArray<SCNHitTestResult *> *b=[roots[1] hitTestWithSegmentFromPoint:start toPoint:end options:opts];
+        HCheck(a.count==(ray==2?0:1) && b.count==a.count);
+        if (a.count) {
+            HCheck(a[0].geometryIndex==b[0].geometryIndex && a[0].faceIndex==b[0].faceIndex &&
+                   SCNVector3EqualToVector3(a[0].localCoordinates,b[0].localCoordinates) &&
+                   SCNVector3EqualToVector3(a[0].localNormal,b[0].localNormal) &&
+                   CGPointEqualToPoint([a[0] textureCoordinatesWithMappingChannel:0],
+                                       [b[0] textureCoordinatesWithMappingChannel:0]));
+        }
+    }
+}
+
 static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     const uint8_t group[]={0,0,1,2,3,4,5,5,6,7,8,0};
     SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteA" targetHeight:1.8];
@@ -114,7 +147,16 @@ static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     HCheck(a.node.geometry.geometryElementCount==(NSInteger)parts.count && [a.node.geometry.materials isEqualToArray:a.materials]);
     for (NSUInteger i=0;i<parts.count;++i) {
         SCNMaterial *m=a.materials[i];
-        HCheck([[a.node.geometry geometryElementAtIndex:(NSInteger)i].data isEqual:parts[i][@"triangles"]]);
+        SCNGeometryElement *element=[a.node.geometry geometryElementAtIndex:(NSInteger)i];
+        NSData *authored=parts[i][@"triangles"];
+        HCheck(element.primitiveType==SCNGeometryPrimitiveTypeTriangles && element.primitiveCount==1 &&
+               element.bytesPerIndex==sizeof(uint16_t) && element.data.length*2==authored.length);
+        for (NSUInteger j=0;j<authored.length/sizeof(uint32_t);++j) {
+            uint32_t expected;uint16_t actual;
+            memcpy(&expected,(const uint8_t *)authored.bytes+j*sizeof(expected),sizeof(expected));
+            memcpy(&actual,(const uint8_t *)element.data.bytes+j*sizeof(actual),sizeof(actual));
+            HCheck(actual==expected);
+        }
         HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.diffuse.wrapS==SCNWrapModeClamp &&
                m.diffuse.wrapT==SCNWrapModeClamp && m.diffuse.minificationFilter==SCNFilterModeLinear &&
                m.diffuse.mipFilter==SCNFilterModeLinear && m.diffuse.magnificationFilter==SCNFilterModeLinear);
@@ -196,6 +238,7 @@ static void CheckLocalPack(void) {
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
             SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:0 identity:@"b" targetHeight:1.8];
             HCheck(a && b && a.node!=b.node && a.materials.firstObject!=b.materials.firstObject);
+            CheckIndexPicking(a.node.geometry,mesh[@"elements"][0][@"triangles"]);
             SkeletalLocalCharacter *same=[pack characterForAppearance:@"fixture" variant:1 identity:@"c" targetHeight:1.8];
             SkeletalLocalCharacter *different=[pack characterForAppearance:@"fixture" variant:2 identity:@"d" targetHeight:1.8];
             SCNMaterial *aMat=a.materials.firstObject,*sameMat=same.materials.firstObject;
@@ -206,6 +249,7 @@ static void CheckLocalPack(void) {
             HCheck(aMat.diffuse.wrapT==SCNWrapModeClamp);
             SkeletalMotionRequest request={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};
             HCheck([a applyRequest:request deltaTime:0]);
+            CheckIndexPicking(a.node.geometry,mesh[@"elements"][0][@"triangles"]);
             HCheck(a.node.geometry.materials.firstObject==a.materials.firstObject);
             SkeletalLocalCharacter *shown=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
             SkeletalLocalCharacter *concealed=[pack characterForAppearance:@"fixture" variant:0 identity:@"same" targetHeight:1.8];
@@ -277,6 +321,24 @@ static void CheckLocalPack(void) {
     SkeletalLocalPack *compactPack=[[SkeletalLocalPack alloc]initWithURL:manifestURL];HCheck(compactPack&&[compactPack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]);
     SkeletalLocalCharacter *compactActor=[compactPack characterForAppearance:@"fixture" variant:0 identity:@"compact-fixture" targetHeight:1.8];HCheck(compactActor);
     SkeletalMotionRequest compactAction={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};HCheck([compactActor applyRequest:compactAction deltaTime:0]);
+    // Re-pin invalid source packets so each failure is the loader's result,
+    // not the checksum guard. 65,536 would silently become a valid 0 if
+    // narrowed before range validation.
+    const uint32_t high[]={0,1,65536},past[]={0,1,3},extra[]={0,1,2,2,1,0};
+    for (NSData *bad in @[[NSData data],
+                          [NSData dataWithBytes:high length:sizeof(high)],
+                          [NSData dataWithBytes:past length:sizeof(past)],
+                          [NSData dataWithBytes:extra length:sizeof(extra)],
+                          [NSData dataWithBytes:high length:sizeof(high)-1]]) {
+        NSMutableDictionary *broken=mesh.mutableCopy;
+        broken[@"elements"]=@[@{@"triangles":bad}];
+        NSMutableDictionary *descriptor=WritePacket(folder,@"bad.plist",broken).mutableCopy;
+        descriptor[@"rig"]=@"test";descriptor[@"height"]=@1.8;
+        NSMutableDictionary *rejected=profiles.mutableCopy;rejected[@"test"]=descriptor;
+        NSMutableDictionary *invalid=compactManifest.mutableCopy;invalid[@"profiles"]=rejected;
+        HCheck([[NSJSONSerialization dataWithJSONObject:invalid options:0 error:NULL] writeToURL:manifestURL atomically:YES]);
+        HCheck(![[SkeletalLocalPack alloc]initWithURL:manifestURL]);
+    }
     compactManifest[@"schema"]=@2;HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);HCheck(![[SkeletalLocalPack alloc]initWithURL:manifestURL]);
     compactManifest[@"schema"]=@3;[compactManifest removeObjectForKey:@"authoredSourceManifestSHA256"];HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);HCheck(![[SkeletalLocalPack alloc]initWithURL:manifestURL]);
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);

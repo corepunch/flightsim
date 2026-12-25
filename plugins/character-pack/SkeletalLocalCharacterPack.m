@@ -246,13 +246,19 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     for (NSDictionary *row in rows) {
         if (!Dictionary(row)) return nil;
         NSData *bytes = row[@"triangles"];
-        if (!Bytes(bytes) || !bytes.length || bytes.length % 12) return nil;
-        NSUInteger count = bytes.length / 4;
+        if (!Bytes(bytes) || !bytes.length || bytes.length % (3*sizeof(uint32_t))) return nil;
+        const NSUInteger count = bytes.length / sizeof(uint32_t);
+        if (count/3 > triangleCount-triangles) return nil;
+        // The hash-pinned source packet stays U32. This profile admits at most 50,000
+        // vertices, so its immutable runtime index stream is losslessly U16.
+        NSMutableData *packed = [NSMutableData dataWithLength:count*sizeof(uint16_t)];
+        uint16_t *out = packed.mutableBytes;
         const uint8_t *indices = bytes.bytes;
         for (NSUInteger i = 0; i < count; ++i) {
             uint32_t value;
             memcpy(&value,indices+i*sizeof(value),sizeof(value));
-            if (value >= n) return nil;
+            if (value >= n || value > UINT16_MAX) return nil;
+            out[i] = (uint16_t)value;
         }
         triangles += count / 3;
         id diffuseKey = DiffuseKey(row,images);
@@ -265,8 +271,8 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
             [keys addObject:diffuseKey];
         }
         slots[elements.count] = (uint8_t)recipe;
-        SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:bytes
-            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:4];
+        SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:packed
+            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:sizeof(uint16_t)];
         [elements addObject:element];
     }
     if (triangles != triangleCount) return nil;
