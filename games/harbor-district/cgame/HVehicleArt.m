@@ -1126,6 +1126,13 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     NSArray *cached = _finishes[key];
     if (cached) return cached;
     NSMutableArray *pair = [NSMutableArray array];
+    // Build the finish's material sets once, keyed by their actual factory
+    // material. The imported near/far parts already share that factory
+    // palette and paint shaders take the same model-local parameters. A
+    // patrol split has a distinct two-material set; damage, electrical state
+    // and opened/departing panels still produce their own instance copies.
+    NSMapTable<SCNMaterial *,NSArray<SCNMaterial *> *> *ordinary = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+    NSMapTable<SCNMaterial *,NSArray<SCNMaterial *> *> *twoTone = nil;
     for (NSArray<HArtPart *> *parts in @[_body,_distant]) {
         NSMutableArray *geometries = [NSMutableArray array];
         for (HArtPart *part in parts) {
@@ -1138,16 +1145,24 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
             NSArray *patrol = finish.livery == 4 ? part.twoTone : nil;
             SCNGeometry *geometry = [SCNGeometry geometryWithSources:source.geometrySources elements:patrol ?: source.geometryElements];
             geometry.name = source.name;
-            SCNMaterial *base = [source.firstMaterial copy];
-            base.diffuse.contents = Paint(faded ? Molding[finish.wear] : color);
-            if (!faded) [self applyFinish:finish material:base trimOnly:patrol != nil];
-            geometry.firstMaterial = base;
-            if (patrol) {
-                SCNMaterial *cabin = [source.firstMaterial copy];
-                cabin.diffuse.contents = Paint(0xF5F6F5);
-                [self applyFinish:finish material:cabin trimOnly:NO];
-                geometry.materials = @[base,cabin];
+            if (patrol && !twoTone) twoTone = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+            NSMapTable *sets = patrol ? twoTone : ordinary;
+            SCNMaterial *factory = source.firstMaterial;
+            NSArray<SCNMaterial *> *materials = [sets objectForKey:factory];
+            if (!materials) {
+                SCNMaterial *base = [factory copy];
+                base.diffuse.contents = Paint(faded ? Molding[finish.wear] : color);
+                if (!faded) [self applyFinish:finish material:base trimOnly:patrol != nil];
+                materials = @[base];
+                if (patrol) {
+                    SCNMaterial *cabin = [factory copy];
+                    cabin.diffuse.contents = Paint(0xF5F6F5);
+                    [self applyFinish:finish material:cabin trimOnly:NO];
+                    materials = @[base,cabin];
+                }
+                [sets setObject:materials forKey:factory];
             }
+            geometry.materials = materials;
             [geometries addObject:geometry];
         }
         [pair addObject:geometries];

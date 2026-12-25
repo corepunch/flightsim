@@ -59,6 +59,40 @@ static NSUInteger CheckDent(HVehicleArtLibrary *library,HCarModel *model,NSURL *
     }
     return total;
 }
+static SCNGeometry *Surface(SCNNode *root,NSString *name) {
+    for(SCNNode *node in root.childNodes)if([node.geometry.name isEqual:name])return node.geometry;
+    return nil;
+}
+static void ExactMaterialSharing(SCNGeometry *near,SCNGeometry *far) {
+    // These are still two different meshes, but their complete paint set is
+    // immutable apart from the shared model-wide night uniform.
+    HCheck(near&&far&&near!=far&&near.materials.count&&near.materials.count==far.materials.count);
+    for(NSUInteger i=0;i<near.materials.count;++i)HCheck(near.materials[i]==far.materials[i]);
+}
+static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model) {
+    HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node,*other=SCNNode.node;
+    const HVehicleFinish finish={0x407786,3,-1,2};
+    HVehicleMounted *first=[art mountOn:root finish:finish],*twin=[art mountOn:other finish:finish];
+    SCNGeometry *near=Surface(first.near,@"Vehicle:body"),*far=Surface(first.far,@"Vehicle:body");
+    ExactMaterialSharing(near,far);
+    SCNMaterial *intact=near.firstMaterial;
+    HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+    if(![model.identifier hasPrefix:@"bus"]){
+        ExactMaterialSharing(Surface(first.near,@"Vehicle:molding"),Surface(first.far,@"Vehicle:molding"));
+        HVehicleMounted *patrol=[art mountOn:SCNNode.node finish:(HVehicleFinish){0,6,4,0}];
+        SCNGeometry *policeNear=Surface(patrol.near,@"Vehicle:body"),*policeFar=Surface(patrol.far,@"Vehicle:body");
+        HCheck(policeNear.materials.count==2&&policeNear.firstMaterial!=intact);
+        ExactMaterialSharing(policeNear,policeFar);
+    }
+    [art setDamage:3u<<HDamageNose model:model on:first departing:nil];
+    HCheck(Surface(first.near,@"Vehicle:body").firstMaterial!=intact&&Surface(first.far,@"Vehicle:body").firstMaterial!=intact);
+    HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact&&Surface(twin.far,@"Vehicle:body").firstMaterial==intact);
+    [art setDamage:0 model:model on:first departing:nil];
+    [art repaint:first to:0xA14831];
+    SCNGeometry *repaintNear=Surface(first.near,@"Vehicle:body"),*repaintFar=Surface(first.far,@"Vehicle:body");
+    ExactMaterialSharing(repaintNear,repaintFar);
+    HCheck(repaintNear.firstMaterial!=intact&&Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+}
 int main(void) {@autoreleasepool {
     NSError *error=nil;
     NSURL *directory=[HDataDirectory() URLByAppendingPathComponent:@"vehicles"];
@@ -75,7 +109,8 @@ int main(void) {@autoreleasepool {
     HCheck(paints.count>=16&&discs.count==10&&liveries.count>=10&&wear.count==4);
     HVehicleArtLibrary *library=[HVehicleArtLibrary new];NSUInteger vectors=0;
     NSArray *all=[models arrayByAddingObjectsFromArray:[HCarModel busesIn:directory error:&error]];HCheck(all.count==13&&!error);
-    for(HCarModel *model in all)@autoreleasepool{vectors+=CheckDent(library,model,directory);}
+    for(HCarModel *model in all)@autoreleasepool{vectors+=CheckDent(library,model,directory);CheckMaterialSets(library,model);}
+    fprintf(stderr,"PASS: intact near/far paint, worn trim and patrol sets share materials while damage and repaint remain independent in all %lu packs.\n",(unsigned long)all.count);
     HCheck(vectors>20000);fprintf(stderr,"PASS: %lu original authored vertex and normal pairs have byte-identical native dent deformation across all %lu vehicle packs.\n",(unsigned long)vectors,(unsigned long)all.count);
     fprintf(stderr,"PASS: 7040 actual fleet finishes retain variety and copied/restored identity; %lu paints, %lu discs, %lu liveries, %lu wear levels.\n",(unsigned long)paints.count,(unsigned long)discs.count,(unsigned long)liveries.count,(unsigned long)wear.count);
 }return 0;}
