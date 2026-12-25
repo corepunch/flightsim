@@ -8,6 +8,7 @@ here=Path(__file__).parent
 def derive(root,dest):
     import PIL
     pin=json.loads((here/'stock-512-source.json').read_text())
+    if dest.resolve()==root.resolve(): raise ValueError('Refusing to overwrite original texture packages')
     out=[]
     for key in N:
         source=root/(key+'.usdz'); raw=source.read_bytes(); assert sha(raw)==pin[key]['package']
