@@ -45,24 +45,36 @@ static void CheckIndexPacking(void) {
 
 static void CheckIndexOwnership(void) {
     NSHashTable<NSData *> *pool=MeshCreateIndexPool16();
-    // A mutable SceneKit property can keep the element in its pending transaction,
-    // independently of the weak table. Validate both owners separately.
-    __weak NSData *withoutScene=nil;
+    // Exercise the real cache, not a surrogate weak table. SceneKit transactions
+    // are a separate owner of geometry when primitiveRange changes.
+    __weak NSData *firstRetired=nil;
     @autoreleasepool {
-        NSData *bytes=[[NSMutableData dataWithLength:240] copy];
-        [pool addObject:bytes];withoutScene=bytes;assert([pool member:bytes]==bytes);
+        NSMutableArray<NSData *> *keep=[NSMutableArray new];
+        for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
+            NSMutableData *source=[NSMutableData dataWithLength:120];
+            ((uint16_t *)source.mutableBytes)[0]=(uint16_t)i;
+            NSData *frozen=MeshCanonicalIndexData16(pool,source);
+            [keep addObject:frozen];
+            if (i==0) firstRetired=frozen;
+            if (i<MeshIndex16MaxEntries) assert([pool member:source]==frozen);
+            else assert(![pool member:source]);
+        }
+        assert(keep.count==320 && pool.allObjects.count==MeshIndex16MaxEntries);
     }
-    assert(!withoutScene);
-    __weak NSData *released=nil;
+    assert(!firstRetired && pool.allObjects.count==0); // Zero payloads retained after retirement.
     @autoreleasepool {
-        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-        // This size is intentionally not an inline/tagged NSData.
         NSMutableData *source=[NSMutableData dataWithLength:240];
         for (uint16_t i=0;i<120;i++) ((uint16_t *)source.mutableBytes)[i]=i;
+        NSData *bytes=MeshCanonicalIndexData16(pool,source);
+        assert(bytes==MeshCanonicalIndexData16(pool,[source mutableCopy]));
+        assert(pool.allObjects.count==1 && bytes.length==240);
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
         SCNGeometryElement *a=MeshPooledTriangleElement16(pool,source);
         SCNGeometryElement *b=MeshPooledTriangleElement16(pool,[source mutableCopy]);
-        assert(a!=b && a.data==b.data && pool.count==1 && a.bytesPerIndex==2 && a.primitiveCount==40);
-        released=a.data;
+        assert(a!=b);
+        assert(a.data==b.data);
+        assert(a.data==bytes);
+        assert(a.bytesPerIndex==2 && a.primitiveCount==40);
         a.primitiveRange=NSMakeRange(1,2);
         assert(!NSEqualRanges(a.primitiveRange,b.primitiveRange));
         ((uint16_t *)source.mutableBytes)[0]=17;
@@ -72,18 +84,10 @@ static void CheckIndexOwnership(void) {
         assert(c.data!=a.data && MeshReadIndex(c,0,&first) && first==17);
         [SCNTransaction commit];[SCNTransaction flush];
     }
-    @autoreleasepool { [SCNTransaction flush]; }
-    assert(!released); // the owner table alone cannot pin a retired index payload
-    NSMutableArray *live=[NSMutableArray new];
-    for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
-        NSMutableData *src=[NSMutableData dataWithLength:120];
-        ((uint16_t *)src.mutableBytes)[0]=(uint16_t)i;
-        [live addObject:MeshPooledTriangleElement16(pool,src)];
-    }
-    assert(live.count==MeshIndex16MaxEntries+64 && pool.count<=MeshIndex16MaxEntries);
     NSHashTable *fresh=MeshCreateIndexPool16();
-    MeshPooledTriangleElement16(fresh,[NSMutableData dataWithLength:(MeshIndex16MaxBytes/6+1)*6]);
-    assert(!fresh.count);
+    NSMutableData *large=[NSMutableData dataWithLength:(MeshIndex16MaxBytes/6+1)*6];
+    NSData *copy=MeshCanonicalIndexData16(fresh,large);
+    assert(copy.length==large.length && !fresh.allObjects.count && copy!=large);
 }
 
 int main(void) {

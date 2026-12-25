@@ -34,15 +34,27 @@ static inline NSHashTable<NSData *> *MeshCreateIndexPool16(void) {
                                        capacity:MeshIndex16MaxEntries];
 }
 
-static inline SCNGeometryElement *MeshPooledTriangleElement16(NSHashTable<NSData *> *pool, NSData *indices) {
-    if (!indices.length || indices.length > MeshIndex16MaxBytes) return MeshTriangleElement16(indices);
+static inline NSData *MeshCanonicalIndexData16(NSHashTable<NSData *> *pool, NSData *indices) {
+    if (!indices.length || indices.length > MeshIndex16MaxBytes) return [indices copy];
     NSData *canonical = [pool member:indices];
-    if (!canonical && pool.count < MeshIndex16MaxEntries) {
-        canonical = [indices copy]; // Imported NSData may still be mutable.
-        [pool addObject:canonical];
+    if (canonical) return canonical;
+    // Foundation can leave expired weak buckets in -count until it rehashes.
+    // Reclaim them only at the hard limit, not for each geometry.
+    if (pool.count >= MeshIndex16MaxEntries) {
+        NSArray<NSData *> *live = [pool allObjects];
+        if (live.count < MeshIndex16MaxEntries) {
+            [pool removeAllObjects];
+            for (NSData *bytes in live) [pool addObject:bytes];
+        }
     }
-    // Geometry elements carry mutable primitiveRange and must remain independent.
-    return MeshTriangleElement16(canonical ?: indices);
+    canonical = [indices copy]; // A mutable import must not change after publication.
+    if (pool.count < MeshIndex16MaxEntries) [pool addObject:canonical];
+    return canonical;
+}
+
+static inline SCNGeometryElement *MeshPooledTriangleElement16(NSHashTable<NSData *> *pool, NSData *indices) {
+    // Elements carry mutable primitiveRange and must remain independent.
+    return MeshTriangleElement16(MeshCanonicalIndexData16(pool, indices));
 }
 
 static inline SCNGeometryElement *MeshTriangleElement(NSData *indices) {
