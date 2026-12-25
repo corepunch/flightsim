@@ -1,25 +1,41 @@
 #import "City.h"
+#include <errno.h>
 
 typedef LCGroundFace GroundFace;
 typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
 typedef LCRoadAxis RoadAxis;
 typedef struct { simd_float2 left, along, inward; float width; int columns; } ArcadeShadow;
 
-enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
+enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in the five-bit bake
 @interface LCGroundPatch : NSObject {
 @public
     uint8_t sky[SkyGrid*SkyGrid], nonAffine[20*20];
     BOOL hasArcades;
+    NSUInteger binOffsets[GroundBins+1];
+    // Views into immutable, patch-owned buffers. Do not fetch Objective-C
+    // properties and autorelease their values for every physics contact.
+    const GroundFace *groundFaces;
+    const uint32_t *binFaces;
+@private
+    NSData *_binData; // owns the storage referenced by binFaces
 }
-@property(nonatomic) NSData *faces, *axes, *stamps, *ramps;
+@property(nonatomic,strong,readonly) NSData *faces;
+@property(nonatomic) NSData *axes, *stamps, *ramps;
 @property(nonatomic) NSData *nonGround; // uint32_t indices of water/hidden survey-cut faces
 @property(nonatomic) NSArray<LCRoadSign *> *signs;
 @property(nonatomic) NSData *curbs;
 @property(nonatomic) NSArray<NSData *> *shadows;
-@property(nonatomic) NSArray<NSData *> *bins;
 @property(nonatomic) simd_float2 origin;
+- (void)installFaces:(NSData *)faces binData:(NSData *)binData;
 @end
 @implementation LCGroundPatch
+- (void)installFaces:(NSData *)faces binData:(NSData *)binData {
+    NSAssert(!_faces && !_binData,@"Ground geometry is frozen when installed");
+    // The decoder relinquishes its mutable builders here. The published
+    // patch's buffers are read-only and live for exactly as long as it does.
+    _faces=faces;_binData=binData;
+    groundFaces=_faces.bytes;binFaces=_binData.bytes;
+}
 @end
 
 @implementation LCTerrainPlan {
@@ -132,6 +148,20 @@ static BOOL AddContour(NSMutableData *faces, uint8_t slot, const simd_float3 *p,
     return YES;
 }
 static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5))); }
+typedef struct { int x0,z0,x1,z1; } LCGroundBins;
+static LCGroundBins GroundBinsForFace(LCCityTriangle triangle,simd_float2 origin) {
+    simd_float2 a=LCXZ(triangle.a),b=LCXZ(triangle.b),c=LCXZ(triangle.c);
+    simd_float2 lo=simd_min(a,simd_min(b,c))-origin,hi=simd_max(a,simd_max(b,c))-origin;
+    int x0=GroundBin(lo.x),z0=GroundBin(lo.y);
+    // Keep the original inclusive-minimum and exclusive-maximum
+    // membership (including zero-width spans on a sampling boundary).
+    return (LCGroundBins){x0,z0,MAX(x0,GroundBin(nextafterf(hi.x,-INFINITY))),
+                                MAX(z0,GroundBin(nextafterf(hi.y,-INFINITY)))};
+}
+static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+    simd_float2 offset=point-tile.origin;
+    return GroundBin(offset.y)*20+GroundBin(offset.x);
+}
 - (LCGroundPatch *)tile:(NSInteger)key error:(NSError **)error {
     NSNumber *number = @(key);
     LCGroundPatch *tile = [_tiles objectForKey:number];
@@ -221,27 +251,43 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
 
     if (r.failed) { LCCityCorrupt(error); return nil; }
 
+    // Keep one canonical triangle in the face array. Each covered 5 m
+    // bin stores its index, not another 48-byte copy of the triangle.
+    // Two passes give a single compact immutable allocation and preserve
+    // the original face iteration order, including overlapping/border hits.
     NSMutableData *nonGround=[NSMutableData data];
-    NSMutableArray<NSMutableData *> *bins = [NSMutableArray arrayWithCapacity:400];
-    for (int i = 0; i < 400; ++i) [bins addObject:[NSMutableData data]];
-    const GroundFace *ground = faces.bytes;
-    for (NSUInteger i = 0; i < faces.length/sizeof(*ground); ++i) {
+    NSUInteger counts[GroundBins]={0};
+    const GroundFace *ground=faces.bytes;
+    NSUInteger faceCount=faces.length/sizeof(*ground);
+    if(faceCount>UINT32_MAX){LCCityCorrupt(error);return nil;}
+    for(NSUInteger i=0;i<faceCount;++i){
         if(ground[i].slot==TerrainCut||ground[i].slot==LCMeshWater){
             uint32_t index=(uint32_t)i;[nonGround appendBytes:&index length:sizeof(index)];
         }
-        LCCityTriangle triangle = ground[i].triangle;
-        simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
-        simd_float2 lo = simd_min(a,simd_min(b,c))-origin, hi = simd_max(a,simd_max(b,c))-origin;
-        int x0 = GroundBin(lo.x), z0 = GroundBin(lo.y);
-        int x1 = MAX(x0,GroundBin(nextafterf(hi.x,-INFINITY)));
-        int z1 = MAX(z0,GroundBin(nextafterf(hi.y,-INFINITY)));
-        for (int z = z0; z <= z1; ++z)
-            for (int x = x0; x <= x1; ++x) [bins[z*20+x] appendBytes:&triangle length:sizeof(triangle)];
+        LCGroundBins span=GroundBinsForFace(ground[i].triangle,origin);
+        for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) ++counts[z*20+x];
     }
-    tile = [LCGroundPatch new];
-    tile.faces = faces;
+    tile=[LCGroundPatch new];
+    for(int i=0;i<GroundBins;++i){
+        tile->binOffsets[i+1]=tile->binOffsets[i]+counts[i];
+        counts[i]=tile->binOffsets[i]; // next unused index in each bin
+    }
+    NSUInteger total=tile->binOffsets[GroundBins];
+    if(total>SIZE_MAX/sizeof(uint32_t)){LCCityCorrupt(error);return nil;}
+    NSUInteger indexBytes=total*sizeof(uint32_t);
+    uint32_t *indices=indexBytes?malloc(indexBytes):NULL;
+    if(indexBytes && !indices){
+        if(error)*error=[NSError errorWithDomain:NSPOSIXErrorDomain code:ENOMEM userInfo:nil];
+        return nil;
+    }
+    for(NSUInteger i=0;i<faceCount;++i){
+        LCGroundBins span=GroundBinsForFace(ground[i].triangle,origin);
+        for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) indices[counts[z*20+x]++]=(uint32_t)i;
+    }
+    for(int i=0;i<GroundBins;++i)NSAssert(counts[i]==tile->binOffsets[i+1],@"Incomplete bin");
+    NSData *binData=indexBytes?[NSData dataWithBytesNoCopy:indices length:indexBytes freeWhenDone:YES]:[NSData data];
+    [tile installFaces:faces binData:binData];
     tile.nonGround=nonGround;
-    tile.bins = bins;
     tile.origin = origin;
     tile.axes = axes;
     tile.stamps = stamps;
@@ -291,16 +337,21 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 - (NSNumber *)playableGroundAt:(simd_float2)p {
     if(simd_any(p<_low)||simd_any(p>_high))return nil;
     simd_int2 cell=[self cell:p];NSNumber *key=@(cell.y*_grid.columns+cell.x);
-    [_contactLock lock];LCGroundPatch *tile=_patches[key]?:[self tile:key.integerValue error:NULL];[_contactLock unlock];
+    [_contactLock lock];
+    // Hold the patch until the last use of its interior buffers even when
+    // other threads evict both caches after the lock is released.
+    __attribute__((objc_precise_lifetime)) LCGroundPatch *tile=_patches[key]?:[self tile:key.integerValue error:NULL];
+    [_contactLock unlock];
     if(!tile)return nil;
-    simd_float2 offset=p-tile.origin;
-    NSData *bin=tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
-    const LCCityTriangle *faces=bin.bytes;float height=NAN;
-    for(NSUInteger i=0;i<bin.length/sizeof(*faces);i++){
-        height=PlayableContactHeight(faces[i],p);if(isfinite(height))break;
+    int bin=GroundBinForPoint(tile,p);
+    const uint32_t *indices=tile->binFaces;
+    const GroundFace *ground=tile->groundFaces;
+    float height=NAN;
+    for(NSUInteger i=tile->binOffsets[bin];i<tile->binOffsets[bin+1];++i){
+        height=PlayableContactHeight(ground[indices[i]].triangle,p);if(isfinite(height))break;
     }
     if(!(height>=0))return nil;
-    const uint32_t *excluded=tile.nonGround.bytes;const GroundFace *ground=tile.faces.bytes;
+    const uint32_t *excluded=tile.nonGround.bytes;
     for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
         if(isfinite(LCTriangleHeight(ground[excluded[i]].triangle,p)))return nil;
     return @(height);
@@ -311,7 +362,7 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
     simd_int2 cell = [self cell:p];
     NSNumber *key = @(cell.y*_grid.columns+cell.x);
     [_contactLock lock];
-    LCGroundPatch *tile = _patches[key];
+    __attribute__((objc_precise_lifetime)) LCGroundPatch *tile = _patches[key];
     if (!tile) {
         tile = [self tile:key.integerValue error:NULL];
         if (tile) {
@@ -326,17 +377,18 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
     [_contactLock unlock];
     if (!tile) return [self relief:p];
 
-    simd_float2 offset = p-tile.origin;
-    NSData *bin = tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
-    const LCCityTriangle *faces = bin.bytes;
-    size_t count = bin.length/sizeof(*faces);
-    for (size_t i = 0; i < count; ++i) {
-        float height = LCTriangleHeight(faces[i],p);
-        if (isfinite(height)) return height;
+    int bin=GroundBinForPoint(tile,p);
+    const uint32_t *indices=tile->binFaces;
+    const GroundFace *faces=tile->groundFaces;
+    NSUInteger begin=tile->binOffsets[bin],end=tile->binOffsets[bin+1];
+    for(NSUInteger i=begin;i<end;++i){
+        float height=LCTriangleHeight(faces[indices[i]].triangle,p);
+        if(isfinite(height))return height;
     }
     float best = INFINITY, height = [self relief:p];
-    for (size_t i = 0; i < count; ++i) {
-        simd_float3 corners[] = {faces[i].a,faces[i].b,faces[i].c};
+    for(NSUInteger i=begin;i<end;++i){
+        const LCCityTriangle *face=&faces[indices[i]].triangle;
+        simd_float3 corners[]={face->a,face->b,face->c};
         for (int edge = 0; edge < 3; ++edge) {
             simd_float3 a = corners[edge], d = corners[(edge+1)%3]-a;
             simd_float2 v = LCXZ(d);
