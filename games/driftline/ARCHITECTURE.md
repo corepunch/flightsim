@@ -97,8 +97,10 @@ shipyard service if necessary, then board the real local owned hull.
 
 Docking and launch use the real physics-driven aperture checks. Once a
 pilot reaches the low-speed docking window, the station tug lifts the
-ship into the clear high lane, rotates if needed, travels to a free
-compatible slot and lowers to its floor clearance. A launch starts at
+ship into the clear high lane and points its nose along each horizontal
+leg before translating, then aligns and lowers at a free compatible slot.
+If a wall prevents a turn over the pad, the tug moves just far enough
+toward the spine to rotate safely; open pads turn in place. A launch starts at
 that exact physical parked pose and continuously travels to the existing
 inner release point before control returns to the player. Every translation
 and rotation is certified against the actual Q3 solid BSP and the other

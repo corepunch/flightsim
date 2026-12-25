@@ -289,7 +289,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         _clothVariant=recipe.clothVariant;
         _node.simdScale = (simd_float3){recipe.scale, recipe.scale, recipe.scale};
         // Wardrobe forward +Z, Harbor actor forward -Z.
-        _node.simdEulerAngles = (simd_float3){0, M_PI, 0};
+        _node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
         _node.name = @"Harbor:character";
         [self apply:nil driverTake:nil progress:0 dt:0];
     }

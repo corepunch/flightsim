@@ -219,7 +219,6 @@ static SCNNode *DStockNode(NSString *appearance,NSString *identity) {
         takes[semantic]=take;
     }
     node.simdScale=(simd_float3){recipe.scale,recipe.scale,recipe.scale};
-    node.simdEulerAngles=(simd_float3){0,M_PI,0};
     DPlayback *playback=[DPlayback new];
     playback.stockMotion=[[SkeletalScenePlayback alloc]initWithArmature:skeleton takes:takes scale:recipe.scale];
     playback.identity=identity;
@@ -286,6 +285,11 @@ static BOOL DApply(DPlayback *playback,float speed,double dt) {
 }
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
         interiorRevision:(NSUInteger)revision dt:(float)dt {
+    // Both character providers author toes/nose toward +Z. The walking
+    // controller's yaw is atan2(x,z); it is not the ship's -Z nose axis.
+    // Place the world root once, without changing joint transforms or gait time.
+    node.simdPosition=person.position;
+    node.simdOrientation=SkeletalModelFacing(SandboxWalkForward(person.yaw).xz);
     DPlayback *playback=[DPlaybacks objectForKey:node];
     if (!playback) return NO;
     float travel=0;

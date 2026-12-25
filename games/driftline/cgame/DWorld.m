@@ -1098,7 +1098,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 }
 - (DPerson *)nearestTalker {
     DPerson *service=nil,*worker=nil;float serviceD=2.8f,workerD=2.2f;
-    simd_float3 forward={sinf(_lookYaw),0,cosf(_lookYaw)};
+    simd_float3 forward=SandboxWalkForward(_lookYaw);
     for(DPerson *npc in _crew){
         BOOL legacy=[npc.role isEqual:@"broker"]||[npc.role isEqual:@"mechanic"];
         simd_float3 delta=npc.position-_player.position;float d=simd_length(delta);
@@ -1242,6 +1242,25 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 - (DParkingPoint *)parkingPoint:(simd_float3)p orientation:(simd_quatf)q {
     DParkingPoint *v=[DParkingPoint new];v.position=p;v.orientation=q;return v;
 }
+// A station tug moves the real craft pose. Vertical lifts preserve heading;
+// each horizontal aisle is entered only after turning the hull toward it.
+- (void)appendParkingPoseTo:(NSMutableArray<DParkingPoint *> *)route
+                       point:(simd_float3)p attitude:(simd_quatf)attitude {
+    DParkingPoint *last=route.lastObject;
+    if(simd_distance(last.position,p)<.0001f &&
+       fabsf(simd_dot(last.orientation.vector,attitude.vector))>1.f-1.e-6f)return;
+    [route addObject:[self parkingPoint:p orientation:attitude]];
+}
+- (void)appendParkingLegTo:(NSMutableArray<DParkingPoint *> *)route point:(simd_float3)p {
+    DParkingPoint *last=route.lastObject;
+    simd_float3 horizontal=p-last.position;horizontal.y=0;
+    simd_quatf attitude=last.orientation;
+    if(simd_length_squared(horizontal)>.000001f){
+        attitude=LookRotation(horizontal,(simd_float3){0,1,0});
+        [self appendParkingPoseTo:route point:last.position attitude:attitude];
+    }
+    [self appendParkingPoseTo:route point:p attitude:attitude];
+}
 - (id<WorldCollisionV1>)parkingCollision:(NSString *)station {
     return [station isEqual:@"drift"]?_driftCollision:[self loadPortCollision:_ports[station]];
 }
@@ -1283,6 +1302,25 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     }
     return YES;
 }
+// The elevated spine and its lateral bay spurs have fixed geometry. When a
+// full turn hits a wall over a pad, tow just far enough toward the spine to
+// reach turning clearance. Never change a berth, hull or collision tolerance.
+- (NSArray<DParkingPoint *> *)parkingRouteFrom:(simd_float3)start attitude:(simd_quatf)initial
+        to:(simd_float3)destination height:(float)height outward:(simd_quatf)outward
+        pullout:(float)pullout approach:(float)approach {
+    NSMutableArray *route=[NSMutableArray arrayWithObject:[self parkingPoint:start orientation:initial]];
+    simd_float3 raised={start.x,height,start.z},center={0,height,start.z};
+    [self appendParkingLegTo:route point:raised];
+    [self appendParkingPoseTo:route point:(simd_float3){raised.x-copysignf(fminf(fabsf(raised.x),pullout),raised.x),height,raised.z} attitude:initial];
+    [self appendParkingLegTo:route point:center];
+    [self appendParkingLegTo:route point:(simd_float3){0,height,destination.z}];
+    simd_float3 pivot={destination.x-copysignf(fminf(fabsf(destination.x),approach),destination.x),height,destination.z};
+    [self appendParkingLegTo:route point:pivot];
+    [self appendParkingPoseTo:route point:pivot attitude:outward];
+    [self appendParkingPoseTo:route point:(simd_float3){destination.x,height,destination.z} attitude:outward];
+    [self appendParkingLegTo:route point:destination];
+    return route;
+}
 - (BOOL)beginParkingTransit:(DCraft *)craft station:(NSString *)station destination:(DParkingSlot *)slot {
     if(self.parkingTransit||!craft||!_parking[station])return NO;
     DOutpostPort *port=_ports[station];
@@ -1290,30 +1328,31 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     simd_quatf attitude=port?simd_mul(simd_inverse(port.frame.attitude),craft.orientation):craft.orientation;
     simd_quatf outward=[self dockAttitude];
     float height=JSONFloat(_hangarRules[station],@"transferHeight",9);
-    simd_float3 raised={local.x,height,local.z},center={0,height,local.z};
-    NSMutableArray *route=[NSMutableArray arrayWithArray:@[
-        [self parkingPoint:local orientation:attitude],
-        [self parkingPoint:raised orientation:attitude],
-        [self parkingPoint:center orientation:attitude],
-        [self parkingPoint:center orientation:outward]]];
+    simd_float3 destination;
     if(slot){
         if(![self slot:slot fitsCraft:craft]||![self slotFree:slot except:craft])return NO;
-        simd_float3 dest=[self parkedOrigin:craft at:slot];
-        [route addObject:[self parkingPoint:(simd_float3){0,height,dest.z} orientation:outward]];
-        [route addObject:[self parkingPoint:(simd_float3){dest.x,height,dest.z} orientation:outward]];
-        [route addObject:[self parkingPoint:dest orientation:outward]];
+        destination=[self parkedOrigin:craft at:slot];
     }else{
         if(!craft.parked||![craft.station isEqual:station])return NO;
-        simd_float3 release=JSONVec3(_hangarRules[station],@"release",0);
+        destination=JSONVec3(_hangarRules[station],@"release",0);
         DGate gate=port?port.gate:_driftGate;DShipFit *fit=[_trade fitNamed:craft.identifier];simd_float3 lo,hi;
         DRotatedHull(fit.hullMin,fit.hullMax,outward,&lo,&hi);
-        if(!DGateContains(gate,release,lo,hi))return NO;
-        [route addObject:[self parkingPoint:(simd_float3){0,height,release.z} orientation:outward]];
-        [route addObject:[self parkingPoint:release orientation:outward]];
+        if(!DGateContains(gate,destination,lo,hi))return NO;
     }
-    // Admission fees/customs are applied only after a real free, physically
-    // reachable berth has been found, once for this landing.
-    if(![self certifyParkingRoute:route craft:craft station:station])return NO;
+    // Minimize sideways travel; in open spaces the first candidate has none.
+    // Metre-spaced candidates change only the location of the turn, never
+    // the continuous sweep used to certify its translations and rotations.
+    NSArray<DParkingPoint *> *route=nil;
+    NSUInteger startReach=(NSUInteger)ceilf(fabsf(local.x)),endReach=(NSUInteger)ceilf(fabsf(destination.x));
+    for(NSUInteger span=0;!route&&span<=startReach+endReach;span++){
+        for(NSUInteger i=span>endReach?span-endReach:0;i<=MIN(startReach,span);i++){
+            NSArray *candidate=[self parkingRouteFrom:local attitude:attitude to:destination height:height
+                    outward:outward pullout:i approach:span-i];
+            if(candidate.count>1&&[self certifyParkingRoute:candidate craft:craft station:station]){route=candidate;break;}
+        }
+    }
+    // Only a collision-certified real berth can charge a pilot or launch.
+    if(!route)return NO;
     if(slot&&![self admitDocking:station])return NO;
     _parkingRoute=[route copy];_parkingStep=1;_parkingStation=[station copy];_parkingDestination=slot;_landAfterTransit=slot!=nil;
     _activity=DFlying;_aboard=NO;craft.parked=NO;_dockedStation=station;_enteredPort=nil;

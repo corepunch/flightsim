@@ -20,6 +20,11 @@ typedef struct {
     float stepHeight;
 } SandboxHull;
 
+// Sandbox game yaw is measured from +Z. This is the same direction used
+// by camera-relative movement, interactions, and walking characters.
+static inline simd_float3 SandboxWalkForward(float yaw) {
+    return (simd_float3){sinf(yaw),0,cosf(yaw)};
+}
 SandboxWalk SandboxWalkWish(float lookYaw, simd_float2 move, float walkSpeed, float runSpeed, float runAt);
 simd_float3 SandboxClampBounds(simd_float3 point, simd_float3 mins, simd_float3 maxs, float radius);
 simd_float3 SandboxSlideMove(id<WorldCollisionV1> _Nullable collision, simd_float3 start, simd_float3 end,

@@ -7,6 +7,11 @@ Simulation and visual model are separate contracts.
   `SkeletalMotionRequest` with an explicit time, distance, normalized, or held
   clock and physical coordinate anchor. Harbor's vehicle/bench/action policy
   stays in Harbor; Driftline's crew jobs and costume names stay in Driftline.
+- Published character meshes face local +Z, with Y up. Use
+  `SkeletalModelFacing` with the game’s horizontal forward direction.
+  Driftline’s walker uses `SandboxWalkForward`; Harbor keeps its own −Z actor
+  convention, including vehicle and bench anchors. Ship assets have a
+  separate −Z nose convention and do not use character facing.
 - `SkeletalMotionTimeline` is the one ordinary phase controller for both
   backends and games. It advances idle from simulation seconds and locomotion
   from measured world travel divided by actual scale and measured stride

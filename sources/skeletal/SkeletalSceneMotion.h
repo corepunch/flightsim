@@ -3,6 +3,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Production human skins (USD and local weighted meshes) are Y-up, +Z
+// forward. Games pass a horizontal direction in their own parent frame;
+// a vehicle anchor is allowed to be -Z without changing any source clip.
+static inline simd_quatf SkeletalModelFacing(simd_float2 forwardXZ) {
+    return simd_quaternion(atan2f(forwardXZ.x,forwardXZ.y),(simd_float3){0,1,0});
+}
+
 // SceneKit's independently authored USD clips are another implementation of
 // the common physical timeline. The game supplies its semantic clip names,
 // measured duration/stride/contact metadata and explicit action anchors.
