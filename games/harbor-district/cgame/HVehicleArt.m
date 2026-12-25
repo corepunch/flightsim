@@ -714,6 +714,11 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     BOOL _hasSide;
     simd_float2 _axles;
     NSMutableDictionary<NSString *,NSArray<NSArray<SCNGeometry *> *> *> *_finishes;
+    // Worn molding is independent of paint/livery and electrical state.
+    // Bounded by three wear levels and this model's actual factory parts:
+    // keep the same immutable geometry/material owners across finish eviction.
+    NSMapTable<SCNGeometry *,SCNGeometry *> *_wornTrimGeometry[3];
+    NSMapTable<SCNMaterial *,SCNMaterial *> *_wornTrimMaterial[3];
     SCNNode *_beacon;
     simd_float4 _lampRows,_frontBeams;
     float _night;
@@ -1127,6 +1132,29 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     material.shaderModifiers = shaders;
     [self trackNightMaterial:material];
 }
+- (SCNGeometry *)wornTrim:(SCNGeometry *)source wear:(NSInteger)wear {
+    NSParameterAssert(wear>0&&wear<=3&&[source.name isEqual:@"Vehicle:molding"]&&source.materials.count==1);
+    NSUInteger slot=(NSUInteger)(wear-1);
+    if(!_wornTrimGeometry[slot]){
+        _wornTrimGeometry[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+        _wornTrimMaterial[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+    }
+    SCNGeometry *geometry=[_wornTrimGeometry[slot] objectForKey:source];
+    if(geometry)return geometry;
+    SCNMaterial *factory=source.firstMaterial;
+    SCNMaterial *material=[_wornTrimMaterial[slot] objectForKey:factory];
+    if(!material){
+        material=[factory copy];material.diffuse.contents=Paint(Molding[wear]);
+        [_wornTrimMaterial[slot] setObject:material forKey:factory];
+    }
+    // Same exact source and index elements as the old per-finish wrapper.
+    // Dents build another geometry. Opened/departing panels copy materials
+    // before setting doubleSided; no intact shared trim is mutated.
+    geometry=[SCNGeometry geometryWithSources:source.geometrySources elements:source.geometryElements];
+    geometry.name=source.name;geometry.firstMaterial=material;
+    [_wornTrimGeometry[slot] setObject:geometry forKey:source];
+    return geometry;
+}
 - (NSArray<NSArray<SCNGeometry *> *> *)surfaces:(HVehicleFinish)finish {
     uint32_t color = finish.livery < 0 ? (finish.paint&0xFFFFFF) : LiveryPaint[finish.livery];
     NSString *key = [NSString stringWithFormat:@"%u/%ld/%ld",color,(long)finish.livery,(long)finish.wear];
@@ -1144,8 +1172,11 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         NSMutableArray *geometries = [NSMutableArray array];
         for (HArtPart *part in parts) {
             SCNGeometry *source = part.geometry;
-            BOOL faded = finish.wear && [source.name isEqual:@"Vehicle:molding"];
-            if (!faded && ![source.name isEqual:@"Vehicle:body"]) {
+            if (finish.wear && [source.name isEqual:@"Vehicle:molding"]) {
+                [geometries addObject:[self wornTrim:source wear:finish.wear]];
+                continue;
+            }
+            if (![source.name isEqual:@"Vehicle:body"]) {
                 [geometries addObject:source];
                 continue;
             }
@@ -1158,8 +1189,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
             NSArray<SCNMaterial *> *materials = [sets objectForKey:factory];
             if (!materials) {
                 SCNMaterial *base = [factory copy];
-                base.diffuse.contents = Paint(faded ? Molding[finish.wear] : color);
-                if (!faded) [self applyFinish:finish material:base trimOnly:patrol != nil];
+                base.diffuse.contents = Paint(color);
+                [self applyFinish:finish material:base trimOnly:patrol != nil];
                 materials = @[base];
                 if (patrol) {
                     SCNMaterial *cabin = [factory copy];

@@ -69,6 +69,15 @@ static void ExactMaterialSharing(SCNGeometry *near,SCNGeometry *far) {
     HCheck(near&&far&&near!=far&&near.materials.count&&near.materials.count==far.materials.count);
     for(NSUInteger i=0;i<near.materials.count;++i)HCheck(near.materials[i]==far.materials[i]);
 }
+static void ExactTrim(SCNGeometry *a,SCNGeometry *b,uint32_t paint) {
+    HCheck(a&&b&&a==b&&a.firstMaterial==b.firstMaterial);
+    CGColorRef actual=(__bridge CGColorRef)a.firstMaterial.diffuse.contents;
+    CGColorRef expected=HVehicleCreatePaintColor(paint);
+    HCheck(actual&&expected&&CGColorGetNumberOfComponents(actual)==CGColorGetNumberOfComponents(expected)&&
+        !memcmp(CGColorGetComponents(actual),CGColorGetComponents(expected),CGColorGetNumberOfComponents(expected)*sizeof(CGFloat)));
+    CGColorRelease(expected);
+    HCheck(![a.firstMaterial.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]);
+}
 static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model) {
     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node,*other=SCNNode.node;
     const HVehicleFinish finish={0x407786,3,-1,2};
@@ -77,8 +86,31 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model) {
     ExactMaterialSharing(near,far);
     SCNMaterial *intact=near.firstMaterial;
     HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+    SCNGeometry *trimNear=Surface(first.near,@"Vehicle:molding"),*trimFar=Surface(first.far,@"Vehicle:molding");
     if(![model.identifier hasPrefix:@"bus"]){
-        ExactMaterialSharing(Surface(first.near,@"Vehicle:molding"),Surface(first.far,@"Vehicle:molding"));
+        ExactMaterialSharing(trimNear,trimFar);
+        HVehicleMounted *recolored=[art mountOn:SCNNode.node finish:(HVehicleFinish){0xA14831,8,-1,2}];
+        HVehicleMounted *livery=[art mountOn:SCNNode.node finish:(HVehicleFinish){0,7,0,2}];
+        for(HVehicleMounted *mount in @[twin,recolored,livery]){
+            ExactTrim(trimNear,Surface(mount.near,@"Vehicle:molding"),0x545557);
+            ExactTrim(trimFar,Surface(mount.far,@"Vehicle:molding"),0x545557);
+            HCheck(Surface(mount.near,@"Vehicle:body").firstMaterial!=trimNear.firstMaterial);
+        }
+        const uint32_t colors[]={0x070709,0x303134,0x545557,0x737475};
+        for(NSInteger wear=0;wear<=3;wear++){
+            HVehicleMounted *a=[art mountOn:SCNNode.node finish:(HVehicleFinish){0xD6CAAC,0,-1,wear}];
+            HVehicleMounted *b=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x22658B,9,-1,wear}];
+            SCNGeometry *near=Surface(a.near,@"Vehicle:molding"),*far=Surface(a.far,@"Vehicle:molding");
+            ExactMaterialSharing(near,far);ExactTrim(near,Surface(b.near,@"Vehicle:molding"),colors[wear]);
+            ExactTrim(far,Surface(b.far,@"Vehicle:molding"),colors[wear]);
+            HCheck((near==trimNear)==(wear==2));
+        }
+        [art setLampPower:NO on:first];
+        ExactTrim(trimNear,Surface(first.near,@"Vehicle:molding"),0x545557);
+        [art setOpening:.7f forPanel:HVehiclePanelFrontLeft on:first];
+        ExactTrim(trimNear,Surface(twin.near,@"Vehicle:molding"),0x545557);
+        [art setOpening:0 forPanel:HVehiclePanelFrontLeft on:first];
+        [art setLampPower:YES on:first];
         HVehicleMounted *patrol=[art mountOn:SCNNode.node finish:(HVehicleFinish){0,6,4,0}];
         SCNGeometry *policeNear=Surface(patrol.near,@"Vehicle:body"),*policeFar=Surface(patrol.far,@"Vehicle:body");
         HCheck(policeNear.materials.count==2&&policeNear.firstMaterial!=intact);
@@ -87,11 +119,25 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model) {
     [art setDamage:3u<<HDamageNose model:model on:first departing:nil];
     HCheck(Surface(first.near,@"Vehicle:body").firstMaterial!=intact&&Surface(first.far,@"Vehicle:body").firstMaterial!=intact);
     HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact&&Surface(twin.far,@"Vehicle:body").firstMaterial==intact);
+    if(trimNear&&![model.identifier hasPrefix:@"bus"])ExactTrim(trimNear,Surface(twin.near,@"Vehicle:molding"),0x545557);
     [art setDamage:0 model:model on:first departing:nil];
     [art repaint:first to:0xA14831];
+    if(trimNear&&![model.identifier hasPrefix:@"bus"]){
+        ExactTrim(trimNear,Surface(first.near,@"Vehicle:molding"),0x545557);
+        ExactTrim(trimFar,Surface(first.far,@"Vehicle:molding"),0x545557);
+        ExactTrim(trimNear,Surface(twin.near,@"Vehicle:molding"),0x545557);
+    }
     SCNGeometry *repaintNear=Surface(first.near,@"Vehicle:body"),*repaintFar=Surface(first.far,@"Vehicle:body");
     ExactMaterialSharing(repaintNear,repaintFar);
     HCheck(repaintNear.firstMaterial!=intact&&Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+    if(trimNear&&[model.identifier isEqual:HCarModel.sedan.identifier]){
+        // Finish cache intentionally evicts at 32 entries. The bounded wear
+        // owner follows the model, not an arbitrary paint rotation.
+        for(unsigned i=0;i<34;i++)@autoreleasepool{
+            HVehicleMounted *other=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x400000u+i*257,0,-1,2}];
+            ExactTrim(trimNear,Surface(other.near,@"Vehicle:molding"),0x545557);
+        }
+    }
 }
 int main(void) {@autoreleasepool {
     NSError *error=nil;
