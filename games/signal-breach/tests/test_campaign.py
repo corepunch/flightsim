@@ -84,7 +84,7 @@ def main():
     p.add_argument('--compare',type=Path,help='Exact paired package of one selected mission; compare every resolved play record')
     args=p.parse_args()
     levels=json.loads((BASE/'environment/levels.json').read_text())['levels'][2:]
-    assert [row["id"] for row in levels]==["freight-transfer","thermal-plant"]
+    assert [row["id"] for row in levels]==["freight-transfer","thermal-plant","flooded-maintenance"]
     if args.optional_west and (args.ids!=['thermal-plant'] or args.compare):p.error('Select only thermal-plant for the independent optional route')
     if args.compare and (len(args.ids)!=1 or args.compare.name!=args.ids[0]):p.error('A paired package must have the selected mission identifier as its folder name')
     with tempfile.TemporaryDirectory() as work:

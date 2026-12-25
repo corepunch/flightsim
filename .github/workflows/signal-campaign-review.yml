@@ -27,6 +27,10 @@ jobs:
           python3 games/signal-breach/tests/test_campaign_geometry.py
           python3 games/signal-breach/tests/test_thermal_clearance.py
           python3 games/signal-breach/tests/test_campaign_sign_mounts.py
+          python3 -m venv "$RUNNER_TEMP/signal-art-checks"
+          "$RUNNER_TEMP/signal-art-checks/bin/python" -m pip install --disable-pip-version-check 'Pillow==11.3.0'
+          "$RUNNER_TEMP/signal-art-checks/bin/python" games/signal-breach/tests/test_sump.py
+          python3 games/signal-breach/tests/test_campaign_sign_mounts.py
       - name: Prove occupied tiles, sweeps, lift cabins and wave atomicity
         run: |
           python3 games/signal-breach/tests/test_balance.py

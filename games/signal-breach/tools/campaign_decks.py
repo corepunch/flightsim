@@ -33,4 +33,9 @@ DECKS = (
       (), '', 0, 'E',
       (('B','use','Bleed the cold feed'),('I','secure','Defeat the Titan'),('F','rally','Crew the return manifold'),('D','extract','Reach the spillway')),
       'A/crawler/- H/crawler/B I/titan/B F/skitter/I C/crawler/B J/skitter/F G/crawler/G',(20,30)),
+ Deck('flooded-maintenance','05 · The Sump','Prime the intake, staff the relay and restore the east gauge. Clear the dewatering bay, prime return, and reach the dry lock.','sump',
+      (), '', 0, 'A',
+      (('B','use','Prime the intake'),('D','rally','Crew the filter relay'),('E','use','Restart the east gauge'),('F','secure','Clear the dewatering bay'),('H','use','Prime the return pump'),('A','extract','Reach the dry lock')),
+      'B/crawler/- C/skitter/- D/crawler/B E/skitter/D F/titan/E G/crawler/F H/skitter/H I/crawler/I',(25,35)),
+
 )

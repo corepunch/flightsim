@@ -14,6 +14,11 @@ typedef struct {
     bool upImage,downImage,treadImage;
 } BreachElevationEvidence;
 
+static inline NSString *ElevationCaptureName(SceneKitRefresh *rf,NSString *suffix) {
+    NSString *level=((BreachDepot *)rf.worldScene.renderer).levelIdentifier;
+    NSString *prefix=[level isEqual:@"thermal-plant"]?@"thermal":level;
+    return [NSString stringWithFormat:@"%@-%@",prefix,suffix];
+}
 static inline bool ElevationGround(BreachDepot *depot,simd_float3 p,float *support) {
     if(!isfinite(p.x)||!isfinite(p.y)||!isfinite(p.z))return false;
     simd_float3 high=p+(simd_float3){0,.36f,0},low=p-(simd_float3){0,.36f,0};
@@ -45,7 +50,7 @@ static inline bool ElevationPick(id<BreachElevatedWitnessMode> mode,SceneKitRefr
     }
     if(tread){
         e->treadPicks++;
-        if(!e->treadImage){if(!Snapshot(r,image,out,@"thermal-tread-pick.png"))return false;e->treadImage=true;}
+        if(!e->treadImage){if(!Snapshot(r,image,out,ElevationCaptureName(rf,@"tread-pick.png")))return false;e->treadImage=true;}
     } else if(BreachElevationAt(map,expected))e->raisedPicks++;
     return true;
 }
@@ -95,15 +100,15 @@ static inline bool ElevationObserveMove(id<PerihelionWitnessMode> raw,SceneKitRe
         if(!ElevationSample(mode,rf,depot,old->map,unit,r,lens,out,e,ups||downs))return false;
         simd_float3 root=[mode presentedActorGroundPoint:unit];float y=root.y;
         if(f%4==0&&recordUp&&e->upVideoFrames<32){
-            NSString *file=[NSString stringWithFormat:@"thermal-stair-up-%03d.png",e->upVideoFrames++];
+            NSString *file=ElevationCaptureName(rf,[NSString stringWithFormat:@"stair-up-%03d.png",e->upVideoFrames++]);
             if(!Snapshot(r,lens,out,file))return false;
         }
         if(f%4==0&&recordDown&&e->downVideoFrames<32){
-            NSString *file=[NSString stringWithFormat:@"thermal-stair-down-%03d.png",e->downVideoFrames++];
+            NSString *file=ElevationCaptureName(rf,[NSString stringWithFormat:@"stair-down-%03d.png",e->downVideoFrames++]);
             if(!Snapshot(r,lens,out,file))return false;
         }
-        if(ups&&!e->upImage&&y>initial+.07f){if(!Snapshot(r,lens,out,@"thermal-stair-up.png"))return false;e->upImage=true;}
-        if(downs&&!e->downImage&&y<initial-.07f){if(!Snapshot(r,lens,out,@"thermal-stair-down.png"))return false;e->downImage=true;}
+        if(ups&&!e->upImage&&y>initial+.07f){if(!Snapshot(r,lens,out,ElevationCaptureName(rf,@"stair-up.png")))return false;e->upImage=true;}
+        if(downs&&!e->downImage&&y<initial-.07f){if(!Snapshot(r,lens,out,ElevationCaptureName(rf,@"stair-down.png")))return false;e->downImage=true;}
     }
     if(f>=3600||!Same([mode drawnCell:unit],destination))return false;
     const simd_float3 actual=[mode presentedActorGroundPoint:unit],expected=BreachBoardCenter(old->map,destination,0);
@@ -139,7 +144,7 @@ static inline bool CaptureVisibleWideWalk(id<PerihelionWitnessMode> raw,SceneKit
         if(moving){
             if(!active){active=true;ticks=0;frame=0;}
             if(ticks++%4==0&&frame<32){
-                NSString *file=[NSString stringWithFormat:@"thermal-titan-walk-%03d.png",frame++];
+                NSString *file=ElevationCaptureName(rf,[NSString stringWithFormat:@"titan-walk-%03d.png",frame++]);
                 if(!Snapshot(r,lens,out,file))return false;
             }
         }else if(active){

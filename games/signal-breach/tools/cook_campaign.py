@@ -8,6 +8,7 @@ from collections import defaultdict,deque
 from pathlib import Path
 from campaign_decks import DECKS,ROLES
 import campaign_thermal as thermal
+import campaign_sump as sump
 from campaign_landmarks import add_landmark,add_boarding_seal
 from campaign_signs import FREIGHT_STENCILS,paint as paint_signs
 from tactical_bsp_cook import ROOT,ase,box_polys,q3,write_cooked_level,compile_world,round_polys,role_key
@@ -16,6 +17,8 @@ from prop_salvage import crew_pod
 
 ENV=ROOT/'games/signal-breach/environment'
 MAT=ROOT/'resources/industrial-surfaces'
+sys.path.insert(0,str(ROOT/'tools/art'))
+from level_surface_palette import resolve,pins,PROFILE
 STEP=1.5
 DIR=((0,-1),(1,0),(0,1),(-1,0))
 # Shared BSP packaging with standalone, terrain-specific deck designs.
@@ -51,6 +54,7 @@ def shortest(floor,start,end,elevation=None):
 
 def design(d):
     if d.scheme=='thermal':return thermal.design(d.goals)
+    if d.scheme=='sump':return sump.design(d.goals)
     cells={a:(col,row) for row,line in enumerate(d.rooms) for col,a in enumerate(line) if a!='.'}
     dims=(len(d.rooms[0])*d.pitch+1,len(d.rooms)*d.pitch+1);w,h=dims
     assert max(dims)<=64 and all(len(line)==len(d.rooms[0]) for line in d.rooms)
@@ -136,11 +140,12 @@ def design(d):
 
 def package(d):
     layout=design(d)
-    if d.scheme=='thermal':centers,deck,walls,cover,(w,h),elevation,stairs=layout
+    theme={'thermal':thermal,'sump':sump}.get(d.scheme)
+    if theme:centers,deck,walls,cover,(w,h),elevation,stairs=layout
     else:centers,deck,walls,cover,(w,h)=layout;elevation={};stairs={}
     def ground(cell):return elevation.get(cell,0)*.15 if elevation else 0
     trim='cargo' if d.scheme=='freight' else 'edge'
-    gaps=('heat-pit','conveyor-pit','cold-trench')
+    gaps=('heat-pit','conveyor-pit','cold-trench','water-pit')
     ox,oz=-(w-1)*STEP/2,-(h-1)*STEP/2
     def metres(c):return ox+c[0]*STEP,oz+c[1]*STEP
     solids=[];faces=defaultdict(list);aliases={};paints={}
@@ -167,8 +172,8 @@ def package(d):
     vents={};mouth={};used=set(cover)
     for spec in d.foes.split():
         room,role,_=spec.split('/');cx,cz=centers[room]
-        if d.scheme=='thermal' and role=='titan':
-            x,z=thermal.titan_anchor(centers);vents[room]=(x,z);used.update((x+i,z+j) for i in range(2) for j in range(2));continue
+        if theme and role=='titan':
+            x,z=theme.titan_anchor(centers);vents[room]=(x,z);used.update((x+i,z+j) for i in range(2) for j in range(2));continue
         if role not in ROLES:raise ValueError(('unknown enemy',role))
         candidates=[]
         for (x,z) in deck:
@@ -183,7 +188,8 @@ def package(d):
         fl,code=tag if elevation else (tag,0)
         y=code*.15 if elevation else 0
         left,near=metres((x-.5,z-.5));right,far=metres((X+.5,Z+.5))
-        if fl=='heat-pit':thermal.heat_channel(left,near,right,far,box,pipe,brush)
+        if fl=='water-pit':sump.water_basin(left,near,right,far,box,pipe,brush)
+        elif fl=='heat-pit':thermal.heat_channel(left,near,right,far,box,pipe,brush)
         elif fl=='cold-trench':thermal.cold_trench(left,near,right,far,box,pipe,brush)
         elif fl=='conveyor-pit':
             brush('industrial/grate',left,-1.23,near,right,-1.02,far)
@@ -204,7 +210,7 @@ def package(d):
             # Real flush textured nosing. A ten-centimetre axial band is
             # part of the actual tread brush rather than a second raised prop.
             # The vertical riser shares the same trim material and clearance.
-            nose= 'andromeda-trim/sill' if x<16 or z<9 else 'andromeda-trim/cargo'
+            nose= 'andromeda-trim/sill' if d.scheme=='sump' or x<16 or z<9 else 'andromeda-trim/cargo'
             if dx>0:
                 brush(nose,X-hx,-.4,Z-hz,X-hx+.10,top,Z+hz)
                 brush('industrial/zinc',X-hx+.10,-.4,Z-hz,X+hx,top,Z+hz)
@@ -217,13 +223,16 @@ def package(d):
             else:
                 brush(nose,X-hx,-.4,Z+hz-.10,X+hx,top,Z+hz)
                 brush('industrial/zinc',X-hx,-.4,Z-hz,X+hx,top,Z+hz-.10)
-    wall_fields={c:(k,elevation.get(c,0)) if elevation else k for c,k in walls.items() if c not in mouth}
-    for x,X,tag,z,Z in spans(wall_fields):
-        wl,code=tag if elevation else (tag,0)
-        y=code*.15 if elevation else 0
-        l,n=metres((x-.5,z-.5));r,b=metres((X+.5,Z+.5))
-        brush('industrial/'+wl,l,-.20,n,r,y+2.52,b)
-        brush('andromeda-trim/'+trim if d.scheme=='freight' else 'industrial/'+wl,l,y+2.52,n,r,y+2.70,b)
+    if d.scheme=='sump':
+        sump.shell(deck,walls,mouth,metres,brush,box,ground)
+    else:
+        wall_fields={c:(k,elevation.get(c,0)) if elevation else k for c,k in walls.items() if c not in mouth}
+        for x,X,tag,z,Z in spans(wall_fields):
+            wl,code=tag if elevation else (tag,0)
+            y=code*.15 if elevation else 0
+            l,n=metres((x-.5,z-.5));r,b=metres((X+.5,Z+.5))
+            brush('industrial/'+wl,l,-.20,n,r,y+2.52,b)
+            brush('andromeda-trim/'+trim if d.scheme=='freight' else 'industrial/'+wl,l,y+2.52,n,r,y+2.70,b)
     # Cut a shallow duct out of the actual structural wall. Its backstop still
     # blocks a standing soldier and LOS, independently tested from the BSP.
     for x,z,dx,dz in mouth.values():
@@ -242,8 +251,9 @@ def package(d):
     for (cx,cz),(style,i) in cover.items():
         x,z=metres((cx,cz));base=ground((cx,cz));a,b=.72,.72;tall=style in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')
         H={'stack':1.61,'crew-pod':2.17,'tractor':1.42,'feedbank':1.95,'heatbank':1.72,'controlbank':.88,'compressorbank':2.13,'workbench':.84,'inspectionbank':1.96,'pumpbank':.84,'exitbank':1.94}.get(style,.84)
+        if d.scheme=='sump' and style in sump.HEIGHTS:H=sump.HEIGHTS[style]
         clips.append(dict(kind='solidclip',min=q3((x-a,base,z+b)),max=q3((x+a,base+H,z-b))))
-        if style in ('crew-pod','tractor','feedbank','returnbank','heatbank','controlbank','compressorbank','workbench','inspectionbank','pumpbank','exitbank'):continue # one shared mesh across the contiguous occupied area
+        if style in sump.HEIGHTS or style in ('crew-pod','tractor','feedbank','returnbank','heatbank','controlbank','compressorbank','workbench','inspectionbank','pumpbank','exitbank'):continue # one shared mesh across the contiguous occupied area
         if style in ('winch','dewar','freight','stack','console','turbine','valve'):
             fitted('freight' if style=='stack' else style,x,z,1.44,1.44,H,(cx+cz)%4,base)
         elif style=='case':
@@ -258,6 +268,8 @@ def package(d):
         pipe('steel',(x-2.16,.65,z-2.10),(x-2.60,.65,z-1.52),.12)
         add_landmark(d,centers,deck,metres,box,drum,pipe)
         add_boarding_seal(centers,metres,box,pipe)
+    elif d.scheme=='sump':
+        sump.art(deck,walls,mouth,metres,box,drum,pipe,ground,stairs)
     else:
         thermal.landmark(centers,deck,metres,box,drum,pipe)
         thermal.wall_features(deck,walls,mouth,metres,box,ground)
@@ -306,14 +318,14 @@ def package(d):
         if cell in [u[:3] for u in units]:raise ValueError(('occupied',room,cell))
         secured[room]=len(units);units.append([*cell,1]);roles.append(kind)
         if activation!='-':
-            wave=('region-' if d.scheme=='thermal' and kind=='titan' else 'duct-')+room.lower();waves.append(dict(name=wave,encounter=len(groups)))
+            wave=('region-' if theme and kind=='titan' else 'duct-')+room.lower();waves.append(dict(name=wave,encounter=len(groups)))
             groups.append([cell]);trigs[activation].append(dict(spawn=wave))
             # A different valid route can miss the approach tripwire. The
             # named sentinel also answers its own room; replaying the wave
             # is idempotent and can never revive an already fallen actor.
             if activation!=room and any(g[0]==room and g[1]=='secure' for g in d.goals):
                 trigs[room].append(dict(spawn=wave))
-    def goal_cell(a):return centers[a] if d.scheme=='freight' else thermal.goal_cell(a,centers)
+    def goal_cell(a):return centers[a] if not theme else theme.goal_cell(a,centers)
     def coord(a):return [*goal_cell(a),0]
     for idx,(key,actions) in enumerate(trigs.items(),1):
         x,z=metres(centers[key]);radius=4650;base=ground(centers[key])
@@ -338,7 +350,7 @@ def package(d):
     # physical mounting position; don't float signs or lights in the middle of rooms.
     furnishings=[]
     for a,(cx,cz) in centers.items():
-        neighbors=[(x,z,dx,dz) for (x,z) in deck if (x==cx or z==cz) and abs(x-cx)+abs(z-cz)<=5 for dx,dz in DIR if (x+dx,z+dz) in walls and (d.scheme=='freight' or not thermal.pressure_wall((x+dx,z+dz)))]
+        neighbors=[(x,z,dx,dz) for (x,z) in deck if (x==cx or z==cz) and abs(x-cx)+abs(z-cz)<=5 for dx,dz in DIR if (x+dx,z+dz) in walls and (d.scheme=='freight' or not theme.pressure_wall((x+dx,z+dz)))]
         if not neighbors:continue
         for x,z,dx,dz in (min(neighbors),max(neighbors)) if len(neighbors)>1 else neighbors:
             X,Z=metres((x+.48*dx,z+.48*dz));tx,tz=-dz,dx;base=ground((x,z))
@@ -354,14 +366,14 @@ def package(d):
         x,z=metres((cx,cz));cool=a in 'ABDI';warm=a in 'FGH'
         rgb=[.53,.81,1] if cool else ([1,.72,.44] if warm else [.87,.94,1])
         lens='cyan' if cool else ('amber' if warm else 'white')
-        if d.scheme=='thermal':rgb,lens=thermal.room_color(a)
+        if theme:rgb,lens=theme.room_color(a)
         # A visible hood supported by the real north/south bulkhead. Its
         # lower face and point-source position agree to within 12 cm.
         options=[]
         for (u,v) in deck:
             if abs(u-cx)+abs(v-cz)>9:continue
             for dx,dz in DIR:
-                if (u+dx,v+dz) in walls and (d.scheme=='freight' or not thermal.pressure_wall((u+dx,v+dz))) and all(abs(u+dx-mx)+abs(v+dz-mz)>2 for mx,mz in mouth):
+                if (u+dx,v+dz) in walls and (d.scheme=='freight' or not theme.pressure_wall((u+dx,v+dz))) and all(abs(u+dx-mx)+abs(v+dz-mz)>2 for mx,mz in mouth):
                     options.append((abs(u-cx)+abs(v-cz),v,u,dx,dz))
         _,v,u,dx,dz=min(options);brackets.add((u+dx,v+dz))
         X,Z=metres((u+.49*dx,v+.49*dz));tx,tz=-dz,dx;base=ground((u,v))
@@ -385,14 +397,16 @@ def package(d):
             lights.append(dict(origin=q3((bx,4.16,bz)),radius=13,intensity=850,color=[.91,.96,1]))
     if d.scheme=='freight':
         x,z=metres(centers['J']);lights.append(dict(origin=q3((x,1.80,z-.40)),radius=8,intensity=380,color=[.61,.91,1]))
+    if d.scheme=='sump':lights.extend(sump.local_lights(metres,box,q3,ground,deck,stairs))
     if d.scheme=='thermal':
         lights.extend(thermal.flood_lights(centers,deck,walls,mouth,metres,box,q3,ground))
         lights.extend(thermal.stair_lighting(stairs,deck,metres,box,q3,ground))
     lights.extend(dict(origin=pos,radius=6,intensity=215,color=[.68,.78,1]) for pos in furnishings)
     signs=[]
-    for room,(name,label,color) in (FREIGHT_STENCILS if d.scheme=='freight' else thermal.THERMAL_STENCILS).items():
-        if d.scheme=='thermal':
-            placement=thermal.stencil(room,metres)
+    stencils=FREIGHT_STENCILS if not theme else thermal.THERMAL_STENCILS if theme==thermal else sump.STENCILS
+    for room,(name,label,color) in stencils.items():
+        if theme:
+            placement=theme.stencil(room,metres)
             if placement:
                 X,Y,Z,width,height,yaw=placement
                 nx,nz=math.sin(yaw),math.cos(yaw);tx,tz=math.cos(yaw),-math.sin(yaw)
@@ -433,7 +447,7 @@ def package(d):
     chars=[' ']*(w*h)
     for (x,z),fl in deck.items():chars[z*w+x]='~' if fl in gaps else '.'
     for x,z in walls:chars[z*w+x]='#'
-    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if what in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank') else 'C'
+    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if (what in sump.TALL or what in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')) else 'C'
     chars[exit[1]*w+exit[0]]='E'
     # Unknown geometry outside this cutaway deck is void to movement and vision.
     # Border walls and cover are actual solids, so no additional edge mask is needed.
@@ -444,29 +458,46 @@ def package(d):
     route=dict(arrival=[*metres(centers[d.start]),0],extraction=list(metres(exit[:2])),gates=[])
     side=dict(schema=3,levelID=d.key,unitsPerMeter=32,location=d.title,briefing=d.brief,sectorNames=[g['label'] for g in goals],route=route,
               shaders=aliases,propPaint=paints,signs=signs,spots=spots,shadowSpots=[0],tactics=grid)
-    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14 if d.scheme=='freight' else .23,minlight=.070 if d.scheme=='freight' else .12,
+    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14 if d.scheme=='freight' else .20 if d.scheme=='sump' else .23,minlight=.070 if d.scheme=='freight' else .10 if d.scheme=='sump' else .12,
                modelNames=sorted(aliases),vertexModelNames=sorted(paints),modelEntity='models/deck.ase',singleSky=True,
                sun=(.30,-.30,.905,60,1,.92,.82))
     ext=[q3(vertex) for triangles in faces.values() for tri in triangles for vertex,_ in tri]
     world['extraBounds']=[list(map(min,zip(*ext))),list(map(max,zip(*ext)))]
     stats=dict(id=d.key,rooms=len(centers),walkable=len(clear),routeCells=walk,soloRouteSteps=sum(walk),enemies=len(units)-4,ventWaves=sum(w['name'].startswith('duct-') for w in waves),designMinutes=d.minutes)
-    if d.scheme=='thermal':stats['regionalWaves']=sum(w['name'].startswith('region-') for w in waves)
+    if theme:stats['regionalWaves']=sum(w['name'].startswith('region-') for w in waves)
     return world,side,ase(faces),dict(schema=1,doors=[],waves=waves,targets=targets,volumes=volumes),stats
 
 def cook(d,q3map2,out,bounce=2):
     world,side,model,events,stats=package(d)
+    # The catalog's existing optional palette declaration is authoritative
+    # for any campaign deck: no special Sump material-loader branch.
+    descriptor=next((row for row in json.loads((ENV/'levels.json').read_text())['levels'] if row['id']==d.key),{})
+    profile=descriptor.get('surfacePalette')
+    if profile is not None and profile!=PROFILE:raise ValueError('unknown campaign surface palette')
+    overlay=ENV/d.key/'surfaces' if profile else None
+    scoped=resolve(side['shaders'].values(),MAT,overlay,MAT) if overlay else None
+    if scoped is not None:
+        side['surfacePalette']=PROFILE;side['surfacePins']=pins(scoped)
     with tempfile.TemporaryDirectory(prefix='breach-cook-') as tmp:
         tmp=Path(tmp);base=tmp/'world/baseq3'
         (base/'models').mkdir(parents=True);(base/'models/deck.ase').write_text(model)
         tex=tmp/'tex';registry=json.loads((MAT/'materials.json').read_text())
         for key,role in side['shaders'].items():
             for suf in ('','-emit'):
-                file=registry.get(role+suf)
-                if not file:continue
-                src=MAT/file;p=(tex/(key+suf)).with_suffix(src.suffix);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,p)
+                name=role+suf
+                if scoped is not None:
+                    if name not in scoped:continue
+                    src=scoped[name][0]
+                else:
+                    file=registry.get(name)
+                    if not file:continue
+                    src=MAT/file
+                p=(tex/(key+suf)).with_suffix(src.suffix);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,p)
         data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.48,bounce=bounce)
-    folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,FREIGHT_STENCILS if d.scheme=='freight' else thermal.THERMAL_STENCILS))
+    folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,FREIGHT_STENCILS if d.scheme=='freight' else sump.STENCILS if d.scheme=='sump' else thermal.THERMAL_STENCILS))
     (folder/'world-events.json').write_text(json.dumps(events,separators=(',',':'))+'\n')
+    if overlay and overlay.resolve()!=(folder/'surfaces').resolve():
+        shutil.copytree(overlay,folder/'surfaces',dirs_exist_ok=True)
     print(json.dumps({**stats,'bspBytes':len(data)}),flush=True)
 
 if __name__=='__main__':
