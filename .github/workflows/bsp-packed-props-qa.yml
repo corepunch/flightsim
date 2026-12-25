@@ -26,5 +26,11 @@ jobs:
           python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
           test -s "$app/Resources/games/driftline/textures/signs_drift_station.png"
           test -s "$app/Resources/industrial-surfaces/materials.json"
+          # Independent OBJ-baker fixture required by unchanged PropWitness: a
+          # single uncoloured triangle with its original asymmetric source UVs.
+          # The test expects native (U, 1-V) = (.125,.8), (.875,.6), (.25,.1).
+          printf '%s\n' 'o LegacyTriangle' 'v 0 0 0' 'v 1 0 0' 'v 0 1 0' 'vt .125 .2' 'vt .875 .4' 'vt .25 .9' 'vn 0 0 1' 'f 1/1/1 2/2/1 3/3/1' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$app/Resources" "$RUNNER_TEMP/legacy-no-color.obj"
+          test -s "$app/Resources/legacy-no-color.scn"
           mkdir -p "$RUNNER_TEMP/drift-props"
           "$app/MacOS/PropWitness" "$RUNNER_TEMP/drift-props"
