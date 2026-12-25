@@ -50,6 +50,42 @@ static NSData *Pixel(uint8_t green) {
     return [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
+// A generated one-joint CPK1 fixture, not an external authored asset.
+static void CompactTestU16(NSMutableData *d,uint16_t v){const uint8_t bytes[]={v&255,v>>8};[d appendBytes:bytes length:2];}
+static void CompactTestFloat(NSMutableData *d,float v){uint32_t bits;memcpy(&bits,&v,4);const uint8_t bytes[]={bits&255,(bits>>8)&255,(bits>>16)&255,bits>>24};[d appendBytes:bytes length:4];}
+static NSData *CompactTestTranslation(void){
+    NSMutableData *d=[NSMutableData dataWithBytes:"CPK1" length:4];CompactTestU16(d,1);CompactTestU16(d,2);const uint8_t flags=6;[d appendBytes:&flags length:1];
+    for(int i=0;i<3;i++)CompactTestFloat(d,0);CompactTestFloat(d,.3f);
+    for(int i=0;i<4;i++)CompactTestFloat(d,i==3?1:0);CompactTestU16(d,0);CompactTestU16(d,65535);return d;
+}
+static NSData *CompactTestRotation(BOOL range,BOOL wide){
+    NSMutableData *d=[NSMutableData dataWithBytes:"CPK1" length:4];CompactTestU16(d,1);CompactTestU16(d,2);const uint8_t flags=range?32:wide?1:0;[d appendBytes:&flags length:1];for(int i=0;i<3;i++)CompactTestFloat(d,0);
+    if(range){const uint8_t mask=8;[d appendBytes:&mask length:1];for(int i=0;i<3;i++)CompactTestFloat(d,0);for(int i=0;i<3;i++)CompactTestFloat(d,i==2?.09983342f:0);}
+    const uint8_t indices=15;[d appendBytes:&indices length:1]; // omitted w for both keys
+    if(wide){for(int i=0;i<5;i++)CompactTestU16(d,0);CompactTestU16(d,(uint16_t)llround(sin(.1)*sqrt(2.)*32767));}
+    else{const int8_t a[]={range?-127:0,range?-127:0,range?-127:0,range?-127:0,range?-127:0,range?127:(int8_t)llround(sin(.1)*sqrt(2.)*127)};[d appendBytes:a length:sizeof(a)];}
+    return d;
+}
+static void CheckCompactTracks(void){
+    simd_double4x4 identity=matrix_identity_double4x4;NSData *bind=[NSData dataWithBytes:&identity length:sizeof(identity)];SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:@[@"root"] parents:@[@-1] bindWorld:bind];HCheck(rig);
+    NSDictionary *base=@{@"compactPoseBytes":CompactTestTranslation(),@"fps":@20,@"duration":@.05,@"loop":@NO};
+    SkeletalCompactClipPreparation *preparation=[[SkeletalCompactClipPreparation alloc]initWithRig:rig];SkeletalOffsetClip *a=[preparation clipWithSemantic:@"action" record:base],*b=[preparation clipWithSemantic:@"other" record:base];
+    HCheck(a&&b&&a!=b&&a.frameCount==2&&!a.looping&&[a valueForKey:@"compactFrames"]==[b valueForKey:@"compactFrames"]);
+    HCheck(![a valueForKey:@"frames"]&&![a valueForKey:@"localFrames"]);preparation=nil;
+    HCheck(fabs(Bone([a samplePhase:0],0).columns[3].x)<1e-8&&fabs(Bone([a samplePhase:.5],0).columns[3].x-.15)<1e-6&&fabs(Bone([a samplePhase:1],0).columns[3].x-.3)<1e-6);
+    for(NSUInteger mode=0;mode<3;mode++){
+        NSMutableDictionary *r=base.mutableCopy;r[@"compactPoseBytes"]=CompactTestRotation(mode==2,mode==1);SkeletalOffsetClip *clip=[[SkeletalOffsetClip alloc]initWithSemantic:@"rotation" rig:rig record:r];HCheck(clip);
+        simd_double4x4 world=Bone([clip samplePhase:1],0);double angle=atan2(world.columns[0].y,world.columns[0].x);HCheck(fabs(angle-.2)<(mode?1e-4:.012));
+    }
+    NSMutableDictionary *bad=base.mutableCopy;NSMutableData *bytes=[base[@"compactPoseBytes"] mutableCopy];[bytes appendBytes:"x" length:1];bad[@"compactPoseBytes"]=bytes;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bytes=[base[@"compactPoseBytes"] mutableCopy];[bytes setLength:bytes.length-1];bad[@"compactPoseBytes"]=bytes;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bytes=[base[@"compactPoseBytes"] mutableCopy];((uint8_t*)bytes.mutableBytes)[8]=128;bad[@"compactPoseBytes"]=bytes;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bytes=[CompactTestRotation(YES,NO) mutableCopy];((uint8_t*)bytes.mutableBytes)[21]=0;bad[@"compactPoseBytes"]=bytes;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bytes=[CompactTestRotation(NO,NO) mutableCopy];((uint8_t*)bytes.mutableBytes)[22]=128;bad[@"compactPoseBytes"]=bytes;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bad=base.mutableCopy;bad[@"frames"]=@[bind,bind];HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+    bad=base.mutableCopy;bad[@"duration"]=@99;HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"bad" rig:rig record:bad]);
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -140,10 +176,26 @@ static void CheckLocalPack(void) {
             }
         }
     }
+    // Schema 3 references the exact authored source manifest/rig hash but
+    // stores only compact animation bytes beside the unchanged model pins.
+    NSURL *manifestURL=[folder URLByAppendingPathComponent:@"manifest.json"],*rigURL=[folder URLByAppendingPathComponent:@"rig.plist"];
+    NSString *sourceManifest=Digest([NSData dataWithContentsOfURL:manifestURL]),*sourceRig=Digest([NSData dataWithContentsOfURL:rigURL]);
+    NSMutableDictionary *compactClips=base.mutableCopy;compactClips[@"action"]=@{@"frames":keys,@"fps":@20,@"duration":@.05,@"loop":@NO};
+    for(NSString *semantic in compactClips.allKeys){NSMutableDictionary *record=[compactClips[semantic] mutableCopy];[record removeObjectForKey:@"frames"];record[@"compactPoseBytes"]=CompactTestTranslation();record[@"authoredWorldSHA256"]=Digest(bind);compactClips[semantic]=record;}
+    NSDictionary *compactDocument=@{@"privateLocalOnly":@YES,@"names":names,@"parents":parents,@"bindWorld":bind,@"animationCodec":@"offset-cpk1",@"sourceRigSHA256":sourceRig,@"clips":compactClips};
+    NSMutableDictionary *compactRig=WritePacket(folder,@"rig.plist",compactDocument).mutableCopy;compactRig[@"family"]=@"test";compactRig[@"sourceRigSHA256"]=sourceRig;
+    NSMutableDictionary *compactManifest=[@{@"schema":@3,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,@"animationCodec":@"offset-cpk1",@"authoredSourceManifestSHA256":sourceManifest,@"rigs":@{@"test":compactRig},@"profiles":profiles,@"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"test",@"same",@"different"]}}} mutableCopy];
+    HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);
+    SkeletalLocalPack *compactPack=[[SkeletalLocalPack alloc]initWithURL:manifestURL];HCheck(compactPack&&[compactPack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]);
+    SkeletalLocalCharacter *compactActor=[compactPack characterForAppearance:@"fixture" variant:0 identity:@"compact-fixture" targetHeight:1.8];HCheck(compactActor);
+    SkeletalMotionRequest compactAction={@"action",SkeletalMotionClockNormalized,0,YES,NO,1,0};HCheck([compactActor applyRequest:compactAction deltaTime:0]);
+    compactManifest[@"schema"]=@2;HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);HCheck(![[SkeletalLocalPack alloc]initWithURL:manifestURL]);
+    compactManifest[@"schema"]=@3;[compactManifest removeObjectForKey:@"authoredSourceManifestSHA256"];HCheck([[NSJSONSerialization dataWithJSONObject:compactManifest options:0 error:NULL] writeToURL:manifestURL atomically:YES]);HCheck(![[SkeletalLocalPack alloc]initWithURL:manifestURL]);
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
 }
 
 void HCheckCharacterAnimation(void) {
+    CheckCompactTracks();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];

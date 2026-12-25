@@ -20,6 +20,8 @@ import shutil
 import struct
 import tempfile
 
+from compact_offset_tracks import compact_frame_count
+
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -56,7 +58,7 @@ def finite_number(value) -> bool:
     return type(value) in (int, float) and math.isfinite(value)
 
 
-def checked_clips(rows: dict, bones: int, *, ordinary: bool = False) -> None:
+def checked_clips(rows: dict, bones: int, *, ordinary: bool = False, compact: bool = False) -> None:
     """Validate the external stream contract; native checks rigid matrices."""
     if not isinstance(rows, dict) or len(rows) > 96:
         raise ValueError("Invalid shared clip table")
@@ -67,13 +69,20 @@ def checked_clips(rows: dict, bones: int, *, ordinary: bool = False) -> None:
         if not isinstance(row, dict):
             raise ValueError("Invalid source clip")
         frames, fps, duration, loop = (row.get(k) for k in ("frames", "fps", "duration", "loop"))
-        if (not isinstance(frames, list) or not 1 <= len(frames) <= 4096
-                or any(not isinstance(frame, bytes) or len(frame) != bones*128 for frame in frames)
-                or not finite_number(fps) or not 1 <= fps <= 240
+        if compact:
+            if "frames" in row or not isinstance(row.get("authoredWorldSHA256"), str) or not re.fullmatch(r"[a-f0-9]{64}", row["authoredWorldSHA256"]):
+                raise ValueError("Missing authored compact clip provenance")
+            frame_count = compact_frame_count(row.get("compactPoseBytes"), bones)
+        else:
+            if ("compactPoseBytes" in row or not isinstance(frames, list) or not 1 <= len(frames) <= 4096
+                    or any(not isinstance(frame, bytes) or len(frame) != bones*128 for frame in frames)):
+                raise ValueError("Malformed sampled source clip")
+            frame_count = len(frames)
+        if (not finite_number(fps) or not 1 <= fps <= 240
                 or not finite_number(duration) or not 0 < duration <= 180
-                or type(loop) is not bool or (loop and len(frames) < 2)):
+                or type(loop) is not bool or (loop and frame_count < 2)):
             raise ValueError("Malformed sampled source clip")
-        intervals = len(frames) if loop else max(1, len(frames)-1)
+        intervals = frame_count if loop else max(1, frame_count-1)
         if abs(duration - intervals/fps) > .50001/fps:
             raise ValueError("Source clip timing and sample count disagree")
         distance = row.get("distanceMetresPerCycle")
@@ -103,7 +112,7 @@ def checked_floats(raw: bytes, count: int, label: str) -> None:
         raise ValueError(f"Invalid {label} attribute stream")
 
 
-def rig_signature(doc: dict) -> tuple:
+def rig_signature(doc: dict, *, compact: bool = False) -> tuple:
     names, parents, bind = doc.get("names"), doc.get("parents"), doc.get("bindWorld")
     if (not isinstance(names, list) or not 1 <= len(names) <= 512 or
             not all(isinstance(n, str) and n for n in names) or len(set(names)) != len(names)
@@ -113,14 +122,14 @@ def rig_signature(doc: dict) -> tuple:
         raise ValueError("Invalid external rig signature")
     if not all(math.isfinite(x) for x in struct.unpack(f"<{len(bind)//8}d", bind)):
         raise ValueError("Non-finite source bind")
-    checked_clips(doc.get("clips"), len(names), ordinary=True)
+    checked_clips(doc.get("clips"), len(names), ordinary=True, compact=compact)
     motion_sets = doc.get("motionSets", {})
     if not isinstance(motion_sets, dict) or len(motion_sets) > 16:
         raise ValueError("Invalid semantic ordinary motion set table")
     for key, rows in motion_sets.items():
         if name(key)=="default":
             raise ValueError("Default is reserved for the shared ordinary clips")
-        checked_clips(rows, len(names))
+        checked_clips(rows, len(names), compact=compact)
         if not rows or not rows.keys() <= {"idle", "walk", "run"}:
             raise ValueError("A motion set may select only complete ordinary clips")
     action_sets = doc.get("actionSets", {})
@@ -128,7 +137,7 @@ def rig_signature(doc: dict) -> tuple:
         raise ValueError("Invalid physical action set table")
     for key, rows in action_sets.items():
         name(key)
-        checked_clips(rows, len(names))
+        checked_clips(rows, len(names), compact=compact)
         if {"idle", "walk", "run"} & rows.keys():
             raise ValueError("An action set cannot silently replace ordinary motion")
     return names, parents, bind
