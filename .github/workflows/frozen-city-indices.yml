@@ -1,0 +1,70 @@
+name: Frozen CPU city indices – checked ownership, real picks and app render
+on:
+  push:
+    branches: ['qa/harbor-frozen-triangle-indices']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - name: Fetch exact paired sources and cook one shared public map
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=3 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD^)" = 463f78820edf5165cf3fb39be22198bbc77f6a84
+          test "$(git rev-parse HEAD^^)" = 27e88a1a19e68b5ad12b5949278b5cd345196235
+          python3 -m venv "$RUNNER_TEMP/tool-bootstrap"
+          "$RUNNER_TEMP/tool-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/typed"
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/typed/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/tool-bootstrap/bin:$RUNNER_TEMP/typed/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: All real cells, city road and native ownership in matched processes
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/tool-bootstrap/bin:$RUNNER_TEMP/typed/bin:$PATH"
+          p="$RUNNER_TEMP/frozen-proof";mkdir -p "$p"
+          git diff-tree --name-only --no-commit-id -r HEAD^^ HEAD^ > "$RUNNER_TEMP/paths"
+          for arm in old new;do
+            target=HEAD^^; [[ "$arm" != new ]] || target=HEAD^
+            git restore --source="$target" --worktree --pathspec-from-file="$RUNNER_TEMP/paths"
+            git restore --source="$target" --worktree -- plugins/city/tests/{CompactMeshReview.m,StreamingWindowReview.m,StreamingWindowReview.mk}
+            python3 qa/frozen-indices/instrument.py "$arm"
+            d="$RUNNER_TEMP/frozen-$arm"
+            make -s -j4 -f plugins/city/tests/StreamingWindowReview.mk "$d/review" "$d/audit" out="$d"
+            "$d/audit" games/harbor-district/data/maps/smena games/harbor-district/data 211 | tee "$p/$arm-audit.log"
+          done
+          for i in 0 1 2;do
+            arms='old new'; [[ "$i" != 1 ]] || arms='new old'
+            for arm in $arms;do for mode in drive teleport;do
+              HARBOR_FIXED_HOUR=12 "$RUNNER_TEMP/frozen-$arm/review" games/harbor-district/data/maps/smena games/harbor-district/data "$mode" > "$p/$arm-$i-$mode.log" 2>&1 || { tail -30 "$p/$arm-$i-$mode.log";exit 1; }
+            done;done
+          done
+          python3 qa/frozen-indices/compare.py "$p"
+      - name: Actual AppKit production renderer, game population and Metal/RAM ledger
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/tool-bootstrap/bin:$RUNNER_TEMP/typed/bin:$PATH"
+          p="$RUNNER_TEMP/frozen-proof"
+          python3 tools/review/harbor-host-retention/apply-host.py
+          for arm in old new;do
+            target=HEAD^^; [[ "$arm" != new ]] || target=HEAD^
+            git restore --source="$target" --worktree --pathspec-from-file="$RUNNER_TEMP/paths"
+            git restore --source="$target" --worktree -- plugins/city/tests/{CompactMeshReview.m,StreamingWindowReview.m,StreamingWindowReview.mk}
+            GAME=harbor-district make -j4 macos > "$p/$arm-build.log" 2>&1 || { tail -50 "$p/$arm-build.log";exit 1; }
+            codesign --verify build/HarborDistrict.app
+            for i in 0 1 2;do
+              d="$p/host-$arm-$i";mkdir -p "$d"
+              HARBOR_HOST_OUTPUT="$d" HARBOR_FIXED_HOUR=12 build/HarborDistrict.app/Contents/MacOS/KestrelFrontier +set cl_harborAudio 0 > "$d/console.txt" 2>&1
+            done
+          done
+          python3 qa/frozen-indices/host-report.py "$p"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-frozen-triangle-owners-native
+          path: ${{ runner.temp }}/frozen-proof
+          retention-days: 7
