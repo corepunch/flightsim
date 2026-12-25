@@ -485,6 +485,27 @@ static void HCheckPhotoElevations(void) {
     }
     NSMutableSet<NSNumber *> *expected = [NSMutableSet set];
     for(LCPhotoSource *source in LCPhotoElevationCatalog()) [expected addObject:@(source.slot)];
+    // The calibrated hotel alias is deliberately never offered to the random
+    // historic/office portfolio. Exercise its dedicated authored style, not a
+    // hard-coded addition to the coverage set. Prove real visible panels and
+    // measured cut geometry at all three LODs before accounting for its slot.
+    LCRegionalBuilding *landmark=HWallPlan(LCBuildingStyleGrandHotel,LCBuildingUseHotel,8,1,0,57,0);
+    NSArray<LCPhotoTile *> *hotelTiles=HWallTiles(landmark,NSMakeRange(1,7));
+    HCheck(hotelTiles.count>0);
+    LCPhotoSource *hotelSource=hotelTiles.firstObject.source;
+    HCheck(hotelSource.landmarkOnly&&[hotelSource.record.name isEqual:@"limestone-facade"]);
+    NSUInteger hotelCuts=0;
+    for(LCPhotoTile *tile in hotelTiles) {
+        HCheck(tile.source==hotelSource);
+        LCPlate *plate=LCPhotoElevationPlate(tile,LCBuildingDetailClose);
+        if(!tile.masonry) hotelCuts+=plate.openings.length/sizeof(LCPlateOpening);
+    }
+    HCheck(hotelCuts>0);
+    for(NSUInteger i=0;i<3;i++) {
+        LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[landmark],HBuildingLevels[i]);
+        HCheck(HBuildingGroup(geometry.shell,hotelSource.slot).indices.length || HBuildingGroup(geometry.upper,hotelSource.slot).indices.length);
+    }
+    [slots addObject:@(hotelSource.slot)];
     // Reach each actual family with its own floor/width eligibility. Do not
     // mistake an arbitrary four seed examples for material coverage.
     for(NSInteger seed=0;seed<256 && ![slots isEqualToSet:expected];seed++) {
@@ -496,7 +517,7 @@ static void HCheckPhotoElevations(void) {
                 LCBuildingRun *run=plan.walls.firstObject.runs.firstObject;
                 NSArray *almost=LCPhotoElevationChoices(plan,run,NSMakeRange(1,h.intValue-1));
                 HCheck([almost isEqual:LCPhotoElevationChoices(plan,run,NSMakeRange(1,1))]);
-                for(LCPhotoSource *source in almost)[slots addObject:@(source.slot)];
+                for(LCPhotoSource *source in almost){HCheck(!source.landmarkOnly);[slots addObject:@(source.slot)];}
             }
         }
     }
