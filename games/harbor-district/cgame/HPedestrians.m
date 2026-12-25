@@ -1602,7 +1602,11 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     _nextPedestrianBypass=time+.07f;
     if([self findPassingPath:a person:p approachLeader:nil])return YES;
     HPerson *other=_approachRooms.count?ApproachMutualBlock(self,p,dt):nil;
-    return other&&[self findPassingPath:a person:p approachLeader:other];
+    BOOL solved=other&&[self findPassingPath:a person:p approachLeader:other];
+    if(solved){simd_float2 target=HVec(p.patrol.route[a.retreat>=0?a.retreat:MIN((NSInteger)1,(NSInteger)p.patrol.route.count-1)]);
+        printf("%s\t%.3f\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\n",a.retreat>=0?"ROOMSHOULDER":"ROOMPASS",time,p.identifier.UTF8String,other.identifier.UTF8String,p.position.x,p.position.y,target.x,target.y);
+    }
+    return solved;
 }
 
 // No eight-second constant per crossing: the original walk window is seven
