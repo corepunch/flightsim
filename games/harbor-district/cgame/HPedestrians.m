@@ -1178,6 +1178,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             BOOL joined=lanes&&last!=from&&HDryTurnExists(_dryTurns,(HDryTurn){(uint32_t)last,(uint32_t)prev[last],(uint32_t)next})&&
                 [self verifiedDryTurnFrom:previousEnd to:start];
             if(!joined)append(points[last]);
+            else printf("DRYTURN\t%d\t%d\t%d\t%d\t%d\t%.3f\t%.3f\t%.3f\t%.3f\n",last,prev[last],next,from,goal,previousEnd.x,previousEnd.y,start.x,start.y);
             append(start);
         }
         if(w>=0) {
