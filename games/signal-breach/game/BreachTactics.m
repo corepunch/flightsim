@@ -5,7 +5,7 @@
 
 _Static_assert(BreachTacticsMaxUnits<=INT8_MAX && BreachTacticsMaxHP<=UINT8_MAX &&
                BreachTacticsEnemyAP<=UINT8_MAX, "Tactical action fields must represent every legal order");
-const float BreachTacticsCellMeters = 1.5f, BreachTacticsLevelMeters = 2.4f;
+const float BreachTacticsCellMeters = 1.5f, BreachTacticsLevelMeters = 2.4f, BreachElevationMeters=.15f;
 
 // Exact same role catalog is consumed by spawn validation, AI, combat and native art.
 #define BREACH_ROLE_DATA(name,k,art,hp,steps,range,damage,side,kind,ap) \
@@ -52,12 +52,23 @@ static bool OpenEdge(const BreachTacticsMap *m,GridCell a,GridCell b,GridDirecti
     return !(m->edgeMask[GridIndex(sz,a)]&(1u<<dir)) && !(m->edgeMask[GridIndex(sz,b)]&(1u<<((dir+2)%4)));
 }
 // Includes seams inside the bounding square, not merely its outermost corners.
+static bool TerrainRise(const BreachTacticsMap *m,GridCell a,GridCell b) {
+    if(!m->elevation)return true;
+    return abs((int)BreachElevationAt(m,a)-(int)BreachElevationAt(m,b))<=BreachElevationMaxStep;
+}
+static bool TerrainDiagonal(const BreachTacticsMap *m,GridCell a,GridCell b) {
+    if(!m->elevation||a.x==b.x||a.z==b.z)return true;
+    // Stair corners are not slopes: route diagonally only on a level 2x2.
+    uint8_t h=BreachElevationAt(m,a);
+    return h==BreachElevationAt(m,b)&&h==BreachElevationAt(m,(GridCell){a.x,b.z,a.level})&&
+           h==BreachElevationAt(m,(GridCell){b.x,a.z,a.level});
+}
 static bool Fits(const BreachTacticsMap *m,GridCell a,int n) {
     GridSize sz=TacticsGridSize(m);
     if(n<1||n>3||!GridContains(sz,a)||a.x>sz.width-n||a.z>sz.height-n)return false;
     for(int z=0;z<n;z++)for(int x=0;x<n;x++) {
         GridCell p=Offset(a,x,z);
-        if(!Walkable(BreachTacticsTileAt(m,p)) ||
+        if(!Walkable(BreachTacticsTileAt(m,p)) || (n>1 && BreachElevationAt(m,p)!=BreachElevationAt(m,a)) ||
            (x && !OpenEdge(m,Offset(p,-1,0),p,GridEast)) ||
            (z && !OpenEdge(m,Offset(p,0,-1),p,GridSouth)))return false;
     }
@@ -72,7 +83,7 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
     *game=(BreachTactics){.status=BreachTacticsLost};
     if (!map || !map->tiles || map->width<1 || map->width>BreachTacticsMaxWidth ||
         map->height<1 || map->height>BreachTacticsMaxHeight ||
-        map->levels<1 || map->levels>BreachTacticsMaxLevels ||
+        map->levels<1 || map->levels>BreachTacticsMaxLevels || (map->elevation&&map->levels!=1) ||
         map->unitCount<1 || map->unitCount>BreachTacticsMaxUnits ||
         !isfinite(map->originX) || !isfinite(map->originZ) ||
         BreachTacticsTileAt(map,map->exit)!=BreachTacticsExit) return false;
@@ -87,6 +98,7 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
                 break;
             default: return false;
         }
+        if(map->elevation&&map->elevation[i]>BreachElevationMax)return false;
         if ((map->edgeMask && map->edgeMask[i]>15) || (map->sightMask && map->sightMask[i]>15)) return false;
     }
     if (map->destinationCount<0 || map->destinationCount>BreachTacticsMaxDestinations ||
@@ -152,13 +164,13 @@ static bool Passage(const void *context,GridCell from,GridCell to,GridDirection 
         GridCell a=Offset(from,x,z),b=Offset(to,x,z);
         if(dir==GridUp || dir==GridDown) {
             if(BreachTacticsTileAt(m,a)!=BreachTacticsLift || BreachTacticsTileAt(m,b)!=BreachTacticsLift)return false;
-        } else if(!OpenEdge(m,a,b,dir))return false;
+        } else if(!OpenEdge(m,a,b,dir)||!TerrainRise(m,a,b)||(n>1&&BreachElevationAt(m,a)!=BreachElevationAt(m,b)))return false;
     }
     return true;
 }
 static bool HullSegmentBlocked(const void *context,GridCell from,GridCell to) {
     const Movement *v=context;
-    return !HullOpen(v->game->map,BreachFootprintSide(v->game->units[v->mover]),from,to);
+    return !TerrainDiagonal(v->game->map,from,to)||!HullOpen(v->game->map,BreachFootprintSide(v->game->units[v->mover]),from,to);
 }
 
 bool BreachTacticsCanStep(const BreachTactics *game,int actor,GridCell a,GridCell b) {
@@ -172,7 +184,7 @@ static void Search(const BreachTactics *game, int unitIndex, int limit, Paths *p
     int queue[BreachTacticsMaxPath];
     const Movement movement = {game, unitIndex};
     GridSearchSwept(TacticsGridSize(game->map), NULL, game->units[unitIndex].cell,limit,true,Passage,
-               BreachFootprintSide(game->units[unitIndex])>1 && game->map->hullBlocked ? HullSegmentBlocked : NULL,&movement,
+               (game->map->elevation||(BreachFootprintSide(game->units[unitIndex])>1 && game->map->hullBlocked)) ? HullSegmentBlocked : NULL,&movement,
                paths->distance, paths->preceding, queue);
 }
 
@@ -226,7 +238,7 @@ static void Evaluate(BreachTactics *game) {
         int j=game->destinationIndex;BreachObjective obj=game->map->objectives[j];
         GridCell cell=game->map->destinations[j];int near=0;bool occupied=false;
         for(int u=0;u<game->unitCount;u++)if(!game->units[u].enemy&&Live(game,u)){
-            GridCell p=game->units[u].cell;if(p.level==cell.level && Range(p,cell)<=2)near++;
+            GridCell p=game->units[u].cell;if(p.level==cell.level && Range(p,cell)<=2 && TerrainRise(game->map,p,cell))near++;
             if(Same(p,cell))occupied=true;
         }
         if(occupied&&((obj.kind==BreachRally&&near>=2) || (obj.kind==BreachSecure&&
@@ -247,7 +259,7 @@ bool BreachTacticsCanUse(const BreachTactics *g,int u) {
     if(!g||!g->map||g->status!=BreachTacticsPlaying||!Live(g,u)||g->units[u].enemy||g->units[u].ap<1||
        g->destinationIndex>=g->map->destinationCount||g->map->objectives[g->destinationIndex].kind!=BreachUse)return false;
     GridCell a=g->units[u].cell,b=BreachTacticsDestination(g);
-    return a.level==b.level && Range(a,b)<=1 && BreachTacticsHasSight(g->map,a,b);
+    return a.level==b.level && Range(a,b)<=1 && TerrainRise(g->map,a,b) && BreachTacticsHasSight(g->map,a,b);
 }
 bool BreachTacticsUse(BreachTactics *g,int u){
     if(!BreachTacticsCanUse(g,u))return false;
@@ -315,8 +327,36 @@ static bool Opaque(const void *context, GridCell cell) {
     return tile == BreachTacticsWall || tile == BreachTacticsVoid;
 }
 
+typedef struct { const BreachTacticsMap *map; GridCell from,to; } RaisedSight;
+static bool RaisedOpaque(const void *opaque,GridCell p) {
+    const RaisedSight *v=opaque;const BreachTacticsMap *m=v->map;
+    if(Opaque(m,p))return true;
+    if(BreachTacticsTileAt(m,p)!=BreachTacticsCover || Same(p,v->from)||Same(p,v->to))return false;
+    // Compare the entire physical cover slab, not just its centre. On an
+    // uphill sight line the entry face may block even when the centre clears.
+    // The cooker uses .72m half-width in a 1.5m cell. Clip symmetrically so
+    // reversing a lane cannot disagree about visibility.
+    const float start[2]={v->from.x,v->from.z};
+    const float delta[2]={v->to.x-v->from.x,v->to.z-v->from.z};
+    const float mid[2]={p.x,p.z};
+    float entry=0,exit=1;
+    for(int axis=0;axis<2;++axis) {
+        float a=mid[axis]-.48f-start[axis],b=mid[axis]+.48f-start[axis];
+        if(!delta[axis]){if(a>0||b<0)return false;continue;}
+        float u=a/delta[axis],w=b/delta[axis];
+        entry=fmaxf(entry,fminf(u,w));exit=fminf(exit,fmaxf(u,w));
+        if(entry>exit)return false;
+    }
+    const float from=BreachGroundHeight(m,v->from),to=BreachGroundHeight(m,v->to);
+    const float lowest=1.26f+from+(to-from)*(to>=from?entry:exit);
+    return BreachGroundHeight(m,p)+.84f > lowest;
+}
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to) {
-    return map && GridHasSight(TacticsGridSize(map), map->sightMask ? map->sightMask : map->edgeMask, from, to, Opaque, map);
+    if(!map)return false;
+    const uint8_t *edges=map->sightMask?map->sightMask:map->edgeMask;
+    if(!map->elevation)return GridHasSight(TacticsGridSize(map),edges,from,to,Opaque,map);
+    const RaisedSight sight={map,from,to};
+    return GridHasSight(TacticsGridSize(map),edges,from,to,RaisedOpaque,&sight);
 }
 
 // MARK: - Squad visibility
@@ -394,7 +434,8 @@ static int ProjectileDamage(const BreachTacticsMap *map,GridCell from,GridCell t
 
 typedef struct { const BreachTactics *game;int attacker,target; } ContactLane;
 static bool ContactPasses(const void *ctx,GridCell a,GridCell b,GridDirection direction) {
-    (void)a;(void)direction;const ContactLane *l=ctx;
+    (void)direction;const ContactLane *l=ctx;
+    if(!TerrainRise(l->game->map,a,b))return false;
     const int actor=BreachTacticsUnitAt(l->game,b);
     return (actor<0 || actor==l->attacker || actor==l->target) && Walkable(BreachTacticsTileAt(l->game->map,b));
 }
@@ -404,7 +445,7 @@ static int EnemyImpact(const ContactLane *l,int role,GridCell from,GridCell to) 
     if(def.attackKind==BreachContact) {
         // A glass wall may pass sight but not a claw. Diagonal contact must
         // clear both orthogonal shoulders, exactly like a one-tile crossing.
-        return BreachTacticsHasSight(map,from,to) &&
+        return TerrainDiagonal(map,from,to) && BreachTacticsHasSight(map,from,to) &&
                GridCanStep(TacticsGridSize(map),map->edgeMask,from,to,ContactPasses,l) ? def.damage : 0;
     }
     return ProjectileDamage(map,from,to,def.damage,BreachEnemyCoverCap);

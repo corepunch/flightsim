@@ -3,10 +3,32 @@ import json,sys
 from pathlib import Path
 from test_cold_return_bsp import Compiled
 from cold_return_tactics import CELL,UNIT_RADIUS,swept_interval
+from elevation_geometry import inspect_raised,wide_counts
 GAME=Path(__file__).resolve().parents[1]
 def inspect(folder):
     g=json.loads((folder/'battlefield.json').read_text())['tactics']
     b=Compiled(folder/(folder.name+'.bsp'));w,h=g['width'],g['height'];ox,oz=g['origin']
+    if 'elevation' in g:
+        ground,cells,edges,stairs,failures=inspect_raised(g,b)
+        assert not failures,(folder.name,failures[:10])
+        # Every authored cover center must still have real low collision above
+        # its *own* physical floor; high clips cannot masquerade as low cover.
+        for i,t in enumerate(g['tiles']):
+            x,z=i%w,i//w;p=x,z;X,Z=ground.world(p);height=ground.height(p)
+            hits=[(y,Y) for _,(a,y,c,A,Y,C),terrain in ground.bins[p] if a<X<A and c<Z<C and not terrain]
+            if t=='C':
+                assert any(y<=height+.3<=Y for y,Y in hits) and not any(y<height+1.26<Y for y,Y in hits),(folder.name,p,'bad elevated cover')
+            elif t=='~':
+                supports=[Y for _,(a,y,c,A,Y,C),_ in ground.bins[p] if a<X<A and c<Z<C]
+                assert any(Y<-.6 for Y in supports) and not any(abs(Y-height)<.02 for Y in supports),(folder.name,p,'unphysical gap')
+        print(f'{folder.name}: actual {cells} raised floor centers, {edges} clear legal edges, {stairs} real stair traversals')
+        for side in (2,3):
+            fits,sweeps,rejected,legal,adj=wide_counts(g,b,side)
+            print(f'{folder.name}: {side}x{side} closed hull: {fits} valid anchors, {sweeps} directed sweeps, {rejected} rejected floor anchors')
+            if side==2 and 'titan' in g.get('roles',[]):
+                anchor=tuple(g['units'][g['roles'].index('titan')][:2])
+                assert anchor in legal and adj[anchor],(folder.name,anchor,'Titan spawn cannot physically move')
+        return
     tiles=g['tiles'];boxes=[(x,z,X,Z,y,Y) for _,(x,y,z,X,Y,Z) in b.solid]
     floors={(x,z) for z in range(h) for x in range(w) if tiles[z*w+x] in '.E'}
     # Broadphase same compiled boxes into a cell index. Negative and positive

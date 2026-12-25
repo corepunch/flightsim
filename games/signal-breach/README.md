@@ -146,3 +146,25 @@ make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign
 
 See the [iteration log](docs/dead-freight-review.md) for what was actually
 seen and tested, as opposed to target human playtime.
+
+## Thermal Debt authoring and checks
+
+Select **Missions → 04 · Thermal Debt**, or run `--breach-level thermal-plant`.
+Read the cold feed, secure the large Titan, muster the living squad at return
+control, then evacuate. The deck is a genuine stepped plant: cold-control
+gallery 1.20 m high, 0.60 m return terrace, lower furnace and service route,
+physical stairs across different floor materials and recessed machinery wells.
+A Titan uses a real 2×2 square and contact attack; large creatures cannot
+squeeze into narrow ducts or across mixed-height stair shoulders.
+
+```sh
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 thermal-plant
+python3 games/signal-breach/tests/test_elevation_rules.py
+python3 games/signal-breach/tests/test_campaign_geometry.py
+python3 games/signal-breach/tests/test_thermal_clearance.py
+python3 games/signal-breach/tests/test_campaign.py thermal-plant --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+
+See the [terraced plant review](docs/thermal-debt-review.md). Only levels with
+completed paired BSP and battlefield data enter the mission chooser.

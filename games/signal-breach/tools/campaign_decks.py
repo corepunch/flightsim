@@ -5,8 +5,10 @@ in a link string opens that shared corridor. A period leaves an unbuilt bay. Enc
 entries are room / role / room that warns the nest; '-' means already on the board.
 """
 from dataclasses import dataclass
+from pathlib import Path
+import json
 
-ROLES = ('sentry','skitter','roller','titan','lantern','clamp','prism','burrower','harrier','regent')
+ROLES = tuple(json.loads((Path(__file__).resolve().parents[1]/'config/balance.json').read_text())['enemies'])
 
 @dataclass(frozen=True)
 class Deck:
@@ -27,4 +29,8 @@ DECKS = (
       ('ABC.','DEFG','.HIJ'), 'ABC ADE BEF CF FG EH FI GJ HIJ', 12,'A',
       (('C','use','Read the manifest'),('H','rally','Crew the crane: two marines'),('J','extract','Board the tug')),
       'B/skitter/- E/sentry/B F/sentry/C H/skitter/F I/sentry/I', (15,20)),
+ Deck('thermal-plant','04 · Thermal Debt','Bleed the cold feed, take the furnace from its armored guard and staff the return manifold. Exit by the spillway.','thermal',
+      (), '', 0, 'E',
+      (('B','use','Bleed the cold feed'),('I','secure','Defeat the Titan'),('F','rally','Crew the return manifold'),('D','extract','Reach the spillway')),
+      'A/crawler/- H/crawler/B I/titan/B F/skitter/I C/crawler/B J/skitter/F G/crawler/G',(20,30)),
 )

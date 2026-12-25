@@ -6,11 +6,12 @@
 typedef struct {
     char tiles[BreachTacticsMaxPath];
     uint8_t movement[BreachTacticsMaxPath], sight[BreachTacticsMaxPath];
+    uint8_t elevation[BreachTacticsMaxWidth*BreachTacticsMaxHeight];
 } BreachBoardStorage;
 
 static inline simd_float3 BreachBoardCenter(const BreachTacticsMap *map, BreachTacticsCell cell, float height) {
     return (simd_float3){map->originX + cell.x * BreachTacticsCellMeters,
-                         cell.level * BreachTacticsLevelMeters + height,
+                         BreachGroundHeight(map,cell) + height,
                          map->originZ + cell.z * BreachTacticsCellMeters};
 }
 

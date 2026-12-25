@@ -7,6 +7,7 @@ import argparse,json,math,shutil,sys,tempfile
 from collections import defaultdict,deque
 from pathlib import Path
 from campaign_decks import DECKS,ROLES
+import campaign_thermal as thermal
 from campaign_landmarks import add_landmark,add_boarding_seal
 from campaign_signs import FREIGHT_STENCILS,paint as paint_signs
 from tactical_bsp_cook import ROOT,ase,box_polys,q3,write_cooked_level,compile_world,round_polys,role_key
@@ -17,7 +18,7 @@ ENV=ROOT/'games/signal-breach/environment'
 MAT=ROOT/'resources/industrial-surfaces'
 STEP=1.5
 DIR=((0,-1),(1,0),(0,1),(-1,0))
-# Shared deck reader currently ships one authored freight profile.
+# Shared BSP packaging with standalone, terrain-specific deck designs.
 def spans(field):
     """Cover unit cells with disjoint same-material rectangles, no per-cell boxes in the BSP."""
     rows=defaultdict(list)
@@ -34,7 +35,7 @@ def spans(field):
         for k in sorted(previous.keys()-run.keys()):yield (*k,previous[k],z-1)
         previous={k:previous.get(k,z) for k in run}
 
-def shortest(floor,start,end):
+def shortest(floor,start,end,elevation=None):
     seen={start:0};queue=deque([start])
     while queue:
         x,z=queue.popleft()
@@ -42,10 +43,14 @@ def shortest(floor,start,end):
         for dx,dz in ((1,0),(0,1),(-1,0),(0,-1),(-1,-1),(1,-1),(-1,1),(1,1)):
             at=x+dx,z+dz
             if at not in floor or at in seen or dx and dz and ((x+dx,z) not in floor or (x,z+dz) not in floor):continue
+            if elevation:
+                h=elevation.get((x,z),0);H=elevation.get(at,0)
+                if abs(H-h)>3 or dx and dz and (h!=H or elevation.get((x+dx,z),0)!=h or elevation.get((x,z+dz),0)!=h):continue
             seen[at]=1+seen[x,z];queue.append(at)
     raise ValueError(f'No traversable route from {start} to {end}')
 
 def design(d):
+    if d.scheme=='thermal':return thermal.design(d.goals)
     cells={a:(col,row) for row,line in enumerate(d.rooms) for col,a in enumerate(line) if a!='.'}
     dims=(len(d.rooms[0])*d.pitch+1,len(d.rooms)*d.pitch+1);w,h=dims
     assert max(dims)<=64 and all(len(line)==len(d.rooms[0]) for line in d.rooms)
@@ -130,8 +135,12 @@ def design(d):
     return center,fp,walls,cover,dims
 
 def package(d):
-    centers,deck,walls,cover,(w,h)=design(d)
-    wall,trim='oxide','cargo'
+    layout=design(d)
+    if d.scheme=='thermal':centers,deck,walls,cover,(w,h),elevation,stairs=layout
+    else:centers,deck,walls,cover,(w,h)=layout;elevation={};stairs={}
+    def ground(cell):return elevation.get(cell,0)*.15 if elevation else 0
+    trim='cargo' if d.scheme=='freight' else 'edge'
+    gaps=('heat-pit','conveyor-pit','cold-trench')
     ox,oz=-(w-1)*STEP/2,-(h-1)*STEP/2
     def metres(c):return ox+c[0]*STEP,oz+c[1]*STEP
     solids=[];faces=defaultdict(list);aliases={};paints={}
@@ -149,80 +158,131 @@ def package(d):
     def box(c,*v):detail(c,'box',*v)
     def drum(c,x,z,y,Y,r):detail(c,'drum',x,y,z,Y,r)
     def pipe(c,a,b,r):detail(c,'pipe',*a,*b,r)
-    def fitted(model,x,z,w,d,height,turn=0):
-        hull=[x-w/2,0,z-d/2,x+w/2,height,z+d/2]
-        for key,points,normal,uv in placed_faces({'solids':[hull]},dict(model=model,solid=0,base=.01,top=height,turns=turn),crew_pod if model=='crew_pod' else None):
+    def fitted(model,x,z,w,d,height,turn=0,base=0):
+        hull=[x-w/2,base,z-d/2,x+w/2,base+height,z+d/2]
+        for key,points,normal,uv in placed_faces({'solids':[hull]},dict(model=model,solid=0,base=base+.01,top=base+height,turns=turn),crew_pod if model=='crew_pod' else None):
             alias='breach/prop_'+key;aliases[alias]='industrial/prop-detail';paints[alias]=[PAINT[key],key in LENSES]
             group=(alias,math.floor(points[0][0]/12),math.floor(points[0][2]/12))
             for j in range(1,len(points)-1):faces[group].append([(points[p],uv[p]) for p in (0,j,j+1)])
     vents={};mouth={};used=set(cover)
     for spec in d.foes.split():
         room,role,_=spec.split('/');cx,cz=centers[room]
+        if d.scheme=='thermal' and role=='titan':
+            x,z=thermal.titan_anchor(centers);vents[room]=(x,z);used.update((x+i,z+j) for i in range(2) for j in range(2));continue
         if role not in ROLES:raise ValueError(('unknown enemy',role))
         candidates=[]
         for (x,z) in deck:
-            if deck[x,z]=='conveyor-pit' or (x,z) in used or max(abs(x-cx),abs(z-cz))>5:continue
+            if deck[x,z] in gaps or (x,z) in stairs or (x,z) in used or max(abs(x-cx),abs(z-cz))>5:continue
             for dx,dz in DIR:
                 if (x+dx,z+dz) in walls:
                     candidates.append((abs(x-cx)+abs(z-cz),z,x,dx,dz))
         if not candidates:raise ValueError(('no fitted vent',room))
         _,z,x,dx,dz=min(candidates)
         used.add((x,z));vents[room]=(x,z);mouth[(x+dx,z+dz)]=(x,z,dx,dz)
-    for x,X,fl,z,Z in spans(deck):
+    for x,X,tag,z,Z in spans({c:(fl,elevation.get(c,0)) for c,fl in deck.items() if c not in stairs} if elevation else deck):
+        fl,code=tag if elevation else (tag,0)
+        y=code*.15 if elevation else 0
         left,near=metres((x-.5,z-.5));right,far=metres((X+.5,Z+.5))
-        if fl=='conveyor-pit':
+        if fl=='heat-pit':thermal.heat_channel(left,near,right,far,box,pipe,brush)
+        elif fl=='cold-trench':thermal.cold_trench(left,near,right,far,box,pipe,brush)
+        elif fl=='conveyor-pit':
             brush('industrial/grate',left,-1.23,near,right,-1.02,far)
             for x0 in (left+.15,right-.15):box('iron',x0-.12,-.93,near+.08,x0+.12,-.39,far-.08)
             for j in range(round((right-left)/.58)):
                 k=left+.37+j*.58
                 pipe('steel',(k,-.62,near+.17),(k,-.62,far-.17),.16)
             for z0 in (near+.045,far-.045):box('ochre',left,-.29,z0-.04,right,-.08,z0+.04)
-        else:brush(fl if '/' in fl else 'andromeda-floor/'+fl,left,-.40,near,right,0,far)
-    for x,X,wl,z,Z in spans({c:k for c,k in walls.items() if c not in mouth}):
+        else:brush(fl if '/' in fl else 'andromeda-floor/'+fl,left,-.40,near,right,y,far)
+    for (x,z),(dx,dz) in stairs.items():
+        # Three genuine 15cm-high treads per stair cell. The middle tread
+        # top agrees exactly with its authoritative centre height.
+        cx,cz=metres((x,z));h0=ground((x,z))
+        for k in (-1,0,1):
+            X,Z=cx+dx*k*.5,cz+dz*k*.5
+            hx=.25 if dx else .75;hz=.25 if dz else .75
+            top=h0+k*.15
+            # Real flush textured nosing. A ten-centimetre axial band is
+            # part of the actual tread brush rather than a second raised prop.
+            # The vertical riser shares the same trim material and clearance.
+            nose= 'andromeda-trim/sill' if x<16 or z<9 else 'andromeda-trim/cargo'
+            if dx>0:
+                brush(nose,X-hx,-.4,Z-hz,X-hx+.10,top,Z+hz)
+                brush('industrial/zinc',X-hx+.10,-.4,Z-hz,X+hx,top,Z+hz)
+            elif dx<0:
+                brush(nose,X+hx-.10,-.4,Z-hz,X+hx,top,Z+hz)
+                brush('industrial/zinc',X-hx,-.4,Z-hz,X+hx-.10,top,Z+hz)
+            elif dz>0:
+                brush(nose,X-hx,-.4,Z-hz,X+hx,top,Z-hz+.10)
+                brush('industrial/zinc',X-hx,-.4,Z-hz+.10,X+hx,top,Z+hz)
+            else:
+                brush(nose,X-hx,-.4,Z+hz-.10,X+hx,top,Z+hz)
+                brush('industrial/zinc',X-hx,-.4,Z-hz,X+hx,top,Z+hz-.10)
+    wall_fields={c:(k,elevation.get(c,0)) if elevation else k for c,k in walls.items() if c not in mouth}
+    for x,X,tag,z,Z in spans(wall_fields):
+        wl,code=tag if elevation else (tag,0)
+        y=code*.15 if elevation else 0
         l,n=metres((x-.5,z-.5));r,b=metres((X+.5,Z+.5))
-        brush('industrial/'+wl,l,-.20,n,r,2.52,b)
-        brush('andromeda-trim/'+trim,l,2.52,n,r,2.70,b)
+        brush('industrial/'+wl,l,-.20,n,r,y+2.52,b)
+        brush('andromeda-trim/'+trim if d.scheme=='freight' else 'industrial/'+wl,l,y+2.52,n,r,y+2.70,b)
     # Cut a shallow duct out of the actual structural wall. Its backstop still
     # blocks a standing soldier and LOS, independently tested from the BSP.
     for x,z,dx,dz in mouth.values():
         X,Z=metres((x+.5*dx,z+.5*dz));tx,tz=-dz,dx
+        base=ground((x,z));top=ground((x+dx,z+dz))+2.52
         def duct(role,u,depth,y,U,far,Y):
             a=(X+tx*u+dx*depth,y,Z+tz*u+dz*depth);b=(X+tx*U+dx*far,Y,Z+tz*U+dz*far)
             brush(role,*map(min,zip(a,b)),*map(max,zip(a,b)))
-        duct('industrial/'+wall,-.75,.71,0,.75,1.5,2.52)
-        duct('industrial/'+wall,-.75,0,0,-.66,.72,2.52);duct('industrial/'+wall,.66,0,0,.75,.72,2.52)
-        duct('industrial/'+wall,-.66,0,1.64,.66,.72,2.52)
-        duct('andromeda-trim/'+trim,-.75,0,2.52,.75,1.5,2.7)
+        duct('industrial/'+walls[(x+dx,z+dz)],-.75,.71,-.2 if elevation else 0,.75,1.5,top)
+        duct('industrial/'+walls[(x+dx,z+dz)],-.75,0,-.2 if elevation else 0,-.66,.72,top);duct('industrial/'+walls[(x+dx,z+dz)],.66,0,-.2 if elevation else 0,.75,.72,top)
+        duct('industrial/'+walls[(x+dx,z+dz)],-.66,0,base+1.64,.66,.72,top)
+        if elevation and base>0:duct('industrial/'+walls[(x+dx,z+dz)],-.66,0,-.2,.66,.72,base)
+        duct('andromeda-trim/'+trim if d.scheme=='freight' else 'industrial/'+walls[(x+dx,z+dz)],-.75,0,top,.75,1.5,top+.18)
     # Model furniture is baked, vertex lit; collision boxes below DON'T draw a second copy.
     clips=[]
     for (cx,cz),(style,i) in cover.items():
-        x,z=metres((cx,cz));a,b=.72,.72;tall=style in ('stack','crew-pod','tractor')
-        H={'stack':1.61,'crew-pod':2.17,'tractor':1.42}.get(style,.84)
-        clips.append(dict(kind='solidclip',min=q3((x-a,0,z+b)),max=q3((x+a,H,z-b))))
-        if style in ('crew-pod','tractor'):continue # one shared mesh across the contiguous occupied area
-        if style in ('winch','dewar','freight','stack','console'):
-            fitted('freight' if style=='stack' else style,x,z,1.44,1.44,H,(cx+cz)%4)
+        x,z=metres((cx,cz));base=ground((cx,cz));a,b=.72,.72;tall=style in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank')
+        H={'stack':1.61,'crew-pod':2.17,'tractor':1.42,'feedbank':1.95,'heatbank':1.72,'controlbank':.88,'compressorbank':2.13,'workbench':.84,'inspectionbank':1.96,'pumpbank':.84,'exitbank':1.94}.get(style,.84)
+        clips.append(dict(kind='solidclip',min=q3((x-a,base,z+b)),max=q3((x+a,base+H,z-b))))
+        if style in ('crew-pod','tractor','feedbank','returnbank','heatbank','controlbank','compressorbank','workbench','inspectionbank','pumpbank','exitbank'):continue # one shared mesh across the contiguous occupied area
+        if style in ('winch','dewar','freight','stack','console','turbine','valve'):
+            fitted('freight' if style=='stack' else style,x,z,1.44,1.44,H,(cx+cz)%4,base)
         elif style=='case':
-            box('iron',x-.67,.03,z-.68,x+.67,.18,z+.68)
-            box('petrol',x-.65,.18,z-.65,x+.65,H-.08,z+.65)
-            for k in (-.44,.44):box('silver',x+k-.044,H-.09,z-.66,x+k+.044,H,z+.66)
+            box('iron',x-.67,base+.03,z-.68,x+.67,base+.18,z+.68)
+            box('petrol',x-.65,base+.18,z-.65,x+.65,base+H-.08,z+.65)
+            for k in (-.44,.44):box('silver',x+k-.044,base+H-.09,z-.66,x+k+.044,base+H,z+.66)
         else:raise ValueError(('unknown fixture',style))
-    x,z=metres(centers['J'])
-    fitted('crew_pod',x,z-2.25,4.40,2.91,2.17)
-    fitted('tug',x-3.75,z-1.50,2.95,1.47,1.42,2)
-    pipe('steel',(x-2.16,.65,z-2.10),(x-2.60,.65,z-1.52),.12)
-    add_landmark(d,centers,deck,metres,box,drum,pipe)
-    add_boarding_seal(centers,metres,box,pipe)
+    if d.scheme=='freight':
+        x,z=metres(centers['J'])
+        fitted('crew_pod',x,z-2.25,4.40,2.91,2.17)
+        fitted('tug',x-3.75,z-1.50,2.95,1.47,1.42,2)
+        pipe('steel',(x-2.16,.65,z-2.10),(x-2.60,.65,z-1.52),.12)
+        add_landmark(d,centers,deck,metres,box,drum,pipe)
+        add_boarding_seal(centers,metres,box,pipe)
+    else:
+        thermal.landmark(centers,deck,metres,box,drum,pipe)
+        thermal.wall_features(deck,walls,mouth,metres,box,ground)
+        thermal.throat_frames(deck,walls,metres,box,ground,stairs)
+        thermal.plant_banks(metres,box,drum,pipe,ground)
+        thermal.furnace_baffles(metres,box,pipe)
+        thermal.pressure_seals(deck,walls,metres,box,pipe,ground)
+        thermal.hazard_edges(deck,metres,box,ground,stairs)
+        thermal.floor_junctions(deck,metres,box,ground,stairs)
+        thermal.stair_rails(stairs,deck,metres,box,pipe,ground)
+        thermal.terrace_guards(deck,stairs,metres,box,pipe,ground)
+        thermal.cold_control_island(metres,box,drum,pipe,ground)
+        thermal.service_equipment(metres,box,drum,pipe,ground)
+        thermal.plant_monitoring(metres,box,drum,pipe,ground)
+        thermal.exit_inspection(metres,box,drum,pipe,ground)
     # Every vent gets a real inset-grate silhouette in the wall and a visible amber brow.
     for x,z,dx,dz in mouth.values():
-        X,Z=metres((x+.48*dx,z+.48*dz));t=(dz,-dx)
+        X,Z=metres((x+.48*dx,z+.48*dz));t=(dz,-dx);base=ground((x,z))
         def panel(key,along,depth,y,Y,offset=0):
             midX=X+offset*t[0];midZ=Z+offset*t[1]
             hx=abs(t[0])*along+abs(dx)*depth;hz=abs(t[1])*along+abs(dz)*depth
             box(key,midX-hx,y,midZ-hz,midX+hx,Y,midZ+hz)
         # Set the opaque back behind the rim, not a grille painted onto a wall.
         def local(key,u,dep,y,U,D,Y):
-            a=(X+t[0]*u+dx*dep,y,Z+t[1]*u+dz*dep);b=(X+t[0]*U+dx*D,Y,Z+t[1]*U+dz*D)
+            a=(X+t[0]*u+dx*dep,y+base,Z+t[1]*u+dz*dep);b=(X+t[0]*U+dx*D,Y+base,Z+t[1]*U+dz*D)
             box(key,*map(min,zip(a,b)),*map(max,zip(a,b)))
         local('black',-.65,.65,.025,.65,.675,1.61)
         local('steel',-.65,.05,.025,.65,.66,.105)
@@ -246,85 +306,95 @@ def package(d):
         if cell in [u[:3] for u in units]:raise ValueError(('occupied',room,cell))
         secured[room]=len(units);units.append([*cell,1]);roles.append(kind)
         if activation!='-':
-            wave='duct-'+room.lower();waves.append(dict(name=wave,encounter=len(groups)))
+            wave=('region-' if d.scheme=='thermal' and kind=='titan' else 'duct-')+room.lower();waves.append(dict(name=wave,encounter=len(groups)))
             groups.append([cell]);trigs[activation].append(dict(spawn=wave))
             # A different valid route can miss the approach tripwire. The
             # named sentinel also answers its own room; replaying the wave
             # is idempotent and can never revive an already fallen actor.
             if activation!=room and any(g[0]==room and g[1]=='secure' for g in d.goals):
                 trigs[room].append(dict(spawn=wave))
-    def coord(a):return [*centers[a],0]
+    def goal_cell(a):return centers[a] if d.scheme=='freight' else thermal.goal_cell(a,centers)
+    def coord(a):return [*goal_cell(a),0]
     for idx,(key,actions) in enumerate(trigs.items(),1):
-        x,z=metres(centers[key]);radius=4650
+        x,z=metres(centers[key]);radius=4650;base=ground(centers[key])
         targets.append(dict(id=idx,actions=actions))
-        volumes.append(dict(id=idx,target=idx,once=True,teamBits=1,minMM=[round(x*1000)-radius,0,round(z*1000)-radius],maxMM=[round(x*1000)+radius,2000,round(z*1000)+radius]))
+        volumes.append(dict(id=idx,target=idx,once=True,teamBits=1,minMM=[round(x*1000)-radius,round(base*1000),round(z*1000)-radius],maxMM=[round(x*1000)+radius,round((base+2)*1000),round(z*1000)+radius]))
     goals=[dict(kind=k,label=t,**({'target':secured[a]} if k=='secure' else {})) for a,k,t in d.goals]
     dest=[coord(a) for a,_,_ in d.goals];exit=dest[-1]
     # Four different inlaid fittings: split assembly pads, consoles, danger grids
     # and the extraction threshold are recognizable without the HUD. All are flush.
     for a,kind,_ in sorted(d.goals):
-        x,z=metres(centers[a]);ink={'use':'cyan','rally':'ochre','secure':'orange','extract':'teal'}[kind]
+        x,z=metres(goal_cell(a));base=ground(goal_cell(a));ink={'use':'cyan','rally':'ochre','secure':'orange','extract':'teal'}[kind]
         for sx in (-1,1):
             for sz in (-1,1):
                 X=x+.58*sx;Z=z+.58*sz
-                box(ink,min(X,X-.24*sx),.003,Z-.025,max(X,X-.24*sx),.012,Z+.025)
-                box(ink,X-.025,.003,min(Z,Z-.24*sz),X+.025,.012,max(Z,Z-.24*sz))
+                box(ink,min(X,X-.24*sx),base+.003,Z-.025,max(X,X-.24*sx),base+.012,Z+.025)
+                box(ink,X-.025,base+.003,min(Z,Z-.24*sz),X+.025,base+.012,max(Z,Z-.24*sz))
         if kind=='rally':
-            for dx in (-.90,.90):box('brass',x+dx-.09,.003,z-.31,x+dx+.09,.012,z+.31)
+            for dx in (-.90,.90):box('brass',x+dx-.09,base+.003,z-.31,x+dx+.09,base+.012,z+.31)
         elif kind=='extract':
-            for dz in (-.46,-.20,.06):box('teal',x-.51,.003,z+dz,x+.51,.012,z+dz+.065)
+            for dz in (-.46,-.20,.06):box('teal',x-.51,base+.003,z+dz,x+.51,base+.012,z+dz+.065)
     # Sconces follow an actual inside wall. Geometry and baked lights share the same
     # physical mounting position; don't float signs or lights in the middle of rooms.
     furnishings=[]
     for a,(cx,cz) in centers.items():
-        neighbors=[(x,z,dx,dz) for (x,z) in deck if (x==cx or z==cz) and abs(x-cx)+abs(z-cz)<=5 for dx,dz in DIR if (x+dx,z+dz) in walls]
+        neighbors=[(x,z,dx,dz) for (x,z) in deck if (x==cx or z==cz) and abs(x-cx)+abs(z-cz)<=5 for dx,dz in DIR if (x+dx,z+dz) in walls and (d.scheme=='freight' or not thermal.pressure_wall((x+dx,z+dz)))]
         if not neighbors:continue
         for x,z,dx,dz in (min(neighbors),max(neighbors)) if len(neighbors)>1 else neighbors:
-            X,Z=metres((x+.48*dx,z+.48*dz));tx,tz=-dz,dx
+            X,Z=metres((x+.48*dx,z+.48*dz));tx,tz=-dz,dx;base=ground((x,z))
             def slab(key,half,depth,y,Y,offset=0):
                 u,v=X+dx*offset,Z+dz*offset
                 hx=abs(tx)*half+abs(dx)*depth;hz=abs(tz)*half+abs(dz)*depth
-                box(key,u-hx,y,v-hz,u+hx,Y,v+hz)
+                box(key,u-hx,y+base,v-hz,u+hx,Y+base,v+hz)
             slab('black',.85,.075,1.98,2.38);slab('steel',.94,.09,2.32,2.40)
             slab('amber',.70,.037,2.07,2.26,-.097)
-            furnishings.append(q3((X-.35*dx,2.22,Z-.35*dz)))
+            furnishings.append(q3((X-.35*dx,base+2.22,Z-.35*dz)))
     lights=[];spots=[];brackets=set()
     for a,(cx,cz) in centers.items():
         x,z=metres((cx,cz));cool=a in 'ABDI';warm=a in 'FGH'
         rgb=[.53,.81,1] if cool else ([1,.72,.44] if warm else [.87,.94,1])
         lens='cyan' if cool else ('amber' if warm else 'white')
+        if d.scheme=='thermal':rgb,lens=thermal.room_color(a)
         # A visible hood supported by the real north/south bulkhead. Its
         # lower face and point-source position agree to within 12 cm.
         options=[]
         for (u,v) in deck:
             if abs(u-cx)+abs(v-cz)>9:continue
             for dx,dz in DIR:
-                if (u+dx,v+dz) in walls and all(abs(u+dx-mx)+abs(v+dz-mz)>2 for mx,mz in mouth):
+                if (u+dx,v+dz) in walls and (d.scheme=='freight' or not thermal.pressure_wall((u+dx,v+dz))) and all(abs(u+dx-mx)+abs(v+dz-mz)>2 for mx,mz in mouth):
                     options.append((abs(u-cx)+abs(v-cz),v,u,dx,dz))
         _,v,u,dx,dz=min(options);brackets.add((u+dx,v+dz))
-        X,Z=metres((u+.49*dx,v+.49*dz));tx,tz=-dz,dx
+        X,Z=metres((u+.49*dx,v+.49*dz));tx,tz=-dz,dx;base=ground((u,v))
         def rail(key,u,dep,y,U,D,Y):
-            a=(X+tx*u+dx*dep,y,Z+tz*u+dz*dep);b=(X+tx*U+dx*D,Y,Z+tz*U+dz*D)
+            a=(X+tx*u+dx*dep,base+y,Z+tz*u+dz*dep);b=(X+tx*U+dx*D,base+Y,Z+tz*U+dz*D)
             box(key,*map(min,zip(a,b)),*map(max,zip(a,b)))
         rail('iron',-.42,-.19,2.1,.42,.04,2.63)
         for k in (-.26,.26):rail('steel',k-.06,-1.7,2.53,k+.06,.02,2.66)
         rail('iron',-1.08,-1.86,2.38,1.08,-1.48,2.60)
         rail(lens,-.91,-1.84,2.34,.91,-1.51,2.38)
         lx,lz=X-1.76*dx,Z-1.76*dz
-        lights.append(dict(origin=q3((lx,2.23,lz)),radius=14,intensity=860,color=rgb))
+        lights.append(dict(origin=q3((lx,base+2.23,lz)),radius=14,intensity=860,color=rgb))
         color=sum(int(c*255)<<shift for c,shift in zip(rgb,(16,8,0)))
-        spots.append([lx,2.23,lz,x,0,z,color,790,12])
-        if a=='H':
+        spots.append([lx,base+2.23,lz,x,ground((cx,cz)),z,color,790,12])
+        if d.scheme=='freight' and a=='H':
             # Fixture attached to the nose of the western jib, not a floating
             # light or a crossbar hidden from the camera by engine trickery.
             bx,bz=x-5.50,z-.75
             box('black',bx-.48,4.30,bz-.25,bx+.48,4.46,bz+.19)
             box('white',bx-.35,4.26,bz-.21,bx+.35,4.30,bz+.13)
             lights.append(dict(origin=q3((bx,4.16,bz)),radius=13,intensity=850,color=[.91,.96,1]))
-    x,z=metres(centers['J']);lights.append(dict(origin=q3((x,1.80,z-.40)),radius=8,intensity=380,color=[.61,.91,1]))
+    if d.scheme=='freight':
+        x,z=metres(centers['J']);lights.append(dict(origin=q3((x,1.80,z-.40)),radius=8,intensity=380,color=[.61,.91,1]))
+    if d.scheme=='thermal':
+        lights.extend(thermal.flood_lights(centers,deck,walls,mouth,metres,box,q3,ground))
+        lights.extend(thermal.stair_lighting(stairs,deck,metres,box,q3,ground))
     lights.extend(dict(origin=pos,radius=6,intensity=215,color=[.68,.78,1]) for pos in furnishings)
     signs=[]
-    for room,(name,label,color) in FREIGHT_STENCILS.items():
+    for room,(name,label,color) in (FREIGHT_STENCILS if d.scheme=='freight' else thermal.THERMAL_STENCILS).items():
+        if d.scheme=='thermal':
+            placement=thermal.stencil(room,metres)
+            if placement:
+                signs.append([name,*placement]);continue
         cx,cz=centers[room];choices=[]
         for (u,v) in deck:
             if abs(u-cx)+abs(v-cz)>9:continue
@@ -334,41 +404,43 @@ def package(d):
                 if any(c not in walls or c in mouth for c in span):continue
                 if any((u+k*tx,v+k*tz) not in deck for k in (-1,0,1)):continue
                 crowded=any(abs(u+dx-bx)+abs(v+dz-bz)<=2 for bx,bz in brackets)
-                choices.append((crowded*12+(dz!=-1)*5+abs(u-cx)+abs(v-cz),v,u,dx,dz))
+                choices.append((crowded*12+(dz!=-1)*(5 if d.scheme=='freight' else 24)+abs(u-cx)+abs(v-cz),v,u,dx,dz))
         _,v,u,dx,dz=min(choices)
         X,Z=metres((u+.483*dx,v+.483*dz))
-        signs.append([name,X,1.34,Z,4.0,.75,math.atan2(-dx,-dz)])
+        base=ground((u,v));signs.append([name,X,base+1.34,Z,4.0,.75,math.atan2(-dx,-dz)])
         # Two thin reinforced ribs belong to the wall, not the lettering. The
         # transparent letters themselves are direct material decals and never cast.
         tx,tz=-dz,dx
         for off in (-2.28,2.28):
             x,z=X+tx*off,Z+tz*off
-            box('iron',x-.10,.1,z-.10,x+.10,2.45,z+.10)
-            box('silver',x-.12,.13,z-.12,x+.12,.30,z+.12)
-    clear={k for k,fl in deck.items() if fl!='conveyor-pit'}-set(cover)
-    walk=[shortest(clear,(cx,cz),tuple(p[:2]))for (cx,cz),p in zip([centers[d.start]]+[tuple(k[:2]) for k in dest],dest)]
+            box('iron',x-.10,base+.1,z-.10,x+.10,base+2.45,z+.10)
+            box('silver',x-.12,base+.13,z-.12,x+.12,base+.30,z+.12)
+    clear={k for k,fl in deck.items() if fl not in gaps}-set(cover)
+    walk=[shortest(clear,(cx,cz),tuple(p[:2]),elevation)for (cx,cz),p in zip([centers[d.start]]+[tuple(k[:2]) for k in dest],dest)]
     chars=[' ']*(w*h)
-    for (x,z),fl in deck.items():chars[z*w+x]='~' if fl=='conveyor-pit' else '.'
+    for (x,z),fl in deck.items():chars[z*w+x]='~' if fl in gaps else '.'
     for x,z in walls:chars[z*w+x]='#'
-    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if what in ('stack','crew-pod','tractor') else 'C'
+    for (x,z),(what,_) in cover.items():chars[z*w+x]='#' if what in ('stack','crew-pod','tractor','feedbank','heatbank','compressorbank','inspectionbank','exitbank') else 'C'
     chars[exit[1]*w+exit[0]]='E'
     # Unknown geometry outside this cutaway deck is void to movement and vision.
     # Border walls and cover are actual solids, so no additional edge mask is needed.
     grid=dict(width=w,height=h,levels=1,origin=[ox,oz],tiles=''.join(chars),edges=[0]*(w*h),units=units,
               roles=roles,objectives=goals,corporal=0,escortArmor=['Bulwark','Riptide','Relay'],exit=exit,
               destinations=dest,encounters=groups,requireExtraction=True)
+    if elevation:grid['elevation']=[elevation.get((x,z),0) for z in range(h) for x in range(w)]
     route=dict(arrival=[*metres(centers[d.start]),0],extraction=list(metres(exit[:2])),gates=[])
     side=dict(schema=3,levelID=d.key,unitsPerMeter=32,location=d.title,briefing=d.brief,sectorNames=[g['label'] for g in goals],route=route,
               shaders=aliases,propPaint=paints,signs=signs,spots=spots,shadowSpots=[0],tactics=grid)
-    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14,minlight=.070,
+    world=dict(solids=solids,clip_boxes=clips,start=q3((*metres(centers[d.start])[:1],1.3,metres(centers[d.start])[1])),lights=lights,ambient=.14 if d.scheme=='freight' else .23,minlight=.070 if d.scheme=='freight' else .12,
                modelNames=sorted(aliases),vertexModelNames=sorted(paints),modelEntity='models/deck.ase',singleSky=True,
                sun=(.30,-.30,.905,60,1,.92,.82))
     ext=[q3(vertex) for triangles in faces.values() for tri in triangles for vertex,_ in tri]
     world['extraBounds']=[list(map(min,zip(*ext))),list(map(max,zip(*ext)))]
-    stats=dict(id=d.key,rooms=len(centers),walkable=len(clear),routeCells=walk,soloRouteSteps=sum(walk),enemies=len(units)-4,ventWaves=len(waves),designMinutes=d.minutes)
+    stats=dict(id=d.key,rooms=len(centers),walkable=len(clear),routeCells=walk,soloRouteSteps=sum(walk),enemies=len(units)-4,ventWaves=sum(w['name'].startswith('duct-') for w in waves),designMinutes=d.minutes)
+    if d.scheme=='thermal':stats['regionalWaves']=sum(w['name'].startswith('region-') for w in waves)
     return world,side,ase(faces),dict(schema=1,doors=[],waves=waves,targets=targets,volumes=volumes),stats
 
-def cook(d,q3map2,out):
+def cook(d,q3map2,out,bounce=2):
     world,side,model,events,stats=package(d)
     with tempfile.TemporaryDirectory(prefix='breach-cook-') as tmp:
         tmp=Path(tmp);base=tmp/'world/baseq3'
@@ -379,16 +451,16 @@ def cook(d,q3map2,out):
                 file=registry.get(role+suf)
                 if not file:continue
                 src=MAT/file;p=(tex/(key+suf)).with_suffix(src.suffix);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,p)
-        data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.48,bounce=2)
-    folder=out/d.key;write_cooked_level(folder,d.key,data,side,paint_signs)
+        data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.48,bounce=bounce)
+    folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,FREIGHT_STENCILS if d.scheme=='freight' else thermal.THERMAL_STENCILS))
     (folder/'world-events.json').write_text(json.dumps(events,separators=(',',':'))+'\n')
     print(json.dumps({**stats,'bspBytes':len(data)}),flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--q3map2',type=Path);p.add_argument('--out',type=Path,default=ENV);p.add_argument('ids',nargs='*')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--q3map2',type=Path);p.add_argument('--out',type=Path,default=ENV);p.add_argument('ids',nargs='*');p.add_argument('--review-direct',action='store_true',help='Direct-light-only BSP for rapid visual review; final production always uses two bounces.')
     args=p.parse_args()
     if set(args.ids)-{d.key for d in DECKS}:p.error('unknown mission')
     for d in DECKS:
         if not args.ids or d.key in args.ids:
-            if args.q3map2:cook(d,args.q3map2,args.out)
+            if args.q3map2:cook(d,args.q3map2,args.out,0 if args.review_direct else 2)
             else:print(json.dumps(package(d)[-1]))
