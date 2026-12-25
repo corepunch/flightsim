@@ -1,4 +1,5 @@
 #import "BSPGeometry.h"
+#import "../../mesh/Mesh.h"
 
 enum { PageSize=1024 };
 @implementation BSPLightmapPage {
@@ -46,33 +47,70 @@ enum { PageSize=1024 };
 }
 @end
 
-@implementation BSPDrawBatch
-- (instancetype)init {
+// The interpolation type uses SIMD-aligned vectors. Its padding, and the
+// optional channels from the other BSP dialect, never belong in the static
+// mesh. Store only exact authored float components in one interleaved buffer.
+enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFloats=10 };
+@implementation BSPDrawBatch {
+    NSMutableData *_vertices;
+    BOOL _authoredUVs, _vertexColors;
+    NSUInteger _stride, _colorOffset;
+}
+- (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors {
     if ((self=[super init])) {
-        _vertices=[NSMutableData data]; _indices=[NSMutableData data]; _clusters=[NSMutableIndexSet indexSet];
+        _authoredUVs=authored; _vertexColors=colors;
+        _colorOffset=BaseFloats+(authored ? 2 : 0);
+        _stride=_colorOffset+(colors ? 4 : 0);
+        _vertices=[[NSMutableData alloc] init]; _indices=[[NSMutableData alloc] init]; _clusters=[NSMutableIndexSet indexSet];
     }
     return self;
 }
-- (SCNNode *)nodeWithImage:(CGImageRef)image authoredUVs:(BOOL)authored {
-    NSUInteger count=_vertices.length/sizeof(BSPVertex);
-    BSPVertex *verts=_vertices.mutableBytes;
+- (NSUInteger)vertexCount { return _vertices.length/(_stride*sizeof(float)); }
+- (void)appendVertex:(BSPVertex)v {
+    float row[BaseFloats+2+4]={v.position.x,v.position.y,v.position.z,v.normal.x,v.normal.y,v.normal.z,
+                            v.diffuse.x,v.diffuse.y,v.light.x,v.light.y};
+    if (_authoredUVs) { row[BaseFloats]=v.detail.x; row[BaseFloats+1]=v.detail.y; }
+    if (_vertexColors) memcpy(row+_colorOffset,&v.color,4*sizeof(float));
+    [_vertices appendBytes:row length:_stride*sizeof(float)];
+}
+// Keep Quake III's existing winding rule local to the packed buffer; the
+// inner loop reads only positions and normals, not unrelated attributes.
+- (void)orientTrianglesToNormals {
+    const float *vertices=_vertices.bytes;
+    uint32_t *tri=_indices.mutableBytes;
+    NSUInteger count=_indices.length/sizeof(*tri);
+    for(NSUInteger j=0;j<count;j+=3) {
+        const float *a=vertices+tri[j]*_stride,*b=vertices+tri[j+1]*_stride,*c=vertices+tri[j+2]*_stride;
+        simd_float3 pa={a[0],a[1],a[2]},pb={b[0],b[1],b[2]},pc={c[0],c[1],c[2]};
+        simd_float3 na={a[3],a[4],a[5]},nb={b[3],b[4],b[5]},nc={c[3],c[4],c[5]};
+        if(simd_dot(simd_cross(pb-pa,pc-pa),na+nb+nc)<0) {
+            uint32_t swap=tri[j+1];tri[j+1]=tri[j+2];tri[j+2]=swap;
+        }
+    }
+}
+- (SCNNode *)nodeWithImage:(CGImageRef)image {
+    NSUInteger count=self.vertexCount;
+    float *verts=_vertices.mutableBytes;
     simd_float2 size=simd_make_float2(CGImageGetWidth(image),CGImageGetHeight(image));
-    for (NSUInteger i=0;i<count;i++) verts[i].light/=size;
-    SCNGeometrySource *(^source)(SCNGeometrySourceSemantic, NSUInteger, NSInteger) =
-    ^SCNGeometrySource *(SCNGeometrySourceSemantic semantic, NSUInteger offset, NSInteger components) {
-        return [SCNGeometrySource geometrySourceWithData:self.vertices semantic:semantic vectorCount:count
-            floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
-            dataOffset:offset dataStride:sizeof(BSPVertex)];
-    };
-    NSMutableArray *streams=[@[source(SCNGeometrySourceSemanticVertex,offsetof(BSPVertex,position),3),
-        source(SCNGeometrySourceSemanticNormal,offsetof(BSPVertex,normal),3),
-        source(SCNGeometrySourceSemanticTexcoord,offsetof(BSPVertex,diffuse),2),
-        source(SCNGeometrySourceSemanticTexcoord,offsetof(BSPVertex,light),2)] mutableCopy];
-    if (authored) [streams addObject:source(SCNGeometrySourceSemanticTexcoord,offsetof(BSPVertex,detail),2)];
-    if (_vertexColors) [streams addObject:source(SCNGeometrySourceSemanticColor,offsetof(BSPVertex,color),4)];
-    SCNGeometryElement *triangles=[SCNGeometryElement geometryElementWithData:_indices primitiveType:SCNGeometryPrimitiveTypeTriangles
-        primitiveCount:_indices.length/(3*sizeof(uint32_t)) bytesPerIndex:sizeof(uint32_t)];
+    for (NSUInteger i=0;i<count;i++) {
+        float *light=verts+i*_stride+LightOffset;
+        simd_float2 uv=(simd_float2){light[0],light[1]}/size;
+        light[0]=uv.x;light[1]=uv.y;
+    }
+    NSData *vertices=_vertices;
+    NSUInteger stride=_stride*sizeof(float);
+    NSMutableArray *streams=[@[MeshFloatSource(vertices,SCNGeometrySourceSemanticVertex,3,PositionOffset*sizeof(float),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticNormal,3,NormalOffset*sizeof(float),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,DiffuseOffset*sizeof(float),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,LightOffset*sizeof(float),stride)] mutableCopy];
+    if (_authoredUVs) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,BaseFloats*sizeof(float),stride)];
+    if (_vertexColors) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticColor,4,_colorOffset*sizeof(float),stride)];
+    SCNGeometryElement *triangles=MeshCompactTriangleElement(_indices,count);
+    if (!triangles) return nil;
     SCNGeometry *mesh=[SCNGeometry geometryWithSources:streams elements:@[triangles]];
+    // Both streams now belong to SceneKit. In the 16-bit case this also
+    // releases the expanded cooking indices before the next batch.
+    _vertices=nil; _indices=nil;
     SCNMaterial *material=[_material copy];
     material.multiply.contents=(__bridge id)image;
     material.multiply.mappingChannel=1;
@@ -119,7 +157,7 @@ BOOL BSPReadExtensions(NSData *file, const BSPXEntry **entries, int32_t *count) 
     if (lump.offset%4 || header>lump.length || (lump.length-header)%sizeof(BSPMaterialVertex)) return nil;
     const uint8_t *base=file.bytes;
     const uint32_t *prefix=(const uint32_t *)(base+lump.offset);
-    if (prefix[0]!=1 || prefix[1]!=faces) return nil;
+    if (prefix[0]!=1 || prefix[1]!=(uint32_t)faces) return nil;
     _ranges=(const void *)(prefix+2);
     _vertices=(const void *)(base+lump.offset+header);
     NSUInteger verts=(lump.length-header)/sizeof(BSPMaterialVertex);

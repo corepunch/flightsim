@@ -1,4 +1,5 @@
 #import "DWallInk.h"
+#import "../../../plugins/mesh/Mesh.h"
 
 typedef struct { simd_float2 xy, light; } InkCorner;
 typedef struct { float p[3], uv[2], light[2]; } InkVertex;
@@ -55,15 +56,13 @@ NSUInteger DPaintWall(SCNNode *bsp, id diffuseImage, NSString *label,
         // itself can subsequently be transformed (for docking in space).
         NSMutableData *verts=[NSMutableData data];NSMutableData *indices=[NSMutableData data];
         for(SCNGeometryElement *elem in g.geometryElements) {
-            if(elem.primitiveType!=SCNGeometryPrimitiveTypeTriangles || elem.bytesPerIndex!=4 ||
-                !elem.data || elem.data.length<(NSUInteger)elem.primitiveCount*12)continue;
-            const uint32_t *idcs=elem.data.bytes;
+            if(elem.primitiveType!=SCNGeometryPrimitiveTypeTriangles)continue;
             for(NSInteger t=0;t<elem.primitiveCount;++t) {
                 InkCorner a[12],b[12];
                 BOOL ok=YES;
                 for(int j=0;j<3;++j) {
-                    const uint32_t i=idcs[t*3+j];float xyz[3],nor[3],uv[2];
-                    if(!ReadFloats(p,i,3,xyz)||!ReadFloats(ns,i,3,nor)||
+                    uint32_t i;float xyz[3],nor[3],uv[2];
+                    if(!MeshReadIndex(elem,(NSUInteger)t*3+j,&i)||!ReadFloats(p,i,3,xyz)||!ReadFloats(ns,i,3,nor)||
                        !ReadFloats(tex[1],i,2,uv)){ok=NO;break;}
                     simd_float3 q={xyz[0],xyz[1],xyz[2]},n={nor[0],nor[1],nor[2]};
                     q-=center;

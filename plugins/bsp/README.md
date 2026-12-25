@@ -1,0 +1,24 @@
+# Static BSP rendering and memory
+
+The BSP provider owns Quake II/III lightmap packing, PVS, static mesh batches
+and Quake III collision. It links the shared `mesh` library for vertex sources,
+triangle element packing and index readers. Consumers of a geometry element
+read its declared index width, not an assumed integer array.
+
+The SIMD interpolation vertex is a temporary value: static batches store
+only exact float components used by the emitted material. Quake III keeps
+position, normal, diffuse/lightmap UVs and RGBA (56 bytes per vertex).
+Quake II keeps position, normal, diffuse/lightmap UVs and an optional detail UV
+(40 or 48 bytes). No reduced precision, inferred UVs or omitted attributes.
+The previous 80-byte SIMD layout embedded both dialects' unused channels and
+alignment padding in every retained vertex. The mesh plugin packs eligible
+triangle indices to 16 bits; batches addressing more than 65,536 vertices
+keep 32-bit indices. Geometry sources share one vertex buffer per batch.
+
+The per-face cluster memberships are only a *building* index. Once batching
+has grouped final nodes by their union of leaf memberships, it releases that
+index; the mapped BSP visibility tree, actual PVS and node group membership
+remain intact. There is no change to visibility or level geometry.
+
+Run `make -f plugins/Checks.mk mesh bsp-geometry` for all buffer layouts,
+16/32-bit boundary, logical float attributes and baked-light coordinate tests.

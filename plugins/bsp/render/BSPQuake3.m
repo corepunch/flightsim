@@ -213,8 +213,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         NSString *key=[NSString stringWithFormat:@"%@/%lu/%.0f/%.0f/%.0f",name,(unsigned long)page,
                        floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
-        if (!batch) { batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=page;
-                      batch.vertexColors=YES; batches[key]=batch; }
+        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES]; batch.name=name; batch.material=material; batch.page=page;
+                      batches[key]=batch; }
         if (clusters.count) [batch.clusters addIndexes:clusters];
         else batch.alwaysVisible=YES;
         if ([direct.faces containsObject:@(i)]) {
@@ -227,14 +227,14 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
                 BSPVertex control[3][3];
                 for (int v=0;v<3;v++) for (int u=0;u<3;u++)
                     control[v][u]=Q3Convert(vertices[f.firstVertex+(y+v)*f.patch[0]+x+u],scale,origin,f.lightmap>=0);
-                if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(Steps+1)*(Steps+1)) return nil;
-                uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex));
+                if (batch.vertexCount>UINT32_MAX-(Steps+1)*(Steps+1)) return nil;
+                uint32_t first=(uint32_t)(batch.vertexCount);
                 for (int v=0;v<=Steps;v++) for (int u=0;u<=Steps;u++) {
                     BSPVertex rows[3];
                     for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/Steps);
                     BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/Steps);
                     if (simd_length_squared(out.normal)>0) out.normal=simd_normalize(out.normal);
-                    [batch.vertices appendBytes:&out length:sizeof out];
+                    [batch appendVertex:out];
                 }
                 for (int v=0;v<Steps;v++) for (int u=0;u<Steps;u++) {
                     uint32_t a=first+v*(Steps+1)+u,b=a+1,c=a+Steps+1,d=c+1;
@@ -242,11 +242,11 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
                 }
             }
         } else {
-            if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(uint32_t)f.vertexCount) return nil;
-            uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex));
+            if (batch.vertexCount>UINT32_MAX-(uint32_t)f.vertexCount) return nil;
+            uint32_t first=(uint32_t)(batch.vertexCount);
             for (int j=0;j<f.vertexCount;j++) {
                 BSPVertex out=Q3Convert(vertices[f.firstVertex+j],scale,origin,f.lightmap>=0);
-                [batch.vertices appendBytes:&out length:sizeof out];
+                [batch appendVertex:out];
             }
             for (int j=0;j<f.indexCount;j++) { uint32_t index=first+indices[f.firstIndex+j]; [batch.indices appendBytes:&index length:sizeof index]; }
         }
@@ -265,22 +265,15 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     SCNNode *node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        BSPVertex *verts=batch.vertices.mutableBytes;
-        uint32_t *tri=batch.indices.mutableBytes;
-        NSUInteger count=batch.indices.length/sizeof(uint32_t);
-        for (NSUInteger j=0;j<count;j+=3) {
-            BSPVertex a=verts[tri[j]],b=verts[tri[j+1]],c=verts[tri[j+2]];
-            simd_float3 normal=a.normal+b.normal+c.normal;
-            if (simd_dot(simd_cross(b.position-a.position,c.position-a.position),normal)<0) {
-                uint32_t swap=tri[j+1]; tri[j+1]=tri[j+2]; tri[j+2]=swap;
-            }
-        }
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:NO];
+        [batch orientTrianglesToNormals];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page]];
+        if (!mesh) return nil;
         [node addChildNode:mesh];
         if (batch.receivesDirectFixture)
             [direct registerReceiver:mesh irradiance:directTextures[@(batch.page)]];
         if (!batch.alwaysVisible) [vis registerNode:mesh clusters:batch.clusters];
     }
+    [vis finishRegistration];
     *visibility=vis;
     return node;
 }

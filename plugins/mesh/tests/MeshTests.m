@@ -21,9 +21,32 @@ static void CheckWheelProfile(void) {
     assert(element.primitiveCount == 1 && element.bytesPerIndex == 2);
 }
 
+static void CheckIndexPacking(void) {
+    const uint32_t indices[]={0,65535,1};
+    NSData *wide=[NSData dataWithBytes:indices length:sizeof indices];
+    SCNGeometryElement *compact=MeshCompactTriangleElement(wide,65536);
+    assert(compact.bytesPerIndex==2 && compact.data.length==6 && compact.primitiveCount==1);
+    uint32_t value=UINT32_MAX;
+    for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(compact,i,&value) && value==indices[i]);
+    assert(!MeshReadIndex(compact,3,&value));
+    assert(!MeshReadIndex(compact,0,NULL));
+    // The boundary is inclusive (65,536 vertices), but a real 65,537th
+    // vertex selects the full-width stream without truncation.
+    const uint32_t large[]={0,65536,1};
+    wide=[NSData dataWithBytes:large length:sizeof large];
+    SCNGeometryElement *full=MeshCompactTriangleElement(wide,65537);
+    assert(full.bytesPerIndex==4 && full.data.length==12);
+    for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(full,i,&value) && value==large[i]);
+    assert(!MeshReadIndex(full,3,&value));
+    assert(!MeshCompactTriangleElement(wide,65536)); // invalid index, not truncation
+    assert(!MeshCompactTriangleElement([NSMutableData dataWithLength:4],3));
+    assert(!MeshCompactTriangleElement(NSData.data,3));
+}
+
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
+        CheckIndexPacking();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3

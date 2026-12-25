@@ -22,5 +22,7 @@ BOOL BSPReadExtensions(NSData *file, const BSPXEntry **entries, int32_t *count);
 - (instancetype)initWithFile:(NSData *)file head:(int)head;
 - (NSIndexSet *)clustersForFace:(NSUInteger)face;
 - (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters;
+// Per-face clusters are needed only while static batches are built.
+- (void)finishRegistration;
 - (void)updateAtMapPoint:(simd_float3)point;
 @end

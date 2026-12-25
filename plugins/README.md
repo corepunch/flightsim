@@ -44,7 +44,7 @@ silently included in the default Kestrel Frontier app.
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |
-| bsp | | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
+| bsp | mesh | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
 | [character-pack](character-pack/SkeletalLocalCharacterPack.h) | — | Harbor District and Driftline opt into checksum-pinned owner-local character packs. Shared pose/clip math remains in the engine; material images are shared only within their pack. |
