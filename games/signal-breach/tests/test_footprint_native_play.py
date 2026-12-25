@@ -7,7 +7,7 @@ def main():
     source=app/'Contents/Resources'
     choices=list(source.rglob('freight-transfer/battlefield.json'));assert len(choices)==1,choices
     original=choices[0].read_bytes();pre=hashlib.sha256(original).hexdigest()
-    for role in (('roller','prism') if binary.name=='BreachCombatNative' else ('titan','regent')):
+    for role in (('roller','crawler','prism') if binary.name=='BreachCombatNative' else ('titan','regent')):
         with tempfile.TemporaryDirectory(prefix='breach-qa-',dir=out.parent) as tmp:
             root=Path(tmp)/'FootprintsPlay.app/Contents';res=root/'Resources'
             # Hard links for the large immutable blobs. Replace only the *link*
@@ -20,7 +20,7 @@ def main():
             assert data['tactics']['units'][subject][:3] == [18,3,0]
             assert data['tactics']['units'][subject][:3] not in sum(data['tactics']['encounters'],[])
             if binary.name=='BreachCombatNative':
-                data['tactics']['units'][subject][:3]=[9,6,0]  # real entrance, one legal Roller step to contact
+                data['tactics']['units'][subject][:3]=[9,6,0]  # real entrance, one legal step to reach contact range for the small melee types
             else:
                 data['tactics']['units'][subject][1]+=1  # closed BSP hull requires clearance from north wall
                 data['tactics']['units'][0][:3]=[15,5,0]  # marine on the actual broad chamber approach
