@@ -36,6 +36,12 @@ architecture:
 facades:
 	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
 
+# Render the real city's lamp with and without that caster on the identical frame.
+.PHONY: shadow-stability
+shadow-stability:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
+	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)"
+
 # Explicit private service test; the real cooked map must have yardService.
 .PHONY: delivery-kernel delivery-world
 $(root)/delivery-kernel: $(game)/cgame/HDeliveryRun.m $(game)/cgame/HDeliveryRun.h $(tests)/DeliveryRunTest.c

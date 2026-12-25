@@ -79,6 +79,7 @@ jobs:
               "$checks" "$group"
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation
+            make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow-stability
             bash games/harbor-district/tests/check-salt-air.sh
           else
             echo "::notice title=Metal unavailable::Native CPU/build and cooked map checks ran; physical gameplay and screenshot checks are not verified on this runner."

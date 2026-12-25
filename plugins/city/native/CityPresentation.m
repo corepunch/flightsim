@@ -185,13 +185,13 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     SCNNode *sun = _sun=CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
     sun.name=@"CityMap:sun";
     sun.light.castsShadow = YES;
-    sun.light.shadowMapSize = CGSizeMake(2048,2048);
+    // One continuous receiver volume: with separate SceneKit cascades a lamp
+    // shaft can vanish from the sidewalk shadow while its housing still casts.
+    // 2560² keeps contacts sharp with fewer texels than two 2048² maps.
+    sun.light.shadowMapSize = CGSizeMake(2560,2560);
     sun.light.shadowSampleCount = 8;
-    // Reserve the near cascade for feet and wheels while keeping street shadows in view.
-    sun.light.shadowCascadeCount = 2;
-    sun.light.shadowCascadeSplittingFactor = .8;
+    sun.light.shadowCascadeCount = 1;
     sun.light.maximumShadowDistance = 84;
-    sun.light.shadowRadius = 1.1;
     sun.light.shadowColor = LCCityPaint(0,.95);
     sun.eulerAngles = SCNVector3Make(-.84,-2.15,0);
     SCNNode *fill = _fill=CityLight(parent,SCNLightTypeDirectional,0xb2c2d6,320);
@@ -225,7 +225,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     LCWeatherFactors f=LCWeatherFactorsAt(_weather,1-baseline.street);
     BOOL clear=_weather.clouds==0&&_weather.haze==0;
     if(weatherChanged){
-        _sun.light.shadowRadius=clear?1.1:f.shadowRadius;
+        _sun.light.shadowRadius=f.shadowRadius;
         _sun.light.shadowColor=LCCityPaint(0,clear?.95:f.shadowOpacity);
     }
     _fill.light.intensity=_day.fill;_fill.light.color=ClockColor(_day.fillColor);
