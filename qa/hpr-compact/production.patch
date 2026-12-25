@@ -269,10 +269,10 @@ index 0000000..76b784b
 +NSArray<SCNGeometry *> *LCBuildPlantKit(NSArray<NSURL *> *roots,id<MTLDevice> device);
 diff --git a/plugins/city/render/CityPropFile.m b/plugins/city/render/CityPropFile.m
 new file mode 100644
-index 0000000..d48ea3e
+index 0000000..a0297bf
 --- /dev/null
 +++ b/plugins/city/render/CityPropFile.m
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,92 @@
 +#import "CityPropFile.h"
 +#import "../../mesh/packed/SceneStatic.h"
 +
@@ -305,7 +305,7 @@ index 0000000..d48ea3e
 +    }
 +    RequireProp(data.length>=4&&!memcmp(data.bytes,"HPR5",4),path);
 +    NSMutableArray<LCPropPart *> *parts=[NSMutableArray arrayWithCapacity:2];
-+    NSUInteger cursor=4; float largest=0;
++    NSUInteger cursor=4; float low[3]={INFINITY,INFINITY,INFINITY},high[3]={-INFINITY,-INFINITY,-INFINITY};
 +    while(cursor<data.length){
 +        RequireProp(parts.count<2,path);
 +        NSUInteger vertices=PropWord(data,&cursor,path),groups=PropWord(data,&cursor,path);
@@ -326,7 +326,7 @@ index 0000000..d48ea3e
 +        const uint8_t *base=data.bytes;
 +        for(NSUInteger i=0;i<vertices;i++){
 +            float v[3];memcpy(v,base+cursor+32*i,12);
-+            for(unsigned k=0;k<3;k++){RequireProp(isfinite(v[k]),path);largest=fmaxf(largest,fabsf(v[k]));}
++            for(unsigned k=0;k<3;k++){RequireProp(isfinite(v[k]),path);low[k]=fminf(low[k],v[k]);high[k]=fmaxf(high[k],v[k]);}
 +        }
 +        NSMutableArray *elements=[NSMutableArray arrayWithCapacity:groups];
 +        for(NSNumber *c in counts){
@@ -341,10 +341,8 @@ index 0000000..d48ea3e
 +        part.materials=materials;part.elements=elements;[parts addObject:part];cursor=end;
 +    }
 +    RequireProp(parts.count>0,path);
-+    // Near and far see the same power-of-two lattice, anchored at the
-+    // authored model origin; changing LOD cannot move a shared source point.
-+    unsigned ticks=0;
-+    RequireProp(MeshPropPositionScale(largest,&ticks),path);
++    // Identical model-space grid for all draws and all LODs.
++    MeshPropFrame frame={0};RequireProp(MeshPropFrameForBounds(low,high,&frame),path);
 +    RequireProp(device!=nil,path);
 +    NSMutableArray *models=[NSMutableArray arrayWithCapacity:parts.count];const uint8_t *base=data.bytes;
 +    // A real HPR near/far pair shares lifetime and lattice. Preserve both
@@ -355,11 +353,11 @@ index 0000000..d48ea3e
 +    RequireProp(buffer!=nil,path);buffer.label=path;NSUInteger offset=0;
 +    for(LCPropPart *p in parts){
 +        MeshStaticPropStream *stream=[[MeshStaticPropStream alloc]initWithBuffer:buffer offset:offset vertices:base+p.posOffset
-+                       count:p.vertices visibility:base+p.visOffset positionTicks:ticks];
++                       count:p.vertices visibility:base+p.visOffset frame:frame];
 +        RequireProp(stream!=nil,path);offset+=stream.byteLength;NSArray *sources=stream.sources;RequireProp(sources.count==4,path);
 +        SCNGeometry *g=[SCNGeometry geometryWithSources:sources elements:p.elements];
 +        MeshStaticPropBind(g,stream);
-+        simd_float3 a=stream.authoredLow*ticks,b=stream.authoredHigh*ticks;
++        simd_float3 a=stream.authoredLow*frame.ticks-stream.centerTicks,b=stream.authoredHigh*frame.ticks-stream.centerTicks;
 +        SCNVector3 lo=SCNVector3FromFloat3(a),hi=SCNVector3FromFloat3(b);[g setBoundingBoxMin:&lo max:&hi];
 +        for(SCNMaterial *m in p.materials)MeshStaticPropApplyUV(m.diffuse);
 +        g.name=[NSString stringWithFormat:@"%@#%lu",path,(unsigned long)models.count];
@@ -1073,10 +1071,10 @@ index 667e990..60abf8a 100644
          }
 diff --git a/plugins/mesh/MeshStaticProp.m b/plugins/mesh/MeshStaticProp.m
 new file mode 100644
-index 0000000..9899c78
+index 0000000..c78f24a
 --- /dev/null
 +++ b/plugins/mesh/MeshStaticProp.m
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,74 @@
 +#import "packed/SceneStatic.h"
 +#import <objc/runtime.h>
 +#include <string.h>
@@ -1084,17 +1082,17 @@ index 0000000..9899c78
 +
 +@implementation MeshStaticPropStream
 +- (instancetype)initWithBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset vertices:(const void *)src count:(NSUInteger)n
-+                    visibility:(const uint8_t *)ao positionTicks:(float)ticks {
-+    if(!buffer||!src||!ao||!n||n>65536||!isfinite(ticks)||ticks<1||ticks>65536||ticks!=(float)(unsigned)ticks)return nil;
++                    visibility:(const uint8_t *)ao frame:(MeshPropFrame)frame {
++    if(!buffer||!src||!ao||!n||n>65536||!frame.ticks||frame.ticks>1048576)return nil;
 +    if(offset%sizeof(MeshPropVertex)||offset>buffer.length||n>(buffer.length-offset)/sizeof(MeshPropVertex))return nil;
 +    if(!(self=[super init]))return nil;
 +    _buffer=buffer;_byteOffset=offset;_byteLength=n*sizeof(MeshPropVertex);
-+    _count=n;_positionTicks=ticks;
++    _count=n;_positionTicks=frame.ticks;_centerTicks=(simd_float3){frame.center[0],frame.center[1],frame.center[2]};
 +    _authoredLow=(simd_float3){INFINITY,INFINITY,INFINITY};_authoredHigh=-_authoredLow;
 +    MeshPropVertex *dst=(MeshPropVertex *)((uint8_t*)_buffer.contents+_byteOffset);
 +    for(NSUInteger i=0;i<n;++i){
 +        float v[8];memcpy(v,(const uint8_t*)src+i*32,32);
-+        if(!MeshPropEncode(v,ao[i],(unsigned)ticks,dst+i))return nil;
++        if(!MeshPropEncode(v,ao[i],frame,dst+i))return nil;
 +        simd_float3 p=[self point:i];_authoredLow=simd_min(_authoredLow,p);_authoredHigh=simd_max(_authoredHigh,p);
 +    }
 +    return self;
@@ -1116,7 +1114,7 @@ index 0000000..9899c78
 +    if(i>=_count)[NSException raise:NSRangeException format:@"vertex %lu beyond %lu",(unsigned long)i,(unsigned long)_count];
 +    return (const MeshPropVertex*)((const uint8_t*)_buffer.contents+_byteOffset)+i;
 +}
-+- (simd_float3)point:(NSUInteger)i{const int16_t *p=[self record:i]->position;return (simd_float3){p[0],p[1],p[2]}/_positionTicks;}
++- (simd_float3)point:(NSUInteger)i{const int16_t *p=[self record:i]->position;return (_centerTicks+(simd_float3){p[0],p[1],p[2]})/_positionTicks;}
 +- (simd_float3)normal:(NSUInteger)i{const int8_t *p=[self record:i]->normal;return (simd_float3){p[0],p[1],p[2]}/127.f;}
 +- (simd_float2)uv:(NSUInteger)i{const int16_t *p=[self record:i]->uv;return (simd_float2){p[0],p[1]}/(float)MeshPropUVTicks;}
 +- (float)visibility:(NSUInteger)i{return [self record:i]->ambientVisibility/255.f;}
@@ -1127,7 +1125,11 @@ index 0000000..9899c78
 +SCNGeometry *MeshStaticPropCopy(SCNGeometry *g){SCNGeometry *copy=[g copy];MeshStaticPropBind(copy,MeshStaticPropData(g));return copy;}
 +SCNNode *MeshStaticPropNode(SCNGeometry *g){
 +    SCNNode *n=[SCNNode nodeWithGeometry:g];MeshStaticPropStream *v=MeshStaticPropData(g);
-+    if(v){float t=v.positionTicks;n.pivot=SCNMatrix4MakeScale(t,t,t);}
++    if(v){
++        float t=v.positionTicks;simd_float3 center=v.centerTicks;
++        SCNMatrix4 pivot=SCNMatrix4MakeScale(t,t,t);
++        pivot.m41=-center.x;pivot.m42=-center.y;pivot.m43=-center.z;n.pivot=pivot;
++    }
 +    return n;
 +}
 +BOOL MeshStaticPropBounds(SCNGeometry *g,SCNVector3 *low,SCNVector3 *high){
@@ -1149,10 +1151,10 @@ index 0000000..9899c78
 +}
 diff --git a/plugins/mesh/packed/SceneStatic.h b/plugins/mesh/packed/SceneStatic.h
 new file mode 100644
-index 0000000..e9062b9
+index 0000000..f04242f
 --- /dev/null
 +++ b/plugins/mesh/packed/SceneStatic.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +#import <Metal/Metal.h>
 +#import <SceneKit/SceneKit.h>
 +#import "StaticPropVertex.h"
@@ -1164,9 +1166,10 @@ index 0000000..e9062b9
 +@property(nonatomic,readonly) id<MTLBuffer> buffer;
 +@property(nonatomic,readonly) NSUInteger count, byteOffset, byteLength;
 +@property(nonatomic,readonly) float positionTicks;
++@property(nonatomic,readonly) simd_float3 centerTicks;
 +@property(nonatomic,readonly) simd_float3 authoredLow,authoredHigh;
 +- (instancetype)initWithBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset vertices:(const void *)src count:(NSUInteger)n
-+                    visibility:(const uint8_t *)ao positionTicks:(float)ticks;
++                    visibility:(const uint8_t *)ao frame:(MeshPropFrame)frame;
 +- (NSArray<SCNGeometrySource *> *)sources;
 +- (simd_float3)point:(NSUInteger)i;
 +- (simd_float3)normal:(NSUInteger)i;
@@ -1184,10 +1187,10 @@ index 0000000..e9062b9
 +void MeshStaticPropApplyUV(SCNMaterialProperty *map);
 diff --git a/plugins/mesh/packed/StaticPropVertex.h b/plugins/mesh/packed/StaticPropVertex.h
 new file mode 100644
-index 0000000..e50fd9e
+index 0000000..2a7937a
 --- /dev/null
 +++ b/plugins/mesh/packed/StaticPropVertex.h
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,76 @@
 +#ifndef FLIGHT_MESH_STATIC_PROP_VERTEX_H
 +#define FLIGHT_MESH_STATIC_PROP_VERTEX_H
 +#include <math.h>
@@ -1204,6 +1207,32 @@ index 0000000..e50fd9e
 +    unsigned t=65536;
 +    while(t>1 && extent*t>32767.f)t>>=1;
 +    *out=t;return true;
++}
++// Use the full signed coordinate range on BOTH sides of the model centre.
++// One metric grid for every axis and both LODs preserves shading normals and
++// identical seams. Anchor at an integer tick so shared physical points have
++// one encoding. Most authored lengths are decimal metres, so prefer an even
++// 100-tick/cm grid when within 2% of the maximum usable resolution.
++typedef struct {unsigned ticks;int32_t center[3];} MeshPropFrame;
++static inline bool MeshPropFrameForBounds(const float lo[3],const float hi[3],MeshPropFrame *out) {
++    double largest=0;
++    for(unsigned c=0;c<3;c++){
++        if(!isfinite(lo[c])||!isfinite(hi[c])||hi[c]<lo[c])return false;
++        largest=fmax(largest,(double)hi[c]-lo[c]);
++    }
++    if(!out||largest>65532.)return false;
++    unsigned t=(unsigned)fmin(1048576.,largest>0?floor(65532./largest):1048576.);
++    if(!t)return false;
++    const unsigned decimals=t/100*100;
++    if(decimals && decimals>=.98*t)t=decimals;
++    MeshPropFrame f={.ticks=t};
++    for(unsigned c=0;c<3;c++){
++        const double center=round(((double)lo[c]+hi[c])*.5*t);
++        // Keep the pivot translation integral and exactly representable in float.
++        if(fabs(center)>16777215.)return false;
++        f.center[c]=(int32_t)center;
++    }
++    *out=f;return true;
 +}
 +typedef struct {
 +    int16_t position[3];
@@ -1222,11 +1251,13 @@ index 0000000..e50fd9e
 +    if(!(q>=INT16_MIN && q<=INT16_MAX))return false;
 +    *out=(int16_t)q; return true;
 +}
-+static inline bool MeshPropEncode(const float src[8],uint8_t visibility,unsigned positionTicks,MeshPropVertex *dst) {
-+    if(!src||!dst||positionTicks<1||positionTicks>65536||(positionTicks&(positionTicks-1)))return false;
++static inline bool MeshPropEncode(const float src[8],uint8_t visibility,MeshPropFrame frame,MeshPropVertex *dst) {
++    if(!src||!dst||!frame.ticks||frame.ticks>1048576)return false;
 +    MeshPropVertex v={0};v.ambientVisibility=visibility;
 +    for(unsigned i=0;i<3;i++) {
-+        if(!MeshPropSigned(src[i],positionTicks,v.position+i))return false;
++        double q=round((double)src[i]*frame.ticks)-frame.center[i];
++        if(!(q>=INT16_MIN&&q<=INT16_MAX))return false;
++        v.position[i]=(int16_t)q;
 +        float n=src[i+3];
 +        // A non-unit component is invalid; never silently saturate it.
 +        if(!isfinite(n)||n < -1.f || n > 1.f)return false;
@@ -1301,10 +1332,10 @@ index 420ac9c..dacf9ce 100644
      self.renderer = next;
 diff --git a/tools/review/static-vertex/ActualPropReview.m b/tools/review/static-vertex/ActualPropReview.m
 new file mode 100644
-index 0000000..117f773
+index 0000000..bbb716b
 --- /dev/null
 +++ b/tools/review/static-vertex/ActualPropReview.m
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,116 @@
 +#import <AppKit/AppKit.h>
 +#import <Metal/Metal.h>
 +#import <SceneKit/SceneKit.h>
@@ -1312,7 +1343,7 @@ index 0000000..117f773
 +#import "../../../plugins/mesh/packed/SceneStatic.h"
 +#import "../../../plugins/buildings/src/LCBuilding.h"
 +#define CHECK(v) do{if(!(v)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#v);exit(1);}}while(0)
-+enum{W=384,H=256};static uint64_t vertices,groups,indices,rawBytes,bufferBytes,allocBytes,peakError,shots,edgeChanges;static double maxPosition,maxUV,totalMSE;
++enum{W=384,H=256};static uint64_t vertices,groups,indices,rawBytes,bufferBytes,allocBytes,peakError,shots,edgeChanges;static unsigned failedViews;static double maxPosition,maxUV,totalMSE;
 +static uint32_t U(const uint8_t **p){uint32_t x;memcpy(&x,*p,4);*p+=4;return x;}
 +static NSArray<SCNGeometry*> *Control(NSURL *url,NSDictionary *finishes,NSArray *comp){
 +    NSData *file=[NSData dataWithContentsOfURL:url];CHECK(file.length);
@@ -1337,7 +1368,7 @@ index 0000000..117f773
 +        for(unsigned i=0;i<n;++i){float f[8];memcpy(f,v+32*i,32);uint8_t ao=*p++;float g=ao/255.f;co[i]=(simd_float4){g,g,g,1};CHECK([ps visibility:i]==g);
 +            simd_float3 op={f[0],f[1],f[2]},on={f[3],f[4],f[5]};simd_float2 uv={f[6],f[7]};
 +            double pe=simd_reduce_max(simd_abs([ps point:i]-op));maxPosition=fmax(maxPosition,pe);
-+            CHECK(pe<=.5001/ps.positionTicks);CHECK(simd_reduce_max(simd_abs([ps normal:i]-on))<=.5001/127);
++            CHECK(pe<=.500001/ps.positionTicks+FLT_EPSILON*fmaxf(1,simd_reduce_max(simd_abs(op))));CHECK(simd_reduce_max(simd_abs([ps normal:i]-on))<=.5001/127);
 +            double ue=simd_reduce_max(simd_abs([ps uv:i]-uv));maxUV=fmax(maxUV,ue); CHECK(ue<=.5001/MeshPropUVTicks);}
 +        while(((uintptr_t)(p-(const uint8_t*)file.bytes))%4)p++;
 +        NSArray *mean=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
@@ -1398,7 +1429,9 @@ index 0000000..117f773
 +        [(side==2?empty:side?b:a)writeToFile:[root stringByAppendingPathComponent:name] atomically:YES];}}
 +    // Enforce these consistently across both LODs, both angles and all assets;
 +    // a large difference on an edge remains visible in the receipts and PNGs.
-+    CHECK(swaps <= MAX(1, .0015*unionN));CHECK(j<=3);CHECK(over8 <= MAX(1,.005*covered));
++    if(swaps>MAX(1,.0015*unionN)||j>3||over8>MAX(1,.005*covered)) {
++        ++failedViews;fprintf(stderr,"REJECT %s lod=%d pose=%d (unaltered gates)\n",path.UTF8String,lod,shot);
++    }
 +}
 +int main(int argc,char **argv){@autoreleasepool{
 +    setvbuf(stdout,NULL,_IOLBF,0);CHECK(argc==2);NSURL *root=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];id<MTLDevice>d=MTLCreateSystemDefaultDevice();CHECK(d);
@@ -1410,17 +1443,18 @@ index 0000000..117f773
 +        if([selected containsObject:path])for(NSUInteger k=0;k<control.count;k++)for(int cam=0;cam<2;cam++)@autoreleasepool{
 +          SCNVector3 lo,hi;CHECK(MeshStaticPropBounds(control[k],&lo,&hi));float angle=.45f+2.25f*cam;
 +          NSData *a=Render(d,control[k],NO,YES,angle,lo,hi,YES),*b=Render(d,candidate[k],YES,YES,angle,lo,hi,YES);
++          NSData *repeat=Render(d,control[k],NO,YES,angle,lo,hi,YES);CHECK([repeat isEqual:a]);
 +          NSData *absent=Render(d,control[k],NO,YES,angle,lo,hi,NO);const uint8_t *aa=a.bytes,*bb=absent.bytes;NSUInteger silhouette=0;
 +          for(NSUInteger i=0;i<W*H;i++)if(abs(aa[i*4]-bb[i*4])+abs(aa[i*4+1]-bb[i*4+1])+abs(aa[i*4+2]-bb[i*4+2])>15)silhouette++;
 +          CHECK(silhouette>100);Compare(a,b,absent,path,(int)k,cam);
 +        }
 +    }
 +    printf("source=%u files / %llu real vertices %llu groups %llu indices. Authored+oldAO %llu bytes; compact %llu bytes, measured MTL allocatedSize %llu. XYZ max %.8fm; UV %.8f; views=%llu rms=%.3f altered-by-50=%llu max=%llu\n",files,vertices,groups,indices,rawBytes,bufferBytes,allocBytes,maxPosition,maxUV,shots,sqrt(totalMSE/shots),edgeChanges,peakError);
-+    CHECK(files==72 && vertices==79674 && groups==455 && shots>=20);return 0;
++    CHECK(files==72 && vertices==79674 && groups==455 && shots>=20 && failedViews==0);return 0;
 +}}
 diff --git a/tools/review/static-vertex/check-stock.c b/tools/review/static-vertex/check-stock.c
 new file mode 100644
-index 0000000..572de92
+index 0000000..5473328
 --- /dev/null
 +++ b/tools/review/static-vertex/check-stock.c
 @@ -0,0 +1,49 @@
@@ -1431,17 +1465,17 @@ index 0000000..572de92
 +static void require(bool b){if(!b)abort();}
 +static uint32_t word(FILE *f){uint32_t x;require(fread(&x,4,1,f)==1);return x;}
 +typedef struct{size_t nv,ng,nm;double pos,uv,norm;} Stats;
-+static float scan(FILE *f,unsigned ticks,Stats *stats){
++static float scan(FILE *f,MeshPropFrame frame,Stats *stats,float *lo,float *hi){
 +    rewind(f);require(word(f)==0x35525048u);float extent=0;
 +    for(;;){
 +      int first=fgetc(f);if(first==EOF)break;ungetc(first,f);
 +      uint32_t n=word(f),g=word(f),idx=0;require(n&&n<=65536&&g&&g<=512);
 +      for(uint32_t j=0;j<g;j++){(void)word(f);uint32_t count=word(f);require(count&&count%3==0&&count<=UINT32_MAX-idx);idx+=count;}
 +      for(uint32_t j=0;j<n;j++){float v[8];require(fread(v,32,1,f)==1);
-+        for(int i=0;i<3;i++){require(isfinite(v[i]));extent=fmaxf(extent,fabsf(v[i]));}
++        for(int i=0;i<3;i++){require(isfinite(v[i]));extent=fmaxf(extent,fabsf(v[i]));lo[i]=fminf(lo[i],v[i]);hi[i]=fmaxf(hi[i],v[i]);}
 +        if(!stats)continue;
-+        MeshPropVertex a;require(MeshPropEncode(v,255,ticks,&a)&&a.ambientVisibility==255);
-+        for(int i=0;i<3;i++){stats->pos=fmax(stats->pos,fabs((double)a.position[i]/ticks-v[i]));
++        MeshPropVertex a;require(MeshPropEncode(v,255,frame,&a)&&a.ambientVisibility==255);
++        for(int i=0;i<3;i++){stats->pos=fmax(stats->pos,fabs(((double)a.position[i]+frame.center[i])/frame.ticks-v[i]));
 +          stats->norm=fmax(stats->norm,fabs((double)a.normal[i]/127-v[i+3]));}
 +        for(int i=0;i<2;i++)stats->uv=fmax(stats->uv,fabs((double)a.uv[i]/MeshPropUVTicks-v[i+6]));
 +      }
@@ -1456,19 +1490,19 @@ index 0000000..572de92
 +    unsigned t=0;require(MeshPropPositionScale(.499f,&t)&&t==65536);require(MeshPropPositionScale(32,&t)&&t==512);
 +    require(!MeshPropPositionScale(-1,&t)&&!MeshPropPositionScale(INFINITY,&t)&&!MeshPropPositionScale(32768,&t));
 +    float ok[8]={-2,1,3,0,-1,1,-62.25f,63.5f};MeshPropVertex old;
-+    require(MeshPropEncode(ok,117,512,&old)&&old.uv[0]==-31872&&old.normal[1]==-127&&old.ambientVisibility==117);
++    require(MeshPropEncode(ok,117,(MeshPropFrame){512,{0,0,0}},&old)&&old.uv[0]==-31872&&old.normal[1]==-127&&old.ambientVisibility==117);
 +    for(int k=0;k<8;k++){float x[8];memcpy(x,ok,sizeof(x));x[k]=NAN;MeshPropVertex b=old;
-+        require(!MeshPropEncode(x,0,512,&b)&&!memcmp(&b,&old,sizeof(old)));}
-+    ok[7]=64;require(!MeshPropEncode(ok,0,512,&old));ok[7]=0;ok[4]=1.01f;require(!MeshPropEncode(ok,0,512,&old));
-+    ok[4]=1;require(!MeshPropEncode(ok,0,3,&old));ok[1]=100;require(!MeshPropEncode(ok,0,512,&old));
++        require(!MeshPropEncode(x,0,(MeshPropFrame){512,{0,0,0}},&b)&&!memcmp(&b,&old,sizeof(old)));}
++    ok[7]=64;require(!MeshPropEncode(ok,0,(MeshPropFrame){512,{0,0,0}},&old));ok[7]=0;ok[4]=1.01f;require(!MeshPropEncode(ok,0,(MeshPropFrame){512,{0,0,0}},&old));
++    ok[4]=1;require(!MeshPropEncode(ok,0,(MeshPropFrame){0,{0,0,0}},&old));ok[1]=100;require(!MeshPropEncode(ok,0,(MeshPropFrame){512,{0,0,0}},&old));
 +}
 +int main(int argc,char **argv){
 +  limits();Stats s={0};unsigned min=65536,max=0;
 +  for(int a=1;a<argc;++a){
-+    FILE *f=fopen(argv[a],"rb");require(f!=NULL);unsigned t=0;require(MeshPropPositionScale(scan(f,0,NULL),&t));
++    FILE *f=fopen(argv[a],"rb");require(f!=NULL);float lo[3]={INFINITY,INFINITY,INFINITY},hi[3]={-INFINITY,-INFINITY,-INFINITY};MeshPropFrame frame={0};scan(f,frame,NULL,lo,hi);require(MeshPropFrameForBounds(lo,hi,&frame));unsigned t=frame.ticks;
 +    if(t<min)min=t;
 +    if(t>max)max=t;
-+    (void)scan(f,t,&s);fclose(f);
++    (void)scan(f,frame,&s,lo,hi);fclose(f);
 +  }
 +  printf("models=%d packets=%zu material-groups=%zu vertices=%zu authored-floats+expanded-visibility=%zu compact=%zu per-model-ticks=%u..%u max-axis-error-m=%.9f max-uv=%.9f max-normal-component=%.9f\n",argc-1,s.nm,s.ng,s.nv,s.nv*48,s.nv*sizeof(MeshPropVertex),min,max,s.pos,s.uv,s.norm);
 +  return s.nv?0:1;
