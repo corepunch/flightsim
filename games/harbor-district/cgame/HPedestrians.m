@@ -2,11 +2,7 @@
 
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
-// In-memory only. Nodes are bounded at 200,000 and all four lane bits
-// are retained; crossing and path cost stay full precision. Never serialize
-// this implementation-defined bit-field layout or take its member address.
-typedef struct { uint32_t to:28, lanes:4; int32_t crossing; float cost; } HWalkEdge;
-_Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge");
+#include "HWalkEdge.h"
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
