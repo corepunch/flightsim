@@ -164,7 +164,7 @@ class StationProps(unittest.TestCase):
     signs=[r for r in signs if r not in mounted]
     plant=[r for r in signs if r['sign']=='PLANT']
     self.assertEqual(len(plant),1)
-    self.assertEqual(plant,[{'mesh':'WallInk','sign':'PLANT','pos':[0,4.5,106.8008],'yaw':3.1415927,'inkSize':[2.9887,.65]}])
+    self.assertEqual(plant,[{'mesh':'WallInk','sign':'PLANT','pos':[0,4.8,106.8008],'yaw':3.1415927,'inkSize':[2.9887,.65]}])
     from PIL import Image
     with Image.open(G/'textures/signs_plant.png') as im:
      self.assertEqual(im.size,(446,97));self.assertEqual(im.getchannel('A').getextrema(),(0,255))

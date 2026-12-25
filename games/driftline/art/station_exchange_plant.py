@@ -82,7 +82,9 @@ def fit_out(w):
             w.lamp((x-.82,4.58,z-.25),(x+.82,4.69,z+.25),WORK,intensity=700)
     # A directly wall-written wayfinding label and a small shielded washer
     # on the very same retained bulkhead. Nothing stands across the bridge.
-    w.place('Sign',(0,4.5,106.801),sign='PLANT')
+    # Actual native bridge sightline clears the curved header and the ink
+    # stays entirely below the physical washer. The wall is unchanged.
+    w.place('Sign',(0,4.8,106.801),sign='PLANT')
     w.box(FRAME,(-1.58,5.25,105.97),(1.58,5.43,106.82))
     w.lamp((-1.43,5.18,106.13),(1.43,5.29,106.63),WORK,intensity=550)
     w.box(SHELL,(-1.59,5.12,105.89),(1.59,5.39,106.01))
