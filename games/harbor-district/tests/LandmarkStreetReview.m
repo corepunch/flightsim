@@ -13,6 +13,36 @@ static const LandmarkShot views[]={
     {"05-hotel-street",{-55,128},{-54,18,91},70},
     {"06-hotel-corner",{-115,135},{-54,20,91},62}
 };
+// Candidate street eyes sit on actual cooked ordinary pedestrian routes.
+// A pre-survey checks sightlines to each new landmark massing against the
+// physical BLD2 volumes; normal-world clearance is rechecked at runtime.
+typedef struct { const char *name; simd_float2 eyes[4]; simd_float3 target; float field; } LandmarkItineraryShot;
+static const LandmarkItineraryShot itinerary[]={
+    {"08-civic-offices",{{-268.415f,-11.000f},{-254.100f,3.545f},{-275.673f,-11.000f},{-261.157f,-11.000f}},{-303.000f,24.780f,35.500f},65},
+    {"09-covered-market",{{-235.871f,-113.889f},{-226.588f,-112.000f},{-219.429f,-112.000f},{-253.194f,-125.578f}},{-225.890f,9.160f,-148.500f},60},
+    {"10-palace-theatre-house",{{-366.333f,-135.871f},{-337.381f,-130.318f},{-358.768f,-134.595f},{-379.129f,-148.667f}},{-347.390f,12.460f,-167.060f},61},
+    {"11-lantern-court",{{-116.455f,-350.868f},{-128.480f,-368.000f},{-109.000f,-336.641f},{-109.000f,-343.778f}},{-154.000f,21.990f,-337.060f},62},
+    {"12-west-gardens-belvedere",{{-668.664f,-393.000f},{-651.600f,-387.370f},{-676.028f,-393.000f},{-661.300f,-393.000f}},{-668.880f,19.180f,-360.470f},62},
+    {"13-fortune-exchange",{{292.000f,-256.448f},{308.000f,-248.942f},{250.560f,-248.000f},{257.669f,-248.000f}},{280.200f,25.960f,-201.500f},65},
+    {"14-twin-skyline",{{263.341f,132.000f},{251.442f,148.000f},{268.906f,56.606f},{270.567f,132.000f}},{186.720f,41.410f,89.230f},65},
+    {"15-ocean-needle",{{593.122f,-142.000f},{565.101f,-66.139f},{565.696f,-57.203f},{626.671f,11.000f}},{678.080f,49.340f,-76.190f},65},
+    {"16-mill-coop-hall",{{-649.500f,154.200f},{-648.643f,129.100f},{-640.500f,162.836f},{-649.500f,146.821f}},{-630.450f,6.970f,142.120f},65},
+    {"17-ocean-terrace",{{638.592f,132.000f},{631.166f,148.000f},{642.000f,208.984f},{631.201f,132.000f}},{675.670f,27.400f,168.810f},72},
+    {"18-azure-palace",{{638.716f,308.000f},{642.000f,363.501f},{640.900f,301.222f},{653.667f,290.900f}},{680.340f,28.180f,333.090f},68},
+    {"19-west-port-foundry",{{-801.000f,686.337f},{-801.000f,758.230f},{-801.000f,750.866f},{-801.000f,693.701f}},{-751.220f,19.970f,722.060f},65},
+    {"20-grain-elevators",{{248.500f,773.400f},{248.500f,672.002f},{248.500f,766.351f},{248.500f,679.050f}},{208.770f,17.900f,722.610f},60},
+    {"21-south-port-powerhouse",{{786.953f,818.500f},{709.050f,818.500f},{716.099f,818.500f},{702.002f,818.500f}},{747.970f,12.540f,776.660f},54},
+    {"22-dock-signal-tower",{{863.649f,628.500f},{856.600f,628.500f},{870.697f,628.500f},{891.400f,611.500f}},{863.500f,15.420f,594.000f},65},
+    {"23-ferry-quay-hall",{{877.303f,818.500f},{842.000f,820.600f},{841.000f,827.677f},{851.901f,818.500f}},{861.500f,5.020f,829.500f},61},
+    {"24-boardwalk-belvedere",{{858.000f,-65.214f},{858.000f,-37.591f},{841.000f,-63.386f},{841.000f,-38.841f}},{850.950f,4.910f,-51.000f},61}
+};
+static BOOL HasObserver(HWorld *w, simd_float2 eye, simd_float3 target) {
+    if(![w clear:eye radius:.38f])return NO;
+    simd_float2 forward=simd_normalize(target.xz-eye),side={-forward.y,forward.x};
+    const simd_float2 offsets[]={-forward*2.5f,-forward*4.f,-forward*2.f+side*2.f,-forward*2.f-side*2.f};
+    for(NSUInteger i=0;i<sizeof(offsets)/sizeof(*offsets);i++) if([w clear:eye+offsets[i] radius:.38f])return YES;
+    return NO;
+}
 static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place) {
     @autoreleasepool {
         HCheck([w clear:shot.eye radius:.38f]);
@@ -57,6 +87,13 @@ int main(int argc,char **argv) { @autoreleasepool {
     HRenderer *view=HTestRenderer(w);id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
     SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];HCheck(r);r.scene=view.scene;r.pointOfView=view.camera;
     for(NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) Shot(w,view,r,out,views[i],YES);
+    for(NSUInteger i=0;i<sizeof(itinerary)/sizeof(*itinerary);i++) {
+        LandmarkItineraryShot shot=itinerary[i];BOOL found=NO;
+        for(NSUInteger j=0;j<4;j++) if(HasObserver(w,shot.eyes[j],shot.target)) {
+            Shot(w,view,r,out,(LandmarkShot){shot.name,shot.eyes[j],shot.target,shot.field},YES);found=YES;break;
+        }
+        HCheck(found);
+    }
     if(candidate) {
         // Real on-foot input along the existing path across new civic paving
         // to the closed cathedral doorstep. No teleport during this walk.
