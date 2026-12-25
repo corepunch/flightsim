@@ -115,6 +115,33 @@ int main(int argc,const char **argv){
             }
         }
         REQUIRE(floor==547&&cardinal==908&&diagonal==702&&sightOpen>850,@"physical movement/sight coverage incomplete");
+        // All 149,331 walkable-cell pairs: use the actual immutable native
+        // rule map and real BSP collision provider. The Grid corner exception
+        // is only a single zero-length point contact, independently proven
+        // by the compiled brush interval oracle. A reverse trace must meet
+        // the same point; no shot may traverse a positive solid interval.
+        BreachTactics displayed=[mode presentedTacticsState];const BreachTacticsMap *map=displayed.map;
+        REQUIRE(map&&map->width==w&&map->height==h,@"actual native state lacks the paired grid");
+        int longClear=0,longBlocked=0,longPhysicalBlocked=0,nativeGrazes=0;
+        for(int a=0;a<w*h;++a)if(Walkable([tiles characterAtIndex:a])){
+            BreachTacticsCell from={a%w,a/w,0};simd_float3 p=AtCell(ox,oz,from.x,from.z,1.26f);
+            for(int b=a+1;b<w*h;++b)if(Walkable([tiles characterAtIndex:b])){
+                BreachTacticsCell to={b%w,b/w,0};simd_float3 q=AtCell(ox,oz,to.x,to.z,1.26f);
+                BOOL clear=BreachTacticsHasSight(map,from,to);
+                WorldTrace forward=[depot.collision traceFrom:p to:q mins:zero maxs:zero purpose:WorldTraceSolid];
+                if(clear){
+                    ++longClear;
+                    if(forward.hit||forward.startSolid){
+                        WorldTrace reverse=[depot.collision traceFrom:q to:p mins:zero maxs:zero purpose:WorldTraceSolid];
+                        REQUIRE(forward.hit&&reverse.hit&&!forward.startSolid&&!reverse.startSolid&&fabsf(1.f-forward.fraction-reverse.fraction)<.00001f,
+                            ([NSString stringWithFormat:@"logical clear shot crosses physical solid: %d,%d to %d,%d",from.x,from.z,to.x,to.z]));
+                        ++nativeGrazes;
+                    }
+                }else{++longBlocked;if(forward.hit||forward.startSolid)++longPhysicalBlocked;}
+            }
+        }
+        REQUIRE(longClear==38730&&longBlocked==110601&&longPhysicalBlocked>20000&&nativeGrazes<=119,@"full-board native LOS proof incomplete");
+        printf("native long sight clear=%d blocked=%d real obstacles=%d zero-length corner grazes=%d\n",longClear,longBlocked,longPhysicalBlocked,nativeGrazes);
         for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2){
             simd_float3 p={x*7.5f,.2f,z*7.5f};
             WorldTrace h=[depot.collision traceFrom:p to:p-(simd_float3){0,.6f,0} mins:zero maxs:zero purpose:WorldTraceSolid];
