@@ -714,6 +714,40 @@ static void DetourWord(NSMutableData *data,uint32_t value) {
     value=CFSwapInt32HostToLittle(value);[data appendBytes:&value length:4];
 }
 
+static NSDictionary *VisitorFixture(int mode){
+    BOOL tail=mode!=0;uint32_t n=tail?5:3,e=tail?(mode==3?5:mode==8?3:4):2,p=tail?1:0;
+    NSMutableData *raw=[NSMutableData dataWithBytes:"PWN1" length:4];DetourWord(raw,n);DetourWord(raw,e);DetourWord(raw,p);
+    simd_float2 points[]={LC2(0,0),LC2(4,0),LC2(8,0),LC2(4,4),LC2(4,8)};
+    for(uint32_t i=0;i<n;++i)for(int j=0;j<2;++j){float f=points[i][j];uint32_t bits;memcpy(&bits,&f,4);DetourWord(raw,bits);}
+    const int edges[][2]={{0,1},{1,2},{1,3},{3,4},{4,2}};
+    for(uint32_t i=0;i<e;++i){int j=mode==8&&i==2?3:i;DetourWord(raw,edges[j][0]);DetourWord(raw,edges[j][1]);DetourWord(raw,UINT32_MAX);uint8_t flags=0;[raw appendBytes:&flags length:1];}
+    uint8_t kind=mode==4?HWalkWork:mode==9?HWalkTransit:HWalkPark;
+    if(tail){DetourWord(raw,4);[raw appendBytes:&kind length:1];}
+    uint32_t stamp=2166136261u;const uint8_t *bytes=raw.bytes;
+    for(NSUInteger i=0;i<raw.length;++i)stamp=(stamp^bytes[i])*16777619u;
+    NSData *encoded=[raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(encoded);
+    NSMutableDictionary *d=[@{@"packed":[encoded base64EncodedStringWithOptions:0],@"randomIdentity":@"spatial-mm-v1"} mutableCopy];
+    if(mode!=6)d[@"dwell"]=@{@"version":@1,@"anchors":tail&&mode!=3?@[@[@4,@(kind),@5,@8]]:@[]};
+    // Mode7 is the legacy public graph without an explicit visitor
+    // extension. Compatibility is deliberate; only the declared new
+    // visitor tail is excluded from resident origin selection.
+    if(tail&&mode!=7)d[@"visitOnly"]=@{@"version":@1,@"first":mode==5?@2:@3,@"end":@5,@"sourceStamp":@(stamp+(mode==2?1:0))};
+    return d;
+}
+static void CheckVisitorTailOrigins(void){
+    NSArray *origin=nil;
+    for(int mode=0;mode<10;++mode){
+        HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:VisitorFixture(mode) city:(id<HCity>)[HDetourCityFixture new]];
+        if(mode==0||mode==1||mode==7){
+            HCheck(net);NSArray *seeds=[net valueForKey:@"seeds"];
+            HCheck(seeds.count==(mode==7?5:3));
+            if(mode==0)origin=seeds;
+            if(mode==1)HCheck([origin isEqualToArray:seeds]);
+        }else HCheck(!net);
+    }
+    puts("PASS: genuine public visitor-only append preserves every original resident address; stale, malformed, transit/work, isolated or through-shortcut extensions fail closed.");
+}
+
 static HWalkNetwork *DetourNetworkLanes(BOOL alternate,uint8_t firstLanes) {
     NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
     DetourWord(data,4);DetourWord(data,alternate?4:3);DetourWord(data,0);
@@ -1329,8 +1363,8 @@ static void CheckCompactFootwaySidecar(void) {
 // of the new public/private filter against itself or silently skip queries.
 static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
     NSArray *pads=g[@"busQueuePads"];if(!pads.count){
-        if(!g[@"compactWalks"]&&!g[@"groundApproachRooms"])return g;
-        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];[base removeObjectForKey:@"groundApproachRooms"];return base.copy;
+        if(!g[@"compactWalks"]&&!g[@"approachRooms"]&&!g[@"groundApproachRooms"])return g;
+        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];[base removeObjectForKey:@"approachRooms"];[base removeObjectForKey:@"groundApproachRooms"];return base.copy;
     }
     NSData *encoded=[[NSData alloc]initWithBase64EncodedString:g[@"packed"] options:0];
     NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw.length>=16);
@@ -1352,7 +1386,15 @@ static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
     NSMutableDictionary *actual=[g mutableCopy];actual[@"packed"]=[compressed base64EncodedStringWithOptions:0];[actual removeObjectForKey:@"busQueuePads"];
     // The full independent A* oracle below must see the *original* edge
     // cost bits, not the geometry-only shortcut packet under test.
-    [actual removeObjectForKey:@"compactWalks"];[actual removeObjectForKey:@"groundApproachRooms"];return actual.copy;
+    [actual removeObjectForKey:@"compactWalks"];[actual removeObjectForKey:@"approachRooms"];[actual removeObjectForKey:@"groundApproachRooms"];
+    if(actual[@"visitOnly"]){
+        // Private waiting leaves are omitted only from this independent
+        // oracle. The public visitor extension is still the exact same
+        // origin policy, so re-stamp its reconstructed raw packet.
+        NSMutableDictionary *visit=[actual[@"visitOnly"] mutableCopy];visit[@"sourceStamp"]=@(WalkPacketStamp(public));
+        actual[@"visitOnly"]=visit;
+    }
+    return actual.copy;
 }
 static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     NSDictionary *side=g[@"compactWalks"];if(!side)return;
@@ -1378,13 +1420,14 @@ static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     }
     HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every original and supplementary directed mask verified against the actual cooked record.\n",(unsigned long)compact,e);
 }
-static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
-    NSDictionary *packet=city.pedestrianNetwork[@"groundApproachRooms"];if(!packet)return;
-    NSDictionary *decoded=[network valueForKey:@"approachRooms"];NSArray *rows=packet[@"rows"];
+static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city,BOOL unsignedGround){
+    NSString *key=unsignedGround?@"groundApproachRooms":@"approachRooms",*other=unsignedGround?@"approachRooms":@"groundApproachRooms";
+    NSDictionary *packet=city.pedestrianNetwork[key];if(!packet)return;
+    NSDictionary *decoded=[network valueForKey:key];NSArray *rows=packet[@"rows"];
     HCheck(rows.count&&decoded.count==rows.count);
     // Stale source, fake ordinary endpoint and invalid room lists fail
     // closed; old graph remains readable and all stock routes remain.
-    for(int mode=0;mode<4;mode++){
+    for(int mode=0;mode<(unsignedGround?4:3);mode++){
         NSMutableDictionary *d=[city.pedestrianNetwork mutableCopy],*bad=[packet mutableCopy];
         if(mode==0)bad[@"sourceStamp"]=@([packet[@"sourceStamp"] unsignedIntValue]+1u);
         else{
@@ -1393,7 +1436,8 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
             else {NSInteger badWalk=-1;for(LCLocalZebraCrossing *cross in city.localYieldCrossings)if(!cross.ground){badWalk=cross.walk;break;} HCheck(badWalk>=0);row[2]=@(badWalk);}
             wrong[0]=row;bad[@"rows"]=wrong;
         }
-        d[@"groundApproachRooms"]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&![[(NSDictionary *)[fallback valueForKey:@"approachRooms"] allKeys] count]);
+        d[key]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&![[(NSDictionary *)[fallback valueForKey:key] allKeys] count]);
+        HCheck([[(NSDictionary *)[fallback valueForKey:other] allKeys] count]==[[(NSDictionary *)[network valueForKey:other] allKeys] count]);
     }
     NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];HCheck(models.count);
     NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
@@ -1424,14 +1468,15 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
             examined++;
         }
     }
-    printf("PASS: %lu actual physically certified ordinary ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
+    printf("PASS: %lu actual %s dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,unsignedGround?"ordinary ground":"signed-curb ordinary",(unsigned long)samples);
 }
 
 static void CheckSearchActual(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
     ValidateActualCompactWalkEdges(network,city.pedestrianNetwork);
-    ValidateActualApproachRooms(network,city);
+    ValidateActualApproachRooms(network,city,NO);
+    ValidateActualApproachRooms(network,city,YES);
     NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
     HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
     NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=[reference valueForKey:@"edges"],
@@ -2978,6 +3023,7 @@ void HCheckPedestrianTraffic(void) {
     CheckCrowdPassing();
     CheckRetreatBlockAge();
     CheckPlaceDwell();
+    CheckVisitorTailOrigins();
     CheckWalkCollisionProofCache();
     CheckWalkSearchReuse();
     CheckIndexedPlaceChoice();

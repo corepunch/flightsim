@@ -433,6 +433,9 @@ def pack_network(graph):
                 reservedWalks=graph.get('reservedWalks',[]),
                 randomIdentity='spatial-mm-v1',
                 dwell=dict(version=1,anchors=graph.get('dwell',[])))
+    if 'visitOnly' in graph:
+        from city.traffic.visit_tail import pack as pack_visit_tail
+        packet['visitOnly']=pack_visit_tail(graph,payload)
     if 'compactWalks' in graph:
         from city.traffic.compact_walks import encode
         sidecar=encode(graph['compactWalks'],payload)

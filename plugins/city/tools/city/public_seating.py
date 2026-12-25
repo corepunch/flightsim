@@ -25,13 +25,18 @@ def world_props(root,fleet):
     for _ in range(n):c,=struct.unpack_from('<H',data,o);o+=9+c*29 if magic==b'VIL8' else 8+c*25
     for _ in range(count):
         k,=struct.unpack_from('<I',data,o);fmt='<I7f' if k==12 else '<I5fB';_,x,y,z,yaw,s,*extra=struct.unpack_from(fmt,data,o);o+=struct.calcsize(fmt)
-        if k==12:w,d=extra;w/=2;d=max(.06,d);variant=0
+        if k==12:
+            # CityMap.FixtureHalf: the canopy is overhead. Only the
+            # 12cm-wide back panel obstructs a ground-level walker/seat.
+            # The native shelter dimensions are already in world metres.
+            w,_canopyDepth=extra;w/=2;d=.06;variant=0
         elif k==24:w,d=1.22,6.095 if extra[0]>=4 else 3.03;variant=extra[0]
         elif k==25:w,d=6.5,3.5;variant=extra[0]
         elif k==26:w,d=byid[extra[0]]['half'];variant=extra[0]
         elif k==27:w,d=((.65,.65),(.75,.75),(.65,.62))[extra[0]];variant=extra[0]
         else:w,d=HALVES[k];variant=extra[0]
-        props.append((k,x,y,z,yaw,s,variant));obstacles.append(rect(x,z,yaw,w*s,d*s))
+        props.append((k,x,y,z,yaw,s,variant))
+        obstacles.append(rect(x,z,yaw,w,d) if k==12 else rect(x,z,yaw,w*s,d*s))
     data=(root/'buildings.bin').read_bytes();magic,count=struct.unpack_from('<4sI',data);assert magic==b'BLD2';o=8
     for _ in range(count):
         low,high,loops=struct.unpack_from('<ffH',data,o);o+=10

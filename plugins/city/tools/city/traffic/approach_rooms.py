@@ -1,4 +1,4 @@
-"""Small physically certified local recovery rooms near narrow actual ordinary painted curbs.
+"""Small physically certified local recovery rooms near narrow actual marked curbs.
 
 A landing is often an L-shaped elbow: its graph anchor is deliberately
 near the inside corner, not the center of the usable sidewalk. Pack a
@@ -138,48 +138,55 @@ def fit_final(root,fleet,source_solids,elevation):
     xy=list(struct.iter_unpack('<ff',payload[16:off]))
     edges=list(struct.iter_unpack('<IIiB',payload[off:off+13*e]))
     signed={int(w) for row in routes['signals'] for w in row.get('walks',())}
+    reserved=set(data.get('reservedWalks',()))
     # Exactly the existing physical ground rows that are also validated by
     # native CityMap, not arbitrary unnamed crossings or deck paint.
     wayfinding=json.loads((root/'layout.json').read_text()).get('transportWayfinding',{})
     certified={int(row['walk']) for row in wayfinding.get('groundCrossings',())
                if row.get('surface')=='ground'}-signed
-    reserved=set(data.get('reservedWalks',()))
-    # A crossing mouth may legitimately be too narrow for a dry room.
-    # Only use a directly connected, already surveyed ordinary approach
-    # (the native strip gather radius). This adds no lane or graph edge.
-    from collections import defaultdict
-    public=n-len(data.get('busQueuePads',()))
-    endpoints=defaultdict(set);adjacent=defaultdict(set)
-    for a,b,w,flags in edges:
-        if max(a,b)>=public:continue
-        if w in certified-reserved:
-            endpoints[a].add(w);endpoints[b].add(w)
-        elif w<0 and flags and math.dist(xy[a],xy[b])<=4:
-            adjacent[a].add(b);adjacent[b].add(a)
-    if not endpoints:return []
-    anchors=set(endpoints)|{j for i in endpoints for j in adjacent[i]}
-    region=geo.union_all([geo.Point(xy[i]).buffer(2*RADIUS+1) for i in sorted(anchors)])
-    # Exact final VTP4 visible WALK and ROAD polygons. This is the existing
-    # native public seating's material reader, not another city survey.
-    walk,road=surfaces(root/'terrain.plan',region)
-    _,baked=world_props(root,fleet)
-    activity=json.loads((root/'activity.json').read_text())
-    models={r['id']:r['halfSize'] for r in fleet}
-    for row in activity.get('fittedParking',()):
-        x,z,yaw=row['pose'];width,length=models[row['model']]
-        baked.append(rect(x,z,-yaw,width,length))
-    solids=list(source_solids)+baked+packed_infrastructure(root/'world.bin',elevation)
-    fitted=dict(certify(dict(nodes=xy,edges=edges,reservedWalks=reserved),walk,road,solids,routes['signals'],anchors))
-    chosen={}
-    for endpoint,ws in sorted(endpoints.items()):
-        if endpoint in fitted:continue
-        for anchor in sorted(adjacent[endpoint]):
-            if anchor not in fitted:continue
-            key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(ws))
-            if anchor not in chosen or key<chosen[anchor][0]:chosen[anchor]=(key,fitted[anchor])
-    rows=[[i,key[1],key[2],rooms] for i,(key,rooms) in sorted(chosen.items())]
-    if rows:
-        data['groundApproachRooms']=dict(version=1,sourceStamp=stamp(payload),rows=rows)
+    # Preserve independently certified signed and unsigned dry approach
+    # scopes. A room in one class never creates authority in the other.
+    scopes=(('approachRooms',signed),('groundApproachRooms',certified))
+    result=[]
+    for field,crossings in scopes:
+        # A crossing mouth may legitimately be too narrow for a dry room.
+        # Only use a directly connected, already surveyed ordinary approach
+        # (the native strip gather radius). This adds no lane or graph edge.
+        from collections import defaultdict
+        public=n-len(data.get('busQueuePads',()))
+        endpoints=defaultdict(set);adjacent=defaultdict(set)
+        for a,b,w,flags in edges:
+            if max(a,b)>=public:continue
+            if w in crossings-reserved:
+                endpoints[a].add(w);endpoints[b].add(w)
+            elif w<0 and flags and math.dist(xy[a],xy[b])<=4:
+                adjacent[a].add(b);adjacent[b].add(a)
+        if not endpoints:continue
+        anchors=set(endpoints)|{j for i in endpoints for j in adjacent[i]}
+        region=geo.union_all([geo.Point(xy[i]).buffer(2*RADIUS+1) for i in sorted(anchors)])
+        # Exact final VTP4 visible WALK and ROAD polygons. This is the existing
+        # native public seating's material reader, not another city survey.
+        walk,road=surfaces(root/'terrain.plan',region)
+        _,baked=world_props(root,fleet)
+        activity=json.loads((root/'activity.json').read_text())
+        models={r['id']:r['halfSize'] for r in fleet}
+        for row in activity.get('fittedParking',()):
+            x,z,yaw=row['pose'];width,length=models[row['model']]
+            baked.append(rect(x,z,-yaw,width,length))
+        solids=list(source_solids)+baked+packed_infrastructure(root/'world.bin',elevation)
+        fitted=dict(certify(dict(nodes=xy,edges=edges,reservedWalks=reserved),walk,road,solids,routes['signals'],anchors))
+        chosen={}
+        for endpoint,ws in sorted(endpoints.items()):
+            if endpoint in fitted:continue
+            for anchor in sorted(adjacent[endpoint]):
+                if anchor not in fitted:continue
+                key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(ws))
+                if anchor not in chosen or key<chosen[anchor][0]:chosen[anchor]=(key,fitted[anchor])
+        rows=[[i,key[1],key[2],rooms] for i,(key,rooms) in sorted(chosen.items())]
+        if rows:
+            data[field]=dict(version=1,sourceStamp=stamp(payload),rows=rows)
+            result.extend(rows)
+        print('Native '+field+':',len(rows),'ordinary anchors;',sum(len(q[3]) for q in rows),'actual convex rooms',flush=True)
+    if result:
         path.write_text(json.dumps(routes,ensure_ascii=False)+'\n')
-    print('Native physically certified ordinary ground dry approach rooms:',len(rows),'ordinary anchors;',sum(len(q[3]) for q in rows),'actual convex rooms',flush=True)
-    return rows
+    return result

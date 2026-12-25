@@ -326,6 +326,41 @@ Ordinary station trips still use the next compatible stop. A worker can take a t
 [Stock native 60 Hz street witnesses](https://github.com/corepunch/flightsim/actions/runs/51618356383) measured a **162.00 m** one-stop trip and a **1,387.47 m** work trip through three intermediate stops. Both riders physically boarded, alighted at the signed destination, then walked again. The stationary origin viewpoint did not witness entering the workplace. The `[harbor-scheduled-service]` verification includes real-session passage, route signs, clear curb approaches, physical continuity and comparative CPU timings.
 
 
+### Real shoreline waiting rooms
+
+The authored terminal waiting recipe is fitted only inside its existing dry
+yard. It uses the original native shelters, benches, vendor, dock furniture
+and physical liner-pier deck; new raised walking surfaces and 2.4m promenades
+must clear every original route, parking bay and obstacle. No ferry timetable,
+bus stop, traffic spawn or new resident household is invented. A single
+connected visit-only public tree appends real leisure/shop leaves; the PWN1
+origin-prefix contract preserves every existing logical resident address,
+saved home/work and canonical clothing. Each leaf has a real native facing
+target and an independently supported path. Sheltered seating is fitted
+against the native shelter's physical back panel, not its overhead canopy;
+the ten existing bench attachments retain their original records.
+
+Narrow signed curb mouths may have a useful wider ordinary approach on the
+same actual sidewalk. The optional source-stamped dry approach rooms come
+from the final packed WALK/ROAD surfaces and real vehicle, fixture, building
+and transport footprints. They never add a graph edge, new crossing or queue
+reservation. The unchanged local passing strip has first priority; only an
+actual mutual ordinary body blockage can use the certified dry cover. If both
+original route endpoints remain occupied, the existing lower-priority
+resident may use a physically clear shoulder and then return along that
+connector to its unchanged route, without changing its destination or gate.
+The native world verifies every cooked room against actual ground and walking
+collision, including the original and fitted parked bodies.
+
+The optional [harbor-terminal-waiting] native review cooks the same authored
+city with and without this single recipe in disposable worktrees, compares all
+old roads, traffic, parked identities, public graph, private queue-pad
+positions, wardrobe, fixtures, utility spans and physical terrain, checks each
+new native footway/deck, then uses ordinary player input and observes existing
+resident arrivals, dwell and departure. The paired views and genuine event
+photographs are native game captures, not generated concept images.
+
+
 ### Residential and neighborhood parking
 
 The public street sample, its stable mission slots, live commuter destinations,
