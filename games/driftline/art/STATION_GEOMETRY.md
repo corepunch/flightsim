@@ -191,3 +191,12 @@ public lounge zone follows the wider hull. All other stations are unaffected.
 `tests/test_observation_windows.py` reads real BSP pressure-seal brush collision,
 actual tessellated patch/brush/model optical occlusion, curved floor support,
 standing panorama coverage and the original wall ink count from the final bake.
+
+Cinder's shorter industrial lounge uses the same modular arc with ten
+pressure sections and eight slimmer panes. Its rectangular entry keeps the
+old door and functional roof fixture/ribs; only the entry-side posts remain,
+so neither a freestanding chord post nor the rounded pressure hull takes the
+existing steward/engineer work position. As with Helix, only the affected
+SHIPYARD stencil moves to a real retained opaque wall, never a sign panel.
+The eye-height panorama and actual worker posts are checked against the real
+compiled draw triangles and pressure hull, not source-reported dimensions.

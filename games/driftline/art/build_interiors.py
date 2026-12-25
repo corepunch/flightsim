@@ -292,12 +292,16 @@ class World:
         else:
             self.box(trim, (x0, y0, z1 - 0.16), (x1, y1, z1))
 
-    def dress_room(self, smin, smax, lamps=True):
+    def dress_room(self, smin, smax, lamps=True, *, corner_posts="all"):
         x0, y0, z0 = smin
         x1, y1, z1 = smax
         inset = 0.55
+        if corner_posts not in ("all","west"):
+            raise ValueError(f"Unknown room corner post layout {corner_posts}")
         if x1 - x0 > 5.4 and z1 - z0 > 5.4:
-            for x, z in ((x0 + inset, z0 + inset), (x1 - inset, z0 + inset), (x0 + inset, z1 - inset), (x1 - inset, z1 - inset)):
+            corners=((x0 + inset, z0 + inset), (x1 - inset, z0 + inset), (x0 + inset, z1 - inset), (x1 - inset, z1 - inset))
+            for x, z in corners:
+                if corner_posts=="west" and x>x0+inset:continue
                 self.pillar(x, z, y0, y1 - 0.08, half=0.22)
         step = 4.0 if (z1 - z0) > 10 else 3.2
         z = z0 + 1.6
@@ -613,8 +617,8 @@ def outpost(name, floor, wall, spawn_z=2):
                doors={"south": ((0, 4.4, 3.2),), "east": ((15, 3.2, 3.0),), "west": ((15, 3.2, 3.0),)})
         w.room((-24, 0, 10), (-8, 5.4, 26), "industrial/grate", wall, wall,
                doors={"east": ((15, 3.2, 3.0),), "north":((-18,3.2,3.35),)})
-        w.room((8, 0, 10), (18, 4.8, 22), floor, wall, wall,
-               doors={"west": ((15, 3.2, 3.0),)})
+        from station_observation import CINDER_DECK
+        CINDER_DECK.build(w,wall,wall,doors={"west":((15,3.2,3.0),)},floor_role=floor,dress_access=True)
         market, crates, seats = (0, 0, 18), [(-20, 0, 14), (-17, 0, 16), (-21, 0, 20), (-16, 0, 22)], [(13, 0, 18)]
         extra = [("Console", (15, 0, 13), -1.57), ("Crane", (-14, 0, 22), 0)]
         signs = [("CINDER YARD", (0, 1.1, 6.6), 3.1416), ("EXCHANGE", (0, 1.0, 17.2), 3.1416),
@@ -651,6 +655,9 @@ def outpost(name, floor, wall, spawn_z=2):
         {"name": "{#driftline.zone.cargo}", "min": [-24, 0, 10], "max": [-8, 5.4, 26]},
         {"name": "{#driftline.zone.lounge}", "min": [8, 0, 10], "max": [22, 4.8, 26]},
     ]
+    if name=="cinder":
+        w.zones[3].update(min=[CINDER_DECK.west,CINDER_DECK.floor,CINDER_DECK.south],
+                          max=[CINDER_DECK.outer_edge,CINDER_DECK.ceiling,CINDER_DECK.north])
     w.terminals = [
         {"id": "market", "kind": "market", "pos": list(market)},
         {"id": "airlock", "kind": "ship", "pos": [0, 0, -6.4]},

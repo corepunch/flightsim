@@ -111,7 +111,7 @@ class ObservationDeck:
             controls.append(row)
         w.patches.append({'material':role,'points':controls})
 
-    def build(self,w,wall,ceiling,door_z,door_width):
+    def build(self,w,wall,ceiling,*,doors,floor_role=PRESSURE,dress_access=False):
         assert self.bays%2==0 and self.bays>=8 and self.bays<=14
         assert self.floor+.6<self.sill<self.head<self.ceiling-.5
         assert self.radius>=4 and self.taper<self.radius*.2
@@ -119,15 +119,22 @@ class ObservationDeck:
         # where it actually meets the neighbouring station interiors.
         split=min(self.west+2.7,self.cx-.4)
         w.box(SERVICE,(self.west,self.floor-.4,self.south),(split,self.floor,self.north),detail=False)
-        w.box(PRESSURE,(split,self.floor-.4,self.south),(self.cx,self.floor,self.north),detail=False)
+        w.box(floor_role,(split,self.floor-.4,self.south),(self.cx,self.floor,self.north),detail=False)
         w.box(ceiling,(self.west,self.ceiling,self.south),(self.cx,self.ceiling+.4,self.north),detail=False)
-        w.wall_x(self.west,self.south,self.north,self.floor,self.ceiling,wall,((door_z,door_width,3.),))
-        w.wall_z(self.south,self.west,self.cx,self.floor,self.ceiling,wall)
-        w.wall_z(self.north,self.west,self.cx,self.floor,self.ceiling,wall)
+        if set(doors)-{"west","south","north"}:
+            raise ValueError(f"Personnel openings must be on the connected straight pressure walls: {doors}")
+        w.wall_x(self.west,self.south,self.north,self.floor,self.ceiling,wall,doors.get("west",()))
+        w.wall_z(self.south,self.west,self.cx,self.floor,self.ceiling,wall,doors.get("south",()))
+        w.wall_z(self.north,self.west,self.cx,self.floor,self.ceiling,wall,doors.get("north",()))
+        if dress_access:
+            # Keep the existing rectangular access area's functional ceiling
+            # fixtures/ribs. Never extend its individual corner posts or
+            # straight beams into the curved exterior hull or the glass.
+            w.dress_room((self.west,self.floor,self.south),(self.cx,self.ceiling,self.north),corner_posts="west")
         # True convex wedge floor sectors, with a continuous radial walkway
         # band and a flush, narrow seam trim. No duplicate floor layer.
         angles=self.angles;R=self.radius;thick=self.thickness
-        self.flat_half_disk(w,PRESSURE,self.floor-.4,self.floor,R-1.10)
+        self.flat_half_disk(w,floor_role,self.floor-.4,self.floor,R-1.10)
         self.flat_half_disk(w,ceiling,self.ceiling,self.ceiling+.4,self.radius_at(self.ceiling)+thick)
         for i,(a,b) in enumerate(zip(angles,angles[1:])):
             self.flat_sector(w,EDGE,a,b,self.floor-.4,self.floor,R-1.10,R-.98)
@@ -170,3 +177,5 @@ class ObservationDeck:
 
 
 HELIX_DECK=ObservationDeck(8,17.2,18,6,0,4.6,.94,3.38)
+
+CINDER_DECK=ObservationDeck(8,15.3,16,6,0,4.8,1.12,3.25,bays=10,taper=.38)
