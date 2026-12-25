@@ -1,28 +1,35 @@
-From ae672c203ee6645049b95e2273cd7fe9b689d16f Mon Sep 17 00:00:00 2001
+From 1b492e6737bf883b355467264c8cb2c2bffba294 Mon Sep 17 00:00:00 2001
 From: OpenAI <noreply@openai.com>
 Date: Fri, 25 Dec 2026 18:19:47 +0100
 Subject: [PATCH] Keep one 28-byte lossless cell-local ground face per terrain
  triangle
 
 ---
- plugins/city/src/City.h                    | 27 ++++++++++
+ plugins/city/src/City.h                    | 28 ++++++++++
  plugins/city/src/CityGroundStorage.h       | 24 +++++++++
  plugins/city/src/FootwayEdges.m            | 46 ++++++++++------
  plugins/city/src/TerrainPlan.m             | 61 ++++++++++++----------
  plugins/city/tests/GroundCellStorageTest.c | 30 +++++++++++
- 5 files changed, 143 insertions(+), 45 deletions(-)
+ 5 files changed, 144 insertions(+), 45 deletions(-)
  create mode 100644 plugins/city/src/CityGroundStorage.h
  create mode 100644 plugins/city/tests/GroundCellStorageTest.c
 
 diff --git a/plugins/city/src/City.h b/plugins/city/src/City.h
-index cf7942b..c875a39 100644
+index cf7942b..cf13159 100644
 --- a/plugins/city/src/City.h
 +++ b/plugins/city/src/City.h
-@@ -275,7 +275,31 @@ void LCTunnelWallDetails(LCMeshBatch *batch,simd_float3 startFloor,simd_float3 e
- - (void)draw:(LCMeshBatch *)batch;
- @end
+@@ -2,6 +2,8 @@
+ #import "../native/CityNative.h"
+ #import "../../buildings/src/LCBuilding.h"
  
 +#include "CityGroundStorage.h"
++
+ NS_ASSUME_NONNULL_BEGIN
+ 
+ typedef NS_ENUM(NSInteger, LCFixtureKind) {
+@@ -276,6 +278,29 @@ void LCTunnelWallDetails(LCMeshBatch *batch,simd_float3 startFloor,simd_float3 e
+ @end
+ 
  typedef struct { LCCityTriangle triangle; uint8_t slot; } LCGroundFace;
 +// Synchronous read-only view. A cooked tile holds only packed faces; geometry
 +// tools may still provide arbitrary, non-grid native triangles without loss.
@@ -50,7 +57,7 @@ index cf7942b..c875a39 100644
  typedef struct { simd_float3 start,end; } LCCurbEdge;
  typedef struct { simd_float2 start, delta, across, sidewalks; float scale, lanes; BOOL aisle; } LCRoadAxis;
  BOOL LCRoadAxisRead(LCCityReader *reader, BOOL hasSidewalks, LCRoadAxis *axis);
-@@ -296,11 +320,14 @@ void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 point, simd_float3 norm
+@@ -296,11 +321,14 @@ void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 point, simd_float3 norm
  /// The raised/unraised boundary. A grid edge and the shorter contour
  /// edges that share it cancel, so a curb is not drawn through the pavement.
  + (NSData *)boundaryFromRaisedFaces:(NSData *)faces origin:(simd_float2)origin;
