@@ -37,7 +37,13 @@ class BreachEffectLights(unittest.TestCase):
         self.assertIn('FSGameProviderIdentifier(@"world")', DEPOT)
         self.assertIn('material.multiply.mappingChannel=1', (NATIVE.parents[2]/'plugins/bsp/render/BSPGeometry.m').read_text())
         self.assertIn('BreachBakedSurfaceShader(grille,range)',DEPOT)
-        self.assertIn('SCNMaterial *m=n.geometry.firstMaterial',DEPOT)
+        # Spatial batches share the same static material. Configure each real
+        # binding once; checking only the first material in each node no
+        # longer covers multi-material geometry or the shared BSP registry.
+        self.assertIn('WorldEnumerateStaticMaterials(_levelRenderer,',DEPOT)
+        self.assertIn('if (!m.multiply.contents) return;',DEPOT)
+        provider=(NATIVE.parents[2]/'plugins/bsp/render/BSPWorld.m').read_text()
+        self.assertIn('[_bindings enumerateMaterials:visitor]',provider)
         self.assertIn('DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects)',DEPOT)
 
     def test_no_extra_light_when_no_effect_is_in_range(self):
