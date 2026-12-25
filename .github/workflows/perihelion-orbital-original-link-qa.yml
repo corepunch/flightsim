@@ -1,0 +1,35 @@
+name: Perihelion original per-level palette and native witness link
+on:
+  push:
+    branches: [qa/perihelion-orbital-original-link-dec25]
+jobs:
+  source-native:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact original production source (no QA child or direct-study BSP)
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          candidate=$(git rev-parse FETCH_HEAD^)
+          test "$candidate" = "171d57db21e41d264ae9ad8b3e8ac532e3d136f8"
+          git checkout --detach "$candidate"
+          test "$(git rev-parse HEAD^{tree})" = "8939dfe4b0913058a6eaa7a1c1199927e1ba5409"
+      - name: Actual native Signal game, bundle and review executable link
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME=signal-breach
+          make -j "$jobs" -f games/signal-breach/tests/BSPChecks.mk build/Native/SignalBreach/PerihelionCheck GAME=signal-breach
+          test -x build/Native/SignalBreach/PerihelionCheck
+      - name: Original old source, palette/provenance and tactical rule checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa-perihelion-venv"
+          py="$RUNNER_TEMP/qa-perihelion-venv/bin/python"
+          "$py" -m pip install 'Pillow==11.3.0'
+          "$py" -B games/signal-breach/tests/test_cold_return.py
+          "$py" -B games/signal-breach/tests/test_cold_return_tactics.py
+          "$py" -B games/signal-breach/tests/test_cold_return_bsp.py
+          "$py" -B games/signal-breach/tests/test_perihelion_relay.py
+          "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B tools/art/test_industrial_surfaces.py
+          "$py" -B games/signal-breach/tests/test_perihelion_playability.py
