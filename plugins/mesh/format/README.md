@@ -6,6 +6,18 @@ The City's existing emitter builds opaque 40 m steelwork groups. Cook those grou
 
 File content is little-endian. All lengths are bytes, arrays 4-byte aligned; offsets are derived from strict sequential bounds. The 64-byte header is four-byte magic/version FSS1, endian marker 0x01020304, total length, section count, 32-byte source recipe SHA256, body CRC32, uint32 layout ID 1, eight reserved zero bytes. A section is sorted unsigned uint64 key, uint32 record length including header, vertex count, group count, reserved zero. City keys use signed cell keys with the sign bit toggled. This is followed by 32 bytes per vertex (float32 xyz, normal xyz, UV), 16 bytes per vertex (float32 RGBA), then one record per material in ascending slot order. Group: uint32 slot, index count, packed triangle indices (16 bits up to 65,536 vertices, otherwise 32), zero-padding to 4 bytes. Validation fails on corrupt or stale files. A checked view never allocates, expands indices or retains a copy of the input. Deployment requires a write-once app resource (not in-place writes into a mounted file) and map-manifest digest, distinct from CRC corruption detection.
 
+### Layout and bounds
+
+| Attribute | Offset/width | Allowed range / reason |
+| --- | --- | --- |
+| Position | 0 / 3×binary32 | Finite section-world metres; exact authored boundary points. |
+| Normal | 12 / 3×binary32 | Generic finite. Rail additionally requires unit magnitude squared within 0.001. |
+| UV | 24 / 2×binary32 | Finite, including negative and repeating coordinates above 1; never clamped. |
+| Colour / material payload | Separate stream offset 0 / 4×binary32 | Generic finite, including integer codes and extended ranges. Rail alone requires equal RGB ambient visibility in [0,1], alpha 1. |
+| Triangle indices | 2 B for ≤65,536 vertices; otherwise 4 B | Each index < local vertex count. A wide section must actually reference an index >65,535. Group padding is only 0 or 2 zero bytes. |
+
+The reusable reader accepts a caller's explicit caps for total bytes, sections, vertices per section, groups per section, indices per group, total vertices/triangles and material slots. The static rail witness admits 16 MiB, 128 sections, 65,536 vertices per section, 12 groups/materials, 524,288 indices per group, 320,000 vertices and 220,000 triangles; it fails closed. Bounds are not LOD targets. Do not discard geometry to fit them. Each cook prints observed attribute extrema, largest local count, actual index widths and totals.
+
 ## Verify
 
 - Portable: `python3 plugins/mesh/tests/sections/check.py` (C11 compiler and zlib). Actual read-only mmap fixture; malformed header, payload, float, index, range, alignment padding, group/order and address-width cases. This is **not** a measurement of SceneKit or process footprint.

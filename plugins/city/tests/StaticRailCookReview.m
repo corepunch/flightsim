@@ -15,6 +15,10 @@
 #include <zlib.h>
 
 #define CHECK(x) do { if(!(x)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);exit(1);} } while(0)
+// Generous per-owner guardrails above the measured 52 cells, 247,948 vertices,
+// 164,024 triangles and 12,889,040 bytes. Refuse growth, never alter geometry to fit.
+static const MSBudget RailBudget={16u<<20,128,65536,12,524288,320000,220000,LCRailTread+1};
+_Static_assert(LCMeshStride == MSVertexStride, "native city attribute stream changed");
 static void SetWord(NSMutableData *d,NSUInteger off,uint32_t v) {
     CHECK(off<=d.length && d.length-off>=4); v=CFSwapInt32HostToLittle(v);
     [d replaceBytesInRange:NSMakeRange(off,4) withBytes:&v];
@@ -42,7 +46,10 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
     NSMutableArray *paths=[NSMutableArray array];
     for(NSDictionary *t in survey[@"tracks"]) [paths addObject:[[LCRailTrack alloc]initWithPoints:t[@"points"] halfGauge:gauge]];
     LCRailSteelwork *steel=LCRailBuildStatic(survey,paths,^(NSString *name,LCMesh *mesh){(void)name;(void)mesh;});
-    NSMutableData *d=[NSMutableData dataWithLength:MSHeaderBytes];__block uint32_t sections=0;
+    NSMutableData *d=[NSMutableData dataWithLength:MSHeaderBytes];__block uint32_t sections=0,vertices=0,triangles=0,maxLocal=0,groups16=0;
+    typedef struct { float low[12],high[12]; } Ranges;
+    __block Ranges stats;
+    for(unsigned a=0;a<12;a++){stats.low[a]=INFINITY;stats.high[a]=-INFINITY;}
     [d replaceBytesInRange:NSMakeRange(0,4) withBytes:"FSS1"];SetWord(d,4,0x01020304);
     [d replaceBytesInRange:NSMakeRange(16,32) withBytes:identity.bytes];SetWord(d,52,1);
     [steel visitSections:^(int64_t key,LCMesh *mesh){
@@ -51,11 +58,26 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
         NSUInteger nv=mesh.vertices.length/MSVertexStride, start=d.length;
         CHECK(nv>0 && nv<=UINT32_MAX && mesh.vertices.length==nv*MSVertexStride && mesh.colors.length==nv*MSColorStride &&
               mesh.groups.count>0 && mesh.groups.count<=UINT32_MAX && nv<=NSUIntegerMax/MSColorStride);
+        CHECK(sections<RailBudget.sections && nv<=RailBudget.verticesPerSection && nv<=RailBudget.totalVertices-vertices);
+        vertices+=(uint32_t)nv; maxLocal=MAX(maxLocal,(uint32_t)nv);
+        const float *attr=mesh.vertices.bytes,*rgba=mesh.colors.bytes;
+        for(NSUInteger i=0;i<nv;i++) {
+            for(unsigned a=0;a<12;a++){
+                float value=a<8?attr[8*i+a]:rgba[4*i+a-8];CHECK(isfinite(value));
+                stats.low[a]=fminf(stats.low[a],value);stats.high[a]=fmaxf(stats.high[a],value);
+            }
+            float nx=attr[8*i+3],ny=attr[8*i+4],nz=attr[8*i+5];
+            CHECK(fabsf(nx*nx+ny*ny+nz*nz-1)<.001f);
+            // Rail emitter specifically writes grayscale AO, not a city-wide colour rule.
+            CHECK(rgba[4*i]>=0 && rgba[4*i]<=1 && rgba[4*i]==rgba[4*i+1] && rgba[4*i]==rgba[4*i+2] && rgba[4*i+3]==1);
+        }
         [d increaseLengthBy:MSSectionBytes];SetWord(d,start,(uint32_t)k);SetWord(d,start+4,(uint32_t)(k>>32));
         SetWord(d,start+12,(uint32_t)nv);SetWord(d,start+16,(uint32_t)mesh.groups.count);
         [d appendData:mesh.vertices];[d appendData:mesh.colors];
         for(LCMeshGroup *g in mesh.groups) {
             NSUInteger at=d.length,num=g.indices.length/4;CHECK(g.slot>=0&&g.slot<=LCRailTread&&g.indices.length==num*4&&num<=UINT32_MAX);
+            CHECK(num<=RailBudget.indicesPerGroup && num%3==0 && num/3<=RailBudget.totalTriangles-triangles);
+            triangles+=(uint32_t)(num/3);groups16+=(nv<=65536);
             [d increaseLengthBy:8];SetWord(d,at,(uint32_t)g.slot);SetWord(d,at+4,(uint32_t)num);
             if(nv<=65536) {
                 at=d.length; [d increaseLengthBy:num*2]; uint16_t *dst=(uint16_t *)((uint8_t*)d.mutableBytes+at);
@@ -64,12 +86,16 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
             } else [d appendData:g.indices];
             [d increaseLengthBy:(4-(d.length&3))&3];
         }
-        CHECK(d.length<=UINT32_MAX);SetWord(d,start+8,(uint32_t)(d.length-start));sections++;
+        CHECK(d.length<=RailBudget.fileBytes);SetWord(d,start+8,(uint32_t)(d.length-start));sections++;
         if(livePalette) CheckLiveSection((MSSpan){(const uint8_t *)d.bytes+start,d.length-start},mesh,livePalette);
     }];
     SetWord(d,8,(uint32_t)d.length);SetWord(d,12,sections);
     SetWord(d,48,(uint32_t)crc32(0,(const uint8_t *)d.bytes+MSHeaderBytes,(uInt)(d.length-MSHeaderBytes)));
-    MSFile f;CHECK(MSValidate(d.bytes,d.length,identity.bytes,LCRailTread+1,&f));
+    MSFile f;CHECK(MSValidate(d.bytes,d.length,identity.bytes,RailBudget,&f));
+    printf("FSS1 budget actual: %lu/%u bytes, %u/%u sections, %u/%u vertices (%u peak local), %u/%u triangles, %u u16 groups, no u32\n",
+       (unsigned long)d.length,RailBudget.fileBytes,sections,RailBudget.sections,vertices,RailBudget.totalVertices,maxLocal,triangles,RailBudget.totalTriangles,groups16);
+    const char *names[]={"x","y","z","nx","ny","nz","u","v","r","g","b","a"};
+    for(unsigned a=0;a<12;a++)printf("%s=[%.9g,%.9g]%c",names[a],stats.low[a],stats.high[a],a==11?'\n':' ');
     return d;
 }
 static NSData *Map(NSURL *url) {
@@ -154,7 +180,7 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     MSFile f;SCNNode *root;NSUInteger size;
     @autoreleasepool {
         NSData *mapping=Map(url);size=mapping.length;
-        CHECK(MSValidate(mapping.bytes,size,h,LCRailTread+1,&f));
+        CHECK(MSValidate(mapping.bytes,size,h,RailBudget,&f));
         if(verify) @autoreleasepool {CHECK([mapping isEqual:Cook(survey,gauge,identity,palette)]);puts("byte-exact independent recook and live SceneKit triangle/material comparison");}
         root=Mount(mapping,&f,palette);
     } // The only remaining mapping owners must now be slices bound in the native scene.
