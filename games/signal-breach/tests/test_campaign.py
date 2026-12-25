@@ -43,13 +43,22 @@ static const WTVolume vols[]={{{vols}}};
 static const uint32_t ids[]={v(sorted(targets))};
 static const uint16_t waves[]={v(waves.values())},plan[]={v([0]+[targets[t] for t in sorted(targets)])};
 """
-def play(path,seeds,trace=False):
-    """Use one exact fixture compiler for ordinary plays and lighting pairs."""
+def play(path,seeds,trace=False,optional_west=False):
+    """Use one exact fixture compiler for ordinary plays, lighting pairs and the voluntary Thermal reserve."""
     with tempfile.TemporaryDirectory() as work:
         dest=Path(work);(dest/'CampaignFixture.h').write_text(fixture(path))
         flags=[]
         roles=json.loads((BASE/'config/balance.json').read_text())['enemies']
         g=json.loads((path/'battlefield.json').read_text())['tactics']
+        if optional_west:
+            assert path.name=='thermal-plant' and not trace
+            event=json.loads((path/'world-events.json').read_text())
+            reserve=next(w for w in event['waves'] if w['name']=='duct-g')
+            [mouth]=g['encounters'][reserve['encounter']]
+            unit=next(i for i,row in enumerate(g['units']) if row[:3]==mouth and row[3])
+            assert mouth==[5,28,0] and g['tiles'][28*g['width']+8] in '.E'
+            with (dest/'CampaignFixture.h').open('a') as f:
+                f.write(f'\n#define WEST_GOAL {{8,28,0}}\n#define WEST_SLOT {unit}\n')
         if any(roles[name]['side']>1 for name in g['roles'] if name):
             bsp=Compiled(path/(path.name+'.bsp'))
             solids=[]
@@ -58,7 +67,7 @@ def play(path,seeds,trace=False):
                 solids.append('{{%d,%d,%d},{%d,%d,%d}}'%tuple(round(v*1000) for v in (x,y,z,X,Y,Z)))
             (dest/'CampaignSolidFixture.h').write_text('static const WTBox solids[]={'+','.join(solids)+'};\n')
             flags=['-DCAMPAIGN_PHYSICAL_HULL']
-        source=BASE/'tests/CampaignPlay.c'
+        source=BASE/'tests'/('OptionalWestPlay.c' if optional_west else 'CampaignPlay.c')
         if trace:
             source=dest/'trace.c'
             source.write_text('#include "BreachReplayTrace.h"\n#include "CampaignPlay.c"\n')
@@ -71,10 +80,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('ids',nargs='*')
     p.add_argument('--seeds',type=int,default=3)
+    p.add_argument('--optional-west',action='store_true',help='Independent voluntary compressor-room route, release, grace and full win')
     p.add_argument('--compare',type=Path,help='Exact paired package of one selected mission; compare every resolved play record')
     args=p.parse_args()
     levels=json.loads((BASE/'environment/levels.json').read_text())['levels'][2:]
     assert [row["id"] for row in levels]==["freight-transfer","thermal-plant"]
+    if args.optional_west and (args.ids!=['thermal-plant'] or args.compare):p.error('Select only thermal-plant for the independent optional route')
     if args.compare and (len(args.ids)!=1 or args.compare.name!=args.ids[0]):p.error('A paired package must have the selected mission identifier as its folder name')
     with tempfile.TemporaryDirectory() as work:
         binary=Path(work)/'rules'
@@ -90,5 +101,5 @@ def main():
             a,b=play(args.compare,args.seeds,True),play(folder,args.seeds,True)
             assert a==b,'Accepted state/action replays changed across paired packages'
             print(f'{len(a.splitlines())} identical complete replay records, SHA256 {hashlib.sha256(a).hexdigest()}')
-        else:play(folder,args.seeds)
+        else:play(folder,args.seeds,optional_west=args.optional_west)
 if __name__=='__main__':main()
