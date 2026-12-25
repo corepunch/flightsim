@@ -1,0 +1,680 @@
+diff --git a/plugins/city/render/BuildingLight.m b/plugins/city/render/BuildingLight.m
+index cd99304..c0acc57 100644
+--- a/plugins/city/render/BuildingLight.m
++++ b/plugins/city/render/BuildingLight.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "CityRender.h"
+ #import "../src/City.h"
+ 
+@@ -41,7 +42,7 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
+             if (fixture.kind!=LCFixtureTree && fixture.kind!=LCFixturePalm) continue;
+             SCNGeometry *model = LCStreetTree(city.roots,fixture.treeModel+(fixture.kind==LCFixturePalm ? 3 : 0));
+             SCNVector3 high;
+-            if ([model getBoundingBoxMin:NULL max:&high]) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
++            if (MeshStaticPropBounds(model,NULL,&high)) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
+         }
+     }
+     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index fb4af22..4f8ee4a 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "CityRender.h"
+ #import "../src/City.h"
+ #import "../../buildings/scene-kit/LCScene.h"
+@@ -495,7 +496,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+             model=LCStreetProp(_city.roots,f.decorationName);
+             _kit[f.decorationName]=model;
+         }
+-        SCNNode *node=[SCNNode nodeWithGeometry:model];
++        SCNNode *node=MeshStaticPropNode(model);
+         node.name=@"CityMap:industrial-landmark";
+         node.simdPosition=f.position;
+         node.eulerAngles=SCNVector3Make(0,f.yaw,0);
+@@ -543,17 +544,21 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                 _kit[name]=model;
+             }
+         }
+-        SCNNode *node = [SCNNode nodeWithGeometry:model];
++        BOOL planted=kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"];
++        // The optional aggregate keeps its child fixtures in authored metres.
++        // Ordinary prop instances have exactly one node, as before.
++        SCNNode *node=planted?[SCNNode node]:MeshStaticPropNode(model);
++        if(planted)[node addChildNode:MeshStaticPropNode(model)];
+         node.simdPosition = fixture.position;
+         node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
+         float s = fixture.scale;
+         node.simdScale = (simd_float3){s,s,s};
+-        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
++        if (planted) {
+             // Two shared low-poly shrub crowns sit inside the existing trough.
+             // Their roots and collider remain part of the one planted fixture.
+             NSUInteger choice=(NSUInteger)fabsf(fixture.position.x*17+fixture.position.z*31)%3;
+             for (int i=0;i<2;++i) {
+-                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
++                SCNNode *plant=MeshStaticPropNode([self scenePlant:(choice+i)%3 bush:YES]);
+                 plant.simdPosition=(simd_float3){i ? .33f : -.33f,.49f,0};
+                 plant.simdScale=(simd_float3){.45f,.45f,.44f};
+                 [node addChildNode:plant];
+@@ -770,7 +775,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                     for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
+                         SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
+                         if(!far)continue;
+-                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
++                        SCNNode *plant=MeshStaticPropNode(far);
+                         plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+                         plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+                         float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+diff --git a/plugins/city/render/CityPropFile.h b/plugins/city/render/CityPropFile.h
+new file mode 100644
+index 0000000..228272d
+--- /dev/null
++++ b/plugins/city/render/CityPropFile.h
+@@ -0,0 +1,3 @@
++#import <SceneKit/SceneKit.h>
++#import <Metal/Metal.h>
++NSArray<SCNGeometry *> *LCPackedPropFile(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device);
+diff --git a/plugins/city/render/CityPropFile.m b/plugins/city/render/CityPropFile.m
+new file mode 100644
+index 0000000..8be8c6e
+--- /dev/null
++++ b/plugins/city/render/CityPropFile.m
+@@ -0,0 +1,86 @@
++#import "CityPropFile.h"
++#import "../../mesh/packed/SceneStatic.h"
++
++static void RequireProp(BOOL valid,NSString *path) {
++    if (!valid) [NSException raise:NSInternalInconsistencyException format:@"Missing or invalid prop: %@",path];
++}
++
++static uint32_t PropWord(NSData *data,NSUInteger *cursor,NSString *path) {
++    RequireProp(*cursor<=data.length && data.length-*cursor>=4,path);
++    uint32_t value;
++    memcpy(&value,(const uint8_t *)data.bytes+*cursor,4);
++    *cursor += 4;
++    return value;
++}
++
++@interface LCPropPart : NSObject
++@property(nonatomic) NSUInteger vertices,posOffset,visOffset;
++@property(nonatomic,strong) NSArray<SCNGeometryElement *> *elements;
++@property(nonatomic,strong) NSArray<SCNMaterial *> *materials;
++@end
++@implementation LCPropPart
++@end
++
++NSArray<SCNGeometry *> *LCPackedPropFile(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device) {
++    NSData *data=nil;
++    for(NSURL *root in roots){
++        data=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:[path stringByAppendingPathExtension:@"hprop"]]
++                                   options:NSDataReadingMappedIfSafe error:NULL];
++        if(data)break;
++    }
++    RequireProp(data.length>=4&&!memcmp(data.bytes,"HPR5",4),path);
++    NSMutableArray<LCPropPart *> *parts=[NSMutableArray arrayWithCapacity:2];
++    NSUInteger cursor=4; float largest=0;
++    while(cursor<data.length){
++        RequireProp(parts.count<2,path);
++        NSUInteger vertices=PropWord(data,&cursor,path),groups=PropWord(data,&cursor,path);
++        RequireProp(vertices&&vertices<=65536&&groups&&groups<=finishes.count,path);
++        NSMutableArray<NSNumber*> *counts=[NSMutableArray arrayWithCapacity:groups];
++        NSMutableArray<SCNMaterial*> *materials=[NSMutableArray arrayWithCapacity:groups];
++        NSUInteger total=0;
++        for(NSUInteger i=0;i<groups;++i){
++            NSNumber *slot=@(PropWord(data,&cursor,path));NSUInteger ix=PropWord(data,&cursor,path);
++            RequireProp(ix&&ix%3==0&&finishes[slot]&&ix<=(NSUIntegerMax-total),path);
++            [counts addObject:@(ix)];[materials addObject:finishes[slot]];total+=ix;
++        }
++        RequireProp(cursor<=data.length && vertices<=(data.length-cursor)/32,path);
++        NSUInteger index=cursor+32*vertices;RequireProp(total<=(data.length-index)/2,path);
++        NSUInteger colors=index+2*total;RequireProp(vertices<=data.length-colors,path);
++        NSUInteger end=colors+vertices;RequireProp(end<=NSUIntegerMax-3,path);end=(end+3)&~(NSUInteger)3;
++        RequireProp(end<=data.length,path);
++        const uint8_t *base=data.bytes;
++        for(NSUInteger i=0;i<vertices;i++){
++            float v[3];memcpy(v,base+cursor+32*i,12);
++            for(unsigned k=0;k<3;k++){RequireProp(isfinite(v[k]),path);largest=fmaxf(largest,fabsf(v[k]));}
++        }
++        NSMutableArray *elements=[NSMutableArray arrayWithCapacity:groups];
++        for(NSNumber *c in counts){
++            NSUInteger n=c.unsignedIntegerValue;
++            for(NSUInteger j=0;j<n;++j){uint16_t ix;memcpy(&ix,base+index+2*j,2);RequireProp(ix<vertices,path);}
++            NSData *indices=[data subdataWithRange:NSMakeRange(index,n*2)];
++            [elements addObject:[SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
++                                                           primitiveCount:n/3 bytesPerIndex:2]];
++            index+=n*2;
++        }
++        LCPropPart *part=[LCPropPart new];part.posOffset=cursor;part.visOffset=colors;part.vertices=vertices;
++        part.materials=materials;part.elements=elements;[parts addObject:part];cursor=end;
++    }
++    RequireProp(parts.count>0,path);
++    // Near and far see the same power-of-two lattice, anchored at the
++    // authored model origin; changing LOD cannot move a shared source point.
++    unsigned ticks=65536;while(ticks>1 && largest*ticks>32767)ticks>>=1;
++    RequireProp(largest*ticks<=32767,path);
++    RequireProp(device!=nil,path);
++    NSMutableArray *models=[NSMutableArray arrayWithCapacity:parts.count];const uint8_t *base=data.bytes;
++    for(LCPropPart *p in parts){
++        MeshStaticPropStream *stream=[[MeshStaticPropStream alloc]initWithDevice:device vertices:base+p.posOffset
++                       count:p.vertices visibility:base+p.visOffset positionTicks:ticks];
++        RequireProp(stream!=nil,path);NSArray *sources=stream.sources;RequireProp(sources.count==4,path);
++        SCNGeometry *g=[SCNGeometry geometryWithSources:sources elements:p.elements];
++        simd_float3 a=stream.authoredLow*ticks,b=stream.authoredHigh*ticks;
++        SCNVector3 lo=SCNVector3FromFloat3(a),hi=SCNVector3FromFloat3(b);[g setBoundingBoxMin:&lo max:&hi];
++        for(SCNMaterial *m in p.materials)MeshStaticPropApplyUV(m.diffuse);
++        g.materials=p.materials;[models addObject:g];
++    }
++    return models;
++}
+diff --git a/plugins/city/render/StreetLighting.m b/plugins/city/render/StreetLighting.m
+index ca433b4..43c0b2b 100644
+--- a/plugins/city/render/StreetLighting.m
++++ b/plugins/city/render/StreetLighting.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "CityRender.h"
+ #import "../src/City.h"
+ 
+@@ -17,7 +18,7 @@ NSString *LCStreetLampModel(LCFixture *fixture) {
+ // keeps the cream optic slot separate from its photographed metal housing.
+ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
+     SCNGeometrySource *positions=[mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+-    if (!positions || positions.componentsPerVector!=3 || positions.bytesPerComponent!=4) return NO;
++    MeshStaticPropStream *stream=MeshPropStreamOfSource(positions);if(!stream)return NO;
+     simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
+     for (NSInteger i=0;i<mesh.geometryElementCount;i++) {
+         if (![mesh.materials[i].name isEqualToString:@"lampLens"]) continue;
+@@ -27,8 +28,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
+             if (e.bytesPerIndex!=2 && e.bytesPerIndex!=4) return NO;
+             memcpy(&index,(const uint8_t *)e.data.bytes+j*e.bytesPerIndex,e.bytesPerIndex);
+             if (index>=(uint32_t)positions.vectorCount) return NO;
+-            float v[3];memcpy(v,(const uint8_t *)positions.data.bytes+positions.dataOffset+index*positions.dataStride,sizeof(v));
+-            simd_float3 p={v[0],v[1],v[2]};low=simd_min(low,p);high=simd_max(high,p);
++            simd_float3 p=[stream point:index];low=simd_min(low,p);high=simd_max(high,p);
+         }
+     }
+     if (!isfinite(low.x)) return NO;
+diff --git a/plugins/city/render/StreetPropRenderer.m b/plugins/city/render/StreetPropRenderer.m
+index 490b078..8fcec32 100644
+--- a/plugins/city/render/StreetPropRenderer.m
++++ b/plugins/city/render/StreetPropRenderer.m
+@@ -1,76 +1,13 @@
+ #import "CityRender.h"
++#import "CityPropFile.h"
+ #import "../../buildings/src/LCBuilding.h"
+ 
+ static void RequireProp(BOOL valid,NSString *path) {
+-    if (!valid) [NSException raise:NSInternalInconsistencyException format:@"Missing or invalid prop: %@",path];
++    if(!valid)[NSException raise:NSInternalInconsistencyException format:@"Missing or invalid prop: %@",path];
+ }
+-
+-static uint32_t PropWord(NSData *data,NSUInteger *cursor,NSString *path) {
+-    RequireProp(*cursor<=data.length && data.length-*cursor>=4,path);
+-    uint32_t value;
+-    memcpy(&value,(const uint8_t *)data.bytes+*cursor,4);
+-    *cursor += 4;
+-    return value;
+-}
+-
+ NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes) {
+-    NSData *data;
+-    for (NSURL *root in roots) {
+-        data = [NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:[path stringByAppendingPathExtension:@"hprop"]]
+-                                    options:NSDataReadingMappedIfSafe error:NULL];
+-        if (data) break;
+-    }
+-    RequireProp(data.length>=4 && !memcmp(data.bytes,"HPR5",4),path);
+-    for (SCNMaterial *material in finishes.allValues) LCUseVertexVisibility(material,NO);
+-    NSMutableArray *models = [NSMutableArray arrayWithCapacity:2];
+-    NSUInteger cursor = 4;
+-    while (cursor<data.length) {
+-        NSUInteger vertices = PropWord(data,&cursor,path), groups = PropWord(data,&cursor,path), stride = 32;
+-        RequireProp(vertices && vertices<=65536 && groups && groups<=finishes.count,path);
+-        NSMutableArray<NSNumber *> *counts = [NSMutableArray arrayWithCapacity:groups];
+-        NSMutableArray *materials = [NSMutableArray arrayWithCapacity:groups];
+-        NSUInteger total = 0;
+-        for (NSUInteger i=0;i<groups;++i) {
+-            NSNumber *slot = @(PropWord(data,&cursor,path));
+-            NSUInteger indices = PropWord(data,&cursor,path);
+-            RequireProp(indices && indices%3==0 && finishes[slot],path);
+-            [counts addObject:@(indices)];
+-            [materials addObject:finishes[slot]];
+-            total += indices;
+-        }
+-        NSUInteger indexStart = cursor+stride*vertices;
+-        NSUInteger colorStart = indexStart+2*total;
+-        NSUInteger end = (colorStart+vertices+3)&~(NSUInteger)3;
+-        RequireProp(end<=data.length,path);
+-        NSArray *semantics = @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
+-        NSMutableArray *sources = [NSMutableArray arrayWithCapacity:4];
+-        for (NSUInteger i=0;i<semantics.count;++i) {
+-            [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:semantics[i] vectorCount:vertices
+-                                                        floatComponents:YES componentsPerVector:i==2 ? 2 : 3
+-                                                      bytesPerComponent:4 dataOffset:cursor+12*i dataStride:stride]];
+-        }
+-        [sources addObject:LCVertexAO([data subdataWithRange:NSMakeRange(colorStart,vertices)])];
+-        NSMutableArray *elements = [NSMutableArray arrayWithCapacity:groups];
+-        for (NSNumber *count in counts) {
+-            NSUInteger indices = count.unsignedIntegerValue;
+-            const uint8_t *raw = (const uint8_t *)data.bytes+indexStart;
+-            for (NSUInteger i=0;i<indices;++i) {
+-                uint16_t index;
+-                memcpy(&index,raw+i*sizeof(index),sizeof(index));
+-                RequireProp(index<vertices,path);
+-            }
+-            NSData *indexData = [data subdataWithRange:NSMakeRange(indexStart,indices*2)];
+-            [elements addObject:[SCNGeometryElement geometryElementWithData:indexData primitiveType:SCNGeometryPrimitiveTypeTriangles
+-                                                           primitiveCount:indices/3 bytesPerIndex:2]];
+-            indexStart += indices*2;
+-        }
+-        SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
+-        geometry.materials = materials;
+-        [models addObject:geometry];
+-        cursor = end;
+-    }
+-    RequireProp(models.count==1 || models.count==2,path);
+-    return models;
++    for(SCNMaterial *m in finishes.allValues)LCUseVertexVisibility(m,NO);
++    return LCPackedPropFile(roots,path,finishes,MTLCreateSystemDefaultDevice());
+ }
+ 
+ static SCNMaterial *PropFinish(NSArray<NSURL *> *roots,NSString *path,NSString *name,BOOL tiled) {
+diff --git a/plugins/city/tests/ParkLandscapeReview.m b/plugins/city/tests/ParkLandscapeReview.m
+index ccb22b2..9248b95 100644
+--- a/plugins/city/tests/ParkLandscapeReview.m
++++ b/plugins/city/tests/ParkLandscapeReview.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "Review.h"
+ #import <QuartzCore/QuartzCore.h>
+ 
+@@ -24,7 +25,7 @@ static void ValidateFoliage(LCCityMap *city,BOOL planted) {
+             ReviewRequire(f.treeModel>=0 && f.treeModel<3,@"Unknown shrub variant");
+             simd_float2 half=halves[f.treeModel];
+             for (SCNGeometry *g in @[mesh,distant]) {
+-                SCNVector3 lo,hi;ReviewRequire([g getBoundingBoxMin:&lo max:&hi],@"No shrub bounds");
++                SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"No shrub bounds");
+                 ReviewRequire(fmax(fabs(lo.x),fabs(hi.x))<=half.x+.001f && fmax(fabs(lo.z),fabs(hi.z))<=half.y+.001f &&
+                     hi.y<=top[f.treeModel]+.001f && lo.y>=-.051f,@"Measured shrub solid misses actual HPR geometry");
+             }
+diff --git a/plugins/city/tests/StreetPropsReview.m b/plugins/city/tests/StreetPropsReview.m
+index 7eec05e..ba79a6b 100644
+--- a/plugins/city/tests/StreetPropsReview.m
++++ b/plugins/city/tests/StreetPropsReview.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "Review.h"
+ 
+ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
+@@ -7,14 +8,13 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
+     NSArray *colors = [mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticColor];
+     SCNGeometrySource *ao = colors.firstObject;
+     NSCAssert(colors.count==1 && ao.vectorCount==uv.vectorCount,@"Missing ambient occlusion");
+-    NSCAssert(ao.componentsPerVector==4 && ao.bytesPerComponent==4 && ao.floatComponents,@"Invalid color format");
+-    float low = 1, high = 0;
+-    for (NSInteger i=0; i<ao.vectorCount; i++) {
+-        simd_float4 value;
+-        memcpy(&value,(const uint8_t *)ao.data.bytes+ao.dataOffset+i*ao.dataStride,sizeof(value));
+-        NSCAssert(value.x==value.y && value.y==value.z && value.w==1 && value.x>=0 && value.x<=1,@"Invalid occlusion");
+-        low = fminf(low,value.x);
+-        high = fmaxf(high,value.x);
++    MeshStaticPropStream *stream=MeshPropStreamOfSource(ao);
++    NSCAssert(stream && stream.count==(NSUInteger)ao.vectorCount && stream==MeshPropStreamOfSource(uv),@"Missing one packed vertex buffer");
++    NSCAssert(stream.buffer.length==stream.count*sizeof(MeshPropVertex),@"Inflated packed prop");
++    float low=1,high=0;
++    for(NSUInteger i=0;i<stream.count;i++){
++        float value=[stream visibility:i];NSCAssert(value>=0&&value<=1,@"Invalid baked occlusion");
++        low=fminf(low,value);high=fmaxf(high,value);
+     }
+     NSCAssert(low<high,@"Missing vertex occlusion");
+     NSSet *small = [NSSet setWithArray:@[@"black",@"brass",@"cream",@"lampLens",@"glass",@"post"]];
+@@ -43,8 +43,7 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
+         const uint16_t *indices = element.data.bytes;
+         for (NSInteger j=0; j<3*element.primitiveCount; j++) {
+             NSCAssert(indices[j]<uv.vectorCount,@"Invalid index");
+-            float tex[2];
+-            memcpy(tex,(const uint8_t *)uv.data.bytes+uv.dataOffset+indices[j]*uv.dataStride,sizeof(tex));
++            simd_float2 tex=[stream uv:indices[j]];
+             for (int k=0; k<2; k++) NSCAssert(isfinite(tex[k]) && (tiled || (tex[k]>=3.f/256 && tex[k]<=253.f/256)),@"Invalid UV");
+         }
+     }
+@@ -56,9 +55,8 @@ static simd_float3 LocalToWorld(LCFixture *fixture,simd_float3 p) {
+ }
+ 
+ static simd_float3 VectorAt(SCNGeometrySource *source,uint16_t index) {
+-    float v[3];
+-    memcpy(v,(const uint8_t *)source.data.bytes+source.dataOffset+index*source.dataStride,sizeof(v));
+-    return (simd_float3){v[0],v[1],v[2]};
++    MeshStaticPropStream *s=MeshPropStreamOfSource(source);NSCAssert(s,@"Missing packed position/normal");
++    return [source.semantic isEqual:SCNGeometrySourceSemanticNormal]?[s normal:index]:[s point:index];
+ }
+ 
+ // A walkable pier must reproduce the real near mesh's deck, have a clear
+@@ -104,7 +102,7 @@ static void CheckPort(LCCityMap *city) {
+         CheckBake(near,finishes); CheckBake(far,finishes);
+         NSCAssert(ReviewTriangles(far)<ReviewTriangles(near),@"Port LOD budget");
+         SCNVector3 low,high;
+-        NSCAssert([near getBoundingBoxMin:&low max:&high],@"Missing port geometry bounds");
++        NSCAssert(MeshStaticPropBounds(near,&low,&high),@"Missing port geometry bounds");
+         NSCAssert(fabs(high.y-(i==8 ? 10.45f : 2.59f))<.001f && fabs(low.y)<.001f,@"Port height differs from collision");
+         float w=i==8 ? 6.5f : 1.22f, d=i==8 ? 3.5f : i<4 ? 3.03f : 6.095f;
+         NSCAssert(fabs(low.x+w)<.001f && fabs(high.x-w)<.001f &&
+@@ -196,7 +194,7 @@ static void CheckDecorations(LCCityMap *city,NSMutableDictionary *shared) {
+         float x=[row[@"half"][0] floatValue], z=[row[@"half"][1] floatValue], h=[row[@"height"] floatValue];
+         for (SCNGeometry *mesh in @[near,far]) {
+             SCNVector3 lo,hi;
+-            NSCAssert([mesh getBoundingBoxMin:&lo max:&hi],@"No bounds %@",name);
++            NSCAssert(MeshStaticPropBounds(mesh,&lo,&hi),@"No bounds %@",name);
+             NSCAssert(fabs(fmax(fabs(lo.x),fabs(hi.x))-x)<=.06 &&
+                       fabs(fmax(fabs(lo.z),fabs(hi.z))-z)<=.06 &&
+                       fabs(hi.y-h)<=.06 && fabs(lo.y)<=.035,
+diff --git a/plugins/city/tests/UtilityLineReview.m b/plugins/city/tests/UtilityLineReview.m
+index 667e990..606d3ea 100644
+--- a/plugins/city/tests/UtilityLineReview.m
++++ b/plugins/city/tests/UtilityLineReview.m
+@@ -1,3 +1,4 @@
++#import "../../mesh/packed/SceneStatic.h"
+ #import "Review.h"
+ 
+ // Verify indexed strip winding, continuous UVs and the end anchors without
+@@ -86,8 +87,8 @@ static void CheckMap(LCCityMap *city) {
+             simd_float3 p={[anchor[0] floatValue],[anchor[1] floatValue],[anchor[2] floatValue]};
+             float near=INFINITY;
+             for (NSUInteger i=0;i<positions.vectorCount;i++) {
+-                float q[3];memcpy(q,(const uint8_t *)positions.data.bytes+positions.dataOffset+i*positions.dataStride,sizeof(q));
+-                near=fminf(near,simd_distance((simd_float3){q[0],q[1],q[2]},p));
++                MeshStaticPropStream *s=MeshPropStreamOfSource(positions);ReviewRequire(s!=nil,@"missing compact pole asset");
++                near=fminf(near,simd_distance([s point:i],p));
+             }
+             ReviewRequire(near<.06f,@"Socket not on the pole prefab");
+         }
+diff --git a/plugins/mesh/MeshStaticProp.m b/plugins/mesh/MeshStaticProp.m
+new file mode 100644
+index 0000000..67a92c9
+--- /dev/null
++++ b/plugins/mesh/MeshStaticProp.m
+@@ -0,0 +1,72 @@
++#import "packed/SceneStatic.h"
++#import <objc/runtime.h>
++#include <string.h>
++static char MeshPropStreamKey,MeshPropUVKey;
++
++@implementation MeshStaticPropStream
++- (instancetype)initWithDevice:(id<MTLDevice>)device vertices:(const void *)src count:(NSUInteger)n
++                    visibility:(const uint8_t *)ao positionTicks:(float)ticks {
++    if(!device||!src||!ao||!n||n>65536||!isfinite(ticks)||ticks<1||ticks>65536||ticks!=(float)(unsigned)ticks)return nil;
++    if(!(self=[super init]))return nil;
++    _buffer=[device newBufferWithLength:n*sizeof(MeshPropVertex) options:MTLResourceStorageModeShared];
++    if(!_buffer)return nil;
++    _count=n;_positionTicks=ticks;
++    _authoredLow=(simd_float3){INFINITY,INFINITY,INFINITY};_authoredHigh=-_authoredLow;
++    MeshPropVertex *dst=_buffer.contents;
++    for(NSUInteger i=0;i<n;++i){
++        float v[8];memcpy(v,(const uint8_t*)src+i*32,32);
++        if(!MeshPropEncode(v,ao[i],(unsigned)ticks,dst+i))return nil;
++        simd_float3 p=[self point:i];_authoredLow=simd_min(_authoredLow,p);_authoredHigh=simd_max(_authoredHigh,p);
++    }
++    _buffer.label=@"Static prop: packed position/normal/visibility/UV";
++    return self;
++}
++- (NSArray<SCNGeometrySource *> *)sources{
++    const MTLVertexFormat fmts[]={MTLVertexFormatShort3,MTLVertexFormatChar3Normalized,MTLVertexFormatShort2,MTLVertexFormatUCharNormalized};
++    const NSUInteger off[]={offsetof(MeshPropVertex,position),offsetof(MeshPropVertex,normal),offsetof(MeshPropVertex,uv),offsetof(MeshPropVertex,ambientVisibility)};
++    NSArray *meaning=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor];
++    NSMutableArray *out=[NSMutableArray arrayWithCapacity:4];
++    for(int k=0;k<4;k++){
++        SCNGeometrySource *s=[SCNGeometrySource geometrySourceWithBuffer:_buffer vertexFormat:fmts[k] semantic:meaning[k]
++                                      vertexCount:_count dataOffset:off[k] dataStride:sizeof(MeshPropVertex)];
++        if(!s)return nil;
++        objc_setAssociatedObject(s,&MeshPropStreamKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);[out addObject:s];
++    }
++    return out;
++}
++- (const MeshPropVertex *)record:(NSUInteger)i{
++    if(i>=_count)[NSException raise:NSRangeException format:@"vertex %lu beyond %lu",(unsigned long)i,(unsigned long)_count];
++    return (const MeshPropVertex*)_buffer.contents+i;
++}
++- (simd_float3)point:(NSUInteger)i{const int16_t *p=[self record:i]->position;return (simd_float3){p[0],p[1],p[2]}/_positionTicks;}
++- (simd_float3)normal:(NSUInteger)i{const int8_t *p=[self record:i]->normal;return (simd_float3){p[0],p[1],p[2]}/127.f;}
++- (simd_float2)uv:(NSUInteger)i{const int16_t *p=[self record:i]->uv;return (simd_float2){p[0],p[1]}/(float)MeshPropUVTicks;}
++- (float)visibility:(NSUInteger)i{return [self record:i]->ambientVisibility/255.f;}
++@end
++
++MeshStaticPropStream *MeshPropStreamOfSource(SCNGeometrySource *source){return objc_getAssociatedObject(source,&MeshPropStreamKey);}
++static MeshStaticPropStream *MeshPropStream(SCNGeometry *g){
++    return MeshPropStreamOfSource([g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject);
++}
++SCNNode *MeshStaticPropNode(SCNGeometry *g){
++    SCNNode *n=[SCNNode nodeWithGeometry:g];MeshStaticPropStream *v=MeshPropStream(g);
++    if(v){float t=v.positionTicks;n.pivot=SCNMatrix4MakeScale(t,t,t);}
++    return n;
++}
++BOOL MeshStaticPropBounds(SCNGeometry *g,SCNVector3 *low,SCNVector3 *high){
++    MeshStaticPropStream *v=MeshPropStream(g);
++    if(!v)return [g getBoundingBoxMin:low max:high];
++    if(low)*low=SCNVector3FromFloat3(v.authoredLow);if(high)*high=SCNVector3FromFloat3(v.authoredHigh);
++    return YES;
++}
++void MeshStaticPropApplyUV(SCNMaterialProperty *map){
++    @synchronized(map){
++        if(objc_getAssociatedObject(map,&MeshPropUVKey))return;
++        // Apply only to the actual authored texture property. Keep its physical
++        // repeat/clamp, filtering and transform; do not create inactive
++        // material properties or generate a new shader variant.
++        SCNMatrix4 s=SCNMatrix4MakeScale(1.f/MeshPropUVTicks,1.f/MeshPropUVTicks,1);
++        map.contentsTransform=SCNMatrix4Mult(s,map.contentsTransform);
++        objc_setAssociatedObject(map,&MeshPropUVKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    }
++}
+diff --git a/plugins/mesh/packed/SceneStatic.h b/plugins/mesh/packed/SceneStatic.h
+new file mode 100644
+index 0000000..3decfe0
+--- /dev/null
++++ b/plugins/mesh/packed/SceneStatic.h
+@@ -0,0 +1,24 @@
++#import <Metal/Metal.h>
++#import <SceneKit/SceneKit.h>
++#import "StaticPropVertex.h"
++
++// Optional typed static render stream. Authoritative physics/navigation never
++// reads a transformed SceneKit node; mesh-specific callers ask this view for
++// authored-space values when positioning lights or verifying geometry.
++@interface MeshStaticPropStream : NSObject
++@property(nonatomic,readonly) id<MTLBuffer> buffer;
++@property(nonatomic,readonly) NSUInteger count;
++@property(nonatomic,readonly) float positionTicks;
++@property(nonatomic,readonly) simd_float3 authoredLow,authoredHigh;
++- (instancetype)initWithDevice:(id<MTLDevice>)device vertices:(const void *)src count:(NSUInteger)n
++                    visibility:(const uint8_t *)ao positionTicks:(float)ticks;
++- (NSArray<SCNGeometrySource *> *)sources;
++- (simd_float3)point:(NSUInteger)i;
++- (simd_float3)normal:(NSUInteger)i;
++- (simd_float2)uv:(NSUInteger)i;
++- (float)visibility:(NSUInteger)i;
++@end
++MeshStaticPropStream *MeshPropStreamOfSource(SCNGeometrySource *source);
++SCNNode *MeshStaticPropNode(SCNGeometry *geometry);
++BOOL MeshStaticPropBounds(SCNGeometry *geometry,SCNVector3 *low,SCNVector3 *high);
++void MeshStaticPropApplyUV(SCNMaterialProperty *map);
+diff --git a/plugins/mesh/packed/StaticPropVertex.h b/plugins/mesh/packed/StaticPropVertex.h
+new file mode 100644
+index 0000000..cba52d9
+--- /dev/null
++++ b/plugins/mesh/packed/StaticPropVertex.h
+@@ -0,0 +1,42 @@
++#ifndef FLIGHT_MESH_STATIC_PROP_VERTEX_H
++#define FLIGHT_MESH_STATIC_PROP_VERTEX_H
++#include <math.h>
++#include <stddef.h>
++#include <stdbool.h>
++#include <stdint.h>
++
++// Small, static model-space draws. This ABI is not for city-sized terrain,
++// character palettes or arbitrary COLOR data. HPR5 source is eight f32s and
++// one independent ambient-visibility byte. Never clamp a mesh into the ABI.
++enum { MeshPropPositionTicks=1024, MeshPropUVTicks=512 };
++typedef struct {
++    int16_t position[3];
++    int8_t normal[3];
++    uint8_t ambientVisibility;
++    int16_t uv[2];
++    uint16_t reserved;
++} MeshPropVertex;
++_Static_assert(sizeof(MeshPropVertex)==16 && offsetof(MeshPropVertex,normal)==6 &&
++               offsetof(MeshPropVertex,ambientVisibility)==9 && offsetof(MeshPropVertex,uv)==10,
++               "static prop Metal attribute ABI");
++
++static inline bool MeshPropSigned(float x,unsigned scale,int16_t *out) {
++    if(!isfinite(x))return false;
++    float q=roundf(x*(float)scale);
++    if(!(q>=INT16_MIN && q<=INT16_MAX))return false;
++    *out=(int16_t)q; return true;
++}
++static inline bool MeshPropEncode(const float src[8],uint8_t visibility,unsigned positionTicks,MeshPropVertex *dst) {
++    MeshPropVertex v={0};v.ambientVisibility=visibility;
++    for(unsigned i=0;i<3;i++) {
++        if(!MeshPropSigned(src[i],positionTicks,v.position+i))return false;
++        float n=src[i+3];
++        // Some authored packed normals are one float ULP outside the unit
++        // interval. Reject invalid normals; never silently normalize content.
++        if(!isfinite(n)||n < -1.f || n > 1.f)return false;
++        v.normal[i]=(int8_t)roundf(n*127.f);
++    }
++    for(unsigned i=0;i<2;i++)if(!MeshPropSigned(src[i+6],MeshPropUVTicks,v.uv+i))return false;
++    *dst=v;return true;
++}
++#endif
+diff --git a/tools/review/static-vertex/ActualPropReview.m b/tools/review/static-vertex/ActualPropReview.m
+new file mode 100644
+index 0000000..2be526b
+--- /dev/null
++++ b/tools/review/static-vertex/ActualPropReview.m
+@@ -0,0 +1,88 @@
++#import <AppKit/AppKit.h>
++#import <Metal/Metal.h>
++#import <SceneKit/SceneKit.h>
++#import "../../../plugins/city/render/CityPropFile.h"
++#import "../../../plugins/mesh/packed/SceneStatic.h"
++#import "../../../plugins/buildings/src/LCBuilding.h"
++#define CHECK(v) do{if(!(v)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#v);exit(1);}}while(0)
++enum{W=384,H=256};static uint64_t vertices,groups,indices,rawBytes,bufferBytes,allocBytes,peakError,shots,edgeChanges;static double maxPosition,maxUV,totalMSE;
++static uint32_t U(const uint8_t **p){uint32_t x;memcpy(&x,*p,4);*p+=4;return x;}
++static NSArray<SCNGeometry*> *Control(NSURL *url,NSDictionary *finishes,NSArray *comp){
++    NSData *file=[NSData dataWithContentsOfURL:url];CHECK(file.length);
++    const uint8_t *p=file.bytes,*end=p+file.length;CHECK(U(&p)==0x35525048);
++    NSMutableArray *out=[NSMutableArray array];
++    while(p<end){uint32_t n=U(&p),ng=U(&p),sum=0;NSMutableArray *m=[NSMutableArray array],*counts=[NSMutableArray array];
++        for(uint32_t j=0;j<ng;j++){id mat=finishes[@(U(&p))];CHECK(mat);[m addObject:mat];unsigned ns=U(&p);sum+=ns;[counts addObject:@(ns)];}
++        SCNGeometry *packed=comp[out.count];
++        SCNGeometrySource *pos=[packed geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++        MeshStaticPropStream *ps=MeshPropStreamOfSource(pos);CHECK(ps&&ps.count==n&&ps.buffer.length==16*n);
++        const uint8_t *v=p;p+=32*n;NSMutableArray *elems=[NSMutableArray array];NSUInteger j=0;
++        for(NSNumber *c in counts){NSUInteger k=c.unsignedIntegerValue;NSData *idat=[NSData dataWithBytes:p length:2*k];p+=2*k;
++            CHECK([[packed geometryElementAtIndex:j++].data isEqual:idat]);[elems addObject:[SCNGeometryElement geometryElementWithData:idat primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:k/3 bytesPerIndex:2]];}
++        NSData *auth=[NSData dataWithBytes:v length:32*n];NSMutableData *color=[NSMutableData dataWithLength:16*n];simd_float4 *co=color.mutableBytes;
++        for(unsigned i=0;i<n;++i){float f[8];memcpy(f,v+32*i,32);uint8_t ao=*p++;float g=ao/255.f;co[i]=(simd_float4){g,g,g,1};CHECK([ps visibility:i]==g);
++            simd_float3 op={f[0],f[1],f[2]},on={f[3],f[4],f[5]};simd_float2 uv={f[6],f[7]};
++            double pe=simd_reduce_max(simd_abs([ps point:i]-op));maxPosition=fmax(maxPosition,pe);
++            CHECK(pe<=.5001/ps.positionTicks);CHECK(simd_reduce_max(simd_abs([ps normal:i]-on))<=.5001/127);
++            double ue=simd_reduce_max(simd_abs([ps uv:i]-uv));maxUV=fmax(maxUV,ue); CHECK(ue<=.5001/MeshPropUVTicks);}
++        while(((uintptr_t)(p-(const uint8_t*)file.bytes))%4)p++;
++        NSArray *mean=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
++        NSMutableArray *src=[NSMutableArray array];for(int i=0;i<3;i++)[src addObject:[SCNGeometrySource geometrySourceWithData:auth semantic:mean[i] vectorCount:n floatComponents:YES componentsPerVector:i==2?2:3 bytesPerComponent:4 dataOffset:12*i dataStride:32]];
++        [src addObject:[SCNGeometrySource geometrySourceWithData:color semantic:SCNGeometrySourceSemanticColor vectorCount:n floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16]];
++        SCNGeometry *g=[SCNGeometry geometryWithSources:src elements:elems];g.materials=m;[out addObject:g];
++        CHECK(g.geometryElementCount==packed.geometryElementCount);vertices+=n;groups+=ng;indices+=sum;rawBytes+=(uint64_t)n*48;bufferBytes+=ps.buffer.length;allocBytes+=ps.buffer.allocatedSize;
++    }CHECK(p==end&&out.count==comp.count);return out;
++}
++static NSDictionary *Mats(NSURL *data){
++    NSArray *names=@[@"wood1",@"wood2",@"steel",@"fabric",@"steel",@"iron",@"steel",@"black",@"brass",@"post",@"cream",@"green",@"red",@"blue",@"iron",@"steel"];
++    NSMutableDictionary *r=[NSMutableDictionary dictionary];
++    for(int i=0;i<128;i++){NSString *n=names[i%names.count];SCNMaterial *m=[SCNMaterial material];m.name=n;m.lightingModelName=SCNLightingModelLambert;
++        NSURL *url=[data URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];
++        if(![[NSFileManager defaultManager]fileExistsAtPath:url.path])url=[data URLByAppendingPathComponent:@"street-props/steel.jpg"];
++        m.diffuse.contents=url;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;
++        LCUseVertexVisibility(m,NO);r[@(i)]=m;
++    }return r;
++}
++static NSData *Render(id<MTLDevice>device,SCNGeometry *mesh,BOOL packed,BOOL shadows,float angle,SCNVector3 lo,SCNVector3 hi,BOOL show){
++    SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];SCNScene *scene=[SCNScene scene];r.scene=scene;scene.background.contents=[NSColor colorWithRed:.03 green:.04 blue:.08 alpha:1];
++    SCNNode *obj=packed?MeshStaticPropNode(mesh):[SCNNode nodeWithGeometry:mesh];if(show)[scene.rootNode addChildNode:obj];
++    simd_float3 mn=SCNVector3ToFloat3(lo),mx=SCNVector3ToFloat3(hi),extent=mx-mn,ctr=(mn+mx)*.5f;float size=fmaxf(.07f,simd_reduce_max(extent));
++    SCNFloor *floor=[SCNFloor floor];floor.reflectivity=0;SCNMaterial *floorMat=[SCNMaterial material];floorMat.diffuse.contents=NSColor.grayColor;floor.materials=@[floorMat];
++    SCNNode *ground=[SCNNode nodeWithGeometry:floor];ground.position=SCNVector3Make(0,mn.y-.002,0);[scene.rootNode addChildNode:ground];
++    SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];cam.camera.fieldOfView=36;cam.camera.zNear=.01;cam.camera.zFar=size*20+5;
++    cam.simdPosition=ctr+size*(simd_float3){1.8f*sinf(angle),.65f,1.8f*cosf(angle)};[cam lookAt:SCNVector3FromFloat3(ctr)];[scene.rootNode addChildNode:cam];r.pointOfView=cam;
++    SCNNode *sun=[SCNNode node];sun.light=[SCNLight light];sun.light.type=SCNLightTypeDirectional;sun.light.intensity=850;sun.light.castsShadow=shadows;sun.light.shadowMapSize=CGSizeMake(1024,1024);sun.light.automaticallyAdjustsShadowProjection=NO;sun.light.orthographicScale=size*2.5;
++    sun.light.zNear=.01;sun.light.zFar=size*10+5;sun.light.shadowMode=SCNShadowModeForward;sun.simdPosition=ctr+size*(simd_float3){-1.6f,2.1f,1.4f};[sun lookAt:SCNVector3FromFloat3(ctr)];[scene.rootNode addChildNode:sun];
++    SCNNode *sky=[SCNNode node];sky.light=[SCNLight light];sky.light.type=SCNLightTypeAmbient;sky.light.intensity=350;[scene.rootNode addChildNode:sky];
++    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:W height:H mipmapped:NO];d.usage=MTLTextureUsageRenderTarget;d.storageMode=MTLStorageModeShared;id<MTLTexture> tex=[device newTextureWithDescriptor:d];id<MTLCommandQueue> queue=[device newCommandQueue];
++    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;
++    for(int i=0;i<3;i++){id<MTLCommandBuffer> cb=[queue commandBuffer];[r renderAtTime:0 viewport:CGRectMake(0,0,W,H) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];CHECK(cb.status==MTLCommandBufferStatusCompleted);}
++    NSMutableData *out=[NSMutableData dataWithLength:W*H*4];[tex getBytes:out.mutableBytes bytesPerRow:4*W fromRegion:MTLRegionMake2D(0,0,W,H) mipmapLevel:0];return out;
++}
++static void Compare(NSData *a,NSData *b,NSString *path,int lod,int shot){
++    const uint8_t *x=a.bytes,*y=b.bytes;unsigned hist[256]={0};double s=0;unsigned touched=0,maxd=0,large=0;
++    for(int i=0;i<W*H;i++){unsigned largest=0;for(int k=0;k<3;k++){unsigned e=abs((int)x[i*4+k]-(int)y[i*4+k]);s+=e*e;largest=MAX(largest,e);}hist[largest]++;maxd=MAX(maxd,largest);touched+=largest!=0;large+=largest>50;}
++    double mse=s/(W*H*3);unsigned pc=0,j=0;for(;j<256&&pc+hist[j]<.99*W*H;j++)pc+=hist[j];
++    printf("view %s lod=%d pose=%d changed=%u over50=%u p99=%u max=%u rgba-rms=%.3f\n",path.UTF8String,lod,shot,touched,large,j,maxd,sqrt(mse));
++    totalMSE+=mse;shots++;peakError=MAX(peakError,maxd);edgeChanges+=large;
++    NSString *root=NSProcessInfo.processInfo.environment[@"OUTPUT_DIR"];if(root){for(int side=0;side<2;side++){NSString *name=[NSString stringWithFormat:@"%@-%d-%d-%@.bgra",path.lastPathComponent,lod,shot,side?@"packed":@"source"];
++        [(side?b:a)writeToFile:[root stringByAppendingPathComponent:name] atomically:YES];}}
++}
++int main(int argc,char **argv){@autoreleasepool{
++    CHECK(argc==2);NSURL *root=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];id<MTLDevice>d=MTLCreateSystemDefaultDevice();CHECK(d);
++    NSSet *selected=[NSSet setWithArray:@[@"street-props/hydrant",@"street-props/lampCobra",@"street-props/bench",@"industrial/industrialSilo",@"waterfront/linerPier",@"foliage/tree0"]];
++    NSDirectoryEnumerator *en=[NSFileManager.defaultManager enumeratorAtPath:root.path];unsigned files=0;
++    for(NSString *file in en)if([file.pathExtension isEqual:@"hprop"])@autoreleasepool{
++        NSString *path=file.stringByDeletingPathExtension;NSDictionary *new=Mats(root),*old=Mats(root);
++        NSArray *candidate=LCPackedPropFile(@[root],path,new,d),*control=Control([root URLByAppendingPathComponent:file],old,candidate);files++;
++        if([selected containsObject:path])for(NSUInteger k=0;k<control.count;k++)for(int cam=0;cam<2;cam++)@autoreleasepool{
++          SCNVector3 lo,hi;CHECK(MeshStaticPropBounds(control[k],&lo,&hi));float angle=.45f+2.25f*cam;
++          NSData *a=Render(d,control[k],NO,YES,angle,lo,hi,YES),*b=Render(d,candidate[k],YES,YES,angle,lo,hi,YES);
++          NSData *absent=Render(d,control[k],NO,YES,angle,lo,hi,NO);const uint8_t *aa=a.bytes,*bb=absent.bytes;NSUInteger silhouette=0;
++          for(NSUInteger i=0;i<W*H;i++)if(abs(aa[i*4]-bb[i*4])+abs(aa[i*4+1]-bb[i*4+1])+abs(aa[i*4+2]-bb[i*4+2])>15)silhouette++;
++          CHECK(silhouette>100);Compare(a,b,path,(int)k,cam);
++        }
++    }
++    printf("source=%u files / %llu real vertices %llu groups %llu indices. Authored+oldAO %llu bytes; compact %llu bytes, measured MTL allocatedSize %llu. XYZ max %.8fm; UV %.8f; views=%llu rms=%.3f altered-by-50=%llu max=%llu\n",files,vertices,groups,indices,rawBytes,bufferBytes,allocBytes,maxPosition,maxUV,shots,sqrt(totalMSE/shots),edgeChanges,peakError);
++    CHECK(files==72 && vertices==79674 && groups==455 && shots>=20);return 0;
++}}
+diff --git a/tools/review/static-vertex/check-stock.c b/tools/review/static-vertex/check-stock.c
+new file mode 100644
+index 0000000..0b4949c
+--- /dev/null
++++ b/tools/review/static-vertex/check-stock.c
+@@ -0,0 +1,31 @@
++#include "../../../plugins/mesh/packed/StaticPropVertex.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++static void require(bool b){if(!b)abort();}
++static uint32_t word(FILE *f){uint32_t x;require(fread(&x,4,1,f)==1);return x;}
++int main(int argc,char **argv){
++  size_t nv=0,ng=0,nm=0;double pmax=0,uvmax=0,nmax=0;
++  for(int a=1;a<argc;++a){
++    FILE *f=fopen(argv[a],"rb");require(f!=NULL);require(word(f)==0x35525048u);
++    for(;;){
++      int first=fgetc(f);if(first==EOF)break;ungetc(first,f);
++      uint32_t n=word(f),g=word(f),idx=0;require(n&&n<=65536&&g&&g<=512);++nm;ng+=g;
++      for(uint32_t j=0;j<g;j++){(void)word(f);uint32_t count=word(f);require(count&&count%3==0);idx+=count;}
++      MeshPropVertex *arr=calloc(n,sizeof(*arr));require(arr!=NULL);
++      for(uint32_t j=0;j<n;j++){float v[8];require(fread(v,32,1,f)==1);
++        require(MeshPropEncode(v,0,MeshPropPositionTicks,arr+j));for(int i=0;i<3;i++){
++          pmax=fmax(pmax,fabs((double)arr[j].position[i]/MeshPropPositionTicks-v[i]));
++          nmax=fmax(nmax,fabs((double)arr[j].normal[i]/127-v[i+3]));}
++        for(int i=0;i<2;i++)uvmax=fmax(uvmax,fabs((double)arr[j].uv[i]/MeshPropUVTicks-v[i+6]));
++      }
++      for(uint32_t j=0;j<idx;j++){uint16_t ix;require(fread(&ix,2,1,f)==1&&ix<n);}
++      for(uint32_t j=0;j<n;j++){int b=fgetc(f);require(b!=EOF);arr[j].ambientVisibility=(uint8_t)b;}
++      while(ftell(f)%4)require(fgetc(f)!=EOF);
++      nv+=n;free(arr);
++    }
++    fclose(f);
++  }
++  printf("models=%d packets=%zu material-groups=%zu vertices=%zu authored-floats+expanded-visibility=%zu compact=%zu max-axis-position-error-m=%.9f max-uv=%.9f max-normal-component=%.9f\n",argc-1,nm,ng,nv,nv*48,nv*sizeof(MeshPropVertex),pmax,uvmax,nmax);
++  return nv!=0?0:1;
++}

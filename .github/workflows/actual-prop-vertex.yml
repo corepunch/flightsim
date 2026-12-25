@@ -1,0 +1,31 @@
+name: Native SceneKit actual static prop packing
+on:
+  push:
+    branches: ['qa/harbor-real-native-compact-props']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact audited source and materialize production candidate
+        run: |
+          git init
+          git fetch --depth=1 --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git apply qa/hpr-compact/production.patch
+      - name: Compare stock packet CPU semantics and native Metal SceneKit frames
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror tools/review/static-vertex/check-stock.c -o "$RUNNER_TEMP/records"
+          find games/harbor-district/data -name '*.hprop' -print0 | xargs -0 "$RUNNER_TEMP/records"
+          clang -fobjc-arc -O2 -Wall -Wno-deprecated-declarations plugins/mesh/MeshStaticProp.m plugins/city/render/CityPropFile.m plugins/buildings/src/LCAmbient.m tools/review/static-vertex/ActualPropReview.m -framework Cocoa -framework Metal -framework SceneKit -o "$RUNNER_TEMP/hpr"
+          mkdir -p "$RUNNER_TEMP/hpr-frames"
+          OUTPUT_DIR="$RUNNER_TEMP/hpr-frames" "$RUNNER_TEMP/hpr" games/harbor-district/data | tee "$RUNNER_TEMP/hpr-frames/receipt.txt"
+      - name: Save genuine matched frames
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-compact-props
+          path: ${{ runner.temp }}/hpr-frames
+          retention-days: 3
+          compression-level: 9
