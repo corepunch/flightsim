@@ -1,0 +1,64 @@
+name: Embedded character atlas source versus ImageIO ownership and appearance
+on:
+  push:
+    branches: ['qa/harbor-v7-embedded-atlas-memory']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact isolated public material inputs
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set qa/raster plugins/character-pack
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Compile both unmodified pack material routines; no private data
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/real"
+          mkdir -p "$root"
+          python3 qa/raster/make-fixtures.py "$RUNNER_TEMP/charts"
+          src=plugins/character-pack/SkeletalLocalCharacterPack.m
+          for mode in source candidate; do
+            if test "$mode" = candidate; then git apply --unidiff-zero qa/raster/candidate.patch; fi
+            tmp="$RUNNER_TEMP/$mode";mkdir -p "$tmp";cp qa/raster/Review.m "$tmp/"
+            python3 - "$src" "$tmp/Material.inc" <<'PY'
+          from pathlib import Path
+          import sys
+          s=Path(sys.argv[1]).read_text()
+          Path(sys.argv[2]).write_text(s[s.index('static NSDictionary *Dictionary'):s.index('static BOOL LocalName')]+s[s.index('enum { LocalElementLimit'):s.index('@interface SkeletalLocalProfile')])
+          PY
+            clang -O2 -Wall -Wno-unused-function -fobjc-arc -Wno-deprecated-declarations "$tmp/Review.m" -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -o "$tmp/review"
+          done
+          for game in harbor driftline; do
+            for key in source0 candidate0 candidate1 source1 source2 candidate2; do
+              mode="${key%[012]}";out="$root/$game-$key";mkdir -p "$out";"$RUNNER_TEMP/$mode/review" "$game" "$RUNNER_TEMP/charts" "$out" 2>&1 | tee "$out/log.txt"
+            done
+          done
+          python3 qa/raster/compare.py "$root" | tee "$root/results.txt"
+      - name: Retain receipt; compact two representative original-and-packed screenshots
+        if: always()
+        run: |
+          root="$RUNNER_TEMP/real";mkdir -p "$RUNNER_TEMP/atlas-evidence"
+          if test -d "$root"; then
+            cd "$root"
+            find . -name '*.json' -o -name '*.txt' | while read f; do mkdir -p "$RUNNER_TEMP/atlas-evidence/$(dirname "$f")";cp "$f" "$RUNNER_TEMP/atlas-evidence/$f";done
+            for f in harbor-{source,candidate}0/0.bgra harbor-{source,candidate}0/1.bgra driftline-{source,candidate}0/0.bgra; do
+              if test -f "$f";then cp "$f" "$RUNNER_TEMP/atlas-evidence/${f/\//-}";fi
+            done
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: raw-rgb-alpha-and-material-residency
+          path: ${{ runner.temp }}/atlas-evidence
+          retention-days: 7
+          if-no-files-found: warn
