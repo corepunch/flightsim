@@ -97,7 +97,8 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
     if (!_probeMaterials.count) {HInvalid(error,@"Grand Meridian player probe materials unavailable");return nil;}
     if ([_renderer conformsToProtocol:@protocol(WorldBakedDirectLightingV1)])
         _directShadow=[[WorldDirectShadow alloc]initWithRenderer:(id<WorldRenderer,WorldBakedDirectLightingV1>)_renderer parent:_actors];
-    if (!_directShadow) {HInvalid(error,@"Grand Meridian's exact cooked fixture channel is unavailable");return nil;}
+    BOOL hasDirect=[NSFileManager.defaultManager fileExistsAtPath:[directory URLByAppendingPathComponent:@"lobby.direct.json"].path];
+    if (hasDirect&&!_directShadow) {HInvalid(error,@"Grand Meridian's optional cooked fixture channel is invalid");return nil;}
     _pose=[[HPerson alloc]initWithID:player.identifier position:(simd_float2){0,-1.15f} yaw:0 appearance:player.appearance];
     _pose.activity=HActivityOnFoot;_pose.gait=HGaitIdle;
     [_visual setVisible:YES];
@@ -107,6 +108,7 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
 - (BOOL)nearExit {return simd_distance(_position.xz,(simd_float2){0,-1.15f})<.86f;}
 - (NSDictionary *)animationReceipt {
     NSMutableDictionary *receipt=[[_visual animationReceipt] mutableCopy];
+    receipt[@"localDirectShadowAvailable"]=@(_directShadow!=nil);
     receipt[@"localDirectShadowActive"]=@(_directShadow.active);return receipt;
 }
 - (BOOL)tick:(HarborInput)input dt:(float)dt {

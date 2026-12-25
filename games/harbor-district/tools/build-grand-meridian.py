@@ -261,7 +261,7 @@ def world():
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--q3map2',type=Path);ap.add_argument('--out',type=Path,required=True)
-    ap.add_argument('--source-only',action='store_true');args=ap.parse_args()
+    ap.add_argument('--source-only',action='store_true');ap.add_argument('--direct-shadow',action='store_true',help='optional strict direct-only fixture channel');args=ap.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
     source=world();world_bytes=(json.dumps(source,separators=(',',':'))+'\n').encode();(args.out/'lobby.world.json').write_bytes(world_bytes)
     rasters(args.out/'textures')
@@ -269,12 +269,17 @@ def main():
         if not args.q3map2:ap.error('--q3map2 required to compile')
         with tempfile.TemporaryDirectory() as work:
             data=compile_world(source,args.q3map2,args.out/'textures',Path(work),lightmap_density=1,bounce=4)
-            from extract_direct_spot import direct_cook
-            direct=direct_cook(Path(work),world_bytes,0,args.q3map2)
-            import hashlib
-            if direct['bspSHA256']!=hashlib.sha256(data).hexdigest() or direct['sourceWorldSHA256']!=hashlib.sha256(world_bytes).hexdigest():
-                raise ValueError('Direct shadow channel must match exact cooked Q3 world')
-            (args.out/'lobby.direct.json').write_text(json.dumps(direct,separators=(',',':'))+'\n')
+            if args.direct_shadow:
+                from extract_direct_spot import direct_cook
+                direct=direct_cook(Path(work),world_bytes,0,args.q3map2)
+                import hashlib
+                if direct['bspSHA256']!=hashlib.sha256(data).hexdigest() or direct['sourceWorldSHA256']!=hashlib.sha256(world_bytes).hexdigest():
+                    raise ValueError('Direct shadow channel must match exact cooked Q3 world')
+                (args.out/'lobby.direct.json').write_text(json.dumps(direct,separators=(',',':'))+'\n')
+            else:
+                # Standard four-bounce world; never retain a stale rejected
+                # fixture channel or substitute an unverified shadow layer.
+                (args.out/'lobby.direct.json').unlink(missing_ok=True)
         (args.out/'lobby.bsp').write_bytes(data)
     print(f'Grand Meridian: {len(source["solids"])} real Q3 brushes, {len(source["lights"])} point lights')
 

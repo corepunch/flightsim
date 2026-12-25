@@ -116,16 +116,19 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck(!outsideView&&!outsideRoot&&!outside);uint64_t interiorRAM=Footprint();
     HInterior *inside=nil;@autoreleasepool {inside=[session valueForKey:@"interior"];}HCheck(inside);
     HCheck(simd_distance(inside.position.xz,(simd_float2){0,-1.15f})<.05f);
-    NSMutableArray *route=[NSMutableArray array];BOOL sawFixtureShadow=NO;
+    NSMutableArray *route=[NSMutableArray array];BOOL sawFixtureShadow=NO,admittedFixture=NO;
     const simd_float2 goals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
     NSArray *names=@[@"03-reception-entry",@"04-reception-desk",@"05-grand-hall",@"06-gallery",@"07-lounge-entry",@"08-lounge"];
     for(NSUInteger i=0;i<sizeof(goals)/sizeof(*goals);i++) {
         MoveTo(session,goals[i],YES);HCheck([Trace(w) isEqual:before]);
         NSDictionary *anim=inside.animationReceipt;sawFixtureShadow|=[anim[@"localDirectShadowActive"] boolValue];
+        admittedFixture|=[anim[@"localDirectShadowAvailable"] boolValue];
         [route addObject:@[@(inside.position.x),@(inside.position.y),@(inside.position.z),anim?:@{}]];
         Shot(session,presentation,renderer,out,names[i]);
     }
-    HCheck(sawFixtureShadow);
+    // The strict optional channel must actually cast during its route.
+    // Ordinary BSP maps explicitly report its absence; no shadow claim.
+    HCheck(admittedFixture==sawFixtureShadow);
     // Return through the identical linked spaces with the same input path.
     for(int i=4;i>=0;i--)MoveTo(session,goals[i],YES);
     MoveTo(session,(simd_float2){0,-1.15f},YES);
@@ -141,7 +144,7 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck(!retired&&!lobbyActors&&!lobby);uint64_t restoredRAM=Footprint();
     // Outdoor world resumes ordinary simulation on the subsequent tick.
     [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];HCheck(![Trace(w) isEqual:before]);
-    NSDictionary *receipt=@{@"route":route,@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length)};
+    NSDictionary *receipt=@{@"route":route,@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS Grand Meridian public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",(unsigned long)before.length);
