@@ -2,15 +2,9 @@
 #include <stdbool.h>
 #include <math.h>
 
-// The visual rig consumes the authoritative attack-active flag. Combat timing
-// is owned by the game. A standalone art branch can verify the exact same
-// 0.20 s impact / 0.48 s recovery before the generated tuning header is present.
-#if __has_include("../game/BreachContactTiming.h")
+// The visual rig consumes the authoritative attack-active flag and the
+// project's generated balance timings. It owns no gameplay settings.
 #include "../game/BreachContactTiming.h"
-#else
-static const float BreachContactImpactSeconds = .20f;
-static const float BreachContactDurationSeconds = .48f;
-#endif
 
 typedef struct { bool active; float elapsed; } BreachAttackMotionClock;
 typedef struct { float anticipation, strike, progress; } BreachAttackMotionSample;
