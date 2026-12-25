@@ -59,19 +59,22 @@ enum { PageSize=1024 };
     return self;
 }
 - (SCNMaterial *)bindSource:(SCNMaterial *)source name:(NSString *)name lightmap:(CGImageRef)image {
-    NSParameterAssert(_build && source && name && image);
+    NSParameterAssert(_build && source && name);
     // The loader holds the resolver's prototypes and atlas pages throughout
     // registration. The exact source object, shader name and image identity
     // distinguish visually different variants even if their names coincide.
     NSArray *key=@[[NSValue valueWithNonretainedObject:source],name,[NSValue valueWithPointer:image]];
     SCNMaterial *material=_build[key];
     if (material) return material;
-    material=[source copy];
-    material.multiply.contents=(__bridge id)image;
-    material.multiply.mappingChannel=1;
-    material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
-    material.multiply.mipFilter=SCNFilterModeNone;
-    material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
+    material=source;
+    if (image) {
+        material=[source copy];
+        material.multiply.contents=(__bridge id)image;
+        material.multiply.mappingChannel=1;
+        material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
+        material.multiply.mipFilter=SCNFilterModeNone;
+        material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
+    }
     _build[key]=material;
     [_bindings addObject:@[name,material]];
     return material;
@@ -85,16 +88,20 @@ enum { PageSize=1024 };
 // The interpolation type uses SIMD-aligned vectors. Its padding, and the
 // optional channels from the other BSP dialect, never belong in the static
 // mesh. Store only exact authored float components in one interleaved buffer.
-enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFloats=10 };
+enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, LitFloats=10 };
 @implementation BSPDrawBatch {
     NSMutableData *_vertices;
-    BOOL _authoredUVs, _vertexColors;
-    NSUInteger _stride, _colorOffset;
+    BOOL _authoredUVs, _vertexColors, _lightmapped;
+    NSUInteger _stride, _detailOffset, _colorOffset;
 }
 - (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors {
+    return [self initWithAuthoredUVs:authored vertexColors:colors lightmapped:YES];
+}
+- (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors lightmapped:(BOOL)lightmapped {
     if ((self=[super init])) {
-        _authoredUVs=authored; _vertexColors=colors;
-        _colorOffset=BaseFloats+(authored ? 2 : 0);
+        _authoredUVs=authored; _vertexColors=colors; _lightmapped=lightmapped;
+        _detailOffset=lightmapped?LitFloats:LightOffset;
+        _colorOffset=_detailOffset+(authored ? 2 : 0);
         _stride=_colorOffset+(colors ? 4 : 0);
         _vertices=[[NSMutableData alloc] init]; _indices=[[NSMutableData alloc] init]; _clusters=[NSMutableIndexSet indexSet];
     }
@@ -102,9 +109,9 @@ enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFlo
 }
 - (NSUInteger)vertexCount { return _vertices.length/(_stride*sizeof(float)); }
 - (void)appendVertex:(BSPVertex)v {
-    float row[BaseFloats+2+4]={v.position.x,v.position.y,v.position.z,v.normal.x,v.normal.y,v.normal.z,
+    float row[LitFloats+2+4]={v.position.x,v.position.y,v.position.z,v.normal.x,v.normal.y,v.normal.z,
                             v.diffuse.x,v.diffuse.y,v.light.x,v.light.y};
-    if (_authoredUVs) { row[BaseFloats]=v.detail.x; row[BaseFloats+1]=v.detail.y; }
+    if (_authoredUVs) { row[_detailOffset]=v.detail.x; row[_detailOffset+1]=v.detail.y; }
     if (_vertexColors) memcpy(row+_colorOffset,&v.color,4*sizeof(float));
     [_vertices appendBytes:row length:_stride*sizeof(float)];
 }
@@ -124,21 +131,24 @@ enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFlo
     }
 }
 - (SCNNode *)nodeWithImage:(CGImageRef)image bindings:(BSPMaterialBindings *)bindings {
+    if (_lightmapped!=(image!=NULL)) return nil;
     NSUInteger count=self.vertexCount;
-    float *verts=_vertices.mutableBytes;
-    simd_float2 size=simd_make_float2(CGImageGetWidth(image),CGImageGetHeight(image));
-    for (NSUInteger i=0;i<count;i++) {
-        float *light=verts+i*_stride+LightOffset;
-        simd_float2 uv=(simd_float2){light[0],light[1]}/size;
-        light[0]=uv.x;light[1]=uv.y;
+    if (_lightmapped) {
+        float *verts=_vertices.mutableBytes;
+        simd_float2 size=simd_make_float2(CGImageGetWidth(image),CGImageGetHeight(image));
+        for (NSUInteger i=0;i<count;i++) {
+            float *light=verts+i*_stride+LightOffset;
+            simd_float2 uv=(simd_float2){light[0],light[1]}/size;
+            light[0]=uv.x;light[1]=uv.y;
+        }
     }
     NSData *vertices=_vertices;
     NSUInteger stride=_stride*sizeof(float);
     NSMutableArray *streams=[@[MeshFloatSource(vertices,SCNGeometrySourceSemanticVertex,3,PositionOffset*sizeof(float),stride),
         MeshFloatSource(vertices,SCNGeometrySourceSemanticNormal,3,NormalOffset*sizeof(float),stride),
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,DiffuseOffset*sizeof(float),stride),
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,LightOffset*sizeof(float),stride)] mutableCopy];
-    if (_authoredUVs) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,BaseFloats*sizeof(float),stride)];
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,DiffuseOffset*sizeof(float),stride)] mutableCopy];
+    if (_lightmapped) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,LightOffset*sizeof(float),stride)];
+    if (_authoredUVs) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,_detailOffset*sizeof(float),stride)];
     if (_vertexColors) [streams addObject:MeshFloatSource(vertices,SCNGeometrySourceSemanticColor,4,_colorOffset*sizeof(float),stride)];
     SCNGeometryElement *triangles=MeshCompactTriangleElement(_indices,count);
     if (!triangles) return nil;

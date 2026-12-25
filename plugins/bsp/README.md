@@ -46,3 +46,17 @@ Run `make -f plugins/Checks.mk mesh bsp-geometry bsp-visibility` for all buffer 
 16/32-bit boundary, logical float attributes, baked-light coordinates and
 Quake II/III visibility, invalid rows, external mutation and independent world
 ownership tests.
+
+## Authored-vertex render-only sections
+
+A host that already owns collision and live light may request the
+`WorldRenderLoaderV1` authored-vertex Q3 policy. It loads only render data,
+not a second collision tree or light grid. The section must have no baked
+lightmap atlas or baked direct fixture. Its standard vertex RGB/A, diffuse UV,
+positions and normals feed the compact 48-byte position/normal/UV/color
+stream. Bind the host's *actual source material*, without creating a white
+atlas or overwriting its multiply sampler or mutable shader uniforms. The
+old baked-light Q2/Q3 path is unchanged. For live shadows, camera-only PVS
+is not used: a camera-occluded node can cast a visible sun shadow. Section
+residency and renderer frustum culling remain independent. An explicit
+shadow-aware visibility policy would need its own native tests.

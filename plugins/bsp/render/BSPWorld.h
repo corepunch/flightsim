@@ -16,5 +16,10 @@ typedef SCNMaterial *(^BSPTextureMaterial)(NSString *name, CGSize *pixelSize);
                 materialFor:(BSPTextureMaterial)resolve error:(NSError **)error;
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
                 materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error;
+// Authored vertex lighting is an explicit render-only Q3 policy: no atlas,
+// no baked direct fixture, original host palette materials remain bound.
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale
+                materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)lighting
+             directDocument:(NSData *)document error:(NSError **)error;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end

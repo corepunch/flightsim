@@ -44,35 +44,53 @@
 }
 @end
 
-@interface BSPWorldLoader : NSObject <WorldLoaderV1>
+// Cooked direct data are optional and pinned to the exact BSP by the
+// renderer. A stale sidecar cannot replace or brighten the baked map.
+static NSData *BSPDirectDocument(NSURL *url) {
+    NSURL *directURL=[[url URLByDeletingPathExtension] URLByAppendingPathExtension:@"direct.json"];
+    NSNumber *size=nil;
+    [directURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    return size.unsignedLongLongValue<=1024*1024 && size
+        ?[NSData dataWithContentsOfURL:directURL options:NSDataReadingMappedIfSafe error:NULL]:nil;
+}
+static NSData *BSPDataAtURL(NSURL *url,float scale,NSError **error) {
+    if (!url || !isfinite(scale) || scale <= 0) {
+        if(error) *error=[NSError errorWithDomain:@"FlightSim.BSP" code:1 userInfo:@{
+            NSLocalizedDescriptionKey: @"A BSP map URL and positive scale are required"}];
+        return nil;
+    }
+    return [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
+}
+
+@interface BSPWorldLoader : NSObject <WorldLoaderV1, WorldRenderLoaderV1>
 @end
 
 @implementation BSPWorldLoader
 - (id<WorldAssetV1>)loadWorldAtURL:(NSURL *)url unitsPerMeter:(float)scale error:(NSError **)error {
-    if (!url || !isfinite(scale) || scale <= 0) {
-        if (error) *error = [NSError errorWithDomain:@"FlightSim.BSP" code:1 userInfo:@{
-            NSLocalizedDescriptionKey: @"A BSP map URL and positive scale are required"}];
-        return nil;
-    }
-    NSData *file = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
+    NSData *file=BSPDataAtURL(url,scale,error);
     if (!file) return nil;
-    // Cooked direct data are optional and pinned to the exact BSP by the
-    // renderer. A stale sidecar cannot replace or brighten the baked map.
-    NSURL *directURL=[[url URLByDeletingPathExtension] URLByAppendingPathExtension:@"direct.json"];
-    NSNumber *size=nil;
-    [directURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
-    NSData *direct=size.unsignedLongLongValue<=1024*1024 && size
-        ?[NSData dataWithContentsOfURL:directURL options:NSDataReadingMappedIfSafe error:NULL]:nil;
-    BSPAsset *asset = [[BSPAsset alloc] initWithFile:file scale:scale directDocument:direct];
-    if (!asset && error) *error = [NSError errorWithDomain:@"FlightSim.BSP" code:2 userInfo:@{
+    BSPAsset *asset=[[BSPAsset alloc] initWithFile:file scale:scale directDocument:BSPDirectDocument(url)];
+    if (!asset && error) *error=[NSError errorWithDomain:@"FlightSim.BSP" code:2 userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP collision: %@", url.lastPathComponent]}];
     return asset;
+}
+- (id<WorldRenderer>)loadRendererAtURL:(NSURL *)url unitsPerMeter:(float)scale lighting:(WorldRenderLighting)lighting
+                              materials:(WorldMaterialResolver)materials error:(NSError **)error {
+    NSData *file=BSPDataAtURL(url,scale,error);
+    if (!file) return nil;
+    // Do not create a collision tree or light grid for a scenery section.
+    // The host's own survey/collision and dynamic lighting remain authoritative.
+    return [[BSPWorld alloc] initWithFile:file unitsPerMeter:scale materialFor:materials lighting:lighting
+                         directDocument:lighting==WorldRenderLightingBaked?BSPDirectDocument(url):nil error:error];
 }
 @end
 
 void BSPRegister(EngineRegistry *registry) {
-    if ([registry registerProvider:[BSPWorldLoader new] identifier:@"corepunch.bsp"
-                           interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1])
-        [registry addPackage:@"bsp"];
-    else NSLog(@"Could not register the corepunch.bsp world loader");
+    BSPWorldLoader *loader=[BSPWorldLoader new];
+    BOOL world=[registry registerProvider:loader identifier:@"corepunch.bsp"
+                               interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1];
+    BOOL render=[registry registerProvider:loader identifier:@"corepunch.bsp"
+                                interface:@protocol(WorldRenderLoaderV1) version:PluginInterfaceV1];
+    if (world && render) [registry addPackage:@"bsp"];
+    else NSLog(@"Could not register the corepunch.bsp world or scenery loader");
 }

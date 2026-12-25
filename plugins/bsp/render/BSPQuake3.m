@@ -135,7 +135,7 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
     return textures.copy;
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings) {
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,WorldRenderLighting lighting) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -152,6 +152,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     const int lightBytes=128*128*3;
     if (l[14].length%lightBytes || !modelsCount || !BSPRange(models[0].first,models[0].count,facesCount)) return nil;
     int lightCount=l[14].length/lightBytes;
+    BOOL lightmapped=lighting==WorldRenderLightingBaked;
+    if (!lightmapped && (lighting!=WorldRenderLightingAuthoredVertex || lightCount || direct)) return nil;
     if (direct && !Q3DirectCharts(direct,faces,models[0].first,models[0].count,vertices,verticesCount,lightCount,scale)) {
         NSLog(@"Ignored ambiguous optional BSP direct fixture charts");
         direct=nil;
@@ -159,8 +161,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     NSMutableSet *renderedDirectFaces=[NSMutableSet set];
     BSPVisibility *vis=[[BSPQuake3Visibility alloc] initWithFile:file];
     if (!vis) return nil;
-    NSMutableArray<BSPLightmapPage *> *pages=[NSMutableArray arrayWithObject:[BSPLightmapPage new]];
-    NSMutableDictionary<NSNumber *,NSArray *> *placements=[NSMutableDictionary dictionary];
+    NSMutableArray<BSPLightmapPage *> *pages=lightmapped?[NSMutableArray arrayWithObject:[BSPLightmapPage new]]:nil;
+    NSMutableDictionary<NSNumber *,NSArray *> *placements=lightmapped?[NSMutableDictionary dictionary]:nil;
     NSMutableDictionary<NSString *,SCNMaterial *> *materials=[NSMutableDictionary dictionary];
     NSMutableSet<NSString *> *omitted=[NSMutableSet set];
     NSMutableDictionary<NSString *,BSPDrawBatch *> *batches=[NSMutableDictionary dictionary];
@@ -176,6 +178,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         for (int j=0;j<f.indexCount;j++) if (!BSPRange(indices[f.firstIndex+j],1,f.vertexCount)) return nil;
         Q3Shader shader=shaders[f.shader];
         if (shader.flags & (4|128)) continue;
+        if (!lightmapped && f.lightmap>=0) return nil;
         NSString *name=[[NSString alloc] initWithBytes:shader.name length:strnlen(shader.name,sizeof shader.name) encoding:NSASCIIStringEncoding];
         if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
         if ([omitted containsObject:name]) continue;
@@ -186,22 +189,26 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
             if (!material) { [omitted addObject:name]; continue; }
             materials[name]=material;
         }
-        NSNumber *lightKey=@(MAX(-1,f.lightmap));
-        NSArray *placement=placements[lightKey];
-        if (!placement) {
-            simd_float2 origin;
-            const uint8_t *rgb=f.lightmap<0 ? NULL : base+l[14].offset+(NSUInteger)f.lightmap*lightBytes;
-            if (![pages.lastObject placeRGB:rgb width:128 height:128 origin:&origin]) {
-                [pages addObject:[BSPLightmapPage new]];
-                if (![pages.lastObject placeRGB:rgb width:128 height:128 origin:&origin]) return nil;
+        NSUInteger page=0;
+        simd_float2 origin=0;
+        if (lightmapped) {
+            NSNumber *lightKey=@(MAX(-1,f.lightmap));
+            NSArray *placement=placements[lightKey];
+            if (!placement) {
+                simd_float2 origin;
+                const uint8_t *rgb=f.lightmap<0 ? NULL : base+l[14].offset+(NSUInteger)f.lightmap*lightBytes;
+                if (![pages.lastObject placeRGB:rgb width:128 height:128 origin:&origin]) {
+                    [pages addObject:[BSPLightmapPage new]];
+                    if (![pages.lastObject placeRGB:rgb width:128 height:128 origin:&origin]) return nil;
+                }
+                CGPoint point=CGPointMake(origin.x,origin.y);
+                placement=@[@(pages.count-1),[NSValue valueWithBytes:&point objCType:@encode(CGPoint)]];
+                placements[lightKey]=placement;
             }
-            CGPoint point=CGPointMake(origin.x,origin.y);
-            placement=@[@(pages.count-1),[NSValue valueWithBytes:&point objCType:@encode(CGPoint)]];
-            placements[lightKey]=placement;
+            page=[placement[0] unsignedIntegerValue]; CGPoint point;
+            [placement[1] getValue:&point size:sizeof point];
+            origin=simd_make_float2(point.x,point.y);
         }
-        NSUInteger page=[placement[0] unsignedIntegerValue]; CGPoint point;
-        [placement[1] getValue:&point size:sizeof point];
-        simd_float2 origin=simd_make_float2(point.x,point.y);
         NSIndexSet *clusters=[vis clustersForFace:i];
         // A single face may touch many leaves. Grouping by the exact leaf set
         // produced thousands of SceneKit geometry batches in detailed maps. Use spatial cells
@@ -213,7 +220,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         NSString *key=[NSString stringWithFormat:@"%@/%lu/%.0f/%.0f/%.0f",name,(unsigned long)page,
                        floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
-        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES]; batch.name=name; batch.material=material; batch.page=page;
+        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES lightmapped:lightmapped]; batch.name=name; batch.material=material; batch.page=page;
                       batches[key]=batch; }
         if (clusters.count) [batch.clusters addIndexes:clusters];
         else batch.alwaysVisible=YES;
@@ -251,14 +258,16 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
             for (int j=0;j<f.indexCount;j++) { uint32_t index=first+indices[f.firstIndex+j]; [batch.indices appendBytes:&index length:sizeof index]; }
         }
     }
-    NSMutableArray *images=[NSMutableArray arrayWithCapacity:pages.count];
-    CGColorSpaceRef linearRGB=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
-    for (BSPLightmapPage *page in pages) {
-        id image=CFBridgingRelease([page newImageWithColorSpace:linearRGB]);
-        if (!image) { CGColorSpaceRelease(linearRGB); return nil; }
-        [images addObject:image];
+    NSMutableArray *images=lightmapped?[NSMutableArray arrayWithCapacity:pages.count]:nil;
+    if (lightmapped) {
+        CGColorSpaceRef linearRGB=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+        for (BSPLightmapPage *page in pages) {
+            id image=CFBridgingRelease([page newImageWithColorSpace:linearRGB]);
+            if (!image) { CGColorSpaceRelease(linearRGB); return nil; }
+            [images addObject:image];
+        }
+        CGColorSpaceRelease(linearRGB);
     }
-    CGColorSpaceRelease(linearRGB);
     NSDictionary *directTextures=nil;
     if (direct && [renderedDirectFaces isEqualToSet:direct.faces])
         directTextures=Q3DirectAtlas(direct,pages,placements,images);
@@ -266,7 +275,8 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
         [batch orientTrianglesToNormals];
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:bindings];
+        CGImageRef image=lightmapped?(__bridge CGImageRef)images[batch.page]:NULL;
+        SCNNode *mesh=[batch nodeWithImage:image bindings:bindings];
         if (!mesh) return nil;
         [node addChildNode:mesh];
         if (batch.receivesDirectFixture)

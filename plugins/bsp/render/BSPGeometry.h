@@ -14,7 +14,8 @@
 
 // A BSP shader and its actual lightmap atlas form one level-local binding.
 // Spatial batches with the same full variant share it; no process-global
-// cache or per-node material reassignment is needed.
+// cache or per-node material reassignment is needed. A nil atlas preserves
+// the actual caller-owned authored-vertex material, including live uniforms.
 @interface BSPMaterialBindings : NSObject
 - (SCNMaterial *)bindSource:(SCNMaterial *)source name:(NSString *)name lightmap:(CGImageRef)image;
 - (void)finishRegistration;
@@ -29,6 +30,7 @@ typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; 
 @property(nonatomic,readonly) NSUInteger vertexCount;
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors;
+- (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors lightmapped:(BOOL)lightmapped;
 - (void)appendVertex:(BSPVertex)vertex;
 - (void)orientTrianglesToNormals;
 @property(nonatomic) NSMutableIndexSet *clusters;
@@ -50,7 +52,7 @@ typedef struct { float xyz[3],diffuse[2],detail[2]; } BSPMaterialVertex;
 NSData *BSPDecodeLightmapJPEG(NSData *file, Lump lump);
 
 // Load the static world model in a Quake III IBSP v46 file.
-SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings);
+SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings, WorldRenderLighting lighting);
 @interface BSPQuake3Visibility : BSPVisibility
 - (instancetype)initWithFile:(NSData *)file;
 @end
