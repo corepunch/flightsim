@@ -1,0 +1,29 @@
+name: Native mesh-index storage admission
+on:
+  push:
+    branches: [qa/harbor-section-index-heap-dec25]
+permissions:
+  contents: read
+jobs:
+  public-contract:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Same 12 real stock mesh files, unchanged triangle lists and material partitions
+        run: |
+          set -euxo pipefail
+          mkdir -p results/{data,independent,heap}
+          clang -O2 -fobjc-arc -Wall -framework Cocoa -framework SceneKit -framework Metal tools/review/harbor-index-storage/IndexProof.m -o "$RUNNER_TEMP/index-proof"
+          files=(games/harbor-district/data/vehicles/lineup/{bahia,bus1,bus2,cayo,coral,estero,marlin,muelle,pico,regent,sierra,sirocco}.json)
+          for mode in data independent heap; do "$RUNNER_TEMP/index-proof" "$mode" "results/$mode" "${files[@]}" | tee results/"$mode"/run.txt; done
+          python3 tools/review/harbor-index-storage/verify.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbor-index-storage-contract-measurements
+          path: |
+            results/**/*.json
+            results/**/run.txt
+            results/admission.json
+          retention-days: 7
