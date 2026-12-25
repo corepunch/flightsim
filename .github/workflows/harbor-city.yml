@@ -54,12 +54,57 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Cook exact already-verified fitted-parking parent (read-only audit)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civil-parking-union]')
+        run: |
+          before=f864919059d8ca44d2e5c74c4888458719466de6
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$before"
+          git worktree add --detach "$RUNNER_TEMP/harbor-civil-parking-before" "$before"
+          mkdir -p "$RUNNER_TEMP/harbor-civil-parking-proof/before" "$RUNNER_TEMP/harbor-civil-parking-proof/after"
+          cp plugins/city/tools/city/traffic/parking_audit.py "$RUNNER_TEMP/harbor-civil-parking-before/plugins/city/tools/city/traffic/"
+          (
+            cd "$RUNNER_TEMP/harbor-civil-parking-before"
+            python3 -B - <<'PYHOOK'
+          from pathlib import Path
+          p=Path("plugins/city/tools/city/play.py")
+          s=p.read_text()
+          target="    save('activity.json',activity)\n"
+          assert s.count(target)==1
+          reviewed=(Path(__import__('os').environ["GITHUB_WORKSPACE"])/p).read_text()
+          start=reviewed.index('    import os\n    if os.environ.get("HARBOR_PARKING_AUDIT_DIR")')
+          end=reviewed.index(target,start)
+          hook=reviewed[start:end]
+          assert hook.count("audit_parking(")==1
+          p.write_text(s.replace(target,hook+target))
+          PYHOOK
+            HARBOR_PARKING_AUDIT_DIR="$RUNNER_TEMP/harbor-civil-parking-proof/before" make terrain-assets GAME=harbor-district
+            python3 -B "$GITHUB_WORKSPACE/tools/qa-civil-parking-union.py" snapshot "$RUNNER_TEMP/harbor-civil-parking-proof/before/packet.json" "$RUNNER_TEMP/harbor-civil-parking-proof/before/smena-parking-audit.json"
+          )
       - name: Cook real city and verify source, layout and graph
         run: |
           python3 -B games/harbor-district/tests/check-compact-review.py
           python3 -B games/harbor-district/tests/check-resident-colors.py
-          make terrain-assets GAME=harbor-district
+          python3 -B plugins/city/tests/check-layered-ground-footing.py
+          if [[ "${{ contains(github.event.head_commit.message, '[harbor-civil-parking-union]') }}" == "true" ]]; then
+            HARBOR_PARKING_AUDIT_DIR="$RUNNER_TEMP/harbor-civil-parking-proof/after" make terrain-assets GAME=harbor-district
+          else
+            make terrain-assets GAME=harbor-district
+          fi
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
+      - name: Verify actual paired civil and parking geometry and stable identities
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civil-parking-union]')
+        run: |
+          proof="$RUNNER_TEMP/harbor-civil-parking-proof"
+          git rev-parse HEAD > "$proof/source-revision.txt"
+          python3 -B tools/qa-civil-parking-union.py compare "$proof/before/packet.json" "$proof/paired-summary.json" "$proof/after/smena-parking-audit.json"
+      - name: Keep compact actual paired civil parking evidence
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-civil-parking-union]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-civil-parking-paired-proofs
+          path: ${{ runner.temp }}/harbor-civil-parking-proof
+          retention-days: 1
+          if-no-files-found: warn
       - name: Build native Harbor and run CPU checks
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
