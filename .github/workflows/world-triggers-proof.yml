@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f73dcfaccebb542c48fa8174c6a576fe29904965
+          ref: d51c45e9a7c3b6831d47599ea10ee3de6b6500cc
           persist-credentials: false
       - name: Portable kernel tests
         run: |
@@ -42,7 +42,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cold-return-door-wave-f73dcfac
+          name: cold-return-door-wave-d51c45e9
           path: |
             build/**/world-events-review/*.png
             ${{ runner.temp }}/world-events-native.log

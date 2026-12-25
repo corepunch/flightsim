@@ -417,7 +417,9 @@ int BreachTacticsResolveTurnObserving(BreachTactics *game,BreachTacticsEnemyActi
         EnemyMove(game,i,target,&action);
         if(observer&&action.pathCount) {
             observer(ctx,game,i,origin,action.path,action.pathCount);
-            target=EnemyTarget(game,i); // Actions may have changed line of sight.
+            // Do not reroll target selection just because the map observes
+            // movement. Only reconsider a previously valid but now occluded shot.
+            if(target>=0&&!AttackDamage(game,i,target))target=-1;
         }
         if (target<0) target=EnemyTarget(game,i);
         if (target>=0) {

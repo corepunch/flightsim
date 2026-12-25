@@ -92,10 +92,13 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
         uint16_t mask=0;
         for(id cell in cells) {
             WTPoint p; if(!ReadMillimetres(cell,&p))return nil;
+            uint16_t slot=0;
             for(int i=0;i<map->unitCount;i++) {
                 BreachTacticsUnit u=map->starts[i];
-                if(u.enemy&&u.cell.x==p.x&&u.cell.z==p.y&&u.cell.level==p.z)mask|=(uint16_t)(1u<<i);
+                if(u.enemy&&u.cell.x==p.x&&u.cell.z==p.y&&u.cell.level==p.z)slot=(uint16_t)(1u<<i);
             }
+            if(!slot||(mask&slot))return nil;
+            mask|=slot;
         }
         if(!mask||(mask&held))return nil;
         waveMasks[w[@"name"]]=@(mask); held|=mask;
