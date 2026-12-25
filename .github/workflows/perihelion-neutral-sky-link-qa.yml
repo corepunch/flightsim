@@ -1,0 +1,38 @@
+name: Perihelion neutral sky source and native link QA
+on:
+  push:
+    branches: [qa/perihelion-neutral-sky-link-dec25]
+jobs:
+  source-native:
+    runs-on: macos-15
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [signal-breach, kestrel-frontier, crosswind-1944, driftline]
+    steps:
+      - name: Fetch exact production source candidate, not QA child
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          candidate=$(git rev-parse FETCH_HEAD^)
+          test "$candidate" = "91445fee07148023e19b85954962241b51fa573c"
+          git checkout --detach "$candidate"
+          test "$(git rev-parse HEAD^{tree})" = "d826efe9caec54ed4df741d63c4acb9de263c1df"
+      - name: Native link with ordinary package selection
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          make -j "$jobs" all GAME="${{ matrix.game }}"
+      - name: Standard source packaging contract (all products)
+        if: matrix.game == 'kestrel-frontier'
+        run: |
+          python3 -I tools/test_package_selection.py
+      - name: Old shipped Signal and new Perihelion source contracts (no new map assumption)
+        if: matrix.game == 'signal-breach'
+        run: |
+          python3 -B games/signal-breach/tests/test_cold_return.py
+          python3 -B games/signal-breach/tests/test_cold_return_tactics.py
+          python3 -B games/signal-breach/tests/test_cold_return_bsp.py
+          python3 -B games/signal-breach/tests/test_perihelion_relay.py
+          test "$(tools/packages.py folders SignalBreach)" = 'grid mesh locomotion bsp sky'
+          test "$(shasum -a 256 plugins/sky/shaders/SpaceSky.metal | cut -d ' ' -f1)" = '80fc8a2922ea7c49d1004993e3dff768064c5927734975d5a4ad24a5c59a378b'
