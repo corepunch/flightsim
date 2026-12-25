@@ -142,6 +142,12 @@ else
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
 /bin/zsh tools/bundle-resources.sh "$bundle_resources" build
+# Isolated qualification bundles only. Release selection is subject to device/visual gates.
+if [[ -z "$platform" && "$game_id" == HarborDistrict && -n "$QUALIFY_FINAL_HUD" ]]; then
+    mkdir -p build/native-hud-qualification
+    xcrun --sdk macosx metal -std=macos-metal3.0 -c sources/app/FinalHUD.metal -o build/native-hud-qualification/FinalHUD.air
+    xcrun --sdk macosx metallib build/native-hud-qualification/FinalHUD.air -o "$bundle_resources/shaders/FinalHUD.metallib"
+fi
 plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then

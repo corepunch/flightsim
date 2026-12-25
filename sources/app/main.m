@@ -3,6 +3,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import "App.h"
+#import "DesktopFinalSurface.h"
 #import "Render.h"
 #import "Shared.h"
 #import "Common.h"
@@ -41,14 +42,34 @@
     [self.window center];
 
     self.input = [Input new];
-    GameView *view = [[GameView alloc] initWithFrame:frame options:@{ SCNPreferredRenderingAPIKey : @(SCNRenderingAPIMetal) }];
-    view.antialiasingMode = SCNAntialiasingModeNone;
-    view.input = self.input;
-    self.window.contentView = view;
-    self.host = [[EngineHostClass() alloc] initWithView:view input:self.input];
-
+    NSView *responder=nil;
+    // QA only; do not make a new backend the game default before visible city + host gates.
+    BOOL layer=[NSProcessInfo.processInfo.arguments containsObject:@"--qualify-final-hud-layer"];
+    BOOL stock=[NSProcessInfo.processInfo.arguments containsObject:@"--qualify-explicit-stock"];
+    BOOL requested=stock || layer || [NSProcessInfo.processInfo.arguments containsObject:@"--qualify-final-hud-local"];
+    if (requested && [EngineHostClass() isSubclassOfClass:LocalHost.class] && [LocalHost canUseFinalColorHUD]) {
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        NSURL *url=[NSBundle.mainBundle URLForResource:@"FinalHUD" withExtension:@"metallib" subdirectory:@"shaders"];
+        NSError *err=nil; id<MTLLibrary> lib=url?[device newLibraryWithURL:url error:&err]:nil;
+        DesktopFinalSurface *surface=lib?[[DesktopFinalSurface alloc] initWithFrame:frame device:device hudLibrary:lib mode:((stock||layer)?FXHUDCompositionLayer:FXHUDCompositionTile)]:nil;
+        if(surface) {
+            surface.qualifiesStockComposition=stock;
+            DesktopControlsView *controls=[[DesktopControlsView alloc] initWithFrame:surface.bounds];
+            controls.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+            [surface addSubview:controls];
+            self.host=[(LocalHost *)[EngineHostClass() alloc] initWithSurface:surface controls:controls input:self.input];
+            if(self.host){self.window.contentView=surface;responder=controls;surface.paused=NO;}
+        }
+        if(!self.host)NSLog(@"Final-color HUD unsupported: using native SceneKit presenter (%@)",err);
+    }
+    if(!self.host) {
+        GameView *view=[[GameView alloc] initWithFrame:frame options:@{SCNPreferredRenderingAPIKey:@(SCNRenderingAPIMetal)}];
+        view.antialiasingMode=SCNAntialiasingModeNone;view.input=self.input;
+        self.window.contentView=view;responder=view;
+        self.host=[[EngineHostClass() alloc] initWithView:view input:self.input];
+    }
     [self.window makeKeyAndOrderFront:nil];
-    [self.window makeFirstResponder:view];
+    [self.window makeFirstResponder:responder];
     [NSApp activateIgnoringOtherApps:YES];
 }
 

@@ -1,0 +1,43 @@
+name: Real presented Harbor HUD targets and process ledger
+on:
+  push:
+    branches: [qa/native-harbor-presented-hud-owners-dec25]
+permissions:
+  contents: read
+jobs:
+  presented:
+    runs-on: macos-15
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile the single final HUD library once for this build
+        run: |
+          set -euxo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then echo DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer >> "$GITHUB_ENV"; fi
+      - name: Measure stock vs the same explicitly presented world with stock or native HUD
+        run: |
+          set -euxo pipefail
+          mkdir results
+          git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
+          git checkout FETCH_HEAD -- tools/review/harbor-host-retention
+          cp tools/review/harbor-final-hud-app/HarborHost.inc tools/review/harbor-host-retention/
+          python tools/review/harbor-final-hud-app/install.py
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/city"
+          uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/city/bin:$PATH"
+          QUALIFY_FINAL_HUD=1 GAME=harbor-district make macos
+          codesign --verify --deep --strict build/HarborDistrict.app
+          test -s build/HarborDistrict.app/Contents/Resources/shaders/FinalHUD.metallib
+          python tools/review/harbor-final-hud-app/compare-presenters.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-presented-final-hud-owner-ledgers
+          path: |
+            results/**/*.json
+            results/**/console.txt
+          retention-days: 7

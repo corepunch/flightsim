@@ -39,6 +39,9 @@ static NSData *HarborReadQuestPack(void) {
     Cvar *_sound;
     BOOL _wasFiring,_wasMapOpen;
 }
+#if TARGET_OS_OSX
++ (BOOL)supportsFinalColorHUD { return YES; }
+#endif
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if (!(self = [super init])) return nil;
