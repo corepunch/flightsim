@@ -287,50 +287,6 @@ static void SetSurface(SCNMaterial *material,NSString *surface) {
 }
 
 
-// The photographed elevation contains actual windows in the same measured
-// regions used for wall cuts. Encode only those semantic regions; no new
-// artwork or fitted second wall. RG carries the measured source-window
-// centre, B marks its interior. R8G8B8A8 is unorm, not color managed.
-static SCNMaterialProperty *NightWindowMask(LCPhotoRecord *record,NSDictionary *fit) {
-    enum { Side=128 };
-    NSMutableData *marks=[NSMutableData data];
-    if (fit) {
-        // Sash() and fitted facades both crop these measured photo cells.
-        int columns=[fit[@"columns"] intValue],rows=[fit[@"rows"] intValue];
-        float left=[fit[@"left"] floatValue],head=[fit[@"head"] floatValue],sill=[fit[@"sill"] floatValue];
-        for (int r=0;r<rows;r++) for (int c=0;c<columns;c++) {
-            LCFeatureMark m={.kind=LCFeatureWindow,.u0=(c+left)/columns,.u1=(c+1-left)/columns,
-                             .v0=1-(r+sill)/rows,.v1=1-(r+head)/rows};
-            [marks appendBytes:&m length:sizeof(m)];
-        }
-    } else for (int i=0;i<record.featureCount;i++) {
-        LCFeatureMark m=[record featureAtIndex:i];
-        if (m.kind==LCFeatureWindow) [marks appendBytes:&m length:sizeof(m)];
-    }
-    if (!marks.length) return nil;
-    NSMutableData *data=[NSMutableData dataWithLength:Side*Side*4];
-    uint8_t *pixels=data.mutableBytes;
-    for (NSUInteger i=0;i<marks.length/sizeof(LCFeatureMark);i++) {
-        LCFeatureMark m=((const LCFeatureMark *)marks.bytes)[i];
-        // Metadata V runs upward; the actual photo and mesh UV run downward.
-        float left=m.u0,right=m.u1,top=1-m.v1,bottom=1-m.v0;
-        float marginU=.065f*(right-left),marginV=.065f*(bottom-top);
-        uint8_t u=(uint8_t)roundf(simd_clamp((left+right)*.5f,0,1)*255);
-        uint8_t v=(uint8_t)roundf(simd_clamp((top+bottom)*.5f,0,1)*255);
-        for (int y=MAX(0,(int)ceilf((top+marginV)*Side));y<MIN(Side,(int)floorf((bottom-marginV)*Side));y++)
-            for (int x=MAX(0,(int)ceilf((left+marginU)*Side));x<MIN(Side,(int)floorf((right-marginU)*Side));x++) {
-                uint8_t *p=pixels+4*(y*Side+x);p[0]=u;p[1]=v;p[2]=255;p[3]=255;
-            }
-    }
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
-    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:Side height:Side mipmapped:NO];
-    descriptor.usage=MTLTextureUsageShaderRead;
-    id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
-    if (!texture) return nil;
-    [texture replaceRegion:MTLRegionMake2D(0,0,Side,Side) mipmapLevel:0 withBytes:pixels bytesPerRow:4*Side];
-    return [SCNMaterialProperty materialPropertyWithContents:texture];
-}
-
 static NSString *const PhotoNightShader =
     @"#pragma arguments\n"
     @"texture2d<float> windowMask;\n"
@@ -354,8 +310,8 @@ static NSString *const PhotoNightShader =
     @"    _surface.emission.rgb += float3(1.05,.64,.27)*contrast*mark.b*lit*nightWindows;\n"
     @"}\n";
 
-static void ApplyPhotoNight(SCNMaterial *material,LCPhotoRecord *record,NSDictionary *fit) {
-    SCNMaterialProperty *mask=NightWindowMask(record,fit);
+static void ApplyPhotoNight(LCNightWindowMasks *masks,SCNMaterial *material,LCPhotoRecord *record,NSDictionary *fit) {
+    SCNMaterialProperty *mask=[masks propertyForRecord:record fittedGrid:fit];
     if (!mask) return;
     [material setValue:mask forKey:@"windowMask"];
     [material setValue:@(fit!=nil ? 1.f : 0.f) forKey:@"windowMaskRepeat"];
@@ -514,6 +470,7 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
 }
 
 static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
+    LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
@@ -605,7 +562,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
-        ApplyPhotoNight(wall,nil,fit);
+        ApplyPhotoNight(masks,wall,nil,fit);
         SCNMaterial *pane = LCCityMaterial(0xffffff,NO);
         pane.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:GlazingShader};
         float left = [fit[@"left"] floatValue];
@@ -631,7 +588,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
-        ApplyPhotoNight(material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
+        ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
     }
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
@@ -690,7 +647,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
         } else material=[LCTexture materialForRecord:source.record];
-        ApplyPhotoNight(material,source.record,nil);
+        ApplyPhotoNight(masks,material,source.record,nil);
         [slots addObject:material];
     }
     for (NSNumber *source in LCNightMarqueeSources()) {
