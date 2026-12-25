@@ -40,3 +40,4 @@ jobs:
           make -f plugins/city/tests/StaticRailCookReview.mk check-rail map="$RUNNER_TEMP/rail-city" rail_pack="$RUNNER_TEMP/rail.fss"
           shasum -a 256 "$RUNNER_TEMP/rail.fss"
           wc -c "$RUNNER_TEMP/rail.fss"
+          gzip -9c "$RUNNER_TEMP/rail.fss" | wc -c
