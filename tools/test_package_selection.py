@@ -17,14 +17,14 @@ from packages import GAME_DIRS, ROOT
 PRODUCTS = {
     # product: (packages, game modules, client modules)
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
-    "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
+    "KestrelFrontier": ({"flight", "space", "mission", "event-actions", "campaign"}, {"KestrelFrontier"}, set()),
     # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
-    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
+    "Crosswind1944": ({"flight", "space", "mission", "event-actions", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
     "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
     "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "Driftline": ({"flight", "space", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -33,6 +33,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "event-actions": {"game/ActionBindings"},
     "character-pack": {"SkeletalLocalCharacterPack"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},

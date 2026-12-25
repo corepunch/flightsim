@@ -45,4 +45,22 @@ size_t WTWorldSaveSize(const WTWorld *world);
 bool WTWorldSave(const WTWorld *world,void *bytes,size_t size);
 bool WTWorldRestore(WTWorld *world,const void *bytes,size_t size);
 
+// MARK: - Linear movers
+// One definition, one simulation pose: presentation, collision and navigation
+// read WTMoverBounds. Coordinates use the same local units as trigger volumes.
+typedef struct { WTBox closed; WTPoint travel; uint16_t duration; } WTMover;
+typedef struct { uint16_t phase; int8_t direction; } WTMoverState;
+typedef bool (*WTObstructed)(void *context, WTBox previous, WTBox next);
+bool WTMoverValid(const WTMover *mover);
+bool WTMoverBounds(const WTMover *mover, WTMoverState state, WTBox *result);
+bool WTMoverSetGoal(const WTMover *mover, WTMoverState *state, bool open);
+// Advance exactly one simulation tick. A blocked move holds its pose and
+// retries next tick. The host can reverse or stop it; no implicit actor warp.
+bool WTMoverStep(const WTMover *mover, WTMoverState *state,
+                 WTObstructed obstructed, void *context);
+// Swept actor/reference-point segment against a posed mover expanded by the
+// caller's local hull. A zero hull is a sight/ray query. Tangency is clear.
+bool WTMoverTrace(WTBox bounds, WTPoint from, WTPoint to,
+                  WTPoint hullMin, WTPoint hullMax, double *fraction);
+
 #endif
