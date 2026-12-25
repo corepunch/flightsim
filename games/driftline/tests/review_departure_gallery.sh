@@ -1,6 +1,6 @@
 #!/bin/bash
-# Render the base and candidate with the same actual native runtime. No
-# screenshots, development material pack, actor pack or videos live in Git.
+# Render both revisions with the same native runtime. Review images in docs
+# are outputs only; neither archived frames nor private art are render inputs.
 set -euo pipefail
 test "$#" -eq 2 || { echo "usage: $0 base-commit output-directory" >&2; exit 64; }
 cd "$(git rev-parse --show-toplevel)"
