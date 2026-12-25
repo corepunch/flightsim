@@ -26,7 +26,7 @@ check-perihelion-bsp-native: $(NATIVE)/PerihelionCheck
 	  /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable PerihelionCheck' "$$dir/Info.plist"; \
 	  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalperihelion' "$$dir/Info.plist"; \
 	  "$$dir/MacOS/PerihelionCheck" "$(abspath $(NATIVE)/perihelion-review)" --breach-level perihelion-relay
-$(NATIVE)/PerihelionCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/PerihelionCheck.m
+$(NATIVE)/PerihelionCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/PerihelionCheck.m games/signal-breach/tests/PerihelionPlayPolicy.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/PerihelionCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
