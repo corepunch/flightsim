@@ -38,6 +38,7 @@ jobs:
           python3 -B games/driftline/tests/test_crew_gait_timing.py
           python3 -B tools/art/test_driftline_crew_pack.py
           make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -f tools/review/TextureImagesChecks.mk check-texture-images
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CrewPopulationWitness.mk witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness
