@@ -41,9 +41,8 @@ static BOOL Vector3(id a, simd_float3 *v) {
     return YES;
 }
 
-NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
+static NSDictionary *HCheckedLayout(NSDictionary *layout, NSError **error) {
     simd_float2 spawn;
-    NSDictionary *layout = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
     if (![layout isKindOfClass:NSDictionary.class] || ![layout[@"city"] isEqual:@"Smena"] ||
         !HString(layout[@"credit"]) || ![layout[@"player"] isKindOfClass:NSDictionary.class] ||
         !HPoint(layout[@"player"][@"position"], &spawn) || !HNumber(layout[@"player"][@"yaw"])) {
@@ -69,19 +68,31 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
     return layout;
 }
 
+NSDictionary *HDecodeLayout(NSData *data,NSError **error) {
+    return HCheckedLayout([[[HCityLayoutInput alloc]initWithData:data] dictionaryWithError:error],error);
+}
 @implementation HSurvey
 - (instancetype)initWithDirectory:(NSURL *)directory error:(NSError **)error {
     if (!(self = [super init])) return nil;
+    NSError *failure=nil;BOOL ready=NO;
+    // Do not keep the transient decoded JSON alive during actor creation
+    // and initial renderer upload, even on a caller's long-lived event pool.
+    @autoreleasepool {ready=[self readSurvey:directory error:&failure];}
+    if(!ready){if(error)*error=failure;return nil;}
+    return self;
+}
+- (BOOL)readSurvey:(NSURL *)directory error:(NSError **)error {
     _directory = directory ?: [HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
     NSData *data = [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"layout.json"] options:0 error:error];
-    if (!data) return nil;
-    NSDictionary *layout = HDecodeLayout(data, error);
-    if (!layout) return nil;
+    if (!data) return NO;
+    HCityLayoutInput *input=[[HCityLayoutInput alloc]initWithData:data];
+    NSDictionary *layout=HCheckedLayout([input dictionaryWithError:error],error);
+    if (!layout) return NO;
     HPoint(layout[@"player"][@"position"], &_spawn);
     _credit = layout[@"credit"];
     _yaw = [layout[@"player"][@"yaw"] floatValue];
-    _city = HCityOpen(_directory, HDataDirectories(), data, error);
-    if (!_city) return nil;
+    _city = HCityOpenLayout(_directory,HDataDirectories(),input,error);
+    if (!_city) return NO;
     NSMutableArray *gates = [NSMutableArray array];
     NSArray *bays = layout[@"garages"];
     if ([bays isKindOfClass:NSArray.class]) for (NSDictionary *row in bays) {
@@ -97,7 +108,7 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
         [gates addObject:gate];
     }
     _gates = [gates copy];
-    return self;
+    return YES;
 }
 - (NSData *)missions:(NSError **)error {
     return [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"missions.json"] options:0 error:error];

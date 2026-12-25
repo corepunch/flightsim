@@ -51,10 +51,9 @@
     _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
     _exteriorStatic=worldScene.renderer;
     if (!_renderer) return nil;
-    NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
-    NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
-    NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
-    _hotelPortal=layout?[HInteriorPortal portalFromLayout:layout]:nil;
+    if([_game.city respondsToSelector:@selector(publicDoors)])
+        for(HCityPublicDoor *door in _game.city.publicDoors)
+            if([door.identifier isEqual:@"grand-meridian"]) {_hotelPortal=door;break;}
     _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];

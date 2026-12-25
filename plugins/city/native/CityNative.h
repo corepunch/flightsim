@@ -130,6 +130,21 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @property(nonatomic,readonly) NSArray<LCLocalZebraApproach *> *approaches;
 @end
 
+// Short-lived package input. Its immutable source bytes are the sole basis for
+// survey identity. Its read-only decoded dictionary is shared by game validation
+// and the plugin's cold builder, and is never retained by a city/client.
+@interface HCityLayoutInput : NSObject
+@property(nonatomic,readonly) NSData *bytes;
+- (instancetype)initWithData:(NSData *)data;
+- (nullable NSDictionary *)dictionaryWithError:(NSError **)error;
+@end
+
+// Physical published entrance, not a loaded interior or a game-specific action.
+@interface HCityPublicDoor : NSObject
+@property(nonatomic,readonly) NSString *identifier,*name;
+@property(nonatomic,readonly) simd_float2 door,inward,stance;
+@end
+
 @protocol HCity <NSObject>
 @property(nonatomic, readonly) simd_float2 low, high;
 @property(nonatomic, readonly) BOOL hasSignals;
@@ -155,6 +170,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+@property(nonatomic,readonly) NSArray<HCityPublicDoor *> *publicDoors;
 @property(nonatomic,readonly) NSArray<LCLocalZebraCrossing *> *localYieldCrossings;
 // Spatial lookup contains the real crossing and its certified foot approaches.
 - (NSArray<LCLocalZebraCrossing *> *)localYieldCrossingsAt:(simd_float2)point;
@@ -199,6 +215,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);
+id<HCity> _Nullable HCityOpenLayout(NSURL *directory, NSArray<NSURL *> *roots, HCityLayoutInput *layout, NSError **error);
 NS_ASSUME_NONNULL_END
 
 // MARK: - Presentation

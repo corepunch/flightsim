@@ -302,7 +302,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 @implementation LCCityScenery {
     LCCityMap *_city;
-    NSDictionary *_industrialHorizon,*_woodlandHorizon;
+    LCHorizonRecipe *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
     NSMutableArray<LCSignalBank *> *_banks;
@@ -332,9 +332,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
     if (!(self = [super init])) return nil;
     _city = city;
-    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
-    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
-    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
+    _industrialHorizon=city.industrialHorizon;_woodlandHorizon=city.woodlandHorizon;
     _garages = garages;
     _node = [SCNNode node];
     _node.name = @"City";

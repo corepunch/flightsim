@@ -1,5 +1,30 @@
 #import "../src/City.h"
 
+@implementation HCityLayoutInput {
+    NSDictionary *_decoded;
+    NSError *_failure;
+}
+- (instancetype)initWithData:(NSData *)data {
+    if(!data || !(self=[super init]))return nil;
+    _bytes=[data copy];return self;
+}
+- (NSDictionary *)dictionaryWithError:(NSError **)error {
+    @synchronized(self) {
+        if (!_decoded && !_failure) {
+            NSError *failure=nil;
+            id root=[NSJSONSerialization JSONObjectWithData:_bytes options:0 error:&failure];
+            if ([root isKindOfClass:NSDictionary.class])_decoded=root;
+            else _failure=failure?:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
+        }
+        if(_failure&&error)*error=_failure;
+        return _decoded;
+    }
+}
+@end
+
+id<HCity> HCityOpenLayout(NSURL *directory,NSArray<NSURL *> *roots,HCityLayoutInput *layout,NSError **error) {
+    return [LCCityMap open:directory roots:roots input:layout error:error];
+}
 id<HCity> HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error) {
     return [LCCityMap open:directory roots:roots layout:layout error:error];
 }

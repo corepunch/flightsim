@@ -54,11 +54,18 @@ NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height)
 - (float)floorAt:(simd_float2)point ground:(float)ground reference:(float)reference radius:(float)radius;
 @end
 
+// Bounded visual-only survey records. One immutable data buffer for each
+// authored family, no panorama/mesh and no retained JSON objects.
+@interface LCHorizonRecipe : NSObject
+@property(nonatomic,readonly) NSUInteger packedBytes;
+@end
 @class LCTrafficRules;
 @interface LCCityMap : NSObject <HCity>
 @property(nonatomic, readonly) NSURL *directory;
 @property(nonatomic, readonly) NSArray<NSURL *> *roots;
 @property(nonatomic, readonly) NSArray<LCGarage *> *garages;
+@property(nonatomic, readonly) NSArray<HCityPublicDoor *> *publicDoors;
+@property(nonatomic, readonly,nullable) LCHorizonRecipe *industrialHorizon,*woodlandHorizon;
 @property(nonatomic, readonly, nullable) NSDictionary *elevatedRail;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) LCRegionalPlans *architecture;
@@ -67,6 +74,7 @@ NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height)
 @property(nonatomic, readonly) NSArray<LCCitySolid *> *buildings, *railSupports;
 @property(nonatomic, readonly) NSArray<LCFixture *> *fixtures;
 + (nullable instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error;
++ (nullable instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots input:(HCityLayoutInput *)layout error:(NSError **)error;
 - (simd_int2)cell:(simd_float2)point;
 - (nullable NSNumber *)deck:(simd_float2)point;
 - (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key;
@@ -147,13 +155,13 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 LCMesh * _Nullable LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
 /// Visual continuation of the surveyed dry edge; never used by collision.
 LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
-NSDictionary * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
-LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
-LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+LCHorizonRecipe * _Nullable LCIndustrialHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe * _Nullable recipe);
+LCMesh * _Nullable LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe * _Nullable recipe);
 /// Optional visual-only dry residential landscape, no ground/collision records.
-NSDictionary * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
-LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable industrial,NSDictionary * _Nullable woodland);
-NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
+LCHorizonRecipe * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 low,simd_float2 high);
+LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe * _Nullable industrial,LCHorizonRecipe * _Nullable woodland);
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,LCHorizonRecipe * _Nullable recipe);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);

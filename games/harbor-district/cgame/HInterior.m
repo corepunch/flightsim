@@ -7,25 +7,12 @@
 #import "TextureImages.h"
 #import <math.h>
 
-@implementation HInteriorPortal
-+ (instancetype)portalFromLayout:(NSDictionary *)layout {
-    if (![layout[@"landmarks"] isKindOfClass:NSArray.class]) return nil;
-    for (NSDictionary *row in layout[@"landmarks"]) {
-        if (![row isKindOfClass:NSDictionary.class] || ![row[@"id"] isEqual:@"grand-meridian"]) continue;
-        NSDictionary *entry=row[@"publicInterior"];
-        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"id"] isEqual:@"grand-meridian"]) return nil;
-        HInteriorPortal *p=[self new];
-        if (!HPoint(entry[@"door"],&p->_door) || !HPoint(entry[@"inward"],&p->_inward) || !HPoint(entry[@"stance"],&p->_stance) ||
-            fabsf(simd_length(p.inward)-1)>.001f || simd_distance(p.stance,p.door-p.inward*.95f)>.002f) return nil;
-        return p;
-    }
-    return nil;
-}
+@implementation HCityPublicDoor (HarborInteriorAccess)
 - (BOOL)allowsEntry:(HWorld *)world {
     HPerson *player=world.player;
     // Strict base-floor contact, not a roof, vehicle, deck or nearby garage.
     if (player.activity!=HActivityOnFoot || world.photoMode || world.hasReachableMissionContact || player.jumpElapsed || player.swingAge || world.currentCar || world.carTransition ||
-        simd_distance(player.position,_stance)>.85f || simd_dot(HForward(player.yaw),_inward)<.25f || ![world clear:player.position radius:.38f]) return NO;
+        simd_distance(player.position,self.stance)>.85f || simd_dot(HForward(player.yaw),self.inward)<.25f || ![world clear:player.position radius:.38f]) return NO;
     NSNumber *floor=[world.city groundSurfaceAt:player.position];
     return floor && fabsf(world.playerBase-floor.floatValue)<.25f;
 }

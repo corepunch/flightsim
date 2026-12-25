@@ -239,6 +239,36 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     return identity.copy;
 }
 
+// Keep only checked physical metadata from the interpreted survey. Do not
+// retain layout rows (which also carry facade outlines and unrelated fields).
+static BOOL SurveyDoorPoint(id p,simd_float2 *out) {
+    if(![p isKindOfClass:NSArray.class]||[p count]!=2)return NO;
+    for(id n in p)if(![n isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)n)==CFBooleanGetTypeID()||!isfinite([n floatValue]))return NO;
+    *out=(simd_float2){[p[0] floatValue],[p[1] floatValue]};return YES;
+}
+@implementation HCityPublicDoor
++ (NSArray<HCityPublicDoor*>*)doorsInLayout:(NSDictionary*)rows {
+    NSArray *landmarks=rows[@"landmarks"];if(![landmarks isKindOfClass:NSArray.class])return @[];
+    static NSCharacterSet *invalid;static dispatch_once_t once;
+    dispatch_once(&once,^{invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_-"] invertedSet];});
+    NSMutableArray *out=[NSMutableArray new];NSMutableSet *seen=[NSMutableSet new];
+    for(id row in landmarks){
+        if(![row isKindOfClass:NSDictionary.class])continue;
+        id record=row[@"publicInterior"];if(!record)continue;
+        NSString *key=row[@"id"],*name=row[@"name"];
+        if(![record isKindOfClass:NSDictionary.class]||![key isKindOfClass:NSString.class]||key.length==0||key.length>64||
+           [key rangeOfCharacterFromSet:invalid].location!=NSNotFound||![record[@"id"] isEqual:key]||
+           ![name isKindOfClass:NSString.class]||!name.length||[seen containsObject:key])return @[];
+        HCityPublicDoor *d=[self new];d->_identifier=[key copy];d->_name=[name copy];
+        if(!SurveyDoorPoint(record[@"door"],&d->_door)||!SurveyDoorPoint(record[@"inward"],&d->_inward)||
+           !SurveyDoorPoint(record[@"stance"],&d->_stance)||fabsf(simd_length(d.inward)-1.f)>.001f||
+           simd_distance(d.stance,d.door-d.inward*.95f)>.002f)return @[];
+        [out addObject:d];[seen addObject:key];
+    }
+    return out.copy;
+}
+@end
+
 @implementation LCCityMap {
     // Only the immutable survey owner is registered weakly. Each live client
     // retains it, while clock, glass damage and hits are its own instance data.
@@ -263,8 +293,11 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
 + (instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error {
+    return [self open:directory roots:roots input:[[HCityLayoutInput alloc]initWithData:layout] error:error];
+}
++ (instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots input:(HCityLayoutInput *)input error:(NSError **)error {
     static NSHashTable<LCCityMap *> *surveys;
-    layout=[layout copy];roots=[roots copy];
+    NSData *layout=input.bytes;roots=[roots copy];
     NSArray *identity=SurveyIdentity(directory,roots,layout);
     if(!identity){LCCityCorrupt(error);return nil;}
     @synchronized (LCCityMap.class) {
@@ -280,7 +313,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
             // parse needed for the identical bytes already validated above.
             NSError *failure=nil;
             @autoreleasepool {
-                NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:&failure];
+                NSDictionary *survey=[input dictionaryWithError:&failure];
                 if (survey) {
                     if (![survey isKindOfClass:NSDictionary.class] ||
                         (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
@@ -289,6 +322,11 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
                         packaged = [[self alloc] initWithDirectory:directory roots:roots
                                                             garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
                                                          wayfinding:survey[@"transportWayfinding"] error:&failure];
+                        if(packaged) {
+                            packaged->_publicDoors=[HCityPublicDoor doorsInLayout:survey];
+                            packaged->_industrialHorizon=LCIndustrialHorizonRecipe(survey[@"industrialHorizon"],packaged.low,packaged.high);
+                            packaged->_woodlandHorizon=LCWoodlandHorizonRecipe(survey[@"woodlandHorizon"],packaged.low,packaged.high);
+                        }
                         if(packaged && ![identity isEqual:SurveyIdentity(directory,roots,layout)]) {
                             packaged=nil;LCCityCorrupt(&failure); // source changed during decode
                         }
@@ -306,6 +344,8 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
         map->_roots = [roots copy];
         map->_clock = HCityClockForRoots(roots);
         map->_garages = packaged->_garages;
+        map->_publicDoors=packaged->_publicDoors;
+        map->_industrialHorizon=packaged->_industrialHorizon;map->_woodlandHorizon=packaged->_woodlandHorizon;
         map->_terrain = packaged->_terrain;
         map->_routes = packaged->_routes;
         map->_architecture = packaged->_architecture;

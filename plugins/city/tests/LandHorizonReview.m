@@ -1,5 +1,14 @@
 #import "Review.h"
 
+static void CheckLayoutInput(void) {
+    NSData *original=[@"{\"v\":12}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSMutableData *source=[original mutableCopy];HCityLayoutInput *input=[[HCityLayoutInput alloc]initWithData:source];
+    memset(source.mutableBytes,'!',source.length);
+    NSError *error=nil;NSDictionary *a=[input dictionaryWithError:&error],*b=[input dictionaryWithError:&error];
+    ReviewRequire(a&&a==b&&!error&&[a[@"v"] isEqual:@12]&&[input.bytes isEqualToData:original],@"Survey document must bind one immutable source to one parse");
+    HCityLayoutInput *bad=[[HCityLayoutInput alloc]initWithData:source];
+    ReviewRequire(![bad dictionaryWithError:&error]&&error,@"Invalid survey cannot acquire a valid decoded identity");
+}
 static LCMesh *Patch(float x,float z,float width,NSInteger slot) {
     LCMeshBatch *m=[LCMeshBatch new];
     simd_float3 p[]={{x,3,z},{x,3,z+width},{x+width,3,z+width},{x+width,3,z}};
@@ -50,7 +59,7 @@ static void Synthetic(void) {
     ReviewRequire(!LCLandHorizon(water,low,high) && LCCoastHorizon(water,low,high),
                   @"Dry extension altered the existing water path");
     simd_float2 outerLow={-300,-300},outerHigh={300,300};
-    NSDictionary *recipe=LCIndustrialHorizonRecipe(@{@"regions":@[@[@3,@-200,@200]],
+    LCHorizonRecipe *recipe=LCIndustrialHorizonRecipe(@{@"regions":@[@[@3,@-200,@200]],
         @"warehouses":@[@[@3,@0,@45,@26,@22,@11,@3,@0]]},outerLow,outerHigh);
     LCMesh *shed=LCIndustrialHorizonBuildings(Patch(-50,200,100,1),outerLow,outerHigh,recipe);
     ReviewRequire(shed!=nil,@"Actual complete industrial dry frontage lost its backdrop");
@@ -69,7 +78,7 @@ static void Synthetic(void) {
         for(NSUInteger i=0;i<g.indices.length/sizeof(*ids);++i)
             ReviewRequire(v[8*ids[i]+2]<=324.01f,@"Fictional road pavement continues into industrial background");
     }
-    NSDictionary *woods=LCWoodlandHorizonRecipe(@{@"regions":@[@[@2,@-200,@200]],
+    LCHorizonRecipe *woods=LCWoodlandHorizonRecipe(@{@"regions":@[@[@2,@-200,@200]],
         @"trees":@[@[@2,@-20,@44,@1.2,@0,@.4]]},outerLow,outerHigh);
     LCMesh *base=Patch(-50,-300,100,1);
     LCMesh *forest=LCWoodlandLandHorizon(base,outerLow,outerHigh,nil,woods);
@@ -90,7 +99,7 @@ static void Synthetic(void) {
                   [EdgeProfile(aForest,0)[@-300] floatValue]==3,@"Woodland changed actual seam or adjoining tile profile");
     NSMutableArray *over=[NSMutableArray array];
     for(int i=0;i<9;i++)[over addObject:@[@2,@-20,@44,@1.2,@0,@.4]];
-    ReviewRequire(!LCWoodlandHorizonRecipe(@{@"regions":woods[@"regions"],@"trees":over},outerLow,outerHigh),
+    ReviewRequire(!LCWoodlandHorizonRecipe(@{@"regions":@[@[@2,@-200,@200]],@"trees":over},outerLow,outerHigh),
                   @"Woodland budget accepts >8 trees per tile");
     for(LCMeshGroup *g in forest.groups)if(g.slot==1){
         const uint32_t *ids=g.indices.bytes;const float *v=forest.vertices.bytes;
@@ -103,14 +112,19 @@ static void Synthetic(void) {
 }
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
-        Synthetic();
+        CheckLayoutInput();Synthetic();
         if (argc<2) return 0;
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
         LCSurveyGrid grid=city.grid;
         NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
-        NSDictionary *recipe=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
-        NSDictionary *woods=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
+        LCHorizonRecipe *recipe=city.industrialHorizon,*woods=city.woodlandHorizon;
+        NSDictionary *industry=layout[@"industrialHorizon"],*forestInput=layout[@"woodlandHorizon"];
+        const NSUInteger surveyedTrees=[forestInput[@"trees"] count],surveyedWarehouses=[industry[@"warehouses"] count];
+        ReviewRequire(recipe.packedBytes==12*[industry[@"regions"] count]+28*[industry[@"warehouses"] count] &&
+                      woods.packedBytes==12*[forestInput[@"regions"] count]+20*[forestInput[@"trees"] count],@"Retain exact typed horizon occurrence records");
+        // Production city has no retaining reference to the source object graph.
+        layout=nil;industry=nil;forestInput=nil;
         NSInteger tiles=0,triangles=0,maxTriangles=0,industrial=0,industrialTiles=0,maxIndustrial=0,
                   woodland=0,woodlandTiles=0,maxWoodland=0;
         for (NSInteger z=0;z<grid.rows;++z) for (NSInteger x=0;x<grid.columns;++x) {
@@ -159,13 +173,13 @@ int main(int argc,const char *argv[]) {
             }
             printf("Actual woodland extension: %ld trees in %ld tiles, %ld triangles, max %ld/tile. No gameplay geometry.\n",
                    (long)woodland,(long)woodlandTiles,(long)(woodland*farCount),(long)(maxWoodland*farCount));
-            ReviewRequire(woodland>100&&woodland<=[woods[@"trees"] count]&&woodland<=256&&maxWoodland<=8,
+            ReviewRequire(woodland>100&&woodland<=surveyedTrees&&woodland<=256&&maxWoodland<=8,
                           @"Missing useful trees or woodland budget exceeded");
         }
         if(recipe){
             printf("Actual industrial visual extension: %ld tiles, %ld triangles, max %ld/tile. No gameplay geometry.\n",
                    (long)industrialTiles,(long)industrial,(long)maxIndustrial);
-            ReviewRequire(industrial>200&&industrial<=14*[recipe[@"warehouses"] count]&&maxIndustrial<=28,
+            ReviewRequire(industrial>200&&industrial<=14*surveyedWarehouses&&maxIndustrial<=28,
                           @"Missing industrial silhouette or excessive geometry");
         }
     }

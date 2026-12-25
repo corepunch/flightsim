@@ -8,6 +8,81 @@ typedef struct {
     simd_float4 color;
 } LCBorderPoint;
 typedef struct { LCBorderPoint a,b; NSInteger side,slot; } LCBorderEdge;
+// A surveyed edge is evaluated many times per visible tile. Keep original
+// float semantics with compact validated records, not an NSArray per row
+// plus boxed numbers each time a render presentation mounts.
+typedef struct {float low,high;uint8_t side,pad[3];} LCVisualSpan;
+typedef struct {float center,width,depth,setback,height,rise;uint8_t side,finish,pad[2];} LCVisualWarehouse;
+typedef struct {float center,distance,scale,yaw;uint8_t side,variant,pad[2];} LCVisualTree;
+_Static_assert(sizeof(LCVisualSpan)==12&&sizeof(LCVisualWarehouse)==28&&sizeof(LCVisualTree)==20,"horizon records");
+@interface LCHorizonRecipe ()
+@property(nonatomic,readonly) NSData *records;
+@property(nonatomic,readonly) NSUInteger spans,members;
+@property(nonatomic,readonly) BOOL woodland;
+@end
+@implementation LCHorizonRecipe
+- (instancetype)initWithRecords:(NSData *)records spans:(NSUInteger)spans members:(NSUInteger)members woodland:(BOOL)woodland {
+    if(!(self=[super init]))return nil;
+    _records=[records copy];_spans=spans;_members=members;_woodland=woodland;return self;
+}
+- (NSUInteger)packedBytes{return _records.length;}
+@end
+static float SpanStrength(const LCVisualSpan *p,NSUInteger count,NSInteger side,float along) {
+    float weight=0;
+    for(NSUInteger i=0;i<count;i++)if(p[i].side==side){
+        float t=simd_clamp(fminf(along-p[i].low,p[i].high-along)/70.f,0.f,1.f);
+        weight=fmaxf(weight,t*t*(3-2*t));
+    }
+    return weight;
+}
+static BOOL SpanContains(const LCVisualSpan *p,NSUInteger count,NSInteger side,float along){
+    for(NSUInteger i=0;i<count;i++)if(p[i].side==side&&along>=p[i].low&&along<=p[i].high)return YES;
+    return NO;
+}
+static BOOL Row(id row,NSUInteger count){
+    if(![row isKindOfClass:NSArray.class]||[row count]!=count)return NO;
+    for(id n in row)if(![n isKindOfClass:NSNumber.class]||!isfinite([n floatValue]))return NO;
+    return YES;
+}
+static LCHorizonRecipe *VisualRecipe(id data,simd_float2 low,simd_float2 high,BOOL trees) {
+    if(![data isKindOfClass:NSDictionary.class])return nil;
+    NSArray *sp=data[@"regions"],*m=data[trees?@"trees":@"warehouses"];
+    if(![sp isKindOfClass:NSArray.class]||![m isKindOfClass:NSArray.class]||sp.count>16||m.count>256)return nil;
+    NSUInteger stride=trees?sizeof(LCVisualTree):sizeof(LCVisualWarehouse);
+    NSMutableData *out=[NSMutableData dataWithLength:sp.count*sizeof(LCVisualSpan)+m.count*stride];
+    LCVisualSpan *spans=out.mutableBytes;
+    for(NSUInteger i=0;i<sp.count;i++){
+        NSArray *v=sp[i];if(!Row(v,3))return nil;
+        NSInteger side=[v[0] integerValue];if(side<0||side>3||[v[0] floatValue]!=side)return nil;
+        float a=side<2?low.y:low.x,b=side<2?high.y:high.x,x=[v[1] floatValue],y=[v[2] floatValue];
+        if(trees?(x<a+100||y>b-100||y-x<100):(x<a||y>b||x>=y))return nil;
+        spans[i]=(LCVisualSpan){.low=x,.high=y,.side=(uint8_t)side};
+    }
+    uint8_t *members=(uint8_t *)out.mutableBytes+sp.count*sizeof(LCVisualSpan);
+    NSMutableDictionary<NSNumber*,NSNumber*> *perTile=trees?[NSMutableDictionary new]:nil;
+    for(NSUInteger i=0;i<m.count;i++){
+        NSArray *v=m[i];if(!Row(v,trees?6:8))return nil;
+        NSInteger side=[v[0] integerValue];if(side<0||side>3||[v[0] floatValue]!=side)return nil;
+        float a=side<2?low.y:low.x,b=side<2?high.y:high.x,c=[v[1] floatValue],d=[v[2] floatValue],f=[v[3] floatValue];
+        if(trees){
+            float yaw=[v[5] floatValue];NSInteger variant=[v[4] integerValue];
+            if(c<a+106||c>b-106||d<28||d>250||f<.9f||f>1.6f||variant<0||variant>2||
+               [v[4] floatValue]!=variant||fabsf(yaw)>M_PI+.001f)return nil;
+            NSInteger tile=(NSInteger)floorf((c-a)/100);float local=c-a-100*tile;
+            if(local<6||local>94||SpanStrength(spans,sp.count,side,c-4)<=0||SpanStrength(spans,sp.count,side,c+4)<=0)return nil;
+            NSNumber *key=@(side*100000+tile);NSInteger n=perTile[key].integerValue+1;
+            if(n>8)return nil;perTile[key]=@(n);
+            ((LCVisualTree*)members)[i]=(LCVisualTree){.center=c,.distance=d,.scale=f,.yaw=yaw,.side=(uint8_t)side,.variant=(uint8_t)variant};
+        }else{
+            float setback=[v[4] floatValue],h=[v[5] floatValue],rise=[v[6] floatValue];NSInteger finish=[v[7] integerValue];
+            if(d<20||d>70||f<15||f>40||setback<18||setback>110||h<6||h>22||rise<1||rise>6||
+                finish<0||finish>3||c-d*.5f<a+100||c+d*.5f>b-100||
+                !SpanContains(spans,sp.count,side,c-d*.5f)||!SpanContains(spans,sp.count,side,c+d*.5f))return nil;
+            ((LCVisualWarehouse*)members)[i]=(LCVisualWarehouse){.center=c,.width=d,.depth=f,.setback=setback,.height=h,.rise=rise,.side=(uint8_t)side,.finish=(uint8_t)finish};
+        }
+    }
+    return [[LCHorizonRecipe alloc]initWithRecords:out spans:sp.count members:m.count woodland:trees];
+}
 static const float rings[]={0,24,64,140,270,500,800,1200};
 
 static simd_float2 BorderOut(simd_float3 p,simd_float2 low,simd_float2 high) {
@@ -31,13 +106,8 @@ static float LandLift(simd_float2 world,float distance) {
     float hills=16+9*sinf(world.x*.0061f+world.y*.0038f)+5*cosf(world.y*.0091f-world.x*.0022f);
     return t*t*hills;
 }
-static float WoodlandStrength(NSDictionary *recipe,NSInteger side,float along) {
-    float weight=0;
-    for(NSArray *span in recipe[@"regions"])if([span[0] integerValue]==side){
-        float t=simd_clamp(fminf(along-[span[1] floatValue],[span[2] floatValue]-along)/70.f,0.f,1.f);
-        weight=fmaxf(weight,t*t*(3-2*t));
-    }
-    return weight;
+static float WoodlandStrength(LCHorizonRecipe *recipe,NSInteger side,float along) {
+    return recipe.woodland?SpanStrength(recipe.records.bytes,recipe.spans,side,along):0;
 }
 static float WoodlandLift(simd_float2 p,float distance,float weight) {
     // Smoothly varying ridges and foothills, not a continuous wall. Zero
@@ -48,7 +118,7 @@ static float WoodlandLift(simd_float2 p,float distance,float weight) {
     return weight*t*t*hill;
 }
 static simd_float3 LandPoint(LCBorderPoint v,float distance,simd_float2 low,simd_float2 high,
-                            NSDictionary *woodland,NSInteger side) {
+                            LCHorizonRecipe *woodland,NSInteger side) {
     simd_float2 p=LCXZ(v.point)+BorderOut(v.point,low,high)*distance;
     float weight=WoodlandStrength(woodland,side,side<2?v.point.z:v.point.x);
     return (simd_float3){p.x,v.point.y+LandLift(p,distance)+WoodlandLift(p,distance,weight),p.y};
@@ -71,7 +141,7 @@ static BOOL AxialUV(NSInteger slot) {
            slot==LCMeshBikeLane || LCTerrainRaised((uint8_t)slot);
 }
 static void LandVertex(LCMeshBatch *batch,LCBorderPoint v,simd_float3 normal,float distance,
-                       NSInteger slot,simd_float2 low,simd_float2 high,NSDictionary *woodland,NSInteger side) {
+                       NSInteger slot,simd_float2 low,simd_float2 high,LCHorizonRecipe *woodland,NSInteger side) {
     simd_float3 p=LandPoint(v,distance,low,high,woodland,side);
     float blend=simd_clamp(distance/64.f,0.f,1.f);
     simd_float3 n=simd_normalize(simd_mix(v.normal,normal,(simd_float3){blend,blend,blend}));
@@ -120,13 +190,10 @@ static NSData *LandEdges(LCMesh *terrain,simd_float2 low,simd_float2 high,NSMuta
 
 static float Along(simd_float3 p, NSInteger side) { return side<2 ? p.z:p.x; }
 
-static BOOL IndustryAt(NSDictionary *recipe, NSInteger side,float along) {
-    for (NSArray *row in recipe[@"regions"])
-        if ([row[0] integerValue]==side && along>=[row[1] floatValue] && along<=[row[2] floatValue]) return YES;
-    return NO;
+static BOOL IndustryAt(LCHorizonRecipe *recipe,NSInteger side,float along){
+    return recipe&&!recipe.woodland&&SpanContains(recipe.records.bytes,recipe.spans,side,along);
 }
-
-LCMesh *LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe,NSDictionary *woodland) {
+LCMesh *LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe *recipe,LCHorizonRecipe *woodland) {
     NSMutableDictionary<NSData *,NSNumber *> *ends=[NSMutableDictionary dictionary];
     NSData *edges=LandEdges(terrain,low,high,ends);
     if (!edges.length) return nil;
@@ -139,7 +206,7 @@ LCMesh *LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,N
         // Industry and the existing actual sand coast always retain their
         // old horizon style, not suburban turf. Source regions also exclude
         // industrial and wet/sandy frontage with a 35m buffer.
-        NSDictionary *woods=industrial||e.slot==LCMeshSand ? nil:woodland;
+        LCHorizonRecipe *woods=industrial||e.slot==LCMeshSand ? nil:woodland;
         BOOL wooded=WoodlandStrength(woods,e.side,at)>0;
         for (NSUInteger ring=1;ring<sizeof(rings)/sizeof(*rings);++ring) {
             float a=rings[ring-1],b=rings[ring];
@@ -187,7 +254,7 @@ LCMesh *LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,N
     return batch.mesh;
 }
 
-LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+LCMesh *LCIndustrialLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe *recipe) {
     return LCWoodlandLandHorizon(terrain,low,high,recipe,nil);
 }
 
@@ -195,31 +262,9 @@ LCMesh *LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
     return LCIndustrialLandHorizon(terrain,low,high,nil);
 }
 
-// The optional layout recipe is visual only, parsed in the renderer. Refuse
-// malformed rows rather than adding arbitrary geometry outside the survey.
-NSDictionary *LCIndustrialHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
-    if (![data isKindOfClass:NSDictionary.class]) return nil;
-    NSArray *regions=data[@"regions"],*warehouses=data[@"warehouses"];
-    if (![regions isKindOfClass:NSArray.class]||![warehouses isKindOfClass:NSArray.class]||
-        regions.count>16||warehouses.count>256) return nil;
-    for (NSArray *rows in @[regions,warehouses]) {
-        BOOL building=rows==warehouses;
-        for (NSArray *row in rows) {
-            if (![row isKindOfClass:NSArray.class]||row.count!=(building?8:3)) return nil;
-            for (id v in row) if (![v isKindOfClass:NSNumber.class]||!isfinite([v floatValue])) return nil;
-            NSInteger side=[row[0] integerValue];if(side<0||side>3||[row[0] floatValue]!=side)return nil;
-            float a=side<2?low.y:low.x,b=side<2?high.y:high.x,c=[row[1] floatValue];
-            if (building) {
-                float w=[row[2] floatValue],d=[row[3] floatValue],setback=[row[4] floatValue],
-                      h=[row[5] floatValue],rise=[row[6] floatValue];
-                NSInteger finish=[row[7] integerValue];
-                if(w<20||w>70||d<15||d>40||setback<18||setback>110||h<6||h>22||rise<1||rise>6||
-                   finish<0||finish>3||c-w*.5f<a+100||c+w*.5f>b-100||
-                   !IndustryAt(data,side,c-w*.5f)||!IndustryAt(data,side,c+w*.5f)) return nil;
-            } else if(c<a||[row[2] floatValue]>b||c>=[row[2] floatValue]) return nil;
-        }
-    }
-    return data;
+// Invalid visual-only rows never put geometry outside the real survey.
+LCHorizonRecipe *LCIndustrialHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
+    return VisualRecipe(data,low,high,NO);
 }
 
 static BOOL HeightAt(const LCBorderEdge *rows,NSUInteger count,NSInteger side,float along,float *height) {
@@ -304,15 +349,17 @@ static void Warehouse(LCMeshBatch *batch,NSInteger side,float center,float width
     }
 }
 
-LCMesh *LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+LCMesh *LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2 high,LCHorizonRecipe *recipe) {
     if (!recipe) return nil;
     NSData *edges=LandEdges(terrain,low,high,nil);
     const LCBorderEdge *rows=edges.bytes;NSUInteger count=edges.length/sizeof(*rows);
     if (!count) return nil;
     LCMeshBatch *batch=[LCMeshBatch new];
-    for (NSArray *row in recipe[@"warehouses"]) {
-        NSInteger side=[row[0] integerValue];
-        float center=[row[1] floatValue],width=[row[2] floatValue],depth=[row[3] floatValue],setback=[row[4] floatValue];
+    if(recipe.woodland)return nil;
+    const LCVisualWarehouse *buildings=(const void*)((const LCVisualSpan*)recipe.records.bytes+recipe.spans);
+    for(NSUInteger index=0;index<recipe.members;index++) {
+        const LCVisualWarehouse row=buildings[index];
+        NSInteger side=row.side;float center=row.center,width=row.width,depth=row.depth,setback=row.setback;
         if(!FullDrySpan(rows,count,side,center-width*.5f,center+width*.5f))continue;
         float minY=INFINITY,maxY=-INFINITY;
         // Exact dry edge support, not a district-name guess. Require the
@@ -329,42 +376,16 @@ LCMesh *LCIndustrialHorizonBuildings(LCMesh *terrain,simd_float2 low,simd_float2
         }
         // Reject abrupt edge cliffs and straddling a wet inlet.
         if(!valid||maxY-minY>5.f||minY<0)continue;
-        Warehouse(batch,side,center,width,depth,setback,minY-1.6f,[row[5] floatValue]+1.6f,
-                  [row[6] floatValue],[row[7] integerValue],low,high);
+        Warehouse(batch,side,center,width,depth,setback,minY-1.6f,row.height+1.6f,
+                  row.rise,row.finish,low,high);
     }
     return batch.mesh;
 }
 
 // A small, bounded optional layout recipe. Tree rows are visual scenery only:
 // side, along, distance beyond the edge, uniform scale, broadleaf variant, yaw.
-NSDictionary *LCWoodlandHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
-    if(![data isKindOfClass:NSDictionary.class])return nil;
-    NSArray *regions=data[@"regions"],*trees=data[@"trees"];
-    if(![regions isKindOfClass:NSArray.class]||![trees isKindOfClass:NSArray.class]||
-       regions.count>16||trees.count>256)return nil;
-    NSMutableDictionary<NSNumber *,NSNumber *> *perTile=[NSMutableDictionary dictionary];
-    for(NSArray *list in @[regions,trees]){
-        BOOL tree=list==trees;
-        for(NSArray *row in list){
-            if(![row isKindOfClass:NSArray.class]||row.count!=(tree?6:3))return nil;
-            for(id value in row)if(![value isKindOfClass:NSNumber.class]||!isfinite([value floatValue]))return nil;
-            NSInteger side=[row[0] integerValue];if(side<0||side>3||[row[0] floatValue]!=side)return nil;
-            float a=side<2?low.y:low.x,b=side<2?high.y:high.x,c=[row[1] floatValue];
-            if(tree){
-                float distance=[row[2] floatValue],scale=[row[3] floatValue],yaw=[row[5] floatValue];
-                NSInteger variant=[row[4] integerValue];
-                NSInteger tile=(NSInteger)floorf((c-a)/100);float local=c-a-100*tile;
-                if(c<a+100+6||c>b-100-6||local<6||local>94||distance<28||distance>250||
-                   scale<.9f||scale>1.6f||variant<0||variant>2||[row[4] floatValue]!=variant||fabsf(yaw)>M_PI+.001f||
-                   WoodlandStrength(data,side,c-4)<=0||WoodlandStrength(data,side,c+4)<=0)return nil;
-                NSNumber *key=@(side*100000+tile);
-                NSInteger n=perTile[key].integerValue+1;
-                if(n>8)return nil;
-                perTile[key]=@(n);
-            }else if(c<a+100||[row[2] floatValue]>b-100||[row[2] floatValue]-c<100)return nil;
-        }
-    }
-    return data;
+LCHorizonRecipe *LCWoodlandHorizonRecipe(id data,simd_float2 low,simd_float2 high) {
+    return VisualRecipe(data,low,high,YES);
 }
 
 static float WoodlandSurface(LCMesh *land,simd_float2 p) {
@@ -384,7 +405,7 @@ static float WoodlandSurface(LCMesh *land,simd_float2 p) {
     return height;
 }
 
-NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh *land,simd_float2 low,simd_float2 high,NSDictionary *recipe) {
+NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh *land,simd_float2 low,simd_float2 high,LCHorizonRecipe *recipe) {
     if(!recipe||!land)return @[];
     NSData *edges=LandEdges(terrain,low,high,nil);
     NSMutableData *dry=[NSMutableData data];
@@ -392,9 +413,11 @@ NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh *l
     for(NSUInteger i=0;i<edges.length/sizeof(*rows);i++)if(rows[i].slot!=LCMeshSand)
         [dry appendBytes:rows+i length:sizeof(*rows)];
     NSMutableArray *out=[NSMutableArray array];
-    for(NSArray *row in recipe[@"trees"]){
-        NSInteger side=[row[0] integerValue];
-        float c=[row[1] floatValue],distance=[row[2] floatValue],scale=[row[3] floatValue];
+    if(!recipe.woodland)return @[];
+    const LCVisualTree *trees=(const void*)((const LCVisualSpan*)recipe.records.bytes+recipe.spans);
+    for(NSUInteger index=0;index<recipe.members;index++){
+        const LCVisualTree row=trees[index];NSInteger side=row.side;
+        float c=row.center,distance=row.distance,scale=row.scale;
         // Real width of broadleaf crowns is <=2.27m radius before scale;
         // reject beach, wet inlets, cut margins and partial tile support.
         float reach=2.27f*scale;
@@ -412,7 +435,7 @@ NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh *l
             bottom=fminf(bottom,h);top=fmaxf(top,h);
         }
         if(!valid||top-bottom>.6f)continue;
-        [out addObject:@[@(p.x),@(bottom-.10f),@(p.y),row[3],row[4],row[5]]];
+        [out addObject:@[@(p.x),@(bottom-.10f),@(p.y),@(scale),@(row.variant),@(row.yaw)]];
     }
     return out;
 }

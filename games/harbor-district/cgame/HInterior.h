@@ -7,9 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 // A wholly separate local BSP loaded only at its compiled public address.
 // The outdoor simulation remains authoritative and paused; neither this
 // object nor its renderer owns/advances a second HWorld.
-@interface HInteriorPortal : NSObject
-@property(nonatomic,readonly) simd_float2 door, inward, stance;
-+ (nullable instancetype)portalFromLayout:(NSDictionary *)layout;
+typedef HCityPublicDoor HInteriorPortal;
+@interface HCityPublicDoor (HarborInteriorAccess)
 - (BOOL)allowsEntry:(HWorld *)world;
 @end
 
