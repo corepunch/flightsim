@@ -58,7 +58,7 @@ int main(void){@autoreleasepool {
     DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);
     DWorld *w=[[CameraWitnessWorld alloc]initWithTrade:trade];SCNScene *scene=[SCNScene scene];SCNNode *cam=[SCNNode node];cam.camera=[SCNCamera camera];
     SCNNode *root=[SCNNode node];[scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
-    WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
+    WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw device:nil];
     id<WorldCollisionV1> hangar=Collision(@"drift"), ship=Collision(@"ship");CHECK(hangar && ship && sw.renderer);
     [r sync:1.f/60 viewport:view];Safe(cam,w.cameraFocus,hangar);
     BOOL corner=FindCorner(w,r,cam,hangar,NO);

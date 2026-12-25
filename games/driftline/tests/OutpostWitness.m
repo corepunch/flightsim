@@ -31,7 +31,7 @@ static DWorld *Launch(DTrade **tradeOut,SCNScene **sceneOut,WorldScene **swOut,D
  *tradeOut=[DTrade loadDefault:NULL];DWorld *w=[[OutpostWorld alloc]initWithTrade:*tradeOut];CHECK(*tradeOut&&w);
  SCNScene *scene=[SCNScene scene];SCNNode *root=[SCNNode node],*cam=[SCNNode node];cam.camera=[SCNCamera camera];
  [scene.rootNode addChildNode:cam];[scene.rootNode addChildNode:root];
- WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw];
+ WorldScene *sw=[[WorldScene alloc]initWithParent:root];DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:cam parent:root worldScene:sw device:nil];
  DCraft *ship=[w craftNamed:w.trade.ledger.ship];w.player.position=ship.position+(simd_float3){0,0,4};Confirm(w);CHECK(w.aboard);
  w.player.position=(simd_float3){0,.75,26.4};Confirm(w);CHECK(w.activity==DFlying);ParkingTransit(w);
  *sceneOut=scene;*swOut=sw;*rendererOut=r;*cameraOut=cam;[r sync:.016 viewport:vp];return w;

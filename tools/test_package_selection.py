@@ -331,6 +331,7 @@ class ProductSelection(unittest.TestCase):
                 ("Crosswind1944", {"space/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
                                   "terrain/shaders/TerrainCommon.metal"}),
                 ("KestrelFrontier", {"space/shaders/SpaceSky.metal"}),
+                ("Driftline", {"space/shaders/SpaceSky.metal"}),
                 ("SignalBreach", set()),
             ):
                 with self.subTest(game=game):

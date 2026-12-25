@@ -108,7 +108,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
         library = [device newLibraryWithSource:source ?: @"" options:nil error:&error];
         if (!library) NSLog(@"SpaceSky: shader compile failed: %@", error);
     });
-    if (!library) return self;
+    if (!library) return nil;
 
     // Bake the fine dust once. The shader keeps only a square-root encoded
     // cube (6 MiB) and returns a small linear probe for hull reflections.
@@ -120,7 +120,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     id<MTLTexture> field = [device newTextureWithDescriptor:desc];
     id<MTLBuffer> colours = [device newBufferWithLength:6 * ProbeEdge * ProbeEdge * sizeof(simd_half4)
                                                options:MTLResourceStorageModeShared];
-    if (!field || !colours) return self;
+    if (!field || !colours) return nil;
     simd_float3 positions[Count];
     uint16_t indices[36];
     for (unsigned face = 0; face < 6; face++) {
@@ -141,7 +141,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     params.hdr = hdr;
     NSError *error = nil;
     id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"bakeSky"] error:&error];
-    if (!pipeline) { NSLog(@"SpaceSky: sky bake failed: %@", error); return self; }
+    if (!pipeline) { NSLog(@"SpaceSky: sky bake failed: %@", error); return nil; }
     id<MTLCommandQueue> queue = [device newCommandQueue];
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
@@ -153,7 +153,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     [encoder endEncoding];
     [commands commit];
     [commands waitUntilCompleted];
-    if (commands.error) { NSLog(@"SpaceSky: sky bake failed: %@", commands.error); return self; }
+    if (commands.error) { NSLog(@"SpaceSky: sky bake failed: %@", commands.error); return nil; }
     _lightingEnvironment = SkyLightingEnvironment(colours.contents);
     SCNGeometrySource *source = [SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:positions length:sizeof(positions)]
         semantic:SCNGeometrySourceSemanticVertex vectorCount:Count floatComponents:YES componentsPerVector:3
@@ -171,6 +171,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     const unsigned starCount = 150000;
     id<MTLBuffer> stars = [device newBufferWithLength:starCount * sizeof(simd_float3) options:MTLResourceStorageModeShared];
     id<MTLBuffer> starColours = [device newBufferWithLength:starCount * sizeof(simd_half4) options:MTLResourceStorageModeShared];
+    if (!stars || !starColours) return nil;
     simd_float3 *starPositions = stars.contents;
     simd_half4 *starValues = starColours.contents;
     simd_float3 tangent = simd_normalize(simd_cross(normal, simd_make_float3(1, 0, 0)));

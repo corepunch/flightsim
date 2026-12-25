@@ -307,6 +307,9 @@ void ApplyHullRolloff(SCNMaterial *m);
 // Space registers both renderers at engine startup. The scene does not link
 // against the implementations when a product has no Space package.
 @protocol FlightSkyRenderer <NSObject>
+// The infinite sky ignores translation in the shader. Orient this node to
+// carry a sector sky into a local scene frame; star and planet directions remain
+// in sky space. Recenter on the actual camera to prevent frustum culling.
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) BOOL hdr;
 @property (nonatomic, readonly) simd_float3 sunDirection;
@@ -327,6 +330,14 @@ void ApplyHullRolloff(SCNMaterial *m);
 - (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
 - (void)updateSharedMaterials:(double)time;
 @end
+
+// Both flight missions and local games use the inherited space provider.
+enum { FlightSpaceDefaultSkySeed = 1337 };
+static inline id<FlightSpaceV1> FlightSpaceForCurrentGame(NSError **error) {
+    NSString *identifier=FSGameProviderIdentifier(@"space");
+    return identifier ? [EngineRegistry.shared providerWithIdentifier:identifier
+                    interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1 error:error] : nil;
+}
 
 // MARK: - FlightEnvironment
 
@@ -394,6 +405,7 @@ typedef struct {
 
 @property (nonatomic, readonly) SCNScene *scene;
 @property (nonatomic, readonly) SCNNode *cameraNode;
+@property (nonatomic, readonly) id<MTLDevice> device;
 
 @end
 

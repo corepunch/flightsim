@@ -35,7 +35,7 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNScene *scene=SCNScene.scene;SCNNode *root=SCNNode.node,*camera=SCNNode.node;
     [scene.rootNode addChildNode:root];[scene.rootNode addChildNode:camera];camera.camera=SCNCamera.camera;
     WorldScene *ws=[[WorldScene alloc]initWithParent:root];
-    DRenderer *view=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:root worldScene:ws];
+    DRenderer *view=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:root worldScene:ws device:nil];
     CHECK(view&&!view.stationLoadError);
     SCNRenderer *r=nil;NSString *folder=nil;
     if(argc==2){r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];CHECK(r);r.scene=scene;folder=@(argv[1]);}
