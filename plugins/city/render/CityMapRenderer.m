@@ -131,10 +131,12 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @end
 @implementation LCStreetJob
 - (void)main {
-    if (self.cancelled) return;
-    NSError *error;
-    self.mesh = [_city terrainMesh:_key detail:_detail error:&error];
-    self.error = error;
+    @autoreleasepool {
+        if (self.cancelled) return;
+        NSError *error;
+        self.mesh = [_city terrainMesh:_key detail:_detail error:&error];
+        self.error = error;
+    }
 }
 @end
 
@@ -147,7 +149,9 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @end
 @implementation LCHousingJob
 - (void)main {
-    if (!self.cancelled) self.geometry = LCBuildingGenerate(_plans,_levels,_broken,_garages);
+    @autoreleasepool {
+        if (!self.cancelled) self.geometry = LCBuildingGenerate(_plans,_levels,_broken,_garages);
+    }
 }
 @end
 
@@ -692,8 +696,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _hasLastCell = YES;
     LCSurveyGrid grid = _city.grid;
     NSMutableSet *visible = [NSMutableSet set], *detailed = [NSMutableSet set];
+    // A cold camera can generate over a hundred cells in one update. The
+    // visible nodes and job outputs retain their completed geometry, but the
+    // decoding/building/SceneKit builder scratch belongs to one cell only.
     for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
-        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
+        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) @autoreleasepool {
             simd_float2 delta = {x-center.x,z-center.y};
             float radius = simd_length_squared(delta);
             float next = simd_length_squared(simd_max((simd_float2){0},simd_abs(delta)-1));
