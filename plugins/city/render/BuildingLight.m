@@ -4,7 +4,7 @@
 static NSString *const TreeLighting =
     @"\n"
     @"float3 facadePoint = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xyz;\n"
-    @"float2 footprint = (facadePoint.xz-float2(%g,%g)) / float2(%g,%g);\n"
+    @"float2 footprint = (facadePoint.xz-treeShadeBounds.xy) / treeShadeBounds.zw;\n"
     @"float levelY = (facadePoint.y/2.0+0.5)/16.0;\n"
     @"constexpr sampler treeSampler(filter::linear,address::clamp_to_zero);\n"
     @"float crown = treeShade.sample(treeSampler,float3(footprint,levelY)).r;\n"
@@ -56,16 +56,25 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
     [texture replaceRegion:MTLRegionMake3D(0,0,0,TreeSide,TreeSide,TreeLayers) mipmapLevel:0 slice:0
                  withBytes:pixels bytesPerRow:TreeSide bytesPerImage:TreeSide*TreeSide];
     SCNMaterialProperty *volume = [SCNMaterialProperty materialPropertyWithContents:texture];
-    NSString *lighting = [NSString stringWithFormat:TreeLighting,low.x,low.y,span.x,span.y];
+    NSValue *bounds = [NSValue valueWithSCNVector4:SCNVector4Make(low.x,low.y,span.x,span.y)];
+    // Preserve identity sharing from the source palette. Never merge distinct
+    // mutable materials merely because their shader text or albedo matches.
+    NSMapTable *litBySource=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality
+                                                   valueOptions:NSPointerFunctionsStrongMemory];
     NSMutableArray *palette = [materials mutableCopy];
     for (NSUInteger slot=0;slot<palette.count;++slot) {
-        if ([materials[slot].lightingModelName isEqual:SCNLightingModelConstant]) continue;
-        SCNMaterial *material = [palette[slot] copy];
+        SCNMaterial *source=materials[slot];
+        if ([source.lightingModelName isEqual:SCNLightingModelConstant]) continue;
+        SCNMaterial *material=[litBySource objectForKey:source];
+        if (material) { palette[slot]=material; continue; }
+        material = [source copy];
         NSMutableDictionary *modifiers = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
         modifiers[SCNShaderModifierEntryPointSurface] = LCShaderExtension(modifiers[SCNShaderModifierEntryPointSurface],
-            @"#pragma arguments",@"texture3d<float> treeShade;",lighting);
+            @"#pragma arguments",@"texture3d<float> treeShade;\nfloat4 treeShadeBounds;",TreeLighting);
         material.shaderModifiers = modifiers;
         [material setValue:volume forKey:@"treeShade"];
+        [material setValue:bounds forKey:@"treeShadeBounds"];
+        [litBySource setObject:material forKey:source];
         palette[slot] = material;
     }
     return palette;

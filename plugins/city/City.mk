@@ -19,3 +19,10 @@ check-city-texture-registry: build/PluginChecks/CityTextureRegistryTests
 build/PluginChecks/CityTextureRegistryTests: $(city)/tests/TextureRegistryTests.m $(city)/render/CityRender.m $(city_headers) $(city)/City.mk
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra $(filter %.m,$^) -framework Cocoa -framework SceneKit -framework ImageIO -o $@
+
+.PHONY: check-city-road-material-recipes
+check-city-road-material-recipes: build/PluginChecks/RoadMaterialRecipes
+	@$< games/harbor-district/data
+build/PluginChecks/RoadMaterialRecipes: $(city)/tests/RoadMaterialRecipes.m $(city)/render/StreetBlockRenderer.m $(city)/render/CityRender.m $(city_headers) $(city)/City.mk
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra $(filter %.m,$^) -framework Cocoa -framework SceneKit -framework ImageIO -o $@
