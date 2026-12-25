@@ -156,6 +156,8 @@ def direct_cook(stage,world_bytes,spot_index,q3map2):
     stage=Path(stage)
     map_path=stage/'baseq3/maps/world.map'
     bsp_path=map_path.with_suffix('.bsp')
+    if not map_path.with_suffix('.srf').is_file():
+        raise ValueError('Direct light requires the genuine world.srf from the exact Q3 BSP stage')
     original=bsp_path.read_bytes()
     entity_lump=read_bsp(original)[0][0].decode('ascii',errors='strict')
     samples=re.search(r'-samplesize ([\d.]+)',entity_lump)
@@ -204,8 +206,10 @@ def direct_cook(stage,world_bytes,spot_index,q3map2):
             target_bsp.write_bytes(data)
             command=[str(Path(q3map2).resolve()),'-game','quake3','-fs_basepath',str(folder),'-light',
                      '-samplesize',samples.group(1),'-bounce','0','-brightness',str(world['brightness']),str(target_bsp)]
-            log=subprocess.check_output(command,stderr=subprocess.STDOUT,text=True)
-            print(log)
+            result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+            log=result.stdout
+            print(log,flush=True)
+            result.check_returncode()
             if not re.search(r'^\s*0 point lights\s*$',log,re.M) or not re.search(
                     rf'^\s*{int(enabled)} spotlights\s*$',log,re.M):
                 raise ValueError('Compiler did not isolate the single authored fixture')
@@ -215,7 +219,7 @@ def direct_cook(stage,world_bytes,spot_index,q3map2):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage',type=Path,help='Exact existing q3map2 build stage containing baseq3/maps/world.bsp')
+    parser.add_argument('stage',type=Path,help='Exact q3map2 build stage containing baseq3/maps/world.map, world.bsp and world.srf')
     parser.add_argument('world',type=Path,help='Exact authored .world.json')
     parser.add_argument('spot',type=int);parser.add_argument('output',type=Path)
     parser.add_argument('--q3map2',type=Path,required=True)

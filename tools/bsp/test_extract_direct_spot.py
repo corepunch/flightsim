@@ -1,8 +1,10 @@
 """Asset-free sparse direct-light extraction contract."""
 import json
 import struct
+import tempfile
+from pathlib import Path
 import unittest
-from extract_direct_spot import sparse_channel, TILE, RGB_BYTES
+from extract_direct_spot import direct_cook, sparse_channel, TILE, RGB_BYTES
 
 
 def synthetic(*, shifted=0, lit=True, over=False, alias=False, changed_geometry=False,
@@ -45,6 +47,15 @@ class DirectSpotTests(unittest.TestCase):
         return sparse_channel(base or synthetic(lit=False),
                               spot or synthetic(shifted=1,empty=True),
                               empty or synthetic(lit=False,empty=True),WORLD,0)
+    def test_missing_compiler_surface_metadata(self):
+        with tempfile.TemporaryDirectory() as work:
+            maps = Path(work) / 'baseq3/maps'
+            maps.mkdir(parents=True)
+            (maps/'world.map').write_text('synthetic')
+            (maps/'world.bsp').write_bytes(synthetic())
+            with self.assertRaisesRegex(ValueError, 'genuine world.srf'):
+                direct_cook(Path(work), WORLD, 0, Path('/synthetic-q3map2'))
+
     def test_exact_integral_remap(self):
         d=self.extract()
         self.assertEqual(d['faces'],[0])
