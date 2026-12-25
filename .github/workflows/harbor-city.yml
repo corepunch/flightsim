@@ -24,20 +24,30 @@ jobs:
           set -euo pipefail
           python3 plugins/mesh/tests/sections/check.py
           make -j3 -f plugins/city/tests/StaticRailCookReview.mk build/CityStaticRailCookReview/rail-review
-      - name: Regenerate the real Smena survey from public authored inputs
+      - name: Verify identical freshly-cooked public survey from run 51811879668
+        run: |
+          echo '4ac5a317371c985df4ab570a13da56b6266f487407cf475a36d5134e4b6d4c03  .github/qa/elevated-rail.json' | shasum -a 256 -c -
+          make -f plugins/city/tests/StaticRailCookReview.mk check-rail rail_survey=.github/qa/elevated-rail.json rail_pack="$RUNNER_TEMP/rail.fss"
+      - name: Compare eight independent matched native rail mounts and actual Metal frames
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/rail-bootstrap"
-          "$RUNNER_TEMP/rail-bootstrap/bin/python" -m pip install uv
-          "$RUNNER_TEMP/rail-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/rail-python"
-          "$RUNNER_TEMP/rail-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/rail-python/bin/python" -r plugins/city/tools/city/requirements.txt
-          mkdir -p "$RUNNER_TEMP/rail-city"
-          "$RUNNER_TEMP/rail-python/bin/python" -B plugins/city/tools/cook.py games/harbor-district/maps/Smena.json "$RUNNER_TEMP/rail-city"
-          shasum -a 256 "$RUNNER_TEMP/rail-city/elevated-rail.json"
-      - name: Recook exact bytes, compare with live adapter, check native VM and Metal
-        run: |
-          set -euo pipefail
-          make -f plugins/city/tests/StaticRailCookReview.mk check-rail map="$RUNNER_TEMP/rail-city" rail_pack="$RUNNER_TEMP/rail.fss"
-          shasum -a 256 "$RUNNER_TEMP/rail.fss"
-          wc -c "$RUNNER_TEMP/rail.fss"
-          gzip -9c "$RUNNER_TEMP/rail.fss" | wc -c
+          for mode in live mapped mapped live mapped live live mapped; do
+            build/CityStaticRailCookReview/rail-review "bench-$mode" .github/qa/elevated-rail.json games/harbor-district/data/vehicles/rail/loop-coach.json "$RUNNER_TEMP/rail.fss"
+          done | tee "$RUNNER_TEMP/real-mesh-meters.txt"
+          python3 - "$RUNNER_TEMP/real-mesh-meters.txt" <<'PY'
+          import sys, re, statistics
+          lines=open(sys.argv[1]).read().splitlines()
+          digests=[x.split('SHA256=')[1] for x in lines if x.startswith('visible-different=')]
+          assert len(digests)==8 and len(set(digests))==1, digests
+          print('PASS 8 matched nonempty render SHA256:',digests[0])
+          by={}
+          for l in lines:
+              if not l.startswith('RAIL-METER'):continue
+              _,mode,phase,*measures=l.split()
+              for m in measures:
+                  k,v=m.split('=');by.setdefault((mode,phase,k),[]).append(int(v))
+          for phase in ('empty','mounted','drawn','closed'):
+              for k in ('physical','live','gpu'):
+                  l=by['live',phase,k];m=by['mapped',phase,k];assert len(l)==len(m)==4
+                  print(phase,k,'baseline',statistics.median(l),'mapped',statistics.median(m),'delta',statistics.median(m)-statistics.median(l))
+          PY

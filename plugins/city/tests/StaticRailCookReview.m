@@ -7,6 +7,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <malloc/malloc.h>
+#include <mach/task_info.h>
 #include <mach/mach_vm.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -137,9 +139,76 @@ static void CheckBacking(SCNNode *root,NSUInteger mappingLength,const MSFile *f,
     printf("SceneKit source/element data aliases file: %llu of %lu bytes; sections %u, vertices %llu, triangles %llu\n",
            (unsigned long long)n,(unsigned long)mappingLength,f->sections,(unsigned long long)v,(unsigned long long)t);
 }
+// Disposable QA harness: isolate the static geometry owner, not the whole game.
+static void Meter(const char *mode,const char *phase,id<MTLDevice> device) {
+    task_vm_info_data_t vm={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    CHECK(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
+    malloc_statistics_t ms={0};malloc_zone_statistics(NULL,&ms);
+    printf("RAIL-METER %s %s physical=%llu live=%zu gpu=%llu\n",mode,phase,(unsigned long long)vm.phys_footprint,
+           ms.size_in_use,(unsigned long long)device.currentAllocatedSize);
+}
+static NSArray *AuditPalette(void) {
+    NSMutableArray *palette=[NSMutableArray array];
+    // Same twelve geometry-inspection materials in both processes, no texture residency claims.
+    for(unsigned i=0;i<=LCRailTread;i++){
+        SCNMaterial *m=SCNMaterial.material;m.lightingModelName=SCNLightingModelLambert;
+        m.diffuse.contents=[NSColor colorWithRed:(.30+.055*i) green:(.72-.032*i) blue:(.25+.041*i) alpha:1];
+        [palette addObject:m];
+    }
+    return palette;
+}
+static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture> tex,BOOL pixelCheck) {
+    MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
+    pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(.02,.02,.02,1);
+    id<MTLCommandBuffer> cb=queue.commandBuffer;
+    [renderer renderAtTime:0 viewport:CGRectMake(0,0,tex.width,tex.height) commandBuffer:cb passDescriptor:pass];
+    [cb commit];[cb waitUntilCompleted];CHECK(cb.status==MTLCommandBufferStatusCompleted);
+    if(pixelCheck){
+        NSMutableData *d=[NSMutableData dataWithLength:tex.width*tex.height*4];
+        [tex getBytes:d.mutableBytes bytesPerRow:tex.width*4 fromRegion:MTLRegionMake2D(0,0,tex.width,tex.height) mipmapLevel:0];
+        uint8_t h[CC_SHA256_DIGEST_LENGTH];CC_SHA256(d.bytes,(CC_LONG)d.length,h);
+        const uint32_t *pix=d.bytes;NSUInteger contrast=0;for(NSUInteger i=1;i<d.length/4;i++)contrast+=(pix[i]!=pix[0]);
+        CHECK(contrast>1000&&contrast<d.length/4);printf("visible-different=%lu SHA256=",(unsigned long)contrast);
+        for(unsigned i=0;i<sizeof(h);i++)printf("%02x",h[i]);puts("");
+    }
+}
+static void Profile(const char *mode,NSDictionary *survey,float gauge,NSData *identity,NSURL *url){
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);id<MTLCommandQueue> queue=[device newCommandQueue];
+    printf("HOST GPU %s\n",device.name.UTF8String);
+    @autoreleasepool {
+        SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];SCNScene *scene=SCNScene.scene;
+        SCNNode *cam=SCNNode.node;cam.camera=SCNCamera.camera;cam.camera.zNear=.2;cam.camera.zFar=400;
+        cam.position=SCNVector3Make(12,18,24);[cam lookAt:SCNVector3Make(0,6.7,0)];[scene.rootNode addChildNode:cam];
+        SCNNode *light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeOmni;light.light.intensity=900;
+        light.position=SCNVector3Make(1,30,8);[scene.rootNode addChildNode:light];scene.background.contents=NSColor.blackColor;
+        r.scene=scene;r.pointOfView=cam;r.autoenablesDefaultLighting=YES;
+        MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:640 height:360 mipmapped:NO];
+        desc.usage=MTLTextureUsageRenderTarget;desc.storageMode=MTLStorageModeShared;id<MTLTexture> tex=[device newTextureWithDescriptor:desc];CHECK(tex);
+        NSArray *palette=AuditPalette();@autoreleasepool{Frame(r,queue,tex,NO);}
+        Meter(mode,"empty",device);
+        @autoreleasepool {
+            SCNNode *root;
+            if(!strcmp(mode,"live")) {
+                NSMutableArray *paths=[NSMutableArray array];
+                for(NSDictionary *t in survey[@"tracks"])[paths addObject:[[LCRailTrack alloc]initWithPoints:t[@"points"] halfGauge:gauge]];
+                LCRailSteelwork *steel=LCRailBuildStatic(survey,paths,^(NSString *n,LCMesh *m){(void)n;(void)m;});
+                root=[steel nodeWithPalette:palette];
+            }else{
+                NSData *mapping=Map(url);MSFile f;CHECK(MSValidate(mapping.bytes,mapping.length,identity.bytes,LCRailTread+1,&f));
+                root=Mount(mapping,&f,palette);
+            }
+            [scene.rootNode addChildNode:root];
+        }
+        Meter(mode,"mounted",device);
+        for(unsigned frame=0;frame<10;frame++)@autoreleasepool {Frame(r,queue,tex,frame==9);}
+        Meter(mode,"drawn",device);
+    }
+    Meter(mode,"closed",device);
+}
 int main(int argc,const char *argv[]){ @autoreleasepool {
     if(argc!=5){fprintf(stderr,"usage: review cook|verify|mapped elevated-rail.json loop-coach.json output.fss\n");return 2;}
-    BOOL cook=!strcmp(argv[1],"cook"),verify=!strcmp(argv[1],"verify");if(!cook&&!verify&&strcmp(argv[1],"mapped"))return 2;
+    BOOL cook=!strcmp(argv[1],"cook"),verify=!strcmp(argv[1],"verify");BOOL bench=!strcmp(argv[1],"bench-live")||!strcmp(argv[1],"bench-mapped");if(!cook&&!verify&&!bench&&strcmp(argv[1],"mapped"))return 2;
     NSData *surveyData=[NSData dataWithContentsOfFile:@(argv[2])],*coachData=[NSData dataWithContentsOfFile:@(argv[3])];
     CHECK(surveyData && coachData);
     NSDictionary *survey=[NSJSONSerialization JSONObjectWithData:surveyData options:0 error:NULL],
@@ -149,6 +218,7 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     [source appendBytes:&gauge length:4];[source appendData:surveyData];
     uint8_t h[CC_SHA256_DIGEST_LENGTH];CHECK(source.length<=UINT32_MAX);CC_SHA256(source.bytes,(CC_LONG)source.length,h);
     NSData *identity=[NSData dataWithBytes:h length:sizeof(h)]; NSURL *url=[NSURL fileURLWithPath:@(argv[4])];
+    if(bench){Profile(argv[1]+5,survey,gauge,identity,url);return 0;}
     if(cook){NSData *d=Cook(survey,gauge,identity,nil);CHECK([d writeToURL:url options:NSDataWritingAtomic error:NULL]);printf("cooked %lu bytes\n",(unsigned long)d.length);return 0;}
     NSMutableArray *palette=[NSMutableArray array];for(NSUInteger i=0;i<=LCRailTread;++i)[palette addObject:SCNMaterial.material];
     MSFile f;SCNNode *root;NSUInteger size;
