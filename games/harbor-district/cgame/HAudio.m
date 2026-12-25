@@ -395,8 +395,9 @@ static NSString *Motor(HCar *car) { return Diesel(car)?@"motor-diesel":@"motor-p
     if(!file||!buffer){NSLog(@"Harbor audio review output: %@",error);return NO;}
     HWorld *world=[[HWorld alloc]initWithDirectory:nil content:nil error:&error];
     if(!world){NSLog(@"Harbor audio review world: %@",error);return NO;}
-    if(!HPrepareCharacterVisuals(&error))return NO;
-    id<HCharacterVisual> rig=HMakeCharacterVisual(world.player.identifier,world.player.appearance,world.player.clothVariant);
+    HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    if(!characters)return NO;
+    id<HCharacterVisual> rig=[characters characterWithIdentity:world.player.identifier appearance:world.player.appearance clothVariant:world.player.clothVariant];
     if(!rig)return NO;
     [rig setVisible:YES];
     double energy[4]={0};NSUInteger samples[4]={0};float peak=0;int contacts=0;

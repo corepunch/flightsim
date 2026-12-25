@@ -45,7 +45,7 @@ void HTestAcquireReviewSlot(void) {
     }
 }
 
-HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **outScene) {
+static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterVisualLibrary *characters,WorldScene **outScene) {
     // Renderer construction can decode an entire material palette and stage
     // the initial streamed city cells. Keep the actual scene alive, not its
     // temporary construction objects, when the caller begins its Metal draw.
@@ -56,11 +56,22 @@ HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **outScene) {
         SCNNode *camera = [SCNNode node];
         [scene.rootNode addChildNode:camera];
         worldScene = [[WorldScene alloc] initWithParent:scene.rootNode];
-        renderer = [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
+        renderer = characters ? [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
+                                             parent:scene.rootNode worldScene:worldScene characters:characters] :
+                               [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
                                              parent:scene.rootNode worldScene:worldScene];
         HCheck(renderer);
+        if(characters)HCheck([renderer valueForKey:@"characters"]==characters);
     }
     // Assign the autoreleasing output only after the inner pool has drained.
     if (outScene) *outScene = worldScene;
     return renderer;
+}
+
+HRenderer *HTestRendererWithScene(HWorld *world,WorldScene **outScene) {
+    return HTestRendererForLibrary(world,nil,outScene);
+}
+HRenderer *HTestSessionRenderer(HSession *session) {
+    HCheck(session&&session.characterLibrary);
+    return HTestRendererForLibrary(session.world,session.characterLibrary,NULL);
 }

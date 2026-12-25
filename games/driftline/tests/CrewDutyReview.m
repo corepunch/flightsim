@@ -15,11 +15,41 @@ static NSURL *noRealSave(id self,SEL sel) {
   static NSURL *url;static dispatch_once_t once;dispatch_once(&once,^{url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];});return url;
 }
 static float hdist(simd_float3 a,simd_float3 b){return hypotf(a.x-b.x,a.z-b.z);}
+// Real authored player from DWorld, not a synthetic stand-in. Verify that
+// the selected pack and node-owned playback release, and that reopening
+// preserves the identical source sample. Keep the second library for the
+// existing all-six-interior motion review.
+static DPeople *CheckPeopleLifetime(DWorld *world) {
+  BOOL local=DPeople.localPackRequested;
+  __weak DPeople *priorLibrary=nil;
+  __weak id priorPack=nil,priorNode=nil,priorMaterial=nil;
+  NSDictionary *before=nil;
+  @autoreleasepool {
+    __attribute__((objc_precise_lifetime)) DPeople *library=[DPeople new];CHECK([library runtimeReady]);priorLibrary=library;
+    if(local){priorPack=[library valueForKey:@"localPack"];CHECK(priorPack);}
+    SCNNode *node=[library nodeForPerson:world.player];CHECK(node);priorNode=node;
+    if(local){priorMaterial=[DPeople externalMaterialsForNode:node].firstObject;CHECK(priorMaterial);}
+    CHECK([DPeople pose:node person:world.player visible:YES interiorRevision:world.interiorRevision dt:.125f]);
+    before=[DPeople animationReceipt:node];CHECK([before[@"provider"] isEqual:local?@"external":@"stock"]);
+  }
+  @autoreleasepool { [SCNTransaction flush]; }
+  CHECK(!priorLibrary&&!priorPack&&!priorNode&&!priorMaterial);
+  DPeople *reopened=[DPeople new];CHECK([reopened runtimeReady]);
+  @autoreleasepool {
+    SCNNode *node=[reopened nodeForPerson:world.player];CHECK(node);
+    CHECK([DPeople pose:node person:world.player visible:YES interiorRevision:world.interiorRevision dt:.125f]);
+    CHECK([before isEqual:[DPeople animationReceipt:node]]);
+  }
+  fprintf(stderr,"PASS Driftline %s library, node playback and exact reopening pose\n",local?"owner-local":"stock");
+  return reopened;
+}
 int main(int argc,char **argv){@autoreleasepool{
+  BOOL lifetimeOnly=argc==2&&strcmp(argv[1],"--lifetime-only")==0;CHECK(argc==1||lifetimeOnly);
   FSSetGame(@"Driftline"); EngineRegisterPackages(EngineRegistry.shared);
   method_setImplementation(class_getInstanceMethod(DWorld.class,@selector(saveURL)),(IMP)noRealSave);
   NSError *error=nil;DTrade*t=[DTrade loadDefault:&error];CHECK(t);DWorld*w=[[DWorld alloc]initWithTrade:t];CHECK(w);
-  CHECK([DPeople runtimeReady]);
+  DPeople *characters=CheckPeopleLifetime(w);
+  if(lifetimeOnly)return 0; // Default still runs every actual authored interior below.
   BOOL local=[DPeople localPackRequested];
   CC_SHA256_CTX worldDigest;CC_SHA256_Init(&worldDigest);
   NSDictionary *all=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"));CHECK([all[@"interiors"] count]==6);
@@ -33,7 +63,7 @@ int main(int argc,char **argv){@autoreleasepool{
     NSUInteger movingSamples=0,idleSamples=0;
     for (NSUInteger i=0;i<cast.count;i++) {
       DPerson *p=cast[i];before[i]=p.position;
-      SCNNode *n=[DPeople nodeForPerson:p];CHECK(n);
+      SCNNode *n=[characters nodeForPerson:p];CHECK(n);
       NSDictionary *receipt=[DPeople animationReceipt:n];
       CHECK([receipt[@"provider"] isEqual:local?@"external":@"stock"]);
       if (local) {

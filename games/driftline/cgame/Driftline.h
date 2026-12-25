@@ -178,10 +178,12 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 
 // MARK: - Presentation
 
+// Own the validated selected character pack for one live presentation.
+// Only the immutable launch choice is shared by the process.
 @interface DPeople : NSObject
-+ (BOOL)runtimeReady;
+- (BOOL)runtimeReady;
 + (BOOL)localPackRequested;
-+ (nullable SCNNode *)nodeForPerson:(DPerson *)person;
+- (nullable SCNNode *)nodeForPerson:(DPerson *)person;
 + (BOOL)pose:(SCNNode *)node person:(DPerson *)person visible:(BOOL)visible
         interiorRevision:(NSUInteger)revision dt:(float)dt;
 + (nullable NSArray<SCNMaterial *> *)externalMaterialsForNode:(SCNNode *)node;
@@ -195,6 +197,9 @@ FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 @property (nonatomic,readonly) NSInteger playerFootContacts;
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(nullable id<MTLDevice>)device;
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene device:(nullable id<MTLDevice>)device
+                       characters:(DPeople *)characters;
 - (void)sync:(float)dt viewport:(CGSize)viewport;
 @end
 

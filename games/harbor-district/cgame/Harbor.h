@@ -722,6 +722,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @class WorldScene;
 
+@class HCharacterVisualLibrary;
 @interface HRenderer : NSObject
 // Read-only native witness of the actual selected skin and sampled action.
 - (nullable NSDictionary *)characterReceiptForIdentity:(NSString *)identity;
@@ -731,6 +732,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @property(nonatomic, readonly) SCNNode *camera;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
 // Submit one complete game frame. Diagnostics must use the same SceneKit transaction boundary.
 - (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
@@ -838,6 +841,7 @@ int HSoundFootContacts(double before,double after);
 
 @interface HSession : NSObject
 @property(nonatomic, readonly) HWorld *world;
+@property(nonatomic, readonly) HCharacterVisualLibrary *characterLibrary;
 @property(nonatomic, readonly, nullable) SKScene *hud;
 // Production simulation startup without presentation; callers tick HWorld,
 // not the display session, and create a renderer only for actual evidence.

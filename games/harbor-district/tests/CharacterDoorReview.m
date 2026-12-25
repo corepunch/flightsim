@@ -50,7 +50,7 @@ static void Save(SCNRenderer *r,NSURL *out,NSString *name,double time) {
     HCheck(png.length>1000&&[png writeToURL:[out URLByAppendingPathComponent:name] atomically:YES]);
 }
 int main(int argc,char **argv){@autoreleasepool{
-    HCheck(argc==2||argc==4||argc==5);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCheck(HPrepareCharacterVisuals(&error));
+    HCheck(argc==2||argc==4||argc==5);[NSApplication sharedApplication];FSSetGame(@"HarborDistrict");NSError *error=nil;HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];HCheck(characters);
     // The default remains the real player. An explicit actual cast recipe
     // and variant exercises the same provider/clock/vehicle track for an
     // assigned resident; never manufacture a separate test-only model.
@@ -71,7 +71,7 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];HCheck(renderer);renderer.scene=scene;renderer.pointOfView=camera;
     NSArray<HCarTracks *> *tracks=[HCarTracks entryTracksWithError:&error];HCheck(tracks.count==2);
     NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:&error];HCheck(models.count==11);
-    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=HMakeCharacterVisual(identity,appearance,variant);HCheck(actor&&actor.externalPack);
+    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];HCheck(actor&&actor.externalPack);
     SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];[anchor addChildNode:actor.node];SCNNode *originalNode=actor.node;NSString *model=actor.animationReceipt[@"model"];
     float height=HAppearanceHeight(appearance),reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
     NSArray *visual=@[@"harbor-panel-sedan",@"sirocco",@"pico",@"muelle",@"cayo",@"sierra"];

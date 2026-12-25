@@ -5,9 +5,20 @@
 #import <TargetConditionals.h>
 
 #if TARGET_OS_OSX
-static SkeletalLocalPack *Pack;
-static BOOL Requested;
-static BOOL Valid;
+// Retain the immutable launch intent, not the loaded assets. Re-entering
+// a game validates the same manifest again, without a process-global pack.
+static NSString *RequestedPackPath(BOOL *comparisonAllowed) {
+    static NSString *path;
+    static BOOL allowComparison;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        path=[([NSUserDefaults.standardUserDefaults stringForKey:@"HarborCharacterPack"] ?:
+                NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"]) copy];
+        allowComparison=[NSProcessInfo.processInfo.environment[@"HARBOR_CHARACTER_COMPARISON_ONLY"] isEqual:@"1"];
+    });
+    *comparisonAllowed=allowComparison;
+    return path;
+}
 
 static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     NSMutableArray *actions=[NSMutableArray arrayWithObject:@"punch"];
@@ -20,30 +31,6 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         for (NSString *base in @[@"seat-driver",@"seat-passenger"])
             [actions addObject:HVehicleTake(base,profile)];
     return actions;
-}
-
-static void Prepare(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *path=[NSUserDefaults.standardUserDefaults stringForKey:@"HarborCharacterPack"] ?:
-                       NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"];
-        Requested=path.length>0;
-        if (!Requested) { Valid=YES; return; }
-        Pack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
-        BOOL comparisonAllowed=[NSProcessInfo.processInfo.environment[@"HARBOR_CHARACTER_COMPARISON_ONLY"] isEqual:@"1"];
-        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
-        Valid=Pack && (!Pack.comparisonOnly || comparisonAllowed) &&
-              [[NSSet setWithArray:Pack.appearanceKeys] isEqualToSet:[NSSet setWithArray:cast]];
-        for (NSString *appearance in cast) {
-            NSString *family=HAppearanceFamily(appearance);
-            if (!Valid || !family || ![Pack validateAppearance:appearance family:family
-                requiredClips:Pack.comparisonOnly?@[]:RequiredActions(appearance)]) {
-                Valid=NO;
-                break;
-            }
-        }
-        if (!Valid) Pack=nil;
-    });
 }
 
 // One stable game-facing visual regardless of the character's skin encoding.
@@ -75,29 +62,45 @@ static void Prepare(void) {
 @end
 #endif
 
-BOOL HLocalCharacterPackRequested(void) {
+@implementation HCharacterVisualLibrary {
 #if TARGET_OS_OSX
-    Prepare();
-    return Requested;
-#else
-    return NO;
+    SkeletalLocalPack *_pack;
 #endif
 }
-BOOL HPrepareCharacterVisuals(NSError **error) {
+- (instancetype)initWithError:(NSError **)error {
+    if (!(self=[super init])) return nil;
 #if TARGET_OS_OSX
-    Prepare();
-    if (!Valid) return HInvalid(error,@"Invalid explicitly selected local character pack. No fallback cast was loaded.");
-#endif
-    return YES;
-}
-id<HCharacterVisual> HMakeCharacterVisual(NSString *identity, NSString *appearance, NSUInteger clothVariant) {
-#if TARGET_OS_OSX
-    Prepare();
-    if (Requested) {
-        if (!Valid) return nil;
-        return [[HExternalCharacter alloc]initWithCharacter:
-            [Pack characterForAppearance:appearance variant:clothVariant identity:identity targetHeight:HAppearanceHeight(appearance)]];
+    BOOL comparisonAllowed=NO;
+    NSString *path=RequestedPackPath(&comparisonAllowed);
+    _localPackRequested=path.length>0;
+    if (_localPackRequested) {
+        _pack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
+        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+        BOOL valid=_pack && (!_pack.comparisonOnly || comparisonAllowed) &&
+              [[NSSet setWithArray:_pack.appearanceKeys] isEqualToSet:[NSSet setWithArray:cast]];
+        for (NSString *appearance in cast) {
+            NSString *family=HAppearanceFamily(appearance);
+            if (!valid || !family || ![_pack validateAppearance:appearance family:family
+                requiredClips:_pack.comparisonOnly?@[]:RequiredActions(appearance)]) {
+                valid=NO;
+                break;
+            }
+        }
+        if (!valid) {
+            HInvalid(error,@"Invalid explicitly selected local character pack. No fallback cast was loaded.");
+            return nil;
+        }
     }
+#endif
+    return self;
+}
+- (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
+                               clothVariant:(NSUInteger)clothVariant {
+#if TARGET_OS_OSX
+    if (_localPackRequested)
+        return [[HExternalCharacter alloc]initWithCharacter:
+            [_pack characterForAppearance:appearance variant:clothVariant identity:identity targetHeight:HAppearanceHeight(appearance)]];
 #endif
     return [HSkinnedPerson make:appearance clothVariant:clothVariant];
 }
+@end
