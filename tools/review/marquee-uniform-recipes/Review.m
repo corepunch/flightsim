@@ -13,12 +13,19 @@
 #import "TreeLighting.inc"
 // Compile the original current production image decode and tiling functions.
 #import "CityTexture.inc"
+#ifdef SHADER_HEAP_CENSUS
+uint64_t ShaderHeapCensus(const char *phase);
+void ShaderHeapCensusSelfTest(void);
+#endif
 
 #define CHECK(x) do { if (!(x)) {fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1);} } while(0)
 enum {Width=512,Height=512,Cols=5,Rows=6};
 typedef struct {float point[3],normal[3],uv[2],color[4];} Vertex;
 _Static_assert(sizeof(Vertex)==48,"vertex ABI");
 static void Receipt(const char *point,id<MTLDevice> device,BOOL trace) {
+#ifdef SHADER_HEAP_CENSUS
+    ShaderHeapCensus(point);return;
+#endif
     if(trace){ObserveReceipt(point);return;}
     task_vm_info_data_t vm={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
     CHECK(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
@@ -109,6 +116,13 @@ int main(int argc,char **argv){@autoreleasepool{
     CHECK(argc==4||argc==5);BOOL trace=argc==5&&!strcmp(argv[4],"trace");
     [NSApplication sharedApplication];id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);
     if(!strcmp(argv[1],"selftest")){ObserveSelfTest(device);return 0;}
+#ifdef SHADER_HEAP_CENSUS
+    if(!strcmp(argv[1],"census-selftest")){ShaderHeapCensusSelfTest();return 0;}
+    CHECK(argc==5&&!strcmp(argv[4],"census"));
+    BOOL census=YES;
+#else
+    BOOL census=NO;
+#endif
     NSString *label=@(argv[1]),*assets=@(argv[2]),*output=@(argv[3]);BOOL uniform=[label hasPrefix:@"uniform"];
     printf("RUN %s trace=%d device=%s\n",label.UTF8String,trace,device.name.UTF8String);if(trace)ObserveDeviceCreations(device);
     id<MTLCommandQueue> queue=[device newCommandQueue];CHECK(queue);
@@ -134,9 +148,12 @@ int main(int argc,char **argv){@autoreleasepool{
             ambient.light.intensity=light==0?500:light==1?160:450;directional.light.intensity=light==0?600:light==1?0:250;
             [SCNTransaction commit];
             for(unsigned frame=0;frame<4;frame++)@autoreleasepool{
-                double elapsed;NSData *image=Frame(r,queue,color,depth,frame==3&&!trace,&elapsed);
+                double elapsed;NSData *image=Frame(r,queue,color,depth,frame==3&&!trace&&!census,&elapsed);
                 if(frame==0){printf("TIME light=%u firstMs=%.4f\n",light,elapsed);Receipt(light==0?"first-day":light==1?"first-night":"first-dusk",device,trace);}
-                if(image)CHECK([image writeToFile:[output stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%u.raw",label,light]] atomically:YES]);
+                if(image){
+                    NSString *path=[output stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%u.raw",label,light]];
+                    CHECK([image writeToFile:path atomically:YES]);
+                }
             }
         }
         Receipt("steady",device,trace);r.pointOfView=nil;r.scene=nil;

@@ -65,6 +65,30 @@ jobs:
             "$out/$exe" "$label" plugins/buildings/textures "$out" trace 2>&1 | tee "$out/$label-trace.log" || status=1
           done
           exit "$status"
+      - name: Compile independent public heap census binaries
+        id: census_build
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          p=tools/review/marquee-uniform-recipes
+          out="$RUNNER_TEMP/marquee-uniform"
+          for variant in Baseline Uniform; do
+            xcrun -sdk macosx clang -O2 -DSHADER_HEAP_CENSUS -fobjc-arc -fblocks -Iplugins/buildings/src -I"$out" "$p/Review.m" "$out/${variant}Palette.m" plugins/buildings/src/LCAmbient.m "$p/ShaderHeapCensus.m" "$out/Observe.o" -framework Cocoa -framework SceneKit -framework Metal -framework QuartzCore -framework ImageIO -o "$out/${variant}Census"
+          done
+      - name: Separate retained complete generated-source heap census
+        if: always() && steps.census_build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/marquee-uniform"
+          "$out/BaselineCensus" census-selftest plugins/buildings/textures "$out" | tee "$out/census-selftest.log" || exit 1
+          status=0
+          for label in baseline uniform; do
+            exe=Baseline; [[ "$label" != uniform ]] || exe=Uniform
+            "$out/${exe}Census" "$label" plugins/buildings/textures "$out" census 2>&1 | tee "$out/$label-census.log" || status=1
+          done
+          exit "$status"
       - name: Preserve compact views of actual high precision framebuffer
         if: always()
         shell: bash

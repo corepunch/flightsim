@@ -20,3 +20,10 @@ public call observations; native internals may bypass them and total retained
 shader text is not measured by this observer. No private API, custom program,
 renderer replacement or user Mac is involved. If visual or measured native
 resource benefits are absent, this remains a review receipt, never a migration.
+
+A third separate binary/process uses public malloc-zone enumeration of live
+allocations and safe Mach reads within this same disposable process after actual
+command completion. It hashes complete large ASCII Metal strings, emits only
+aggregate counts/byte totals, and reports unsupported/failed/truncated ranges
+explicitly. A known positive test block qualifies the census before the A/B. It
+is never run on the user Mac or the uninstrumented timing/memory processes.
