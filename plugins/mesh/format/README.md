@@ -25,3 +25,22 @@ The reusable reader accepts a caller's explicit caps for total bytes, sections, 
 - Follow-up **only if** preflight passes: use the same release game, camera, night/day route, active NPCs, renderer and parking samples in A/B/BA order. Measure cold setup, after first frame, warm steady state, return and teardown (physical footprint; live malloc; file/dirty/compressed VM; GPU bytes/time); compare geometry/slot/routing/cover digests, screenshots and unchanged train motion. Only replace the startup builder after net physical and gameplay gates pass. Do not mount both versions while measuring; verify camera envelope and station sign ownership separately.
 
 Actual existing Harbor survey (4,483 B, SHA256 `4ac5a317371c985df4ab570a13da56b6266f487407cf475a36d5134e4b6d4c03`) has 2 × 1,000 m, 60 portals and 3 stations. Its 2,778 cross-ties alone have 66,672 vertices, 33,336 triangles and 3,400,272 final attribute/index bytes in 16-bit sections; not a saving. Exact file budget is `64 + 24*S + 48*V + sum(8 + align4(indexCount*indexWidth))`. The real cooked byte total is deliberately not predicted from logical owner attribution; native cook prints it. Ship only when the on-disk expansion vs startup/retained resource tradeoff is justified.
+
+### Hosted Apple result: useful CPU saving; **not enabled**
+
+The [independent Metal/backing preflight](https://github.com/corepunch/flightsim/actions/runs/51811879668) produced 52 sections, 247,948 vertices and 164,024 triangles: 7,934,336 position/normal/UV bytes + 3,967,168 colour bytes + 984,144 UInt16 index bytes. Each of those 12,885,648 bytes remained addressed inside the read-only, file-identified VM mapping after Metal prepare. The file is 12,889,040 bytes (3,392 bytes of metadata/padding), 2,161,512 bytes with gzip -9 on that preflight. This is additional baked package content, not a graphics-memory reduction.
+
+[Matched hosted A/B/B/A](https://github.com/corepunch/flightsim/actions/runs/51815602793): four separate native arm64 macOS processes on one runner, same real public map, palette, 52 sorted static rail cells, 32 moving coaches, 640×360 station views. The harness independently verified one execution each of the selected live or mapped provider per process. This draws the railroad, not the entire city; Apple paravirtual Metal is not a measurement of the product on M1. Decimal MB, two samples per mode:
+
+| After drawing all three stations | Live construction | Mapped sections | Difference |
+| --- | ---: | ---: | ---: |
+| Physical footprint | 256.666 MB | 235.883 MB | −20.783 MB |
+| Live malloc | 60.412 MB | 56.503 MB | −3.908 MB |
+| Metal allocated | 39.272 MB | 39.272 MB | 0 MB |
+| Rail mount duration | 339 ms | 27 ms | −312 ms |
+
+Subtracting each process's own pre-rail baseline: median physical gain 21.414 MB, live malloc gain 3.833 MB, GPU gain zero. Raw section triangles, vertex bytes, UVs, per-vertex AO, indices and material slots matched. All four processes returned the same SHA256 for camera and collision (360 cover records, 480 collision probes, 124 hits) and the same SHA256 for 3,840 coach and 7,680 truck transform samples.
+
+Two of three stations were raw-pixel-identical in all samples. In the third, two pixels of 230,400 differed by one 8-bit channel value between A and B, so the exact-image gate **failed**. A [prior mapped-only control](https://github.com/corepunch/flightsim/actions/runs/51814235755) produced the identical two image hashes while running the same mapped implementation four times; this shows the difference can occur independently of the provider, not its underlying cause. Do **not** treat that earlier run as an A/B memory comparison. Continue to hold promotion until the visual gate and a matched normal-release whole-city route on product hardware pass.
+
+[Native limit receipt](https://github.com/corepunch/flightsim/actions/runs/51817098522): 416 portable cases, two byte-identical actual cooks, largest cell 17,534 vertices, all 260 groups UInt16. Observed metres: x [−500,500], y [−0.116316,10.875], z [−11.425,11.425]. Both UV axes reach 1,000: clamping them to normalized UVs changes texture tiling. Normal components reach ±1.00000012; every squared length was within 0.001 of 1. Rail RGB channels are exactly equal in [0.0483232476,1] and alpha is exactly 1; this is evidence for a future *rail-only* scalar encoding, not permission to quantize other material payloads. Complete file SHA256 for the checked ABI/budget recipe: `ddc74dba31a22faf709ccb9e99679e3b3294dfcdf8bd8b62dc507e4633799d02`.
