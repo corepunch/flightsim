@@ -9,7 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
 // object nor its renderer owns/advances a second HWorld.
 @interface HInteriorPortal : NSObject
 @property(nonatomic,readonly) simd_float2 door, inward, stance;
-+ (nullable instancetype)portalFromLayout:(NSDictionary *)layout;
+@property(nonatomic,copy,readonly) NSString *identifier, *name;
++ (NSArray<HInteriorPortal *> *)portalsFromLayout:(NSDictionary *)layout;
 - (BOOL)allowsEntry:(HWorld *)world;
 @end
 

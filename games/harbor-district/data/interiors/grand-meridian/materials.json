@@ -1,0 +1,24 @@
+{
+  "map": "lobby",
+  "materials": {
+    "meridian/pale-stone": "meridian/pale-stone",
+    "meridian/ivory": "meridian/ivory",
+    "meridian/dark-walnut": "meridian/dark-walnut",
+    "meridian/brass": "meridian/brass",
+    "meridian/marble": "meridian/marble",
+    "meridian/black-marble": "meridian/black-marble",
+    "meridian/red-carpet": "meridian/red-carpet",
+    "meridian/velvet": "meridian/velvet",
+    "meridian/glow": "meridian/glow",
+    "meridian/book": "meridian/book",
+    "meridian/lobby-title": "meridian/lobby-title",
+    "meridian-props/wood1": "street-props/wood1",
+    "meridian-props/wood_dark": "meridian-props/wood_dark",
+    "meridian-props/leather": "meridian-props/leather",
+    "meridian-props/cream": "street-props/cream",
+    "meridian-props/brass": "meridian/brass"
+  },
+  "emissive": [
+    "meridian/glow"
+  ]
+}
