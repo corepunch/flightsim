@@ -366,6 +366,12 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if extra:activity['fittedParking']=extra
     if private_stats:print('Residential parking:',private_stats,flush=True)
     if curb_stats:print('Balanced public parking:',curb_stats,flush=True)
+    import os
+    if os.environ.get("HARBOR_PARKING_AUDIT_DIR") and plan and plan.get("name")=="Port Fortune":
+        from city.traffic.parking_audit import dump as audit_parking
+        audit_parking(output,square,spaces,parked,living,survey,plan,service_solids,unpacked_people,patrols,fleet,private_witness+curb_witness)
+        from city.traffic.parking_audit import dump_landscape
+        dump_landscape(survey,trees,road,walk)
     save('activity.json',activity)
     layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
     wayfinding=getattr(survey,'transport_wayfinding',None)
