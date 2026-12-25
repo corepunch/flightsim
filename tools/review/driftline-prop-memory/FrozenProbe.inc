@@ -55,11 +55,27 @@ static void RPRepeat(SCNRenderer *r,SCNScene *scene,SCNNode *cam,NSString *file,
  [SCNTransaction flush];RFStore(RPShot(sr,size),dir,@"isolated-matte");
  // Diagnostic visibility counterfactual only AFTER untouched normal image. No
  // mutation to gameplay: restore every original state and recapture before returning.
+ RFStore(RPShot(r,size),dir,@"unmodified-repeat");
+ // Diagnostic only, after the genuine four-sample source image. Compare the same
+ // immutable scene/color, not a potential shipping setting.
+ { NSImage *one=[r snapshotAtTime:1 withSize:size antialiasingMode:SCNAntialiasingModeNone];
+  NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:one.TIFFRepresentation];CHECK(bmp);
+  RFStore([bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}],dir,@"original-1x-diagnostic"); }
+ NSMutableArray<SCNLight*> *casters=[NSMutableArray array];
+ [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){
+    if(!n.light.castsShadow)return;for(SCNNode *p=n;p;p=p.parentNode)if(p.hidden)return;[casters addObject:n.light];}];
+ for(SCNLight*l in casters)l.castsShadow=NO;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"dynamic-shadows-off-diagnostic");
+ for(SCNLight*l in casters)l.castsShadow=YES;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"dynamic-shadows-restored");
+ NSMutableArray<NSNumber*> *order=[NSMutableArray array];for(SCNNode *n in kit)[order addObject:@(n.renderingOrder)];
+ for(SCNNode *n in kit)n.renderingOrder=-512;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"opaque-wash-first-diagnostic");
+ for(SCNNode *n in kit)n.renderingOrder=512;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"opaque-wash-last-diagnostic");
+ for(NSUInteger i=0;i<kit.count;i++)kit[i].renderingOrder=order[i].integerValue;
+ [SCNTransaction flush];
  for(SCNNode *n in kit)n.hidden=YES;[SCNTransaction flush];RFStore(RPShot(r,size),dir,@"without-wash");
  for(NSUInteger i=0;i<kit.count;i++)kit[i].hidden=[visibility[i] boolValue];
  [SCNTransaction flush];RFStore(RPShot(r,size),dir,@"restored");
  // Record all genuine BSP batch digests and names separately from dynamic nodes.
  NSMutableArray *worldRows=[NSMutableArray array];for(SCNNode *n in geometry){if(![n.name hasPrefix:@"textures/"])continue;[worldRows addObject:@[n.name?:@"",RPNode(n,cache)]];}
- NSDictionary *summary=@{@"kit":hashes,@"lights":lights,@"allWorld":worldRows,@"camera":RPNode(cam,cache),@"near":@(cam.camera.zNear),@"far":@(cam.camera.zFar),@"hdr":@(cam.camera.wantsHDR),@"autoZ":@(cam.camera.automaticallyAdjustsZRange)};
+ NSDictionary *summary=@{@"kit":hashes,@"lights":lights,@"allWorld":worldRows,@"camera":RPNode(cam,cache),@"effectiveShadowLights":@(casters.count),@"jitters":@(r.jitteringEnabled),@"near":@(cam.camera.zNear),@"far":@(cam.camera.zFar),@"iso":@(cam.camera.exposureAdaptationBrighteningSpeedFactor),@"hdr":@(cam.camera.wantsHDR),@"autoZ":@(cam.camera.automaticallyAdjustsZRange)};
  CHECK([[NSJSONSerialization dataWithJSONObject:summary options:0 error:nil] writeToFile:[dir stringByAppendingPathComponent:@"owner.json"] atomically:YES]);
  }}
