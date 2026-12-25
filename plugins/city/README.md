@@ -15,7 +15,11 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    [LCCityScenery](render/CityMapRenderer.m) as the world renderer.
 3. Call `updateCamera:viewport:time:vehicles:` each frame with the camera,
    viewport, simulation time and vehicle floor pans. The renderer streams cells
-   and updates signals, garages, rail and glass.
+   and updates signals, garages, rail and glass. A cold camera can install up
+   to 137 base cells and 25 detail cells in one update. Completed scene nodes
+   and background jobs own their immutable geometry; temporary decoder,
+   building and SceneKit conversion objects have one-cell/one-job lifetime,
+   not a lifetime spanning an entire ring or frame.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
