@@ -4,8 +4,36 @@
 #include <stdio.h>
 #define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);return 1;}}while(0)
 static NSDictionary *Read(const char *file){return [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@(file)] options:0 error:NULL];}
+// Two real marines on a small rules fixture. No warps: a marine occupies one
+// authored arrival, another crosses a 10 cm plate between tile centers, then
+// the first marine vacates. A blocked group must survive save/restore intact.
+static int BlockedArrival(void) {
+    uint8_t edges[21]={0};BreachTacticsMap m={.width=7,.height=3,.levels=1,.tiles="......E" "......." ".......",.edgeMask=edges,.sightMask=edges,
+        .starts={{{0,0,0},5,4,false},{{0,2,0},5,4,false},{{2,0,0},3,0,true},{{3,0,0},3,0,true}},
+        .unitCount=4,.corporal=0,.exit={6,0,0},.requireExtraction=true};
+    NSDictionary *field=@{@"route":@{@"gates":@[]},@"tactics":@{@"encounters":@[@[@[@2,@0,@0],@[@3,@0,@0]]]}};
+    NSDictionary *doc=@{@"schema":@1,@"doors":@[],@"waves":@[@{@"name":@"reserve",@"encounter":@0}],
+        @"targets":@[@{@"id":@1,@"actions":@[@{@"spawn":@"reserve"}]}],
+        @"volumes":@[@{@"id":@4,@"target":@1,@"teamBits":@1,@"once":@1,@"minMM":@[@700,@0,@2900],@"maxMM":@[@800,@2000,@3100]}]};
+    BreachWorldEvents *events=[[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m];BreachTactics g;
+    CHECK(events&&BreachTacticsInit(&g,&m)&&g.heldUnits==12);
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){2,0,0},NULL,NULL)==2);
+    NSDictionary *before=[events checkpointFor:&g];
+    GridCell path[4];CHECK(BreachTacticsPath(&g,1,(GridCell){1,2,0},path)==1);
+    CHECK([[events checkpointFor:&g] isEqual:before]&&[before[@"pending"]intValue]==0); // Preview/cancel only.
+    CHECK(BreachSessionMove(events,&g,1,(GridCell){1,2,0},NULL,NULL)==1);
+    NSDictionary *waiting=[events checkpointFor:&g];
+    CHECK([waiting[@"pending"]intValue]==12&&g.heldUnits==12&&!g.units[2].hp&&!g.units[3].hp);
+    [events reset];CHECK([events restoreCheckpoint:waiting game:&g]&&[[events checkpointFor:&g]isEqual:waiting]);
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){2,1,0},NULL,NULL)==1);
+    CHECK(!g.heldUnits&&g.units[2].hp==3&&g.units[3].hp==3&&![[events checkpointFor:&g][@"pending"]intValue]);
+    // Re-enter the actual once-only sensor. No duplicate or resurrected arrival.
+    CHECK(BreachSessionMove(events,&g,1,(GridCell){0,2,0},NULL,NULL)==1);
+    CHECK(!g.heldUnits&&g.units[2].hp==3&&g.units[3].hp==3&&![[events checkpointFor:&g][@"pending"]intValue]);
+    return 0;
+}
 int main(int argc,char **argv){@autoreleasepool{
-    CHECK(argc==3);
+    CHECK(argc==3&&!BlockedArrival());
     BreachTacticsMap live=map;NSDictionary *field=Read(argv[1]),*doc=Read(argv[2]);CHECK(field&&doc);
     NSMutableDictionary *broken=[doc mutableCopy];broken[@"targets"]=@[@{@"id":@1,@"actions":@[@{@"open":@"bad-reference"}]}];
     CHECK(![[BreachWorldEvents alloc]initWithDocument:broken battlefield:field map:&live]&&live.edgeMask==map.edgeMask);
@@ -16,6 +44,7 @@ int main(int argc,char **argv){@autoreleasepool{
         [events reset];BreachTactics g;CHECK(BreachTacticsInit(&g,&live));g.shotSeed=seed;
         CHECK([events boundsForDoor:0].min.y==0&&!BreachTacticsHasSight(&live,(GridCell){4,20,0},(GridCell){4,19,0}));
         NSDictionary *initial=[events checkpointFor:&g];CHECK(initial);
+        CHECK(!BreachTacticsHasSight(&live,(GridCell){4,20,0},(GridCell){5,19,0}));
         GridCell invalid={-1,0,0};CHECK(!BreachSessionMove(events,&g,0,invalid,NULL,NULL)&&[[events checkpointFor:&g] isEqual:initial]);
         NSMutableDictionary *invalidSave=[initial mutableCopy];invalidSave[@"triggers"]=[NSData data];
         CHECK(![events restoreCheckpoint:invalidSave game:&g]&&[[events checkpointFor:&g]isEqual:initial]);
@@ -28,6 +57,7 @@ int main(int argc,char **argv){@autoreleasepool{
         if(g.heldUnits)continue;
         WTBox b=[events boundsForDoor:0];
         CHECK(b.min.y==3060&&BreachTacticsHasSight(&live,(GridCell){4,20,0},(GridCell){4,19,0}));
+        CHECK(BreachTacticsHasSight(&live,(GridCell){4,20,0},(GridCell){5,19,0}));
         CHECK(!WTMoverTrace(b,(WTPoint){-6000,1000,-7500},(WTPoint){-6000,1000,-9000},(WTPoint){-325,-1000,-325},(WTPoint){325,820,325},NULL));
         for(int i=7;i<=9;i++)CHECK(g.units[i].hp==map.starts[i].hp&&BreachTacticsUnitAt(&g,map.starts[i].cell)==i);
         NSDictionary *after=[events checkpointFor:&g];CHECK(![events restoreCheckpoint:initial game:&g]);

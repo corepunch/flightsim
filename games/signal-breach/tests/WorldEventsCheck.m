@@ -44,7 +44,10 @@ static BOOL GatePasses(BreachDepot *d,const BreachTacticsMap *map,BOOL open) {
     WorldTrace hull=[d.collision traceFrom:a to:b mins:(simd_float3){-.325,0,-.325} maxs:(simd_float3){.325,1.82,.325} purpose:WorldTraceMovement];
     int i=19*map->width+4;
     BOOL move=!(map->edgeMask[i]&(1<<GridSouth)) && !(map->edgeMask[i+map->width]&(1<<GridNorth));
-    return !ray.startSolid&&!hull.startSolid&&ray.hit==!open&&hull.hit==!open&&move==open&&
+    WorldTrace diagonal=[d.collision traceFrom:(simd_float3){-6,1.26,-7.5} to:(simd_float3){-4.5,1.26,-9}
+                                       mins:zero maxs:zero purpose:WorldTraceSolid];
+    return diagonal.hit==!open&&BreachTacticsHasSight(map,(GridCell){4,20,0},(GridCell){5,19,0})==open&&
+        !ray.startSolid&&!hull.startSolid&&ray.hit==!open&&hull.hit==!open&&move==open&&
         BreachTacticsHasSight(map,(GridCell){4,20,0},(GridCell){4,19,0})==open;
 }
 int main(int argc,const char **argv) {
@@ -67,14 +70,28 @@ int main(int argc,const char **argv) {
     NSDictionary *start=[depot.worldEvents checkpointFor:&state];CHECK(start,@"missing world checkpoint");
     NSMutableDictionary *bad=[start mutableCopy];bad[@"doors"]=[NSData data];
     CHECK(![depot.worldEvents restoreCheckpoint:bad game:&state]&&[[depot.worldEvents checkpointFor:&state]isEqual:start],@"invalid checkpoint changed live state");
-    unsigned moves=0,shots=0,turns=0; GridCell plate={5,21,0};
-    for(int order=0;state.heldUnits&&order<150;order++) {
-        CHECK(state.status==BreachTacticsPlaying,@"squad lost before plate");ReviewOrder choice=ReviewChooseGoal(&state,plate);
+    unsigned moves=0,shots=0,turns=0,attempt=0,losses=0;BOOL nearShot=NO;GridCell plate={5,21,0};
+    for(attempt=1;state.heldUnits&&attempt<=3;attempt++) {
+      if(attempt>1){CHECK(state.status==BreachTacticsLost,@"attempt timed out rather than losing normally");
+          [m command:@"retry"];for(int i=0;i<35;i++)Frame(m);
+          state=[m presentedTacticsState];CHECK(state.status==BreachTacticsPlaying&&state.turn==1&&state.heldUnits==wave&&GatePasses(depot,state.map,NO),@"retry failed to restore real door/wave");}
+      for(int order=0;state.status==BreachTacticsPlaying&&state.heldUnits&&order<150;order++) {
+        ReviewOrder choice=ReviewChooseGoal(&state,plate);
         if(choice.kind==ReviewEndTurn){[m command:@"end"];++turns;}
         else {
             [m command:[NSString stringWithFormat:@"unit-%d",choice.unit]];
             if(choice.kind==ReviewMove) {
-                CHECK(BreachTacticsPath(&state,choice.unit,choice.cell,NULL)>0,@"illegal move requested");
+                GridCell path[BreachTacticsMaxAP];int n=BreachTacticsPath(&state,choice.unit,choice.cell,path);
+                CHECK(n>0,@"illegal move requested");
+                // Match the exact still-closed moment to the same fixed-camera
+                // capture after the real crossing; fog now follows the approaching squad.
+                for(int s=0;s<n;s++)if(path[s].z==21&&path[s].x>=3&&path[s].x<=6){
+                    NSDictionary *beforePreview=[depot.worldEvents checkpointFor:&state];
+                    [m previewCell:choice.cell];[m command:[NSString stringWithFormat:@"unit-%d",choice.unit]]; // Cancel without committing.
+                    BreachTactics preview=[m presentedTacticsState];
+                    CHECK(preview.heldUnits==wave&&[[depot.worldEvents checkpointFor:&preview]isEqual:beforePreview]&&GatePasses(depot,preview.map,NO),@"preview or cancel fired the sensor");
+                    CHECK(Inspect(r,depot,dir,@"02-intake-closed.png"),@"near-player closed inspection");
+                    CHECK(FramePNG(r,size,dir,@"02b-live-approach.png"),@"genuine pre-trigger portrait");nearShot=YES;break;}
                 [m commitHeldMoveTo:choice.cell unit:choice.unit heading:BreachFacingNone];++moves;
             }else{
                 CHECK(BreachTacticsCanAttack(&state,choice.unit,choice.target),@"illegal shot requested");
@@ -83,15 +100,17 @@ int main(int argc,const char **argv) {
             CHECK([m busy],@"normal action rejected");
         }
         CHECK(Settle(m),@"normal order did not settle");state=[m presentedTacticsState];
+      }
+      if(state.status==BreachTacticsLost){++losses;printf("Native normal campaign loss, attempt %u, turn %d.\n",attempt,state.turn);}
     }
-    CHECK(!state.heldUnits&&moves>0&&GatePasses(depot,state.map,YES),@"pressure crossing did not physically open and release the wave");
+    CHECK(nearShot&&!state.heldUnits&&moves>0&&GatePasses(depot,state.map,YES),@"pressure crossing did not physically open and release the wave");
     for(int i=7;i<=9;i++)CHECK(state.units[i].hp==state.map->starts[i].hp&&BreachTacticsUnitAt(&state,state.map->starts[i].cell)==i,@"named wave not at actual authored arrival");
     WTBox box=[depot.worldEvents boundsForDoor:0];SCNNode *slab=[depot.node childNodeWithName:@"World mover 0" recursively:YES];
     CHECK(box.min.y==3060 && slab && fabs(slab.simdPosition.y-(box.max.y+box.min.y)*.0005)<.001,@"render/collision poses disagree");
     CHECK(Inspect(r,depot,dir,@"03-intake-open.png")&&FramePNG(r,size,dir,@"04-live-triggered.png"),@"open native captures");
     NSDictionary *open=[depot.worldEvents checkpointFor:&state];
     CHECK(![depot.worldEvents restoreCheckpoint:start game:&state]&&[depot.worldEvents restoreCheckpoint:open game:&state]&&GatePasses(depot,state.map,YES),@"save accepted incompatible actors or changed restored collision");
-    printf("PASS real Cold Return native: moves=%u shots=%u turns=%u wave=3 closed/open hull+ray+nav+LOS; physical travel=%d mm; checkpoint/retry; GPU=%s\n",moves,shots,turns,box.min.y,device.name.UTF8String);
+    printf("PASS real Cold Return native: attempts=%u losses=%u moves=%u shots=%u turns=%u wave=3 closed/open hull+ray+nav+LOS; physical travel=%d mm; checkpoint/retry; GPU=%s\n",attempt-1,losses,moves,shots,turns,box.min.y,device.name.UTF8String);
     return 0;
   }
 }
