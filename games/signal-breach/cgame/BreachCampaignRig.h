@@ -6,5 +6,5 @@ typedef NS_ENUM(uint8_t, BreachCampaignMorph) {
 };
 @interface BreachCampaignArt : NSObject
 - (instancetype)initWithURL:(NSURL *)url morph:(BreachCampaignMorph)morph;
-- (BreachMonster *)makeActor;
+- (BreachMonster *)makeActorAtScale:(float)scale;
 @end

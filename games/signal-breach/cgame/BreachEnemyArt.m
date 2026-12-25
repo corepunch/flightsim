@@ -6,12 +6,12 @@
 #import "Shared.h"
 
 typedef NS_ENUM(uint8_t, Family) { Beetle, Skitter, Roller, Titan, Campaign };
-typedef struct { __unsafe_unretained NSString *asset; Family family; BreachCampaignMorph morph; float scale; } Entry;
+typedef struct { __unsafe_unretained NSString *asset; Family family; BreachCampaignMorph morph; float scale; NSUInteger cells; } Entry;
 static const Entry Roles[] = {
-    {@"Sentry",Beetle,0,.64f}, {@"Skitter",Skitter,0,.34f}, {@"Roller",Roller,0,.52f}, {@"Titan",Titan,0,.62f},
-    {@"Lantern",Campaign,BreachLantern,1}, {@"Clamp",Campaign,BreachClamp,1},
-    {@"Prism",Campaign,BreachPrism,1}, {@"Burrower",Campaign,BreachBurrower,1},
-    {@"Harrier",Campaign,BreachHarrier,1}, {@"Regent",Campaign,BreachRegent,1}
+    {@"Sentry",Beetle,0,.64f,1}, {@"Skitter",Skitter,0,.34f,1}, {@"Roller",Roller,0,.52f,1}, {@"Titan",Titan,0,1.18f,2},
+    {@"Lantern",Campaign,BreachLantern,1,1}, {@"Clamp",Campaign,BreachClamp,2,2},
+    {@"Prism",Campaign,BreachPrism,1,1}, {@"Burrower",Campaign,BreachBurrower,2,2},
+    {@"Harrier",Campaign,BreachHarrier,1,1}, {@"Regent",Campaign,BreachRegent,3,3}
 };
 static const Entry *EntryForRole(NSString *role) {
     if (!role.length) return NULL;
@@ -44,15 +44,18 @@ static const Entry *EntryForRole(NSString *role) {
     return art!=nil;
 }
 - (id<BreachActorView>)actorForRole:(NSString *)role {
+    return [self actorForRole:role footprintSide:1];
+}
+- (id<BreachActorView>)actorForRole:(NSString *)role footprintSide:(NSUInteger)side {
     const Entry *e=EntryForRole(role);
-    if (!e || ![self prepareRole:role]) return nil;
+    if (!e || e->cells!=side || ![self prepareRole:role]) return nil;
     id art=_templates[e->asset];
     switch(e->family) {
         case Beetle: return [[BreachBeetle alloc] initWithArt:art radius:e->scale];
         case Skitter: return [[BreachDragonfly alloc] initWithArt:art radius:e->scale];
         case Roller: return [[BreachRoller alloc] initWithArt:art radius:e->scale];
         case Titan: return [[BreachTitan alloc] initWithArt:art radius:e->scale];
-        case Campaign: return [(BreachCampaignArt *)art makeActor];
+        case Campaign: return [(BreachCampaignArt *)art makeActorAtScale:e->scale];
     }
     return nil;
 }

@@ -8,8 +8,8 @@ from PIL import Image
 from pxr import Sdf, Usd, UsdGeom, UsdSkel, UsdShade, Gf
 
 MODELS=Path(__file__).resolve().parents[1]/'models'
-EXPECTED={'Lantern':(548,4),'Clamp':(1248,11),'Prism':(636,4),
-          'Burrower':(956,5),'Harrier':(276,5),'Regent':(1204,16)}
+EXPECTED={'Lantern':(604,5),'Clamp':(1708,19),'Prism':(1548,21),
+          'Burrower':(1320,17),'Harrier':(870,6),'Regent':(1944,20)}
 
 
 class CampaignRigs(unittest.TestCase):
@@ -21,8 +21,9 @@ class CampaignRigs(unittest.TestCase):
                     self.assertEqual(z.namelist(),['Model.usdc','Atlas.png'])
                     self.assertTrue(all(i.compress_type==ZIP_STORED for i in z.infolist()))
                     tex=Image.open(io.BytesIO(z.read('Atlas.png')))
-                    self.assertEqual((tex.size,tex.mode),((128,128),'RGB'))
-                    self.assertGreater(len(tex.getcolors(128*128)),150)
+                    dim=256 if name=='Regent' else 128
+                    self.assertEqual((tex.size,tex.mode),((dim,dim),'RGB'))
+                    self.assertGreater(len(tex.getcolors(dim*dim)),150)
                 stage=Usd.Stage.Open(str(f)); self.assertEqual(stage.GetDefaultPrim().GetName(),name)
                 self.assertEqual(UsdGeom.GetStageUpAxis(stage),'Y'); self.assertEqual(UsdGeom.GetStageMetersPerUnit(stage),1)
                 root=stage.GetDefaultPrim().GetPath(); model=UsdGeom.Mesh.Get(stage,root.AppendChild('Armor'))
@@ -50,8 +51,9 @@ class CampaignRigs(unittest.TestCase):
                 for i,world in enumerate(UsdSkel.ConcatJointTransforms(parents,local)):
                     self.assertTrue(Gf.IsClose(world,bind[i],1e-6))
                 if name=='Prism':self.assertIn('Body/Turret/BladeR',jointNames)
-                if name=='Burrower':self.assertIn('Body/Link0/Link1/Link2/Link3',jointNames)
-                if name in ('Clamp','Regent'):
+                if name=='Burrower':self.assertTrue({'Body/FeelerL','Body/FeelerR','Body/PalpL','Body/PalpR'}<=set(jointNames))
+                if name in ('Clamp','Prism','Burrower','Regent'):
+                    self.assertEqual(sum('/Lower' in path for path in jointNames),6 if name=='Burrower' else 8)
                     for j,path in enumerate(jointNames):
                         if '/Lower' in path:
                             ys=[p[1] for p,i in zip(points,indices.Get()) if i==j]

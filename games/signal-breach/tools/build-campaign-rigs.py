@@ -7,54 +7,71 @@ import time
 from pathlib import Path
 from PIL import Image, ImageDraw
 from pxr import Sdf, Usd, UsdGeom, UsdShade, UsdSkel, Gf, Vt
-from enemy_mesh import cross, sub, unit
-from campaign_rigs import ARM, EDGE, DARK, LIGHT, VENT, BAND, CORE, FOOT, MODELS
+from enemy_mesh import cross, sub, unit, chart_normals
+from campaign_rigs import CARAPACE, CHITIN, BELLY, EYE, WING, SPINE, SAC, TIP, MODELS, STANCES
 
-# Surface swatches are intentionally shared by repeated panels, not unique
-# per triangle. 2px dilated border inside each 32x64 island at 128px.
+# Dorsal shell gets a unique, wide abdominal folium; repeated articulated limb
+# sheaths share an island rather than shrinking each paired leg into a few pixels.
+ISLANDS=((0,0,64,64),(64,0,32,64),(96,0,32,64),(0,64,32,32),(64,64,64,64),
+         (32,64,32,32),(0,96,32,32),(32,96,32,32))
 COLOR={
-    'Lantern':('#267868','#a47b3f','#9affd1'), 'Clamp':('#9b5032','#dd993f','#ffdea0'),
-    'Prism':('#464f8e','#8bacb2','#9bf5ff'), 'Burrower':('#8b6950','#b39b61','#b5fc81'),
-    'Harrier':('#456c83','#ce7261','#b6ecff'), 'Regent':('#694968','#e6ac50','#ffd781')}
-TILE=(32,64)
-def rgb(value): return tuple(bytes.fromhex(value[1:]))
-def tint(c, gain): return tuple(max(0,min(255,round(v*gain))) for v in c)
+    'Lantern':('#365e42','#b7a452','#8affb7'), 'Clamp':('#633a2c','#c17a3b','#ff9761'),
+    'Prism':('#293b65','#76adae','#94ffff'), 'Burrower':('#3c4538','#94a456','#afff62'),
+    'Harrier':('#43332a','#e8a345','#b2e8e9'), 'Regent':('#482e42','#cc9978','#ffc879')}
+
+def rgb(value):return tuple(bytes.fromhex(value[1:]))
+def tint(c,g):return tuple(max(0,min(255,round(v*g))) for v in c)
+def mix(a,b,x):return tuple(round((1-x)*i+x*j) for i,j in zip(a,b))
 
 
 def atlas(name):
-    armor,badge,light=map(rgb,COLOR[name])
-    palette=(armor,(137,149,147),(60,65,66),light,(71,78,78),badge,tint(light,.66),(47,50,53))
-    sheet=Image.new('RGB',(128,128))
-    for k,c in enumerate(palette):
-        im=Image.new('RGB',TILE,c); draw=ImageDraw.Draw(im)
-        for y in range(64):
-            draw.line((0,y,31,y),fill=tint(c,1-.16*y/63))
-        if k in (ARM,EDGE,BAND):
-            # Inset surface, a single legible diagonal marking, edge bevel, two fasteners.
-            hull=[(3,8),(8,4),(27,4),(28,51),(22,59),(4,59)]
-            draw.polygon(hull,fill=tint(c,1.08),outline=tint(c,.49))
-            draw.line([(4,8),(9,5),(26,5)],fill=tint(c,1.55))
-            draw.polygon([(7,43),(13,42),(22,30),(17,31)], fill=tint(badge,1 if k==ARM else .77))
-            for x,y in [(8,12),(23,52)]: draw.rectangle((x,y,x+1,y+1),fill=tint(c,.48))
-        elif k in (VENT,FOOT,DARK):
-            for y in range(9,57,7):
-                draw.line((5,y,26,y-3),fill=tint(c,.5),width=2)
-                draw.line((5,y+2,26,y-1),fill=tint(c,1.29))
-        elif k==LIGHT:
-            for r in range(14,0,-1):
-                draw.ellipse((16-r,32-2*r,16+r,32+2*r),fill=tint(c,.60+.56*(1-r/15)))
-            draw.line((13,21,18,18),fill=tint(c,1.55),width=2)
-        else:
-            for x in (4,13,22):
-                draw.polygon([(x,7),(x+3,10),(x+3,55),(x,58)], fill=tint(c,1.44))
-        # Dilate the inner edge. Filtering never fetches a neighbor's border.
-        panel=im.crop((2,2,30,62))
-        im.paste(panel,(2,2))
-        im.paste(panel.crop((0,0,1,60)).resize((2,60)),(0,2))
-        im.paste(panel.crop((27,0,28,60)).resize((2,60)),(30,2))
-        im.paste(im.crop((0,2,32,3)).resize((32,2)),(0,0))
-        im.paste(im.crop((0,61,32,62)).resize((32,2)),(0,62))
-        sheet.paste(im,((k%4)*32,(k//4)*64))
+    import math
+    shell,mark,glow=map(rgb,COLOR[name]);factor=2 if name=='Regent' else 1
+    sheet=Image.new('RGB',(128*factor,128*factor))
+    # Deterministic source paint directly in the UV domains, no donor paintings.
+    for k,(tx,ty,w,h) in enumerate(ISLANDS):
+        w*=factor;h*=factor
+        base=(shell,mix(shell,(70,59,48),.40),tint(shell,.55),glow,
+              mix((86,114,124),glow,.19),mark,glow,(40,36,36))[k]
+        im=Image.new('RGB',(w,h));pix=im.load()
+        for y in range(h):
+            v=(y+.5)/h
+            for x in range(w):
+                u=(x+.5)/w;d=abs(2*u-1); noise=math.sin(289*u+193*v)*math.sin(157*u-213*v)
+                sheen=max(0,1-abs(d-.30)*3)*max(0,1-abs(v-.35)*1.5)
+                c=tint(base,.68+.31*(1-d*d)+.14*sheen+.07*noise)
+                if k==CARAPACE:
+                    # Natural dorsal stripe, interrupted lateral chevrons and softly mottled flanks.
+                    wave=.12+.15*math.sin(math.pi*v)**2
+                    if d<wave and .06<v<.92:c=mix(c,mark,.67*(1-d/(wave+.01)))
+                    chevron=(v*4.8-d*.86)%1
+                    if .20<d<.73 and chevron<.18 and .10<v<.92:c=mix(c,mark,.54)
+                    if .65<d<.72 and .14<v<.76:c=mix(c,mark,.25)
+                elif k in (CHITIN,SPINE):
+                    band=(v*3.1+.14*math.cos(u*6.28))%1
+                    if .15<band<.36:c=mix(c,mark,.64 if k==CHITIN else .34)
+                    elif .36<band<.45:c=tint(c,.53)
+                elif k==WING:
+                    # Branching membrane veins rather than fighter-aircraft paint.
+                    vein=min(abs(v-.36-.25*u),abs(v-.086-.14*u),abs(v-.67+.24*u),
+                             abs(v-.49+u*.44),abs(u-.73+.095*math.sin(v*6.28)))
+                    c=mix(c,(29,46,48),max(0,1-vein/.029)*.93)
+                    if v<.038 or d>.965:c=tint(c,.52)
+                elif k==EYE:
+                    rr=((u-.49)**2+(v-.50)**2)*3.3
+                    honey=abs(math.sin(u*48)*math.sin(v*47+math.sin(u*48)))
+                    c=tint(glow,.51+.57*max(0,1-rr)+.08*honey)
+                    if (u-.37)**2+(v-.26)**2<.008:c=mix(glow,(255,255,255),.70)
+                elif k==SAC:
+                    c=tint(glow,.71+.29*(1-d**2)+.18*math.cos(v*math.pi*5)**8)
+                pix[x,y]=c
+        # The outer 2 texels repeat the adjacent interior texels for filtered mip edges.
+        g=2*factor;interior=im.crop((g,g,w-g,h-g));im.paste(interior,(g,g))
+        im.paste(interior.crop((0,0,1,h-2*g)).resize((g,h-2*g)),(0,g))
+        im.paste(interior.crop((w-2*g-1,0,w-2*g,h-2*g)).resize((g,h-2*g)),(w-g,g))
+        im.paste(im.crop((0,g,w,g+1)).resize((w,g)),(0,0))
+        im.paste(im.crop((0,h-g-1,w,h-g)).resize((w,g)),(0,h-g))
+        sheet.paste(im,(tx*factor,ty*factor))
     return sheet
 
 
@@ -63,18 +80,20 @@ def arrays(m):
     for chart in m.charts:
         chart.measure(); u,v,w,h=chart.bounds
         if w<1e-8 or h<1e-8: raise ValueError(f'{chart.name}: empty UV island')
-        col=(chart.surface%4)*32+2.5; row=(chart.surface//4)*64+2.5
+        col,row,cw,ch=ISLANDS[chart.surface]
+        sn=chart_normals(chart) if getattr(chart,'smooth',False) else {}
         for points,weights,uv in chart.faces:
             for i in range(1,len(points)-1):
                 order=(0,i,i+1)
                 n=unit(cross(sub(points[i],points[0]),sub(points[i+1],points[0])))
                 for k in order:
                     p=points[k]; a,b=uv[k]
-                    tex=((col+27*(a-u)/w)/128, 1-(row+59*(b-v)/h)/128)
+                    tex=((col+2.5+(cw-5)*(a-u)/w)/128,1-(row+2.5+(ch-5)*(b-v)/h)/128)
+                    corner=sn.get(tuple(round(v,8) for v in p),n)
                     bone=weights[k][0][0]
-                    key=(tuple(round(x,7) for x in p),tuple(round(x,6) for x in n),tuple(round(x,7) for x in tex),bone)
+                    key=(tuple(round(x,7) for x in p),tuple(round(x,6) for x in corner),tuple(round(x,7) for x in tex),bone)
                     if key not in unique:
-                        unique[key]=len(pts); pts.append(p); norms.append(n); st.append(tex); bones.append(bone)
+                        unique[key]=len(pts); pts.append(p); norms.append(corner); st.append(tex); bones.append(bone)
                     idx.append(unique[key])
     return pts,norms,st,bones,idx
 
@@ -123,11 +142,33 @@ def export(m, output):
                 stamp=time.mktime((2000,1,1,12,0,0,0,0,-1))
                 os.utime(root/file,(stamp,stamp))
                 writer.AddFile(str(root/file),file)
-    print(f'{m.name}: {len(idx)//3} tris, {len(pts)} indexed vertices, {len(m.joints)} joints, 128x128 atlas, {output.stat().st_size} B')
+    print(f'{m.name}: {len(idx)//3} tris, {len(pts)} indexed vertices, {len(m.joints)} joints, {256 if m.name=='Regent' else 128}px atlas, {output.stat().st_size} B')
+
+
+def native_stances(path):
+    def f(v):return f'{float(v):.5f}f'
+    def vec(v):return '{'+','.join(f(x) for x in v)+'}'
+    text=['// Generated from the physical foot anchors in tools/campaign_rigs.py.',
+          '// Positive Z is forward; distances are in reference-model metres.']
+    configs=[]
+    for name,g in STANCES.items():
+        feet=','.join(vec((x,0,z)) for x,z in g.feet)
+        text.append(f'static const simd_float3 {name}Feet[]={{'+feet+'};')
+        configs.append(f'    [Breach{name}]={{.stance={name}Feet,.legCount={len(g.feet)},.chassis={vec(g.origin)},'
+           f'.hipScale={vec((g.hip[0],0,g.hip[1]))},.upperLength={f(g.lengths[0])},.lowerLength={f(g.lengths[1])},'
+           f'.kneeHeight=.48f,.kneeDepthScale=.35f,.swingDuration={f(g.speed)},.stepTrigger=.12f,'
+           f'.turnLeadLimit=.20f,.landingRadius=.67f,.swingHeight={f(g.lift)},.resetDistance=1.5f,.maximumDelta=.12f,'
+           f'.velocityResponse=18,.headingResponse=16,.crouchResponse=12,.crouchOffset={{0,-.026f,.012f}},.bounceHeight=.009f}},')
+    text+=['static const LocomotionGaitConfig Stances[6]={']+configs+['};',
+        'static const float FallDrops[6]={'+','.join('[Breach'+n+']='+f(v.drop) for n,v in STANCES.items())+'};']
+    path.write_text('\n'.join(text)+'\n')
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,default=Path(__file__).resolve().parents[1]/'models')
+    p=argparse.ArgumentParser(description=__doc__);default=Path(__file__).resolve().parents[1]
+    p.add_argument('--out',type=Path,default=default/'models')
+    p.add_argument('--stances',type=Path,default=default/'cgame'/'BreachCampaignStances.inc')
     args=p.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     for recipe in MODELS:
         m=recipe(); export(m,args.out/(m.name+'.usdz'))
+    native_stances(args.stances)

@@ -2,6 +2,9 @@
 #import "../cgame/BreachEnemyArt.h"
 #import "../cgame/BreachMonster.h"
 #import "ModelChecks.h"
+#import "../cgame/BreachCampaignRig.h"
+#import "../../../plugins/locomotion/Locomotion.h"
+#include "../cgame/BreachCampaignStances.inc"
 
 // In the game this symbol uses the selected game bundle. The standalone
 // witness points exactly the same factory at its caller-supplied models folder.
@@ -31,11 +34,12 @@ static NSArray *Roles(void){return @[@"sentry",@"skitter",@"roller",@"titan",@"l
 // The exact pointed shin tips are validated against the USD vertex weights by
 // the portable test. Follow those same tips through SceneKit's real hierarchy.
 static void CheckContact(id<BreachActorView> a,NSString *role) {
-    BOOL heavy=[role isEqual:@"regent"]; if(!heavy&&![role isEqual:@"clamp"])return;
-    float sx=heavy?.52f:.49f, sz=heavy?.255f:.18f;
-    simd_float3 feet[]={{-sx,0,sz},{sx,0,-sz},{sx,0,sz},{-sx,0,-sz},{-.628,0,0},{.628,0,0}};
-    int count=heavy?6:4, plantedFrames=0;
-    SCNNode *bones[6]={};simd_float3 tips[6];BreachMonster *monster=(BreachMonster *)a;
+    NSArray *walking=@[@"clamp",@"prism",@"burrower",@"regent"];NSUInteger which=[walking indexOfObject:role];
+    if(which==NSNotFound)return;
+    const BreachCampaignMorph morph[]={BreachClamp,BreachPrism,BreachBurrower,BreachRegent};
+    LocomotionGaitConfig config=Stances[morph[which]];const simd_float3 *feet=config.stance;
+    int count=config.legCount,plantedFrames=0;
+    SCNNode *bones[8]={};simd_float3 tips[8];BreachMonster *monster=(BreachMonster *)a;
     for(int j=0;j<count;j++){
         bones[j]=[monster.body childNodeWithName:[NSString stringWithFormat:@"Lower%d",j] recursively:YES];
         tips[j]=feet[j]-monster.body.simdPosition-bones[j].simdPosition;
@@ -53,14 +57,17 @@ static void CheckContact(id<BreachActorView> a,NSString *role) {
     }
     printf("%s: planted contact over %d real native frames\n",role.UTF8String,plantedFrames);
 }
+static const int Sides[]={1,1,1,2,1,2,1,2,1,3};
 static void Validate(BreachEnemyArt *factory){
-    const int counts[]={2112,236,180,656,548,1248,636,956,276,1204};
-    const int joints[]={13,5,1,13,4,11,4,5,5,16};
+    const int counts[]={2112,236,180,656,604,1708,1548,1320,870,1944};
+    const int joints[]={13,5,1,13,5,19,21,17,6,20};
     Require(![factory prepareRole:@"not-a-role"]&&![factory actorForRole:@""],@"Unknown role silently substituted");
     for(NSUInteger i=0;i<Roles().count;i++) @autoreleasepool {
         NSString *r=Roles()[i];
         Require([factory prepareRole:r],@"%@ cannot prepare",r);
-        id<BreachActorView> a=[factory actorForRole:r], b=[factory actorForRole:r];
+        for(int n=1;n<=3;n++)if(n!=Sides[i])
+            Require(![factory actorForRole:r footprintSide:n],@"%@ rendered with illegal %dx%d footprint",r,n,n);
+        id<BreachActorView> a=[factory actorForRole:r footprintSide:Sides[i]], b=[factory actorForRole:r footprintSide:Sides[i]];
         SCNNode *armor=[a.node childNodeWithName:@"Armor" recursively:YES];
         SCNNode *other=[b.node childNodeWithName:@"Armor" recursively:YES];
         Require(a && b && a!=b && armor.geometry && armor.skinner.bones.count==joints[i],@"%@ joint/actor mismatch",r);
@@ -105,29 +112,37 @@ static void Capture(BreachEnemyArt *factory,NSString *folder){
     SCNScene *scene=[SCNScene scene];renderer.scene=scene;
     scene.background.contents=[NSColor colorWithRed:.055 green:.070 blue:.09 alpha:1];
     SCNNode *root=scene.rootNode,*camera=[SCNNode node];camera.camera=[SCNCamera camera];
-    camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=3.0;
-    camera.simdPosition=(simd_float3){1.2,7.9,9.3};
+    camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=4.72;
+    camera.simdPosition=(simd_float3){.65,10.6,10.1};
     [camera lookAt:SCNVector3Make(0,.35,0)];[root addChildNode:camera];renderer.pointOfView=camera;
     SCNNode *key=[SCNNode node];key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;
     key.light.intensity=1100;key.simdPosition=(simd_float3){-4,9,6};[key lookAt:SCNVector3Make(0,0,0)];[root addChildNode:key];
     SCNNode *fill=[SCNNode node];fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
     fill.light.color=[NSColor colorWithRed:.72 green:.79 blue:.90 alpha:1];fill.light.intensity=410;[root addChildNode:fill];
+    // Every ground square is one real 1.5m cell. Enemies and floors use the same
+    // world metres. Do not frame-fit the boss into the small units' tile.
+    const simd_float2 centers[]={ {-5.25,-2.65},{-3.75,-2.65},{-2.25,-2.65},{4.70,-2.4},
+        {-.75,-2.65},{-4.50,1.35},{.75,-2.65},{-1.25,1.35},{2.25,-2.65},{2.80,1.95} };
     NSMutableArray *actors=[NSMutableArray array];
     for(int i=0;i<10;i++){
-        float x=(i%5-2)*1.5f,z=(i/5-.5f)*1.9f;
+        float x=centers[i].x,z=centers[i].y;
         SCNBox *tile=[SCNBox boxWithWidth:1.45 height:.06 length:1.45 chamferRadius:.02];
         tile.firstMaterial.diffuse.contents=[NSColor colorWithRed:.19 green:.22 blue:.24 alpha:1];
-        SCNNode *pad=[SCNNode nodeWithGeometry:tile];pad.simdPosition=(simd_float3){x,-.03,z};[root addChildNode:pad];
-        id<BreachActorView> actor=[factory actorForRole:Roles()[i]];[actors addObject:actor];[root addChildNode:actor.node];
+        for(int u=0;u<Sides[i];u++)for(int v=0;v<Sides[i];v++){
+            SCNNode *pad=[SCNNode nodeWithGeometry:tile];
+            pad.simdPosition=(simd_float3){x+(u-(Sides[i]-1)*.5f)*1.5f,-.03,z+(v-(Sides[i]-1)*.5f)*1.5f};
+            [root addChildNode:pad];
+        }
+        id<BreachActorView> actor=[factory actorForRole:Roles()[i] footprintSide:Sides[i]];[actors addObject:actor];[root addChildNode:actor.node];
     }
     for(int frame=0;frame<=96;frame++){
         for(int i=0;i<10;i++){
-            float x=(i%5-2)*1.5f,z=(i/5-.5f)*1.9f;
+            float x=centers[i].x,z=centers[i].y;
             Step(actors[i],x,z+.14f*sinf(frame*.06f),.2f+sinf(frame*.04f)*.43f,frame<48,frame>=64);
         }
         if(frame==24||frame==76){
             [SCNTransaction flush];
-            NSImage *img=[renderer snapshotAtTime:frame/60. withSize:CGSizeMake(1160,628) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+            NSImage *img=[renderer snapshotAtTime:frame/60. withSize:CGSizeMake(1460,900) antialiasingMode:SCNAntialiasingModeMultisampling4X];
             NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithCGImage:[img CGImageForProposedRect:NULL context:nil hints:nil]];
             NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
             Require(png.length>12000 && [png writeToFile:[folder stringByAppendingPathComponent:frame==24?@"advance.png":@"windup.png"] atomically:YES],@"No substantive native render");
