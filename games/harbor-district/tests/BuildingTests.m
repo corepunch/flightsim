@@ -1628,7 +1628,9 @@ void HCheckBuildings(void) {
     HCheck(landmarkCrests[0]>119.f && landmarkCrests[0]<121.f &&
            landmarkCrests[1]>38.f && landmarkCrests[1]<40.f &&
            landmarkCrests[2]>46.f && landmarkCrests[2]<49.f);
-    HCheck(landmarkCrests[LCBuildingStyleModernGlass-LCBuildingStyleArtDeco]>91.f &&
+    HCheck(landmarkCrests[LCBuildingStyleModernGlass-LCBuildingStyleArtDeco]>102.f &&
+           landmarkCrests[LCBuildingStyleCivicClock-LCBuildingStyleArtDeco]>55.f &&
+           landmarkCrests[LCBuildingStyleSeasideHotel-LCBuildingStyleArtDeco]>60.f &&
            landmarkCrests[LCBuildingStyleIndustrialSilo-LCBuildingStyleArtDeco]>33.f &&
            landmarkCrests[LCBuildingStyleMaritimeLantern-LCBuildingStyleArtDeco]>29.f);
     printf("PASS: native 20 landmark designs, 58 authored volume plans with exact original three crests %.2f/%.2f/%.2f m.\n",landmarkCrests[0],landmarkCrests[1],landmarkCrests[2]);
