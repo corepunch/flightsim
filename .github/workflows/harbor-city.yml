@@ -101,6 +101,9 @@ jobs:
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation
             make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow-stability
+            if [[ "${{ contains(github.event.head_commit.message, '[harbor-shadow-afternoon]') }}" == true ]]; then
+              make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow-stability-afternoon
+            fi
             bash games/harbor-district/tests/check-salt-air.sh
           else
             echo "::notice title=Metal unavailable::Native CPU/build and cooked map checks ran; physical gameplay and screenshot checks are not verified on this runner."

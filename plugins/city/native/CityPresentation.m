@@ -141,8 +141,9 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     sun.light.castsShadow = YES;
     // One continuous receiver volume: with separate SceneKit cascades a lamp
     // shaft can vanish from the sidewalk shadow while its housing still casts.
-    // 2560² keeps contacts sharp with fewer texels than two 2048² maps.
-    sun.light.shadowMapSize = CGSizeMake(2560,2560);
+    // One 1536² map retains the full 84m range; the original two-location
+    // lamp contrast gate passes at independent morning/noon/afternoon angles.
+    sun.light.shadowMapSize = CGSizeMake(1536,1536);
     sun.light.shadowSampleCount = 8;
     sun.light.shadowCascadeCount = 1;
     sun.light.maximumShadowDistance = 84;
