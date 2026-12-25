@@ -18,7 +18,7 @@ static BOOL HZebraPathIntends(LCLocalZebraCrossing *cross,HPatrol *path,simd_flo
     // Exact upcoming crossing waypoints, never merely a person facing a road.
     simd_float2 prior=p;float walk=0;
     for(NSUInteger i=path.next;i<path.route.count;i++){
-        simd_float2 q=HVec(path.route[i]),v=q-prior,z=q-cross.first;
+        simd_float2 q=HRoutePointAt(path.route,i),v=q-prior,z=q-cross.first;
         float len=simd_length(v);walk+=len;
         if(walk>distance)break;
         float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
@@ -70,12 +70,12 @@ static NSNumber *HZebraVehicleLimit(LCLocalZebraCrossing *cross,LCLocalZebraAppr
     if(!path.flow||path.flow.integerValue!=approach.flow||path.serviceDock||path.next<=0||path.next>=path.route.count)return nil;
     NSInteger i=path.next-1,stop=approach.stopSegment;
     if(stop<i||stop+1>=path.route.count||simd_distance(car.position,approach.stopPoint)>45.f)return nil;
-    simd_float2 a=HVec(path.route[i]),v=HVec(path.route[i+1])-a;
+    simd_float2 a=HRoutePointAt(path.route,i),v=HRoutePointAt(path.route,i+1)-a;
     float segmentLength=simd_length(v);if(segmentLength<.015f)return nil;
     simd_float2 lane=v/segmentLength;
     float at=simd_dot(car.position-a,lane),remaining=approach.stopOffset-at;
     for(NSInteger j=i;j<stop;j++){
-        remaining+=simd_distance(HVec(path.route[j]),HVec(path.route[j+1]));
+        remaining+=simd_distance(HRoutePointAt(path.route,j),HRoutePointAt(path.route,j+1));
         if(remaining>50.f)return nil;
     }
     simd_float2 nose=HForward(car.yaw),right={-nose.y,nose.x},half=car.model.halfSize;
@@ -540,9 +540,9 @@ static const float StreamExit = 480, StreamCatchment = 84;
 }
 - (HCar *)trafficCar:(NSInteger)flow style:(NSInteger)style start:(NSInteger)start {
     NSArray *points = [_city flowPoints:flow];
-    simd_float2 pos = HVec(points[start]);
+    simd_float2 pos = HRoutePointAt(points,start);
     HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
-        position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
+        position:pos yaw:HBearing(HRoutePointAt(points,start+1)-pos) style:style model:_models[style%_models.count]];
     car.patrol=[self flowRoute:flow next:start+1];
     [self updateRouteHeight:car];
     [car assignCivilianOccupants];
@@ -568,14 +568,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
         NSArray *points = [_city flowPoints:i];
         NSArray<NSNumber *> *spawns=[_city respondsToSelector:@selector(flowSpawns:)] ? [_city flowSpawns:i] : nil;
         if (spawns) {
-            for (NSNumber *j in spawns) if ([self available:HVec(points[j.integerValue])])
+            for (NSNumber *j in spawns) if ([self available:HRoutePointAt(points,j.integerValue)])
                 [self seedThrough:i style:style++ start:j.integerValue];
             continue;
         }
         float spacing = [_city flowSpacing:i], remaining = spacing*.5f;
         for (NSInteger j = 1; j < points.count; j++) {
-            simd_float2 p = HVec(points[j-1]);
-            remaining -= simd_distance(p,HVec(points[j]));
+            simd_float2 p = HRoutePointAt(points,j-1);
+            remaining -= simd_distance(p,HRoutePointAt(points,j));
             if (remaining > 0) continue;
             if ([self available:p]) [self seedThrough:i style:style++ start:j-1];
             remaining += spacing;
@@ -603,7 +603,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             // All service vehicles seed once at load, after ordinary traffic.
             for (NSInteger n=0;n<count;++n) {
                 NSInteger step=(n+1)/2*(n%2?1:-1),i=(preferred+step+count)%count;
-                simd_float2 p=HVec(points[i]),u=simd_normalize(HVec(points[i+1])-p);
+                simd_float2 p=HRoutePointAt(points,i),u=simd_normalize(HRoutePointAt(points,i+1)-p);
                 at=p+u*model.rearOffset;yaw=HBearing(u);
                 if ([self available:at]) {start=i;break;}
             }
@@ -674,7 +674,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             // retire only far outside even the follow camera's visibility.
             float length=0;BOOL returns=NO;simd_float2 previous=car.position;
             for (NSInteger i=path.next;i<path.route.count;++i) {
-                simd_float2 point=HVec(path.route[i]);length+=simd_distance(previous,point);previous=point;
+                simd_float2 point=HRoutePointAt(path.route,i);length+=simd_distance(previous,point);previous=point;
                 if (length<800 && simd_distance(point,observer)<StreamEntryFar) { returns=YES;break; }
             }
             if (returns) { ++nearby;continue; }
@@ -693,7 +693,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         float metres=INFINITY; NSInteger routeLoad=0;
         for (HCar *other in _fleet) if ([other.flow isEqual:@(flow)] && simd_distance(other.position,observer)<StreamExit) ++routeLoad;
         for (NSInteger i=(NSInteger)route.count-3;i>1;--i) {
-            simd_float2 at=HVec(route[i]), forward=HVec(route[i+1])-at;
+            simd_float2 at=HRoutePointAt(route,i), forward=HRoutePointAt(route,i+1)-at;
             float step=simd_length(forward),distance=simd_distance(at,observer);
             if (distance<StreamCatchment) {
                 BOOL reachesLevel=YES;
@@ -712,7 +712,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             if (simd_dot(forward,observer-at)<distance*.28f) continue;
             // Mount on straight lane segments with clear spacing, not inside
             // a tight turn or alongside a stopped car at a junction.
-            simd_float2 before=HVec(route[i-2]),after=HVec(route[i+2]);
+            simd_float2 before=HRoutePointAt(route,i-2),after=HRoutePointAt(route,i+2);
             if (simd_dot(simd_normalize(at-before),forward)<.985f || simd_dot(simd_normalize(after-at),forward)<.985f) continue;
             float gap=85; BOOL blocked=NO;
             for (HCar *other in _fleet) {
@@ -736,7 +736,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     }
     if (bestFlow<0) return;
     NSArray *points=[_city flowPoints:bestFlow];HCar *car=available.car;
-    car.position=HVec(points[bestPoint]);car.yaw=HBearing(HVec(points[bestPoint+1])-car.position);
+    car.position=HRoutePointAt(points,bestPoint);car.yaw=HBearing(HRoutePointAt(points,bestPoint+1)-car.position);
     car.speed=0;car.steering=0;car.travelHeight=nil;
     car.patrol=[self flowRoute:bestFlow next:bestPoint+1];[self updateRouteHeight:car];
     available.active=YES;[_fleet addObject:car];
@@ -775,17 +775,17 @@ static const float StreamExit = 480, StreamCatchment = 84;
             float best=INFINITY;
             NSInteger phase=(points.count*(26+style*23%48))/100;
             for (NSInteger i=12;i+12<points.count;i+=4) {
-                simd_float2 p=HVec(points[i]);
+                simd_float2 p=HRoutePointAt(points,i);
                 float distance=fabsf((float)i-phase);
                 if (distance<best && [self available:p]) { best=distance; begin=i; }
             }
         }
-        simd_float2 at=HVec(points[begin]);
+        simd_float2 at=HRoutePointAt(points,begin);
         if (![self available:at] || ![self journeyFree:path.journeyDestination excluding:nil]) continue;
         NSString *identifier=[NSString stringWithFormat:@"commuter-%ld",(long)style];
         if([_persistent containsObject:identifier]){++style;continue;}
         HCar *car=[[HCar alloc] initWithID:identifier position:at
-                                      yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
+                                      yaw:HBearing(HRoutePointAt(points,begin+1)-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
         path.next=begin+1;car.patrol=path;[self updateRouteHeight:car];
         [car assignCivilianOccupants];
         [_fleet addObject:car];
@@ -824,14 +824,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableArray *waiting = [NSMutableArray array], *departed=[NSMutableArray array];
     for (HCar *slot in _arrivals) {
         NSInteger flow = slot.flow.integerValue;
-        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
+        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HRoutePointAt(slot.patrol.route,0)]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
         else [waiting addObject:slot];
     }
     for (HCar *car in _fleet) {
         HPatrol *path = car.patrol;
         if(car==_delivery.owner)continue;
         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
-        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
+        if (path.lastLeg && simd_distance(car.position,HRoutePointAt(path.route,path.next)) < 2.5f) {
             HThroughSlot *stream=_throughSlots[car.identifier];
             if (stream) { [self finishStream:stream remaining:0];[departed addObject:car];continue; }
             [waiting addObject:car];
@@ -1259,7 +1259,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
                 // still on its original segment. A moved contact remains
                 // stationed rather than walking straight through a block.
                 NSArray *route=original.patrol.route;
-                simd_float2 a=HVec(route[(next+route.count-1)%route.count]),b=HVec(route[next]),ab=b-a;
+                simd_float2 a=HRoutePointAt(route,(next+route.count-1)%route.count),b=HRoutePointAt(route,next),ab=b-a;
                 float t=HClamp(simd_dot(p-a,ab)/fmaxf(.0001f,simd_length_squared(ab)),0,1);
                 if(simd_distance(a+t*ab,p)<.65f){contact.patrol=[original.patrol copy];contact.patrol.next=next;}
             }
@@ -1958,8 +1958,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             if(!routine&&(simd_distance(q,(simd_float2){place.x,place.z})>28.f||fabsf([_city trafficGround:q]-place.elevation)>1.5f||simd_distance(car.position,q)>205))continue;
             NSInteger entry=[bay[@"enter"] integerValue],next=car.patrol.next;
             if(next<1||entry<=next||entry+1>=car.patrol.route.count)continue;
-            float run=simd_distance(car.position,HVec(car.patrol.route[next]));
-            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HVec(car.patrol.route[j]),HVec(car.patrol.route[j+1]));
+            float run=simd_distance(car.position,HRoutePointAt(car.patrol.route,next));
+            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HRoutePointAt(car.patrol.route,j),HRoutePointAt(car.patrol.route,j+1));
             if(run<8||run>300||run>bestDistance+.01f||(fabsf(run-bestDistance)<.01f&&car.style>=bestStyle))continue;
             BOOL free=YES;for(HCar *other in _fleet)if(other!=car&&simd_distance(other.position,q)<7){free=NO;break;}
             for(HCivicDuty *d in _serviceDuties)if(simd_distance(d.route.serviceDock.destination,q)<8)free=NO;

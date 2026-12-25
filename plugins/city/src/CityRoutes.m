@@ -55,24 +55,31 @@ BOOL LCJSONPoint(id value, simd_float2 *point) {
 static BOOL RoutePoint(id value, simd_float2 limit, simd_float2 *point) {
     return LCJSONPoint(value,point) && fabsf(point->x)<limit.x && fabsf(point->y)<limit.y;
 }
-static NSArray<NSValue *> *RoutePath(id input, simd_float2 limit, NSMutableData *stations) {
-    if (![input isKindOfClass:NSArray.class] || [input count]<3) return nil;
-    NSMutableArray *points = [NSMutableArray arrayWithCapacity:[input count]];
-    simd_float2 previous = {0};
-    float total = 0;
+// Flow ownership: HPatrol copies its route. Publish an immutable float2
+// path so every vehicle on the same itinerary retains that one owner.
+// Distances use the same validated float coordinates in the same order.
+static HRoutePointPath *RoutePath(id input, simd_float2 limit, NSMutableData *stations) {
+    if (![input isKindOfClass:NSArray.class] || [input count]<3 ||
+        [input count]>NSUIntegerMax/sizeof(HRoutePoint)) return nil;
+    NSUInteger count=[input count], i=0;
+    HRoutePoint *points=malloc(count*sizeof(*points));
+    if (!points) return nil;
+    simd_float2 previous={0};
+    float total=0;
     for (id value in input) {
         simd_float2 point;
-        if (!RoutePoint(value,limit,&point)) return nil;
+        if (!RoutePoint(value,limit,&point)) { free(points); return nil; }
         if (stations) {
-            float step = points.count ? simd_distance(previous,point) : 0;
-            if (points.count && step <= 0.001f) return nil;
-            total += step;
+            float step=i ? simd_distance(previous,point) : 0;
+            if (i && step<=.001f) { free(points); return nil; }
+            total+=step;
             [stations appendBytes:&total length:sizeof(total)];
         }
-        previous = point;
-        [points addObject:HBox(point)];
+        points[i++]=(HRoutePoint){point.x,point.y};
+        previous=point;
     }
-    return points;
+    NSData *storage=[NSData dataWithBytesNoCopy:points length:count*sizeof(*points) freeWhenDone:YES];
+    return [[HRoutePointPath alloc] initWithPointData:storage];
 }
 
 // Walk paths have no per-point stations. Keep all validated source coordinates
@@ -283,7 +290,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
             for (NSUInteger i=0;i<path.count;++i) {
                 float y=JSONFloat(profile[i]);
                 // No vertical steps or impassably steep roadway segments.
-                if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HVec(path[i]),HVec(path[i-1]))+.025f)) {
+                if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HRoutePointAt(path,i),HRoutePointAt(path,i-1))+.025f)) {
                     LCCityCorrupt(error);return nil;
                 }
                 values[i]=y;

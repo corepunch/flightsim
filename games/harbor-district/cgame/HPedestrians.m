@@ -2,7 +2,11 @@
 
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
-typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
+// In-memory only. Nodes are bounded at 200,000 and all four lane bits
+// are retained; crossing and path cost stay full precision. Never serialize
+// this implementation-defined bit-field layout or take its member address.
+typedef struct { uint32_t to:28, lanes:4; int32_t crossing; float cost; } HWalkEdge;
+_Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge");
 typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
@@ -414,8 +418,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
         } else if(cost>26 || cost<.015f) return nil;
         off[a+1]++;off[b+1]++;
-        pairs[used++]=(HRelation){a,{b,w,cost,lanes}};
-        pairs[used++]=(HRelation){b,{a,w,cost,(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1))}};
+        pairs[used++]=(HRelation){a,{.to=b,.lanes=lanes,.crossing=w,.cost=cost}};
+        pairs[used++]=(HRelation){b,{.to=a,.lanes=(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1)),.crossing=w,.cost=cost}};
     }
     for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
     NSMutableData *adj=[NSMutableData dataWithLength:used*sizeof(HWalkEdge)];
@@ -608,7 +612,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         _proofs=[NSMutableData dataWithLength:HWalkProofCount*sizeof(HWalkProof)];
     _searchDistance=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchPrevious=[NSMutableData dataWithLength:n*sizeof(int)];
-    _searchVia=[NSMutableData dataWithLength:n*sizeof(HWalkEdge)];
+    // Store the chosen adjacency ordinal, not a second copy of each edge.
+    _searchVia=[NSMutableData dataWithLength:n*sizeof(uint32_t)];
     _searchClosed=[NSMutableData dataWithLength:n];
     _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
@@ -1100,7 +1105,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     // Route searches are synchronous on this network's simulation thread.
     // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
     float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
-    HWalkEdge *via=_searchVia.mutableBytes;uint8_t *closed=_searchClosed.mutableBytes;
+    uint32_t *via=_searchVia.mutableBytes;uint8_t *closed=_searchClosed.mutableBytes;
     memset(closed,0,n);
     // Plan through less occupied sidewalk junctions rather than feed the
     // same narrow corner. These are penalties, never a new/blocked edge.
@@ -1129,17 +1134,17 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             if(e.crossing<0)cost+=e.cost*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
-            d[b]=cost;prev[b]=a;via[b]=e;
+            d[b]=cost;prev[b]=a;via[b]=j;
             Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
         }
     }
     if(!closed[goal])return NO;
-    float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=via[i].cost;
+    float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=edges[via[i]].cost;
     return !(routeCost>310);
 }
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
     const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
-    const HWalkEdge *via=_searchVia.bytes;
+    const uint32_t *via=_searchVia.bytes;const HWalkEdge *edges=_edges.bytes;
     NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
     NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
     void (^append)(simd_float2)=^(simd_float2 v){
@@ -1147,10 +1152,10 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     };
     int last=from;
     for(NSNumber *step in back.reverseObjectEnumerator){
-        int next=step.intValue,w=via[next].crossing;
+        int next=step.intValue;HWalkEdge edge=edges[via[next]];int w=edge.crossing;
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
-        simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
-        if(lanes&&w<0&&!(via[next].lanes&1)&&(via[next].lanes&4))offset=.60f*side;
+        simd_float2 offset=(lanes&&(edge.lanes&1))?.68f*side:(simd_float2){0,0};
+        if(lanes&&w<0&&!(edge.lanes&1)&&(edge.lanes&4))offset=.60f*side;
         simd_float2 start=points[last]+offset;
         // Straight adjoining lanes share the exact same offset. At a curve
         // or junction, step through the verified graph node (both strips

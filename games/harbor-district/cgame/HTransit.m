@@ -29,11 +29,11 @@ static const float HBusDwellDuration = 5;
 - (instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error {
     if (!(self = [super init])) return nil;
     if (route.count<3 || !signs.count) return nil;
-    BOOL closed=simd_distance(HVec(route.firstObject),HVec(route.lastObject))<.015f;
+    BOOL closed=simd_distance(HRoutePointAt(route,0),HRoutePointAt(route,route.count-1))<.015f;
     NSUInteger segments=route.count-(closed?1:0);
     NSMutableArray<NSNumber *> *lengths = [NSMutableArray arrayWithObject:@0];
     for (NSUInteger i = 0; i < segments; ++i) {
-        float span = simd_distance(HVec(route[i]), HVec(route[(i + 1) % route.count]));
+        float span = simd_distance(HRoutePointAt(route,i), HRoutePointAt(route,(i + 1) % route.count));
         if (span <= 0.01f) {
             if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
             return nil;
@@ -49,7 +49,7 @@ static const float HBusDwellDuration = 5;
         HBusStop *best = nil;
         float nearest = 6;
         for (NSUInteger i = 0; i < segments; ++i) {
-            simd_float2 a = HVec(route[i]), b = HVec(route[(i + 1) % route.count]);
+            simd_float2 a = HRoutePointAt(route,i), b = HRoutePointAt(route,(i + 1) % route.count);
             simd_float2 direction = simd_normalize(b - a);
             float along = HClamp(simd_dot(sign - a, direction), 0, simd_length(b - a));
             simd_float2 delta = sign - (a + direction * along);
@@ -149,7 +149,7 @@ static const float HBusDwellDuration = 5;
     if(stop==_next&&_dwell>0)return 0;
     NSInteger i=path.next==0?path.route.count:path.next;
     if(i<1||i>_stations.count-1)return INFINITY;
-    simd_float2 a=HVec(path.route[i-1]),b=HVec(path.route[path.next]);
+    simd_float2 a=HRoutePointAt(path.route,i-1),b=HRoutePointAt(path.route,path.next);
     float length=simd_distance(a,b);if(length<.01f)return INFINITY;
     float along=HClamp(simd_dot(rear-a,(b-a)/length),0,length);
     float at=_stations[i-1].floatValue+along,total=_stations.lastObject.floatValue;
@@ -174,9 +174,9 @@ static const float HBusDwellDuration = 5;
     if(stop==_next&&_dwell>0)return 0;
     NSInteger i=path.next;if(i<0||i>=(NSInteger)path.route.count)return INFINITY;
     NSInteger aIndex=i?i-1:path.route.count-1;
-    if(!i&&simd_distance(HVec(path.route.firstObject),HVec(path.route.lastObject))<.015f)--aIndex;
+    if(!i&&simd_distance(HRoutePointAt(path.route,0),HRoutePointAt(path.route,path.route.count-1))<.015f)--aIndex;
     if(aIndex<0||aIndex>=(NSInteger)_stations.count)return INFINITY;
-    simd_float2 a=HVec(path.route[aIndex]),seg=HVec(path.route[i])-a;float len=simd_length(seg);
+    simd_float2 a=HRoutePointAt(path.route,aIndex),seg=HRoutePointAt(path.route,i)-a;float len=simd_length(seg);
     if(len<.01f)return INFINITY;
     float at=_stations[aIndex].floatValue+HClamp(simd_dot(rear-a,seg/len),0,len);
     float lap=_stations.lastObject.floatValue,eta=0;
@@ -203,7 +203,7 @@ static const float HBusDwellDuration = 5;
         return 0;
     }
     NSInteger i = path.next == 0 ? path.route.count : path.next;
-    simd_float2 a = HVec(path.route[i - 1]), b = HVec(path.route[path.next]);
+    simd_float2 a = HRoutePointAt(path.route,i - 1), b = HRoutePointAt(path.route,path.next);
     float along = simd_dot(rear - a, simd_normalize(b - a));
     float remaining = _stops[_next].metres - _stations[i - 1].floatValue - along;
     if (remaining < -8) remaining += _stations.lastObject.floatValue;

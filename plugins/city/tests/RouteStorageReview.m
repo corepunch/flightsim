@@ -72,7 +72,10 @@ int main(int argc,const char *argv[]){@autoreleasepool{
         if(raw[@"busServices"])[flows addObjectsFromArray:raw[@"busServices"]];if(raw[@"yardService"])[flows addObject:raw[@"yardService"]];
         CHECK(routes.throughCount==[raw[@"flows"] count]&&routes.flows.count==flows.count&&routes.walks.count==[raw[@"walks"] count]);
         for(NSUInteger i=0;i<flows.count;i++)@autoreleasepool{
-            NSDictionary *row=flows[i];NSArray *path=routes.flows[i];pointCount+=path.count;h=CheckPath(h,path,row[@"points"]);
+            NSDictionary *row=flows[i];NSArray *path=routes.flows[i];
+        CHECK([path isKindOfClass:HRoutePointPath.class] && [path copy]==path);
+        CHECK(((HRoutePointPath *)path).pointStorage.length==path.count*sizeof(HRoutePoint));
+        pointCount+=path.count;h=CheckPath(h,path,row[@"points"]);
             float speed=[routes speed:i],spacing=[routes spacing:i];CHECK(speed==[row[@"speed"] floatValue]&&spacing==[row[@"spacing"] floatValue]);
             settings=Float(Float(settings,speed),spacing);NSArray *spawn=[routes spawns:i];
             CHECK((!spawn&&!row[@"spawns"])||[spawn isEqual:row[@"spawns"]]);settings=Value(settings,spawn!=nil);settings=Value(settings,spawn.count);
