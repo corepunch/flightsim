@@ -7,6 +7,7 @@ Every texture role comes from the common industrial-surface registry.
 """
 from math import cos, sin, tau
 from station_architecture import section
+from station_observation import HELIX_DECK
 
 ZINC = "industrial/zinc"
 OXIDE = "industrial/oxide"
@@ -60,8 +61,7 @@ def build_helix_shells(w, floor, wall):
           {"east":((17,3.2,3),),"west":((19,3.2,3.0),)},wall)
     shell(w,(-26,0,13),(-18,3.9,24),[(-24.6,SERVICE),(-19.1,PRESSURE),(-18,SERVICE)],
           {"east":((19,3.2,3.0),)},wall)
-    shell(w,(8,0,12),(20,4.6,24),[(10.7,SERVICE),(18.2,PRESSURE),(20,SERVICE)],
-          {"west":((17,3.2,3),)},wall)
+    HELIX_DECK.build(w,wall,OXIDE,door_z=17,door_width=3.2)
     # Part of the pressure hull continues below the public floor: south
     # portals have real sills at y=0 and matching jambs on both faces.
     shell(w,(-11,-3.2,24),(11,8.4,42),[(11,REACTOR)],
@@ -347,11 +347,22 @@ def dress_helix(w):
     # Cargo sample processing and lounge fittings remain usable; heavy
     # storage stays flush to outer walls and clear of all five terminal poses.
     for x,sign in ((-17.35,-1),(19.35,1)):
-        for z in (13.8,22.0):
-            w.box(OXIDE,(x-.45,.05,z-.82),(x+.45,2.65,z+.82))
-            w.box(ZINC,(x-.50,.0,z-.90),(x+.50,.23,z+.90))
-            lens=x-sign*.47
-            fixture(w,(lens-.06,1.45,z-.67),(lens+.06,2.15,z+.67),PANEL if sign<0 else AMBER)
+        if sign<0:
+            for z in (13.8,22.0):
+                w.box(OXIDE,(x-.45,.05,z-.82),(x+.45,2.65,z+.82))
+                w.box(ZINC,(x-.50,.0,z-.90),(x+.50,.23,z+.90))
+                lens=x-sign*.47
+                fixture(w,(lens-.06,1.45,z-.67),(lens+.06,2.15,z+.67),PANEL)
+        else:
+            # Keep the new circular vista clear. Same two fitted service
+            # cabinets, rotated against real opaque end walls, away from
+            # personnel doors, seats, the shipyard and its painted label.
+            for z,facing in ((12.65,1),(23.35,-1)):
+                xCab=10.45
+                w.box(OXIDE,(xCab-.82,.05,z-.45),(xCab+.82,2.65,z+.45))
+                w.box(ZINC,(xCab-.90,.0,z-.50),(xCab+.90,.23,z+.50))
+                lens=z+facing*.47
+                fixture(w,(xCab-.67,1.45,lens-.06),(xCab+.67,2.15,lens+.06),AMBER)
         for z in (15,20):
             w.rib_x(z,x-0.8,x+.8,4.55,ZINC,thick=.52,drop=.33)
             fixture(w,(x-.64,4.07,z-.42),(x+.64,4.24,z+.42),WORK if sign<0 else AMBER)
@@ -360,7 +371,7 @@ def dress_helix(w):
     # Update informational zone extents to the real walls/ceiling, not the
     # generic outpost's oversized boxes. Existing localized IDs preserved.
     for zone,(lo,hi) in zip(w.zones,[([-9,0,-8],[9,5,10]),([-8,0,10],[8,8.2,24]),
-                                    ([-18,0,12],[-8,4.6,24]),([8,0,12],[20,4.6,24])]):
+                                    ([-18,0,12],[-8,4.6,24]),([8,0,12],[HELIX_DECK.outer_edge,4.6,24])]):
         zone.update(min=lo,max=hi)
     w.zones[1]["name"]="{#driftline.zone.helix_exchange}"
     w.zones[2]["name"]="{#driftline.zone.sample_receiving}"

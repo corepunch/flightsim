@@ -171,3 +171,23 @@ hull bounds. No new point/spot lights or global ambient change; the two rear
 berths retain the original sources. The actual four-bounce BSP is checked by
 `test_drift_berth_lighting.py` and every real parking fit/approach/crew path
 by the existing parking certificate.
+
+### Curved observation pressure decks
+
+`station_observation.ObservationDeck` builds an actual 180-degree convex hull
+promenade from a dimensional plan: a rectangular access vestibule, semicircular
+pressure deck, flush radial walkway, lower and upper sloped hull bands, and
+segmented glass retained by solid pressure ribs. Helix has ten optically clear,
+collision-solid panoramic bays; the terminal cheeks are opaque. The rounded
+floor and roof are true brush solids. Five continuous quadratic Q3 patch strips
+provide the visible curved inner wall, rolled rails and overhead soffit, all
+backed by convex structural collision. The same shared sky draws normally
+behind the actual glazing; no sky photos, local window cameras or screen quads.
+
+The original Helix entry, seats, bar, service consoles and worker posts remain.
+The two fitted service cabinets move to the real opaque end walls; SHIPYARD ink
+is painted on the existing south wall next to its unchanged console. The new
+public lounge zone follows the wider hull. All other stations are unaffected.
+`tests/test_observation_windows.py` reads real BSP pressure-seal brush collision,
+actual tessellated patch/brush/model optical occlusion, curved floor support,
+standing panorama coverage and the original wall ink count from the final bake.

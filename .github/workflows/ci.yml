@@ -74,4 +74,5 @@ jobs:
           "$py" -B games/driftline/tests/test_filtration_deck.py
           "$py" -B games/driftline/tests/check_wall_ink.py
           "$py" -B games/driftline/tests/check_helix_gallery.py
+          "$py" -B games/driftline/tests/test_observation_windows.py
           "$py" -B games/driftline/tests/check_ship_lighting.py

@@ -12,7 +12,7 @@ from station_props import MODELS
 from station_scener import HERO
 from station_prop_mesh import SCREENS,GALLEY_CHARTS,MESS_CHARTS,CLINIC_CHARTS
 # Exact existing PR 056f94c approved sign-row hashes.
-ORIGINAL_SIGN_SHA={'sluice': 'dc689a241885f3008f1897e73e36dd84d3fbf29b20b05a8d114ecdfc6b8c1cc5', 'helix': '7bc51eaade89a978edd529c03da26e0409d2a1a1bdc360c9a7e81ab80c2aa9b8', 'drift': '0d5ea65c2b573c45f423f097f1e7b1a6749c03950bcac67a1b32deb95fa75cc9', 'freeport': 'd4094b44d98922f65c0ec1c31946c111a25e958a83a65f670a6b34b2bf6a8474', 'ship': 'dea33b5ec74c2890121a4510b0c72a3d3ce0d042e7260ced69c0c674c5e762b5', 'cinder': '63b92f737e691cc0ef0d035d56fb7b0d5fc08f1d127fc7cabee0570e583dfe8d'}
+ORIGINAL_SIGN_SHA={'sluice': 'dc689a241885f3008f1897e73e36dd84d3fbf29b20b05a8d114ecdfc6b8c1cc5', 'helix': '783454c13b7b2dc734dbad2387ad9663baa72bd8accd1f231f4569de1059f6eb', 'drift': '0d5ea65c2b573c45f423f097f1e7b1a6749c03950bcac67a1b32deb95fa75cc9', 'freeport': 'd4094b44d98922f65c0ec1c31946c111a25e958a83a65f670a6b34b2bf6a8474', 'ship': 'dea33b5ec74c2890121a4510b0c72a3d3ce0d042e7260ced69c0c674c5e762b5', 'cinder': '63b92f737e691cc0ef0d035d56fb7b0d5fc08f1d127fc7cabee0570e583dfe8d'}
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
 def dot(a,b):return sum(x*y for x,y in zip(a,b))
 def cross(a,b):return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
@@ -151,6 +151,13 @@ class StationProps(unittest.TestCase):
    if w.name=='sluice':
     self.assertEqual(sum(r['sign']=='WATER RECLAIM' for r in signs),1)
     signs=[r for r in signs if r['sign']!='WATER RECLAIM']
+   if w.name=='helix':
+    # The former exterior square wall was removed for the curved deck.
+    # Require the one deliberately relocated stencil on the actual retained
+    # south wall, and hash the eight completely unchanged route stencils.
+    moved=[r for r in signs if r['sign']=='SHIPYARD']
+    self.assertEqual(moved,[{'mesh':'WallInk','sign':'SHIPYARD','pos':[15.35,2.55,12.2008],'yaw':0.0,'inkSize':[2.6945,.38]}])
+    signs=[r for r in signs if r['sign']!='SHIPYARD']
    self.assertEqual(hashlib.sha256(json.dumps(signs,sort_keys=True,separators=(',',':')).encode()).hexdigest(),ORIGINAL_SIGN_SHA[w.name],w.name)
    for p in b['props']:
     if p.get('sign'):continue
