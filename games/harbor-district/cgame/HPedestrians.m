@@ -1324,14 +1324,21 @@ static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
     if(!_signedMergeHolds.length)return NO;
     HPatrol *path=p.patrol;
     if(!path||path.waiting||path.crossing||path.next<1||a.retreat>=0)return NO;
-    HMergeMouth mouth=HNextMergeMouth(a,p);if(!mouth.valid||path.next>=mouth.gate)return NO;
-    // Only the original reached graph/lane endpoint. No new stop point,
-    // route prefix, retreat, priority counter or position is introduced.
+    // Constant-time cheap guard for normal walking. Only a walker at
+    // an already-reached original, physically fitted graph node needs
+    // to inspect its actual upcoming gate or other local travellers.
     NSNumber *at=a.nodesAt[@(path.next-1)];
-    if(!at||at.integerValue!=a.lastNode||a.lastNode<0)return NO;
+    if(!at||at.integerValue!=a.lastNode||a.lastNode<0||at.unsignedIntValue>=_ordinaryNodeCount)return NO;
     simd_float2 origin=p.position,waypoint=HVec(path.route[path.next-1]);
     if(simd_distance_squared(origin,waypoint)>.035f*.035f)return NO;
-    uint32_t v=at.unsignedIntValue;const simd_float2 *points=_nodes.bytes;
+    uint32_t v=at.unsignedIntValue;
+    const HMergeHold *holds=_signedMergeHolds.bytes;NSUInteger count=_signedMergeHolds.length/sizeof(*holds),lo=0,hi=count;
+    while(lo<hi){NSUInteger m=lo+(hi-lo)/2;if(holds[m].node<v)lo=m+1;else hi=m;}
+    if(lo>=count||holds[lo].node!=v)return NO;
+    HMergeMouth mouth=HNextMergeMouth(a,p);if(!mouth.valid||path.next>=mouth.gate)return NO;
+    // No new stop point, route prefix, retreat, priority counter or
+    // position is introduced.
+    const simd_float2 *points=_nodes.bytes;
     const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     int actual=-1;
     for(uint32_t j=off[v];j<off[v+1];++j){
@@ -1343,8 +1350,6 @@ static BOOL HClearOwnerApproach(simd_float2 q,HPerson *owner,HMergeMouth m){
         actual=e.crossing;break;
     }
     if(actual<0)return NO;
-    const HMergeHold *holds=_signedMergeHolds.bytes;NSUInteger count=_signedMergeHolds.length/sizeof(*holds),lo=0,hi=count;
-    while(lo<hi){NSUInteger m=lo+(hi-lo)/2;if(holds[m].node<v)lo=m+1;else hi=m;}
     BOOL permitted=NO;
     for(NSUInteger i=lo;i<count&&holds[i].node==v;++i){
         HMergeHold key=holds[i];if(key.crossing!=(uint32_t)actual)continue;
