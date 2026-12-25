@@ -56,8 +56,20 @@ jobs:
           hashes={name:hashlib.sha256((p/name).read_bytes()).hexdigest() for name in ('routes.json','terrain.plan','world.bin','traffic.bin','activity.json','buildings.bin','buildings.plan','layout.json')}
           assert len(state['parked'])==999 and len(state['fittedParking'])==113
           expected={'routes.json':'50ca698310e285963fe2d88a4aea3bd24fa49f5786749017ba308ba4013aa309','terrain.plan':'08b919dcfe93c5221ad2d0996188f7d788248cb79166cdaa44227c7b076aa6a1','world.bin':'7f800bd741e7b7f4974a41d2c88fcaa0ece0d3d8f1b8e6c404d7de873ed72764','traffic.bin':'7f8a3d9b1a5a4026ca3363b21843e43d6bf0b5095cce6445f1755f03815533a8','buildings.bin':'93305662f4610da23f2de6a1a9cb4484ab47a067146dd672eb889fa5ab370678'}
-          assert all(hashes[k]==v for k,v in expected.items()),hashes
-          result={'files':hashes,'stats':d['stats'],'observed':next((r for r in rows if r['walk']==3117),None),'observedRejection':d['rejected'].get('3117')}
+          # Only this new independently certified optional dry-room sidecar
+          # may change routes.json. Recreate the prior packet with original
+          # serializer after removing exactly that key; every old byte and
+          # graph/cast/parking/signal still must match.
+          original=json.loads((p/'routes.json').read_text())
+          room=original['pedestrians'].pop('groundApproachRooms',None)
+          assert isinstance(room,dict) and room.get('version')==1 and room.get('rows'), 'No actual dry room permissions fitted'
+          old_routes=hashlib.sha256((json.dumps(original,ensure_ascii=False)+'\n').encode()).hexdigest()
+          assert old_routes==expected['routes.json'], (old_routes,expected['routes.json'])
+          assert all(hashes[k]==v for k,v in expected.items() if k!='routes.json'),hashes
+          allowed={r['walk'] for r in rows}
+          assert all(q[2] in allowed for q in room['rows'])
+          assert any(q[2]==3117 for q in room['rows']), 'No fitted dry approach at the observed physical ordinary marking'
+          result={'files':hashes,'originalRoutesSHA256':old_routes,'dryApproachRows':len(room['rows']),'observedDryRows':[q for q in room['rows'] if q[2]==3117],'stats':d['stats'],'observed':next((r for r in rows if r['walk']==3117),None),'observedRejection':d['rejected'].get('3117')}
           (proof/'summary.json').write_text(json.dumps(result,indent=2));print(json.dumps(result,indent=2))
           assert result['observed'],('Current real blocked unsignaled zebra was not certified by generic geometry.',result['observedRejection'])
           assert any(a['flow']==16 and a['speed']<=10.05 and a['stopAt']<a['centerAt'] for a in result['observed']['actualApproaches'])
