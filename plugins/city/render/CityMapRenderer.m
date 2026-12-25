@@ -328,7 +328,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (SCNNode *)node { return _node; }
 - (BOOL)buildingsReady { return _pending.count==0; }
 
-- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {return [self initWithCity:city landCover:landCover garages:garages device:nil];}
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _city = city;
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
@@ -344,7 +345,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetJobs = [NSMutableDictionary dictionary];
     _streetRequests = [NSMutableSet set];
     _kit = [NSMutableDictionary dictionary];
-    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
+    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
     [_streetProps setLampIntensity:0];
     _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];

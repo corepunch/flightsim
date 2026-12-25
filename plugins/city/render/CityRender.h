@@ -21,9 +21,11 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAIN
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV);
 NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes);
+NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device);
 // Own one per presentation, on its scene thread, not per prop or per world file.
 @interface LCStreetPropCatalog : NSObject
 - (instancetype)initWithRoots:(NSArray<NSURL *> *)roots;
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots device:(id<MTLDevice>)device;
 - (SCNGeometry *)geometryNamed:(NSString *)name;
 - (void)setLampIntensity:(float)value;
 @end
@@ -100,6 +102,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @property(nonatomic,readonly) BOOL buildingsReady;
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device;
 - (void)updateSignals:(float)time;
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
 @end

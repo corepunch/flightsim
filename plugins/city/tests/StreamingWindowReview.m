@@ -3,6 +3,7 @@
 // large frame changes and returns. Collision is queried independent of view.
 #import "../src/City.h"
 #import "../render/CityRender.h"
+#import "../../mesh/MeshPickableAttributes.h"
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 #import <malloc/malloc.h>
@@ -48,7 +49,7 @@ static uint64_t Geometry(SCNGeometry *g,NSMutableDictionary *memo){
     uint64_t h=UINT64_C(14695981039346656037);h=Value(h,g.geometryElementCount);
     for(NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor,SCNGeometrySourceSemanticTangent]){
         NSArray<SCNGeometrySource *> *sources=[g geometrySourcesForSemantic:semantic];h=Value(h,sources.count);
-        for(SCNGeometrySource *s in sources){h=Text(h,s.semantic);h=Value(Value(Value(Value(Value(h,s.vectorCount),s.dataStride),s.dataOffset),s.componentsPerVector),s.bytesPerComponent);h=Data(h,s.data);}
+        for(SCNGeometrySource *s in sources){h=Text(h,s.semantic);h=Value(Value(Value(Value(Value(h,s.vectorCount),s.dataStride),s.dataOffset),s.componentsPerVector),s.bytesPerComponent);NSUInteger n=0;const void *bytes=MeshAttributeBytes(g,s,&n);h=Hash(Value(Value(h,bytes!=NULL),n),bytes,n);}
     }
     for(SCNGeometryElement *e in g.geometryElements){h=Value(Value(Value(h,e.primitiveCount),e.primitiveType),e.bytesPerIndex);h=Data(h,e.data);}
     for(SCNMaterial *m in g.materials){h=Text(Text(h,m.name),m.lightingModelName);h=Float(Float(Float(h,m.transparency),m.diffuse.intensity),m.emission.intensity);NSDictionary *mods=m.shaderModifiers;for(NSString *name in [mods.allKeys sortedArrayUsingSelector:@selector(compare:)])h=Text(Text(h,name),mods[name]);}

@@ -1,1 +1,1 @@
-{"textureSets": ["ts_urban_facades", "ts_urban_graffiti", "ts_urban_sky"],"name": "city", "depends": ["buildings","sky"], "library": true}
+{"textureSets": ["ts_urban_facades", "ts_urban_graffiti", "ts_urban_sky"],"name": "city", "depends": ["buildings","sky","mesh"], "library": true}
