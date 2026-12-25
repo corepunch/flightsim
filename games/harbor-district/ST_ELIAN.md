@@ -19,3 +19,5 @@ make -f games/harbor-district/tests/Checks.mk grand-meridian-review st-elian-rev
 ```
 
 The native route uses ordinary game input for the nave, crossing, side aisles, both projecting chapels, sanctuary and return. It records actual frame buffers, checks the same paused exterior-state bytes at each stop and verifies that the outdoor clock resumes after the doorway. Indoor positions are reported in engine coordinates (+Y up, -Z into the nave).
+
+The cathedral landing sits 2.57 m past the inner threshold so the normal third-person lens can see the vestibule instead of the player’s back. The authored landing requires a clear full-body sweep from the threshold. Only returning to the original door can exit.

@@ -275,7 +275,11 @@ int main(int argc,char **argv){@autoreleasepool {
     }else HCheck(!outsideView&&!outsideRoot&&!outside);
     uint64_t interiorRAM=Footprint();
     HInterior *inside=nil;@autoreleasepool {inside=[session valueForKey:@"interior"];}HCheck(inside);
-    HCheck(simd_distance(inside.position.xz,(simd_float2){0,-1.15f})<.05f);
+    HCheck(simd_distance(inside.position.xz,(simd_float2){0,cathedral?-3.72f:-1.15f})<.05f);
+    const float entryCameraDistance=simd_distance(cam.simdWorldPosition,inside.position+(simd_float3){0,1.35f,0});
+    // Real first gameplay camera: no orbit or delayed capture at the portal.
+    if(cathedral)HCheck(entryCameraDistance>2.65f && !inside.nearExit);
+    else HCheck(inside.nearExit);
     BOOL compareArt=[NSProcessInfo.processInfo.environment[@"HARBOR_MERIDIAN_ART_COMPARE"] boolValue] && !ResidentMode;
     NSMutableDictionary *registeredViews=[NSMutableDictionary dictionary];
     void (^registerView)(NSString *)=^(NSString *name) {
@@ -356,7 +360,7 @@ int main(int argc,char **argv){@autoreleasepool {
         @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}
         HCheck(!finishedRenderer);RecordStage(@"10-active-exterior-after-renderer-release",scene);
     }
-    NSDictionary *receipt=@{@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
+    NSDictionary *receipt=@{@"entryCameraDistance":@(entryCameraDistance),@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
