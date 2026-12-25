@@ -49,17 +49,23 @@ static void Save(NSString*file,id<MTLDevice>d,NSHashTable*owned,BOOL packed,NSSt
 int main(int argc,char**argv){@autoreleasepool{
  ReviewRequire(argc==4,@"usage: root source|packed output");BOOL pack=!strcmp(argv[2],"packed");ReviewRequire(pack||!strcmp(argv[2],"source"),@"mode");
  NSURL*root=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];NSString*dir=@(argv[3]);id<MTLDevice>dev=MTLCreateSystemDefaultDevice();ReviewRequire(dev!=nil,@"need Metal");setenv("HARBOR_METAL_WEAK_LEDGER","1",1);HStart(dev);
- SCNRenderer*r=[SCNRenderer rendererWithDevice:dev options:nil];SCNScene*s=SCNScene.scene;r.scene=s;SCNNode*camera=SCNNode.node;camera.camera=SCNCamera.camera;camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=7.5;camera.position=SCNVector3Make(0,0,15);[s.rootNode addChildNode:camera];r.pointOfView=camera;
- SCNNode*light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeAmbient;light.light.intensity=850;[s.rootNode addChildNode:light];
- id<MTLCommandQueue>q=dev.newCommandQueue;MTLTextureDescriptor*x=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:960 height:720 mipmapped:NO];x.usage=MTLTextureUsageRenderTarget;id<MTLTexture> tex=[dev newTextureWithDescriptor:x];
- void (^draw)(void)=^{@autoreleasepool{MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:0 viewport:CGRectMake(0,0,960,720) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"native draw");}};
+ const char *flavor=getenv("HPR_LIGHT_CONTROL")?:"ambient";BOOL sun=!strcmp(flavor,"sun"),mask=!strcmp(flavor,"mask");
+ SCNRenderer*r=[SCNRenderer rendererWithDevice:dev options:nil];r.autoenablesDefaultLighting=NO;SCNScene*s=SCNScene.scene;r.scene=s;s.background.contents=NSColor.blackColor;SCNNode*camera=SCNNode.node;camera.camera=SCNCamera.camera;camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=7.5;camera.position=SCNVector3Make(0,0,15);[s.rootNode addChildNode:camera];r.pointOfView=camera;
+ SCNNode*light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeAmbient;light.light.intensity=sun?180:850;[s.rootNode addChildNode:light];
+ if(sun){SCNNode*key=SCNNode.node;key.light=SCNLight.light;key.light.type=SCNLightTypeDirectional;key.light.intensity=850;key.eulerAngles=SCNVector3Make(-.60,-.48,0);[s.rootNode addChildNode:key];}
+ id<MTLCommandQueue>q=dev.newCommandQueue;MTLTextureDescriptor*x=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:960 height:720 mipmapped:NO];x.usage=MTLTextureUsageRenderTarget;x.storageMode=MTLStorageModeShared;id<MTLTexture> tex=[dev newTextureWithDescriptor:x];
+ MTLTextureDescriptor*dd=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:960 height:720 mipmapped:NO];dd.storageMode=MTLStorageModePrivate;dd.usage=MTLTextureUsageRenderTarget;id<MTLTexture>depth=[dev newTextureWithDescriptor:dd];ReviewRequire(depth&&tex,@"real color/depth");
+ void (^draw)(void)=^{@autoreleasepool{MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;pass.depthAttachment.clearDepth=1;
+ pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1);pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:0 viewport:CGRectMake(0,0,960,720) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"native draw");}};
  Known=[NSMutableDictionary new];Frames=[NSMapTable weakToStrongObjectsMapTable];
  NSHashTable *explicit=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
  draw();Save([dir stringByAppendingPathComponent:@"before.json"],dev,explicit,pack,@"before");
  SCNNode*rootNode=SCNNode.node;[s.rootNode addChildNode:rootNode];NSArray*projects=[[NSFileManager.defaultManager subpathsAtPath:root.path] sortedArrayUsingSelector:@selector(compare:)];
  NSMutableDictionary *mountedGeometry=[NSMutableDictionary new],*mountedParents=[NSMutableDictionary new];NSUInteger parts=0,files=0,verts=0,indices=0,groups=0;NSMutableDictionary*mats=[NSMutableDictionary new];
  NSArray*names=@[@"wood1",@"wood2",@"steel",@"fabric",@"steel",@"iron",@"steel",@"black",@"brass",@"post",@"cream",@"green",@"red",@"blue",@"iron",@"steel"];
- for(unsigned i=0;i<19;++i){SCNMaterial*m=SCNMaterial.material;NSString*n=names[i%names.count];NSURL*t=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];if(![NSFileManager.defaultManager fileExistsAtPath:t.path])t=[root URLByAppendingPathComponent:@"street-props/steel.jpg"];m.diffuse.contents=t;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;m.lightingModelName=SCNLightingModelLambert;LCUseVertexVisibility(m,NO);mats[@(i)]=m;}
+ for(unsigned i=0;i<19;++i){SCNMaterial*m=SCNMaterial.material;NSString*n=names[i%names.count];NSURL*t=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];if(![NSFileManager.defaultManager fileExistsAtPath:t.path])t=[root URLByAppendingPathComponent:@"street-props/steel.jpg"];m.diffuse.contents=t;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;m.lightingModelName=SCNLightingModelLambert;LCUseVertexVisibility(m,NO);
+ if(mask){m.shaderModifiers=@{};m.lightingModelName=SCNLightingModelConstant;m.diffuse.contents=NSColor.whiteColor;m.emission.contents=NSColor.whiteColor;m.multiply.contents=NSColor.whiteColor;}
+ mats[@(i)]=m;}
  for(NSString*f in projects)if([f.pathExtension isEqual:@"hprop"])@autoreleasepool{
    NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);const char *cpu=getenv("HPR_CPU_U16_KIND");if(cpu){ReviewRequire(!pack,@"CPU probe starts from actual original nonposition streams");gs=U16Positions(gs,!strcmp(cpu,"normalized"));}const char *mix=getenv("HPR_MIXED");if(mix){ReviewRequire(!pack&&!cpu,@"one source model per arm");gs=Mixed(gs,dev,!strcmp(mix,"cpuuv"),explicit);}mountedGeometry[p]=gs;mountedParents[p]=[NSMutableArray new];files++;
    for(SCNGeometry*g in gs){SCNVector3 lo,hi;UFrame uf={0};BOOL cp=CPUFrame(g,&uf);if(cp){lo=SCNVector3FromFloat3(uf.low);hi=SCNVector3FromFloat3(uf.high);}else ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=cp?CPUNode(g,uf):pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
@@ -89,17 +95,14 @@ int main(int argc,char**argv){@autoreleasepool{
        m.shaderModifiers=mods;
     }
  }
- ReviewRequire([r prepareObject:s shouldAbortBlock:nil],@"native prepare");for(int k=0;k<4;k++)draw();
+ [SCNTransaction flush];ReviewRequire([r prepareObject:s shouldAbortBlock:nil],@"native prepare");for(int k=0;k<4;k++)draw();
  Save([dir stringByAppendingPathComponent:@"mounted.json"],dev,explicit,pack,@"mounted");
  // Save the rendered image and quality witnesses after the owner census.
  if(getenv("HPR_PROBE_FRAME")){
     NSMutableData *px=[NSMutableData dataWithLength:(NSUInteger)960*720*4];
     [tex getBytes:px.mutableBytes bytesPerRow:960*4 fromRegion:MTLRegionMake2D(0,0,960,720) mipmapLevel:0];
     ReviewRequire([px writeToFile:[dir stringByAppendingPathComponent:@"frame.bgra"] atomically:YES],@"receipt pixels");
-    SCNNode*key=SCNNode.node;key.light=SCNLight.light;key.light.type=SCNLightTypeDirectional;key.light.intensity=850;key.position=SCNVector3Make(2,5,3);[key lookAt:SCNVector3Zero];[s.rootNode addChildNode:key];light.light.intensity=180;
-    for(unsigned k=0;k<4;k++)draw();
-    [tex getBytes:px.mutableBytes bytesPerRow:960*4 fromRegion:MTLRegionMake2D(0,0,960,720) mipmapLevel:0];
-    ReviewRequire([px writeToFile:[dir stringByAppendingPathComponent:@"lit-frame.bgra"] atomically:YES],@"lit normals");
+
  }
  if(getenv("HPR_PROBE_PICK")){
     NSMutableDictionary *hits=[NSMutableDictionary new];

@@ -19,13 +19,18 @@ for kind in ['halfuv','cpuuv']:
  print(kind,'real material triangle hits',hits,'missing',missing,'face changes',identity,'worst position / normal / UV',worstp,worstn,worstu)
  assert hits+missing==455
  looks=[]
- for f in ('frame.bgra','lit-frame.bgra'):
-  a=(r/'source'/f).read_bytes();b=(r/kind/f).read_bytes();assert len(a)==len(b)==960*720*4
+ for mode in ('ambient','sun','mask'):
+  suffix='' if mode=='ambient' else '-'+mode
+  a=(r/('source'+suffix)/'frame.bgra').read_bytes();b=(r/(kind+suffix)/'frame.bgra').read_bytes();assert len(a)==len(b)==960*720*4
   delta=Counter(abs(x-y) for x,y in zip(a,b));rms=(sum(x*x*n for x,n in delta.items())/len(a))**.5
-  outline=sum((x!=0)!=(y!=0) for x,y in zip(a[3::4],b[3::4]))
-  print(kind,f,'RMSE',rms,'different alpha coverage',outline,'largest component deviation',max(delta))
-  assert 0<sum(x>0 for x in a[3::4])<len(a)//4,'need genuine transparent reference coverage'
-  looks.append(outline==0 and rms<=1)
+  if mode=='mask':
+   maskA=bytes(x>127 for x in a[::4]);maskB=bytes(x>127 for x in b[::4])
+   area=sum(maskA);outline=sum(x!=y for x,y in zip(maskA,maskB));assert 12000<area<200000,(area,'must be a real black/white silhouette of the mounted stock gallery')
+   print(kind,mode,'mask coverage',area,'different pixels',outline);looks.append(outline==0)
+  else:
+   if mode=='sun':
+    ambient=(r/'source'/'frame.bgra').read_bytes();changed=sum(abs(x-y)>6 for x,y in zip(a,ambient));print('original directional control visibly changes',changed,'components');assert changed>1500
+   print(kind,mode,'original lit RMSE',rms,'peak',max(delta));looks.append(rms<=1)
  dev=device(kind);print(kind,'actual device increase',dev,'saving',device('source')-dev,'tracked physicals',read(kind,'mounted.json')['families'])
  if hits==455 and not missing and not identity and worstp<=1e-6 and worstn<=1e-5 and worstu<=.001 and all(looks) and dev<device('source'): passed.append(kind)
 assert passed,'No layout satisfies true surface queries, pictures AND measured memory simultaneously'

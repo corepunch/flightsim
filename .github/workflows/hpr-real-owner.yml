@@ -1,7 +1,7 @@
 name: Real prop CPU hit positions and compact vertex attributes
 on:
   push:
-    branches: ['qa/harbor-genuine-picks-compact-attributes']
+    branches: ['qa/harbor-genuine-compact-attributes-mask']
     paths: ['qa/hpr-alloc/**', '.github/workflows/hpr-real-owner.yml']
 permissions: {contents: read}
 jobs:
@@ -45,14 +45,15 @@ jobs:
           mkdir -p "$root"
           clang -fobjc-arc -O2 -Wall -Wno-deprecated-declarations -Iplugins/city/render -Iplugins/mesh/packed -Iplugins/buildings/src qa/hpr-alloc/Original.m qa/hpr-alloc/Review.m plugins/mesh/MeshStaticProp.m plugins/city/render/CityPropFile.m plugins/buildings/src/LCAmbient.m -framework Cocoa -framework IOSurface -framework Metal -framework SceneKit -o "$RUNNER_TEMP/review"
           for entry in source cpuuv halfuv; do
-            d="$root/$entry";mkdir -p "$d"
-            export HPR_PROBE_FRAME=1 HPR_PROBE_PICK=1
-            if [[ "$entry" == source ]];then unset HPR_MIXED;else export HPR_MIXED="$entry";fi
-            if ! "$RUNNER_TEMP/review" games/harbor-district/data source "$d" >"$d/log.txt" 2>&1; then
-              cat "$d/log.txt"; [[ "$entry" != source ]] || exit 1
-              printf "Unsupported real native query in %s\n" "$entry"; continue
-            fi
-            tail -2 "$d/log.txt"; test -s "$d/picks.json"
+            for flavor in ambient sun mask; do
+              tag="$entry"; [[ "$flavor" == ambient ]] || tag="$entry-$flavor"
+              d="$root/$tag";mkdir -p "$d"
+              export HPR_PROBE_FRAME=1 HPR_LIGHT_CONTROL="$flavor"
+              if [[ "$flavor" == ambient ]]; then export HPR_PROBE_PICK=1; else unset HPR_PROBE_PICK; fi
+              if [[ "$entry" == source ]];then unset HPR_MIXED;else export HPR_MIXED="$entry";fi
+              "$RUNNER_TEMP/review" games/harbor-district/data source "$d" >"$d/log.txt" 2>&1 || { cat "$d/log.txt"; exit 1; }
+              tail -2 "$d/log.txt"; test -s "$d/frame.bgra"
+            done
           done
           python3 qa/hpr-alloc/mixed.py "$root" | tee "$root/result.txt"
       - name: Preserve allocation classification and exact counts
