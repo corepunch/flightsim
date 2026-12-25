@@ -30,6 +30,8 @@ float LCSignalPeriod(LCSignalCycle cycle);
 float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float front, float speed, float time);
 
 @interface LCCitySolid : NSObject
+/// Explicit immutable compatibility/export snapshots. Native collision
+/// readers use the survey's typed polygon view rather than allocating these.
 @property(nonatomic, readonly) NSData *points, *ends;
 @property(nonatomic, readonly) simd_float2 low, high;
 @property(nonatomic, readonly) float bottom, top;

@@ -113,6 +113,19 @@ road and cell-transition update times, not GPU frame rate. Run the same
 probe against the previous source and map, in serial fresh processes, before
 attributing a difference to streaming rather than host memory pressure.
 
+### Runtime collision polygons
+
+A validated survey owns one sealed `LCSolidPointStore`: native float2 corners
+and uint32 loop ends for multi-loop polygons. Single-loop solids derive their
+end from the point count. Each indexed solid holds a typed range into that
+store and its existing bounds/height, not independently allocated NSData
+objects. Collision and barrier readers borrow the typed view only for the
+query. The builder may grow before publication; only offsets persist across
+that growth. Existing `LCCitySolid.points` and `.ends` are explicit immutable
+compatibility/export snapshots (same bytes and native NSUInteger loop ends),
+never the hot collision path. Independent map clients share the same sealed
+survey owner; the store is released with the last real solid/survey lease.
+
 ### Runtime route storage
 
 `LCCityRoutes` validates the complete cooked route document at map open. Only
