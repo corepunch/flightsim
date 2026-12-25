@@ -72,6 +72,8 @@ jobs:
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades plan-residency audio-policy character-actions character-animation check-city-texture-registry
           # Independent native city owners and source variants: run in serial.
           make -f games/harbor-district/tests/Checks.mk survey-ownership
+          # Every actual native traffic/walk point and controller, including the compact walk owner.
+          make -f plugins/city/tests/RouteStorageReview.mk check
           # All real City terrain mesh groups and one dense owner's true LODs.
           make -f games/harbor-district/tests/Checks.mk compact-mesh
           # CPU: measure actual painted triangles/UVs throughout the cooked city,
