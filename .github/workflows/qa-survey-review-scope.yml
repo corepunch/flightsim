@@ -1,0 +1,47 @@
+name: Paired native city survey review lifetimes
+on:
+  push:
+    branches: [qa/native-city-survey-ownership-dec25]
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cook real stock city and build both actual SurveyReview binaries
+        run: |
+          set -euxo pipefail
+          mkdir results
+          python -m pip install uv
+          uv venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt Pillow numpy
+          export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+          clang -fobjc-arc -Wall -Isources/render -c sources/render/TextureImages.m -o "$RUNNER_TEMP/texture-rep.o"
+          d=build/HarborChecks/Reviews/SurveyReview
+          for p in before after; do
+            ref=ef0f81a1e7783a5147eca69e355f629a951259e1
+            if [[ $p == after ]]; then ref=454f65fce41c9c5ac0ba0089da10852f1507f451; fi
+            git show "$ref:plugins/city/tests/SurveyReview.m" >plugins/city/tests/SurveyReview.m
+            python tools/review/survey-scope/probe.py plugins/city/tests/SurveyReview.m
+            make -j3 -f games/harbor-district/tests/Checks.mk review_frameworks="$RUNNER_TEMP/texture-rep.o" review=SurveyReview "$d/review"
+            cp "$d/review" "$d/review-$p"
+          done
+      - name: Seven sections, real PNGs, day and night, plus all marquee and mural outputs
+        run: "$RUNNER_TEMP/harbor-python/bin/python tools/review/survey-scope/test.py"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-real-survey-before-after
+          path: |
+            results/**/*.json
+            results/**/*.txt
+            results/*-pair.jpg
+          retention-days: 7
