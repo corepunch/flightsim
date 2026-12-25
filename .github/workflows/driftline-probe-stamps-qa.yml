@@ -1,0 +1,80 @@
+name: Driftline dynamic probe uniform parity
+on:
+  push:
+    branches: [qa/driftline-dynamic-probe-stamps-dec25]
+    paths: ['.github/workflows/driftline-probe-stamps-qa.yml']
+permissions:
+  contents: read
+jobs:
+  driftline:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact QA source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Link and stage exact public native prop witness
+        run: |
+          set -euo pipefail
+          app='build/DriftlinePropWitness/PropWitness.app/Contents'
+          baker='build/DriftlineWitnessModelCache/BakeModels'
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PropWitness.mk "$app/MacOS/PropWitness" "$baker"
+          python3 games/driftline/tests/stage_witness.py "$app/Resources" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
+          test -s "$app/Resources/games/driftline/textures/signs_drift_station.png"
+          test -s "$app/Resources/industrial-surfaces/materials.json"
+          # Independent OBJ-baker fixture required by unchanged PropWitness: a
+          # single uncoloured triangle with its original asymmetric source UVs.
+          # The test expects native (U, 1-V) = (.125,.8), (.875,.6), (.25,.1).
+          printf '%s\n' 'o LegacyTriangle' 'v 0 0 0' 'v 1 0 0' 'v 0 1 0' 'vt .125 .2' 'vt .875 .4' 'vt .25 .9' 'vn 0 0 1' 'f 1/1/1 2/2/1 3/3/1' > "$RUNNER_TEMP/legacy-no-color.obj"
+          "$baker" "$app/Resources" "$RUNNER_TEMP/legacy-no-color.obj"
+          test -s "$app/Resources/legacy-no-color.scn"
+          target="$RUNNER_TEMP/drift-probe-ab";mkdir -p "$target/optimized" "$target/reference"
+          cp "$app/MacOS/PropWitness" "$target/optimized-binary"
+          reference=2ccf733b3adcb7c2e280d7520ac96bc8a13eb274
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$reference"
+          original=games/driftline/cgame/DRenderer.m
+          git show "$reference:$original" > "$original"
+          test "$(git hash-object "$original")" = "$(git rev-parse "$reference:$original")"
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/PropWitness.mk "$app/MacOS/PropWitness"
+          cp "$app/MacOS/PropWitness" "$target/reference-binary"
+          git restore --source="$GITHUB_SHA" -- "$original"
+          git diff --exit-code -- "$original"
+          for label in reference optimized;do
+            cp "$target/$label-binary" "$app/MacOS/PropWitness"
+            "$app/MacOS/PropWitness" "$target/$label" | tee "$target/$label.log"
+            grep '^PROBE-TRACE ' "$target/$label.log" > "$target/$label.trace"
+          done
+          cmp "$target/reference.trace" "$target/optimized.trace"
+          python3 -B - "$target" <<'PY'
+          import pathlib,re,sys
+          root=pathlib.Path(sys.argv[1])
+          base,lean=[dict((tag,int(n)) for tag,n in re.findall(r"^PROBE-WRITES (\S+) (\d+)$",(root/f"{label}.log").read_text(),re.M))for label in ("reference","optimized")]
+          assert base.keys()==lean.keys() and len(base)>20
+          for tag in ("initial-new-bindings","ship-provider","freeport-provider","helix-provider"):
+              assert base[tag]>0 and lean[tag]>0,(tag,base[tag],lean[tag])
+          for tag in ("initial-repeat","ship-repeat","freeport-repeat","helix-repeat"):
+              assert base[tag]>0 and lean[tag]==0,(tag,base[tag],lean[tag])
+          trace=(root/"optimized.trace").read_text()
+          assert any(int(n)>0 for n in re.findall(r"actors=(\d+)",trace))
+          assert any(int(n)>0 for n in re.findall(r"cargo=(\d+)",trace))
+          moving=[tag for tag in base if tag.startswith("motion-")]
+          assert moving and any(lean[tag]>0 and lean[tag]<base[tag] for tag in moving)
+          assert all(lean[t]<=base[t] for t in base)
+          print("PASS all actual rendered probe material values identical across full physical PropWitness routes/provider changes.")
+          print("Actual native dynamic shader KVC writes:",sum(base.values()),"->",sum(lean.values()),"(unchanged rest writes zero; new bindings and changing samples still written)")
+          print("Static repeats:",{t:(base[t],lean[t])for t in base if t.endswith("-repeat")})
+          PY
+          mkdir -p "$target/report"
+          cp "$target/"*.trace "$target/"*.log "$target/report/"
+      - name: Keep compact verified native probe material witnesses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driftline-dynamic-probe-values
+          path: ${{ runner.temp }}/drift-probe-ab/report/
+          retention-days: 1
+          if-no-files-found: warn

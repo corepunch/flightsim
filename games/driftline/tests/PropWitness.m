@@ -5,12 +5,70 @@
 #import "World.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
+#import <objc/runtime.h>
+#import <stdatomic.h>
 #define CHECK(e) do{if(!(e)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e);exit(1);}}while(0)
 @interface PropSaveWorld:DWorld @end
 @implementation PropSaveWorld
 - (NSURL *)saveURL {static NSURL *u;static dispatch_once_t once;dispatch_once(&once,^{u=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];});return u;}
 @end
 #include "StationWalkWitness.h"
+
+// QA-only observation of the actual dynamic material KVC calls. Attach the
+// shim only to SCNMaterial (not NSObject), preserving its real implementation.
+// The production module and shader do not contain this diagnostic hook.
+static _Atomic(uint64_t) ProbeWrites;
+static void (*OriginalMaterialSetValue)(id,SEL,id,NSString *);
+static void CountProbeWrite(id object,SEL sel,id value,NSString *key){
+    if([key isEqualToString:@"driftProbeAmbient"]||[key isEqualToString:@"driftProbeDirected"]||
+       [key isEqualToString:@"driftProbeDirection"]||[key isEqualToString:@"driftProbeWrap"])
+        atomic_fetch_add_explicit(&ProbeWrites,1,memory_order_relaxed);
+    OriginalMaterialSetValue(object,sel,value,key);
+}
+static uint64_t ProbeCount(void){return atomic_load_explicit(&ProbeWrites,memory_order_relaxed);}
+static void ObserveProbeWrites(void){
+    Class cls=[SCNMaterial class];SEL sel=@selector(setValue:forKey:);
+    Method method=class_getInstanceMethod(cls,sel);CHECK(method);
+    OriginalMaterialSetValue=(void(*)(id,SEL,id,NSString *))method_getImplementation(method);CHECK(OriginalMaterialSetValue);
+    if(!class_addMethod(cls,sel,(IMP)CountProbeWrite,method_getTypeEncoding(method)))
+        method_setImplementation(class_getInstanceMethod(cls,sel),(IMP)CountProbeWrite);
+}
+static uint64_t ProbeMix(uint64_t h,const void *bytes,NSUInteger length){
+    const uint8_t*p=bytes;for(NSUInteger i=0;i<length;++i){h^=p[i];h*=UINT64_C(1099511628211);}return h;
+}
+static void ProbeTrace(SCNScene *scene,NSString*label,NSUInteger tick){
+    NSMutableArray<NSNumber*> *rows=[NSMutableArray array];
+    __block NSUInteger actor=0,cargo=0;
+    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){
+        for(SCNMaterial *material in n.geometry.materials){
+            if(![material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"driftProbeAmbient"])continue;
+            const NSArray *keys=@[@"driftProbeAmbient",@"driftProbeDirected",@"driftProbeDirection"];
+            float values[10];for(NSUInteger k=0;k<keys.count;++k){
+                NSValue*v=[material valueForKey:keys[k]];CHECK([v isKindOfClass:NSValue.class]);
+                SCNVector3 vec=v.SCNVector3Value;values[k*3]=vec.x;values[k*3+1]=vec.y;values[k*3+2]=vec.z;
+            }
+            NSNumber *wrap=[material valueForKey:@"driftProbeWrap"];CHECK([wrap isKindOfClass:NSNumber.class]);values[9]=wrap.floatValue;
+            uint64_t h=UINT64_C(14695981039346656037);h=ProbeMix(h,values,sizeof(values));
+            simd_float3 p=n.simdWorldPosition;h=ProbeMix(h,&p,3*sizeof(float));
+            const char *name=material.name.UTF8String?:"";h=ProbeMix(h,name,strlen(name)+1);
+            // Actor and runtime cargo bindings are counted separately.
+            BOOL isCargo=NO;for(SCNNode*ancestor=n;ancestor;ancestor=ancestor.parentNode)
+                if([ancestor.name isEqual:@"StationProps"]){isCargo=YES;break;}
+            if(isCargo)cargo++;else actor++;
+            [rows addObject:@(h)];
+        }
+    }];
+    uint64_t h=UINT64_C(14695981039346656037);
+    for(NSNumber*row in [rows sortedArrayUsingSelector:@selector(compare:)]){uint64_t x=row.unsignedLongLongValue;h=ProbeMix(h,&x,sizeof(x));}
+    CHECK(rows.count>0);
+    printf("PROBE-TRACE %s %lu actors=%lu cargo=%lu digest=%016llx\n",label.UTF8String,(unsigned long)tick,(unsigned long)actor,(unsigned long)cargo,(unsigned long long)h);
+}
+static void ObservedSync(DRenderer*r,SCNScene*s,CGSize size,NSString*label){
+    uint64_t beforeCount=ProbeCount();[r sync:0 viewport:size];[SCNTransaction flush];
+    printf("PROBE-WRITES %s %llu\n",label.UTF8String,(unsigned long long)(ProbeCount()-beforeCount));
+    ProbeTrace(s,label,0);
+}
+
 static BOOL before,bakedScene,checkedBakedMaterials;static NSString *output;
 static CGSize vp={1280,720};
 static SCNNode *props(SCNScene *s){return [s.rootNode childNodeWithName:@"StationProps" recursively:YES];}
@@ -353,7 +411,11 @@ static void NeutralBakedColors(SCNScene *s,SCNNode *cam,NSString *file,NSData *l
 static void FramePitch(DWorld *w,DRenderer *r,SCNScene *s,SCNNode *cam,simd_float3 target,float pitch,NSString *file) {
     simd_float3 d=target-w.player.position;
     [w step:1.f/60 input:(DInput){.lookDelta=(simd_float2){atan2f(d.x,d.z)-w.lookYaw,pitch-w.lookPitch}}];
-    for(int i=0;i<120;i++){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:vp];}
+    uint64_t writes=ProbeCount();
+    for(int i=0;i<120;i++){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:vp];
+        if((i+1)%30==0){[SCNTransaction flush];ProbeTrace(s,file,i+1);}
+    }
+    printf("PROBE-WRITES motion-%s %llu\n",file.UTF8String,(unsigned long long)(ProbeCount()-writes));
     NSData *lit=Snapshot(s,cam,file,vp);
     if(!before&&bakedScene&&[@[@"clinical-bed.png",@"galley-entry.png",@"loader-game.png"] containsObject:file])
         NeutralBakedColors(s,cam,file,lit);
@@ -413,7 +475,9 @@ int main(int argc,char **argv){@autoreleasepool{
     DWorld *w=[[PropSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
     SCNScene *scene=[SCNScene scene];SCNNode *camera=[SCNNode node];camera.camera=[SCNCamera camera];[scene.rootNode addChildNode:camera];
     WorldScene *sw=[[WorldScene alloc]initWithParent:scene.rootNode];
-    DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:scene.rootNode worldScene:sw];[r sync:0 viewport:vp];
+    ObserveProbeWrites();
+    DRenderer *r=[[DRenderer alloc]initWithWorld:w scene:scene camera:camera parent:scene.rootNode worldScene:sw];
+    ObservedSync(r,scene,vp,@"initial-new-bindings");ObservedSync(r,scene,vp,@"initial-repeat");
     if(expectMismatch){
         CHECK(w&&!sw.renderer&&r.stationLoadError.length>0&&!props(scene));
         printf("PASS actual native mismatched station resource pair fails closed: %s\n",r.stationLoadError.UTF8String);return 0;
@@ -442,7 +506,9 @@ int main(int argc,char **argv){@autoreleasepool{
     }
     CHECK([w.trade.commodities[w.marketIndex].identifier isEqual:@"food"]);
     for(int k=0;k<2;k++){
-        [w step:1.f/60 input:(DInput){.confirm=true}];[r sync:0 viewport:vp];CHECK(sw.renderer==oldWorld&&InkNodeCount(scene)==inkCount);
+        [w step:1.f/60 input:(DInput){.confirm=true}];
+        ObservedSync(r,scene,vp,[NSString stringWithFormat:@"cargo-new-%d",k]);
+        ObservedSync(r,scene,vp,[NSString stringWithFormat:@"cargo-repeat-%d",k]);CHECK(sw.renderer==oldWorld&&InkNodeCount(scene)==inkCount);
     }
     CHECK([w.trade.ledger quantityOf:@"food" onShip:w.trade.ledger.ship]==2);
     {
@@ -469,7 +535,7 @@ int main(int argc,char **argv){@autoreleasepool{
     Walk(w,marketReturn,sizeof(marketReturn)/sizeof(*marketReturn));
     DCraft *ship=[w craftNamed:w.trade.ledger.ship];CHECK(ship);
     w.player.position=ship.position+(simd_float3){0,0,4};[w step:1.f/60 input:(DInput){.confirm=true}];
-    CHECK(w.aboard&&[w.interior isEqual:@"ship"]);[r sync:0 viewport:vp];
+    CHECK(w.aboard&&[w.interior isEqual:@"ship"]);ObservedSync(r,scene,vp,@"ship-provider");ObservedSync(r,scene,vp,@"ship-repeat");
     CheckScene(scene,@"ship");
     if(!before&&bakedScene&&!checkedBakedMaterials){CheckBakedEmission(scene);CheckBakedTints(scene);checkedBakedMaterials=YES;}
     if(!before&&!bakedScene)Closeup(scene,@"BridgeConsole");
@@ -488,7 +554,8 @@ int main(int argc,char **argv){@autoreleasepool{
         // placements, including the unchanged Freeport sidecar.
         for(NSString *sid in @[@"sluice",@"cinder",@"helix"]){
             NSMutableDictionary *st=[[w careerState] mutableCopy];[st removeObjectForKey:@"fleetWorld"];st[@"dock"]=sid;st[@"lastDock"]=sid;
-            CHECK([w loadCareer:st]&&[w.interior isEqual:sid]);[r sync:0 viewport:vp];CHECK(sw.renderer);CheckScene(scene,sid);
+            CHECK([w loadCareer:st]&&[w.interior isEqual:sid]);
+            ObservedSync(r,scene,vp,[sid stringByAppendingString:@"-provider"]);ObservedSync(r,scene,vp,[sid stringByAppendingString:@"-repeat"]);CHECK(sw.renderer);CheckScene(scene,sid);
         }
         NSURL *legacy=[[NSBundle mainBundle].resourceURL URLByAppendingPathComponent:@"legacy-no-color.scn"];
         SCNScene *old=[SCNScene sceneWithURL:legacy options:nil error:NULL];CHECK(old);
@@ -506,7 +573,7 @@ int main(int argc,char **argv){@autoreleasepool{
     // galley fit-out. A staged baseline is current shipped PR art, not a
     // replacement map or artist screenshot. No private actor pack needed.
     NSMutableDictionary *freeport=[[w careerState] mutableCopy];[freeport removeObjectForKey:@"fleetWorld"];freeport[@"dock"]=@"freeport";freeport[@"lastDock"]=@"freeport";
-    CHECK([w loadCareer:freeport]&&[w.interior isEqual:@"freeport"]);[r sync:0 viewport:vp];CHECK(sw.renderer);
+    CHECK([w loadCareer:freeport]&&[w.interior isEqual:@"freeport"]);ObservedSync(r,scene,vp,@"freeport-provider");ObservedSync(r,scene,vp,@"freeport-repeat");CHECK(sw.renderer);
     CheckScene(scene,@"freeport");Steward(w);
     if(!before&&!bakedScene){Closeup(scene,@"GalleyWashKit");Closeup(scene,@"GalleyDishRack");Closeup(scene,@"GalleyHotLine");Closeup(scene,@"GalleyCookware");Closeup(scene,@"GalleyChiller");Closeup(scene,@"GalleyMealTray");Closeup(scene,@"MessTable");Closeup(scene,@"MessBench");Closeup(scene,@"MessNotice");Closeup(scene,@"MessWasteSort");}
     const simd_float3 messApproach[]={{0,0,9},{3.5,0,11.8}};
@@ -533,7 +600,7 @@ int main(int argc,char **argv){@autoreleasepool{
     // Actual Helix normal-input route from the authored start to both beds
     // and sample-prep worktop, then the same original isolation exit.
     NSMutableDictionary *helix=[[w careerState] mutableCopy];[helix removeObjectForKey:@"fleetWorld"];helix[@"dock"]=@"helix";helix[@"lastDock"]=@"helix";
-    CHECK([w loadCareer:helix]&&[w.interior isEqual:@"helix"]);[r sync:0 viewport:vp];CheckScene(scene,@"helix");
+    CHECK([w loadCareer:helix]&&[w.interior isEqual:@"helix"]);ObservedSync(r,scene,vp,@"helix-provider");ObservedSync(r,scene,vp,@"helix-repeat");CheckScene(scene,@"helix");
     ClinicDuty(w);
     if(!before&&!bakedScene){Closeup(scene,@"ClinicalBed");Closeup(scene,@"ClinicalHeadwall");Closeup(scene,@"ClinicalPrepCabinet");Closeup(scene,@"ClinicalAnalyzer");}
     const simd_float3 clinicEntry[]={{0,0,9},{0,0,11.3},{0,0,17},{-7,0,17},{-15.9,0,16.75},{-16.5,0,18.9}};
