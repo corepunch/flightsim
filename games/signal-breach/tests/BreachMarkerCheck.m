@@ -30,15 +30,21 @@ static BOOL CheckMarkers(SCNRenderer *renderer,const BreachTacticsMap *map,
         for(int i=0;i<count;i++)if(simd_distance(node.simdPosition,BreachBoardCenter(map,cells[i],.026f))<.0001f){found=i;break;}
         SCNMaterial *material=node.geometry.firstMaterial;
         if(found<0||matched[found]||node.castsShadow||!material.readsFromDepthBuffer||!material.writesToDepthBuffer||
-           !material.doubleSided||![material.diffuse.contents isEqual:color])return NO;
+           !material.doubleSided||![material.diffuse.contents isEqual:color]){
+            NSLog(@"Preview mismatch: position %.3f/%.3f/%.3f expected index %d, hidden %d, color %@ expected %@, depth %d/%d",
+                  node.position.x,node.position.y,node.position.z,found,node.hidden,material.diffuse.contents,color,
+                  material.readsFromDepthBuffer,material.writesToDepthBuffer);
+            return NO;
+        }
         matched[found]=true;live++;
         GridCell c=cells[found];size_t key=(c.level*map->height+c.z)*map->width+c.x;
         if(key>=sizeof e->seen)return NO;
         if(!e->seen[key]) {e->seen[key]=1;e->distinct++;}
     }
-    if(live!=count)return NO;
+    if(live!=count){NSLog(@"Preview live=%d expected=%d retained=%lu",live,count,(unsigned long)nodes.count);return NO;}
     e->peak=MAX(e->peak,(NSUInteger)count);
-    return nodes.count==e->peak;
+    if(nodes.count!=e->peak){NSLog(@"Retained marker=%lu, actual high-water=%lu",(unsigned long)nodes.count,(unsigned long)e->peak);return NO;}
+    return YES;
 }
 static BOOL SameState(BreachTactics a,BreachTactics b) {
     if(a.map!=b.map||a.unitCount!=b.unitCount||a.status!=b.status||a.turn!=b.turn||
@@ -85,24 +91,30 @@ static BOOL ReuseSameImage(id<PerihelionWitnessMode> mode,SCNRenderer *r,CGSize 
             int len=BreachTacticsPath(&initial,u,c,p);
             if(len>n){n=len;a=c;memcpy(routeA,p,len*sizeof *p);}
         }
-        if(n<2)return NO;
+        if(n<2){NSLog(@"Marker witness: no initial legal path of two or more steps");return NO;}
         for(int z=0;z<initial.map->height;z++)for(int x=0;x<initial.map->width;x++){
             GridCell c={x,z,0},p[BreachTacticsMaxAP];int len=BreachTacticsPath(&initial,u,c,p);
-            if(len>m&&!Same(a,c)&&!Same(routeA[0],p[0])){m=len;b=c;memcpy(routeB,p,len*sizeof *p);}
+            // The initial squad must pass through one legal first cell.
+            // A different later path cell still moves a pooled ring; a
+            // merely shorter prefix of A would only hide some rings.
+            BOOL relocated=NO;
+            for(int j=0;j<len&&j<n;j++)if(!Same(routeA[j],p[j]))relocated=YES;
+            if(len>m&&!Same(a,c)&&relocated){m=len;b=c;memcpy(routeB,p,len*sizeof *p);}
         }
-        if(m<1||MarkerNodes(r).count)return NO;
+        if(m<1||MarkerNodes(r).count){NSLog(@"Marker witness: missing distinct legal later step, or preexisting pool: A=%d B=%d rings=%lu",n,m,(unsigned long)MarkerNodes(r).count);return NO;}
+        NSLog(@"Marker witness: actual paths A=(%d,%d),%d steps B=(%d,%d),%d steps",a.x,a.z,n,b.x,b.z,m);
         [mode previewCell:a];
-        if(!CheckMarkers(r,initial.map,routeA,n,0x68dbe5,e))return NO;
+        if(!CheckMarkers(r,initial.map,routeA,n,0x68dbe5,e)){Snapshot(r,lens,out,@"marker-fresh-state-failed.png");return NO;}
         NSData *fresh=PausedPixels(r,lens,out,@"marker-fresh.png");
-        NSData *stable=PausedPixels(r,lens,out,nil);
-        if(!fresh||![fresh isEqualToData:stable])return NO;
+        NSData *stable=PausedPixels(r,lens,out,@"marker-fresh-repeat.png");
+        if(!fresh||![fresh isEqualToData:stable]){NSLog(@"Marker witness: unchanged fresh image not repeatable");return NO;}
         [mode previewCell:b];
-        if(!CheckMarkers(r,initial.map,routeB,m,0x68dbe5,e))return NO;
+        if(!CheckMarkers(r,initial.map,routeB,m,0x68dbe5,e)){Snapshot(r,lens,out,@"marker-alternate-state-failed.png");return NO;}
         [mode previewCell:a];
         if(!CheckMarkers(r,initial.map,routeA,n,0x68dbe5,e)||
-           !SameState(initial,[mode presentedTacticsState]))return NO;
+           !SameState(initial,[mode presentedTacticsState])){Snapshot(r,lens,out,@"marker-reused-state-failed.png");return NO;}
         NSData *reused=PausedPixels(r,lens,out,@"marker-reused.png");
-        if(!reused||![fresh isEqualToData:reused])return NO;
+        if(!reused||![fresh isEqualToData:reused]){NSLog(@"Marker witness: genuinely reused image differs from fresh and repeat");return NO;}
         // Correctly return all nodes to the bounded pool on deselection.
         if(!TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]))return NO;
         return CheckMarkers(r,initial.map,NULL,0,0,e);
