@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/driftline-direct-fixture-shadow-dec25]
   pull_request:
 
 concurrency:
