@@ -144,7 +144,7 @@ def main():
         if any(package["folder"] == "city" for package in packages):
             tools = ROOT / "plugins/city/tools"
             CACHE.mkdir(parents=True, exist_ok=True)
-            run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py", directory)
+            subprocess.run([sys.executable, "-B", tools / "prepare_sky.py", directory], check=True)
             subprocess.run([sys.executable, "-B", tools / "prepare_cities.py", directory], check=True)
     maps = [path for game in packs for path in sorted((GAME_DIRS[game] / "terrain").glob("*/map.json"))]
     if not maps:

@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "HorizonReview.h"
 #import <QuartzCore/QuartzCore.h>
 
 static void CheckClock(void) {
@@ -69,27 +70,13 @@ static void CheckLightFixtures(HRenderer *view,LCDayState state,BOOL underground
            (unsigned long)photoMasks.count,(unsigned long)vehicleLenses.count);
 }
 
-static void VerifySkyGrade(SCNScene *production,LCDayState state) {
-    if (fabsf(state.hour-12.f)>.001f) return;
-    id photo=production.background.contents;
-    ReviewRequire(CFGetTypeID((__bridge CFTypeRef)photo)==CGImageGetTypeID(),@"Day scene no longer uses photograph panorama");
-    LCPhotoSky *grader=[[LCPhotoSky alloc] initWithPhoto:(__bridge CGImageRef)photo];
-    SCNScene *scene=[SCNScene scene];
-    [grader apply:state.sky toScene:scene initial:YES];
-    LCSkyGrade desired=LCCityDayState(18.9f).sky;
-    double begin=CACurrentMediaTime();
-    [grader apply:desired toScene:scene initial:NO];
-    double requestMS=(CACurrentMediaTime()-begin)*1000;
-    LCSkyGrade applied=state.sky;
-    for (int i=0;i<200;i++) {
-        [NSThread sleepForTimeInterval:.003];applied=[grader apply:desired toScene:scene initial:NO];
-        if (simd_distance(applied.scale,desired.scale)<.001f) break;
-    }
-    ReviewRequire(simd_distance(applied.scale,desired.scale)<.001f && scene.background.contents!=photo,
-                  @"Asynchronous real-photo sky grade failed");
-    printf("PASS: async sky grade request %.3fms, photo ready %.1fms.\n",requestMS,(CACurrentMediaTime()-begin)*1000);
+static void VerifySkyGrade(HRenderer *view) {
+    // Verify the actual rendered day/night grade, instead of an unrelated
+    // asynchronously generated panorama in a second scene.
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();ReviewRequire(device!=nil,@"Metal unavailable");
+    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=view.scene;renderer.playing=YES;
+    ReviewNativeHorizon(renderer,view.scene,view.camera,1);
 }
-
 typedef struct { NSString *__unsafe_unretained name; simd_float3 eye,target; BOOL underground; } DayShot;
 
 static void CaptureShot(HWorld *world,HRenderer *view,WorldScene *worldScene,SCNRenderer *renderer,id<MTLCommandQueue> queue,
@@ -145,7 +132,7 @@ int main(int argc,const char *argv[]) {
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
         WorldScene *worldScene;HRenderer *view=ReviewRenderer(world,&worldScene);
-        VerifySkyGrade(view.scene,state);
+        VerifySkyGrade(view);
         id<MTLDevice> device=MTLCreateSystemDefaultDevice();ReviewRequire(device!=nil,@"Metal unavailable");
         SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];
         renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;

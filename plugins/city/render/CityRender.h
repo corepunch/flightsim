@@ -110,32 +110,6 @@ LCDayState LCCityDayState(float hour);
 LCDayState LCCityWeatherDayState(LCDayState day,LCWeatherState weather);
 simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight);
 
-// Retains the actual photographed panoramas. Blend/grade steps are small,
-// coalesced and computed off the renderer thread; clear day remains original.
-// Returned appearance is the one actually installed so fog/lighting follows
-// the photograph, not an asynchronous request still being built.
-typedef struct { LCSkyGrade grade; LCWeatherState weather; } LCSkyAppearance;
-
-// Prepared display-referred RGBA8 panorama. The CGImage and weather blend
-// source share the same immutable bytes; this owner never resamples or
-// duplicates them. The generic photo initializer below remains available to
-// callers that already own an arbitrary CGImage.
-@interface LCPreparedSkyRaster : NSObject
-@property(nonatomic,readonly) NSData *pixels;
-@property(nonatomic,readonly) id image;
-@property(nonatomic,readonly) size_t width,height;
-- (instancetype)initWithRGBA:(NSData *)pixels width:(size_t)width height:(size_t)height;
-@end
-LCPreparedSkyRaster *LCCityPrepareSky(CGImageRef upper,BOOL clearStyle,LCPaint **horizonColor,simd_float3 *horizonRGB);
-
-@interface LCPhotoSky : NSObject
-- (instancetype)initWithPhoto:(CGImageRef)photo;
-- (instancetype)initWithPhoto:(CGImageRef)photo overcast:(CGImageRef)overcast;
-- (instancetype)initWithRaster:(LCPreparedSkyRaster *)clear overcast:(LCPreparedSkyRaster *)overcast;
-- (LCSkyAppearance)applyAppearance:(LCSkyAppearance)appearance toScene:(SCNScene *)scene initial:(BOOL)initial;
-- (LCSkyGrade)apply:(LCSkyGrade)grade toScene:(SCNScene *)scene initial:(BOOL)initial;
-@end
-
 @class LCFixture;
 NSString *LCStreetLampModel(LCFixture *fixture);
 @interface LCStreetLighting : NSObject

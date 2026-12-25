@@ -6,6 +6,8 @@ on:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'
       - 'plugins/city/**'
+      - 'plugins/sky/**'
+      - 'resources/texture-sets/**'
       - 'plugins/buildings/**'
       - 'plugins/vehicle/**'
       - 'plugins/vehicle-damage/**'
@@ -20,6 +22,8 @@ on:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'
       - 'plugins/city/**'
+      - 'plugins/sky/**'
+      - 'resources/texture-sets/**'
       - 'plugins/buildings/**'
       - 'plugins/vehicle/**'
       - 'plugins/vehicle-damage/**'
@@ -514,7 +518,7 @@ jobs:
           build/HarborChecks/checks --check-metal
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=WeatherReview build/HarborChecks/Reviews/WeatherReview/review
-          python3 plugins/city/tests/check-sky-packer.py build/TerrainCache/kloofendal_overcast_puresky.jpg
+          python3 plugins/city/tests/check-sky-packer.py
           cc -std=c99 -O2 -Wall -Wextra -Werror plugins/city/tests/WeatherPolicyTests.c -o "$RUNNER_TEMP/WeatherPolicyTests" && "$RUNNER_TEMP/WeatherPolicyTests"
           review=build/HarborChecks/Reviews/WeatherReview/review
           "$review" games/harbor-district/data/maps/smena
