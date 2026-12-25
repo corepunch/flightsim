@@ -23,19 +23,19 @@ inline float3 sRGBFromLinear(float3 linear) {
 
 kernel void hudSave(imageblock<HUDPixel, imageblock_layout_implicit> pixels,
                     threadgroup uchar4 *world [[threadgroup(0)]],
-                    ushort2 thread [[thread_position_in_threadgroup]]) {
-    const uint index = thread.y * kTileWidth + thread.x;
-    world[index] = uchar4(rint(saturate(pixels.read(thread).color) * 255.f));
+                    ushort2 tileXY [[thread_position_in_threadgroup]]) {
+    const uint index = tileXY.y * kTileWidth + tileXY.x;
+    world[index] = uchar4(rint(saturate(pixels.read(tileXY).color) * 255.f));
     HUDPixel transparent;
     transparent.color = 0.f;
-    pixels.write(transparent, thread);
+    pixels.write(transparent, tileXY);
 }
 
 kernel void hudMerge(imageblock<HUDPixel, imageblock_layout_implicit> pixels,
                      threadgroup uchar4 *saved [[threadgroup(0)]],
-                     ushort2 thread [[thread_position_in_threadgroup]]) {
-    const float4 world = float4(saved[thread.y * kTileWidth + thread.x]) / 255.f;
-    const float4 hud = pixels.read(thread).color;
+                     ushort2 tileXY [[thread_position_in_threadgroup]]) {
+    const float4 world = float4(saved[tileXY.y * kTileWidth + tileXY.x]) / 255.f;
+    const float4 hud = pixels.read(tileXY).color;
     HUDPixel result;
     if (all(hud == 0.f)) {
         result.color = world; // Don't round-trip untouched color through a transfer function.
@@ -46,5 +46,5 @@ kernel void hudMerge(imageblock<HUDPixel, imageblock_layout_implicit> pixels,
         const float3 rgb = foreground.rgb + linearFromSRGB(world).rgb * (1.f - foreground.a);
         result.color = float4(sRGBFromLinear(rgb), foreground.a + world.a * (1.f - foreground.a));
     }
-    pixels.write(result, thread);
+    pixels.write(result, tileXY);
 }

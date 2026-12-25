@@ -19,8 +19,11 @@ jobs:
       - name: Build exact opt-in production sources; install external test observers only in this checkout
         run: |
           set -euxo pipefail
-          git fetch origin d08eb111359c4b67b77286da3ce1465aac38098f --depth=1
-          git diff --exit-code d08eb111359c4b67b77286da3ce1465aac38098f -- sources build.sh games/harbor-district
+          git fetch origin 82c041ceb43d1827d2547270beb4f3807bd16928 --depth=1
+          git diff --exit-code 82c041ceb43d1827d2547270beb4f3807bd16928 -- sources build.sh games/harbor-district
+          # Compile the actual release metallib before the expensive city cook.
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o "$RUNNER_TEMP/FinalHUD.air"
+          xcrun --sdk macosx metallib "$RUNNER_TEMP/FinalHUD.air" -o "$RUNNER_TEMP/FinalHUD.metallib"
           git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
           git checkout FETCH_HEAD -- tools/review/harbor-host-retention
           cp tools/review/harbor-final-hud-app/HarborHost.inc tools/review/harbor-host-retention/
