@@ -19,7 +19,6 @@ index 54e0471..9972194 100644
            normals:(NSData * _Nullable * _Nonnull)normals;
  @end
 diff --git a/sources/skeletal/SkeletalCharacterMotion.m b/sources/skeletal/SkeletalCharacterMotion.m
-index ee86ae5..52dc761 100644
 --- a/sources/skeletal/SkeletalCharacterMotion.m
 +++ b/sources/skeletal/SkeletalCharacterMotion.m
 @@ -1,4 +1,5 @@
@@ -28,7 +27,7 @@ index ee86ae5..52dc761 100644
  #import <math.h>
  
  typedef struct {
-@@ -605,11 +606,19 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+@@ -605,11 +606,19 @@
  
  @implementation SkeletalOffsetSkin {
      SkeletalOffsetRig *_rig;
@@ -49,7 +48,7 @@ index ee86ae5..52dc761 100644
      if (!rig || !vertexCount || vertexCount > 50000 || !Data(starts) || !Data(records) || !Data(basis) ||
          starts.length != (vertexCount + 1) * sizeof(uint32_t) || basis.length != sizeof(simd_double4x4) ||
          !records.length || records.length % sizeof(Influence)) return nil;
-@@ -618,6 +627,9 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+@@ -618,6 +627,9 @@
      NSUInteger total = records.length / sizeof(Influence);
      const uint8_t *offsets = starts.bytes, *weights = records.bytes;
      if (OffsetAt(offsets,0) || OffsetAt(offsets,vertexCount) != total) return nil;
@@ -59,7 +58,7 @@ index ee86ae5..52dc761 100644
      for (NSUInteger i = 0; i < vertexCount; ++i) {
          uint32_t begin = OffsetAt(offsets,i), end = OffsetAt(offsets,i+1);
          if (end <= begin || end > total || end - begin > rig.names.count) return nil;
-@@ -627,28 +639,61 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
+@@ -627,28 +639,86 @@
              if (row.bone >= rig.names.count || !isfinite(row.weight) || row.weight < 0 ||
                  !Finite3((simd_double3){row.x,row.y,row.z}) ||
                  !Finite3((simd_double3){row.nx,row.ny,row.nz})) return nil;
@@ -70,7 +69,7 @@ index ee86ae5..52dc761 100644
              sum += row.weight;
          }
          if (fabs(sum - 1) > 2e-6) return nil;
-     }
++    }
 +    NSMutableData *encoded=nil;
 +    if (compact) {
 +        encoded=[NSMutableData dataWithLength:total*sizeof(FSSkinInfluence16)];
@@ -83,7 +82,7 @@ index ee86ae5..52dc761 100644
 +        // Unreferenced joints have no values; table math must stay finite.
 +        for (NSUInteger b=0;b<rig.names.count;++b)
 +            if(ranges[b].maximum[0]<ranges[b].minimum[0])ranges[b]=(FSSkinBoneRange){0};
-+    }
+     }
      if ((self = [super init])) {
          _rig = rig;
          _vertexCount = vertexCount;
@@ -99,48 +98,59 @@ index ee86ae5..52dc761 100644
  - (BOOL)evaluate:(NSData *)pose positions:(NSData **)positions normals:(NSData **)normals {
      if (!positions || !normals || !Data(pose) || pose.length != _rig.names.count * sizeof(simd_double4x4)) return NO;
      NSUInteger bones = _rig.names.count, count = _vertexCount;
-     simd_double4x4 matrices[bones];
-+    // Fold each bone's affine U16 position decode and signed normal range
-+    // into its draw-time pose once per joint, never once per vertex influence.
++    const uint8_t *poseBytes=pose.bytes;
 +    const FSSkinBoneRange *ranges=_ranges.bytes;
-+    simd_double3x3 normalMatrices[ranges?bones:1];
-     const uint8_t *poseBytes = pose.bytes;
-     for (NSUInteger i = 0; i < bones; ++i) {
-         simd_double4x4 world = MatrixAtBytes(poseBytes, i);
-         if (!Similarity(world,YES)) return NO;
--        matrices[i] = simd_mul(_basis, world);
-+        simd_double4x4 m=simd_mul(_basis,world);
-+        if (ranges) {
-+            const FSSkinBoneRange b=ranges[i];
-+            simd_double4 origin={b.minimum[0],b.minimum[1],b.minimum[2],1};
-+            m.columns[3]=simd_mul(m,origin);
++    if(ranges){
++        // The cooked local offset/normal decode is folded into this pose once
++        // per bone. Keep one float SIMD palette on the stack, never a second
++        // expanded influence backing. The source/reference uses double below.
++        typedef struct {simd_float4 p[4],n[3];} PackedBonePose;
++        PackedBonePose palette[bones];
++        for(NSUInteger i=0;i<bones;++i){
++            simd_double4x4 world=MatrixAtBytes(poseBytes,i);
++            if(!Similarity(world,YES))return NO;
++            simd_double4x4 m=simd_mul(_basis,world);const FSSkinBoneRange b=ranges[i];
++            palette[i].p[3]=__builtin_convertvector(simd_mul(m,(simd_double4){b.minimum[0],b.minimum[1],b.minimum[2],1}),simd_float4);
 +            for(unsigned c=0;c<3;c++){
-+                normalMatrices[i].columns[c]=m.columns[c].xyz*((double)b.normalRange/127.);
-+                m.columns[c]*=((double)b.maximum[c]-b.minimum[c])/65535.;
++                palette[i].p[c]=__builtin_convertvector(m.columns[c]*(((double)b.maximum[c]-b.minimum[c])/65535.),simd_float4);
++                palette[i].n[c]=__builtin_convertvector(m.columns[c]*((double)b.normalRange/127.),simd_float4);
 +            }
 +        }
-+        matrices[i]=m;
++        const uint8_t *offsets=_starts.bytes;const FSSkinInfluence16 *src=_records.bytes;
++        NSMutableData *pd=[NSMutableData dataWithLength:count*3*sizeof(float)],*nd=[NSMutableData dataWithLength:pd.length];
++        float *p=pd.mutableBytes,*n=nd.mutableBytes;
++        for(NSUInteger i=0;i<count;++i){
++            simd_float4 point={0,0,0,0},normal={0,0,0,0};uint32_t begin=OffsetAt(offsets,i),end=OffsetAt(offsets,i+1);
++            for(NSUInteger j=begin;j<end;++j){
++                const FSSkinInfluence16 *rec=src+j;const PackedBonePose *k=palette+rec->bone;
++                // Two bounded integer vector loads cover bone/XYZ and NX/NY/NZ/pad;
++                // converting four lanes together maps to vector widening on Apple ARM.
++                simd_ushort4 uq;simd_char4 nq;memcpy(&uq,&rec->bone,sizeof(uq));memcpy(&nq,rec->normal,sizeof(nq));
++                simd_float4 posQ=__builtin_convertvector(uq,simd_float4),normQ=__builtin_convertvector(nq,simd_float4);
++                point+=(k->p[0]*posQ.y+k->p[1]*posQ.z+k->p[2]*posQ.w+k->p[3])*rec->weight;
++                normal+=(k->n[0]*normQ.x+k->n[1]*normQ.y+k->n[2]*normQ.z)*rec->weight;
++            }
++            float len=simd_length(normal.xyz);
++            if(!isfinite(point.x)||!isfinite(point.y)||!isfinite(point.z)||!isfinite(len)||len<1e-12f)return NO;
++            simd_float3 unit=normal.xyz/len;
++            p[i*3]=point.x;p[i*3+1]=point.y;p[i*3+2]=point.z;
++            n[i*3]=unit.x;n[i*3+1]=unit.y;n[i*3+2]=unit.z;
++        }
++        *positions=pd;*normals=nd;return YES;
++    }
+     simd_double4x4 matrices[bones];
+-    const uint8_t *poseBytes = pose.bytes;
+-    for (NSUInteger i = 0; i < bones; ++i) {
+-        simd_double4x4 world = MatrixAtBytes(poseBytes, i);
+-        if (!Similarity(world,YES)) return NO;
+-        matrices[i] = simd_mul(_basis, world);
++    for(NSUInteger i=0;i<bones;++i){
++        simd_double4x4 world=MatrixAtBytes(poseBytes,i);
++        if(!Similarity(world,YES))return NO;
++        matrices[i]=simd_mul(_basis,world);
      }
      const uint8_t *offsets = _starts.bytes, *rows = _records.bytes;
      NSMutableData *pd = [NSMutableData dataWithLength:count * 3 * sizeof(float)];
-@@ -657,7 +702,16 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
-     for (NSUInteger i = 0; i < count; ++i) {
-         simd_double3 pos = {0,0,0}, normal = {0,0,0};
-         uint32_t begin=OffsetAt(offsets,i), end=OffsetAt(offsets,i+1);
--        for (NSUInteger j = begin; j < end; ++j) {
-+        if (ranges) {
-+            const FSSkinInfluence16 *packed=(const FSSkinInfluence16 *)rows;
-+            for (NSUInteger j=begin;j<end;++j) {
-+                FSSkinInfluence16 r=packed[j];
-+                simd_double4 p={r.position[0],r.position[1],r.position[2],1};
-+                simd_double3 n={r.normal[0],r.normal[1],r.normal[2]};
-+                pos+=simd_mul(matrices[r.bone],p).xyz*r.weight;
-+                normal+=simd_mul(normalMatrices[r.bone],n)*r.weight;
-+            }
-+        } else for (NSUInteger j = begin; j < end; ++j) {
-             Influence row = InfluenceAt(rows,j);
-             simd_double4x4 matrix = matrices[row.bone];
-             pos += simd_mul(matrix, (simd_double4){row.x,row.y,row.z,1}).xyz * row.weight;
 diff --git a/sources/skeletal/SkeletalCompactInfluence.h b/sources/skeletal/SkeletalCompactInfluence.h
 new file mode 100644
 index 0000000..18d5a04
