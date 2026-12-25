@@ -20,10 +20,7 @@ static NSURL *DisposableSave(id self,SEL sel) {
     return url;
 }
 static id NoAudio(id self,SEL sel) { return nil; }
-static void SaveImage(NSImage *image,NSURL *url) {
-    NSData *png=[[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    CHECK(png.length>12000 && [png writeToURL:url atomically:YES]);
-}
+#include "EnvironmentFrame.h"
 static NSArray *Cast(DWorld *world) {
     return [@[(id)world.player] arrayByAddingObjectsFromArray:world.crew];
 }
@@ -141,6 +138,11 @@ int main(int argc,char **argv) { @autoreleasepool {
         [SCNTransaction flush];
         SaveImage([renderer snapshotAtTime:ticks/60.+.00001 withSize:size antialiasingMode:SCNAntialiasingModeNone],
                   [output URLByAppendingPathComponent:[NSString stringWithFormat:@"game-%02lu.png",(unsigned long)i]]);
+        if ([route[@"captureEnvironment"] boolValue]) {
+            CHECK(nodes.count == actualCast.count);
+            SaveEnvironmentFrame(renderer, nodes.allValues, ticks/60.+.00001, size,
+                [output URLByAppendingPathComponent:[NSString stringWithFormat:@"environment-%02lu.png",(unsigned long)i]]);
+        }
     }
     if(movie) {CHECK([movie finish]);printf("Native silent movie frames %lu\n",(unsigned long)movie.frameCount);}
     unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(hash,&worldDigest);

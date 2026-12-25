@@ -23,7 +23,7 @@ KESTREL = ROOT / "games/kestrel-frontier"
 # and hosted fixtures. Explicit counts protect the scenario contract; adding
 # an arbitrary model to the catalogue does not authorize placing it anywhere.
 STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
-           'BarCounter': 1,
+           'ObservationCounter': 1,
            'CargoLoader': 2,
            'Console': 3,
            'ContractTerminal': 1,
@@ -40,11 +40,13 @@ STATION_PROP_COUNTS = {'drift': {'Airlock': 1,
            'MugTray': 1,
            'ReceivingDeskControls': 1,
            'ScannerArch': 1,
-           'Seat': 2,
+           'ObservationSeat': 6,
+           'OrbitalDish': 1,
+           'RadiatorWing': 1,
            'ServiceJunction': 1,
            'Stanchion': 4,
            'TradeTerminal': 1,
-           'WallInk': 14},
+           'WallInk': 16},
  'sluice': {'Airlock': 1,
             'FilterSeparator': 2,
             'BarCounter': 1,
@@ -1492,8 +1494,8 @@ class DriftlineSandbox(unittest.TestCase):
             spec = json.loads((GAME / f"maps/{name}.json").read_text())
             world = json.loads((GAME / f"maps/{name}.world.json").read_text())
             loader = "ToolCart" if name in {"sluice", "helix"} else "CargoLoader"
-            story = {"ScannerArch":1, "HoloTable":1, loader:2 if name=="drift" else 1, "BarCounter":1}
-            props = [row for row in spec["props"] if row["mesh"] in {"ScannerArch","HoloTable","CargoLoader","ToolCart","BarCounter"}]
+            story = {"ScannerArch":1, "HoloTable":1, loader:2 if name=="drift" else 1, ("ObservationCounter" if name=="drift" else "BarCounter"):1}
+            props = [row for row in spec["props"] if row["mesh"] in {"ScannerArch","HoloTable","CargoLoader","ToolCart","BarCounter","ObservationCounter"}]
             self.assertEqual(Counter(row["mesh"] for row in props), Counter(story), name)
             arch = next(row["pos"] for row in props if row["mesh"]=="ScannerArch")
             self.assertLess(abs(arch[0]), 0.2, name)

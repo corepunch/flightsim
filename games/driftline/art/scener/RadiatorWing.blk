@@ -1,0 +1,97 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="radiator-slewing-foot">
+    <shape id="p12" closed="0" v="0 0 70 0 74 5 74 13 65 20 0 20" />
+    <lathe shape="p12" segments="12" name="PropIron_turned_anchor_flange" color=".23 .27 .29" pos="0 0 0" rot="0 0 0" />
+    <shape id="p13" closed="0" v="0 18 48 18 50 24 50 37 43 42 0 42" />
+    <lathe shape="p13" segments="12" name="PropSteel_turned_slewing_bearing" color=".43 .47 .49" pos="0 0 0" rot="0 0 0" />
+    <shape name="PropIron_main_coupler" color=".23 .27 .29" closed="1" v="-34.5 -30.5 34.5 -30.5 42.5 -22.5 42.5 22.5 34.5 30.5 -34.5 30.5 -42.5 22.5 -42.5 -22.5" pos="0 66 0">
+      <extrude amount="60" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+    <box name="PropSteel_mast" color=".43 .47 .49" pos="0 154 -9" size="38 192 38" />
+    <box name="PropTeal_actuator_cabinet" color=".24 .42 .43" pos="0 111 19" size="43 72 17" />
+    <box name="PropSilver_side_service_pins" color=".68 .70 .69" pos="0 208 0" size="54 12 52" />
+    <box name="PropIron_crosshead" color=".23 .27 .29" pos="0 251 -9" size="98 28 50" />
+  </group>
+  <group name="left-radiator-bank" pos="-144 247 0" rot="-12 -10 0">
+    <box name="PropIron_panel_back" color=".23 .27 .29" pos="0 0 -9" size="252 230 19" />
+    <box name="PropBlue_recessed_cell_field" color=".15 .23 .32" pos="0 0 4" size="227 204 13" />
+    <box name="PropSteel_vertical_frame" color=".43 .47 .49" pos="-121 0 5" size="16 234 25" />
+    <box name="PropSteel_vertical_frame" color=".43 .47 .49" pos="121 0 5" size="16 234 25" />
+    <box name="PropSilver_horizontal_frame" color=".68 .70 .69" pos="0 -109 5" size="226 16 25" />
+    <box name="PropSilver_horizontal_frame" color=".68 .70 .69" pos="0 109 5" size="226 16 25" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="-99 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-81 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-63 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="-45 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-27 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-9 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="9 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="27 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="45 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="63 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="81 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="99 0 16" size="8 197 12" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 -53 20" size="218 5 8" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 0 20" size="218 5 8" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 53 20" size="218 5 8" />
+    <box name="PropOchre_edge_identification" color=".64 .48 .23" pos="0 -97 20" size="106 5 9" />
+    <shape id="p14" closed="0" v="0 -26 17 -26 19 -21 19 21 16 26 0 26" />
+    <lathe shape="p14" segments="10" name="PropSteel_turned_bank_hinge" color=".43 .47 .49" pos="131 0 -5" rot="0 0 0" />
+    <group pos="0 -56 -26" rot="0 0 23">
+      <box name="PropIron_rear_diagonal_support" color=".23 .27 .29" pos="0 0 0" size="214 7 10" />
+    </group>
+    <shape id="p15" closed="0" v="0 -108 5 -108 5 108 0 108" />
+    <lathe shape="p15" segments="8" name="PropSilver_turned_coolant_manifold" color=".68 .70 .69" pos="0 -92 -29" rot="0 0 -90" />
+    <box name="PropTeal_manifold_coupler" color=".24 .42 .43" pos="112 -92 -29" size="19 13 13" />
+    <group pos="0 56 -26" rot="0 0 -23">
+      <box name="PropIron_rear_diagonal_support" color=".23 .27 .29" pos="0 0 0" size="214 7 10" />
+    </group>
+    <shape id="p16" closed="0" v="0 -108 5 -108 5 108 0 108" />
+    <lathe shape="p16" segments="8" name="PropSilver_turned_coolant_manifold" color=".68 .70 .69" pos="0 92 -29" rot="0 0 -90" />
+    <box name="PropTeal_manifold_coupler" color=".24 .42 .43" pos="112 92 -29" size="19 13 13" />
+    <shape id="p17" closed="0" v="0 -89 6 -89 6 89 0 89" />
+    <lathe shape="p17" segments="8" name="PropSteel_turned_vertical_return_header" color=".43 .47 .49" pos="118 0 -29" rot="0 0 0" />
+  </group>
+  <group name="right-radiator-bank" pos="144 247 0" rot="-12 10 0">
+    <box name="PropIron_panel_back" color=".23 .27 .29" pos="0 0 -9" size="252 230 19" />
+    <box name="PropBlue_recessed_cell_field" color=".15 .23 .32" pos="0 0 4" size="227 204 13" />
+    <box name="PropSteel_vertical_frame" color=".43 .47 .49" pos="-121 0 5" size="16 234 25" />
+    <box name="PropSteel_vertical_frame" color=".43 .47 .49" pos="121 0 5" size="16 234 25" />
+    <box name="PropSilver_horizontal_frame" color=".68 .70 .69" pos="0 -109 5" size="226 16 25" />
+    <box name="PropSilver_horizontal_frame" color=".68 .70 .69" pos="0 109 5" size="226 16 25" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="-99 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-81 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-63 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="-45 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-27 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="-9 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="9 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="27 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="45 0 16" size="8 197 12" />
+    <box name="PropSteel_radiator_fin" color=".43 .47 .49" pos="63 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="81 0 16" size="8 197 12" />
+    <box name="PropTeal_radiator_fin" color=".24 .42 .43" pos="99 0 16" size="8 197 12" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 -53 20" size="218 5 8" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 0 20" size="218 5 8" />
+    <box name="PropSilver_transverse_fin_support" color=".68 .70 .69" pos="0 53 20" size="218 5 8" />
+    <box name="PropOchre_edge_identification" color=".64 .48 .23" pos="0 -97 20" size="106 5 9" />
+    <shape id="p18" closed="0" v="0 -26 17 -26 19 -21 19 21 16 26 0 26" />
+    <lathe shape="p18" segments="10" name="PropSteel_turned_bank_hinge" color=".43 .47 .49" pos="-131 0 -5" rot="0 0 0" />
+    <group pos="0 -56 -26" rot="0 0 -23">
+      <box name="PropIron_rear_diagonal_support" color=".23 .27 .29" pos="0 0 0" size="214 7 10" />
+    </group>
+    <shape id="p19" closed="0" v="0 -108 5 -108 5 108 0 108" />
+    <lathe shape="p19" segments="8" name="PropSilver_turned_coolant_manifold" color=".68 .70 .69" pos="0 -92 -29" rot="0 0 -90" />
+    <box name="PropTeal_manifold_coupler" color=".24 .42 .43" pos="-112 -92 -29" size="19 13 13" />
+    <group pos="0 56 -26" rot="0 0 23">
+      <box name="PropIron_rear_diagonal_support" color=".23 .27 .29" pos="0 0 0" size="214 7 10" />
+    </group>
+    <shape id="p20" closed="0" v="0 -108 5 -108 5 108 0 108" />
+    <lathe shape="p20" segments="8" name="PropSilver_turned_coolant_manifold" color=".68 .70 .69" pos="0 92 -29" rot="0 0 -90" />
+    <box name="PropTeal_manifold_coupler" color=".24 .42 .43" pos="-112 92 -29" size="19 13 13" />
+    <shape id="p21" closed="0" v="0 -89 6 -89 6 89 0 89" />
+    <lathe shape="p21" segments="8" name="PropSteel_turned_vertical_return_header" color=".43 .47 .49" pos="-118 0 -29" rot="0 0 0" />
+  </group>
+</prefab>

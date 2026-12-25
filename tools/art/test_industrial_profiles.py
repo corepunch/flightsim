@@ -6,6 +6,45 @@ import industrial_profile as a
 class ProfileTests(unittest.TestCase):
     def test_release_default_has_verified_roles(self):
         with patch.dict(os.environ,{},clear=True):self.assertEqual(a.prepare(),a.CLEAN)
+    def test_clean_author_regenerates_exact_checked_in_station_aliases(self):
+        import station_surface_roles as roles
+        current=json.loads((a.CLEAN/'materials.json').read_text())
+        rebuilt=dict(current);samplers=dict(current['samplers']);rebuilt['samplers']=samplers
+        aliases=[row[0] for row in roles.SURFACES]+[role for role,_ in roles.lens_aliases()]
+        self.assertEqual(len(set(aliases)),9)
+        for role in aliases:
+            del rebuilt[role];del samplers[role]
+        roles.add_clean_roles(rebuilt,samplers)
+        self.assertEqual(rebuilt,current)
+        with self.assertRaisesRegex(ValueError,'duplicate'):
+            roles.add_clean_roles(rebuilt,samplers)
+
+    def test_wip_distinct_role_pixels_and_clean_alias_reuse(self):
+        clean=json.loads((a.CLEAN/'materials.json').read_text())
+        local=a.private_registry(clean)
+        self.assertEqual(set(clean),set(local))
+        self.assertEqual(clean['samplers'],local['samplers'])
+        for role,base in (
+            ('andromeda-wall/observation-service','industrial/oxide'),
+            ('andromeda-wall/observation-accent','industrial/ochre'),
+            ('andromeda-ceiling/observation-cross','masonry/basalt')):
+            self.assertEqual(clean[role],clean[base])
+            self.assertNotEqual(local[role],local[base])
+        for suffix in ('','-emit'):
+            self.assertEqual(local['andromeda-lamp/observation-work'+suffix],local['andromeda-lamp/work'+suffix])
+            self.assertEqual(local['andromeda-lamp/observation-exterior'+suffix],local['andromeda-lamp/work'+suffix])
+    def test_station_extensions_do_not_modify_the_tactical_material_set(self):
+        import sys
+        sys.path.insert(0,str(a.ROOT/'games/signal-breach/tools'))
+        import andromeda_wip as cold
+        original=cold.files()
+        full=a.native_profile_files(original)
+        self.assertEqual(original,cold.files())
+        self.assertFalse(any('observation-' in role for role in original))
+        self.assertEqual(len(full)-len(original),9)
+        for k,v in original.items():self.assertEqual(full[k],v)
+        for source in full.values():self.assertFalse(Path(source).is_absolute())
+
     def test_wip_requires_explicit_development_not_release_or_archive(self):
         for env in ({},{'CONFIGURATION':'Release','FLIGHT_PRIVATE_DEVELOPMENT':'1'},{'ACTION':'archive','FLIGHT_PRIVATE_DEVELOPMENT':'1'}):
             with patch.dict(os.environ,env,clear=True):

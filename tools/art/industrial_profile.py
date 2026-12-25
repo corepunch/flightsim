@@ -4,6 +4,8 @@ The release path is independent of Pillow or the optional original pack.
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
+import station_surface_roles
+from station_surface_roles import native_profile_files, private_registry
 ROOT=Path(__file__).resolve().parents[2]
 CLEAN=ROOT/'resources/industrial-surfaces'
 SOURCE_DIGEST='8d1b7946e961650717fb0776d0750cf157750fce8f243413974173fd2bfc12c1'
@@ -45,7 +47,7 @@ def hashes(s,registry):
 def _validate_private(s):
     m=json.loads((s/'materials.json').read_text());p=json.loads((s/'PRIVATE-PROFILE.json').read_text())
     clean=json.loads((CLEAN/'materials.json').read_text())
-    if m!=clean or p.get('profile')!='andromeda-wip' or p.get('source')!=SOURCE_DIGEST or p.get('outputs')!=hashes(s,m):
+    if m!=private_registry(clean) or p.get('profile')!='andromeda-wip' or p.get('source')!=SOURCE_DIGEST or p.get('outputs')!=hashes(s,m):
         raise ValueError('invalid or stale private profile; rebuild it from the original')
     return p
 def prepare():
@@ -56,13 +58,13 @@ def prepare():
     from PIL import Image,ImageOps
     sys.path.insert(0,str(ROOT/'games/signal-breach/tools'))
     import andromeda_wip as bindings
-    registry=json.loads((CLEAN/'materials.json').read_text())
+    registry=private_registry(json.loads((CLEAN/'materials.json').read_text()))
     expected={k for k,v in registry.items() if isinstance(v,str)}
-    native=bindings.files();extra={'industrial/prop-detail','industrial/service-panels','lights/strip-magenta','lights/strip-magenta-emit'}
+    native=native_profile_files(bindings.files());extra={'industrial/prop-detail','industrial/service-panels','lights/strip-magenta','lights/strip-magenta-emit'}
     if expected!=set(native)|extra:raise ValueError('release and local WIP roles diverged')
     # The output receipt is about pixels: changing validation or app staging cannot invalidate every bake.
     import inspect
-    builder=hashlib.sha256((inspect.getsource(prepare)+sha(bindings.__file__)+sha(CLEAN/'materials.json')+sha(CLEAN/'prop-detail.png')).encode()).hexdigest()
+    builder=hashlib.sha256((inspect.getsource(prepare)+sha(station_surface_roles.__file__)+sha(bindings.__file__)+sha(CLEAN/'materials.json')+sha(CLEAN/'prop-detail.png')).encode()).hexdigest()
     if (out/'PRIVATE-PROFILE.json').is_file():
         try:
             if _validate_private(out).get('builder')==builder:return out
@@ -71,8 +73,12 @@ def prepare():
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         tmp=Path(tmp)
         def original(name):return pack/'textures'/('andromeda_'+name)
+        mapped={}
         for key,s in native.items():
-            dest=tmp/registry[key]
+            filename=registry[key]
+            if filename in mapped and mapped[filename]!=s:raise ValueError('private material alias has conflicting original pixels: '+filename)
+            mapped[filename]=s
+            dest=tmp/filename
             if key.endswith('-emit'):
                 with Image.open(original(s)) as im:im.convert('RGB').save(dest)
             else:shutil.copyfile(original(s),dest)
@@ -90,7 +96,7 @@ def prepare():
                 atlas.paste(cell,((i%2)*256,(i//2)*256))
         atlas.save(tmp/registry['industrial/service-panels'])
         shutil.copyfile(CLEAN/registry['industrial/prop-detail'],tmp/registry['industrial/prop-detail'])
-        shutil.copyfile(CLEAN/'materials.json',tmp/'materials.json')
+        (tmp/'materials.json').write_text(json.dumps(registry,indent=2,sort_keys=True)+'\n')
         for f in ('speedys_andromeda.txt','speedys_andromeda2.txt'):shutil.copyfile(pack/f,tmp/f)
         record={'profile':'andromeda-wip','source':SOURCE_DIGEST,'builder':builder,'license':'private non-commercial development only','outputs':hashes(tmp,registry)}
         (tmp/'PRIVATE-PROFILE.json').write_text(json.dumps(record,sort_keys=True))
