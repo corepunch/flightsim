@@ -41,7 +41,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -116,6 +116,38 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -f plugins/Checks.mk world-probe
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk grand-meridian-review
+      - name: Compare original and revised rooms through the standard native hotel route
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-hotel-art-ab]')
+        env:
+          BASELINE_COMMIT: ${{ github.event.before }}
+          HARBOR_MERIDIAN_ART_COMPARE: 1
+        run: |
+          set -euo pipefail
+          build/HarborChecks/checks --check-metal
+          make -f plugins/Checks.mk world-probe
+          game=games/harbor-district
+          room="$game/data/interiors/grand-meridian/lobby.bsp"
+          d="$RUNNER_TEMP/meridian-art";mkdir -p "$d"
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$BASELINE_COMMIT"
+          git show "$BASELINE_COMMIT:$room" > "$d/base.bsp"
+          cp "$room" "$d/revised.bsp"
+          if cmp -s "$d/base.bsp" "$d/revised.bsp"; then echo "Both room versions are identical" >&2; exit 1; fi
+          trap 'cp "$d/revised.bsp" "$room"' EXIT
+          for arm in base revised; do
+            cp "$d/$arm.bsp" "$room"
+            make -j 4 -f "$game/tests/Checks.mk" grand-meridian-review
+            mv build/HarborChecks/GrandMeridian "$d/$arm"
+          done
+          python3 -B "$game/tools/meridian_depth_proof.py" "$room"
+          python3 -B "$game/tests/compare-meridian-rooms.py" "$d/base" "$d/revised" "$d/compact"
+      - name: Keep compact public native hotel camera pairs
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-hotel-art-ab]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-meridian-registered-rooms
+          path: ${{ runner.temp }}/meridian-art/compact
+          retention-days: 1
+          if-no-files-found: error
       - name: Verify genuine public bench motion and fail-closed contact
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bench]')
         run: |

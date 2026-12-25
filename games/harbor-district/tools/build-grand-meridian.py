@@ -14,6 +14,8 @@ sys.path.insert(0,str(REPO/'tools/bsp'))
 from compile_q3_world import compile_world
 from static_model_hpr5 import near_obj
 from static_model_obj import export_obj
+from meridian_architecture import build_joinery
+from meridian_depth_proof import measure as measure_architecture
 from meridian_wall_art import ROOT as RELIEF_ROOT, OUT as RELIEF_EXPORT, check as check_reliefs
 
 FONT=REPO/"games/driftline/art/type/russo-one/RussoOne-Regular.ttf"
@@ -374,7 +376,8 @@ def world(furniture):
             box=[X[0],Y[0],0],[X[1],Y[1],hi[1]]
             solids.append({'material':'meridian/ivory','collisionOnly':True,'detail':True,'faces':list(box_faces(*box,1.))})
             entities.append({'model':'models/meridian-'+name.lower()+'.obj','origin':[x,y,-lo[1]],'angle':angle})
-    return {'start':[0,1.15,.06], 'ambient':.09,'minlight':.06,'solids':solids,'lights':lights,
+    joinery=build_joinery(b,solids,point)
+    return {'architecturalKit':joinery,'start':[0,1.15,.06], 'ambient':.09,'minlight':.06,'solids':solids,'lights':lights,
             'surface_lights':{'meridian/glow':85},'spotlights':spots,'brightness':1.0,
             'patches':patches,'patchShadows':True,'vertexModelEntities':entities,
             'vertexModelNames':sorted({'meridian-props/'+r for row in furniture.values()for r in row['roles']}),
@@ -401,6 +404,7 @@ def main():
             furniture_stage(furniture,source,folder,textures)
             data=compile_world(source,args.q3map2,textures,folder,lightmap_density=1,bounce=4)
             proof=validate_cooked_furniture(data,source,furniture)
+            proof.update(measure_architecture(data))
             (args.out/'art-receipt.json').write_text(json.dumps(proof,indent=2)+'\n');print(proof,flush=True)
             # Standard four-bounce world; no stale rejected fixture channel
             # or unverified shadow layer accompanies the baked art.

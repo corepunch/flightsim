@@ -191,3 +191,33 @@ excludes all owner-local character pixels and is documentation only, not a
 runtime texture. Exact full hosted city cook, standard native checks and the
 explicit Grand Meridian entry/rooms/exit plus shared probe test passed in
 [Harbor city verification 51806816771](https://github.com/corepunch/flightsim/actions/runs/51806816771).
+
+### V6: architectural depth on the existing public route
+
+The reference is how the [Chimera common area](https://niburg.artstation.com/projects/xJGWkX)
+and [Royal Palace](https://niburg.artstation.com/projects/eaEXQ3) frame their
+rooms, not their assets. In the hotel that means a low vestibule opening onto
+two deep coffered bays, four stone arcades rising out of the round column line,
+an actual pigeonhole key press behind reception, and a quiet stone hearth
+opposite the lounge seats. Room identity comes from the silhouette and
+function of each fitting. Two warm wall fixtures emphasize the portals.
+All geometry is original; the existing material set and painted wall title
+are unchanged. There are no extra material effects, UI layers or runtime prop
+nodes. The existing furniture and relief meshes remain vertex-lit map models.
+
+The four-bounce Q3Map2 BSP is 1,127,944 bytes (V5: 958,876; +169,068).
+The map still uses two 128² lightmap pages, 14 PVS clusters, the same
+15 rendered material roles and all 36 curved column patches. There are 370
+source brushes versus 232. From the final compiled triangles, the coffer
+floor-to-field depths are 47.3 cm, the walnut pigeonholes 23.0 cm and the
+hearth 21.1 cm; all four segmental arch crowns stand above the spring courses.
+No added runtime texture files. Check the actual installed BSP with:
+
+    python3 games/harbor-district/tools/meridian_depth_proof.py \
+      games/harbor-district/data/interiors/grand-meridian/lobby.bsp
+
+The optional '[harbor-hotel-art-ab]' CI push compares the previous and
+candidate rooms with one build of the normal game. It uses the actual street
+entrance, all six indoor destinations and a normal return to the street.
+It checks retained-state equality, actor coordinates and camera registration
+before writing four compact before/after image pairs.
