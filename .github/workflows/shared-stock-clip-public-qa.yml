@@ -1,0 +1,36 @@
+name: Shared stock clip public gameplay (isolated QA)
+on:
+  push:
+    branches: [qa/shared-stock-clip-public-witness-dec25]
+permissions:
+  contents: read
+jobs:
+  driftline:
+    runs-on: macos-15
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        witness: [public, motion]
+    steps:
+      - name: Checkout the exact product parent
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          test "$(git diff --name-only FETCH_HEAD^ FETCH_HEAD)" = ".github/workflows/shared-stock-clip-public-qa.yml"
+          git checkout --detach FETCH_HEAD^
+          test "$(git rev-parse HEAD)" = "c410921a19597bb711235150ed26b3d191576361"
+      - name: Official stock public native gameplay contracts
+        if: matrix.witness == 'public'
+        run: |
+          set -euo pipefail
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Facing witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewTalk witness
+      - name: Stock actual native station, ship and footstep transitions
+        if: matrix.witness == 'motion'
+        run: |
+          set -euo pipefail
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=InteriorMotion WITNESS_ARGS=drift witness
+          make -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=InteriorMotion WITNESS_ARGS=freeport witness
