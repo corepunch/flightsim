@@ -1,0 +1,22 @@
+{
+  "drift": {
+    "stock": {
+      "drawNodes": 493,
+      "triangles": 51557
+    },
+    "certified": {
+      "drawNodes": 493,
+      "triangles": 50661
+    }
+  },
+  "helix": {
+    "stock": {
+      "drawNodes": 297,
+      "triangles": 29863
+    },
+    "certified": {
+      "drawNodes": 297,
+      "triangles": 29095
+    }
+  }
+}
