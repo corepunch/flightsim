@@ -182,6 +182,7 @@ class World:
         self.name = name
         self.mood = dict(MOODS[name], surface=dict(MOODS[name]["surface"]))
         self.solids = []
+        self.patches = []
         self.clips = []
         self.lights = []
         self.spotlights = []
@@ -388,6 +389,7 @@ class World:
     def world_json(self):
         return {
             "solids": self.solids,
+            **({"patches": self.patches} if self.patches else {}),
             "clip_boxes": self.clips,
             "start": list(self.start),
             **lighting.baked(self),
@@ -898,7 +900,7 @@ def main():
     registry=json.loads((TEXTURES/'materials.json').read_text())
     roles={k for k,v in registry.items() if isinstance(v,str)}
     for w in worlds:
-        missing={solid['material'] for solid in w.solids}-roles
+        missing={surface['material'] for surface in [*w.solids,*w.patches]}-roles
         if missing: raise ValueError(f'{w.name}: undeclared industrial surfaces: {sorted(missing)}')
     if args.skip_compile:
         for world in worlds:
