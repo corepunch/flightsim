@@ -23,9 +23,9 @@ def main():
                         '-fsanitize=undefined','-fno-sanitize-recover=all',str(ROOT/'plugins/mesh/format/StaticSections.c'),
                         str(pathlib.Path(__file__).with_name('inspect.c')),'-lz','-o',str(binary)],check=True)
         passed=0
-        def check(b,valid=False):
+        def check(b,valid=False,extra=()):
             nonlocal passed
-            path.write_bytes(b);r=subprocess.run([binary,path],stdout=subprocess.PIPE)
+            path.write_bytes(b);r=subprocess.run([binary,path,*extra],stdout=subprocess.PIPE)
             assert r.returncode==(0 if valid else 1),(passed,r.returncode)
             passed+=1
             return r.stdout.decode().strip()
@@ -33,6 +33,9 @@ def main():
         small=section(0,3,[tri]);base=packet([small]);ix=64+24+3*48
         wide=packet([small,section(1,65536,[group(11,[65535,0,2],2)]),section(2,65537,[group(11,[65536,0,2],4)])])
         print(check(wide,True));print(check(base,True))
+        for dimension in ('bytes','sections','part-vertices','groups','indices','vertices','triangles','slots'):
+            check(base,extra=[dimension])
+        check(packet([section(0,65537,[group(0,[0,1,2],4)])]))  # no index justifies this wide section
         for end in range(len(base)): check(base[:end])
         for off in [0,4,8,12,16,48,52,56,60,64+20,ix+8]:
             check(word(base,off,0xdeadbeef))

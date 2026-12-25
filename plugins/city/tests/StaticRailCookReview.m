@@ -1,7 +1,5 @@
 // Isolated two-stage integration probe, NOT an alternate shipping or startup path.
 #import "../render/CityRender.h"
-#import "../src/City.h"
-#import "Common.h"
 #import "../../buildings/src/LCBuilding.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
@@ -9,8 +7,6 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <libproc.h>
-#include <malloc/malloc.h>
-#include <mach/task_info.h>
 #include <mach/mach_vm.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -19,6 +15,10 @@
 #include <zlib.h>
 
 #define CHECK(x) do { if(!(x)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);exit(1);} } while(0)
+// Generous per-owner guardrails above the measured 52 cells, 247,948 vertices,
+// 164,024 triangles and 12,889,040 bytes. Refuse growth, never alter geometry to fit.
+static const MSBudget RailBudget={16u<<20,128,65536,12,524288,320000,220000,LCRailTread+1};
+_Static_assert(LCMeshStride == MSVertexStride, "native city attribute stream changed");
 static void SetWord(NSMutableData *d,NSUInteger off,uint32_t v) {
     CHECK(off<=d.length && d.length-off>=4); v=CFSwapInt32HostToLittle(v);
     [d replaceBytesInRange:NSMakeRange(off,4) withBytes:&v];
@@ -46,7 +46,10 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
     NSMutableArray *paths=[NSMutableArray array];
     for(NSDictionary *t in survey[@"tracks"]) [paths addObject:[[LCRailTrack alloc]initWithPoints:t[@"points"] halfGauge:gauge]];
     LCRailSteelwork *steel=LCRailBuildStatic(survey,paths,^(NSString *name,LCMesh *mesh){(void)name;(void)mesh;});
-    NSMutableData *d=[NSMutableData dataWithLength:MSHeaderBytes];__block uint32_t sections=0;
+    NSMutableData *d=[NSMutableData dataWithLength:MSHeaderBytes];__block uint32_t sections=0,vertices=0,triangles=0,maxLocal=0,groups16=0;
+    typedef struct { float low[12],high[12]; } Ranges;
+    __block Ranges stats;
+    for(unsigned a=0;a<12;a++){stats.low[a]=INFINITY;stats.high[a]=-INFINITY;}
     [d replaceBytesInRange:NSMakeRange(0,4) withBytes:"FSS1"];SetWord(d,4,0x01020304);
     [d replaceBytesInRange:NSMakeRange(16,32) withBytes:identity.bytes];SetWord(d,52,1);
     [steel visitSections:^(int64_t key,LCMesh *mesh){
@@ -55,11 +58,26 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
         NSUInteger nv=mesh.vertices.length/MSVertexStride, start=d.length;
         CHECK(nv>0 && nv<=UINT32_MAX && mesh.vertices.length==nv*MSVertexStride && mesh.colors.length==nv*MSColorStride &&
               mesh.groups.count>0 && mesh.groups.count<=UINT32_MAX && nv<=NSUIntegerMax/MSColorStride);
+        CHECK(sections<RailBudget.sections && nv<=RailBudget.verticesPerSection && nv<=RailBudget.totalVertices-vertices);
+        vertices+=(uint32_t)nv; maxLocal=MAX(maxLocal,(uint32_t)nv);
+        const float *attr=mesh.vertices.bytes,*rgba=mesh.colors.bytes;
+        for(NSUInteger i=0;i<nv;i++) {
+            for(unsigned a=0;a<12;a++){
+                float value=a<8?attr[8*i+a]:rgba[4*i+a-8];CHECK(isfinite(value));
+                stats.low[a]=fminf(stats.low[a],value);stats.high[a]=fmaxf(stats.high[a],value);
+            }
+            float nx=attr[8*i+3],ny=attr[8*i+4],nz=attr[8*i+5];
+            CHECK(fabsf(nx*nx+ny*ny+nz*nz-1)<.001f);
+            // Rail emitter specifically writes grayscale AO, not a city-wide colour rule.
+            CHECK(rgba[4*i]>=0 && rgba[4*i]<=1 && rgba[4*i]==rgba[4*i+1] && rgba[4*i]==rgba[4*i+2] && rgba[4*i+3]==1);
+        }
         [d increaseLengthBy:MSSectionBytes];SetWord(d,start,(uint32_t)k);SetWord(d,start+4,(uint32_t)(k>>32));
         SetWord(d,start+12,(uint32_t)nv);SetWord(d,start+16,(uint32_t)mesh.groups.count);
         [d appendData:mesh.vertices];[d appendData:mesh.colors];
         for(LCMeshGroup *g in mesh.groups) {
             NSUInteger at=d.length,num=g.indices.length/4;CHECK(g.slot>=0&&g.slot<=LCRailTread&&g.indices.length==num*4&&num<=UINT32_MAX);
+            CHECK(num<=RailBudget.indicesPerGroup && num%3==0 && num/3<=RailBudget.totalTriangles-triangles);
+            triangles+=(uint32_t)(num/3);groups16+=(nv<=65536);
             [d increaseLengthBy:8];SetWord(d,at,(uint32_t)g.slot);SetWord(d,at+4,(uint32_t)num);
             if(nv<=65536) {
                 at=d.length; [d increaseLengthBy:num*2]; uint16_t *dst=(uint16_t *)((uint8_t*)d.mutableBytes+at);
@@ -68,12 +86,16 @@ static NSData *Cook(NSDictionary *survey,float gauge,NSData *identity,NSArray *l
             } else [d appendData:g.indices];
             [d increaseLengthBy:(4-(d.length&3))&3];
         }
-        CHECK(d.length<=UINT32_MAX);SetWord(d,start+8,(uint32_t)(d.length-start));sections++;
+        CHECK(d.length<=RailBudget.fileBytes);SetWord(d,start+8,(uint32_t)(d.length-start));sections++;
         if(livePalette) CheckLiveSection((MSSpan){(const uint8_t *)d.bytes+start,d.length-start},mesh,livePalette);
     }];
     SetWord(d,8,(uint32_t)d.length);SetWord(d,12,sections);
     SetWord(d,48,(uint32_t)crc32(0,(const uint8_t *)d.bytes+MSHeaderBytes,(uInt)(d.length-MSHeaderBytes)));
-    MSFile f;CHECK(MSValidate(d.bytes,d.length,identity.bytes,LCRailTread+1,&f));
+    MSFile f;CHECK(MSValidate(d.bytes,d.length,identity.bytes,RailBudget,&f));
+    printf("FSS1 budget actual: %lu/%u bytes, %u/%u sections, %u/%u vertices (%u peak local), %u/%u triangles, %u u16 groups, no u32\n",
+       (unsigned long)d.length,RailBudget.fileBytes,sections,RailBudget.sections,vertices,RailBudget.totalVertices,maxLocal,triangles,RailBudget.totalTriangles,groups16);
+    const char *names[]={"x","y","z","nx","ny","nz","u","v","r","g","b","a"};
+    for(unsigned a=0;a<12;a++)printf("%s=[%.9g,%.9g]%c",names[a],stats.low[a],stats.high[a],a==11?'\n':' ');
     return d;
 }
 static NSData *Map(NSURL *url) {
@@ -141,130 +163,9 @@ static void CheckBacking(SCNNode *root,NSUInteger mappingLength,const MSFile *f,
     printf("SceneKit source/element data aliases file: %llu of %lu bytes; sections %u, vertices %llu, triangles %llu\n",
            (unsigned long long)n,(unsigned long)mappingLength,f->sections,(unsigned long long)v,(unsigned long long)t);
 }
-// Disposable QA harness: isolate the static geometry owner, not the whole game.
-static void Meter(const char *mode,const char *phase,id<MTLDevice> device) {
-    task_vm_info_data_t vm={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
-    CHECK(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
-    malloc_statistics_t ms={0};malloc_zone_statistics(NULL,&ms);
-    printf("RAIL-METER %s %s physical=%llu live=%zu gpu=%llu\n",mode,phase,(unsigned long long)vm.phys_footprint,
-           ms.size_in_use,(unsigned long long)device.currentAllocatedSize);
-}
-static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture> tex,id<MTLTexture> depth,BOOL pixelCheck) {
-    MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
-    pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
-    pass.depthAttachment.clearDepth=1;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;
-    pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(.02,.02,.02,1);
-    id<MTLCommandBuffer> cb=queue.commandBuffer;
-    [renderer renderAtTime:0 viewport:CGRectMake(0,0,tex.width,tex.height) commandBuffer:cb passDescriptor:pass];
-    [cb commit];[cb waitUntilCompleted];CHECK(cb.status==MTLCommandBufferStatusCompleted);
-    if(pixelCheck){
-        NSMutableData *d=[NSMutableData dataWithLength:tex.width*tex.height*4];
-        [tex getBytes:d.mutableBytes bytesPerRow:tex.width*4 fromRegion:MTLRegionMake2D(0,0,tex.width,tex.height) mipmapLevel:0];
-        static unsigned shot=0;
-        NSString *dir=NSProcessInfo.processInfo.environment[@"RUNNER_TEMP"],*sample=NSProcessInfo.processInfo.environment[@"RAIL_SAMPLE"];
-        CHECK(dir.length && sample.length);
-        NSString *stamp=[NSString stringWithFormat:@"rail-%@-%u.bgra",sample,shot++];
-        CHECK([d writeToFile:[dir stringByAppendingPathComponent:stamp] atomically:NO]);
-        uint8_t h[CC_SHA256_DIGEST_LENGTH];CC_SHA256(d.bytes,(CC_LONG)d.length,h);
-        const uint32_t *pix=d.bytes;NSUInteger contrast=0;for(NSUInteger i=1;i<d.length/4;i++)contrast+=(pix[i]!=pix[0]);
-        CHECK(contrast>1000&&contrast<d.length/4);printf("visible-different=%lu SHA256=",(unsigned long)contrast);
-        for(unsigned i=0;i<sizeof(h);i++)printf("%02x",h[i]);puts("");
-    }
-}
-static void Fields(CC_SHA256_CTX *c,const void *p,size_t n){CHECK(n<=UINT32_MAX);CC_SHA256_Update(c,p,(CC_LONG)n);}
-static void Hex(CC_SHA256_CTX *c,const char *label){
-    uint8_t h[32];CC_SHA256_Final(h,c);printf("%s=",label);for(unsigned j=0;j<32;j++)printf("%02x",h[j]);puts("");
-}
-static void Sources(LCElevatedRail *rail,LCCityMap *city) {
-    CC_SHA256_CTX h;CC_SHA256_Init(&h);const LCRailCover *cover=rail.covers.bytes;
-    NSUInteger n=rail.covers.length/sizeof(*cover);CHECK(n&&rail.covers.length==n*sizeof(*cover));
-    for(NSUInteger i=0;i<n;++i){
-        Fields(&h,&cover[i].center,sizeof(simd_float2));Fields(&h,&cover[i].along,sizeof(simd_float2));
-        Fields(&h,&cover[i].half,sizeof(simd_float2));Fields(&h,&cover[i].underside,4);
-        simd_float3 p=LCAtHeight(cover[i].center,1.3f),b=[rail.cameraClearance fit:p boom:(simd_float3){1.1f,8.2f,3.8f}];
-        float hit[]={b.x,b.y,b.z};Fields(&h,hit,sizeof(hit));
-    }
-    NSUInteger samples=0;unsigned hits=0,miss=0;
-    for(NSArray *portal in city.elevatedRail[@"portals"])for(NSArray *foot in portal){
-        simd_float2 p=LCJSONRenderPoint(foot);
-        for(unsigned j=0;j<4;j++) {
-            simd_float2 q=p+(simd_float2){j==1?1.7f:0,j==2?1.7f:0};
-            float altitude=j==3?15:1;
-            uint8_t hit=[city blocks:q radius:.15f altitude:altitude travelHeight:nil]?1:0;
-            Fields(&h,&hit,1);if(hit)++hits;else ++miss;samples++;
-        }
-    }
-    CHECK(hits&&miss);printf("covers=%lu collision samples=%lu hits=%u misses=%u ",(unsigned long)n,(unsigned long)samples,hits,miss);
-    Hex(&h,"cover-collision-sha");
-}
-static void Motion(LCElevatedRail *rail) {
-    CC_SHA256_CTX h;CC_SHA256_Init(&h);NSUInteger count=0,visible=0,bogies=0;
-    for(unsigned tick=0;tick<120;++tick){
-        [rail update:tick*0.25f];
-        for(SCNNode *n in rail.root.childNodes)if([n.name isEqual:@"Loop coach"]){
-            uint8_t hidden=n.hidden?1:0;Fields(&h,&hidden,1);count++;
-            simd_float4x4 mat=n.simdTransform;Fields(&h,&mat,sizeof(mat));if(!hidden)visible++;
-            for(SCNNode *t in n.childNodes)if([t.name isEqual:@"Loop coach truck"]){
-                mat=t.simdTransform;Fields(&h,&mat,sizeof(mat));bogies++;
-            }
-        }
-    }
-    CHECK(visible&&visible<count&&bogies==2*count);
-    printf("coach samples=%lu visible=%lu truck samples=%lu ",(unsigned long)count,(unsigned long)visible,(unsigned long)bogies);Hex(&h,"motion-sha");
-}
-static void Profile(const char *mode,NSURL *dir,NSURL *data,NSData *identity,NSURL *url){
-    BOOL isLive=!strcmp(mode,"live"),isMapped=!strcmp(mode,"mapped"); CHECK(isLive!=isMapped);
-    FSSetGame(@"HarborDistrict");
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);id<MTLCommandQueue> queue=[device newCommandQueue];
-    printf("HOST GPU %s\n",device.name.UTF8String);
-    @autoreleasepool {
-        SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];SCNScene *scene=SCNScene.scene;
-        SCNNode *cam=SCNNode.node;cam.camera=SCNCamera.camera;cam.camera.zNear=.2;cam.camera.zFar=400;
-        [scene.rootNode addChildNode:cam];
-        SCNNode *light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeOmni;light.light.intensity=1100;
-        [scene.rootNode addChildNode:light];scene.background.contents=NSColor.blackColor;
-        r.scene=scene;r.pointOfView=cam;r.autoenablesDefaultLighting=YES;
-        MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:640 height:360 mipmapped:NO];
-        desc.usage=MTLTextureUsageRenderTarget;desc.storageMode=MTLStorageModeShared;id<MTLTexture> tex=[device newTextureWithDescriptor:desc];CHECK(tex);
-        desc.pixelFormat=MTLPixelFormatDepth32Float;desc.storageMode=MTLStorageModePrivate;id<MTLTexture> depth=[device newTextureWithDescriptor:desc];CHECK(depth);
-        LCCityMap *city;NSArray *palette;LCRailCoach *coach;LCElevatedRail *rail;
-        @autoreleasepool {
-            NSError *err=nil;NSData *layout=[NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"layout.json"]];
-            city=[LCCityMap open:dir roots:@[data] layout:layout error:&err];if(!city)NSLog(@"city input %@",err);CHECK(city&&city.elevatedRail);
-            id cover=CFBridgingRelease(LCCityImageAtURL([dir URLByAppendingPathComponent:@"landcover.png"],0));CHECK(cover);
-            palette=LCCityPalette(city,cover);coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&err];CHECK(coach);
-            Frame(r,queue,tex,depth,NO);
-        }
-        Meter(mode,"empty",device);
-        __block unsigned liveMounts=0,mappedMounts=0;CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
-        @autoreleasepool {
-            rail=[[LCElevatedRail alloc]initWithSurvey:city.elevatedRail roots:city.roots palette:palette art:coach
-                staticNode:^SCNNode *(LCRailSteelwork *steel,NSArray *realPalette){
-                    if(isLive){liveMounts++;return [steel nodeWithPalette:realPalette];}
-                    CHECK(isMapped);mappedMounts++;
-                    NSData *mapping=Map(url);MSFile f;CHECK(MSValidate(mapping.bytes,mapping.length,identity.bytes,LCRailTread+1,&f));
-                    return Mount(mapping,&f,realPalette);
-                }];
-            CHECK(rail);[scene.rootNode addChildNode:rail.root];
-        }
-        CHECK(liveMounts==(unsigned)isLive && mappedMounts==(unsigned)isMapped);
-        printf("PROVIDER mode=%s live=%u mapped=%u mount_seconds=%.6f\n",mode,liveMounts,mappedMounts,CFAbsoluteTimeGetCurrent()-started);
-        Meter(mode,"mounted",device);
-        @autoreleasepool{Sources(rail,city);Motion(rail);}
-        for(unsigned frame=0;frame<6;frame++)@autoreleasepool {
-            unsigned station=frame/2;NSArray *center=city.elevatedRail[@"stations"][station][@"center"];
-            simd_float2 p=LCJSONRenderPoint(center);
-            cam.simdPosition=LCAtHeight(p+(simd_float2){13,23},14);
-            [cam lookAt:SCNVector3Make(p.x,6.7f,p.y)];light.simdPosition=LCAtHeight(p+(simd_float2){3,8},20);
-            [rail update:5.f+station*9.f];[SCNTransaction flush];Frame(r,queue,tex,depth,frame%2);
-        }
-        Meter(mode,"drawn",device);
-    }
-    Meter(mode,"closed",device);
-}
 int main(int argc,const char *argv[]){ @autoreleasepool {
     if(argc!=5){fprintf(stderr,"usage: review cook|verify|mapped elevated-rail.json loop-coach.json output.fss\n");return 2;}
-    BOOL cook=!strcmp(argv[1],"cook"),verify=!strcmp(argv[1],"verify");BOOL bench=!strcmp(argv[1],"bench-live")||!strcmp(argv[1],"bench-mapped");if(!cook&&!verify&&!bench&&strcmp(argv[1],"mapped"))return 2;
+    BOOL cook=!strcmp(argv[1],"cook"),verify=!strcmp(argv[1],"verify");if(!cook&&!verify&&strcmp(argv[1],"mapped"))return 2;
     NSData *surveyData=[NSData dataWithContentsOfFile:@(argv[2])],*coachData=[NSData dataWithContentsOfFile:@(argv[3])];
     CHECK(surveyData && coachData);
     NSDictionary *survey=[NSJSONSerialization JSONObjectWithData:surveyData options:0 error:NULL],
@@ -274,15 +175,12 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     [source appendBytes:&gauge length:4];[source appendData:surveyData];
     uint8_t h[CC_SHA256_DIGEST_LENGTH];CHECK(source.length<=UINT32_MAX);CC_SHA256(source.bytes,(CC_LONG)source.length,h);
     NSData *identity=[NSData dataWithBytes:h length:sizeof(h)]; NSURL *url=[NSURL fileURLWithPath:@(argv[4])];
-    if(bench){NSURL *dir=[[NSURL fileURLWithPath:@(argv[2])] URLByDeletingLastPathComponent];
-        NSURL *data=[NSURL fileURLWithPath:@(argv[3])];for(unsigned j=0;j<3;j++)data=[data URLByDeletingLastPathComponent];
-        Profile(argv[1]+6,dir,data,identity,url);return 0;}
     if(cook){NSData *d=Cook(survey,gauge,identity,nil);CHECK([d writeToURL:url options:NSDataWritingAtomic error:NULL]);printf("cooked %lu bytes\n",(unsigned long)d.length);return 0;}
     NSMutableArray *palette=[NSMutableArray array];for(NSUInteger i=0;i<=LCRailTread;++i)[palette addObject:SCNMaterial.material];
     MSFile f;SCNNode *root;NSUInteger size;
     @autoreleasepool {
         NSData *mapping=Map(url);size=mapping.length;
-        CHECK(MSValidate(mapping.bytes,size,h,LCRailTread+1,&f));
+        CHECK(MSValidate(mapping.bytes,size,h,RailBudget,&f));
         if(verify) @autoreleasepool {CHECK([mapping isEqual:Cook(survey,gauge,identity,palette)]);puts("byte-exact independent recook and live SceneKit triangle/material comparison");}
         root=Mount(mapping,&f,palette);
     } // The only remaining mapping owners must now be slices bound in the native scene.

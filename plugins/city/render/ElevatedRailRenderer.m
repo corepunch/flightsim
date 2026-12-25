@@ -274,14 +274,6 @@ LCRailSteelwork *LCRailBuildStatic(NSDictionary *survey,NSArray<LCRailTrack *> *
 
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art {
-    return [self initWithSurvey:survey roots:roots palette:palette art:art staticNode:^SCNNode *(LCRailSteelwork *steel,NSArray *p){
-        return [steel nodeWithPalette:p];
-    }];
-}
-
-- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
-                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art
-                    staticNode:(SCNNode *(NS_NOESCAPE ^)(LCRailSteelwork *,NSArray<SCNMaterial *> *))makeStatic {
     if (!(self = [super init])) return nil;
     _height = [survey[@"height"] floatValue];
     _root = [SCNNode node];
@@ -297,7 +289,7 @@ LCRailSteelwork *LCRailBuildStatic(NSDictionary *survey,NSArray<LCRailTrack *> *
     });
     _covers = [steel.covers copy];
     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
-    [_root addChildNode:makeStatic(steel,LCRailPalette(roots,palette))];
+    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette)]];
     return self;
 }
 

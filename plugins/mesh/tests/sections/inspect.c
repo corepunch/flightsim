@@ -12,7 +12,7 @@ static int inside(MSSpan span, const uint8_t *base, size_t n) {
     return span.p>=base && (size_t)(span.p-base)<=n && span.n<=n-(size_t)(span.p-base);
 }
 int main(int argc,char **argv) {
-    assert(argc==2);
+    assert(argc==2 || argc==3);
     int fd=open(argv[1],O_RDONLY); struct stat st;
     assert(fd>=0 && fstat(fd,&st)==0);
     if(!st.st_size){close(fd);return 1;}
@@ -20,7 +20,19 @@ int main(int argc,char **argv) {
     const uint8_t *base=mmap(NULL,n,PROT_READ,MAP_PRIVATE,fd,0);
     close(fd); assert(base!=MAP_FAILED);
     uint8_t source[32]; for(size_t i=0;i<32;++i) source[i]=(uint8_t)i;
-    MSFile f={0}; bool ok=MSValidate(base,n,source,12,&f);
+    MSBudget b={8u<<20,8,70000,12,1000000,200000,100000,12};
+    if(argc==3) {
+        if(!strcmp(argv[2],"bytes"))b.fileBytes=(uint32_t)n-1;
+        else if(!strcmp(argv[2],"sections"))b.sections=0;
+        else if(!strcmp(argv[2],"part-vertices"))b.verticesPerSection=2;
+        else if(!strcmp(argv[2],"groups"))b.groupsPerSection=0;
+        else if(!strcmp(argv[2],"indices"))b.indicesPerGroup=2;
+        else if(!strcmp(argv[2],"vertices"))b.totalVertices=2;
+        else if(!strcmp(argv[2],"triangles"))b.totalTriangles=0;
+        else if(!strcmp(argv[2],"slots"))b.materialSlots=0;
+        else return 2;
+    }
+    MSFile f={0}; bool ok=MSValidate(base,n,source,b,&f);
     if(!ok){assert(!f.sections && !f.body.n && !f.body.p);munmap((void *)base,n);return 1;}
     uint64_t vertices=0,indices=0,groups=0,bytes=0; MSSpan c=f.body;
     assert(inside(c,base,n));

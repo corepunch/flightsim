@@ -182,10 +182,6 @@ LCRailSteelwork *LCRailBuildStatic(NSDictionary *survey,NSArray<LCRailTrack *> *
 @property(nonatomic,readonly) LCRailClearance *cameraClearance;
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art;
-// Disposable QA injection: only the final immutable visual section provider differs.
-- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
-                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art
-                    staticNode:(SCNNode *(NS_NOESCAPE ^)(LCRailSteelwork *,NSArray<SCNMaterial *> *))makeStatic;
 - (void)update:(float)time;
 @end
 
