@@ -87,6 +87,46 @@ plans and photos, `make check-footprints` for flight terrain and
 `make check-building-specs` for the standalone catalogue. The viewer's
 `make check` runs the same [catalogue and studio checks](tests/Specifications.m).
 
+### A stone base is a wall section, not another floor box
+
+A change of finish alone does **not** imply that one stone is fixed over the
+other visible finish. Choose a section to suit the facade. The original upper
+wall and openings define the reference plane. In
+[`district-art.json`](textures/district-art.json), `groundSectionsMetres`
+opts specific **ground-floor sash photographs** into a profile:
+
+| Profile | Wall face in front of reference | Course face in front of reference | Course height |
+| --- | ---: | ---: | ---: |
+| Dressed stone (limestone, alabaster, ivory) | 120 mm | 180 mm | 160 mm |
+| Thin stone slab (granite) | 35 mm | 35 mm | none |
+| Unlisted / flush | 0 | 0 | none |
+
+These are Harbor's design dimensions, not measurements of the reference
+buildings. [Historic England’s listing for 1 Leg Square](https://historicengland.org.uk/listing/the-list/list-entry/1058416)
+records a projecting ground storey with set-back upper storeys. The [NYC
+Landmarks Preservation Commission’s Haffen Building report](https://www.nyc.gov/html/records/pdf/govpub/5552haffen_building.pdf)
+documents a limestone base over a granite plinth: an articulated lower
+facade is not just a color change. For scale, the [Franken-Schotter
+environmental declaration](https://www.naturalstoneinstitute.org/default/assets/file/sustainability/epd-jura-limestone-facade-panels-and-wall-cladding.pdf)
+covers limestone cladding panels 20–40 mm thick. Slab thickness is not
+necessarily the projection of a complete wall assembly.
+
+[`LCStreetSection.m`](src/LCStreetSection.m) resolves the face, narrow belt
+course and their miters once per wall operation. A free end returns to the
+surveyed plane. The renderer and city collision consume the same section;
+there is no second storey box, scaled window grid or runtime decal. New
+surfaces sample a measured opaque `masonryPx` swatch of that wall’s existing
+photograph. Storey datums and pane measurements do not move. A surveyed door
+keeps its threshold and the wall beneath it on the **original plane**, including
+on hills. A close-view jamb terminates at the original door leaf; it does not
+push the step forward.
+
+The section only applies to exposed multi-storey sash walls; authentic shops,
+recesses, garages, industrial shells, detached houses and party/blind walls
+keep their existing assemblies. The test in [GroundCourseTests.m](../../games/harbor-district/tests/GroundCourseTests.m)
+checks the Skyline East corner at all three LODs, glass and door positions,
+the actual physical cap and every affected doorway in the cooked district.
+
 ### Storefront photo relief
 
 `textures/storefront-relief.json` is a render-time companion to the packed

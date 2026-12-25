@@ -74,13 +74,67 @@ static NSDictionary *LCDistrictArtLibrary(void) {
                 [NSException raise:NSInternalInconsistencyException format:@"Invalid district facade identifier %@",key];
             profiles[key]=profile;
         }
-        library=@{@"profiles":[profiles copy],@"familyBlind":data[@"familyBlind"]};
+        NSMutableDictionary *sections=[NSMutableDictionary dictionary];
+        NSMutableArray *swatches=[NSMutableArray array];
+        for (NSDictionary *row in data[@"groundSectionsMetres"]) {
+            NSNumber *face=row[@"face"], *cap=row[@"cap"], *height=row[@"bandHeight"];
+            if (![face isKindOfClass:NSNumber.class] || ![cap isKindOfClass:NSNumber.class] || ![height isKindOfClass:NSNumber.class] ||
+                !(face.floatValue>0 && face.floatValue<=cap.floatValue && cap.floatValue<=.20f &&
+                height.floatValue>=0 && height.floatValue<=.25f && ((height.floatValue>0)==(cap.floatValue>face.floatValue))))
+                [NSException raise:NSInternalInconsistencyException format:@"Invalid ground section %@",row];
+            NSDictionary *stone=row[@"masonryPx"];
+            if (![stone isKindOfClass:NSDictionary.class] || !stone.count)
+                [NSException raise:NSInternalInconsistencyException format:@"Missing ground masonry swatches %@",row];
+            for (NSString *name in [stone.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+                LCGroundSection section={face.floatValue,cap.floatValue,height.floatValue,(NSInteger)swatches.count};
+                NSNumber *grid=@(LCFacadeNamed(name));
+                if (sections[grid]) [NSException raise:NSInternalInconsistencyException format:@"Duplicate ground section for %@",name];
+                NSArray *rect=stone[name],*size=LCFittedFacades()[grid.integerValue][@"size"];
+                if(![rect isKindOfClass:NSArray.class] || rect.count!=4 || [rect[0] intValue]<0 || [rect[1] intValue]<0 ||
+                   [rect[2] intValue]>[size[0] intValue] || [rect[3] intValue]>[size[1] intValue] ||
+                   [rect[2] intValue]-[rect[0] intValue]<2 || [rect[3] intValue]-[rect[1] intValue]<2)
+                    [NSException raise:NSInternalInconsistencyException format:@"Invalid masonry swatch %@ %@",name,rect];
+                [swatches addObject:@{@"grid":grid,@"rect":rect}];
+                sections[grid]=[NSValue valueWithBytes:&section objCType:@encode(LCGroundSection)];
+            }
+        }
+        library=@{@"profiles":[profiles copy],@"familyBlind":data[@"familyBlind"],@"groundSections":sections,@"swatches":swatches};
     });
     return library;
 }
 
 NSDictionary *LCDistrictArtProfile(uint8_t identifier) {
     return identifier ? LCDistrictArtLibrary()[@"profiles"][@(identifier)] : nil;
+}
+
+static NSInteger LCGroundMaterialStart(void) {return LCMeshPhotoPierStart()+LCPhotoElevationCatalog().count;}
+
+NSArray<SCNMaterial *> *LCGroundSectionMaterials(void) {
+    static NSArray *materials;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSMutableArray *rows=[NSMutableArray array];
+        for (NSDictionary *swatch in LCDistrictArtLibrary()[@"swatches"]) {
+            NSDictionary *fit=LCFittedFacades()[[swatch[@"grid"] integerValue]];
+            NSString *name=fit[@"name"];NSArray *r=swatch[@"rect"];
+            CGRect box=CGRectMake([r[0] floatValue],[r[1] floatValue],
+                [r[2] floatValue]-[r[0] floatValue],[r[3] floatValue]-[r[1] floatValue]);
+            SCNMaterial *m=LCMasonrySwatch(LCBuildingTextureFile([name stringByAppendingPathExtension:@"jpg"]).path,name,box);
+            // Metric UVs on band/returns. Retain the photographed ground
+            // course grain at a nominal four-metre storey, not one tile/metre.
+            float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
+            m.diffuse.contentsTransform=SCNMatrix4MakeScale(pixelsPerMetre/box.size.width,pixelsPerMetre/box.size.height,1);
+            [rows addObject:m];
+        }
+        materials=[rows copy];
+    });return materials;
+}
+
+LCGroundSection LCGroundSectionForGrid(NSInteger grid) {
+    LCGroundSection result={0};
+    [LCDistrictArtLibrary()[@"groundSections"][@(grid)] getValue:&result size:sizeof(result)];
+    if(result.face) result.finish+=LCGroundMaterialStart();
+    return result;
 }
 
 NSString *LCDistrictArtFamilyBlind(NSString *family) {
@@ -208,8 +262,8 @@ NSInteger LCNightMarqueeSlot(NSInteger sourceSlot) {
     return index==NSNotFound ? sourceSlot : LCNightMarqueeStart()+(NSInteger)index;
 }
 NSInteger LCMeshPhotoPierStart(void) {return LCNightMarqueeStart()+LCNightMarqueeSources().count;}
-NSInteger LCMeshMaterialCount(void) {return LCMeshPhotoPierStart()+LCPhotoElevationCatalog().count;}
-BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCMeshMaterialCount();}
+NSInteger LCMeshMaterialCount(void) {return LCGroundMaterialStart()+[LCDistrictArtLibrary()[@"swatches"] count];}
+BOOL LCMeshIsPhotoPier(NSInteger slot) {return slot>=LCMeshPhotoPierStart() && slot<LCGroundMaterialStart();}
 BOOL LCMeshIsFittedFacade(NSInteger slot) { return slot >= LCMeshFittedFacadeStart && slot < LCMeshFittedWindowStart(); }
 BOOL LCMeshIsFittedWindow(NSInteger slot) { return slot >= LCMeshFittedWindowStart() && slot < LCMeshBayStart(); }
 BOOL LCMeshIsStorefront(NSInteger slot) { return slot >= LCMeshBayStart() && slot < LCMeshPanelStart(); }
