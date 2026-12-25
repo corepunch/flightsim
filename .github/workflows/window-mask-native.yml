@@ -24,7 +24,7 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           export PATH="$RUNNER_TEMP/harbor-python/bin:$PATH"
           make terrain-assets GAME=harbor-district
-          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
+          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,0.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
       - name: Every authored GPU mask as RGBA8 bytes and identity; true populated Harbor day/night
         run: |
           set -euxo pipefail
