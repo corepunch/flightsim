@@ -28,9 +28,33 @@ int main(int argc,char **argv){@autoreleasepool{
     if(argc!=3)return 2;NSError *e=nil;NSURL *out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:&e]);
     HWorld *w=[[HWorld alloc]initWithDirectory:[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES] content:nil error:&e];HCheck(w&&[w.city isKindOfClass:LCCityMap.class]);
     LCCityMap *city=(LCCityMap *)w.city;NSMutableSet *observed=[NSMutableSet set];NSUInteger serviceReferences=0,poles=0,underCanopies=0,unserved=0,unservedShelters=0;
+    // The waterfront waiting venue deliberately uses the same native roof
+    // mesh as bus shelters without advertising an imaginary departure.
+    // Identify only its actually authored cooked fixtures, not a larger
+    // tolerated count of unserved transit shelters.
+    NSDictionary *layout=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:[[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES] URLByAppendingPathComponent:@"layout.json"]] options:0 error:&e];
+    HCheck(layout&&!e);
+    NSMutableArray<NSDictionary *> *terminalShelters=[NSMutableArray array];
+    for(NSDictionary *site in layout[@"terminalWaiting"])for(NSDictionary *f in site[@"fixtures"])
+        if([f[@"kind"] isEqual:@"shelter"])[terminalShelters addObject:f];
+    HCheck(!layout[@"terminalWaiting"]||terminalShelters.count==2);
+    NSMutableIndexSet *seenTerminal=[NSMutableIndexSet indexSet];
     LCFixture *shared=nil,*shelter=nil,*plain=nil;
     for(LCFixture *f in city.fixtures){
         if(f.kind!=LCFixtureStop&&f.kind!=LCFixtureShelter){HCheck(!f.transitLabel);continue;}
+        if(f.kind==LCFixtureShelter){
+            BOOL terminal=NO;
+            for(NSUInteger i=0;i<terminalShelters.count;++i){
+                NSDictionary *plan=terminalShelters[i];simd_float2 point,size;
+                HCheck(LCJSONPoint(plan[@"point"],&point)&&LCJSONPoint(plan[@"size"],&size));
+                if(simd_distance(point,f.position.xz)>.001f)continue;
+                HCheck(!terminal&&![seenTerminal containsIndex:i]&&!f.transitLabel);
+                HCheck(simd_distance(size,f.canopy)<.001f&&fabsf(HShortAngle(f.yaw-[plan[@"yaw"] floatValue]))<.001f);
+                [seenTerminal addIndex:i];terminal=YES;
+                printf("ACTUAL non-transit waterfront waiting shelter at %.3f,%.3f with %.2fm x %.2fm native canopy, blank\n",point.x,point.y,size.x,size.y);
+            }
+            if(terminal)continue;
+        }
         if(f.kind==LCFixtureStop){
             NSMutableSet *expected=[NSMutableSet set];
             for(NSDictionary *line in city.busServices)for(NSArray *a in line[@"stops"]){simd_float2 p;HCheck(LCJSONPoint(a,&p));
@@ -41,6 +65,7 @@ int main(int argc,char **argv){@autoreleasepool{
             else {unserved++;if(!plain)plain=f;}
         }else if(f.transitLabel){++underCanopies;if(!shelter)shelter=f;}else ++unservedShelters;
     }
+    HCheck(seenTerminal.count==terminalShelters.count);
     HCheck(poles==19&&observed.count==3&&serviceReferences==20&&underCanopies==6&&unserved==13&&unservedShelters==18&&shared&&shelter&&plain);
     HCheck([shared.transitLabel isEqual:@"02/03"]);
     HRenderer *v=HTestRenderer(w);id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();HCheck(gpu&&v);
