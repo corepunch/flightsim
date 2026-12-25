@@ -1,5 +1,6 @@
 #import "CityRender.h"
 #import <ImageIO/ImageIO.h>
+#import <sys/stat.h>
 
 LCPaint *LCCityPaint(uint32_t rgb, CGFloat alpha) {
     return [LCPaint colorWithRed:((rgb >> 16) & 255)/255.0 green:((rgb >> 8) & 255)/255.0
@@ -14,7 +15,7 @@ SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat) {
     return material;
 }
 
-CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
     CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
     if (!source) return NULL;
     CGImageRef image;
@@ -27,6 +28,47 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
     }
     CFRelease(source);
     return image;
+}
+
+CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+    // Match precisely one immutable decoded asset and requested variant.
+    // The consumer owns the raster; this index does not keep abandoned
+    // scene textures alive. Include file identity and both timestamps so
+    // local art replacements cannot accidentally serve a stale image.
+    struct stat identity;
+    if (!url.fileURL || stat(url.fileSystemRepresentation,&identity)!=0)
+        return DecodeCityImage(url,tilePixels);
+    NSArray *key=@[@(identity.st_dev),@(identity.st_ino),@(identity.st_size),
+                   @(identity.st_mtimespec.tv_sec),@(identity.st_mtimespec.tv_nsec),
+                   @(identity.st_ctimespec.tv_sec),@(identity.st_ctimespec.tv_nsec),
+                   @(tilePixels)];
+    static NSMapTable<NSArray *,id> *images;
+    static NSObject *imageLock;
+    static NSUInteger insertions;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        imageLock=[NSObject new];
+        images=[NSMapTable strongToWeakObjectsMapTable];
+    });
+    @synchronized(imageLock) {
+        id found=[images objectForKey:key];
+        if (found) return CGImageRetain((__bridge CGImageRef)found);
+        CGImageRef image=DecodeCityImage(url,tilePixels);
+        if (!image) return NULL;
+        // A weak map can retain dead *keys* until rehashing. Compact on
+        // bounded registration intervals, never holding dead asset data.
+        if (++insertions==64) {
+            NSMapTable *live=[NSMapTable strongToWeakObjectsMapTable];
+            for (NSArray *registered in images) {
+                id value=[images objectForKey:registered];
+                if (value) [live setObject:value forKey:registered];
+            }
+            images=live;
+            insertions=0;
+        }
+        [images setObject:(__bridge id)image forKey:key];
+        return image;
+    }
 }
 
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {

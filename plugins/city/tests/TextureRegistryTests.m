@@ -1,0 +1,84 @@
+#import "../render/CityRender.h"
+#import <ImageIO/ImageIO.h>
+
+static void WriteImage(NSURL *url,uint8_t red) {
+    uint8_t bytes[32*16*4];
+    for (size_t i=0;i<sizeof(bytes);i+=4) {
+        bytes[i]=red;bytes[i+1]=60;bytes[i+2]=120;bytes[i+3]=255;
+    }
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx=CGBitmapContextCreate(bytes,32,16,8,32*4,space,
+        kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    NSCAssert(ctx,@"Fixture bitmap");
+    CGImageRef image=CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    NSMutableData *png=[NSMutableData data];
+    CGImageDestinationRef dest=CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png,CFSTR("public.png"),1,NULL);
+    NSCAssert(dest,@"Fixture PNG destination");
+    CGImageDestinationAddImage(dest,image,NULL);
+    NSCAssert(CGImageDestinationFinalize(dest),@"Fixture encoding");
+    CFRelease(dest);CGImageRelease(image);
+    NSCAssert([png writeToURL:url atomically:YES],@"Fixture file");
+}
+
+int main(void) {
+    @autoreleasepool {
+        NSURL *temp=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+                     URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+        NSCAssert([NSFileManager.defaultManager createDirectoryAtURL:temp withIntermediateDirectories:YES attributes:nil error:NULL],@"Fixture folder");
+        NSURL *path=[temp URLByAppendingPathComponent:@"photo.png"],*other=[temp URLByAppendingPathComponent:@"other.png"];
+        WriteImage(path,12);WriteImage(other,240);
+        @autoreleasepool {
+            CGImageRef a=LCCityImageAtURL(path,0),b=LCCityImageAtURL(path,0),small=LCCityImageAtURL(path,8),
+                repeatedSmall=LCCityImageAtURL(path,8),different=LCCityImageAtURL(other,0);
+            NSCAssert(a && b && small && different,@"Read source and variants");
+            NSCAssert(a==b && small==repeatedSmall && a!=small && a!=different,@"One registration per source identity/variant");
+            NSCAssert(CGImageGetWidth(a)==32 && CGImageGetWidth(small)==8 && CGImageGetHeight(small)==4,@"Preserve requested decode dimensions");
+            SCNMaterial *first=[SCNMaterial material],*second=[SCNMaterial material];
+            first.diffuse.contents=(__bridge id)a;second.diffuse.contents=(__bridge id)b;
+            first.diffuse.wrapT=SCNWrapModeRepeat;second.diffuse.wrapT=SCNWrapModeClamp;
+            first.diffuse.intensity=.7;
+            NSCAssert(first.diffuse.contents==second.diffuse.contents && first.diffuse.wrapT!=second.diffuse.wrapT &&
+                first.diffuse.intensity!=second.diffuse.intensity,@"Raster shared; sampler and material state independent");
+            // Atomic artist replacement creates a new generation even at the
+            // same path, while the existing material continues to own old art.
+            WriteImage(path,240);
+            CGImageRef newImage=LCCityImageAtURL(path,0);
+            NSCAssert(newImage && newImage!=a && first.diffuse.contents==(__bridge id)a,@"No stale image or cross-material mutation");
+            CFDataRef fresh=CGDataProviderCopyData(CGImageGetDataProvider(newImage)),
+                old=CGDataProviderCopyData(CGImageGetDataProvider(a)),
+                expected=CGDataProviderCopyData(CGImageGetDataProvider(different));
+            NSCAssert(CFEqual(fresh,expected) && !CFEqual(fresh,old),@"Actual replaced raster pixels differ");
+            CFRelease(fresh);CFRelease(old);CFRelease(expected);
+            CGImageRelease(a);CGImageRelease(b);CGImageRelease(small);CGImageRelease(repeatedSmall);
+            CGImageRelease(different);CGImageRelease(newImage);
+        }
+        // SceneKit may still have its own render-cache ownership of prior
+        // material contents. A never-attached fresh variant isolates the
+        // registry's ownership from those framework caches.
+        __weak id expired;
+        @autoreleasepool {
+            CGImageRef unused=LCCityImageAtURL(other,7);
+            NSCAssert(unused,@"Fresh unused variant");
+            expired=(__bridge id)unused;
+            CGImageRelease(unused);
+        }
+        NSCAssert(expired==nil,@"Registry must not own an abandoned raster");
+        // Exercise compaction past its bounded trigger with active and
+        // retired entries. The retained payload must remain registered.
+        CGImageRef pinned=LCCityImageAtURL(other,0);
+        for (NSUInteger size=64;size<136;++size) @autoreleasepool {
+            CGImageRef disposable=LCCityImageAtURL(other,size);
+            NSCAssert(disposable,@"Decode distinct registered variant");
+            CGImageRelease(disposable);
+        }
+        CGImageRef same=LCCityImageAtURL(other,0);
+        NSCAssert(pinned==same,@"Compaction preserves live registrations");
+        CGImageRelease(pinned);CGImageRelease(same);
+        // Missing files still return nil; a fresh valid generation can register.
+        NSCAssert(LCCityImageAtURL([temp URLByAppendingPathComponent:@"missing.png"],0)==NULL,@"No invented asset");
+        NSCAssert([NSFileManager.defaultManager removeItemAtURL:temp error:NULL],@"Remove only generated fixtures");
+        puts("PASS: city texture source and decode-variant identity, independent materials, artist replacement, and weak residency");
+    }
+}
