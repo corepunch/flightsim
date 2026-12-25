@@ -175,3 +175,19 @@ All retained runtime artwork is byte-identical to the prior approved V4,
 including the painted title; obsolete picture art is absent. Final ordinary
 native local-world visibility, input, memory and full hosted city cook remain
 independent release gates.
+
+Final actual V5 regular presentation on the local M1: 37-profile owner-local
+V7 cast, ordinary PVS camera publication on entry and every movement, 12
+completed no-snapshot Metal frames per sampled stage. Physical footprint
+669.06 MB at the original doorway → 298.19 MB in the lounge → 672.29 MB in
+fully streamed returned street (+3.23 MB); the 2,922 original scene nodes and
+250 actual attached CGImage identities are restored after 11 ordinary
+presentation polls. Lounge 43 nodes and 62.52 MB Metal; returned street
+270.91 MB Metal. Physical/device/live heap values are not additive. Exact
+42,933-byte original frozen city state and the complete movement/exit trace
+pass, as does a separate actual visual route. The compact environment-only
+[cropped native wall comparison](docs/review/grand-meridian-wall-relief.jpg)
+excludes all owner-local character pixels and is documentation only, not a
+runtime texture. Exact full hosted city cook, standard native checks and the
+explicit Grand Meridian entry/rooms/exit plus shared probe test passed in
+[Harbor city verification 51806816771](https://github.com/corepunch/flightsim/actions/runs/51806816771).
