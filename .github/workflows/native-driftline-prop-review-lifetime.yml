@@ -10,49 +10,44 @@ permissions:
 jobs:
   native:
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build and compare identical real station walkthroughs
+      - name: Run three source and bounded real station traversals through the same normal make witness staging
         run: |
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
           python -m pip install numpy pillow
           git fetch origin f681483fc55862d4ff7475645f076efac356996c --depth=1
-          mkdir -p results/{control,bounded}
-          cp games/driftline/tests/PropWitness.m "$RUNNER_TEMP/PropWitness.bounded.m"
-          cp games/driftline/tests/StationWalkWitness.h "$RUNNER_TEMP/StationWalk.bounded.h"
+          mkdir results
+          cp games/driftline/tests/PropWitness.m "$RUNNER_TEMP/bounded.m"
+          cp games/driftline/tests/StationWalkWitness.h "$RUNNER_TEMP/bounded.h"
           git show f681483fc55862d4ff7475645f076efac356996c:games/driftline/tests/PropWitness.m >games/driftline/tests/PropWitness.m
           git show f681483fc55862d4ff7475645f076efac356996c:games/driftline/tests/StationWalkWitness.h >games/driftline/tests/StationWalkWitness.h
-          app=build/DriftlinePropWitness/PropWitness.app
-          exe=$app/Contents/MacOS/PropWitness
-          baker=build/DriftlineWitnessModelCache/BakeModels
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('games/driftline/tests/Witness.mk');s=p.read_text();line='@$< $(WITNESS_ARGS)';assert s.count(line)==1
+          p.write_text(s.replace(line,'@python3 tools/review/driftline-prop-memory/runreal.py "$<" $(WITNESS_ARGS)'))
+          PY
           python tools/review/driftline-prop-memory/observe.py
-          make -s -j3 -f games/driftline/tests/PropWitness.mk "$exe" "$baker"
-          python games/driftline/tests/stage_witness.py "$app/Contents/Resources" --baker "$baker"
-          python games/driftline/tests/stage_prop_witness.py "$app/Contents/Resources" "$baker" . --runtime-only
-          mv "$exe.o" "$RUNNER_TEMP/PropWitness.control.o"
-          test -s "$app/Contents/Resources/legacy-no-color.scn"
-          codesign -fs - "$app"
-          codesign --verify --deep --strict "$app"
-          /usr/bin/time -lp sh -c 'exec "$1" "$2" >"$3" 2>&1' sh "$exe" results/control results/control.log 2>results/control.time || { tail -30 results/control.log; exit 1; }
-          cp "$RUNNER_TEMP/StationWalk.bounded.h" games/driftline/tests/StationWalkWitness.h
-          cp "$RUNNER_TEMP/PropWitness.bounded.m" games/driftline/tests/PropWitness.m
+          make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=control
+          cp "$RUNNER_TEMP/bounded.m" games/driftline/tests/PropWitness.m
+          cp "$RUNNER_TEMP/bounded.h" games/driftline/tests/StationWalkWitness.h
           python tools/review/driftline-prop-memory/observe.py
-          make -s -j3 -f games/driftline/tests/PropWitness.mk "$exe"
-          mv "$exe.o" "$RUNNER_TEMP/PropWitness.bounded.o"
-          codesign -fs - "$app"
-          codesign --verify --deep --strict "$app"
-          /usr/bin/time -lp sh -c 'exec "$1" "$2" >"$3" 2>&1' sh "$exe" results/bounded results/bounded.log 2>results/bounded.time || { tail -30 results/bounded.log; exit 1; }
-          python tools/review/driftline-prop-memory/compare.py
+          make -s -j3 -f games/driftline/tests/PropWitness.mk witness WITNESS_ARGS=bounded
+          python tools/review/driftline-prop-memory/repeat.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-driftline-prop-lifetime-evidence
-          path: results
+          name: real-driftline-repeat-prop-lifetime-evidence
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.time
+            results/*.log
+            results/control0/*.png
+            results/bounded0/*.png
           retention-days: 7
