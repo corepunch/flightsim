@@ -1,0 +1,86 @@
+name: Driftline direct opaque native texture QA
+on:
+  push:
+    branches: [qa/driftline-direct-opaque-native]
+    paths: ['.github/workflows/driftline-direct-opaque-native-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Exact opaque texture candidate + actual station A/B
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout exact tested production source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" fb5c7800bfafcce52ffd23700dddd5b54b993241
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'fb5c7800bfafcce52ffd23700dddd5b54b993241'
+          test "$(git show -s --format=%T)" = 'c747bd70cee2c02d6c85fae843c02a02fc951412'
+      - name: Native link and exact JPEG source / weak ownership check
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" all GAME=driftline
+          make -f tools/review/TextureImagesChecks.mk check-texture-images
+          make -f plugins/bsp/tests/GridLightTests.mk check-grid-light
+          make -j "$jobs" -f games/driftline/tests/CareerWitness.mk witness
+      - name: Native Metal availability
+        id: metal
+        run: |
+          printf '%s\n' '#import <Foundation/Foundation.h>' '#import <Metal/Metal.h>' 'int main(void){@autoreleasepool{return MTLCreateSystemDefaultDevice()?0:1;}}' > "$RUNNER_TEMP/metal.m"
+          clang -fobjc-arc -framework Foundation -framework Metal "$RUNNER_TEMP/metal.m" -o "$RUNNER_TEMP/metal"
+          if "$RUNNER_TEMP/metal"; then echo "available=true" >> "$GITHUB_OUTPUT"; else echo "available=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Actual stock Driftline map, wall, prop, emission and alpha bindings
+        if: steps.metal.outputs.available == 'true'
+        run: |
+          set -euo pipefail
+          app='build/DriftlineTextureWitness/TextureWitness.app/Contents'
+          baker='build/DriftlineWitnessModelCache/BakeModels'
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=2
+          make -j "$jobs" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Texture "$app/MacOS/TextureWitness" "$baker"
+          python3 games/driftline/tests/stage_witness.py "$app/Resources" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python3 games/driftline/tests/stage_prop_witness.py "$app/Resources" "$baker" --runtime-only
+          test -s "$app/Resources/games/driftline/textures/signs_drift_station.png"
+          test -s "$app/Resources/industrial-surfaces/materials.json"
+          mkdir -p "$RUNNER_TEMP/opaque-textures"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-textures/candidate-cpu" --cpu-only | tee "$RUNNER_TEMP/opaque-textures/candidate-cpu.log"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-textures/candidate" | tee "$RUNNER_TEMP/opaque-textures/candidate.log"
+          # Same linked app resources, witness and engine; only the actual old
+          # DRenderer implementation is restored from the exact candidate base.
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" bc37c6cd98070f4be3ae5dbfa8b1c1eb40317d73
+          git show bc37c6cd98070f4be3ae5dbfa8b1c1eb40317d73:games/driftline/cgame/DRenderer.m > games/driftline/cgame/DRenderer.m
+          test "$(git diff --name-only)" = 'games/driftline/cgame/DRenderer.m'
+          make -j "$jobs" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Texture "$app/MacOS/TextureWitness"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-textures/baseline-cpu" --cpu-only | tee "$RUNNER_TEMP/opaque-textures/baseline-cpu.log"
+          "$app/MacOS/TextureWitness" "$RUNNER_TEMP/opaque-textures/baseline" | tee "$RUNNER_TEMP/opaque-textures/baseline.log"
+      - name: Native real station image and complete material sampler parity
+        if: steps.metal.outputs.available == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/opaque-py"
+          py="$RUNNER_TEMP/opaque-py/bin/python"
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" - "$RUNNER_TEMP/opaque-textures" <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import json, sys, numpy as np
+          root=Path(sys.argv[1])
+          for station in ('drift','freeport','helix'):
+              a=json.loads((root/'baseline'/f'{station}.json').read_text())
+              b=json.loads((root/'candidate'/f'{station}.json').read_text())
+              strip=lambda rows:sorted((json.dumps({k:v for k,v in x.items() if k not in ('kind','width','height')},sort_keys=True) for x in rows))
+              assert strip(a)==strip(b),f'{station}: sampler/material contract changed'
+              assert any(x['kind']=='cg' for x in b),f'{station}: no actual native direct textures'
+              x=np.asarray(Image.open(root/'baseline'/f'{station}.png').convert('RGB')).astype(np.int16)
+              y=np.asarray(Image.open(root/'candidate'/f'{station}.png').convert('RGB')).astype(np.int16)
+              assert x.shape==y.shape
+              d=np.abs(x-y); exact=float((d.max(axis=2)==0).mean()); mean=float(d.mean())
+              print(f'{station}: {exact:.6%} exact RGB pixels, mean absolute byte {mean:.6f}, max {d.max()}')
+              assert exact>=.99 and mean<=.02,f'{station}: visible/raster parity not established'
+          PY
+      - name: Preserve actual A/B receipts
+        if: always() && steps.metal.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: driftline-direct-opaque-native
+          path: ${{ runner.temp }}/opaque-textures
