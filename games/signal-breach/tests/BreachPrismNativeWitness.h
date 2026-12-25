@@ -1,34 +1,26 @@
 #pragma once
 #import "BreachElevationNativeWitness.h"
 #include "PrismReview.h"
+#import "BreachChargeNativeWitness.h"
 @protocol BreachPrismWitnessMode <PerihelionWitnessMode>
 - (simd_float3)aimPoint:(int)unit;
 @end
-// Read actual named/unnamed ring nodes, not a QA overlay. This works with
-// both the previous geometry cache and the independent bounded marker pool.
-static inline bool PrismMarkerVisible(SCNRenderer *r,const BreachTacticsMap *map,GridCell cell) {
-    simd_float3 position=BreachBoardCenter(map,cell,.026f);
-    NSColor *red=[NSColor colorWithRed:0xf7/255.f green:0x83/255.f blue:0x75/255.f alpha:1];
-    __block bool visible=false;
-    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-        if(!n.hidden&&[n.geometry isKindOfClass:SCNTorus.class]&&
-           [n.geometry.firstMaterial.diffuse.contents isEqual:red]&&simd_distance(n.simdWorldPosition,position)<.003f){
-            visible=true;*stop=YES;
-        }
-    }];
-    return visible;
-}
 static inline bool PrismMeaningfulChargeFrame(id<PerihelionWitnessMode> mode,SceneKitRefresh *rf,SCNRenderer *r,
                                               CGSize lens,NSURL *out,PrismReviewDodge response) {
     if(!TapAction(mode,[NSString stringWithFormat:@"unit-%d",response.victim]))return false;
     Advance(mode,38);BreachTactics actual=[mode presentedTacticsState];GridCell mark;
     if(!BreachTacticsChargeCell(&actual,response.attacker,&mark)||!Same(mark,response.locked)||
-       BreachTacticsUnitAt(&actual,mark)!=response.victim||!PrismMarkerVisible(r,actual.map,mark))return false;
+       BreachTacticsUnitAt(&actual,mark)!=response.victim||!ChargeWarningNode(r,rf,actual.map,mark))return false;
     CGPoint p;simd_float3 centre=BreachBoardCenter(actual.map,mark,.026f);CGSize visible=mode.overlay.size;
     if(![rf projectPoint:centre to:&p]||p.x<5||p.y<5||p.x>visible.width-5||p.y>visible.height-5)return false;
-    return Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge.png");
+    int red=0;if(!ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,actual.map,mark),&red))return false;
+    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge.png"))return false;
+    // An ordinary cyan route preview must not overwrite the warning.
+    [mode previewCell:response.escape];Advance(mode,1);
+    if(!ChargeWarningPixels(r,lens,ChargeWarningNode(r,rf,actual.map,mark),&red))return false;
+    return Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge-preview.png");
 }
-static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SCNRenderer *r,CGSize lens,NSURL *out,
+static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,CGSize lens,NSURL *out,
                                       PrismReviewDodge response) {
     id<BreachPrismWitnessMode> mode=(id)raw;BreachTactics before=[raw presentedTacticsState];
     if(!ReviewPrismLockVacated(&before,response))return false;
@@ -57,8 +49,10 @@ static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SCNRenderer 
     BreachTactics now=[raw presentedTacticsState];
     if(tick>=3600||now.units[response.attacker].hp!=before.units[response.attacker].hp||
        !Same(now.units[response.attacker].cell,before.units[response.attacker].cell)||
-       BreachTacticsChargeCell(&now,response.attacker,NULL)||PrismMarkerVisible(r,now.map,response.locked))return false;
-    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-cleared.png"))return false;
+       BreachTacticsChargeCell(&now,response.attacker,NULL)||ChargeWarningNode(r,rf,now.map,response.locked))return false;
+    __block bool stale=false;
+    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){if([n.name isEqual:@"Tactical charge warning"]&&!n.hidden){stale=true;*stop=YES;}}];
+    if(stale||!Snapshot(r,lens,out,@"quarantine-infirmary-prism-cleared.png"))return false;
     printf("Native Prism: actual visible marked tile (%d,%d), lawful escape (%d,%d), living stationary Prism, %d ordinary turn playback ticks, no retargeted attack or stale ring\n",
            response.locked.x,response.locked.z,response.escape.x,response.escape.z,tick);
     return true;
