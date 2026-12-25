@@ -160,6 +160,10 @@ static void Frame(SCNRenderer *renderer, id<MTLCommandQueue> queue,id<MTLTexture
     if(pixelCheck){
         NSMutableData *d=[NSMutableData dataWithLength:tex.width*tex.height*4];
         [tex getBytes:d.mutableBytes bytesPerRow:tex.width*4 fromRegion:MTLRegionMake2D(0,0,tex.width,tex.height) mipmapLevel:0];
+        static unsigned shot=0;
+        NSString *dir=NSProcessInfo.processInfo.environment[@"RUNNER_TEMP"],*sample=NSProcessInfo.processInfo.environment[@"RAIL_SAMPLE"];
+        CHECK(dir.length && sample.length);
+        CHECK([d writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"rail-%@-%u.bgra",sample,shot++]] atomically:NO]);
         uint8_t h[CC_SHA256_DIGEST_LENGTH];CC_SHA256(d.bytes,(CC_LONG)d.length,h);
         const uint32_t *pix=d.bytes;NSUInteger contrast=0;for(NSUInteger i=1;i<d.length/4;i++)contrast+=(pix[i]!=pix[0]);
         CHECK(contrast>1000&&contrast<d.length/4);printf("visible-different=%lu SHA256=",(unsigned long)contrast);
@@ -208,6 +212,7 @@ static void Motion(LCElevatedRail *rail) {
     printf("coach samples=%lu visible=%lu truck samples=%lu ",(unsigned long)count,(unsigned long)visible,(unsigned long)bogies);Hex(&h,"motion-sha");
 }
 static void Profile(const char *mode,NSURL *dir,NSURL *data,NSData *identity,NSURL *url){
+    BOOL isLive=!strcmp(mode,"live"),isMapped=!strcmp(mode,"mapped"); CHECK(isLive!=isMapped);
     FSSetGame(@"HarborDistrict");
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();CHECK(device);id<MTLCommandQueue> queue=[device newCommandQueue];
     printf("HOST GPU %s\n",device.name.UTF8String);
@@ -230,15 +235,19 @@ static void Profile(const char *mode,NSURL *dir,NSURL *data,NSData *identity,NSU
             Frame(r,queue,tex,depth,NO);
         }
         Meter(mode,"empty",device);
+        __block unsigned liveMounts=0,mappedMounts=0;CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
         @autoreleasepool {
             rail=[[LCElevatedRail alloc]initWithSurvey:city.elevatedRail roots:city.roots palette:palette art:coach
                 staticNode:^SCNNode *(LCRailSteelwork *steel,NSArray *realPalette){
-                    if(!strcmp(mode,"live"))return [steel nodeWithPalette:realPalette];
+                    if(isLive){liveMounts++;return [steel nodeWithPalette:realPalette];}
+                    CHECK(isMapped);mappedMounts++;
                     NSData *mapping=Map(url);MSFile f;CHECK(MSValidate(mapping.bytes,mapping.length,identity.bytes,LCRailTread+1,&f));
                     return Mount(mapping,&f,realPalette);
                 }];
             CHECK(rail);[scene.rootNode addChildNode:rail.root];
         }
+        CHECK(liveMounts==(unsigned)isLive && mappedMounts==(unsigned)isMapped);
+        printf("PROVIDER mode=%s live=%u mapped=%u mount_seconds=%.6f\n",mode,liveMounts,mappedMounts,CFAbsoluteTimeGetCurrent()-started);
         Meter(mode,"mounted",device);
         @autoreleasepool{Sources(rail,city);Motion(rail);}
         for(unsigned frame=0;frame<6;frame++)@autoreleasepool {
@@ -266,7 +275,7 @@ int main(int argc,const char *argv[]){ @autoreleasepool {
     NSData *identity=[NSData dataWithBytes:h length:sizeof(h)]; NSURL *url=[NSURL fileURLWithPath:@(argv[4])];
     if(bench){NSURL *dir=[[NSURL fileURLWithPath:@(argv[2])] URLByDeletingLastPathComponent];
         NSURL *data=[NSURL fileURLWithPath:@(argv[3])];for(unsigned j=0;j<3;j++)data=[data URLByDeletingLastPathComponent];
-        Profile(argv[1]+5,dir,data,identity,url);return 0;}
+        Profile(argv[1]+6,dir,data,identity,url);return 0;}
     if(cook){NSData *d=Cook(survey,gauge,identity,nil);CHECK([d writeToURL:url options:NSDataWritingAtomic error:NULL]);printf("cooked %lu bytes\n",(unsigned long)d.length);return 0;}
     NSMutableArray *palette=[NSMutableArray array];for(NSUInteger i=0;i<=LCRailTread;++i)[palette addObject:SCNMaterial.material];
     MSFile f;SCNNode *root;NSUInteger size;
