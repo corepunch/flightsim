@@ -1621,8 +1621,12 @@ static BOOL HLandingWaitingFor(HPerson *p,HWalkAgenda *a,HPerson *other) {
     // Consult it only after the actual route solver failed and two actual
     // walkers prevent each other's movement (or an existing yield wait).
     if(!_landingRooms.count||![self mutualLandingBlock:a person:p dt:dt])return NO;
-    if([self findPassingPath:a person:p landingRooms:YES])return YES;
-    return [self yieldAtCertifiedLanding:a person:p dt:dt];
+    if([self findPassingPath:a person:p landingRooms:YES]){
+        printf("ROOMPASS\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);return YES;
+    }
+    BOOL shoulder=[self yieldAtCertifiedLanding:a person:p dt:dt];
+    if(shoulder)printf("ROOMSHOULDER\t%.3f\t%s\t%.3f\t%.3f\n",time,p.identifier.UTF8String,p.position.x,p.position.y);
+    return shoulder;
 }
 
 // No eight-second constant per crossing: the original walk window is seven
