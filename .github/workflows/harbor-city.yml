@@ -61,7 +61,8 @@ jobs:
           make terrain-assets GAME=harbor-district
           make -j3 -f "$G/tests/Checks.mk" build/HarborChecks/checks
           build/HarborChecks/checks --check-metal
-          build/HarborChecks/checks pedestrian-traffic-world | tee "$target/native-room-audit.txt"
+          build/HarborChecks/checks pedestrian-traffic | tee "$target/native-room-audit.txt"
+          grep "ACTUAL ROOM PHYSICS TOTAL" "$target/native-room-audit.txt"
       - name: Keep exact bad-room samples and inspected native structures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
