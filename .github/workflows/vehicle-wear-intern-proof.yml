@@ -1,0 +1,85 @@
+name: Native worn trim material ownership proof
+on:
+  push:
+    branches: ['codex/vehicle-wear-intern-proof-dec25']
+permissions:
+  contents: read
+concurrency:
+  group: vehicle-wear-intern-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact proof and unchanged production baseline
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build only actual vehicle review and normal stock baseline tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          p=tools/review/vehicle-wear-intern
+          out="$RUNNER_TEMP/vehicle-wear"
+          mkdir -p "$out"
+          cp "$p/VehicleWearReuseReview.m" games/harbor-district/tests/VehicleWearReuseReview.m
+          xcrun -sdk macosx clang -O2 -fno-objc-arc -fblocks -c "$p/Observe.m" -o "$out/Observe.o"
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleWearReuseReview review_frameworks="-framework MetalKit $out/Observe.o" build/HarborChecks/Reviews/VehicleWearReuseReview/review
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
+          cp build/HarborChecks/Reviews/VehicleWearReuseReview/review "$out/baseline"
+          build/HarborChecks/Reviews/VehicleFinishReview/review > "$out/finish-baseline.log"
+      - name: Mount identical stock art and measure actual baseline
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/vehicle-wear"
+          "$out/baseline" baseline "$out" 2>&1 | tee "$out/baseline.log"
+      - name: Apply exact scoped candidate, verify actual full stock vehicle pack
+        shell: bash
+        run: |
+          set -euxo pipefail
+          out="$RUNNER_TEMP/vehicle-wear"
+          git apply --check tools/review/vehicle-wear-intern/candidate.patch
+          git apply tools/review/vehicle-wear-intern/candidate.patch
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleWearReuseReview review_frameworks="-framework MetalKit $out/Observe.o" build/HarborChecks/Reviews/VehicleWearReuseReview/review
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=VehicleFinishReview build/HarborChecks/Reviews/VehicleFinishReview/review
+          cp build/HarborChecks/Reviews/VehicleWearReuseReview/review "$out/candidate"
+          build/HarborChecks/Reviews/VehicleFinishReview/review > "$out/finish-candidate.log"
+          cmp "$out/finish-baseline.log" "$out/finish-candidate.log"
+      - name: Native candidate and exact render/owner comparison
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/vehicle-wear"
+          "$out/candidate" candidate "$out" 2>&1 | tee "$out/candidate.log"
+          python3 tools/review/vehicle-wear-intern/compare.py "$out" | tee "$out/compare.log"
+      - name: Independent observed native shader/pipeline creation
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/vehicle-wear"
+          "$out/baseline" baseline "$out" trace 2>&1 | tee "$out/baseline-trace.log"
+          "$out/candidate" candidate "$out" trace 2>&1 | tee "$out/candidate-trace.log"
+      - name: Compact genuine native comparison frames
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for x in "$RUNNER_TEMP"/vehicle-wear/*.ppm; do sips -s format jpeg -s formatOptions 87 "$x" --out "${x%.ppm}.jpg" >/dev/null; done
+      - name: Retain compact actual native evidence for one day
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vehicle-worn-trim-native-proof
+          path: |
+            ${{ runner.temp }}/vehicle-wear/*.jpg
+            ${{ runner.temp }}/vehicle-wear/baseline.log
+            ${{ runner.temp }}/vehicle-wear/candidate.log
+            ${{ runner.temp }}/vehicle-wear/compare.log
+            ${{ runner.temp }}/vehicle-wear/*-trace.log
+          retention-days: 1
+          if-no-files-found: warn
