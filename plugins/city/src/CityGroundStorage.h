@@ -13,6 +13,10 @@ _Static_assert(sizeof(LCGroundCellPoint)==8 && sizeof(LCGroundCellFace)==28,"Can
 static inline float LCGroundCellAxis(uint16_t x,float origin) {
     return origin+(float)x*(1.f/256.f);
 }
+// Integer form of the existing 5 m bin membership: lower end inclusive,
+// upper end exclusive unless a zero-area extent is kept in its lower bin.
+static inline int LCGroundCellLowerBin(uint16_t q) { int i=q/1280;return i<20?i:19; }
+static inline int LCGroundCellUpperBin(uint16_t q) { return LCGroundCellLowerBin(q?q-1:0); }
 static inline bool LCGroundCellEncode(float x,float y,float z,float ox,float oz,LCGroundCellPoint *out) {
     float qx=(x-ox)*256.f,qz=(z-oz)*256.f;
     if (!(qx>=0 && qx<=25600 && qz>=0 && qz<=25600 && isfinite(y))) return false;

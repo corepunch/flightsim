@@ -16,6 +16,10 @@ int main(void) {
             assert(LCGroundCellEncode(x,y,z,ox,oz,&p));assert(p.x==i && p.z==25600-i);
             float dx=LCGroundCellAxis(p.x,ox),dz=LCGroundCellAxis(p.z,oz);
             assert(!memcmp(&dx,&x,4) && !memcmp(&dz,&z,4) && !memcmp(&p.y,&y,4));
+            float local=x-ox,upper=nextafterf(local,-INFINITY);
+            int lo=(int)(local/5),hi=(int)(upper/5);
+            assert(LCGroundCellLowerBin(i)==(lo<20?lo:19));
+            assert(LCGroundCellUpperBin(i)==(hi<20?hi:19));
             samples++;
         }
     LCGroundCellPoint p;

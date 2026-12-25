@@ -99,7 +99,17 @@ player-grade: $(build)/checks | metal
 geometry: $(build)/checks
 	@$< geometry
 buildings: geometry
-survey:
+$(build)/ground-cell-record: $(city)/tests/GroundCellStorageTest.c $(city)/src/CityGroundStorage.h
+	@mkdir -p $(@D)
+	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+
+$(build)/ground-word-index: $(city)/tests/GroundWordIndexTest.c sources/shared/WordIndex.h
+	@mkdir -p $(@D)
+	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+
+survey: $(build)/ground-cell-record $(build)/ground-word-index
+	@$(build)/ground-cell-record
+	@$(build)/ground-word-index
 	@python3 -B $(city)/tests/check-survey.py
 urban:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-survey-square.py
