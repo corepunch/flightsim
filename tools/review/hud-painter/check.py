@@ -48,6 +48,8 @@ def compare(root):
     def bounds(p):return (min(v%W for v in p),min(v//W for v in p),max(v%W for v in p),max(v//W for v in p))
     delta=max(((overlap(glyph[0],{v+dx+dy*W for v in glyph[1]}),dx,dy) for dx in range(-5,6) for dy in range(-6,7)),key=lambda t:t[0])
     print("Independent native captures: masks",counts,"circle overlap",round(overlap(*inside),4),"glyph pixel bounds",list(map(bounds,glyph)),"unadjusted glyph overlap",round(overlap(*glyph),4),"best diagnostic translation only",delta,"mean channel delta",round(absdiff/n_diff,3),flush=True)
+    flash=lambda d:tuple(d[4*((H-96)*W+360):4*((H-96)*W+360)+4])
+    print("Center of 50% flash, actual BGRA: world/legacy/direct",list(map(flash,(world,legacy,direct))),flush=True)
     assert overlap(*inside)>.98,("circle clip mismatch",overlap(*inside))
     assert overlap(*glyph)>.80,("glyph silhouettes differ",overlap(*glyph))
     assert absdiff/n_diff<6,("HUD color/alpha mismatch",absdiff/n_diff)
@@ -62,5 +64,10 @@ if __name__=="__main__":
         run("xcrun","-sdk","macosx","metal","-c",SRC/"HUDPainter.metal","-o",dst/"hud.air")
         run("xcrun","-sdk","macosx","metallib",dst/"hud.air","-o",dst/"hud.metallib")
         run("xcrun","clang","-fobjc-arc",SRC/"HUDList.c",SRC/"HUDPainter.m",SRC/"HUDGlyphPage.m",SRC/"HUDSceneSnapshot.m",HERE/"Witness.m","-framework","AppKit","-framework","Metal","-framework","SpriteKit","-framework","CoreText","-framework","CoreGraphics","-framework","Foundation","-o",dst/"witness")
+        # Attribute viewport-dependent overhead without interpreting a fixture as game memory.
+        # All values are the same device currentAllocatedSize after eight completed frames,
+        # in independent processes, before allocating the readback staging buffers.
+        for scale in (1,2,3):
+            for mode in ("world","legacy","direct"):run(dst/"witness",mode,dst/"hud.metallib",out/mode,str(scale))
         for mode in ("world","legacy","direct"):run(dst/"witness",mode,dst/"hud.metallib",out/mode)
         compare(out)
