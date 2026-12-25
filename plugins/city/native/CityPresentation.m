@@ -77,7 +77,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 @end
 
 @implementation LCNativePresentation {
-    WorldScene *_worldScene;
     LCCityScenery *_scenery;
     LCElevatedRail *_rail;
     NSArray<LCCityGarage *> *_garages;
@@ -97,7 +96,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     if (!(self = [super init])) return nil;
-    _worldScene = worldScene;
     _city = city;
     _scene=scene;
     LCPaint *horizonColor;
@@ -213,7 +211,9 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
     [_rail update:time];
     [_scenery updateSignals:time];
-    [_worldScene updateForCamera:camera viewport:size time:time];
+    // A validated city can move from a staging scene to the display scene.
+    // Tick this presentation's provider, not the attachment used at init.
+    [_scenery updateForCamera:camera viewport:size time:time];
 }
 @end
 

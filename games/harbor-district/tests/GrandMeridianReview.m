@@ -138,15 +138,17 @@ static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scen
 }
 static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name) {
     @autoreleasepool {
-        [worldScene updateForCamera:renderer.pointOfView viewport:ReviewSize time:session.world.elapsed];
-        // Wait for the ordinary asynchronous exterior cell owner, not a
-        // fabricated façade or a screenshot of incomplete streaming.
+        // A direct update to the installed WorldScene hides stale provider
+        // ownership. Poll through the same bounds, camera and publishing
+        // path as gameplay without advancing the frozen simulation clock.
         if (!session.insideLocalInterior&&[worldScene.renderer respondsToSelector:@selector(buildingsReady)]) {
-            for(int i=0;i<200&&![(id)worldScene.renderer buildingsReady];i++) {
-                [worldScene updateForCamera:renderer.pointOfView viewport:ReviewSize time:session.world.elapsed];
-                [NSThread sleepForTimeInterval:.015];
+            HRenderer *active=[session valueForKey:@"renderer"];NSUInteger polls=0;
+            while(polls<180&&![(id)worldScene.renderer buildingsReady]) {
+                @autoreleasepool { [active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:NULL]; }
+                polls++;[NSThread sleepForTimeInterval:.01];
             }
             HCheck([(id)worldScene.renderer buildingsReady]);
+            if(ResidentMode)ResidentStages[[name stringByAppendingString:@"-readiness"]]=@{@"ready":@YES,@"polls":@(polls)};
         }
         [SCNTransaction flush];
         if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
@@ -180,7 +182,11 @@ int main(int argc,char **argv){@autoreleasepool {
     WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(ResidentMode){PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
-    HSession *session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+    // A native app yields back to the event loop after launch. A command-line
+    // review must not keep launch autoreleases alive until the entire route ends.
+    HSession *session=nil; @autoreleasepool {
+        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+    }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}

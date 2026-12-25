@@ -29,6 +29,13 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     _renderer = renderer;
     if (renderer) [_parent addChildNode:renderer.node];
 }
+- (BOOL)takeRendererFrom:(WorldScene *)staging {
+    if (!staging || staging == self || !staging.renderer) return NO;
+    id<WorldRenderer> next = staging.renderer;
+    staging.renderer = nil;
+    self.renderer = next;
+    return YES;
+}
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue {
     if ([_renderer respondsToSelector:_cmd]) [_renderer bakeWithQueue:queue];
 }
