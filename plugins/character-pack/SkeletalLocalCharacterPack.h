@@ -10,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 // required semantic actions. No source game identity or game-world logic.
 @interface SkeletalLocalCharacter : NSObject
 @property(nonatomic,readonly,nullable) SCNNode *node;
+// Element-aligned draw slots. Equal recipes can reference the same mutable
+// material within this actor; no mutable material is shared across actors.
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) int footContacts;
 // Retire an obsolete visual while retaining the exact logical pose/timeline.
