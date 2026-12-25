@@ -7,7 +7,7 @@ static float WalkWithStep(DWorld *w,const simd_float3 *goals,size_t count,Statio
     NSString *station=w.interior;float metres=0,lo=w.player.position.y,hi=lo;
     for(size_t n=0;n<count;n++){
         simd_float3 goal=goals[n],detour=0;float best=1.e7f;int stagnant=0,attempt=0,wait=0;BOOL sidestepping=NO;
-        for(int tick=0;tick<6000;tick++){
+        for(int tick=0;tick<6000;tick++) @autoreleasepool {
             simd_float3 from=w.player.position,delta=goal-from;float rem=hypotf(delta.x,delta.z);
             if(rem<.145f)break;
             if(wait>0){step((DInput){0},n);wait--;continue;}

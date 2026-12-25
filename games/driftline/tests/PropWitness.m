@@ -147,7 +147,7 @@ static void CheckBakedScene(SCNScene *s,NSString *station,NSDictionary *map,NSDi
            station.UTF8String,instances,tris,batches,native.count,lo,hi,runtime.childNodes.count);
 }
 
-static void CheckScene(SCNScene *s,NSString *station) {
+static void CheckScene(SCNScene *s,NSString *station) { @autoreleasepool {
     if(before)return;
     CheckWallInk(s,station);
     NSDictionary *map=FSJSON(FSURL(@"maps",station,@"json"));
@@ -194,6 +194,7 @@ static void CheckScene(SCNScene *s,NSString *station) {
     CHECK(contacts.geometry.firstMaterial.writesToDepthBuffer==NO);
     printf("PASS %s: %zu real art instances, %zu actual triangles and %zu material groups (not hardware draw calls), normal/color/UV/tangent sources, one contact batch\n",station.UTF8String,instanceCount,total,groups);
 }
+}
 static NSUInteger InkNodeCount(SCNScene *s) {
     __block NSUInteger count=0;
     [s.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){count+=[n.name hasPrefix:@"wall-ink:"];}];
@@ -209,15 +210,21 @@ static float StaticScannerGreen(SCNScene *s) {
         }
     }];CHECK(count>0);return green/count;
 }
+// Each capture deliberately starts with clean renderer state. Only the encoded PNG
+// may survive the call (paired colour/AO checks read it); not the scene or targets.
 static NSData *Snapshot(SCNScene *s,SCNNode *cam,NSString *file,CGSize size) {
-    SCNRenderer *r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];CHECK(r);
-    r.scene=s;r.pointOfView=cam;r.autoenablesDefaultLighting=NO;
-    [SCNTransaction flush];NSImage *img=[r snapshotAtTime:1 withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
-    CHECK(img);NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];CHECK(bmp);
-    NSData *png=[bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}];CHECK(png.length>1000);
-    CHECK([png writeToFile:[output stringByAppendingPathComponent:file] atomically:YES]);return png;
+    @autoreleasepool {
+        SCNRenderer *r=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];CHECK(r);
+        r.scene=s;r.pointOfView=cam;r.autoenablesDefaultLighting=NO;
+        [SCNTransaction flush];NSImage *img=[r snapshotAtTime:1 withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
+        CHECK(img);NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];CHECK(bmp);
+        NSData *png=[bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}];CHECK(png.length>1000);
+        CHECK([png writeToFile:[output stringByAppendingPathComponent:file] atomically:YES]);
+        r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];
+        return png;
+    }
 }
-static float ScreenColorWitness(SCNNode *source,BOOL white,BOOL emit,BOOL neutralTint,NSString *file) {
+static float ScreenColorWitness(SCNNode *source,BOOL white,BOOL emit,BOOL neutralTint,NSString *file) { @autoreleasepool {
     SCNScene *scene=[SCNScene scene];scene.background.contents=NSColor.blackColor;
     SCNMaterial *material=[source.geometry.firstMaterial copy];
     if(emit){CHECK(RenderTextureRasterRepresentation(material.emission.contents)!=RenderTextureRasterNone);
@@ -249,6 +256,7 @@ static float ScreenColorWitness(SCNNode *source,BOOL white,BOOL emit,BOOL neutra
         sum+=.2126*c.redComponent+.7152*c.greenComponent+.0722*c.blueComponent;samples++;
     }
     return sum/samples;
+}
 }
 static void CheckBakedEmission(SCNScene *s) {
     __block SCNNode *screen=nil;
@@ -292,7 +300,7 @@ static void CheckBakedTints(SCNScene *s) {
         CHECK(simd_reduce_max(simd_abs(observed-expected))<.10f);
     }
 }
-static void Closeup(SCNScene *game,NSString *name) {
+static void Closeup(SCNScene *game,NSString *name) { @autoreleasepool {
     SCNNode *original=named(game,name);CHECK(original);
     SCNNode *n=original.clone;n.simdPosition=(simd_float3){0};n.simdOrientation=simd_quaternion(0,(simd_float3){0,1,0});
     SCNScene *scene=[SCNScene scene];scene.background.contents=[NSColor colorWithRed:.09 green:.11 blue:.13 alpha:1];
@@ -327,6 +335,7 @@ static void Closeup(SCNScene *game,NSString *name) {
         CHECK(changed>25&&brighter>changed/2);
     }
 }
+}
 // Same actual playable scene, camera and already baked room shadows.
 // Disable only the BSP model per-vertex irradiance; default white is the
 // neutral SceneKit geometry color. Restore exact geometry immediately.
@@ -356,13 +365,14 @@ static void NeutralBakedColors(SCNScene *s,SCNNode *cam,NSString *file,NSData *l
     printf("PASS %s actual static vertex-lighting-only neutral control: %zu brighter vs %zu darker sampled pixels, max delta %.3f; room atlas and geometry unchanged\n",file.UTF8String,brighter,darker,maxDelta);
     CHECK(brighter>50&&brighter>darker*3&&maxDelta>.04f);
 }
-static void FramePitch(DWorld *w,DRenderer *r,SCNScene *s,SCNNode *cam,simd_float3 target,float pitch,NSString *file) {
+static void FramePitch(DWorld *w,DRenderer *r,SCNScene *s,SCNNode *cam,simd_float3 target,float pitch,NSString *file) { @autoreleasepool {
     simd_float3 d=target-w.player.position;
     [w step:1.f/60 input:(DInput){.lookDelta=(simd_float2){atan2f(d.x,d.z)-w.lookYaw,pitch-w.lookPitch}}];
-    for(int i=0;i<120;i++){[w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:vp];}
+    for(int i=0;i<120;i++) @autoreleasepool { [w step:1.f/60 input:(DInput){0}];[r sync:1.f/60 viewport:vp];}
     NSData *lit=Snapshot(s,cam,file,vp);
     if(!before&&bakedScene&&[@[@"clinical-bed.png",@"galley-entry.png",@"loader-game.png"] containsObject:file])
         NeutralBakedColors(s,cam,file,lit);
+}
 }
 static void Frame(DWorld *w,DRenderer *r,SCNScene *s,SCNNode *cam,simd_float3 target,NSString *file) {
     FramePitch(w,r,s,cam,target,-.03f,file);
@@ -376,7 +386,7 @@ static void Steward(DWorld *w){
     NSMutableSet *expected=[NSMutableSet set];for(NSDictionary *row in assigned)[expected addObject:[@"freeport-duty-" stringByAppendingString:row[@"id"]]];
     CHECK(expected.count==assigned.count);for(DPerson *p in w.crew){CHECK([expected containsObject:p.identifier]);[expected removeObject:p.identifier];}CHECK(!expected.count);
     BOOL mess=NO,galley=NO;float travel=0;simd_float3 last=steward.position;
-    for(int tick=0;tick<3600;tick++){
+    for(int tick=0;tick<3600;tick++) @autoreleasepool {
         [w step:1.f/30 input:(DInput){0}];
         float step=simd_distance(steward.position,last);CHECK(isfinite(step)&&step<.15f);
         travel+=step;last=steward.position;
@@ -397,7 +407,7 @@ static void ClinicDuty(DWorld *w) {
     NSMutableSet *visits=[NSMutableSet set];
     NSDictionary *posts=FSJSON(FSURL(@"maps",@"crew-shifts",@"json"))[@"interiors"][@"helix"][@"posts"];
     float travel=0;simd_float3 last=med.position;
-    for(int tick=0;tick<5400;tick++){
+    for(int tick=0;tick<5400;tick++) @autoreleasepool {
         [w step:1.f/30 input:(DInput){0}];
         float step=simd_distance(med.position,last);CHECK(isfinite(step)&&step<.15f);
         travel+=step;last=med.position;
