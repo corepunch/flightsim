@@ -42,8 +42,8 @@
 Cold Return uses the Sentry beetle for all twelve defenders. Its mandibles
 open to spit and its legs fold under the shell during a fall. At a scale
 of 0.64 metres per model unit, the beetle spans 1.38 metres in its bind
-pose on a 1.5-metre tile. The other models are
-standalone studies.
+pose on a 1.5-metre tile. A mission selects each additional role explicitly;
+there is no fallback to a generic Sentry.
 
 | Enemy | Movement | Render class | Triangles |
 | --- | --- | --- | ---: |
@@ -51,6 +51,31 @@ standalone studies.
 | Skitter (Scout) | Agile dragonfly with two wing pairs | `BreachDragonfly : BreachFlyingInsect` | 236 |
 | Sentry | Venom-spitting beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 2,112 |
 | Roller | Pillbug-inspired rolling shell | `BreachRoller : BreachRollingMonster` | 180 |
+
+The campaign presentation factory also recognizes six original one-cell enemies. It caches
+one template per **used** role. Two instances share the immutable mesh and embedded
+atlas but never bones, foot contacts, windup, hits or death state.
+
+| Role | Readable shape and motion | Maximum bind-pose span (width × height × length) | Triangles | Joints |
+|---|---|---|---:|---:|
+| Lantern | Floating bell with an optical well; three suspended vanes flare | 0.60 × 0.54 × 0.61 m | 548 | 4 |
+| Clamp | Industrial crab; four planted legs, two closing hooks | 1.04 × 0.43 × 0.87 m | 1,248 | 11 |
+| Prism | Fixed tripod; optical crown scans, paired refractors open | 0.70 × 1.29 × 0.62 m | 636 | 4 |
+| Burrower | Low wedge with a four-link overlapping articulated tail | 0.50 × 0.28 × 1.21 m | 956 | 5 |
+| Harrier | Swept, cambered wings and independent tail rudders | 1.30 × 0.23 × 1.02 m | 276 | 5 |
+| Regent | High gold crest, two mantle sails, six planted legs | 1.40 × 1.26 × 0.70 m | 1,204 | 16 |
+
+In each new package a single indexed mesh is rigid-bound to an original skeleton and
+samples one 128×128 sRGB atlas. Repeated armor, bevel, tread, stripe and lens
+regions reuse matching swatches with a two-texel gutter. The art is authored in
+[metres and named pivots](../tools/campaign_rigs.py), not extracted from another
+game. Rebuild with Python 3, usd-core 25.11 and Pillow:
+`python3 games/signal-breach/tools/build-campaign-rigs.py`.
+Run `python3 games/signal-breach/tests/test_campaign_rigs.py` for packed USD
+and atlas checks; on macOS, `make -f tools/UnitChecks.mk check-campaign-rigs`
+exercises all ten real SceneKit loaders and independent instances. Point
+`RIG_PROOF` at an existing directory to capture the moving and attacking lineups
+at one scale in 1.5 m cells. These captures test the actor art, not a mission.
 
 Each locomotion class inherits [`BreachMonster`](../cgame/BreachMonster.h)
 and uses its common placement and floor shadows. The base rebinds each

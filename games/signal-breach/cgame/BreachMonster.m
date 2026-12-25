@@ -31,6 +31,8 @@ void BreachPrepareEnemyArmor(SCNNode *armor) {
     _body = [rig childNodeWithName:name recursively:YES];
 }
 
+- (SCNNode *)aimNode { return _body; }
+
 - (BOOL)keepsFallPose { return _fatal && _reacting; }
 
 - (void)reactToHit:(BOOL)fatal {

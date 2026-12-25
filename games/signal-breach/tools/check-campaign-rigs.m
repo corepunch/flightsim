@@ -28,6 +28,31 @@ static void Step(id<BreachActorView> a,float x,float z,float yaw,BOOL moving,BOO
     [a poseX:x z:z angle:yaw moving:moving attack:attack dt:1.f/60]; (void)Pose(a);
 }
 static NSArray *Roles(void){return @[@"sentry",@"skitter",@"roller",@"titan",@"lantern",@"clamp",@"prism",@"burrower",@"harrier",@"regent"];}
+// The exact pointed shin tips are validated against the USD vertex weights by
+// the portable test. Follow those same tips through SceneKit's real hierarchy.
+static void CheckContact(id<BreachActorView> a,NSString *role) {
+    BOOL heavy=[role isEqual:@"regent"]; if(!heavy&&![role isEqual:@"clamp"])return;
+    float sx=heavy?.52f:.49f, sz=heavy?.255f:.18f;
+    simd_float3 feet[]={{-sx,0,sz},{sx,0,-sz},{sx,0,sz},{-sx,0,-sz},{-.628,0,0},{.628,0,0}};
+    int count=heavy?6:4, plantedFrames=0;
+    SCNNode *bones[6]={};simd_float3 tips[6];BreachMonster *monster=(BreachMonster *)a;
+    for(int j=0;j<count;j++){
+        bones[j]=[monster.body childNodeWithName:[NSString stringWithFormat:@"Lower%d",j] recursively:YES];
+        tips[j]=feet[j]-monster.body.simdPosition-bones[j].simdPosition;
+    }
+    for(int t=0;t<132;t++){
+        float z=t<30?0:(t<75?(t-30)*.012f:.54f+(t-75)*.028f);
+        Step(a,0,z,t<55?0:(t-55)*.018f,t>30,t>108);
+        int planted=0;
+        for(int j=0;j<count;j++){
+            simd_float3 p=[bones[j] simdConvertPosition:tips[j] toNode:nil];
+            Require(isfinite(p.y)&&p.y>=-.003f,@"%@ foot %d below deck %.4f",role,j,p.y);
+            if(fabsf(p.y)<.003f)planted++;
+        }
+        Require(planted>=count-2,@"%@ lost its stance feet on frame %d",role,t);plantedFrames++;
+    }
+    printf("%s: planted contact over %d real native frames\n",role.UTF8String,plantedFrames);
+}
 static void Validate(BreachEnemyArt *factory){
     const int counts[]={2112,236,180,656,548,1248,636,956,276,1204};
     const int joints[]={13,5,1,13,4,11,4,5,5,16};
@@ -45,7 +70,12 @@ static void Validate(BreachEnemyArt *factory){
                 @"%@ geometry duplicated or missing atlas",r);
         for(NSUInteger j=0;j<armor.skinner.bones.count;j++)
             Require(armor.skinner.bones[j]!=other.skinner.bones[j],@"%@ shares a mutable joint",r);
+        CheckContact(a,r);
         Step(a,0,0,0,NO,NO);Step(b,3,4,0,NO,NO);uint64_t frozen=Pose(b);
+        if([r isEqual:@"prism"]){
+            simd_float3 eye=[((BreachMonster *)a).aimNode simdConvertPosition:(simd_float3){0,0,0} toNode:a.node];
+            Require(eye.y>.7f,@"Prism targeting the floor instead of its optical crown");
+        }
         for(int frame=0;frame<24;frame++)Step(a,0,0,0,NO,NO);
         uint64_t idle=Pose(a);
         float z=0;

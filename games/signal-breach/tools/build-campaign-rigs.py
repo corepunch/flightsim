@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Build original rigidly skinned campaign models. Requires usd-core and Pillow."""
 import argparse
-import io
-import math
 import os
 import tempfile
+import time
 from pathlib import Path
 from PIL import Image, ImageDraw
 from pxr import Sdf, Usd, UsdGeom, UsdShade, UsdSkel, Gf, Vt
-from enemy_mesh import cross, sub, unit, dot
+from enemy_mesh import cross, sub, unit
 from campaign_rigs import ARM, EDGE, DARK, LIGHT, VENT, BAND, CORE, FOOT, MODELS
 
 # Surface swatches are intentionally shared by repeated panels, not unique
@@ -94,7 +93,8 @@ def export(m, output):
         s.SetDefaultPrim(sk.GetPrim()); UsdGeom.SetStageUpAxis(s,'Y'); UsdGeom.SetStageMetersPerUnit(s,1)
         rig=UsdSkel.Skeleton.Define(s,name+'/Rig')
         rig.CreateJointsAttr([joint for joint,_ in m.joints]); rig.CreateBindTransformsAttr([tr(p) for _,p in m.joints])
-        rig.CreateRestTransformsAttr([tr(sub(p,m.joints[0][1]) if i else p) for i,(_,p) in enumerate(m.joints)])
+        bind=dict(m.joints)
+        rig.CreateRestTransformsAttr([tr(sub(p,bind[path.rsplit('/',1)[0]]) if '/' in path else p) for path,p in m.joints])
         mesh=UsdGeom.Mesh.Define(s,name+'/Armor'); mesh.CreatePointsAttr(Vt.Vec3fArray(pts))
         mesh.CreateFaceVertexCountsAttr([3]*(len(idx)//3)); mesh.CreateFaceVertexIndicesAttr(idx)
         mesh.CreateNormalsAttr(Vt.Vec3fArray(norms)); mesh.SetNormalsInterpolation('vertex'); mesh.CreateSubdivisionSchemeAttr('none')
@@ -118,7 +118,11 @@ def export(m, output):
         UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
         s.GetRootLayer().Save(); atlas(m.name).save(root/'Atlas.png',optimize=True)
         with Sdf.ZipFileWriter.CreateNew(str(output)) as writer:
-            for file in ('Model.usdc','Atlas.png'): writer.AddFile(str(root/file), file)
+            for file in ('Model.usdc','Atlas.png'):
+                # Normalise ZIP mtimes so identical input cannot churn binary history.
+                stamp=time.mktime((2000,1,1,12,0,0,0,0,-1))
+                os.utime(root/file,(stamp,stamp))
+                writer.AddFile(str(root/file),file)
     print(f'{m.name}: {len(idx)//3} tris, {len(pts)} indexed vertices, {len(m.joints)} joints, 128x128 atlas, {output.stat().st_size} B')
 
 
