@@ -49,6 +49,17 @@ class TextureSets(unittest.TestCase):
         self.assertEqual(by_id['ts_urban_facades/storefront/market']['wrap'],'clamp')
         self.assertEqual(by_id['ts_urban_facades/panel/photo_brick']['wrap'],'repeat')
 
+    def test_storefront_survey_credits_and_unverified_fallback(self):
+        rows = ts.materials('ts_urban_facades', self.catalog['ts_urban_facades'])['materials']
+        by_file = {r['file']:r for r in rows}
+        credit = by_file['cc0-old-cleaners.jpg']['provenance']
+        self.assertEqual(credit['author'],'Michael Prewett')
+        self.assertEqual(credit['license'],'CC0-1.0')
+        self.assertEqual(credit['sourceSha256'],
+                         '788eb2f796959e52ee679c129a02e71a1594f2fed8d6e38b88ca263f2c61d9f7')
+        self.assertEqual(by_file['market.jpg']['provenance']['status'],'unverified')
+        self.assertNotIn('license',by_file['market.jpg']['provenance'])
+
     def test_raster_is_not_calibration(self):
         spec = self.catalog['ts_urban_facades']
         orig = ts.read

@@ -134,6 +134,12 @@ def materials(sid, spec):
     elev = read(ROOT / safe_relative(p['elevations'])) if 'elevations' in p else {}
     proofs = {v['file']: {'author': elev['author'], 'license': elev['license'], 'url': elev['sourcePage'],
                           'source': v['source'], 'sourceSha256': v['sourceSHA256']} for v in elev.get('images', [])}
+    # Credit the exact survey, not a cc0-looking filename or its neighbors in the contact sheet.
+    survey = read(ROOT / safe_relative(p['surveys'])) if 'surveys' in p else {}
+    for row in survey.get('storefronts', []):
+        if all(row.get(k) for k in ('license','photoAuthor','sourceURL','sourceSHA256')):
+            proofs[row['name'] + '.jpg'] = {'author':row['photoAuthor'], 'license':row['license'],
+                                           'url':row['sourceURL'], 'sourceSha256':row['sourceSHA256']}
     roofs = read(ROOT / safe_relative(p['roofs']))['roofs'] if 'roofs' in p else {}
     for roof in roofs.values():
         proof = roof['source']
@@ -147,7 +153,7 @@ def materials(sid, spec):
         mapping = 'world-tile' if metres > 0 else ('bay-fit' if family in ('facade','storefront') else 'authored-uv')
         wrap = ('repeat' if metres > 0 or role in ('ind-side','wall') else
                 'clamp' if family in ('facade','storefront','sign') else 'authored')
-        provenance = proofs.get(file, {'rights': p['fallback']})
+        provenance = proofs.get(file, {'status':'unverified', 'rights': p['fallback']})
         item = {'id': f'{sid}/{family}/{Path(file).stem}', 'file': file, 'mount': spec['mount'],
                 'mapping': mapping, 'wrap': wrap, 'provenance': provenance}
         if metres > 0:

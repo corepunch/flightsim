@@ -30,7 +30,7 @@ The catalog command is for artists and cookers; don't ship its output. The raste
 
 Material IDs are `<set>/<family>/<stable-name>`, e.g. `ts_urban_facades/storefront/market`. Keep those names even when a raster is replaced. The source record remains authoritative: the material view exposes its unchanged measured bay rows, strip/trim coordinates, mesh-facing UVs and tile metres where present. `rasterPx` and `calibrationPx` can differ; never recompute the latter from a resized raster. Fitted storefronts clamp, measured world tiles repeat, and an `authored` sampler remains the consuming material's responsibility. The physical size of a fitted facade is determined by the building, not a guessed metres-per-texel constant.
 
-Look up author, license, URL and source digest in the cited original elevation/roof manifests. An unknown or project-local rights statement is **not** a redistribution license. Record an explicit source and rights decision before reusing such materials outside their approved projects.
+Look up author, license, URL and source digest in the cited original elevation, storefront survey and roof manifests. An unknown or project-local rights statement is **not** a redistribution license. Record an explicit source and rights decision before reusing such materials outside their approved projects.
 
 ## Character collections
 
