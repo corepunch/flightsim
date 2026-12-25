@@ -45,7 +45,7 @@ void HTestAcquireReviewSlot(void) {
     }
 }
 
-static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterLibrary *characters,WorldScene **outScene) {
+static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterVisualLibrary *characters,WorldScene **outScene) {
     // Renderer construction can decode an entire material palette and stage
     // the initial streamed city cells. Keep the actual scene alive, not its
     // temporary construction objects, when the caller begins its Metal draw.

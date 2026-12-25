@@ -22,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 // session/presentation. The immutable launch choice does not keep a pack
 // resident after the last owner closes. Invalid explicit input never falls
 // back to the stock cast.
-@interface HCharacterLibrary : NSObject
+@interface HCharacterVisualLibrary : NSObject
 @property(nonatomic,readonly) BOOL localPackRequested;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

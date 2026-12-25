@@ -62,7 +62,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 @end
 #endif
 
-@implementation HCharacterLibrary {
+@implementation HCharacterVisualLibrary {
 #if TARGET_OS_OSX
     SkeletalLocalPack *_pack;
 #endif
