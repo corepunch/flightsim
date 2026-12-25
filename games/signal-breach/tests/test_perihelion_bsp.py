@@ -26,6 +26,11 @@ class CompiledPerihelion(unittest.TestCase):
         self.assertEqual(self.meta['orbitalBackdrop'],self.plan['orbitalBackdrop'])
         self.assertEqual(self.meta['bakeRecipe'],self.plan['bakeRecipe'])
         self.assertEqual(self.meta['route'],self.plan['route'])
+        self.assertEqual(self.meta.get('surfacePalette'),self.plan['surfacePalette'])
+        sys.path.insert(0,str(GAME.parents[1]/'tools/art'))
+        from level_surface_palette import resolve,pins
+        lib=GAME.parents[1]/'resources/industrial-surfaces';overlay=GAME/'environment/perihelion-relay/surfaces'
+        self.assertEqual(self.meta.get('surfacePins'),pins(resolve(set(self.meta['shaders'].values()),lib,overlay,lib)))
         self.assertEqual(self.meta['unitsPerMeter'],32)
         self.assertFalse(any(k in self.meta for k in ('art','solids','props','mesh','radiosity')))
 

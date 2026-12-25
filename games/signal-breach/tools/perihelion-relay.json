@@ -4,16 +4,16 @@
   "briefing": "Board the relay, cross its sensor ring, disable the telemetry banks and reach the recovery lock.",
   "coordinateSystem": "Folded-world metres, X right, Y above deck, Z towards the tactical camera; primary gameplay deck Y=0",
   "materials": {
-    "pressureFloor": "andromeda-floor/pressure",
-    "intakeFloor": "andromeda-floor/intake",
-    "warmFloor": "andromeda-floor/warm-bypass",
-    "bridgeFloor": "andromeda-floor/bridge",
-    "reactorFloor": "andromeda-floor/reactor",
-    "recoveryFloor": "andromeda-floor/recovery",
-    "loadingLane": "andromeda-floor/loading-lane",
-    "workPad": "andromeda-floor/work-pad",
-    "serviceLane": "andromeda-floor/service-lane",
-    "liftFloor": "andromeda-floor/lift",
+    "pressureFloor": "floor/orbital-pressure",
+    "intakeFloor": "floor/orbital-intake",
+    "warmFloor": "floor/orbital-thermal",
+    "bridgeFloor": "floor/orbital-bridge",
+    "reactorFloor": "floor/orbital-reactor",
+    "recoveryFloor": "floor/orbital-recovery",
+    "loadingLane": "floor/orbital-loading",
+    "workPad": "floor/orbital-work",
+    "serviceLane": "floor/orbital-service",
+    "liftFloor": "floor/orbital-lock",
     "grate": "industrial/grate",
     "well": "industrial/foundry",
     "bulkhead": "industrial/oxide",
@@ -686,5 +686,6 @@
       0.68
     ],
     "singleSky": true
-  }
+  },
+  "surfacePalette": "original-overlay-v1"
 }
