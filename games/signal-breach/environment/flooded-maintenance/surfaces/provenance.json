@@ -1,0 +1,19 @@
+{
+  "generator": "games/signal-breach/tools/build_sump_water.py",
+  "outputs": {
+    "sump-water.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim deterministic periodic diffuse; no donor images",
+      "generator": "games/signal-breach/tools/build_sump_water.py",
+      "role": "industrial/sump-water",
+      "sha256": "74f42b2c5997ede561403603e43cc9ebdd7106ef880f1e0328f7dcff5d763f43",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    }
+  },
+  "sources": {},
+  "version": 1
+}

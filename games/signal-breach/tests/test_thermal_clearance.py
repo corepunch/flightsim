@@ -28,8 +28,8 @@ def distance(a,b,p,q):
  if cross(a,b,p)*cross(a,b,q)<0 and cross(p,q,a)*cross(p,q,b)<0:return 0
  return min(ptseg(p,a,b),ptseg(q,a,b),ptseg(a,p,q),ptseg(b,p,q))
 
-def check():
- d=DECK;b=Compiled(d/'thermal-plant.bsp');g=json.loads((d/'battlefield.json').read_text())['tactics']
+def check(d=DECK):
+ b=Compiled(d/(d.name+'.bsp'));g=json.loads((d/'battlefield.json').read_text())['tactics']
  ox,oz=g['origin'];W=g['width'];radius=UNIT_RADIUS-1e-4;bins=collections.defaultdict(list);polys=[]
  indices=[p[0] for p in b.rows(11,'i')]
  for shader,_,kind,first,count,idx,icount,page in b.faces:

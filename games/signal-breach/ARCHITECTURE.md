@@ -234,8 +234,8 @@ opening moves, robot access, cover and checkpoint connectivity.
 
 ## Campaign mission contract
 
-Only the two established missions, Dead Freight and Thermal Debt are in
-the chooser. A level record names a cooked `.bsp`, digest-pinned battlefield
+Only complete compiled missions enter the chooser: Cold Return, Perihelion
+Relay, Dead Freight, Thermal Debt and The Sump. A level record names a cooked `.bsp`, digest-pinned battlefield
 sidecar and optional bounded `world-events.json`. Held unit masks are 16 bits.
 Trigger volumes and named arrivals run in WorldTriggers: the game does not
 append free-floating enemies, duplicate a role per level, or revive a spent vent.
@@ -249,6 +249,8 @@ Dead Freight uses one-cell enemies. Thermal Debt deliberately introduces a
 proof of tactical occupancy. Reserve the entire square, certify each swept
 cell and physical clip plane, and render at the true center. A larger creature
 never emerges from a narrow one-cell vent merely because its art exists.
+The Sump reuses these established roles, with a large regional dewatering
+space and five finite duct waves, rather than forcing a new species in every mission.
 
 ### Tactical footprints
 
@@ -290,7 +292,7 @@ The compiler rejects unknown keys and invalid combinations including duplicate I
 - **Ranged:** Skitter stays mobile; Sentry preserves legacy fire; Lantern supports allied shots. A hit is distinct from a miss; the ballistic path, tracer, hit presentation and existing squad accuracy stay unchanged.
 - **Charged:** stationary Prism locks an exact cell for the following enemy turn and shows a ring. The squad can hold or vacate it. A moved target is never followed; a closed line cancels the cast. Invalidated locks spawn no projectile. An occupied, visible lock releases an actual projectile and the rig’s cast recoil.
 
-Only Sentry/Skitter appear in the existing first three levels; their legacy rules stay pinned. Thermal Debt opts into Crawler, ranged Skitter and contact Titan. Crawler is not a retroactive roster swap. Mission data uses named enemy keys, never a private balance table.
+Only Sentry/Skitter appear in the existing first three levels; their legacy rules stay pinned. Thermal Debt introduces Crawler, ranged Skitter and contact Titan; The Sump reuses this canonical roster with six authored objectives. Crawler is not a retroactive roster swap. Mission data uses named enemy keys, never a private balance table.
 
 
 ### Terrain heights in a logical deck
@@ -322,7 +324,8 @@ unchanged. The layout save tag hashes all elevation codes, rejecting stale
 event state for ground changes. Moving-door records still use their
 original explicit flat mounting schema; raised maps with those unsupported
 records fail admission. Do not silently flatten a lift, moving door or
-multi-deck room into this optional terrain profile.
+multi-deck room into this optional terrain profile. The Sump's pressure
+bypass is an open real threshold, so does not imply a raised mover is supported.
 
 `test_elevation_rules.py` checks step bounds, no corner cut, AP, whole
 footprints, contact, rally/use and raised line-of-sight. The compiled geometry

@@ -168,3 +168,34 @@ make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign
 
 See the [terraced plant review](docs/thermal-debt-review.md). Only levels with
 completed paired BSP and battlefield data enter the mission chooser.
+
+## The Sump authoring and checks
+
+Select **Missions → 05 · The Sump**, or run `--breach-level flooded-maintenance`.
+Prime the west intake, crew the elevated filter relay together, restart the
+east gauge, clear the heavy dewatering guard, prime the return pump and reach
+the actual dry lock. Unlike the furnace plant, two recessed wet wells divide
+this map into connected dry service rooms, upper filter galleries and a lower
+inspection spine. The two well landmarks have different actual hydraulic meshes.
+The dry return bypass is a permanently open physical threshold, not a fictional
+moving gate. The three 0/.6/1.2m elevations and physical trim/treads share the
+existing supported-grid, collision and rendering stack.
+
+The single original 128² water diffuse is a scoped, hash-pinned procedural
+extension of the existing industrial library. Public builds reuse common
+textures; internal WIP builds stage only this clean-authored map's exact base
+subset, leaving the owner's existing private ts_andromeda packs/bakes intact.
+
+```sh
+python3 games/signal-breach/tools/build_sump_water.py
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 flooded-maintenance
+python3 games/signal-breach/tests/test_sump.py
+python3 games/signal-breach/tests/test_campaign_geometry.py
+python3 games/signal-breach/tests/test_campaign_sign_mounts.py
+python3 games/signal-breach/tests/test_campaign.py flooded-maintenance --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+
+The [Sump review](docs/the-sump-review.md) records real screenshot-led
+iterations, actual geometry checks and complete portable/native play
+qualification separately from the estimated human playtime.

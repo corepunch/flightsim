@@ -22,20 +22,20 @@ int main(int argc,const char **argv){
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
-    REQUIRE(catalog.count==4&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    REQUIRE(catalog.count==5&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
-    if(!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level])){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
+    for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
-    BOOL thermal=[level isEqual:@"thermal-plant"];
+    BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],raised=thermal||sump;
     REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
     const GridCell westGoal={8,28,0},westMouth={5,28,0};
     int westSlot=-1,westReleaseTurn=0,westGrace=0;
     bool westVisited=false,westReleased=false;
-    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:@[@"manifest",@"crane",@"tug"];
-    int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false;unsigned milestones=0;
+    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:@[@"manifest",@"crane",@"tug"];
+    int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
     int rallyStage=thermal?2:1,wideTarget=-1;
     BreachTactics initial=[mode presentedTacticsState];
@@ -46,12 +46,12 @@ int main(int argc,const char **argv){
         REQUIRE(westSlot>=0&&(initial.heldUnits&(1u<<westSlot)),@"Optional west mouth has no actual held creature");
     }
     const uint16_t westBit=westSlot<0?0:1u<<westSlot;
-    if(thermal)REQUIRE(ElevationAuditWide(initial.map),@"Native wide hull census failed");
+    if(raised)REQUIRE(ElevationAuditWide(initial.map),@"Native wide hull census failed");
     for(int u=0;u<initial.unitCount;u++)
         if(initial.units[u].enemy&&BreachFootprintSide(initial.units[u])>1){
             REQUIRE(wideTarget<0,@"Expected only one large creature in this mission");wideTarget=u;
         }
-    REQUIRE((thermal&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!thermal&&wideTarget<0),@"The new mission must load its actual two-cell Titan");
+    REQUIRE((raised&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!raised&&wideTarget<0),@"The new mission must load its actual two-cell Titan");
 
     for(int orders=0;orders<520;orders++) @autoreleasepool {
         BreachTactics old=[mode presentedTacticsState];REQUIRE(old.map&&old.unitCount>=5,@"No active tactical state");
@@ -89,7 +89,7 @@ int main(int argc,const char **argv){
             BreachAttackLine line=BreachTacticsAttackLine(&old,order.unit,old.units[order.unit].cell,order.target);
             REQUIRE(line.damage>0,@"QA selected an illegal exposed target cell");
             [mode previewCell:line.to];
-            if(thermal&&order.target==wideTarget&&!caughtTitan&&wideSteps>0) {
+            if(raised&&order.target==wideTarget&&!caughtTitan&&wideSteps>0) {
                 REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-titan-target.png"]),@"No actual native Titan target");
                 REQUIRE(TapAction(mode,@"execute")&&[mode busy],@"Titan target shot refused");shots++;
                 for(int f=0;f<18;f++) {Advance(mode,4);REQUIRE(Snapshot(r,lens,out,[NSString stringWithFormat:@"%@-titan-%03d.png",level,f]),@"Real Titan shot sequence missing");}
@@ -109,11 +109,22 @@ int main(int argc,const char **argv){
             // enemy playback has actually begun; it cannot tell us whether
             // the authoritative turn has resolved a move. Observe every
             // eligible ordinary enemy turn and record only real motion.
-            wideWalk=thermal&&!optionalWest&&wideTarget>=0&&!wideWalkFrames&&
+            wideWalk=raised&&!optionalWest&&wideTarget>=0&&!wideWalkFrames&&
                 old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget));
         }
         REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMove(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
+        if(sump&&!sawWetGallery&&order.kind==ReviewMove && use<0){
+            GridCell c=now.units[order.unit].cell;
+            // Document the real upper wet-well overlook without moving or
+            // rotating a QA camera. The unit arrived through legal orders.
+            if(c.z>=10&&c.z<=12&&((c.x>=12&&c.x<=20)||(c.x>=28&&c.x<=34))&&BreachElevationAt(now.map,c)>0){
+                REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"Cannot center actual upper wet-well gallery");
+                Advance(mode,38);
+                REQUIRE(Snapshot(r,lens,out,@"flooded-maintenance-wet-overlook.png"),@"No true wet-well overlook from actual tactical camera");
+                sawWetGallery=true;
+            }
+        }
         if(optionalWest&&order.kind==ReviewEndTurn&&use<0&&(old.freshArrivals&westBit)){
             REQUIRE(old.units[westSlot].hp>0&&now.units[westSlot].hp==old.units[westSlot].hp&&Same(old.units[westSlot].cell,now.units[westSlot].cell)&&!(now.freshArrivals&westBit),@"Live new west creature did not remain still through its fair response turn");
             westGrace++;
@@ -133,7 +144,7 @@ int main(int argc,const char **argv){
             REQUIRE(!westReleased&&now.units[westSlot].hp>0&&Same(now.units[westSlot].cell,westMouth)&&(now.freshArrivals&westBit),@"Optional creature did not emerge alive at its actual mouth with grace");
             westReleased=true;westReleaseTurn=now.turn;
         }
-        if(arrivals&&(!sawSpawn||thermal)) {
+        if(arrivals&&(!sawSpawn||raised)) {
             // Use an ordinary marine portrait to show the true vent response
             // turn with the normal fog/OCC state, never an omniscient camera.
             int ally=-1,nearest=INT_MAX;
@@ -153,10 +164,10 @@ int main(int argc,const char **argv){
         }
     }
     BreachTactics final=[mode presentedTacticsState];
-    REQUIRE(moves&&shots&&uses==1&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
+    REQUIRE(moves&&shots&&uses==(sump?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
-    if(thermal&&!optionalWest){
+    if(raised&&!optionalWest){
         printf("Native wide evidence: %d actual settled anchor displacement, %d visible walk frames, %d genuine target sequence\n",wideSteps,wideWalkFrames,caughtTitan);
         REQUIRE(caughtTitan&&wideSteps>0&&wideWalkFrames>=3,@"Missing genuine visible wide-creature walk and target sequence");
     }
@@ -165,7 +176,8 @@ int main(int argc,const char **argv){
         printf("Native optional west: physical visit, emergence on turn %d, one response turn, full ordinary mission win\n",westReleaseTurn);
     }
 
-    if(thermal)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
+    if(raised)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
+    if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;
  }

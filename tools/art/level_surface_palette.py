@@ -23,7 +23,17 @@ def read(directory,local=False):
     if local and (manifest.get('schema')!=1 or manifest.get('baseProfile')!='cc0'):raise ValueError('Invalid original level overlay schema')
     roles={k:v for k,v in manifest.items()if '/'in k and isinstance(v,str)}
     if not roles or set(roles.values())!=set(credit['outputs']):raise ValueError('Material role/source registry mismatch')
-    if not credit['sources'] or any(s['license']!='CC0-1.0'for s in credit['sources'].values()):raise ValueError('Original level requires credited CC0 sources')
+    sources=credit['sources'];outputs=credit['outputs']
+    # A pure procedural LOCAL overlay may have no donor images. Require
+    # explicit per-output authoring provenance instead of inventing a
+    # license entry for an unrelated substrate. The common library still
+    # requires its existing credited CC0 sources.
+    procedural=local and not sources and isinstance(credit.get('generator'),str) and bool(credit['generator']) and all(
+        entry.get('sources')==[] and entry.get('generator')==credit['generator'] and
+        isinstance(entry.get('authorship'),str) and bool(entry['authorship'])
+        for entry in outputs.values())
+    if not sources and not procedural or any(s['license']!='CC0-1.0' for s in sources.values()):
+        raise ValueError('Original level requires credited CC0 sources or explicit procedural provenance')
     for role,name in roles.items():
         if Path(name).name!=name or Path(name).suffix not in ('.jpg','.png') or manifest['samplers'].get(role)not in (['repeat','repeat'],['repeat','clamp'],['clamp','clamp']):raise ValueError('Invalid original material binding '+role)
         # Semantic station aliases intentionally use the exact same public

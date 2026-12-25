@@ -15,6 +15,14 @@
       "id": "freight-transfer",
       "title": "03 · Dead Freight"
     },
-    {"id":"thermal-plant","title":"04 · Thermal Debt"}
+    {
+      "id": "thermal-plant",
+      "title": "04 · Thermal Debt"
+    },
+    {
+      "id": "flooded-maintenance",
+      "title": "05 · The Sump",
+      "surfacePalette": "original-overlay-v1"
+    }
   ]
 }
