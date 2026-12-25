@@ -27,7 +27,7 @@ jobs:
           make terrain-assets GAME=harbor-district
       - name: Set three matched true city route checkpoints
         run: |
-          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
+          echo '[["boardwalk",862,1.8,-426,849,1.50,-405],["working-road",-566,2.42,-141.16,-585,0.91,-143.80],["return",862,1.8,-426,849,1.50,-405]]' > results/cameras.json
       - name: Real stock actor population on a matched day and night without ASTC
         run: |
           set -euxo pipefail
@@ -54,6 +54,18 @@ jobs:
                   source=Image.open(o/(mode+'-wardrobe')/(name+'.png')); view=source.crop(box);view.thumbnail((225,147)); x=j*240; y=i*180
                   im.paste(view,(x+(240-view.width)//2,y+25)); draw.text((x+4,y+2),f'{name} {region} {mode}',fill='white')
           im.save(o/'worst-clothing-face-and-shoe-regions.jpg',quality=97)
+          names=sorted({f.name.rsplit('-',2)[0] for f in (o/'control-wardrobe').glob('*-0-0.png')})
+          assert len(names)==11,names
+          sheet=Image.new('RGB',(16*89,len(names)*158+20),(26,31,38)); ink=ImageDraw.Draw(sheet)
+          for d in (0,1):
+           for v in range(4):
+            col=(d*4+v)*178; ink.text((col+3,2),('front' if d==0 else 'back')+f' variant {v}: 512 | 256',fill='white')
+            for i,n in enumerate(names):
+             y=20+158*i; ink.text((col+3,y+1),n,fill='white')
+             for j,m in enumerate(('control','candidate')):
+              img=Image.open(o/(m+'-wardrobe')/(n+f'-{v}-{d}.png'));img.thumbnail((86,139))
+              sheet.paste(img.convert('RGB'),(col+j*89+(89-img.width)//2,y+15))
+          sheet.save(o/'all-88-native-wardrobe-pairs.jpg',quality=95)
           PYCODE
           python controls/sizing_views.py verify "$out"
       - if: always()
