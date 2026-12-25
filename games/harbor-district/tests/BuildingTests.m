@@ -1473,15 +1473,32 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
                     const HBuildingVertex *door=wood.bytes;
                     simd_float2 inward={-wall.along.y,wall.along.x};
                     for(LCBuildingOpening *opening in wall.front.openings) {
-                        float low=INFINITY,high=-INFINITY,sill=INFINITY,lintel=-INFINITY;
+                        // The fitted Gothic oak is recessed 20 cm. Check both separate
+                        // leaves against the surveyed opening, not against the removed
+                        // single 10 cm panel or the metal/stone trim in front of it.
+                        const float center=(opening.left+opening.right)*.5f;
+                        const float half=(opening.right-opening.left)*.5f;
+                        const float seam=fminf(.018f,half*.025f);
+                        float low[2]={INFINITY,INFINITY},high[2]={-INFINITY,-INFINITY};
+                        float sill[2]={INFINITY,INFINITY},lintel[2]={-INFINITY,-INFINITY};
+                        NSUInteger vertices[2]={0,0};
                         for(NSUInteger j=0;j<wood.length/sizeof(*door);j++) {
                             simd_float2 delta=LC2(door[j].x,door[j].z)-wall.start;
                             float x=simd_dot(delta,wall.along),depth=simd_dot(delta,inward);
-                            if(fabsf(depth-.10f)>.025f || x<opening.left-.025f || x>opening.right+.025f)continue;
-                            low=fminf(low,x);high=fmaxf(high,x);sill=fminf(sill,door[j].y);lintel=fmaxf(lintel,door[j].y);
+                            if(fabsf(depth-.20f)>.025f || x<opening.left-.025f || x>opening.right+.025f)continue;
+                            unsigned side=x>center;
+                            low[side]=fminf(low[side],x);high[side]=fmaxf(high[side],x);
+                            sill[side]=fminf(sill[side],door[j].y);lintel[side]=fmaxf(lintel[side],door[j].y);
+                            vertices[side]++;
                         }
-                        HCheck(fabsf(low-opening.left)<.025f && fabsf(high-opening.right)<.025f &&
-                               fabsf(sill-fmaxf(wall.base,opening.sill))<.025f && fabsf(lintel-wall.front.lintel)<.025f);
+                        HCheck(vertices[0]==6 && vertices[1]==6);
+                        HCheck(fabsf(low[0]-opening.left)<.025f && fabsf(high[1]-opening.right)<.025f);
+                        HCheck(fabsf(high[0]-(center-seam*.5f))<.003f && fabsf(low[1]-(center+seam*.5f))<.003f);
+                        for(unsigned side=0;side<2;side++) {
+                            HCheck(fabsf((high[side]-low[side])-(half-seam*.5f))<.025f);
+                            HCheck(fabsf(sill[side]-fmaxf(wall.base,opening.sill))<.025f &&
+                                   fabsf(lintel[side]-wall.front.lintel)<.025f);
+                        }
                     }
                     // No generic photo storefront was emitted on the church.
                     HCheck(!geometry.street || geometry.street.groups.count==0);
