@@ -54,7 +54,9 @@ A host that already owns collision and live light may request the
 not a second collision tree or light grid. The section must have no baked
 lightmap atlas or baked direct fixture. Its standard vertex RGB/A, diffuse UV,
 positions and normals feed the compact 48-byte position/normal/UV/color
-stream. Bind the host's *actual source material*, without creating a white
+stream. Authored imported triangles reverse Q3's compiled winding convention
+rather than changing orientation based on the original shading normal; the
+cooker verifies the exact source orientation. Bind the host's *actual source material*, without creating a white
 atlas or overwriting its multiply sampler or mutable shader uniforms. The
 old baked-light Q2/Q3 path is unchanged. For live shadows, camera-only PVS
 is not used: a camera-occluded node can cast a visible sun shadow. Section

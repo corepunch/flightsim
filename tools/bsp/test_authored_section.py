@@ -50,16 +50,18 @@ class AuthoredSectionTests(unittest.TestCase):
 
     def test_exact_oriented_triangle(self):
         expected=self.source();name=next(iter(expected));tri=expected[name][0]
-        self.assertEqual(compare(expected,{name:[tri]})['triangles'],1)
-        self.assertEqual(compare(expected,{name:[tri[1:]+tri[:1]]})['triangles'],1)
-        # q3's existing runtime orientation corrects compiler's reversed
-        # index order to normals; no attributes may change in this step.
-        self.assertEqual(compare(expected,{name:[(tri[0],tri[2],tri[1])]})['triangles'],1)
+        rev=(tri[0],tri[2],tri[1])
+        self.assertEqual(compare(expected,{name:[rev]})['triangles'],1)
+        self.assertEqual(compare(expected,{name:[rev[1:]+rev[:1]]})['triangles'],1)
+        with self.assertRaises(ValueError):compare(expected,{name:[tri]})
+        # Even if the source shading normal conflicts with its winding,
+        # the imported-model winding convention preserves that source.
+        self.assertEqual(compare({name:[rev]},{name:[tri]})['triangles'],1)
         # UV bias and a lost RGB component are rejected, even when geometry
         # and triangle counts are otherwise identical.
         p,n,uv,c=tri[0]
         for row in ((p,n,(uv[0],uv[1]-1),c),(p,n,uv,(c[0],c[1]+1,c[2],c[3]))):
-            with self.assertRaises(ValueError):compare(expected,{name:[(row,*tri[1:])]})
+            with self.assertRaises(ValueError):compare(expected,{name:[(row,rev[1],rev[2])]})
 
     def test_partition_hdr_leaves_exact_source_group(self):
         data=self.manifest.read_bytes()
