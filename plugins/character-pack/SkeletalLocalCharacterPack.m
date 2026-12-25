@@ -4,6 +4,7 @@
 
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 
 static NSDictionary *Dictionary(id value) {
@@ -161,7 +162,40 @@ static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger co
 // these two variable render flags. Decode the effective diffuse source before
 // interning; never merge different rasters, color spaces or alpha/depth states.
 enum { LocalElementLimit = 128, LocalTwoSided = 1, LocalAlphaBlend = 2 };
-static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,NSImage *> *images) {
+// Only the embedded atlas recipe verified by the native character material
+// witness. Keep ImageIO's source color space and real alpha. A CGImage can be
+// given directly to SceneKit; AppKit should not be retained just to unwrap it.
+// No device is required, and no global raster/sampler cache is introduced.
+static id EmbeddedAtlas(NSData *bytes) {
+    const uint8_t *p=bytes.bytes;
+    static const uint8_t png[] = {137,80,78,71,13,10,26,10};
+    if (bytes.length>=33 && !memcmp(p,png,8) && !memcmp(p+12,"IHDR",4) &&
+        p[24]==8 && (p[25]==2 || p[25]==6)) {
+        NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
+        CGImageSourceRef src=CGImageSourceCreateWithData((__bridge CFDataRef)bytes,(__bridge CFDictionaryRef)read);
+        if(src) {
+            CGImageRef image=NULL;
+            if(CGImageSourceGetCount(src)==1) {
+                NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,(__bridge CFDictionaryRef)read));
+                NSNumber *o=props[(__bridge NSString *)kCGImagePropertyOrientation];
+                if(!o || o.integerValue==1)image=CGImageSourceCreateImageAtIndex(src,0,(__bridge CFDictionaryRef)read);
+            }
+            CFRelease(src);
+            if(image) {
+                CGColorSpaceRef space=CGImageGetColorSpace(image);
+                if(space && CGColorSpaceGetModel(space)==kCGColorSpaceModelRGB &&
+                   CGImageGetWidth(image)>0 && CGImageGetHeight(image)>0 &&
+                   CGImageGetBitsPerComponent(image)==8) return CFBridgingRelease(image);
+                CGImageRelease(image);
+            }
+        }
+    }
+    // Old packs may use other image formats, multiple representations or
+    // orientation metadata. Preserve their established AppKit interpretation.
+    NSImage *compat=[[NSImage alloc] initWithData:bytes];
+    return compat.size.width>0 && compat.size.height>0 ? compat : nil;
+}
+static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,id> *images) {
     NSArray *c = Array(element[@"color"]);
     if (element[@"color"] && (c.count != 3 || !Number(c[0]) || !Number(c[1]) || !Number(c[2]))) return nil;
     for (NSNumber *v in c) if (v.doubleValue < 0 || v.doubleValue > 255) return nil;
@@ -171,10 +205,10 @@ static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,NSImage
     if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
     // The existing pack-scoped exact-byte table resolves a raster, not its
     // mutable sampler. An authored fallback color is unused when an image exists.
-    NSImage *raster = images[image];
+    id raster = images[image];
     if (!raster) {
-        raster = [[NSImage alloc] initWithData:image];
-        if (!raster || raster.size.width <= 0 || raster.size.height <= 0) return nil;
+        raster = EmbeddedAtlas(image);
+        if (!raster) return nil;
         images[image] = raster;
     }
     return raster;
@@ -218,7 +252,7 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images;
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,id> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
 @end
 @implementation SkeletalLocalProfile {
@@ -227,7 +261,7 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     // The immutable layout belongs to this profile, not to every actor.
     NSData *_materialLayout;
 }
-- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,NSImage *> *)images {
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet images:(NSMutableDictionary<NSData *,id> *)images {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
         (motionSet && (!LocalName(motionSet) || !rig.motionSets[motionSet])) ||
@@ -356,7 +390,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableDictionary *rigs = [NSMutableDictionary dictionary], *profiles = [NSMutableDictionary dictionary];
     // The pinned plist and validation scratch are temporary per record; only
     // validated runtime assets survive into the next iteration.
-    NSMutableDictionary<NSData *,NSImage *> *images = [NSMutableDictionary new];
+    NSMutableDictionary<NSData *,id> *images = [NSMutableDictionary new];
     for (NSString *key in rigRows) @autoreleasepool {
         NSDictionary *row = Dictionary(rigRows[key]);
         if (!LocalName(key) || !row) return nil;
