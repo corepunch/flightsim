@@ -142,6 +142,22 @@ else
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
 /bin/zsh tools/bundle-resources.sh "$bundle_resources" build
+# A local game opts in through the same manifest the host reads at runtime.
+# Build once for this SDK/architecture; never ship source or per-material variants.
+if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)" == finalDrawable ]]; then
+    hud_build="build/metal-hud/$(xcrun --sdk macosx --show-sdk-version)"
+    mkdir -p "$hud_build" "$bundle_resources/shaders"
+    hud_src=sources/app/FinalHUD.metal
+    if [[ ! -s "$hud_build/FinalHUD.metallib" || "$hud_src" -nt "$hud_build/FinalHUD.metallib" ]]; then
+        scratch=$(mktemp -d "$hud_build/cook.XXXXXX")
+        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/FinalHUD.air"
+        xcrun --sdk macosx metallib "$scratch/FinalHUD.air" -o "$scratch/FinalHUD.metallib"
+        mv "$scratch/FinalHUD.metallib" "$hud_build/FinalHUD.metallib"
+        rm -f "$scratch/FinalHUD.air"
+        rmdir "$scratch"
+    fi
+    cp "$hud_build/FinalHUD.metallib" "$bundle_resources/shaders/FinalHUD.metallib"
+fi
 plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then

@@ -8,7 +8,7 @@
 #import <Carbon/Carbon.h>
 #undef EventType
 
-@implementation GameView {
+@implementation DesktopControlsView {
     NSPoint _deferredClickStart;
     BOOL _deferredClick, _deferredDrag;
 }
@@ -18,6 +18,8 @@
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidResignKeyNotification object:nil];
+    if(!self.window)return;
     self.window.acceptsMouseMovedEvents = YES;
     [self.window makeFirstResponder:self];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowLostFocus:)
@@ -60,7 +62,7 @@
 - (void)setOverlaySKScene:(SKScene *)scene {
     _deferredClick = _deferredDrag = NO;
     if (![scene isKindOfClass:HUD.class] && (!self.input.relativeMouseLook || !scene)) [self releaseMouse];
-    [super setOverlaySKScene:scene];
+    _overlaySKScene=scene;
     // A new screen learns where the pointer already rests.
     NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
     [self reportHoverAt:NSPointInRect(p, self.bounds) ? p : NSMakePoint(-1, -1)];
@@ -202,6 +204,31 @@
 - (void)rightMouseDragged:(NSEvent *)event { [self.input mouseMovedByX:event.deltaX y:event.deltaY]; }
 - (void)otherMouseDragged:(NSEvent *)event { [self.input mouseMovedByX:event.deltaX y:event.deltaY]; }
 
+@end
+
+
+@implementation GameView {
+    DesktopControlsView *_controls;
+}
+- (instancetype)initWithFrame:(NSRect)frame options:(NSDictionary *)options {
+    if((self=[super initWithFrame:frame options:options])){
+        _controls=[[DesktopControlsView alloc] initWithFrame:self.bounds];
+        _controls.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        [self addSubview:_controls];
+    }
+    return self;
+}
+- (void)setInput:(Input*)input { _controls.input=input; }
+- (Input*)input { return _controls.input; }
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent*)e { return YES; }
+- (void)keyDown:(NSEvent*)e {
+    if(e.modifierFlags & NSEventModifierFlagCommand) [super keyDown:e]; else [_controls keyDown:e];
+}
+- (void)keyUp:(NSEvent*)e { [_controls keyUp:e]; }
+- (void)flagsChanged:(NSEvent*)e { [_controls flagsChanged:e]; }
+- (void)releaseMouse { [_controls releaseMouse]; }
+- (void)setOverlaySKScene:(SKScene*)scene { [super setOverlaySKScene:scene]; _controls.overlaySKScene=scene; }
 @end
 
 #endif

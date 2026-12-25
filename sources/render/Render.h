@@ -403,6 +403,10 @@ typedef struct {
 // A local game reuses the camera, effects renderer and SceneKit view without
 // creating the starfield, hundreds of flight bolts or a cockpit.
 - (void)buildLocalWorld;
+#if TARGET_OS_OSX
+// Explicit drawable owners pass points for layout and actual physical pixels for render targets.
+- (void)updateViewSize:(CGSize)points drawableSize:(CGSize)pixels;
+#endif
 // Display-ready local BSP game: preserve existing scene/depth/stencil passes,
 // then bloom only very bright practical lights. nil is an ordinary scene pass.
 - (void)enablePracticalBloomWithScene:(nullable NSDictionary *)sceneTechnique;
