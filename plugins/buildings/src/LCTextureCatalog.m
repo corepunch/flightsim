@@ -20,9 +20,11 @@
     return m;
 }
 
-- (SCNMaterial *)textured:(LCImage *)image {
+- (SCNMaterial *)textured:(CGImageRef)image {
     SCNMaterial *m = [self flatColor:[LCColor whiteColor]];
-    m.diffuse.contents = image;
+    // Bind the processed pixel raster, not an AppKit/UIKit point-sized image.
+    // The material owns this reference; display scale must not upsample a texture.
+    m.diffuse.contents = (__bridge id)image;
     // Side photos repeat. Fronts stay clamped so a window does not tile across the street.
     BOOL tile = (self.role == LCTextureRoleWall || self.role == LCTextureRoleIndustrialSide);
     m.diffuse.wrapS = tile ? SCNWrapModeRepeat : SCNWrapModeClamp;
@@ -30,7 +32,7 @@
     m.diffuse.mipFilter = SCNFilterModeLinear;
     m.diffuse.minificationFilter = SCNFilterModeLinear;
     m.diffuse.magnificationFilter = SCNFilterModeLinear;
-    // Photos are stored upright. Custom wall quads compensate for LCImage
+    // Photos are stored upright. Custom wall quads compensate for image
     // sampling (v=0 at the top); SCNBox faces do not, so this material is not flipped here.
     // Pull the photos into one overcast grade so the row sits together.
     m.multiply.contents = [LCColor colorWithRed:0.94 green:0.92 blue:0.87 alpha:1];
@@ -167,9 +169,8 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
         _imageAspect = (float)w / (float)h;
     }
     _averageColor = [self averageOf:cg];
-    LCImage *image = LCWrapImage(cg);
+    _material = [self textured:cg];
     CGImageRelease(cg);
-    _material = [self textured:image];
 }
 
 - (float)aspect {

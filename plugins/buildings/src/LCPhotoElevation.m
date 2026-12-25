@@ -11,7 +11,8 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
     m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
-    m.diffuse.contents=LCWrapImage(crop);CGImageRelease(crop);
+    // The same source crop and sampler; avoid a point-sized display image.
+    m.diffuse.contents=(__bridge id)crop;CGImageRelease(crop);
     m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
     m.diffuse.minificationFilter=m.diffuse.magnificationFilter=m.diffuse.mipFilter=SCNFilterModeLinear;
     m.multiply.contents=[LCColor colorWithRed:.94 green:.92 blue:.87 alpha:1];
