@@ -78,6 +78,35 @@ digests must remain identical. Memory reports include both live malloc bytes
 and physical footprint; allocators may retain freed pages for future reuse.
 Do not treat removed live allocations as an immediate reduction in RSS.
 
+### Material resource ownership
+
+City material recipes and their mutable sampler, tint and lighting state
+belong to each presentation. Immutable photo rasters are registered by
+local file generation and requested thumbnail extent in
+[CityRender](render/CityRender.m). Two materials or presentations use one
+live decoded image if these match. A new file generation invalidates
+registration without changing materials that still own the old image.
+Only consumers own raster lifetime; weak registrations cannot keep evicted
+assets resident. Expired keys are compacted periodically, and palette/photo
+construction drains bounded temporary allocations before returning to the
+renderer. There is no global strong texture bank or fixed-size quality cap.
+
+This follows the separation in the original [Quake III model registry](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_model.c),
+[image registry](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_image.c)
+and [level-owned allocation](https://github.com/id-Software/Quake-III-Arena/blob/master/code/qcommon/common.c):
+resource identity, mutable draw state and temporary loading buffers are
+different ownership problems. A city has longer-lived streaming sectors,
+so those resources may leave residency when their last consumer drops them
+rather than waiting for the whole map to unload. No texture dimensions,
+mips, shader inputs or visual distances change in the registry.
+
+The independent native check runs without a map or renderer:
+
+    make -f plugins/city/City.mk check-city-texture-registry
+
+It proves equal live registrations, distinct decode variants, independent
+material state, file replacement, retired raster ownership and compaction.
+
 ## Tools and checks
 
 [prepare_cities.py](tools/prepare_cities.py) takes a game directory and
