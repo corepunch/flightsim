@@ -1,31 +1,27 @@
 #import "LCScene.h"
+#import "../../mesh/Mesh.h"
 
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
-    NSArray *keys = @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord];
-    NSMutableArray *sources = [NSMutableArray arrayWithCapacity:3];
-    for (NSInteger i=0; i<3; i++) {
-        [sources addObject:[SCNGeometrySource geometrySourceWithData:stream semantic:keys[i]
-            vectorCount:stream.length/32 floatComponents:YES componentsPerVector:i==2 ? 2 : 3
-            bytesPerComponent:4 dataOffset:12*i dataStride:32]];
-    }
-    return sources;
-}
-
-SCNGeometryElement *LCSceneMeshElement(NSData *indices) {
-    return [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
-        primitiveCount:indices.length/12 bytesPerIndex:4];
+    // The native City packet is 8 interleaved authored floats. Use the same
+    // neutral SceneKit geometry adapter as BSP without changing that layout.
+    return @[MeshFloatSource(stream,SCNGeometrySourceSemanticVertex,3,0,LCMeshStride),
+             MeshFloatSource(stream,SCNGeometrySourceSemanticNormal,3,3*sizeof(float),LCMeshStride),
+             MeshFloatSource(stream,SCNGeometrySourceSemanticTexcoord,2,6*sizeof(float),LCMeshStride)];
 }
 
 static NSArray<SCNGeometrySource *> *LCSceneSources(LCMesh *mesh) {
-    SCNGeometrySource *color = [SCNGeometrySource geometrySourceWithData:mesh.colors semantic:SCNGeometrySourceSemanticColor
-        vectorCount:mesh.colors.length/16 floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
+    SCNGeometrySource *color=MeshFloatSource(mesh.colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
     return [LCSceneMeshSources(mesh.vertices) arrayByAddingObject:color];
 }
 static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
     if(!groups.count)return nil;
+    NSUInteger vertexCount=sources.firstObject.vectorCount;
     NSMutableArray *elements=[NSMutableArray array],*materials=[NSMutableArray array];
     for(LCMeshGroup *group in groups) {
-        [elements addObject:LCSceneMeshElement(group.indices)];
+        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,vertexCount);
+        if(!element || group.slot<0 || (NSUInteger)group.slot>=palette.count)
+            [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld",(long)group.slot];
+        [elements addObject:element];
         [materials addObject:palette[group.slot]];
     }
     SCNGeometry *geometry=[SCNGeometry geometryWithSources:sources elements:elements];

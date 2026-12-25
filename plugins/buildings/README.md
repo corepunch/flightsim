@@ -7,7 +7,15 @@ level per plan or per batch, and optional damage and garage data. It returns
 shell, upper, street and balcony meshes. Each [LCMesh](src/LCMesh.m) carries
 positions, normals, UVs, colors and indices grouped by material slot.
 [LCSceneInstallBuilding](scene-kit/LCSceneMesh.m) binds materials after
-generation, keeping streaming workers independent of SceneKit.
+generation, keeping streaming workers independent of SceneKit. The SceneKit
+adapter uses the same [Mesh](../mesh/Mesh.h) interleaved streams and validated
+compact triangle elements as BSP. This is a declared plugin dependency;
+positions, normals, UVs and vertex visibility colors remain exactly as
+authored. Addressable groups use uint16 indices, with lossless uint32
+fallback for larger meshes. Material slots and the separate transparent
+street-art pass are unchanged. The City `compact-mesh` native regression
+checks every cooked terrain group and all three building LODs at a real
+dense cell, including exact decoded triangle addresses and source streams.
 
 `LCRegionalPlans` maps the compressed building-plan cells and can decode an
 independent editable copy for authoring. `residentPlansForKey:` is the

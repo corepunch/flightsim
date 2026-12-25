@@ -3,7 +3,6 @@
 
 SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled);
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream);
-SCNGeometryElement *LCSceneMeshElement(NSData *indices);
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
 void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials);
 

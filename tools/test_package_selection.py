@@ -18,7 +18,8 @@ PRODUCTS = {
     # product: (packages, game modules, client modules)
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
-    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
+    # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
+    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
     "SignalBreach": ({"grid", "mesh", "locomotion", "bsp"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
