@@ -16,7 +16,7 @@ static const uint8_t art[]={255,0,0,255,255,255,0,255,255,0,255,255,0,255,255,25
 @implementation Fixture
 - (instancetype)init{
     if(!(self=[super init]))return nil;
-    _scene=[SKScene sceneWithSize:CGSizeMake(400,224)];_scene.scaleMode=SKSceneScaleModeResizeFill;_scene.backgroundColor=NSColor.clearColor;
+    _scene=[SKScene sceneWithSize:CGSizeMake(400,224)];_scene.scaleMode=SKSceneScaleModeAspectFit;_scene.backgroundColor=NSColor.clearColor;
     _crop=[SKCropNode node];_crop.position=CGPointMake(68,62);
     _mask=[SKShapeNode shapeNodeWithCircleOfRadius:38];_mask.fillColor=NSColor.whiteColor;_mask.strokeColor=NSColor.clearColor;_crop.maskNode=_mask;
     _field=[SKSpriteNode spriteNodeWithColor:NSColor.redColor size:CGSizeMake(150,150)];[_crop addChild:_field];[_scene addChild:_crop];
@@ -89,7 +89,7 @@ static BOOL Bytes(id<MTLCommandQueue> queue,id<MTLTexture> texture,NSUInteger bp
 int main(int argc,char **argv){@autoreleasepool {
     if(argc!=4)return 2;[NSApplication sharedApplication];NSString *mode=@(argv[1]),*out=@(argv[3]);BOOL legacy=[mode isEqual:@"legacy"],direct=[mode isEqual:@"direct"];
     if(!legacy&&!direct&&![mode isEqual:@"world"])return 2;
-    id<MTLDevice>d=MTLCreateSystemDefaultDevice();id<MTLCommandQueue> q=[d newCommandQueue];if(!q)return 3;
+    id<MTLDevice>d=MTLCreateSystemDefaultDevice();id<MTLCommandQueue> q=[d newCommandQueue];if(!q){fprintf(stderr,"NO METAL DEVICE/QUEUE on this runner\n");return 3;}
     NSError *err=nil;id<MTLLibrary> lib=[d newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&err];if(!lib){NSLog(@"%@",err);return 4;}
     id<MTLTexture> color=Target(d,MTLPixelFormatBGRA8Unorm_sRGB),ds=Target(d,MTLPixelFormatDepth32Float_Stencil8);if(!color||!ds)return 5;
     Fixture *f=nil;HUDPacket *packet=nil;HUDPainter *p=nil;SKRenderer *sk=nil;

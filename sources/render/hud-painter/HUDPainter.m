@@ -54,6 +54,7 @@
     if(!p||color.device!=_device||cb.commandQueue.device!=_device||color.textureType!=MTLTextureType2D||
        color.sampleCount!=1||color.storageMode==MTLStorageModeMemoryless||
        (color.usage!=MTLTextureUsageUnknown&&!(color.usage&MTLTextureUsageRenderTarget)))return NO;
+    if(fabs((double)color.width-(double)color.height*p->_canvas.width/p->_canvas.height)>1.0)return NO;
     if(!p->_quads.length)return YES;
     for(id<MTLTexture> t in p->_textures)if(t.device!=_device||t.textureType!=MTLTextureType2D||
         (t.usage!=MTLTextureUsageUnknown&&!(t.usage&MTLTextureUsageShaderRead)))return NO;
