@@ -29,13 +29,23 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil error:error];
 }
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error {
+    return [self initWithFile:file unitsPerMeter:scale materialFor:resolve lighting:WorldRenderLightingBaked directDocument:document error:error];
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve
+                     lighting:(WorldRenderLighting)lighting directDocument:(NSData *)document error:(NSError **)error {
     if (!(self=[super init])) return nil;
+    if ((lighting!=WorldRenderLightingBaked && lighting!=WorldRenderLightingAuthoredVertex) ||
+        (lighting==WorldRenderLightingAuthoredVertex && document.length)) {
+        if(error)*error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
+            NSLocalizedDescriptionKey:@"Unsupported BSP lighting policy or direct fixture"}];
+        return nil;
+    }
     if (document.length) {
         _direct=[[BSPDirectFixture alloc] initWithBSP:file document:document];
         if (!_direct) NSLog(@"Ignored mismatched or invalid optional BSP direct fixture");
     }
     _bindings=[BSPMaterialBindings new];
-    if (![self load:file scale:scale materialFor:resolve]) {
+    if (![self load:file scale:scale materialFor:resolve lighting:lighting]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
             NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
         return nil;
@@ -51,18 +61,22 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 }
 - (NSArray<SCNNode *> *)directReceivers { return _direct.receivers ?: @[]; }
 - (SCNMaterialProperty *)directIrradianceForReceiver:(SCNNode *)node { return [_direct irradianceForReceiver:node]; }
-- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve {
+- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve lighting:(WorldRenderLighting)lighting {
     if (file.length<8 || !isfinite(scale) || scale<=0 || !resolve) return NO;
     const int32_t *prefix=file.bytes;
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings);
-        _visibility=visibility;
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,lighting);
+        // Camera-only PVS is safe for the baked-light world. In a live
+        // directionally lit section, a camera-occluded batch can still
+        // cast a visible shadow onto another batch. Keep those draw nodes
+        // resident/visible until a shadow-aware visibility policy exists.
+        _visibility=lighting==WorldRenderLightingBaked?visibility:nil;
         _bspVersion=46;
         return _node!=nil;
     }
-    if (file.length<sizeof(Header)) return NO;
+    if (lighting!=WorldRenderLightingBaked || file.length<sizeof(Header)) return NO;
     const Header *header=file.bytes;
     if (memcmp(header->magic,"IBSP",4) || header->version!=38) return NO;
     _bspVersion=38;

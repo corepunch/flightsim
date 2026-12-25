@@ -98,13 +98,51 @@ static void CheckMaterialBindings(void) {
     }
 }
 
+static void CheckAuthoredVertexSection(void) {
+    @autoreleasepool {
+        BSPDrawBatch *batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES lightmapped:NO];
+        SCNMaterial *source=[SCNMaterial material];source.name=@"Host palette";
+        source.multiply.contents=@.73;source.multiply.mappingChannel=0;
+        source.lightingModelName=SCNLightingModelLambert;
+        batch.name=@"section/stone";batch.material=source;
+        const BSPVertex rows[]={{{0,0,0},{0,1,0},{.1,.2},0,0,{.2,.3,.4,1}},
+            {{1,0,0},{0,1,0},{.3,.4},0,0,{.4,.5,.6,1}},
+            {{0,0,1},{0,1,0},{.5,.6},0,0,{.6,.7,.8,1}}};
+        for(int i=0;i<3;i++)[batch appendVertex:rows[i]];
+        const uint32_t tri[]={0,2,1};[batch.indices appendBytes:tri length:sizeof tri];
+        BSPMaterialBindings *bindings=[BSPMaterialBindings new];
+        SCNGeometry *g=[batch nodeWithImage:NULL bindings:bindings].geometry;
+        [bindings finishRegistration];
+        assert(g.firstMaterial==source && [source.multiply.contents isEqual:@.73] && source.multiply.mappingChannel==0);
+        assert(g.geometrySources.count==4 && [g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==1);
+        for(SCNGeometrySource *stream in g.geometrySources) {
+            assert(stream.dataStride==48 && stream.vectorCount==3 && stream.data.length==144);
+            assert(stream.data==g.geometrySources.firstObject.data);
+        }
+        for(NSUInteger i=0;i<3;i++) {
+            EqualFloats([g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject,i,(const float *)&rows[i].position);
+            EqualFloats([g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject,i,(const float *)&rows[i].normal);
+            EqualFloats([g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject,i,(const float *)&rows[i].diffuse);
+            EqualFloats([g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject,i,(const float *)&rows[i].color);
+        }
+        source.multiply.contents=@.41;
+        assert([g.firstMaterial.multiply.contents isEqual:@.41]); // live shared host lighting
+        __block NSUInteger count=0;
+        [bindings enumerateMaterials:^(NSString *name,SCNMaterial *m){assert([name isEqual:@"section/stone"]&&m==source);count++;}];
+        assert(count==1);
+        // Missing baked atlas must not silently select the authored policy.
+        BSPDrawBatch *baked=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES];
+        assert(![baked nodeWithImage:NULL bindings:[BSPMaterialBindings new]]);
+    }
+}
+
 int main(void) {
     @autoreleasepool { CheckWinding(); }
-    CheckMaterialBindings();
+    CheckMaterialBindings();CheckAuthoredVertexSection();
     CheckLayout(NO,NO,3);CheckLayout(YES,NO,3);
     CheckLayout(NO,YES,3);CheckLayout(YES,YES,3);
     // Precision/large batch boundary, including the 65,537th vertex.
     CheckLayout(NO,YES,65536);CheckLayout(NO,YES,65537);
-    puts("PASS lossless BSP layouts, lightmap UVs, index boundaries and isolated shader/atlas bindings.");
+    puts("PASS lossless BSP layouts, lightmap UVs, index boundaries and isolated shader/atlas bindings and authored vertex/no-atlas material ownership.");
     return 0;
 }

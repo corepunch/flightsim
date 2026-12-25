@@ -60,3 +60,18 @@ typedef SCNMaterial *(^WorldMaterialResolver)(NSString *name, CGSize *pixelSize)
 @protocol WorldLoaderV1 <NSObject>
 - (id<WorldAssetV1>)loadWorldAtURL:(NSURL *)url unitsPerMeter:(float)scale error:(NSError **)error;
 @end
+
+// A render-only provider for streamed scenery whose host owns collision and
+// lighting. Baked maps retain their own lightmap binding; authored vertex
+// worlds keep the resolver's actual shared materials and their live lighting.
+// A loader must reject unsupported lighting policies, not silently convert
+// baked illumination into a dynamic material.
+typedef NS_ENUM(NSUInteger, WorldRenderLighting) {
+    WorldRenderLightingBaked,
+    WorldRenderLightingAuthoredVertex,
+};
+@protocol WorldRenderLoaderV1 <NSObject>
+- (id<WorldRenderer>)loadRendererAtURL:(NSURL *)url unitsPerMeter:(float)scale
+                               lighting:(WorldRenderLighting)lighting
+                              materials:(WorldMaterialResolver)materials error:(NSError **)error;
+@end

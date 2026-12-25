@@ -69,11 +69,15 @@ def write_map(world, path):
             raise ValueError('World minlight must be a non-negative finite number')
         scale = 255.0 if minlight <= 1 else 1.0
         lines.append(f'"_minlight" "{minlight * scale:g}"')
-    lo, hi = bounds(v[:3] for solid in world['solids'] for face in solid['faces'] for v in face)
+    points = [v[:3] for solid in world['solids'] for face in solid['faces'] for v in face]
     if extra := world.get('extraBounds'):
         # Imported detail meshes and light target entities must also be inside
-        # the sealed region. An entity in the void makes VIS silently impossible.
-        lo, hi = bounds([lo,hi,*extra])
+        # the sealed region. A render-only model world can have no solid
+        # brushes; its actual model bounds still give it a sealed region.
+        points.extend(extra)
+    if not points:
+        raise ValueError('World requires brush or model bounds')
+    lo, hi = bounds(points)
     sky_min = [x - 1 for x in lo]
     sky_max = [x + 1 for x in hi]
     sky_max[2] += 16
@@ -186,6 +190,9 @@ def stage_game(world, textures, game):
     names = {s['material'] for s in world['solids']} | {p['material'] for p in world.get('patches', [])}
     names.update(world.get('modelNames', ()))
     vertex_names = set(world.get('vertexModelNames', ()))
+    global_texture_names = set(world.get('globalTextureNames', ()))
+    if global_texture_names - vertex_names:
+        raise ValueError('Global authored UVs require a declared vertex model material')
     names.update(vertex_names)
     shaders = {'depot': []}
     surface_lights = world.get('surface_lights', {})
@@ -229,7 +236,8 @@ def stage_game(world, textures, game):
                 f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n'
                 '  surfaceparm nonsolid\n  surfaceparm nolightmap\n'
                 '  q3map_noClip\n  q3map_noTJunc\n  q3map_vertexShadows\n'
-                f'{radiance}  {{\n    map {shader}{extension}\n    rgbGen vertex\n  }}\n{glow}}}\n')
+                + ('  q3map_globaltexture\n' if name in global_texture_names else '')
+                + f'{radiance}  {{\n    map {shader}{extension}\n    rgbGen vertex\n  }}\n{glow}}}\n')
             continue
         shaders.setdefault(shader_set, []).append(f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n{radiance}  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}{extension}\n    blendFunc filter\n  }}\n{glow}}}\n')
     sun = world.get('sun')
