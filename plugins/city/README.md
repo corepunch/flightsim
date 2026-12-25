@@ -162,6 +162,20 @@ The independent native check runs without a map or renderer:
 It proves equal live registrations, distinct decode variants, independent
 material state, file replacement, retired raster ownership and compaction.
 
+### Prepared panoramic weather resources
+
+The city weather renderer takes a prepared display-referred RGBA8 raster
+for each authored clear or overcast panorama. The scene's identity
+photograph and its weather-grade source buffer share one immutable
+allocation through a Core Graphics data provider. The original source
+panorama and conversion scratch are retired before the next source is
+prepared. Weather interpolation, horizon color, endpoint object identity,
+and asynchronous appearance installation keep their original contracts.
+The generic `LCPhotoSky` initializer still accepts an independently owned
+arbitrary CGImage and preserves that caller's exact identity endpoints.
+The real weather review compares prepared and legacy adapter bytes and
+exercises the native weather cycle.
+
 ## Tools and checks
 
 [prepare_cities.py](tools/prepare_cities.py) takes a game directory and

@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../sources/render/SkyPanorama.h"
 
 typedef struct {
     float hour,ambient,sun,fill,street,reflection,windows;
@@ -84,15 +85,95 @@ static float GradeDelta(LCSkyGrade a,LCSkyGrade b) {
 static float SkyDelta(LCSkyAppearance a,LCSkyAppearance b) {
     return fmaxf(GradeDelta(a.grade,b.grade),LCWeatherDelta(a.weather,b.weather));
 }
-static NSData *SkyPixels(CGImageRef photo,size_t width,size_t height) {
+static size_t SkyByteCount(size_t width,size_t height) {
+    return width&&height&&width<=SIZE_MAX/4&&height<=SIZE_MAX/(width*4)?width*height*4:0;
+}
+static CGImageRef SkyImage(NSData *pixels,size_t width,size_t height) {
+    if(!pixels.length||pixels.length!=SkyByteCount(width,height))return NULL;
+    CGDataProviderRef data=CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
+    if(!data)return NULL;
     CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context=CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGImageRef result=CGImageCreate(width,height,8,32,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast,data,NULL,YES,kCGRenderingIntentDefault);
+    CGColorSpaceRelease(rgb);CGDataProviderRelease(data);
+    return result;
+}
+
+@implementation LCPreparedSkyRaster
+- (instancetype)initWithRGBA:(NSData *)pixels width:(size_t)width height:(size_t)height {
+    if(!pixels||!pixels.length||pixels.length!=SkyByteCount(width,height))return nil;
+    if((self=[super init])){
+        // A prepared NSData is immutable and the image provider retains
+        // precisely that allocation; a mutable external input is frozen.
+        _pixels=pixels.copy;
+        _width=width;_height=height;
+        CGImageRef image=SkyImage(_pixels,width,height);
+        if(!image)return nil;
+        _image=CFBridgingRelease(image);
+    }
+    return self;
+}
+@end
+
+static NSData *SkyPixels(CGImageRef photo,size_t width,size_t height) {
+    size_t size=SkyByteCount(width,height);
+    void *bytes=size?calloc(1,size):NULL;
+    if(!bytes)return nil;
+    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context=CGBitmapContextCreate(bytes,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(rgb);
-    if(!context)return nil;
+    if(!context){free(bytes);return nil;}
     CGContextDrawImage(context,CGRectMake(0,0,width,height),photo);
-    NSData *pixels=[NSData dataWithBytes:CGBitmapContextGetData(context) length:width*height*4];
     CGContextRelease(context);
-    return pixels;
+    return [[NSData alloc]initWithBytesNoCopy:bytes length:size freeWhenDone:YES];
+}
+
+LCPreparedSkyRaster *LCCityPrepareSky(CGImageRef upper,BOOL clearStyle,LCPaint **horizonColor,simd_float3 *horizonRGB) {
+    *horizonColor=LCCityPaint(0x9aafc4,1);
+    *horizonRGB=(simd_float3){154,175,196}/255.f;
+    if(!upper)return nil;
+    CGImageRef panorama=SkyPanoramaCreate(upper);
+    if(!panorama)return nil;
+    size_t width=CGImageGetWidth(panorama),height=CGImageGetHeight(panorama),size=SkyByteCount(width,height);
+    uint8_t *pixels=size?calloc(1,size):NULL;
+    if(!pixels){CGImageRelease(panorama);return nil;}
+    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context=CGBitmapContextCreate(pixels,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if(!context){free(pixels);CGImageRelease(panorama);return nil;}
+    // The existing mirrored panorama and display conversion are unchanged.
+    // Release that transient source before producing the owned final raster.
+    CGContextDrawImage(context,CGRectMake(0,0,width,height),panorama);
+    CGImageRelease(panorama);
+    const simd_float3 target={154,183,207};
+    if(clearStyle) for(size_t i=0;i<width*height;++i) {
+        uint8_t *p=pixels+4*i;
+        if(!p[3])continue;
+        float scale=p[3]/255.f;
+        simd_float3 color=(simd_float3){p[0],p[1],p[2]}/scale;
+        float luma=fminf(1,simd_reduce_add(color)/(3*255));
+        float lift=.52f+.42f*(1-luma);
+        color=simd_clamp((color+(target-color)*lift)*scale,0.f,255.f);
+        p[0]=(uint8_t)color.x;p[1]=(uint8_t)color.y;p[2]=(uint8_t)color.z;
+    }
+    // Preserve the original direct equatorial sample and its exact
+    // horizon color/rounding for the atmosphere across all bearings.
+    NSUInteger band=MAX(1,height/64),count=0;
+    simd_float3 horizon={0,0,0};
+    for(NSUInteger y=height/2-band;y<height/2+band;++y)for(NSUInteger x=0;x<width;++x) {
+        uint8_t *p=pixels+4*(y*width+x);
+        if(!p[3])continue;
+        horizon+=(simd_float3){p[0],p[1],p[2]}*(255.f/p[3]);
+        ++count;
+    }
+    if(count){
+        horizon/=count;
+        *horizonRGB=horizon/255.f;
+        *horizonColor=LCCityPaint(((uint32_t)roundf(horizon.x)<<16)|((uint32_t)roundf(horizon.y)<<8)|
+                                  (uint32_t)roundf(horizon.z),1);
+    }
+    CGContextRelease(context);
+    NSData *rgba=[[NSData alloc]initWithBytesNoCopy:pixels length:size freeWhenDone:YES];
+    return [[LCPreparedSkyRaster alloc]initWithRGBA:rgba width:width height:height];
 }
 
 @implementation LCPhotoSky {
@@ -117,9 +198,23 @@ static NSData *SkyPixels(CGImageRef photo,size_t width,size_t height) {
         _overcastOriginal=(__bridge id)overcast;_overcast=SkyPixels(overcast,_width,_height);
         if(!_overcast)return nil;
     }
+    [self prepareWorker];
+    return self;
+}
+- (instancetype)initWithRaster:(LCPreparedSkyRaster *)clear overcast:(LCPreparedSkyRaster *)overcast {
+    if(!clear||!(self=[super init]))return nil;
+    _width=clear.width;_height=clear.height;
+    _original=clear.image;_base=clear.pixels;
+    if(overcast){
+        if(overcast.width!=_width||overcast.height!=_height)return nil;
+        _overcastOriginal=overcast.image;_overcast=overcast.pixels;
+    }
+    [self prepareWorker];
+    return self;
+}
+- (void)prepareWorker {
     _worker=dispatch_queue_create("city.photo-sky",DISPATCH_QUEUE_SERIAL);
     _installed=(LCSkyAppearance){IdentityGrade(),{0,0}};
-    return self;
 }
 
 - (id)photo:(LCSkyAppearance)appearance {
@@ -142,10 +237,7 @@ static NSData *SkyPixels(CGImageRef photo,size_t width,size_t height) {
             p[0]=(uint8_t)(c.x+.5f);p[1]=(uint8_t)(c.y+.5f);p[2]=(uint8_t)(c.z+.5f);
         }
     }
-    CGDataProviderRef data=CGDataProviderCreateWithCFData((__bridge CFDataRef)copy);
-    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGImageRef result=CGImageCreate(_width,_height,8,32,_width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast,data,NULL,YES,kCGRenderingIntentDefault);
-    CGColorSpaceRelease(rgb);CGDataProviderRelease(data);
+    CGImageRef result=SkyImage(copy,_width,_height);
     return result?CFBridgingRelease(result):nil;
 }
 
