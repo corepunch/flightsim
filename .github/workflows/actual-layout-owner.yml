@@ -1,0 +1,62 @@
+name: Real Harbor survey decode ownership and matched remount
+on:
+  push:
+    branches: ['qa/harbor-survey-input-owner']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - name: Fetch exact control and candidate
+        run: |
+          set -euo pipefail
+          git init
+          repo="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 "$repo" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 "$repo" f681483fc55862d4ff7475645f076efac356996c
+          git worktree add --detach "$RUNNER_TEMP/original" FETCH_HEAD
+      - name: Cook one actual stock map for both fresh app measurements
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/bootstrap"
+          "$RUNNER_TEMP/bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/pinned"
+          "$RUNNER_TEMP/bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/pinned/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/pinned/bin:$RUNNER_TEMP/bootstrap/bin:$PATH"
+          echo "$RUNNER_TEMP/bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/pinned/bin" >> "$GITHUB_PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Real native entry, all surveyed edge meshes, three fresh no-readback routes per arm
+        run: |
+          set -euo pipefail
+          export HARBOR_FIXED_HOUR=12 HARBOR_MERIDIAN_ART_COMPARE=1
+          export HARBOR_TEST_MAP="$GITHUB_WORKSPACE/games/harbor-district/data/maps/smena"
+          qa="$GITHUB_WORKSPACE/qa/survey-owner"; proof="$RUNNER_TEMP/layout-proof";mkdir -p "$proof"
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          for arm in control typed;do
+            case "$arm" in control) cd "$RUNNER_TEMP/original";; typed) cd "$GITHUB_WORKSPACE";; esac
+            mkdir -p "$proof/$arm"
+            python3 -B "$qa/apply.py" "$PWD"
+            make -j "$jobs" -f games/harbor-district/tests/Checks.mk grand-meridian-review
+            mv build/HarborChecks/GrandMeridian "$proof/$arm/visual"
+            make -j "$jobs" -f games/harbor-district/tests/Checks.mk review=LandHorizonReview build/HarborChecks/Reviews/LandHorizonReview/review
+            build/HarborChecks/Reviews/LandHorizonReview/review "$HARBOR_TEST_MAP" | tee "$proof/$arm/horizon.log"
+          done
+          for i in 1 2 3;do
+            case "$i" in 2) arms='typed control';; *) arms='control typed';; esac
+            for arm in $arms;do
+              case "$arm" in control) cd "$RUNNER_TEMP/original";; typed) cd "$GITHUB_WORKSPACE";; esac
+              build/HarborChecks/Reviews/GrandMeridianReview/review "$HARBOR_TEST_MAP" "$proof/$arm/native-$i" --resident
+            done
+          done
+          python3 -B "$qa/check.py" "$proof"
+      - name: Retain matched native evidence, including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-layout-native-attribution-and-horizon
+          path: ${{ runner.temp }}/layout-proof
+          retention-days: 7
+          if-no-files-found: warn

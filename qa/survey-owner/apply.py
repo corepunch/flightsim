@@ -1,0 +1,21 @@
+import sys,shutil
+from pathlib import Path
+src=Path(__file__).parent;root=Path(sys.argv[1])
+p=root/'games/harbor-district/tests/GrandMeridianReview.m';s=p.read_text()
+def once(s,a,b):
+ assert s.count(a)==1,a;return s.replace(a,b)
+s=once(s,'int main(int argc,char **argv)', '#include "LayoutLedger.inc"\nint main(int argc,char **argv)')
+s=once(s,'HCheck(argc==3||argc==4);','HCheck(argc==3||argc==4);LayoutStart(argv[1],argv[2]);')
+s=once(s,'    HSession *session=nil;','    LayoutSample(@"00-before-world");\n    HSession *session=nil;')
+s=once(s,'    HWorld *w=session.world;', '    LayoutSample(@"01-normal-session-created");\n    HWorld *w=session.world;')
+s=once(s,'    uint64_t interiorRAM=Footprint();','    LayoutSample(@"02-ordinary-public-entry");\n    uint64_t interiorRAM=Footprint();')
+s=once(s,'    NSData *report=[NSPropertyListSerialization','    LayoutSample(@"03-outside-remounted");\n    method_setImplementation(DecodeMethod,(IMP)RealDecode);\n    NSData *report=[NSPropertyListSerialization')
+p.write_text(s);shutil.copy(src/'LayoutLedger.inc',p.parent)
+p=root/'plugins/city/tests/LandHorizonReview.m';s=p.read_text()
+s=once(s,'static LCMesh *Patch(', '#include "HorizonWitness.inc"\nstatic LCMesh *Patch(')
+s=once(s,'        NSInteger tiles=0,','        CC_SHA256_Init(&HX);\n        NSInteger tiles=0,')
+s=once(s,'            if (!outside) continue;','            HU(x);HU(z);HM(base);HM(outside);if (!outside) continue;')
+s=once(s,'            if(trees.count){','            HT(trees);if(trees.count){')
+s=once(s,'            if(sheds){','            HM(sheds);if(sheds){')
+s=once(s,'        printf("Actual dry margin:', '        HDone();\n        printf("Actual dry margin:')
+p.write_text(s);shutil.copy(src/'HorizonWitness.inc',p.parent)
