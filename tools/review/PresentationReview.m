@@ -153,10 +153,101 @@ static double Measure(bool lean, NSUInteger count, NSUInteger frames, NSUInteger
     }
 }
 
+
+// Exercise a real SCNMaterial shader-argument submission, independent of any
+// game-specific lighting policy. The three vector uniforms plus one scalar
+// have the exact same input shape as Driftline's transformed probe result.
+@interface ReviewUniformMount : NSObject {
+@public
+    float previous[10];
+    bool submitted;
+}
+@property(nonatomic,strong) NSArray<SCNMaterial *> *materials;
+@end
+@implementation ReviewUniformMount
+- (instancetype)init {
+    if((self=[super init])){
+        NSMutableArray *materials=[NSMutableArray arrayWithCapacity:4];
+        for(int i=0;i<4;i++){
+            SCNMaterial *m=[SCNMaterial material];
+            m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+                @"#pragma arguments\n"
+                 "float3 probeAmbient;\n"
+                 "float3 probeDirected;\n"
+                 "float3 probeDirection;\n"
+                 "float probeWrap;\n"
+                 "#pragma body\n"
+                 "_surface.diffuse.rgb *= probeAmbient + probeDirected * max(probeDirection.y,probeWrap);\n"};
+            [materials addObject:m];
+        }
+        _materials=materials.copy;
+    }
+    return self;
+}
+@end
+
+static NSArray<ReviewUniformMount *> *UniformMounts(NSUInteger count){
+    NSMutableArray *mounts=[NSMutableArray arrayWithCapacity:count];
+    for(NSUInteger i=0;i<count;++i)[mounts addObject:[ReviewUniformMount new]];
+    return mounts.copy;
+}
+
+static NSUInteger SubmitUniforms(ReviewUniformMount *mount,NSUInteger i,NSUInteger frame,bool lean){
+    float movement=i%4==0?(float)frame*.001f:0;
+    float values[]={.28f+movement,.41f,.49f,.12f,.18f+movement,.16f,.2f,.77f,.1f+movement,.65f};
+    if(i==1&&frame==17)values[0]=nextafterf(values[0],INFINITY);
+    if(frame==38)mount->submitted=false; // newly loaded illumination, even if the sample agrees
+    if(lean&&!RenderUniformBlockNeedsSubmission(mount->previous,&mount->submitted,values,sizeof(values)))return 0;
+    NSValue *a=[NSValue valueWithSCNVector3:SCNVector3Make(values[0],values[1],values[2])];
+    NSValue *d=[NSValue valueWithSCNVector3:SCNVector3Make(values[3],values[4],values[5])];
+    NSValue *n=[NSValue valueWithSCNVector3:SCNVector3Make(values[6],values[7],values[8])];
+    for(SCNMaterial *material in mount.materials){
+        [material setValue:a forKey:@"probeAmbient"];[material setValue:d forKey:@"probeDirected"];
+        [material setValue:n forKey:@"probeDirection"];[material setValue:@(values[9]) forKey:@"probeWrap"];
+    }
+    return mount.materials.count*4;
+}
+
+static void CompareUniforms(ReviewUniformMount*a,ReviewUniformMount*b){
+    for(NSUInteger i=0;i<a.materials.count;++i){
+        SCNMaterial *ma=a.materials[i],*mb=b.materials[i];
+        for(NSString*key in @[@"probeAmbient",@"probeDirected",@"probeDirection"]){
+            SCNVector3 va=[[ma valueForKey:key] SCNVector3Value],vb=[[mb valueForKey:key] SCNVector3Value];
+            Require(va.x==vb.x&&va.y==vb.y&&va.z==vb.z,"a native material vector uniform changed");
+        }
+        Require([[ma valueForKey:@"probeWrap"] floatValue]==[[mb valueForKey:@"probeWrap"] floatValue],
+                "a native material scalar uniform changed");
+    }
+}
+static void CheckUniforms(void){
+    NSMutableArray<ReviewUniformMount *> *a=[UniformMounts(27) mutableCopy],*b=[UniformMounts(27) mutableCopy];
+    NSUInteger before=0,after=0;
+    for(NSUInteger frame=0;frame<100;++frame)@autoreleasepool{
+        if(frame==57){a[2]=[ReviewUniformMount new];b[2]=[ReviewUniformMount new];} // actual new material binding
+        for(NSUInteger i=0;i<a.count;++i){
+            before+=SubmitUniforms(a[i],i,frame,false);after+=SubmitUniforms(b[i],i,frame,true);
+            CompareUniforms(a[i],b[i]);
+        }
+    }
+    Require(after<before,"uniform stamp did not suppress identical writes");
+    printf("Exact native shader bindings on 27 models x 4 materials x 100 frames; writes %lu -> %lu\n",(unsigned long)before,(unsigned long)after);
+}
+static double MeasureUniforms(bool lean,NSUInteger *writes){
+    @autoreleasepool{
+        NSArray<ReviewUniformMount *> *mounts=UniformMounts(27);
+        *writes=0;double start=CPU();
+        for(NSUInteger frame=0;frame<240;++frame)@autoreleasepool{
+            for(NSUInteger i=0;i<mounts.count;++i)*writes+=SubmitUniforms(mounts[i],i,frame,lean);
+        }
+        return (CPU()-start)*1000./240.;
+    }
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         [SCNTransaction begin]; [SCNTransaction setDisableActions:YES];
         Check();
+        CheckUniforms();
         if (argc>1 && !strcmp(argv[1],"--benchmark")) {
             for (int pass=0;pass<5;++pass) {
                 NSUInteger oldWrites,newWrites;double oldMs,newMs;
@@ -165,6 +256,12 @@ int main(int argc, char **argv) {
                 printf("128 mounts paired pass %d: CPU ms/frame %.5f -> %.5f; writes %lu -> %lu\n",pass+1,oldMs,newMs,(unsigned long)oldWrites,(unsigned long)newWrites);
             }
             printf("Stamp state bytes: root %lu, articulation %lu\n",(unsigned long)sizeof(RenderPoseStamp),(unsigned long)sizeof(RenderArticulationStamp));
+            for(int pass=0;pass<5;++pass){
+                NSUInteger oldWrites,newWrites;double oldMs,newMs;
+                if(pass%2){newMs=MeasureUniforms(true,&newWrites);oldMs=MeasureUniforms(false,&oldWrites);}
+                else{oldMs=MeasureUniforms(false,&oldWrites);newMs=MeasureUniforms(true,&newWrites);}
+                printf("27-model uniform paired pass %d: CPU ms/frame %.5f -> %.5f; writes %lu -> %lu\n",pass+1,oldMs,newMs,(unsigned long)oldWrites,(unsigned long)newWrites);
+            }
         }
         [SCNTransaction commit];
     }
