@@ -2,6 +2,7 @@ name: Native SceneKit actual static prop packing
 on:
   push:
     branches: ['qa/harbor-real-native-compact-props']
+    paths: ['qa/hpr-compact/**']
 permissions: {contents: read}
 defaults:
   run:

@@ -1,0 +1,54 @@
+name: HPR real original vs packed Metal source allocations
+on:
+  push:
+    branches: ['qa/harbor-real-native-compact-props']
+    paths: ['qa/hpr-alloc/**', '.github/workflows/hpr-real-owner.yml']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact gated source and original loader
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 --filter=blob:none "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git config remote.origin.url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout init --cone
+          git sparse-checkout set qa/hpr-compact qa/hpr-alloc games/harbor-district/data plugins/city plugins/buildings plugins/mesh sources
+          git checkout -q --detach FETCH_HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          def source(path): return subprocess.check_output(['git','show','HEAD:'+path],text=True)
+          r=source('plugins/city/render/StreetPropRenderer.m')
+          start=r.index('static void RequireProp');end=r.index('static SCNMaterial *PropFinish',start)
+          a=source('plugins/city/render/CityRender.m');i=a.index('SCNGeometrySource *LCVertexAO(');e=a.index('\n}',i)+2
+          c='#import <AppKit/AppKit.h>\n#import <SceneKit/SceneKit.h>\n#import "LCBuilding.h"\n'+a[i:e]+'\n'+r[start:end]
+          Path('qa/hpr-alloc/Original.m').write_text(c)
+          PY
+          git apply --include='plugins/mesh/*' --include='plugins/city/render/CityPropFile.*' qa/hpr-compact/production.patch
+      - name: Three alternated fresh exact 72-prop materialized source/candidate processes
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/actual-hpr-alloc"
+          mkdir -p "$root"
+          clang -fobjc-arc -O2 -Wall -Wno-deprecated-declarations -Iplugins/city/render -Iplugins/mesh/packed -Iplugins/buildings/src qa/hpr-alloc/Original.m qa/hpr-alloc/Review.m plugins/mesh/MeshStaticProp.m plugins/city/render/CityPropFile.m plugins/buildings/src/LCAmbient.m -framework Cocoa -framework IOSurface -framework Metal -framework SceneKit -o "$RUNNER_TEMP/review"
+          for entry in source0 packed0 packed1 source1 source2 packed2; do
+            d="$root/$entry";mkdir -p "$d"
+            "$RUNNER_TEMP/review" games/harbor-district/data "${entry%[012]}" "$d" 2>&1 | tee "$d/log.txt"
+            test -s "$d/mounted.json"
+          done
+          python3 qa/hpr-alloc/compare.py "$root" | tee "$root/result.txt"
+      - name: Preserve allocation classification and exact counts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hpr-actual-source-candidate-metal-owners
+          path: ${{ runner.temp }}/actual-hpr-alloc
+          retention-days: 7
+          if-no-files-found: warn
+

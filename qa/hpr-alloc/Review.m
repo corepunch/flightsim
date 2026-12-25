@@ -1,0 +1,51 @@
+#import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import <SceneKit/SceneKit.h>
+#import "CityPropFile.h"
+#import "SceneStatic.h"
+#import "LCBuilding.h"
+#define ReviewRequire(x,m) do { if(!(x)) { NSLog(@"failed: %@",(m)); exit(1); } } while(0)
+#include "Observer.inc"
+extern NSArray<SCNGeometry*> *LCPropModels(NSArray*,NSString*,NSDictionary*);
+static void Add(NSMutableDictionary*d,NSString*k,id<MTLBuffer>b){
+ NSArray*v=d[k]?:@[@0,@0,@0];d[k]=@[@([v[0] unsignedLongLongValue]+1),@([v[1] unsignedLongLongValue]+b.length),@([v[2] unsignedLongLongValue]+b.allocatedSize)];
+}
+static void Save(NSString*file,id<MTLDevice>d,NSHashTable*owned,BOOL packed,NSString*stage){
+ NSMutableDictionary *summary=[NSMutableDictionary new],*siteData=[NSMutableDictionary new],*cache=[NSMutableDictionary new];
+ @synchronized(HObserved){for(id obj in HObserved.keyEnumerator.allObjects){
+  NSData*meta=[HObserved objectForKey:obj];const HCreateSite*site=meta.bytes;if(meta.length!=sizeof(*site)||site->kind!=2)continue;
+  id<MTLBuffer>b=obj;if(b.heap)continue;NSString*c=HFactoryClass(site,cache),*family=@"other";
+  if([owned containsObject:b])family=@"prop:explicit-source";
+  else if([c containsString:@"_bufferForSource:"])family=@"scenekit:vertex-source";
+  else if([c containsString:@"bytesPerIndex:"])family=@"scenekit:index";
+  Add(summary,family,b);Add(siteData,c,b);
+ }}
+ if([stage isEqual:@"mounted"]){ReviewRequire(packed?([summary[@"prop:explicit-source"][0] unsignedIntValue]==72):([summary[@"scenekit:vertex-source"][0] unsignedIntValue]>0),@"real source allocation identities missing");ReviewRequire([summary[@"scenekit:index"][0] unsignedIntValue]>0,@"index allocations missing");}
+ NSDictionary *out=@{@"mode":packed?@"packed":@"source",@"stage":stage,@"deviceAllocated":@(d.currentAllocatedSize),@"families":summary,@"creationSites":siteData};
+ NSData*j=[NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingSortedKeys error:NULL];ReviewRequire([j writeToFile:file atomically:YES],@"write measured ledger");NSLog(@"%@ %@ %@",out[@"mode"],stage,summary);
+}
+int main(int argc,char**argv){@autoreleasepool{
+ ReviewRequire(argc==4,@"usage: root source|packed output");BOOL pack=!strcmp(argv[2],"packed");ReviewRequire(pack||!strcmp(argv[2],"source"),@"mode");
+ NSURL*root=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];NSString*dir=@(argv[3]);id<MTLDevice>dev=MTLCreateSystemDefaultDevice();ReviewRequire(dev!=nil,@"need Metal");setenv("HARBOR_METAL_WEAK_LEDGER","1",1);HStart(dev);
+ SCNRenderer*r=[SCNRenderer rendererWithDevice:dev options:nil];SCNScene*s=SCNScene.scene;r.scene=s;SCNNode*camera=SCNNode.node;camera.camera=SCNCamera.camera;camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=7.5;camera.position=SCNVector3Make(0,0,15);[s.rootNode addChildNode:camera];r.pointOfView=camera;
+ SCNNode*light=SCNNode.node;light.light=SCNLight.light;light.light.type=SCNLightTypeAmbient;light.light.intensity=850;[s.rootNode addChildNode:light];
+ id<MTLCommandQueue>q=dev.newCommandQueue;MTLTextureDescriptor*x=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:960 height:720 mipmapped:NO];x.usage=MTLTextureUsageRenderTarget;id<MTLTexture> tex=[dev newTextureWithDescriptor:x];
+ void (^draw)(void)=^{@autoreleasepool{MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;pass.colorAttachments[0].texture=tex;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;id<MTLCommandBuffer>cb=q.commandBuffer;[r renderAtTime:0 viewport:CGRectMake(0,0,960,720) commandBuffer:cb passDescriptor:pass];[cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"native draw");}};
+ NSHashTable *explicit=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
+ draw();Save([dir stringByAppendingPathComponent:@"before.json"],dev,explicit,pack,@"before");
+ SCNNode*rootNode=SCNNode.node;[s.rootNode addChildNode:rootNode];NSArray*projects=[[NSFileManager.defaultManager subpathsAtPath:root.path] sortedArrayUsingSelector:@selector(compare:)];
+ NSUInteger parts=0,files=0,verts=0,indices=0,groups=0;NSMutableDictionary*mats=[NSMutableDictionary new];
+ NSArray*names=@[@"wood1",@"wood2",@"steel",@"fabric",@"steel",@"iron",@"steel",@"black",@"brass",@"post",@"cream",@"green",@"red",@"blue",@"iron",@"steel"];
+ for(unsigned i=0;i<19;++i){SCNMaterial*m=SCNMaterial.material;NSString*n=names[i%names.count];NSURL*t=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"street-props/%@.jpg",n]];if(![NSFileManager.defaultManager fileExistsAtPath:t.path])t=[root URLByAppendingPathComponent:@"street-props/steel.jpg"];m.diffuse.contents=t;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.mipFilter=SCNFilterModeLinear;m.doubleSided=YES;m.lightingModelName=SCNLightingModelLambert;LCUseVertexVisibility(m,NO);mats[@(i)]=m;}
+ for(NSString*f in projects)if([f.pathExtension isEqual:@"hprop"])@autoreleasepool{
+   NSString*p=f.stringByDeletingPathExtension;NSArray*gs=pack?LCPackedPropFile(@[root],p,mats,dev):LCPropModels(@[root],p,mats);files++;
+   for(SCNGeometry*g in gs){SCNVector3 lo,hi;ReviewRequire(MeshStaticPropBounds(g,&lo,&hi),@"authored bounds");simd_float3 l=SCNVector3ToFloat3(lo),h=SCNVector3ToFloat3(hi),center=(l+h)*.5;float scale=.72f/fmaxf(.001f,simd_reduce_max(h-l));SCNNode*n=pack?MeshStaticPropNode(g):[SCNNode nodeWithGeometry:g];
+     SCNNode*w=SCNNode.node;w.simdScale=(simd_float3){scale,scale,scale};w.simdPosition=(simd_float3){(parts%12)-5.5f,5.5f-(parts/12),0}-center*scale;[w addChildNode:n];[rootNode addChildNode:w];
+     MeshStaticPropStream*typed=MeshStaticPropData(g);if(typed)[explicit addObject:typed.buffer];parts++;verts+=typed?typed.count:[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.vectorCount;groups+=g.geometryElementCount;for(SCNGeometryElement*e in g.geometryElements)indices+=e.primitiveCount*3;
+   }
+ }
+ ReviewRequire(files==72&&parts==143&&verts==79674&&groups==455&&indices==163170,@"real stock fixtures/topology");ReviewRequire(explicit.count==(pack?72:0),@"genuine source owners");
+ ReviewRequire([r prepareObject:s shouldAbortBlock:nil],@"native prepare");for(int k=0;k<4;k++)draw();
+ Save([dir stringByAppendingPathComponent:@"mounted.json"],dev,explicit,pack,@"mounted");
+ NSLog(@"PASS %@ 72 real models, 143 LOD streams, 455 groups, 79,674 vertices, 163,170 indices",pack?@"packed":@"source");return 0;
+}}
