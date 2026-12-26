@@ -28,14 +28,36 @@ static id<MTLTexture> target(MTLPixelFormat format) {
     d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModePrivate;
     return [device newTextureWithDescriptor:d];
 }
+static void verify(const char *name,int frame) {
+    @autoreleasepool {
+        NSUInteger stride=width*4;
+        id<MTLBuffer> data=[device newBufferWithLength:stride*height options:MTLResourceStorageModeShared];
+        id<MTLCommandBuffer> commands=[queue commandBuffer];
+        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+        [blit copyFromTexture:pass.colorAttachments[0].texture sourceSlice:0 sourceLevel:0
+            sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(width,height,1)
+            toBuffer:data destinationOffset:0 destinationBytesPerRow:stride destinationBytesPerImage:stride*height];
+        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
+        Check(data && commands.status==MTLCommandBufferStatusCompleted);
+        const uint32_t *pixels=data.contents;
+        unsigned lit=0,hash=0;
+        for(int i=0;i<width*height;i++) {
+            uint32_t rgb=pixels[i]&0xffffff;
+            lit+=rgb!=0;hash=hash*31+rgb;
+        }
+        printf("VISIBLE %s %s %d %u %08x\n",run,name,frame,lit,hash);
+    }
+}
 static void draw(const char *name) {
+    static double now=0;
+    [SCNTransaction flush];
     char phase[128];
     snprintf(phase,sizeof phase,"%s.before",name);measure(phase);
     for(int i=1;i<=12;++i){
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[queue commandBuffer];
             Check(commands);
-            if(renderer) [renderer renderAtTime:0 viewport:CGRectMake(0,0,width,height) commandBuffer:commands passDescriptor:pass];
+            if(renderer) [renderer renderAtTime:(now+=1./60) viewport:CGRectMake(0,0,width,height) commandBuffer:commands passDescriptor:pass];
             else {
                 id<MTLRenderCommandEncoder> encoder=[commands renderCommandEncoderWithDescriptor:pass];
                 Check(encoder);[encoder endEncoding];
@@ -43,7 +65,7 @@ static void draw(const char *name) {
             [commands commit];[commands waitUntilCompleted];
             Check(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if(i==1||i==12){snprintf(phase,sizeof phase,"%s.%d",name,i);measure(phase);}
+        if(i==1||i==12){snprintf(phase,sizeof phase,"%s.%d",name,i);measure(phase);if(getenv("RAMP_VERIFY"))verify(name,i);}
     }
 }
 static void ground(BOOL road) {
@@ -80,6 +102,7 @@ int main(int argc,char **argv){
         @autoreleasepool {
             pass=[MTLRenderPassDescriptor renderPassDescriptor];
             pass.colorAttachments[0].texture=target(MTLPixelFormatBGRA8Unorm);
+            pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1);
             pass.colorAttachments[0].loadAction=MTLLoadActionClear;
             pass.colorAttachments[0].storeAction=MTLStoreActionStore;
             pass.depthAttachment.texture=target(MTLPixelFormatDepth32Float);
@@ -92,9 +115,9 @@ int main(int argc,char **argv){
         @autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];Check(renderer);}
         measure("renderer");
         @autoreleasepool {
-            scene=[SCNScene scene];SCNNode *eye=[SCNNode node];eye.camera=[SCNCamera camera];
+            scene=[SCNScene scene];scene.background.contents=NSColor.blackColor;renderer.autoenablesDefaultLighting=YES;SCNNode *eye=[SCNNode node];eye.camera=[SCNCamera camera];
             eye.camera.usesOrthographicProjection=YES;eye.camera.orthographicScale=28;eye.camera.zFar=240;
-            eye.position=SCNVector3Make(0,58,27);[eye lookAt:SCNVector3Make(0,0,-15)];
+            eye.position=SCNVector3Make(0,58,27);eye.eulerAngles=SCNVector3Make(-.944,0,0);
             [scene.rootNode addChildNode:eye];renderer.scene=scene;renderer.pointOfView=eye;
         }
         measure("scene-camera");
