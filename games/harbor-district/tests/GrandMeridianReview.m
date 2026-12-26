@@ -46,6 +46,8 @@ static NSData *Trace(HWorld *w) {
 }
 
 
+#include "HarborResourceLedger.inc"
+
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
 static id<MTLDevice> ReviewDevice;
@@ -138,7 +140,10 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (StartupMode && !frame) {
+            SampleStartup(@"01-first-completed-frame");
+            if (HObserved) HSnapshot(ResidentReceiptURL.URLByDeletingLastPathComponent.path,@"GPU-first",YES);
+        }
     }
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
@@ -300,7 +305,7 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
-int main(int argc,char **argv){@autoreleasepool {
+static int RunReview(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){
         ResidentMode=YES;
@@ -313,6 +318,7 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    if(StartupMode) HStart(device);
     if(ResidentMode){
         PrepareResidentTarget(device);
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
@@ -335,6 +341,10 @@ int main(int argc,char **argv){@autoreleasepool {
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        if (HObserved) {
+            HSnapshot(out.path,@"GPU-twelfth",NO);
+            HGeometryAliases(out.path,scene);
+        }
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
@@ -485,3 +495,16 @@ int main(int argc,char **argv){@autoreleasepool {
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
 }}
+
+int main(int argc,char **argv) {
+    int result=RunReview(argc,argv);
+    if (HObserved) @autoreleasepool {
+        @autoreleasepool {
+            ReviewPass=nil;
+            ReviewQueue=nil;
+            [SCNTransaction flush];
+        }
+        HSnapshot(@(argv[2]),@"GPU-after-review-pool",NO);
+    }
+    return result;
+}
