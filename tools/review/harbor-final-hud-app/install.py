@@ -49,12 +49,15 @@ a='    if (_advance) _advance(time,points,bounds.size);'
 sub(p,a,'''    // Per-display attempt counter, checked only on a real hot fallback.
     unsigned updates=0,worldPasses=0;
     id sceneAtStart=_worldRenderer.scene, hudAtStart=_hud;
+    unsigned qaDrawIndex=getenv("HARBOR_HUD_PAIRED_PATH")?++_qaDrawSequence:0;
+    BOOL qaTrace=qaDrawIndex && (qaDrawIndex<=5 || qaDrawIndex%60==0);
+    if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW begin %u composer=%d overlayIsHUD=%d\\n",qaDrawIndex,_composer!=nil,_worldRenderer.overlaySKScene==_hud);
     if (_advance) {++updates;_advance(time,points,bounds.size);}''')
 a='    if (_composer && _hud) {'
 sub(p,a,'''    BOOL previouslyDirect=(_composer!=nil);
 '''+a)
 a='    [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];'
-p0=Path(p);src=p0.read_text();assert src.count(a)==2; p0.write_text(src.replace(a,'    ++worldPasses;\n'+a))
+p0=Path(p);src=p0.read_text();assert src.count(a)==2; p0.write_text(src.replace(a,'    ++worldPasses;\n    if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW world-enter %u\\n",qaDrawIndex);\n'+a+'\n    if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW world-return %u\\n",qaDrawIndex);'))
 a='    [cb presentDrawable:drawable];'
 sub(p,a,'''    if(previouslyDirect && !_composer) {
         if(sceneAtStart!=_worldRenderer.scene||hudAtStart!=_hud||updates!=1||
@@ -79,7 +82,8 @@ sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.
 p='sources/app/DesktopFinalSurface.m'
 sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
     FXFinalHUD *_qaHeldComposer;
-    uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;''')
+    uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;
+    unsigned _qaDrawSequence;''')
 a='    BOOL previouslyDirect=(_composer!=nil);'
 sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene;
     unsigned qaWanted=2u;
@@ -110,4 +114,10 @@ sub(p,a,r'''    if(qaPair) {
             abort();
         }
     }
+    if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW present %u\n",qaDrawIndex);
+    if(qaTrace) [cb addCompletedHandler:^(id<MTLCommandBuffer> done){
+        fprintf(stderr,"SAME_WORLD_DRAW completed %u status=%lu error=%s\n",qaDrawIndex,
+            (unsigned long)done.status,done.error.localizedDescription.UTF8String?:"none");
+        fflush(stderr);
+    }];
 '''+a)
