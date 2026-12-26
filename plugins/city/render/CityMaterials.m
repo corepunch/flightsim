@@ -365,25 +365,20 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
 
 SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
-    NSURL *url=LCBuildingTextureFile(path);
-    if(!tiled) {
-        SCNMaterial *material=LCSceneTexture(path,NO);
-        material.name=url.path;
-        material.locksAmbientWithDiffuse=YES;
-        material.diffuse.mipFilter=SCNFilterModeLinear;
-        material.diffuse.maxAnisotropy=8;
-        return material;
-    }
+    NSURL *url = LCBuildingTextureFile(path);
     SCNMaterial *material = [SCNMaterial material];
     material.name = url.path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    // Tiled surfaces need the exact reduced raster size to preserve their
-    // metre-scale UV contract. Untiled photos use SceneKit's file-backed
-    // material so the city palette does not decode every possible facade
-    // family before any streamed block displays it.
-    material.diffuse.contents = ArchitectureImage(path,256,NO);
-    LCSurfaceTile(material,(simd_float2){1,1});
+    if (tiled) {
+        material.diffuse.contents = ArchitectureImage(path,256,NO);
+        LCSurfaceTile(material,(simd_float2){1,1});
+    } else {
+        // Keep full-size photos file-backed until a streamed block uses them.
+        if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
+            [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
+        material.diffuse.contents = url;
+    }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
     return material;
