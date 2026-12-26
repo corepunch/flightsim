@@ -102,6 +102,7 @@ jobs:
           "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
           "$py" -B -m unittest discover -s tools/characters -p 'test_*.py'
           "$py" -B games/driftline/tests/check_compiled_stations.py
+          "$py" -B games/driftline/tests/test_freight_joins.py
           "$py" -B games/driftline/tests/test_filtration_deck.py
           "$py" -B games/driftline/tests/check_wall_ink.py
           "$py" -B games/driftline/tests/check_helix_gallery.py
