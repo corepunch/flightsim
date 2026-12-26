@@ -264,24 +264,25 @@ static NSMutableData *BindStockJoints(SCNNode *armature, const SkeletalStockTrac
     return binding;
 }
 
-static NSMutableData *QualifyStockClips(NSArray<SkeletalClip *> *clips, SCNNode *armature) {
+static const SkeletalStockTracks *StockClipLayout(NSArray<SkeletalClip *> *clips) {
     SkeletalStockClipData *first = clips.firstObject.stockClip;
-    if (!first || clips.count > StockPoseClipLimit || !armature) return nil;
+    if (!first || clips.count > StockPoseClipLimit) return NULL;
     const SkeletalStockTracks *base = &first->tracks;
     for (SkeletalClip *clip in clips) {
         SkeletalStockClipData *data = clip.stockClip;
-        if (!data || data->tracks.jointCount != base->jointCount) return nil;
+        if (!data || data->tracks.jointCount != base->jointCount) return NULL;
         const SkeletalStockTracks *other = &data->tracks;
         for (uint32_t joint = 0; joint < base->jointCount; ++joint) {
             if (SkeletalStockTracksJointParent(base, joint) != SkeletalStockTracksJointParent(other, joint) ||
-                strcmp(SkeletalStockTracksJointPath(base, joint), SkeletalStockTracksJointPath(other, joint))) return nil;
+                strcmp(SkeletalStockTracksJointPath(base, joint), SkeletalStockTracksJointPath(other, joint))) return NULL;
         }
     }
-    return BindStockJoints(armature, base);
+    return base;
 }
 
 BOOL SkeletalStockClipsFitArmature(NSArray<SkeletalClip *> *clips, SCNNode *armature) {
-    return QualifyStockClips(clips, armature) != nil;
+    const SkeletalStockTracks *layout = StockClipLayout(clips);
+    return layout && armature && BindStockJoints(armature, layout) != nil;
 }
 
 // Each rig owns its players. Keep the outgoing contributions across interrupted fades.
@@ -329,6 +330,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     NSMutableArray<NSNumber *> *_suspendedTrackOrder;
     NSMutableArray<NSNumber *> *_stockTrackOrder;
     NSMutableData *_stockJointBinding;
+    const SkeletalStockTracks *_stockLayout; // Borrowed from an owned clip.
     BOOL _batchingPose;
 }
 
@@ -358,8 +360,8 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     if ((self = [super init])) {
         _clips = [clips copy];
         _tracks = [NSMutableDictionary dictionary];
-        _suspendedTrackOrder = [NSMutableArray array];
         if (stockCount) _stockTrackOrder = [NSMutableArray array];
+        else _suspendedTrackOrder = [NSMutableArray array];
     }
     return self;
 }
@@ -394,9 +396,10 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     NSUInteger count = 0;
     for (NSNumber *slot in _stockTrackOrder) {
         SkeletalTrack *track = _tracks[slot];
-        if (track.weight <= 0) continue;
+        float weight = (float)track.weight;
+        if (weight <= 0) continue;
         SkeletalStockClipData *data = _clips[slot].stockClip;
-        StockPoseSample sample = {.clip = &data->tracks, .weight = (float)track.weight};
+        StockPoseSample sample = {.clip = &data->tracks, .weight = weight};
         if (SkeletalStockTracksPrepareFrame(sample.clip, track.suspendedOffset, false, &sample.frame)) {
             samples[count++] = sample;
         }
@@ -441,7 +444,6 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
         if (_node.animationKeys.count) return NO;
         [self writeStockPose:NULL count:0];
         _stockJointBinding = nil;
-        _suspendedTrackOrder = [NSMutableArray array];
         _node = nil;
         return YES;
     }
@@ -474,16 +476,18 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 }
 
 - (BOOL)resumeManualPresentationOnNode:(SCNNode *)node {
-    if (!node || _node || !_suspendedTrackOrder) return NO;
+    if (!node || _node) return NO;
     if (_stockTrackOrder) {
-        _stockJointBinding = QualifyStockClips(_clips.allValues, node);
+        if (!_stockLayout) _stockLayout = StockClipLayout(_clips.allValues);
+        if (!_stockLayout) return NO;
+        _stockJointBinding = BindStockJoints(node, _stockLayout);
         if (!_stockJointBinding) return NO;
         _node = node;
         [_node removeAllAnimations];
-        _suspendedTrackOrder = nil;
         [self updateStockPose];
         return YES;
     }
+    if (!_suspendedTrackOrder) return NO;
     _node=node;
     [_node removeAllAnimations];
     // Rebind the same manual samples and weights; neither the target nor its

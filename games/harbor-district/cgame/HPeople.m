@@ -128,7 +128,8 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
     SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
     NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
-    if (!clips) clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
+    BOOL typed=clips!=nil;
+    if (!typed) clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
     if (!clips) return nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
@@ -138,7 +139,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
-    if (typedLibrary && !SkeletalStockClipsFitArmature(clips.allValues,rig)) {
+    if (typed && !SkeletalStockClipsFitArmature(clips.allValues,rig)) {
         clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
         if (!clips) return nil;
     }

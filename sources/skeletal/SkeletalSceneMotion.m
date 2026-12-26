@@ -95,8 +95,11 @@
     return YES;
 }
 - (NSDictionary *)animationReceipt {
-    return @{@"provider":@"stock",@"playback":_player.usesStockTracks?@"typed":@"scene-kit",
-        @"semantic":_semantic?:@"",@"phase":@(_timeline.sourcePhase), @"transitioning":@(_player.isBlending),
-        @"footContacts":@(_timeline.footContacts),@"tracks":_player.trackReceipt};
+    NSDictionary *receipt=@{@"provider":@"stock",@"semantic":_semantic?:@"",@"phase":@(_timeline.sourcePhase),
+        @"transitioning":@(_player.isBlending),@"footContacts":@(_timeline.footContacts),@"tracks":_player.trackReceipt};
+    if (!_player.usesStockTracks) return receipt;
+    NSMutableDictionary *typed=receipt.mutableCopy;
+    typed[@"playback"]=@"typed";
+    return typed;
 }
 @end
