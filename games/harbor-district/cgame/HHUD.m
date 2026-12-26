@@ -76,7 +76,7 @@ static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.1
 
 // MARK: - Camera-up chart
 
-static const CGFloat MapRadius = 66;
+static const CGFloat MapRadius = 66, DrivingMapScale = .32;
 
 @interface HMinimap : SKNode
 @property(nonatomic,readonly) SKNode *chartRoot;
@@ -142,7 +142,7 @@ static const CGFloat MapRadius = 66;
 }
 
 - (void)updateFrame:(HarborHUDFrame)f waypoint:(NSValue *)waypoint {
-    CGFloat scale = f.driving ? .32 : .57;
+    CGFloat scale = f.driving ? DrivingMapScale : .57;
     CGFloat c = cosf(f.cameraYaw), s = sinf(f.cameraYaw);
     // World +Y points south. Project onto camera right and forward.
     CGPoint (^project)(CGPoint) = ^CGPoint(CGPoint delta) {
@@ -195,6 +195,9 @@ static NSString *const HarborLayout =
     HUDProgram _layout;
     NSArray<SKNode *> *_widgets;
     SKNode *_polygons;
+    NSData *_chartData;
+    simd_float2 _chartSpan;
+    CGRect _chartWindow;
     HMinimap *_map;
     HMapOverview *_overview;
     HLabel *_credit, *_clock, *_message, *_instruction, *_mapButton;
@@ -209,27 +212,49 @@ static NSString *const HarborLayout =
     int _clockSecond;
 }
 
+// Crop before SpriteKit builds fill geometry. The radar turns with the
+// camera, so the complete visible disk must fit inside the window at any
+// heading. The extra margin avoids rebuilding on every step or direction change.
+- (BOOL)drawChartAt:(CGPoint)position overview:(BOOL)overview {
+    CGFloat radius=MapRadius/DrivingMapScale+2;
+    CGPoint center=CGPointMake(position.x-_map.chartRoot.position.x,-position.y-_map.chartRoot.position.y);
+    CGRect visible=CGRectMake(center.x-radius,center.y-radius,radius*2,radius*2);
+    if(!overview && !CGRectIsInfinite(_chartWindow) && CGRectContainsRect(_chartWindow,visible))return YES;
+    CGRect window=overview ? CGRectInfinite : CGRectInset(visible,-64,-64);
+    NSArray *layers=_polygons.children;
+    __block NSUInteger index=0;
+    if(!HCityDrawChart(_chartData,_chartSpan,window,^(uint32_t rgb,CGPathRef path) {
+        SKShapeNode *layer;
+        if(index<layers.count)layer=layers[index];
+        else {
+            layer=[SKShapeNode node];
+            layer.strokeColor=SKColor.clearColor;
+            layer.lineWidth=0;
+            layer.fillColor=[SKColor colorWithRed:(rgb>>16)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
+            layer.zPosition=1.0-1.0/(index+1);
+            [self->_polygons addChild:layer];
+        }
+        layer.hidden=CGPathIsEmpty(path);
+        layer.path=layer.hidden ? NULL : path;
+        index++;
+    }))return NO;
+    _chartWindow=window;
+    return YES;
+}
+
 - (instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
     if (!(self = [super initWithSize:CGSizeMake(1280, 720)])) return nil;
     if (!HUDCompile(HarborLayout, HarborWidgets, WidgetCount, &_layout)) return nil;
     self.scaleMode = SKSceneScaleModeAspectFit;
     self.backgroundColor = SKColor.clearColor;
-    // One polygon tree moves between mutually exclusive views.
-    SKNode *polygons = [SKNode node];
-    polygons.name = @"HarborChart:polygons";
-    if (!HCityReadChart(city, ^(uint32_t rgb, CGPathRef path) {
-        SKShapeNode *layer = [SKShapeNode shapeNodeWithPath:path];
-        layer.strokeColor = SKColor.clearColor;
-        layer.lineWidth = 0;
-        layer.fillColor = [SKColor colorWithRed:(rgb >> 16) / 255.0
-            green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
-        // Preserve paint order beneath the route even with sibling sorting.
-        layer.zPosition = 1.0 - 1.0 / (polygons.children.count + 1);
-        [polygons addChild:layer];
-    })) return nil;
-    _polygons = polygons;
+    _chartData=HCityChartData(city);
+    if(!_chartData)return nil;
+    _chartSpan=city.high-city.low;
+    _polygons=[SKNode node];
+    _polygons.name=@"HarborChart:polygons";
     _map = [[HMinimap alloc] initWithLow:low high:high];
     [_map.chartRoot addChild:_polygons];
+    if(![self drawChartAt:CGPointZero overview:NO])return nil;
     _map.name=@"HarborRadar";
     _overview=[[HMapOverview alloc]initWithLow:low high:high credit:credit];
     _overview.hidden=YES;_overview.zPosition=100;_overview.name=@"HarborMap";[self addChild:_overview];
@@ -367,6 +392,7 @@ static NSString *const HarborLayout =
     }
     int16_t stats[MAX_STATS] = { frame.photoMode };
     for (int i = 0; i < WidgetCount; i++) _widgets[i].hidden = !HUDVisible(_layout.commands[i], stats);
+    [self drawChartAt:frame.position overview:NO];
     [_map updateFrame:frame waypoint:_overview.waypoint];
     int seconds = (int)frame.elapsed;
     if (seconds != _clockSecond) {
@@ -403,6 +429,7 @@ static NSString *const HarborLayout =
 - (BOOL)mapOpen {return _mapOpen;}
 - (void)setMapOpen:(BOOL)mapOpen {
     if(_mapOpen==mapOpen)return;
+    [self drawChartAt:_lastFrame.position overview:mapOpen];
     [_polygons removeFromParent];
     [(mapOpen ? _overview.chartRoot : _map.chartRoot) addChild:_polygons];
     _mapOpen=mapOpen;_overview.hidden=!mapOpen;_mapPanning=NO;[_overview endPan];

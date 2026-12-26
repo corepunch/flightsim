@@ -218,15 +218,45 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 }
 @end
 
-// HCP1 is a sequence of RGB fills. Decode directly into paths in centred,
-// north-up world metres. Do not retain the input buffer after construction.
-BOOL HCityReadChart(id<HCity> map, void (^draw)(uint32_t, CGPathRef)) {
+NSData *HCityChartData(id<HCity> map) {
     NSURL *url = [((LCCityMap *)map).directory URLByAppendingPathComponent:@"radar.bin"];
-    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+    return [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+}
+
+BOOL HCityReadChart(id<HCity> map, void (^draw)(uint32_t, CGPathRef)) {
+    NSData *data=HCityChartData(map);
+    return data && HCityDrawChart(data,map.high-map.low,CGRectInfinite,draw);
+}
+
+// Clip each closed ring against a half plane, preserving winding and holes.
+// A crossing contributes one intersection and at most one original endpoint.
+static NSUInteger ChartClip(const CGPoint *src, NSUInteger count, CGPoint *dst, BOOL vertical, CGFloat edge, BOOL lower) {
+    if (!count) return 0;
+    NSUInteger n=0;
+    CGPoint a=src[count-1];
+    CGFloat da=(vertical?a.x:a.y)-edge;
+    for(NSUInteger i=0;i<count;i++) {
+        CGPoint b=src[i];
+        CGFloat db=(vertical?b.x:b.y)-edge;
+        if ((da<0 && db>0) || (da>0 && db<0)) {
+            CGFloat t=da/(da-db);
+            dst[n++]=vertical ? CGPointMake(edge,a.y+t*(b.y-a.y)) : CGPointMake(a.x+t*(b.x-a.x),edge);
+        }
+        if(lower ? db>=0 : db<=0) dst[n++]=b;
+        a=b;da=db;
+    }
+    return n;
+}
+
+// HCP1 RGB rings are centred north-up metres. Keep only the packed input
+// between window changes. Both scratch buffers are reused across all rings.
+BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^draw)(uint32_t, CGPathRef)) {
+    NSMutableData *front=[NSMutableData data],*back=[NSMutableData data];
+    BOOL clipped=!CGRectIsInfinite(window);
+    CGFloat edges[]={CGRectGetMinX(window),CGRectGetMaxX(window),CGRectGetMinY(window),CGRectGetMaxY(window)};
     if (data.length < 4 || data.length % 4 || memcmp(data.bytes, "HCP1", 4)) return NO;
     const uint32_t *words = data.bytes;
     NSUInteger end = data.length / 4, cursor = 1;
-    simd_float2 span = map.high - map.low;
     while (cursor < end) {
         if (end - cursor < 2) return NO;
         uint32_t rgb = CFSwapInt32LittleToHost(words[cursor++]);
@@ -240,14 +270,24 @@ BOOL HCityReadChart(id<HCity> map, void (^draw)(uint32_t, CGPathRef)) {
                 CGPathRelease(path);
                 return NO;
             }
+            if(front.length<count*sizeof(CGPoint)) front.length=count*sizeof(CGPoint);
+            CGPoint *points=front.mutableBytes;
             for (uint32_t i = 0; i < count; ++i) {
                 uint32_t xy = CFSwapInt32LittleToHost(words[cursor++]);
                 CGFloat x = ((xy & 65535) / 65535.0 - .5) * span.x;
                 CGFloat y = (.5 - (xy >> 16) / 65535.0) * span.y;
-                if (i) CGPathAddLineToPoint(path, NULL, x, y);
-                else CGPathMoveToPoint(path, NULL, x, y);
+                points[i]=CGPointMake(x,y);
             }
-            CGPathCloseSubpath(path);
+            NSUInteger n=count;
+            if(clipped) for(int j=0;j<4 && n>=3;j++) {
+                if(back.length<2*n*sizeof(CGPoint)) back.length=2*n*sizeof(CGPoint);
+                n=ChartClip(front.bytes,n,back.mutableBytes,j<2,edges[j],!(j&1));
+                NSMutableData *swap=front;front=back;back=swap;
+            }
+            if(n>=3) {
+                CGPathAddLines(path,NULL,front.bytes,n);
+                CGPathCloseSubpath(path);
+            }
         }
         if (draw) draw(rgb, path);
         CGPathRelease(path);
