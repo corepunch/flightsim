@@ -39,6 +39,7 @@ SCNGeometrySource *LCVertexAO(NSData *visibility);
 @end
 
 @interface LCVehicleOcclusion : NSObject
+- (SCNMaterial *)receiverForSurface:(SCNMaterial *)material;
 - (void)bind:(NSMutableArray<SCNMaterial *> *)palette slots:(NSArray<NSNumber *> *)slots;
 - (void)shadeRail:(NSData *)covers;
 - (void)update:(NSData *)poses;
@@ -56,7 +57,13 @@ SCNMaterial *LCRoomMaterial(void);
 SCNMaterial *LCParkingLetter(SCNMaterial *lettering);
 
 @class LCCityMap;
-NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover);
+// Only indexed access resolves a slot. Published geometry owns the result.
+typedef SCNMaterial *(^LCMaterialRecipe)(NSArray<SCNMaterial *> *slots, NSUInteger index);
+@interface LCMaterialSlots : NSArray<SCNMaterial *>
+- (instancetype)initWithCount:(NSUInteger)count resolve:(LCMaterialRecipe)resolve;
+@property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
+@end
+LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover);
 
 #import "../native/CityNative.h"
 

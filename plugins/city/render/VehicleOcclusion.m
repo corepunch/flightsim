@@ -126,17 +126,21 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
     return self;
 }
 
+- (SCNMaterial *)receiverForSurface:(SCNMaterial *)material {
+    SCNMaterial *surface = [material copy];
+    NSMutableDictionary *modifiers = [surface.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *base = modifiers[SCNShaderModifierEntryPointSurface] ?: @"";
+    [_baseSurfaces addObject:base];
+    modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader(base,nil);
+    surface.shaderModifiers = modifiers;
+    [_receivers addObject:surface];
+    return surface;
+}
+
 - (void)bind:(NSMutableArray<SCNMaterial *> *)palette slots:(NSArray<NSNumber *> *)slots {
     for (NSNumber *number in slots) {
-        NSUInteger slot = number.unsignedIntegerValue;
-        SCNMaterial *surface = [palette[slot] copy];
-        NSMutableDictionary *modifiers = [surface.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
-        NSString *base = modifiers[SCNShaderModifierEntryPointSurface] ?: @"";
-        [_baseSurfaces addObject:base];
-        modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader(base,nil);
-        surface.shaderModifiers = modifiers;
-        palette[slot] = surface;
-        [_receivers addObject:surface];
+        NSUInteger slot=number.unsignedIntegerValue;
+        palette[slot]=[self receiverForSurface:palette[slot]];
     }
 }
 
