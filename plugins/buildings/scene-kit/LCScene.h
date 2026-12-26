@@ -13,7 +13,7 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
 @end
 
 // Immutable render data shared by housing preparation and any mounted nodes.
-typedef struct { simd_float3 low, high; } LCGroupBounds;
+typedef struct { simd_float3 low, high; BOOL followsCell; } LCGroupBounds;
 @interface LCPreparedSceneBuilding : NSObject
 @property(nonatomic, readonly) simd_float3 low, high;
 @property(nonatomic, readonly) NSUInteger groupCount;

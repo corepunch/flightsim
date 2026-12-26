@@ -245,7 +245,7 @@ static BOOL LCVisibleBounds(simd_float3 low,simd_float3 high,simd_float3 eye,con
         uint8_t *selected=_selected.mutableBytes;
         const LCGroupBounds *bounds=_geometry.groupBounds;
         for (NSUInteger i=0;i<count;++i) {
-            BOOL needed=LCVisibleBounds(bounds[i].low,bounds[i].high,eye,view,selected[i] ? 34 : 18);
+            BOOL needed=bounds[i].followsCell || LCVisibleBounds(bounds[i].low,bounds[i].high,eye,view,selected[i] ? 34 : 18);
             if (needed!=selected[i]) {selected[i]=needed;_needsInstall=YES;}
         }
     }

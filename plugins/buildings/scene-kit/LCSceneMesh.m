@@ -165,7 +165,10 @@ static NSArray *BalconyMaterials(void) {
             }
             _low=simd_min(_low,low);
             _high=simd_max(_high,high);
-            *bounds++=(LCGroupBounds){low,high};
+            // The paired street-art passes stay attached as long as their
+            // cell does. Their own bounds must not trigger mesh rebuilds.
+            BOOL paired=i==0 && (LCMeshIsStreetArt(group.slot) || LCMeshIsStreetArtOverpaint(group.slot));
+            *bounds++=(LCGroupBounds){low,high,paired};
         }
     }
     _bounds=storage;
@@ -184,9 +187,7 @@ static NSArray *BalconyMaterials(void) {
         if (selected) {
             NSMutableArray *kept=[NSMutableArray arrayWithCapacity:groups.count];
             for (LCPreparedIndexGroup *g in groups) {
-                BOOL show=*selected++!=0;
-                // Keep both decal layers together on the same backing.
-                if (show || (i==0 && (LCMeshIsStreetArt(g.slot) || LCMeshIsStreetArtOverpaint(g.slot)))) [kept addObject:g];
+                if (*selected++) [kept addObject:g];
             }
             groups=kept;
             if (!groups.count) continue;
