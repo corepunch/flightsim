@@ -2,6 +2,37 @@
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
 
+static NSMutableSet<NSString *> *photos;
+static void BindDemandPhoto(SCNMaterial *m, NSMutableSet *mounted) {
+    if(m.name && [photos containsObject:m.name]) {
+        [mounted addObject:m.name];
+        if(getenv("DEMAND"))m.diffuse.contents=[NSURL fileURLWithPath:m.name];
+    }
+    if([m.name hasPrefix:@"pane:"]) {
+        NSString *file=[m.name substringFromIndex:5];
+        [mounted addObject:file];
+        if(getenv("DEMAND")) {
+            SCNMaterialProperty *p=[m valueForKey:@"facadePhoto"];
+            NSCAssert(p,@"No glazing wall");
+            p.contents=[NSURL fileURLWithPath:file];
+        }
+    }
+}
+void ResolveActive(SCNRenderer *renderer) {
+    @autoreleasepool {
+        NSMutableSet *mounted=[NSMutableSet set];
+        BOOL narrow=getenv("FRUSTUM")!=NULL;
+        [renderer.scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){
+            if(!n.geometry)return;
+            if(narrow&&![renderer isNodeInsideFrustum:n withPointOfView:renderer.pointOfView])return;
+            for(SCNMaterial *m in n.geometry.materials)BindDemandPhoto(m,mounted);
+            for(SCNLevelOfDetail *lod in n.geometry.levelsOfDetail)
+                for(SCNMaterial *m in lod.geometry.materials)BindDemandPhoto(m,mounted);
+        }];
+        printf("DEMAND catalog=%lu resolved=%lu mode=%d narrow=%d\n",(unsigned long)photos.count,(unsigned long)mounted.count,getenv("DEMAND")!=NULL,narrow);
+        [SCNTransaction flush];
+    }
+}
 static NSString *const GlazingShader =
     @"#pragma arguments\n"
     @"texture2d<float> facadePhoto;\n"
@@ -379,7 +410,9 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
         // Keep full-size photos file-backed until a streamed block uses them.
         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
-        material.diffuse.contents = url;
+        if(!photos)photos=[NSMutableSet set];
+        [photos addObject:material.name];
+        if(!getenv("DEMAND"))material.diffuse.contents = url;
     }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
@@ -581,6 +614,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [pane setValue:[NSValue valueWithSCNVector4:bounds] forKey:@"openingBounds"];
         [pane setValue:[NSValue valueWithSCNVector3:grid] forKey:@"bayGrid"];
         [pane setValue:panes forKey:@"panes"];
+        pane.name=[@"pane:" stringByAppendingString:wall.name];
         [pane setValue:wall.diffuse forKey:@"facadePhoto"];
         [pane setValue:@0.f forKey:@"nightWindows"];
         [walls addObject:[wall copy]];
