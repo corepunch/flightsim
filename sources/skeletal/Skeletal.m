@@ -180,6 +180,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 @implementation SkeletalPlayer {
     SCNNode *_node;
     NSDictionary<NSNumber *, SkeletalClip *> *_clips;
+    NSMutableDictionary<NSNumber *, SkeletalClip *> *_manualClips;
     NSMutableDictionary<NSNumber *, SkeletalTrack *> *_tracks;
     NSNumber *_target;
     NSTimeInterval _fadeTime;
@@ -200,11 +201,18 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 - (instancetype)initWithManualClips:(NSDictionary<NSNumber *,SkeletalClip *> *)clips {
     for (SkeletalClip *clip in clips.allValues) if (clip.usesPlayerClock) return nil;
     if ((self = [super init])) {
-        _clips = [clips copy];
+        _manualClips = [clips mutableCopy];
+        _clips = _manualClips;
         _tracks = [NSMutableDictionary dictionary];
         _suspendedTrackOrder = [NSMutableArray array];
     }
     return self;
+}
+
+- (BOOL)registerManualClip:(SkeletalClip *)clip slot:(NSUInteger)slot {
+    if (!_manualClips || !clip || clip.usesPlayerClock || _manualClips[@(slot)]) return NO;
+    _manualClips[@(slot)] = clip;
+    return YES;
 }
 
 - (void)setPaused:(BOOL)paused {

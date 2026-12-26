@@ -23,12 +23,16 @@ static inline simd_quatf SkeletalModelFacing(simd_float2 forwardXZ) {
                          contactPhases:(NSArray<NSNumber *> *)contacts;
 @end
 
+typedef SkeletalSceneTake * _Nullable (^SkeletalSceneTakeResolver)(NSString *semantic);
+
 @interface SkeletalScenePlayback : NSObject
 @property(nonatomic,readonly) NSInteger footContacts;
 @property(nonatomic,readonly,nullable) NSString *identity;
 - (nullable instancetype)initWithArmature:(nullable SCNNode *)armature
                                  takes:(NSDictionary<NSString *,SkeletalSceneTake *> *)takes
                                  scale:(double)scale;
+// Resolve a take before its first sample and keep it through fades and remounts.
+- (nullable instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver scale:(double)scale;
 // Bind a stable logical actor; the armature and its current SceneKit tracks
 // remain the same. A temporary construction identity is never a motion clock.
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;

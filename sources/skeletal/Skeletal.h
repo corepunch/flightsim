@@ -46,6 +46,8 @@ typedef struct {
 - (nullable instancetype)initWithNode:(nullable SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips;
 // Start a manual clock before the first live armature is needed.
 - (nullable instancetype)initWithManualClips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips;
+// Register an immutable clip before its first sample on a manual player.
+- (BOOL)registerManualClip:(SkeletalClip *)clip slot:(NSUInteger)slot;
 @property(nonatomic, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, getter=isBlending) BOOL blending;
 - (void)reset;
