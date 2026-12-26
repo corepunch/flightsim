@@ -45,7 +45,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-clip-229]') && 39 || contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -118,6 +118,41 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Compare boxed clip ownership in matched native release launches
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-clip-229]')
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/harbor-clip-229"
+          mkdir -p "$output"
+          root=build/HarborChecks/Optimized
+          review=CharacterRigResidencyReview
+          isolated="$root/Reviews/$review/review"
+          checks=games/harbor-district/tests/Checks.mk
+          observer="$PWD/games/harbor-district/tests/startup-vm-observer.py"
+          make -j 4 -f "$checks" root="$root" startup_release=1 review="$review" "$isolated"
+          make -j 4 -f "$checks" root="$root" startup_release=1 prepare-public-interior-review
+          for launch in 1 2 3; do
+            for mode in control candidate; do
+              if [[ "$mode" == control ]]; then export SKELETAL_229_CONTROL=1; else unset SKELETAL_229_CONTROL; fi
+              "$isolated" clips | tee "$output/isolated-$mode-$launch.txt"
+              directory="$output/city-$mode-$launch"
+              HARBOR_FIXED_HOUR=12 "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$directory" --startup | tee "$output/city-$mode-$launch.txt"
+            done
+          done
+          for mode in control candidate; do
+            if [[ "$mode" == control ]]; then export SKELETAL_229_CONTROL=1; else unset SKELETAL_229_CONTROL; fi
+            HARBOR_229_HEAP_OBSERVER="$observer" "$isolated" clips | tee "$output/classes-$mode.txt"
+            SKELETAL_229_INSPECT=1 "$isolated" clips | tee "$output/public-$mode.txt"
+            HARBOR_STARTUP_VM_OBSERVER="$observer" HARBOR_FIXED_HOUR=12 "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$output/city-classes-$mode" --startup | tee "$output/city-classes-$mode.txt"
+          done
+          "$isolated" poses | tee "$output/poses.txt"
+      - name: Keep matched boxed clip receipts for one day
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-clip-229]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-boxed-clip-229
+          path: ${{ runner.temp }}/harbor-clip-229/
+          retention-days: 1
       - name: Measure first complete Harbor frame on Metal without snapshots
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         run: |

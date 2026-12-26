@@ -212,6 +212,38 @@ static SCNAnimation *ShareImportedClipKeys(SCNAnimation *source) {
     return result;
 }
 
+static void ClipPayload(CAAnimation *animation, NSHashTable *arrays, NSHashTable *boxes,
+                        NSUInteger *tracks, NSUInteger *boxRefs, NSMutableSet *encodings) {
+    if ([animation isKindOfClass:CAAnimationGroup.class]) {
+        for (CAAnimation *child in [(CAAnimationGroup *)animation animations])
+            ClipPayload(child, arrays, boxes, tracks, boxRefs, encodings);
+    }
+    if (![animation isKindOfClass:CAKeyframeAnimation.class]) return;
+    CAKeyframeAnimation *track = (CAKeyframeAnimation *)animation;
+    ++*tracks;
+    for (NSArray *keys in @[track.keyTimes ?: @[], track.values ?: @[]]) {
+        if (keys.count) [arrays addObject:keys];
+        for (id key in keys) {
+            [boxes addObject:key];
+            ++*boxRefs;
+            if ([key isKindOfClass:NSValue.class]) [encodings addObject:@([(NSValue *)key objCType])];
+        }
+    }
+}
+
+static void InspectClipPayload(NSURL *url, SCNAnimation *animation, BOOL optimized) {
+    NSHashTable *arrays = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    NSHashTable *boxes = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    NSMutableSet *encodings = [NSMutableSet set];
+    NSUInteger tracks = 0, boxRefs = 0;
+    CAAnimation *bridge = [CAAnimation animationWithSCNAnimation:animation];
+    ClipPayload(bridge, arrays, boxes, &tracks, &boxRefs, encodings);
+    printf("clip-payload %s optimized=%d graph=%s tracks=%lu arrays=%lu boxRefs=%lu identities=%lu encodings=%s\n",
+           url.lastPathComponent.UTF8String, optimized, NSStringFromClass(bridge.class).UTF8String,
+           (unsigned long)tracks, (unsigned long)arrays.count, (unsigned long)boxRefs,
+           (unsigned long)boxes.count, [[encodings.allObjects sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@","].UTF8String);
+}
+
 @implementation SkeletalClipLibrary {
     NSMapTable<NSArray *,SkeletalClip *> *_clips;
     NSUInteger _insertions;
@@ -254,8 +286,9 @@ static SCNAnimation *ShareImportedClipKeys(SCNAnimation *source) {
             SCNNode *rig=[scene.rootNode childNodeWithName:armature recursively:YES];
             clip=[SkeletalClip clipFromNode:rig looping:looping blendDuration:duration];
             if (clip) {
-                SCNAnimation *shared = ShareImportedClipKeys(clip.animation);
+                SCNAnimation *shared = getenv("SKELETAL_229_CONTROL") ? nil : ShareImportedClipKeys(clip.animation);
                 if (shared) clip.animation = shared;
+                if (getenv("SKELETAL_229_INSPECT")) InspectClipPayload(url, clip.animation, shared != nil);
                 clip.key=trackKey;
                 clip.usesPlayerClock=usesPlayerClock;
             }
