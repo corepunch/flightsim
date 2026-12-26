@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Clone a complete model hierarchy. All skins share geometry but bind to
 // the instance's own bones. Returns nil for bones outside the hierarchy.
 SCNNode * _Nullable SkeletalCloneRig(SCNNode * _Nullable root);
+// Reuse a prepared mesh recipe when binding the clone's own bones.
+SCNNode * _Nullable SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeometry *geometry);
 
 // Copy just the mesh for a second material pass, following the same live joints.
 SCNNode * _Nullable SkeletalCopyMesh(SCNNode * _Nullable source);

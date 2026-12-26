@@ -5,6 +5,8 @@
 
 @interface HPersonRecipe : NSObject
 @property(nonatomic, strong) SCNNode *templateNode;
+@property(nonatomic, strong) SCNNode *clothMesh;
+@property(nonatomic, strong) SCNGeometry *clothGeometry;
 @property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *clips;
 @property(nonatomic, strong) HMotionSet *motions;
 @property(nonatomic) float scale;
@@ -177,35 +179,29 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     dyeMask.magnificationFilter=SCNFilterModeLinear;
     dyeMask.mipFilter=SCNFilterModeLinear;
     dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
-    // Clone the rig to a new cached appearance recipe only once per variant.
-    // Copy the single mesh geometry/material value, NOT its texture, vertex
-    // arrays, skeleton, skin weights or bind transforms. Original recipe and
-    // the other three variants continue to share the original diffuse image.
-    SCNNode *root=SkeletalCloneRig(base.templateNode);
-    if (!root) return nil;
-    __block NSUInteger count=0;
-    __block BOOL failed=NO;
-    [root enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop) {
+    // The variant owns a geometry/material recipe. Actor construction binds
+    // that geometry to the new actor's bones from the same stock rig.
+    __block SCNNode *body=nil;
+    [base.templateNode enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop) {
         if (!node.skinner) return;
-        SCNNode *copy=SkeletalCopyMesh(node);
-        SCNGeometry *mesh=copy.geometry;
-        if (!copy.skinner || mesh.materials.count!=1) {failed=YES;*stop=YES;return;}
-        SCNMaterial *material=[mesh.firstMaterial copy];
-        if (!material || material.shaderModifiers.count) {failed=YES;*stop=YES;return;}
-        material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
-        [material setValue:dyeMask forKey:@"dyeMask"];
-        [material setValue:HClothVector(top) forKey:@"dyeTop"];
-        [material setValue:HClothVector(pants) forKey:@"dyePants"];
-        [material setValue:levels[0] forKey:@"dyeTopBase"];
-        [material setValue:levels[1] forKey:@"dyePantsBase"];
-        mesh.materials=@[material];
-        node.geometry=mesh;
-        node.skinner=copy.skinner;
-        ++count;
+        if (body) {body=nil;*stop=YES;return;}
+        body=node;
     }];
-    if (failed || count!=1) return nil;
+    if (!body) return nil;
+    SCNGeometry *mesh=[body.skinner.baseGeometry ?: body.geometry copy];
+    if (mesh.materials.count!=1) return nil;
+    SCNMaterial *material=[mesh.firstMaterial copy];
+    if (!material || material.shaderModifiers.count) return nil;
+    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
+    [material setValue:dyeMask forKey:@"dyeMask"];
+    [material setValue:HClothVector(top) forKey:@"dyeTop"];
+    [material setValue:HClothVector(pants) forKey:@"dyePants"];
+    [material setValue:levels[0] forKey:@"dyeTopBase"];
+    [material setValue:levels[1] forKey:@"dyePantsBase"];
+    mesh.materials=@[material];
     HPersonRecipe *recipe=[HPersonRecipe new];
-    recipe.templateNode=root;recipe.clips=base.clips;recipe.motions=base.motions;
+    recipe.templateNode=base.templateNode;recipe.clips=base.clips;recipe.motions=base.motions;
+    recipe.clothMesh=body;recipe.clothGeometry=mesh;
     recipe.scale=base.scale;recipe.clothVariant=variant;
     return recipe;
 }
@@ -251,7 +247,8 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 
 - (instancetype)initWithRecipe:(HPersonRecipe *)recipe {
     if ((self = [super init])) {
-        _node = SkeletalCloneRig(recipe.templateNode);
+        _node = recipe.clothGeometry ? SkeletalCloneRigWithMeshGeometry(recipe.templateNode,recipe.clothMesh,recipe.clothGeometry)
+                                     : SkeletalCloneRig(recipe.templateNode);
         _skeleton = [_node childNodeWithName:@"Armature" recursively:YES];
         NSMutableDictionary *takes=[NSMutableDictionary dictionary];
         NSArray *slots=HClipSlots();
