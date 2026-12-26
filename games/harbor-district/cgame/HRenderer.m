@@ -143,6 +143,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     _lastActor=actor;_lastPosition=actor.position;_lastOnFoot=onFoot;
     _lastAnimationSpeed=action.speed;
     _requestedSemantic=HCharacterActionSemantic(action);
+    if (actor.benchProgress && actor.benchTake &&
+        [_visual respondsToSelector:@selector(useBenchTake:)]) [_visual useBenchTake:actor.benchTake];
     [_visual setVisible:point != NULL];
     [_visual playAction:action identity:_identity player:_isPlayer deltaTime:dt];
 }
@@ -274,6 +276,19 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
+        if (!characters.localPackRequested) {
+            world.prepareBenchTake=^HBenchTakeWaiter(HBenchMotion *motion) {
+                return [characters prepareBenchTake:motion];
+            };
+            for (HPerson *person in world.npcs) {
+                if (person.benchTake) continue;
+                HBenchMotion *motion=person.agenda.reservedBenchMotion;
+                if (motion) {
+                    HBenchTakeWaiter prepare=[characters prepareBenchTake:motion];
+                    person.benchTake=prepare();
+                }
+            }
+        }
         // The first update mounts only visible actors, just like every subsequent frame.
         [self updateWorld:world dt:0 viewport:CGSizeZero];
     }

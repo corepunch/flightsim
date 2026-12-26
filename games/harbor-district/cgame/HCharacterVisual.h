@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
             player:(BOOL)player deltaTime:(float)dt;
 - (NSDictionary *)animationReceipt;
 @optional
+- (void)useBenchTake:(SkeletalSceneTake *)take;
 - (BOOL)suspendPresentation;
 - (BOOL)resumePresentation;
 - (float)presentationScale;
@@ -22,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface HSkinnedPerson (HCharacterVisual) <HCharacterVisual>
 + (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented;
++ (nullable SkeletalSceneTake *)loadBenchTake:(HBenchMotion *)motion;
 @end
 
 // Own the selected and validated character library for the lifetime of a
@@ -30,6 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 // back to the stock cast.
 @interface HCharacterVisualLibrary : NSObject
 @property(nonatomic,readonly) BOOL localPackRequested;
+- (HBenchTakeWaiter)prepareBenchTake:(HBenchMotion *)motion;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 - (nullable instancetype)initWithError:(NSError **)error;

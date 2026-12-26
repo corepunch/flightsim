@@ -49,6 +49,8 @@ typedef struct {
 @property(nonatomic, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, getter=isBlending) BOOL blending;
 - (void)reset;
+// Cannot replace or release a clip while it owns a live or suspended track.
+- (BOOL)setClip:(nullable SkeletalClip *)clip atSlot:(NSUInteger)slot;
 // Explicitly release/rebind the SceneKit armature while preserving every
 // manually sampled track, outgoing weight and fade clock. Player-clock clips
 // cannot be frozen by this API: their native elapsed time is not caller-owned.

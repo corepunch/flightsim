@@ -132,7 +132,9 @@ NSURL *HDataDirectory(void);
 typedef NS_ENUM(NSInteger, HActivity) { HActivityOnFoot, HActivityDriving, HActivityRiding };
 typedef NS_ENUM(NSInteger, HGait) { HGaitIdle, HGaitWalk, HGaitRun };
 typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactionTalking };
-@class HWalkAgenda, HWalkNetwork;
+@class HWalkAgenda, HWalkNetwork, SkeletalSceneTake, HBenchMotion;
+typedef SkeletalSceneTake * _Nullable (^HBenchTakeWaiter)(void);
+typedef HBenchTakeWaiter _Nullable (^HBenchTakePreparer)(HBenchMotion *motion);
 @interface HPerson : NSObject
 @property(nonatomic,copy) NSString *identifier, *appearance;
 // Assigned once by the original logical resident network, never a gameplay input.
@@ -148,6 +150,7 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
 // An ordinary park visit may own one fitted public bench during a licensed clip.
 @property(nonatomic,nullable) NSNumber *benchProgress,*benchFloor,*benchFixture;
+@property(nonatomic,strong,nullable) SkeletalSceneTake *benchTake;
 @property(nonatomic) BOOL benchInterrupted;
 @property(nonatomic,weak,nullable) HPerson *benchObserver;
 @property(nonatomic) BOOL bumpedByPlayerInContact;
@@ -176,6 +179,7 @@ typedef struct {
 } HRemoteWalker;
 
 @interface HWalkAgenda : NSObject
+@property(nonatomic,readonly,nullable) HBenchMotion *reservedBenchMotion;
 @property(nonatomic,readonly) NSUInteger completedTrips;
 @property(nonatomic,readonly) HWalkPlace destination;
 @property(nonatomic,readonly) float dwellUntil;
@@ -201,6 +205,7 @@ typedef struct {
 - (instancetype)datedAt:(float)time;
 @end
 @interface HWalkNetwork : NSObject
+@property(nonatomic,copy,nullable) HBenchTakePreparer prepareBenchTake;
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
 @property(nonatomic,readonly) NSUInteger logicalCount;
 - (nullable NSString *)appearanceForSeed:(NSNumber *)seed;
@@ -368,6 +373,7 @@ float HAppearanceHeight(NSString *appearance);
 NSString * _Nullable HAppearanceFamily(NSString *appearance);
 @interface HBenchMotion : NSObject
 @property(nonatomic, readonly, copy) NSString *take;
+@property(nonatomic, readonly) NSURL *takeURL;
 @property(nonatomic, readonly) float frames,idleStart,idleEnd;
 - (simd_float2)rootAtFrame:(float)frame;
 @end
@@ -572,6 +578,7 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 
 typedef struct { bool flash, photoTaken; } HEffects;
 @interface HWorld : NSObject
+@property(nonatomic,copy,nullable) HBenchTakePreparer prepareBenchTake;
 @property(nonatomic,readonly) id<HCity> city;
 // A normal game session turns this on after loading real authored coaches.
 - (BOOL)startScheduledPassengers;

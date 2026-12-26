@@ -79,6 +79,23 @@
     }
     return YES;
 }
+- (BOOL)setTake:(SkeletalSceneTake *)take forSemantic:(NSString *)semantic {
+    if (!semantic.length) return NO;
+    SkeletalSceneTake *previous=_takes[semantic];
+    if (previous==take) return YES;
+    if (previous && take && previous.slot!=take.slot) return NO;
+    NSUInteger slot=previous ? previous.slot : take.slot;
+    if (!previous) {
+        for (SkeletalSceneTake *entry in _takes.allValues)
+            if (entry.slot==slot) return NO;
+    }
+    if (![_player setClip:take.clip atSlot:slot]) return NO;
+    NSMutableDictionary *takes=_takes.mutableCopy;
+    takes[semantic]=take;
+    _takes=takes;
+    return YES;
+}
+
 - (NSInteger)footContacts { return _timeline.footContacts; }
 - (void)setVisible:(BOOL)visible { _player.paused=!visible; }
 - (BOOL)suspendPresentation {

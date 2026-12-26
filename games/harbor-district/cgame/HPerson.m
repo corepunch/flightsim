@@ -49,7 +49,7 @@ void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,f
     self.jumpElapsed = nil;
     self.swingAge = nil;
     self.bumpedByPlayerInContact = NO;
-    self.benchProgress=nil;self.benchFloor=nil;self.benchFixture=nil;self.benchInterrupted=NO;
+    self.benchTake=nil;self.benchProgress=nil;self.benchFloor=nil;self.benchFixture=nil;self.benchInterrupted=NO;
 }
 
 - (void)advanceJump:(BOOL)pressed dt:(float)dt {

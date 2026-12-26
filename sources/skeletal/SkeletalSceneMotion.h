@@ -32,6 +32,8 @@ static inline simd_quatf SkeletalModelFacing(simd_float2 forwardXZ) {
 // Bind a stable logical actor; the armature and its current SceneKit tracks
 // remain the same. A temporary construction identity is never a motion clock.
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;
+// A transient take keeps its slot until its outgoing track finishes blending.
+- (BOOL)setTake:(nullable SkeletalSceneTake *)take forSemantic:(NSString *)semantic;
 - (void)setVisible:(BOOL)visible;
 // A manual timeline can accept requests without an armature and reinstall
 // its exact samples and weights when the presentation is rebound.

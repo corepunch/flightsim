@@ -105,9 +105,8 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
     for (NSString *slot in HClipSlots()) {
         if (!player && [slot isEqualToString:@"jump"]) continue;
-        HBenchMotion *bench=[slot isEqualToString:@"bench"]?HBenchMotionForAppearance(appearance):nil;
-        if([slot isEqualToString:@"bench"]&&!bench)continue;
-        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
+        if ([slot isEqual:@"bench"]) continue;
+        NSString *take=[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
         NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         SkeletalClip *clip = HUSDClip(slot, url, error);
         if (!clip) return nil;
@@ -240,6 +239,29 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     SkeletalScenePlayback *_motion;
 }
 
++ (SkeletalSceneTake *)loadBenchTake:(HBenchMotion *)motion {
+    // Separate import ownership keeps a queued bench from blocking stock rig
+    // construction on the ordinary clip library's import lock.
+    static SkeletalClipLibrary *library;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{library=[SkeletalClipLibrary new];});
+    NSError *error=nil;
+    SkeletalClip *clip=[library clipAtURL:motion.takeURL armature:@"Armature" looping:NO
+        blendDuration:SkeletalMotionTransitionSeconds trackKey:@"Harbor:locomotion:bench"
+        usesPlayerClock:NO error:&error];
+    if (!clip) {
+        NSLog(@"Harbor bench %@: %@",motion.take,error);
+        return nil;
+    }
+    SkeletalMotionTiming timing={clip.duration,0,0,1,NO};
+    return [[SkeletalSceneTake alloc]initWithSlot:[HClipSlots() indexOfObject:@"bench"]
+                                           clip:clip timing:timing contactPhases:@[]];
+}
+
+- (void)useBenchTake:(SkeletalSceneTake *)take {
+    [_motion setTake:take forSemantic:@"bench"];
+}
+
 + (instancetype)make:(NSString *)appearance {
     return [self make:appearance identity:nil];
 }
@@ -321,6 +343,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 
 - (void)apply:(HPerson *)person driverTake:(NSString *)take progress:(float)progress dt:(float)dt {
     HCharacterAction action=take ? HCharacterActionForTake(take,progress) : HCharacterActionForActor(person);
+    if (person.benchTake) [self useBenchTake:person.benchTake];
     [self playAction:action identity:person.identifier?:_motion.identity?:@"unassigned"
               player:[person.appearance isEqual:@"player"] deltaTime:dt];
 }
@@ -328,6 +351,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
     _footContacts=0;
     BOOL applied=[_motion applyRequest:HCharacterRequest(action) identity:identity deltaTime:dt];
+    if (action.kind!=HCharacterActionBench) [_motion setTake:nil forSemantic:@"bench"];
     if (applied && player) _footContacts=(int)_motion.footContacts;
     return applied;
 }

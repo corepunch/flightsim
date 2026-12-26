@@ -207,6 +207,16 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     return self;
 }
 
+- (BOOL)setClip:(SkeletalClip *)clip atSlot:(NSUInteger)slot {
+    NSNumber *key=@(slot);
+    if (_clips[key]==clip) return YES;
+    if (_tracks[key] || (clip.usesPlayerClock && !_node)) return NO;
+    NSMutableDictionary *clips=_clips.mutableCopy;
+    clips[key]=clip;
+    _clips=clips;
+    return YES;
+}
+
 - (void)setPaused:(BOOL)paused {
     if (_paused == paused) return;
     _paused = paused;

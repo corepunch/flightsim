@@ -129,6 +129,7 @@ NSString *HAppearanceFamily(NSString *appearance) {
 
 @interface HBenchMotion ()
 @property(nonatomic, readwrite, copy) NSString *take;
+@property(nonatomic, readwrite) NSURL *takeURL;
 @property(nonatomic, readwrite) float frames,idleStart,idleEnd;
 @property(nonatomic, copy) NSData *root;
 @end
@@ -179,8 +180,9 @@ HBenchMotion *HBenchMotionForAppearance(NSString *appearance) {
         if(fabsf(q.x)>.12f||q.y<.13f||q.y>.82f||(points.length&&simd_distance(previous,q)>.07f))return nil;
         [points appendBytes:&q length:sizeof(q)];previous=q;}
     const simd_float2 *q=points.bytes;if(simd_distance(q[a],q[b])>.02f||fabsf(q[0].y-.68f)>.02f||q[frames-1].y<.7f)return nil;
-    if(!HBenchFileMatches([directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]],hash,1024*1024))return nil;
-    HBenchMotion *motion=[HBenchMotion new];motion.take=take;motion.frames=frames;motion.idleStart=a;motion.idleEnd=b;motion.root=points;cache[appearance]=motion;return motion;
+    NSURL *takeURL=[directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
+    if(!HBenchFileMatches(takeURL,hash,1024*1024))return nil;
+    HBenchMotion *motion=[HBenchMotion new];motion.take=take;motion.takeURL=takeURL;motion.frames=frames;motion.idleStart=a;motion.idleEnd=b;motion.root=points;cache[appearance]=motion;return motion;
 }
 
 // Resident clothing is a stable visual subdivision of an existing

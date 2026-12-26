@@ -222,6 +222,12 @@ static const float StreamExit = 480, StreamCatchment = 84;
     float _nextCivicRound;
 }
 
+@synthesize prepareBenchTake = _prepareBenchTake;
+- (void)setPrepareBenchTake:(HBenchTakePreparer)prepareBenchTake {
+    _prepareBenchTake=[prepareBenchTake copy];
+    _walkNetwork.prepareBenchTake=_prepareBenchTake;
+}
+
 - (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content error:(NSError **)error {
     return [self initWithDirectory:directory content:content deferTraffic:NO error:error];
 }
@@ -1306,6 +1312,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     for(NSString *identifier in [actors.allKeys sortedArrayUsingSelector:@selector(compare:)])
         [_people addObject:actors[identifier]];
     if(_city.pedestrianNetwork)_walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+    _walkNetwork.prepareBenchTake=_prepareBenchTake;
     [self retainMissionActors];[self beginStep];
     // #88's day clock derives from elapsed; re-seed fresh schedules at the
     // restored simulation hour, not a copied ambient fleet or wall clock.

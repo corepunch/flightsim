@@ -388,6 +388,10 @@ static void CheckStockRigResidency(void) {
     id<HCharacterVisual> eager=[HSkinnedPerson make:@"street" clothVariant:2];
     id<HCharacterVisual> deferred=[HSkinnedPerson make:@"street" clothVariant:2 presented:NO];
     HCheck(eager.node && deferred && !deferred.node);
+    HBenchMotion *motion=HBenchMotionForAppearance(@"street");
+    HCheck(motion);
+    SkeletalSceneTake *take=[HSkinnedPerson loadBenchTake:motion];
+    HCheck(take);
     HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
     HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
     HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
@@ -404,6 +408,11 @@ static void CheckStockRigResidency(void) {
         [eager setVisible:shown];
         [deferred setVisible:shown];
         HCharacterAction action=samples[i];
+        if (action.kind==HCharacterActionBench) {
+            HCheck(![eager playAction:action identity:@"stock-resident" player:YES deltaTime:0]);
+            [eager useBenchTake:take];
+            [deferred useBenchTake:take];
+        }
         for (int step=0;step<4;step++) {
             HCheck([eager playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60] &&
                    [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);

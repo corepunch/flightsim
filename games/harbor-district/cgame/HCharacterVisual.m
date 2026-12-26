@@ -64,6 +64,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #endif
 
 @implementation HCharacterVisualLibrary {
+    NSMapTable<NSString *, HBenchTakeWaiter> *_benchTakes;
 #if TARGET_OS_OSX
     SkeletalLocalPack *_pack;
 #endif
@@ -95,6 +96,30 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #endif
     return self;
 }
+- (HBenchTakeWaiter)prepareBenchTake:(HBenchMotion *)motion {
+    if (!_benchTakes) _benchTakes=[NSMapTable strongToWeakObjectsMapTable];
+    HBenchTakeWaiter existing=[_benchTakes objectForKey:motion.take];
+    if (existing) return existing;
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        queue=dispatch_queue_create("HarborDistrict.bench",DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_group_t ready=dispatch_group_create();
+    __block SkeletalSceneTake *take;
+    dispatch_group_async(ready,queue,^{
+        @autoreleasepool {
+            take=[HSkinnedPerson loadBenchTake:motion];
+        }
+    });
+    HBenchTakeWaiter waiter=[^{
+        dispatch_group_wait(ready,DISPATCH_TIME_FOREVER);
+        return take;
+    } copy];
+    [_benchTakes setObject:waiter forKey:motion.take];
+    return waiter;
+}
+
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant {
     return [self characterWithIdentity:identity appearance:appearance clothVariant:clothVariant presented:YES];
