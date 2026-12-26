@@ -244,6 +244,10 @@ jobs:
               for owner, row in sorted(rows.items(), key=lambda entry: -entry[1]["allocatedBytes"])[:20]:
                   print(owner, row)
           print("Mounted triangle groups by project owner", (folder / "geometry-aliases.json").read_text())
+          aliases = json.loads((folder / "city-complete-aliases.json").read_bytes())
+          assert aliases
+          for owner, row in sorted(aliases.items(), key=lambda entry: -entry[1]["geometryIdentities"])[:30]:
+              print("City complete geometry", owner, row)
           PY
       - name: Keep small buffer owner summaries for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-tiny-buffers]')

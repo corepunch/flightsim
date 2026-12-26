@@ -344,6 +344,7 @@ static int RunReview(int argc,char **argv){@autoreleasepool {
         if (HObserved) {
             HSnapshot(out.path,@"GPU-twelfth",NO);
             HGeometryAliases(out.path,scene);
+            HCityCompleteAliases(out.path,scene);
         }
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];

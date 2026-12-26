@@ -121,6 +121,80 @@ static NSString *HGeometryOwner(SCNNode *node) {
     return @"Other";
 }
 
+static NSString *HCitySubtree(SCNNode *node) {
+    // Restrict the witness to the generic City bucket, whose repeated
+    // topologies made it the strongest lead in the earlier full-spawn run.
+    if (![HGeometryOwner(node) isEqualToString:@"City"]) return nil;
+    NSMutableArray *names=[NSMutableArray new];
+    for (SCNNode *n=node;n && ![n.name isEqualToString:@"City"];n=n.parentNode) {
+        if (n.name.length) [names insertObject:n.name atIndex:0];
+    }
+    return names.count ? [names componentsJoinedByString:@"/"] : @"(unnamed City subtree)";
+}
+
+static NSArray *HCompleteMeshKey(SCNGeometry *geometry) {
+    if (geometry.levelsOfDetail.count || geometry.subdivisionLevel || geometry.shaderModifiers.count) return nil;
+    NSMutableArray *sources=[NSMutableArray new],*elements=[NSMutableArray new],*materials=[NSMutableArray new];
+    for (SCNGeometrySource *source in geometry.geometrySources) {
+        NSData *bytes=source.data;
+        if (!bytes) return nil;
+        [sources addObject:@[source.semantic,@(source.vectorCount),@(source.floatComponents),
+            @(source.componentsPerVector),@(source.bytesPerComponent),@(source.dataOffset),@(source.dataStride),bytes]];
+    }
+    for (SCNGeometryElement *element in geometry.geometryElements) {
+        NSData *bytes=element.data;
+        if (!bytes || element.primitiveType!=SCNGeometryPrimitiveTypeTriangles) return nil;
+        NSRange range=element.primitiveRange;
+        [elements addObject:@[@(element.primitiveCount),@(element.bytesPerIndex),
+                              @(range.location),@(range.length),bytes]];
+    }
+    if (!sources.count || !elements.count) return nil;
+    for (SCNMaterial *material in geometry.materials) {
+        [materials addObject:[NSValue valueWithNonretainedObject:material]];
+    }
+    SCNVector3 low,high;
+    if (![geometry getBoundingBoxMin:&low max:&high]) return nil;
+    return @[geometry.name ?: @"",sources,elements,materials,
+             @[@(low.x),@(low.y),@(low.z),@(high.x),@(high.y),@(high.z)]];
+}
+
+static void HCityCompleteAliases(NSString *out,SCNScene *scene) {
+    @autoreleasepool {
+        NSMutableDictionary *subtrees=[NSMutableDictionary new],*rows=[NSMutableDictionary new];
+        [scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop) {
+            SCNGeometry *geometry=node.geometry;
+            if (!geometry || node.skinner || node.morpher) return;
+            NSString *subtree=HCitySubtree(node);
+            if (!subtree) return;
+            NSHashTable *seen=subtrees[subtree];
+            if (!seen) {
+                seen=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+                subtrees[subtree]=seen;
+            }
+            [seen addObject:geometry];
+        }];
+        for (NSString *name in subtrees) {
+            NSHashTable *seen=subtrees[name];
+            NSMutableSet *keys=[NSMutableSet new];
+            NSUInteger eligible=0, duplicateGroups=0;
+            for (SCNGeometry *geometry in seen) {
+                NSArray *key=HCompleteMeshKey(geometry);
+                if (!key) continue;
+                eligible++;
+                if ([keys containsObject:key]) {
+                    for (SCNGeometryElement *element in geometry.geometryElements) {
+                        if (element.data.length<=4096) duplicateGroups++;
+                    }
+                }
+                [keys addObject:key];
+            }
+            rows[name]=@{@"geometryIdentities":@(seen.count),@"comparableGeometries":@(eligible),
+                         @"completeKeys":@(keys.count),@"duplicateSmallGroupReferences":@(duplicateGroups)};
+        }
+        HWriteLedger([out stringByAppendingPathComponent:@"city-complete-aliases.json"],rows);
+    }
+}
+
 static void HGeometryAliases(NSString *out,SCNScene *scene) {
     // Mounted geometry only. Exact bytes, index width and draw range are
     // separate from GPU residency. A match does not prove a shared upload.
