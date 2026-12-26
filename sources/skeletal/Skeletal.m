@@ -309,20 +309,25 @@ typedef struct {
     float weight;
 } StockPoseSample;
 
-static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger count, uint32_t joint) {
-    simd_float3 position = {0, 0, 0};
+static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger count, uint32_t joint, simd_float4x4 rest) {
+    // SceneKit applies each player in attachment order, starting at the
+    // joint's rest pose. Partial weights remain absolute through interruptions.
+    simd_float3 position = rest.columns[3].xyz;
     simd_quatf orientation = simd_quaternion(0.f, 0.f, 0.f, 1.f);
-    float totalWeight = 0;
+    if (samples[0].weight < 1.f) orientation = simd_normalize(simd_quaternion(rest));
     for (NSUInteger i = 0; i < count; ++i) {
         const StockPoseSample *sample = &samples[i];
         float translation[3], rotation[4];
         SkeletalStockTracksSampleFrame(sample->clip, &sample->frame, joint, translation, rotation);
         simd_float3 nextPosition = {translation[0], translation[1], translation[2]};
         simd_quatf nextOrientation = simd_quaternion(rotation[0], rotation[1], rotation[2], rotation[3]);
-        float fraction = sample->weight / (totalWeight + sample->weight);
-        position += (nextPosition - position) * fraction;
-        orientation = totalWeight > 0 ? simd_slerp(orientation, nextOrientation, fraction) : nextOrientation;
-        totalWeight += sample->weight;
+        if (sample->weight >= 1.f) {
+            position = nextPosition;
+            orientation = nextOrientation;
+        } else {
+            position += (nextPosition - position) * sample->weight;
+            orientation = simd_slerp(orientation, nextOrientation, sample->weight);
+        }
     }
     simd_float4x4 transform = simd_matrix4x4(orientation);
     transform.columns[3] = (simd_float4){position.x, position.y, position.z, 1};
@@ -394,7 +399,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     }
     uint32_t index = 0;
     for (SCNNode *joint in _stockJointBinding.joints) {
-        joint.simdTransform = count ? StockJointPose(samples, count, index) : rest[index];
+        joint.simdTransform = count ? StockJointPose(samples, count, index, rest[index]) : rest[index];
         ++index;
     }
     if (transaction) [SCNTransaction commit];

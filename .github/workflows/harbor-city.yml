@@ -69,9 +69,10 @@ jobs:
           python3 -B tools/characters/cook_stock_tracks.py games/harbor-district/data/people "$RUNNER_TEMP/stock-tracks" --batch
           test "$(find "$RUNNER_TEMP/stock-tracks" -name '*.skl' | wc -l | tr -d ' ')" = 39
           make -f tools/UnitChecks.mk check-stock-tracks check-authored-clips
-          STOCK_POSE_BLEND_TRACE=1 make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/records/poses.txt"
+          make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/records/poses.txt"
       - name: Cook real city and verify source, layout and graph
-        if: ${{ !contains(github.event.head_commit.message, '[stock-poses]') }}
+        # A pose-only first attempt can be rerun in full at the same commit.
+        if: ${{ github.run_attempt != '1' || !contains(github.event.head_commit.message, '[stock-poses]') }}
         run: |
           uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           python3 -B games/harbor-district/tests/check-compact-review.py
@@ -82,7 +83,7 @@ jobs:
           python3 -B games/harbor-district/tests/check-public-interior-assets.py
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Interleave uninstrumented full release launches
-        if: ${{ !contains(github.event.head_commit.message, '[stock-poses]') }}
+        if: ${{ github.run_attempt != '1' || !contains(github.event.head_commit.message, '[stock-poses]') }}
         run: |
           set -euo pipefail
           game=games/harbor-district
@@ -109,6 +110,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: harbor-stock-comparison
+          name: harbor-stock-comparison-${{ github.run_attempt }}
           path: ${{ runner.temp }}/records
           retention-days: 1
