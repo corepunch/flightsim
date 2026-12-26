@@ -2,6 +2,7 @@
 #import "../cgame/HCharacterAnimation.h"
 #import "../cgame/HCharacterVisual.h"
 #import "SkeletalLocalCharacterPack.h"
+#import "SkeletalSceneMotion.h"
 #import <CommonCrypto/CommonDigest.h>
 
 static NSData *Pose(double angle,double shift) {
@@ -377,23 +378,37 @@ static void CheckLocalPack(void) {
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
 }
 
-static NSDictionary *StockPlayback(id<HCharacterVisual> person) {
-    NSMutableDictionary *receipt=[person.animationReceipt mutableCopy];
+static NSDictionary *StockPlayback(NSDictionary *input) {
+    NSMutableDictionary *receipt=[input mutableCopy];
     receipt[@"tracks"]=[receipt[@"tracks"] sortedArrayUsingDescriptors:
         @[[NSSortDescriptor sortDescriptorWithKey:@"key" ascending:YES]]];
     return receipt;
 }
 
 static void CheckStockRigResidency(void) {
-    id<HCharacterVisual> eager=[HSkinnedPerson make:@"street" clothVariant:2];
-    id<HCharacterVisual> deferred=[HSkinnedPerson make:@"street" clothVariant:2 presented:NO];
-    HCheck(eager.node && deferred && !deferred.node);
+    HStockCharacterRecipes *referenceRecipes = [HStockCharacterRecipes new];
+    HStockCharacterRecipes *demandRecipes = [HStockCharacterRecipes new];
+    HSkinnedPerson *reference = [referenceRecipes characterWithAppearance:@"street" clothVariant:2 presented:YES];
+    HSkinnedPerson *deferred = [demandRecipes characterWithAppearance:@"street" clothVariant:2 presented:NO];
+    HCheck(reference && deferred && !deferred.node);
+    NSDictionary *demandTakes = [deferred valueForKeyPath:@"recipe.motionTakes.takes"];
+    HCheck(demandTakes.count == 1 && demandTakes[@"idle"]);
     HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
     HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
     HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
     HCharacterAction bench={HCharacterActionBench,HCharacterClockNormalized,HCharacterAnchorGround,.52f,0,NSNotFound};
     HCharacterAction samples[]={walk,run,walk,run,punch,bench,
         HCharacterActionForSeat(@"normal",YES),HCharacterActionForSeat(@"normal",NO),walk};
+    // Load the complete test sequence before constructing the fixed-table
+    // control. The demand player sees every clip for the first time in order.
+    for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++)
+        HCheck([reference playAction:samples[i] identity:@"warmup" player:NO deltaTime:0]);
+    NSDictionary *fixedTakes = [reference valueForKeyPath:@"recipe.motionTakes.takes"];
+    SkeletalScenePlayback *eager = [[SkeletalScenePlayback alloc] initWithArmature:nil
+        takes:fixedTakes scale:deferred.presentationScale];
+    SCNNode *skeleton = reference.skeleton;
+    HCheck(eager && [eager applyRequest:Action(HCharacterActionIdle,HCharacterClockTime,0,0)
+        identity:@"unassigned" deltaTime:0] && [eager resumePresentationOnArmature:skeleton]);
     for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++) {
         BOOL shown=i==2 || i==5 || i==8;
         if (shown) HCheck([deferred resumePresentation]);
@@ -405,10 +420,10 @@ static void CheckStockRigResidency(void) {
         [deferred setVisible:shown];
         HCharacterAction action=samples[i];
         for (int step=0;step<4;step++) {
-            HCheck([eager playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60] &&
+            HCheck([eager applyRequest:HCharacterRequest(action) identity:@"stock-resident" deltaTime:1.f/60] &&
                    [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);
             if (shown) {
-                NSDictionary *expected=StockPlayback(eager),*actual=StockPlayback(deferred);
+                NSDictionary *expected=StockPlayback(eager.animationReceipt),*actual=StockPlayback(deferred.animationReceipt);
                 if (![expected isEqual:actual])
                     NSLog(@"Stock remount sample %lu step %d: expected %@, actual %@",
                           (unsigned long)i,step,expected,actual);
@@ -417,11 +432,10 @@ static void CheckStockRigResidency(void) {
             else HCheck([eager.animationReceipt[@"phase"] isEqual:deferred.animationReceipt[@"phase"]] &&
                         eager.footContacts==deferred.footContacts);
         }
-        if (shown) {
-            HSkinnedPerson *first=(HSkinnedPerson *)eager,*second=(HSkinnedPerson *)deferred;
-            HCheck(first.skeleton && second.skeleton && first.skeleton!=second.skeleton);
-        }
+        if (shown) HCheck(deferred.skeleton);
     }
+    HCheck(demandTakes.count == fixedTakes.count && !demandTakes[@"jump"]);
+    HCheck(demandTakes[@"bench"] && demandTakes[@"seat-driver"] && demandTakes[@"seat-passenger"]);
 }
 
 static void CheckStockRecipeLifetime(void) {
@@ -445,6 +459,7 @@ static void CheckStockRecipeLifetime(void) {
         recipe = [first valueForKey:@"recipe"];
         HCheck(recipe && recipe == [second valueForKey:@"recipe"]);
         HCheck(recipe != [original valueForKey:@"recipe"]);
+        HCheck([first valueForKeyPath:@"recipe.motionTakes"] == [original valueForKeyPath:@"recipe.motionTakes"]);
 
         HCharacterVisualLibrary *alternate = [[HCharacterVisualLibrary alloc] initWithError:&error];
         HCheck(alternate && !error);

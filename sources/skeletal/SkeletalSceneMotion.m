@@ -27,6 +27,8 @@
 @implementation SkeletalScenePlayback {
     SCNNode *_armature;
     NSDictionary<NSString *,SkeletalSceneTake *> *_takes;
+    NSMutableDictionary<NSString *,SkeletalSceneTake *> *_resolvedTakes;
+    SkeletalSceneTakeResolver _resolveTake;
     SkeletalPlayer *_player;
     SkeletalMotionTimeline *_timeline;
     NSString *_semantic;
@@ -55,6 +57,17 @@
     }
     return self;
 }
+- (instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver scale:(double)scale {
+    if (!resolver || !isfinite(scale) || scale<=0) return nil;
+    if ((self=[super init])) {
+        _resolvedTakes=[NSMutableDictionary dictionary];
+        _takes=_resolvedTakes;
+        _resolveTake=[resolver copy];
+        _player=[[SkeletalPlayer alloc]initWithManualClips:@{}];
+        _scale=scale;
+    }
+    return self;
+}
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt {
     if (!_timeline || ![_identity isEqual:identity]) {
         _timeline=[[SkeletalMotionTimeline alloc]initWithIdentity:identity scale:_scale];
@@ -64,6 +77,11 @@
     request=[_timeline resolveRequest:request deltaTime:&dt];
     NSString *semantic=request.semantic;
     SkeletalSceneTake *take=semantic?_takes[semantic]:nil;
+    if (!take && semantic.length && _resolveTake) {
+        take=_resolveTake(semantic);
+        if (!take || ![_player registerManualClip:take.clip slot:take.slot]) return NO;
+        _resolvedTakes[semantic]=take;
+    }
     if (!take || ![_timeline advance:request timing:take.timing contactPhases:take.contacts deltaTime:dt]) return NO;
     // Do not crossfade different physical anchor frames (door, seat, ground).
     if (_began && request.anchor!=_previousAnchor) [_player reset];

@@ -22,6 +22,9 @@ Simulation and visual model are separate contracts.
 - `SkeletalScenePlayback` adapts independently authored SceneKit/USD clips
   to that same timeline. The existing `SkeletalPlayer` owns its instance's
   actual tracks; fading distance takes sample the same stance clock.
+  Manual playback can resolve a take on its first action request and retain
+  it for subsequent samples, fades and remounts. Harbor shares this cache
+  across each appearance and its wardrobe variants.
 - `SkeletalClipLibrary` registers an authored SceneKit/USD clip once per
   source generation, armature and full playback settings (looping, fade,
   track identity, clock mode). Harbor and Driftline use the same import
