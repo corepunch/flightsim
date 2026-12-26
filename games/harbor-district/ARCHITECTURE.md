@@ -690,6 +690,12 @@ contrast and leaves reveals, frame, masonry, doors and shutter textures dark.
 The original daytime material is unchanged. No extra photographic or generated
 artwork is stored on disk. Existing material copies share these mask textures.
 
+Each [vehicle art library](cgame/HVehicleArt.m) crops a reflection strip once
+per URL and shares its six immutable faces across the fleet. Paint, window and
+chrome materials retain their own reflection settings. Each city palette also
+generates one glyph sheet on first use for garage markers and street signs.
+The parking material applies its own UV transform.
+
 [HVehicleArt](cgame/HVehicleArt.m) uses the already-authored body hardware atlas
 and exact front/rear lens UV bands from [box_paint](tools/vehicles/panelcar/box_paint.py).
 All eleven panel cars' metadata records only four vertical strip limits, four

@@ -583,7 +583,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 @end
 
 @implementation LCCityFinishes {
-    SCNMaterial *_cast,*_deck,*_plaster,*_steel;
+    SCNMaterial *_cast,*_deck,*_plaster,*_steel,*_letters;
     SCNMaterialProperty *_panes;
 }
 - (void)bindPhoto:(SCNMaterial *)material {
@@ -678,7 +678,9 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
             return warning;
         }
         case LCMeshSoil: return CityTint(self.cast,0x624935);
-        case LCMeshLetters: return Lettering();
+        // The garage keeps a transformed copy. Keep the original in this
+        // palette so later street signs reuse the same generated glyph sheet.
+        case LCMeshLetters: return _letters ?: (_letters=Lettering());
         case LCMeshHand: return Lens(0xff4522,3);
         case LCMeshWalk: return Lens(0xfff9e5,2);
         case LCMeshBrick: return LCArchitecturePhoto(@"red_brick_03",YES);
