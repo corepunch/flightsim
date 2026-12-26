@@ -31,7 +31,7 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
         CHECK([actual.data isEqual:expected.data] && actual.vectorCount==expected.vectorCount &&
               actual.dataOffset==expected.dataOffset && actual.dataStride==expected.dataStride);
     }
-    NSUInteger preparedBytes=0;
+    NSUInteger preparedBytes=0, sourceBytes=0;
     a->meshes++;a->vertices+=vertexCount;
     for(NSUInteger j=0;j<mesh.groups.count;++j){LCMeshGroup *group=mesh.groups[j];SCNGeometryElement *e=g.geometryElements[j];NSUInteger count=group.indices.length/4;CHECK(g.materials[j]==palette[group.slot]&&e.primitiveCount*3==count);
         NSUInteger width=compact&&vertexCount<=65536?2:4;CHECK(e.bytesPerIndex==width);a->groups++;if(width==2)a->compact++;else a->wide++;
@@ -39,11 +39,12 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
         CHECK(preparedElement.bytesPerIndex==e.bytesPerIndex && preparedElement.primitiveCount==e.primitiveCount &&
               [preparedElement.data isEqual:e.data]);
         preparedBytes+=preparedElement.data.length;
+        sourceBytes+=group.indices.length;
         a->raw+=group.indices.length;a->scene+=e.data.length;a->triangles+=e.primitiveCount;const uint32_t *ids=group.indices.bytes;
         for(NSUInteger i=0;i<count;++i){uint32_t value=UINT32_MAX;CHECK(MeshReadIndex(e,i,&value)&&value==ids[i]);}
         a->digest=Value(a->digest,GroupDigest(mesh,group));
     }
-    CHECK(preparedBytes==prepared.indexBytes);
+    CHECK(preparedBytes==prepared.indexBytes && sourceBytes-preparedBytes==prepared.indexBytesSaved);
 }
 static void AuditPrint(const char *scope,Audit a){printf("%s meshes=%lu groups=%lu compact=%lu wide=%lu vertices=%llu triangles=%llu raw-index=%llu SCN-index=%llu semantic-digest=%016llx\n",scope,(unsigned long)a.meshes,(unsigned long)a.groups,(unsigned long)a.compact,(unsigned long)a.wide,a.vertices,a.triangles,a.raw,a.scene,a.digest);}
 static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){

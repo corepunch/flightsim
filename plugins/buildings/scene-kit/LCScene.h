@@ -6,7 +6,7 @@ NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream);
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
 // Only immutable attribute and render-index data. Preparation does not touch SceneKit.
 @interface LCPreparedSceneMesh : NSObject
-@property(nonatomic, readonly) NSUInteger indexBytes;
+@property(nonatomic, readonly) NSUInteger indexBytes, indexBytesSaved;
 - (instancetype)initWithMesh:(LCMesh *)mesh;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 @end
