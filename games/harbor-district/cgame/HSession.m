@@ -42,8 +42,6 @@
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     if (!(self = [self initSimulationWithMapDirectory:map questPack:pack checkpoints:enabled
                                   checkpointDirectory:checkpointDirectory])) return nil;
-    CGImageRef chart = HCityChart(_game.city);
-    if (!chart) return nil;
     _scene = scene;
     _camera = camera;
     _worldScene=worldScene;_hostParent=parent;
@@ -56,7 +54,8 @@
     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
-    _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+    _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+    if (!_overlay) return nil;
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}

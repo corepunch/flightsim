@@ -639,7 +639,7 @@ static void RunSurvey(NSArray<NSString *> *args) {
     NSURL *directory = [NSURL fileURLWithPath:args[1] isDirectory:YES];
     HWorld *world = ReviewWorld(directory);
     LCCityMap *city = (LCCityMap *)world.city;
-    ReviewRequire(HCityChart(city)!=NULL,@"Cannot load survey images");
+    ReviewRequire(HCityReadChart(city,nil),@"Cannot load city chart");
     NSString *mode = args[2];
     if ([mode isEqualToString:@"--drive"]) {
         CheckDrive(world);

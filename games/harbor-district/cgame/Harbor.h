@@ -778,7 +778,8 @@ NSString *HMapDistance(float metres);
 
 @interface HMapOverview : SKNode
 @property(nonatomic,readonly,nullable) NSValue *waypoint; // CGPoint in world metres
-- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+@property(nonatomic,readonly) SKNode *chartRoot;
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts;
 - (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(nullable NSString *)district;
 - (void)openAt:(CGPoint)player;
@@ -813,7 +814,7 @@ NSString *HMapDistance(float metres);
 - (void)confirmMapWaypoint;
 - (void)clearMapWaypoint;
 - (void)zoomMap:(CGFloat)logScale;
-- (instancetype)initWithChart:(nullable CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+- (instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;
 @end

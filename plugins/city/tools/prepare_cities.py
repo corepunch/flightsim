@@ -14,7 +14,7 @@ TOOLS = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
          "buildings.plan", "buildings.bin", "landcover.png",
-         "radar.jpg", "layout.json", "elevated-rail.json")
+         "radar.bin", "layout.json", "elevated-rail.json")
 # Authored map-local runtime inputs are not produced or required by the cooker.
 OPTIONAL_RUNTIME_FILES = ("missions.json", "shelter-posters.jpg")
 

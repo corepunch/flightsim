@@ -155,7 +155,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     NSValue *_waypoint;
 }
 
-- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
     if(!(self=[super init]))return nil;
     _low=low;_high=high;_center=PointScale(PointAdd(low,high),.5);_cursor=_center;_zoom=1;
     _shade=[SKSpriteNode spriteNodeWithColor:MapInk() size:CGSizeZero];_shade.anchorPoint=CGPointZero;[self addChild:_shade];
@@ -169,7 +169,8 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         SKSpriteNode *bar=[SKSpriteNode spriteNodeWithColor:_shade.color size:CGSizeZero];
         bar.anchorPoint=CGPointZero;bar.zPosition=MapSurroundZ;_surround[i]=bar;[self addChild:bar];
     }
-    _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_cartography addChild:_chart];
+    _chart=[SKSpriteNode spriteNodeWithColor:SKColor.clearColor size:CGSizeZero];_chart.name=@"HarborMap:chart";[_cartography addChild:_chart];
+    _chartRoot=[SKNode node];[_chart addChild:_chartRoot];
     _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_cartography addChild:_roadRoute];
     _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
     _parked=HMapSymbolNode(HMapParked);_parked.name=@"HarborMap:parked";
@@ -323,6 +324,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
 - (void)redraw {
     if(_fit<=0)return;
     CGFloat scale=[self mapScale];CGPoint span=PointSub(_high,_low);
+    [_chartRoot setScale:scale];
     _chart.size=CGSizeMake(span.x*scale,span.y*scale);_chart.position=[self project:PointScale(PointAdd(_low,_high),.5)];
     _roadRoute.position=[self project:CGPointZero];[_roadRoute setScale:scale];[_roadRoute setPointsPerMetre:scale];
     // Name authored districts at their map positions. Small coastal strips
