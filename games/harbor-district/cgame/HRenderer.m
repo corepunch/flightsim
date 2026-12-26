@@ -81,11 +81,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
     [self prepareRig:YES];
-    _root.hidden=!self.hasRig;
     _lastOnFoot=NO;
     _requestedSemantic=take;
-    [_visual setVisible:YES];
-    [_visual playAction:HCharacterActionForTake(take,1) identity:_identity player:_isPlayer deltaTime:dt];
+    HCharacterPresentAction(_visual,_root,HCharacterActionForTake(take,1),_identity,_isPlayer,YES,dt);
 }
 
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt {
@@ -103,11 +101,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
     [self prepareRig:YES];
-    _root.hidden = !self.hasRig;
     _lastOnFoot=NO;
     _requestedSemantic=HCharacterActionSemantic(action);
-    [_visual setVisible:YES];
-    [_visual playAction:action identity:_identity player:_isPlayer deltaTime:dt];
+    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,YES,dt);
 }
 
 - (int)footContacts {return _visual.footContacts;}
@@ -125,7 +121,6 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
     if (point) [self prepareRig:YES];
-    _root.hidden = point == NULL || !self.hasRig;
     if (point) {
         simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
         _root.simdPosition = grounded;
@@ -143,8 +138,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     _lastActor=actor;_lastPosition=actor.position;_lastOnFoot=onFoot;
     _lastAnimationSpeed=action.speed;
     _requestedSemantic=HCharacterActionSemantic(action);
-    [_visual setVisible:point != NULL];
-    [_visual playAction:action identity:_identity player:_isPlayer deltaTime:dt];
+    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,point!=NULL,dt);
 }
 @end
 
