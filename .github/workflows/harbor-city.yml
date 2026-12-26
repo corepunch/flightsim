@@ -96,13 +96,38 @@ jobs:
             "$root/CharacterRigResidencyReview/review" counters | tee "$work/$run.txt"
             HARBOR_FIXED_HOUR=12 "$root/GrandMeridianReview/review" "$HARBOR_TEST_MAP" "$work/$run" --startup
           done
+          stock=build/HarborChecks/stock/Reviews/BenchSeatingReview/review
+          candidate=build/HarborChecks/candidate/Reviews/BenchSeatingReview/review
+          "$stock" "$work/stock" 180 --render | tee "$work/stock.txt"
+          visit=$(awk '
+            /^BENCH fixture=/ {
+              fixture = identity = ""
+              returned = -1
+              for (i = 2; i <= NF; i++) {
+                split($i, field, "=")
+                if (field[1] == "fixture") fixture = field[2]
+                if (field[1] == "identity") identity = field[2]
+                if (field[1] == "return") returned = field[2] + 0
+              }
+              if (returned > 0 && fixture ~ /^[0-9]+$/ && identity ~ /^resident-[0-9]+$/) {
+                print fixture, identity
+                exit
+              }
+            }' "$work/stock.txt")
+          if [[ -z "$visit" ]]; then
+            echo "Baseline did not report a completed natural bench visit." >&2
+            exit 1
+          fi
+          read -r fixture identity <<< "$visit"
+          echo "Matched stock bench fixture $fixture and resident $identity"
+          "$candidate" "$work/candidate" 180 --render "$fixture" | tee "$work/candidate.txt"
           for arm in stock candidate; do
-            root="build/HarborChecks/$arm/Reviews"
-            "$root/BenchSeatingReview/review" "$work/$arm" 180 --render 7692 | tee "$work/$arm.txt"
-            grep -E '^(CAP |BENCH fixture=|PASS: actual)' "$work/$arm.txt" > "$work/$arm-pose.txt"
+            grep -E "^(CAP .* fixture=$fixture |BENCH fixture=$fixture |PASS: actual stock bench visitor $identity )"               "$work/$arm.txt" > "$work/$arm-pose.txt"
           done
           cmp "$work/stock-pose.txt" "$work/candidate-pose.txt"
-          build/HarborChecks/candidate/Reviews/BenchSeatingReview/review "$work/candidate" 180 --gated-native 7692 resident-12530
+          "$candidate" "$work/candidate" 180 --gated-native "$fixture" "$identity" | tee "$work/gated.txt"
+          grep -F "PASS: actual stock bench visitor $identity " "$work/gated.txt"
+          grep -F "PASS: actual bench agenda ticked with the import queue gated for 6 standing ticks." "$work/gated.txt"
       - name: Retain native bench trial for one day
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
