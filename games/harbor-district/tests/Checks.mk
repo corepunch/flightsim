@@ -186,7 +186,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g -DHARBOR_STARTUP_STAGES=1 -I$(tests),$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))

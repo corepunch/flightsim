@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../tests/HarborStartupStages.h"
 #import "HCharacterVisual.h"
 #import "HInterior.h"
 #import "LocalPreviewStorage.h"
@@ -49,17 +50,20 @@
     [parent addChildNode:_exteriorRoot];
     _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
     _exteriorStatic=worldScene.renderer;
+    HarborStartupStage("session.renderer");
     if (!_renderer) return nil;
     NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
+    HarborStartupStage("session.portals");
     _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
     if (!_overlay) return nil;
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    HarborStartupStage("hud.first-update");
     return self;
 }
 
@@ -77,6 +81,7 @@
     // Validate an explicit local pack before even considering checkpoint
     // restore. The normal stock path remains the original release store.
     _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    HarborStartupStage("sim.character-library");
     if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
     BOOL localPreview=_characters.localPackRequested;
     if (enabled&&localPreview&&!checkpointDirectory) {
@@ -115,6 +120,7 @@
     // The session has restored its real checkpoint/quest and seeded the
     // complete authored fleet. No passengers or stops are created here.
     if(packOK)[_game startScheduledPassengers];
+    HarborStartupStage("sim.scheduled-passengers");
     return self;
 }
 

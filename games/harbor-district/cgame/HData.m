@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../tests/HarborStartupStages.h"
 #import "Shared.h"
 
 NSArray<NSURL *> *HDataDirectories(void) {
@@ -75,13 +76,16 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
     _directory = directory ?: [HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
     NSData *data = [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"layout.json"] options:0 error:error];
     if (!data) return nil;
+    HarborStartupStage("layout.read");
     NSDictionary *layout = HDecodeLayout(data, error);
+    HarborStartupStage("layout.decode");
     if (!layout) return nil;
     HPoint(layout[@"player"][@"position"], &_spawn);
     _credit = layout[@"credit"];
     _yaw = [layout[@"player"][@"yaw"] floatValue];
     _city = HCityOpen(_directory, HDataDirectories(), data, error);
     if (!_city) return nil;
+    HarborStartupStage("city.open");
     NSMutableArray *gates = [NSMutableArray array];
     NSArray *bays = layout[@"garages"];
     if ([bays isKindOfClass:NSArray.class]) for (NSDictionary *row in bays) {
@@ -97,6 +101,7 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
         [gates addObject:gate];
     }
     _gates = [gates copy];
+    HarborStartupStage("survey.gates");
     return self;
 }
 - (NSData *)missions:(NSError **)error {

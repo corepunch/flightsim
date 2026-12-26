@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../tests/HarborStartupStages.h"
 #import "Common.h"
 #import "../../../sources/input/Input.h"
 
@@ -248,6 +249,7 @@ static NSString *const HarborLayout =
     self.scaleMode = SKSceneScaleModeAspectFit;
     self.backgroundColor = SKColor.clearColor;
     _chartData=HCityChartData(city);
+    HarborStartupStage("hud.chart-data");
     if(!_chartData)return nil;
     _chartSpan=city.high-city.low;
     _polygons=[SKNode node];
@@ -255,6 +257,7 @@ static NSString *const HarborLayout =
     _map = [[HMinimap alloc] initWithLow:low high:high];
     [_map.chartRoot addChild:_polygons];
     if(![self drawChartAt:CGPointZero overview:NO])return nil;
+    HarborStartupStage("hud.chart-shapes");
     _map.name=@"HarborRadar";
     _overview=[[HMapOverview alloc]initWithLow:low high:high credit:credit];
     _overview.hidden=YES;_overview.zPosition=100;_overview.name=@"HarborMap";[self addChild:_overview];

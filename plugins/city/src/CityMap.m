@@ -1,4 +1,5 @@
 #import "CitySolid.h"
+#import "../../../games/harbor-district/tests/HarborStartupStages.h"
 #import <CommonCrypto/CommonDigest.h>
 
 @interface LCFixture ()
@@ -345,20 +346,27 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     }
     _garages = [bays copy];
     NSData *terrain = CityRead(directory,@"terrain.plan",error);
+    HarborStartupStage("city.terrain.read");
     if (!terrain || !(_terrain = [[LCTerrainPlan alloc] initWithData:terrain error:error])) return nil;
+    HarborStartupStage("city.terrain.decode");
     NSData *plans = CityRead(directory,@"buildings.plan",error);
+    HarborStartupStage("city.buildings-plan.read");
     if (!plans || !(_architecture = [[LCRegionalPlans alloc] initWithData:plans error:error])) return nil;
+    HarborStartupStage("city.buildings-plan.decode");
     LCTerrainPlan *wallTerrain = _terrain;
     _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
     _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
     if (!_routes) return nil;
+    HarborStartupStage("city.routes.ready");
     NSData *traffic = CityRead(directory,@"traffic.bin",error);
     if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
+    HarborStartupStage("city.traffic");
     NSData *solids = CityRead(directory,@"buildings.bin",error);
     if (!solids) return nil;
     NSData *world = CityRead(directory,@"world.bin",error);
     if (!world) return nil;
+    HarborStartupStage("city.solids-and-world.read");
     _cells = [NSMutableDictionary dictionary];
     _bridges = [NSMutableDictionary dictionary];
     _roadside = [NSMutableDictionary dictionary];
@@ -374,8 +382,10 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     _allFixtures = [NSMutableArray array];
     if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
     if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
+    HarborStartupStage("city.solids-world-wayfinding.decode");
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
+    HarborStartupStage("city.rail");
     _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
     // The survey footprints stop at the upper wall. Keep the low projections
     // separate so a sidewalk collision never extends to the roof.
@@ -389,6 +399,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
         }
     }
     if(![_solidStore seal]){LCCityCorrupt(error);return nil;}
+    HarborStartupStage("city.building-collision");
     return self;
 }
 

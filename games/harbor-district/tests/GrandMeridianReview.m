@@ -1,6 +1,7 @@
 // Native public landmark walk: one real stock city, on-foot input, image output
 // through the ordinary world renderer, and byte-exact paused outdoor state.
 #import "Checks.h"
+#import "HarborStartupStages.h"
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
 #import <mach/mach.h>
@@ -53,6 +54,45 @@ static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
 static NSMutableDictionary *ResidentStages;
 static NSURL *ResidentReceiptURL;
+#if HARBOR_STARTUP_STAGES
+typedef struct {
+    const char *label;
+    uint64_t physical, peak, internal, external, compressed, metal;
+    size_t liveBytes, blocks, allocated;
+} HarborStartupSample;
+static HarborStartupSample StartupSamples[96];
+static size_t StartupSampleCount;
+static BOOL StartupStagesEnabled;
+
+void HarborStartupStage(const char *label) {
+    if (!StartupStagesEnabled) return;
+    for (size_t i = 0; i < StartupSampleCount; ++i)
+        if (!strcmp(label, StartupSamples[i].label)) return;
+    HCheck(StartupSampleCount < sizeof(StartupSamples) / sizeof(*StartupSamples));
+    task_vm_info_data_t vm = {0};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
+    malloc_statistics_t stats = {0};
+    malloc_zone_statistics(NULL, &stats);
+    StartupSamples[StartupSampleCount++] = (HarborStartupSample){
+        label, vm.phys_footprint, vm.ledger_phys_footprint_peak, vm.internal, vm.external, vm.compressed,
+        ReviewDevice.currentAllocatedSize, stats.size_in_use, stats.blocks_in_use, stats.size_allocated
+    };
+}
+static void PrintStartupStages(void) {
+    for (size_t i = 0; i < StartupSampleCount; ++i) {
+        HarborStartupSample s = StartupSamples[i];
+        printf("HARBOR_STAGE %s %llu %zu %zu %llu %zu %llu %llu %llu %llu\n",
+               s.label, (unsigned long long)s.physical, s.liveBytes, s.blocks,
+               (unsigned long long)s.metal, s.allocated, (unsigned long long)s.peak,
+               (unsigned long long)s.internal, (unsigned long long)s.external,
+               (unsigned long long)s.compressed);
+    }
+}
+#else
+static inline void PrintStartupStages(void) {}
+#endif
+
 
 static uint64_t Footprint(void) {
     task_vm_info_data_t info={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
@@ -114,7 +154,9 @@ static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
 }
 static void PrepareResidentTarget(id<MTLDevice> device) {
-    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+    ReviewDevice=device;HarborStartupStage("metal.device");
+    ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+    HarborStartupStage("metal.queue");
     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
@@ -126,6 +168,7 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewPass.depthAttachment.clearDepth=1;ReviewPass.depthAttachment.loadAction=MTLLoadActionClear;ReviewPass.depthAttachment.storeAction=MTLStoreActionDontCare;
     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
     ResidentStages=[NSMutableDictionary dictionary];
+    HarborStartupStage("metal.targets-1280x768");
 }
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
@@ -136,11 +179,19 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
+            HarborStartupStage("frame.encoded");
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+            HarborStartupStage("frame.completed-before-command-pool-drain");
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (StartupMode && !frame) {
+            HarborStartupStage("frame.completed");
+            SampleStartup(@"01-first-completed-frame");
+        }
     }
-    if (StartupMode) SampleStartup(name);
+    if (StartupMode) {
+        HarborStartupStage("frame.twelfth-completed");
+        SampleStartup(name);
+    }
     else RecordStage(name,renderer.scene);
 }
 static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
@@ -164,7 +215,9 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
             HCheck([(id)worldScene.renderer buildingsReady]);
             if(ResidentMode)ResidentStages[[name stringByAppendingString:@"-readiness"]]=@{@"ready":@YES,@"polls":@(polls)};
         }
+        HarborStartupStage("frame.scenery-ready");
         [SCNTransaction flush];
+        HarborStartupStage("frame.transaction-flushed");
         if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
@@ -301,6 +354,10 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
 int main(int argc,char **argv){@autoreleasepool {
+#if HARBOR_STARTUP_STAGES
+    StartupStagesEnabled=argc==4 && !strcmp(argv[3],"--startup");
+    HarborStartupStage("process.main");
+#endif
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){
         ResidentMode=YES;
@@ -310,8 +367,10 @@ int main(int argc,char **argv){@autoreleasepool {
     }
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    HarborStartupStage("process.review-setup");
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
+    HarborStartupStage("scene.camera-world-scene");
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(ResidentMode){
         PrepareResidentTarget(device);
@@ -323,18 +382,24 @@ int main(int argc,char **argv){@autoreleasepool {
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+        HarborStartupStage("session.before-startup-pool-drain");
     }
+    HarborStartupStage("session.after-startup-pool-drain");
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+    HarborStartupStage("scnrenderer.attached");
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
         @autoreleasepool {
             renderer.overlaySKScene=session.hud;
+            HarborStartupStage("hud.attached");
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
+        HarborStartupStage("frame.tick-before-readiness");
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        PrintStartupStages();
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);

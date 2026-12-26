@@ -1,0 +1,43 @@
+name: Measure Harbor startup by stage
+on:
+  push:
+    branches: [qa/harbor-startup-breakdown]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 22
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+      - name: Cook stock Harbor and build the release-mode witness
+        run: |
+          make terrain-assets GAME=harbor-district &
+          cook_pid=$!
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
+          wait "$cook_pid"
+      - name: Measure three fresh processes
+        env:
+          HARBOR_FIXED_HOUR: 12
+          HARBOR_FIXED_WEATHER: clear
+        run: |
+          for trial in 1 2 3; do
+            echo "Harbor startup trial $trial"
+            out="$RUNNER_TEMP/harbor-startup-$trial"
+            build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
+            python3 - "$out/resident-stages.plist" <<'PY'
+          import pathlib, plistlib, sys
+          receipt = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          assert receipt["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, receipt["scenario"]
+          print(receipt["scenario"], receipt["02-twelfth-completed-frame-readiness"])
+          PY
+          done

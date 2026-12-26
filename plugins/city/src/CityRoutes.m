@@ -1,4 +1,5 @@
 #import "City.h"
+#import "../../../games/harbor-district/tests/HarborStartupStages.h"
 
 @interface LCWalkSignal : NSObject <HSignal>
 @property(nonatomic) LCSignalCycle cycle;
@@ -159,8 +160,10 @@ typedef struct { float speed,spacing; } LCFlowSettings;
     if (!(self = [super init])) return nil;
     NSDictionary *routeData = LCReadCityJSON(directory,@"routes.json",error);
     if (!routeData) return nil;
+    HarborStartupStage("city.routes.json");
     NSDictionary *activity = LCReadCityJSON(directory,@"activity.json",error);
     if (!activity) return nil;
+    HarborStartupStage("city.activity.json");
     if (![routeData isKindOfClass:NSDictionary.class] || ![activity isKindOfClass:NSDictionary.class]) {
         LCCityCorrupt(error);
         return nil;
@@ -170,6 +173,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
         if (!_navigation) return nil;
     }
     NSArray<NSDictionary *> *flowData = routeData[@"flows"];
+    HarborStartupStage("city.navigation");
     _signals = routeData[@"signals"];
     _pedestrianNetwork = routeData[@"pedestrians"];
     if (_pedestrianNetwork && ![_pedestrianNetwork isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
@@ -494,6 +498,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
     }
     _cycles = cycles;
     _crossings = crossings;
+    HarborStartupStage("city.route-tables");
     return self;
 }
 - (LCFlowSettings)settingsForFlow:(NSInteger)flow {

@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../tests/HarborStartupStages.h"
 #import "HCityResponse.h"
 #import "HResponseRoster.h"
 #import "HServiceDock.h"
@@ -230,6 +231,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     HSurvey *survey = [[HSurvey alloc] initWithDirectory:directory error:error];
     if (!survey) return nil;
     if (!content) content = [survey missions:error];
+    HarborStartupStage("missions.read");
     if (!content) return nil;
     _city = survey.city; _credit = survey.credit; _gates = survey.gates;
     _pedestrianContact=[_city respondsToSelector:@selector(pedestrianStepFrom:to:height:radius:)] &&
@@ -242,6 +244,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _followCamera = HarborFollowCameraMake();
     _models = [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:error];
     if (!_models) return nil;
+    HarborStartupStage("sim.vehicle-models");
     NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:error];
     if (!tracks) return nil;
     NSMutableDictionary *byID = [NSMutableDictionary dictionary], *fitted = [NSMutableDictionary dictionary];
@@ -250,6 +253,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         fitted[model.identifier] = @[[tracks[0] fittedTo:model], [tracks[1] fittedTo:model]];
     }
     _tracks = fitted;
+    HarborStartupStage("sim.entry-tracks");
     NSMutableArray *parking = [NSMutableArray array];
     for (NSInteger i = 0; i < _city.parkingCount; i++) {
         NSString *name = [_city parkingModel:i];
@@ -291,18 +295,24 @@ static const float StreamExit = 480, StreamCatchment = 84;
         if (!_walkNetwork) { HInvalid(error,@"Invalid pedestrian network");return nil; }
     }
     [self populate:YES];
+    HarborStartupStage("sim.pedestrian-network-and-population");
     if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
+    HarborStartupStage("sim.missions");
     if(!defer&&![self startTraffic:error])return nil;
     return self;
 }
 - (BOOL)startTraffic:(NSError **)error {
     if(_trafficStarted)return YES;
     [self seedTraffic];
+    HarborStartupStage("sim.through-traffic");
     [self seedTrafficStream];
+    HarborStartupStage("sim.stream-traffic");
     [self seedLocalTraffic];
+    HarborStartupStage("sim.local-traffic");
     if(![self seedBusServices:error])return NO;
     _trafficStarted=YES;
     if(_servicePilot)[self allocateServiceRoles];
+    HarborStartupStage("sim.buses-and-service");
     return YES;
 }
 

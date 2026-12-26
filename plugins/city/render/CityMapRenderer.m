@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../games/harbor-district/tests/HarborStartupStages.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
@@ -353,6 +354,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetRequests = [NSMutableSet set];
     _kit = [NSMutableDictionary dictionary];
     _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
+    HarborStartupStage("scenery.street-prop-catalog");
     [_streetProps setLampIntensity:0];
     _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
@@ -361,8 +363,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
     NSMutableArray *materials = LCCityPalette(city,landCover);
+    HarborStartupStage("scenery.city-palette");
     _palette = [materials copy];
     _buildingPalette = LCBuildingLightPalette(_palette,city);
+    HarborStartupStage("scenery.building-palette");
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
@@ -379,6 +383,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
     _nightWindows=windows.allObjects;_nightMarquees=marquees.allObjects;_skyReflection=glass.allObjects;
     [self installSignals];
+    HarborStartupStage("scenery.signals");
     return self;
 }
 

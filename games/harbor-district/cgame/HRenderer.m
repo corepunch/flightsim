@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../tests/HarborStartupStages.h"
 #import "HCharacterVisual.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
@@ -263,6 +264,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _moving = [SCNNode node];
         _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
         if(!_player) return nil;
+        HarborStartupStage("actors.player");
         _people = [NSMutableDictionary dictionary];
         _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
@@ -271,11 +273,13 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
+        HarborStartupStage("scenery.presentation");
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
         // The first update mounts only visible actors, just like every subsequent frame.
         [self updateWorld:world dt:0 viewport:CGSizeZero];
+        HarborStartupStage("scene.initial-update");
     }
     return self;
 }
@@ -510,7 +514,9 @@ static int HSeatCompare(const void *a,const void *b) {
         }];
     }
     HCarPose *civilianExit=world.civilianExitPose;
+    HarborStartupStage("actors.mounted-vehicles-and-art");
     [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
+    HarborStartupStage("actors.vehicle-occupants");
     // The existing vehicle catalogue fits one actual front passenger seat.
     // Mission riders are real HPerson instances, rather than the lightweight
     // ambient occupancy records. Keep their existing model across boarding,
@@ -560,6 +566,7 @@ static int HSeatCompare(const void *a,const void *b) {
         [personView apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;
+    HarborStartupStage("actors.pedestrian-views-and-art");
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
         if (!_exchangeEnvelope) {
@@ -621,11 +628,13 @@ static int HSeatCompare(const void *a,const void *b) {
         [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
     }
     [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
+    HarborStartupStage("scenery.update-camera-and-mount");
     float night=_district.nightLighting;
     [_vehicleArt applyNightLighting:night];
     HCar *current=world.currentCar;
     [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
+    HarborStartupStage("scenery.lighting-and-lods");
 }
 @end
 
