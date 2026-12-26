@@ -407,7 +407,13 @@ static void CheckStockRigResidency(void) {
         for (int step=0;step<4;step++) {
             HCheck([eager playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60] &&
                    [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);
-            if (shown) HCheck([StockPlayback(eager) isEqual:StockPlayback(deferred)]);
+            if (shown) {
+                NSDictionary *expected=StockPlayback(eager),*actual=StockPlayback(deferred);
+                if (![expected isEqual:actual])
+                    NSLog(@"Stock remount sample %lu step %d: expected %@, actual %@",
+                          (unsigned long)i,step,expected,actual);
+                HCheck([expected isEqual:actual]);
+            }
             else HCheck([eager.animationReceipt[@"phase"] isEqual:deferred.animationReceipt[@"phase"]] &&
                         eager.footContacts==deferred.footContacts);
         }
