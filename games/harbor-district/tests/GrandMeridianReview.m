@@ -134,7 +134,7 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) RecordStage(@"01-first-completed-frame",renderer.scene);
+        if (StartupMode && !frame && !ResidentStages[@"01-first-completed-frame"]) RecordStage(@"01-first-completed-frame",renderer.scene);
     }
     RecordStage(name,renderer.scene);
 }
