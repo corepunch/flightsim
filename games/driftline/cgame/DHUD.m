@@ -265,7 +265,6 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
     _prompt.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
     _toast.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
     _scan.verticalAlignmentMode=SKLabelVerticalAlignmentModeBaseline;
-    _market.position = CGPointMake(28, size.height - 118);
     _zone.position = CGPointMake(28, size.height - 76);
     _radar.position = CGPointMake(28, 168);
     _radarRing.position = CGPointMake(size.width - 86, 92);
@@ -407,10 +406,8 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
         NSString *marketId = _world.dockedStation ?: @"drift";
         DStationDef *marketStation = [trade stationNamed:marketId];
         DMarket *market = [trade marketAt:marketId];
-        NSMutableString *text = [NSMutableString stringWithFormat:@"%@  %@\n%@  %d CR   %@  %d / %d t\n",
-                                 L10n(@"driftline.market.title"), [self economyName:marketStation.economy],
-                                 L10n(@"driftline.hud.credits"), trade.ledger.credits,
-                                 L10n(@"driftline.market.hold"), load, hold];
+        NSMutableString *text = [NSMutableString stringWithFormat:@"%@  %@\n",
+                                 L10n(@"driftline.market.title"), [self economyName:marketStation.economy]];
         [trade.commodities enumerateObjectsUsingBlock:^(DCommodity *good, NSUInteger i, BOOL *stop) {
             DQuote *quote = [market quoteFor:good.identifier];
             int held = [trade.ledger quantityOf:good.identifier onShip:trade.ledger.ship];
@@ -485,11 +482,21 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
     [self refreshHelp];
     _marketBack.hidden=_market.hidden;
     if(!_market.hidden){
+        // Keep panel padding clear of both the status and the message stack.
+        // Reserve the toast line even when quiet so a sale doesn't shift rows.
+        CGFloat top=CGRectGetMinY(_status.frame)-18;
+        CGFloat bottom=fmax(CGRectGetMaxY(_prompt.frame),_toast.position.y+_toast.fontSize)+18;
+        CGFloat width=size.width-56,height=top-bottom;
+        _market.position=CGPointMake(28,top);
         _market.fontSize=14;
         CGRect f=_market.frame;
-        CGFloat width=size.width-68,height=size.height-200;
-        if(f.size.width>width||f.size.height>height)
-            _market.fontSize=fmax(9,14*fmin(width/fmax(1,f.size.width),height/fmax(1,f.size.height)));
+        // SpriteKit rounds individual line heights. Verify the actual frame
+        // after scaling instead of assuming proportional multiline metrics.
+        while((f.size.width>width||f.size.height>height)&&_market.fontSize>9){
+            CGFloat scale=fmin(width/fmax(1,f.size.width),height/fmax(1,f.size.height));
+            _market.fontSize=fmax(9,floor(_market.fontSize*scale));
+            f=_market.frame;
+        }
         f=CGRectInset(_market.frame,-12,-12);
         CGPathRef shape=CGPathCreateWithRoundedRect(f,6,6,NULL);_marketBack.path=shape;CGPathRelease(shape);
     }
