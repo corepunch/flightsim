@@ -103,6 +103,8 @@ static void Aim(DWorld *w,simd_float3 p){
         if(w.shipyardOpen||w.marketOpen||w.contractsOpen){
             SKShapeNode *panel=[_hud valueForKey:@"marketBack"];CHECK(panel&&!panel.hidden);
             CHECK(CGRectContainsRect(viewport,panel.frame));
+            for(NSString *key in @[@"status",@"prompt",@"toast"])
+                if(rects[key])CHECK(!CGRectIntersectsRect(panel.frame,[rects[key] rectValue]));
         }
     }
     _hud.size=CGSizeMake(1280,720);[_hud refresh];
@@ -173,6 +175,7 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     // Real contract cargo acquisition and stock route use the normal terminal.
     WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,75.2});Tick(w,(DInput){.market=true});CHECK(w.marketOpen);
     SelectGood(w,@"machinery");int paid=Quote(w,@"drift",@"machinery").price,credits=w.trade.ledger.credits;Confirm(w);
+    [v checkLayout:w];
     CHECK(w.trade.ledger.credits==credits-paid&&[w.trade cargoAcquisitionCosts:@"machinery" onShip:@"kite"].count==1);
     Tick(w,(DInput){.back=true});
     // Real main hangar walking path, not seed positions.
