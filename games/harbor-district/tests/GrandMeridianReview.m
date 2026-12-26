@@ -110,6 +110,9 @@ static void SaveResidentStages(void) {
 static void RecordStage(NSString *name,SCNScene *scene) {
     @autoreleasepool {ResidentStages[name]=Residency(scene);}SaveResidentStages();
 }
+static void SampleStartup(NSString *name) {
+    @autoreleasepool {ResidentStages[name]=Residency(nil);}
+}
 static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
@@ -127,6 +130,7 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
+    if (StartupMode) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
@@ -134,9 +138,10 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) RecordStage(@"01-first-completed-frame",renderer.scene);
+        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
     }
-    RecordStage(name,renderer.scene);
+    if (StartupMode) SampleStartup(name);
+    else RecordStage(name,renderer.scene);
 }
 static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
     if (!ResetRendererMode)return;
@@ -206,13 +211,19 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
     HCheck(queue && jobs.count);
     [queue waitUntilAllOperationsAreFinished];
-    NSUInteger preparedCount = 0, indexBytes = 0, saved = 0;
+    NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
     for (NSOperation *job in jobs.allValues) {
         HCheck(job.finished && !job.cancelled);
         LCPreparedSceneMesh *mesh = [job valueForKey:@"prepared"];
-        if (!mesh) continue;
-        HCheck(![job valueForKey:@"mesh"]);
+        LCMesh *boundary = [job valueForKey:@"mesh"];
+        if (!mesh) {
+            boundaryMeshBytes += boundary.vertices.length + boundary.colors.length;
+            for(LCMeshGroup *group in boundary.groups) boundaryMeshBytes += group.indices.length;
+            continue;
+        }
+        HCheck(!boundary);
         preparedCount++;
+        attributeBytes += mesh.attributeBytes;
         indexBytes += mesh.indexBytes;
         saved += mesh.indexBytesSaved;
     }
@@ -220,6 +231,45 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     printf("Completed street prefetch: %lu jobs, %lu with prepared meshes, %lu logical index bytes saved (%lu to %lu)\n",
            (unsigned long)jobs.count, (unsigned long)preparedCount, (unsigned long)saved,
            (unsigned long)(indexBytes + saved), (unsigned long)indexBytes);
+    ResidentStages[@"05-settled-street-prefetch"]=@{@"jobs":@(jobs.count),@"preparedMeshes":@(preparedCount),
+        @"logicalAttributeBytes":@(attributeBytes),@"logicalIndexBytes":@(indexBytes),
+        @"logicalBoundaryMeshBytes":@(boundaryMeshBytes),@"logicalIndexBytesSaved":@(saved)};
+}
+static NSDictionary *CityGeometryBacking(SCNNode *root) {
+    // Measure the logical data that SceneKit exposes for mounted city
+    // geometry and reachable LODs. Shared interleaved streams and reused
+    // meshes only contribute once per backing object.
+    NSHashTable *geometries=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    NSHashTable *sources=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    NSHashTable *indices=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+    NSMutableArray<SCNGeometry *> *pending=[NSMutableArray array];
+    [root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        if(n.geometry) [pending addObject:n.geometry];
+    }];
+    uint64_t sourceBytes=0,indexBytes=0;
+    while(pending.count) @autoreleasepool {
+        SCNGeometry *geometry=pending.lastObject;
+        [pending removeLastObject];
+        if([geometries containsObject:geometry]) continue;
+        [geometries addObject:geometry];
+        for(SCNLevelOfDetail *lod in geometry.levelsOfDetail)
+            if(lod.geometry) [pending addObject:lod.geometry];
+        for(SCNGeometrySource *source in geometry.geometrySources) {
+            NSData *data=source.data;
+            if(!data || [sources containsObject:data]) continue;
+            [sources addObject:data];
+            sourceBytes+=data.length;
+        }
+        for(SCNGeometryElement *element in geometry.geometryElements) {
+            NSData *data=element.data;
+            if(!data || [indices containsObject:data]) continue;
+            [indices addObject:data];
+            indexBytes+=data.length;
+        }
+    }
+    HCheck(geometries.count && sourceBytes && indexBytes);
+    return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
+             @"logicalIndexBytes":@(indexBytes)};
 }
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
@@ -263,14 +313,20 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
-    if(ResidentMode){PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
+    if(ResidentMode){
+        PrepareResidentTarget(device);
+        ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+        if(StartupMode) SampleStartup(@"00-target-before-world");
+        else RecordStage(@"00-target-before-world",scene);
+    }
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
-    if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",StartupMode ? nil : scene);
+    if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
+    else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
@@ -281,11 +337,21 @@ int main(int argc,char **argv){@autoreleasepool {
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
-        HCheck(physical>0 && [first[@"sceneNodes"] unsignedIntegerValue]>1);
+        HCheck(physical>0);
+        // The ownership census can materialize lazy SceneKit objects.
+        // Run it after all scored samples and keep it out of those rows.
+        @autoreleasepool {
+            ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
+            HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
+            ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
+        }
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
         RecordStreetPrefetch(presentation);
+        ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+                                      @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+        SaveResidentStages();
         return 0;
     }
     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";

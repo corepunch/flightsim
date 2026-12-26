@@ -36,6 +36,9 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
     NSData *_vertices, *_colors;
     NSArray<LCPreparedIndexGroup *> *_groups;
 }
+- (NSUInteger)attributeBytes {
+    return _vertices.length + _colors.length;
+}
 - (instancetype)initWithMesh:(LCMesh *)mesh {
     if (!(self = [super init])) return nil;
     _vertices = mesh.vertices;
