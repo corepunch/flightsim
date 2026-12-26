@@ -532,6 +532,16 @@ static void LCSolidLandmarkElevation(LCElevation e) {
         // the surrounding ashlar instead of hovering a second face over it.
         LCAshlar(e,0,l,b,t);LCAshlar(e,r,w,b,t);LCAshlar(e,l,r,b,cy-half);LCAshlar(e,l,r,cy+half,t);
         LCPanelMesh(e,e.shell,LCMeshLandmarkClock(),l,r,cy-half,cy+half,0,LC2(-1,1),LC2(1,0),LCWHITE);
+        // A stepped stone surround casts a shadow over the dial. Keep the
+        // dial itself continuous and use the crown's existing trim material.
+        if(e.detail!=LCBuildingDetailSkyline) {
+            NSInteger stone=LCMeshPlasterTrim();
+            float band=fminf(.24f,half*.17f),sill=cy-half,head=cy+half;
+            LCFin(e,e.shell,stone,l-band,l,sill,head,-.14f,0,.68f);
+            LCFin(e,e.shell,stone,r,r+band,sill,head,-.14f,0,.68f);
+            LCLedge(e,e.shell,l-band,r+band,sill,.21f,band,0,stone,NULL);
+            LCLedge(e,e.shell,l-1.5f*band,r+1.5f*band,head+band,.32f,band,0,stone,NULL);
+        }
         LCLedge(e,e.shell,0,w,t,.18f,.18f,0,LCMeshPlasterTrim(),NULL);
         return;
     }
@@ -539,13 +549,21 @@ static void LCSolidLandmarkElevation(LCElevation e) {
         float lower=b+h*.19f,upper=t-h*.18f,edge=fminf(w*.16f,.20f);
         LCPlainPanel(e,e.shell,finish,0,w,b,lower,0);LCPlainPanel(e,e.shell,finish,0,w,upper,t,0);
         LCPlainPanel(e,e.shell,finish,0,edge,lower,upper,0);LCPlainPanel(e,e.shell,finish,w-edge,w,lower,upper,0);
-        // Recessed dark blue glass plane; genuine visible side returns,
-        // three metal mullions, upper and lower ledges. No false door.
-        LCPlainPanel(e,e.shell,5,edge,w-edge,lower,upper,.14f);
-        LCPost(e,edge-.025f,edge+.025f,lower,upper,-.045f,.14f,trim);
-        LCPost(e,w-edge-.025f,w-edge+.025f,lower,upper,-.045f,.14f,trim);
-        for(int i=1;i<3;i++){float x=edge+(w-2*edge)*i/3;LCPost(e,x-.035f,x+.035f,lower,upper,.06f,.14f,trim);}
-        LCLedge(e,e.shell,0,w,upper,.13f,.10f,0,trim,NULL);
+        // Fit three panes between the metal fins. The glass retains its
+        // continuous UVs and no longer shares a plane with the post backs.
+        float pitch=(w-2*edge)/3;
+        for(int i=0;i<=3;i++) {
+            float x=edge+pitch*i,half=(i==0||i==3)?.025f:.035f;
+            LCFin(e,e.shell,trim,x-half,x+half,lower,upper,-.045f,.14f,.72f);
+            if(i==3)break;
+            float l=x+half,r=edge+pitch*(i+1)-(i==2?.025f:.035f);
+            LCPanelMesh(e,e.shell,5,l,r,lower,upper,.14f,LC2(r-l,upper-lower),LC2(l-edge,0),LCWHITE);
+        }
+        // Close both reveals all the way to the recessed glazing.
+        LCSlab(e,e.shell,trim,edge,w-edge,lower,0,.14f,LC2(1,.58f));
+        LCSlab(e,e.shell,trim,edge,w-edge,upper,.14f,0,LC2(.48f,.82f));
+        LCLedge(e,e.shell,0,w,lower,.20f,.12f,0,trim,NULL);
+        LCLedge(e,e.shell,0,w,upper+.10f,.26f,.10f,0,trim,NULL);
         return;
     }
     // Real continuous brick or corrugated storage shell with architectural
