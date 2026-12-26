@@ -395,7 +395,12 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 }
 
 - (BOOL)registerManualClip:(SkeletalClip *)clip slot:(NSUInteger)slot {
-    if (!_manualClips || !clip || clip.usesPlayerClock || _manualClips[@(slot)]) return NO;
+    if (!_manualClips || !clip || clip.usesPlayerClock) return NO;
+    SkeletalClip *registered=_manualClips[@(slot)];
+    if (registered) return registered==clip;
+    // The complete stock joint layout is fixed before the first binding.
+    // Only the SceneKit player can discover additional authored clips.
+    if (_stockTrackOrder || clip.stockClip) return NO;
     _manualClips[@(slot)] = clip;
     return YES;
 }

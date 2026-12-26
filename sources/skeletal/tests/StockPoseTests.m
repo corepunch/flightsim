@@ -242,9 +242,18 @@ static BOOL CheckTimeline(NSDictionary *referenceClips, NSDictionary *candidateC
                           SCNRenderer *renderer, double *time) {
     SkeletalScenePlayback *reference = [[SkeletalScenePlayback alloc] initWithArmature:a.armature
         takes:Takes(referenceClips, names) scale:1];
-    SkeletalScenePlayback *candidate = [[SkeletalScenePlayback alloc] initWithArmature:b.armature
-        takes:Takes(candidateClips, names) scale:1];
-    Require(reference && candidate, @"Live native and typed motion timelines");
+    SkeletalPlayer *empty=[[SkeletalPlayer alloc] initWithManualClips:@{}];
+    SkeletalPlayer *seeded=[[SkeletalPlayer alloc] initWithManualClips:candidateClips];
+    Require(empty && seeded && [seeded registerManualClip:candidateClips[@0] slot:0] &&
+            ![empty registerManualClip:candidateClips[@0] slot:0] &&
+            ![seeded registerManualClip:referenceClips[@0] slot:names.count],
+            @"Manual playback cannot mix SceneKit clips and a bound stock layout");
+    NSDictionary<NSString *,SkeletalSceneTake *> *typedTakes=Takes(candidateClips,names);
+    SkeletalScenePlayback *candidate = [[SkeletalScenePlayback alloc]
+        initWithManualTakeResolver:^SkeletalSceneTake *(NSString *semantic) { return typedTakes[semantic]; }
+        preloadedClips:candidateClips scale:1];
+    Require(reference && candidate && [candidate resumePresentationOnArmature:b.armature],
+            @"Live native and resolver-backed typed motion timelines");
     const SkeletalMotionRequest walk = {@"walk", SkeletalMotionClockDistance, 1, YES, NO, 0, 1.4f};
     const SkeletalMotionRequest run = {@"run", SkeletalMotionClockDistance, 1, YES, NO, 0, 3.8f};
     const SkeletalMotionRequest punch = {@"punch", SkeletalMotionClockNormalized, 1, YES, NO, .24f, 0};

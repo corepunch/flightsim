@@ -33,6 +33,11 @@ typedef SkeletalSceneTake * _Nullable (^SkeletalSceneTakeResolver)(NSString *sem
                                  scale:(double)scale;
 // Resolve a take before its first sample and keep it through fades and remounts.
 - (nullable instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver scale:(double)scale;
+// Seed the player with a complete preloaded clip set while resolving semantic
+// timing metadata only when a take is first requested.
+- (nullable instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver
+                                      preloadedClips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips
+                                               scale:(double)scale;
 // Bind a stable logical actor; the armature and its current SceneKit tracks
 // remain the same. A temporary construction identity is never a motion clock.
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;
