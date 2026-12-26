@@ -164,46 +164,6 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 }
 @end
 
-@interface LCHousingCell : NSObject
-@property(nonatomic) NSInteger key;
-@property(nonatomic,strong) SCNNode *node;
-@property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
-@property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
-@property(nonatomic,strong) LCHousingJob *job;
-@property(nonatomic,strong) LCPreparedSceneBuilding *geometry;
-@property(nonatomic) float distance;
-@property(nonatomic) BOOL dirty;
-@property(nonatomic,readonly) BOOL mounted;
-- (void)measure:(simd_float3)eye;
-- (void)publish:(BOOL)show palette:(NSArray<SCNMaterial *> *)palette;
-@end
-@implementation LCHousingCell {
-    BOOL _needsInstall;
-}
-- (void)measure:(simd_float3)eye {
-    NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
-    _distance = INFINITY;
-    for (NSUInteger i=0;i<_plans.count;++i) {
-        LCRegionalBuilding *plan = _plans[i];
-        float d = simd_distance(eye,simd_clamp(eye,plan.low,plan.high));
-        _distance = fminf(_distance,d);
-        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
-    }
-    _requested = levels;
-}
-- (void)setGeometry:(LCPreparedSceneBuilding *)geometry {
-    _geometry = geometry;
-    _needsInstall = YES;
-}
-- (void)publish:(BOOL)show palette:(NSArray<SCNMaterial *> *)palette {
-    if (show == _mounted && (!show || !_needsInstall)) return;
-    for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
-    if (show) [_geometry installOn:_node palette:palette];
-    _mounted = show;
-    _needsInstall = NO;
-}
-@end
-
 typedef struct {
     simd_float3 planes[5];
     NSUInteger count;
@@ -221,14 +181,11 @@ static BOOL LCShadowClip(float support, float slope, float *first, float *last) 
     return *first <= *last;
 }
 
-static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousingView *view) {
+static BOOL LCVisibleBounds(simd_float3 low,simd_float3 high,simd_float3 eye,const LCHousingView *view,float margin) {
     if (!view) return YES;
-    LCPreparedSceneBuilding *building = cell.geometry;
-    if (!simd_all(building.low <= building.high)) return NO;
-    simd_float3 center = .5f * (building.low + building.high) - eye;
-    simd_float3 radius = .5f * (building.high - building.low);
-    // Keep an approach margin for a turn, with a larger release margin.
-    float margin = cell.mounted ? 34 : 18;
+    if (!simd_all(low <= high)) return NO;
+    simd_float3 center = .5f * (low + high) - eye;
+    simd_float3 radius = .5f * (high - low);
     float supports[5];
     BOOL directlyVisible = YES;
     for (NSUInteger i = 0; i < view->count; i++) {
@@ -246,6 +203,60 @@ static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousi
     float support = simd_dot(far, center) + simd_dot(simd_abs(far), radius) + margin + view->shadowDistance;
     return LCShadowClip(support, simd_dot(far, view->sunlight), &first, &last);
 }
+
+@interface LCHousingCell : NSObject
+@property(nonatomic) NSInteger key;
+@property(nonatomic,strong) SCNNode *node;
+@property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
+@property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
+@property(nonatomic,strong) LCHousingJob *job;
+@property(nonatomic,strong) LCPreparedSceneBuilding *geometry;
+@property(nonatomic) float distance;
+@property(nonatomic) BOOL dirty;
+@property(nonatomic,readonly) BOOL mounted;
+- (void)measure:(simd_float3)eye;
+- (void)publishAt:(simd_float3)eye view:(const LCHousingView *)view palette:(NSArray<SCNMaterial *> *)palette;
+@end
+@implementation LCHousingCell {
+    BOOL _needsInstall;
+    NSMutableData *_selected;
+}
+- (void)measure:(simd_float3)eye {
+    NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
+    _distance = INFINITY;
+    for (NSUInteger i=0;i<_plans.count;++i) {
+        LCRegionalBuilding *plan = _plans[i];
+        float d = simd_distance(eye,simd_clamp(eye,plan.low,plan.high));
+        _distance = fminf(_distance,d);
+        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
+    }
+    _requested = levels;
+}
+- (void)setGeometry:(LCPreparedSceneBuilding *)geometry {
+    _geometry = geometry;
+    _selected = nil;
+    _needsInstall = YES;
+}
+- (void)publishAt:(simd_float3)eye view:(const LCHousingView *)view palette:(NSArray<SCNMaterial *> *)palette {
+    BOOL show=LCVisibleBounds(_geometry.low,_geometry.high,eye,view,_mounted ? 34 : 18);
+    if (show) {
+        NSUInteger count=_geometry.groupCount;
+        if (!_selected) _selected=[NSMutableData dataWithLength:count];
+        uint8_t *selected=_selected.mutableBytes;
+        const LCGroupBounds *bounds=_geometry.groupBounds;
+        for (NSUInteger i=0;i<count;++i) {
+            BOOL needed=LCVisibleBounds(bounds[i].low,bounds[i].high,eye,view,selected[i] ? 34 : 18);
+            if (needed!=selected[i]) {selected[i]=needed;_needsInstall=YES;}
+        }
+    }
+    if (show == _mounted && (!show || !_needsInstall)) return;
+    for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
+    if (show) [_geometry installOn:_node palette:palette selected:_selected.bytes];
+    else _selected=nil;
+    _mounted = show;
+    _needsInstall = NO;
+}
+@end
 
 @interface LCSignalBank : NSObject
 @property(nonatomic) LCSignalCycle cycle;
@@ -899,7 +910,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (void)publishHousingAt:(simd_float3)eye view:(const LCHousingView *)view {
     for (LCHousingCell *cell in _housing.objectEnumerator)
-        @autoreleasepool { [cell publish:LCHousingVisible(cell, eye, view) palette:_buildingPalette]; }
+        @autoreleasepool { [cell publishAt:eye view:view palette:_buildingPalette]; }
 }
 
 - (void)updateCityForEye:(simd_float3)eye time:(double)time {

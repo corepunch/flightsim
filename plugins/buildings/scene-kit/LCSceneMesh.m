@@ -135,6 +135,7 @@ static NSArray *BalconyMaterials(void) {
 
 @implementation LCPreparedSceneBuilding {
     LCPreparedSceneMesh *_meshes[4];
+    NSData *_bounds;
 }
 
 - (instancetype)initWithOutput:(LCBuildingOutput *)output {
@@ -142,32 +143,61 @@ static NSArray *BalconyMaterials(void) {
     _low = (simd_float3){INFINITY, INFINITY, INFINITY};
     _high = -_low;
     LCMesh *meshes[] = {output.shell, output.upper, output.street, output.balconies};
+    for (int i=0; i<4; i++) _groupCount += meshes[i].groups.count;
+    NSMutableData *storage=[NSMutableData dataWithLength:_groupCount*sizeof(LCGroupBounds)];
+    LCGroupBounds *bounds=storage.mutableBytes;
     for (int i = 0; i < 4; i++) {
         LCMesh *mesh = meshes[i];
         if (!mesh.groups.count) continue;
         const uint8_t *bytes = mesh.vertices.bytes;
-        for (NSUInteger j = 0; j < mesh.vertices.length; j += LCMeshStride) {
-            float xyz[3];
-            memcpy(xyz, bytes + j, sizeof(xyz));
-            simd_float3 point = {xyz[0], xyz[1], xyz[2]};
-            _low = simd_min(_low, point);
-            _high = simd_max(_high, point);
-        }
+        // Preparation validates all indices before the bounds pass.
         _meshes[i] = [[LCPreparedSceneMesh alloc] initWithMesh:mesh];
+        for (LCMeshGroup *group in mesh.groups) {
+            simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
+            const uint32_t *indices=group.indices.bytes;
+            NSUInteger count=group.indices.length/sizeof(*indices);
+            for (NSUInteger j=0;j<count;++j) {
+                float xyz[3];
+                memcpy(xyz,bytes+(size_t)indices[j]*LCMeshStride,sizeof(xyz));
+                simd_float3 point={xyz[0],xyz[1],xyz[2]};
+                low=simd_min(low,point);
+                high=simd_max(high,point);
+            }
+            _low=simd_min(_low,low);
+            _high=simd_max(_high,high);
+            *bounds++=(LCGroupBounds){low,high};
+        }
     }
+    _bounds=storage;
     return self;
 }
+- (const LCGroupBounds *)groupBounds { return _bounds.bytes; }
 
 - (void)installOn:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)materials {
+    [self installOn:root palette:materials selected:NULL];
+}
+
+- (void)installOn:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)materials selected:(const uint8_t *)selected {
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
     for (int i=0; i<4; i++) if (_meshes[i]) {
+        NSArray *groups=_meshes[i].groups;
+        if (selected) {
+            NSMutableArray *kept=[NSMutableArray arrayWithCapacity:groups.count];
+            for (LCPreparedIndexGroup *g in groups) {
+                BOOL show=*selected++!=0;
+                // Keep both decal layers together on the same backing.
+                if (show || (i==0 && (LCMeshIsStreetArt(g.slot) || LCMeshIsStreetArtOverpaint(g.slot)))) [kept addObject:g];
+            }
+            groups=kept;
+            if (!groups.count) continue;
+        }
         if(i==0) {
             // The opaque shell and both decal layers share the identical
             // interleaved geometry/colour backing. Different chart pages are
             // batched by material; signature overpaint stays after primary
             // alpha without extra depth displacement, shadows or per-mark nodes.
             NSMutableArray *opaque=[NSMutableArray array],*art=[NSMutableArray array],*overpaint=[NSMutableArray array];
-            for(LCPreparedIndexGroup *g in _meshes[i].groups) {
+            for(LCPreparedIndexGroup *g in groups) {
                 if(LCMeshIsStreetArtOverpaint(g.slot))[overpaint addObject:g];
                 else if(LCMeshIsStreetArt(g.slot))[art addObject:g];
                 else [opaque addObject:g];
@@ -184,7 +214,7 @@ static NSArray *BalconyMaterials(void) {
                 continue;
             }
         }
-        SCNNode *node = [_meshes[i] nodeWithPalette:i==3 ? BalconyMaterials() : materials];
+        SCNNode *node = LCPreparedNode(groups,_meshes[i].sources,i==3 ? BalconyMaterials() : materials);
         node.name = names[i];
         [root addChildNode:node];
     }
