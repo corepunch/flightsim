@@ -60,6 +60,9 @@ for repeat in range(2):
       temp.unlink(missing_ok=True);seen.write_text('owned-window phase observed\n')
      assert proc.wait(timeout=20)==0
      verify(mode,dest)
+     first=json.loads((dest/'first-completion-process.json').read_text())
+     assert first['drawnFrames']>=1 and first['physical']>0 and first['device']>0
+     rows[f'{repeat}/{hour}/{mode}/first-completion']=first
      for i,stage in enumerate(stages):
       x=json.loads((dest/(stage+'-process.json')).read_text());key=f'{repeat}/{hour}/{mode}/{stage}'
       assert not x['windowServerDistinctIDs'] and x['stageTicks']==(180 if i==7 else 90)

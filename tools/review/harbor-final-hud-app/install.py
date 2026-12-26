@@ -91,3 +91,13 @@ sub(p,a,r'''        if (getenv("HUD_QA_FAIL_FALLBACK_ALLOCATION")) {
 '''+a+'''
         }
 ''')
+
+a='    if (!_fallbackColor) return NO;'
+sub(p,a,r'''    if (_fallbackColor) {
+        static NSUInteger previousWidth,previousHeight;
+        if (previousWidth!=_fallbackColor.width || previousHeight!=_fallbackColor.height) {
+            previousWidth=_fallbackColor.width;previousHeight=_fallbackColor.height;
+            fprintf(stderr,"QA_HUD_COLOR width=%lu height=%lu allocation=%lu\n",previousWidth,previousHeight,_fallbackColor.allocatedSize);
+        }
+    }
+'''+a)

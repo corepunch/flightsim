@@ -1,7 +1,7 @@
-name: Exercise one-way native HUD fallback at unchanged drawable size
+name: Qualify the current macOS HUD presenter and polygon map
 on:
   push:
-    branches: [qa/hud209-current-main]
+    branches: [qa/hud209-combined]
 permissions:
   contents: read
 jobs:
@@ -19,6 +19,7 @@ jobs:
       - name: Build exact opt-in production sources; install external test observers only in this checkout
         run: |
           set -euxo pipefail
+          git diff --exit-code c754f3aba4845b5f059ff35531252ce80fa5ebd5 -- sources build.sh games/harbor-district
           # Compile the actual release metallib before the expensive city cook.
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o "$RUNNER_TEMP/FinalHUD.air"
           xcrun --sdk macosx metallib "$RUNNER_TEMP/FinalHUD.air" -o "$RUNNER_TEMP/FinalHUD.metallib"
@@ -41,11 +42,35 @@ jobs:
           codesign --verify --deep --strict build/HarborDistrict.app
           test -s build/HarborDistrict.app/Contents/Resources/shaders/FinalHUD.metallib
           ls -l build/HarborDistrict.app/Contents/Resources/games/harbor-district/game.json
-          python tools/review/harbor-final-hud-app/held.py
+          set +e
+          python tools/review/harbor-final-hud-app/held.py; handoff=$?
+          python tools/review/harbor-final-hud-app/interaction.py; events=$?
+          python tools/review/harbor-final-hud-app/ordinary.py; comparison=$?
+          python tools/review/harbor-final-hud-app/world_control.py; world=$?
+          printf 'Handoff %s, live AppKit %s, strict comparison %s, world control %s\n' "$handoff" "$events" "$comparison" "$world"
+          exit $((handoff || events || comparison || world))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: original-size-stock-hud-handoff
+          name: hud209-native-receipts
           path: |
-            one-way-results/**
+            one-way-results/**/*.json
+            one-way-results/**/console.txt
+            one-way-results/**/*.sample.txt
+            release-events/**/*.json
+            release-events/**/console.txt
+            release-results/**/*.json
+            release-results/**/console.txt
+            held-world-results/**/*.json
+            held-world-results/**/console.txt
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hud209-native-images
+          path: |
+            one-way-results/**/*.png
+            release-events/**/*.png
+            release-results/**/*.png
+            held-world-results/**/*.png
           retention-days: 7

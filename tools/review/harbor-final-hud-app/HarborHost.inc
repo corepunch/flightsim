@@ -75,6 +75,29 @@ static void HQObserveTransfer(NSString*folder) {
     if(!atomic_load(&HQOneWayFired)||atomic_load(&HQCompleted)<atomic_load(&HQOneWayBase)+12||atomic_exchange(&HQOneWayNotified,YES))return;
     ReviewRequire([@"12 confirmed genuine presentations after trigger" writeToFile:[folder stringByAppendingPathComponent:@"continued.ready"] atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"post-transfer presentation barrier");
 }
+static BOOL HDWaitForRealHUDPairs(NSString *folder,HSession *session) {
+    static NSArray<SKNode*> *nodes;
+    static NSArray<NSNumber*> *saved;
+    static unsigned step=0;
+    static uint64_t barrier=0;
+    SKScene *hud=(id)session.hud;NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *(^at)(NSString*)=^NSString*(NSString*n){return[folder stringByAppendingPathComponent:n];};
+    void (^marker)(NSString*)=^(NSString*n){ReviewRequire([@"visible matched stage" writeToFile:at(n) atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"save independent displayed-frame handshake");};
+    if(step==0&&[fm fileExistsAtPath:at(@"hide-hud.request")]){
+        nodes=[hud.children copy]; ReviewRequire(nodes.count>0,@"actual original populated HUD");
+        NSMutableArray *flags=[NSMutableArray array];NSUInteger wasVisible=0;
+        for(SKNode*c in nodes){[flags addObject:@(c.hidden)];wasVisible+=!c.hidden;c.hidden=YES;}
+        ReviewRequire(wasVisible>0,@"genuine original HUD has visible nodes");saved=[flags copy];
+        barrier=atomic_load(&HQCompleted);step=1;
+    }else if(step==1&&atomic_load(&HQCompleted)>=barrier+4){ marker(@"world-only.ready");step=2;
+    }else if(step==2&&[fm fileExistsAtPath:at(@"restore-hud.request")]){
+        ReviewRequire([nodes isEqualToArray:hud.children],@"HUD scene graph unchanged throughout witness");
+        for(NSUInteger i=0;i<nodes.count;i++)nodes[i].hidden=saved[i].boolValue;
+        barrier=atomic_load(&HQCompleted);step=3;
+    }else if(step==3&&atomic_load(&HQCompleted)>=barrier+4){marker(@"restored-hud.ready");step=4;}
+    return step==4&&[fm fileExistsAtPath:at(@"ordinary-1.seen")];
+}
+
 static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) {
     static NSInteger announced=-1;
     if(announced!=(NSInteger)phase) {
@@ -85,7 +108,7 @@ static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) 
         [[@(w.windowNumber) stringValue] writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
       });
     }
-    (void)session;
+    if(phase==1 && getenv("HARBOR_HUD_WORLD_CONTROL") && !getenv("HARBOR_ONEWAY"))return HDWaitForRealHUDPairs(folder,session);
     if(getenv("HARBOR_HOLD_WORLD")&&phase==0&&[[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:@"arm"]])atomic_store(&HQOneWayReady,YES);
  return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
 }
@@ -225,6 +248,11 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  BOOL b=(HQStage==1||HQStage==3||HQStage==5)&&!getenv("HARBOR_STATIONARY");
  simd_float3 eye=b?(simd_float3){-566,2.42,-141.16}:(simd_float3){862,1.8,-426};
  simd_float3 aim=b?(simd_float3){-585,.91,-143.80}:(simd_float3){849,1.5,-405};
+ static BOOL firstCompletedRecorded;
+ if(!firstCompletedRecorded && atomic_load(&HQCompleted)>0){
+    firstCompletedRecorded=YES;
+    HQTake(@"first-completion",folder,session,refresh);
+ }
  if(!HQAttempts){atomic_store(&HStage,(unsigned)(HQStage+1));HQInitialDraw=atomic_load(&HQCompleted);
    SCNNode *c=SCNNode.node;c.simdPosition=eye;[c simdLookAt:aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];HQPose=c.simdTransform;HQReady=YES;
    session.world.photoMode=YES;session.world.player.position=eye.xz;

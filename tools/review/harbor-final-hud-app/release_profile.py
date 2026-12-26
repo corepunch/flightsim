@@ -29,9 +29,9 @@ def verify(name,root):
  assert log.count('RELEASE_BACKEND '+backend+'\n')==1,(name,'backend',log[-1800:])
  if name=='unsupported':assert log.count('QA_UNSUPPORTED_FAMILY')==1,name
  if name in ('preflight','encoder'):
-  assert log.count('QA_RECOVERED_INTACT updates=1 world='+('2' if name=='encoder' else '1'))==1,(name,'single advance and retained scene')
+  assert log.count('QA_RECOVERED_INTACT updates=1 world='+'1')==1,(name,'single advance and retained scene')
   assert log.count('QA_RECOVERED_GPU_OK')==1,(name,'actual finished fallback')
   assert log.count('QA_REAL_FRAMEBUFFER_ONLY' if name=='preflight' else 'QA_FORCE_MISSING_ENCODER')==1
-  assert 'Final HUD unavailable on this drawable' in log
+  assert 'Direct HUD unavailable; using offscreen HUD composition.' in log
  else:assert 'QA_RECOVERED_INTACT' not in log
  if name in ('missing','unsupported'):assert 'Using standard SceneKit HUD presenter' in log

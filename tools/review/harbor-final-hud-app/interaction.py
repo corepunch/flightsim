@@ -6,7 +6,7 @@ from PIL import Image
 from release_profile import profile,verify
 out=Path('release-events').resolve();out.mkdir(exist_ok=True)
 exe='build/HarborDistrict.app/Contents/MacOS/KestrelFrontier'
-stages=['street-normal','real-keyboard-map','real-pointer-waypoint','native-map-zoom','native-odd-map','native-map-restored','real-resume-street','native-odd-street']
+stages=['street-normal','real-keyboard-map','real-pointer-waypoint','native-map-zoom','native-map-drag','native-odd-map','native-map-restored','real-resume-street','native-odd-street','native-compact-reopen','native-compact-resume']
 modes={k:[] for k in ('stock','direct','missing','unsupported','preflight','encoder')}
 summary={}
 def take(path,req):
@@ -36,7 +36,7 @@ for mode,flags in modes.items():
      if a is None:continue
      # Don't accidentally save a previous phase's still-visible WindowServer drawable.
      changed=delta(last,a)
-     minimum={'real-keyboard-map':.1,'real-pointer-waypoint':.00015,'native-map-zoom':.025,'real-resume-street':.1}.get(stage,0)
+     minimum={'real-keyboard-map':.1,'real-pointer-waypoint':.00015,'native-map-zoom':.025,'native-map-drag':.001,'native-compact-reopen':.1,'native-compact-resume':.1,'real-resume-street':.1}.get(stage,0)
      if changed<minimum:continue
      if stage in ('native-odd-map','native-odd-street') and (req['contentW'],req['contentH'])!=(837,547):continue
      count+=1
@@ -62,4 +62,4 @@ for stage in stages:
    # Deliberately normal unfrozen games; HUD pixel fidelity also has a separately controlled exact fixed-tick capture.
    assert mean<2 and strong<.035,(stage,mode,mean,strong)
 (out/'actual-normal-interaction.json').write_text(json.dumps(summary,indent=2))
-print('PASS 6 real native backend conditions, 48 owned full-window captures, keyboard/pointer, route/zoom, odd-resize/resume')
+print('PASS 6 real native backend conditions, 66 owned full-window captures, keyboard/pointer, route/zoom, odd-resize/resume')

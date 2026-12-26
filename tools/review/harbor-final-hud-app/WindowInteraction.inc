@@ -24,6 +24,19 @@ static void HXTap(CGPoint p,CGSize canvas){ReviewRequire(canvas.width>0&&canvas.
     location:q modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:down.boolValue?1:0];
     [NSApp postEvent:e atStart:NO];}
  });}
+static CGPoint HXBeforeDrag;
+static void HXDrag(void){dispatch_async(dispatch_get_main_queue(),^{
+ NSWindow*w=HXWindow();NSView*v=w.contentView;
+ NSPoint start=[v convertPoint:NSMakePoint(v.bounds.size.width*.52,v.bounds.size.height*.52) toView:nil];
+ NSPoint end=NSMakePoint(start.x+44,start.y+28);
+ NSEventType types[]={NSEventTypeLeftMouseDown,NSEventTypeLeftMouseDragged,NSEventTypeLeftMouseUp};
+ for(NSUInteger i=0;i<3;i++){
+  NSEvent*e=[NSEvent mouseEventWithType:types[i] location:i?end:start modifierFlags:0
+   timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
+   context:nil eventNumber:0 clickCount:1 pressure:i<2?1:0];
+  [NSApp postEvent:e atStart:NO];
+ }
+});}
 static void HXResize(CGSize size){dispatch_async(dispatch_get_main_queue(),^{[HXWindow() setContentSize:size];});}
 static CGPoint HXMapPoint(SKSpriteNode*chart,id<HCity>city,CGPoint target){simd_float2 lo=city.low,hi=city.high;
  return CGPointMake(CGRectGetMinX(chart.frame)+(target.x-lo.x)/(hi.x-lo.x)*chart.size.width,CGRectGetMaxY(chart.frame)-(target.y-lo.y)/(hi.y-lo.y)*chart.size.height);}
@@ -43,8 +56,8 @@ static BOOL HXCapture(NSString*name,HSession*s,SceneKitRefresh*r){
 }
 static void HXNext(void){HXAction=NO;HXPoll=0;HXStage++;}
 static void HQInteraction(HSession*s,SceneKitRefresh*r){
- if(!getenv("HARBOR_WINDOW_INTERACTION")||HXStage>7)return;
- HHUD*h=(id)s.hud;SKSpriteNode*chart=(id)HXNode(h,@"HarborMap:chart");const CGSize odd={837,547};CGPoint target=CGPointMake(830,360);
+ if(!getenv("HARBOR_WINDOW_INTERACTION")||HXStage>10)return;
+ HHUD*h=(id)s.hud;SKSpriteNode*chart=(id)HXNode(h,@"HarborMap:chart");const CGSize odd={837,547},compact={800,600};CGPoint target=CGPointMake(830,360);
  ReviewRequire(++HXPoll<1900,@"actual AppKit interaction or pixel capture timed out");
  switch(HXStage){
  case 0:
@@ -61,8 +74,13 @@ static void HQInteraction(HSession*s,SceneKitRefresh*r){
   HXPin=[h.waypoint copy];HXChartWidth=chart.size.width;if(HXCapture(@"real-pointer-waypoint",s,r)){HXNext();HXKey(@"\t",48);}return;}
  case 3:
   if(chart.size.width<=HXChartWidth+1)return;ReviewRequire([h.waypoint isEqual:HXPin]&&s.world.elapsed==HXPaused,@"live zoom keeps the pin and clock");
-  if(HXCapture(@"native-map-zoom",s,r)){HXNext();HXResize(odd);}return;
+  if(HXCapture(@"native-map-zoom",s,r)){HXBeforeDrag=chart.position;HXNext();HXDrag();}return;
  case 4:
+  if(!HXAction){
+   if(hypot(chart.position.x-HXBeforeDrag.x,chart.position.y-HXBeforeDrag.y)<2)return;
+   ReviewRequire([h.waypoint isEqual:HXPin]&&s.world.elapsed==HXPaused,@"map drag keeps pin and clock");
+   if(HXCapture(@"native-map-drag",s,r)){HXAction=YES;HXResize(odd);}return;
+  }
   if(!CGSizeEqualToSize(r.viewSize,odd))return;
   if(fabs(h.size.width-odd.width*720/odd.height)>.00025||h.size.height!=720)return;
   ReviewRequire([h.waypoint isEqual:HXPin]&&[HXLabel(h,@"HarborHUD:clock")isEqual:HXClock]&&s.world.elapsed==HXPaused,@"actual odd resize preserved route, pin and simulation");
@@ -82,6 +100,17 @@ static void HQInteraction(HSession*s,SceneKitRefresh*r){
  case 7:
   if(!CGSizeEqualToSize(r.viewSize,odd)||fabs(h.size.width-odd.width*720/odd.height)>.00025)return;
   ReviewRequire([h.waypoint isEqual:HXPin]&&!h.mapOpen,@"unpaused native resize preserves player pin");
-  if(HXCapture(@"native-odd-street",s,r)){HXNext();printf("PASS actual Cocoa keyboard, button routing, road waypoint, zoom, odd map/street resize, paused time and resumed radar; eight externally captured views\n");fflush(stdout);dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});}return;
+  if(HXCapture(@"native-odd-street",s,r)){HXNext();HXResize(compact);}return;
+ case 8:
+  if(!CGSizeEqualToSize(r.viewSize,compact))return;
+  HXNext();HXKey(@"m",46);return;
+ case 9:
+  if(!h.mapOpen||!r.scene.paused||fabs(h.size.width-960)>.00025)return;
+  ReviewRequire([h.waypoint isEqual:HXPin]&&CGRectGetMaxX(HXNode(h,@"HarborMap:brief").frame)<=948,@"compact map keeps pin and fits briefing");
+  if(HXCapture(@"native-compact-reopen",s,r)){HXNext();HXTap(HXNode(h,@"HarborMap:resume").position,h.size);}return;
+ case 10:
+  if(h.mapOpen||r.scene.paused)return;
+  ReviewRequire([h.waypoint isEqual:HXPin],@"second map close preserves waypoint");
+  if(HXCapture(@"native-compact-resume",s,r)){HXNext();printf("PASS actual Cocoa keyboard, button routing, road waypoint, zoom, drag, repeated map and compact resume\n");fflush(stdout);dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});}return;
  }
 }
