@@ -321,11 +321,12 @@ A low-cover box on a height-changing sight line is opaque wherever its
 actual AABB interval intersects the lower portion of the eye-to-eye ray.
 The cover test is symmetric and leaves legacy null-height visibility
 unchanged. The layout save tag hashes all elevation codes, rejecting stale
-event state for ground changes. Moving-door records still use their
-original explicit flat mounting schema; raised maps with those unsupported
-records fail admission. Do not silently flatten a lift, moving door or
-multi-deck room into this optional terrain profile. The Sump's pressure
-bypass is an open real threshold, so does not imply a raised mover is supported.
+event state for ground changes. A moving door on an elevation-coded layout
+declares `baseMM`. The trigger adapter checks walkable cells on both sides
+of the lane against that mounting height. The mover and its sight and
+movement masks use that same vertical origin. Outer Habitat uses a flat
+shelter threshold with a panel that descends beneath the corridor. Flat
+legacy levels can omit the field and default to zero.
 
 `test_elevation_rules.py` checks step bounds, no corner cut, AP, whole
 footprints, contact, rally/use and raised line-of-sight. The compiled geometry

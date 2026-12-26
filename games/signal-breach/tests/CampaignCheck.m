@@ -2,9 +2,36 @@
 // Captures are live, with tactical HUD/fog, default lens and actual accepted orders.
 #import "TacticsNativeWitness.h"
 #include <limits.h>
+#import "BreachWorldEvents.h"
 #import "BreachElevationNativeWitness.h"
 #import "BreachPrismNativeWitness.h"
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)
+@protocol BreachFramingWitnessMode <BreachElevatedWitnessMode, BreachPrismWitnessMode>
+- (void)panBy:(CGPoint)delta;
+- (void)endPanWithMomentum:(BOOL)momentum;
+@end
+
+static BOOL FrameVisibleEnemy(id<PerihelionWitnessMode> raw,SceneKitRefresh *refresh,int unit) {
+    id<BreachFramingWitnessMode> mode=(id)raw;
+    if (![mode presentedActorVisible:unit]) return NO;
+    const CGSize size=mode.overlay.size;
+    const CGRect safe=CGRectMake(size.width*.23,size.height*.21,size.width*.58,size.height*.58);
+    const CGPoint center=CGPointMake(CGRectGetMidX(safe),CGRectGetMidY(safe));
+    // Use the ordinary board pan. The enemy stays on its actual map cell
+    // with regular squad fog and the normal portrait camera orientation.
+    BOOL framed=NO;
+    for (int attempt=0;attempt<12;attempt++) {
+        CGPoint projected;
+        if (![refresh projectPoint:[mode aimPoint:unit] to:&projected]) break;
+        if (CGRectContainsPoint(safe,projected)) {framed=YES;break;}
+        [mode panBy:CGPointMake(clampf((center.x-projected.x)*.75,-size.width*.65,size.width*.65),
+                                clampf((center.y-projected.y)*.75,-size.height*.45,size.height*.45))];
+        Advance(raw,1);
+    }
+    [mode endPanWithMomentum:NO];
+    return framed && [mode presentedActorVisible:unit];
+}
+
 int main(int argc,const char **argv){
  @autoreleasepool {
     if(argc<4||argc>5||strcmp(argv[2],"--breach-level"))return 2;
@@ -24,27 +51,33 @@ int main(int argc,const char **argv){
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
-    REQUIRE(catalog.count==8&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    REQUIRE(catalog.count==9&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
+    const CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
     BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],
          infirmary=[level isEqual:@"quarantine-infirmary"],archive=[level isEqual:@"memory-archive"],
-         vector=[level isEqual:@"vector-control"],wideMission=thermal||sump||archive,hasPrism=infirmary||archive,raised=wideMission||infirmary||vector;
+         vector=[level isEqual:@"vector-control"],habitat=[level isEqual:@"outer-habitat"],wideMission=thermal||sump||archive,hasPrism=infirmary||archive,raised=wideMission||infirmary||vector||habitat;
     REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
     REQUIRE(!optionalCold||archive,@"This independent optional cold route belongs only to The Archive");
     const GridCell coldGoal={43,9,0};bool coldVisited=false;
     const GridCell westGoal={8,28,0},westMouth={5,28,0};
     int westSlot=-1,westReleaseTurn=0,westGrace=0;
     bool westVisited=false,westReleased=false;
-    NSArray<NSString *> *labels=vector?@[@"decoder",@"relay",@"amplifier",@"array",@"alignment",@"service-lock"]:thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
+    NSArray<NSString *> *labels=habitat?@[@"bus",@"coupler",@"reserve-power",@"atmosphere",@"rally",@"shelter"]:vector?@[@"decoder",@"relay",@"amplifier",@"array",@"alignment",@"service-lock"]:thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
-    bool caughtLantern=false;
-    int rallyStage=(archive||vector)?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
+    bool caughtLantern=false,caughtHabitatVent=false,sawSunDeck=false,sawOpenDoor=false;
+    BreachDepot *activeDepot=(BreachDepot *)rf.worldScene.renderer;
+    if(habitat){
+        REQUIRE(activeDepot.worldEvents.doorCount==1&&[activeDepot.worldEvents boundsForDoor:0].max.y==2380,
+                @"The actual shelter door did not begin closed");
+    }
+    int rallyStage=(archive||vector||habitat)?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
     if(optionalWest){
@@ -53,6 +86,7 @@ int main(int argc,const char **argv){
         REQUIRE(westSlot>=0&&(initial.heldUnits&(1u<<westSlot)),@"Optional west mouth has no actual held creature");
     }
     const uint16_t westBit=westSlot<0?0:1u<<westSlot;
+    if(habitat)REQUIRE(!BreachTacticsHasSight(initial.map,(GridCell){26,7,0},(GridCell){27,7,0}),@"Closed shelter panel did not block the actual lane");
     if(raised)REQUIRE(ElevationAuditWide(initial.map),@"Native wide hull census failed");
     for(int u=0;u<initial.unitCount;u++)
         if(initial.units[u].enemy&&BreachFootprintSide(initial.units[u])>1){
@@ -161,6 +195,19 @@ int main(int argc,const char **argv){
         }
         REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMoveNamed(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation,dodge?@"prism-dodge":nil) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
+        if(habitat&&use<0&&order.kind==ReviewMove){
+            GridCell c=now.units[order.unit].cell;
+            if(stage==1&&!sawSunDeck&&c.x>=25&&c.x<=36&&BreachElevationAt(now.map,c)==8){
+                REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"Cannot center live sun-deck crossing");
+                Advance(mode,38);
+                REQUIRE(Snapshot(r,lens,out,@"outer-habitat-sun-deck.png"),@"No native upper branch frame");
+                sawSunDeck=true;
+            }
+            if(stage==5&&c.x<=26&&c.z>=6&&c.z<=9){
+                REQUIRE([activeDepot.worldEvents boundsForDoor:0].max.y<0&&BreachTacticsHasSight(now.map,(GridCell){26,7,0},(GridCell){27,7,0}),@"Shelter lane crossed before physical door opened");
+                sawOpenDoor=true;
+            }
+        }
         if(dodge){
             REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,rf,r,lens,out,level,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
             prismDodged=true;now=[mode presentedTacticsState];
@@ -211,11 +258,17 @@ int main(int argc,const char **argv){
             NSString *frame=ventFrames==0?[level stringByAppendingString:@"-vent-response.png"]:[NSString stringWithFormat:@"%@-vent-response-%02d.png",level,ventFrames];
             REQUIRE(Snapshot(r,lens,out,frame),@"No actual emergence response frame");ventFrames++;
             if(optionalWest&&(arrivals&westBit))REQUIRE(Snapshot(r,lens,out,@"thermal-west-vent.png"),@"No actual optional west response frame");
+            if(habitat&&!caughtHabitatVent)for(int e=0;e<now.unitCount;e++){
+                if(!(arrivals&(1u<<e))||!(now.freshArrivals&(1u<<e))||now.units[e].hp<=0||
+                   !Same(now.units[e].cell,now.map->starts[e].cell)||!FrameVisibleEnemy(mode,rf,e))continue;
+                REQUIRE(Snapshot(r,lens,out,@"outer-habitat-vent-emergence.png"),@"No visible creature at its true habitat vent");
+                caughtHabitatVent=true;break;
+            }
             sawSpawn=true;
         }
     }
     BreachTactics final=[mode presentedTacticsState];
-    REQUIRE(moves&&shots&&uses==(archive?2:(sump||infirmary||vector)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
+    REQUIRE(moves&&shots&&uses==(archive?2:(sump||infirmary||vector||habitat)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
     if(wideMission&&!optionalWest){
@@ -231,7 +284,13 @@ int main(int argc,const char **argv){
     if(hasPrism)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
     if(optionalCold){REQUIRE(coldVisited,@"No genuine voluntary recessed cold aisle visit");printf("Native optional Archive cold aisle: actual lower floor visit and full mission win\n");}
     if(vector)REQUIRE(caughtLantern,@"No ordinary attack on the actual Lantern");
-    if(archive||vector)REQUIRE(!final.heldUnits,@"A finite mission wave remained unreleased");
+    if(archive||vector||habitat)REQUIRE(!final.heldUnits,@"A finite mission wave remained unreleased");
+    if(habitat){
+        REQUIRE(sawSunDeck&&sawOpenDoor&&caughtHabitatVent,@"Missing actual sun-deck crossing, open shelter passage or visible vent arrival");
+        int living=0;
+        for(int i=0;i<final.unitCount;i++)if(!final.units[i].enemy&&final.units[i].hp>0)living++;
+        printf("Native Habitat turn=%d living crew=%d measured playback wall seconds=%.3f\n",final.turn,living,CFAbsoluteTimeGetCurrent()-started);
+    }
     if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;
