@@ -37,7 +37,7 @@ int main(void){@autoreleasepool {
                 WorldTrace obstruction=[c traceFrom:a+offset to:b+offset mins:lo maxs:hi purpose:WorldTraceSolid];
                 CHECK(obstruction.hit);}
         }
-        printf("PASS %s actual BSP: 6 hulls both directions, 4 off-centre contacts each, finite aperture ends\n",sid.UTF8String);
+        printf("PASS %s actual BSP: %zu hulls both directions, 4 off-centre contacts each, finite aperture ends\n",sid.UTF8String,trade.fleet.count);
     }
     NSDictionary *sector=FSJSON(FSURL(@"data",@"sector",@"json"));
     for(NSDictionary *row in sector[@"corridors"]){

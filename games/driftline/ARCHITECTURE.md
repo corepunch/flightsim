@@ -8,8 +8,9 @@ on the shared search path.
 
 ## Hangar loop
 
-The player starts on foot in the Drift Station hangar. Six Kestrel hulls sit in
-fixed bays from [data/fleet.json](data/fleet.json). Approaching a parked ship
+The player starts on foot in the Drift Station hangar. Six of the ten
+Kestrel fits in [data/fleet.json](data/fleet.json) have Drift bay markings.
+[data/hangars.json](data/hangars.json) places every physical ship. Approaching a parked ship
 shows its class, speed, turn rate and hold. Confirm boards into the ship
 interior: ramp, cargo hold, corridor and helm. The helm launches into
 `ShipMove` flight. Slow flight inside the hangar lands back at the helm;
@@ -45,10 +46,16 @@ Each station seeds a market from its economy modifiers. Drift Station is
 an industrial hub, Sluice a hydro/refinery port, Cinder a heavy mining yard,
 Helix a high-tech lab and Free Port a smuggler haven. The market
 lists buy and sell prices against the galactic average, marks cheap or dear
-lots, legality badges, and suggests the best one-hop route. Restricted and
+lots, legality badges, and suggests the best one-hop route based on remaining
+space, cash and live stock. The 1 t, 5 t and MAX order previews use the same
+purchase limits. Sales use the available inventory and ledger limits.
+Each batch is a single transaction with per-unit FIFO receipts. Restricted and
 illegal goods are contraband at Drift, Sluice, Cinder and Helix; Free Port
-trades them openly. The shipyard console sells the six parked hulls and
-cargo, thruster and plating upgrades. Concord patrols scan nearby ships that
+trades them openly. The shipyard compares all ten models with the active
+ship and sells local stock. Its refit page offers cargo, thruster and plating
+upgrades, repairs and paint. G targets the listed station of a remote
+dealer or owned hull unless a bounty has navigation priority.
+Concord patrols scan nearby ships that
 carry contraband or fly wanted. A completed scan seizes the goods and raises
 heat; boost, jettison, a bribe, or a run to Free Port can break the lock.
 Wanted heat runs from 0 to 5 using [sandbox heat](../../plugins/sandbox/Sandbox.h).
@@ -86,7 +93,9 @@ with the last safe dock. Missing or corrupt saves start a fresh career.
 
 `data/hangars.json` is the authoritative station-local Y-up metre registry.
 Six original Drift parking pads contain flyable ships, and each satellite
-has one actual local dealer hull and three open visitor/owner pads. The
+has two dealer hulls and two open visitor pads. The outer west pads at
+Sluice, Cinder, Helix and Free Port carry Rook, Talon, Shrike and Omen
+(`strix` in the inherited catalogue), respectively. The
 rear Drift pads keep their original art but place the active hull just
 inside the real unobstructed area (the east pad used to overlap machinery).
 The authored slots accept only the explicitly certified actual hull fits.
@@ -145,9 +154,12 @@ uses an actual lounge route, held input and broker interaction. Tour also
 exercises two paid legal trading legs plus reload with stock starting credits
 for each of the four physical outposts.
 
-The versioned `fleetWorld` save field records instance ownership and
+The `fleetWorld` v2 save field records instance ownership and
 slot/station locations; the active hull's in-flight checkpoint is its
-last safe current pad, never a station-centre pose. Earlier saves without
+last safe current pad, never a station-centre pose. When loading v1, only
+dealers marked `stockSince: 2` get new placements. A visitor occupying such
+a pad takes a free compatible pad at that same station. Duplicate saved
+placements and missing existing instances are rejected. Earlier saves without
 that field migrate the old catalogue-owned hulls and active last dock
 onto real free pads while preserving the original ledger. Malformed
 current placement packets do not silently become legacy relocations.

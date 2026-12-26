@@ -10,8 +10,8 @@
         {"id":"east-01","floor":[22,0.08,-28],"stock":"frontier"},
         {"id":"west-02","floor":[-22,0.08,-4],"stock":"osprey"},
         {"id":"east-02","floor":[22,0.08,-4],"stock":"executioner"},
-        {"id":"west-03","floor":[-22,0.08,18],"stock":"lighter","fit":["kite","frontier","executioner","lighter","dispatcher"]},
-        {"id":"east-03","floor":[20.5,0.08,18],"stock":"dispatcher","fit":["kite","frontier","executioner","lighter","dispatcher"]}
+        {"id":"west-03","floor":[-22,0.08,18],"stock":"lighter","fit":["kite","frontier","executioner","lighter","dispatcher","rook","talon","shrike","strix"]},
+        {"id":"east-03","floor":[20.5,0.08,18],"stock":"dispatcher","fit":["kite","frontier","executioner","lighter","dispatcher","rook","talon","shrike","strix"]}
       ]
     },
     "sluice": {
@@ -20,7 +20,7 @@
       "slots": [
         {"id":"service-west","floor":[-8.1,0.05,-19.5],"stock":"lighter"},
         {"id":"service-east","floor":[8.1,0.05,-19.5]},
-        {"id":"outer-west","floor":[-8.1,0.05,-34.2]},
+        {"id":"outer-west","floor":[-8.1,0.05,-34.2],"stock":"rook","stockSince":2},
         {"id":"outer-east","floor":[8.1,0.05,-34.2]}
       ]
     },
@@ -30,7 +30,7 @@
       "slots": [
         {"id":"service-west","floor":[-8.1,0.05,-19.5],"stock":"osprey"},
         {"id":"service-east","floor":[8.1,0.05,-19.5]},
-        {"id":"outer-west","floor":[-8.1,0.05,-34.2]},
+        {"id":"outer-west","floor":[-8.1,0.05,-34.2],"stock":"talon","stockSince":2},
         {"id":"outer-east","floor":[8.1,0.05,-34.2]}
       ]
     },
@@ -40,7 +40,7 @@
       "slots": [
         {"id":"service-west","floor":[-8.1,0.05,-19.5],"stock":"frontier"},
         {"id":"service-east","floor":[8.1,0.05,-19.5]},
-        {"id":"outer-west","floor":[-8.1,0.05,-34.2]},
+        {"id":"outer-west","floor":[-8.1,0.05,-34.2],"stock":"shrike","stockSince":2},
         {"id":"outer-east","floor":[8.1,0.05,-34.2]}
       ]
     },
@@ -50,7 +50,7 @@
       "slots": [
         {"id":"service-west","floor":[-8.1,0.05,-19.5],"stock":"executioner"},
         {"id":"service-east","floor":[8.1,0.05,-19.5]},
-        {"id":"outer-west","floor":[-8.1,0.05,-34.2]},
+        {"id":"outer-west","floor":[-8.1,0.05,-34.2],"stock":"strix","stockSince":2},
         {"id":"outer-east","floor":[8.1,0.05,-34.2]}
       ]
     }

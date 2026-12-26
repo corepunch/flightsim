@@ -26,7 +26,7 @@ static void WalkHelm(DWorld *w){
     Confirm(w);CHECK(w.activity==DFlying&&w.parkingTransit);
 }
 static void SelectFit(DWorld *w,NSString *id){
-    for(NSUInteger i=0;i<w.trade.fleet.count+8&&!([w.trade.fleet count]>(NSUInteger)w.shipyardIndex&&[w.trade.fleet[w.shipyardIndex].identifier isEqual:id]);i++){
+    for(NSUInteger i=0;i<w.trade.fleet.count+w.trade.upgrades.count+w.trade.liveries.count+1&&!([w.trade.fleet count]>(NSUInteger)w.shipyardIndex&&[w.trade.fleet[w.shipyardIndex].identifier isEqual:id]);i++){
         Tick(w,(DInput){.move={0,-1}});Tick(w,(DInput){0});
     }
     CHECK(w.shipyardIndex>=0&&w.shipyardIndex<(NSInteger)w.trade.fleet.count&&[w.trade.fleet[w.shipyardIndex].identifier isEqual:id]);
@@ -94,7 +94,7 @@ static void Aim(DWorld *w,simd_float3 p){
         }
         for(NSArray *pair in @[@[@"title",@"status"],@[@"zone",@"inspect"],@[@"heat",@"nav"],@[@"market",@"status"],@[@"market",@"prompt"],@[@"market",@"toast"]])
             if(rects[pair[0]]&&rects[pair[1]])CHECK(!CGRectIntersectsRect([rects[pair[0]] rectValue],[rects[pair[1]] rectValue]));
-        if(w.shipyardOpen){
+        if(w.shipyardOpen&&(NSUInteger)w.shipyardIndex<w.trade.fleet.count){
             SKLabelNode *board=[_hud valueForKey:@"market"];CHECK(board.text.length&&![board.text containsString:@"{#"]);
             for(DShipFit *fit in w.trade.fleet){const ShipDef *def=ShipDefNamed(fit.identifier);CHECK(def);NSString *name=L10nExpand([NSString stringWithUTF8String:def->displayName]);
                 CHECK(name.length&&![name containsString:@"game.class."]&&[board.text containsString:name]);}
@@ -126,9 +126,9 @@ static void Aim(DWorld *w,simd_float3 p){
             if(local)CHECK(simd_distance(node.simdPosition,[w localPositionForCraft:craft])<.001);
         }
     }
-    CHECK(all==10);
+    CHECK(all==14);
     if(w.activity==DOnFoot)CHECK(visible==(w.aboard?0:[w parkedCraftAt:w.interior].count));
-    printf("PASS real six-definition/ten-instance meshes, visible local hulls %zu in %s (no duplicate/remote box)\n",visible,w.interior.UTF8String);
+    printf("PASS real ship-definition/fourteen-instance meshes, visible local hulls %zu in %s (no duplicate/remote box)\n",visible,w.interior.UTF8String);
 }
 @end
 static void VerifyFootHull(DWorld *w,DCraft *craft){
@@ -161,8 +161,13 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     CHECK([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);trade.ledger.credits=7000;
     DWorld *w=[[FleetSaveWorld alloc]initWithTrade:trade];CHECK(w&&w.trade.ledger.credits==7000);
-    CHECK([w parkedCraftAt:@"drift"].count==6);for(NSString *sid in @[@"sluice",@"cinder",@"helix",@"freeport"])CHECK([w parkedCraftAt:sid].count==1);
+    CHECK([w parkedCraftAt:@"drift"].count==6);for(NSString *sid in @[@"sluice",@"cinder",@"helix",@"freeport"])CHECK([w parkedCraftAt:sid].count==2);
+    for(NSArray *stock in @[@[@"sluice",@"lighter"],@[@"cinder",@"osprey"],@[@"helix",@"frontier"],@[@"freeport",@"executioner"]])
+        CHECK([w availableCraft:stock[1] atStation:stock[0]]);
+    for(NSArray *stock in @[@[@"sluice",@"rook"],@[@"cinder",@"talon"],@[@"helix",@"shrike"],@[@"freeport",@"strix"]])
+        CHECK([w availableCraft:stock[1] atStation:stock[0]]);
     FleetVisual *v=[[FleetVisual alloc]initWithWorld:w out:out];[v checkWorld:w];[v frame:@"00-drift-six-hulls.png"];
+    NSDictionary *initialState=[w careerState];
     NSDictionary *initialLocations=Locations(w);NSString *kiteID=OwnedID(w,@"kite");
     CHECK(kiteID.length&&[w availableCraft:@"kite" atStation:@"drift"]&&![w availableCraft:@"kite" atStation:@"cinder"]);
     // Real contract cargo acquisition and stock route use the normal terminal.
@@ -176,7 +181,7 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     Aim(w,[w localPositionForCraft:kite]);[v frame:@"01-owned-kite.png"];[v checkLayout:w];VerifyFootHull(w,kite);
     Confirm(w);CHECK(w.aboard);[v checkWorld:w];WalkHelm(w);TransferFrames(w,v,@"02-launch");
     Gate(w,@"drift",NO);Nav(w,@"cinder");Gate(w,@"cinder",YES);
-    CHECK([w.interior isEqual:@"cinder"]&&[w parkedCraftAt:@"cinder"].count==2);[v checkWorld:w];[v frame:@"03-cinder-arrival.png"];
+    CHECK([w.interior isEqual:@"cinder"]&&[w parkedCraftAt:@"cinder"].count==3);[v checkWorld:w];[v frame:@"03-cinder-arrival.png"];
     NSMutableDictionary *patrolBefore=[NSMutableDictionary dictionary];
     for(DBody *pirate in w.bodies)if(pirate.pirate&&pirate.hull>0)
         patrolBefore[pirate.identifier]=@[@(pirate.position.x),@(pirate.position.y),@(pirate.position.z)];
@@ -184,18 +189,23 @@ int main(int argc,const char *argv[]){@autoreleasepool {
 
     DCraft *deal=[w availableCraft:@"osprey" atStation:@"cinder"];CHECK(deal&&![w ownsCraft:deal]);
     NSString *dealerID=deal.instanceID;CHECK(![dealerID hasPrefix:@"drift/"]);
+    NSString *newDealerID=[w availableCraft:@"talon" atStation:@"cinder"].instanceID;
+    CHECK([newDealerID isEqual:@"cinder/outer-west"]);
     simd_float3 dp=[w boardingPointForCraft:deal];
     // Leave the center berth marshal's working lane clear; the certified
     // parallel foot lane remains within the actual parked-hull clearance.
     WALK(w,{0,0,-10},{-1.25,0,-11},{-1.25,0,dp.z},dp);Aim(w,[w localPositionForCraft:deal]);[v frame:@"04-real-local-dealer.png"];
-    VerifyFootHull(w,deal);Confirm(w);CHECK(w.shipyardOpen);SelectFit(w,@"osprey");
-    int cost=[w.trade fitNamed:@"osprey"].price,before=w.trade.ledger.credits;
+    VerifyFootHull(w,deal);Confirm(w);CHECK(w.shipyardOpen);SelectFit(w,@"talon");
+    int talonCost=[w.trade fitNamed:@"talon"].price,beforeTalon=w.trade.ledger.credits;
     [v frame:@"05-order-local-stock.png"];[v checkLayout:w];Confirm(w);
-    CHECK(w.trade.ledger.credits==before-cost&&[w.trade.ledger.ship isEqual:@"osprey"]&&[OwnedID(w,@"osprey") isEqual:dealerID]);
+    CHECK(w.trade.ledger.credits==beforeTalon-talonCost&&[w.trade.ledger.ship isEqual:@"talon"]&&[OwnedID(w,@"talon") isEqual:newDealerID]);
+    CHECK([[w.trade cargoAcquisitionCosts:@"machinery" onShip:@"talon"] isEqual:@[@(paid)]]);
+    SelectFit(w,@"osprey");int cost=[w.trade fitNamed:@"osprey"].price,before=w.trade.ledger.credits;
+    Confirm(w);CHECK(w.trade.ledger.credits==before-cost&&[w.trade.ledger.ship isEqual:@"osprey"]&&[OwnedID(w,@"osprey") isEqual:dealerID]);
     CHECK([[w.trade cargoAcquisitionCosts:@"machinery" onShip:@"osprey"] isEqual:@[@(paid)]]);
     CHECK([w ownedCraftStation:@"kite"]&&[[w ownedCraftStation:@"kite"] isEqual:@"cinder"]);
     CHECK(![w availableCraft:@"kite" atStation:@"drift"]&&[w availableCraft:@"kite" atStation:@"cinder"]);
-    CHECK(![w availableCraft:@"osprey" atStation:@"drift"]);CHECK([w craftNamed:@"executioner"]==nil);
+    CHECK(![w availableCraft:@"talon" atStation:@"drift"]&&![w availableCraft:@"osprey" atStation:@"drift"]);CHECK([w craftNamed:@"executioner"]==nil);
     float minPatrol=INFINITY;NSUInteger live=0;
     for(DBody *pirate in w.bodies)if(patrolBefore[pirate.identifier]){
         NSArray *old=patrolBefore[pirate.identifier];simd_float3 p={(float)[old[0] doubleValue],(float)[old[1] doubleValue],(float)[old[2] doubleValue]};
@@ -204,10 +214,10 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     }
     CHECK(live==patrolBefore.count&&minPatrol>4);printf("PASS actual %zu live former pursuers patrol while docked, minimum displacement %.2fm, no removal or freeze\n",live,minPatrol);
     Tick(w,(DInput){.back=true});Confirm(w);CHECK(w.aboard);WalkHelm(w);TransferFrames(w,v,@"06-osprey-launch");GateTravel(w,@"cinder",NO,YES);Nav(w,@"drift");Gate(w,@"drift",YES);
-    CHECK(w.aboard&&[[w ownedCraftStation:@"osprey"] isEqual:@"drift"]&&[[w ownedCraftStation:@"kite"] isEqual:@"cinder"]);
+    CHECK(w.aboard&&[[w ownedCraftStation:@"osprey"] isEqual:@"drift"]&&[[w ownedCraftStation:@"kite"] isEqual:@"cinder"]&&[[w ownedCraftStation:@"talon"] isEqual:@"cinder"]);
     // Real inactive owned craft remains in its Cinder bay and the purchased
     // Osprey keeps its original Cinder dealership provenance at the new pad.
-    NSDictionary *loc=Locations(w);CHECK([loc[kiteID][@"station"] isEqual:@"cinder"]&&[loc[dealerID][@"station"] isEqual:@"drift"]);
+    NSDictionary *loc=Locations(w);CHECK([loc[kiteID][@"station"] isEqual:@"cinder"]&&[loc[dealerID][@"station"] isEqual:@"drift"]&&[loc[newDealerID][@"station"] isEqual:@"cinder"]);
     CHECK([loc[@"drift/west-02"] isEqual:initialLocations[@"drift/west-02"]]);
     WALK(w,{0,.65,24},{0,.65,15},{0,.65,9},{0,0,1.3});Confirm(w);CHECK([w.interior isEqual:@"drift"]);
     simd_float3 hp=w.player.position;WALK(w,{0,0,hp.z},{0,0,45},{0,0,54},{0,0,61},{0,0,75.2});
@@ -218,19 +228,54 @@ int main(int argc,const char *argv[]){@autoreleasepool {
     // Normal reload of actual JSON, not in-memory fabricated locations.
     NSDictionary *beforeReload=[w careerState][@"fleetWorld"];
     w=[[FleetSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w&&[[w careerState][@"fleetWorld"] isEqual:beforeReload]);
-    CHECK([[w ownedCraftStation:@"kite"] isEqual:@"cinder"]&&[[w ownedCraftStation:@"osprey"] isEqual:@"drift"]);
+    CHECK([[w ownedCraftStation:@"kite"] isEqual:@"cinder"]&&[[w ownedCraftStation:@"osprey"] isEqual:@"drift"]&&[[w ownedCraftStation:@"talon"] isEqual:@"cinder"]);
     v=[[FleetVisual alloc]initWithWorld:w out:out];[v checkWorld:w];[v frame:@"07-drift-reloaded.png"];
     // Real shipyard terminal at the apron, attempt remote switch. No purchase,
     // cargo transfer, teleport, or exact location change is allowed.
     WALK(w,{0,0,36.4},{29,0,36.4},{30.8,0,36.4});Confirm(w);CHECK(w.shipyardOpen);
     SelectFit(w,@"kite");NSDictionary *frozen=[w careerState][@"fleetWorld"];int cash=w.trade.ledger.credits;Confirm(w);
     CHECK(w.trade.ledger.credits==cash&&[w.trade.ledger.ship isEqual:@"osprey"]&&[[w careerState][@"fleetWorld"] isEqual:frozen]);
+    Tick(w,(DInput){.sell=true});CHECK([[w navTarget].identifier isEqual:@"cinder"]);
+    SelectFit(w,@"shrike");Tick(w,(DInput){.sell=true});CHECK([[w navTarget].identifier isEqual:@"helix"]);
+    CHECK(w.trade.ledger.credits==cash&&[[w careerState][@"fleetWorld"] isEqual:frozen]);
+    Tick(w,(DInput){.move={1,0}});Tick(w,(DInput){0});
+    CHECK(w.shipyardIndex==(NSInteger)w.trade.fleet.count);[v checkLayout:w];
+    Tick(w,(DInput){.move={-1,0}});Tick(w,(DInput){0});CHECK(w.shipyardIndex==0);
     [v frame:@"08-remote-owned-hull.png"];
-    printf("PASS actual paid local dealer, source instance %s, old hull %s remains Cinder, real return sale/receipt and exact saved fleet, remote selection refused\n",dealerID.UTF8String,kiteID.UTF8String);
+    printf("PASS actual paid outer-west Talon (%s) and Osprey (%s) dealers; Talon and old hull %s remain Cinder, real return sale/receipt and exact saved fleet, remote selection refused\n",newDealerID.UTF8String,dealerID.UTF8String,kiteID.UTF8String);
     Tick(w,(DInput){.back=true});
     // Old save migration: no fleetWorld field existed before this change.
     NSMutableDictionary *legacy=[[w careerState] mutableCopy];[legacy removeObjectForKey:@"fleetWorld"];legacy[@"lastDock"]=@"helix";legacy[@"dock"]=@"helix";
     int balance=w.trade.ledger.credits;CHECK([w loadCareer:legacy]&&w.trade.ledger.credits==balance);
     DCraft *owned=[w craftNamed:w.trade.ledger.ship];CHECK(owned.parked&&[owned.station isEqual:@"helix"]&&simd_length([w localPositionForCraft:owned])>12);
+    // fleetWorld v1 had the original ten catalogue instances. Its migration
+    // must append all four outer-west dealers while preserving old placements.
+    NSMutableDictionary *v1=[initialState mutableCopy];NSMutableDictionary *v1Fleet=[v1[@"fleetWorld"] mutableCopy];
+    CHECK([v1Fleet[@"version"] intValue]==2);
+    NSMutableDictionary *v1Locations=[v1Fleet[@"locations"] mutableCopy];
+    for(NSString *sid in @[@"sluice",@"cinder",@"helix",@"freeport"]) [v1Locations removeObjectForKey:[sid stringByAppendingString:@"/outer-west"]];
+    CHECK(v1Locations.count==10);v1Fleet[@"version"]=@1;v1Fleet[@"locations"]=v1Locations;v1[@"fleetWorld"]=v1Fleet;
+    DWorld *migrated=[[FleetSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK([migrated loadCareer:v1]);
+    NSDictionary *v2=[migrated careerState][@"fleetWorld"];NSDictionary *migratedLocations=v2[@"locations"];
+    CHECK([v2[@"version"] intValue]==2&&migratedLocations.count==14);
+    for(NSString *sid in @[@"sluice",@"cinder",@"helix",@"freeport"]){
+        NSString *instance=[sid stringByAppendingString:@"/outer-west"];
+        CHECK([migratedLocations[instance][@"station"] isEqual:sid]&&[migratedLocations[instance][@"slot"] isEqual:@"outer-west"]);
+    }
+    CHECK([migratedLocations isEqual:initialLocations]);
+    // A previous visitor on the new dealer's pad stays at the same port.
+    v1Locations[kiteID]=@{@"station":@"sluice",@"slot":@"outer-west"};
+    v1[@"lastDock"]=@"sluice";
+    CHECK([migrated loadCareer:v1]&&[[migrated ownedCraftStation:@"kite"] isEqual:@"sluice"]);
+    CHECK(![Locations(migrated)[kiteID][@"slot"] isEqual:@"outer-west"]);
+    CHECK([migrated loadCareer:[migrated careerState]]);
+    // A v2 save is complete by contract; silently defaulting a missing dealer
+    // row would permit corrupt or stale placement state to load.
+    NSMutableDictionary *bad=[v2 mutableCopy];NSMutableDictionary *badLocations=[migratedLocations mutableCopy];
+    [badLocations removeObjectForKey:@"sluice/outer-west"];bad[@"locations"]=badLocations;
+    DWorld *reject=[[FleetSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
+    NSMutableDictionary *badState=[initialState mutableCopy];badState[@"fleetWorld"]=bad;
+    CHECK(![reject loadCareer:badState]);
+    printf("PASS fleetWorld v1 migration adds four outer-west dealers; v2 rejects a missing location\n");
     [NSFileManager.defaultManager removeItemAtURL:saveURL error:NULL];return 0;
 }}

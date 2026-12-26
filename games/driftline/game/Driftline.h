@@ -26,6 +26,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 @property (nonatomic, copy) NSString *identifier, *role;
 @property (nonatomic) int cargo, price;
 @property (nonatomic) float speed, turn;
+@property (nonatomic) BOOL hasBay;
 @property (nonatomic) simd_float3 bay, hullMin, hullMax;
 @end
 
@@ -79,6 +80,8 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (DMarket *)marketAt:(NSString *)station;
 - (BOOL)buy:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error;
 - (BOOL)sell:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error;
+- (int)maxBuyUnits:(NSString *)commodity at:(NSString *)station;
+- (int)maxSellUnits:(NSString *)commodity at:(NSString *)station;
 - (BOOL)selectShip:(NSString *)ship error:(NSString **)error;
 - (BOOL)buyShip:(NSString *)ship error:(NSString **)error;
 - (BOOL)buyUpgrade:(NSString *)upgrade onShip:(NSString *)ship error:(NSString **)error;

@@ -92,6 +92,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) BOOL contractsOpen;
 @property (nonatomic) BOOL helpOpen;
 @property (nonatomic) NSInteger marketIndex;
+@property (nonatomic, readonly) int marketLot; // zero selects the maximum available
+- (int)marketUnitsForSale:(BOOL)selling;
 @property (nonatomic) NSInteger shipyardIndex;
 @property (nonatomic) NSInteger contractIndex;
 @property (nonatomic, readonly) NSInteger cargoRevision;
@@ -110,6 +112,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 - (BOOL)ownsCraft:(DCraft *)craft;
 - (nullable DCraft *)availableCraft:(NSString *)fit atStation:(NSString *)station;
 - (nullable NSString *)ownedCraftStation:(NSString *)fit;
+- (nullable NSString *)shipyardStationForFit:(NSString *)fit;
 - (simd_float3)localPositionForCraft:(DCraft *)craft;
 - (simd_quatf)localOrientationForCraft:(DCraft *)craft;
 - (simd_float3)boardingPointForCraft:(DCraft *)craft;

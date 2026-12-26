@@ -177,11 +177,11 @@ The Cinder berth's four actual side workbanks are offset from the same
 physical service/outer Z pads in the existing hangar registry. Each 2.8m
 luminous tilted face has its own UV, a physical wall-engaged convex casing and
 zinc hood that shields backward/upward spill. The inboard housing maximum
-is 1.35m from the original side wall, clear of the actual six-hull parked
+is 1.35m from the original side wall, clear of the ten models' parked
 and above-transfer envelopes. They emit into the real Q3 bake and lightgrid;
 no unmounted light, duplicated visible model, camera fill, or global ambient
 boost. The separate compiled gate measures exposed luminous front faces and
-local floor pools and retains the actual all-six parking/crew certificate.
+local floor pools and retains the parking and crew clearance checks.
 
 ### Narrow satellite inspection lighting
 

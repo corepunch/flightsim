@@ -177,6 +177,80 @@
     return L10n(@"driftline.economy.industrial");
 }
 
+static NSString *DShipName(NSString *fit) {
+    const ShipDef *def = ShipDefNamed(fit);
+    return def ? L10nExpand([NSString stringWithUTF8String:def->displayName]) : fit;
+}
+
+static NSString *DColumn(NSString *value, NSUInteger width) {
+    return [value stringByPaddingToLength:MAX(width,value.length) withString:@" " startingAtIndex:0];
+}
+
+- (NSString *)shipyardText {
+    DTrade *trade = _world.trade;
+    NSString *active = trade.ledger.ship;
+    NSUInteger selected = (NSUInteger)_world.shipyardIndex;
+    BOOL ships = selected < trade.fleet.count;
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@   %@   %d CR   %@\n",
+        L10n(@"driftline.yard.title"), DShipName(active), trade.ledger.credits,
+        ships ? L10n(@"driftline.yard.ships") : L10n(@"driftline.yard.services")];
+    if (ships) {
+        NSString *here = _world.dockedStation ?: _world.interior;
+        [text appendFormat:@"  %@  %@  %@   %@  %@  %@  %@\n",
+            DColumn(L10n(@"driftline.help.ship"),14), DColumn(L10n(@"driftline.yard.role"),15),
+            L10n(@"driftline.inspect.speed"), L10n(@"driftline.inspect.turn"),
+            L10n(@"driftline.inspect.hold"), L10n(@"driftline.hull.label"), L10n(@"driftline.yard.stock")];
+        [trade.fleet enumerateObjectsUsingBlock:^(DShipFit *row, NSUInteger i, BOOL *stop) {
+            NSString *fit = row.identifier;
+            NSString *location = [_world shipyardStationForFit:fit];
+            BOOL local = [location isEqual:here];
+            NSString *state = [trade ownsShip:fit] ? L10n(@"driftline.inspect.owned")
+                : [NSString stringWithFormat:@"%d CR", row.price];
+            if (!location) state = L10n(@"driftline.yard.unavailable");
+            else if (!local) state = [NSString stringWithFormat:@"%@  %@",state,L10nExpand([trade stationNamed:location].name)];
+            else if ([fit isEqual:active]) state = L10n(@"driftline.yard.active");
+            [text appendFormat:@"%@ %@  %@  %3.0f   %4.2f  %3dt  %4.0f  %@\n",
+                i == selected ? @">" : @" ", DColumn(DShipName(fit),14), DColumn(L10nExpand(row.role),15),
+                [trade maxSpeedForShip:fit], [trade turnRateForShip:fit],
+                [trade cargoCapacityForShip:fit], [trade maxHullForShip:fit], state];
+        }];
+        NSString *fit = trade.fleet[selected].identifier;
+        [text appendFormat:@"%@ %@   %@ %+.0f   %@ %+.2f   %@ %+d t   %@ %+.0f\n",
+            L10n(@"driftline.yard.compare"),DShipName(active),
+            L10n(@"driftline.inspect.speed"),[trade maxSpeedForShip:fit]-[trade maxSpeedForShip:active],
+            L10n(@"driftline.inspect.turn"),[trade turnRateForShip:fit]-[trade turnRateForShip:active],
+            L10n(@"driftline.inspect.hold"),[trade cargoCapacityForShip:fit]-[trade cargoCapacityForShip:active],
+            L10n(@"driftline.hull.label"),[trade maxHullForShip:fit]-[trade maxHullForShip:active]];
+        [text appendString:L10n(@"driftline.yard.help")];
+    } else {
+        [trade.upgrades enumerateObjectsUsingBlock:^(DUpgrade *upgrade, NSUInteger i, BOOL *stop) {
+            NSUInteger index = trade.fleet.count + i;
+            NSString *state = [trade hasUpgrade:upgrade.identifier onShip:trade.ledger.ship]
+                ? L10n(@"driftline.yard.fitted")
+                : [NSString stringWithFormat:@"%d CR", upgrade.price];
+            [text appendFormat:@"%@ %@  %@\n",
+             index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
+             L10nExpand(upgrade.name), state];
+        }];
+        int repair = [trade repairCostForShip:trade.ledger.ship];
+        NSUInteger repairIndex = trade.fleet.count + trade.upgrades.count;
+        [text appendFormat:@"%@ %@  %@\n",
+         repairIndex == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
+         L10n(@"driftline.yard.repair"),
+         repair > 0 ? [NSString stringWithFormat:@"%d CR", repair] : L10n(@"driftline.yard.sound")];
+        [trade.liveries enumerateObjectsUsingBlock:^(NSDictionary *livery, NSUInteger i, BOOL *stop) {
+            NSUInteger index = trade.fleet.count + trade.upgrades.count + 1 + i;
+            BOOL fitted = [[trade liveryForShip:trade.ledger.ship] isEqualToString:livery[@"id"]];
+            [text appendFormat:@"%@ %@  %@\n",
+             index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
+             [self liveryTitle:livery[@"id"]],
+             fitted ? L10n(@"driftline.yard.fitted") : [NSString stringWithFormat:@"%d CR", [trade paintCost]]];
+        }];
+        [text appendString:L10n(@"driftline.yard.refithelp")];
+    }
+    return text;
+}
+
 - (void)refresh {
     CGSize size = self.size;
     _title.position = CGPointMake(size.width * 0.5, size.height - 36);
@@ -215,7 +289,7 @@
     _title.text = L10n(@"driftline.title");
     _status.text = [NSString stringWithFormat:@"%@  %d CR   %@  %d / %d t   %@  %@   %@ %.0f/%.0f",
                     L10n(@"driftline.hud.credits"), trade.ledger.credits,
-                    trade.ledger.ship, load, hold,
+                    DShipName(trade.ledger.ship), load, hold,
                     station ? L10nExpand(station.name) : L10n(@"driftline.hud.sector"),
                     station ? [self economyName:station.economy] : @"",
                     L10n(@"driftline.hull.label"), _world.hull, _world.maxHull];
@@ -272,8 +346,7 @@
     DCraft *near = _world.activity == DOnFoot ? [_world nearestParkedShip] : nil;
     if (near && !_world.marketOpen && !_world.shipyardOpen && !_world.contractsOpen && !_world.helpOpen) {
         DShipFit *nearFit = [trade fitNamed:near.identifier];
-        const ShipDef *def = ShipDefNamed(near.identifier);
-        NSString *name = def ? L10nExpand([NSString stringWithUTF8String:def->displayName]) : near.identifier;
+        NSString *name = DShipName(near.identifier);
         NSString *owned = [_world ownsCraft:near] ? L10n(@"driftline.inspect.owned")
             : [trade ownsShip:near.identifier] ? L10n(@"driftline.yard.remote")
             : [NSString stringWithFormat:@"%@ %d", L10n(@"driftline.inspect.price"), nearFit.price];
@@ -370,63 +443,22 @@
         if (route) {
             DCommodity *good = [trade commodityNamed:route[@"commodity"]];
             DStationDef *dest = [trade stationNamed:route[@"to"]];
-            [text appendFormat:@"%@  %@  %@  %+d CR/t  %d t  %+d CR\n",
+            [text appendFormat:@"%@  %@  %@  %+d CR/t  %d t  %+lld CR\n",
              L10n(@"driftline.market.route"), L10nExpand(good.name), L10nExpand(dest.name),
-             [route[@"profit"] intValue], [route[@"tonnes"] intValue], [route[@"trip"] intValue]];
+             [route[@"profit"] intValue], [route[@"tonnes"] intValue], [route[@"trip"] longLongValue]];
         }
+        DCommodity *selected = trade.commodities[_world.marketIndex];
+        int price = [market quoteFor:selected.identifier].price;
+        int buy = [_world marketUnitsForSale:NO], sell = [_world marketUnitsForSale:YES];
+        NSString *lot = _world.marketLot ? [NSString stringWithFormat:@"%d t",_world.marketLot] : L10n(@"driftline.market.max");
+        [text appendFormat:@"%@  ◀ %@ ▶   %@ %d t / %lld CR   %@ %d t / %lld CR\n",
+            L10nExpand(selected.name),lot,L10n(@"driftline.market.buy"),buy,(long long)buy*price,
+            L10n(@"driftline.market.sell"),sell,(long long)sell*price];
         [text appendString:L10n(@"driftline.market.help")];
         _market.text = text;
         _market.hidden = NO;
     } else if (_world.shipyardOpen) {
-        NSMutableString *text = [NSMutableString stringWithFormat:@"%@\n%@  %d CR   %@  %d / %d t\n",
-                                 L10n(@"driftline.yard.title"),
-                                 L10n(@"driftline.hud.credits"), trade.ledger.credits,
-                                 L10n(@"driftline.market.hold"), load, hold];
-        [trade.fleet enumerateObjectsUsingBlock:^(DShipFit *row, NSUInteger i, BOOL *stop) {
-            const ShipDef *def = ShipDefNamed(row.identifier);
-            NSString *name = def ? L10nExpand([NSString stringWithUTF8String:def->displayName]) : row.identifier;
-            NSString *here=_world.dockedStation?:_world.interior;
-            DCraft *local=[_world availableCraft:row.identifier atStation:here];
-            NSString *remote=[_world ownedCraftStation:row.identifier];
-            NSString *state=nil;
-            if(local&&[trade.ledger.ship isEqual:row.identifier])state=L10n(@"driftline.yard.active");
-            else if(local&&[_world ownsCraft:local])state=L10n(@"driftline.inspect.owned");
-            else if(local)state=[NSString stringWithFormat:@"%d CR",row.price];
-            else if(remote)state=[NSString stringWithFormat:@"%@ %@",L10n(@"driftline.yard.remote"),L10nExpand([trade stationNamed:remote].name)];
-            else state=L10n(@"driftline.yard.unavailable");
-            [text appendFormat:@"%@ %@  %@  %@ %.0f  %@ %.2f  %@ %d t  %@ %.0f  %@\n",
-             i == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
-             name, L10nExpand(row.role),
-             L10n(@"driftline.inspect.speed"), [trade maxSpeedForShip:row.identifier],
-             L10n(@"driftline.inspect.turn"), [trade turnRateForShip:row.identifier],
-             L10n(@"driftline.inspect.hold"), [trade cargoCapacityForShip:row.identifier],
-             L10n(@"driftline.hull.label"),[trade maxHullForShip:row.identifier],state];
-        }];
-        [trade.upgrades enumerateObjectsUsingBlock:^(DUpgrade *upgrade, NSUInteger i, BOOL *stop) {
-            NSUInteger index = trade.fleet.count + i;
-            NSString *state = [trade hasUpgrade:upgrade.identifier onShip:trade.ledger.ship]
-                ? L10n(@"driftline.yard.fitted")
-                : [NSString stringWithFormat:@"%d CR", upgrade.price];
-            [text appendFormat:@"%@ %@  %@\n",
-             index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
-             L10nExpand(upgrade.name), state];
-        }];
-        int repair = [trade repairCostForShip:trade.ledger.ship];
-        NSUInteger repairIndex = trade.fleet.count + trade.upgrades.count;
-        [text appendFormat:@"%@ %@  %@\n",
-         repairIndex == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
-         L10n(@"driftline.yard.repair"),
-         repair > 0 ? [NSString stringWithFormat:@"%d CR", repair] : L10n(@"driftline.yard.sound")];
-        [trade.liveries enumerateObjectsUsingBlock:^(NSDictionary *livery, NSUInteger i, BOOL *stop) {
-            NSUInteger index = trade.fleet.count + trade.upgrades.count + 1 + i;
-            BOOL fitted = [[trade liveryForShip:trade.ledger.ship] isEqualToString:livery[@"id"]];
-            [text appendFormat:@"%@ %@  %@\n",
-             index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
-             [self liveryTitle:livery[@"id"]],
-             fitted ? L10n(@"driftline.yard.fitted") : [NSString stringWithFormat:@"%d CR", [trade paintCost]]];
-        }];
-        [text appendString:L10n(@"driftline.yard.help")];
-        _market.text = text;
+        _market.text = [self shipyardText];
         _market.hidden = NO;
     } else if (_world.contractsOpen) {
         NSString *stationId = _world.dockedStation ?: @"drift";
@@ -620,7 +652,7 @@
      L10n(@"driftline.help.career"),
      L10n(@"driftline.help.rank"), [self rankTitle:trade.ratingKey], trade.ratingPoints,
      L10n(@"driftline.hud.credits"), trade.ledger.credits,
-     L10n(@"driftline.help.ship"), trade.ledger.ship,
+     L10n(@"driftline.help.ship"), DShipName(trade.ledger.ship),
      L10n(@"driftline.hull.label"), _world.hull, _world.maxHull,
      L10n(@"driftline.help.livery"), [self liveryTitle:[trade liveryForShip:trade.ledger.ship]],
      L10n(@"driftline.help.fleet"), (unsigned long)trade.ledger.owned.count,

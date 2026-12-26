@@ -81,6 +81,8 @@
     if (_world.marketOpen || _world.shipyardOpen || _world.contractsOpen || _world.helpOpen) {
         if (actions & InputActionUp) move.y = 1;
         if (actions & InputActionDown) move.y = -1;
+        if (actions & InputActionLeft) move.x = -1;
+        if (actions & InputActionRight) move.x = 1;
     }
     float throttle = controls.throttle;
     if (keyboard) {
@@ -105,7 +107,9 @@
         .chart = keyboard && (actions & InputActionNextControl) != 0,
     };
     if (_world.activity == DOnFoot && keyboard) {
-        BOOL talk = controls.roll > 0.5f;
+        // In expert flight controls the right arrow also contributes roll.
+        // Adjusting a shop selection must never trigger a purchase.
+        BOOL talk = controls.roll > 0.5f && !_world.marketOpen && !_world.shipyardOpen && !_world.contractsOpen;
         if (talk && !_talkHeld) input.confirm = YES;
         _talkHeld = talk;
     } else {

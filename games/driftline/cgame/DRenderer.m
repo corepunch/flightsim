@@ -737,6 +737,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     SCNMaterial *padMaterial = DTexture(@"andromeda-floor/lift");
     DTileBox(mark, 1.2f, 3.2f);
     for (DShipFit *fit in _world.trade.fleet) {
+        if (!fit.hasBay) continue;
         SCNNode *pad = DBox(SCNVector3Make(14, 0.05, 16), fit.bay + simd_make_float3(0, -0.85f, 0), padMaterial);
         [_cues addChildNode:pad];
         SCNNode *lip = DBox(SCNVector3Make(14.4, 0.04, 0.35), fit.bay + simd_make_float3(0, 0.1f, -8.1f), hazard);

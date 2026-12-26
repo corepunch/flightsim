@@ -162,8 +162,11 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 @end
 @implementation DOutpostPort @end
 
+static const int DFleetVersion = 2;
+
 @interface DParkingSlot : NSObject
 @property(nonatomic,copy) NSString *identifier,*station,*stock;
+@property(nonatomic) int stockSince;
 @property(nonatomic,copy) NSArray<NSString *> *fits;
 @property(nonatomic) simd_float3 floor;
 @end
@@ -268,7 +271,11 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
 - (BOOL)marketOpen { return _servicePanel==DServiceMarket; }
 - (BOOL)shipyardOpen { return _servicePanel==DServiceShipyard; }
 - (BOOL)contractsOpen { return _servicePanel==DServiceContracts; }
-- (void)showServicePanel:(DServicePanel)panel { _servicePanel=panel; _marketLatch=NO; }
+- (void)showServicePanel:(DServicePanel)panel {
+    _servicePanel=panel;
+    _marketLatch=NO;
+    _marketLot=1;
+}
 
 - (instancetype)initWithTrade:(DTrade *)trade {
     return [self initWithTrade:trade saveDirectory:nil];
@@ -577,8 +584,20 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
         DCraft *c=[self craftInstance:_ownedInstances[fit]];
         return c.parked&&[c.station isEqual:station]?c:nil;
     }
-    for(DCraft *c in [self parkedCraftAt:station])if([c.identifier isEqual:fit]&&![self ownsCraft:c])return c;
+    for(DCraft *c in _craft)if(c.parked&&[c.station isEqual:station]&&[c.identifier isEqual:fit])return c;
     return nil;
+}
+- (NSString *)shipyardStationForFit:(NSString *)fit {
+    // Prefer a local sale. Once purchased, only the actual owned unit counts.
+    if ([_trade ownsShip:fit]) return [self ownedCraftStation:fit];
+    NSString *here = _dockedStation ?: _interior;
+    NSString *first = nil;
+    for (DCraft *craft in _craft) {
+        if (!craft.parked || ![craft.identifier isEqual:fit]) continue;
+        if ([craft.station isEqual:here]) return here;
+        if (!first) first = craft.station;
+    }
+    return first;
 }
 - (BOOL)slotFree:(DParkingSlot *)slot except:(DCraft *)craft {
     for(DCraft *other in _craft)
@@ -622,15 +641,17 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
             for(id fit in fits)if(![fit isKindOfClass:NSString.class]||![_trade fitNamed:fit])return NO;
             [ids addObject:key];
             DParkingSlot *slot=[DParkingSlot new];slot.identifier=key;slot.station=sid;slot.stock=stock?:@"";
+            slot.stockSince=JSONInt(row,@"stockSince",1);
+            if(slot.stockSince<1||slot.stockSince>DFleetVersion)return NO;
             slot.floor=Vec3(floor);slot.fits=fits?:@[];[slots addObject:slot];
             if(!stock.length)continue;
             DCraft *craft=[DCraft new];craft.identifier=stock;craft.instanceID=[NSString stringWithFormat:@"%@/%@",sid,key];
             if(![self slot:slot fitsCraft:craft])return NO;
             [self placeCraft:craft slot:slot];[_craft addObject:craft];
-            // The six original home stock types are the deterministic legacy
-            // migration defaults. A later real purchase records the exact
-            // instance even when the purchased fit also exists at home.
-            if(station.hangar&&[_trade ownsShip:stock])_ownedInstances[stock]=craft.instanceID;
+            // Legacy duplicate fits prefer Drift. Outpost-only models also
+            // need a provisional owner until the exact saved ID is restored.
+            if([_trade ownsShip:stock]&&(station.hangar||!_ownedInstances[stock]))
+                _ownedInstances[stock]=craft.instanceID;
         }
         parking[sid]=slots;
     }
@@ -1466,23 +1487,48 @@ static const float DTugCruise=13.f, DTugLift=5.f, DTugSlew=1.6f;
     [self showServicePanel:DServiceNone];[self launchFromHelm];
 }
 
+// One move per stick deflection. A diagonal must never change both the
+// commodity and the transaction size on the same input.
+- (int)stepList:(NSInteger *)index count:(NSInteger)count move:(simd_float2)move {
+    float strength = fmaxf(fabsf(move.x),fabsf(move.y));
+    if (strength < .3f) _marketLatch = NO;
+    if (_marketLatch || strength <= .6f || count <= 0) return 0;
+    _marketLatch = YES;
+    if (fabsf(move.x) > fabsf(move.y)) return move.x > 0 ? 1 : -1;
+    *index = (*index + (move.y > 0 ? count - 1 : 1)) % count;
+    return 0;
+}
+
+- (int)marketUnitsForSale:(BOOL)selling {
+    NSString *good = _trade.commodities[_marketIndex].identifier;
+    NSString *station = _dockedStation ?: @"drift";
+    int available = selling ? [_trade maxSellUnits:good at:station] : [_trade maxBuyUnits:good at:station];
+    return _marketLot ? MIN(_marketLot,available) : available;
+}
+
 - (void)stepMarket:(DInput)input {
     if (input.back || input.market) { [self showServicePanel:DServiceNone]; return; }
     NSInteger count = (NSInteger)_trade.commodities.count;
-    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
-    if (!_marketLatch && input.move.y > 0.6f) { _marketIndex = (_marketIndex + count - 1) % count; _marketLatch = YES; }
-    if (!_marketLatch && input.move.y < -0.6f) { _marketIndex = (_marketIndex + 1) % count; _marketLatch = YES; }
+    int step = [self stepList:&_marketIndex count:count move:input.move];
+    if (step) {
+        static const int lots[] = {1, 5, 0};
+        int i = _marketLot == 1 ? 0 : _marketLot == 5 ? 1 : 2;
+        _marketLot = lots[(i + step + 3) % 3];
+    }
     DCommodity *good = _trade.commodities[_marketIndex];
     NSString *station = _dockedStation ?: @"drift";
     NSString *error = nil;
     if (input.confirm) {
-        if (![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        // Let the ledger explain a zero limit (full hold, no stock, etc.).
+        int units = MAX(1,[self marketUnitsForSale:NO]);
+        if (![_trade buy:good.identifier tonnes:units at:station error:&error]) [self note:error];
         else { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
         [self save];
     } else if (input.sell) {
         NSInteger rankBefore=_trade.ratingTier;
         int profitBefore=_trade.profit;
-        if (![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
+        int units = MAX(1,[self marketUnitsForSale:YES]);
+        if (![_trade sell:good.identifier tonnes:units at:station error:&error]) [self note:error];
         else {
             [self note:_trade.profit>profitBefore?@"driftline.toast.profit":@"driftline.toast.sold"];
             [self noteRankFrom:rankBefore];
@@ -1498,9 +1544,21 @@ static const float DTugCruise=13.f, DTugLift=5.f, DTugSlew=1.6f;
     NSInteger upgrades = (NSInteger)_trade.upgrades.count;
     NSInteger paints = (NSInteger)_trade.liveries.count;
     NSInteger count = ships + upgrades + 1 + paints;
-    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
-    if (!_marketLatch && input.move.y > 0.6f) { _shipyardIndex = (_shipyardIndex + count - 1) % count; _marketLatch = YES; }
-    if (!_marketLatch && input.move.y < -0.6f) { _shipyardIndex = (_shipyardIndex + 1) % count; _marketLatch = YES; }
+    if ([self stepList:&_shipyardIndex count:count move:input.move])
+        _shipyardIndex = _shipyardIndex < ships ? ships : 0;
+    if (input.sell && !input.confirm && _shipyardIndex < ships) {
+        NSString *target = [self shipyardStationForFit:_trade.fleet[_shipyardIndex].identifier];
+        if (!target || [target isEqual:(_dockedStation ?: _interior)]) return;
+        if ([self activeBountyTarget]) { [self note:@"driftline.yard.bounty"]; return; }
+        DBody *station = [self bodyNamed:target];
+        if (!station) return;
+        NSUInteger index = [[self navBodies] indexOfObject:station];
+        if (index != NSNotFound) {
+            _navIndex = (NSInteger)index;
+            [self note:@"driftline.yard.plotted"];
+        }
+        return;
+    }
     NSString *error = nil;
     if (input.confirm) {
         if (_shipyardIndex < ships) {
@@ -2572,7 +2630,7 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
     // an arbitrary in-flight coordinate. The real slot remains explicit.
     for(DCraft *craft in _craft)if(craft.instanceID.length&&craft.station.length&&craft.slotID.length)
         locations[craft.instanceID]=@{@"station":craft.station,@"slot":craft.slotID};
-    state[@"fleetWorld"]=@{@"version":@1,@"owned":[_ownedInstances copy],@"locations":locations};
+    state[@"fleetWorld"]=@{@"version":@(DFleetVersion),@"owned":[_ownedInstances copy],@"locations":locations};
     DBody *target=[self activeBountyTarget];
     if(target)state[@"bountyEncounter"]=@{@"version":@1,@"contract":target.bountyContractID,
         @"position":@[@(target.position.x),@(target.position.y),@(target.position.z)],
@@ -2581,31 +2639,53 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
 }
 
 - (BOOL)restoreFleet:(NSDictionary *)saved lastDock:(NSString *)dock {
-    if(![saved isKindOfClass:NSDictionary.class]||[saved[@"version"] intValue]!=1)return NO;
+    if(![saved isKindOfClass:NSDictionary.class])return NO;
+    int version=JSONInt(saved,@"version",0);
+    if(version<1||version>DFleetVersion)return NO;
     NSDictionary *owners=saved[@"owned"],*locations=saved[@"locations"];
     if(![owners isKindOfClass:NSDictionary.class]||![locations isKindOfClass:NSDictionary.class]||
-       owners.count!=_trade.ledger.owned.count||locations.count!=_craft.count)return NO;
+       owners.count!=_trade.ledger.owned.count)return NO;
     for(NSString *fit in _trade.ledger.owned){
         DCraft *craft=[self craftInstance:owners[fit]];
         if(!craft||![craft.identifier isEqual:fit])return NO;
     }
-    NSMutableDictionary *slots=[NSMutableDictionary dictionary];NSMutableSet *occupied=[NSMutableSet set];
+    NSMutableDictionary<NSString *,DParkingSlot *> *slots=[NSMutableDictionary dictionary];
+    NSMutableSet<DParkingSlot *> *occupied=[NSMutableSet set];
+    NSMutableArray<DCraft *> *visitors=[NSMutableArray array];
+    // An older packet must still account for every instance from its own
+    // catalogue. New dealer stock cannot be claimed by an older owner ID.
     for(DCraft *craft in _craft){
-        NSDictionary *row=locations[craft.instanceID];if(![row isKindOfClass:NSDictionary.class])return NO;
+        DParkingSlot *home=[self slotNamed:craft.slotID atStation:craft.station];
+        NSDictionary *row=locations[craft.instanceID];
+        BOOL owned=[owners[craft.identifier] isEqual:craft.instanceID];
+        if(home.stockSince>version){
+            if(row||owned)return NO;
+            slots[craft.instanceID]=home;
+            continue;
+        }
+        if(![row isKindOfClass:NSDictionary.class])return NO;
         DParkingSlot *slot=[self slotNamed:row[@"slot"] atStation:row[@"station"]];
-        if(![self slot:slot fitsCraft:craft])return NO;
-        NSString *key=[NSString stringWithFormat:@"%@/%@",slot.station,slot.identifier];
-        if([occupied containsObject:key])return NO;
-        [occupied addObject:key];slots[craft.instanceID]=slot;
+        if(![self slot:slot fitsCraft:craft]||[occupied containsObject:slot])return NO;
+        if(!owned&&slot!=home)return NO;
+        [occupied addObject:slot];
+        slots[craft.instanceID]=slot;
+        if(slot.stockSince>version)[visitors addObject:craft];
+    }
+    if(occupied.count!=locations.count)return NO;
+    // Keep visitors on the same station if their former pad now has stock.
+    // Wait until all old positions are known before choosing a spare pad.
+    for(DCraft *craft in visitors){
+        DParkingSlot *replacement=nil;
+        for(DParkingSlot *pad in _parking[slots[craft.instanceID].station]){
+            if(pad.stockSince>version||[occupied containsObject:pad])continue;
+            if([self slot:pad fitsCraft:craft]){replacement=pad;break;}
+        }
+        if(!replacement)return NO;
+        slots[craft.instanceID]=replacement;
+        [occupied addObject:replacement];
     }
     DCraft *active=[self craftInstance:owners[_trade.ledger.ship]];
     DParkingSlot *activeSlot=slots[active.instanceID];if(![activeSlot.station isEqual:dock])return NO;
-    // Unowned dealership stock has not been flown or moved; a save may never
-    // grant remote stock/location changes by accident.
-    for(DCraft *c in _craft)if(![owners[c.identifier] isEqual:c.instanceID]){
-        DParkingSlot *home=slots[c.instanceID];
-        if(![home.station isEqual:c.station]||![home.identifier isEqual:c.slotID])return NO;
-    }
     _ownedInstances=[owners mutableCopy];
     for(DCraft *c in _craft)[self placeCraft:c slot:slots[c.instanceID]];
     return YES;
