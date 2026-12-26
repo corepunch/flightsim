@@ -15,13 +15,17 @@ typedef struct {
     simd_float2 lookDelta;
     float throttle, pitch, yaw, roll;
     bool fire, boost, confirm, market, back, sell, help, chart;
+    bool cycleWeapon;
 } DInput;
+
+simd_float3 DWeaponDirection(DWeapon weapon,int pellet,simd_quatf attitude);
 
 static inline DInput DConsumeInput(DInput *pending) {
     DInput step = *pending;
     pending->lookDelta = 0;
     pending->confirm = pending->market = pending->back = pending->sell = false;
     pending->help = pending->chart = false;
+    pending->cycleWeapon = false;
     return step;
 }
 
@@ -59,6 +63,9 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) NSInteger pathIndex;
 @property (nonatomic) BOOL station, beacon, traffic, pirate, canister, hostile;
 @property (nonatomic) float hull, maxHull, fireCool;
+@property (nonatomic, copy, nullable) NSString *prizeFit;
+@property (nonatomic) simd_quatf disabledAttitude;
+@property (nonatomic) int oreCapacity, oreLeft;
 @property (nonatomic, copy) NSString *commodity;
 @property (nonatomic) int tonnes;
 // A player-jettisoned canister carries its actual original FIFO purchase receipts.
@@ -131,6 +138,10 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) float flightThrottle;
 @property (nonatomic, copy, readonly) NSString *lastDock;
 @property (nonatomic, readonly) NSArray<DShot *> *shots;
+@property (nonatomic, readonly) BOOL utilityMode;
+@property (nonatomic, readonly) float actionProgress;
+@property (nonatomic, readonly, nullable) DBody *utilityTarget;
+@property (nonatomic, copy, readonly, nullable) NSString *recoveryStation;
 @property (nonatomic, readonly) DBody *combatTarget;
 @property (nonatomic, readonly) float hull;
 @property (nonatomic, readonly) float maxHull;

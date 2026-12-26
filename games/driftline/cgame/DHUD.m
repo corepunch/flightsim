@@ -1,6 +1,12 @@
 #import "Driftline.h"
 #import "Common.h"
 
+static NSString *DFactionName(NSString *faction) {
+    if ([faction isEqual:@"union"]) return L10n(@"driftline.faction.union");
+    if ([faction isEqual:@"syndicate"]) return L10n(@"driftline.faction.syndicate");
+    return L10n(@"driftline.faction.concord");
+}
+
 @implementation DHUD {
     DWorld *_world;
     SKLabelNode *_title, *_status, *_inspect, *_nav, *_prompt, *_toast, *_market, *_zone, *_radar;
@@ -63,7 +69,8 @@
     _help = [self label:13];
     _help.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _help.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
-    _help.numberOfLines = 32;
+    _help.numberOfLines = 0;
+    _help.zPosition=11;
     _hint = [self label:13];
     _hint.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _hint.fontColor = [SKColor colorWithWhite:0.78 alpha:1];
@@ -71,6 +78,7 @@
     _helpBack.fillColor = [SKColor colorWithWhite:0.04 alpha:0.88];
     _helpBack.strokeColor = [SKColor colorWithRed:0.35 green:0.85 blue:1 alpha:0.7];
     _helpBack.lineWidth = 1.5;
+    _helpBack.zPosition=10;
     _help.hidden = YES;
     _helpBack.hidden = YES;
     _scanBack = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(220, 12) cornerRadius:3];
@@ -111,6 +119,9 @@
 
 - (NSString *)localized:(NSString *)key {
     if (!key.length) return @"";
+    if ([key isEqual:@"driftline.toast.captured"])
+        return [NSString stringWithFormat:L10n(@"driftline.toast.captured"),
+                L10nExpand([_world.trade stationNamed:_world.recoveryStation].name)];
     if ([key isEqualToString:@"driftline.toast.rank"])
         return [NSString stringWithFormat:L10n(@"driftline.toast.rank"), [self rankTitle:_world.trade.ratingKey]];
     if ([key isEqualToString:@"driftline.error.lot"]) return L10n(@"driftline.error.lot");
@@ -215,6 +226,10 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
                 [trade cargoCapacityForShip:fit], [trade maxHullForShip:fit], state];
         }];
         NSString *fit = trade.fleet[selected].identifier;
+        DWeapon gun=trade.fleet[selected].weapon;
+        [text appendFormat:@"%@   %d × %.0f %@   %.2f s   %.0f m   ±%.1f°\n",
+            L10nExpand(trade.fleet[selected].weaponName),gun.pellets,gun.damage,
+            L10n(@"driftline.weapon.damage"),gun.interval,gun.speed*gun.life,gun.spread];
         [text appendFormat:@"%@ %@   %@ %+.0f   %@ %+.2f   %@ %+d t   %@ %+.0f\n",
             L10n(@"driftline.yard.compare"),DShipName(active),
             L10n(@"driftline.inspect.speed"),[trade maxSpeedForShip:fit]-[trade maxSpeedForShip:active],
@@ -290,9 +305,23 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
                     L10n(@"driftline.hud.credits"), trade.ledger.credits,
                     DShipName(trade.ledger.ship), load, hold,
                     station ? L10nExpand(station.name) : L10n(@"driftline.hud.sector"),
-                    station ? [self economyName:station.economy] : @"",
+                    station ? [NSString stringWithFormat:@"%@  %@ %+d",[self economyName:station.economy],
+                               DFactionName(station.faction),[trade reputationForFaction:station.faction]]
+                        : (_world.utilityMode ? L10n(@"driftline.weapon.utility") :
+                           L10nExpand([trade fitNamed:trade.ledger.ship].weaponName)),
                     L10n(@"driftline.hull.label"), _world.hull, _world.maxHull];
     _prompt.text = [self localized:_world.prompt];
+    DBody *lock=_world.utilityTarget;
+    if (lock) {
+        NSString *detail=lock.pirate
+            ? [NSString stringWithFormat:@"%@  %.0f%%",lock.prizeFit.length?DShipName(lock.prizeFit):lock.callsign,
+               100.f*lock.hull/fmaxf(1,lock.maxHull)]
+            : [NSString stringWithFormat:@"%@  %d t",L10nExpand(lock.name),lock.oreLeft];
+        _prompt.text=[NSString stringWithFormat:@"%@  ·  %.0f m  ·  %@",
+                      detail,simd_distance(_world.cameraFocus,lock.position),_prompt.text];
+    }
+    if (_world.actionProgress>0)
+        _prompt.text=[_prompt.text stringByAppendingFormat:@"   %.0f%%",100*_world.actionProgress];
     if (_world.dialogue.length) {
         _toast.text = _world.dialogue;
         _toast.alpha = MIN(1.f, MAX(0.15f, _world.dialogueAge / 0.35f));
@@ -462,6 +491,9 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
         NSMutableString *text = [NSMutableString stringWithFormat:@"%@  %@\n%@  %d CR\n",
                                  L10n(@"driftline.contract.title"), L10nExpand([trade stationNamed:stationId].name),
                                  L10n(@"driftline.hud.credits"), trade.ledger.credits];
+        NSString *faction=[trade stationNamed:stationId].faction;
+        [text appendFormat:@"%@ %+d   %@  %+d%%\n",DFactionName(faction),[trade reputationForFaction:faction],
+             L10n(@"driftline.faction.offers"),[trade contractBonusPercentAt:stationId]];
         if (trade.activeContract) {
             [text appendFormat:@"%@  %@  %.0fs%@\n", L10n(@"driftline.contract.active"),
              [self contractTitle:trade.activeContract], trade.contractLeft,
@@ -502,6 +534,12 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
     }
     [self layoutActiveContract:size];
     if(scanning)[self layoutScan:size];
+    else if (!onFoot && _world.utilityMode && !_world.helpOpen) {
+        CGFloat left=CGRectGetMaxX(_radar.frame)+10,right=CGRectGetMinX(_radarRing.frame)-10;
+        if (right-left>=300) [self layoutMessageStack:right-left center:(left+right)*.5 bottom:26];
+        else [self layoutMessageStack:MAX(160,size.width-32) center:size.width*.5
+                              bottom:MAX(CGRectGetMaxY(_radar.frame),CGRectGetMaxY(_radarRing.frame))+12];
+    }
     else if(onFoot&&_mini&&!_mini.hidden)[self layoutFootMessages:size];
 }
 
@@ -631,11 +669,13 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
     _help.hidden = !_world.helpOpen;
     if (!_world.helpOpen) return;
     DTrade *trade = _world.trade;
-    NSMutableString *text = [NSMutableString stringWithFormat:@"%@\n%@\n%@\n%@\n\n%@\n",
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@\n%@\n%@\n%@\n%@\n%@\n\n%@\n",
                              L10n(@"driftline.help.title"),
                              L10n(@"driftline.help.foot"),
                              L10n(@"driftline.help.flight"),
                              L10n(@"driftline.help.menus"),
+                             L10n(@"driftline.help.utility"),
+                             L10n(@"driftline.help.prize"),
                              L10n(@"driftline.help.sector")];
     NSDictionary *event = [trade activeEvent];
     simd_float3 origin = _world.cameraFocus;
@@ -643,8 +683,10 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
         float dist = simd_distance(origin, station.position);
         NSString *law = [trade lawfulStation:station.identifier] ? L10n(@"driftline.help.lawful") : L10n(@"driftline.help.open");
         NSString *rumor = [event[@"station"] isEqualToString:station.identifier] ? [self eventTitle:event[@"name"]] : L10n(@"driftline.help.quiet");
-        [text appendFormat:@"%@  %@  %@  %.0fm\n%@\n",
-         L10nExpand(station.name), [self economyName:station.economy], law, dist, rumor];
+        [text appendFormat:@"%@  %@  %.0fm   %@ %+d   %@ %+d%%\n%@  ·  %@\n",
+         L10nExpand(station.name), [self economyName:station.economy], dist,
+         DFactionName(station.faction),[trade reputationForFaction:station.faction],
+         L10n(@"driftline.faction.offers"),[trade contractBonusPercentAt:station.identifier],law,rumor];
     }
     for (NSString *identifier in @[@"belt", @"wreck"]) {
         DBody *mark = [_world bodyNamed:identifier];
@@ -672,6 +714,16 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
      L10n(@"driftline.help.bounty"), trade.bounty,
      fits.count ? [fits componentsJoinedByString:@", "] : L10n(@"driftline.help.stock")];
     _help.text = text;
+    _help.fontSize=13;
+    CGFloat width=MAX(160,self.size.width-52),height=MAX(160,self.size.height-52);
+    while ((_help.frame.size.width>width || _help.frame.size.height>height) && _help.fontSize>8)
+        _help.fontSize-=.5;
+    CGSize box=_help.frame.size;
+    _help.position=CGPointMake((self.size.width-box.width)*.5,(self.size.height+box.height)*.5);
+    CGPathRef panel=CGPathCreateWithRoundedRect(CGRectInset(_help.frame,-14,-12),8,8,NULL);
+    _helpBack.position=CGPointZero;
+    _helpBack.path=panel;
+    CGPathRelease(panel);
     _market.hidden = YES;
 }
 
@@ -690,6 +742,7 @@ static NSString *DColumn(NSString *value, NSUInteger width) {
         float y = simd_dot(delta, forward) / 900.f * 50.f;
         SKShapeNode *blip = [SKShapeNode shapeNodeWithCircleOfRadius:body.station ? 3.4 : 2.2];
         blip.fillColor = body.pirate ? [SKColor colorWithRed:1 green:0.22 blue:0.18 alpha:1]
+            : body.oreCapacity ? [SKColor colorWithRed:.35 green:1 blue:.74 alpha:1]
             : body.canister ? [SKColor colorWithRed:1 green:0.82 blue:0.28 alpha:1]
             : body.station ? [SKColor colorWithRed:0.35 green:0.9 blue:1 alpha:1]
             : body.traffic ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]

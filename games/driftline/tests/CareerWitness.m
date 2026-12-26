@@ -56,6 +56,88 @@ static void MarketLimitsProof(void){
     CHECK([t maxBuyUnits:@"missing" at:@"sluice"]==0 && [t maxSellUnits:@"food" at:@"missing"]==0);
     printf("PASS buy/sell availability respects hold, credits, market stock, mass and overflow; routes use affordable load sizes\n");
 }
+static void ReputationProof(void){
+    DTrade *t=[DTrade loadDefault:NULL];CHECK(t);
+    CHECK([[t stationNamed:@"drift"].faction isEqual:@"concord"] &&
+          [[t stationNamed:@"helix"].faction isEqual:@"concord"] &&
+          [[t stationNamed:@"sluice"].faction isEqual:@"union"] &&
+          [[t stationNamed:@"cinder"].faction isEqual:@"union"] &&
+          [[t stationNamed:@"freeport"].faction isEqual:@"syndicate"]);
+    CHECK([t reputationForFaction:@"concord"]==0 && [t contractBonusPercentAt:@"drift"]==0);
+    [t changeReputation:140 forFaction:@"concord"];
+    CHECK([t reputationForFaction:@"concord"]==100 && [t contractBonusPercentAt:@"drift"]==20);
+    [t changeReputation:-250 forFaction:@"concord"];
+    CHECK([t reputationForFaction:@"concord"]==-100 && [t contractBonusPercentAt:@"helix"]==-20);
+    [t changeReputation:0 forFaction:@""];CHECK([t contractBonusPercentAt:@"missing"]==0);
+
+    // Board offers include the reputation modifier for normal and Elite jobs;
+    // changing rep after accepting cannot rewrite the accepted payout.
+    [t addRating:120];
+    [t changeReputation:100 forFaction:@"concord"];
+    NSArray *baseBoard=[t boardAt:@"drift"];
+    NSDictionary *baseNormal=baseBoard.firstObject,*baseElite=nil;
+    for(NSDictionary *job in baseBoard)if([job[@"elite"] boolValue])baseElite=job;
+    CHECK(baseElite && ![baseNormal[@"elite"] boolValue]);
+    int baseNormalReward=[baseNormal[@"reward"] intValue],baseEliteReward=[baseElite[@"reward"] intValue];
+    [t changeReputation:100 forFaction:@"concord"];
+    NSArray *favored=[t boardAt:@"drift"];
+    CHECK([favored.firstObject[@"id"] isEqual:baseNormal[@"id"]]);
+    CHECK([favored.firstObject[@"reward"] intValue]==(baseNormalReward*120+50)/100);
+    NSDictionary *favoredElite=nil;
+    for(NSDictionary *job in favored)if([job[@"elite"] boolValue])favoredElite=job;
+    CHECK(favoredElite && [favoredElite[@"id"] isEqual:baseElite[@"id"]] &&
+          [favoredElite[@"reward"] intValue]==(baseEliteReward*120+50)/100);
+    CHECK([t acceptContract:favoredElite error:NULL]);
+    int frozen=[t.activeContract[@"reward"] intValue];
+    [t changeReputation:-200 forFaction:@"concord"];
+    NSDictionary *unfavoredElite=nil;
+    for(NSDictionary *job in [t boardAt:@"drift"])if([job[@"elite"] boolValue])unfavoredElite=job;
+    CHECK([t.activeContract[@"reward"] intValue]==frozen &&
+          [unfavoredElite[@"reward"] intValue]==(baseEliteReward*80+50)/100);
+
+    DTrade *complete=[DTrade loadDefault:NULL];
+    NSDictionary *courier=@{@"id":@"rep-courier",@"type":@"courier",@"from":@"drift",@"to":@"cinder",@"reward":@100,@"seconds":@60};
+    CHECK([complete acceptContract:courier error:NULL] &&
+          [complete completeContractAt:@"cinder" waypointReady:NO error:NULL]);
+    CHECK([complete reputationForFaction:@"concord"]==3);
+    NSDictionary *elite=@{@"id":@"rep-elite",@"type":@"courier",@"from":@"helix",@"to":@"cinder",@"reward":@100,@"seconds":@60,@"elite":@YES};
+    CHECK([complete acceptContract:elite error:NULL] &&
+          [complete completeContractAt:@"cinder" waypointReady:NO error:NULL]);
+    CHECK([complete reputationForFaction:@"concord"]==8);
+
+    DTrade *cancel=[DTrade loadDefault:NULL];
+    NSDictionary *unionJob=@{@"id":@"rep-cancel",@"type":@"courier",@"from":@"sluice",@"to":@"drift",@"reward":@20,@"seconds":@60};
+    CHECK([cancel acceptContract:unionJob error:NULL] && [cancel cancelContract]);
+    CHECK([cancel reputationForFaction:@"union"]==-2);
+    unionJob=@{@"id":@"rep-expire",@"type":@"courier",@"from":@"cinder",@"to":@"drift",@"reward":@20,@"seconds":@1};
+    CHECK([cancel acceptContract:unionJob error:NULL]);[cancel tickContract:2];
+    CHECK([cancel reputationForFaction:@"union"]==-4);
+
+    DTrade *smuggle=[DTrade loadDefault:NULL];
+    NSDictionary *smuggleJob=@{@"id":@"rep-smuggle",@"type":@"smuggle",@"from":@"freeport",@"to":@"sluice",@"commodity":@"narcotics",@"tonnes":@1,@"reward":@40,@"seconds":@60};
+    CHECK([smuggle addCargo:@"narcotics" tonnes:1 error:NULL] &&
+          [smuggle acceptContract:smuggleJob error:NULL] &&
+          [smuggle completeContractAt:@"sluice" waypointReady:NO error:NULL]);
+    CHECK([smuggle reputationForFaction:@"syndicate"]==7 && [smuggle reputationForFaction:@"concord"]==-3);
+    DTrade *bounty=[DTrade loadDefault:NULL];
+    NSDictionary *bountyJob=@{@"id":@"rep-bounty",@"type":@"bounty",@"from":@"freeport",@"to":@"drift",@"reward":@40,@"seconds":@60};
+    CHECK([bounty acceptContract:bountyJob error:NULL] && [bounty claimBountyContract:@"rep-bounty" error:NULL]);
+    CHECK([bounty reputationForFaction:@"syndicate"]==3); // no successful-claim cancel penalty
+
+    DTrade *loop=[DTrade loadDefault:NULL];
+    CHECK([loop buy:@"food" tonnes:1 at:@"sluice" error:NULL] &&
+          [loop sell:@"food" tonnes:1 at:@"sluice" error:NULL]);
+    CHECK([loop reputationForFaction:@"union"]==0);
+    [complete changeReputation:40 forFaction:@"union"];
+    NSDictionary *saved=RoundTrip([complete saveState]);
+    DTrade *loaded=[DTrade loadDefault:NULL];CHECK([loaded loadState:saved]);
+    CHECK([loaded reputationForFaction:@"concord"]==8 && [loaded reputationForFaction:@"union"]==40);
+    NSMutableDictionary *legacy=[saved mutableCopy];[legacy removeObjectForKey:@"factionReputation"];
+    CHECK([loaded loadState:legacy] && [loaded reputationForFaction:@"concord"]==0 && [loaded reputationForFaction:@"union"]==0);
+    [loaded changeReputation:55 forFaction:@"syndicate"];[loaded resetCareer];
+    CHECK([loaded reputationForFaction:@"syndicate"]==0);
+    printf("PASS faction mapping, clamped reputation, frozen regular/Elite offer modifiers, contract rewards, smuggling, cancellation/expiry, bounty success, save compatibility and trade-loop immunity\n");
+}
 static void LedgerProof(void){
     DTrade *t=[DTrade loadDefault:NULL]; CHECK(t);
     // Exact inherited authored hull stats, not one constant fit or a
@@ -190,11 +272,86 @@ static DWorld *Reload(void){
     CHECK([[NSFileManager defaultManager] fileExistsAtPath:saveURL.path]);
     return [[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
 }
+static void HoldFire(DWorld *w,int ticks){
+    for(int k=0;k<ticks;k++)Tick(w,(DInput){.fire=true});
+}
+static void PrizeProof(void){
+    NSURL *old=saveURL;
+    saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    DWorld *w=[[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];
+    DTrade *t=w.trade;
+    DCraft *kite=[w craftNamed:@"kite"],*dealer=[w craftNamed:@"frontier"];
+    w.player.position=[w boardingPointForCraft:dealer];
+    HoldFire(w,60);CHECK(w.actionProgress>.49f && ![t ownsShip:@"frontier"]);
+    Tick(w,(DInput){0});CHECK(!w.actionProgress && !w.heat);
+    HoldFire(w,120);
+    CHECK(w.aboard && [w ownsCraft:dealer] && [w ownsCraft:kite] && kite.parked);
+    CHECK(w.heat==3 && t.ledger.credits==600 && [t reputationForFaction:@"concord"]==-20);
+    DWorld *restored=Reload();
+    CHECK([[restored craftNamed:@"frontier"].instanceID isEqual:dealer.instanceID] && restored.heat==3);
+    w.player.position=(simd_float3){0,.75,26.4};Confirm(w);ParkingTransit(w);
+
+    // Isolate from lanes and customs. Use actual sector rocks, input, holds,
+    // projectile stepping and generated enemies, never private action calls.
+    simd_float3 point={3000,600,-1400};
+    PlaceCustomsFixture(dealer,point);
+    DBody *rock=[w bodyNamed:@"rock0"];
+    rock.position=point+(simd_float3){0,0,-100};
+    Tick(w,(DInput){.cycleWeapon=true});CHECK(w.utilityMode && w.utilityTarget==rock);
+    HoldFire(w,30);Tick(w,(DInput){0});
+    CHECK(rock.oreLeft==4 && !w.actionProgress && w.shots.count==0);
+    CHECK([t addCargo:@"food" tonnes:10 error:NULL]);
+    HoldFire(w,65);CHECK(rock.oreLeft==4 && !w.actionProgress);
+    [t clearHoldOnShip:@"frontier"];
+    HoldFire(w,250);
+    NSArray *freeOre=@[@0,@0,@0,@0];
+    CHECK(!rock.oreLeft && Holds(t,@"minerals",freeOre) && [t reputationForFaction:@"union"]==2);
+    restored=Reload();
+    CHECK(![restored bodyNamed:@"rock0"].oreLeft && Holds(restored.trade,@"minerals",freeOre));
+    CHECK(![t claimShip:@"shrike" error:NULL] && ![t ownsShip:@"shrike"] && Holds(t,@"minerals",freeOre));
+    CHECK([t sell:@"minerals" tonnes:3 at:@"drift" error:NULL]);
+    int paid=t.ledger.credits;
+    CHECK(paid>600 && t.profit==paid-600);
+    rock.position=point+(simd_float3){0,0,-500};
+    PlaceCustomsFixture(dealer,[w bodyNamed:@"wreck"].position+(simd_float3){0,250,0});
+    Tick(w,(DInput){.cycleWeapon=true});
+    DBody *enemy=nil;
+    for(DBody *b in w.bodies) if(b.pirate && b.prizeFit.length){enemy=b;break;}
+    CHECK(enemy && !w.utilityMode);
+    PlaceCustomsFixture(dealer,point);
+    enemy.position=point+(simd_float3){0,0,-100};
+    enemy.speed=0;enemy.fireCool=30;
+    Tick(w,(DInput){.cycleWeapon=true});HoldFire(w,12);
+    CHECK(!w.actionProgress && ![t ownsShip:enemy.prizeFit]);
+    Tick(w,(DInput){.cycleWeapon=true});
+    HoldFire(w,1);CHECK(w.shots.count==2);
+    CHECK(w.shots[0].damage==13 && simd_dot(w.shots[0].velocity,w.shots[1].velocity)>0);
+    CHECK(simd_distance(w.shots[0].velocity,w.shots[1].velocity)>5);
+    for(int k=0;k<35;k++)Tick(w,(DInput){0});
+    CHECK(enemy.hull==22 && !w.shots.count);
+    Tick(w,(DInput){.cycleWeapon=true});HoldFire(w,60);
+    CHECK(w.actionProgress>.49f && w.utilityTarget==enemy);
+    Tick(w,(DInput){0});HoldFire(w,119);CHECK(![t ownsShip:enemy.prizeFit]);
+    HoldFire(w,1);
+    DCraft *prize=[w craftNamed:enemy.prizeFit];
+    CHECK(enemy.hull==0 && [w ownsCraft:prize] && !prize.parked && w.activity==DFlying);
+    CHECK(simd_distance(prize.position,enemy.position)<.01 && w.hull<w.maxHull*.5f);
+    CHECK(dealer.parked && [w.recoveryStation isEqual:dealer.station] && w.craft.count==15);
+    CHECK(!t.piratesDestroyed && !t.bountiesClaimed && t.ledger.credits==paid && Holds(t,@"minerals",@[@0]));
+    restored=Reload();
+    CHECK(restored.craft.count==15 && [[restored craftNamed:prize.identifier].instanceID isEqual:prize.instanceID]);
+    CHECK([[restored ownedCraftStation:dealer.identifier] isEqual:dealer.station]);
+    CHECK([[restored ownedCraftStation:prize.identifier] isEqual:@"drift"] && ![restored bodyNamed:@"rock0"].oreLeft);
+    [restored resetCareer];
+    CHECK(restored.craft.count==14 && [restored bodyNamed:@"rock0"].oreLeft==4);
+    [NSFileManager.defaultManager removeItemAtURL:saveURL error:NULL];saveURL=old;
+    printf("PASS physical theft, mining and sale, twin fire, interrupted transport, damaged prize, recovery and checkpoint\n");
+}
 int main(void){@autoreleasepool {
     setvbuf(stdout,NULL,_IONBF,0);
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-    LedgerProof();MarketLimitsProof();CustomsProof();
+    LedgerProof();MarketLimitsProof();ReputationProof();CustomsProof();PrizeProof();
     DWorld *w=[[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w && [w.interior isEqual:@"drift"] && w.trade.ledger.credits==600);
     // Stock walk from initial spawn to actual authored contract board.
     WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,70},{9.5,0,72.4});
