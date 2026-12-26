@@ -101,3 +101,33 @@ SCNGeometrySource *LCVertexAO(NSData *visibility) {
                                         vectorCount:count floatComponents:YES componentsPerVector:4
                                   bytesPerComponent:4 dataOffset:0 dataStride:sizeof(simd_float4)];
 }
+
+// A recipe may request another slot (glass → wall, marquee → shop).
+// Pass the owner into the block to avoid a self-retain cycle.
+@implementation LCMaterialSlots {
+    NSUInteger _count;
+    NSPointerArray *_live;
+    LCMaterialRecipe _resolve;
+}
+- (instancetype)initWithCount:(NSUInteger)count resolve:(LCMaterialRecipe)resolve {
+    if ((self=[super init])) {
+        _count=count;
+        _live=[NSPointerArray weakObjectsPointerArray];
+        _live.count=count;
+        _resolve=[resolve copy];
+    }
+    return self;
+}
+- (NSUInteger)count { return _count; }
+- (SCNMaterial *)objectAtIndex:(NSUInteger)index {
+    if (index>=_count) [NSException raise:NSRangeException format:@"City material %lu out of range",(unsigned long)index];
+    SCNMaterial *material=(__bridge id)[_live pointerAtIndex:index];
+    if (!material) @autoreleasepool {
+        material=_resolve(self,index);
+        NSCAssert(material,@"Missing city material at %lu",(unsigned long)index);
+        [_live replacePointerAtIndex:index withPointer:(__bridge void *)material];
+        if (_didResolve) _didResolve(material);
+    }
+    return material;
+}
+@end

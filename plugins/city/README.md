@@ -154,6 +154,15 @@ Do not treat removed live allocations as an immediate reduction in RSS.
 
 ### Material resource ownership
 
+[CityMaterials](render/CityMaterials.m) resolves the fixed packet slots on
+the scene thread when a mesh requests each finish. A glaze can request its
+wall, a marquee its shop and an overpaint its original decal. Counting the
+slots, creating a lighting variant or changing a signal never walks the full
+catalog. Geometry retains its live materials. Weak slot and lighting tables
+allow a subsequent mount to rebuild a retired finish with current sky,
+window, vehicle and rail shading. Shared street inputs are scoped to the
+presentation. Tests that need a full snapshot can request a mutable copy.
+
 City material recipes and their mutable sampler, tint and lighting state
 belong to each presentation. Immutable photo rasters are registered by
 local file generation and requested thumbnail extent in

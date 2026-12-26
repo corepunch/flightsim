@@ -370,11 +370,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         @(LCMeshManholeA),@(LCMeshManholeB),@(LCMeshStormDrain),@(LCMeshYardRepair),@(LCMeshYardDust),
         @(LCMeshYardWhitePaint),@(LCMeshYardYellowPaint)] mutableCopy];
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
-    NSMutableDictionary *receivers=[NSMutableDictionary dictionary];
-    for (NSNumber *index in ground)
-        receivers[index]=[_vehicleOcclusion receiverForSurface:materials[index.unsignedIntegerValue]];
+    NSMutableIndexSet *receivers=[NSMutableIndexSet indexSet];
+    for (NSNumber *index in ground) [receivers addIndex:index.unsignedIntegerValue];
+    LCVehicleOcclusion *occlusion=_vehicleOcclusion;
     _streetPalette=[[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots, NSUInteger index) {
-        return receivers[@(index)] ?: materials[index];
+        SCNMaterial *surface=materials[index];
+        return [receivers containsIndex:index] ? [occlusion receiverForSurface:surface] : surface;
     }];
     _nightWindows=[NSHashTable weakObjectsHashTable];
     _nightMarquees=[NSHashTable weakObjectsHashTable];

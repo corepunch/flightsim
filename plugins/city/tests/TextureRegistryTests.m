@@ -22,8 +22,30 @@ static void WriteImage(NSURL *url,uint8_t red) {
     NSCAssert([png writeToURL:url atomically:YES],@"Fixture file");
 }
 
+static void CheckMaterialDemand(void) {
+    __block NSUInteger created=0,registered=0;
+    LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:400 resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
+        if (slot==8) return slots[7];
+        created++;
+        return LCCityMaterial(0xffffff,NO);
+    }];
+    palette.didResolve=^(SCNMaterial *material) { registered++; };
+    NSCAssert(palette.count==400 && !created,@"Sizing the catalog must not resolve slots");
+    __weak SCNMaterial *retired;
+    @autoreleasepool {
+        SCNMaterial *wall=palette[8];
+        retired=wall;
+        NSCAssert(wall==palette[7] && wall==palette[8] && created==1 && registered==2,@"Aliases share one live finish");
+        NSCAssert(palette[12]!=wall && created==2,@"Unrelated slots stay independent");
+    }
+    [SCNTransaction flush];
+    NSCAssert(!retired,@"A palette must not own retired draws");
+    NSCAssert(palette[7] && created==3,@"An evicted finish can be requested again");
+}
+
 int main(void) {
     @autoreleasepool {
+        CheckMaterialDemand();
         NSURL *temp=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
                      URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
         NSCAssert([NSFileManager.defaultManager createDirectoryAtURL:temp withIntermediateDirectories:YES attributes:nil error:NULL],@"Fixture folder");
