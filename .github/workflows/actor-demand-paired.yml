@@ -23,7 +23,7 @@ jobs:
           "$RUNNER_TEMP/boot/bin/python" -m pip install uv
           "$RUNNER_TEMP/boot/bin/uv" venv --python 3.12 "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/boot/bin/uv" pip install --python "$RUNNER_TEMP/py/bin/python" -r plugins/city/tools/city/requirements.txt
-          PATH="$RUNNER_TEMP/py/bin:$PATH" make terrain-assets GAME=harbor-district
+          PATH="$RUNNER_TEMP/py/bin:$RUNNER_TEMP/boot/bin:$PATH" make terrain-assets GAME=harbor-district
       - name: Compare stock tracks on a real walking route and first-frame footprint
         shell: bash
         run: |
