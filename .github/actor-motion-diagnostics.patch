@@ -1,0 +1,72 @@
+diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
+index 167f66a2..c5f8405c 100644
+--- a/games/harbor-district/cgame/HPeople.m
++++ b/games/harbor-district/cgame/HPeople.m
+@@ -41,4 +41,8 @@ static NSArray<NSString *> *HClipSlots(void) {
+ }
+ 
++static _Thread_local double HStockQAImportMS;
++void HStockQAReset(void) { HStockQAImportMS = 0; }
++double HStockQARead(void) { return HStockQAImportMS; }
++
+ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
+     static SkeletalClipLibrary *library;
+@@ -48,8 +52,13 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
+     // The recipe retains the registered clip; each actor samples its own
+     // simulation timeline with independently owned animation tracks.
+-    return [library clipAtURL:url armature:@"Armature" looping:looping
++    CFAbsoluteTime begin = CFAbsoluteTimeGetCurrent();
++    SkeletalClip *clip = [library clipAtURL:url armature:@"Armature" looping:looping
+                 blendDuration:SkeletalMotionTransitionSeconds
+                      trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
+                usesPlayerClock:NO error:error];
++    double elapsed = (CFAbsoluteTimeGetCurrent() - begin) * 1000;
++    HStockQAImportMS += elapsed;
++    if (elapsed >= 1) printf("QACLIP %s %.3f\n", url.lastPathComponent.UTF8String, elapsed);
++    return clip;
+ }
+ 
+diff --git a/games/harbor-district/tests/CharacterWorldReview.m b/games/harbor-district/tests/CharacterWorldReview.m
+index 756db189..42823f7c 100644
+--- a/games/harbor-district/tests/CharacterWorldReview.m
++++ b/games/harbor-district/tests/CharacterWorldReview.m
+@@ -7,4 +7,7 @@
+ // Actual session, normal controls, no actor/model injection. The optional
+ // external pack is selected before HRenderer creates its regular instances.
++extern void HStockQAReset(void);
++extern double HStockQARead(void);
++
+ static simd_float4x4 Look(simd_float3 eye,simd_float3 target) {
+     simd_float3 z=simd_normalize(eye-target),x=simd_normalize(simd_cross((simd_float3){0,1,0},z)),y=simd_cross(z,x);
+@@ -165,7 +168,11 @@ int main(int argc,const char **argv){@autoreleasepool{
+         // Real camera input lowers the walking view toward the user's angle.
+         if(step==12*60)input.lookDelta=(simd_float2){0,.18};
++        HStockQAReset();
+         CFAbsoluteTime begin=CFAbsoluteTimeGetCurrent();
+         [session tick:1.f/60 input:input viewport:size];
+-        [perf addObject:@((CFAbsoluteTimeGetCurrent()-begin)*1000)];
++        double elapsed = (CFAbsoluteTimeGetCurrent()-begin)*1000;
++        double clips = HStockQARead();
++        if (clips >= 1 || elapsed >= 20) printf("QATICK %d %.3f %.3f\n", step, elapsed, clips);
++        [perf addObject:@(elapsed)];
+         BOOL detailed=step>=21*60&&step<=28*60;
+         if(detailed||step<12*60) {
+diff --git a/games/harbor-district/tests/PlayerActionsReview.m b/games/harbor-district/tests/PlayerActionsReview.m
+index 19a711a5..140de191 100644
+--- a/games/harbor-district/tests/PlayerActionsReview.m
++++ b/games/harbor-district/tests/PlayerActionsReview.m
+@@ -151,7 +151,14 @@ static void RiderReceipt(PlayerWitness *q,NSDictionary *playerReceipt) {
+ }
+ 
++extern void HStockQAReset(void);
++extern double HStockQARead(void);
++
+ static NSDictionary *Tick(PlayerWitness *q,HarborInput input,BOOL capture) {
+     @autoreleasepool {
++        HStockQAReset();
++        CFAbsoluteTime begin=CFAbsoluteTimeGetCurrent();
+         [q.session tick:1.f/30 input:input viewport:Viewport];q.ticks++;
++        if (HStockQARead() >= 1) printf("QAACTION %lu %.3f %.3f\n", (unsigned long)q.ticks,
++            (CFAbsoluteTimeGetCurrent()-begin)*1000, HStockQARead());
+         NSDictionary *r=Receipt(q);RiderReceipt(q,r);
+         if(capture&&q.ticks%2==0&&!NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_NO_CAPTURE"]){
