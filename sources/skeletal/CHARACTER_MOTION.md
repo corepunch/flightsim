@@ -24,7 +24,8 @@ Simulation and visual model are separate contracts.
   actual tracks; fading distance takes sample the same stance clock.
   Manual playback can resolve a take on its first action request and retain
   it for subsequent samples, fades and remounts. Harbor shares this cache
-  across each appearance and its wardrobe variants.
+  across each appearance and its wardrobe variants. It prepares the ordinary
+  ground movement and immediate player actions with the character recipe.
 - `SkeletalClipLibrary` registers an authored SceneKit/USD clip once per
   source generation, armature and full playback settings (looping, fade,
   track identity, clock mode). Harbor and Driftline use the same import

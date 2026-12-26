@@ -69,6 +69,12 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
         _family = family;
         _bench = HBenchMotionForAppearance(appearance);
         _takes = [NSMutableDictionary dictionary];
+        // The first movement input can select either gait. Resolve both with
+        // the idle take while acquiring this rig, before it joins the town.
+        for (NSString *semantic in @[@"idle", @"walk", @"run"])
+            if (![self takeForSemantic:semantic]) return nil;
+        if ([appearance isEqualToString:@"player"] &&
+            (![self takeForSemantic:@"jump"] || ![self takeForSemantic:@"punch"])) return nil;
     }
     return self;
 }
@@ -148,6 +154,10 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
     recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
+    if (!recipe.motionTakes) {
+        *error = HCharacterError(NSFileReadCorruptFileError);
+        return nil;
+    }
     recipe.scale = height / 1.88f;
     return recipe;
 }
