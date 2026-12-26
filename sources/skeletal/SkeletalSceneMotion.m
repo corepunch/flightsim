@@ -65,6 +65,8 @@
     NSString *semantic=request.semantic;
     SkeletalSceneTake *take=semantic?_takes[semantic]:nil;
     if (!take || ![_timeline advance:request timing:take.timing contactPhases:take.contacts deltaTime:dt]) return NO;
+    BOOL typedPose=_player.usesStockTracks;
+    if (typedPose) [_player beginManualPoseUpdate];
     // Do not crossfade different physical anchor frames (door, seat, ground).
     if (_began && request.anchor!=_previousAnchor) [_player reset];
     _previousAnchor=request.anchor;_began=YES;_semantic=semantic.copy;
@@ -77,6 +79,7 @@
             [_player sampleFrame:(SkeletalFrame){other.slot,[_timeline phaseForTiming:other.timing]*other.clip.duration}];
         }
     }
+    if (typedPose) [_player endManualPoseUpdate];
     return YES;
 }
 - (NSInteger)footContacts { return _timeline.footContacts; }
@@ -92,13 +95,7 @@
     return YES;
 }
 - (NSDictionary *)animationReceipt {
-    NSMutableArray *tracks=[NSMutableArray array];
-    for (NSString *key in _armature.animationKeys) {
-        SCNAnimationPlayer *track=[_armature animationPlayerForKey:key];
-        if (track) [tracks addObject:@{@"key":key,@"elapsed":@(track.animation.timeOffset),
-            @"duration":@(track.animation.duration),@"weight":@(track.blendFactor),@"speed":@(track.speed)}];
-    }
     return @{@"provider":@"stock",@"semantic":_semantic?:@"",@"phase":@(_timeline.sourcePhase),
-        @"transitioning":@(_player.isBlending),@"footContacts":@(_timeline.footContacts),@"tracks":tracks};
+        @"transitioning":@(_player.isBlending),@"footContacts":@(_timeline.footContacts),@"tracks":_player.trackReceipt};
 }
 @end
