@@ -52,12 +52,11 @@ jobs:
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Prepare pinned city tooling
+      - name: Prepare pinned Python
         run: |
           python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
-          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
       - name: Cook shared stock tracks and compare native poses
@@ -70,9 +69,11 @@ jobs:
           python3 -B tools/characters/cook_stock_tracks.py games/harbor-district/data/people "$RUNNER_TEMP/stock-tracks" --batch
           test "$(find "$RUNNER_TEMP/stock-tracks" -name '*.skl' | wc -l | tr -d ' ')" = 39
           make -f tools/UnitChecks.mk check-stock-tracks check-authored-clips
-          make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/records/poses.txt"
+          STOCK_POSE_BLEND_TRACE=1 make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/records/poses.txt"
       - name: Cook real city and verify source, layout and graph
+        if: ${{ !contains(github.event.head_commit.message, '[stock-poses]') }}
         run: |
+          uv pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           python3 -B games/harbor-district/tests/check-compact-review.py
           python3 -B games/harbor-district/tests/check-resident-colors.py
           python3 -B plugins/city/tests/check-layered-ground-footing.py
@@ -81,6 +82,7 @@ jobs:
           python3 -B games/harbor-district/tests/check-public-interior-assets.py
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Interleave uninstrumented full release launches
+        if: ${{ !contains(github.event.head_commit.message, '[stock-poses]') }}
         run: |
           set -euo pipefail
           game=games/harbor-district

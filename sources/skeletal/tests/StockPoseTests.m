@@ -207,6 +207,38 @@ static NSDictionary<NSString *, SkeletalSceneTake *> *Takes(NSDictionary *clips,
     return takes;
 }
 
+static void TraceMatrix(NSString *label, float weight, float elapsed, simd_float4x4 matrix) {
+    printf("stock trace %s %.9f %.9f", label.UTF8String, weight, elapsed);
+    for (unsigned col = 0; col < 4; ++col) {
+        printf(" %.9f %.9f %.9f", matrix.columns[col].x, matrix.columns[col].y, matrix.columns[col].z);
+    }
+    puts("");
+}
+
+static void TraceBlend(NSArray<NSDictionary *> *tracks, NSDictionary *clips, NSArray<NSString *> *names,
+                       StockPoseRig *a, StockPoseRig *b, SCNNode *model, const SkeletalStockTracks *shape,
+                       SCNRenderer *renderer, double *time, NSUInteger j) {
+    printf("stock trace joint %s\n", a.joints[j].name.UTF8String);
+    TraceMatrix(@"reference", 1, 0, a.joints[j].presentationNode.simdTransform);
+    TraceMatrix(@"candidate", 1, 0, b.joints[j].presentationNode.simdTransform);
+    TraceMatrix(@"rest", 1, 0, a.joints[j].simdTransform);
+    TraceMatrix(@"pelvis-reference", 1, 0, a.joints[1].presentationNode.simdTransform);
+    TraceMatrix(@"pelvis-candidate", 1, 0, b.joints[1].presentationNode.simdTransform);
+    TraceMatrix(@"pelvis-rest", 1, 0, a.joints[1].simdTransform);
+    StockPoseRig *single = Mount(model, renderer.scene, shape);
+    SkeletalPlayer *player = [[SkeletalPlayer alloc] initWithNode:single.armature clips:clips];
+    for (NSDictionary *track in tracks) {
+        [player reset];
+        [player applyFrame:(SkeletalFrame){[names indexOfObject:track[@"key"]], [track[@"elapsed"] doubleValue]}];
+        Evaluate(renderer, time);
+        TraceMatrix(track[@"key"], [track[@"weight"] floatValue], [track[@"elapsed"] floatValue],
+                    single.joints[j].presentationNode.simdTransform);
+        TraceMatrix([@"pelvis-" stringByAppendingString:track[@"key"]], [track[@"weight"] floatValue],
+                    [track[@"elapsed"] floatValue], single.joints[1].presentationNode.simdTransform);
+    }
+    [single.root removeFromParentNode];
+}
+
 static BOOL CheckTimeline(NSDictionary *referenceClips, NSDictionary *candidateClips, NSArray<NSString *> *names,
                           StockPoseRig *a, StockPoseRig *b, SCNNode *model, const SkeletalStockTracks *shape,
                           SCNRenderer *renderer, double *time) {
@@ -233,7 +265,11 @@ static BOOL CheckTimeline(NSDictionary *referenceClips, NSDictionary *candidateC
             b = Mount(model, renderer.scene, shape);
             Require([candidate resumePresentationOnArmature:b.armature], @"Rebind paused interrupted fade on a new stock instance");
             Evaluate(renderer, time);
-            within &= ReportPose(@"paused remount", ComparePose(a, b), a);
+            PoseError error = ComparePose(a, b);
+            within &= ReportPose(@"paused remount", error, a);
+            if (getenv("STOCK_POSE_BLEND_TRACE")) {
+                TraceBlend(reference.animationReceipt[@"tracks"], referenceClips, names, a, b, model, shape, renderer, time, error.joint);
+            }
             [reference setVisible:YES];
             [candidate setVisible:YES];
         }
@@ -252,7 +288,11 @@ static BOOL CheckTimeline(NSDictionary *referenceClips, NSDictionary *candidateC
         printf("stock timeline %lu %s phase %s tracks %s\n", (unsigned long)i, requests[i].semantic.UTF8String,
                phase ? "PASS" : "DIFF", tracks ? "PASS" : "DIFF");
         within &= tracks;
-        within &= ReportPose([NSString stringWithFormat:@"timeline %lu", (unsigned long)i], ComparePose(a, b), a);
+        PoseError error = ComparePose(a, b);
+        within &= ReportPose([NSString stringWithFormat:@"timeline %lu", (unsigned long)i], error, a);
+        if (getenv("STOCK_POSE_BLEND_TRACE") && [old[@"tracks"] count] > 1) {
+            TraceBlend(old[@"tracks"], referenceClips, names, a, b, model, shape, renderer, time, error.joint);
+        }
     }
     return within;
 }
