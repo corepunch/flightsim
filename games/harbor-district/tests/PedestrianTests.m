@@ -1400,7 +1400,7 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
         if(mode==0)bad[@"sourceStamp"]=@([packet[@"sourceStamp"] unsignedIntValue]+1u);
         else{
             NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[0] mutableCopy];
-            if(mode==1)row[1]=row[0];else if(mode==2)row[3]=@[@[@0,@0,@100]];
+            if(mode==1)row[1]=@(-1);else if(mode==2)row[3]=@[@[@0,@0,@100]];
             else {NSInteger badWalk=-1;for(LCLocalZebraCrossing *cross in city.localYieldCrossings)if(!cross.ground){badWalk=cross.walk;break;} HCheck(badWalk>=0);row[2]=@(badWalk);}
             wrong[0]=row;bad[@"rows"]=wrong;
         }
@@ -1435,7 +1435,7 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
             examined++;
         }
     }
-    printf("PASS: %lu actual physically certified ordinary ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
+    printf("PASS: %lu actual physically certified ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
 }
 
 static void CheckSearchActual(void) {

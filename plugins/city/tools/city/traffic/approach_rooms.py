@@ -1,4 +1,4 @@
-"""Small physically certified local recovery rooms near narrow actual ordinary painted curbs.
+"""Small physically certified local recovery rooms near narrow painted curbs.
 
 A landing is often an L-shaped elbow: its graph anchor is deliberately
 near the inside corner, not the center of the usable sidewalk. Pack a
@@ -152,7 +152,7 @@ def fit_final(root,fleet,source_solids,elevation):
     endpoints=defaultdict(set);adjacent=defaultdict(set)
     for a,b,w,flags in edges:
         if max(a,b)>=public:continue
-        if w in certified-reserved:
+        if w in (certified|signed)-reserved:
             endpoints[a].add(w);endpoints[b].add(w)
         elif w<0 and flags and math.dist(xy[a],xy[b])<=4:
             adjacent[a].add(b);adjacent[b].add(a)
@@ -171,12 +171,19 @@ def fit_final(root,fleet,source_solids,elevation):
     solids=list(source_solids)+baked+packed_infrastructure(root/'world.bin',elevation)
     fitted=dict(certify(dict(nodes=xy,edges=edges,reservedWalks=reserved),walk,road,solids,routes['signals'],anchors))
     chosen={}
-    for endpoint,ws in sorted(endpoints.items()):
-        if endpoint in fitted:continue
-        for anchor in sorted(adjacent[endpoint]):
-            if anchor not in fitted:continue
-            key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(ws))
-            if anchor not in chosen or key<chosen[anchor][0]:chosen[anchor]=(key,fitted[anchor])
+    for eligible in (certified,signed):
+        for endpoint,ws in sorted(endpoints.items()):
+            walks=ws&eligible
+            if not walks:continue
+            if endpoint in fitted:
+                if eligible is signed and endpoint not in chosen:
+                    chosen[endpoint]=((0,endpoint,min(walks)),fitted[endpoint])
+                continue
+            for anchor in sorted(adjacent[endpoint]):
+                if anchor not in fitted:continue
+                key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(walks))
+                if anchor not in chosen or (eligible is certified and key<chosen[anchor][0]):
+                    chosen[anchor]=(key,fitted[anchor])
     rows=[[i,key[1],key[2],rooms] for i,(key,rooms) in sorted(chosen.items())]
     if rows:
         data['groundApproachRooms']=dict(version=1,sourceStamp=stamp(payload),rows=rows)

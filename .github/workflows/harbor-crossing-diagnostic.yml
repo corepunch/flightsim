@@ -3,10 +3,11 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-crossing-baseline
+      - qa/harbor-205-crossing-rooms
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   replay:
@@ -36,15 +37,18 @@ jobs:
           make terrain-assets GAME=harbor-district > "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }
           make -j3 -f "$game/tests/Checks.mk" review=CheckpointSessionReview build/HarborChecks/Reviews/CheckpointSessionReview/review >> "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }
           build/HarborChecks/Reviews/CheckpointSessionReview/review "$game/data/maps/smena" > "$output/main.tsv" 2>&1
-          python3 -B .github/diagnostics/harbor-crossing/compare.py "$output/main.tsv" "$output/main.tsv" > "$output/report.txt" 2>&1 || status=$?
+          GH_TOKEN=${{ github.token }} gh run download 51921926386 -R "$GITHUB_REPOSITORY" -n harbor-205-current-main-native -D "$RUNNER_TEMP/stock"
+          gunzip "$RUNNER_TEMP/stock/main.tsv.gz"
+          python3 -B .github/diagnostics/harbor-crossing/compare.py "$RUNNER_TEMP/stock/main.tsv" "$output/main.tsv" > "$output/report.txt" 2>&1 || status=$?
           head -6 "$output/report.txt"
           tail -10 "$output/report.txt"
           gzip "$output/main.tsv" "$output/build.log"
+          make -j3 -f "$game/tests/Checks.mk" pedestrian-traffic pedestrian-traffic-world > "$output/pedestrian.log" 2>&1 || { tail -60 "$output/pedestrian.log"; exit 1; }
           exit "${status:-0}"
       - name: Keep matched physical and recovery traces
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: harbor-205-current-main-native
+          name: harbor-205-signed-approach-native
           path: ${{ runner.temp }}/crossing/
           retention-days: 7

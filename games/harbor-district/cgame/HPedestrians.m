@@ -550,11 +550,13 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         for(id row in landing[@"rows"]){
             int node,endpoint,crossing;
             if(![row isKindOfClass:NSArray.class]||[row count]!=4||!Index(row[0],(int)_ordinaryNodeCount,&node)||
-               !Index(row[1],(int)_ordinaryNodeCount,&endpoint)||node==endpoint||
-               !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||[city crossing:crossing]||![groundMarks containsIndex:crossing]||
+               !Index(row[1],(int)_ordinaryNodeCount,&endpoint)||
+               !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||
                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
-            BOOL existingCrossing=NO,ordinary=NO;
+            BOOL signedCrossing=[city crossing:crossing]!=nil;
+            if(!signedCrossing&&(![groundMarks containsIndex:crossing]||node==endpoint)){valid=NO;break;}
+            BOOL existingCrossing=NO,ordinary=signedCrossing&&node==endpoint;
             for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
             for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
             if(!existingCrossing||!ordinary){valid=NO;break;}
