@@ -229,9 +229,14 @@ static NSArray *ClipFileGeneration(NSURL *url, NSError **error) {
 
 enum { StockPoseClipLimit = 64 };
 
+typedef struct {
+    simd_float4x4 rest;
+    simd_float4x4 current;
+} StockJointTransforms;
+
 @interface StockPoseBinding : NSObject
 @property(nonatomic, strong) NSArray<SCNNode *> *joints;
-@property(nonatomic, strong) NSData *restTransforms;
+@property(nonatomic, strong) NSMutableData *transforms;
 @end
 
 @implementation StockPoseBinding
@@ -266,8 +271,8 @@ static BOOL CanWriteJoint(SCNNode *joint) {
 
 static StockPoseBinding *BindStockJoints(SCNNode *armature, const SkeletalStockTracks *clip) {
     NSMutableArray<SCNNode *> *joints = [NSMutableArray arrayWithCapacity:clip->jointCount];
-    NSMutableData *storage = [NSMutableData dataWithLength:clip->jointCount * sizeof(simd_float4x4)];
-    simd_float4x4 *rest = storage.mutableBytes;
+    NSMutableData *storage = [NSMutableData dataWithLength:clip->jointCount * sizeof(StockJointTransforms)];
+    StockJointTransforms *transforms = storage.mutableBytes;
     for (uint32_t joint = 0; joint < clip->jointCount; ++joint) {
         const char *path = SkeletalStockTracksJointPath(clip, joint);
         const char *slash = strrchr(path, '/');
@@ -276,11 +281,12 @@ static StockPoseBinding *BindStockJoints(SCNNode *armature, const SkeletalStockT
         SCNNode *node = OnlyJointChild(parent == UINT32_MAX ? armature : joints[parent], name);
         if (!CanWriteJoint(node)) return nil;
         [joints addObject:node];
-        rest[joint] = node.simdTransform;
+        simd_float4x4 rest = node.simdTransform;
+        transforms[joint] = (StockJointTransforms){rest, rest};
     }
     StockPoseBinding *binding = [StockPoseBinding new];
     binding.joints = joints;
-    binding.restTransforms = storage;
+    binding.transforms = storage;
     return binding;
 }
 
@@ -403,7 +409,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 - (BOOL)usesStockTracks { return _stockTrackOrder != nil; }
 
 - (void)writeStockPose:(const StockPoseSample *)samples count:(NSUInteger)count {
-    const simd_float4x4 *rest = _stockJointBinding.restTransforms.bytes;
+    StockJointTransforms *transforms = _stockJointBinding.transforms.mutableBytes;
     BOOL transaction = !SCNTransaction.disableActions;
     if (transaction) {
         [SCNTransaction begin];
@@ -411,7 +417,16 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     }
     uint32_t index = 0;
     for (SCNNode *joint in _stockJointBinding.joints) {
-        joint.simdTransform = count ? StockJointPose(samples, count, index, rest[index]) : rest[index];
+        StockJointTransforms *storage = &transforms[index];
+        simd_float4x4 next = count ? StockJointPose(samples, count, index, storage->rest) : storage->rest;
+        simd_float4x4 old = storage->current;
+        // A clip can advance while a joint's sampled channels stay constant.
+        // Avoid making SceneKit rebuild the unchanged transform hierarchy.
+        if (!simd_equal(old.columns[0], next.columns[0]) || !simd_equal(old.columns[1], next.columns[1]) ||
+            !simd_equal(old.columns[2], next.columns[2]) || !simd_equal(old.columns[3], next.columns[3])) {
+            joint.simdTransform = next;
+            storage->current = next;
+        }
         ++index;
     }
     if (transaction) [SCNTransaction commit];
