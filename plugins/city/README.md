@@ -123,6 +123,13 @@ follow their existing owners. Run the native `housing-residency` Harbor
 check to compare complete renders with the full-window reference at the
 spawn, on reversal, and across a section change and return.
 
+Traffic signals use the same camera and directional shadow bounds. The
+junction bounds use the terrain height field without decoding the street
+tiles. Signal meshes and lenses are created for demanded junctions, updated
+to the current city clock before attachment, and released when they leave
+view and shadow range. The same native check exercises signal phase, retirement,
+return and the full-map fallback for other camera projections.
+
 ### Runtime collision polygons
 
 A validated survey owns one sealed `LCSolidPointStore`: native float2 corners

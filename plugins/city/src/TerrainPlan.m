@@ -106,6 +106,24 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
     return (a*(1-v)+b*v)*0.01f;
 }
 
+- (simd_float2)heightBoundsAt:(simd_float2)p {
+    // Terrain faces interpolate this cell's relief samples. Water and curb
+    // rise are the other contributions to the bed used by signal placement.
+    simd_int2 cell = [self cell:p];
+    int stride = (int)_grid.columns*20+1;
+    const int16_t *heights = (const int16_t *)_heights.bytes + 20*(cell.y*stride+cell.x);
+    int16_t low = INT16_MAX, high = INT16_MIN;
+    for (int z=0;z<=20;z++) {
+        for (int x=0;x<=20;x++) {
+            int16_t height = heights[z*stride+x];
+            low = MIN(low,height);
+            high = MAX(high,height);
+        }
+    }
+    // Account for the triangle boundary tolerance in LCTriangleHeight.
+    return (simd_float2){fminf(low*.01f,-.06f)-.03f, fmaxf(high*.01f+.13f,-.06f)+.03f};
+}
+
 BOOL LCTerrainRaised(uint8_t slot) {
     return slot == 2 || slot == 55 || (slot >= 61 && slot <= 64) || slot == 66 || slot == 67 || slot == 69 || slot == 70;
 }

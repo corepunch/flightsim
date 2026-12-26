@@ -1258,6 +1258,7 @@ static NSString *TransitSite(float x,float z) {
 - (LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error { return [_terrain mesh:key detail:detail error:error]; }
 - (float)hourAtSimulationTime:(double)seconds { return HCityClockHour(_clock,seconds); }
 - (float)bed:(simd_float2)p { return [_terrain bed:p]; }
+- (simd_float2)terrainHeightBoundsAt:(simd_float2)p { return [_terrain heightBoundsAt:p]; }
 - (NSNumber *)groundSurfaceAt:(simd_float2)p { return [_terrain playableGroundAt:p]; }
 - (NSNumber *)deckSurfaceAt:(simd_float2)p elevation:(float)elevation tolerance:(float)tolerance {
     if(!isfinite(elevation)||!isfinite(tolerance)||tolerance<0||![self contains:p margin:0])return nil;

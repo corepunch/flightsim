@@ -211,14 +211,13 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     [_streetLighting updateEye:eye time:time strength:_day.street];
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
     [_rail update:time];
-    [_scenery updateSignals:time];
     // A validated city can move from a staging scene to the display scene.
     // Tick this presentation's provider, not the attachment used at init.
     [_scenery updateForPerspectiveCamera:camera viewport:size time:time sun:_sun];
 }
 
 - (void)publishViewport:(CGSize)viewport camera:(SCNNode *)camera {
-    [_scenery publishHousingForPerspectiveCamera:camera viewport:viewport sun:_sun];
+    [_scenery publishForPerspectiveCamera:camera viewport:viewport sun:_sun];
 }
 @end
 

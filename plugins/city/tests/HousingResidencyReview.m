@@ -23,6 +23,78 @@ static NSUInteger Mounted(LCCityScenery *scenery) {
     return count;
 }
 
+static NSUInteger MountedSignals(LCCityScenery *scenery) {
+    NSUInteger count = 0;
+    for (SCNNode *junction in scenery.node.childNodes)
+        count += [junction.name hasPrefix:@"CityMap:signal-junction:"];
+    return count;
+}
+
+static void CheckSignalLenses(SCNNode *junction, LCCityMap *city, NSUInteger index, float time) {
+    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
+    LCSignalCycle cycle = [city signalCycle:index];
+    ReviewRequire(junction.childNodes.count > 0,@"Signal junction did not publish its heads");
+    for (SCNNode *head in junction.childNodes) {
+        NSInteger stage = [[[head.name componentsSeparatedByString:@":"] lastObject] integerValue];
+        LCSignalAspect aspect = LCSignalAspectAt(cycle,stage,time);
+        NSUInteger lit = 0;
+        for (SCNMaterial *material in head.geometry.materials)
+            lit += [material.emission.contents isEqual:LCCityPaint(colors[aspect],1)];
+        ReviewRequire(lit == 1,@"Signal mounted with the wrong phase for the city clock");
+    }
+}
+
+static void CheckSignalResidency(LCCityScenery *scenery, LCCityMap *city, CGSize size) {
+    NSUInteger index = 0;
+    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
+    for (NSDictionary *junction in city.signals) {
+        if ([junction[@"heads"] count]) [junctions addIndex:index];
+        index++;
+    }
+    ReviewRequire(junctions.count > 1,@"Expected surveyed traffic and pedestrian signals");
+    index = junctions.firstIndex;
+    NSArray<NSDictionary *> *heads = city.signals[index][@"heads"];
+    NSDictionary *first = heads.firstObject;
+    simd_float2 point = LCJSONRenderPoint(first[@"point"]);
+    float z = point.y;
+    for (NSDictionary *head in heads) z = fmaxf(z,LCJSONRenderPoint(head[@"point"]).y);
+
+    SCNNode *camera = [SCNNode node];
+    camera.camera = [SCNCamera camera];
+    camera.camera.projectionDirection = SCNCameraProjectionDirectionVertical;
+    camera.camera.fieldOfView = 57;
+    camera.camera.zFar = 900;
+    camera.position = SCNVector3Make(point.x,[city bed:point]+2,z+60);
+    [scenery.node addChildNode:camera];
+    NSString *name = [NSString stringWithFormat:@"CityMap:signal-junction:%lu",(unsigned long)index];
+    [scenery updateForPerspectiveCamera:camera viewport:size time:0 sun:nil];
+    SCNNode *initial = [scenery.node childNodeWithName:name recursively:NO];
+    CheckSignalLenses(initial,city,index,0);
+
+    camera.eulerAngles = SCNVector3Make(0,M_PI,0);
+    LCSignalCycle cycle = [city signalCycle:index];
+    NSInteger stage = [first[@"stage"] integerValue];
+    float period = LCSignalPeriod(cycle), time = 0;
+    do { time += 1; } while (time < period && LCSignalAspectAt(cycle,stage,time) == LCSignalAspectAt(cycle,stage,0));
+    ReviewRequire(time < period,@"Expected a phase change at the surveyed signal");
+    [scenery updateForPerspectiveCamera:camera viewport:size time:time sun:nil];
+    ReviewRequire(initial.parentNode == nil && ![scenery.node childNodeWithName:name recursively:NO],
+                  @"Off-camera signals stayed mounted after turning away");
+
+    camera.eulerAngles = SCNVector3Make(0,0,0);
+    [scenery publishForPerspectiveCamera:camera viewport:size sun:nil];
+    SCNNode *returned = [scenery.node childNodeWithName:name recursively:NO];
+    ReviewRequire(returned != initial,@"Returning reused a retired signal node");
+    CheckSignalLenses(returned,city,index,time);
+    ReviewRequire(MountedSignals(scenery) < junctions.count,@"Perspective camera mounted every city signal");
+
+    camera.camera.usesOrthographicProjection = YES;
+    [scenery publishForPerspectiveCamera:camera viewport:size sun:nil];
+    ReviewRequire(MountedSignals(scenery) == junctions.count,@"Unsupported camera lost surveyed signals");
+    CheckSignalLenses([scenery.node childNodeWithName:name recursively:NO],city,index,time);
+    [camera removeFromParentNode];
+}
+
 static void Compare(NSData *candidate, NSData *reference, NSUInteger mounted, NSUInteger total, int pose) {
     NSUInteger different = 0, large = 0;
     int maximum = 0;
@@ -38,7 +110,7 @@ static void Compare(NSData *candidate, NSData *reference, NSUInteger mounted, NS
     printf("pose=%d mounted=%lu/%lu changed=%lu beyond-8=%lu largest-channel-delta=%d\n",
            pose, (unsigned long)mounted, (unsigned long)total,
            (unsigned long)different, (unsigned long)large, maximum);
-    ReviewRequire(large <= 2 && different <= 32, @"Housing residency changed rendered city coverage or shadows");
+    ReviewRequire(large <= 2 && different <= 32, @"Scenery residency changed rendered city coverage or shadows");
 }
 
 int main(int argc, char **argv) {
@@ -77,7 +149,7 @@ int main(int argc, char **argv) {
         NSMutableData *candidate = [NSMutableData dataWithLength:size.width * size.height * 4];
         NSMutableData *reference = [candidate mutableCopy];
         simd_float4x4 origin = view.camera.simdTransform;
-        NSUInteger culled = 0;
+        NSUInteger culled = 0, signalsCulled = 0;
         // Fixed spawn, abrupt reversal, then an elevated street-level
         // section crossing and return to the original camera.
         for (int i = 0; i < 4; i++) @autoreleasepool {
@@ -105,15 +177,22 @@ int main(int argc, char **argv) {
                 ReviewRequire(Mounted(scenery) >= square, @"Widening retired housing within the view");
             }
             NSUInteger mounted = Mounted(scenery);
+            NSUInteger signals = MountedSignals(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, candidate);
             [scenery updateForCamera:view.camera viewport:size time:world.elapsed];
             NSUInteger total = Mounted(scenery);
+            NSUInteger allSignals = MountedSignals(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, reference);
             ReviewRequire(mounted > 0 && mounted <= total, @"Invalid housing publication");
             Compare(candidate, reference, mounted, total, i);
             culled += total - mounted;
+            ReviewRequire(signals <= allSignals,@"Perspective camera mounted more signals than the full reference");
+            printf("pose=%d signal-junctions=%lu/%lu\n", i, (unsigned long)signals, (unsigned long)allSignals);
+            signalsCulled += allSignals - signals;
         }
         ReviewRequire(culled > 0, @"Full-ring reference and perspective path mounted the same geometry");
+        ReviewRequire(signalsCulled > 0,@"Full-map reference and perspective path mounted the same signals");
+        CheckSignalResidency(scenery,(LCCityMap *)world.city,size);
         return 0;
     }
 }

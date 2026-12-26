@@ -208,8 +208,10 @@ typedef struct {
     simd_float3 planes[5];
     NSUInteger count;
     simd_float3 sunlight;
-    float shadowDistance;
-} LCHousingView;
+    float shadowDistance, farDistance;
+} LCCityView;
+
+typedef struct { simd_float3 low, high; } LCCityBounds;
 
 // Does the moving support interval enter this receiver half-space? Combining
 // the permissible ray distances from all planes is conservative for an AABB:
@@ -221,14 +223,14 @@ static BOOL LCShadowClip(float support, float slope, float *first, float *last) 
     return *first <= *last;
 }
 
-static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousingView *view) {
+static BOOL LCCityBoundsVisible(LCCityBounds bounds, simd_float3 eye, const LCCityView *view,
+                                BOOL mounted, float distance) {
     if (!view) return YES;
-    LCPreparedSceneBuilding *building = cell.geometry;
-    if (!simd_all(building.low <= building.high)) return NO;
-    simd_float3 center = .5f * (building.low + building.high) - eye;
-    simd_float3 radius = .5f * (building.high - building.low);
+    if (!simd_all(bounds.low <= bounds.high)) return NO;
+    simd_float3 center = .5f * (bounds.low + bounds.high) - eye;
+    simd_float3 radius = .5f * (bounds.high - bounds.low);
     // Keep an approach margin for a turn, with a larger release margin.
-    float margin = cell.mounted ? 34 : 18;
+    float margin = mounted ? 34 : 18;
     float supports[5];
     BOOL directlyVisible = YES;
     for (NSUInteger i = 0; i < view->count; i++) {
@@ -236,23 +238,44 @@ static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousi
         supports[i] = simd_dot(plane, center) + simd_dot(simd_abs(plane), radius) + margin;
         directlyVisible &= supports[i] >= 0;
     }
-    if (directlyVisible) return YES;
+    simd_float3 far = -view->planes[0];
+    float farSupport = simd_dot(far, center) + simd_dot(simd_abs(far), radius) + margin;
+    if (directlyVisible && farSupport + distance >= 0) return YES;
     if (view->shadowDistance <= 0) return NO;
     float first = 0, last = INFINITY;
     for (NSUInteger i = 0; i < view->count; i++)
         if (!LCShadowClip(supports[i], simd_dot(view->planes[i], view->sunlight), &first, &last))
             return NO;
-    simd_float3 far = -view->planes[0];
-    float support = simd_dot(far, center) + simd_dot(simd_abs(far), radius) + margin + view->shadowDistance;
-    return LCShadowClip(support, simd_dot(far, view->sunlight), &first, &last);
+    return LCShadowClip(farSupport + view->shadowDistance, simd_dot(far, view->sunlight), &first, &last);
 }
 
 @interface LCSignalBank : NSObject
-@property(nonatomic) LCSignalCycle cycle;
 @property(nonatomic) NSInteger stage, shown;
 @property(nonatomic,strong) NSDictionary<NSNumber *,SCNMaterial *> *lamps;
 @end
 @implementation LCSignalBank
+@end
+
+@interface LCSignalJunction : NSObject
+@property(nonatomic,strong) SCNNode *node;
+@property(nonatomic,strong) NSArray<LCSignalBank *> *banks;
+@property(nonatomic) LCSignalCycle cycle;
+- (void)updateTime:(float)time;
+@end
+@implementation LCSignalJunction
+- (void)updateTime:(float)time {
+    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
+    for (LCSignalBank *bank in _banks) {
+        LCSignalAspect aspect = LCSignalAspectAt(_cycle,bank.stage,time);
+        if (bank.shown==aspect) continue;
+        bank.shown = aspect;
+        [bank.lamps enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,SCNMaterial *lens,BOOL *stop) {
+            BOOL on = key.integerValue==aspect;
+            lens.diffuse.contents = LCCityPaint(on ? colors[aspect] : 0x343a3f,1);
+            lens.emission.contents = LCCityPaint(on ? colors[aspect] : 0,1);
+        }];
+    }
+}
 @end
 
 typedef struct { simd_float3 center,right,normal; } SignalFace;
@@ -334,6 +357,19 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     }
 }
 
+static LCCityBounds SignalBounds(LCCityMap *city, NSArray<NSDictionary *> *heads) {
+    LCCityBounds bounds = {{INFINITY,INFINITY,INFINITY},{-INFINITY,-INFINITY,-INFINITY}};
+    for (NSDictionary *head in heads) {
+        simd_float2 point = LCJSONRenderPoint(head[@"point"]);
+        simd_float2 height = [city terrainHeightBoundsAt:point];
+        // The widest head and deepest visor fit within .7 m of the post
+        // horizontally. The pole starts .12 m below bed and reaches 3.82 m.
+        bounds.low = simd_min(bounds.low, LCAtHeight(point,height.x) - (simd_float3){.7f,.12f,.7f});
+        bounds.high = simd_max(bounds.high, LCAtHeight(point,height.y) + (simd_float3){.7f,3.82f,.7f});
+    }
+    return bounds;
+}
+
 // Survey geometry is in global metres. Re-centre each landmark cell before
 // attaching a SceneKit distance LOD, so the distance is to the actual
 // bridge rather than the city origin.
@@ -368,7 +404,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
-    NSMutableArray<LCSignalBank *> *_banks;
+    NSData *_signalBounds;
+    NSMutableDictionary<NSNumber *,LCSignalJunction *> *_signalJunctions;
+    float _signalTime;
     NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
     NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
     NSMutableDictionary<NSNumber *,LCBuildingDamage *> *_damage;
@@ -413,7 +451,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_streetProps setLampIntensity:0];
     _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
-    _banks = [NSMutableArray array];
+    _signalJunctions = [NSMutableDictionary dictionary];
+    NSMutableData *signalBounds = [NSMutableData data];
+    for (NSDictionary *junction in city.signals) {
+        LCCityBounds bounds = SignalBounds(city,junction[@"heads"]);
+        [signalBounds appendBytes:&bounds length:sizeof(bounds)];
+    }
+    _signalBounds = signalBounds;
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
@@ -441,7 +485,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     materials.didResolve=^(SCNMaterial *material) { [owner registerLighting:material]; };
     if (_buildingPalette!=materials)
         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
-    [self installSignals];
     return self;
 }
 
@@ -468,54 +511,68 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
 }
 
-- (void)installSignals {
-    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
-        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
-        for (NSDictionary *head in junction[@"heads"]) {
-            NSNumber *key = head[@"stage"];
-            if (!headsByStage[key]) headsByStage[key] = [NSMutableArray array];
-            [headsByStage[key] addObject:head];
+- (LCSignalJunction *)makeSignalJunction:(NSUInteger)index {
+    LCSignalJunction *junction = [LCSignalJunction new];
+    junction.node = [SCNNode node];
+    junction.node.name = [NSString stringWithFormat:@"CityMap:signal-junction:%lu",(unsigned long)index];
+    junction.cycle = [_city signalCycle:index];
+    NSMutableArray<LCSignalBank *> *banks = [NSMutableArray array];
+    NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
+    for (NSDictionary *head in _city.signals[index][@"heads"]) {
+        NSNumber *key = head[@"stage"];
+        if (!headsByStage[key]) headsByStage[key] = [NSMutableArray array];
+        [headsByStage[key] addObject:head];
+    }
+    [headsByStage enumerateKeysAndObjectsUsingBlock:^(NSNumber *stage, NSArray *heads, BOOL *stop) {
+        LCMeshBatch *batch = [LCMeshBatch new];
+        for (NSDictionary *head in heads) SignalHead(batch,self->_city,head,stage.integerValue);
+        LCSignalBank *bank = [LCSignalBank new];
+        bank.stage = stage.integerValue;
+        bank.shown = -1;
+        NSMutableDictionary *overrides = [NSMutableDictionary dictionary];
+        NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
+        NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
+        NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
+        for (NSUInteger i=0;i<slots.count;++i) {
+            SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
+            overrides[slots[i]] = bulb;
+            lamps[aspects[i]] = bulb;
         }
-        [headsByStage enumerateKeysAndObjectsUsingBlock:^(NSNumber *stage, NSArray *heads,BOOL *stopStages) {
-            LCMeshBatch *batch = [LCMeshBatch new];
-            for (NSDictionary *head in heads) SignalHead(batch,self->_city,head,stage.integerValue);
-            LCSignalBank *bank = [LCSignalBank new];
-            bank.cycle = [self->_city signalCycle:index];
-            bank.stage = stage.integerValue;
-            bank.shown = -1;
-            NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
-            NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
-            NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
-            NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
-            for (NSUInteger i=0;i<slots.count;++i) {
-                SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
-                overrides[slots[i]] = bulb;
-                lamps[aspects[i]] = bulb;
-            }
-            NSArray *street=self->_streetPalette;
-            LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused,NSUInteger i) {
-                return overrides[@(i)] ?: street[i];
-            }];
-            bank.lamps = lamps;
-            [self->_banks addObject:bank];
-            LCMesh *mesh = batch.mesh;
-            if (mesh) [self->_node addChildNode:LCSceneMeshNode(mesh,palette)];
+        NSArray *street = self->_streetPalette;
+        LCMaterialSlots *palette = [[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused, NSUInteger i) {
+            return overrides[@(i)] ?: street[i];
         }];
+        bank.lamps = lamps;
+        [banks addObject:bank];
+        SCNNode *draw = LCSceneMeshNode(batch.mesh,palette);
+        draw.name = [NSString stringWithFormat:@"CityMap:signal-stage:%ld",(long)bank.stage];
+        if (draw) [junction.node addChildNode:draw];
     }];
-    [self updateSignals:0];
+    junction.banks = banks;
+    return junction;
 }
 
-- (void)updateSignals:(float)time {
-    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
-    for (LCSignalBank *bank in _banks) {
-        LCSignalAspect aspect = LCSignalAspectAt(bank.cycle,bank.stage,time);
-        if (bank.shown==aspect) continue;
-        bank.shown = aspect;
-        [bank.lamps enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,SCNMaterial *lens,BOOL *stop) {
-            BOOL on = key.integerValue==aspect;
-            lens.diffuse.contents = LCCityPaint(on ? colors[aspect] : 0x343a3f,1);
-            lens.emission.contents = LCCityPaint(on ? colors[aspect] : 0,1);
-        }];
+- (void)publishSignalsAt:(simd_float3)eye view:(const LCCityView *)view {
+    const LCCityBounds *bounds = _signalBounds.bytes;
+    if (!_signalBounds.length) return;
+    float distance = view ? view->farDistance : INFINITY;
+    for (NSNumber *key in _signalJunctions.allKeys) {
+        if (LCCityBoundsVisible(bounds[key.unsignedIntegerValue],eye,view,YES,distance)) continue;
+        [_signalJunctions[key].node removeFromParentNode];
+        [_signalJunctions removeObjectForKey:key];
+    }
+    for (NSUInteger i=0;i<_signalBounds.length/sizeof(*bounds);++i) @autoreleasepool {
+        if (!(bounds[i].low.x <= bounds[i].high.x)) continue;
+        NSNumber *key = @(i);
+        LCSignalJunction *junction = _signalJunctions[key];
+        if (junction) {
+            [junction updateTime:_signalTime];
+        } else if (LCCityBoundsVisible(bounds[i],eye,view,NO,distance)) {
+            junction = [self makeSignalJunction:i];
+            [junction updateTime:_signalTime];
+            [_node addChildNode:junction.node];
+            _signalJunctions[key] = junction;
+        }
     }
 }
 
@@ -897,12 +954,17 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_streetRequests removeAllObjects];
 }
 
-- (void)publishHousingAt:(simd_float3)eye view:(const LCHousingView *)view {
-    for (LCHousingCell *cell in _housing.objectEnumerator)
-        @autoreleasepool { [cell publish:LCHousingVisible(cell, eye, view) palette:_buildingPalette]; }
+- (void)publishSceneryAt:(simd_float3)eye view:(const LCCityView *)view {
+    [self publishSignalsAt:eye view:view];
+    for (LCHousingCell *cell in _housing.objectEnumerator) @autoreleasepool {
+        LCPreparedSceneBuilding *building = cell.geometry;
+        LCCityBounds bounds = {building.low,building.high};
+        [cell publish:LCCityBoundsVisible(bounds,eye,view,cell.mounted,INFINITY) palette:_buildingPalette];
+    }
 }
 
 - (void)updateCityForEye:(simd_float3)eye time:(double)time {
+    _signalTime = (float)time;
     [self updateTunnelLights:eye];
     [self updateGlass:(float)time];
     [self updateEye:eye];
@@ -912,28 +974,29 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
     [self updateCityForEye:eye time:time];
-    [self publishHousingAt:eye view:NULL];
+    [self publishSceneryAt:eye view:NULL];
 }
 
 - (void)updateForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time sun:(SCNNode *)sun {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
     [self updateCityForEye:eye time:time];
-    [self publishHousingForPerspectiveCamera:camera viewport:viewport sun:sun];
+    [self publishForPerspectiveCamera:camera viewport:viewport sun:sun];
 }
 
-- (void)publishHousingForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport sun:(SCNNode *)sun {
+- (void)publishForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport sun:(SCNNode *)sun {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
     SCNCamera *lens = camera.camera;
     if (!lens || lens.usesOrthographicProjection || lens.projectionDirection != SCNCameraProjectionDirectionVertical ||
         !(lens.fieldOfView > 0 && lens.fieldOfView < 179)) {
-        [self publishHousingAt:eye view:NULL];
+        [self publishSceneryAt:eye view:NULL];
         return;
     }
     simd_float3 front = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera]);
     simd_float3 up = simd_normalize([_node simdConvertVector:(simd_float3){0,1,0} fromNode:camera]);
     float halfHeight = tanf(lens.fieldOfView * M_PI / 360);
-    LCHousingView view = {.planes = {front, simd_normalize(halfHeight * front + up),
-                                          simd_normalize(halfHeight * front - up)}, .count = 3};
+    LCCityView view = {.planes = {front, simd_normalize(halfHeight * front + up),
+                                        simd_normalize(halfHeight * front - up)}, .count = 3,
+        .farDistance = !lens.automaticallyAdjustsZRange && lens.zFar > 0 ? lens.zFar : INFINITY};
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 0;
     if (aspect > 0 && isfinite(aspect)) {
         simd_float3 right = simd_normalize([_node simdConvertVector:(simd_float3){1,0,0} fromNode:camera]);
@@ -946,12 +1009,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         // projected bounds enter the view, even when the caster is offscreen.
         view.shadowDistance = sun.light.maximumShadowDistance;
         if (!(view.shadowDistance > 0 && isfinite(view.shadowDistance))) {
-            [self publishHousingAt:eye view:NULL];
+            [self publishSceneryAt:eye view:NULL];
             return;
         }
         view.sunlight = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:sun]);
     }
-    [self publishHousingAt:eye view:&view];
+    [self publishSceneryAt:eye view:&view];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {

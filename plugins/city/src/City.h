@@ -68,6 +68,7 @@ NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height)
 @property(nonatomic, readonly) NSArray<LCFixture *> *fixtures;
 + (nullable instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error;
 - (simd_int2)cell:(simd_float2)point;
+- (simd_float2)terrainHeightBoundsAt:(simd_float2)point;
 - (nullable NSNumber *)deck:(simd_float2)point;
 - (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key;
 - (nullable LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
@@ -137,6 +138,7 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError **)error;
 - (simd_int2)cell:(simd_float2)point;
 - (float)relief:(simd_float2)point;
+- (simd_float2)heightBoundsAt:(simd_float2)point;
 - (float)bed:(simd_float2)point;
 - (nullable NSNumber *)playableGroundAt:(simd_float2)point;
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key;
