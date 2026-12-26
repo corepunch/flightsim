@@ -176,6 +176,6 @@ def main(map_paths=None):
                 assert not any(overlap((hatch+fc-fh,hatch+fc+fh),o)for o in others)
                 total+=1
         print(f'PASS {sid}: {len(rows)} actual physical berths, {sum(bool(r.get("stock"))for r in rows)} initial dealership/owner hulls, {sum(len(x)for x in occupants.values())} certified fit/slot pairs',flush=True)
-    assert stock==10
+    assert stock==14
     print(f'PASS actual authored fleet: {stock} real initial flyable hulls, {total} fit/berth pairs, {routes} bidirectional physical sweeps, {turns} conservative rotation sweeps, {crewChecks} continuous crew/ship clearance checks')
 if __name__=='__main__':main()

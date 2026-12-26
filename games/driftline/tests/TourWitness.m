@@ -50,7 +50,7 @@ static void Tour(NSString *sid){
     DCraft *kite=[w craftNamed:@"kite"];simd_float3 p=[w boardingPointForCraft:kite];
     WALK(w,{0,0,61},{0,0,54},{0,0,45},{0,0,20},{0,0,p.z},p);Confirm(w);WalkHelm(w);
     GateTravel(w,@"drift",NO,YES);Nav(w,sid);GateTravel(w,sid,YES,NO);
-    CHECK([w.interior isEqual:sid]&&[w.dockedStation isEqual:sid]&&[w parkedCraftAt:sid].count==2);
+    CHECK([w.interior isEqual:sid]&&[w.dockedStation isEqual:sid]&&[w parkedCraftAt:sid].count==3);
     // Read the actual baked map's market anchor, not an arbitrary new service.
     NSDictionary *m=FSJSON(FSURL(@"maps",sid,@"json"));simd_float3 terminal={0,0,0};BOOL found=NO;
     for(NSDictionary *t in m[@"terminals"])if([t[@"kind"]isEqual:@"market"]){terminal=JSONVec3(t,@"pos",0);found=YES;break;}

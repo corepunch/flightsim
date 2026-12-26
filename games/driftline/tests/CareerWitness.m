@@ -23,6 +23,39 @@ static NSDictionary *RoundTrip(NSDictionary *d) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:d options:0 error:NULL]; CHECK(data);
     return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
 }
+static void MarketLimitsProof(void){
+    DTrade *t=[DTrade loadDefault:NULL];CHECK(t);
+    DQuote *origin=Quote(t,@"sluice",@"food");origin.price=10;origin.stock=40;
+    t.ledger.credits=25;
+    CHECK([t maxBuyUnits:@"food" at:@"sluice"]==2);
+    origin.stock=1;CHECK([t maxBuyUnits:@"food" at:@"sluice"]==1);origin.stock=40;
+    [t.ledger holdForShip:t.ledger.ship][@"minerals"]=@3;
+    CHECK([t maxBuyUnits:@"food" at:@"sluice"]==1);
+    [t.ledger holdForShip:t.ledger.ship][@"minerals"]=@4;
+    CHECK([t maxBuyUnits:@"food" at:@"sluice"]==0);
+    [t.ledger holdForShip:t.ledger.ship][@"minerals"]=@0;
+    t.ledger.credits=0;CHECK([t maxBuyUnits:@"food" at:@"sluice"]==0);
+
+    t.ledger.credits=25;
+    for(DStationDef *station in t.stations) for(DCommodity *good in t.commodities){
+        DQuote *quote=Quote(t,station.identifier,good.identifier);quote.price=10;quote.stock=40;
+    }
+    DQuote *destination=Quote(t,@"cinder",@"food");destination.price=20;destination.stock=40;
+    NSDictionary *route=[t bestRouteFrom:@"sluice"];
+    CHECK([route[@"commodity"] isEqual:@"food"] && [route[@"tonnes"] intValue]==2 && [route[@"trip"] intValue]==20);
+    t.ledger.credits=0;CHECK([t bestRouteFrom:@"sluice"]==nil);
+    t.ledger.credits=25;[t.ledger holdForShip:t.ledger.ship][@"minerals"]=@4;
+    CHECK([t bestRouteFrom:@"sluice"]==nil);
+
+    [t.ledger holdForShip:t.ledger.ship][@"food"]=@5;
+    DQuote *sale=Quote(t,@"sluice",@"food");sale.price=3;sale.stock=INT_MAX-1;t.ledger.credits=INT_MAX-4;
+    CHECK([t maxSellUnits:@"food" at:@"sluice"]==1);
+    sale.stock=INT_MAX;CHECK([t maxSellUnits:@"food" at:@"sluice"]==0);
+    sale.stock=0;t.ledger.credits=INT_MAX;CHECK([t maxSellUnits:@"food" at:@"sluice"]==0);
+    sale.price=0;CHECK([t maxSellUnits:@"food" at:@"sluice"]==5);
+    CHECK([t maxBuyUnits:@"missing" at:@"sluice"]==0 && [t maxSellUnits:@"food" at:@"missing"]==0);
+    printf("PASS buy/sell availability respects hold, credits, market stock, mass and overflow; routes use affordable load sizes\n");
+}
 static void LedgerProof(void){
     DTrade *t=[DTrade loadDefault:NULL]; CHECK(t);
     // Exact inherited authored hull stats, not one constant fit or a
@@ -49,7 +82,7 @@ static void LedgerProof(void){
         CHECK([loaded repairHullOnShip:fit.identifier error:NULL]&&fabsf([loaded hullForShip:fit.identifier]-maximum)<.02f);
         printf("PASS %s actual authored hull %.0f plated %.2f damage/current/legacy save and repair\n",fit.identifier.UTF8String,[q baseHullForShip:fit.identifier],maximum);
     }
-    printf("PASS authored actual hull stats Kite 100, Osprey 140, Lighter 250, all six legacy damage fractions and upgrade order preserved\n");
+    printf("PASS authored actual hull stats Kite 100, Osprey 140, Lighter 250, all legacy damage fractions and upgrade order preserved\n");
     NSString *good=nil,*market=nil;
     for(DStationDef *s in t.stations) for(DCommodity *c in t.commodities){
         DQuote *q=Quote(t,s.identifier,c.identifier);
@@ -161,7 +194,7 @@ int main(void){@autoreleasepool {
     setvbuf(stdout,NULL,_IONBF,0);
     [NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-    LedgerProof();CustomsProof();
+    LedgerProof();MarketLimitsProof();CustomsProof();
     DWorld *w=[[CareerSaveWorld alloc]initWithTrade:[DTrade loadDefault:NULL]];CHECK(w && [w.interior isEqual:@"drift"] && w.trade.ledger.credits==600);
     // Stock walk from initial spawn to actual authored contract board.
     WALK(w,{0,0,45},{0,0,54},{0,0,61},{0,0,70},{9.5,0,72.4});
@@ -171,6 +204,17 @@ int main(void){@autoreleasepool {
     Tick(w,(DInput){.back=true,.confirm=true});Modal(w,NO,NO);CHECK(w.trade.activeContract);
     WALK(w,{0,0,70},{0,0,75.2});
     Tick(w,(DInput){.market=true});Modal(w,YES,NO);
+    // A held stick changes the lot only once. MAX buys the remaining cargo
+    // space, then a single sale returns all four FIFO units at this quote.
+    Select(w,@"food");CHECK(w.marketLot==1);
+    Tick(w,(DInput){.move={1,0}});Tick(w,(DInput){.move={1,0}});CHECK(w.marketLot==5);
+    Tick(w,(DInput){0});Tick(w,(DInput){.move={1,0}});Tick(w,(DInput){0});
+    CHECK(w.marketLot==0&&[w marketUnitsForSale:NO]==4);
+    int foodPrice=Quote(w.trade,@"drift",@"food").price;
+    Confirm(w);CHECK(w.trade.ledger.credits==600-4*foodPrice&&[w marketUnitsForSale:NO]==0);
+    CHECK([w marketUnitsForSale:YES]==4&&[w.trade cargoAcquisitionCosts:@"food" onShip:@"kite"].count==4);
+    Tick(w,(DInput){.sell=true});CHECK(w.trade.ledger.credits==600&&Holds(w.trade,@"food",@[]));
+    Tick(w,(DInput){.back=true});Tick(w,(DInput){.market=true});CHECK(w.marketOpen&&w.marketLot==1);
     NSString *commodity=job[@"commodity"];int n=[job[@"tonnes"] intValue],reward=[job[@"reward"] intValue];
     CHECK(n>0 && n<=4);Select(w,commodity);
     int spend=0;

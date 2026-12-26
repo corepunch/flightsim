@@ -176,13 +176,68 @@ class DriftlineSandbox(unittest.TestCase):
 
     def test_fleet_ships_exist_and_fit_the_hangar(self):
         fleet = json.loads((GAME / "data/fleet.json").read_text())
-        self.assertEqual(len(fleet["ships"]), 6)
+        self.assertEqual(len(fleet["ships"]), 10)
         ids = [row["id"] for row in fleet["ships"]]
         self.assertEqual(len(ids), len(set(ids)))
+        added = {"rook", "talon", "shrike", "strix"}
+        self.assertTrue(added <= set(ids))
         for row in fleet["ships"]:
-            self.assertTrue((KESTREL / "data/ships" / f"{row['id']}.json").is_file(), row["id"])
-            x, y, z = row["bay"]
-            self.assertTrue(-36 < x < 36 and 0 <= y < 16 and -48 < z < 48)
+            inherited_path = KESTREL / "data/ships" / f"{row['id']}.json"
+            self.assertTrue(inherited_path.is_file(), row["id"])
+            inherited = json.loads(inherited_path.read_text())
+            mesh = inherited["mesh"]
+            self.assertNotIn("mesh", row)
+            mesh_path = KESTREL / "models" / f"{mesh}.obj"
+            self.assertTrue(mesh_path.is_file(), (row["id"], mesh_path))
+            # The renderer rotates the OBJ by half a turn around Y.
+            vertices = []
+            for line in mesh_path.read_text().splitlines():
+                if line.startswith("v "):
+                    x, y, z = map(float, line.split()[1:4])
+                    vertices.append((-x, y, -z))
+            self.assertTrue(vertices, mesh_path)
+            for key, bound in (("hullMin", min), ("hullMax", max)):
+                self.assertEqual(len(row[key]), 3)
+                for actual, axis in zip(row[key], zip(*vertices)):
+                    self.assertAlmostEqual(actual, bound(axis), places=4, msg=row["id"])
+            if row["id"] in added:
+                self.assertNotIn("bay", row, row["id"])
+            else:
+                x, y, z = row["bay"]
+                self.assertTrue(-36 < x < 36 and 0 <= y < 16 and -48 < z < 48)
+
+    def test_outpost_outer_west_has_four_stock_ships_and_spare_visitors(self):
+        hangars = json.loads((GAME / "data/hangars.json").read_text())
+        stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+        station_ids = {row["id"] for row in stations}
+        self.assertEqual(set(hangars["stations"]), station_ids)
+        expected_new_stock = {
+            "sluice": "rook",
+            "cinder": "talon",
+            "helix": "shrike",
+            "freeport": "strix",
+        }
+        prior_stock = {
+            "drift": {"west-01": "kite", "east-01": "frontier", "west-02": "osprey",
+                      "east-02": "executioner", "west-03": "lighter", "east-03": "dispatcher"},
+            "sluice": {"service-west": "lighter"},
+            "cinder": {"service-west": "osprey"},
+            "helix": {"service-west": "frontier"},
+            "freeport": {"service-west": "executioner"},
+        }
+        stock = {}
+        for sid, rule in hangars["stations"].items():
+            rows = {row["id"]: row for row in rule["slots"]}
+            self.assertEqual(len(rows), len(rule["slots"]), sid)
+            for slot, fit in prior_stock[sid].items():
+                self.assertEqual(rows[slot].get("stock"), fit, (sid, slot))
+                self.assertEqual(rows[slot].get("stockSince", 1), 1)
+            if sid in expected_new_stock:
+                self.assertEqual(rows["outer-west"].get("stock"), expected_new_stock[sid])
+                self.assertEqual(rows["outer-west"]["stockSince"], 2)
+                self.assertEqual(len(rows) - sum(bool(row.get("stock")) for row in rows.values()), 2, sid)
+            stock[sid] = {row["id"]: row["stock"] for row in rows.values() if row.get("stock")}
+        self.assertEqual(sum(map(len, stock.values())), 14)
 
     def test_actual_compiled_station_parking_registry(self):
         # Independent actual physical hull/berth certificate. The native
@@ -398,8 +453,8 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertGreater(ships["kite"]["speed"], ships["dispatcher"]["speed"])
         self.assertGreater(ships["kite"]["turn"], ships["dispatcher"]["turn"])
         self.assertGreater(ships["lighter"]["speed"], ships["dispatcher"]["speed"])
-        self.assertEqual(len({row["speed"] for row in fleet["ships"]}), 6)
-        self.assertEqual(len({row["turn"] for row in fleet["ships"]}), 6)
+        self.assertEqual(len({row["speed"] for row in fleet["ships"]}), len(ships))
+        self.assertEqual(len({row["turn"] for row in fleet["ships"]}), len(ships))
         upgrades = {row["id"]: row for row in fleet["upgrades"]}
         self.assertEqual(set(upgrades), {"rack", "thruster", "plating"})
         owned = {"kite"}

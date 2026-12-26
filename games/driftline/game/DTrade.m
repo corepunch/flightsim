@@ -204,6 +204,7 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         fit.price = MAX(0, JSONInt(row, @"price", 0));
         fit.speed = MAX(1, JSONFloat(row, @"speed", 120));
         fit.turn = MAX(0.1f, JSONFloat(row, @"turn", 1));
+        fit.hasBay = [row[@"bay"] isKindOfClass:NSArray.class] && [row[@"bay"] count] == 3;
         fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
         fit.hullMin = JSONVec3(row, @"hullMin", simd_make_float3(-2,-.7f,-4));
         fit.hullMax = JSONVec3(row, @"hullMax", simd_make_float3(2,.7f,4));
@@ -357,13 +358,44 @@ static BOOL DCargoCostValid(id value) {
     return removed;
 }
 
+// Use the same free tonnage for a manual order and every destination
+// considered by the route advisor. A free quote has no credit limit.
+static int DMaxBuy(int stock, int price, int credits, int space, int mass) {
+    if (stock <= 0 || price < 0 || credits < 0 || space <= 0 || mass <= 0) return 0;
+    int units = MIN(stock, space / mass);
+    return price ? MIN(units, credits / price) : units;
+}
+
+static int DMaxSell(int stock, int price, int credits, int held) {
+    if (stock < 0 || price < 0 || held <= 0) return 0;
+    int units = MIN(held, INT_MAX - stock);
+    return price ? (int)MIN(units, ((int64_t)INT_MAX - credits) / price) : units;
+}
+
+- (int)freeCargoSpace {
+    return [self cargoCapacityForShip:_ledger.ship] - [_ledger tonnageOnShip:_ledger.ship];
+}
+
+- (int)maxBuyUnits:(NSString *)commodity at:(NSString *)station {
+    DCommodity *good = [self commodityNamed:commodity];
+    DQuote *quote = [[self marketAt:station] quoteFor:commodity];
+    return DMaxBuy(quote.stock, quote.price, _ledger.credits, self.freeCargoSpace, good.mass);
+}
+
+- (int)maxSellUnits:(NSString *)commodity at:(NSString *)station {
+    DQuote *quote = [[self marketAt:station] quoteFor:commodity];
+    if (!quote) return 0;
+    int held = [_ledger quantityOf:commodity onShip:_ledger.ship];
+    return DMaxSell(quote.stock, quote.price, _ledger.credits, held);
+}
+
 - (BOOL)buy:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error {
     DCommodity *good = [self commodityNamed:commodity];
     DQuote *quote = [[self marketAt:station] quoteFor:commodity];
     DShipFit *fit = [self fitNamed:_ledger.ship];
     if (!good || !quote || !fit || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
     if (quote.stock < tonnes) return [self fail:error message:@"driftline.error.short"];
-    if ((int64_t)[_ledger tonnageOnShip:_ledger.ship] + (int64_t)tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
+    if ((int64_t)tonnes * good.mass > self.freeCargoSpace)
         return [self fail:error message:@"driftline.error.full"];
     int64_t cost = (int64_t)quote.price * tonnes;
     if (cost < 0 || _ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
@@ -465,11 +497,11 @@ static BOOL DCargoCostValid(id value) {
 
 - (NSDictionary *)bestRouteFrom:(NSString *)station {
     NSDictionary *best = nil;
-    int bestProfit = 0;
+    int64_t bestProfit = 0;
     DMarket *here = [self marketAt:station];
     DStationDef *origin = [self stationNamed:station];
-    if (!here || !origin) return nil;
-    int hold = [self cargoCapacityForShip:_ledger.ship];
+    int space = self.freeCargoSpace;
+    if (!here || !origin || space <= 0) return nil;
     for (DStationDef *dest in _stations) {
         if ([dest.identifier isEqualToString:station]) continue;
         DMarket *there = [self marketAt:dest.identifier];
@@ -477,10 +509,11 @@ static BOOL DCargoCostValid(id value) {
             if (good.legality == DIllegal && ![origin.economy isEqualToString:@"anarchy"]) continue;
             DQuote *buy = [here quoteFor:good.identifier];
             DQuote *sell = [there quoteFor:good.identifier];
-            if (!buy || !sell || buy.stock <= 0) continue;
-            int profit = sell.price - buy.price;
-            int tonnes = MIN(buy.stock, MAX(1, hold / MAX(1, good.mass)));
-            int trip = profit * tonnes;
+            if (!buy || !sell) continue;
+            int tonnes = DMaxBuy(buy.stock, buy.price, _ledger.credits, space, good.mass);
+            if (tonnes <= 0) continue;
+            int64_t profit = (int64_t)sell.price - buy.price;
+            int64_t trip = profit * tonnes;
             if (profit > 0 && (trip > bestProfit || (trip == bestProfit && profit > [best[@"profit"] intValue]))) {
                 bestProfit = trip;
                 best = @{
@@ -968,7 +1001,7 @@ static BOOL DCargoCostValid(id value) {
 - (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes acquisitionCosts:(NSArray *)costs error:(NSString **)error {
     DCommodity *good = [self commodityNamed:commodity];
     if (!good || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
-    if ((int64_t)[_ledger tonnageOnShip:_ledger.ship] + (int64_t)tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
+    if ((int64_t)tonnes * good.mass > self.freeCargoSpace)
         return [self fail:error message:@"driftline.error.full"];
     if (costs) {
         if (costs.count != (NSUInteger)tonnes) return [self fail:error message:@"driftline.error.lot"];

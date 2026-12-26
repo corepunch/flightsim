@@ -44,7 +44,7 @@ if a.baker:
         assert product.is_file()and product.stat().st_size>256,product
         target=out/src/(name+suffix);target.parent.mkdir(parents=True,exist_ok=True);copyfile(product,target)
     for name in capitals:bake(Path('games/kestrel-frontier/models/capital'),'capital',name,True)
-    # The real six flyable hulls use the same production parts importer as the
+    # The real flyable hulls use the same production parts importer as the
     # normal app. Native renderer tests must never certify the ShipView box.
     fits=json.loads((game/'data/fleet.json').read_text())['ships']
     for fit in fits:

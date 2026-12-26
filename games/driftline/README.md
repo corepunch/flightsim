@@ -1,8 +1,20 @@
 # Driftline
 
-Open-world station sandbox. Start on foot in the hangar, board any of six
-parked ships, fly the sector, trade at station markets, then land and swap
-hulls.
+Start on foot at Drift Station with 600 CR and a Kite. Six ships occupy the
+main hangar. Each outpost has two dealers, including one model sold only
+there. The sector starts with 14 physical ships across 10 flyable models.
+
+| Outpost | Exclusive ship | Hold | Speed | Price |
+|---|---|---:|---:|---:|
+| Sluice Depot | Rook shuttle | 12 t | 132 | 950 CR |
+| Cinder Yard | Talon freighter | 30 t | 116 | 4,100 CR |
+| Helix Lab | Shrike scout | 3 t | 202 | 1,750 CR |
+| Free Port | Omen blockade runner | 16 t | 172 | 4,450 CR |
+
+Inspect an unowned ship or visit a shipyard. Compare the selected ship
+with your current fittings, then press G to target a remote seller or
+parked ship. Return buys or switches a local ship. Left and right switch
+between ships and refitting. An active bounty keeps navigation priority.
 
 The public source compile does not download licensed files:
 
@@ -26,7 +38,9 @@ A packaging attempt without the correct cache fails before app replacement.
 
 On-foot: WASD, mouse look, Return to board, T for the market.
 Flight: mouse pitch and yaw, A/D roll, W/S throttle, T cycles nav targets, Return to land or dock.
-Market: stick or arrow keys to select, Return to buy 1 t, G to sell 1 t.
+Market: up/down selects goods. Left/right cycles through 1 t, 5 t and MAX.
+Check the quantity and total before pressing Return to buy or G to sell.
+The market starts at 1 t each time you open it.
 Trade food from Sluice, ore from Cinder, computers from Helix, and free-port goods from Free Port.
 
 For the original market design comparison and measured baseline, see the
