@@ -385,6 +385,36 @@ static NSDictionary *StockPlayback(NSDictionary *input) {
     return receipt;
 }
 
+@interface HMissingVehicleTakeVisual : HSkinnedPerson
+@end
+@implementation HMissingVehicleTakeVisual
+- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
+    if (action.anchor != HCharacterAnchorGround) return NO;
+    return [super playAction:action identity:identity player:player deltaTime:dt];
+}
+@end
+
+static void CheckUnavailableVehiclePose(void) {
+    HMissingVehicleTakeVisual *visual = [HMissingVehicleTakeVisual make:@"street"];
+    SCNNode *root = [SCNNode node];
+    HCheck(visual.node);
+    [root addChildNode:visual.node];
+    HCharacterAction walk = {HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
+    HCharacterAction unavailable[] = {
+        HCharacterActionForTake(HCarEntryTake(HCarSideLeft),.4f),
+        HCharacterActionForSeat(@"normal",NO)
+    };
+    for (NSUInteger i=0;i<sizeof(unavailable)/sizeof(*unavailable);i++) {
+        HCharacterPresentAction(visual,root,walk,@"missing-take",NO,YES,1.f/60);
+        HCheck(!root.hidden && [visual.animationReceipt[@"semantic"] isEqual:@"walk"]);
+        HCheck(HCharacterActionSemantic(unavailable[i]));
+        HCharacterPresentAction(visual,root,unavailable[i],@"missing-take",NO,YES,1.f/60);
+        HCheck(root.hidden && [visual.animationReceipt[@"semantic"] isEqual:@"walk"]);
+    }
+    HCharacterPresentAction(visual,root,walk,@"missing-take",NO,YES,1.f/60);
+    HCheck(!root.hidden);
+}
+
 static void CheckStockRigResidency(void) {
     HStockCharacterRecipes *referenceRecipes = [HStockCharacterRecipes new];
     HStockCharacterRecipes *demandRecipes = [HStockCharacterRecipes new];
@@ -483,6 +513,7 @@ void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
     CheckStockRigResidency();
     CheckStockRecipeLifetime();
+    CheckUnavailableVehiclePose();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];

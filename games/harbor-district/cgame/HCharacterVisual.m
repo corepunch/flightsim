@@ -4,6 +4,14 @@
 #import "SkeletalSceneMotion.h"
 #import <TargetConditionals.h>
 
+void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
+                             NSString *identity, BOOL player, BOOL visible, float dt) {
+    [visual setVisible:visible];
+    BOOL applied = [visual playAction:action identity:identity player:player deltaTime:dt];
+    root.hidden = !visible || !visual.node || !applied;
+    if (visible && !applied) [visual setVisible:NO];
+}
+
 #if TARGET_OS_OSX
 // Retain the immutable launch intent, not the loaded assets. Re-entering
 // a game validates the same manifest again, without a process-global pack.
