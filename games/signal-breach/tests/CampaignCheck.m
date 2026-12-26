@@ -125,13 +125,28 @@ int main(int argc,const char **argv){
                 REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-first-shot.png"]),@"No encounter frame");caughtBattle=true;
             }
         }else{
-            REQUIRE(TapAction(mode,@"end"),@"End turn not available");
-            // The presented state exposes the old DRAWN cell until the
-            // enemy playback has actually begun; it cannot tell us whether
-            // the authoritative turn has resolved a move. Observe every
-            // eligible ordinary enemy turn and record only real motion.
+            // The presented state exposes the old DRAWN cell until actual
+            // playback. For the new large archive, an ordinary squad view
+            // from a marine who can see the real wide target avoids filming
+            // a different room. Never reveal or warp an unseen actor.
             wideWalk=raised&&!optionalWest&&wideTarget>=0&&!wideWalkFrames&&
                 old.units[wideTarget].hp>0&&!(old.heldUnits&(1u<<wideTarget));
+            if(archive&&wideWalk){
+                int cameraMarine=-1,nearest=INT_MAX;
+                GridCell anchor=old.units[wideTarget].cell;
+                for(int u=0;u<old.unitCount;u++){
+                    if(old.units[u].enemy||old.units[u].hp<=0)continue;
+                    GridCell from=old.units[u].cell;
+                    int side=BreachFootprintSide(old.units[wideTarget]);
+                    for(int z=0;z<side;z++)for(int x=0;x<side;x++){
+                        GridCell to={anchor.x+x,anchor.z+z,anchor.level};
+                        int dist=abs(to.x-from.x)+abs(to.z-from.z);
+                        if(dist<nearest&&BreachTacticsHasSight(old.map,from,to)){cameraMarine=u;nearest=dist;}
+                    }
+                }
+                if(cameraMarine>=0){REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",cameraMarine]),@"Real tactical guard-view portrait unavailable");Advance(mode,38);}
+            }
+            REQUIRE(TapAction(mode,@"end"),@"End turn not available");
         }
         REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMoveNamed(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation,dodge?@"prism-dodge":nil) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
