@@ -263,7 +263,7 @@ ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 review_frameworks += -framework MetalKit
 render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
-ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview,$(review)),)
+ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview LandmarkStreetReview,$(review)),)
 render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)

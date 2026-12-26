@@ -1,6 +1,8 @@
 #import "Checks.h"
 #import "Shared.h"
 #import <Metal/Metal.h>
+#import <mach/mach.h>
+#import <malloc/malloc.h>
 
 // Actual normal Harbor host and renderer, camera placed at a legal street eye.
 // A matched baseline/candidate uses the exact same eye, target and lens.
@@ -44,6 +46,56 @@ static const LandmarkItineraryShot itinerary[]={
     {"30-ocean-terrace-skyline",{{676.274f,78.000f},{688.645f,78.000f},{699.409f,78.000f},{711.781f,78.000f}},{675.672f,29.831f,168.812f},61},
     {"31-azure-palace-skyline",{{642.000f,245.744f},{642.000f,233.471f},{658.000f,262.925f},{642.000f,262.925f}},{680.344f,32.630f,333.094f},62}
 };
+// Two surveyed distances at each recent crown and the candidate site.
+static const LandmarkShot pairedViews[]={
+    {"civic-street",{-268.415f,-11},{-303,31,24},61},
+    {"civic-skyline",{-378,165.962f},{-303,40,24},49},
+    {"powerhouse-street",{716.099f,818.5f},{743,17,775},57},
+    {"powerhouse-skyline",{820.5f,668.269f},{747,19,776},47},
+    {"dock-street",{863.649f,628.5f},{863.5f,17,594},61},
+    {"dock-skyline",{841,466.139f},{863.5f,19,594},47},
+    {"terrace-street",{638.592f,132},{674,31,169},72},
+    {"terrace-skyline",{658,22.832f},{674,38,169},54}
+};
+
+static void PrintResidentFrame(SCNRenderer *r,id<MTLDevice> device,const char *name) {
+    // Capture independent owner measurements after a real completed frame
+    // and before the screenshot allocation for this view.
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
+    malloc_statistics_t heap={0};
+    malloc_zone_statistics(NULL,&heap);
+    NSUInteger gpu=device.currentAllocatedSize;
+    __block NSUInteger elements=0;
+    @autoreleasepool {
+        [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
+            if (node.geometry && [r isNodeInsideFrustum:node withPointOfView:r.pointOfView])
+                elements+=node.geometry.geometryElementCount;
+        }];
+    }
+    printf("RESIDENT %s physicalBytes=%llu mallocLiveBytes=%zu metalAllocatedBytes=%lu frustumGeometryElements=%lu\n",
+           name,(unsigned long long)vm.phys_footprint,heap.size_in_use,(unsigned long)gpu,(unsigned long)elements);
+}
+
+static MTLRenderPassDescriptor *LandmarkRenderPass(id<MTLDevice> device) {
+    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
+    const MTLPixelFormat formats[]={MTLPixelFormatBGRA8Unorm,MTLPixelFormatDepth32Float};
+    for (NSUInteger i=0;i<2;i++) {
+        MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:formats[i]
+                                                                                          width:1280 height:768 mipmapped:NO];
+        descriptor.storageMode=MTLStorageModePrivate;
+        descriptor.usage=MTLTextureUsageRenderTarget;
+        MTLRenderPassAttachmentDescriptor *attachment=i==0 ? pass.colorAttachments[0] : pass.depthAttachment;
+        attachment.texture=[device newTextureWithDescriptor:descriptor];
+        HCheck(attachment.texture);
+        attachment.loadAction=MTLLoadActionClear;
+        attachment.storeAction=i==0 ? MTLStoreActionStore : MTLStoreActionDontCare;
+    }
+    pass.depthAttachment.clearDepth=1;
+    return pass;
+}
+
 static BOOL HasObserver(HWorld *w, simd_float2 eye, simd_float3 target) {
     if(![w clear:eye radius:.38f])return NO;
     simd_float2 forward=simd_normalize(target.xz-eye),side={-forward.y,forward.x};
@@ -51,7 +103,7 @@ static BOOL HasObserver(HWorld *w, simd_float2 eye, simd_float3 target) {
     for(NSUInteger i=0;i<sizeof(offsets)/sizeof(*offsets);i++) if([w clear:eye+offsets[i] radius:.38f])return YES;
     return NO;
 }
-static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place) {
+static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place,id<MTLCommandQueue> queue,MTLRenderPassDescriptor *pass) {
     @autoreleasepool {
         HCheck([w clear:shot.eye radius:.38f]);
         simd_float2 forward=simd_normalize(shot.target.xz-shot.eye),side={-forward.y,forward.x};
@@ -76,6 +128,19 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
         cam.simdPosition=(simd_float3){shot.eye.x,ground+1.7f,shot.eye.y};
         [cam lookAt:SCNVector3Make(shot.target.x,shot.target.y,shot.target.z)];
         [SCNTransaction flush];
+        if (queue) {
+            @autoreleasepool {
+                id<MTLCommandBuffer> commands=[queue commandBuffer];
+                HCheck(commands);
+                [r renderAtTime:w.elapsed viewport:CGRectMake(0,0,size.width,size.height)
+                   commandBuffer:commands passDescriptor:pass];
+                [commands commit];
+                [commands waitUntilCompleted];
+                HCheck(commands.status==MTLCommandBufferStatusCompleted);
+            }
+            PrintResidentFrame(r,queue.device,shot.name);
+            if (!out) return;
+        }
         NSImage *image=[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
@@ -88,17 +153,30 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
 int main(int argc,char **argv) { @autoreleasepool {
     HCheck(argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
-    BOOL candidate=!strcmp(argv[3],"candidate");HCheck(candidate||!strcmp(argv[3],"baseline"));
+    BOOL candidate=!strcmp(argv[3],"candidate");
+    BOOL paired=!strcmp(argv[3],"paired");
+    BOOL measure=!strcmp(argv[3],"measure");
+    HCheck(candidate||paired||measure||!strcmp(argv[3],"baseline"));
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil]);
     NSError *error=nil;HWorld *w=[[HWorld alloc]initWithDirectory:map content:nil error:&error];HCheck(w&&!error);
     // Build actual host once per case. No extra scene/mesh or local fake models.
     HRenderer *view=HTestRenderer(w);id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
     SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];HCheck(r);r.scene=view.scene;r.pointOfView=view.camera;
-    for(NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) Shot(w,view,r,out,views[i],YES);
+    if (paired||measure) {
+        id<MTLCommandQueue> queue=measure ? [device newCommandQueue] : nil;
+        HCheck(!measure||queue);
+        MTLRenderPassDescriptor *pass=measure ? LandmarkRenderPass(device) : nil;
+        for (NSUInteger i=0;i<sizeof(pairedViews)/sizeof(*pairedViews);i++)
+            Shot(w,view,r,measure ? nil : out,pairedViews[i],YES,queue,pass);
+        r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];
+        puts("PASS paired landmark itinerary");
+        return 0;
+    }
+    for(NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) Shot(w,view,r,out,views[i],YES,nil,nil);
     for(NSUInteger i=0;i<sizeof(itinerary)/sizeof(*itinerary);i++) {
         LandmarkItineraryShot shot=itinerary[i];BOOL found=NO;
         for(NSUInteger j=0;j<4;j++) if(HasObserver(w,shot.eyes[j],shot.target)) {
-            Shot(w,view,r,out,(LandmarkShot){shot.name,shot.eyes[j],shot.target,shot.field},YES);found=YES;break;
+            Shot(w,view,r,out,(LandmarkShot){shot.name,shot.eyes[j],shot.target,shot.field},YES,nil,nil);found=YES;break;
         }
         HCheck(found);
     }
@@ -122,7 +200,7 @@ int main(int argc,char **argv) { @autoreleasepool {
         HCheck(![w clear:(simd_float2){356.5f,60.1f} radius:.38f]);
         printf("PASS actual civic walk %.3fm to exterior cathedral doorstep, max lateral %.3fm\n",travelled,maximumLateral);
         LandmarkShot entrance={"07-civic-doorstep",w.player.position-(simd_float2){0,2.5f},{356.5f,6,59.2f},72};
-        Shot(w,view,r,out,entrance,NO);
+        Shot(w,view,r,out,entrance,NO,nil,nil);
     }
     r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];
     puts("PASS actual native landmark street review");return 0;
