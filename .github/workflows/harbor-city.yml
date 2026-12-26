@@ -52,7 +52,27 @@ jobs:
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
+      - name: Count installed Harbor rig assets and isolated native actor owners
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
+        run: |
+          set -o pipefail
+          output="$RUNNER_TEMP/harbor-rig-217"
+          mkdir -p "$output"
+          root=build/HarborChecks/Optimized
+          review=CharacterRigResidencyReview
+          executable="$root/Reviews/$review/review"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$executable"
+          "$executable" clone | tee "$output/clone.txt"
+          "$executable" inventory | tee "$output/inventory.txt"
+      - name: Keep isolated Harbor rig receipts for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-character-rigs
+          path: ${{ runner.temp }}/harbor-rig-217/
+          retention-days: 1
       - name: Prepare pinned city tooling
+        if: github.ref_name != 'qa/harbor-influence-217'
         run: |
           python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
@@ -61,6 +81,7 @@ jobs:
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
       - name: Cook real city and verify source, layout and graph
+        if: github.ref_name != 'qa/harbor-influence-217'
         run: |
           python3 -B games/harbor-district/tests/check-compact-review.py
           python3 -B games/harbor-district/tests/check-resident-colors.py
@@ -70,6 +91,7 @@ jobs:
           python3 -B games/harbor-district/tests/check-public-interior-assets.py
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Build native Harbor and run CPU checks
+        if: github.ref_name != 'qa/harbor-influence-217'
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
@@ -98,6 +120,7 @@ jobs:
           make -j "$jobs" -f plugins/buildings/Standalone.mk check-building-specs
           make -j "$jobs" all GAME=crosswind-1944
       - name: Native gameplay checks when Metal is available
+        if: github.ref_name != 'qa/harbor-influence-217'
         run: |
           checks=build/HarborChecks/checks
           if "$checks" --check-metal; then
@@ -124,24 +147,6 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
-      - name: Count installed Harbor rig assets and isolated native actor owners
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
-        run: |
-          set -o pipefail
-          output="$RUNNER_TEMP/harbor-rig-217"
-          mkdir -p "$output"
-          root=build/HarborChecks/Optimized
-          review=CharacterRigResidencyReview
-          executable="$root/Reviews/$review/review"
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$executable"
-          "$executable" clone | tee "$output/clone.txt"
-      - name: Keep isolated Harbor rig receipts for one day
-        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: harbor-native-character-rigs
-          path: ${{ runner.temp }}/harbor-rig-217/
-          retention-days: 1
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

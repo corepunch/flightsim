@@ -30,6 +30,26 @@ static NSUInteger Bytes(NSHashTable<NSData *> *data) {
     return bytes;
 }
 
+// A distinct NSData wrapper can still expose all or part of another
+// wrapper’s storage. Keep every wrapper live while measuring the union.
+static NSUInteger ExposedBytes(NSHashTable<NSData *> *data) {
+    NSArray<NSData *> *sorted=[data.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSData *a,NSData *b) {
+        uintptr_t left=(uintptr_t)a.bytes,right=(uintptr_t)b.bytes;
+        return left<right?NSOrderedAscending:left>right?NSOrderedDescending:NSOrderedSame;
+    }];
+    uintptr_t last=0;
+    NSUInteger bytes=0;
+    for (NSData *buffer in sorted) {
+        if (!buffer.length) continue;
+        uintptr_t start=(uintptr_t)buffer.bytes,end=start+buffer.length;
+        HCheck(start && end>start);
+        if (end<=last) continue;
+        bytes+=end-MAX(start,last);
+        last=end;
+    }
+    return bytes;
+}
+
 static void Census(const char *stage,NSArray<HSkinnedPerson *> *actors) {
     @autoreleasepool {
         NSHashTable *nodes=Identities(),*bones=Identities(),*skins=Identities(),*geometry=Identities();
@@ -78,14 +98,14 @@ static void Census(const char *stage,NSArray<HSkinnedPerson *> *actors) {
         printf("%s inventory actors=%lu nodes=%lu bones=%lu boneRefs=%lu bindMatrixRefs=%lu skins=%lu "
                "geometry=%lu materials=%lu diffuseContents=%lu maskContents=%lu "
                "vertexBuffers=%lu/%lu/%lu indexBuffers=%lu/%lu/%lu influenceBuffers=%lu/%lu/%lu "
-               "uniquePublicBufferBytes=%lu activePlayers=%lu activeAnimations=%lu\n",stage,
+               "influenceExposedBytes=%lu uniquePublicBufferBytes=%lu activePlayers=%lu activeAnimations=%lu\n",stage,
                (unsigned long)actors.count,(unsigned long)nodes.count,(unsigned long)bones.count,
                (unsigned long)boneRefs,(unsigned long)bindMatrices,(unsigned long)skins.count,
                (unsigned long)geometry.count,(unsigned long)materials.count,(unsigned long)diffuse.count,
                (unsigned long)masks.count,(unsigned long)vertices.count,(unsigned long)vertexRefs,(unsigned long)Bytes(vertices),
                (unsigned long)indices.count,(unsigned long)indexRefs,(unsigned long)Bytes(indices),
                (unsigned long)influences.count,(unsigned long)influenceRefs,(unsigned long)Bytes(influences),
-               (unsigned long)Bytes(buffers),(unsigned long)players.count,(unsigned long)animations.count);
+               (unsigned long)ExposedBytes(influences),(unsigned long)Bytes(buffers),(unsigned long)players.count,(unsigned long)animations.count);
     }
 }
 
@@ -156,6 +176,9 @@ static void CloneProbe(void) {
         HSkinnedPerson *actor=[HSkinnedPerson make:look];
         HCheck(actor.node);
         CloneEvidence(look,"bound-live-clone",actor.node,[actor.node clone]);
+        HSkinnedPerson *dyed=[HSkinnedPerson make:look clothVariant:1];
+        HCheck(dyed.node);
+        CloneEvidence(look,"separate-dyed-instance",actor.node,dyed.node);
         [actor.skeleton removeAllAnimations];
         CloneEvidence(look,"bound-quiet-clone",actor.node,[actor.node clone]);
     }
@@ -163,7 +186,9 @@ static void CloneProbe(void) {
 
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
-        HCheck(argc==2 && (!strcmp(argv[1],"counters") || !strcmp(argv[1],"inventory")));
+        HCheck(argc==2);
+        if (!strcmp(argv[1],"clone")) { CloneProbe(); return 0; }
+        HCheck(!strcmp(argv[1],"counters") || !strcmp(argv[1],"inventory"));
         // Sample a clean process in counters mode. The public SceneKit
         // accessors can materialize lazy wrappers when enumerating inventory.
         BOOL census=!strcmp(argv[1],"inventory");
