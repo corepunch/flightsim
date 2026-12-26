@@ -613,6 +613,7 @@ enum {
 - (void)triangle:(NSInteger)slot a:(uint32_t)a b:(uint32_t)b c:(uint32_t)c;
 - (void)quad:(NSInteger)slot;
 - (nullable LCMesh *)mesh;
+- (nullable LCMesh *)finishMesh;
 @end
 
 typedef NS_ENUM(NSInteger, LCBuildingUse) {

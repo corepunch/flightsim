@@ -816,7 +816,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
                 LCRoadStampDraw(stamp,face,batch,^float(simd_float2 p) { return TileLight(tile,p); });
             }
         }
-        return [batch mesh];
+        return [batch finishMesh];
     }
     LCFootwayEdges *walks = [[LCFootwayEdges alloc] initWithFaceView:TileFaceView(tile) trails:nil useCurbs:YES];
     NSIndexSet *trails = [LCFootwayEdges trailsInFaceView:TileFaceView(tile) inRoad:^BOOL(simd_float2 p) {
@@ -880,7 +880,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     }
     DrawTerrainCurbs(self,tile,walks,banks,batch);
     DrawCoastEdges(self,tile,batch);
-    LCMesh *mesh = [batch mesh];
+    LCMesh *mesh = [batch finishMesh];
     if (!mesh || !junctions.count) return mesh;
     // The same index may belong to a continuous strip and the adjoining junction.
     NSMutableData *colors = [mesh.colors mutableCopy];

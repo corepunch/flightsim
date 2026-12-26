@@ -1,4 +1,5 @@
 #import "LCBuilding.h"
+#import <stdlib.h>
 
 NSError *LCMeshReadError(void) {
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
@@ -142,6 +143,15 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
 }
 @end
 
+// Only a consumed builder can publish a view of its private mutable storage.
+static NSData *LCFinishedMeshData(NSMutableData *storage) {
+    if (!storage.length) return [NSData data];
+    return [[NSData alloc] initWithBytesNoCopy:storage.mutableBytes length:storage.length
+                                 deallocator:^(__unused void *bytes, __unused NSUInteger length) {
+        (void)[storage length];
+    }];
+}
+
 @implementation LCMeshBatch {
     NSMutableData *_vertices, *_colors;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_indices;
@@ -204,13 +214,31 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     [[self indicesForSlot:slot] appendBytes:indices length:sizeof(indices)];
 }
 
+- (LCMesh *)finishMesh {
+    static BOOL transfer;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ transfer = getenv("HARBOR_TRANSFER_MESH_STORAGE") != NULL; });
+    if (!transfer) return self.mesh;
+    LCMesh *result = [self meshTransferringStorage:YES];
+    _vertices = [NSMutableData new];
+    _colors = [NSMutableData new];
+    _indices = [NSMutableDictionary new];
+    return result;
+}
+
 - (LCMesh *)mesh {
+    return [self meshTransferringStorage:NO];
+}
+
+- (LCMesh *)meshTransferringStorage:(BOOL)transfer {
     if (!_vertices.length) return nil;
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_indices.count];
     for (NSNumber *slot in [_indices.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        NSData *indices = _indices[slot];
+        NSData *indices = transfer ? LCFinishedMeshData(_indices[slot]) : _indices[slot];
         if (indices.length) [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue indices:indices]];
     }
-    return [[LCMesh alloc] initWithVertices:_vertices colors:_colors groups:groups];
+    NSData *vertices = transfer ? LCFinishedMeshData(_vertices) : _vertices;
+    NSData *colors = transfer ? LCFinishedMeshData(_colors) : _colors;
+    return [[LCMesh alloc] initWithVertices:vertices colors:colors groups:groups];
 }
 @end
