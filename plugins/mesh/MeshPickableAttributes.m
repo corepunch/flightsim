@@ -100,7 +100,10 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
         SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
         cpu.materials=g.materials;
         gpu.materials=g.materials;
-        cpu.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:gpu worldSpaceDistance:.001]];
+        // A positive threshold lets SceneKit upload the query elements as
+        // standalone buffers when a new view selects distance zero. The
+        // heap-backed view is valid at every distance, including zero.
+        cpu.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:gpu worldSpaceDistance:0]];
         [replacement addObject:cpu];
     }
     for (NSUInteger i=0;i<parts.count;++i) parts[i].geometry=replacement[i];
