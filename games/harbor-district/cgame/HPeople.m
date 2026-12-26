@@ -35,17 +35,42 @@ static NSArray<NSString *> *HClipSlots(void) {
     return slots;
 }
 
-static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
+static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
     static SkeletalClipLibrary *library;
+    static SkeletalClipLibrary *typedLibrary;
     static dispatch_once_t once;
-    dispatch_once(&once,^{library=[SkeletalClipLibrary new];});
-    BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
-    // The recipe retains the registered clip; each actor samples its own
-    // simulation timeline with independently owned animation tracks.
-    return [library clipAtURL:url armature:@"Armature" looping:looping
-                blendDuration:SkeletalMotionTransitionSeconds
-                     trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
-               usesPlayerClock:NO error:error];
+    dispatch_once(&once,^{
+        library=[SkeletalClipLibrary new];
+        NSString *directory=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
+        if (directory.isAbsolutePath) {
+            typedLibrary=[[SkeletalClipLibrary alloc]initWithStockTracksDirectory:
+                [NSURL fileURLWithPath:directory isDirectory:YES]];
+        }
+    });
+    return typed?typedLibrary:library;
+}
+
+static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibrary *library, NSURL *directory,
+    NSString *appearance, HMotionSet *family, NSError **error) {
+    if (!library) return nil;
+    BOOL player=[appearance isEqual:@"player"];
+    NSMutableDictionary *clips=[NSMutableDictionary dictionary];
+    NSArray<NSString *> *slots=HClipSlots();
+    for (NSUInteger index=0; index<slots.count; ++index) {
+        NSString *slot=slots[index];
+        if (!player && [slot isEqual:@"jump"]) continue;
+        HBenchMotion *bench=[slot isEqual:@"bench"]?HBenchMotionForAppearance(appearance):nil;
+        if ([slot isEqual:@"bench"] && !bench) continue;
+        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqual:@"idle"] ? family.idle : slot);
+        NSURL *url=[directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
+        BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
+        SkeletalClip *clip=[library clipAtURL:url armature:@"Armature" looping:looping
+            blendDuration:SkeletalMotionTransitionSeconds trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
+            usesPlayerClock:NO error:error];
+        if (!clip) return nil;
+        clips[@(index)]=clip;
+    }
+    return clips.copy;
 }
 
 static NSDictionary<NSString *,SkeletalSceneTake *> *HTakes(
@@ -98,21 +123,13 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = libraryError;
         return nil;
     }
-    BOOL player = [appearance isEqualToString:@"player"];
     HMotionSet *family=[motions motionForAppearance:appearance];
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
-    NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
-    for (NSString *slot in HClipSlots()) {
-        if (!player && [slot isEqualToString:@"jump"]) continue;
-        HBenchMotion *bench=[slot isEqualToString:@"bench"]?HBenchMotionForAppearance(appearance):nil;
-        if([slot isEqualToString:@"bench"]&&!bench)continue;
-        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
-        NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
-        SkeletalClip *clip = HUSDClip(slot, url, error);
-        if (!clip) return nil;
-        clips[@([HClipSlots() indexOfObject:slot])] = clip;
-    }
+    SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
+    NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
+    if (!clips) clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
+    if (!clips) return nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
     if (!templateNode) return nil;
@@ -120,6 +137,10 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     if (![rig childNodeWithName:@"L_Foot" recursively:YES]) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
+    }
+    if (typedLibrary && !SkeletalStockClipsFitArmature(clips.allValues,rig)) {
+        clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
+        if (!clips) return nil;
     }
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
