@@ -246,6 +246,49 @@ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSData *d=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
     HCheck([d writeToFile:path atomically:YES]);
 }
+static void ActorCensus(HSession *session,NSString *stage) {
+    @autoreleasepool {
+        HRenderer *view=[session valueForKey:@"renderer"];
+        NSDictionary *people=[view valueForKey:@"people"];
+        NSDictionary *offscreen=[view valueForKey:@"offscreenPeople"];
+        NSDictionary *occupants=[view valueForKey:@"occupants"];
+        NSUInteger visibleRigs=0,hiddenRigs=0,offscreenRigs=0,occupantRigs=0;
+        for (id person in people.allValues) {
+            SCNNode *root=[person valueForKey:@"root"];
+            if (!root.childNodes.count) continue;
+            if (root.hidden) hiddenRigs++;
+            else visibleRigs++;
+        }
+        for (id person in offscreen.allValues) {
+            SCNNode *root=[person valueForKey:@"root"];
+            offscreenRigs+=root.childNodes.count>0;
+        }
+        for (id person in occupants.allValues) {
+            SCNNode *root=[person valueForKey:@"root"];
+            occupantRigs+=root.childNodes.count>0;
+        }
+        ResidentStages[stage]=@{@"visiblePedestrianRigs":@(visibleRigs),@"hiddenPedestrianRigs":@(hiddenRigs),
+            @"offscreenRecords":@(offscreen.count),@"offscreenRigs":@(offscreenRigs),@"occupantRigs":@(occupantRigs),
+            @"logicalNPCs":@(session.world.npcs.count),@"logicalCars":@(session.world.cars.count)};
+    }
+}
+static void WalkActorRoute(HSession *session,const simd_float2 *points,NSUInteger count,NSString *stage) {
+    NSUInteger at=0,steps=0;
+    double total=0,max=0;
+    HWorld *world=session.world;
+    while (at<count && steps<3000) @autoreleasepool {
+        simd_float2 delta=points[at]-world.player.position;
+        if (simd_length(delta)<.28f) { at++; continue; }
+        simd_float2 direction=simd_normalize(delta)*fminf(1,simd_length(delta)*.75f);
+        simd_float2 forward=HForward(world.cameraYaw),right={-forward.y,forward.x};
+        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
+        [session tick:1.f/60 input:(HarborInput){.move={simd_dot(direction,right),simd_dot(direction,forward)}} viewport:ReviewSize];
+        double milliseconds=(CFAbsoluteTimeGetCurrent()-before)*1000;
+        total+=milliseconds;max=fmax(max,milliseconds);steps++;
+    }
+    HCheck(at==count && steps);
+    ResidentStages[stage]=@{@"tickMeanMilliseconds":@(total/steps),@"tickMaxMilliseconds":@(max),@"ticks":@(steps)};
+}
 static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
@@ -285,7 +328,25 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        ActorCensus(session,@"actor-rigs-spawn");
+        if ([NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_ACTOR_ROUTE"] boolValue]) {
+            simd_float2 spawn=w.player.position;
+            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
+            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
+            WalkActorRoute(session,route,6,@"03-outbound-ticks");
+            Shot(session,presentation,renderer,out,@"03-completed-populated-route");
+            ActorCensus(session,@"actor-rigs-route");
+            WalkActorRoute(session,back,6,@"04-return-ticks");
+            Shot(session,presentation,renderer,out,@"04-completed-return");
+            ActorCensus(session,@"actor-rigs-return");
+        }
         RecordStreetPrefetch(presentation);
+        @autoreleasepool {
+            renderer.scene=nil;renderer.pointOfView=nil;renderer.overlaySKScene=nil;
+            renderer=nil;session=nil;w=nil;presentation=nil;cam=nil;scene=nil;
+            [SCNTransaction flush];
+        }
+        RecordStage(@"05-after-teardown",nil);
         return 0;
     }
     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
