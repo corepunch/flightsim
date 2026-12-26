@@ -365,6 +365,10 @@ It passes those roots, the map directory and garage plans to
 [HRenderer](cgame/HRenderer.m) supplies the camera, vehicle poses,
 shutter lifts and window damage to [HCityPresentation](../../plugins/city/native/CityPresentation.m).
 [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) streams cells through `WorldScene`.
+Street workers store prefetched vertex and color streams with lossless LZ4
+when smaller. Mounting restores the exact float data. Boundary cells keep the
+original mesh for coastal extensions. The startup receipt records the stored
+size separately from the decoded size.
 
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
