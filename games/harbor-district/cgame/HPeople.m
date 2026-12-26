@@ -312,8 +312,11 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
             shared = recipes;
         }
     }
-    HSkinnedPerson *person = [recipes characterWithAppearance:appearance clothVariant:variant presented:presented];
-    if (person) person->_standaloneRecipes = recipes;
+    HPersonRecipe *recipe = [recipes recipeForAppearance:appearance variant:variant];
+    if (!recipe) return nil;
+    HSkinnedPerson *person = [[self alloc] initWithRecipe:recipe];
+    if (!person || (presented && ![person resumePresentation])) return nil;
+    person->_standaloneRecipes = recipes;
     return person;
 }
 
