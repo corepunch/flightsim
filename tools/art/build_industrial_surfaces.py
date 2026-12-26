@@ -52,18 +52,20 @@ def author(out,archives,building):
         paint(a,mask&((xx%12<7)&(yy%9<5)),(8,15,16),.95)
         paint(a,mask&((xx%12<7)&(yy%9==5)),(119,132,129),.68)
     d,p,w,g='DiamondPlate008A','MetalPlates001','metal_plate_02','concrete_wall_006'
-    for k,src,col in [('foundry',d,(107,115,117)),('oxide',w,(96,79,67)),('grate',p,(88,99,102)),('hazard',d,(85,78,58)),('zinc',p,(133,149,152)),('ochre',w,(144,105,66)),('skirting',p,(82,88,88)),('ceramic',p,(157,165,161)),('basalt',g,(73,80,83))]:
-        a=plate(src,col,1)
+    # Keep perforated MetalPlates001 off walking surfaces. Its dark clusters
+    # repeat through every tint and read as markings on the tactical grid.
+    for k,src,col in [('foundry',d,(107,115,117)),('oxide',w,(96,79,67)),('grate',d,(88,99,102)),('hazard',d,(85,78,58)),('zinc',w,(133,149,152)),('ochre',w,(144,105,66)),('skirting',p,(82,88,88)),('ceramic',g,(157,165,161)),('basalt',g,(73,80,83))]:
+        a=plate(src,col,.45 if k=='ceramic' else 1)
         if k=='grate':vents(a,(xx%64>5)&(yy%128>8))
-        if k in ('oxide','ochre','ceramic'):seam(a,0,0,128,128)
+        if k in ('oxide','ochre'):seam(a,0,0,128,128)
         if k=='oxide':shutter(a,oblong(20,108,52,98)|oblong(148,236,180,226),11)
         if k=='ochre':stripe(a,(yy>180)&(yy<188),(166,128,66));vents(a,(xx%128>102)&(yy%128>23)&(yy%128<105))
         if k=='skirting':shutter(a,np.ones((N,N),bool),32)
         if k=='hazard':stripe(a,((xx+yy)//26)%2==0,(211,150,46))
-        if k in ('foundry','zinc','basalt'):seam(a,-1,-1,256 if k!='zinc' else 128,256)
+        if k in ('foundry','basalt'):seam(a,-1,-1,256,256)
         save(('masonry/' if k=='basalt' else 'industrial/')+k,a,'bay-'+k+'.jpg',[src])
     for n,k in enumerate(('pressure','intake','warm-bypass','bridge','reactor','recovery','loading-lane','work-pad','service-lane','lift')):
-        src=[p,d,w,d,p,g,d,p,p,d][n];tint=[(106,122,127),(111,112,103),(123,97,77),(100,115,118),(85,94,105),(120,118,107),(110,110,101),(117,128,128),(97,111,118),(114,107,93)][n]
+        src=[d,d,w,d,w,g,d,d,w,d][n];tint=[(106,122,127),(111,112,103),(123,97,77),(100,115,118),(85,94,105),(120,118,107),(110,110,101),(117,128,128),(97,111,118),(114,107,93)][n]
         a=plate(src,tint,.95)
         seam(a,0,0,256 if n%3==0 else 128,128 if n%2==0 else 256)
         if k=='pressure':
@@ -117,7 +119,7 @@ def author(out,archives,building):
         else:
             b=Image.open(out/('bay-oxide.jpg' if n==2 else 'bay-grate.jpg')).convert('RGBA')
         atlas.paste(b,((n%2)*256,(n//2)*256))
-    save('industrial/service-panels',atlas,'service-panels.png',[p,w],('clamp','clamp'),True)
+    save('industrial/service-panels',atlas,'service-panels.png',[p,w,d],('clamp','clamp'),True)
     sys.path.insert(0,str(ROOT/'games/signal-breach/tools'))
     from cold_return_props import paint_atlas
     path=out/'prop-detail.png';paint_atlas(path)

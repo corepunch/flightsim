@@ -18,13 +18,13 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "industrial/ceramic",
-      "sha256": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+      "sha256": "969500c0bd7b7822290f0095606fc397d5d5156b6a20d9eb473858231f6b494a",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "concrete_wall_006"
       ]
     },
     "bay-foundry.jpg": {
@@ -44,13 +44,13 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "industrial/grate",
-      "sha256": "06daaf154fe428bc79889dc1d5bc83be125288a0e00d5d93e1441a592841e805",
+      "sha256": "450ad0220d99d50d73d79ff291b6cb5ed0ead330362db71afd3da77e151bffc2",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "DiamondPlate008A"
       ]
     },
     "bay-hazard.jpg": {
@@ -109,13 +109,13 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "industrial/zinc",
-      "sha256": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813",
+      "sha256": "fd839e2f639513fc5284fd782757d01adcc22d31400f1d826176954afe2a742d",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "metal_plate_02"
       ]
     },
     "deck-bridge.jpg": {
@@ -174,26 +174,26 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "andromeda-floor/pressure",
-      "sha256": "8da9a27747dee11c25202510bac1f26f48f778319b6dcaef6957e63ed929b3ba",
+      "sha256": "1b731a3cc1df34a635667610aba0b0cdf18e8e750ff88cb4c09cdbb303b17e83",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "DiamondPlate008A"
       ]
     },
     "deck-reactor.jpg": {
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "andromeda-floor/reactor",
-      "sha256": "34c22979ea8de7caeade27df46f3a10fcfe35e2782e669522ee7cfa5cd240c3c",
+      "sha256": "9e6c0930ab1d93c4e8aceef1686757f9e26baa10391c76a1a6abaa0ea724c8c3",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "metal_plate_02"
       ]
     },
     "deck-recovery.jpg": {
@@ -213,13 +213,13 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "andromeda-floor/service-lane",
-      "sha256": "ab4fe643a0a9f3a5e4662b45c6c67634c1404842d15169613a147dba73f84a74",
+      "sha256": "53ea2f27f3ceff1b438ffcdd9a6ae864ed9e47d68a09fd0f9d36331e9f12d2e9",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "metal_plate_02"
       ]
     },
     "deck-warm-bypass.jpg": {
@@ -239,13 +239,13 @@
       "alphaTest": false,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "andromeda-floor/work-pad",
-      "sha256": "4520e0725844e1311f4678b4c9afed336f51f7221b0d635ee27ff1dffa15be5d",
+      "sha256": "dd74ff2d0bfc9bd343a692530e5cc5f460f8ba2c62e4ce5977b1845b9549c44e",
       "size": [
         256,
         256
       ],
       "sources": [
-        "MetalPlates001"
+        "DiamondPlate008A"
       ]
     },
     "fixture-amber-emit.png": {
@@ -605,14 +605,15 @@
       "alphaTest": true,
       "authorship": "Original FlightSim layout; credited CC0 photographic substrates",
       "role": "industrial/service-panels",
-      "sha256": "2eba1f1f30331bcf771105a74a9625f367287697fca7a10ecba7b263101f881b",
+      "sha256": "f25d7a522638d17eb332060f1b7b2417e77e239788601849ab1425e8daa6239f",
       "size": [
         512,
         512
       ],
       "sources": [
         "MetalPlates001",
-        "metal_plate_02"
+        "metal_plate_02",
+        "DiamondPlate008A"
       ]
     }
   },

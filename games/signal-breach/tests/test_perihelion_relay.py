@@ -147,7 +147,7 @@ class RelayContracts(unittest.TestCase):
         # an overwrite of the Cold Return/Driftline shared fallback.
         self.assertEqual(shared['andromeda-floor/pressure'],'deck-pressure.jpg')
         self.assertFalse(any('/orbital-'in r for r in shared))
-        self.assertEqual(sha(lib/'deck-pressure.jpg'),'8da9a27747dee11c25202510bac1f26f48f778319b6dcaef6957e63ed929b3ba')
+        self.assertEqual(sha(lib/'deck-pressure.jpg'),'1b731a3cc1df34a635667610aba0b0cdf18e8e750ff88cb4c09cdbb303b17e83')
         expected={f'{kind}/orbital-{name}' for kind,values in (('floor',FLOORS),('trim',TRIMS))for name in values}
         bound={r[0]for r in self.level['art']if '/orbital-' in r[0]}
         self.assertEqual(expected,bound)

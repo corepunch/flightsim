@@ -22,6 +22,15 @@ class SharedSurfaces(unittest.TestCase):
                 for i in range(4):
                     c,r=i%2,i//2
                     self.assertEqual(alpha.crop((c*256,r*256,(c+1)*256,(r+1)*256)).getextrema(),(0,255) if i<2 else (255,255))
+    def test_walking_surfaces_exclude_perforated_plate(self):
+        registry=json.loads((SOURCE/'materials.json').read_text())
+        outputs=json.loads((SOURCE/'provenance.json').read_text())['outputs']
+        floors={'industrial/'+name for name in ('ceramic','zinc','grate','foundry','hazard','oxide','ochre')}
+        floors.update(role for role in registry if role.startswith('andromeda-floor/'))
+        for role in floors:
+            with self.subTest(role=role):
+                self.assertNotIn('MetalPlates001',outputs[registry[role]]['sources'])
+
     def test_tamper_fails_before_publication(self):
         with tempfile.TemporaryDirectory() as t:
             src=Path(t)/'src';shutil.copytree(SOURCE,src);(src/'deck-bridge.jpg').write_bytes(b'changed')
