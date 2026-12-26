@@ -118,7 +118,7 @@ static CGImageRef LCOriginalMaterialPhoto(CGImageSourceRef src) {
     if ((orientation && orientation.unsignedIntegerValue!=1) || !w || !h || w>1024 || h>1024 ||
         [props[(__bridge NSString*)kCGImagePropertyDepth] integerValue]!=8 ||
         ![props[(__bridge NSString*)kCGImagePropertyColorModel] isEqual:(__bridge NSString*)kCGImagePropertyColorModelRGB]) return NULL;
-    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,NULL);
+    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,[NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] hasPrefix:@"no-cache"] ? (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCache:@NO} : NULL);
     if (!image) return NULL;
     CGColorSpaceRef space=CGImageGetColorSpace(image);
     CGImageAlphaInfo alpha=CGImageGetAlphaInfo(image);

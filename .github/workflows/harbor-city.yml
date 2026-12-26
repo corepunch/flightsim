@@ -124,6 +124,11 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
+          for variant in no-cache photos-url actors no-cache-actors control; do
+            echo "Matched city startup $variant"
+            HARBOR_RESIDENCY_QA="$variant" HARBOR_FIXED_HOUR=12 build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/$variant" --startup
+            plutil -p "$RUNNER_TEMP/$variant/resident-stages.plist"
+          done
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

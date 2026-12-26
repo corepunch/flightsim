@@ -102,6 +102,9 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         return [[HExternalCharacter alloc]initWithCharacter:
             [_pack characterForAppearance:appearance variant:clothVariant identity:identity targetHeight:HAppearanceHeight(appearance)]];
 #endif
+    if([NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] hasSuffix:@"actors"]) {
+        @autoreleasepool { return [HSkinnedPerson make:appearance clothVariant:clothVariant]; }
+    }
     return [HSkinnedPerson make:appearance clothVariant:clothVariant];
 }
 @end

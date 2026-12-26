@@ -24,7 +24,7 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
                                   (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
         image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
     } else {
-        image = CGImageSourceCreateImageAtIndex(source,0,NULL);
+        image = CGImageSourceCreateImageAtIndex(source,0,[NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] hasPrefix:@"no-cache"] ? (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCache:@NO} : NULL);
     }
     CFRelease(source);
     return image;

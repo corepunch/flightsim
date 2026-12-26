@@ -5,7 +5,7 @@
 // hardware mip wrapping serve both upper photo piers and ground stone courses.
 SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
-    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,[NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] hasPrefix:@"no-cache"] ? (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCache:@NO} : NULL):NULL;
     CGImageRef crop=image?CGImageCreateWithImageInRect(image,box):NULL;
     if(image)CGImageRelease(image); if(src)CFRelease(src);
     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
