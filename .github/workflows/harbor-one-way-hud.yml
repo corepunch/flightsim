@@ -1,0 +1,51 @@
+name: Exercise one-way native HUD fallback at unchanged drawable size
+on:
+  push:
+    branches: [qa/hud209-current-main]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Choose an installed production macOS SDK
+        run: |
+          if [[ -d /Applications/Xcode_16.4.app ]]; then echo DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer >> "$GITHUB_ENV"; fi
+      - name: Build exact opt-in production sources; install external test observers only in this checkout
+        run: |
+          set -euxo pipefail
+          # Compile the actual release metallib before the expensive city cook.
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o "$RUNNER_TEMP/FinalHUD.air"
+          xcrun --sdk macosx metallib "$RUNNER_TEMP/FinalHUD.air" -o "$RUNNER_TEMP/FinalHUD.metallib"
+          git fetch origin 0a5bc8a577147ac978c3c6feb4b167199a2d7d4f --depth=1
+          git checkout FETCH_HEAD -- tools/review/harbor-host-retention
+          cp tools/review/harbor-final-hud-app/HarborHost.inc tools/review/harbor-host-retention/
+          python -m py_compile tools/review/harbor-final-hud-app/*.py
+          python tools/review/harbor-final-hud-app/install.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('games/harbor-district/game.json');d=json.loads(p.read_bytes());assert 'presentation' not in d
+          d['presentation']={'desktopHUD':'finalDrawable'};p.write_text(json.dumps(d)+'\n')
+          PY
+          python -m pip install uv pillow
+          uv venv --python 3.12 "$RUNNER_TEMP/city"
+          uv pip install --python "$RUNNER_TEMP/city/bin/python" -r plugins/city/tools/city/requirements.txt Pillow numpy
+          export PATH="$RUNNER_TEMP/city/bin:$PATH"
+          GAME=harbor-district make macos
+          codesign --verify --deep --strict build/HarborDistrict.app
+          test -s build/HarborDistrict.app/Contents/Resources/shaders/FinalHUD.metallib
+          ls -l build/HarborDistrict.app/Contents/Resources/games/harbor-district/game.json
+          python tools/review/harbor-final-hud-app/held.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-size-stock-hud-handoff
+          path: |
+            one-way-results/**
+          retention-days: 7
