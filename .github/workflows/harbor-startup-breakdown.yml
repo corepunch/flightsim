@@ -41,3 +41,15 @@ jobs:
           print(receipt["scenario"], receipt["02-twelfth-completed-frame-readiness"])
           PY
           done
+      - name: Reveal real scenery, actors and HUD over the same frozen startup
+        env:
+          HARBOR_FIXED_HOUR: 12
+          HARBOR_FIXED_WEATHER: clear
+        run: |
+          for trial in 1 2 3; do
+            for order in scenery-first actors-first; do
+              echo "Harbor visibility trial $trial $order"
+              out="$RUNNER_TEMP/harbor-visibility-$trial-$order"
+              HARBOR_STARTUP_VISIBILITY_ORDER="$order" build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
+            done
+          done

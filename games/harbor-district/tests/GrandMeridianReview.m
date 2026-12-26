@@ -49,6 +49,7 @@ static NSData *Trace(HWorld *w) {
 
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
+static const char *VisibilityOrder;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
@@ -194,6 +195,87 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
     }
     else RecordStage(name,renderer.scene);
 }
+// Hide existing owners only after the same stock startup and scenery readiness.
+static void VisibilitySet(NSArray<SCNNode *> *nodes, BOOL visible) {
+    for (SCNNode *node in nodes) node.hidden = !visible;
+}
+static void VisibilityDraw(HSession *session, SCNRenderer *renderer, const char *label) {
+    [SCNTransaction commit];
+    [SCNTransaction flush];
+    @autoreleasepool {
+        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+        [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                 commandBuffer:commands passDescriptor:ReviewPass];
+        [commands commit];[commands waitUntilCompleted];
+        HCheck(commands.status==MTLCommandBufferStatusCompleted);
+    }
+    HarborStartupStage(label);
+}
+static void VisibilityBegin(void) {
+    [SCNTransaction begin];
+    SCNTransaction.disableActions=YES;
+}
+static void DrawVisibilityStages(HSession *session, SCNRenderer *renderer) {
+    HCheck(!strcmp(VisibilityOrder,"scenery-first") || !strcmp(VisibilityOrder,"actors-first"));
+    BOOL sceneryFirst=!strcmp(VisibilityOrder,"scenery-first");
+    SCNNode *sceneRoot=renderer.scene.rootNode;
+    SCNNode *exterior=[sceneRoot childNodeWithName:@"Harbor:exterior" recursively:NO];
+    HRenderer *active=[session valueForKey:@"renderer"];
+    SCNNode *moving=[active valueForKey:@"moving"];
+    HCheck(exterior && moving.parentNode==exterior && renderer.overlaySKScene==session.hud);
+    NSDictionary *vehicles=[active valueForKey:@"vehicles"];
+    NSMutableArray<SCNNode *> *cars=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *people=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *scenery=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *markers=[NSMutableArray array];
+    for (id vehicle in vehicles.allValues) {
+        SCNNode *root=[vehicle valueForKey:@"root"];
+        HCheck(root.parentNode==moving);
+        if (!root.hidden) [cars addObject:root];
+    }
+    for (SCNNode *node in moving.childNodes) {
+        if (node.hidden || [cars containsObject:node]) continue;
+        if ([node.name hasPrefix:@"Harbor:pedestrian:"] || [node.name hasPrefix:@"Harbor:civilian-occupant:"])
+            [people addObject:node];
+        else
+            [markers addObject:node];
+    }
+    for (SCNNode *node in sceneRoot.childNodes)
+        if (!node.hidden && node!=exterior && node!=renderer.pointOfView && !node.light)
+            [scenery addObject:node];
+    for (SCNNode *node in exterior.childNodes)
+        if (!node.hidden && node!=moving && !node.light)
+            [scenery addObject:node];
+    HCheck(cars.count && people.count && scenery.count);
+    double elapsed=session.world.elapsed;
+    HarborStartupStage("visibility.full-setup-before-hide");
+    VisibilityBegin();
+    VisibilitySet(cars,NO);VisibilitySet(people,NO);
+    VisibilitySet(scenery,NO);VisibilitySet(markers,NO);
+    renderer.overlaySKScene=nil;
+    VisibilityDraw(session,renderer,"visibility.empty");
+    if (sceneryFirst) {
+        VisibilityBegin();VisibilitySet(scenery,YES);
+        VisibilityDraw(session,renderer,"visibility.scenery");
+    }
+    VisibilityBegin();VisibilitySet(cars,YES);
+    VisibilityDraw(session,renderer,"visibility.vehicles");
+    VisibilityBegin();VisibilitySet(people,YES);
+    VisibilityDraw(session,renderer,"visibility.pedestrians-and-occupants");
+    if (!sceneryFirst) {
+        VisibilityBegin();VisibilitySet(scenery,YES);
+        VisibilityDraw(session,renderer,"visibility.scenery");
+    }
+    VisibilityBegin();VisibilitySet(markers,YES);renderer.overlaySKScene=session.hud;
+    VisibilityDraw(session,renderer,"visibility.full");
+    HCheck(renderer.overlaySKScene==session.hud && session.world.elapsed==elapsed);
+    for (NSArray<SCNNode *> *group in @[cars,people,scenery,markers])
+        for (SCNNode *node in group) HCheck(!node.hidden);
+    HCheck(session.world.cars.count==330 && session.world.npcs.count==121);
+    printf("HARBOR_VISIBILITY %s scenery=%zu vehicleRoots=%zu personRoots=%zu markerRoots=%zu cars=%zu npcs=%zu\n",
+           VisibilityOrder,(size_t)scenery.count,(size_t)cars.count,(size_t)people.count,(size_t)markers.count,
+           (size_t)session.world.cars.count,(size_t)session.world.npcs.count);
+}
 static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
     if (!ResetRendererMode)return;
     __weak SCNRenderer *old=*slot;
@@ -218,6 +300,7 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
         HarborStartupStage("frame.scenery-ready");
         [SCNTransaction flush];
         HarborStartupStage("frame.transaction-flushed");
+        if (VisibilityOrder) {DrawVisibilityStages(session,renderer);return;}
         if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
@@ -364,6 +447,7 @@ int main(int argc,char **argv){@autoreleasepool {
         StartupMode=!strcmp(argv[3],"--startup");
         ResetRendererMode=!strcmp(argv[3],"--resident-reset");
         HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
+        if (StartupMode) VisibilityOrder=getenv("HARBOR_STARTUP_VISIBILITY_ORDER");
     }
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
@@ -400,6 +484,7 @@ int main(int argc,char **argv){@autoreleasepool {
         HarborStartupStage("frame.tick-before-readiness");
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
         PrintStartupStages();
+        if (VisibilityOrder) return 0;
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
