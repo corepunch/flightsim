@@ -379,13 +379,15 @@ int main(int argc,char **argv){@autoreleasepool {
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
         if(roundTrip) {
+            // The Market sidewalk passes the x=-100 cell edge before it
+            // reaches Central. Use the surveyed walk at z=-112 on both legs.
             simd_float2 spawn=w.player.position;
-            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
-            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
-            WalkActorRoute(session,renderer,route,6,@"03-outbound-ticks");
+            simd_float2 route[]={{-84.75f,-112},{-105,-112}};
+            simd_float2 back[]={route[0],spawn};
+            WalkActorRoute(session,renderer,route,2,@"03-outbound-ticks");
             Shot(session,presentation,renderer,out,@"03-completed-populated-route");
 
-            WalkActorRoute(session,renderer,back,6,@"04-return-ticks");
+            WalkActorRoute(session,renderer,back,2,@"04-return-ticks");
             Shot(session,presentation,renderer,out,@"04-completed-return");
         }
         // The ownership census can materialize lazy SceneKit objects.
