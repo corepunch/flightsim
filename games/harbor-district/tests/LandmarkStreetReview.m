@@ -3,6 +3,8 @@
 #import <Metal/Metal.h>
 #import <mach/mach.h>
 #import <malloc/malloc.h>
+#import <objc/runtime.h>
+#import <stdatomic.h>
 
 // Actual normal Harbor host and renderer, camera placed at a legal street eye.
 // A matched baseline/candidate uses the exact same eye, target and lens.
@@ -58,24 +60,69 @@ static const LandmarkShot pairedViews[]={
     {"terrace-skyline",{658,22.832f},{674,38,169},54}
 };
 
-static void PrintResidentFrame(SCNRenderer *r,id<MTLDevice> device,const char *name) {
-    // Capture independent owner measurements after a real completed frame
-    // and before the screenshot allocation for this view.
+// The native review counts Metal encoder calls during a bounded command-buffer
+// submission. Test only: forward each call to the original Metal implementation.
+static _Atomic BOOL measureDraws;
+static _Atomic NSUInteger submittedDraws;
+static _Thread_local NSUInteger drawDepth;
+
+#define HookDraw(selector, types, args, ...) do { \
+    SEL command=(selector); \
+    Method method=class_getInstanceMethod(encoderClass,command); \
+    HCheck(method); \
+    void (*original) types=(void *)method_getImplementation(method); \
+    IMP replacement=imp_implementationWithBlock(^(id encoder, __VA_ARGS__) { \
+        if (drawDepth++==0 && atomic_load(&measureDraws)) atomic_fetch_add(&submittedDraws,1); \
+        original args; \
+        drawDepth--; \
+    }); \
+    class_replaceMethod(encoderClass,command,replacement,method_getTypeEncoding(method)); \
+} while(0)
+
+static void InstallDrawCounters(id<MTLCommandQueue> queue,MTLRenderPassDescriptor *pass) {
+    id<MTLCommandBuffer> commands=[queue commandBuffer];
+    id<MTLRenderCommandEncoder> encoder=[commands renderCommandEncoderWithDescriptor:pass];
+    HCheck(encoder);
+    Class encoderClass=object_getClass(encoder);
+    [encoder endEncoding];
+    HookDraw(@selector(drawPrimitives:vertexStart:vertexCount:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,NSUInteger), (encoder,command,type,start,count),
+             MTLPrimitiveType type,NSUInteger start,NSUInteger count);
+    HookDraw(@selector(drawPrimitives:vertexStart:vertexCount:instanceCount:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,NSUInteger,NSUInteger), (encoder,command,type,start,count,instances),
+             MTLPrimitiveType type,NSUInteger start,NSUInteger count,NSUInteger instances);
+    HookDraw(@selector(drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,NSUInteger,NSUInteger,NSUInteger), (encoder,command,type,start,count,instances,base),
+             MTLPrimitiveType type,NSUInteger start,NSUInteger count,NSUInteger instances,NSUInteger base);
+    HookDraw(@selector(drawPrimitives:indirectBuffer:indirectBufferOffset:),
+             (id,SEL,MTLPrimitiveType,id,NSUInteger), (encoder,command,type,buffer,offset),
+             MTLPrimitiveType type,id buffer,NSUInteger offset);
+    HookDraw(@selector(drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,MTLIndexType,id,NSUInteger), (encoder,command,type,count,indexType,indices,offset),
+             MTLPrimitiveType type,NSUInteger count,MTLIndexType indexType,id indices,NSUInteger offset);
+    HookDraw(@selector(drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,MTLIndexType,id,NSUInteger,NSUInteger), (encoder,command,type,count,indexType,indices,offset,instances),
+             MTLPrimitiveType type,NSUInteger count,MTLIndexType indexType,id indices,NSUInteger offset,NSUInteger instances);
+    HookDraw(@selector(drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:),
+             (id,SEL,MTLPrimitiveType,NSUInteger,MTLIndexType,id,NSUInteger,NSUInteger,NSInteger,NSUInteger),
+             (encoder,command,type,count,indexType,indices,offset,instances,vertex,instance),
+             MTLPrimitiveType type,NSUInteger count,MTLIndexType indexType,id indices,NSUInteger offset,NSUInteger instances,NSInteger vertex,NSUInteger instance);
+    HookDraw(@selector(drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:),
+             (id,SEL,MTLPrimitiveType,MTLIndexType,id,NSUInteger,id,NSUInteger), (encoder,command,type,indexType,indices,offset,buffer,indirectOffset),
+             MTLPrimitiveType type,MTLIndexType indexType,id indices,NSUInteger offset,id buffer,NSUInteger indirectOffset);
+}
+#undef HookDraw
+
+static void PrintResidentFrame(id<MTLDevice> device,const char *name) {
     task_vm_info_data_t vm={0};
     mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
     HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
     malloc_statistics_t heap={0};
     malloc_zone_statistics(NULL,&heap);
-    NSUInteger gpu=device.currentAllocatedSize;
-    __block NSUInteger elements=0;
-    @autoreleasepool {
-        [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
-            if (node.geometry && [r isNodeInsideFrustum:node withPointOfView:r.pointOfView])
-                elements+=node.geometry.geometryElementCount;
-        }];
-    }
-    printf("RESIDENT %s physicalBytes=%llu mallocLiveBytes=%zu metalAllocatedBytes=%lu frustumGeometryElements=%lu\n",
-           name,(unsigned long long)vm.phys_footprint,heap.size_in_use,(unsigned long)gpu,(unsigned long)elements);
+    NSUInteger gpu=device.currentAllocatedSize, draws=atomic_load(&submittedDraws);
+    HCheck(draws>0);
+    printf("RESIDENT %s physicalBytes=%llu mallocLiveBytes=%zu metalAllocatedBytes=%lu metalPrimitiveSubmissions=%lu\n",
+           name,(unsigned long long)vm.phys_footprint,heap.size_in_use,(unsigned long)gpu,(unsigned long)draws);
 }
 
 static MTLRenderPassDescriptor *LandmarkRenderPass(id<MTLDevice> device) {
@@ -104,7 +151,7 @@ static BOOL HasObserver(HWorld *w, simd_float2 eye, simd_float3 target) {
     for(NSUInteger i=0;i<sizeof(offsets)/sizeof(*offsets);i++) if([w clear:eye+offsets[i] radius:.38f])return YES;
     return NO;
 }
-static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place,id<MTLCommandQueue> queue,MTLRenderPassDescriptor *pass) {
+static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkShot shot,BOOL place,LCCityScenery *city,id<MTLCommandQueue> queue,MTLRenderPassDescriptor *pass) {
     @autoreleasepool {
         HCheck([w clear:shot.eye radius:.38f]);
         simd_float2 forward=simd_normalize(shot.target.xz-shot.eye),side={-forward.y,forward.x};
@@ -122,24 +169,39 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
         HCheck(simd_distance(w.player.position,shot.eye)>1.5f && simd_distance(w.player.position,shot.eye)<4.2f);
         w.cameraYaw=HBearing(shot.target.xz-shot.eye);
         CGSize size=CGSizeMake(1280,768);
-        [view updateWorld:w dt:.05f viewport:size];
         float ground=[w.city bed:shot.eye];
         HCheck(isfinite(ground));
-        SCNNode *cam=r.pointOfView;cam.camera.fieldOfView=shot.field;
-        cam.simdPosition=(simd_float3){shot.eye.x,ground+1.7f,shot.eye.y};
-        [cam lookAt:SCNVector3Make(shot.target.x,shot.target.y,shot.target.z)];
+        SCNNode *orientation=[SCNNode node];
+        simd_float3 eye={shot.eye.x,ground+1.7f,shot.eye.y};
+        orientation.simdPosition=eye;
+        [orientation lookAt:SCNVector3Make(shot.target.x,shot.target.y,shot.target.z)];
+        const simd_float4x4 pose=orientation.simdTransform;
+        SCNNode *cam=r.pointOfView;
+        cam.camera.fieldOfView=shot.field;
+        [view updateWorld:w dt:.05f viewport:size cameraPose:&pose];
+        for (int wait=0;wait<500&&!city.buildingsReady;wait++) {
+            [NSThread sleepForTimeInterval:.01];
+            @autoreleasepool { [view updateWorld:w dt:0 viewport:size cameraPose:&pose]; }
+        }
+        HCheck(city.buildingsReady);
+        for (int axis=0;axis<4;axis++)
+            HCheck(simd_distance(cam.simdTransform.columns[axis],pose.columns[axis])<.001f);
+        HCheck(fabs(cam.camera.fieldOfView-shot.field)<.01f);
         [SCNTransaction flush];
         if (queue) {
             @autoreleasepool {
                 id<MTLCommandBuffer> commands=[queue commandBuffer];
                 HCheck(commands);
+                atomic_store(&submittedDraws,0);
+                atomic_store(&measureDraws,YES);
                 [r renderAtTime:w.elapsed viewport:CGRectMake(0,0,size.width,size.height)
                    commandBuffer:commands passDescriptor:pass];
                 [commands commit];
                 [commands waitUntilCompleted];
+                atomic_store(&measureDraws,NO);
                 HCheck(commands.status==MTLCommandBufferStatusCompleted);
             }
-            PrintResidentFrame(r,queue.device,shot.name);
+            PrintResidentFrame(queue.device,shot.name);
             if (!out) return;
         }
         NSImage *image=[r snapshotAtTime:w.elapsed withSize:size antialiasingMode:SCNAntialiasingModeMultisampling2X];
@@ -147,7 +209,7 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         NSString *file=[NSString stringWithFormat:@"%s.png",shot.name];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:file] atomically:YES]);
-        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f observer %.3f %.3f\n",shot.name,
+        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f observer %.3f %.3f LOD settled\n",shot.name,
                cam.simdPosition.x,cam.simdPosition.y,cam.simdPosition.z,shot.target.x,shot.target.y,shot.target.z,shot.field,w.player.position.x,w.player.position.y);fflush(stdout);
     }
 }
@@ -161,23 +223,28 @@ int main(int argc,char **argv) { @autoreleasepool {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:nil]);
     NSError *error=nil;HWorld *w=[[HWorld alloc]initWithDirectory:map content:nil error:&error];HCheck(w&&!error);
     // Build actual host once per case. No extra scene/mesh or local fake models.
-    HRenderer *view=HTestRenderer(w);id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
+    WorldScene *worldScene=nil;
+    HRenderer *view=HTestRendererWithScene(w,&worldScene);
+    LCCityScenery *city=(LCCityScenery *)worldScene.renderer;
+    HCheck([city isKindOfClass:LCCityScenery.class]);
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();HCheck(view&&device);
     SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];HCheck(r);r.scene=view.scene;r.pointOfView=view.camera;
     if (paired||measure) {
         id<MTLCommandQueue> queue=measure ? [device newCommandQueue] : nil;
         HCheck(!measure||queue);
         MTLRenderPassDescriptor *pass=measure ? LandmarkRenderPass(device) : nil;
+        if (measure) InstallDrawCounters(queue,pass);
         for (NSUInteger i=0;i<sizeof(pairedViews)/sizeof(*pairedViews);i++)
-            Shot(w,view,r,measure ? nil : out,pairedViews[i],YES,queue,pass);
+            Shot(w,view,r,measure ? nil : out,pairedViews[i],YES,city,queue,pass);
         r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];
         puts("PASS paired landmark itinerary");
         return 0;
     }
-    for(NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) Shot(w,view,r,out,views[i],YES,nil,nil);
+    for(NSUInteger i=0;i<sizeof(views)/sizeof(*views);i++) Shot(w,view,r,out,views[i],YES,city,nil,nil);
     for(NSUInteger i=0;i<sizeof(itinerary)/sizeof(*itinerary);i++) {
         LandmarkItineraryShot shot=itinerary[i];BOOL found=NO;
         for(NSUInteger j=0;j<4;j++) if(HasObserver(w,shot.eyes[j],shot.target)) {
-            Shot(w,view,r,out,(LandmarkShot){shot.name,shot.eyes[j],shot.target,shot.field},YES,nil,nil);found=YES;break;
+            Shot(w,view,r,out,(LandmarkShot){shot.name,shot.eyes[j],shot.target,shot.field},YES,city,nil,nil);found=YES;break;
         }
         HCheck(found);
     }
@@ -201,7 +268,7 @@ int main(int argc,char **argv) { @autoreleasepool {
         HCheck(![w clear:(simd_float2){356.5f,60.1f} radius:.38f]);
         printf("PASS actual civic walk %.3fm to exterior cathedral doorstep, max lateral %.3fm\n",travelled,maximumLateral);
         LandmarkShot entrance={"07-civic-doorstep",w.player.position-(simd_float2){0,2.5f},{356.5f,6,59.2f},72};
-        Shot(w,view,r,out,entrance,NO,nil,nil);
+        Shot(w,view,r,out,entrance,NO,city,nil,nil);
     }
     r.pointOfView=nil;r.scene=nil;[SCNTransaction flush];
     puts("PASS actual native landmark street review");return 0;
