@@ -15,6 +15,7 @@ jobs:
             tools/benchmarks
             games/harbor-district/tests
             plugins/buildings
+            plugins/mesh
           persist-credentials: false
       - name: Run incremental and independent cold controls
         run: |
