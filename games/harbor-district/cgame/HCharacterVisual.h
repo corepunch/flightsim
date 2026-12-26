@@ -24,6 +24,12 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented;
 @end
 
+// Stock imports and failed lookups belong to one visual library.
+@interface HStockCharacterRecipes : NSObject
+- (nullable HSkinnedPerson *)characterWithAppearance:(NSString *)appearance
+                                       clothVariant:(NSUInteger)variant presented:(BOOL)presented;
+@end
+
 // Own the selected and validated character library for the lifetime of a
 // session/presentation. The immutable launch choice does not keep a pack
 // resident after the last owner closes. Invalid explicit input never falls

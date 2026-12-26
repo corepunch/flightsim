@@ -424,9 +424,50 @@ static void CheckStockRigResidency(void) {
     }
 }
 
+static void CheckStockRecipeLifetime(void) {
+    NSError *error = nil;
+    __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
+    HCheck(library && !error);
+    if (library.localPackRequested) return;
+
+    __weak id recipe = nil;
+    __weak id alternateRecipe = nil;
+    HSkinnedPerson *survivor = nil;
+    @autoreleasepool {
+        HSkinnedPerson *first = (HSkinnedPerson *)[library characterWithIdentity:@"first"
+            appearance:@"street" clothVariant:2 presented:NO];
+        HSkinnedPerson *second = (HSkinnedPerson *)[library characterWithIdentity:@"second"
+            appearance:@"street" clothVariant:2 presented:NO];
+        HSkinnedPerson *original = (HSkinnedPerson *)[library characterWithIdentity:@"original"
+            appearance:@"street" clothVariant:0 presented:NO];
+        HCheck(first && second && original && first != second);
+        HCheck(first.clothVariant == 2 && second.clothVariant == 2 && original.clothVariant == 0);
+        recipe = [first valueForKey:@"recipe"];
+        HCheck(recipe && recipe == [second valueForKey:@"recipe"]);
+        HCheck(recipe != [original valueForKey:@"recipe"]);
+
+        HCharacterVisualLibrary *alternate = [[HCharacterVisualLibrary alloc] initWithError:&error];
+        HCheck(alternate && !error);
+        survivor = (HSkinnedPerson *)[alternate characterWithIdentity:@"alternate"
+            appearance:@"street" clothVariant:2 presented:NO];
+        alternateRecipe = [survivor valueForKey:@"recipe"];
+        HCheck(alternateRecipe && alternateRecipe != recipe);
+    }
+    HCheck(recipe && alternateRecipe);
+    library = nil;
+    HCheck(!recipe && alternateRecipe);
+    @autoreleasepool {
+        HCheck([survivor resumePresentation]);
+        HCheck(survivor.clothVariant == 2 && survivor.skeleton);
+        survivor = nil;
+    }
+    HCheck(!alternateRecipe);
+}
+
 void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
     CheckStockRigResidency();
+    CheckStockRecipeLifetime();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];
