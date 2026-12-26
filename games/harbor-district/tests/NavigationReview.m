@@ -63,16 +63,40 @@ int main(int argc,const char *argv[]) {
         SKNode *polygons=Named(hud,@"HarborChart:polygons");
         SKNode *radarRoot=polygons.parent;
         HCheck(polygons.children.count>1);
-        for(SKNode *layer in polygons.children) {
-            HCheck([layer isKindOfClass:SKShapeNode.class]);
-            HCheck(((SKShapeNode *)layer).path && !((SKShapeNode *)layer).fillTexture);
-        }
+        NSArray<SKShapeNode *> *layers=polygons.children;
+        CGPoint center=CGPointMake(session.world.player.position.x-radarRoot.position.x,
+                                   -session.world.player.position.y-radarRoot.position.y);
+        __block NSUInteger checked=0;
+        BOOL decoded=HCityReadChart(survey.city,^(uint32_t rgb,CGPathRef path) {
+            HCheck(checked<layers.count);
+            SKShapeNode *layer=layers[checked++];
+            HCheck([layer isKindOfClass:SKShapeNode.class] && !layer.fillTexture);
+            HCheck(layer.hidden == (!layer.path || CGPathIsEmpty(layer.path)));
+            if(layer.path) {
+                CGRect bounds=CGPathGetBoundingBox(layer.path);
+                HCheck(bounds.size.width<546 && bounds.size.height<546);
+            }
+            // Sample the driving disk in chart metres, including its edge.
+            for(int y=-206;y<=206;y+=20)for(int x=-206;x<=206;x+=20) {
+                if(x*x+y*y>206*206)continue;
+                CGPoint point=CGPointMake(center.x+x,center.y+y);
+                HCheck(CGPathContainsPoint(path,NULL,point,NO)==
+                       (layer.path && CGPathContainsPoint(layer.path,NULL,point,NO)));
+            }
+        });
+        HCheck(decoded && checked==layers.count);
         Tap(hud,Named(hud,@"HarborRadar").position);HCheck(hud.mapOpen);
         HarborInput disruptive={.move={1,1},.look={1,1},.gas=1,.interact=YES,.togglePhoto=YES,.shutter=YES,.jump=YES};
         [session tick:.1f input:disruptive viewport:wide];HCheck(scene.paused);
         HCheck([Label(hud,@"HarborMap:brief") containsString:@"Talk to Nell"]);
         SKSpriteNode *chart=(SKSpriteNode *)Named(hud,@"HarborMap:chart");
         HCheck(!chart.texture && polygons.parent.parent==chart);
+        BOOL fullWidth=NO;
+        for(SKShapeNode *layer in layers) {
+            HCheck(!layer.hidden && layer.path && !layer.fillTexture);
+            fullWidth|=CGPathGetBoundingBox(layer.path).size.width>1000;
+        }
+        HCheck(fullWidth);
         CGPoint target=CGPointMake(830,360);CGPoint screen=MapPoint(chart,low,high,target);
         Tap(hud,screen);
         HCheck(hud.waypoint&&PointDistance(UnboxPoint(hud.waypoint),target)<.01);
@@ -123,6 +147,7 @@ int main(int argc,const char *argv[]) {
         [session tick:.1f input:disruptive viewport:wide];
         HCheck(!scene.paused&&[Label(hud,@"HarborHUD:clock") isEqual:clock]&&simd_equal(camera.simdTransform.columns[3],pose.columns[3]));
         HCheck(polygons.parent==radarRoot);
+        for(SKShapeNode *layer in layers)if(layer.path)HCheck(CGPathGetBoundingBox(layer.path).size.width<546);
         HCheck(!Named(hud,@"HarborRadar:waypoint").hidden);
         if(gps){
             // Pick an on-road destination again if the cursor pan moved the
