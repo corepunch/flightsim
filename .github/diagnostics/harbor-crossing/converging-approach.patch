@@ -1,8 +1,20 @@
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
-index 7b44f846..53bdf421 100644
+index 7b44f846..80971ad2 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
 +++ b/games/harbor-district/cgame/HPedestrians.m
-@@ -360,7 +360,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -14,6 +14,11 @@ static int HWalkPlaceCell(float value,float low,int limit) {
+ }
+ 
+ 
++// Two searches share a cooldown only if their nearby-body query disks overlap.
++static const float HBypassBodyRadius=5.f;
++enum {HBypassBodyLimit=140};
++typedef struct {simd_float2 center;float until;} HBypassGrant;
++
+ typedef struct {simd_float2 center;float radius;} HLandingRoom;
+ enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
+ 
+@@ -360,7 +365,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
      NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
      NSUInteger _ordinaryNodeCount;
      NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
@@ -12,7 +24,18 @@ index 7b44f846..53bdf421 100644
      BOOL _authoredDwell;
      NSArray<NSNumber *> *_seeds;
      NSMutableDictionary<NSNumber *,NSValue *> *_remote;
-@@ -543,18 +544,23 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -368,7 +374,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     NSData *_clothAtNode; // byte per walk node; zero = no authored resident colorway
+     __weak NSMutableArray<HPerson *> *_activePeople;
+     simd_float2 _populationFocus;
+-    float _populationTime, _nextTrafficDetour, _nextPedestrianBypass;
++    float _populationTime, _nextTrafficDetour;
++    HBypassGrant _bypassGrants[HBypassBodyLimit];
++    NSUInteger _bypassGrantCount;
+     NSInteger _nextDisplacedSeed;
+     BOOL _hasPopulationFocus;
+ }
+@@ -543,18 +551,23 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
              if(cross.ground&&cross.walk>=0&&cross.walk<city.walkCount)[groundMarks addIndex:cross.walk];
      uint32_t packetStamp=2166136261u;const uint8_t *roomRaw=graph.bytes;
      if(landing)for(NSUInteger i=0;i<graph.length;i++)packetStamp=(packetStamp^roomRaw[i])*16777619u;
@@ -41,7 +64,7 @@ index 7b44f846..53bdf421 100644
              for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
              for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
              if(!existingCrossing||!ordinary){valid=NO;break;}
-@@ -572,9 +578,11 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -572,9 +585,11 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                  accepted[count++]=room;wide|=room.radius>=1.339f;
              }
              if(!valid||!wide){valid=NO;break;}
@@ -55,7 +78,7 @@ index 7b44f846..53bdf421 100644
      }
      // At most one logical person per 3.8m street cell. Nodes on zebra
      // endpoints are excluded; the actual crowd follows paths across them.
-@@ -1308,7 +1316,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
+@@ -1308,7 +1323,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
  }
  
  
@@ -64,7 +87,7 @@ index 7b44f846..53bdf421 100644
      if(!_approachRooms.count)return nil;
      const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
      NSMutableIndexSet *anchors=[nodes mutableCopy];
-@@ -1320,6 +1328,8 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
+@@ -1320,6 +1335,8 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
      HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
      for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
          if(simd_distance_squared(origin,points[n])>25)continue;
@@ -73,7 +96,7 @@ index 7b44f846..53bdf421 100644
          count+=HLandingRead(_approachRooms[@(n)],rooms+count,HLocalLandingRoomLimit-count);
      }
      if(!HLandingContains(origin,rooms,count))return nil;
-@@ -1393,7 +1403,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+@@ -1393,7 +1410,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
  
  - (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values {
      HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol,*r=other.patrol;
@@ -82,7 +105,35 @@ index 7b44f846..53bdf421 100644
      // Protect the leader's real remaining local path, not its heading;
      // intersecting ordinary approach routes often have the same yaw.
      HLandingProtectedSegment segments[10];int count=0;float travel=0;simd_float2 from=other.position;
-@@ -1417,7 +1427,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+@@ -1407,17 +1424,33 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+     if(!count||![self chooseLandingShoulder:p leader:other room:values segments:segments count:count result:&chosen])return NO;
+     return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next];
+ }
++- (BOOL)reserveBypassAt:(simd_float2)position time:(float)time {
++    NSUInteger live=0;
++    BOOL occupied=NO;
++    float diameter=2*HBypassBodyRadius;
++    for(NSUInteger i=0;i<_bypassGrantCount;++i){
++        HBypassGrant grant=_bypassGrants[i];
++        if(time>=grant.until)continue;
++        occupied|=simd_distance_squared(position,grant.center)<=diameter*diameter;
++        _bypassGrants[live++]=grant;
++    }
++    _bypassGrantCount=live;
++    if(occupied||live==HBypassBodyLimit)return NO;
++    _bypassGrants[_bypassGrantCount++]=(HBypassGrant){position,time+.07f};
++    return YES;
++}
++
+ - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time dt:(float)dt {
+     HPatrol *path=p.patrol;
+-    if(time<_nextPedestrianBypass||time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
++    if(time<a.pedestrianRetryAt||!path||path.waiting||path.crossing||a.dwelling||
+        path.next<1||path.next>=(NSInteger)path.route.count)return NO;
++    if(![self reserveBypassAt:p.position time:time])return NO;
+     a.pedestrianRetryAt=time+2.5f+(Mix(a.randomIdentity)%100)*.01f;
+-    _nextPedestrianBypass=time+.07f;
+     if([self findStockPassingPath:a person:p])return YES;
      if(!_approachRooms.count)return NO;
      simd_float2 ourStep,theirStep;
      HPerson *other=ApproachMutualBlock(self,p,dt,&ourStep,&theirStep);
@@ -91,7 +142,7 @@ index 7b44f846..53bdf421 100644
      // The existing ordinary route's nearby nodes, not an arbitrary geometric
      // search into the roadside. This can only nominate an attached dry disk.
      NSUInteger nodeCount=_nodes.length/sizeof(simd_float2);
-@@ -1428,7 +1438,29 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+@@ -1428,7 +1461,29 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
          if(j>=path.next&&a.gates[@(j)])break;
          NSNumber *node=a.nodesAt[@(j)];if(node&&node.unsignedIntegerValue<nodeCount)[nodes addIndex:node.unsignedIntegerValue];
      }
@@ -122,6 +173,18 @@ index 7b44f846..53bdf421 100644
      HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
      // Both actual normal proposed moves must lie wholly inside certified dry
      // WALK, away from ROAD. An unsignaled marked-road traveller has no
+@@ -1469,9 +1524,9 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+         }
+     }
+     if(!count)return NO;
+-    simd_float2 origin=p.position,people[140];int nearby=0;
++    simd_float2 origin=p.position,people[HBypassBodyLimit];int nearby=0;
+     for(HPerson *other in _activePeople)if(other!=p&&other.activity==HActivityOnFoot&&
+-       simd_distance_squared(origin,other.position)<25&&nearby<140)people[nearby++]=other.position;
++       simd_distance_squared(origin,other.position)<HBypassBodyRadius*HBypassBodyRadius&&nearby<HBypassBodyLimit)people[nearby++]=other.position;
+     const HLocalStrip *stripPtr=strips;const simd_float2 *peoplePtr=people;
+     BOOL (^clear)(simd_float2)=^BOOL(simd_float2 q) {
+         if(!HInLocalStrips(q,stripPtr,count))return NO;
 diff --git a/games/harbor-district/tests/PedestrianTests.m b/games/harbor-district/tests/PedestrianTests.m
 index 84a914d4..1252b69e 100644
 --- a/games/harbor-district/tests/PedestrianTests.m

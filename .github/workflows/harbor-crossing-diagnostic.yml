@@ -3,7 +3,7 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-converging-signed-approach
+      - qa/harbor-205-local-recovery-grants
 
 permissions:
   contents: read
