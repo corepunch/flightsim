@@ -1151,6 +1151,13 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
     for (DBody *body in _world.bodies) {
         SCNNode *node = _bodies[body.identifier];
+        if (body.pirate && body.hull<=0) {
+            if (node) {
+                [node removeFromParentNode];
+                [_bodies removeObjectForKey:body.identifier];
+            }
+            continue;
+        }
         if (!node) {
             node = body.canister
                 ? [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:3.2 height:2.4 length:3.2 chamferRadius:0.2]]
@@ -1167,11 +1174,11 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             _bodies[body.identifier] = node;
         }
         node.simdPosition = body.position;
-        node.hidden = (body.pirate && body.hull <= 0)
-            || (([body.identifier hasPrefix:@"can"] || [body.identifier hasPrefix:@"salvage"])
+        node.hidden = (([body.identifier hasPrefix:@"can"] || [body.identifier hasPrefix:@"salvage"])
                 && (!body.canister || body.position.y < -1000))
             || ([body.identifier isEqualToString:@"drift"] && hangarView);
-        if (simd_length_squared(body.velocity) > 1)
+        if (body.drivesDown) node.simdOrientation=body.disabledAttitude;
+        else if (simd_length_squared(body.velocity) > 1)
             node.simdOrientation = LookRotation(simd_normalize(body.velocity), simd_make_float3(0, 1, 0));
         if ([body.identifier isEqualToString:@"wreck"]) {
             float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf(_distressPulse * 4.2f));

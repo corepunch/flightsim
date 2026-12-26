@@ -64,6 +64,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) BOOL station, beacon, traffic, pirate, canister, hostile;
 @property (nonatomic) float hull, maxHull, fireCool;
 @property (nonatomic, copy, nullable) NSString *prizeFit;
+@property (nonatomic) BOOL drivesDown;
 @property (nonatomic) simd_quatf disabledAttitude;
 @property (nonatomic) int oreCapacity, oreLeft;
 @property (nonatomic, copy) NSString *commodity;

@@ -86,8 +86,9 @@ The wreck gang has a 90-second respawn delay.
 
 On foot, a two-second hold on a dealer hull uses the boarding resolver.
 Theft and in-flight boarding both use the same per-model ownership limit,
-capacity check and FIFO transfer as purchases. At half hull a non-contract
-raider loses drive power. Transporting aboard retains its damage fraction,
+capacity check and FIFO transfer as purchases. A player hit leaving a
+non-contract raider at half hull or below disables its drive. Patrol shots
+do regular damage. Transporting aboard retains the raider's damage fraction,
 retires the encounter without loot or kill credit and adds a physical
 `prize/<fit>` instance. The old ship goes to the nearest compatible berth
 with room for a visiting ship. The prize retains the old launch checkpoint.

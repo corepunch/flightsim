@@ -21,7 +21,7 @@
     "driftline.prompt.utility": "Aim at a rock or pirate  ·  V for guns",
     "driftline.prompt.bountylock": "Contract target  ·  V for guns",
     "driftline.prompt.duplicate": "You already own this model  ·  V for guns",
-    "driftline.prompt.disable": "V for guns  ·  Reduce hull to 50% or less",
+    "driftline.prompt.disable": "V for guns  ·  Land a hit leaving 1–50% hull",
     "driftline.prompt.depleted": "Seam exhausted  ·  Find a lit radar contact",
     "driftline.prompt.range": "Close to 140 m",
     "driftline.prompt.brake": "Release boost and slow to 25 m/s",
