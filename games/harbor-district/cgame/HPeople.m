@@ -394,7 +394,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         HStockMotionTakes *takes = recipe.motionTakes;
         _motion = [[SkeletalScenePlayback alloc] initWithManualTakeResolver:^SkeletalSceneTake *(NSString *semantic) {
             return [takes takeForSemantic:semantic];
-        } scale:recipe.scale];
+        } preloadedClips:takes.typedClips ?: @{} scale:recipe.scale];
         if (!_motion) return nil;
         _clothVariant=recipe.clothVariant;
         if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;

@@ -58,12 +58,18 @@
     return self;
 }
 - (instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver scale:(double)scale {
+    return [self initWithManualTakeResolver:resolver preloadedClips:@{} scale:scale];
+}
+- (instancetype)initWithManualTakeResolver:(SkeletalSceneTakeResolver)resolver
+                              preloadedClips:(NSDictionary<NSNumber *,SkeletalClip *> *)clips
+                                       scale:(double)scale {
     if (!resolver || !isfinite(scale) || scale<=0) return nil;
     if ((self=[super init])) {
         _resolvedTakes=[NSMutableDictionary dictionary];
         _takes=_resolvedTakes;
         _resolveTake=[resolver copy];
-        _player=[[SkeletalPlayer alloc]initWithManualClips:@{}];
+        _player=[[SkeletalPlayer alloc]initWithManualClips:clips ?: @{}];
+        if (!_player) return nil;
         _scale=scale;
     }
     return self;
