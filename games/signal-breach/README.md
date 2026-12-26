@@ -249,3 +249,28 @@ python3 games/signal-breach/tests/test_campaign.py memory-archive --archive-cold
 make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
 ```
 See [actual art revisions, two-bounce bake and separate legal optional route](docs/archive-review.md).
+
+## Vector Interchange authoring and checks
+
+Select **Missions → 08 · Vector Interchange**, or run `--breach-level vector-control`.
+The Archive records identify a false beacon at the transit interchange. Decode
+its vector, isolate the relay, cut the raised amplifier, clear the Lantern from
+the antenna rotunda, hold the junction with two marines and board the service
+lift. The lift platform is the extraction point.
+
+The original 60 × 55 board has a raised amplifier gallery and two real
+staircases. The service spine provides a second approach to the junction.
+Seven finite, visible duct waves use the existing trigger and response-turn
+rules. The Lantern uses its original wing rig and support behavior. The deck
+reuses the compact industrial material set and bakes the fixtures into the BSP.
+
+```sh
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 vector-control
+python3 games/signal-breach/tests/test_campaign_geometry.py
+python3 games/signal-breach/tests/test_campaign_sign_mounts.py
+python3 games/signal-breach/tests/test_campaign.py vector-control --seeds 32
+python3 games/signal-breach/tests/test_campaign.py vector-control --vector-service --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+
+See [the compiled deck review](docs/vector-interchange-review.md).

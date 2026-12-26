@@ -25,6 +25,8 @@ jobs:
           python3 games/signal-breach/tests/test_campaign.py thermal-plant --optional-west --seeds 32
           python3 games/signal-breach/tests/test_campaign.py quarantine-infirmary --seeds 32
           python3 games/signal-breach/tests/test_campaign.py memory-archive --seeds 32
+          python3 games/signal-breach/tests/test_campaign.py vector-control --seeds 32
+          python3 games/signal-breach/tests/test_campaign.py vector-control --vector-service --seeds 32
           python3 games/signal-breach/tests/test_campaign.py memory-archive --archive-cold --seeds 32
           python3 games/signal-breach/tests/test_elevation_rules.py
           python3 games/signal-breach/tests/test_campaign_geometry.py
@@ -54,7 +56,7 @@ jobs:
           cd build/Native/SignalBreach/campaign-review
           if command -v ffmpeg >/dev/null; then
             ffmpeg -y -loglevel error -framerate 15 -i freight-transfer-shot-%03d.png -c:v libx264 -pix_fmt yuv420p -an first-shot.mp4
-            for clip in thermal-plant-titan thermal-stair-up thermal-stair-down thermal-titan-walk quarantine-infirmary-shot quarantine-infirmary-prism-dodge quarantine-infirmary-stair-up quarantine-infirmary-stair-down memory-archive-prism-dodge memory-archive-titan-walk memory-archive-titan memory-archive-stair-up memory-archive-stair-down; do
+            for clip in thermal-plant-titan thermal-stair-up thermal-stair-down thermal-titan-walk quarantine-infirmary-shot quarantine-infirmary-prism-dodge quarantine-infirmary-stair-up quarantine-infirmary-stair-down memory-archive-prism-dodge memory-archive-titan-walk memory-archive-titan memory-archive-stair-up memory-archive-stair-down vector-control-shot vector-control-stair-up vector-control-stair-down; do
               if [ -f "${clip}-000.png" ]; then ffmpeg -y -loglevel error -framerate 15 -i "${clip}-%03d.png" -c:v libx264 -pix_fmt yuv420p -an "${clip}.mp4"; fi
             done
           fi
