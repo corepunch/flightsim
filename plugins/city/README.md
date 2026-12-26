@@ -114,10 +114,11 @@ probe against the previous source and map, in serial fresh processes, before
 attributing a difference to streaming rather than host memory pressure.
 
 The native city presentation prepares immutable housing geometry in that
-same distance window. It mounts SceneKit draws for cells ahead of the eye
-and behind-eye cells whose geometry can cast into the directional shadow
-cascade. Approach and release margins cover camera turns independently of
-viewport aspect ratio. The underlying building plans and collision still
+same distance window. It mounts SceneKit draws for cells in the camera
+frustum or whose geometry can cast into the directional shadow cascade.
+Approach and release margins cover camera turns. Viewport-only changes
+publish new geometry before drawing, including paused resizing and the
+photo camera. The underlying building plans and collision still
 follow their existing owners. Run the native `housing-residency` Harbor
 check to compare complete renders with the full-window reference at the
 spawn, on reversal, and across a section change and return.

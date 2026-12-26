@@ -192,6 +192,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)updateHUD:(CGSize)viewport aspect:(float)aspect {
+    if (!CGSizeEqualToSize(_lastHUDViewport,CGSizeZero) && !CGSizeEqualToSize(_lastHUDViewport,viewport))
+        [_renderer publishViewport:viewport];
     _lastHUDViewport=viewport;
     HPerson *player = _game.player;
     HCar *parked = nil;
@@ -365,8 +367,12 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.scene = _scene;
     renderer.pointOfView = _camera;
-    id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
+    CGSize photoSize = CGSizeMake(960, 540);
+    [_renderer publishViewport:photoSize];
+    [SCNTransaction flush];
+    id image = [renderer snapshotAtTime:_game.elapsed withSize:photoSize
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    [_renderer publishViewport:_lastHUDViewport];
     if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];
 #if TARGET_OS_OSX
     NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];

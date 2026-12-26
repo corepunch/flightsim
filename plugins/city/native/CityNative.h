@@ -220,6 +220,7 @@ static inline HShadow HShadowValue(NSValue *value) {
 @property(nonatomic,readonly) float nightLighting;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
+- (void)publishViewport:(CGSize)viewport camera:(SCNNode *)camera;
 @end
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
 NSData * _Nullable HCityChartData(id<HCity> map);

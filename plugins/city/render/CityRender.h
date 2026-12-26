@@ -115,6 +115,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 // Native city lens with its single directional shadow light. The generic
 // WorldRenderer entry still publishes the complete distance window.
 - (void)updateForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time sun:(SCNNode *)sun;
+- (void)publishHousingForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport sun:(SCNNode *)sun;
 - (void)updateSignals:(float)time;
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
 @end

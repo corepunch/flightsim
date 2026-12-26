@@ -455,6 +455,13 @@ static int HSeatCompare(const void *a,const void *b) {
     [self updateWorld:world dt:dt viewport:viewport cameraPose:NULL];
 }
 
+- (void)publishViewport:(CGSize)viewport {
+    [SCNTransaction begin];
+    [SCNTransaction setDisableActions:YES];
+    [_district publishViewport:viewport camera:_camera];
+    [SCNTransaction commit];
+}
+
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
     if (cameraPose) {
         _cameraBoomScale=1;
