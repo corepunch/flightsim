@@ -131,13 +131,15 @@ sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRe
              _worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
              fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
         if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud||![_qaHeldComposer harborQASceneIs:nil]))||
-           (!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene||![_qaHeldComposer harborQASceneIs:_hud])))abort();
+           (!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene)))abort();
     }
 '''+a)
 a='    [cb presentDrawable:drawable];'
 sub(p,a,r'''    if(qaPair) {
         extern void HQCompositionApplied(unsigned);
         unsigned qaActual=(_composer==nil && _worldRenderer.overlaySKScene==_hud)?1u:0u;
+        if((qaActual&&![_qaHeldComposer harborQASceneIs:nil])||
+           (!qaActual&&![_qaHeldComposer harborQASceneIs:_hud]))abort();
         HQCompositionApplied(qaActual);
         if(qaActual!=qaWanted) {
             fprintf(stderr,"SAME_WORLD_APPLIED_MISMATCH wanted=%u actual=%u composer=%d overlayIsHUD=%d\n",
