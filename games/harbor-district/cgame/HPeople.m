@@ -140,9 +140,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         return nil;
     }
     if (typed && !SkeletalStockClipsFitArmature(clips.allValues,rig)) {
+        typed=NO;
         clips=HLoadStockClips(HStockClipLibrary(NO),directory,appearance,family,error);
         if (!clips) return nil;
     }
+    printf("PLAYER-MOTION typed=%d appearance=%s\n", typed, appearance.UTF8String);
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
     recipe.takes = HTakes(clips,family);

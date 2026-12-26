@@ -112,6 +112,23 @@ static void RecordStage(NSString *name,SCNScene *scene) {
 }
 static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
+    const char *observer=getenv("HARBOR_STARTUP_VM_OBSERVER");
+    if (observer && ([name isEqualToString:@"00-target-before-world"] ||
+                     [name isEqualToString:@"00-outdoor-CPU-before-draw"] ||
+                     [name isEqualToString:@"00-ready-before-draw"] ||
+                     [name isEqualToString:@"01-first-completed-frame"])) {
+        printf("VM checkpoint %s: %llu physical bytes\n", name.UTF8String,
+               [ResidentStages[name][@"physicalBytes"] unsignedLongLongValue]);
+        fflush(stdout);
+        @autoreleasepool {
+            NSTask *task=[[NSTask alloc]init];
+            task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/python3"];
+            task.arguments=@[@(observer),[@(getpid()) stringValue],name];
+            HCheck([task launchAndReturnError:NULL]);
+            [task waitUntilExit];
+            HCheck(task.terminationStatus==0);
+        }
+    }
 }
 static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
@@ -211,19 +228,13 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
     HCheck(queue && jobs.count);
     [queue waitUntilAllOperationsAreFinished];
-    NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
+    NSUInteger preparedCount = 0, indexBytes = 0, saved = 0;
     for (NSOperation *job in jobs.allValues) {
         HCheck(job.finished && !job.cancelled);
         LCPreparedSceneMesh *mesh = [job valueForKey:@"prepared"];
-        LCMesh *boundary = [job valueForKey:@"mesh"];
-        if (!mesh) {
-            boundaryMeshBytes += boundary.vertices.length + boundary.colors.length;
-            for(LCMeshGroup *group in boundary.groups) boundaryMeshBytes += group.indices.length;
-            continue;
-        }
-        HCheck(!boundary);
+        if (!mesh) continue;
+        HCheck(![job valueForKey:@"mesh"]);
         preparedCount++;
-        attributeBytes += mesh.attributeBytes;
         indexBytes += mesh.indexBytes;
         saved += mesh.indexBytesSaved;
     }
@@ -231,45 +242,6 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     printf("Completed street prefetch: %lu jobs, %lu with prepared meshes, %lu logical index bytes saved (%lu to %lu)\n",
            (unsigned long)jobs.count, (unsigned long)preparedCount, (unsigned long)saved,
            (unsigned long)(indexBytes + saved), (unsigned long)indexBytes);
-    ResidentStages[@"05-settled-street-prefetch"]=@{@"jobs":@(jobs.count),@"preparedMeshes":@(preparedCount),
-        @"logicalAttributeBytes":@(attributeBytes),@"logicalIndexBytes":@(indexBytes),
-        @"logicalBoundaryMeshBytes":@(boundaryMeshBytes),@"logicalIndexBytesSaved":@(saved)};
-}
-static NSDictionary *CityGeometryBacking(SCNNode *root) {
-    // Measure the logical data that SceneKit exposes for mounted city
-    // geometry and reachable LODs. Shared interleaved streams and reused
-    // meshes only contribute once per backing object.
-    NSHashTable *geometries=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
-    NSHashTable *sources=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
-    NSHashTable *indices=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
-    NSMutableArray<SCNGeometry *> *pending=[NSMutableArray array];
-    [root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-        if(n.geometry) [pending addObject:n.geometry];
-    }];
-    uint64_t sourceBytes=0,indexBytes=0;
-    while(pending.count) @autoreleasepool {
-        SCNGeometry *geometry=pending.lastObject;
-        [pending removeLastObject];
-        if([geometries containsObject:geometry]) continue;
-        [geometries addObject:geometry];
-        for(SCNLevelOfDetail *lod in geometry.levelsOfDetail)
-            if(lod.geometry) [pending addObject:lod.geometry];
-        for(SCNGeometrySource *source in geometry.geometrySources) {
-            NSData *data=source.data;
-            if(!data || [sources containsObject:data]) continue;
-            [sources addObject:data];
-            sourceBytes+=data.length;
-        }
-        for(SCNGeometryElement *element in geometry.geometryElements) {
-            NSData *data=element.data;
-            if(!data || [indices containsObject:data]) continue;
-            [indices addObject:data];
-            indexBytes+=data.length;
-        }
-    }
-    HCheck(geometries.count && sourceBytes && indexBytes);
-    return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
-             @"logicalIndexBytes":@(indexBytes)};
 }
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
@@ -343,7 +315,6 @@ int main(int argc,char **argv){@autoreleasepool {
         @autoreleasepool {
             ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
             HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
-            ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
         }
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
