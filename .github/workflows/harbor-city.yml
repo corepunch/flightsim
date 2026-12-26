@@ -45,7 +45,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-landmark-pair]') && 55 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -97,6 +97,61 @@ jobs:
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" -f plugins/buildings/Standalone.mk check-building-specs
           make -j "$jobs" all GAME=crosswind-1944
+      - name: Capture the registered landmark street and skyline views
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-landmark-pair]')
+        run: |
+          set -euo pipefail
+          game=games/harbor-district
+          map="$game/data/maps/smena"
+          source="$game/maps/Smena.json"
+          b=build/HarborChecks/Reviews/LandmarkStreetReview
+          evidence="$RUNNER_TEMP/landmark-evidence"
+          work="$RUNNER_TEMP/landmark-work"
+          mkdir -p "$evidence" "$work" "$b/$game/strings"
+          cp "$game/game.json" "$b/$game/game.json"
+          cp "$game/strings/en.json" "$b/$game/strings/en.json"
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f "$game/tests/Checks.mk" review=LandmarkStreetReview "$b/review"
+          capture() {
+            local arm="$1"
+            for hour in 12 22; do
+              HARBOR_FIXED_HOUR="$hour" HARBOR_FIXED_WEATHER=clear "$b/review" "$map" "$work/$arm-$hour" paired
+              HARBOR_FIXED_HOUR="$hour" HARBOR_FIXED_WEATHER=clear "$b/review" "$map" "$work/$arm-$hour" measure |
+                awk '/^RESIDENT / || /^PASS /' | tee "$evidence/$arm-$hour.txt"
+            done
+          }
+          pin=$(git show -s --format='%(trailers:key=Landmark-Baseline,valueonly)' HEAD)
+          if [[ -z "$pin" ]]; then
+            capture baseline
+          else
+            [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$pin"
+            # Shared renderer and city compiler must be exact for this data-only comparison.
+            git diff --exit-code "$pin" HEAD -- plugins/buildings/src plugins/city/tools sources "$game/cgame"
+            cp "$source" "$work/candidate.json"
+            mv "$map" "$work/candidate"
+            cp -R "$work/candidate" "$map"
+            trap 'cp "$work/candidate.json" "$source"; mv "$map" "$work/baseline"; mv "$work/candidate" "$map"' EXIT
+            git show "$pin:$source" > "$source"
+            make terrain-assets GAME=harbor-district
+            capture baseline
+            cp "$work/candidate.json" "$source"
+            mv "$map" "$work/baseline"
+            mv "$work/candidate" "$map"
+            trap - EXIT
+            python3 -B plugins/city/tests/check-landmarks.py --map "$map" --baseline "$work/baseline" |
+              tee "$evidence/exact-map-comparison.txt"
+            capture candidate
+          fi
+          python3 -B "$game/tests/landmark-contact-sheet.py" "$work" "$evidence"
+      - name: Keep compact landmark camera pairs and receipts for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-landmark-pair]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-landmark-native-views
+          path: ${{ runner.temp }}/landmark-evidence
+          retention-days: 1
+          if-no-files-found: error
       - name: Native gameplay checks when Metal is available
         run: |
           checks=build/HarborChecks/checks
