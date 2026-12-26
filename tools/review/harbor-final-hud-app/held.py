@@ -34,10 +34,11 @@ def diff(a,b):
 results={}; failures={}
 # Each app uses the authentic signed release presenter with the same packaged city,
 # positive startup and independently visible window, never a detached render.
-for mode,held in [('source',True),('control',True),('source',False),('control',False)]:
+for mode,held in [('source',True),('control',True),('source',False),('control',False),('retry',True)]:
  tag=mode+'-'+('held'if held else 'moving');dest=out/tag;dest.mkdir()
  env={**profile('direct'),'HARBOR_ONEWAY':'1','HARBOR_HUD_WORLD_CONTROL':'1','HARBOR_UNMARKED_PHASES':'1','HARBOR_HOST_OUTPUT':str(dest),'HARBOR_FIXED_HOUR':'12','MTL_DEBUG_LAYER':'0'}
  if mode!='control':env['HUD_QA_ENCODER']='1'
+ if mode=='retry':env['HUD_QA_FAIL_FALLBACK_ALLOCATION']='1'
  if held:env['HARBOR_HOLD_WORLD']='1'
  with (dest/'console.txt').open('w')as f:
   proc=subprocess.Popen([exe,'+set','cl_harborAudio','0'],env=env,stdout=f,stderr=subprocess.STDOUT)
@@ -57,7 +58,11 @@ for mode,held in [('source',True),('control',True),('source',False),('control',F
    assert proc.wait(timeout=45)==0
    log=(dest/'console.txt').read_text()
    assert log.count('RELEASE_BACKEND direct\n')==1
-   assert log.count('ONEWAY trigger')==1 and ('QA_RECOVERED_INTACT updates=1 world=1' in log)==(mode!='control') and ('QA_RECOVERED_GPU_OK' in log)==(mode!='control')
+   assert log.count('ONEWAY trigger')==1
+   assert ('QA_RECOVERED_INTACT updates=1 world=1' in log)==(mode=='source')
+   assert ('QA_RECOVERED_GPU_OK' in log)==(mode=='source')
+   assert log.count('QA_FALLBACK_COLOR_ALLOCATION_FAILED')==int(mode=='retry')
+   assert ('ONEWAY public late encoder path' in log)==(mode!='control')
    states=[json.loads((dest/(n+'-process.json')).read_bytes())for n in ('A0','B1')]
    assert all(v['stageTicks']==90 and v['drawableWidth']==1024 and v['drawableHeight']==640 and v['activeCars'] and v['activeNPCs']for v in states)
    results[tag]={'presentedAfterTransfer':True,'sameTickWholeWindow':diff(first,transferred)if held else None,'stageTs':[v['simulation']for v in states],'cars':[v['activeCars']for v in states],'actors':[v['activeNPCs']for v in states]}

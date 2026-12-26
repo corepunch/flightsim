@@ -83,3 +83,11 @@ a='    id<MTLRenderCommandEncoder> encoder=[buffer renderCommandEncoderWithDescr
 sub(p,a,r'''    extern BOOL HQRealOneWayEncoderFailure(void);
     if(HQRealOneWayEncoderFailure()) { fprintf(stderr,"ONEWAY public late encoder path, no HUD operation encoded\n"); return NO; }
 '''+a)
+a='        _fallbackColor=[_device newTextureWithDescriptor:d];'
+sub(p,a,r'''        if (getenv("HUD_QA_FAIL_FALLBACK_ALLOCATION")) {
+            fprintf(stderr,"QA_FALLBACK_COLOR_ALLOCATION_FAILED\n");
+            _fallbackColor=nil;
+        } else {
+'''+a+'''
+        }
+''')
