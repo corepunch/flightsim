@@ -32,6 +32,11 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
 @implementation LCPreparedIndexGroup
 @end
 
+@interface LCPreparedSceneMesh ()
+@property(nonatomic, readonly) NSArray<LCPreparedIndexGroup *> *groups;
+- (NSArray<SCNGeometrySource *> *)sources;
+@end
+
 @implementation LCPreparedSceneMesh {
     NSData *_vertices, *_colors;
     NSArray<LCPreparedIndexGroup *> *_groups;
@@ -60,17 +65,26 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
     _groups = groups.copy;
     return self;
 }
-- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
-    if (!_groups.count) return nil;
-    NSMutableArray *elements = [NSMutableArray arrayWithCapacity:_groups.count];
-    NSMutableArray *materials = [NSMutableArray arrayWithCapacity:_groups.count];
-    for (LCPreparedIndexGroup *group in _groups) {
+- (NSArray<LCPreparedIndexGroup *> *)groups { return _groups; }
+
+- (NSArray<SCNGeometrySource *> *)sources { return LCSceneAttributes(_vertices, _colors); }
+
+static SCNNode *LCPreparedNode(NSArray<LCPreparedIndexGroup *> *groups, NSArray<SCNGeometrySource *> *sources,
+                              NSArray<SCNMaterial *> *palette) {
+    if (!groups.count) return nil;
+    NSMutableArray *elements = [NSMutableArray arrayWithCapacity:groups.count];
+    NSMutableArray *materials = [NSMutableArray arrayWithCapacity:groups.count];
+    for (LCPreparedIndexGroup *group in groups) {
         if (group.slot < 0 || (NSUInteger)group.slot >= palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld", (long)group.slot];
         [elements addObject:MeshTriangles(group.indices, group.width)];
         [materials addObject:palette[group.slot]];
     }
-    return LCSceneNode(LCSceneAttributes(_vertices, _colors), elements, materials);
+    return LCSceneNode(sources, elements, materials);
+}
+
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+    return _groups.count ? LCPreparedNode(_groups, self.sources, palette) : nil;
 }
 @end
 static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
@@ -119,35 +133,64 @@ static NSArray *BalconyMaterials(void) {
     return materials;
 }
 
-void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
-    LCMesh *meshes[] = {output.shell,output.upper,output.street,output.balconies};
+@implementation LCPreparedSceneBuilding {
+    LCPreparedSceneMesh *_meshes[4];
+}
+
+- (instancetype)initWithOutput:(LCBuildingOutput *)output {
+    if (!(self = [super init])) return nil;
+    _low = (simd_float3){INFINITY, INFINITY, INFINITY};
+    _high = -_low;
+    LCMesh *meshes[] = {output.shell, output.upper, output.street, output.balconies};
+    for (int i = 0; i < 4; i++) {
+        LCMesh *mesh = meshes[i];
+        if (!mesh.groups.count) continue;
+        const uint8_t *bytes = mesh.vertices.bytes;
+        for (NSUInteger j = 0; j < mesh.vertices.length; j += LCMeshStride) {
+            float xyz[3];
+            memcpy(xyz, bytes + j, sizeof(xyz));
+            simd_float3 point = {xyz[0], xyz[1], xyz[2]};
+            _low = simd_min(_low, point);
+            _high = simd_max(_high, point);
+        }
+        _meshes[i] = [[LCPreparedSceneMesh alloc] initWithMesh:mesh];
+    }
+    return self;
+}
+
+- (void)installOn:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)materials {
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
-    for (int i=0; i<4; i++) if (meshes[i]) {
+    for (int i=0; i<4; i++) if (_meshes[i]) {
         if(i==0) {
             // The opaque shell and both decal layers share the identical
             // interleaved geometry/colour backing. Different chart pages are
             // batched by material; signature overpaint stays after primary
             // alpha without extra depth displacement, shadows or per-mark nodes.
             NSMutableArray *opaque=[NSMutableArray array],*art=[NSMutableArray array],*overpaint=[NSMutableArray array];
-            for(LCMeshGroup *g in meshes[i].groups) {
+            for(LCPreparedIndexGroup *g in _meshes[i].groups) {
                 if(LCMeshIsStreetArtOverpaint(g.slot))[overpaint addObject:g];
                 else if(LCMeshIsStreetArt(g.slot))[art addObject:g];
                 else [opaque addObject:g];
             }
             if(art.count || overpaint.count) {
-                NSArray *sources=LCSceneSources(meshes[i]);
-                SCNNode *node=LCSceneGroups(opaque,sources,materials);
+                NSArray *sources=_meshes[i].sources;
+                SCNNode *node=LCPreparedNode(opaque,sources,materials);
                 if(node){node.name=names[i];[root addChildNode:node];}
                 NSCAssert(art.count || !overpaint.count,@"Unowned graffiti overpaint");
-                SCNNode *decal=LCSceneGroups(art,sources,materials);
+                SCNNode *decal=LCPreparedNode(art,sources,materials);
                 if(decal){decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;[root addChildNode:decal];}
-                SCNNode *tag=LCSceneGroups(overpaint,sources,materials);
+                SCNNode *tag=LCPreparedNode(overpaint,sources,materials);
                 if(tag){tag.name=@"street-art-overpaint";tag.renderingOrder=3;tag.castsShadow=NO;[root addChildNode:tag];}
                 continue;
             }
         }
-        SCNNode *node = LCSceneMeshNode(meshes[i],i==3 ? BalconyMaterials() : materials);
+        SCNNode *node = [_meshes[i] nodeWithPalette:i==3 ? BalconyMaterials() : materials];
         node.name = names[i];
         [root addChildNode:node];
     }
+}
+@end
+
+void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+    [[[LCPreparedSceneBuilding alloc] initWithOutput:output] installOn:root palette:materials];
 }

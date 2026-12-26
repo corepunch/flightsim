@@ -214,7 +214,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     [_scenery updateSignals:time];
     // A validated city can move from a staging scene to the display scene.
     // Tick this presentation's provider, not the attachment used at init.
-    [_scenery updateForCamera:camera viewport:size time:time];
+    [_scenery updateForPerspectiveCamera:camera viewport:size time:time sun:_sun];
 }
 @end
 

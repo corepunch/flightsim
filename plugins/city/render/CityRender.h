@@ -103,6 +103,9 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device;
+// Native city lens with its single directional shadow light. The generic
+// WorldRenderer entry still publishes the complete distance window.
+- (void)updateForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time sun:(SCNNode *)sun;
 - (void)updateSignals:(float)time;
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
 @end

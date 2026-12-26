@@ -81,6 +81,11 @@ shadow-stability:
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
 	@for hour in 10 12 14; do HARBOR_FIXED_HOUR=$$hour HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" || exit $$?; done
 
+.PHONY: housing-residency
+housing-residency:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=HousingResidencyReview $(root)/Reviews/HousingResidencyReview/review
+	@for hour in 10 12 15; do HARBOR_FIXED_HOUR=$$hour HARBOR_FIXED_WEATHER=clear $(root)/Reviews/HousingResidencyReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" || exit $$?; done
+
 # Additional independently testable oblique physical receiver at 15:00.
 # The historical follow-camera route was not a valid illuminated witness
 # at this angle in both original and reduced map tests; never lower its
