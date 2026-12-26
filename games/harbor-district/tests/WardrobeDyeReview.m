@@ -42,6 +42,8 @@ static void SameGeometry(SCNNode *a, SCNNode *b) {
         HCheck([ga.geometryElements[i].data isEqual:gb.geometryElements[i].data]&&ga.geometryElements[i].primitiveCount==gb.geometryElements[i].primitiveCount);
     HCheck([x.boneWeights.data isEqual:y.boneWeights.data]&&[x.boneIndices.data isEqual:y.boneIndices.data]);
     HCheck([x.boneInverseBindTransforms isEqual:y.boneInverseBindTransforms]&&x.bones.count==y.bones.count);
+    HCheck(x!=y && (!x.skeleton || x.skeleton!=y.skeleton));
+    for (NSUInteger i=0;i<x.bones.count;i++) HCheck(x.bones[i]!=y.bones[i]);
 }
 static void UVDiagnostic(SCNNode *body) {
     SCNNode *mesh=SkeletalCopyMesh(body);HCheck(mesh.geometry&&mesh.skinner);
@@ -101,7 +103,12 @@ int main(int argc,const char *argv[]) {
                 HCheck(actor&&actor.clothVariant==v);
                 HCheck(SkinMaterial(Body(actor.node))!=SkinMaterial(Body(stock.node)));
                 HCheck(SkinMaterial(Body(actor.node)).shaderModifiers[SCNShaderModifierEntryPointSurface]);
-                SameGeometry(Body(stock.node),Body(actor.node));Freeze(actor);
+                SCNNode *body=Body(actor.node);
+                SameGeometry(Body(stock.node),body);
+                HSkinnedPerson *other=[HSkinnedPerson make:look clothVariant:v];
+                HCheck(other && Body(other.node).geometry==body.geometry);
+                SameGeometry(body,Body(other.node));
+                Freeze(actor);
                 [scene.rootNode addChildNode:actor.node];
                 for(int angle=0;angle<2;angle++){Look(view,eyes[angle],(simd_float3){0,.95,0});Save(renderer,output,[NSString stringWithFormat:@"%@-%lu-%d",look,(unsigned long)v,angle],size,&time);}
                 [actor.node removeFromParentNode];

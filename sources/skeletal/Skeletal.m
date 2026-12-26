@@ -30,7 +30,7 @@ SCNNode *SkeletalCopyMesh(SCNNode *source) {
     return copy;
 }
 
-static SCNSkinner *CloneSkin(SCNNode *mesh, NSMapTable<SCNNode *, SCNNode *> *copies) {
+static SCNSkinner *CloneSkin(SCNNode *mesh, NSMapTable<SCNNode *, SCNNode *> *copies, SCNGeometry *geometry) {
     SCNSkinner *source = mesh.skinner;
     NSMutableArray<SCNNode *> *bones = [NSMutableArray arrayWithCapacity:source.bones.count];
     for (SCNNode *bone in source.bones) {
@@ -40,23 +40,39 @@ static SCNSkinner *CloneSkin(SCNNode *mesh, NSMapTable<SCNNode *, SCNNode *> *co
     }
     SCNNode *skeleton = source.skeleton ? [copies objectForKey:source.skeleton] : nil;
     if (source.skeleton && !skeleton) return nil;
-    return BindSkin(source, source.baseGeometry ?: mesh.geometry, bones, skeleton);
+    return BindSkin(source, geometry, bones, skeleton);
 }
 
-SCNNode *SkeletalCloneRig(SCNNode *root) {
+static SCNNode *CloneRig(SCNNode *root, SCNNode *templateMesh, SCNGeometry *replacement) {
     if (!root) return nil;
     SCNNode *rig = [root clone];
     NSMapTable *copies = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality
                                               valueOptions:NSPointerFunctionsStrongMemory];
     MapRigNodes(root, rig, copies);
+    BOOL found = templateMesh == nil;
     for (SCNNode *mesh in copies) {
-        if (!mesh.skinner) continue;
-        SCNSkinner *skin = CloneSkin(mesh, copies);
+        SCNSkinner *source = mesh.skinner;
+        if (!source) continue;
+        BOOL replace = mesh == templateMesh;
+        SCNGeometry *geometry = replace ? replacement : (source.baseGeometry ?: mesh.geometry);
+        SCNSkinner *skin = CloneSkin(mesh, copies, geometry);
         if (!skin) return nil;
         SCNNode *copy = [copies objectForKey:mesh];
+        if (replace) {
+            copy.geometry = geometry;
+            found = YES;
+        }
         copy.skinner = skin;
     }
-    return rig;
+    return found ? rig : nil;
+}
+
+SCNNode *SkeletalCloneRig(SCNNode *root) {
+    return CloneRig(root, nil, nil);
+}
+
+SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeometry *geometry) {
+    return mesh && geometry ? CloneRig(root, mesh, geometry) : nil;
 }
 
 // MARK: - Clip playback
