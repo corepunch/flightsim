@@ -73,6 +73,39 @@ class StockTrackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "self-contained USDZ"):
                 cooker.source_tracks(invalid)
 
+    def test_existing_output_survives_invalid_or_nonmotion_source(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            output = root / "clip.skl"
+            output.write_bytes(b"previous result")
+            invalid = root / "invalid.usdz"
+            invalid.write_bytes(b"not USDZ")
+            with self.assertRaises(ValueError):
+                cooker.cook(invalid, output)
+            self.assertEqual(output.read_bytes(), b"previous result")
+            with self.assertRaises(cooker.NonMotionModel):
+                cooker.cook(PEOPLE / "ruth.usdz", output)
+            self.assertEqual(output.read_bytes(), b"previous result")
+
+    def test_rejects_external_usd_composition_references(self):
+        class Layer:
+            identifier = "/tmp/source.usdz"
+
+            def GetExternalReferences(self):
+                return ("outside.usda",)
+
+        with self.assertRaisesRegex(ValueError, "external composition references"):
+            cooker.validate_usdz_layers([Layer()], Path("/tmp/source.usdz"))
+
+        class ContributingLayer:
+            identifier = "/tmp/outside.usda"
+
+            def GetExternalReferences(self):
+                return ()
+
+        with self.assertRaisesRegex(ValueError, "outside its package"):
+            cooker.validate_usdz_layers([ContributingLayer()], Path("/tmp/source.usdz"))
+
 
 if __name__ == "__main__":
     unittest.main()

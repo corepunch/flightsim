@@ -311,7 +311,7 @@ typedef struct {
 
 static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger count, uint32_t joint) {
     simd_float3 position = {0, 0, 0};
-    simd_quatf orientation = simd_quaternion(0, 0, 0, 1);
+    simd_quatf orientation = simd_quaternion(0.f, 0.f, 0.f, 1.f);
     float totalWeight = 0;
     for (NSUInteger i = 0; i < count; ++i) {
         const StockPoseSample *sample = &samples[i];

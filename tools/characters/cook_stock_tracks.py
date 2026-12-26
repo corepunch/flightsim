@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Cook deterministic SKL1 animation tracks from a USD/USDZ motion archive."""
+"""Cook deterministic SKL1 animation tracks from a USDZ motion archive."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import struct
+import tempfile
 
 from pxr import Usd, UsdSkel
 
@@ -21,6 +23,19 @@ def fail(message: str) -> None:
     raise ValueError(message)
 
 
+class NonMotionModel(ValueError):
+    """The archive has no animation and can be skipped during batch cooking."""
+
+
+def validate_usdz_layers(layers, archive: Path) -> None:
+    package = archive.as_posix()
+    for layer in layers:
+        if layer.GetExternalReferences():
+            fail("USDZ source has external composition references")
+        if layer.identifier != package and not layer.identifier.startswith(package + "["):
+            fail("USDZ source has a contributing layer outside its package")
+
+
 def validate_scales(scales, count: int, description: str) -> None:
     if len(scales) != count or any(
             not math.isfinite(float(value)) or abs(float(value) - 1.0) > 1e-5
@@ -29,7 +44,8 @@ def validate_scales(scales, count: int, description: str) -> None:
 
 
 def validate_animation_channels(animation) -> None:
-    if animation.GetBlendShapesAttr().Get() or animation.GetBlendShapeWeightsAttr().GetTimeSamples():
+    weights = animation.GetBlendShapeWeightsAttr()
+    if animation.GetBlendShapesAttr().Get() or weights.Get() or weights.GetTimeSamples():
         fail("blend shape channels are unsupported")
 
 
@@ -37,13 +53,17 @@ def source_tracks(archive: Path):
     archive = archive.expanduser().resolve(strict=True)
     if not archive.is_file() or archive.suffix.lower() != ".usdz":
         fail("input must be a self-contained USDZ archive")
-    stage = Usd.Stage.Open(str(archive))
+    try:
+        stage = Usd.Stage.Open(str(archive))
+    except Exception as exc:
+        fail(f"cannot open USD source: {exc}")
     if stage is None:
         fail(f"cannot open USD source: {archive}")
-    if any(layer.GetExternalAssetDependencies() for layer in stage.GetLayerStack(False)):
-        fail("USDZ source has external asset dependencies")
+    validate_usdz_layers(stage.GetLayerStack(False), archive)
     skels = [UsdSkel.Skeleton(p) for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton)]
     anims = [UsdSkel.Animation(p) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)]
+    if not anims:
+        raise NonMotionModel("source has no animation")
     if len(skels) != 1 or len(anims) != 1:
         fail("source must contain exactly one skeleton and one animation")
     skeleton, animation = skels[0], anims[0]
@@ -62,8 +82,6 @@ def source_tracks(archive: Path):
         if parent_path and parent_path not in indices:
             fail(f"joint parent is missing or follows child: {path!r}")
         parent = indices.get(parent_path, ROOT_PARENT) if parent_path else ROOT_PARENT
-        if parent != ROOT_PARENT and parent >= i:
-            fail("joint parent must precede its child")
         parents.append(parent)
         indices[path] = i
     rest = skeleton.GetRestTransformsAttr().Get() or []
@@ -78,7 +96,7 @@ def source_tracks(archive: Path):
     if len(times) < 2 or times != r_attr.GetTimeSamples():
         fail("translation and rotation need matching uniform samples (at least two)")
     default_scales = s_attr.Get()
-    if default_scales:
+    if default_scales is not None:
         validate_scales(default_scales, len(joints), "default animated")
     if s_attr.GetTimeSamples():
         if s_attr.GetTimeSamples() != times:
@@ -87,17 +105,14 @@ def source_tracks(archive: Path):
             scales = s_attr.Get(time) or []
             validate_scales(scales, len(joints), "animated")
     validate_animation_channels(animation)
-    step = times[1] - times[0]
-    if abs(times[0]) > 1e-8 or abs(step - 1.0) > 1e-8 or any(
-            abs(t - i) > 1e-7 for i, t in enumerate(times)):
+    if any(t != i for i, t in enumerate(times)):
         fail("samples must have one frame per timecode and start at zero")
-    if (abs(float(stage.GetStartTimeCode())) > 1e-8
-            or abs(float(stage.GetEndTimeCode()) - (len(times) - 1)) > 1e-7):
+    if stage.GetStartTimeCode() != 0 or stage.GetEndTimeCode() != len(times) - 1:
         fail("stage time range must match animation samples")
-    fps_f = float(stage.GetTimeCodesPerSecond()) / step
-    fps = round(fps_f)
-    if not math.isfinite(fps_f) or not 1 <= fps <= 1000 or abs(fps_f-fps) > 1e-7:
+    fps_f = float(stage.GetTimeCodesPerSecond())
+    if not fps_f.is_integer() or not 1 <= fps_f <= 1000:
         fail("sample rate must be an integral 1..1000 frames per second")
+    fps = int(fps_f)
     if len(times) > 4096:
         fail("animation exceeds 4096 frames")
     translations, rotations = [], []
@@ -239,7 +254,19 @@ def cook(source: Path, output: Path) -> dict:
                 fail("SKL1 decode changed a sample")
     output = output.expanduser().absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(blob)
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+                dir=output.parent, prefix=f".{output.name}.", delete=False) as tmp:
+            temp_path = Path(tmp.name)
+            tmp.write(blob)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(temp_path, output)
+    except BaseException:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        raise
     return {
         "output": str(output),
         "joints": len(joints),
@@ -250,20 +277,9 @@ def cook(source: Path, output: Path) -> dict:
     }
 
 
-def is_nonmotion_model(path: Path) -> bool:
-    stage = Usd.Stage.Open(str(path))
-    if stage is None:
-        fail(f"cannot open USD source: {path}")
-    has_skeleton = any(prim.IsA(UsdSkel.Skeleton) for prim in stage.Traverse())
-    has_animation = any(prim.IsA(UsdSkel.Animation) for prim in stage.Traverse())
-    if has_animation and not has_skeleton:
-        fail(f"animation source has no skeleton: {path.name}")
-    return not has_animation
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="one USD/USDZ animation source")
+    parser.add_argument("source", type=Path, help="one USDZ animation source")
     parser.add_argument("output", type=Path, help="one output .skl file, or output directory with --batch")
     parser.add_argument("--batch", action="store_true", help="cook all animatable USDZ files in source directory")
     args = parser.parse_args()
@@ -275,11 +291,10 @@ def main() -> None:
             results = []
             for path in sorted(args.source.glob("*.usdz")):
                 output = args.output / (path.stem + ".skl")
-                if output.exists():
-                    output.unlink()
-                if is_nonmotion_model(path):
+                try:
+                    results.append(cook(path, output))
+                except NonMotionModel:
                     continue
-                results.append(cook(path, output))
             print(f"cooked {len(results)} animation archives")
             for result in results:
                 print(f"{result['output']}: {result['joints']} joints, "
