@@ -9,6 +9,8 @@
 #import "Common.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
+#define QARequire(test,desc) HCheck(test)
+#include "HarborTextureLedger.inc"
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
@@ -138,7 +140,10 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (StartupMode && !frame) {
+            SampleStartup(@"01-first-completed-frame");
+            HReportTextureLedger(ReviewDevice);
+        }
     }
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
@@ -314,6 +319,7 @@ int main(int argc,char **argv){@autoreleasepool {
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(ResidentMode){
+        HStart(device);
         PrepareResidentTarget(device);
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
         if(StartupMode) SampleStartup(@"00-target-before-world");
