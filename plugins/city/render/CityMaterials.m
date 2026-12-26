@@ -298,6 +298,8 @@ static NSString *const PhotoNightShader =
     @"    float2 uv = _surface.diffuseTexcoord;\n"
     @"    float2 sampleUV=mix(saturate(uv),fract(uv),windowMaskRepeat);\n"
     @"    float3 mark = windowMask.sample(nearestWindow,sampleUV).rgb;\n"
+    // RG8 samples have zero blue. The RGBA8 fallback carries explicit coverage.
+    @"    float coverage = max(mark.b,step(0.5/255.0,max(mark.r,mark.g)));\n"
     @"    float3 world = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xyz;\n"
     @"    float2 dx = dfdx(uv), dy = dfdy(uv);\n"
     @"    float det = dx.x*dy.y-dx.y*dy.x;\n"
@@ -307,7 +309,7 @@ static NSString *const PhotoNightShader =
     @"    if (abs(det)>1e-10) center += (dfdx(world)*(delta.x*dy.y-delta.y*dy.x)+dfdy(world)*(dx.x*delta.y-dx.y*delta.x))/det;\n"
     @"    float lit=step(0.61,fract(sin(dot(floor(center*2.0+0.5),float3(12.9898,42.331,78.233)))*43758.5453));\n"
     @"    float contrast = sqrt(saturate(dot(_surface.diffuse.rgb,float3(.2126,.7152,.0722))*1.6));\n"
-    @"    _surface.emission.rgb += float3(1.05,.64,.27)*contrast*mark.b*lit*nightWindows;\n"
+    @"    _surface.emission.rgb += float3(1.05,.64,.27)*contrast*coverage*lit*nightWindows;\n"
     @"}\n";
 
 static void ApplyPhotoNight(LCNightWindowMasks *masks,SCNMaterial *material,LCPhotoRecord *record,NSDictionary *fit) {
