@@ -1,13 +1,13 @@
 override GAME := driftline
 include Makefile
 include games/driftline/tests/WitnessAssets.mk
-ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost Foot Lighting Career Prop Fleet CrewPopulation CrewContact CrewTalk Tour CrewWorld CrewDuty InteriorMotion PreviewSave Bounty Traffic ContractTour DirectFixture Facing Sky Texture DepartureEnvironment ExchangeEnvironment),)
+ifeq ($(filter $(DRIFT_WITNESS),Camera Portal Outpost Foot Lighting Career Prop Fleet CrewPopulation CrewContact CrewTalk Tour CrewWorld CrewDuty InteriorMotion PreviewSave Bounty Traffic ContractTour DirectFixture Facing Sky Texture DepartureEnvironment ExchangeEnvironment FreightEnvironment),)
 $(error Unknown Driftline witness)
 endif
 camdir := build/Driftline$(DRIFT_WITNESS)Witness/$(DRIFT_WITNESS)Witness.app/Contents
 witnesses := $(filter-out $(NATIVE)/engine/sources/app/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS)
 witness_source := games/driftline/tests/$(DRIFT_WITNESS)Witness.m
-ifneq ($(filter $(DRIFT_WITNESS),DepartureEnvironment ExchangeEnvironment CrewWorld),)
+ifneq ($(filter $(DRIFT_WITNESS),DepartureEnvironment ExchangeEnvironment FreightEnvironment CrewWorld),)
 witness_headers := games/driftline/tests/EnvironmentFrame.h games/driftline/tests/StationWalkWitness.h
 endif
 ifeq ($(DRIFT_WITNESS),CrewWorld)

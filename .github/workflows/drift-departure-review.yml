@@ -6,6 +6,8 @@ on:
       - games/driftline/tests/DepartureEnvironmentWitness.m
       - games/driftline/tests/EnvironmentFrame.h
       - games/driftline/tests/review_departure_gallery.sh
+      - games/driftline/tests/review_station_pair.sh
+      - games/driftline/tests/review_native_map.py
       - .github/workflows/drift-departure-review.yml
 permissions:
   contents: read
@@ -31,6 +33,7 @@ jobs:
         run: |
           games/driftline/tests/review_departure_gallery.sh "$BEFORE" "$RUNNER_TEMP/drift-gallery"
       - name: Preserve all four public environment frames and their source/camera receipts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: drift-gallery-native-${{ github.run_id }}

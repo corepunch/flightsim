@@ -1,0 +1,44 @@
+name: Drift freight native material review
+on:
+  pull_request:
+    paths:
+      - games/driftline/maps/drift.bsp
+      - games/driftline/art/station_freight.py
+      - games/driftline/tests/FreightEnvironmentWitness.m
+      - games/driftline/tests/freight-material-route.json
+      - games/driftline/tests/review_freight_materials.sh
+      - games/driftline/tests/review_freight_materials.py
+      - games/driftline/tests/review_station_pair.sh
+      - games/driftline/tests/review_native_map.py
+      - .github/workflows/drift-freight-review.yml
+permissions:
+  contents: read
+concurrency:
+  group: drift-freight-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  public-native-freight:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Fetch candidate and comparison from this repository
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git init
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA" "$BEFORE"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Six cold native receiving and loader walks, actual Metal only
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash games/driftline/tests/review_freight_materials.sh "$BEFORE" "$RUNNER_TEMP/drift-freight"
+      - name: Preserve all public native freight evidence including exact source and camera receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-freight-native-${{ github.run_id }}
+          path: ${{ runner.temp }}/drift-freight
+          if-no-files-found: error
+          retention-days: 30
