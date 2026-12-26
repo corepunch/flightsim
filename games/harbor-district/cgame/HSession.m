@@ -40,6 +40,13 @@
 - (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    return [self initWithMapDirectory:map questPack:pack checkpoints:enabled checkpointDirectory:checkpointDirectory
+                                scene:scene camera:camera parent:parent worldScene:worldScene initialViewport:CGSizeZero];
+}
+- (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene
+                     initialViewport:(CGSize)initialViewport {
     if (!(self = [self initSimulationWithMapDirectory:map questPack:pack checkpoints:enabled
                                   checkpointDirectory:checkpointDirectory])) return nil;
     _scene = scene;
@@ -47,7 +54,7 @@
     _worldScene=worldScene;_hostParent=parent;
     _exteriorRoot=[SCNNode node];_exteriorRoot.name=@"Harbor:exterior";
     [parent addChildNode:_exteriorRoot];
-    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
+    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters initialViewport:initialViewport];
     _exteriorStatic=worldScene.renderer;
     if (!_renderer) return nil;
     NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
@@ -59,7 +66,8 @@
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
-    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    CGSize hudSize=initialViewport.width>0 && initialViewport.height>0 ? initialViewport : CGSizeMake(1280,720);
+    [self updateHUD:hudSize aspect:hudSize.width/hudSize.height];
     return self;
 }
 
@@ -161,7 +169,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
     id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
     CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;
-    HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_scene camera:_camera parent:root worldScene:staging characters:_characters];
+    HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_scene camera:_camera parent:root worldScene:staging characters:_characters initialViewport:_lastHUDViewport];
     if (!next || ![_worldScene takeRendererFrom:staging]) {
         staging.renderer=nil;_camera.camera=oldLens;_camera.simdTransform=oldPose;
         _scene.background.contents=oldBackground;_scene.fogColor=oldFog;

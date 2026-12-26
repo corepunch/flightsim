@@ -322,7 +322,8 @@ int main(int argc,char **argv){@autoreleasepool {
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
-        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+        session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
+                                    scene:scene camera:cam parent:scene.rootNode worldScene:presentation initialViewport:ReviewSize];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");

@@ -51,7 +51,7 @@ static NSData *HarborReadQuestPack(void) {
     pack=HarborReadQuestPack();
 #endif
     _session = [[HSession alloc] initWithMapDirectory:map questPack:pack checkpoints:YES checkpointDirectory:nil
-        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene];
+        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene initialViewport:size];
     if (!_session) {
         NSLog(@"HarborDistrict: could not initialize HSession from %@", map ?: @"Smena");
         SKScene *problem = [[SKScene alloc] initWithSize:size];

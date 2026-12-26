@@ -254,6 +254,12 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene
+                   characters:characters initialViewport:CGSizeZero];
+}
+- (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters
+                     initialViewport:(CGSize)initialViewport {
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;
@@ -275,7 +281,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
         // The first update mounts only visible actors, just like every subsequent frame.
-        [self updateWorld:world dt:0 viewport:CGSizeZero];
+        [self updateWorld:world dt:0 viewport:initialViewport];
     }
     return self;
 }

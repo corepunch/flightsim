@@ -737,6 +737,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters;
+- (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters
+                     initialViewport:(CGSize)initialViewport;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
 - (void)publishViewport:(CGSize)viewport;
 // Submit one complete game frame. Diagnostics must use the same SceneKit transaction boundary.
@@ -857,6 +860,10 @@ int HSoundFootContacts(double before,double after);
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene
+                     initialViewport:(CGSize)initialViewport;
 - (BOOL)loadQuestPack:(NSData *)data;
 - (void)setSoundEnabled:(BOOL)enabled;
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport;
