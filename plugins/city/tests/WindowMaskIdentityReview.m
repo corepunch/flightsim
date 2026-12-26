@@ -51,6 +51,14 @@ static void CheckEdgeCases(id<MTLCommandQueue> q,id<MTLBuffer> staging) {
     NSDictionary *one=@{@"u0":@(-.2421875),@"u1":@.25,@"v0":@.75,@"v1":@1.25,@"depth":@1};
     NSDictionary *empty=@{@"u0":@0,@"u1":@.001,@"v0":@.999,@"v1":@1,@"depth":@1};
     NSDictionary *overlap=@{@"u0":@.0625,@"u1":@.5,@"v0":@.5,@"v1":@.9375,@"depth":@1};
+    __weak id retired;
+    @autoreleasepool {
+        SCNMaterialProperty *probe=[masks propertyForRecord:nil fittedGrid:@{@"columns":@2,@"rows":@1,@"left":@.1,@"head":@.2,@"sill":@.8}];
+        retired=probe.contents;
+        ReviewRequire(retired!=nil,@"missing sample mask");
+    }
+    [SCNTransaction flush];
+    ReviewRequire(retired==nil,@"unused masks must not remain resident in the recipe index");
     for(NSArray *features in @[@[zero,overlap],@[one,overlap],@[empty],@[]]){
         LCPhotoRecord *record=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"test.jpg",@"features":features} directory:@"/"];
         id<MTLTexture> tex=[masks propertyForRecord:record fittedGrid:nil].contents;
@@ -93,6 +101,15 @@ int main(int argc,char **argv){@autoreleasepool{
         LCPhotoRecord *record=[[LCPhotoRecord alloc] initWithEntry:bays[i] directory:LCBuildingTextureDirectory().path];
         CheckOne(mats[LCMeshBayStart()+i],record,nil,byPixel,textures,q,buf,interned,&total);
     }
+    LCPhotoSource *sample=LCPhotoElevationCatalog().firstObject;
+    __weak SCNMaterial *retired;
+    @autoreleasepool {
+        SCNMaterial *crop=sample.masonryMaterial;
+        retired=crop;
+        ReviewRequire(crop && crop==sample.masonryMaterial,@"a live crop must be shared");
+    }
+    [SCNTransaction flush];
+    ReviewRequire(!retired && sample.masonryMaterial,@"an unused crop must retire and reload");
     for(LCPhotoSource *source in LCPhotoElevationCatalog())@autoreleasepool{CheckOne(mats[source.slot],source.record,nil,byPixel,textures,q,buf,interned,&total);}
     NSUInteger bytes=0,compact=0;
     for(id<MTLTexture> t in textures){

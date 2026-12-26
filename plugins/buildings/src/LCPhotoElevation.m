@@ -26,12 +26,13 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 @property(nonatomic, readwrite) float aspect;
 @end
 @implementation LCPhotoSource {
-    SCNMaterial *_masonryMaterial;
+    __weak SCNMaterial *_masonryMaterial;
 }
 - (NSInteger)masonrySlot {return LCMeshPhotoPierStart()+self.slot-LCMeshElevationStart();}
 - (SCNMaterial *)masonryMaterial {
     @synchronized(self) {
-        if(_masonryMaterial) return _masonryMaterial;
+        SCNMaterial *live=_masonryMaterial;
+        if(live) return live;
         // One cached mipmapped crop of the very same photograph; no new
         // image in the bundle, repeated scene geometry or night-window mask.
         NSDictionary *strip=self.record.floorStrips.firstObject;

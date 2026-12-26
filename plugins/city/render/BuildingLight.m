@@ -61,7 +61,7 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
     // mutable materials merely because their shader text or albedo matches.
     NSMapTable *litBySource=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality|NSPointerFunctionsWeakMemory
                                                    valueOptions:NSPointerFunctionsWeakMemory];
-    return [[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
+    LCMaterialSlots *lit=[[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
         SCNMaterial *source=materials[slot];
         if ([source.lightingModelName isEqual:SCNLightingModelConstant]) return source;
         SCNMaterial *material=[litBySource objectForKey:source];
@@ -76,4 +76,7 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
         [litBySource setObject:material forKey:source];
         return material;
     }];
+    if ([materials isKindOfClass:LCMaterialSlots.class])
+        lit.canonicalSlot=((LCMaterialSlots *)materials).canonicalSlot;
+    return lit;
 }
