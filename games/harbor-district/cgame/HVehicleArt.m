@@ -729,6 +729,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // The cheap SCNGeometry wrappers share underlying sources and elements;
     // only lamp-bearing materials differ. Weak variants follow live mounts.
     NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
+    NSMapTable<SCNMaterial *,SCNMaterial *> *_oppositeLampMaterials;
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
@@ -740,6 +741,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     _darkLampMaterials=[NSHashTable weakObjectsHashTable];
     _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
     _lampOffVariants=[NSMapTable weakToWeakObjectsMapTable];
+    _oppositeLampMaterials=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality
+                                                valueOptions:NSPointerFunctionsWeakMemory];
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
     if (!data) return nil;
     NSDictionary *mesh = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
@@ -1073,7 +1076,16 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     for(NSUInteger i=0;i<materials.count;++i){
         SCNMaterial *base=materials[i];if(![self isLampMaterial:base])continue;
         BOOL active=![_darkLampMaterials containsObject:base];if(active==powered)continue;
-        SCNMaterial *m=[base copy];[self trackNightMaterial:m powered:powered];materials[i]=m;
+        // Different parts and LODs can bind the same finish. Pair exact
+        // material identities so they share the opposite electrical state.
+        SCNMaterial *variant=[_oppositeLampMaterials objectForKey:base];
+        if (!variant) {
+            variant=[base copy];
+            [self trackNightMaterial:variant powered:powered];
+            [_oppositeLampMaterials setObject:variant forKey:base];
+            [_oppositeLampMaterials setObject:base forKey:variant];
+        }
+        materials[i]=variant;
     }
     copy.materials=materials;[cache setObject:copy forKey:source];
     if(allOpposite)[(powered?_lampOffVariants:_lampOnVariants) setObject:source forKey:copy];

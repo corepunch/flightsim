@@ -16,6 +16,9 @@ static void Shared(HVehicleArtLibrary*library,HCarModel*model){
     HVehicleMounted*a=[art mountOn:SCNNode.node finish:finish],*b=[art mountOn:SCNNode.node finish:finish];
     [library applyNightLighting:.86f];CheckLamps(a,.86f);CheckLamps(b,.86f);
     [art setLampPower:NO on:a];CheckLamps(a,0);CheckLamps(b,.86f);
+    NSMapTable<SCNMaterial *,SCNMaterial *> *darkByBright=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality
+                                                                            valueOptions:NSPointerFunctionsStrongMemory];
+    NSUInteger sharedBindings=0;
     for(NSUInteger lod=0;lod<2;++lod){
         NSArray *dark=(lod?a.far:a.near).childNodes,*bright=(lod?b.far:b.near).childNodes;HCheck(dark.count==bright.count);
         for(NSUInteger i=0;i<dark.count;++i){
@@ -23,10 +26,20 @@ static void Shared(HVehicleArtLibrary*library,HCarModel*model){
             HCheck(x.geometrySources.count==y.geometrySources.count&&x.geometryElements.count==y.geometryElements.count);
             for(NSUInteger j=0;j<x.geometrySources.count;++j)HCheck([x.geometrySources[j].data isEqual:y.geometrySources[j].data]);
             for(NSUInteger j=0;j<x.geometryElements.count;++j)HCheck([x.geometryElements[j].data isEqual:y.geometryElements[j].data]);
-            for(NSUInteger j=0;j<x.materials.count;++j)
-                if(![x.materials[j].shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"])HCheck(x.materials[j]==y.materials[j]);
+            for(NSUInteger j=0;j<x.materials.count;++j) {
+                SCNMaterial *darkMaterial=x.materials[j],*brightMaterial=y.materials[j];
+                if (![darkMaterial.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]) {
+                    HCheck(darkMaterial==brightMaterial);
+                    continue;
+                }
+                HCheck(darkMaterial!=brightMaterial);
+                SCNMaterial *known=[darkByBright objectForKey:brightMaterial];
+                if (known) {HCheck(known==darkMaterial);sharedBindings++;}
+                else [darkByBright setObject:darkMaterial forKey:brightMaterial];
+            }
         }
     }
+    printf("LAMP ALIASES %s %lu shared opposite-state bindings\n",model.identifier.UTF8String,(unsigned long)sharedBindings);
     [library applyNightLighting:0];CheckLamps(a,0);CheckLamps(b,0);
     [library applyNightLighting:.63f];CheckLamps(a,0);CheckLamps(b,.63f);
     [art setOpening:.7f forPanel:HVehiclePanelFrontLeft on:a];CheckLamps(a,0);CheckLamps(b,.63f);

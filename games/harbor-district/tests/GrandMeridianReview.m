@@ -9,6 +9,7 @@
 #import "Common.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
@@ -45,6 +46,8 @@ static NSData *Trace(HWorld *w) {
     return out;
 }
 
+
+#include "HarborResourceLedger.inc"
 
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
@@ -127,20 +130,54 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
     ResidentStages=[NSMutableDictionary dictionary];
 }
+static void ReadMaterialFrame(NSUInteger frame) {
+    id<MTLTexture> color=ReviewPass.colorAttachments[0].texture;
+    NSUInteger stride=color.width*4, length=stride*color.height;
+    id<MTLBuffer> pixels=[ReviewDevice newBufferWithLength:length options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
+    id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+    HCheck(pixels && blit);
+    [blit copyFromTexture:color sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+               sourceSize:MTLSizeMake(color.width,color.height,1) toBuffer:pixels destinationOffset:0
+   destinationBytesPerRow:stride destinationBytesPerImage:length];
+    [blit endEncoding];[commands commit];[commands waitUntilCompleted];
+    HCheck(commands.status==MTLCommandBufferStatusCompleted);
+    NSURL *file=[ResidentReceiptURL.URLByDeletingLastPathComponent
+                 URLByAppendingPathComponent:[NSString stringWithFormat:@"frame-%lu.bgra",(unsigned long)frame]];
+    NSData *bytes=[NSData dataWithBytesNoCopy:pixels.contents length:length freeWhenDone:NO];
+    HCheck([bytes writeToURL:file atomically:YES]);
+}
+
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
     if (StartupMode) SampleStartup(@"00-ready-before-draw");
+    BOOL capture=StartupMode && getenv("HARBOR_MATERIAL_CAPTURE");
+    simd_float2 spawn=session.world.player.position;
+    NSMutableArray *completed=[NSMutableArray arrayWithCapacity:12];
     for(int frame=0;frame<12;frame++) {
+        if (capture && frame) @autoreleasepool {
+            [session tick:1.f/60 input:(HarborInput){.move={0,1}} viewport:ReviewSize];
+        }
+        CFTimeInterval start=CACurrentMediaTime();
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        [completed addObject:@(1e3*(CACurrentMediaTime()-start))];
+        if (capture && (!frame || frame==11)) @autoreleasepool {ReadMaterialFrame((NSUInteger)frame);}
+        if (StartupMode && !frame) {
+            SampleStartup(@"01-first-completed-frame");
+            if (HObserved) HSnapshot(ResidentReceiptURL.URLByDeletingLastPathComponent.path,@"GPU-first",YES);
+        }
     }
-    if (StartupMode) SampleStartup(name);
+    if (StartupMode) {
+        if (capture) ResidentStages[@"playerDisplacementMeters"]=@(simd_distance(spawn,session.world.player.position));
+        SampleStartup(name);
+        ResidentStages[@"completedFrameMilliseconds"]=completed;
+    }
     else RecordStage(name,renderer.scene);
 }
 static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
@@ -300,7 +337,7 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
-int main(int argc,char **argv){@autoreleasepool {
+static int RunReview(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){
         ResidentMode=YES;
@@ -313,6 +350,7 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    if(StartupMode) HStart(device);
     if(ResidentMode){
         PrepareResidentTarget(device);
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
@@ -335,6 +373,11 @@ int main(int argc,char **argv){@autoreleasepool {
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        if (HObserved) {
+            HSnapshot(out.path,@"GPU-twelfth",NO);
+            HGeometryAliases(out.path,scene);
+            HMaterialAliases(out.path,scene);
+        }
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
@@ -485,3 +528,16 @@ int main(int argc,char **argv){@autoreleasepool {
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
 }}
+
+int main(int argc,char **argv) {
+    int result=RunReview(argc,argv);
+    if (HObserved) @autoreleasepool {
+        @autoreleasepool {
+            ReviewPass=nil;
+            ReviewQueue=nil;
+            [SCNTransaction flush];
+        }
+        HSnapshot(@(argv[2]),@"GPU-after-review-pool",NO);
+    }
+    return result;
+}

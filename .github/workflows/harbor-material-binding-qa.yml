@@ -1,0 +1,76 @@
+name: Harbor material binding QA
+
+on:
+  push:
+    branches: [qa/harbor-material-226]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact trial and its control
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Cook one canonical Harbor world for both builds
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/pip" install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          PATH="$RUNNER_TEMP/harbor-python/bin:$PATH" make terrain-assets GAME=harbor-district
+      - name: Build matched optimized reviews
+        run: |
+          game=games/harbor-district
+          source="$game/cgame/HVehicleArt.m"
+          build=build/HarborMaterialQA
+          make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 prepare-public-interior-review
+          runner="$build/Reviews/GrandMeridianReview"
+          cp "$runner/review" "$runner/candidate"
+          git show "HEAD^:$source" > "$source"
+          make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 prepare-public-interior-review
+          cp "$runner/review" "$runner/control"
+          git restore -- "$source"
+      - name: Measure alternating cold starts and capture both lighting conditions
+        run: |
+          out="$RUNNER_TEMP/material226"
+          runner=build/HarborMaterialQA/Reviews/GrandMeridianReview
+          map=games/harbor-district/data/maps/smena
+          for pair in 1 2 3; do
+            for arm in control candidate; do
+              HARBOR_FIXED_HOUR=12 "$runner/$arm" "$map" "$out/noon-$pair-$arm" --startup
+            done
+          done
+          for arm in control candidate; do
+            HARBOR_FIXED_HOUR=12 HARBOR_METAL_WEAK_LEDGER=1 "$runner/$arm" "$map" "$out/ledger-$arm" --startup
+            for hour in 12 0; do
+              HARBOR_FIXED_HOUR="$hour" HARBOR_MATERIAL_CAPTURE=1 "$runner/$arm" "$map" "$out/pixels-$hour-$arm" --startup
+            done
+            HARBOR_FIXED_HOUR=12 "$runner/$arm" "$map" "$out/route-$arm" --resident
+          done
+      - name: Report allocations, residency, frames and pixel differences
+        if: always()
+        run: |
+          set -o pipefail
+          python3 -B games/harbor-district/tests/compare-lamp-bindings.py "$RUNNER_TEMP/material226" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Exercise independent vehicle lights, paint and damage
+        if: always()
+        run: |
+          game=games/harbor-district
+          build=build/HarborMaterialQA
+          make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 review=VehicleLampReview "$build/Reviews/VehicleLampReview/review"
+          HARBOR_FIXED_HOUR=0 "$build/Reviews/VehicleLampReview/review" "$game/data/maps/smena" "$RUNNER_TEMP/material226-lamps"
+      - name: Preserve numeric evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-material-bindings
+          path: |
+            ${{ runner.temp }}/material226/**/*.plist
+            ${{ runner.temp }}/material226/**/*.json
+          retention-days: 1
