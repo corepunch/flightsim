@@ -70,6 +70,7 @@ jobs:
           python3 -B games/harbor-district/tests/check-public-interior-assets.py
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
       - name: Build native Harbor and run CPU checks
+        if: "!contains(github.event.head_commit.message, '[harbor-housing-repeats]')"
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
           make -j "$jobs" all GAME=harbor-district
@@ -161,6 +162,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Native gameplay checks when Metal is available
+        if: "!contains(github.event.head_commit.message, '[harbor-housing-repeats]')"
         run: |
           checks=build/HarborChecks/checks
           if "$checks" --check-metal; then

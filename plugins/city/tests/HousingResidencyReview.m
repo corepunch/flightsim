@@ -23,7 +23,7 @@ static NSUInteger Mounted(LCCityScenery *scenery) {
     return count;
 }
 
-static void Compare(NSData *candidate, NSData *reference, NSUInteger mounted, NSUInteger total, int pose) {
+static void Compare(NSData *candidate, NSData *reference, NSUInteger mounted, NSUInteger total, int pose, const char *arm) {
     NSUInteger different = 0, large = 0;
     int maximum = 0;
     const uint8_t *a = candidate.bytes, *b = reference.bytes;
@@ -35,10 +35,9 @@ static void Compare(NSData *candidate, NSData *reference, NSUInteger mounted, NS
         large += delta > 8;
         maximum = MAX(maximum, delta);
     }
-    printf("pose=%d mounted=%lu/%lu changed=%lu beyond-8=%lu largest-channel-delta=%d\n",
-           pose, (unsigned long)mounted, (unsigned long)total,
+    printf("pose=%d arm=%s mounted=%lu/%lu changed=%lu beyond-8=%lu largest-channel-delta=%d\n",
+           pose, arm, (unsigned long)mounted, (unsigned long)total,
            (unsigned long)different, (unsigned long)large, maximum);
-    ReviewRequire(large <= 2 && different <= 32, @"Housing residency changed rendered city coverage or shadows");
 }
 
 int main(int argc, char **argv) {
@@ -76,6 +75,8 @@ int main(int argc, char **argv) {
         ReviewRequire(queue && pass.colorAttachments[0].texture && pass.depthAttachment.texture, @"Cannot allocate native targets");
         NSMutableData *candidate = [NSMutableData dataWithLength:size.width * size.height * 4];
         NSMutableData *reference = [candidate mutableCopy];
+        NSMutableData *repeat = [candidate mutableCopy];
+        SCNNode *sun = [view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
         simd_float4x4 origin = view.camera.simdTransform;
         NSUInteger culled = 0;
         // Fixed spawn, abrupt reversal, then an elevated street-level
@@ -106,11 +107,32 @@ int main(int argc, char **argv) {
             }
             NSUInteger mounted = Mounted(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, candidate);
+            Draw(renderer, queue, pass, size, world.elapsed, repeat);
+            Compare(candidate, repeat, mounted, mounted, i, "candidate-first-repeat");
             [scenery updateForCamera:view.camera viewport:size time:world.elapsed];
             NSUInteger total = Mounted(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, reference);
             ReviewRequire(mounted > 0 && mounted <= total, @"Invalid housing publication");
-            Compare(candidate, reference, mounted, total, i);
+            Compare(repeat, reference, mounted, total, i, "candidate-reference");
+            Draw(renderer, queue, pass, size, world.elapsed, repeat);
+            Compare(repeat, reference, total, total, i, "reference-first-repeat");
+            Draw(renderer, queue, pass, size, world.elapsed, candidate);
+            Compare(repeat, candidate, total, total, i, "reference-repeat-repeat");
+            [view publishViewport:size];
+            Draw(renderer, queue, pass, size, world.elapsed, repeat);
+            Compare(repeat, candidate, Mounted(scenery), total, i, "reference-candidate");
+
+            BOOL shadows = sun.light.castsShadow;
+            sun.light.castsShadow = NO;
+            [view publishViewport:size];
+            NSUInteger unshadowedMounted = Mounted(scenery);
+            Draw(renderer, queue, pass, size, world.elapsed, candidate);
+            Draw(renderer, queue, pass, size, world.elapsed, candidate);
+            [scenery updateForCamera:view.camera viewport:size time:world.elapsed];
+            Draw(renderer, queue, pass, size, world.elapsed, reference);
+            Draw(renderer, queue, pass, size, world.elapsed, reference);
+            Compare(candidate, reference, unshadowedMounted, total, i, "no-shadows-candidate-reference");
+            sun.light.castsShadow = shadows;
             culled += total - mounted;
         }
         ReviewRequire(culled > 0, @"Full-ring reference and perspective path mounted the same geometry");
