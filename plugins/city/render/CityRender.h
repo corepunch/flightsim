@@ -49,8 +49,10 @@ static inline simd_float2 LCFloor2(simd_float2 v) { return (simd_float2){floorf(
 static inline simd_float2 LCCeil2(simd_float2 v) { return (simd_float2){ceilf(v.x),ceilf(v.y)}; }
 static inline simd_float4 LCFloor4(simd_float4 v) { return (simd_float4){floorf(v.x),floorf(v.y),floorf(v.z),floorf(v.w)}; }
 
-NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *roots,simd_float2 low,id landCover,
-                                                            SCNMaterial *deck,SCNMaterial *cast);
+@interface LCStreetFinishes : NSObject
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots low:(simd_float2)low landCover:(id)landCover;
+- (SCNMaterial *)finish:(NSString *)name deck:(SCNMaterial *)deck cast:(SCNMaterial *)cast;
+@end
 
 SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled);
 SCNMaterial *LCRoomMaterial(void);

@@ -8,7 +8,12 @@ static BOOL Equal3(SCNVector3 a,SCNVector3 b) {
     return fabs(a.x-b.x)<1e-6 && fabs(a.y-b.y)<1e-6 && fabs(a.z-b.z)<1e-6;
 }
 static NSDictionary *Palette(NSArray *roots,simd_float2 low,id image,SCNMaterial *base) {
-    return LCStreetMaterials(roots,low,image,base,base);
+    LCStreetFinishes *library=[[LCStreetFinishes alloc] initWithRoots:roots low:low landCover:image];
+    NSMutableDictionary *results=[NSMutableDictionary dictionary];
+    for (NSString *name in @[@"lanes",@"bikeLane",@"paint",@"yellow",@"lot",@"asphaltLot",
+                              @"sidewalk",@"trail",@"earth",@"lawn"])
+        results[name]=[library finish:name deck:base cast:base];
+    return results;
 }
 int main(int argc,const char *argv[]) { @autoreleasepool {
     if(argc!=2) return 2;
