@@ -11,10 +11,16 @@ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,N
     NSData *cpu=source.data;if(length)*length=cpu.length;return cpu.bytes;
 }
 SCNGeometry *MeshPickableGeometry(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count,NSArray<SCNGeometryElement *> *elements){
-    if(!count||!shading||shading.storageMode!=MTLStorageModeShared ||
-       first>surface.length/sizeof(MeshPickableVertex)||count>surface.length/sizeof(MeshPickableVertex)-first ||
-       first>shading.length/sizeof(MeshShadingVertex)||count>shading.length/sizeof(MeshShadingVertex)-first)return nil;
-    NSUInteger cpu=first*sizeof(MeshPickableVertex),gpu=first*sizeof(MeshShadingVertex);
+    return MeshPickableGeometryRange(surface,first,shading,first,count,elements);
+}
+SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,id<MTLBuffer> shading,
+                                      NSUInteger shadingFirst,NSUInteger count,NSArray<SCNGeometryElement *> *elements) {
+    NSUInteger surfaceCount=surface.length/sizeof(MeshPickableVertex);
+    NSUInteger shadingCount=shading.length/sizeof(MeshShadingVertex);
+    if(!count || !shading || shading.storageMode!=MTLStorageModeShared ||
+       surfaceFirst>surfaceCount || count>surfaceCount-surfaceFirst ||
+       shadingFirst>shadingCount || count>shadingCount-shadingFirst) return nil;
+    NSUInteger cpu=surfaceFirst*sizeof(MeshPickableVertex),gpu=shadingFirst*sizeof(MeshShadingVertex);
     SCNGeometrySource*P=[SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticVertex vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:cpu dataStride:sizeof(MeshPickableVertex)];
     SCNGeometrySource*N=[SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatChar3Normalized semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:gpu dataStride:sizeof(MeshShadingVertex)];
     SCNGeometrySource*U=[SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:cpu+offsetof(MeshPickableVertex,uv) dataStride:sizeof(MeshPickableVertex)];

@@ -154,6 +154,7 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
 - (void)strip:(simd_float3)a to:(simd_float3)b startAcross:(simd_float3)startAcross endAcross:(simd_float3)endAcross
         width:(float)width depth:(float)depth overhead:(BOOL)overhead;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 @end
 
 NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMaterial *> *city);
@@ -172,6 +173,8 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 @property(nonatomic,readonly) LCRailClearance *cameraClearance;
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art;
+- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
+                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device;
 - (void)update:(float)time;
 @end
 

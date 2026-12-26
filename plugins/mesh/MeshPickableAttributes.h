@@ -14,6 +14,10 @@ _Static_assert(sizeof(MeshPickableVertex)==20 && sizeof(MeshShadingVertex)==4,"S
 // custom shader. The ambientVisibility byte is a scalar, not opacity or paint.
 SCNGeometry *MeshPickableGeometry(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count,
                                  NSArray<SCNGeometryElement *> *elements);
+// Sections may own separate local pick surfaces but share the same shading
+// allocation. Both offsets are in vertices.
+SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,id<MTLBuffer> shading,
+                                      NSUInteger shadingFirst,NSUInteger count,NSArray<SCNGeometryElement *> *elements);
 // Borrow while its geometry is alive. For compact GPU attributes, exposes the
 // *same* immutable shared Metal allocation, never a second expanded CPU copy.
 const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length);
