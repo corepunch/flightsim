@@ -21,13 +21,27 @@ def fail(message: str) -> None:
     raise ValueError(message)
 
 
+def validate_scales(scales, count: int, description: str) -> None:
+    if len(scales) != count or any(
+            not math.isfinite(float(value)) or abs(float(value) - 1.0) > 1e-5
+            for scale in scales for value in scale):
+        fail(f"non-unit {description} scale is unsupported")
+
+
+def validate_animation_channels(animation) -> None:
+    if animation.GetBlendShapesAttr().Get() or animation.GetBlendShapeWeightsAttr().GetTimeSamples():
+        fail("blend shape channels are unsupported")
+
+
 def source_tracks(archive: Path):
     archive = archive.expanduser().resolve(strict=True)
-    if not archive.is_file() or archive.suffix.lower() not in (".usdz", ".usd", ".usda", ".usdc"):
-        fail("input must be a USD or USDZ archive")
+    if not archive.is_file() or archive.suffix.lower() != ".usdz":
+        fail("input must be a self-contained USDZ archive")
     stage = Usd.Stage.Open(str(archive))
     if stage is None:
         fail(f"cannot open USD source: {archive}")
+    if any(layer.GetExternalAssetDependencies() for layer in stage.GetLayerStack(False)):
+        fail("USDZ source has external asset dependencies")
     skels = [UsdSkel.Skeleton(p) for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton)]
     anims = [UsdSkel.Animation(p) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)]
     if len(skels) != 1 or len(anims) != 1:
@@ -45,6 +59,8 @@ def source_tracks(archive: Path):
         if not path or path.startswith("/") or path.endswith("/") or "//" in path or any(ord(c) < 32 or ord(c) > 126 for c in path):
             fail(f"invalid joint path: {path!r}")
         parent_path = path.rpartition("/")[0]
+        if parent_path and parent_path not in indices:
+            fail(f"joint parent is missing or follows child: {path!r}")
         parent = indices.get(parent_path, ROOT_PARENT) if parent_path else ROOT_PARENT
         if parent != ROOT_PARENT and parent >= i:
             fail("joint parent must precede its child")
@@ -61,16 +77,23 @@ def source_tracks(archive: Path):
     times = t_attr.GetTimeSamples()
     if len(times) < 2 or times != r_attr.GetTimeSamples():
         fail("translation and rotation need matching uniform samples (at least two)")
+    default_scales = s_attr.Get()
+    if default_scales:
+        validate_scales(default_scales, len(joints), "default animated")
     if s_attr.GetTimeSamples():
         if s_attr.GetTimeSamples() != times:
             fail("scale samples must match translation sample times")
         for time in times:
             scales = s_attr.Get(time) or []
-            if len(scales) != len(joints) or any(not math.isfinite(float(v)) or abs(float(v)-1) > 1e-5 for scale in scales for v in scale):
-                fail("non-unit animated scale is unsupported")
+            validate_scales(scales, len(joints), "animated")
+    validate_animation_channels(animation)
     step = times[1] - times[0]
-    if abs(times[0]) > 1e-8 or not math.isfinite(step) or step <= 0 or any(abs(t-i*step) > 1e-7 for i,t in enumerate(times)):
-        fail("samples must be uniform and start at timecode zero")
+    if abs(times[0]) > 1e-8 or abs(step - 1.0) > 1e-8 or any(
+            abs(t - i) > 1e-7 for i, t in enumerate(times)):
+        fail("samples must have one frame per timecode and start at zero")
+    if (abs(float(stage.GetStartTimeCode())) > 1e-8
+            or abs(float(stage.GetEndTimeCode()) - (len(times) - 1)) > 1e-7):
+        fail("stage time range must match animation samples")
     fps_f = float(stage.GetTimeCodesPerSecond()) / step
     fps = round(fps_f)
     if not math.isfinite(fps_f) or not 1 <= fps <= 1000 or abs(fps_f-fps) > 1e-7:
@@ -116,10 +139,13 @@ def encode(archive: Path, joints: list[str], parents: list[int], fps: int, ts, q
         tc = all(struct.pack("<3f", *x) == struct.pack("<3f", *t[0]) for x in t[1:])
         qc = all(struct.pack("<4f", *x) == struct.pack("<4f", *q[0]) for x in q[1:])
         toff = data_base + len(data)
-        for x in (t[:1] if tc else t): data.extend(struct.pack("<3f", *x))
+        for x in (t[:1] if tc else t):
+            data.extend(struct.pack("<3f", *x))
         qoff = data_base + len(data)
-        for x in (q[:1] if qc else q): data.extend(struct.pack("<4f", *x))
-        if max(toff, qoff) >= CONSTANT: fail("SKL1 offset exceeds 31-bit address space")
+        for x in (q[:1] if qc else q):
+            data.extend(struct.pack("<4f", *x))
+        if max(toff, qoff) >= CONSTANT:
+            fail("SKL1 offset exceeds 31-bit address space")
         records.append(JOINT.pack(path_offsets[i], parents[i], toff | (CONSTANT if tc else 0), qoff | (CONSTANT if qc else 0)))
     total = data_base + len(data)
     return HEADER.pack(b"SKL1", total, count, frames, fps, name_base, data_base, 0,
@@ -127,51 +153,86 @@ def encode(archive: Path, joints: list[str], parents: list[int], fps: int, ts, q
 
 
 def decode(blob: bytes) -> dict:
-    if len(blob) < HEADER.size: fail("truncated SKL1 header")
+    if len(blob) < HEADER.size:
+        fail("truncated SKL1 header")
     magic, total, count, frames, fps, name_base, data_base, reserved, digest = HEADER.unpack_from(blob)
-    if magic != b"SKL1" or total != len(blob) or not 1 <= count <= 512 or not 2 <= frames <= 4096: fail("invalid SKL1 header")
-    if not 1 <= fps <= 1000 or reserved or name_base != HEADER.size + count*JOINT.size: fail("invalid SKL1 header fields")
-    if not name_base <= data_base <= len(blob) or data_base % 4: fail("invalid SKL1 table offsets")
-    records = [JOINT.unpack_from(blob, HEADER.size+i*JOINT.size) for i in range(count)]
+    if (magic != b"SKL1" or total != len(blob) or not 1 <= count <= 512
+            or not 2 <= frames <= 4096):
+        fail("invalid SKL1 header")
+    if not 1 <= fps <= 1000 or reserved or name_base != HEADER.size + count * JOINT.size:
+        fail("invalid SKL1 header fields")
+    if not name_base <= data_base <= len(blob) or data_base % 4:
+        fail("invalid SKL1 table offsets")
+    records = [JOINT.unpack_from(blob, HEADER.size + i * JOINT.size) for i in range(count)]
     names, parents, expected = [], [], data_base
     name_cursor = name_base
     for i, (path_off, parent, traw, qraw) in enumerate(records):
-        if path_off != name_cursor or not name_base <= path_off < data_base: fail("joint paths are not tightly ordered")
+        if path_off != name_cursor or not name_base <= path_off < data_base:
+            fail("joint paths are not tightly ordered")
         end = blob.find(b"\0", path_off, data_base)
-        if end < 0: fail("unterminated joint path")
-        try: path = blob[path_off:end].decode("ascii")
-        except UnicodeDecodeError: fail("non-ASCII joint path")
-        if not path or path.startswith("/") or path.endswith("/") or "//" in path or any(ord(c)<32 or ord(c)>126 for c in path): fail("invalid joint path")
+        if end < 0:
+            fail("unterminated joint path")
+        try:
+            path = blob[path_off:end].decode("ascii")
+        except UnicodeDecodeError:
+            fail("non-ASCII joint path")
+        if not path or path.startswith("/") or path.endswith("/") or "//" in path or any(ord(c) < 32 or ord(c) > 126 for c in path):
+            fail("invalid joint path")
         name_cursor = end + 1
-        if parent != ROOT_PARENT and not 0 <= parent < i: fail("invalid joint parent index")
-        names.append(path); parents.append(parent)
+        if parent != ROOT_PARENT and not 0 <= parent < i:
+            fail("invalid joint parent index")
+        names.append(path)
+        parents.append(parent)
         for raw, width in ((traw, 12), (qraw, 16)):
-            off, samples = raw & ~CONSTANT, 1 if raw & CONSTANT else frames
-            if off != expected or off + width*samples > len(blob): fail("track data is not tightly sequential")
-            expected += width*samples
-    if expected != len(blob) or len(set(names)) != count: fail("trailing data or duplicate joint paths")
-    if any(blob[name_cursor:data_base]): fail("nonzero name-table padding")
+            off = raw & ~CONSTANT
+            samples = 1 if raw & CONSTANT else frames
+            if off != expected or off + width * samples > len(blob):
+                fail("track data is not tightly sequential")
+            expected += width * samples
+    if expected != len(blob) or len(set(names)) != count:
+        fail("trailing data or duplicate joint paths")
+    if (name_cursor + 3) & ~3 != data_base:
+        fail("name table has noncanonical alignment")
+    if any(blob[name_cursor:data_base]):
+        fail("nonzero name-table padding")
     name_indices = {path: i for i, path in enumerate(names)}
     for i, path in enumerate(names):
         parent_path = path.rpartition("/")[0]
+        if parent_path and parent_path not in name_indices:
+            fail("joint parent path is missing")
         expected_parent = name_indices.get(parent_path, ROOT_PARENT) if parent_path else ROOT_PARENT
-        if parents[i] != expected_parent: fail("joint parent does not match path topology")
+        if parents[i] != expected_parent:
+            fail("joint parent does not match path topology")
     ts, qs = [[] for _ in range(frames)], [[] for _ in range(frames)]
     for i, (_, _, traw, qraw) in enumerate(records):
         for target, raw, fmt in ((ts, traw, "<3f"), (qs, qraw, "<4f")):
-            off = raw & ~CONSTANT; n = 1 if raw & CONSTANT else frames; width = struct.calcsize(fmt)
-            samples = [struct.unpack_from(fmt, blob, off+j*width) for j in range(n)]
-            if any(not math.isfinite(v) for sample in samples for v in sample): fail("non-finite SKL1 sample")
-            if fmt == "<4f" and any(abs(sum(v*v for v in sample)-1)>1e-4 for sample in samples): fail("invalid quaternion in SKL1 track")
-            for f in range(frames): target[f].append(samples[0 if n == 1 else f])
-    return {"joints": names, "parents": parents, "fps": fps, "translations": ts, "rotations": qs, "source_sha256": digest.hex()}
+            off = raw & ~CONSTANT
+            n = 1 if raw & CONSTANT else frames
+            width = struct.calcsize(fmt)
+            samples = [struct.unpack_from(fmt, blob, off + j * width) for j in range(n)]
+            if any(not math.isfinite(v) for sample in samples for v in sample):
+                fail("non-finite SKL1 sample")
+            if fmt == "<4f" and any(
+                    abs(sum(v * v for v in sample) - 1) > 1e-4 for sample in samples):
+                fail("invalid quaternion in SKL1 track")
+            for f in range(frames):
+                target[f].append(samples[0 if n == 1 else f])
+    return {
+        "joints": names,
+        "parents": parents,
+        "fps": fps,
+        "translations": ts,
+        "rotations": qs,
+        "source_sha256": digest.hex(),
+    }
 
 
 def cook(source: Path, output: Path) -> dict:
     archive, joints, parents, fps, ts, qs = source_tracks(source)
     blob = encode(archive, joints, parents, fps, ts, qs)
     result = decode(blob)
-    if result["joints"] != joints or result["parents"] != parents or result["fps"] != fps: fail("SKL1 decode changed rig metadata")
+    if result["joints"] != joints or result["parents"] != parents or result["fps"] != fps:
+        fail("SKL1 decode changed rig metadata")
     for original, decoded in ((ts, result["translations"]), (qs, result["rotations"])):
         for a, b in zip(original, decoded):
             if [struct.pack("<"+str(len(x))+"f", *x) for x in a] != [struct.pack("<"+str(len(x))+"f", *x) for x in b]:
@@ -179,7 +240,25 @@ def cook(source: Path, output: Path) -> dict:
     output = output.expanduser().absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(blob)
-    return {"output": str(output), "joints": len(joints), "frames": len(ts), "fps": fps, "bytes": len(blob), "source_sha256": result["source_sha256"]}
+    return {
+        "output": str(output),
+        "joints": len(joints),
+        "frames": len(ts),
+        "fps": fps,
+        "bytes": len(blob),
+        "source_sha256": result["source_sha256"],
+    }
+
+
+def is_nonmotion_model(path: Path) -> bool:
+    stage = Usd.Stage.Open(str(path))
+    if stage is None:
+        fail(f"cannot open USD source: {path}")
+    has_skeleton = any(prim.IsA(UsdSkel.Skeleton) for prim in stage.Traverse())
+    has_animation = any(prim.IsA(UsdSkel.Animation) for prim in stage.Traverse())
+    if has_animation and not has_skeleton:
+        fail(f"animation source has no skeleton: {path.name}")
+    return not has_animation
 
 
 def main() -> None:
@@ -190,20 +269,28 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.batch:
-            if not args.source.is_dir(): fail("batch source must be a directory")
+            if not args.source.is_dir():
+                fail("batch source must be a directory")
             args.output.mkdir(parents=True, exist_ok=True)
             results = []
             for path in sorted(args.source.glob("*.usdz")):
-                try: results.append(cook(path, args.output/(path.stem+".skl")))
-                except ValueError as exc:
-                    if "exactly one skeleton and one animation" not in str(exc): raise
+                output = args.output / (path.stem + ".skl")
+                if output.exists():
+                    output.unlink()
+                if is_nonmotion_model(path):
+                    continue
+                results.append(cook(path, output))
             print(f"cooked {len(results)} animation archives")
-            for r in results: print(f"{r['output']}: {r['joints']} joints, {r['frames']} frames at {r['fps']} fps")
+            for result in results:
+                print(f"{result['output']}: {result['joints']} joints, "
+                      f"{result['frames']} frames at {result['fps']} fps")
         else:
-            if args.output.suffix.lower() != ".skl": fail("output must be a .skl file")
+            if args.output.suffix.lower() != ".skl":
+                fail("output must be a .skl file")
             print(json.dumps(cook(args.source, args.output), sort_keys=True))
     except (OSError, ValueError, TypeError, struct.error) as exc:
         parser.exit(1, f"SKL1 cook failed: {exc}\n")
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()

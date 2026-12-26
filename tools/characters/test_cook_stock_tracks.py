@@ -11,6 +11,38 @@ PEOPLE = ROOT / "games/harbor-district/data/people"
 
 
 class StockTrackTests(unittest.TestCase):
+    def test_strict_topology_scales_and_animation_subset(self):
+        sparse = cooker.encode(
+            PEOPLE / "run.usdz", ["world", "world/rig/arm"],
+            [cooker.ROOT_PARENT, cooker.ROOT_PARENT], 30,
+            [[(0, 0, 0), (0, 0, 0)]] * 2,
+            [[(0, 0, 0, 1), (0, 0, 0, 1)]] * 2)
+        with self.assertRaisesRegex(ValueError, "parent path is missing"):
+            cooker.decode(sparse)
+        with self.assertRaisesRegex(ValueError, "default animated scale"):
+            cooker.validate_scales([(1, 1, 1), (1, 2, 1)], 2, "default animated")
+
+        class Attr:
+            def __init__(self, value=None, times=()):
+                self.value = value
+                self.times = times
+
+            def Get(self):
+                return self.value
+
+            def GetTimeSamples(self):
+                return self.times
+
+        class Animation:
+            def GetBlendShapesAttr(self):
+                return Attr(["smile"])
+
+            def GetBlendShapeWeightsAttr(self):
+                return Attr()
+
+        with self.assertRaisesRegex(ValueError, "blend shape"):
+            cooker.validate_animation_channels(Animation())
+
     def test_round_trip_and_source_bit_equality(self):
         source = PEOPLE / "run.usdz"
         with tempfile.TemporaryDirectory() as work:
@@ -38,7 +70,7 @@ class StockTrackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             invalid = Path(work) / "clip.bin"
             invalid.write_bytes(b"not USD")
-            with self.assertRaisesRegex(ValueError, "USD or USDZ"):
+            with self.assertRaisesRegex(ValueError, "self-contained USDZ"):
                 cooker.source_tracks(invalid)
 
 
