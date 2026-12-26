@@ -37,6 +37,18 @@ sub(p,a,'''    if(getenv("HUD_QA_ENCODER") && pass.colorAttachments[0].texture.w
         return NO;
     }
 '''+a)
+p='sources/app/FinalHUD.m'
+a='- (MTLRenderPassDescriptor *)prepareDrawable:(id<MTLTexture>)color {'
+sub(p,a,'''- (void)harborQADetachScene {
+    if(getenv("HARBOR_HUD_PAIRED_PATH"))_renderer.scene=nil;
+}
+- (void)harborQAAttachScene:(SKScene *)scene {
+    if(getenv("HARBOR_HUD_PAIRED_PATH"))_renderer.scene=scene;
+}
+- (BOOL)harborQASceneIs:(SKScene *)scene {
+    return _renderer.scene==scene;
+}
+'''+a)
 p='sources/app/DesktopFinalSurface.m'
 a='- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {}'
 sub(p,a,'''- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {
@@ -85,6 +97,12 @@ sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.
 # Sequentially use both released composition implementations on the same display view.
 # The ordinary stock fallback always remains one-way in the release build.
 p='sources/app/DesktopFinalSurface.m'
+sub(p,'@implementation DesktopFinalSurface {', '''@interface FXFinalHUD (HarborQAPairedSceneOwnership)
+- (void)harborQADetachScene;
+- (void)harborQAAttachScene:(SKScene *)scene;
+- (BOOL)harborQASceneIs:(SKScene *)scene;
+@end
+@implementation DesktopFinalSurface {''')
 sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
     FXFinalHUD *_qaHeldComposer;
     uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;
@@ -102,10 +120,18 @@ sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRe
         if(!cam || !sc || !ui || !layer || !dev || !queue) abort();
         if(!_qaHeldComposer){_qaHeldComposer=_composer;_qaScene=sc;_qaCamera=cam;_qaHUD=ui;_qaView=layer;_qaDevice=dev;_qaQueue=queue;if(!_qaHeldComposer)abort();}
         if(sc!=_qaScene||cam!=_qaCamera||ui!=_qaHUD||layer!=_qaView||dev!=_qaDevice||queue!=_qaQueue)abort();
-        if(want&&_composer){[self useStockHUD];fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
-        if(!want&&!_composer){_worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
+        if(want&&_composer){
+            [_qaHeldComposer harborQADetachScene];
+            if([_qaHeldComposer harborQASceneIs:_hud])abort();
+            [self useStockHUD];fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);
+        }
+        if(!want&&!_composer){
+             [_qaHeldComposer harborQAAttachScene:_hud];
+             if(![_qaHeldComposer harborQASceneIs:_hud])abort();
+             _worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
              fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
-        if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud))||(!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene)))abort();
+        if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud||![_qaHeldComposer harborQASceneIs:nil]))||
+           (!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene||![_qaHeldComposer harborQASceneIs:_hud])))abort();
     }
 '''+a)
 a='    [cb presentDrawable:drawable];'
