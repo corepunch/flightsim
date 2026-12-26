@@ -47,6 +47,16 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
     CHECK(preparedBytes==prepared.indexBytes && sourceBytes-preparedBytes==prepared.indexBytesSaved);
 }
 static void AuditPrint(const char *scope,Audit a){printf("%s meshes=%lu groups=%lu compact=%lu wide=%lu vertices=%llu triangles=%llu raw-index=%llu SCN-index=%llu semantic-digest=%016llx\n",scope,(unsigned long)a.meshes,(unsigned long)a.groups,(unsigned long)a.compact,(unsigned long)a.wide,a.vertices,a.triangles,a.raw,a.scene,a.digest);}
+
+static void PhotoMaterialResidency(void){
+    SCNMaterial *facade=LCSceneTexture(@"photo_concrete.jpg",NO);
+    NSURL *source=[LCBuildingTextureDirectory() URLByAppendingPathComponent:@"photo_concrete.jpg"];
+    CHECK([facade.diffuse.contents isKindOfClass:NSURL.class]);
+    CHECK([facade.diffuse.contents isEqual:source]&&[NSFileManager.defaultManager fileExistsAtPath:source.path]);
+    CHECK(facade.diffuse.mipFilter==SCNFilterModeLinear&&facade.diffuse.maxAnisotropy==8);
+    printf("PASS facade photo material keeps a valid file URL and defers raster decoding to SceneKit.\n");
+}
+
 static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
     NSMutableArray *palette=[NSMutableArray array];for(NSInteger i=0;i<LCMeshMaterialCount();++i)[palette addObject:SCNMaterial.material];
     Audit terrain={.digest=UINT64_C(14695981039346656037)},building={.digest=UINT64_C(14695981039346656037)};
@@ -67,5 +77,5 @@ static void WideBoundary(void){@autoreleasepool{
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{
-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact)WideBoundary();return 0;
+    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");PhotoMaterialResidency();AuditCity(city,key,compact);if(compact)WideBoundary();return 0;
 }}
