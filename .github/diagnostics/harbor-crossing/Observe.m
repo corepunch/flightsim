@@ -54,6 +54,30 @@ static BOOL ObserveBypassDT(id net,SEL command,HWalkAgenda *a,HPerson *p,float t
     BypassState pre=ObserveStart(net,a,p,time);double begin=CPUTime();
     BOOL result=OriginalBypassDT(net,command,a,p,time,dt);double cost=CPUTime()-begin;RecordBypass(net,a,p,time,pre,result,cost);return result;
 }
+static int ReviewTick;
+static BOOL (*OriginalRoomRetreat)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger);
+static BOOL ObserveRoomRetreat(id net,SEL command,HWalkAgenda *agenda,HPerson *person,HPerson *leader,
+                               simd_float2 shoulder,NSInteger resume) {
+    HPatrol *path=person.patrol;
+    NSInteger gate=resume;
+    while(gate<(NSInteger)path.route.count&&!agenda.gates[@(gate)])++gate;
+    simd_float2 origin=person.position;
+    BOOL signedMouth=gate>0&&gate<(NSInteger)path.route.count&&
+        simd_distance_squared(origin,HVec(path.route[gate-1]))<=2.35f*2.35f;
+    simd_float2 start=signedMouth?HVec(path.route[gate-1]):origin;
+    BOOL success=OriginalRoomRetreat(net,command,agenda,person,leader,shoulder,resume);
+    if(success&&signedMouth)
+        printf("ROOMSHOULDER\t%d\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%ld\n",
+               ReviewTick,person.identifier.UTF8String,leader.identifier.UTF8String,
+               origin.x,origin.y,shoulder.x,shoulder.y,start.x,start.y,(long)gate);
+    return success;
+}
+static void InstallPassiveRoomTrace(void) {
+    Method method=class_getInstanceMethod(HWalkNetwork.class,NSSelectorFromString(@"beginLandingRetreat:person:leader:target:resume:"));
+    HCheck(method);
+    OriginalRoomRetreat=(BOOL (*)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger))method_getImplementation(method);
+    method_setImplementation(method,(IMP)ObserveRoomRetreat);
+}
 static void InstallPassiveBypassTrace(void){
     HasGlobalBypass=class_getInstanceVariable(HWalkNetwork.class,"_nextPedestrianBypass")!=NULL;
     Method m=class_getInstanceMethod(HWalkNetwork.class,NSSelectorFromString(@"passBlockage:person:time:dt:"));
@@ -62,7 +86,7 @@ static void InstallPassiveBypassTrace(void){
     OriginalBypass=(BOOL (*)(id,SEL,HWalkAgenda*,HPerson*,float))method_getImplementation(m);method_setImplementation(m,(IMP)ObserveBypass);
 }
 int main(int argc,char **argv){@autoreleasepool{
- HCheck(argc==2);FSSetGame(@"HarborDistrict");InstallPassiveBypassTrace();
+ HCheck(argc==2);FSSetGame(@"HarborDistrict");InstallPassiveBypassTrace();InstallPassiveRoomTrace();
  HTestAcquireReviewSlot();
  NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
  __attribute__((objc_precise_lifetime)) HSession *session=[[HSession alloc]initSimulationWithMapDirectory:map];
@@ -73,6 +97,7 @@ int main(int argc,char **argv){@autoreleasepool{
  // Fixed, unobtrusive observer. The two measured real zebra centerlines and graph
  // endpoints are the same in both map packs; never force an assignment or position.
  for(int tick=0;tick<=460*60;tick++)@autoreleasepool{
+  ReviewTick=tick;
   if(tick)[w tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
   if(tick%15)continue;
   for(HPerson *p in w.npcs)if(p.activity==HActivityOnFoot&&p.agenda){

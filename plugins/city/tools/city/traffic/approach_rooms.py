@@ -186,7 +186,7 @@ def fit_final(root,fleet,source_solids,elevation):
                     chosen[anchor]=(key,fitted[anchor])
     rows=[[i,key[1],key[2],rooms] for i,(key,rooms) in sorted(chosen.items())]
     if rows:
-        data['groundApproachRooms']=dict(version=1,sourceStamp=stamp(payload),rows=rows)
+        data['groundApproachRooms']=dict(version=2,sourceStamp=stamp(payload),rows=rows)
         path.write_text(json.dumps(routes,ensure_ascii=False)+'\n')
     print('Native physically certified ordinary ground dry approach rooms:',len(rows),'ordinary anchors;',sum(len(q[3]) for q in rows),'actual convex rooms',flush=True)
     return rows

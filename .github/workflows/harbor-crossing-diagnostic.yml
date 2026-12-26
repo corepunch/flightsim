@@ -3,7 +3,7 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-crossing-rooms
+      - qa/harbor-205-crossing-room-witness
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
-      - name: Observe stock north and south crossings for the original 460 seconds
+      - name: Observe candidate north and south crossings for the original 460 seconds
         run: |
           set -eo pipefail
           game=games/harbor-district

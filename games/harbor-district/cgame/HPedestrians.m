@@ -543,7 +543,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             if(cross.ground&&cross.walk>=0&&cross.walk<city.walkCount)[groundMarks addIndex:cross.walk];
     uint32_t packetStamp=2166136261u;const uint8_t *roomRaw=graph.bytes;
     if(landing)for(NSUInteger i=0;i<graph.length;i++)packetStamp=(packetStamp^roomRaw[i])*16777619u;
-    if([landing isKindOfClass:NSDictionary.class]&&[landing[@"version"] isEqual:@1]&&
+    BOOL signedRooms=[landing isKindOfClass:NSDictionary.class]&&[landing[@"version"] isEqual:@2];
+    if([landing isKindOfClass:NSDictionary.class]&&(signedRooms||[landing[@"version"] isEqual:@1])&&
        [landing[@"sourceStamp"] isEqual:@(packetStamp)]&&
        [landing[@"rows"] isKindOfClass:NSArray.class]&&[landing[@"rows"] count]<=linkCount){
         NSMutableDictionary *byNode=[NSMutableDictionary dictionary];int prior=-1;BOOL valid=YES;
@@ -555,7 +556,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
             BOOL signedCrossing=[city crossing:crossing]!=nil;
-            if(!signedCrossing&&(![groundMarks containsIndex:crossing]||node==endpoint)){valid=NO;break;}
+            if(signedCrossing?!signedRooms:(![groundMarks containsIndex:crossing]||node==endpoint)){valid=NO;break;}
             BOOL existingCrossing=NO,ordinary=signedCrossing&&node==endpoint;
             for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
             for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}

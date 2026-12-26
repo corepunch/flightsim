@@ -57,6 +57,9 @@ firstChanged=min((k for k in j0.keys()&j1.keys() if j0[k]!=j1[k]),default=None)
 print('ACTUAL CHOSEN STRIP MATCHES',sum(j0[k]==j1[k] for k in j0.keys()&j1.keys()),'of',len(j0.keys()&j1.keys()),'first changed at same pose',firstChanged,
       'old',j0.get(firstChanged),'new',j1.get(firstChanged))
 print('ACTUAL NEW ROOM RECOVERY',len(r1),'examples',r1[:30]);assert not r0
+north_recoveries=[row for row in r1 if row[0]=='ROOMSHOULDER'
+                  and abs(float(row[8])-818.0)<1.5 and abs(float(row[9])+11.1)<1.1]
+print('NORTH WEST SIGNED APPROACH RECOVERY',north_recoveries[:12])
 
 # Independent route-level diagnostic is observation only. Every reported
 # signed gate and lane comes from a natural resident's actual path.

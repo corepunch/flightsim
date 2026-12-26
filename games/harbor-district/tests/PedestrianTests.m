@@ -1393,16 +1393,27 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
     NSDictionary *packet=city.pedestrianNetwork[@"groundApproachRooms"];if(!packet)return;
     NSDictionary *decoded=[network valueForKey:@"approachRooms"];NSArray *rows=packet[@"rows"];
     HCheck(rows.count&&decoded.count==rows.count);
+    NSUInteger ordinary=[rows indexOfObjectPassingTest:^BOOL(NSArray *row,NSUInteger index,BOOL *stop){
+        return ![city crossing:[row[2] integerValue]];
+    }];
+    NSUInteger signedEndpoint=[rows indexOfObjectPassingTest:^BOOL(NSArray *row,NSUInteger index,BOOL *stop){
+        return [row[0] isEqual:row[1]]&&[city crossing:[row[2] integerValue]]!=nil;
+    }];
+    HCheck(ordinary!=NSNotFound);
+    if([packet[@"version"] isEqual:@2]){
+        HCheck(signedEndpoint!=NSNotFound);
+        HCheck(decoded[rows[signedEndpoint][0]]);
+    }
     // Stale source, fake ordinary endpoint and invalid room lists fail
     // closed; old graph remains readable and all stock routes remain.
     for(int mode=0;mode<4;mode++){
         NSMutableDictionary *d=[city.pedestrianNetwork mutableCopy],*bad=[packet mutableCopy];
         if(mode==0)bad[@"sourceStamp"]=@([packet[@"sourceStamp"] unsignedIntValue]+1u);
         else{
-            NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[0] mutableCopy];
-            if(mode==1)row[1]=@(-1);else if(mode==2)row[3]=@[@[@0,@0,@100]];
+            NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[ordinary] mutableCopy];
+            if(mode==1)row[1]=row[0];else if(mode==2)row[3]=@[@[@0,@0,@100]];
             else {NSInteger badWalk=-1;for(LCLocalZebraCrossing *cross in city.localYieldCrossings)if(!cross.ground){badWalk=cross.walk;break;} HCheck(badWalk>=0);row[2]=@(badWalk);}
-            wrong[0]=row;bad[@"rows"]=wrong;
+            wrong[ordinary]=row;bad[@"rows"]=wrong;
         }
         d[@"groundApproachRooms"]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&![[(NSDictionary *)[fallback valueForKey:@"approachRooms"] allKeys] count]);
     }
