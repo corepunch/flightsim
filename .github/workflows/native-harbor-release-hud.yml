@@ -1,7 +1,7 @@
 name: Compare actual stock and direct HUD on one native Harbor renderer
 on:
   push:
-    branches: [qa/native-harbor-same-world-composers]
+    branches: [qa/native-harbor-same-world-composers, qa/fix-hud-applied-receipt]
 permissions:
   contents: read
 jobs:

@@ -81,9 +81,12 @@ sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
     FXFinalHUD *_qaHeldComposer;
     uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;''')
 a='    BOOL previouslyDirect=(_composer!=nil);'
-sub(p,a,r'''    if(getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene) {
+sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene;
+    unsigned qaWanted=2u;
+    if(qaPair) {
         extern unsigned HQDesiredComposition(void);extern void HQCompositionApplied(unsigned);
         unsigned want=HQDesiredComposition() ^ (getenv("HARBOR_HUD_QA_STOCK_FIRST")?1u:0u);
+        qaWanted=want;
         uintptr_t sc=(uintptr_t)(__bridge void*)_worldRenderer.scene,cam=(uintptr_t)(__bridge void*)_worldRenderer.pointOfView;
         uintptr_t ui=(uintptr_t)(__bridge void*)_hud, layer=(uintptr_t)(__bridge void*)self.layer;
         uintptr_t dev=(uintptr_t)(__bridge void*)_worldRenderer.device,queue=(uintptr_t)(__bridge void*)_worldRenderer.commandQueue;
@@ -94,6 +97,17 @@ sub(p,a,r'''    if(getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.sc
         if(!want&&!_composer){_worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
              fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
         if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud))||(!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene)))abort();
-        HQCompositionApplied(want);
+    }
+'''+a)
+a='    [cb presentDrawable:drawable];'
+sub(p,a,r'''    if(qaPair) {
+        extern void HQCompositionApplied(unsigned);
+        unsigned qaActual=(_composer==nil && _worldRenderer.overlaySKScene==_hud)?1u:0u;
+        HQCompositionApplied(qaActual);
+        if(qaActual!=qaWanted) {
+            fprintf(stderr,"SAME_WORLD_APPLIED_MISMATCH wanted=%u actual=%u composer=%d overlayIsHUD=%d\n",
+                qaWanted,qaActual,_composer!=nil,_worldRenderer.overlaySKScene==_hud);
+            abort();
+        }
     }
 '''+a)
