@@ -193,7 +193,7 @@ jobs:
             mkdir -p "$output"
             HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/DaylightReview/review games/harbor-district/data/maps/smena "$output"
           done
-      - name: Measure first complete Harbor frame on Metal without snapshots
+      - name: Measure three cold Harbor launches on Metal without snapshots
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         run: |
           build/HarborChecks/checks --check-metal
