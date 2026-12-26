@@ -52,7 +52,12 @@ sub(p,a,'''    // Per-display attempt counter, checked only on a real hot fallba
     unsigned qaDrawIndex=getenv("HARBOR_HUD_PAIRED_PATH")?++_qaDrawSequence:0;
     BOOL qaTrace=qaDrawIndex && (qaDrawIndex<=5 || qaDrawIndex%60==0);
     if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW begin %u composer=%d overlayIsHUD=%d\\n",qaDrawIndex,_composer!=nil,_worldRenderer.overlaySKScene==_hud);
-    if (_advance) {++updates;_advance(time,points,bounds.size);}''')
+    if (_advance) {++updates;_advance(time,points,bounds.size);}
+    if(getenv("HARBOR_HUD_PAIRED_PATH")) {
+        extern unsigned HQDesiredComposition(void);
+        if(HQDesiredComposition())qaTrace=YES;
+    }
+    if(qaTrace)fprintf(stderr,"SAME_WORLD_DRAW after-advance %u composer=%d overlayIsHUD=%d\\n",qaDrawIndex,_composer!=nil,_worldRenderer.overlaySKScene==_hud);''')
 a='    if (_composer && _hud) {'
 sub(p,a,'''    BOOL previouslyDirect=(_composer!=nil);
 '''+a)
