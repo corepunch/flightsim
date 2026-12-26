@@ -12,7 +12,7 @@ jobs:
       - name: Fetch paired revisions
         run: |
           git init
-          git fetch --no-tags --depth=24 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 6d76a2cece0082bf5944f83e7f527d9be1d36eb0
+          git fetch --no-tags --depth=24 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 551befc02d4747a00c14dd970228ffaed4844a7b
           git checkout --detach "$GITHUB_SHA"
           python3 -m venv "$RUNNER_TEMP/boot"
           "$RUNNER_TEMP/boot/bin/python" -m pip install uv
@@ -25,15 +25,63 @@ jobs:
           root=build/HarborChecks/Optimized
           check=games/harbor-district/tests/Checks.mk
           map=games/harbor-district/data/maps/smena
-          for arm in groups palette base; do
-            if [[ "$arm" != groups ]]; then
-              rev=fed6e070
-              if [[ "$arm" == palette ]]; then rev=6d76a2ce; fi
-              git checkout "$rev" -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
+          for arm in combined cells base; do
+            if [[ "$arm" == base ]]; then
+              git checkout fed6e070 -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
+              git checkout HEAD -- games/harbor-district/tests/GrandMeridianReview.m
               sed -i '' 's/ initialViewport:ReviewSize//' games/harbor-district/tests/GrandMeridianReview.m
+            elif [[ "$arm" == cells ]]; then
+              git checkout HEAD -- games/harbor-district/tests/GrandMeridianReview.m plugins/city/render/CityMaterials.m
+              git checkout aed77024 -- plugins/buildings/scene-kit/LCScene.h plugins/buildings/scene-kit/LCSceneMesh.m plugins/city/render/CityMapRenderer.m
             fi
+            sed -i '' 's/frame<12/frame<(getenv("READ_FIRST")?1:12)/' games/harbor-district/tests/GrandMeridianReview.m
+            sed -i '' '/material.name = url.path;/a\
+              if (getenv("CITY_TRACE")) printf("PHOTO %s %d\\n",path.UTF8String,tiled);
+            ' plugins/city/render/CityMaterials.m
             make -j 4 -f "$check" root="$root" startup_release=1 prepare-public-interior-review
-            if [[ "$arm" == groups ]]; then wait "$cook"; fi
+            if [[ "$arm" == combined ]]; then
+              wait "$cook"
+              for review in HousingResidencyReview; do
+                make -j 4 -f "$check" root="$root" review="$review" startup_release=1 "$root/Reviews/$review/review"
+              done
+            fi
+            for i in 1 2 3 night first trace; do
+              unset READ_FIRST CITY_TRACE
+              if [[ "$i" == trace ]]; then export CITY_TRACE=1 READ_FIRST=1; fi
+              if [[ "$i" == first ]]; then export READ_FIRST=1; fi
+              export HARBOR_FIXED_HOUR=12
+              if [[ "$i" == night ]]; then export HARBOR_FIXED_HOUR=23; fi
+              echo "ARM $arm $i"
+              "$root/Reviews/GrandMeridianReview/review" "$map" "$RUNNER_TEMP/probe-$arm-$i" --startup
+            done
+            unset READ_FIRST CITY_TRACE
             echo "ARM $arm observer"
             HARBOR_METAL_WEAK_LEDGER=1 "$root/Reviews/GrandMeridianReview/review" "$map" "$RUNNER_TEMP/observed-$arm" --startup
           done
+          python3 - <<'PY'
+          import pathlib, os, plistlib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          base=(root/'probe-base-1/last.bgra').read_bytes()
+          assert len(base)==1280*768*4
+          for path in sorted(root.glob('probe-*/resident-stages.plist')):
+              r=plistlib.loads(path.read_bytes())
+              assert r['scenario']=={'width':1280,'height':768,'cars':330,'npcs':121}
+              for phase in ('00-outdoor-CPU-before-draw','00-ready-before-draw','01-first-completed-frame','02-twelfth-completed-frame'):
+                  print('LIVE',path.parent.name,phase,*[r[phase][k] for k in ('physicalBytes','mallocLiveBytes','deviceAllocatedBytes')])
+              if path.parent.name.endswith('-1'):
+                  print('CENSUS',path.parent.name,r['03-post-measurement-scene-census'])
+                  print('GEOMETRY',path.parent.name,r['04-mounted-city-geometry'])
+              control='probe-base-night' if 'night' in path.parent.name else 'probe-base-first' if 'first' in path.parent.name or 'trace' in path.parent.name else 'probe-base-1'
+              base=(root/control/'last.bgra').read_bytes()
+              b=(path.parent/'last.bgra').read_bytes()
+              assert len(b)==len(base)
+              ds=[abs(a-b) for a,b in zip(base,b) if a!=b]
+              print('PIXEL',path.parent.name,len(ds),max(ds,default=0),sum(v>8 for v in ds))
+          PY
+
+      - name: Verify the native combined lighting and camera transitions
+        run: |
+          root=build/HarborChecks/Optimized
+          map=games/harbor-district/data/maps/smena
+          export HARBOR_FIXED_WEATHER=clear
+          HARBOR_FIXED_HOUR=12 "$root/Reviews/HousingResidencyReview/review" "$map"
