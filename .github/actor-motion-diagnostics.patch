@@ -2,8 +2,7 @@ diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame
 index 8d467b56..95bc17a0 100644
 --- a/games/harbor-district/cgame/HPeople.m
 +++ b/games/harbor-district/cgame/HPeople.m
-@@ -40,6 +40,10 @@ static NSArray<NSString *> *HClipSlots(void) {
-     return slots;
+@@ -41,4 +41,8 @@ static NSArray<NSString *> *HClipSlots(void) {
  }
  
 +static _Thread_local double HStockQAImportMS;
@@ -12,9 +11,7 @@ index 8d467b56..95bc17a0 100644
 +
  static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
      static SkeletalClipLibrary *library;
-     static dispatch_once_t once;
-@@ -47,10 +51,13 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
-     BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
+@@ -48,8 +52,11 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
      // The recipe retains the registered clip; each actor samples its own
      // simulation timeline with independently owned animation tracks.
 -    return [library clipAtURL:url armature:@"Armature" looping:looping
@@ -27,13 +24,11 @@ index 8d467b56..95bc17a0 100644
 +    return clip;
  }
  
- @implementation HStockMotionTakes {
 diff --git a/games/harbor-district/tests/CharacterWorldReview.m b/games/harbor-district/tests/CharacterWorldReview.m
 index 756db189..42823f7c 100644
 --- a/games/harbor-district/tests/CharacterWorldReview.m
 +++ b/games/harbor-district/tests/CharacterWorldReview.m
-@@ -6,6 +6,9 @@
- 
+@@ -7,4 +7,7 @@
  // Actual session, normal controls, no actor/model injection. The optional
  // external pack is selected before HRenderer creates its regular instances.
 +extern void HStockQAReset(void);
@@ -41,9 +36,7 @@ index 756db189..42823f7c 100644
 +
  static simd_float4x4 Look(simd_float3 eye,simd_float3 target) {
      simd_float3 z=simd_normalize(eye-target),x=simd_normalize(simd_cross((simd_float3){0,1,0},z)),y=simd_cross(z,x);
-     return (simd_float4x4){.columns={{x.x,x.y,x.z,0},{y.x,y.y,y.z,0},{z.x,z.y,z.z,0},{eye.x,eye.y,eye.z,1}}};
-@@ -164,9 +167,13 @@ int main(int argc,const char **argv){@autoreleasepool{
-         }
+@@ -165,7 +168,11 @@ int main(int argc,const char **argv){@autoreleasepool{
          // Real camera input lowers the walking view toward the user's angle.
          if(step==12*60)input.lookDelta=(simd_float2){0,.18};
 +        HStockQAReset();
@@ -56,4 +49,3 @@ index 756db189..42823f7c 100644
 +        [perf addObject:@(elapsed)];
          BOOL detailed=step>=21*60&&step<=28*60;
          if(detailed||step<12*60) {
-             NSMutableDictionary *frame=[NSMutableDictionary dictionaryWithObject:@(world.elapsed) forKey:@"elapsed"];
