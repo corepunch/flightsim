@@ -611,7 +611,6 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
             return yellow;
         }
         case LCMeshGuardCap: return Iron(self.steel,NO);
-        case 48: case 65: case 79: case 80: case 88: case 94: case 96:
     }
     if (slot>=LCMeshMarqueeStart && slot<LCMeshMarqueeStart+LCMarqueeFinishCount) {
         SCNMaterial *canopy=LCArchitecturePhoto(@"canopy_metal",YES);
@@ -756,6 +755,7 @@ LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
             case 78: case 95: return 7;
             case LCMeshYardRepair: return 46;
             case LCMeshYardDust: return 47;
+            case 48: case 65: case 79: case 80: case 88: case 94: case 96:
             case 98: case 99: case 101: case 102: return 8;
         }
         if ((slot>=12 && slot<28) || slot==LCMeshHotelSkyline || slot==LCMeshHistoricBrickSkyline || slot==LCMeshApartmentSkyline) {
