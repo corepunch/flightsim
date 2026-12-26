@@ -5,8 +5,8 @@ import numpy as np
 from PIL import Image
 import hashlib,json,os,subprocess,time,itertools
 exe='build/HarborDistrict.app/Contents/MacOS/KestrelFrontier'
-out=Path('same-world-results').resolve();out.mkdir(exist_ok=True)
-def wait(p,fn,sec=70):
+out=Path('one-way-results').resolve();out.mkdir(exist_ok=True)
+def wait(p,fn,sec=42):
  end=time.monotonic()+sec
  while time.monotonic()<end:
   assert p.poll() is None,('premature native exit',p.returncode)
@@ -30,48 +30,40 @@ def screen(p,w,folder,accept):
 def diff(a,b):
  v=np.max(np.abs(a.astype(np.int16)-b.astype(np.int16)),axis=2)
  return {'max':int(v.max()),'p99':float(np.percentile(v,99)),'mean':float(np.abs(a.astype(np.int16)-b.astype(np.int16)).mean()),'over8':int((v>8).sum()),'xy':np.argwhere(v>8)[:10,::-1].tolist()}
-results={};rejections=[];ledger={};profiles=[(h,first)for h in(12,23)for first in ('direct','stock')]
-for rep in range(2):
- for hour,firstMode in (profiles if rep==0 else profiles[::-1]):
-  tag=f'{hour}-{firstMode}-{rep}';dest=out/tag;dest.mkdir()
-  env={**profile('direct'),'HARBOR_HUD_WORLD_CONTROL':'1','HARBOR_HUD_PAIRED_PATH':'1','HARBOR_UNMARKED_PHASES':'1','HARBOR_HOST_OUTPUT':str(dest),'HARBOR_FIXED_HOUR':str(hour),'MTL_DEBUG_LAYER':'0'}
-  if firstMode=='stock':env['HARBOR_HUD_QA_STOCK_FIRST']='1'
-  with (dest/'console.txt').open('w')as f:
-   proc=subprocess.Popen([exe,'+set','cl_harborAudio','0'],env=env,stdout=f,stderr=subprocess.STDOUT)
-   try:
-    snapshots=[];perProc={}
-    for phase in range(2):
-     want=dest/f'ordinary-{phase}.want';wait(proc,want.exists);win=int(want.read_text());assert win>0
-     def phaseSeen(a):
-      if phase==0:return True
-      return np.mean(np.max(np.abs(a.astype(np.int16)-snapshots[0].astype(np.int16)),axis=2)>12)>.19
-     initial=screen(proc,win,dest,phaseSeen);snapshots.append(initial);Image.fromarray(initial).save(dest/f'{phase}-first.png')
-     # Measure original image and all subsequent images exactly once; first accepted full,
-     # nonblank, native game frame after six independently completed drawable callbacks.
-     prefix=dest/f'pair-{phase}-switch.request';prefix.write_text('switch same native scene and game tick\n')
-     wait(proc,(dest/f'pair-{phase}-changed.ready').exists);alt=screen(proc,win,dest,phaseSeen);Image.fromarray(alt).save(dest/f'{phase}-alternate.png')
-     (dest/f'pair-{phase}-restore.request').write_text('restore same native scene and game tick\n')
-     wait(proc,(dest/f'pair-{phase}-restored.ready').exists);restored=screen(proc,win,dest,phaseSeen);Image.fromarray(restored).save(dest/f'{phase}-restored.png')
-     pairs={'original:alternate':diff(initial,alt),'alternate:restored':diff(alt,restored),'original:restored':diff(initial,restored)}
-     perProc[str(phase)]={'strict':pairs,'vanPixel':[x[271,590].tolist()for x in(initial,alt,restored)],
-       'hashes':[hashlib.sha256(x.tobytes()).hexdigest()for x in(initial,alt,restored)]}
-     for label,v in pairs.items():
-      if v['max']>8 or v['p99']>1 or v['mean']>.20:rejections.append([tag,phase,label,v])
-     print('SAME PROCESS',tag,phase,pairs,perProc[str(phase)]['vanPixel'],flush=True)
-     (dest/f'ordinary-{phase}.seen').write_text('three independently observed real displayed game frames\n')
-    assert proc.wait(timeout=45)==0
-    verify('direct',dest);log=(dest/'console.txt').read_text();assert 'FAILED' not in log and log.count('SAME_WORLD_SWITCH stock')>=2 and log.count('SAME_WORLD_SWITCH direct')>=2
-    for phase,name in enumerate(('A0','B1')):
-     state=json.loads((dest/(name+'-process.json')).read_bytes());k=f'{hour}/{name}'
-     stats={k:state[k] for k in ('width','height','drawableWidth','drawableHeight','cameraX','cameraZ','activeCars','activeNPCs','simulation','stageTicks')}
-     if k not in ledger:ledger[k]=stats
-     else:assert stats==ledger[k],(tag,k,stats,ledger[k])
-     assert stats['stageTicks']==90 and stats['activeCars'] and stats['activeNPCs']
-    results[tag]=perProc
-   finally:
-    if proc.poll() is None:proc.kill();proc.wait()
-# Preserve the strict original independent-process receipts rather than accepting
-# stock differences or a mask. No GPU footprint/timing claim from retained test owners.
-(out/'same-world-composers.json').write_text(json.dumps({'qualifiedMeaning':'Equal native scene, camera, Metal queue, view/layer, HUD and game state; two alternative genuine release HUD algorithms; quantitative entire real presented window, no drawn QA markers. Independent-process original raw tests are separate.','pairs':results,'sameTick':ledger,'failures':rejections},indent=1))
-print('Same-process actual 48 display pairs:',48-len(rejections),'passed;',len(rejections),'failed',flush=True)
-assert not rejections,rejections
+
+results={}; failures={}
+# Each app uses the authentic signed release presenter with the same packaged city,
+# positive startup and independently visible window, never a detached render.
+for mode,held in [('source',True),('detach',True),('control',True),('source',False),('detach',False),('control',False)]:
+ tag=mode+'-'+('held'if held else 'moving');dest=out/tag;dest.mkdir()
+ env={**profile('direct'),'HARBOR_ONEWAY':'1','HARBOR_HUD_WORLD_CONTROL':'1','HARBOR_UNMARKED_PHASES':'1','HARBOR_HOST_OUTPUT':str(dest),'HARBOR_FIXED_HOUR':'12','MTL_DEBUG_LAYER':'0'}
+ if mode!='control':env['HUD_QA_ENCODER']='1'
+ if mode=='detach':env['HUD_QA_EXPLICIT_DETACH']='1'
+ if held:env['HARBOR_HOLD_WORLD']='1'
+ with (dest/'console.txt').open('w')as f:
+  proc=subprocess.Popen([exe,'+set','cl_harborAudio','0'],env=env,stdout=f,stderr=subprocess.STDOUT)
+  try:
+   w=dest/'ordinary-0.want';wait(proc,w.exists,75);window=int(w.read_text());first=screen(proc,window,dest,lambda a:True);Image.fromarray(first).save(dest/'first.png')
+   if held:
+    (dest/'arm').write_text('trigger real one-way failure at the current held tick and original dimensions\n')
+    wait(proc,(dest/'continued.ready').exists)
+    transferred=screen(proc,window,dest,lambda a:True);Image.fromarray(transferred).save(dest/'continued.png')
+   (dest/'ordinary-0.seen').write_text('independently observed phase zero\n')
+   if not held:wait(proc,(dest/'continued.ready').exists)
+   w=dest/'ordinary-1.want';wait(proc,w.exists,60);window=int(w.read_text())
+   def phaseB(a):return float((np.max(np.abs(a.astype(np.int16)-first),axis=2)>12).mean())>.19
+   b=screen(proc,window,dest,phaseB);Image.fromarray(b).save(dest/'second.png');(dest/'ordinary-1.seen').write_text('independently observed phase one\n')
+   assert proc.wait(timeout=45)==0
+   verify('direct',dest);log=(dest/'console.txt').read_text()
+   assert log.count('ONEWAY trigger')==1 and ('QA_RECOVERED_INTACT updates=1 world=2' in log)==(mode!='control') and ('QA_RECOVERED_GPU_OK' in log)==(mode!='control')
+   assert ('prior SKRenderer explicitly detached its scene' in log)==(mode=='detach')
+   states=[json.loads((dest/(n+'-process.json')).read_bytes())for n in ('A0','B1')]
+   assert all(v['stageTicks']==90 and v['drawableWidth']==1024 and v['drawableHeight']==640 and v['activeCars'] and v['activeNPCs']for v in states)
+   results[tag]={'presentedAfterTransfer':True,'sameTickWholeWindow':diff(first,transferred)if held else None,'stageTs':[v['simulation']for v in states],'cars':[v['activeCars']for v in states],'actors':[v['activeNPCs']for v in states]}
+  except Exception as e:
+   failures[tag]=str(e);results[tag]={'presentedAfterTransfer':False,'error':str(e)}
+  finally:
+   if proc.poll() is None:proc.kill();proc.wait()
+ print('GENUINE NORMAL-SIZE ONE-WAY',tag,results[tag],flush=True)
+(out/'one-way-native.json').write_text(json.dumps(results,indent=2))
+assert not failures,failures

@@ -75,40 +75,19 @@ sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.
 '''+a)
 
 
-# Reversible diagnostic only. The previous renderer is NOT retained across the switch.
-# On the way back create a fresh release composer from the single offline library.
-p='sources/app/DesktopFinalSurface.m'
-sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
-    id<MTLLibrary> _qaOfflineLibrary;
-    uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue; unsigned _qaTrace;''')
-a='    _composer=[[FXFinalHUD alloc] initWithDevice:device library:library];'
-sub(p,a,a+'\n    if(getenv("HARBOR_HUD_PAIRED_PATH")) _qaOfflineLibrary=library;')
-a='    BOOL previouslyDirect=(_composer!=nil);'
-sub(p,a,r'''    if(getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene) {
-        extern unsigned HQDesiredComposition(void);extern void HQCompositionApplied(unsigned);
-        unsigned want=HQDesiredComposition() ^ (getenv("HARBOR_HUD_QA_STOCK_FIRST")?1u:0u);
-        uintptr_t sc=(uintptr_t)(__bridge void*)_worldRenderer.scene,cam=(uintptr_t)(__bridge void*)_worldRenderer.pointOfView;
-        uintptr_t ui=(uintptr_t)(__bridge void*)_hud, layer=(uintptr_t)(__bridge void*)self.layer;
-        uintptr_t dev=(uintptr_t)(__bridge void*)_worldRenderer.device,queue=(uintptr_t)(__bridge void*)_worldRenderer.commandQueue;
-        if(!cam || !sc || !ui || !layer || !dev || !queue || !_qaOfflineLibrary) abort();
-        if(!_qaScene){_qaScene=sc;_qaCamera=cam;_qaHUD=ui;_qaView=layer;_qaDevice=dev;_qaQueue=queue;if(!_composer)abort();}
-        if(sc!=_qaScene||cam!=_qaCamera||ui!=_qaHUD||layer!=_qaView||dev!=_qaDevice||queue!=_qaQueue)abort();
-        if(want&&_composer){
-           __weak FXFinalHUD *released=_composer;
-           [self useStockHUD];if(released)abort(); // same actual lifetime as the release fallback
-           _qaTrace=3;fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);
-        }
-        if(!want&&!_composer){
-           _worldRenderer.overlaySKScene=nil;
-           _composer=[[FXFinalHUD alloc] initWithDevice:self.device library:_qaOfflineLibrary];if(!_composer)abort();
-           _qaTrace=3;fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);
-        }
-        if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud))||(!want&&(!_composer||_worldRenderer.overlaySKScene)))abort();
-        HQCompositionApplied(want);
-    }
+
+# One narrow public lifecycle experiment, not release code. The baseline uses precisely
+# the unmodified production one-way fallback at the real normal (1024x640) size.
+p='sources/app/FinalHUD.m'
+a='    id<MTLRenderCommandEncoder> encoder=[buffer renderCommandEncoderWithDescriptor:pass];'
+sub(p,a,r'''    extern BOOL HQRealOneWayEncoderFailure(void);
+    if(HQRealOneWayEncoderFailure()) { fprintf(stderr,"ONEWAY public late encoder path, no HUD operation encoded\n"); return NO; }
 '''+a)
-p0=Path(p);src=p0.read_text();q='    [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];'
-assert src.count(q)==2
-src=src.replace(q,'    if(_qaTrace)fprintf(stderr,"SWITCH_TRACE enter world %u\\n",_qaTrace);\n'+q+'\n    if(_qaTrace)fprintf(stderr,"SWITCH_TRACE encoded world %u\\n",_qaTrace);',1)
-p0.write_text(src)
-sub(p,'    [cb commit];','    [cb commit];\n    if(_qaTrace){fprintf(stderr,"SWITCH_TRACE committed %u\\n",_qaTrace);--_qaTrace;}')
+a='- (MTLRenderPassDescriptor *)prepareDrawable:'
+sub(p,a,r'''- (void)dealloc {
+    if(getenv("HUD_QA_EXPLICIT_DETACH") && _renderer.scene) {
+        _renderer.scene=nil;
+        fprintf(stderr,"ONEWAY prior SKRenderer explicitly detached its scene\n");
+    }
+}
+'''+a)

@@ -63,29 +63,18 @@ static NSUInteger HQObservedStage(NSString *folder,NSUInteger stage) {
 // Isolate the already visible source image AFTER taking its original unmodified screenshot.
 // No clock advance, camera change, custom renderer, different material or new frame target.
 // QA holds only the toggle state. The original composer is released exactly as in the actual fallback.
-static _Atomic unsigned HQCompositorCall;
-static _Atomic unsigned HQCompositorActual;
-unsigned HQDesiredComposition(void) { return atomic_load(&HQCompositorCall); }
-void HQCompositionApplied(unsigned stock) { atomic_store(&HQCompositorActual,stock+1); }
-static BOOL HDWaitForRealHUDPairs(NSString *folder,HSession *session,NSUInteger phase) {
-    static NSInteger previous=-1;
-    static unsigned step=0;
-    static uint64_t barrier=0;
-    NSFileManager *fm=NSFileManager.defaultManager;
-    NSString *(^at)(NSString*)=^NSString*(NSString*n){return[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"pair-%lu-%@",(unsigned long)phase,n]];};
-    void (^mark)(NSString*)=^(NSString*n){ReviewRequire([@"visible matched stage" writeToFile:at(n) atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"save independent displayed-frame handshake");};
-    unsigned initial=getenv("HARBOR_HUD_QA_STOCK_FIRST")?1u:0u;
-    if(previous!=(NSInteger)phase){previous=(NSInteger)phase;step=0;}
-    if(step==0&&[fm fileExistsAtPath:at(@"switch.request")]){
-        ReviewRequire(atomic_load(&HQCompositorActual)==initial+1 && [(SKScene*)session.hud children].count>0,@"actual original populated HUD and initial present path");
-        atomic_store(&HQCompositorCall,1);barrier=atomic_load(&HQCompleted);step=1;
-    }else if(step==1&&atomic_load(&HQCompositorActual)==2u-initial&&atomic_load(&HQCompleted)>=barrier+6){mark(@"changed.ready");step=2;
-    }else if(step==2&&[fm fileExistsAtPath:at(@"restore.request")]){
-        atomic_store(&HQCompositorCall,0);barrier=atomic_load(&HQCompleted);step=3;
-    }else if(step==3&&atomic_load(&HQCompositorActual)==initial+1&&atomic_load(&HQCompleted)>=barrier+6){mark(@"restored.ready");step=4;}
-    return step==4&&[fm fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
+static _Atomic BOOL HQOneWayReady,HQOneWayFired,HQOneWayNotified;
+static _Atomic uint64_t HQOneWayBase;
+BOOL HQRealOneWayEncoderFailure(void) {
+    if(!getenv("HARBOR_ONEWAY")||!atomic_load(&HQOneWayReady)||atomic_exchange(&HQOneWayFired,YES))return NO;
+    atomic_store(&HQOneWayBase,atomic_load(&HQCompleted));
+    fprintf(stderr,"ONEWAY trigger held=%d mode=%s presented=%llu\n",!!getenv("HARBOR_HOLD_WORLD"),getenv("HUD_QA_ENCODER")?"failure":"control",(unsigned long long)atomic_load(&HQOneWayBase));
+    return getenv("HUD_QA_ENCODER")!=NULL;
 }
-
+static void HQObserveTransfer(NSString*folder) {
+    if(!atomic_load(&HQOneWayFired)||atomic_load(&HQCompleted)<atomic_load(&HQOneWayBase)+12||atomic_exchange(&HQOneWayNotified,YES))return;
+    ReviewRequire([@"12 confirmed genuine presentations after trigger" writeToFile:[folder stringByAppendingPathComponent:@"continued.ready"] atomically:YES encoding:NSUTF8StringEncoding error:NULL],@"post-transfer presentation barrier");
+}
 static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) {
     static NSInteger announced=-1;
     if(announced!=(NSInteger)phase) {
@@ -96,7 +85,8 @@ static BOOL HQOrdinaryPhase(NSString*folder,NSUInteger phase,HSession *session) 
         [[@(w.windowNumber) stringValue] writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
       });
     }
-    if(getenv("HARBOR_HUD_WORLD_CONTROL"))return HDWaitForRealHUDPairs(folder,session,phase);
+    (void)session;
+    if(getenv("HARBOR_HOLD_WORLD")&&phase==0&&[[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:@"arm"]])atomic_store(&HQOneWayReady,YES);
  return [[NSFileManager defaultManager]fileExistsAtPath:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"ordinary-%lu.seen",(unsigned long)phase]]];
 }
 static NSUInteger HQStage,HQTicks,HQAttempts,HQWindowProof;
@@ -241,6 +231,10 @@ static void HQAdvance(HSession *session,SceneKitRefresh *refresh) {
  }
  // Only replace the user's controls by zero and fix step size for reproducibility.
  // The actual game's session updates the simulation, gameplay, HUD and presentation.
+ if(getenv("HARBOR_ONEWAY")){
+    if(!getenv("HARBOR_HOLD_WORLD")&&HQStage==1&&HQTicks==15) atomic_store(&HQOneWayReady,YES);
+    HQObserveTransfer(folder);
+ }
  NSUInteger frames=HQStage==7?180:90;
  HQAttempts++;HQStamp((SKScene *)session.hud,HQStage,HQAttempts,folder);
  if(HQTicks<frames){[session tick:1.f/60 input:(HarborInput){0} viewport:refresh.viewSize];HQTicks++;
