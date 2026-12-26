@@ -78,13 +78,17 @@ static void ExactTrim(SCNGeometry *a,SCNGeometry *b,uint32_t paint) {
     CGColorRelease(expected);
     HCheck(![a.firstMaterial.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]);
 }
-static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model) {
+static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArray *__strong *sharedFaces) {
     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node,*other=SCNNode.node;
     const HVehicleFinish finish={0x407786,3,-1,2};
     HVehicleMounted *first=[art mountOn:root finish:finish],*twin=[art mountOn:other finish:finish];
     SCNGeometry *near=Surface(first.near,@"Vehicle:body"),*far=Surface(first.far,@"Vehicle:body");
     ExactMaterialSharing(near,far);
     SCNMaterial *intact=near.firstMaterial;
+    NSArray *faces=intact.reflective.contents;
+    HCheck(faces.count==6);
+    if (!*sharedFaces) *sharedFaces=faces;
+    for (NSUInteger i=0;i<6;++i) HCheck(faces[i]==(*sharedFaces)[i]);
     HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
     SCNGeometry *trimNear=Surface(first.near,@"Vehicle:molding"),*trimFar=Surface(first.far,@"Vehicle:molding");
     if(![model.identifier hasPrefix:@"bus"]){
@@ -155,7 +159,11 @@ int main(void) {@autoreleasepool {
     HCheck(paints.count>=16&&discs.count==10&&liveries.count>=10&&wear.count==4);
     HVehicleArtLibrary *library=[HVehicleArtLibrary new];NSUInteger vectors=0;
     NSArray *all=[models arrayByAddingObjectsFromArray:[HCarModel busesIn:directory error:&error]];HCheck(all.count==13&&!error);
-    for(HCarModel *model in all)@autoreleasepool{vectors+=CheckDent(library,model,directory);CheckMaterialSets(library,model);}
+    NSArray *sharedFaces=nil;
+    for(HCarModel *model in all)@autoreleasepool{
+        vectors+=CheckDent(library,model,directory);
+        CheckMaterialSets(library,model,&sharedFaces);
+    }
     fprintf(stderr,"PASS: intact near/far paint, worn trim and patrol sets share materials while damage and repaint remain independent in all %lu packs.\n",(unsigned long)all.count);
     HCheck(vectors>20000);fprintf(stderr,"PASS: %lu original authored vertex and normal pairs have byte-identical native dent deformation across all %lu vehicle packs.\n",(unsigned long)vectors,(unsigned long)all.count);
     fprintf(stderr,"PASS: 7040 actual fleet finishes retain variety and copied/restored identity; %lu paints, %lu discs, %lu liveries, %lu wear levels.\n",(unsigned long)paints.count,(unsigned long)discs.count,(unsigned long)liveries.count,(unsigned long)wear.count);

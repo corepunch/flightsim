@@ -32,6 +32,12 @@ int main(int argc,const char *argv[]) {
         ReviewRequire(argc==2,@"Pass the cooked map directory");
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
+        NSArray<SCNMaterial *> *signPalette=ReviewPalette(city);
+        SCNMaterial *parking;
+        @autoreleasepool { parking=LCParkingLetter(signPalette[LCMeshLetters]); }
+        SCNMaterial *sign=signPalette[LCMeshLetters];
+        ReviewRequire(parking!=sign && sign.diffuse.contents && parking.diffuse.contents==sign.diffuse.contents,
+                      @"Parking and street signs must share one glyph sheet across weak slot lookups");
         // Exercise the runtime photo factory, including the reduced tiled path.
         SCNMaterial *photo=LCArchitecturePhoto(@"photo_concrete",NO);
         NSURL *source=LCBuildingTextureFile(@"photo_concrete.jpg");

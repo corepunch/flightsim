@@ -501,6 +501,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @interface HVehicleArtLibrary ()
 @property NSMutableDictionary<NSString *,HVehicleArt *> *models;
 @property NSMutableDictionary<NSURL *,id> *images;
+@property NSMutableDictionary<NSURL *,NSArray *> *reflections;
 @property NSHashTable<NSData *> *indices16;
 @property VehicleImpactStamps *stamps;
 @property NSArray<SCNMaterialProperty *> *signs;
@@ -520,6 +521,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     if ((self = [super init])) {
         _models = [NSMutableDictionary dictionary];
         _images = [NSMutableDictionary dictionary];
+        _reflections = [NSMutableDictionary dictionary];
         _indices16 = MeshCreateIndexPool16();
     }
     return self;
@@ -536,6 +538,23 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
         if (image) _images[url] = image;
     }
     return image;
+}
+// SceneKit keys a cube map by the face objects. Re-cropping the same strip
+// for each vehicle creates distinct textures even when the pixels match.
+- (NSArray *)reflectionFaces:(NSURL *)url {
+    NSArray *faces = _reflections[url];
+    if (faces) return faces;
+    id strip = Image(url,384,64);
+    if (!strip) return nil;
+    NSMutableArray *parts = [NSMutableArray arrayWithCapacity:6];
+    for (int i = 0; i < 6; ++i) {
+        id face = Crop(strip,CGRectMake(64*i,0,64,64));
+        if (!face) return nil;
+        [parts addObject:face];
+    }
+    faces = [parts copy];
+    _reflections[url] = faces;
+    return faces;
 }
 - (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error {
     NSURL *folder = [model.identifier isEqual:HCarModel.sedan.identifier] ? directory : [directory URLByAppendingPathComponent:@"lineup"];
@@ -844,13 +863,12 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
     NSURL *atlasURL = [directory URLByAppendingPathComponent:mesh[@"atlas"]];
     NSURL *probeURL = [directory URLByAppendingPathComponent:mesh[@"reflectionMap"]];
-    id atlas = [library image:atlasURL width:256 height:128], probe = [library image:probeURL width:384 height:64];
-    if (!atlas || !probe) {
+    id atlas = [library image:atlasURL width:256 height:128];
+    NSArray *environment = [library reflectionFaces:probeURL];
+    if (!atlas || !environment) {
         ArtError(error,MissingAtlas,atlas ? probeURL : atlasURL);
         return nil;
     }
-    NSMutableArray *environment = [NSMutableArray array];
-    for (int i = 0; i < 6; i++) [environment addObject:Crop(probe,CGRectMake(64*i,0,64,64))];
     if (finish) {
         if (![finish isKindOfClass:NSDictionary.class] || !LocalFilename(finish[@"shade"]) || !LocalFilename(finish[@"detail"])
             || !IsNumber(finish[@"floor"]) || !([finish[@"floor"] floatValue] >= .1f && [finish[@"floor"] floatValue] <= .6f)) {
