@@ -360,7 +360,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
-    NSDictionary<NSNumber *,NSData *> *_approachRooms; // physically certified dry approach to narrow ordinary painted curbs
+    NSDictionary<NSNumber *,NSData *> *_approachRooms; // physically certified dry approaches
+    NSDictionary<NSNumber *,id<HSignal>> *_signedApproachSignals;
     BOOL _authoredDwell;
     NSArray<NSNumber *> *_seeds;
     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
@@ -547,7 +548,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     if([landing isKindOfClass:NSDictionary.class]&&(signedRooms||[landing[@"version"] isEqual:@1])&&
        [landing[@"sourceStamp"] isEqual:@(packetStamp)]&&
        [landing[@"rows"] isKindOfClass:NSArray.class]&&[landing[@"rows"] count]<=linkCount){
-        NSMutableDictionary *byNode=[NSMutableDictionary dictionary];int prior=-1;BOOL valid=YES;
+        NSMutableDictionary *byNode=[NSMutableDictionary dictionary],*signedSignals=[NSMutableDictionary dictionary];
+        int prior=-1;BOOL valid=YES;
         for(id row in landing[@"rows"]){
             int node,endpoint,crossing;
             if(![row isKindOfClass:NSArray.class]||[row count]!=4||!Index(row[0],(int)_ordinaryNodeCount,&node)||
@@ -555,7 +557,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||
                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
-            BOOL signedCrossing=[city crossing:crossing]!=nil;
+            id<HSignal> signal=[city crossing:crossing];
+            BOOL signedCrossing=signal!=nil;
             if(signedCrossing?!signedRooms:(![groundMarks containsIndex:crossing]||node==endpoint)){valid=NO;break;}
             BOOL existingCrossing=NO,ordinary=signedCrossing&&node==endpoint;
             for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
@@ -575,9 +578,11 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                 accepted[count++]=room;wide|=room.radius>=1.339f;
             }
             if(!valid||!wide){valid=NO;break;}
-            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];prior=node;
+            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];
+            if(signal)signedSignals[@(node)]=signal;
+            prior=node;
         }
-        if(valid)_approachRooms=byNode.copy;
+        if(valid){_approachRooms=byNode.copy;_signedApproachSignals=signedSignals.copy;}
     }
     // At most one logical person per 3.8m street cell. Nodes on zebra
     // endpoints are excluded; the actual crowd follows paths across them.
@@ -1311,7 +1316,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
 }
 
 
-- (NSData *)approachCover:(NSIndexSet *)nodes origin:(simd_float2)origin {
+- (NSData *)approachCover:(NSIndexSet *)nodes origin:(simd_float2)origin signedGate:(id<HSignal>)gate {
     if(!_approachRooms.count)return nil;
     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     NSMutableIndexSet *anchors=[nodes mutableCopy];
@@ -1323,6 +1328,8 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
     for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
         if(simd_distance_squared(origin,points[n])>25)continue;
+        id<HSignal> roomGate=_signedApproachSignals[@(n)];
+        if(roomGate&&roomGate!=gate)continue;
         count+=HLandingRead(_approachRooms[@(n)],rooms+count,HLocalLandingRoomLimit-count);
     }
     if(!HLandingContains(origin,rooms,count))return nil;
@@ -1431,7 +1438,14 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
         if(j>=path.next&&a.gates[@(j)])break;
         NSNumber *node=a.nodesAt[@(j)];if(node&&node.unsignedIntegerValue<nodeCount)[nodes addIndex:node.unsignedIntegerValue];
     }
-    NSData *cover=[self approachCover:nodes origin:p.position];
+    // Signed room permission applies when two walkers physically contest
+    // the same imminent gate start. Ordinary traffic farther down either
+    // approach keeps the existing strip and ordinary-room recovery.
+    id<HSignal> gate=a.gates[@(path.next+1)];
+    NSInteger otherNext=other.patrol.next;
+    if(gate!=other.agenda.gates[@(otherNext+1)]||
+       simd_distance_squared(HVec(path.route[path.next]),HVec(other.patrol.route[otherNext]))>.04f*.04f)gate=nil;
+    NSData *cover=[self approachCover:nodes origin:p.position signedGate:gate];
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
     // Both actual normal proposed moves must lie wholly inside certified dry
     // WALK, away from ROAD. An unsignaled marked-road traveller has no

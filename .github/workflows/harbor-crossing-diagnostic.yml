@@ -3,7 +3,7 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-crossing-room-witness
+      - qa/harbor-205-imminent-signed-mouth
 
 permissions:
   contents: read
