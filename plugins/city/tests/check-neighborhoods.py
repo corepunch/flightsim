@@ -181,6 +181,32 @@ class NeighborhoodTests(unittest.TestCase):
         road=geo.box(-130,-130,130,130).difference(geo.box(-110,-110,110,110))
         with TemporaryDirectory() as d:
             chart(Path(d),[road],[],[(grass,'grass')],[],green=[grass],frame=geo.box(-1000,-1000,1000,1000))
+            # Read the actual runtime stream independently of the JPEG reference.
+            import struct
+            data = (Path(d)/'radar.bin').read_bytes()
+            self.assertEqual(data[:4], b'HCP1')
+            cursor = 4
+            layers = []
+            while cursor < len(data):
+                rgb, length = struct.unpack_from('<II', data, cursor)
+                cursor += 8
+                end = cursor + length
+                rings = []
+                while cursor < end:
+                    count, = struct.unpack_from('<I', data, cursor)
+                    cursor += 4
+                    points = np.frombuffer(data, '<u2', 2*count, cursor).reshape(-1, 2)
+                    rings.append(geo.LinearRing(points * (2000 / 65535) - 1000))
+                    cursor += 4 * count
+                self.assertEqual(cursor, end)
+                layers.append((rgb, rings))
+            self.assertEqual([rgb for rgb, _ in layers], [0xd7d4be, 0x88a68a, 0xffffff])
+            outer, hole = layers[-1][1]
+            self.assertNotEqual(outer.is_ccw, hole.is_ccw)
+            painted = geo.Polygon(outer, [hole])
+            self.assertLess(painted.hausdorff_distance(road), .025)
+            self.assertFalse(painted.covers(geo.Point(0, 0)))
+            self.assertTrue(painted.covers(geo.Point(120, 0)))
             with Image.open(Path(d)/'radar.jpg') as img:
                 a=img.getpixel((512,512));self.assertGreater(a[1],a[0]+15)
 

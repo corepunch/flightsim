@@ -60,11 +60,19 @@ int main(int argc,const char *argv[]) {
         NSString *clock=[Label(hud,@"HarborHUD:clock") copy];
         simd_float4x4 pose=camera.simdTransform;
         Save(renderer,out,@"street-before-map",wide);
+        SKNode *polygons=Named(hud,@"HarborChart:polygons");
+        SKNode *radarRoot=polygons.parent;
+        HCheck(polygons.children.count>1);
+        for(SKNode *layer in polygons.children) {
+            HCheck([layer isKindOfClass:SKShapeNode.class]);
+            HCheck(((SKShapeNode *)layer).path && !((SKShapeNode *)layer).fillTexture);
+        }
         Tap(hud,Named(hud,@"HarborRadar").position);HCheck(hud.mapOpen);
         HarborInput disruptive={.move={1,1},.look={1,1},.gas=1,.interact=YES,.togglePhoto=YES,.shutter=YES,.jump=YES};
         [session tick:.1f input:disruptive viewport:wide];HCheck(scene.paused);
         HCheck([Label(hud,@"HarborMap:brief") containsString:@"Talk to Nell"]);
         SKSpriteNode *chart=(SKSpriteNode *)Named(hud,@"HarborMap:chart");
+        HCheck(!chart.texture && polygons.parent.parent==chart);
         CGPoint target=CGPointMake(830,360);CGPoint screen=MapPoint(chart,low,high,target);
         Tap(hud,screen);
         HCheck(hud.waypoint&&PointDistance(UnboxPoint(hud.waypoint),target)<.01);
@@ -114,6 +122,7 @@ int main(int argc,const char *argv[]) {
         Tap(hud,Named(hud,@"HarborMap:resume").position);HCheck(!hud.mapOpen);
         [session tick:.1f input:disruptive viewport:wide];
         HCheck(!scene.paused&&[Label(hud,@"HarborHUD:clock") isEqual:clock]&&simd_equal(camera.simdTransform.columns[3],pose.columns[3]));
+        HCheck(polygons.parent==radarRoot);
         HCheck(!Named(hud,@"HarborRadar:waypoint").hidden);
         if(gps){
             // Pick an on-road destination again if the cursor pan moved the

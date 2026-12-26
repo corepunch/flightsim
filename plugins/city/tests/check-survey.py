@@ -16,7 +16,9 @@ PLAN = GAME / "maps/Smena.json"
 class SurveyChecks(unittest.TestCase):
     def test_environment_images(self):
         self.assertEqual(survey.plans(GAME), [PLAN])
-        images = [(f"maps/{PLAN.stem.lower()}/{name}", 1024, 1024) for name in ("radar.jpg", "landcover.png")]
+        district = GAME / "data/maps" / PLAN.stem.lower()
+        self.assertEqual((district / "radar.bin").read_bytes()[:4], b"HCP1")
+        images = [(f"maps/{PLAN.stem.lower()}/landcover.png", 1024, 1024)]
         for name, width, height in images + [
                 ("street-block/fractures.png", 256, 256),
                 ("street-block/pavement.jpg", 256, 128),
@@ -68,7 +70,7 @@ class SurveyChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=survey.BUILD) as folder:
             cache = Path(folder)
             district = cache / "smena"
-            chart = district / "radar.jpg"
+            chart = district / "radar.bin"
             with patch.object(survey.subprocess, "run", side_effect=cook) as run:
                 survey.prepare(PLAN, district, cache)
                 survey.prepare(PLAN, district, cache)
@@ -79,7 +81,7 @@ class SurveyChecks(unittest.TestCase):
                 chart.write_text("stale")
                 survey.prepare(PLAN, district, cache)
                 self.assertEqual(campaign.read_text(), "authored")
-                self.assertEqual(chart.read_text(), "radar.jpg")
+                self.assertEqual(chart.read_text(), "radar.bin")
                 self.assertEqual(run.call_count, 2)
 
             # A failed rebuild must never replace a usable local map.
@@ -87,7 +89,7 @@ class SurveyChecks(unittest.TestCase):
                     patch.object(survey.subprocess, "run"):
                 with self.assertRaisesRegex(ValueError, "Incomplete district"):
                     survey.prepare(PLAN, district, cache)
-                self.assertEqual(chart.read_text(), "radar.jpg")
+                self.assertEqual(chart.read_text(), "radar.bin")
 
 
 if __name__ == "__main__":

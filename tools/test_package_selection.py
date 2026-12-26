@@ -268,12 +268,12 @@ class ProductSelection(unittest.TestCase):
         # the production bundler, including incremental receiver-only debris.
         names = {"terrain.plan", "world.bin", "traffic.bin", "routes.json",
                  "activity.json", "buildings.plan", "buildings.bin", "landcover.png",
-                 "radar.jpg", "layout.json", "elevated-rail.json", "missions.json"}
+                 "radar.bin", "layout.json", "elevated-rail.json", "missions.json"}
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
         poster = "data/maps/smena/shelter-posters.jpg"
         expected.add(poster)
         expected |= {"game.json", "strings/en.json", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
-        authoring = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
+        authoring = {"data/maps/smena/radar.jpg", "data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
