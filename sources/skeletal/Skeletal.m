@@ -100,6 +100,118 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 - (NSTimeInterval)duration { return _animation.duration; }
 @end
 
+// Scope the index to one import. The returned animation owns its canonical
+// arrays and boxes; the index cannot pin a retired clip or a source scene.
+static id SharedClipKey(id key, NSMutableDictionary<NSData *, id> *keys) {
+    if (![key isKindOfClass:NSValue.class]) return key;
+    NSValue *value = key;
+    const char *encoding = value.objCType;
+    const char *const encodings[] = {@encode(float), @encode(double), @encode(SCNVector3), @encode(SCNVector4)};
+    const NSUInteger sizes[] = {sizeof(float), sizeof(double), sizeof(SCNVector3), sizeof(SCNVector4)};
+    uint8_t bytes[1 + sizeof(SCNVector4)] = {0};
+    for (NSUInteger i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        if (strcmp(encoding, encodings[i])) continue;
+        bytes[0] = (uint8_t)i;
+        [value getValue:bytes + 1 size:sizes[i]];
+        // Bit equality deliberately distinguishes signed zero and preserves
+        // quaternion signs and the source scalar or vector encoding.
+        NSData *signature = [NSData dataWithBytes:bytes length:1 + sizes[i]];
+        id existing = keys[signature];
+        if (existing) return existing;
+        keys[signature] = key;
+        return key;
+    }
+    return key;
+}
+
+static NSArray *SharedClipArray(NSArray *source, NSMutableDictionary<NSData *, id> *keys,
+                               NSMutableArray<NSArray *> *arrays, BOOL *changed) {
+    if (!source.count) return source;
+    NSMutableArray *shared = nil;
+    NSUInteger index = 0;
+    for (id key in source) {
+        @autoreleasepool {
+            id canonical = SharedClipKey(key, keys);
+            if (canonical != key && !shared) shared = [source mutableCopy];
+            if (shared) shared[index] = canonical;
+        }
+        ++index;
+    }
+    NSArray *result = shared ? [shared copy] : source;
+    for (NSArray *candidate in arrays) {
+        if (candidate == result) return result;
+        if (candidate.count != result.count) continue;
+        NSUInteger i = 0;
+        while (i < result.count && candidate[i] == result[i]) ++i;
+        if (i == result.count) {
+            *changed = YES;
+            return candidate;
+        }
+    }
+    [arrays addObject:result];
+    if (shared) *changed = YES;
+    return result;
+}
+
+static CAAnimation *CopyWithSharedKeys(CAAnimation *source, NSMutableDictionary<NSData *, id> *keys,
+                                     NSMutableArray<NSArray *> *times, NSMutableArray<NSArray *> *values) {
+    if (source.delegate || source.animationEvents.count) return nil;
+    if ([source isMemberOfClass:CAAnimationGroup.class]) {
+        CAAnimationGroup *group = (CAAnimationGroup *)source;
+        NSMutableArray<CAAnimation *> *children = [NSMutableArray arrayWithCapacity:group.animations.count];
+        BOOL changed = NO;
+        for (CAAnimation *animation in group.animations) {
+            CAAnimation *child = CopyWithSharedKeys(animation, keys, times, values);
+            if (!child) return nil;
+            [children addObject:child];
+            changed |= child != animation;
+        }
+        if (!changed) return group;
+        CAAnimationGroup *copy = [group copy];
+        copy.animations = children;
+        return copy;
+    }
+    if (![source isMemberOfClass:CAKeyframeAnimation.class]) return nil;
+    CAKeyframeAnimation *track = (CAKeyframeAnimation *)source;
+    BOOL changed = NO;
+    NSArray<NSNumber *> *keyTimes = SharedClipArray(track.keyTimes, keys, times, &changed);
+    NSArray *keyValues = SharedClipArray(track.values, keys, values, &changed);
+    if (!changed) return track;
+    CAKeyframeAnimation *copy = [track copy];
+    copy.keyTimes = keyTimes;
+    copy.values = keyValues;
+    return copy;
+}
+
+static SCNAnimation *ShareImportedClipKeys(SCNAnimation *source) {
+    if (source.animationDidStart || source.animationDidStop || source.animationEvents.count) return nil;
+    CAAnimation *bridge = [CAAnimation animationWithSCNAnimation:source];
+    if (![bridge isMemberOfClass:CAAnimationGroup.class]) return nil;
+    CAAnimation *shared = CopyWithSharedKeys(bridge, [NSMutableDictionary dictionary],
+                                           [NSMutableArray array], [NSMutableArray array]);
+    if (!shared || shared == bridge) return nil;
+    SCNAnimation *result = [SCNAnimation animationWithCAAnimation:shared];
+    // The top-level CA beginTime is absolute, whereas SCN startDelay is
+    // relative. Carry the original SceneKit playback envelope through.
+    result.duration = source.duration;
+    result.keyPath = source.keyPath;
+    result.timingFunction = source.timingFunction;
+    result.startDelay = source.startDelay;
+    result.timeOffset = source.timeOffset;
+    result.repeatCount = source.repeatCount;
+    result.autoreverses = source.autoreverses;
+    result.blendInDuration = source.blendInDuration;
+    result.blendOutDuration = source.blendOutDuration;
+    result.removedOnCompletion = source.removedOnCompletion;
+    result.appliedOnCompletion = source.appliedOnCompletion;
+    result.fillsForward = source.fillsForward;
+    result.fillsBackward = source.fillsBackward;
+    result.usesSceneTimeBase = source.usesSceneTimeBase;
+    result.additive = source.additive;
+    result.cumulative = source.cumulative;
+    return result;
+}
+
 @implementation SkeletalClipLibrary {
     NSMapTable<NSArray *,SkeletalClip *> *_clips;
     NSUInteger _insertions;
@@ -142,6 +254,8 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
             SCNNode *rig=[scene.rootNode childNodeWithName:armature recursively:YES];
             clip=[SkeletalClip clipFromNode:rig looping:looping blendDuration:duration];
             if (clip) {
+                SCNAnimation *shared = ShareImportedClipKeys(clip.animation);
+                if (shared) clip.animation = shared;
                 clip.key=trackKey;
                 clip.usesPlayerClock=usesPlayerClock;
             }
