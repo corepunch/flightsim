@@ -1,4 +1,4 @@
-// Launch each shipped deck the same way a normal --breach-level entry resolves it.
+// Launch each shipped deck the same way a normal --mission entry resolves it.
 // Captures are live, with tactical HUD/fog, default lens and actual accepted orders.
 #import "TacticsNativeWitness.h"
 #include <limits.h>
@@ -34,7 +34,7 @@ static BOOL FrameVisibleEnemy(id<PerihelionWitnessMode> raw,SceneKitRefresh *ref
 
 int main(int argc,const char **argv){
  @autoreleasepool {
-    if(argc<4||argc>5||strcmp(argv[2],"--breach-level"))return 2;
+    if(argc<4||argc>5||strcmp(argv[2],"--mission"))return 2;
     const bool optionalWest=argc==5&&!strcmp(argv[4],"--optional-west");
     const bool optionalCold=argc==5&&!strcmp(argv[4],"--archive-cold");
     if(argc==5&&!optionalWest&&!optionalCold)return 2;
@@ -49,14 +49,16 @@ int main(int argc,const char **argv){
     r.scene=rf.scene;r.pointOfView=rf.cameraNode;r.overlaySKScene=mode.overlay;
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
-    REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
+    REQUIRE([depot.levelIdentifier isEqual:[BreachDepot defaultLevelIdentifier]]&&
+            ![depot.levelIdentifier isEqual:level]&&depot.collision,@"Expected to start on the normal default mission");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
     REQUIRE(catalog.count==9&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
-    REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
+    BreachDepot *selected=(BreachDepot *)rf.worldScene.renderer;
+    REQUIRE(selected!=depot&&[selected.levelIdentifier isEqual:level]&&selected.collision,@"Chooser did not switch to the selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
     const CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
     BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],

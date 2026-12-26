@@ -75,6 +75,17 @@ static int RaisedDoor(void){
     door[@"baseMM"]=@0;
     CHECK(![[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m]);
     door[@"baseMM"]=@1200;
+    uint8_t staggeredHeights[]={8,8,8,8,8,8,8,8,8,8},staggeredEdges[10]={0};
+    BreachTacticsMap staggered=m;
+    staggered.height=2;staggered.tiles="...##" "###.E";
+    staggered.elevation=staggeredHeights;
+    staggered.edgeMask=staggeredEdges;staggered.sightMask=staggeredEdges;
+    staggered.exit=(GridCell){4,1,0};
+    NSDictionary *staggeredField=@{@"route":@{@"gates":@[@[@3.75,@0.75,@1,@0,@1.5]]},@"tactics":@{@"encounters":@[]}};
+    CHECK(![[BreachWorldEvents alloc]initWithDocument:doc battlefield:staggeredField map:&staggered]);
+    edges[2]=1u<<GridEast;
+    CHECK(![[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m]);
+    edges[2]=0;
     BreachWorldEvents *events=[[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m];
     BreachTactics g;CHECK(events&&BreachTacticsInit(&g,&m));
     CHECK([events boundsForDoor:0].min.y==1200&&!BreachTacticsHasSight(&m,(GridCell){2,0,0},(GridCell){3,0,0}));
