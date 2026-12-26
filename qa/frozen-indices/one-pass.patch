@@ -1,0 +1,26 @@
+diff --git a/plugins/mesh/MeshIndices.h b/plugins/mesh/MeshIndices.h
+index fa35116fde9500e8a2b5f381e0b87bdf91351e19..5ca0e16aee02c01c8d4c683276c928a18ee1628a 100644
+--- a/plugins/mesh/MeshIndices.h
++++ b/plugins/mesh/MeshIndices.h
+@@ -38,6 +38,21 @@ static inline NSData * _Nullable MeshFreezeTriangleIndices32(NSData * _Nonnull s
+     if (!vertexCount || !bytes || bytes % (3*sizeof(uint32_t))) return nil;
+     MeshIndexSpan input = {source.bytes, bytes / sizeof(uint32_t), sizeof(uint32_t)};
+     uint32_t maximum = 0;
++    if (vertexCount <= (NSUInteger)UINT16_MAX+1) {
++        // A valid index in this pool cannot require 32 bits. Fuse validation
++        // and encoding instead of touching every source index a second time.
++        size_t size=input.count*sizeof(uint16_t);
++        uint16_t *compact=malloc(size);
++        if (!compact) return nil;
++        for (NSUInteger i=0;i<input.count;i++) {
++            uint32_t x=MeshIndexAt(input,i);
++            if(x>=vertexCount){free(compact);return nil;}
++            if(x>maximum)maximum=x;
++            compact[i]=(uint16_t)x;
++        }
++        *maximumIndex=maximum;
++        return [NSData dataWithBytesNoCopy:compact length:size freeWhenDone:YES];
++    }
+     for (NSUInteger i=0; i<input.count; ++i) {
+         uint32_t x = MeshIndexAt(input,i);
+         if (x >= vertexCount) return nil;

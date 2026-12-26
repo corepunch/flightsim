@@ -1,0 +1,55 @@
+name: Actual city road – frozen U16 one-pass performance and topology
+on:
+  push:
+    branches: ['qa/harbor-fused-index-road']
+permissions: {contents: read}
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - name: Fetch exact typed and legacy sources; cook one shared public Smena map
+        run: |
+          set -euo pipefail
+          git init
+          git fetch --no-tags --depth=3 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD^)" = 463f78820edf5165cf3fb39be22198bbc77f6a84
+          test "$(git rev-parse HEAD^^)" = 27e88a1a19e68b5ad12b5949278b5cd345196235
+          python3 -m venv "$RUNNER_TEMP/tool-bootstrap"
+          "$RUNNER_TEMP/tool-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/typed"
+          "$RUNNER_TEMP/tool-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/typed/bin/python" -r plugins/city/tools/city/requirements.txt
+          export PATH="$RUNNER_TEMP/tool-bootstrap/bin:$RUNNER_TEMP/typed/bin:$PATH"
+          make terrain-assets GAME=harbor-district
+      - name: Three exact native encoders, full actual mesh and native hit oracle
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/road-proof";mkdir -p "$p"
+          git diff-tree --name-only --no-commit-id -r HEAD^^ HEAD^ > "$RUNNER_TEMP/paths"
+          for arm in legacy two fused; do
+            target=HEAD^;sourceflag=new; if [[ "$arm" = legacy ]];then target=HEAD^^;sourceflag=old;fi
+            git restore --source="$target" --worktree --pathspec-from-file="$RUNNER_TEMP/paths"
+            git restore --source="$target" --worktree -- plugins/city/tests/{CompactMeshReview.m,StreamingWindowReview.m,StreamingWindowReview.mk}
+            if [[ "$arm" = fused ]];then git apply --check qa/frozen-indices/one-pass.patch;git apply qa/frozen-indices/one-pass.patch;fi
+            python3 qa/frozen-indices/instrument.py "$sourceflag"
+            d="$RUNNER_TEMP/frozen-$arm"
+            make -s -j4 -f plugins/city/tests/StreamingWindowReview.mk "$d/review" "$d/audit" out="$d"
+            "$d/audit" games/harbor-district/data/maps/smena games/harbor-district/data 211 | tee "$p/$arm-audit.log"
+          done
+      - name: Same real drive, all six order permutations in separate native processes
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/road-proof"
+          orders=("legacy two fused" "legacy fused two" "two legacy fused" "two fused legacy" "fused legacy two" "fused two legacy")
+          for i in "${!orders[@]}";do for arm in ${orders[$i]};do
+            HARBOR_FIXED_HOUR=12 "$RUNNER_TEMP/frozen-$arm/review" games/harbor-district/data/maps/smena games/harbor-district/data drive > "$p/$arm-$i.log" 2>&1 || { tail -30 "$p/$arm-$i.log";exit 1; }
+          done;done
+          python3 qa/frozen-indices/fused-report.py "$p"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-three-way-real-road-index-proof
+          path: ${{ runner.temp }}/road-proof
+          retention-days: 7
+          if-no-files-found: warn
