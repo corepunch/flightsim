@@ -5,6 +5,7 @@
 
 @implementation DesktopFinalSurface {
     FXFinalHUD *_composer;
+    BOOL _offscreenHUD;
 }
 - (instancetype)initWithFrame:(NSRect)frame device:(id<MTLDevice>)device hudLibrary:(id<MTLLibrary>)library {
     if (!device || !(self=[super initWithFrame:frame device:device])) return nil;
@@ -26,13 +27,6 @@
     return self;
 }
 
-- (void)useStockHUD {
-    // Keep the *same* renderer, scene, camera, receiver, game and display loop.
-    // In particular, resizing cannot restart the game or drop the current HUD.
-    if (_composer) NSLog(@"Final HUD unavailable on this drawable; using SceneKit composition.");
-    _composer=nil;
-    _worldRenderer.overlaySKScene=_hud;
-}
 - (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {}
 - (void)drawInMTKView:(MTKView *)view { @autoreleasepool {
     if (!_worldRenderer.scene || !self.window) return;
@@ -50,22 +44,20 @@
     const NSTimeInterval time=CACurrentMediaTime();
     if (_advance) _advance(time,points,bounds.size);
     MTLRenderPassDescriptor *hud=nil;
-    if (_composer && _hud) {
-        hud=[_composer prepareDrawable:output];
-        if (!hud) [self useStockHUD];
-    }
-    if (!_composer && _worldRenderer.overlaySKScene!=_hud) _worldRenderer.overlaySKScene=_hud;
+    if (_hud && !_offscreenHUD) hud=[_composer prepareDrawable:output];
     world.colorAttachments[0].storeAction=MTLStoreActionStore;
     world.depthAttachment.storeAction=MTLStoreActionDontCare;
     [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];
-    if (hud && ![_composer encodeScene:_hud time:time buffer:cb pass:hud]) {
-        // Only a late failure to obtain the Metal encoder can reach here. No HUD
-        // draw was encoded. Recover this one display frame at the SAME timestamp;
-        // the normal simulation delegate is not called again. All future frames use stock.
-        [self useStockHUD];
-        world.colorAttachments[0].loadAction=MTLLoadActionClear;
-        if (world.depthAttachment.texture) world.depthAttachment.loadAction=MTLLoadActionClear;
-        [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];
+    if (_hud && (!hud || ![_composer encodeScene:_hud time:time buffer:cb pass:hud])) {
+        // Keep the existing SKRenderer and HUD on fallback. Sharing a live
+        // shape node with SceneKit's overlay renderer can stall SpriteKit.
+        if (!_offscreenHUD) NSLog(@"Direct HUD unavailable; using offscreen HUD composition.");
+        _offscreenHUD=YES;
+        if (![_composer encodeFallbackScene:_hud time:time buffer:cb output:output]) {
+            // Retire any commands already encoded and retry on the next draw.
+            [cb commit];
+            return;
+        }
     }
     [cb presentDrawable:drawable];
     [cb commit];
