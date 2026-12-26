@@ -240,6 +240,9 @@ jobs:
           path: ${{ runner.temp }}/harbor-startup/launch-*.plist
           retention-days: 1
           if-no-files-found: error
+      - name: Compare streamed housing with the full-window native reference
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-housing-residency]')
+        run: make -j 4 -f games/harbor-district/tests/Checks.mk housing-residency
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |
