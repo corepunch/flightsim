@@ -125,46 +125,26 @@ jobs:
           set -o pipefail
           receipt="$RUNNER_TEMP/harbor-startup"
           mkdir -p "$receipt"
-          for launch in 1 2 3; do
-            echo "Cold Harbor launch $launch"
+          for trial in control1 purged1 purged2 control2 control3 purged3; do
+            echo "Paired memory $trial"
+            unset HARBOR_ALLOCATOR_TRIAL
+            if [[ "$trial" == purged* ]]; then export HARBOR_ALLOCATOR_TRIAL=1; fi
             make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
-            cp build/HarborChecks/Startup/resident-stages.plist "$receipt/launch-$launch.plist"
-            plutil -p "$receipt/launch-$launch.plist"
+            cp build/HarborChecks/Startup/resident-stages.plist "$receipt/$trial.plist"
+            cp build/HarborChecks/Startup/last.bgra "$receipt/$trial.bgra"
           done
-          python3 - "$receipt" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import pathlib, plistlib, statistics, sys
-
-          files = sorted(pathlib.Path(sys.argv[1]).glob("launch-*.plist"))
-          assert len(files) == 3
-          launches = [plistlib.loads(path.read_bytes()) for path in files]
-          for launch in launches:
-              assert launch["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, launch["scenario"]
-          print("### Harbor native first-frame residency")
-          print()
-          print("Three fresh processes at the noon spawn with the normal HUD. Median and range in decimal MB. These counters overlap.")
-          print()
-          print("| Stage | Physical MB | Live heap MB | Metal MB |")
-          print("| --- | ---: | ---: | ---: |")
-          for label, key in (
-              ("World initialized", "00-outdoor-CPU-before-draw"),
-              ("Ready before draw", "00-ready-before-draw"),
-              ("First completed frame", "01-first-completed-frame"),
-              ("Twelfth completed frame", "02-twelfth-completed-frame"),
-          ):
-              cells = []
-              for metric in ("physicalBytes", "mallocLiveBytes", "deviceAllocatedBytes"):
-                  values = [launch[key][metric] / 1e6 for launch in launches]
-                  cells.append(f"{statistics.median(values):.2f} ({min(values):.2f}–{max(values):.2f})")
-              print(f"| {label} | " + " | ".join(cells) + " |")
-          PY
-      - name: Keep the three startup measurement receipts for one day
-        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: harbor-native-first-frame
-          path: ${{ runner.temp }}/harbor-startup/launch-*.plist
-          retention-days: 1
-          if-no-files-found: error
+          python3 - "$receipt" <<'PYEND'
+          import numpy as np, pathlib, plistlib, sys
+          root=pathlib.Path(sys.argv[1])
+          base=np.fromfile(root/'control1.bgra',np.uint8).astype(np.int16).reshape((768,1280,4))
+          assert np.std(base[:,:,:3])>5
+          for p in sorted(root.glob('*.plist')):
+              r=plistlib.loads(p.read_bytes())
+              assert r['scenario']=={'cars':330,'npcs':121,'width':1280,'height':768}
+              frame=r['01-first-completed-frame']
+              delta=np.abs(np.fromfile(p.with_suffix(".bgra"),np.uint8).reshape(base.shape)-base)
+              print("AUDIT",p.stem,r["00-ready-before-draw"]["physicalBytes"],frame,r["02-twelfth-completed-frame"]["physicalBytes"],"channel max",delta.max(),"changed",np.count_nonzero(delta.max(axis=2)))
+          PYEND
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

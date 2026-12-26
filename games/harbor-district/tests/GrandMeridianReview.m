@@ -127,9 +127,21 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
     ResidentStages=[NSMutableDictionary dictionary];
 }
+// Diagnostic only. Distinguish retained objects from dirty free allocator pages.
+// The normal arm never calls pressure relief before either scored frame.
+static void AuditFreePages(const char *point) {
+    uint64_t before=Footprint();
+    CFAbsoluteTime start=CFAbsoluteTimeGetCurrent();
+    size_t released=malloc_zone_pressure_relief(NULL,0);
+    double ms=(CFAbsoluteTimeGetCurrent()-start)*1000;
+    uint64_t after=Footprint();
+    fprintf(stderr,"RELIEF %s reported %.3f MB physical %.3f to %.3f MB wall %.3f ms\n",
+            point,released*1.e-6,before*1.e-6,after*1.e-6,ms);
+}
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
+    if (StartupMode && getenv("HARBOR_ALLOCATOR_TRIAL")) AuditFreePages("ready");
     if (StartupMode) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
@@ -335,6 +347,7 @@ int main(int argc,char **argv){@autoreleasepool {
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        AuditFreePages("after-frame-twelve");
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
@@ -348,6 +361,17 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        // Observe the completed frame only after recording both measurements.
+        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
+        NSUInteger stride=tex.width*4,bytes=stride*tex.height;
+        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        id<MTLCommandBuffer> cb=[ReviewQueue commandBuffer];
+        id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
+        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                   sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
+       destinationBytesPerRow:stride destinationBytesPerImage:bytes];
+        [blit endEncoding];[cb commit];[cb waitUntilCompleted];HCheck(cb.status==MTLCommandBufferStatusCompleted);
+        HCheck([[NSData dataWithBytes:data.contents length:bytes] writeToURL:[out URLByAppendingPathComponent:@"last.bgra"] atomically:YES]);
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
