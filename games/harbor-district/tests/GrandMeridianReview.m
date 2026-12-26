@@ -62,6 +62,10 @@ static NSDictionary *Residency(SCNScene *scene) {
     // Sample charged memory before the diagnostic traversal touches material slots.
     uint64_t physical=Footprint(), deviceBytes=ReviewDevice.currentAllocatedSize;
     malloc_statistics_t stats={0};malloc_zone_statistics(NULL,&stats);
+    // Reading every material property can create lazy SceneKit objects.
+    // Sample startup without touching any slots until the first GPU draw.
+    if (!scene) return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
+        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated)};
     __block uint64_t cgBytes=0,mtlBytes=0,nodes=0;
     NSUInteger cgCount=0,mtlCount=0,imageCount=0;
     // SceneKit returns autoreleased source and material arrays. Census
@@ -243,7 +247,7 @@ int main(int argc,char **argv){@autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
-    if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",scene);
+    if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",StartupMode ? nil : scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
