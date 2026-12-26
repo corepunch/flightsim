@@ -36,7 +36,7 @@
 }
 - (instancetype)initWithArmature:(SCNNode *)armature takes:(NSDictionary<NSString *,SkeletalSceneTake *> *)takes
                                  scale:(double)scale {
-    if (!armature || !takes.count || !isfinite(scale) || scale<=0) return nil;
+    if (!takes.count || !isfinite(scale) || scale<=0) return nil;
     NSMutableDictionary *clips=[NSMutableDictionary dictionary];
     for (NSString *semantic in takes) {
         SkeletalSceneTake *take=takes[semantic];
@@ -44,7 +44,8 @@
             ![take isKindOfClass:SkeletalSceneTake.class] || clips[@(take.slot)]) return nil;
         clips[@(take.slot)]=take.clip;
     }
-    SkeletalPlayer *player=[[SkeletalPlayer alloc]initWithNode:armature clips:clips];
+    SkeletalPlayer *player=armature ? [[SkeletalPlayer alloc]initWithNode:armature clips:clips]
+                                   : [[SkeletalPlayer alloc]initWithManualClips:clips];
     if (!player) return nil;
     if ((self=[super init])) {
         _armature=armature;
@@ -55,7 +56,6 @@
     return self;
 }
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt {
-    if (!_armature) return NO;
     if (!_timeline || ![_identity isEqual:identity]) {
         _timeline=[[SkeletalMotionTimeline alloc]initWithIdentity:identity scale:_scale];
         _identity=identity.copy;

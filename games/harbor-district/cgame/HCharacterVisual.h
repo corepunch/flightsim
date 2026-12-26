@@ -4,7 +4,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Scene ownership and action resolution are independent of skin encoding.
-// Every logical actor receives one instance, kept for all supported actions.
+// Every logical actor receives one playback, kept for all supported actions.
 @protocol HCharacterVisual <NSObject>
 @property(nonatomic,readonly) SCNNode *node;
 @property(nonatomic,readonly) int footContacts;
@@ -14,10 +14,14 @@ NS_ASSUME_NONNULL_BEGIN
             player:(BOOL)player deltaTime:(float)dt;
 - (NSDictionary *)animationReceipt;
 @optional
+- (BOOL)suspendPresentation;
+- (BOOL)resumePresentation;
+- (float)presentationScale;
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
 @end
 
 @interface HSkinnedPerson (HCharacterVisual) <HCharacterVisual>
++ (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented;
 @end
 
 // Own the selected and validated character library for the lifetime of a
@@ -31,5 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithError:(NSError **)error;
 - (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
                                     appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant;
+- (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
+                 appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented;
 @end
 NS_ASSUME_NONNULL_END

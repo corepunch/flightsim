@@ -97,6 +97,10 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant {
+    return [self characterWithIdentity:identity appearance:appearance clothVariant:clothVariant presented:YES];
+}
+- (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
+                               clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
 #if TARGET_OS_OSX
     if (_localPackRequested)
         return [[HExternalCharacter alloc]initWithCharacter:
@@ -105,7 +109,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     // Each imported character retains its rig, materials and playback.
     // Release temporary SceneKit and motion objects before the next import.
     @autoreleasepool {
-        return [HSkinnedPerson make:appearance clothVariant:clothVariant];
+        return [HSkinnedPerson make:appearance clothVariant:clothVariant presented:presented];
     }
 }
 @end

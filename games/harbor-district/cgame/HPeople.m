@@ -7,8 +7,7 @@
 @property(nonatomic, strong) SCNNode *templateNode;
 @property(nonatomic, strong) SCNNode *clothMesh;
 @property(nonatomic, strong) SCNGeometry *clothGeometry;
-@property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *clips;
-@property(nonatomic, strong) HMotionSet *motions;
+@property(nonatomic, copy) NSDictionary<NSString *, SkeletalSceneTake *> *takes;
 @property(nonatomic) float scale;
 @property(nonatomic) NSUInteger clothVariant;
 @end
@@ -47,6 +46,32 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
                 blendDuration:SkeletalMotionTransitionSeconds
                      trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
                usesPlayerClock:NO error:error];
+}
+
+static NSDictionary<NSString *,SkeletalSceneTake *> *HTakes(
+    NSDictionary<NSNumber *,SkeletalClip *> *clips,HMotionSet *motions) {
+    NSMutableDictionary *takes=[NSMutableDictionary dictionary];
+    NSArray *slots=HClipSlots();
+    for (NSNumber *key in clips) {
+        NSString *semantic=slots[key.unsignedIntegerValue];
+        SkeletalClip *clip=clips[key];
+        HMovement *movement=[motions movement:semantic];
+        NSUInteger strides=movement?movement.strides:1;
+        SkeletalMotionTiming timing={clip.duration,movement?movement.metresPerSecond*clip.duration/strides:0,
+            movement?movement.leftStance:0,strides,movement!=nil||[semantic isEqual:@"idle"]};
+        NSMutableArray *contacts=[NSMutableArray array];
+        // Existing licensed wardrobe metadata specifies the left stance
+        // and cadence; its audio contract has two contacts per cycle.
+        if (movement) for (NSUInteger i=0;i<2*strides;i++) {
+            double phase=timing.stancePhase+(double)i/(2*strides);
+            [contacts addObject:@(phase-floor(phase))];
+        }
+        SkeletalSceneTake *take=[[SkeletalSceneTake alloc]initWithSlot:key.unsignedIntegerValue
+            clip:clip timing:timing contactPhases:[contacts sortedArrayUsingSelector:@selector(compare:)]];
+        if (!take) return nil;
+        takes[semantic]=take;
+    }
+    return takes.copy;
 }
 
 static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
@@ -98,8 +123,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     }
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
-    recipe.clips = clips;
-    recipe.motions = family;
+    recipe.takes = HTakes(clips,family);
+    if (!recipe.takes) {
+        *error = HCharacterError(NSFileReadCorruptFileError);
+        return nil;
+    }
     recipe.scale = height / 1.88f;
     return recipe;
 }
@@ -200,13 +228,14 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     [material setValue:levels[1] forKey:@"dyePantsBase"];
     mesh.materials=@[material];
     HPersonRecipe *recipe=[HPersonRecipe new];
-    recipe.templateNode=base.templateNode;recipe.clips=base.clips;recipe.motions=base.motions;
+    recipe.templateNode=base.templateNode;recipe.takes=base.takes;
     recipe.clothMesh=body;recipe.clothGeometry=mesh;
     recipe.scale=base.scale;recipe.clothVariant=variant;
     return recipe;
 }
 
 @implementation HSkinnedPerson {
+    HPersonRecipe *_recipe;
     SCNNode *_skeleton;
     SkeletalScenePlayback *_motion;
 }
@@ -218,6 +247,9 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     return [self make:appearance clothVariant:HResidentClothVariant(identity)];
 }
 + (instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant {
+    return [self make:appearance clothVariant:variant presented:YES];
+}
++ (instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented {
     if (variant>3) variant=0;
     static NSMutableDictionary<NSString *, HPersonRecipe *> *recipes;
     static NSMutableSet<NSString *> *tried;
@@ -242,46 +274,48 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         }
         recipe=recipes[key]?:recipe; // Missing optional palette is stock art, never a false class.
     }
-    return recipe ? [[self alloc] initWithRecipe:recipe] : nil;
+    if (!recipe) return nil;
+    HSkinnedPerson *person = [[self alloc] initWithRecipe:recipe];
+    if (presented && ![person resumePresentation]) return nil;
+    return person;
 }
 
 - (instancetype)initWithRecipe:(HPersonRecipe *)recipe {
     if ((self = [super init])) {
-        _node = recipe.clothGeometry ? SkeletalCloneRigWithMeshGeometry(recipe.templateNode,recipe.clothMesh,recipe.clothGeometry)
-                                     : SkeletalCloneRig(recipe.templateNode);
-        _skeleton = [_node childNodeWithName:@"Armature" recursively:YES];
-        NSMutableDictionary *takes=[NSMutableDictionary dictionary];
-        NSArray *slots=HClipSlots();
-        for (NSNumber *key in recipe.clips) {
-            NSString *semantic=slots[key.unsignedIntegerValue];
-            SkeletalClip *clip=recipe.clips[key];
-            HMovement *movement=[recipe.motions movement:semantic];
-            NSUInteger strides=movement?movement.strides:1;
-            SkeletalMotionTiming timing={clip.duration,movement?movement.metresPerSecond*clip.duration/strides:0,
-                movement?movement.leftStance:0,strides,movement!=nil||[semantic isEqual:@"idle"]};
-            NSMutableArray *contacts=[NSMutableArray array];
-            // Existing licensed wardrobe metadata specifies the left stance
-            // and cadence; its audio contract has two contacts per cycle.
-            if (movement) for (NSUInteger i=0;i<2*strides;i++) {
-                double phase=timing.stancePhase+(double)i/(2*strides);
-                [contacts addObject:@(phase-floor(phase))];
-            }
-            SkeletalSceneTake *take=[[SkeletalSceneTake alloc]initWithSlot:key.unsignedIntegerValue
-                clip:clip timing:timing contactPhases:[contacts sortedArrayUsingSelector:@selector(compare:)]];
-            if (!take) return nil;
-            takes[semantic]=take;
-        }
-        _motion=[[SkeletalScenePlayback alloc]initWithArmature:_skeleton takes:takes scale:recipe.scale];
+        _recipe = recipe;
+        _motion=[[SkeletalScenePlayback alloc]initWithArmature:nil takes:recipe.takes scale:recipe.scale];
         if (!_motion) return nil;
         _clothVariant=recipe.clothVariant;
-        _node.simdScale = (simd_float3){recipe.scale, recipe.scale, recipe.scale};
-        // Wardrobe forward +Z, Harbor actor forward -Z.
-        _node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
-        _node.name = @"Harbor:character";
         [self apply:nil driverTake:nil progress:0 dt:0];
     }
     return self;
 }
+
+- (BOOL)resumePresentation {
+    if (_node) return YES;
+    SCNNode *node = _recipe.clothGeometry
+        ? SkeletalCloneRigWithMeshGeometry(_recipe.templateNode,_recipe.clothMesh,_recipe.clothGeometry)
+        : SkeletalCloneRig(_recipe.templateNode);
+    SCNNode *skeleton = [node childNodeWithName:@"Armature" recursively:YES];
+    if (!skeleton || ![_motion resumePresentationOnArmature:skeleton]) return NO;
+    _node = node;
+    _skeleton = skeleton;
+    node.simdScale = (simd_float3){_recipe.scale, _recipe.scale, _recipe.scale};
+    // Wardrobe forward +Z, Harbor actor forward -Z.
+    node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
+    node.name = @"Harbor:character";
+    return YES;
+}
+
+- (BOOL)suspendPresentation {
+    if (![_motion suspendPresentation]) return NO;
+    [_node removeFromParentNode];
+    _node = nil;
+    _skeleton = nil;
+    return YES;
+}
+
+- (float)presentationScale { return _recipe.scale; }
 
 - (BOOL)externalPack { return NO; }
 
