@@ -264,17 +264,26 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
 // Authored landmark geometry uses the same metric material/visibility
 // streams as ordinary buildings. Gothic glass is opaque, fixed ecclesiastical
 // infill, not an ordinary residential damage window or an invented interior.
-static void LCLandmarkFace(LCElevation e,NSInteger slot,simd_float3 a,simd_float3 b,simd_float3 c,simd_float3 d) {
-    simd_float3 n=LC3(0,0,-1),normal=LCWorld(e,n),origin=LCOrigin(e),points[]={a,b,c,d};
-    for(int i=0;i<4;i++) {
+static void LCLandmarkPolygon(LCElevation e,NSInteger slot,const simd_float3 *points,int count) {
+    simd_float3 n=LC3(0,0,-1),normal=LCWorld(e,n),origin=LCOrigin(e);
+    for(int i=0;i<count;i++) {
         simd_float3 p=points[i];
         [e.shell vertex:origin+LCWorld(e,p) normal:normal uv:LC2(p.x,-p.y) light:LCShade(e,p,n)];
     }
-    [e.shell quad:slot];
+    if(count==3)[e.shell triangle:slot];else [e.shell quad:slot];
+}
+static void LCLandmarkFace(LCElevation e,NSInteger slot,simd_float3 a,simd_float3 b,simd_float3 c,simd_float3 d) {
+    const simd_float3 points[]={a,b,c,d};
+    LCLandmarkPolygon(e,slot,points,4);
 }
 static void LCLandmarkStrip(LCElevation e, NSInteger slot, float x0,float x1,float y0,float y1,float t0,float t1,float z) {
     if(x1-x0<.0001f || fmaxf(t0-y0,t1-y1)<.0001f)return;
-    LCLandmarkFace(e,slot,LC3(x0,y0,z),LC3(x0,t0,z),LC3(x1,t1,z),LC3(x1,y1,z));
+    const simd_float3 points[]={LC3(x0,y0,z),LC3(x0,t0,z),LC3(x1,t1,z),LC3(x1,y1,z)};
+    // A pointed fanlight closes to zero height at each spring. Emit its
+    // three distinct corners in original winding instead of a zero-area face.
+    if(t0==y0){LCLandmarkPolygon(e,slot,points+1,3);return;}
+    if(t1==y1){LCLandmarkPolygon(e,slot,points,3);return;}
+    LCLandmarkPolygon(e,slot,points,4);
 }
 static void LCAshlar(LCElevation e,float l,float r,float b,float t) {
     LCLandmarkStrip(e,LCMeshLandmarkAshlar(),l,r,b,b,t,t,0);
