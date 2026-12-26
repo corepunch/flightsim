@@ -41,3 +41,14 @@ Read only the guide relevant to the change.
 
 - [Street layout, crossings and district generation](guides/streets.md)
 - [Façades, textures, props, lighting and characters](guides/assets.md)
+
+## First-frame memory probe
+
+On macOS, run `games/harbor-district/tests/check-first-frame-memory.sh` from the
+repository root. An optional log directory follows the command. The probe
+checks pixel coverage in separate runs before recording the memory samples.
+
+Each `RAMP` row contains run ID, target dimensions, phase, physical footprint,
+live malloc bytes, live malloc blocks, allocated malloc bytes, Metal device
+allocation bytes, and resident bytes, in that order. These counters can
+overlap. The released phase retains the device to read its allocation counter.
