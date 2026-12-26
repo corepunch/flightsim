@@ -171,7 +171,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 @interface SkeletalTrack : NSObject
 @property(nonatomic, strong) SCNAnimationPlayer *player;
 @property(nonatomic, copy) NSString *key;
-@property(nonatomic) CGFloat startWeight, suspendedWeight;
+@property(nonatomic) CGFloat startWeight, weight;
 @property(nonatomic) NSTimeInterval suspendedOffset;
 @end
 @implementation SkeletalTrack
@@ -260,7 +260,6 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     for (NSNumber *slot in order) {
         SkeletalTrack *track=_tracks[slot];
         track.suspendedOffset=track.player.animation.timeOffset;
-        track.suspendedWeight=track.player.blendFactor;
         [_node removeAnimationForKey:track.key];
         track.player=nil;
     }
@@ -277,7 +276,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     // fade elapsed time changes while its station is not resident.
     for (NSNumber *slot in _suspendedTrackOrder) {
         SkeletalTrack *track=_tracks[slot];
-        track.player=[self installTrack:track clip:_clips[slot] weight:track.suspendedWeight];
+        track.player=[self installTrack:track clip:_clips[slot] weight:track.weight];
         track.player.animation.timeOffset=track.suspendedOffset;
     }
     _suspendedTrackOrder=nil;
@@ -289,19 +288,19 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     _fadeTime = 0;
     for (NSNumber *playing in _tracks) {
         SkeletalTrack *track = _tracks[playing];
-        track.startWeight = _node ? track.player.blendFactor : track.suspendedWeight;
+        // Reuse the authored blend state. SceneKit can round the value
+        // exposed by its player, and detached tracks have no player to read.
+        track.startWeight = track.weight;
     }
     if (_tracks[slot]) return;
 
     SkeletalClip *clip = _clips[slot];
     SkeletalTrack *track = [SkeletalTrack new];
     track.key = clip.key ?: [@"skeletal." stringByAppendingString:slot.stringValue];
-    CGFloat weight = _tracks.count ? 0 : 1;
-    if (_node) track.player = [self installTrack:track clip:clip weight:weight];
-    else {
-        track.suspendedWeight = weight;
-        [_suspendedTrackOrder addObject:slot];
-    }
+    track.weight = _tracks.count ? 0 : 1;
+    track.suspendedOffset = clip.animation.timeOffset;
+    if (_node) track.player = [self installTrack:track clip:clip weight:track.weight];
+    else [_suspendedTrackOrder addObject:slot];
     _tracks[slot] = track;
 }
 
@@ -327,17 +326,16 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
             [_suspendedTrackOrder removeObject:slot];
         }
         SkeletalTrack *target = _tracks[_target];
-        if (_node) target.player.blendFactor = 1;
-        else target.suspendedWeight = 1;
+        target.weight = 1;
+        target.player.blendFactor = target.weight;
         return;
     }
     CGFloat t = time / duration;
     if (smooth) t = t * t * (3 - 2 * t);
     for (NSNumber *slot in _tracks) {
         SkeletalTrack *track = _tracks[slot];
-        CGFloat weight = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
-        if (_node) track.player.blendFactor = weight;
-        else track.suspendedWeight = weight;
+        track.weight = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+        track.player.blendFactor = track.weight;
     }
 }
 
