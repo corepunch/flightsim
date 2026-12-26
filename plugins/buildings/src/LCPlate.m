@@ -170,13 +170,21 @@ static void LCPlatePanel(LCElevation e, LCMeshBatch *batch, LCFacadeRect r, floa
     LCPanelMesh(e, batch, photo.slot, r.l, r.r, r.b, r.t, z, photo.size, photo.origin, (vector_float4){1, 1, 1, 1});
 }
 
-void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch) {
+static void LCDrawPlate(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch, BOOL flatPhoto) {
     NSData *pieces = [NSData dataWithBytes:&area length:sizeof(area)];
     const LCPlateOpening *openings = plate.openings.bytes;
     for (NSUInteger i = 0; i < plate.openings.length / sizeof(*openings); i++) {
         LCPlateOpening opening = openings[i];
         LCWindowBay bay = opening.bay;
         LCFacadeRect r = bay.rect;
+        NSSet *damage = !opening.through && e.broken.count ? e.broken[LCWindowBayKey(bay, e.wall)] : nil;
+        // An intact, flush crop already appears at these UVs on the wall.
+        // Leave the measured opening in the plan for glass hits and trim.
+        if (flatPhoto && !opening.through && !damage && bay.finish == LCWindowOriginal &&
+            opening.photo.slot == plate.photo.slot) {
+            LCPlatePhoto crop = LCPlateCrop(plate.photo, r, area);
+            if (simd_all(crop.origin == opening.photo.origin) && simd_all(crop.size == opening.photo.size)) continue;
+        }
         pieces = LCExclude(pieces, r);
         if (opening.through) continue;
         float depth = LCClose(e) ? bay.depth : 0;
@@ -195,7 +203,6 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
                 });
             }
         }
-        NSSet *damage = e.broken[LCWindowBayKey(bay, e.wall)];
         if (bay.finish!=LCWindowOriginal) {
             // The skyline's upper/street batches can be detached by the renderer.
             // Sparse far-LOD repairs therefore belong to its permanent shell.
@@ -230,6 +237,21 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
     for (NSUInteger i = 0; i < plate.signs.length / sizeof(*signs); i++) {
         LCPlateMarquee(e, signs[i]);
     }
+}
+
+void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch) {
+    LCDrawPlate(e, plate, area, batch, NO);
+}
+
+void LCUpperPhotoSurface(LCElevation e, LCPlate *plate, LCFacadeRect area) {
+    // LCShade interpolates the four survey samples bilinearly. A single
+    // quad preserves a horizontal or vertical gradient. Keep the original
+    // cuts for a two-axis gradient or a change of slope at the wall ends.
+    vector_float4 light = e.wall.light;
+    BOOL horizontal = light.x == light.z && light.y == light.w;
+    BOOL vertical = light.x == light.y && light.z == light.w && area.b >= e.wall.base && area.t <= e.wall.top;
+    BOOL flatPhoto = e.detail == LCBuildingDetailFlat && (horizontal || vertical);
+    LCDrawPlate(e, plate, area, e.upper, flatPhoto);
 }
 
 static float LCLinearPaint(uint32_t channel) {

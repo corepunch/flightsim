@@ -1005,6 +1005,7 @@ void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger
 BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);
 void LCDrawWindowRepair(LCElevation e, LCMeshBatch *batch, LCWindowBay bay, float depth, NSSet * _Nullable damage);
 void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
+void LCUpperPhotoSurface(LCElevation e, LCPlate *plate, LCFacadeRect area);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
              float thickness, float z, NSInteger slot, void (^ _Nullable front)(void));
