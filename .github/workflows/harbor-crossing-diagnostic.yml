@@ -3,7 +3,7 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-dry-retreat-conflict
+      - qa/harbor-205-admitted-gate-conflict
 
 permissions:
   contents: read
@@ -33,6 +33,7 @@ jobs:
           game=games/harbor-district
           output="$RUNNER_TEMP/crossing"
           mkdir -p "$output"
+          git apply .github/diagnostics/harbor-crossing/admitted-gate.patch
           cp .github/diagnostics/harbor-crossing/Observe.m "$game/tests/CheckpointSessionReview.m"
           make terrain-assets GAME=harbor-district > "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }
           make -j3 -f "$game/tests/Checks.mk" review=CheckpointSessionReview build/HarborChecks/Reviews/CheckpointSessionReview/review >> "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }

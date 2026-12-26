@@ -1,0 +1,49 @@
+diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
+index 2fb8080c..9519f551 100644
+--- a/games/harbor-district/cgame/HPedestrians.m
++++ b/games/harbor-district/cgame/HPedestrians.m
+@@ -1343,8 +1343,12 @@ static HPerson *ApproachMutualBlock(HWalkNetwork *net,HPerson *p,float dt,simd_f
+     *ours=p.position+d*(fminf(l,path.speed*dt)/l);
+     HPerson *other=[net blocker:p at:*ours];
+     HWalkAgenda *b=other.agenda;HPatrol *r=other.patrol;
+-    if(!b||!r||b.dwelling||b.blockedAge<=.85f||r.waiting||r.crossing||
++    if(!b||!r||b.dwelling||b.blockedAge<=.85f||r.waiting||
+        r.next<1||r.next>=(NSInteger)r.route.count)return nil;
++    // A walker already admitted at its signed first segment owns that
++    // movement. Only the ordinary walker may be sent to a dry shoulder.
++    if(r.crossing&&(b.retreat>=0||r.crossing!=b.gates[@(r.next)]||
++       simd_distance_squared(other.position,HVec(r.route[r.next-1]))>.24f*.24f))return nil;
+     NSInteger target=b.retreat>=0?b.retreat:r.next;
+     if(target>=(NSInteger)r.route.count)return nil;
+     d=HVec(r.route[target])-other.position;l=simd_length(d);
+@@ -1441,7 +1445,8 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+     if(!_approachRooms.count)return NO;
+     simd_float2 ourStep,theirStep;
+     HPerson *other=ApproachMutualBlock(self,p,dt,&ourStep,&theirStep);
+-    if(!other||(other.agenda.retreat<0&&![self resident:other.agenda.seed orderedBefore:a.seed]))return NO;
++    if(!other||(other.agenda.retreat<0&&!other.patrol.crossing&&
++       ![self resident:other.agenda.seed orderedBefore:a.seed]))return NO;
+     // The existing ordinary route's nearby nodes, not an arbitrary geometric
+     // search into the roadside. This can only nominate an attached dry disk.
+     NSUInteger nodeCount=_nodes.length/sizeof(simd_float2);
+@@ -1456,7 +1461,8 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+     // the same imminent gate start. Ordinary traffic farther down either
+     // approach keeps the existing strip and ordinary-room recovery.
+     NSInteger otherNext=other.patrol.next;
+-    id<HSignal> gate=other.agenda.gates[@(otherNext+1)];
++    NSInteger otherGate=other.patrol.crossing?otherNext:otherNext+1;
++    id<HSignal> gate=other.agenda.gates[@(otherGate)];
+     if(gate){
+         // A retreating walker keeps its original gate and priority. The
+         // ordinary walker may be farther from the same signed entrance.
+@@ -1464,8 +1470,9 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+         NSInteger index=path.next+1;
+         while(index<=searchEnd&&!a.gates[@(index)])++index;
+         if(index>searchEnd||a.gates[@(index)]!=gate||
+-           simd_distance_squared(HVec(path.route[index-1]),HVec(other.patrol.route[otherNext]))>.04f*.04f)gate=nil;
++           simd_distance_squared(HVec(path.route[index-1]),HVec(other.patrol.route[otherGate-1]))>.04f*.04f)gate=nil;
+     }
++    if(other.patrol.crossing&&!gate)return NO;
+     NSData *cover=[self approachCover:nodes origin:p.position signedGate:gate];
+     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
+     // Both actual normal proposed moves must lie wholly inside certified dry
