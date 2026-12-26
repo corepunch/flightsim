@@ -1639,7 +1639,7 @@ void HCheckBuildings(void) {
     }
     printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
     HCheck(addresses>=400 && !doorless && !topless);
-    const NSUInteger expectedLandmarkCounts[]={7,6,6,5,5,5,9,2,2,6,3,1,1,1};
+    const NSUInteger expectedLandmarkCounts[]={7,6,6,5,5,5,9,2,2,7,3,1,1,1};
     HCheck(sizeof(expectedLandmarkCounts)/sizeof(*expectedLandmarkCounts)==LandmarkKinds);
     for(NSUInteger i=0;i<LandmarkKinds;i++) HCheck(landmarkCounts[i]==expectedLandmarkCounts[i]);
     HCheck(landmarkCrests[0]>119.f && landmarkCrests[0]<121.f &&

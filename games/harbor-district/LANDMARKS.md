@@ -43,7 +43,7 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
 * `check-landmarks.py` validates physical packets. With `--baseline`, it additionally
   asserts all previous BLD2 collision records, every fitted/ordinary parking
   identity, travel lanes, signals, scheduled buses and navigation remain intact.
-  `HCheckBuildings` checks all 58 actual landmark plans at close/flat/skyline detail.
+  `HCheckBuildings` checks all 60 actual landmark plans at close/flat/skyline detail.
   `LandmarkStreetReview` runs the real HWorld and HRenderer on paired identical
   street-height views; the exterior check also walks the actual forecourt to the timber door without interacting.
 
@@ -97,9 +97,9 @@ interior or overwrite the existing shop/business identities.
 | Ferry Quay Hall | Gabled pier pavilion |
 | Boardwalk Belvedere | Compact mansard lookout |
 
-The full standard city compiler maps 1,507 actual building records, including
-58 authored landmark plans and 55 raised components (the original three
-landmarks plus 41 new supports). Compared with the exact previous map, all
+The full standard city compiler maps 1,509 actual building records, including
+60 authored landmark plans and 57 raised components. The South Port Powerhouse
+adds two volumes above the existing roof. In the initial landmark comparison, all
 3,770 original BLD2 physical solids survive byte-identical. Each new roof
 volume is supported by its certified underlying physical footprint; none
 intersects prior occupied collision. Original routes, traffic rules/lanes,

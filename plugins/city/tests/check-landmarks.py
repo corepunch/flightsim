@@ -77,6 +77,14 @@ def check(root,baseline=None):
         assert previous_ids<=expected.keys()
         new_specs=[s for s in plan['landmarks']if s['id']not in previous_ids]
         count=sum(len(s['parts'])+int('ground'in s)for s in new_specs)
+        # A crown extension may add supported parts above an existing lot.
+        # Compare every original part, in order, and all metadata except the
+        # derived crest, which is independently checked against the new tops.
+        for old_rec in old_layout.get('landmarks',[]):
+            current=records[old_rec['id']]
+            original=len(old_rec['parts'])
+            assert current['parts'][:original]==old_rec['parts']
+            count+=len(current['parts'])-original
         assert sum(novel.values())==count,'Unexpected occupied volume outside exact new supported landmark parts'
         for old_rec in old_layout.get('landmarks',[]):
             key=old_rec['id'];current=records[key]
@@ -84,6 +92,9 @@ def check(root,baseline=None):
             # field exactly, including any portal that the baseline already had.
             if 'publicInterior' not in old_rec and 'publicInterior' in expected[key]:
                 current={k:v for k,v in current.items() if k!='publicInterior'}
+            if len(current['parts'])>len(old_rec['parts']):
+                assert current['crest']>=old_rec['crest']
+                current=dict(current,parts=old_rec['parts'],crest=old_rec['crest'])
             assert current==old_rec, 'Changed existing landmark architecture'
         old_tree=geo.STRtree([p[0] for p in previous])
         for shape,lo,hi,record in rows:
@@ -117,7 +128,7 @@ def check(root,baseline=None):
     assert all(r['crest']>r['baseRoof'] for r in records.values())
     power=records['south-port-powerhouse']
     assert [part['id'] for part in power['parts']][-2:]==['brick-boiler-stack','brick-stack-cap']
-    assert power['parts'][-1]['bottom']>=power['parts'][-2]['top']-.001
+    assert power['parts'][-1]['bottom']==power['parts'][-2]['top']
     print('PASS: 20 original architectural landmarks, 57 exact supported raised collision volumes; original three crests preserved')
 
 if __name__=='__main__':
