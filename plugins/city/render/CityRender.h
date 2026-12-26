@@ -63,6 +63,9 @@ SCNMaterial *LCParkingLetter(SCNMaterial *lettering);
 typedef SCNMaterial *(^LCMaterialRecipe)(NSArray<SCNMaterial *> *slots, NSUInteger index);
 @interface LCMaterialSlots : NSArray<SCNMaterial *>
 - (instancetype)initWithCount:(NSUInteger)count resolve:(LCMaterialRecipe)resolve;
+// Resolve identity before construction so overlays can share a live copy
+// even after its unlit source leaves the autorelease pool.
+@property(nonatomic,copy) NSUInteger (^canonicalSlot)(NSUInteger index);
 @property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
 @end
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover);

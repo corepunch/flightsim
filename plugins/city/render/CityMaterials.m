@@ -559,7 +559,6 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
             return stone;
         }
         case 34: return CityTint(slots[8],0xc77556);
-        case 35: case 70: return slots[LCMeshSidewalk];
         case 36: return CityTint(slots[8],0xc5ac84);
         case 38: return Enamel(0xd32223);
         case 39: return Enamel(0xfffced);
@@ -569,9 +568,7 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
         case 43: return Lens(0xffc22a,1);
         case 44: return Lens(0x00f399,2);
         case 45: return WindowGlass(self.cast);
-        case LCMeshStreetWindow: return slots[31];
         case LCMeshGreenPaintedTrim: return CityTint(slots[7],0x467966);
-        case 51: return slots[32];
         case LCMeshOrange: return CityTint(slots[7],0xff7324);
         case LCMeshWarning: {
             SCNMaterial *warning=CityTint(self.plaster,0xf5bd53);
@@ -592,9 +589,6 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
         }
         case LCMeshAggregate: return CityTint(self.cast,0xdbc3a4);
         case LCMeshJoint: return CityTint(self.steel,0x413c39);
-        case LCMeshSlabWalk: return slots[LCMeshGroundConcrete];
-        case LCMeshNaturalWalk: return slots[LCMeshCycleway];
-        case 78: case 95: return slots[7];
         case LCMeshShelterPoster: {
             SCNMaterial *poster=LCCityMaterial(0xffffff,NO);
             poster.diffuse.contents=CFBridgingRelease(LCCityImageAtURL([city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"],0));
@@ -611,8 +605,6 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
             LCSurfaceTile(courtTape,(simd_float2){1,1});
             return courtTape;
         }
-        case LCMeshYardRepair: return slots[46];
-        case LCMeshYardDust: return slots[47];
         case LCMeshYardYellowPaint: {
             SCNMaterial *yellow=CityTint(slots[LCMeshYardWhitePaint],0xf6c84a);
             yellow.name=@"StreetBlock:yard-yellow-marking";
@@ -620,7 +612,6 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
         }
         case LCMeshGuardCap: return Iron(self.steel,NO);
         case 48: case 65: case 79: case 80: case 88: case 94: case 96:
-        case 98: case 99: case 101: case 102: return slots[8];
     }
     if (slot>=LCMeshMarqueeStart && slot<LCMeshMarqueeStart+LCMarqueeFinishCount) {
         SCNMaterial *canopy=LCArchitecturePhoto(@"canopy_metal",YES);
@@ -746,21 +737,34 @@ LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
     library.city=city;
     library.masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
     library.street=[[LCStreetFinishes alloc] initWithRoots:city.roots low:city.low landCover:landCover];
-    return [[LCMaterialSlots alloc] initWithCount:LCMeshMaterialCount() resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
-        if ((slot>=12 && slot<28) || slot==LCMeshHotelSkyline || slot==LCMeshHistoricBrickSkyline || slot==LCMeshApartmentSkyline) {
-            NSInteger skyline=slot>=20 && slot<28 ? slot-8 : slot;
-            return slots[LCMeshFittedFacadeStart+LCFacadeChoices(skyline,0).firstObject.unsignedIntegerValue];
-        }
+    LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:LCMeshMaterialCount() resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
         NSInteger page=LCStreetArtPageForSlot(slot);
         SCNMaterial *material;
-        if (page>=0) {
-            if (LCMeshIsStreetArtOverpaint(slot)) return slots[LCMeshStreetArtPageSlot(page,NO)];
-            material=CityStreetArtPage(page);
-        } else {
-            if (slot<LCMeshFittedFacadeStart) material=[library streetFinish:slot slots:slots];
-            else material=ArchitectureFinish(slots,slot,library);
-        }
+        if (page>=0) material=CityStreetArtPage(page);
+        else if (slot<LCMeshFittedFacadeStart) material=[library streetFinish:slot slots:slots];
+        else material=ArchitectureFinish(slots,slot,library);
         LCUseVertexVisibility(material,NO);
         return material;
     }];
+    palette.canonicalSlot=^NSUInteger(NSUInteger slot) {
+        switch (slot) {
+            case 35: case 70: return LCMeshSidewalk;
+            case LCMeshStreetWindow: return 31;
+            case 51: return 32;
+            case LCMeshSlabWalk: return LCMeshGroundConcrete;
+            case LCMeshNaturalWalk: return LCMeshCycleway;
+            case 78: case 95: return 7;
+            case LCMeshYardRepair: return 46;
+            case LCMeshYardDust: return 47;
+            case 98: case 99: case 101: case 102: return 8;
+        }
+        if ((slot>=12 && slot<28) || slot==LCMeshHotelSkyline || slot==LCMeshHistoricBrickSkyline || slot==LCMeshApartmentSkyline) {
+            NSInteger skyline=slot>=20 && slot<28 ? slot-8 : slot;
+            return LCMeshFittedFacadeStart+LCFacadeChoices(skyline,0).firstObject.unsignedIntegerValue;
+        }
+        NSInteger page=LCStreetArtPageForSlot(slot);
+        if (page>=0 && LCMeshIsStreetArtOverpaint(slot)) return LCStreetArtPageSlot(page,NO);
+        return slot;
+    };
+    return palette;
 }
