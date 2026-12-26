@@ -1343,16 +1343,20 @@ static HPerson *ApproachMutualBlock(HWalkNetwork *net,HPerson *p,float dt,simd_f
     *ours=p.position+d*(fminf(l,path.speed*dt)/l);
     HPerson *other=[net blocker:p at:*ours];
     HWalkAgenda *b=other.agenda;HPatrol *r=other.patrol;
-    if(!b||!r||b.retreat>=0||b.dwelling||b.blockedAge<=.85f||r.waiting||r.crossing||
+    if(!b||!r||b.dwelling||b.blockedAge<=.85f||r.waiting||r.crossing||
        r.next<1||r.next>=(NSInteger)r.route.count)return nil;
-    d=HVec(r.route[r.next])-other.position;l=simd_length(d);if(l<.035f)return nil;
-    *theirs=other.position+d*(fminf(l,r.speed*dt)/l);
+    NSInteger target=b.retreat>=0?b.retreat:r.next;
+    if(target>=(NSInteger)r.route.count)return nil;
+    d=HVec(r.route[target])-other.position;l=simd_length(d);
+    if(l<(b.retreat>=0?.06f:.035f))return nil;
+    float speed=b.retreat>=0?.85f:r.speed;
+    *theirs=other.position+d*(fminf(l,speed*dt)/l);
     return [net blocker:other at:*theirs]==p?other:nil;
 }
 typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
 - (BOOL)chooseLandingShoulder:(HPerson *)p leader:(HPerson *)other room:(NSData *)values
                      segments:(const HLandingProtectedSegment *)segments count:(int)segmentCount
-                       rejoin:(const simd_float2 *)entrance result:(simd_float2 *)result {
+                       result:(simd_float2 *)result {
     simd_float2 origin=p.position;
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(values,rooms,HLocalLandingRoomLimit);
     simd_float2 center=origin,chosen=0;float best=INFINITY;
@@ -1364,7 +1368,6 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
         float length=simd_distance_squared(origin,q);
         if(length<.66f*.66f||length>=best||length>2.35f*2.35f||
            !HLandingConnector(origin,q,rooms,count))continue;
-        if(entrance&&!HLandingConnector(q,*entrance,rooms,count))continue;
         BOOL clear=YES;
         for(int i=0;i<segmentCount;++i)if(HLandingSegmentDistanceSquared(q,segments[i].from,segments[i].to)<.66f*.66f){clear=NO;break;}
         if(!clear)continue;
@@ -1372,20 +1375,17 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
             if(simd_distance_squared(walker.position,q)<.66f*.66f){clear=NO;break;}
             float before=simd_distance_squared(walker.position,origin),closest=HLandingSegmentDistanceSquared(walker.position,origin,q);
             if(closest<.64f*.64f&&closest<before-.0001f){clear=NO;break;}
-            // The leader will move before the retreat resumes. Other
-            // walkers already occupying the return line can still trap it.
-            if(entrance&&walker!=other&&HLandingSegmentDistanceSquared(walker.position,q,*entrance)<.66f*.66f){clear=NO;break;}
             // The chosen shoulder must not become the next immediate
             // physical obstruction for a third nearby moving traveller.
             HPatrol *r=walker.patrol;
-            if(walker!=other&&r&&r.next>=1&&r.next<(NSInteger)r.route.count&&!walker.agenda.dwelling&&
+            NSInteger targetIndex=walker.agenda&&walker.agenda.retreat>=0?walker.agenda.retreat:r.next;
+            if(walker!=other&&r&&targetIndex>=0&&targetIndex<(NSInteger)r.route.count&&!walker.agenda.dwelling&&
                simd_distance_squared(walker.position,center)<16){
-                simd_float2 target=HVec(r.route[r.next]),d=target-walker.position;
+                simd_float2 target=HVec(r.route[targetIndex]),d=target-walker.position;
                 float l=simd_length(d);if(l>.05f&&HLandingSegmentDistanceSquared(q,walker.position,walker.position+d*fminf(1,1.34f/l))<.66f*.66f){clear=NO;break;}
             }
         }
-        if(!clear||![self verifiedDryLandingFrom:origin to:q]||
-           (entrance&&![self verifiedDryLandingFrom:q to:*entrance]))continue;
+        if(!clear||![self verifiedDryLandingFrom:origin to:q])continue;
         chosen=q;best=length;
     }
     if(!isfinite(best))return NO;*result=chosen;return YES;
@@ -1410,24 +1410,23 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
 
 - (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values signedGate:(id<HSignal>)gate {
     HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol,*r=other.patrol;
-    if(!a||a.retreat>=0||!r||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
+    if(!a||a.retreat>=0||!r)return NO;
+    NSInteger retreat=other.agenda.retreat;
     // Protect the leader's real remaining local path, not its heading;
     // intersecting ordinary approach routes often have the same yaw.
     HLandingProtectedSegment segments[10];int count=0;float travel=0;simd_float2 from=other.position;
-    for(NSInteger j=r.next;j<(NSInteger)r.route.count&&count<10&&travel<2.35f;j++){
+    for(NSInteger j=retreat>=0?retreat:r.next;j>=0&&j<(NSInteger)r.route.count&&count<10&&travel<2.35f;j+=retreat>=0?-1:1){
+        if(retreat>=0&&j<retreat&&other.agenda.gates[@(j+1)])break;
         simd_float2 to=HVec(r.route[j]),d=to-from;float l=simd_length(d);if(l<.001f)continue;
         // Protect the real ingress too, but do not grant any crossing.
         if(l+travel>2.35f)to=from+d*((2.35f-travel)/l);
         segments[count++]=(HLandingProtectedSegment){from,to};travel+=simd_distance(from,to);from=to;
     }
     simd_float2 chosen;
-    if(!count)return NO;
-    simd_float2 entrance=HVec(path.route[path.next]);
-    if(gate&&[self chooseLandingShoulder:p leader:other room:values segments:segments count:count rejoin:&entrance result:&chosen])
-        return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next direct:YES];
-    if(![self chooseLandingShoulder:p leader:other room:values segments:segments count:count rejoin:NULL result:&chosen])return NO;
+    if(!count||![self chooseLandingShoulder:p leader:other room:values segments:segments count:count result:&chosen])return NO;
     HLandingRoom rooms[HLocalLandingRoomLimit];
     int roomCount=gate?HLandingRead(values,rooms,HLocalLandingRoomLimit):0;
+    simd_float2 entrance=HVec(path.route[path.next]);
     BOOL direct=roomCount&&HLandingConnector(chosen,entrance,rooms,roomCount)&&
         [self verifiedDryLandingFrom:chosen to:entrance];
     return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next direct:direct];
@@ -1442,7 +1441,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     if(!_approachRooms.count)return NO;
     simd_float2 ourStep,theirStep;
     HPerson *other=ApproachMutualBlock(self,p,dt,&ourStep,&theirStep);
-    if(!other||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
+    if(!other||(other.agenda.retreat<0&&![self resident:other.agenda.seed orderedBefore:a.seed]))return NO;
     // The existing ordinary route's nearby nodes, not an arbitrary geometric
     // search into the roadside. This can only nominate an attached dry disk.
     NSUInteger nodeCount=_nodes.length/sizeof(simd_float2);
@@ -1456,10 +1455,17 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     // Signed room permission applies when two walkers physically contest
     // the same imminent gate start. Ordinary traffic farther down either
     // approach keeps the existing strip and ordinary-room recovery.
-    id<HSignal> gate=a.gates[@(path.next+1)];
     NSInteger otherNext=other.patrol.next;
-    if(gate!=other.agenda.gates[@(otherNext+1)]||
-       simd_distance_squared(HVec(path.route[path.next]),HVec(other.patrol.route[otherNext]))>.04f*.04f)gate=nil;
+    id<HSignal> gate=other.agenda.gates[@(otherNext+1)];
+    if(gate){
+        // A retreating walker keeps its original gate and priority. The
+        // ordinary walker may be farther from the same signed entrance.
+        NSInteger searchEnd=other.agenda.retreat>=0?last:path.next+1;
+        NSInteger index=path.next+1;
+        while(index<=searchEnd&&!a.gates[@(index)])++index;
+        if(index>searchEnd||a.gates[@(index)]!=gate||
+           simd_distance_squared(HVec(path.route[index-1]),HVec(other.patrol.route[otherNext]))>.04f*.04f)gate=nil;
+    }
     NSData *cover=[self approachCover:nodes origin:p.position signedGate:gate];
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
     // Both actual normal proposed moves must lie wholly inside certified dry
@@ -1472,7 +1478,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     // Only the existing deterministic lower priority takes a verified
     // shoulder, then rejoins its unchanged unvisited suffix. No new path
     // across the road and no skipped crossing/agenda.
-    return [self yieldForOrdinaryApproach:p leader:other cover:cover signedGate:gate];
+    return [self yieldForOrdinaryApproach:p leader:other cover:cover signedGate:a.gates[@(path.next+1)]==gate?gate:nil];
 }
 
 - (BOOL)findStockPassingPath:(HWalkAgenda *)a person:(HPerson *)p {

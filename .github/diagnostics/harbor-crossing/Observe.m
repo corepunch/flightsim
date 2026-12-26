@@ -65,11 +65,12 @@ static BOOL ObserveRoomRetreat(id net,SEL command,HWalkAgenda *agenda,HPerson *p
     BOOL signedMouth=gate>0&&gate<(NSInteger)path.route.count&&
         simd_distance_squared(origin,HVec(path.route[gate-1]))<=2.35f*2.35f;
     simd_float2 start=signedMouth?HVec(path.route[gate-1]):origin;
+    NSInteger leaderRetreat=leader.agenda.retreat;
     BOOL success=OriginalRoomRetreat(net,command,agenda,person,leader,shoulder,resume,direct);
     if(success&&signedMouth)
-        printf("ROOMSHOULDER\t%d\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%ld\t%d\n",
+        printf("ROOMSHOULDER\t%d\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%ld\t%d\t%ld\n",
                ReviewTick,person.identifier.UTF8String,leader.identifier.UTF8String,
-               origin.x,origin.y,shoulder.x,shoulder.y,start.x,start.y,(long)gate,direct);
+               origin.x,origin.y,shoulder.x,shoulder.y,start.x,start.y,(long)gate,direct,(long)leaderRetreat);
     return success;
 }
 static void InstallPassiveRoomTrace(void) {
