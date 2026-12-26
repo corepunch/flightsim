@@ -174,6 +174,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic) float distance;
 @property(nonatomic) BOOL dirty;
 @property(nonatomic,readonly) BOOL mounted;
+@property(nonatomic) simd_float3 cachedLow,cachedHigh;
 - (void)measure:(simd_float3)eye;
 - (void)publish:(BOOL)show palette:(NSArray<SCNMaterial *> *)palette;
 @end
@@ -192,6 +193,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
     _requested = levels;
 }
 - (void)setGeometry:(LCPreparedSceneBuilding *)geometry {
+    if (geometry) { _cachedLow=geometry.low; _cachedHigh=geometry.high; }
     _geometry = geometry;
     _needsInstall = YES;
 }
@@ -955,12 +957,24 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 }
 
 - (void)publishSceneryAt:(simd_float3)eye view:(const LCCityView *)view {
-    [self publishSignalsAt:eye view:view];
+    [self publishSignalsAt:eye view:getenv("FULL_SIGNALS") ? NULL : view];
+    BOOL retire=getenv("COLD_DRAW")!=NULL;
+    NSUInteger rebuilt=0;
+    CFTimeInterval rebuildTime=0;
     for (LCHousingCell *cell in _housing.objectEnumerator) @autoreleasepool {
-        LCPreparedSceneBuilding *building = cell.geometry;
-        LCCityBounds bounds = {building.low,building.high};
-        [cell publish:LCCityBoundsVisible(bounds,eye,view,cell.mounted,INFINITY) palette:_buildingPalette];
+        LCCityBounds bounds={cell.cachedLow,cell.cachedHigh};
+        BOOL visible=LCCityBoundsVisible(bounds,eye,view,cell.mounted,INFINITY);
+        if (visible && !cell.geometry) {
+            CFTimeInterval start=CFAbsoluteTimeGetCurrent();
+            LCBuildingOutput *output=LCBuildingGenerate(cell.plans,cell.levels,[_city damageForKey:cell.key],_garages);
+            cell.geometry=[[LCPreparedSceneBuilding alloc] initWithOutput:output];
+            rebuildTime+=CFAbsoluteTimeGetCurrent()-start;
+            rebuilt++;
+        }
+        [cell publish:visible palette:_buildingPalette];
+        if (retire && !visible && cell.geometry) cell.geometry=nil;
     }
+    if (rebuilt) printf("REBUILD cells=%lu ms=%.3f\n",(unsigned long)rebuilt,1000*rebuildTime);
 }
 
 - (void)updateCityForEye:(simd_float3)eye time:(double)time {

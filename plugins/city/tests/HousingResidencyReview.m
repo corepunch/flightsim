@@ -148,6 +148,11 @@ int main(int argc, char **argv) {
         ReviewRequire(queue && pass.colorAttachments[0].texture && pass.depthAttachment.texture, @"Cannot allocate native targets");
         NSMutableData *candidate = [NSMutableData dataWithLength:size.width * size.height * 4];
         NSMutableData *reference = [candidate mutableCopy];
+        if (getenv("SIGNALS_ONLY")) {
+            CheckSignalResidency(scenery,(LCCityMap *)world.city,size);
+            printf("SIGNALS retired, returned at current phase, orthographic fallback passed\n");
+            return 0;
+        }
         simd_float4x4 origin = view.camera.simdTransform;
         NSUInteger culled = 0, signalsCulled = 0;
         // Fixed spawn, abrupt reversal, then an elevated street-level
@@ -179,9 +184,11 @@ int main(int argc, char **argv) {
             NSUInteger mounted = Mounted(scenery);
             NSUInteger signals = MountedSignals(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, candidate);
+            Draw(renderer, queue, pass, size, world.elapsed, candidate);
             [scenery updateForCamera:view.camera viewport:size time:world.elapsed];
             NSUInteger total = Mounted(scenery);
             NSUInteger allSignals = MountedSignals(scenery);
+            Draw(renderer, queue, pass, size, world.elapsed, reference);
             Draw(renderer, queue, pass, size, world.elapsed, reference);
             ReviewRequire(mounted > 0 && mounted <= total, @"Invalid housing publication");
             Compare(candidate, reference, mounted, total, i);

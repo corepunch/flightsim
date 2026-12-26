@@ -1,7 +1,7 @@
-name: Compare cold material demand
+name: Check signal and prepared mesh residency
 on:
   push:
-    branches: [qa/material-proof]
+    branches: [qa/demand-junctions]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       - name: Fetch paired revisions
         run: |
           git init
-          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 8a2e1a2db50a2db5d159506eb2b783bf70b6839c
+          git fetch --no-tags --depth=24 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 8a2e1a2db50a2db5d159506eb2b783bf70b6839c
           git checkout --detach "$GITHUB_SHA"
           python3 -m venv "$RUNNER_TEMP/boot"
           "$RUNNER_TEMP/boot/bin/python" -m pip install uv
@@ -25,30 +25,19 @@ jobs:
           root=build/HarborChecks/Optimized
           check=games/harbor-district/tests/Checks.mk
           map=games/harbor-district/data/maps/smena
-          for arm in combined palette base; do
-            if [[ "$arm" != combined ]]; then
-              rev=fed6e070
-              if [[ "$arm" == palette ]]; then rev=8a2e1a2d; fi
-              git checkout "$rev" -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
-              git checkout dfe757b4 -- games/harbor-district/tests/GrandMeridianReview.m
-            fi
-            sed -i '' 's/frame<12/frame<(getenv("READ_FIRST")?1:12)/' games/harbor-district/tests/GrandMeridianReview.m
-            sed -i '' '/material.name = url.path;/a\
-              if (getenv("CITY_TRACE")) printf("PHOTO %s %d\\n",path.UTF8String,tiled);
-            ' plugins/city/render/CityMaterials.m
-            make -j 4 -f "$check" root="$root" startup_release=1 prepare-public-interior-review
-            if [[ "$arm" == combined ]]; then
-              wait "$cook"
-              for review in WindowMaskIdentityReview CanopyBakeReview; do
-                make -j 4 -f "$check" root="$root" review="$review" startup_release=1 "$root/Reviews/$review/review"
-              done
-            fi
-            for i in 1 2 3 night first trace; do
-              unset READ_FIRST CITY_TRACE
-              if [[ "$i" == trace ]]; then export CITY_TRACE=1 READ_FIRST=1; fi
-              if [[ "$i" == first ]]; then export READ_FIRST=1; fi
-              export HARBOR_FIXED_HOUR=12
-              if [[ "$i" == night ]]; then export HARBOR_FIXED_HOUR=23; fi
+          sed -i '' 's/frame<12/frame<(getenv("READ_FIRST")?1:12)/' games/harbor-district/tests/GrandMeridianReview.m
+          make -j 4 -f "$check" root="$root" startup_release=1 prepare-public-interior-review
+          wait "$cook"
+          make -j 4 -f "$check" root="$root" review=HousingResidencyReview startup_release=1 "$root/Reviews/HousingResidencyReview/review"
+          for i in 1 2 3 night first; do
+            unset READ_FIRST
+            if [[ "$i" == first ]]; then export READ_FIRST=1; fi
+            export HARBOR_FIXED_HOUR=12
+            if [[ "$i" == night ]]; then export HARBOR_FIXED_HOUR=23; fi
+            for arm in base signals cold; do
+              unset FULL_SIGNALS COLD_DRAW
+              if [[ "$arm" == base ]]; then export FULL_SIGNALS=1; fi
+              if [[ "$arm" == cold ]]; then export COLD_DRAW=1; fi
               echo "ARM $arm $i"
               "$root/Reviews/GrandMeridianReview/review" "$map" "$RUNNER_TEMP/probe-$arm-$i" --startup
             done
@@ -79,5 +68,6 @@ jobs:
           root=build/HarborChecks/Optimized
           map=games/harbor-district/data/maps/smena
           export HARBOR_FIXED_WEATHER=clear
-          "$root/Reviews/WindowMaskIdentityReview/review" "$map" 1
-          "$root/Reviews/CanopyBakeReview/review" "$map" 1
+          export HARBOR_FIXED_HOUR=12
+          SIGNALS_ONLY=1 "$root/Reviews/HousingResidencyReview/review" "$map"
+          COLD_DRAW=1 "$root/Reviews/HousingResidencyReview/review" "$map"
