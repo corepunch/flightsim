@@ -1416,10 +1416,23 @@ static void HCheckVillaMeshes(LCCityMap *map) {
     printf("PASS: %lu actual villas, three consistent families %lu/%lu/%lu; skyline/flat/close tris %lu/%lu/%lu, per-home peaks %lu/%lu/%lu.\n",(unsigned long)houses,(unsigned long)family[0],(unsigned long)family[1],(unsigned long)family[2],(unsigned long)total[0],(unsigned long)total[1],(unsigned long)total[2],(unsigned long)peak[0],(unsigned long)peak[1],(unsigned long)peak[2]);
 }
 
+static float HLandmarkSurfaceArea(LCMesh *mesh, NSInteger slot) {
+    NSData *vertices=HBuildingVertices(mesh,slot);
+    const HBuildingVertex *v=vertices.bytes;
+    HCheck(vertices.length%(3*sizeof(*v))==0);
+    float area=0;
+    for(NSUInteger i=0;i<vertices.length/sizeof(*v);i+=3) {
+        simd_float3 a={v[i].x,v[i].y,v[i].z},b={v[i+1].x,v[i+1].y,v[i+1].z},c={v[i+2].x,v[i+2].y,v[i+2].z};
+        area+=.5f*simd_length(simd_cross(b-a,c-a));
+    }
+    return area;
+}
+
 // Check the actual cooked landmark records at every native detail level,
 // including the new fixed church glazing and existing measured photo windows.
 static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
     BOOL upper=NO;
+    float clockTrim[3]={0};
     for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
         @autoreleasepool {
             LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
@@ -1451,8 +1464,19 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
                 for(LCBuildingWall *wall in plan.walls) HCheck(!wall.front && !wall.runs.count);
                 HCheck(!geometry.street || !geometry.street.groups.count);
                 HCheck(!geometry.upper || !geometry.upper.groups.count);
-                if(plan.style==LCBuildingStyleCivicClock) HCheck(HBuildingGroup(geometry.shell,LCMeshLandmarkClock()));
-                if(plan.style==LCBuildingStyleMaritimeLantern) HCheck(HBuildingGroup(geometry.shell,5));
+                if(plan.style==LCBuildingStyleCivicClock) {
+                    HCheck(HBuildingGroup(geometry.shell,LCMeshLandmarkClock()).indices.length==plan.walls.count*6*sizeof(uint32_t));
+                    clockTrim[HBuildingLevels[i]]=HLandmarkSurfaceArea(geometry.shell,LCMeshPlasterTrim());
+                }
+                if(plan.style==LCBuildingStyleMaritimeLantern) {
+                    HCheck(HBuildingGroup(geometry.shell,5).indices.length==plan.walls.count*3*6*sizeof(uint32_t));
+                    float glass=0;
+                    for(LCBuildingWall *wall in plan.walls) {
+                        // Two 25 mm jamb lips and two 70 mm solid mullions.
+                        glass+=(wall.width-2*fminf(.20f,wall.width*.16f)-.19f)*(wall.top-wall.base)*.63f;
+                    }
+                    HCheck(fabsf(HLandmarkSurfaceArea(geometry.shell,5)-glass)<.01f);
+                }
             }
             const HBuildingVertex *v=geometry.shell.vertices.bytes;
             NSUInteger n=geometry.shell.vertices.length/sizeof(*v);
@@ -1525,6 +1549,11 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
         }
     }
     HCheck(LCRoofEquipmentPlan(plan).length==0);
+    if(plan.style==LCBuildingStyleCivicClock) {
+        HCheck(clockTrim[LCBuildingDetailSkyline]>0);
+        HCheck(clockTrim[LCBuildingDetailFlat]>clockTrim[LCBuildingDetailSkyline]);
+        HCheck(fabsf(clockTrim[LCBuildingDetailClose]-clockTrim[LCBuildingDetailFlat])<.01f);
+    }
     return upper;
 }
 

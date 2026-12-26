@@ -79,7 +79,7 @@ interior or overwrite the existing shop/business identities.
 | St Elian | Twin Gothic towers, stained glass and public square |
 | Fortune Crown | Art Deco stepped tower |
 | Grand Meridian | Grand hotel corner skyline |
-| Fortune Civic Offices | Raised stone clock, two pavilions |
+| Fortune Civic Offices | Four clock faces with projecting stone jambs, deep hoods and sills at street range, two pavilions |
 | Covered Market | Gabled clerestory and entry roof |
 | Palace Theatre House | Stepped historic stagehouse crown |
 | Lantern Court | Three distinct slate/heritage roof profiles |
@@ -93,7 +93,7 @@ interior or overwrite the existing shop/business identities.
 | West Port Foundry | Two-tier brick chimney, boiler clerestory |
 | Grain Elevators | Three original corrugated silo masses |
 | South Port Powerhouse | Gabled turbine hall, two transformer stacks and a capped brick boiler chimney |
-| Dock Signal Tower | Glazed lantern over octagonal signal shaft |
+| Dock Signal Tower | Octagonal lantern with 24 recessed panes, metal mullions, projecting hoods and returned sills |
 | Ferry Quay Hall | Gabled pier pavilion |
 | Boardwalk Belvedere | Compact mansard lookout |
 
