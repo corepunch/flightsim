@@ -53,7 +53,7 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
 }
 static void AuditPrint(const char *scope,Audit a){printf("%s meshes=%lu groups=%lu compact=%lu wide=%lu vertices=%llu triangles=%llu raw-index=%llu SCN-index=%llu semantic-digest=%016llx\n",scope,(unsigned long)a.meshes,(unsigned long)a.groups,(unsigned long)a.compact,(unsigned long)a.wide,a.vertices,a.triangles,a.raw,a.scene,a.digest);}
 // A raw Metal source may draw correctly and still be invisible to the CPU
-// hit tester. Probe the centre of a large real shell triangle, away from
+// hit tester. Probe the centre of a large real building triangle, away from
 // seams, in two prepared scenes. No framebuffer or screenshot is needed.
 static void AuditBuildingHit(SCNNode *a, SCNNode *b, id<MTLDevice> device) {
     SCNGeometrySource *positions=[a.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -88,7 +88,7 @@ static void AuditBuildingHit(SCNNode *a, SCNNode *b, id<MTLDevice> device) {
         renderers[i]=[SCNRenderer rendererWithDevice:device options:nil];
         SCNRenderer *renderer=renderers[i];
         renderer.scene=[SCNScene scene];
-        // Isolate the shell from potentially coincident decals and other parts.
+        // Isolate the part from neighboring meshes and coincident decals.
         [renderer.scene.rootNode addChildNode:[(i ? b : a) clone]];
         CHECK([renderer prepareObject:renderer.scene shouldAbortBlock:nil]);
         hits[i]=[renderer.scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
@@ -108,7 +108,8 @@ static NSUInteger AuditBuildingStreams(LCBuildingStreams *streams,LCBuildingOutp
     LCSceneInstallBuilding(output,reference,palette);
     [streams install:output root:candidate palette:palette];
     CHECK(reference.childNodes.count==candidate.childNodes.count);
-    id<MTLBuffer> cell=LCBuildingVertexBuffer(candidate.childNodes.firstObject.geometry);
+    id<MTLBuffer> cell=nil;
+    NSUInteger used=0;
     BOOL picked=NO;
     for (NSUInteger i=0;i<reference.childNodes.count;i++) {
         SCNNode *a=reference.childNodes[i],*b=candidate.childNodes[i];
@@ -120,9 +121,18 @@ static NSUInteger AuditBuildingStreams(LCBuildingStreams *streams,LCBuildingOutp
             CHECK(e.bytesPerIndex==f.bytesPerIndex && [e.data isEqual:f.data]);
         }
         id<MTLBuffer> buffer=LCBuildingVertexBuffer(g);
+        if (!buffer) {
+            CHECK(SCNMatrix4EqualToMatrix4(a.transform,b.transform));
+            CHECK(g.geometrySources.count==a.geometry.geometrySources.count);
+            for (NSUInteger j=0;j<g.geometrySources.count;j++) {
+                SCNGeometrySource *actual=g.geometrySources[j],*expected=a.geometry.geometrySources[j];
+                CHECK([actual.semantic isEqual:expected.semantic] && [actual.data isEqual:expected.data]);
+            }
+            continue;
+        }
+        if (!cell) cell=buffer;
         CHECK(buffer==cell);
-        if (!buffer) continue;
-        if (pickDevice && [a.name isEqual:@"shell"]) {
+        if (pickDevice && !picked) {
             AuditBuildingHit(a,b,pickDevice);
             picked=YES;
         }
@@ -132,7 +142,9 @@ static NSUInteger AuditBuildingStreams(LCBuildingStreams *streams,LCBuildingOutp
         BOOL tiled=pos.dataStride==sizeof(MeshTiledBuildingVertex);
         CHECK(pos.vectorCount==v.vectorCount && (tiled || pos.dataStride==sizeof(MeshBuildingVertex)));
         CHECK([g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==(tiled?2:1));
-        CHECK(pos.dataOffset+pos.vectorCount*pos.dataStride<=buffer.length);
+        CHECK(pos.dataOffset<=used);
+        used=MAX(used,pos.dataOffset+pos.vectorCount*pos.dataStride);
+        CHECK(used<=buffer.length);
         for (NSUInteger j=0;j<pos.vectorCount;j++) {
             const uint8_t *row=(const uint8_t *)buffer.contents+pos.dataOffset+j*pos.dataStride;
             const MeshBuildingVertex *packed=(const MeshBuildingVertex *)row;
@@ -149,6 +161,7 @@ static NSUInteger AuditBuildingStreams(LCBuildingStreams *streams,LCBuildingOutp
             }
         }
     }
+    CHECK(used==cell.length);
     if (cell && pickDevice) CHECK(picked);
     return cell.length;
 }
@@ -162,6 +175,9 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
     BOOL qualify=[NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue];
     if (qualify) CHECK(device);
     LCBuildingStreams *streams=[[LCBuildingStreams alloc] initWithDevice:device];
+    streams.didFallback=^(int part,const char *reason) {
+        printf("Building part %d kept float attributes (%s)\n",part,reason);
+    };
     NSUInteger packedBytes=0;
     for(NSInteger level=LCBuildingDetailSkyline;level<=LCBuildingDetailClose;++level) @autoreleasepool {
         NSMutableArray *levels=[NSMutableArray array];
@@ -171,7 +187,11 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
         AuditMesh(o.upper,palette,compact,&building);
         AuditMesh(o.street,palette,compact,&building);
         AuditMesh(o.balconies,palette,compact,&building);
-        if (streams) packedBytes+=AuditBuildingStreams(streams,o,palette,qualify ? device : nil);
+        if (streams) {
+            NSUInteger bytes=AuditBuildingStreams(streams,o,palette,qualify ? device : nil);
+            printf("Building LOD %ld: %lu packed bytes\n",(long)level,(unsigned long)bytes);
+            packedBytes+=bytes;
+        }
     }
     if (device) {
         CHECK(packedBytes>0);
