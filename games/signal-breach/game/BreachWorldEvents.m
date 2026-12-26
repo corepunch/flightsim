@@ -94,7 +94,9 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
         if(map->elevation){
             // A mover in an elevated map needs a flat threshold. Probe both
             // sides of its full lane against the same authoritative deck.
-            unsigned laneSides=0;
+            bool hasCrossing=false;
+            int stepX=nx!=0,stepZ=nz!=0;
+            GridDirection forward=stepX?GridEast:GridSouth,back=stepX?GridWest:GridNorth;
             for(int j=0;j<map->height;j++)for(int i=0;i<map->width;i++){
                 double dx=map->originX+i*BreachTacticsCellMeters-x;
                 double dz=map->originZ+j*BreachTacticsCellMeters-z;
@@ -103,9 +105,15 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
                 BreachTacticsTile tile=BreachTacticsTileAt(map,c);
                 if(tile!=BreachTacticsFloor&&tile!=BreachTacticsExit)continue;
                 if(lroundf(1000*BreachGroundHeight(map,c))!=base)return nil;
-                laneSides|=(nx?dx:dz)<0?1u:2u;
+                double axial=stepX?dx:dz;
+                if(axial>=0 || axial+BreachTacticsCellMeters<0)continue;
+                GridCell other={i+stepX,j+stepZ,0};
+                BreachTacticsTile opposite=BreachTacticsTileAt(map,other);
+                if(opposite!=BreachTacticsFloor&&opposite!=BreachTacticsExit)continue;
+                if(!(map->edgeMask[j*map->width+i]&(1u<<forward))&&
+                   !(map->edgeMask[other.z*map->width+other.x]&(1u<<back)))hasCrossing=true;
             }
-            if(laneSides!=3)return nil;
+            if(!hasCrossing)return nil;
         }
         WTMover m={{{(int32_t)llround(x*1000-hx),(int32_t)base,(int32_t)llround(z*1000-hz)},
                     {(int32_t)llround(x*1000+hx),(int32_t)(base+height),(int32_t)llround(z*1000+hz)}},travel,(uint16_t)duration};
