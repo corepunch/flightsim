@@ -32,7 +32,7 @@ static NSUInteger ActiveLights(SCNNode *root,NSString *name) {
     return active;
 }
 
-static void CheckLightFixtures(HRenderer *view,LCDayState state,BOOL underground,BOOL downtown,BOOL driving) {
+static void CheckLightFixtures(HWorld *world,HRenderer *view,LCDayState state,BOOL underground,BOOL downtown,BOOL driving) {
     SCNNode *root=view.scene.rootNode;
     NSUInteger street=ActiveLights(root,@"CityMap:street-light"),tunnel=ActiveLights(root,@"CityMap:tunnel-light");
     ReviewRequire(street<=6 && tunnel<=4,@"Exceeded local light budget");
@@ -54,16 +54,26 @@ static void CheckLightFixtures(HRenderer *view,LCDayState state,BOOL underground
                     @"Measured photo mask lost at scene material copy");
                 ReviewRequire(fabs([[m valueForKey:@"nightWindows"] floatValue]-state.windows)<.01f,@"Photo window lights disagree with clock");
             }
-            if ([surface containsString:@"vehicleNight"]) {
-                [vehicleLenses addObject:m];
-                ReviewRequire(fabs([[m valueForKey:@"vehicleNight"] floatValue]-state.street)<.01f,@"Vehicle lamp lenses disagree with clock");
-            }
             if (![m.name isEqual:@"lampLens"]) continue;
             ReviewRequire(!shared || shared==m,@"Street lens not shared inside review scene");
             shared=m; ++lenses;
             ReviewRequire(fabs(m.emission.intensity-1.15f*state.street)<.01f,@"Street lamp lens disagrees with clock");
         }
     }];
+    NSDictionary *vehicles=[view valueForKey:@"vehicles"];
+    HCar *driver=world.currentCar;
+    for(HCar *car in world.cars){
+        HVehicleMounted *mounted=[vehicles[car.identifier] valueForKey:@"mounted"];
+        if(!mounted)continue;
+        float expected=car==driver || car.civilianDriver!=nil ? state.street : 0;
+        for(SCNNode *lod in @[mounted.near,mounted.far])
+            for(SCNNode *part in lod.childNodes)for(SCNMaterial *m in part.geometry.materials){
+                if(![m.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"])continue;
+                [vehicleLenses addObject:m];
+                ReviewRequire(fabs([[m valueForKey:@"vehicleNight"] floatValue]-expected)<.01f,
+                    [NSString stringWithFormat:@"Vehicle lamp lenses disagree with driver power and clock: %@",car.identifier]);
+            }
+    }
     if (downtown) ReviewRequire(photoMasks.count>0 && vehicleLenses.count>0,@"No actual measured facade/vehicle lamp materials");
     printf("  local street=%lu tunnel=%lu headlights=%lu shared lenses=%lu facade masks=%lu vehicle finishes=%lu\n",
            (unsigned long)street,(unsigned long)tunnel,(unsigned long)headlights,(unsigned long)lenses,
@@ -116,7 +126,7 @@ static void CaptureShot(HWorld *world,HRenderer *view,WorldScene *worldScene,SCN
     }
     printf("hour=%.2f scene=%s sim_ms=%.2f presentation_ms=%.2f render_wait_ms=%.2f gpu_ms=%.2f peak_total_ms=%.2f\n",
            state.hour,shot.name.UTF8String,simulation/frames,presentation/frames,wall/frames,gpu/frames,peak);
-    CheckLightFixtures(view,state,shot.underground,[shot.name isEqual:@"downtown"],world.currentCar!=nil);
+    CheckLightFixtures(world,view,state,shot.underground,[shot.name isEqual:@"downtown"],world.currentCar!=nil);
     NSImage *image=[renderer snapshotAtTime:world.elapsed withSize:size antialiasingMode:SCNAntialiasingModeNone];
     NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
     ReviewSavePNG(bitmap,[output URLByAppendingPathComponent:[shot.name stringByAppendingPathExtension:@"png"]]);
