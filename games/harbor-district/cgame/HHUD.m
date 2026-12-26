@@ -79,7 +79,8 @@ static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.1
 static const CGFloat MapRadius = 66;
 
 @interface HMinimap : SKNode
-- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high;
+@property(nonatomic,readonly) SKNode *chartRoot;
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high;
 - (void)updateFrame:(HarborHUDFrame)frame waypoint:(nullable NSValue *)waypoint;
 - (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal;
 @end
@@ -93,7 +94,7 @@ static const CGFloat MapRadius = 66;
     HLabel *_north,*_distance;
 }
 
-- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high {
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high {
     if (!(self = [super init])) return nil;
     SKCropNode *crop = [SKCropNode node];
     SKShapeNode *mask = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
@@ -105,12 +106,11 @@ static const CGFloat MapRadius = 66;
     sea.fillColor = [SKColor colorWithRed:.07 green:.29 blue:.40 alpha:1];
     sea.strokeColor = SKColor.clearColor;
     [crop addChild:sea];
-    SKSpriteNode *chart = [SKSpriteNode spriteNodeWithTexture:texture];
-    chart.size = CGSizeMake(high.x - low.x, high.y - low.y);
-    chart.position = CGPointMake((high.x + low.x) / 2, -(high.y + low.y) / 2);
+    _chartRoot = [SKNode node];
+    _chartRoot.position = CGPointMake((high.x + low.x) / 2, -(high.y + low.y) / 2);
     _district = [SKNode node];
     _district.zPosition = 1;
-    [_district addChild:chart];
+    [_district addChild:_chartRoot];
     _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborRadar:route";_roadRoute.zPosition=1;[_district addChild:_roadRoute];
     [crop addChild:_district];
 
@@ -194,6 +194,7 @@ static NSString *const HarborLayout =
 @implementation HHUD {
     HUDProgram _layout;
     NSArray<SKNode *> *_widgets;
+    SKNode *_polygons;
     HMinimap *_map;
     HMapOverview *_overview;
     HLabel *_credit, *_clock, *_message, *_instruction, *_mapButton;
@@ -208,15 +209,29 @@ static NSString *const HarborLayout =
     int _clockSecond;
 }
 
-- (instancetype)initWithChart:(CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
+- (instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
     if (!(self = [super initWithSize:CGSizeMake(1280, 720)])) return nil;
     if (!HUDCompile(HarborLayout, HarborWidgets, WidgetCount, &_layout)) return nil;
     self.scaleMode = SKSceneScaleModeAspectFit;
     self.backgroundColor = SKColor.clearColor;
-    SKTexture *mapTexture=chart?[SKTexture textureWithCGImage:chart]:[SKTexture textureWithImageNamed:@"missing-map"];
-    _map = [[HMinimap alloc] initWithTexture:mapTexture low:low high:high];
+    // One polygon tree moves between mutually exclusive views.
+    SKNode *polygons = [SKNode node];
+    polygons.name = @"HarborChart:polygons";
+    if (!HCityReadChart(city, ^(uint32_t rgb, CGPathRef path) {
+        SKShapeNode *layer = [SKShapeNode shapeNodeWithPath:path];
+        layer.strokeColor = SKColor.clearColor;
+        layer.lineWidth = 0;
+        layer.fillColor = [SKColor colorWithRed:(rgb >> 16) / 255.0
+            green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+        // Preserve paint order beneath the route even with sibling sorting.
+        layer.zPosition = 1.0 - 1.0 / (polygons.children.count + 1);
+        [polygons addChild:layer];
+    })) return nil;
+    _polygons = polygons;
+    _map = [[HMinimap alloc] initWithLow:low high:high];
+    [_map.chartRoot addChild:_polygons];
     _map.name=@"HarborRadar";
-    _overview=[[HMapOverview alloc]initWithTexture:mapTexture low:low high:high credit:credit];
+    _overview=[[HMapOverview alloc]initWithLow:low high:high credit:credit];
     _overview.hidden=YES;_overview.zPosition=100;_overview.name=@"HarborMap";[self addChild:_overview];
     _mapButton=[[HLabel alloc]initWithSize:17 color:Ivory()];
     _mapButton.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeRight;_mapButton.name=@"HarborHUD:map-button";
@@ -388,6 +403,8 @@ static NSString *const HarborLayout =
 - (BOOL)mapOpen {return _mapOpen;}
 - (void)setMapOpen:(BOOL)mapOpen {
     if(_mapOpen==mapOpen)return;
+    [_polygons removeFromParent];
+    [(mapOpen ? _overview.chartRoot : _map.chartRoot) addChild:_polygons];
     _mapOpen=mapOpen;_overview.hidden=!mapOpen;_mapPanning=NO;[_overview endPan];
     if(mapOpen){[_overview openAt:_lastFrame.position];[_flash removeAllActions];_flash.alpha=0;}
     else [_overview cancelCheckpointRestart];

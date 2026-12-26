@@ -5,7 +5,7 @@
 #import <objc/runtime.h>
 
 @interface LCCityPresentationResources : NSObject
-@property(nonatomic,strong) id chart,landCover;
+@property(nonatomic,strong) id landCover;
 @property(nonatomic,strong) LCRailCoach *coach;
 @end
 @implementation LCCityPresentationResources
@@ -17,12 +17,10 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
         LCCityPresentationResources *resources = objc_getAssociatedObject(city,&resourceKey);
         if (resources) return resources;
         resources = [LCCityPresentationResources new];
-        NSURL *chart = [city.directory URLByAppendingPathComponent:@"radar.jpg"];
         NSURL *cover = [city.directory URLByAppendingPathComponent:@"landcover.png"];
-        resources.chart = CFBridgingRelease(LCCityImageAtURL(chart,0));
         resources.landCover = CFBridgingRelease(LCCityImageAtURL(cover,0));
-        if (!resources.chart || !resources.landCover) {
-            NSLog(@"City resources: invalid image at %@",(!resources.chart ? chart : cover).path);
+        if (!resources.landCover) {
+            NSLog(@"City resources: invalid image at %@",cover.path);
             return nil;
         }
         NSURL *poster = [city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"];
@@ -220,9 +218,41 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 }
 @end
 
-CGImageRef HCityChart(id<HCity> map) {
-    LCCityPresentationResources *resources = PresentationResources((LCCityMap *)map);
-    return (__bridge CGImageRef)resources.chart;
+// HCP1 is a sequence of RGB fills. Decode directly into paths in centred,
+// north-up world metres. Do not retain the input buffer after construction.
+BOOL HCityReadChart(id<HCity> map, void (^draw)(uint32_t, CGPathRef)) {
+    NSURL *url = [((LCCityMap *)map).directory URLByAppendingPathComponent:@"radar.bin"];
+    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+    if (data.length < 4 || data.length % 4 || memcmp(data.bytes, "HCP1", 4)) return NO;
+    const uint32_t *words = data.bytes;
+    NSUInteger end = data.length / 4, cursor = 1;
+    simd_float2 span = map.high - map.low;
+    while (cursor < end) {
+        if (end - cursor < 2) return NO;
+        uint32_t rgb = CFSwapInt32LittleToHost(words[cursor++]);
+        uint32_t bytes = CFSwapInt32LittleToHost(words[cursor++]);
+        if (rgb > 0xffffff || !bytes || bytes % 4 || bytes / 4 > end - cursor) return NO;
+        NSUInteger limit = cursor + bytes / 4;
+        CGMutablePathRef path = CGPathCreateMutable();
+        while (cursor < limit) {
+            uint32_t count = CFSwapInt32LittleToHost(words[cursor++]);
+            if (count < 3 || count > limit - cursor) {
+                CGPathRelease(path);
+                return NO;
+            }
+            for (uint32_t i = 0; i < count; ++i) {
+                uint32_t xy = CFSwapInt32LittleToHost(words[cursor++]);
+                CGFloat x = ((xy & 65535) / 65535.0 - .5) * span.x;
+                CGFloat y = (.5 - (xy >> 16) / 65535.0) * span.y;
+                if (i) CGPathAddLineToPoint(path, NULL, x, y);
+                else CGPathMoveToPoint(path, NULL, x, y);
+            }
+            CGPathCloseSubpath(path);
+        }
+        if (draw) draw(rgb, path);
+        CGPathRelease(path);
+    }
+    return end > 1;
 }
 
 id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNNode *parent,
