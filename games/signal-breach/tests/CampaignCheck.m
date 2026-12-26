@@ -2,7 +2,7 @@
 // Captures are live, with tactical HUD/fog, default lens and actual accepted orders.
 #import "TacticsNativeWitness.h"
 #include <limits.h>
-#import "BreachWorldEvents.h"
+#import "../game/BreachWorldEvents.h"
 #import "BreachElevationNativeWitness.h"
 #import "BreachPrismNativeWitness.h"
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)

@@ -58,7 +58,7 @@ check-campaign-bsp-native: $(NATIVE)/CampaignCheck
 	  "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review/thermal-west)" --mission thermal-plant --optional-west; \
 	  mkdir -p "$(NATIVE)/campaign-review/archive-cold"; \
 	  "$$dir/MacOS/CampaignCheck" "$(abspath $(NATIVE)/campaign-review/archive-cold)" --mission memory-archive --archive-cold
-$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachPrismNativeWitness.h games/signal-breach/tests/BreachChargeNativeWitness.h games/signal-breach/cgame/BreachChargeMarker.h games/signal-breach/tests/PrismReview.h games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h
+$(NATIVE)/CampaignCheck: $(NATIVE)/KestrelFrontier games/signal-breach/tests/CampaignCheck.m games/signal-breach/tests/BreachPrismNativeWitness.h games/signal-breach/tests/BreachChargeNativeWitness.h games/signal-breach/cgame/BreachChargeMarker.h games/signal-breach/tests/PrismReview.h games/signal-breach/tests/BreachElevationNativeWitness.h games/signal-breach/tests/TacticsNativeWitness.h games/signal-breach/tests/PerihelionPlayPolicy.h games/signal-breach/game/BreachWorldEvents.h
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) -include-pch $(ENGINE_PCH) games/signal-breach/tests/CampaignCheck.m \
 	  $(filter-out %/main.m.o,$(ENGINE_OBJECTS)) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) \
 	  $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@"
