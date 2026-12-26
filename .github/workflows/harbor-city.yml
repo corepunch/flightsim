@@ -20,10 +20,14 @@ jobs:
       - name: Replay captured poses and fades
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/stock-python"
-          "$RUNNER_TEMP/stock-python/bin/python" -m pip install usd-core==26.11
+          python3 -m venv "$RUNNER_TEMP/stock-bootstrap"
+          "$RUNNER_TEMP/stock-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/stock-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/stock-python"
+          "$RUNNER_TEMP/stock-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/stock-python/bin/python" usd-core==26.11
           "$RUNNER_TEMP/stock-python/bin/python" -B tools/characters/cook_stock_tracks.py games/harbor-district/data/people "$RUNNER_TEMP/stock-tracks" --batch
           test "$(find "$RUNNER_TEMP/stock-tracks" -name '*.skl' | wc -l | tr -d ' ')" = 39
           make -f tools/UnitChecks.mk check-stock-tracks check-authored-clips
           make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/stock-poses.txt"
+          STOCK_POSE_ROUTE_DRAW=1 make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/stock-tracks" STOCK_POSE_MODE=report | tee "$RUNNER_TEMP/stock-poses-draw.txt"
           grep -q '^Stock pose parity: PASS' "$RUNNER_TEMP/stock-poses.txt"
+          grep -q '^Stock pose parity: PASS' "$RUNNER_TEMP/stock-poses-draw.txt"

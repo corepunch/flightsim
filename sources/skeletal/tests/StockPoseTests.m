@@ -232,11 +232,46 @@ static void TraceRoutePelvis(SCNNode *node, const char *label) {
     puts("");
 }
 
+static void DrawRoutePose(SCNRenderer *renderer, id<MTLCommandQueue> queue, MTLRenderPassDescriptor *pass, double time) {
+    id<MTLCommandBuffer> commands=[queue commandBuffer];
+    [renderer renderAtTime:time viewport:CGRectMake(0,0,192,192) commandBuffer:commands passDescriptor:pass];
+    [commands commit];
+    [commands waitUntilCompleted];
+    Require(commands.status==MTLCommandBufferStatusCompleted,@"Completed native route probe draw");
+}
+
 static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *candidateClips,
                                     StockPoseRig *a, StockPoseRig *b, SCNRenderer *renderer, double *time) {
     SkeletalPlayer *reference = [[SkeletalPlayer alloc] initWithNode:a.armature clips:referenceClips];
     SkeletalPlayer *candidate = [[SkeletalPlayer alloc] initWithNode:b.armature clips:candidateClips];
     Require(reference && candidate.usesStockTracks, @"Live imported and typed route fade players");
+    id<MTLCommandQueue> queue=nil;
+    MTLRenderPassDescriptor *pass=nil;
+    SCNNode *oldCamera=renderer.pointOfView;
+    SCNNode *camera=nil;
+    if (getenv("STOCK_POSE_ROUTE_DRAW")) {
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        queue=[device newCommandQueue];
+        pass=[MTLRenderPassDescriptor renderPassDescriptor];
+        MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                      width:192 height:192 mipmapped:NO];
+        MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+                                                                                      width:192 height:192 mipmapped:NO];
+        color.usage=depth.usage=MTLTextureUsageRenderTarget;
+        color.storageMode=depth.storageMode=MTLStorageModePrivate;
+        pass.colorAttachments[0].texture=[device newTextureWithDescriptor:color];
+        pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+        pass.depthAttachment.texture=[device newTextureWithDescriptor:depth];
+        pass.depthAttachment.clearDepth=1;
+        pass.depthAttachment.loadAction=MTLLoadActionClear;
+        Require(queue && pass.colorAttachments[0].texture && pass.depthAttachment.texture,@"Native route probe target");
+        camera=SCNNode.node;
+        camera.camera=[SCNCamera camera];
+        camera.position=SCNVector3Make(0,1,5);
+        [renderer.scene.rootNode addChildNode:camera];
+        renderer.pointOfView=camera;
+    }
     NSArray<SkeletalPlayer *> *players = @[reference, candidate];
     const NSTimeInterval step = 1.f / 60;
     // Sample offsets from the first interrupted fade and the steady walk-to-run
@@ -274,7 +309,8 @@ static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *
                 [player sampleFrame:(SkeletalFrame){1, elapsed[i][0]}];
                 [player endManualPoseUpdate];
             }
-            Evaluate(renderer, time);
+            if (queue) { [SCNTransaction flush]; *time+=1.0/60; DrawRoutePose(renderer,queue,pass,*time); }
+            else Evaluate(renderer, time);
             NSString *label = [NSString stringWithFormat:@"route fade %lu step %lu", (unsigned long)sequence + 1, (unsigned long)i + 1];
             within &= ReportPose(label, ComparePose(a, b), a);
             within &= CompareTracks(reference.trackReceipt, candidate.trackReceipt);
@@ -282,7 +318,8 @@ static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *
             SCNNode *newPelvis=[b.armature childNodeWithName:@"Pelvis" recursively:YES];
             TraceRoutePelvis(oldPelvis,"native");
             TraceRoutePelvis(newPelvis,"typed");
-            [renderer updateAtTime:*time];
+            if (queue) DrawRoutePose(renderer,queue,pass,*time);
+            else [renderer updateAtTime:*time];
             TraceRoutePelvis(oldPelvis,"native second evaluation");
         }
         SkeletalFrame endpoint = {2, sequence ? .508086867 : .506237649};
@@ -293,6 +330,7 @@ static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *
     }
     [reference reset];
     [candidate reset];
+    if (camera) { renderer.pointOfView=oldCamera; [camera removeFromParentNode]; }
     return within;
 }
 
