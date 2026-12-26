@@ -181,6 +181,18 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Verify native facade mask pixels, allocation and day-night rendering
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-window-masks]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=WindowMaskIdentityReview build/HarborChecks/Reviews/WindowMaskIdentityReview/review
+          build/HarborChecks/Reviews/WindowMaskIdentityReview/review games/harbor-district/data/maps/smena 1
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=DaylightReview build/HarborChecks/Reviews/DaylightReview/review
+          for hour in 12 0; do
+            output="$RUNNER_TEMP/window-mask-hour-$hour"
+            mkdir -p "$output"
+            HARBOR_FIXED_HOUR="$hour" build/HarborChecks/Reviews/DaylightReview/review games/harbor-district/data/maps/smena "$output"
+          done
       - name: Measure first complete Harbor frame on Metal without snapshots
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         run: |

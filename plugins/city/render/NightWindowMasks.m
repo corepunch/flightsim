@@ -45,17 +45,37 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
     if(!hasWindow)return nil;
     id<MTLTexture> tex=_textures[key];
     if(!tex){
-        NSMutableData *pixels=[NSMutableData dataWithLength:MaskSide*MaskSide*4];uint8_t *dst=pixels.mutableBytes;
-        const WindowStamp *s=key.bytes;
-        for(NSUInteger i=0;i<key.length/sizeof(*s);i++){
-            WindowStamp v=s[i];
+        const WindowStamp *stamps=key.bytes;
+        NSUInteger count=key.length/sizeof(*stamps);
+        // An occupied texel with a zero UV center would collide with the
+        // empty RG sentinel. Keep explicit coverage for that recipe.
+        BOOL compact=YES;
+        for(NSUInteger i=0;i<count;i++){
+            if(stamps[i].u==0 && stamps[i].v==0){compact=NO;break;}
+        }
+        MTLPixelFormat format=compact?MTLPixelFormatRG8Unorm:MTLPixelFormatRGBA8Unorm;
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:MaskSide height:MaskSide mipmapped:NO];
+        d.usage=MTLTextureUsageShaderRead;
+        tex=[_device newTextureWithDescriptor:d];
+        if(!tex && compact){
+            compact=NO;
+            d.pixelFormat=MTLPixelFormatRGBA8Unorm;
+            tex=[_device newTextureWithDescriptor:d];
+        }
+        if(!tex)return nil;
+
+        NSUInteger stride=compact?2:4;
+        NSMutableData *pixels=[NSMutableData dataWithLength:MaskSide*MaskSide*stride];
+        uint8_t *dst=pixels.mutableBytes;
+        for(NSUInteger i=0;i<count;i++){
+            WindowStamp v=stamps[i];
             for(int y=v.y0;y<v.y1;y++)for(int x=v.x0;x<v.x1;x++){
-                uint8_t *p=dst+4*(y*MaskSide+x);p[0]=v.u;p[1]=v.v;p[2]=255;p[3]=255;
+                uint8_t *p=dst+stride*(y*MaskSide+x);
+                p[0]=v.u;p[1]=v.v;
+                if(!compact)p[2]=p[3]=255;
             }
         }
-        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:MaskSide height:MaskSide mipmapped:NO];
-        d.usage=MTLTextureUsageShaderRead;tex=[_device newTextureWithDescriptor:d];if(!tex)return nil;
-        [tex replaceRegion:MTLRegionMake2D(0,0,MaskSide,MaskSide) mipmapLevel:0 withBytes:dst bytesPerRow:MaskSide*4];
+        [tex replaceRegion:MTLRegionMake2D(0,0,MaskSide,MaskSide) mipmapLevel:0 withBytes:dst bytesPerRow:MaskSide*stride];
         // NSDictionary copies the small immutable recipe key, never the bitmap.
         _textures[key]=tex;
     }

@@ -3,14 +3,25 @@
 // QA witness only: make one native readback for each real authored property.
 // The shipping cache neither hashes nor reads back textures or GPU content.
 static NSData *ReadMask(id<MTLCommandQueue> q,id<MTLTexture> tex,id<MTLBuffer> staging) {
-    ReviewRequire(tex.device==q.device && tex.pixelFormat==MTLPixelFormatRGBA8Unorm && tex.width==128 && tex.height==128 &&
-          tex.textureType==MTLTextureType2D && tex.mipmapLevelCount==1,@"lossless data texture contract changed");
+    BOOL compact=tex.pixelFormat==MTLPixelFormatRG8Unorm;
+    ReviewRequire(tex.device==q.device && (compact || tex.pixelFormat==MTLPixelFormatRGBA8Unorm) &&
+          tex.width==128 && tex.height==128 && tex.textureType==MTLTextureType2D &&
+          tex.mipmapLevelCount==1,@"lossless data texture contract changed");
+    NSUInteger rowBytes=compact?256:512,bytes=rowBytes*128;
     id<MTLCommandBuffer> cb=q.commandBuffer;id<MTLBlitCommandEncoder> blit=cb.blitCommandEncoder;
     [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(128,128,1)
-                toBuffer:staging destinationOffset:0 destinationBytesPerRow:512 destinationBytesPerImage:65536];
+                toBuffer:staging destinationOffset:0 destinationBytesPerRow:rowBytes destinationBytesPerImage:bytes];
     [blit endEncoding];[cb commit];[cb waitUntilCompleted];
     ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,cb.error.localizedDescription?:@"readback failed");
-    return [NSData dataWithBytes:staging.contents length:65536];
+    if(!compact)return [NSData dataWithBytes:staging.contents length:bytes];
+    NSMutableData *expanded=[NSMutableData dataWithLength:65536];
+    const uint8_t *rg=staging.contents;
+    uint8_t *rgba=expanded.mutableBytes;
+    for(NSUInteger i=0;i<128*128;i++){
+        uint8_t u=rg[2*i],v=rg[2*i+1];
+        rgba[4*i]=u;rgba[4*i+1]=v;rgba[4*i+2]=rgba[4*i+3]=(u || v)?255:0;
+    }
+    return expanded;
 }
 static NSData *OriginalRaster(LCPhotoRecord *record,NSDictionary *fit){
     // Frozen independent legacy reference. Reconstruct physical bytes only in QA.
@@ -34,6 +45,30 @@ static NSData *OriginalRaster(LCPhotoRecord *record,NSDictionary *fit){
           }
     }return dst;
 }
+static void CheckEdgeCases(id<MTLCommandQueue> q,id<MTLBuffer> staging) {
+    LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:q.device];
+    NSDictionary *zero=@{@"u0":@(-.25),@"u1":@.25,@"v0":@.75,@"v1":@1.25,@"depth":@1};
+    NSDictionary *one=@{@"u0":@(-.2421875),@"u1":@.25,@"v0":@.75,@"v1":@1.25,@"depth":@1};
+    NSDictionary *empty=@{@"u0":@0,@"u1":@.001,@"v0":@.999,@"v1":@1,@"depth":@1};
+    NSDictionary *overlap=@{@"u0":@.0625,@"u1":@.5,@"v0":@.5,@"v1":@.9375,@"depth":@1};
+    for(NSArray *features in @[@[zero,overlap],@[one,overlap],@[empty],@[]]){
+        LCPhotoRecord *record=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"test.jpg",@"features":features} directory:@"/"];
+        id<MTLTexture> tex=[masks propertyForRecord:record fittedGrid:nil].contents;
+        if(!features.count){
+            ReviewRequire(tex==nil,@"unexpected mask with no window");
+            continue;
+        }
+        MTLPixelFormat format=features.firstObject==zero?MTLPixelFormatRGBA8Unorm:MTLPixelFormatRG8Unorm;
+        ReviewRequire(tex.pixelFormat==format,@"edge-case mask format changed");
+        NSData *bytes=ReadMask(q,tex,staging);
+        ReviewRequire([bytes isEqual:OriginalRaster(record,nil)],@"edge-case mask pixels changed");
+        const uint8_t *first=bytes.bytes;
+        uint8_t expectedU=features.firstObject==one?1:0;
+        uint8_t expectedCoverage=features.firstObject==empty?0:255;
+        ReviewRequire(first[0]==expectedU && first[1]==0 && first[2]==expectedCoverage,@"edge-case fixture did not exercise the sentinel");
+        ReviewRequire([masks propertyForRecord:record fittedGrid:nil].contents==tex,@"edge-case texture was not reused");
+    }
+}
 static void CheckOne(SCNMaterial *m,LCPhotoRecord *record,NSDictionary *fit,NSMutableDictionary *byPixel,
                      NSHashTable *textures,id<MTLCommandQueue> q,id<MTLBuffer> staging,BOOL interned,NSUInteger *total){
     NSData *expected=OriginalRaster(record,fit);if(!expected)return;
@@ -48,6 +83,7 @@ int main(int argc,char **argv){@autoreleasepool{
     BOOL interned=atoi(argv[2])!=0;
     id<MTLDevice> d=MTLCreateSystemDefaultDevice();ReviewRequire(d!=nil,@"native device");id<MTLCommandQueue> q=d.newCommandQueue;
     id<MTLBuffer> buf=[d newBufferWithLength:65536 options:MTLResourceStorageModeShared];
+    CheckEdgeCases(q,buf);
     LCCityMap *city=(id)ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]).city;
     NSArray *mats=ReviewPalette(city);NSMutableDictionary *byPixel=NSMutableDictionary.new;
     NSHashTable *textures=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];NSUInteger total=0;
@@ -58,9 +94,19 @@ int main(int argc,char **argv){@autoreleasepool{
         CheckOne(mats[LCMeshBayStart()+i],record,nil,byPixel,textures,q,buf,interned,&total);
     }
     for(LCPhotoSource *source in LCPhotoElevationCatalog())@autoreleasepool{CheckOne(mats[source.slot],source.record,nil,byPixel,textures,q,buf,interned,&total);}
-    NSUInteger bytes=0;for(id<MTLTexture> t in textures)bytes+=t.allocatedSize;
+    NSUInteger bytes=0,compact=0;
+    for(id<MTLTexture> t in textures){
+        bytes+=t.allocatedSize;
+        compact+=t.pixelFormat==MTLPixelFormatRG8Unorm;
+    }
+    MTLTextureDescriptor *legacy=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:128 height:128 mipmapped:NO];
+    legacy.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> legacyTexture=[d newTextureWithDescriptor:legacy];
+    ReviewRequire(legacyTexture!=nil,@"baseline texture allocation failed");
+    NSUInteger legacyBytes=legacyTexture.allocatedSize*textures.count;
+    ReviewRequire(compact==textures.count && bytes<legacyBytes,@"stock masks did not use smaller native allocations");
     ReviewRequire(total>=60 && byPixel.count<total,@"stock photos no longer exercise aliases");
     ReviewRequire(textures.count==(interned?byPixel.count:total),@"unexpected texture ownership count");
-    printf("MASKS properties=%lu uniquePixelImages=%lu nativeTextures=%lu uniqueAllocatedBytes=%lu allNativePixelBytesMatch=1\n",(unsigned long)total,(unsigned long)byPixel.count,(unsigned long)textures.count,(unsigned long)bytes);
+    printf("MASKS properties=%lu uniquePixelImages=%lu nativeTextures=%lu compactTextures=%lu uniqueAllocatedBytes=%lu equivalentRGBA8AllocatedBytes=%lu allNativePixelBytesMatch=1\n",(unsigned long)total,(unsigned long)byPixel.count,(unsigned long)textures.count,(unsigned long)compact,(unsigned long)bytes,(unsigned long)legacyBytes);
     return 0;
 }}
