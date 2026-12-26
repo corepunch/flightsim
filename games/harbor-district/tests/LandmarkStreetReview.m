@@ -184,6 +184,12 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
             @autoreleasepool { [view updateWorld:w dt:0 viewport:size cameraPose:&pose]; }
         }
         HCheck(city.buildingsReady);
+        // Required street cells mount synchronously. Finish the surrounding
+        // prefetch jobs too so their temporary buffers cannot skew residency.
+        NSOperationQueue *streetQueue=[city valueForKey:@"streetQueue"];
+        HCheck([streetQueue isKindOfClass:NSOperationQueue.class]);
+        [streetQueue waitUntilAllOperationsAreFinished];
+        HCheck(streetQueue.operationCount==0);
         for (int axis=0;axis<4;axis++)
             HCheck(simd_distance(cam.simdTransform.columns[axis],pose.columns[axis])<.001f);
         HCheck(fabs(cam.camera.fieldOfView-shot.field)<.01f);
@@ -209,7 +215,7 @@ static void Shot(HWorld *w,HRenderer *view,SCNRenderer *r,NSURL *out,LandmarkSho
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         NSString *file=[NSString stringWithFormat:@"%s.png",shot.name];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:file] atomically:YES]);
-        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f observer %.3f %.3f LOD settled\n",shot.name,
+        printf("ACTUAL native eye %s %.3f %.3f %.3f target %.3f %.3f %.3f FOV %.1f observer %.3f %.3f street and building LOD settled\n",shot.name,
                cam.simdPosition.x,cam.simdPosition.y,cam.simdPosition.z,shot.target.x,shot.target.y,shot.target.z,shot.field,w.player.position.x,w.player.position.y);fflush(stdout);
     }
 }
