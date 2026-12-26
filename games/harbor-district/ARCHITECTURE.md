@@ -320,8 +320,10 @@ and garage clearance. The output contains optional shell, upper, street and balc
 meshes. [BuildingTests](tests/BuildingTests.m) exercises the same API as
 [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) without loading SceneKit.
 The standalone catalogue and the district both call this generator.
-[LCPlateSurface](../../plugins/buildings/src/LCPlate.m) cuts the
-walls and fits the openings. The game tracks hits in [LCCityMap.strike](../../plugins/city/src/CityMap.m).
+[LCPlateSurface and LCUpperPhotoSurface](../../plugins/buildings/src/LCPlate.m)
+fit openings to walls. At Flat detail, intact upper windows share the facade
+quad when UVs and lighting allow. The game tracks hits on measured bays in
+[LCCityMap.strike](../../plugins/city/src/CityMap.m).
 [Deck and wall exposure](../../plugins/buildings/src/LCRoof.m)
 build decks and split window courses at blind bands. [BuildingRoofs](../../plugins/buildings/src/LCRoof.m) supplies
 roof finishes, placement and capped parapets along exposed flat roof edges. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
@@ -335,7 +337,7 @@ fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShut
 | Door positions, shop bays | [frontage](../../plugins/city/tools/city/buildings/compiler.py), [street_plan](../../plugins/city/tools/city/buildings/architecture.py) |
 | First floor, shops, entrances and shutters | [LCStreetTiles and LCGroundFront](../../plugins/buildings/src/LCStorefrontPhoto.m) fit whole shop photographs and use the [catalogue](../../plugins/buildings/textures/catalog.json) window grids and door atlas on non-retail sides. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](../../plugins/city/tools/city/buildings/compiler.py) |
-| Balcony decks and rails | [ElevationBuilder.balcony](../../plugins/buildings/src/LCBalcony.m) uses measured door thresholds. [Output.install](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds concrete and metal in a separate node. Check with `tests/check.sh geometry`. |
+| Balcony boxes | [LCBalcony](../../plugins/buildings/src/LCBalcony.m) builds five exposed faces at each surveyed door threshold at every LOD. [LCSceneInstallBuilding](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds one concrete material. Check with `tests/check.sh geometry`. |
 | Upper floors, hotel façades, LOD | [upperFloors](../../plugins/buildings/src/LCBuildingGenerator.m), [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m), [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) |
 | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](../../plugins/buildings/src/LCArchitecture.m), [StorefrontPhoto](../../plugins/buildings/src/LCStorefrontPhoto.m), [façade workflow](FACADE_WORKFLOW.md) |
 | Shared panels and contact shading | [facadePanel, shade, finishWall](../../plugins/buildings/src/LCWallMesh.m) |
