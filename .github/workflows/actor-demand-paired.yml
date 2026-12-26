@@ -1,0 +1,106 @@
+name: Harbor stock animation demand comparison
+
+on:
+  push:
+    branches: [qa/actor-paired-246]
+
+permissions:
+  contents: read
+
+jobs:
+  paired:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Checkout both source revisions
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" fed6e07002a46a8b7967cf0a3998726fcce77e87
+          git checkout --detach "$GITHUB_SHA"
+      - name: Cook one city for both builds
+        run: |
+          python3 -m venv "$RUNNER_TEMP/boot"
+          "$RUNNER_TEMP/boot/bin/python" -m pip install uv
+          "$RUNNER_TEMP/boot/bin/uv" venv --python 3.12 "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/boot/bin/uv" pip install --python "$RUNNER_TEMP/py/bin/python" -r plugins/city/tools/city/requirements.txt
+          PATH="$RUNNER_TEMP/py/bin:$PATH" make terrain-assets GAME=harbor-district
+      - name: Compare stock tracks on a real walking route and first-frame footprint
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/paired"
+          export HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear
+          game=games/harbor-district
+          makefile="$game/tests/Checks.mk"
+          root=build/HarborActorQA
+          review="$root/Reviews/CharacterWorldReview/review"
+          route_actor=resident-11
+          build_arm() {
+            git checkout --detach "$1"
+            make -j 4 -f "$makefile" root="$root" startup_release=1 review=CharacterWorldReview "$review"
+            mkdir -p "$(dirname "$review")/$game/strings" "$RUNNER_TEMP/paired/$2"
+            cp "$game/game.json" "$(dirname "$review")/$game/game.json"
+            cp "$game/strings/en.json" "$(dirname "$review")/$game/strings/en.json"
+            "$review" "$RUNNER_TEMP/paired/$2" "$route_actor"
+            for run in 1 2 3; do
+              make -j 4 -f "$makefile" root="$root" first-frame-memory
+              cp "$root/Startup/resident-stages.plist" "$RUNNER_TEMP/paired/$2/launch-$run.plist"
+            done
+          }
+          build_arm fed6e07002a46a8b7967cf0a3998726fcce77e87 eager
+          build_arm "$GITHUB_SHA" demand
+          "$RUNNER_TEMP/py/bin/python" - "$RUNNER_TEMP/paired" <<'PY' | tee "$RUNNER_TEMP/paired/summary.txt"
+          import copy, pathlib, plistlib, statistics, sys
+          import numpy as np
+          from PIL import Image
+          root = pathlib.Path(sys.argv[1])
+          def normalize(value):
+              value = copy.deepcopy(value)
+              def sort_tracks(row):
+                  if isinstance(row, dict):
+                      if 'tracks' in row:
+                          row['tracks'].sort(key=lambda take: take['key'])
+                      for item in row.values():
+                          sort_tracks(item)
+                  elif isinstance(row, list):
+                      for item in row:
+                          sort_tracks(item)
+              sort_tracks(value)
+              return value
+          samples = {}
+          for arm in ('eager', 'demand'):
+              route = plistlib.loads((root / arm / 'trace.plist').read_bytes())
+              samples[arm] = normalize(route['trace'])
+              timings = sorted(route['publishMs'])
+              print(arm, 'publish ms', statistics.median(timings), 'p95', timings[int(.95*len(timings))], 'maximum', max(timings))
+              cold = [plistlib.loads(path.read_bytes()) for path in sorted((root / arm).glob('launch-*.plist'))]
+              for launch in cold:
+                  assert launch['scenario'] == {'width': 1280, 'height': 768, 'cars': 330, 'npcs': 121}
+              for stage in ('00-outdoor-CPU-before-draw', '00-ready-before-draw', '01-first-completed-frame', '02-twelfth-completed-frame'):
+                  for metric in ('physicalBytes', 'mallocLiveBytes', 'deviceAllocatedBytes'):
+                      values = [round(run[stage][metric]/1_000_000, 2) for run in cold]
+                      print(arm, stage, metric, values, 'median MB', statistics.median(values))
+          assert len(samples['eager']) == len(samples['demand']) > 900
+          for index, (eager, demand) in enumerate(zip(samples['eager'], samples['demand'])):
+              assert eager == demand, (index, eager, demand)
+          print('Equal stock playback, clocks, track weights and physical state over', len(samples['eager']), 'route samples')
+          for frame in sorted((root / 'eager').glob('route-*.plist')):
+              a = normalize(plistlib.loads(frame.read_bytes()))
+              b = normalize(plistlib.loads((root / 'demand' / frame.name).read_bytes()))
+              assert a == b, (frame.name, a, b)
+              print(frame.name, len(a['actors']), 'nearby actors with equal published state')
+          for frame in sorted((root / 'eager').glob('route-*.png')):
+              a = np.array(Image.open(frame).convert('RGB'), dtype=np.int16)
+              b = np.array(Image.open(root / 'demand' / frame.name).convert('RGB'), dtype=np.int16)
+              delta = np.abs(a-b).max(axis=2)
+              print(frame.name, 'maximum 8-bit channel delta', delta.max(), 'pixels over 2', (delta > 2).sum())
+          PY
+      - name: Keep matched measurements and route state
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-actor-demand-pair
+          path: |
+            ${{ runner.temp }}/paired/**/*.plist
+            ${{ runner.temp }}/paired/summary.txt
+          retention-days: 1
+          if-no-files-found: warn
