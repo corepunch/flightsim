@@ -1,0 +1,21 @@
+diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
+index 82226b2..d29327d 100644
+--- a/plugins/buildings/src/LCBuildingGenerator.m
++++ b/plugins/buildings/src/LCBuildingGenerator.m
+@@ -458,8 +458,14 @@ static void LCTheatreLettering(LCElevation e,NSString *name,float y,float width,
+         unichar glyph=[name characterAtIndex:i];if(glyph==32)continue;
+         simd_float2 cell=LCSignGlyphCell(glyph);
+         float x=e.wall.width*.5f+step*((name.length-1)*.5f-i),half=step*.74f;
+-        LCPanelMesh(e,e.shell,LCMeshLetters,x-half,x+half,y-size*.5f,y+size*.5f,z,
+-                    LC2(-1.f/16,1.f/7),LC2((cell.x+1)/16,cell.y/7),LCWHITE);
++        // The shared 48 px cell puts the ink center 12 px above its bottom.
++        // Fit the printed area, not the whole cell: the nominal top border
++        // samples ink from the preceding row. Keep the existing type scale.
++        const float inkCenterV=.75f,firstV=.375f,lastV=1.f;
++        LCPanelMesh(e,e.shell,LCMeshLetters,x-half,x+half,
++                    y+(inkCenterV-lastV)*size,y+(inkCenterV-firstV)*size,z,
++                    LC2(-1.f/16,(lastV-firstV)/7),
++                    LC2((cell.x+1)/16,(cell.y+firstV)/7),LCWHITE);
+     }
+ }
+ static void LCTheatreElevation(LCElevation e) {
