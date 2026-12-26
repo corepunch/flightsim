@@ -24,7 +24,14 @@ OBJECTS := $(CORE_OBJECTS) $(TACTICS_OBJECTS) $(SPIDER_OBJECTS)
 
 .PHONY: check check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct FORCE
 include plugins/buildings/Buildings.mk
-check: check-authored-clips check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct
+check: check-stock-tracks check-authored-clips check-footprints check-core check-breach-tactics check-breach-spider check-strings check-ships check-story check-bsp-direct
+
+.PHONY: check-stock-tracks
+check-stock-tracks: $(OUT)/StockTracksTests
+	@"$<"
+$(OUT)/StockTracksTests: sources/skeletal/tests/StockTracksTests.c sources/skeletal/SkeletalStockTracks.h $(RULES)
+	@mkdir -p "$(@D)"
+	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic "$<" -lm -o "$@"
 
 .PHONY: check-authored-clips
 check-authored-clips: $(OUT)/ClipLibraryTests
