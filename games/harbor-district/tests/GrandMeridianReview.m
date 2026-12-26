@@ -130,7 +130,8 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
-    if (StartupMode) SampleStartup(@"00-ready-before-draw");
+    BOOL initialDraw=StartupMode && !ResidentStages[@"01-first-completed-frame"];
+    if (initialDraw) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
@@ -138,7 +139,7 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (initialDraw && !frame) SampleStartup(@"01-first-completed-frame");
     }
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
@@ -328,7 +329,9 @@ static void WalkActorRoute(HSession *session,SCNRenderer *renderer,const simd_fl
         frames[steps++]=(CFAbsoluteTimeGetCurrent()-before)*1000;
     }
     simd_int2 end=[city cell:world.player.position];
-    printf("CROSS %s from %d,%d to %d,%d\n",stage.UTF8String,start.x,start.y,end.x,end.y);
+    NSLog(@"CROSS %@ from %d,%d to %d,%d, completed %lu/%lu waypoints in %lu ticks, position %.3f,%.3f",
+          stage,start.x,start.y,end.x,end.y,(unsigned long)at,(unsigned long)count,(unsigned long)steps,
+          world.player.position.x,world.player.position.y);
     HCheck(at==count && steps && simd_any(start!=end));
     ResidentStages[stage]=@{@"tickMs":TickStats(ticks,steps),@"synchronousFrameMs":TickStats(frames,steps),@"ticks":@(steps)};
 }
@@ -338,9 +341,10 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
 }
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    BOOL roundTrip=argc==4&&!strcmp(argv[3],"--startup-roundtrip");
     if(argc==4){
         ResidentMode=YES;
-        StartupMode=!strcmp(argv[3],"--startup");
+        StartupMode=roundTrip||!strcmp(argv[3],"--startup");
         ResetRendererMode=!strcmp(argv[3],"--resident-reset");
         HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
     }
@@ -374,6 +378,16 @@ int main(int argc,char **argv){@autoreleasepool {
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
+        if(roundTrip) {
+            simd_float2 spawn=w.player.position;
+            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
+            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
+            WalkActorRoute(session,renderer,route,6,@"03-outbound-ticks");
+            Shot(session,presentation,renderer,out,@"03-completed-populated-route");
+
+            WalkActorRoute(session,renderer,back,6,@"04-return-ticks");
+            Shot(session,presentation,renderer,out,@"04-completed-return");
+        }
         // The ownership census can materialize lazy SceneKit objects.
         // Run it after all scored samples and keep it out of those rows.
         @autoreleasepool {
@@ -387,14 +401,6 @@ int main(int argc,char **argv){@autoreleasepool {
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
-            simd_float2 spawn=w.player.position;
-            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
-            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
-            WalkActorRoute(session,renderer,route,6,@"03-outbound-ticks");
-            Shot(session,presentation,renderer,out,@"03-completed-populated-route");
-
-            WalkActorRoute(session,renderer,back,6,@"04-return-ticks");
-            Shot(session,presentation,renderer,out,@"04-completed-return");
         SaveResidentStages();
         return 0;
     }

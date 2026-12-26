@@ -44,7 +44,7 @@ concurrency:
 jobs:
   cook-and-check:
     runs-on: macos-15
-    # Twelve fully populated player round trips plus paired native captures.
+    # Real-city verification, paired native captures and populated day/night walks.
     timeout-minutes: 30
     steps:
       - name: Checkout exact source
@@ -115,7 +115,7 @@ jobs:
           for hour in 12 0; do
             echo "HOUR $hour"
             out="$RUNNER_TEMP/roundtrip-$hour"
-            HARBOR_FIXED_HOUR="$hour" "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$out" --startup
+            HARBOR_FIXED_HOUR="$hour" "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$out" --startup-roundtrip
             python3 - "$out/resident-stages.plist" <<'PYEND'
           import sys,plistlib
           r=plistlib.load(open(sys.argv[1],"rb"))
