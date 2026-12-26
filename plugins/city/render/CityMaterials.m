@@ -479,126 +479,160 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
     return art;
 }
 
-// A recipe may request another slot (glass → wall, marquee → shop).
-// Pass the owner into the block to avoid a self-retain cycle.
-@implementation LCMaterialSlots {
-    NSUInteger _count;
-    NSPointerArray *_live;
-    LCMaterialRecipe _resolve;
+@interface LCCityFinishes : NSObject
+@property(nonatomic,strong) LCCityMap *city;
+@property(nonatomic,strong) LCStreetFinishes *street;
+@property(nonatomic,strong) LCNightWindowMasks *masks;
+@end
+
+@implementation LCCityFinishes {
+    SCNMaterial *_cast,*_deck,*_plaster,*_steel;
+    SCNMaterialProperty *_panes;
 }
-- (instancetype)initWithCount:(NSUInteger)count resolve:(LCMaterialRecipe)resolve {
-    if ((self=[super init])) {
-        _count=count;
-        _live=[NSPointerArray weakObjectsPointerArray];
-        _live.count=count;
-        _resolve=[resolve copy];
+- (SCNMaterial *)cast { return _cast ?: (_cast=LCArchitecturePhoto(@"concrete_wall_006",YES)); }
+- (SCNMaterial *)deck { return _deck ?: (_deck=LCArchitecturePhoto(@"concrete_floor_02",YES)); }
+- (SCNMaterial *)plaster { return _plaster ?: (_plaster=LCArchitecturePhoto(@"plastered_wall_02",YES)); }
+- (SCNMaterial *)steel { return _steel ?: (_steel=LCArchitecturePhoto(@"metal_plate_02",YES)); }
+- (SCNMaterialProperty *)panes { return _panes ?: (_panes=LinearProperty(ArchitectureImage(@"panes.jpg",0,NO))); }
+
+- (SCNMaterial *)streetFinish:(NSUInteger)slot slots:(NSArray<SCNMaterial *> *)slots {
+    // Match the packet's fixed slot numbers. Alias roles share one live
+    // object. Tint and shader variants are independent mutable copies.
+    static NSString *const names[LCMeshFittedFacadeStart]={
+        [0]=@"earth",[1]=@"lanes",[2]=@"sidewalk",[3]=@"curb",[9]=@"paint",[10]=@"lot",
+        [37]=@"trail",[46]=@"repair",[47]=@"dust",[LCMeshGroundConcrete]=@"groundConcrete",
+        [LCMeshYellowPaint]=@"yellow",[LCMeshPaverWalk]=@"paverWalk",[LCMeshAsphaltWalk]=@"asphaltWalk",
+        [LCMeshAsphaltLot]=@"asphaltLot",[LCMeshLawn]=@"lawn",[LCMeshSand]=@"sand",[LCMeshWater]=@"water",
+        [LCMeshManholeA]=@"manhole-a",[LCMeshManholeB]=@"manhole-b",[LCMeshStormDrain]=@"storm-drain",
+        [LCMeshYardWhitePaint]=@"yardMarking",[LCMeshBikeLane]=@"bikeLane"
+    };
+    if (names[slot]) {
+        SCNMaterial *surface=[_street finish:names[slot] deck:self.deck cast:self.cast];
+        return slot==3 ? CityTint(surface,0xede9e5) : surface;
     }
-    return self;
-}
-- (NSUInteger)count { return _count; }
-- (SCNMaterial *)objectAtIndex:(NSUInteger)index {
-    if (index>=_count) [NSException raise:NSRangeException format:@"City material %lu out of range",(unsigned long)index];
-    SCNMaterial *material=(__bridge id)[_live pointerAtIndex:index];
-    if (!material) @autoreleasepool {
-        material=_resolve(self,index);
-        NSCAssert(material,@"Missing city material at %lu",(unsigned long)index);
-        [_live replacePointerAtIndex:index withPointer:(__bridge void *)material];
-        if (_didResolve) _didResolve(material);
+    LCCityMap *city=_city;
+    switch (slot) {
+        case 4: {
+            SCNMaterial *roof=CityTint(self.deck,0xbca791);
+            roof.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:RoofGeometry,SCNShaderModifierEntryPointSurface:RoofShader};
+            [roof setValue:self.cast.diffuse forKey:@"mineral"];
+            return roof;
+        }
+        case 5: return CityTint(self.steel,0x35424c);
+        case 6: return CityTint(slots[7],0xb54b34);
+        case 7: {
+            SCNMaterial *trim=CityTint(self.plaster,0xfff9e6);
+            [trim setValue:self.cast.diffuse forKey:@"concrete"];
+            SetSurface(trim,TrimShader);
+            return trim;
+        }
+        case 8: return CityTint(self.cast,0xe2dfd1);
+        case 11: return [self.steel copy];
+        case LCMeshWindowRecess: return CityTint(self.plaster,0x72655b);
+        case LCMeshEntrance: {
+            SCNMaterial *door=LCCityMaterial(0xffffff,NO);
+            door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
+            door.diffuse.mipFilter=SCNFilterModeLinear;
+            door.diffuse.maxAnisotropy=4;
+            return door;
+        }
+        case 30: return Iron(self.steel,YES);
+        case 31: {
+            SCNMaterial *windows=LCCityMaterial(0xffffff,NO);
+            [windows setValue:self.panes forKey:@"panes"];
+            [windows setValue:@0.f forKey:@"nightWindows"];
+            windows.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:WindowShader};
+            return windows;
+        }
+        case 32: {
+            SCNMaterial *shutter=CityTint(self.steel,0x758586);
+            SetSurface(shutter,ShutterShader);
+            return shutter;
+        }
+        case LCMeshStone: {
+            SCNMaterial *stone=CityTint(self.deck,0xbeb6a7);
+            stone.name=@"CityMap:weathered-stone";
+            stone.diffuse.wrapT=SCNWrapModeClamp;
+            [stone setValue:self.plaster.diffuse forKey:@"plaster"];
+            [stone setValue:self.cast.diffuse forKey:@"patina"];
+            SetSurface(stone,StoneShader);
+            return stone;
+        }
+        case 34: return CityTint(slots[8],0xc77556);
+        case 35: case 70: return slots[LCMeshSidewalk];
+        case 36: return CityTint(slots[8],0xc5ac84);
+        case 38: return Enamel(0xd32223);
+        case 39: return Enamel(0xfffced);
+        case 40: return Enamel(0x125bb0);
+        case 41: return Enamel(0x23252b);
+        case 42: return Lens(0xff2519,0);
+        case 43: return Lens(0xffc22a,1);
+        case 44: return Lens(0x00f399,2);
+        case 45: return WindowGlass(self.cast);
+        case LCMeshStreetWindow: return slots[31];
+        case LCMeshGreenPaintedTrim: return CityTint(slots[7],0x467966);
+        case 51: return slots[32];
+        case LCMeshOrange: return CityTint(slots[7],0xff7324);
+        case LCMeshWarning: {
+            SCNMaterial *warning=CityTint(self.plaster,0xf5bd53);
+            SetSurface(warning,WarningShader);
+            return warning;
+        }
+        case LCMeshSoil: return CityTint(self.cast,0x624935);
+        case LCMeshLetters: return Lettering();
+        case LCMeshHand: return Lens(0xff4522,3);
+        case LCMeshWalk: return Lens(0xfff9e5,2);
+        case LCMeshBrick: return LCArchitecturePhoto(@"red_brick_03",YES);
+        case LCMeshWoodWalk: {
+            SCNMaterial *timber=SCNMaterial.material;
+            timber.lightingModelName=SCNLightingModelLambert;
+            timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);
+            LCSurfaceTile(timber,(simd_float2){1,1});
+            return timber;
+        }
+        case LCMeshAggregate: return CityTint(self.cast,0xdbc3a4);
+        case LCMeshJoint: return CityTint(self.steel,0x413c39);
+        case LCMeshSlabWalk: return slots[LCMeshGroundConcrete];
+        case LCMeshNaturalWalk: return slots[LCMeshCycleway];
+        case 78: case 95: return slots[7];
+        case LCMeshShelterPoster: {
+            SCNMaterial *poster=LCCityMaterial(0xffffff,NO);
+            poster.diffuse.contents=CFBridgingRelease(LCCityImageAtURL([city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"],0));
+            poster.diffuse.intensity=1.65;
+            poster.diffuse.mipFilter=SCNFilterModeLinear;
+            poster.diffuse.maxAnisotropy=4;
+            return poster;
+        }
+        case LCMeshDeckLight: return LCCityMaterial(0xfff3cf,YES);
+        case LCMeshCourtTape: {
+            SCNMaterial *courtTape=SCNMaterial.material;
+            courtTape.lightingModelName=SCNLightingModelLambert;
+            courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
+            LCSurfaceTile(courtTape,(simd_float2){1,1});
+            return courtTape;
+        }
+        case LCMeshYardRepair: return slots[46];
+        case LCMeshYardDust: return slots[47];
+        case LCMeshYardYellowPaint: {
+            SCNMaterial *yellow=CityTint(slots[LCMeshYardWhitePaint],0xf6c84a);
+            yellow.name=@"StreetBlock:yard-yellow-marking";
+            return yellow;
+        }
+        case LCMeshGuardCap: return Iron(self.steel,NO);
+        case 48: case 65: case 79: case 80: case 88: case 94: case 96:
+        case 98: case 99: case 101: case 102: return slots[8];
     }
-    return material;
+    if (slot>=LCMeshMarqueeStart && slot<LCMeshMarqueeStart+LCMarqueeFinishCount) {
+        SCNMaterial *canopy=LCArchitecturePhoto(@"canopy_metal",YES);
+        return [LCPalette marqueeFinishesWithSteel:self.steel ribbed:canopy][slot-LCMeshMarqueeStart];
+    }
+    [NSException raise:NSInternalInconsistencyException format:@"Unmapped street slot %lu",(unsigned long)slot];
+    return nil;
 }
 @end
 
-static NSArray<SCNMaterial *> *StreetFinishes(LCCityMap *city,id landCover) {
-    SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
-    SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
-    SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
-    SCNMaterial *steel = LCArchitecturePhoto(@"metal_plate_02",YES);
-    NSDictionary<NSString *,SCNMaterial *> *street = LCStreetMaterials(city.roots,city.low,landCover,deck,cast);
-    SCNMaterial *concrete = CityTint(cast,0xe2dfd1), *trim = CityTint(plaster,0xfff9e6);
-    SCNMaterial *door = LCCityMaterial(0xffffff,NO);
-    door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
-    door.diffuse.mipFilter = SCNFilterModeLinear;
-    door.diffuse.maxAnisotropy = 4;
-    SCNMaterialProperty *panes = LinearProperty(ArchitectureImage(@"panes.jpg",0,NO));
-    SCNMaterial *windows = LCCityMaterial(0xffffff,NO);
-    [windows setValue:panes forKey:@"panes"];
-    [windows setValue:@0.f forKey:@"nightWindows"];
-    windows.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:WindowShader};
-    SCNMaterial *shutter = CityTint(steel,0x758586);
-    SetSurface(shutter,ShutterShader);
-    [trim setValue:cast.diffuse forKey:@"concrete"];
-    SetSurface(trim,TrimShader);
-    SCNMaterial *roof = CityTint(deck,0xbca791);
-    roof.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RoofGeometry,SCNShaderModifierEntryPointSurface:RoofShader};
-    [roof setValue:cast.diffuse forKey:@"mineral"];
-    SCNMaterial *doorGlass = CityTint(steel,0x35424c);
-    NSMutableArray *slots = [@[street[@"earth"],street[@"lanes"],street[@"sidewalk"],
-        CityTint(street[@"curb"],0xede9e5),roof,doorGlass,CityTint(trim,0xb54b34),trim,
-        concrete,street[@"paint"],street[@"lot"],steel] mutableCopy];
-
-    for (NSUInteger i=12;i<28;++i) [slots addObject:plaster];
-    SCNMaterial *stone = CityTint(deck,0xbeb6a7);
-    stone.name = @"CityMap:weathered-stone";
-    stone.diffuse.wrapT = SCNWrapModeClamp;
-    [stone setValue:plaster.diffuse forKey:@"plaster"];
-    [stone setValue:cast.diffuse forKey:@"patina"];
-    SetSurface(stone,StoneShader);
-    [slots addObjectsFromArray:@[CityTint(plaster,0x72655b),door,Iron(steel,YES),windows,shutter,stone,CityTint(concrete,0xc77556),
-        street[@"sidewalk"],CityTint(concrete,0xc5ac84),street[@"trail"],Enamel(0xd32223),Enamel(0xfffced),
-        Enamel(0x125bb0),Enamel(0x23252b),Lens(0xff2519,0),Lens(0xffc22a,1),Lens(0x00f399,2),WindowGlass(cast),
-        street[@"repair"],street[@"dust"],concrete,windows,CityTint(trim,0x467966),shutter,CityTint(trim,0xff7324),
-        street[@"groundConcrete"],street[@"yellow"]]];
-    SCNMaterial *warning = CityTint(plaster,0xf5bd53);
-    SetSurface(warning,WarningShader);
-    SCNMaterial *timber = [SCNMaterial material];
-    timber.lightingModelName = SCNLightingModelLambert;
-    timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);
-    LCSurfaceTile(timber,(simd_float2){1,1});
-    [slots addObjectsFromArray:@[warning,CityTint(cast,0x624935),Lettering(),Lens(0xff4522,3),Lens(0xfff9e5,2),
-        LCArchitecturePhoto(@"red_brick_03",YES),street[@"paverWalk"],timber,
-        CityTint(cast,0xdbc3a4),CityTint(steel,0x413c39),concrete,street[@"asphaltWalk"],street[@"groundConcrete"],
-        street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"],street[@"sand"],street[@"water"]]];
-    // The packed city format reserves material indices through the shelter posters.
-    while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
-    slots[LCMeshManholeA]=street[@"manhole-a"];
-    [slots addObject:concrete]; // Reserved for the first decal page.
-    [slots addObjectsFromArray:@[street[@"manhole-b"],street[@"storm-drain"]]];
-    SCNMaterial *poster = LCCityMaterial(0xffffff,NO);
-    poster.diffuse.contents = CFBridgingRelease(LCCityImageAtURL([city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"],0));
-    poster.diffuse.intensity = 1.65;
-    poster.diffuse.mipFilter = SCNFilterModeLinear;
-    poster.diffuse.maxAnisotropy = 4;
-    [slots addObjectsFromArray:@[trim,concrete,concrete,poster,LCCityMaterial(0xfff3cf,YES)]];
-    while (slots.count < LCMeshHotelSkyline) [slots addObject:concrete];
-    // Flush blue textile court markers share the already shipped CC0
-    // Fabric Pattern 07 photo. No asphalt shader or generated color field
-    // on sand; this reserved slot adds no collider or raised walkway.
-    SCNMaterial *courtTape=[SCNMaterial material];
-    courtTape.lightingModelName=SCNLightingModelLambert;
-    courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
-    LCSurfaceTile(courtTape,(simd_float2){1,1});
-    slots[LCMeshCourtTape]=courtTape;
-    // Reserved city detail slots reuse verified street photo assets.
-    // The packed stamp kind controls where each material may be clipped.
-    slots[LCMeshYardRepair]=street[@"repair"];
-    slots[LCMeshYardDust]=street[@"dust"];
-    slots[LCMeshYardWhitePaint]=street[@"yardMarking"];
-    SCNMaterial *yardYellow=CityTint(street[@"yardMarking"],0xf6c84a);
-    yardYellow.name=@"StreetBlock:yard-yellow-marking";
-    slots[LCMeshYardYellowPaint]=yardYellow;
-    [slots addObjectsFromArray:@[plaster,street[@"bikeLane"],concrete,concrete,concrete,concrete,trim,
-                                 concrete,Iron(steel,NO),concrete,concrete,plaster,concrete,concrete,plaster]];
-    NSCAssert(slots.count==LCMeshFittedFacadeStart,@"City material indices changed");
-    SCNMaterial *canopy = LCArchitecturePhoto(@"canopy_metal",YES);
-    [slots replaceObjectsInRange:NSMakeRange(LCMeshMarqueeStart, LCMarqueeFinishCount)
-           withObjectsFromArray:[LCPalette marqueeFinishesWithSteel:steel ribbed:canopy]];
-    return slots;
-}
-
-static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger slot,
-                                      LCNightWindowMasks *masks, SCNMaterial *plaster,
-                                      SCNMaterialProperty *panes) {
+static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger slot,LCCityFinishes *library) {
+    LCNightWindowMasks *masks=library.masks;
     LCPaint *warm = [LCPaint colorWithRed:.94 green:.92 blue:.87 alpha:1];
     if (LCMeshIsFittedFacade(slot)) {
         NSDictionary *fit=LCFittedFacades()[slot-LCMeshFittedFacadeStart];
@@ -619,7 +653,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
         SCNVector3 grid = SCNVector3Make([fit[@"columns"] floatValue],[fit[@"rows"] floatValue],8);
         [pane setValue:[NSValue valueWithSCNVector4:bounds] forKey:@"openingBounds"];
         [pane setValue:[NSValue valueWithSCNVector3:grid] forKey:@"bayGrid"];
-        [pane setValue:panes forKey:@"panes"];
+        [pane setValue:library.panes forKey:@"panes"];
         [pane setValue:wall.diffuse forKey:@"facadePhoto"];
         [pane setValue:@0.f forKey:@"nightWindows"];
         return pane;
@@ -654,16 +688,16 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
         }
         return material;
     }
-    if (slot==LCMeshPlasterTrim()) return CityTint(plaster,0xfff9e6);
+    if (slot==LCMeshPlasterTrim()) return CityTint(library.plaster,0xfff9e6);
     if (slot==LCMeshWeatheredPlaster() || slot==LCMeshCleanPlaster()) {
         SCNMaterial *stucco=slots[LCArchitecturePanelNamed(@"photo_stucco")];
         if (slot==LCMeshWeatheredPlaster()) {
-            SCNMaterial *weathered=[plaster copy];
+            SCNMaterial *weathered=[library.plaster copy];
             [weathered setValue:stucco.diffuse forKey:@"weathering"];
             SetSurface(weathered,PlasterShader);
             return weathered;
         }
-        SCNMaterial *domestic=CityTint(plaster,0xf5efe1);
+        SCNMaterial *domestic=CityTint(library.plaster,0xf5efe1);
         NSString *domesticShader=@"#pragma arguments\ntexture2d<float> weathering;\n#pragma body\n"
             @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));\n"
             @"float2 uv=_surface.diffuseTexcoord; float3 grain=weathering.sample(tiled,uv*1.12).rgb;\n"
@@ -708,8 +742,10 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
 }
 
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
-    LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
-    __block NSArray<SCNMaterial *> *street;
+    LCCityFinishes *library=[LCCityFinishes new];
+    library.city=city;
+    library.masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
+    library.street=[[LCStreetFinishes alloc] initWithRoots:city.roots low:city.low landCover:landCover];
     return [[LCMaterialSlots alloc] initWithCount:LCMeshMaterialCount() resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
         if ((slot>=12 && slot<28) || slot==LCMeshHotelSkyline || slot==LCMeshHistoricBrickSkyline || slot==LCMeshApartmentSkyline) {
             NSInteger skyline=slot>=20 && slot<28 ? slot-8 : slot;
@@ -721,9 +757,8 @@ LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
             if (LCMeshIsStreetArtOverpaint(slot)) return slots[LCMeshStreetArtPageSlot(page,NO)];
             material=CityStreetArtPage(page);
         } else {
-            if (!street) street=StreetFinishes(city,landCover);
-            if (slot<LCMeshFittedFacadeStart) material=street[slot];
-            else material=ArchitectureFinish(slots,slot,masks,street[12],[street[31] valueForKey:@"panes"]);
+            if (slot<LCMeshFittedFacadeStart) material=[library streetFinish:slot slots:slots];
+            else material=ArchitectureFinish(slots,slot,library);
         }
         LCUseVertexVisibility(material,NO);
         return material;
