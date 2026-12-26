@@ -32,6 +32,16 @@ int main(int argc,const char *argv[]) {
         ReviewRequire(argc==2,@"Pass the cooked map directory");
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
+        // Exercise the runtime photo factory, including the reduced tiled path.
+        SCNMaterial *photo=LCArchitecturePhoto(@"photo_concrete",NO);
+        NSURL *source=LCBuildingTextureFile(@"photo_concrete.jpg");
+        ReviewRequire([photo.diffuse.contents isEqual:source] && [photo.name isEqual:source.path],
+                      @"The city palette must not decode every photo at launch");
+        ReviewRequire(photo.diffuse.mipFilter==SCNFilterModeLinear && photo.diffuse.maxAnisotropy==8,
+                      @"Photo sampling changed");
+        SCNMaterial *tile=LCArchitecturePhoto(@"photo_concrete",YES);
+        ReviewRequire(CFGetTypeID((__bridge CFTypeRef)tile.diffuse.contents)==CGImageGetTypeID(),
+                      @"Tiled photos must retain their reduced raster");
         int count[28]={0};
         unsigned walls=0,painted=0,roofs=0,letters=0,overpainted=0;
         float minTag=INFINITY,maxTag=0;
