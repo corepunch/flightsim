@@ -224,6 +224,14 @@ static BOOL CheckFadeSweep(NSDictionary *referenceClips, NSDictionary *candidate
     return within;
 }
 
+static void TraceRoutePelvis(SCNNode *node, const char *label) {
+    simd_float4x4 matrix=node.presentationNode.simdTransform;
+    printf("route pelvis %s",label);
+    for (unsigned col=0;col<3;col++)
+        printf(" %.9f %.9f %.9f",matrix.columns[col].x,matrix.columns[col].y,matrix.columns[col].z);
+    puts("");
+}
+
 static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *candidateClips,
                                     StockPoseRig *a, StockPoseRig *b, SCNRenderer *renderer, double *time) {
     SkeletalPlayer *reference = [[SkeletalPlayer alloc] initWithNode:a.armature clips:referenceClips];
@@ -270,6 +278,12 @@ static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *
             NSString *label = [NSString stringWithFormat:@"route fade %lu step %lu", (unsigned long)sequence + 1, (unsigned long)i + 1];
             within &= ReportPose(label, ComparePose(a, b), a);
             within &= CompareTracks(reference.trackReceipt, candidate.trackReceipt);
+            SCNNode *oldPelvis=[a.armature childNodeWithName:@"Pelvis" recursively:YES];
+            SCNNode *newPelvis=[b.armature childNodeWithName:@"Pelvis" recursively:YES];
+            TraceRoutePelvis(oldPelvis,"native");
+            TraceRoutePelvis(newPelvis,"typed");
+            [renderer updateAtTime:*time];
+            TraceRoutePelvis(oldPelvis,"native second evaluation");
         }
         SkeletalFrame endpoint = {2, sequence ? .508086867 : .506237649};
         for (SkeletalPlayer *player in players) [player applyFrame:endpoint deltaTime:step];
