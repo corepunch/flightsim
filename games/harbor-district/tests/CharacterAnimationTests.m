@@ -1,5 +1,6 @@
 #import "Checks.h"
 #import "../cgame/HCharacterAnimation.h"
+#import "../cgame/HCharacterVisual.h"
 #import "SkeletalLocalCharacterPack.h"
 #import <CommonCrypto/CommonDigest.h>
 
@@ -376,8 +377,50 @@ static void CheckLocalPack(void) {
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
 }
 
+static NSDictionary *StockPlayback(id<HCharacterVisual> person) {
+    NSMutableDictionary *receipt=[person.animationReceipt mutableCopy];
+    receipt[@"tracks"]=[receipt[@"tracks"] sortedArrayUsingDescriptors:
+        @[[NSSortDescriptor sortDescriptorWithKey:@"key" ascending:YES]]];
+    return receipt;
+}
+
+static void CheckStockRigResidency(void) {
+    id<HCharacterVisual> eager=[HSkinnedPerson make:@"street" clothVariant:2];
+    id<HCharacterVisual> deferred=[HSkinnedPerson make:@"street" clothVariant:2 presented:NO];
+    HCheck(eager.node && deferred && !deferred.node);
+    HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
+    HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
+    HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
+    HCharacterAction bench={HCharacterActionBench,HCharacterClockNormalized,HCharacterAnchorGround,.52f,0,NSNotFound};
+    HCharacterAction samples[]={walk,run,walk,run,punch,bench,
+        HCharacterActionForSeat(@"normal",YES),HCharacterActionForSeat(@"normal",NO),walk};
+    for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++) {
+        BOOL shown=i==2 || i==5 || i==8;
+        if (shown) HCheck([deferred resumePresentation]);
+        else if (deferred.node) {
+            HCheck([deferred suspendPresentation]);
+            HCheck(!deferred.node);
+        }
+        [eager setVisible:shown];
+        [deferred setVisible:shown];
+        HCharacterAction action=samples[i];
+        for (int step=0;step<4;step++) {
+            HCheck([eager playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60] &&
+                   [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);
+            if (shown) HCheck([StockPlayback(eager) isEqual:StockPlayback(deferred)]);
+            else HCheck([eager.animationReceipt[@"phase"] isEqual:deferred.animationReceipt[@"phase"]] &&
+                        eager.footContacts==deferred.footContacts);
+        }
+        if (shown) {
+            HSkinnedPerson *first=(HSkinnedPerson *)eager,*second=(HSkinnedPerson *)deferred;
+            HCheck(first.skeleton && second.skeleton && first.skeleton!=second.skeleton);
+        }
+    }
+}
+
 void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
+    CheckStockRigResidency();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];

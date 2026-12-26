@@ -183,7 +183,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     NSMutableDictionary<NSNumber *, SkeletalTrack *> *_tracks;
     NSNumber *_target;
     NSTimeInterval _fadeTime;
-    NSArray<NSNumber *> *_suspendedTrackOrder;
+    NSMutableArray<NSNumber *> *_suspendedTrackOrder;
 }
 
 - (instancetype)initWithNode:(SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips {
@@ -193,6 +193,16 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
         _clips = [clips copy];
         _tracks = [NSMutableDictionary dictionary];
         [_node removeAllAnimations];
+    }
+    return self;
+}
+
+- (instancetype)initWithManualClips:(NSDictionary<NSNumber *,SkeletalClip *> *)clips {
+    for (SkeletalClip *clip in clips.allValues) if (clip.usesPlayerClock) return nil;
+    if ((self = [super init])) {
+        _clips = [clips copy];
+        _tracks = [NSMutableDictionary dictionary];
+        _suspendedTrackOrder = [NSMutableArray array];
     }
     return self;
 }
@@ -209,7 +219,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     for (NSNumber *slot in _tracks) [_node removeAnimationForKey:_tracks[slot].key];
     [_tracks removeAllObjects];
     _target = nil;
-    if (!_node) _suspendedTrackOrder=@[];
+    [_suspendedTrackOrder removeAllObjects];
 }
 
 - (SCNAnimationPlayer *)installTrack:(SkeletalTrack *)track clip:(SkeletalClip *)clip weight:(CGFloat)weight {
@@ -254,7 +264,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
         [_node removeAnimationForKey:track.key];
         track.player=nil;
     }
-    _suspendedTrackOrder=order.copy;
+    _suspendedTrackOrder=order;
     _node=nil;
     return YES;
 }
@@ -279,24 +289,31 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
     _fadeTime = 0;
     for (NSNumber *playing in _tracks) {
         SkeletalTrack *track = _tracks[playing];
-        track.startWeight = track.player.blendFactor;
+        track.startWeight = _node ? track.player.blendFactor : track.suspendedWeight;
     }
     if (_tracks[slot]) return;
 
     SkeletalClip *clip = _clips[slot];
     SkeletalTrack *track = [SkeletalTrack new];
     track.key = clip.key ?: [@"skeletal." stringByAppendingString:slot.stringValue];
-    track.player=[self installTrack:track clip:clip weight:(_tracks.count ? 0 : 1)];
+    CGFloat weight = _tracks.count ? 0 : 1;
+    if (_node) track.player = [self installTrack:track clip:clip weight:weight];
+    else {
+        track.suspendedWeight = weight;
+        [_suspendedTrackOrder addObject:slot];
+    }
     _tracks[slot] = track;
 }
 
 - (void)sampleFrame:(SkeletalFrame)frame {
     SkeletalTrack *track = _tracks[@(frame.clip)];
-    if (!_node || !track || !isfinite(frame.elapsed) || _paused) return;
+    if (!track || !isfinite(frame.elapsed) || _paused) return;
     SkeletalClip *clip = _clips[@(frame.clip)];
     if (clip.usesPlayerClock) return;
     NSTimeInterval elapsed = MAX(0, frame.elapsed);
-    track.player.animation.timeOffset = clip.looping ? fmod(elapsed, clip.duration) : MIN(elapsed, clip.duration);
+    NSTimeInterval offset = clip.looping ? fmod(elapsed, clip.duration) : MIN(elapsed, clip.duration);
+    if (_node) track.player.animation.timeOffset = offset;
+    else track.suspendedOffset = offset;
 }
 
 - (void)blendAtTime:(NSTimeInterval)time smooth:(BOOL)smooth {
@@ -307,21 +324,26 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
             if ([slot isEqual:_target]) continue;
             [_node removeAnimationForKey:_tracks[slot].key];
             [_tracks removeObjectForKey:slot];
+            [_suspendedTrackOrder removeObject:slot];
         }
-        _tracks[_target].player.blendFactor = 1;
+        SkeletalTrack *target = _tracks[_target];
+        if (_node) target.player.blendFactor = 1;
+        else target.suspendedWeight = 1;
         return;
     }
     CGFloat t = time / duration;
     if (smooth) t = t * t * (3 - 2 * t);
     for (NSNumber *slot in _tracks) {
         SkeletalTrack *track = _tracks[slot];
-        track.player.blendFactor = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+        CGFloat weight = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+        if (_node) track.player.blendFactor = weight;
+        else track.suspendedWeight = weight;
     }
 }
 
 - (void)applyFrame:(SkeletalFrame)frame {
     NSNumber *slot = @(frame.clip);
-    if (!_node || !_clips[slot] || !isfinite(frame.elapsed)) return;
+    if (!_clips[slot] || !isfinite(frame.elapsed)) return;
     if (![_target isEqual:slot]) [self transitionTo:slot];
     [self blendAtTime:MAX(0, frame.elapsed) smooth:NO];
     [self sampleFrame:frame];
@@ -329,7 +351,7 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 
 - (void)applyFrame:(SkeletalFrame)frame deltaTime:(NSTimeInterval)dt {
     NSNumber *slot = @(frame.clip);
-    if (!_node || !_clips[slot] || !isfinite(frame.elapsed) || !isfinite(dt)) return;
+    if (!_clips[slot] || !isfinite(frame.elapsed) || !isfinite(dt)) return;
     if (![_target isEqual:slot]) [self transitionTo:slot];
     _fadeTime += MAX(0, dt);
     [self blendAtTime:_fadeTime smooth:YES];
