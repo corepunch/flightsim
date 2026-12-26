@@ -25,6 +25,8 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
     NSArray *sem=@[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor];
     for(NSInteger i=0;i<4;i++){SCNGeometrySource *s=[g geometrySourcesForSemantic:sem[i]].firstObject;CHECK(s.vectorCount==vertexCount&&s.dataStride==(i==3?16:LCMeshStride)&&s.dataOffset==(i==3?0:12*i)&&s.componentsPerVector==(i==2?2:i==3?4:3)&&[s.data isEqual:i==3?mesh.colors:mesh.vertices]);}
     LCPreparedSceneMesh *prepared=[[LCPreparedSceneMesh alloc] initWithMesh:mesh];
+    CHECK(prepared.attributeBytes==mesh.vertices.length+mesh.colors.length);
+    CHECK(prepared.storedAttributeBytes<=prepared.attributeBytes);
     SCNGeometry *streamed=[prepared nodeWithPalette:palette].geometry;
     CHECK(streamed && streamed.geometryElementCount==g.geometryElementCount && [streamed.materials isEqual:g.materials]);
     for(NSString *semantic in sem) {

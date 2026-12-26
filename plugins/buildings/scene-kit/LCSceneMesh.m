@@ -35,18 +35,35 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
 @implementation LCPreparedIndexGroup
 @end
 
+// A prepared street cell can spend its entire lifetime outside the active
+// window. Compress on its worker and expand only when publishing the cell.
+static NSData *LCStoreAttributes(NSData *stream) {
+    if (stream.length<4096) return stream;
+    NSData *packed=[stream compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
+    return packed.length && packed.length<stream.length ? packed : stream;
+}
+
+static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+    if (stream.length==length) return stream;
+    NSData *plain=[stream decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
+    return plain.length==length ? plain : nil;
+}
+
 @implementation LCPreparedSceneMesh {
     NSData *_vertices, *_colors;
+    NSUInteger _vertexBytes;
     NSArray<LCPreparedIndexGroup *> *_groups;
 }
-- (NSUInteger)attributeBytes {
+- (NSUInteger)storedAttributeBytes {
     return _vertices.length + _colors.length;
 }
 - (instancetype)initWithMesh:(LCMesh *)mesh {
     if (!(self = [super init])) return nil;
-    _vertices = mesh.vertices;
-    _colors = mesh.colors;
-    NSUInteger vertexCount = _vertices.length / LCMeshStride;
+    _vertexBytes = mesh.vertices.length;
+    _attributeBytes = _vertexBytes + mesh.colors.length;
+    _vertices = LCStoreAttributes(mesh.vertices);
+    _colors = LCStoreAttributes(mesh.colors);
+    NSUInteger vertexCount = _vertexBytes / LCMeshStride;
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:mesh.groups.count];
     for (LCMeshGroup *source in mesh.groups) {
         NSUInteger width;
@@ -65,6 +82,9 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
 }
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
     if (!_groups.count) return nil;
+    NSData *vertices=LCReadAttributes(_vertices,_vertexBytes);
+    NSData *colors=LCReadAttributes(_colors,_attributeBytes-_vertexBytes);
+    if (!vertices || !colors) return nil;
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:_groups.count];
     NSMutableArray *materials = [NSMutableArray arrayWithCapacity:_groups.count];
     for (LCPreparedIndexGroup *group in _groups) {
@@ -73,7 +93,7 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
         [elements addObject:MeshTriangles(group.indices, group.width)];
         [materials addObject:palette[group.slot]];
     }
-    return LCSceneNode(LCSceneAttributes(_vertices, _colors), elements, materials);
+    return LCSceneNode(LCSceneAttributes(vertices, colors), elements, materials);
 }
 @end
 static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {

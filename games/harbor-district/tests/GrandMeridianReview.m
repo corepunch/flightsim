@@ -213,6 +213,7 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     HCheck(queue && jobs.count);
     [queue waitUntilAllOperationsAreFinished];
     NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
+    NSUInteger storedAttributeBytes = 0;
     for (NSOperation *job in jobs.allValues) {
         HCheck(job.finished && !job.cancelled);
         LCPreparedSceneMesh *mesh = [job valueForKey:@"prepared"];
@@ -225,15 +226,20 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
         HCheck(!boundary);
         preparedCount++;
         attributeBytes += mesh.attributeBytes;
+        storedAttributeBytes += mesh.storedAttributeBytes;
         indexBytes += mesh.indexBytes;
         saved += mesh.indexBytesSaved;
     }
     HCheck(preparedCount && saved);
+    HCheck(storedAttributeBytes <= attributeBytes);
+    printf("Street prefetch attributes: %lu logical bytes, %lu stored bytes\n",
+           (unsigned long)attributeBytes,(unsigned long)storedAttributeBytes);
     printf("Completed street prefetch: %lu jobs, %lu with prepared meshes, %lu logical index bytes saved (%lu to %lu)\n",
            (unsigned long)jobs.count, (unsigned long)preparedCount, (unsigned long)saved,
            (unsigned long)(indexBytes + saved), (unsigned long)indexBytes);
     ResidentStages[@"05-settled-street-prefetch"]=@{@"jobs":@(jobs.count),@"preparedMeshes":@(preparedCount),
-        @"logicalAttributeBytes":@(attributeBytes),@"logicalIndexBytes":@(indexBytes),
+        @"logicalAttributeBytes":@(attributeBytes),@"storedAttributeBytes":@(storedAttributeBytes),
+        @"logicalIndexBytes":@(indexBytes),
         @"logicalBoundaryMeshBytes":@(boundaryMeshBytes),@"logicalIndexBytesSaved":@(saved)};
 }
 static NSDictionary *CityGeometryBacking(SCNNode *root) {

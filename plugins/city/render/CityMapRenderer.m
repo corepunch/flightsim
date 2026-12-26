@@ -494,7 +494,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     if (job.finished && !job.cancelled) {
         NSAssert(!job.error,@"Invalid map cell %@: %@",@(key),job.error);
         if (boundaryMesh) *boundaryMesh = job.mesh;
-        return job.prepared ? [job.prepared nodeWithPalette:_streetPalette] : LCSceneMeshNode(job.mesh,_streetPalette);
+        if (!job.prepared) return LCSceneMeshNode(job.mesh,_streetPalette);
+        SCNNode *prepared=[job.prepared nodeWithPalette:_streetPalette];
+        if (prepared) return prepared;
+        // A failed decode follows the same synchronous path as a missed prefetch.
     }
     [job cancel];
     NSError *error;
