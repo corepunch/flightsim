@@ -1352,7 +1352,7 @@ static HPerson *ApproachMutualBlock(HWalkNetwork *net,HPerson *p,float dt,simd_f
 typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
 - (BOOL)chooseLandingShoulder:(HPerson *)p leader:(HPerson *)other room:(NSData *)values
                      segments:(const HLandingProtectedSegment *)segments count:(int)segmentCount
-                       result:(simd_float2 *)result {
+                       rejoin:(const simd_float2 *)entrance result:(simd_float2 *)result {
     simd_float2 origin=p.position;
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(values,rooms,HLocalLandingRoomLimit);
     simd_float2 center=origin,chosen=0;float best=INFINITY;
@@ -1364,6 +1364,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
         float length=simd_distance_squared(origin,q);
         if(length<.66f*.66f||length>=best||length>2.35f*2.35f||
            !HLandingConnector(origin,q,rooms,count))continue;
+        if(entrance&&!HLandingConnector(q,*entrance,rooms,count))continue;
         BOOL clear=YES;
         for(int i=0;i<segmentCount;++i)if(HLandingSegmentDistanceSquared(q,segments[i].from,segments[i].to)<.66f*.66f){clear=NO;break;}
         if(!clear)continue;
@@ -1371,6 +1372,9 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
             if(simd_distance_squared(walker.position,q)<.66f*.66f){clear=NO;break;}
             float before=simd_distance_squared(walker.position,origin),closest=HLandingSegmentDistanceSquared(walker.position,origin,q);
             if(closest<.64f*.64f&&closest<before-.0001f){clear=NO;break;}
+            // The leader will move before the retreat resumes. Other
+            // walkers already occupying the return line can still trap it.
+            if(entrance&&walker!=other&&HLandingSegmentDistanceSquared(walker.position,q,*entrance)<.66f*.66f){clear=NO;break;}
             // The chosen shoulder must not become the next immediate
             // physical obstruction for a third nearby moving traveller.
             HPatrol *r=walker.patrol;
@@ -1380,7 +1384,8 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
                 float l=simd_length(d);if(l>.05f&&HLandingSegmentDistanceSquared(q,walker.position,walker.position+d*fminf(1,1.34f/l))<.66f*.66f){clear=NO;break;}
             }
         }
-        if(!clear||![self verifiedDryLandingFrom:origin to:q])continue;
+        if(!clear||![self verifiedDryLandingFrom:origin to:q]||
+           (entrance&&![self verifiedDryLandingFrom:q to:*entrance]))continue;
         chosen=q;best=length;
     }
     if(!isfinite(best))return NO;*result=chosen;return YES;
@@ -1416,10 +1421,13 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
         segments[count++]=(HLandingProtectedSegment){from,to};travel+=simd_distance(from,to);from=to;
     }
     simd_float2 chosen;
-    if(!count||![self chooseLandingShoulder:p leader:other room:values segments:segments count:count result:&chosen])return NO;
+    if(!count)return NO;
+    simd_float2 entrance=HVec(path.route[path.next]);
+    if(gate&&[self chooseLandingShoulder:p leader:other room:values segments:segments count:count rejoin:&entrance result:&chosen])
+        return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next direct:YES];
+    if(![self chooseLandingShoulder:p leader:other room:values segments:segments count:count rejoin:NULL result:&chosen])return NO;
     HLandingRoom rooms[HLocalLandingRoomLimit];
     int roomCount=gate?HLandingRead(values,rooms,HLocalLandingRoomLimit):0;
-    simd_float2 entrance=HVec(path.route[path.next]);
     BOOL direct=roomCount&&HLandingConnector(chosen,entrance,rooms,roomCount)&&
         [self verifiedDryLandingFrom:chosen to:entrance];
     return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next direct:direct];

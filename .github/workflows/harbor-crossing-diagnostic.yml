@@ -3,7 +3,7 @@ name: Harbor crossing diagnostic
 on:
   push:
     branches:
-      - qa/harbor-205-direct-certified-rejoin
+      - qa/harbor-205-clear-signed-rejoin
 
 permissions:
   contents: read
