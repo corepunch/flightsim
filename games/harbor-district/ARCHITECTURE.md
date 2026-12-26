@@ -754,8 +754,9 @@ street, including the sidewalks and paint, alongside the moving vehicle AO.
 **Tree shade.** [LCBuildingLightPalette](../../plugins/city/render/BuildingLight.m)
 attenuates ambient light at the façade. There is no global height gradient:
 an exposed ground floor is not dark simply because it is low.
-Each tree contributes a soft sphere around its crown to one static volume
-when the map loads. Overlaps keep the strongest shade.
+The first lit building material creates a shared R8 canopy volume. Tree
+crowns overlap by maximum shade. The upload reuses one 512 × 512 staging
+plane for all 16 layers. A palette without lit receivers skips this work.
 [world_props](../../plugins/city/tools/city/output.py) selects the tree model from its position.
 
 Run [check-street-ao-render.sh](../../plugins/city/tests/check-street-ao-render.sh) to check
