@@ -49,7 +49,9 @@ int main(void) {
     assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
     v[7]=0;v[0]=a[0]+128;
     assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
-    v[0]=0;v[3]=1.01f;
+    v[0]=0;v[3]=nextafterf(1,2);
+    check(a,v,true);
+    v[3]=1.01f;
     assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
     v[3]=0;v[6]=NAN;
     assert(!MeshPackBuildingVertex(&row,tile,a,v,v));

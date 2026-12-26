@@ -27,5 +27,6 @@ SCNNode *LCSceneDistrict(float width, NSInteger floors, float height, NSString *
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)install:(LCBuildingOutput *)output root:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette;
 @property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
+@property(nonatomic,copy) void (^didFallback)(int part,const char *reason);
 @end
 id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry);

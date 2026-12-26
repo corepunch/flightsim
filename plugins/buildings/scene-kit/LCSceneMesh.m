@@ -194,7 +194,7 @@ static BOOL LCMeasureStream(LCMesh *mesh, LCStreamRange *r) {
     return YES;
 }
 
-static BOOL LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
+static const char *LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
     const float *v=mesh.vertices.bytes, *c=mesh.colors.bytes;
     BOOL tiled=r->stride==sizeof(MeshTiledBuildingVertex);
     r->low=(simd_float3){INFINITY,INFINITY,INFINITY}; r->high=-r->low;
@@ -202,7 +202,7 @@ static BOOL LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
         uint8_t *row=bytes+r->offset+i*r->stride;
         MeshBuildingVertex *packed=(MeshBuildingVertex *)row;
         int16_t *tile=tiled ? ((MeshTiledBuildingVertex *)row)->tile : NULL;
-        if (!MeshPackBuildingVertex(packed,tile,r->origin,v,c)) return NO;
+        if (!MeshPackBuildingVertex(packed,tile,r->origin,v,c)) return "vertex range or UV precision";
         for (int j=0;j<3;j++) {
             float x=packed->xyz[j]/32767.f;
             r->low[j]=fminf(r->low[j],x);
@@ -210,16 +210,16 @@ static BOOL LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
         }
     }
     // A very narrow trim can collapse on the section grid. Keep the
-    // complete original cell if any authored triangle loses its winding.
+    // original part if any authored triangle loses its winding.
     const float *original=mesh.vertices.bytes;
     for (LCMeshGroup *group in mesh.groups) {
         const uint32_t *ids=group.indices.bytes;
-        if (group.indices.length%(3*sizeof(uint32_t))) return NO;
+        if (group.indices.length%(3*sizeof(uint32_t))) return "index length";
         for (NSUInteger t=0;t<group.indices.length/sizeof(uint32_t);t+=3) {
             simd_float3 p[3],q[3];
             for (int j=0;j<3;j++) {
                 NSUInteger index=ids[t+j];
-                if (index>=r->count) return NO;
+                if (index>=r->count) return "index range";
                 const float *a=original+index*8;
                 const MeshBuildingVertex *b=(const MeshBuildingVertex *)(bytes+r->offset+index*r->stride);
                 p[j]=(simd_float3){a[0],a[1],a[2]};
@@ -228,10 +228,10 @@ static BOOL LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
             simd_float3 before=simd_cross(p[1]-p[0],p[2]-p[0]);
             simd_float3 after=simd_cross(q[1]-q[0],q[2]-q[0]);
             if (simd_length_squared(before)>0 ? simd_dot(before,after)<=0 : simd_length_squared(after)>0)
-                return NO;
+                return "triangle winding";
         }
     }
-    return YES;
+    return NULL;
 }
 
 static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
@@ -282,7 +282,6 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
     NSUInteger bytes=0;
     for (int i=0;i<4;i++) if (meshes[i]) {
         LCStreamRange *r=&ranges[i];
-        r->offset=bytes;
         if (!LCMeasureStream(meshes[i],r) || r->count>(NSUIntegerMax-bytes)/r->stride) {
             LCSceneInstallBuilding(output,root,palette);
             return;
@@ -291,14 +290,29 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
     }
     if (!bytes) return;
     id<MTLBuffer> buffer=[_device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    if (!buffer) { LCSceneInstallBuilding(output,root,palette); return; }
+    // One thin trim must not force unrelated meshes back to float. Keep
+    // shell and its decal layers together, and never publish unused tails.
+    NSUInteger used=0;
+    for (int i=0;i<4;i++) if (meshes[i]) {
+        LCStreamRange *r=&ranges[i];
+        r->offset=used;
+        const char *reason=LCWriteStream(meshes[i],r,buffer.contents);
+        if (reason) {
+            if (_didFallback) _didFallback(i,reason);
+            r->count=0;
+        } else used+=r->count*r->stride;
+    }
+    if (!used) { LCSceneInstallBuilding(output,root,palette); return; }
+    if (used<bytes) {
+        buffer=[_device newBufferWithBytes:buffer.contents length:used options:MTLResourceStorageModeShared];
+        if (!buffer) { LCSceneInstallBuilding(output,root,palette); return; }
+    }
     buffer.label=@"Buildings: static cell";
     NSArray *sources[4]={nil};
     for (int i=0;i<4;i++) if (meshes[i]) {
-        if (!buffer || !LCWriteStream(meshes[i],&ranges[i],buffer.contents) ||
-            !(sources[i]=LCStreamSources(buffer,ranges[i]))) {
-            LCSceneInstallBuilding(output,root,palette);
-            return;
-        }
+        sources[i]=ranges[i].count ? LCStreamSources(buffer,ranges[i]) : LCSceneSources(meshes[i]);
+        if (!sources[i]) { LCSceneInstallBuilding(output,root,palette); return; }
     }
     // LCInstallParts calls the block synchronously.
     NSArray * __strong *streams=sources;
@@ -306,8 +320,8 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
     LCInstallParts(output,root,palette,^(LCMesh *unused,int i,NSArray *groups,NSArray *materials) {
         (void)unused;
         SCNNode *node=LCSceneGroups(groups,streams[i],materials);
-        if (!node) return (SCNNode *)nil;
         LCStreamRange r=parts[i];
+        if (!node || !r.count) return node;
         if (r.stride==sizeof(MeshTiledBuildingVertex)) {
             NSMutableArray *decoded=[NSMutableArray arrayWithCapacity:groups.count];
             for (SCNMaterial *base in node.geometry.materials) [decoded addObject:[self tiledMaterial:base]];

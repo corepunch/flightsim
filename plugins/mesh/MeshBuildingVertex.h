@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <math.h>
+#include <float.h>
 
 // All sections use the same metre grid. A vertex shared between sections
 // must quantize identically even if those sections have different origins.
@@ -34,7 +35,9 @@ static inline bool MeshPackBuildingVertex(MeshBuildingVertex *out, int16_t *tile
     *out = (MeshBuildingVertex){0};
     for (unsigned j=0;j<3;j++) {
         float q=roundf(v[j]*MeshBuildingUnits)-origin[j]*MeshBuildingUnits;
-        if (!isfinite(q) || fabsf(q)>INT16_MAX || !isfinite(v[j+3]) || fabsf(v[j+3])>1) return false;
+        // Normalization can overshoot unity by one float ULP. Its nearest
+        // SNORM value is still exactly representable, without saturation.
+        if (!isfinite(q) || fabsf(q)>INT16_MAX || !isfinite(v[j+3]) || fabsf(v[j+3])>1+FLT_EPSILON) return false;
         out->xyz[j]=(int16_t)q;
         out->normal[j]=(int8_t)roundf(v[j+3]*127);
     }
