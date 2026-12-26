@@ -124,10 +124,17 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
-          for variant in no-cache photos-url actors no-cache-actors control; do
+          cp build/HarborChecks/Startup/last.bgra "$RUNNER_TEMP/base.bgra"
+          for variant in photos-url no-cache-photos-url-actors no-cache-photos-url-crop-actors control photos-url-actors crop no-cache-photos-url-actors photos-url control; do
             echo "Matched city startup $variant"
             HARBOR_RESIDENCY_QA="$variant" HARBOR_FIXED_HOUR=12 build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/$variant" --startup
             plutil -p "$RUNNER_TEMP/$variant/resident-stages.plist"
+            python3 -c 'import numpy as np,sys
+          read=lambda f: np.fromfile(f,np.uint8).reshape((768,1280,4)).astype(np.int16)
+          a,b=map(read,sys.argv[1:])
+          d=np.abs(a-b)
+          assert np.std(a[:,:,:3])>5
+          print("Frame comparison",sys.argv[2].split("/")[-2],"changed pixels",np.count_nonzero(d.max(axis=2)),">5",np.count_nonzero(d.max(axis=2)>5),"MAE",d.mean(),"max",d.max())' "$RUNNER_TEMP/base.bgra" "$RUNNER_TEMP/$variant/last.bgra"
           done
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))

@@ -369,7 +369,7 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
     material.name = LCBuildingTextureFile(path).path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    if(!tiled && [NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] isEqual:@"photos-url"])
+    if(!tiled && [NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] containsString:@"photos-url"])
         material.diffuse.contents = LCBuildingTextureFile(path);
     else material.diffuse.contents = ArchitectureImage(path,tiled ? 256 : 0,NO);
     if (tiled) LCSurfaceTile(material,(simd_float2){1,1});

@@ -1,12 +1,47 @@
 #import "LCBuilding.h"
 #import <ImageIO/ImageIO.h>
+#include <stdint.h>
+
+static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
+    CGImageRef crop=source?CGImageCreateWithImageInRect(source,box):NULL;
+    if(!crop)return NULL;
+    CGColorSpaceRef sourceSpace=CGImageGetColorSpace(crop);
+    CFStringRef spaceName=sourceSpace?CGColorSpaceCopyName(sourceSpace):NULL;
+    CGImageAlphaInfo alpha=CGImageGetAlphaInfo(crop);
+    BOOL opaque=alpha==kCGImageAlphaNone || alpha==kCGImageAlphaNoneSkipFirst || alpha==kCGImageAlphaNoneSkipLast;
+    BOOL exactSRGB=spaceName && CFEqual(spaceName,kCGColorSpaceSRGB) &&
+        CGImageGetBitsPerComponent(crop)==8 &&
+        (CGImageGetBitsPerPixel(crop)==24 || CGImageGetBitsPerPixel(crop)==32) && opaque &&
+        CGRectEqualToRect(box,CGRectIntegral(box));
+    if(spaceName)CFRelease(spaceName);
+    // Keep the legacy Core Graphics subimage for formats whose exact color
+    // path is not established. On opaque 8-bit sRGB inputs, detach only the
+    // already cropped image so the retained raster cannot own its full atlas.
+    if(!exactSRGB)return crop;
+    size_t width=CGImageGetWidth(crop),height=CGImageGetHeight(crop);
+    if(!width || !height || width>SIZE_MAX/4 || height>SIZE_MAX/(width*4))return crop;
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if(!space)return crop;
+    CGContextRef context=CGBitmapContextCreate(NULL,width,height,8,width*4,space,
+        (CGBitmapInfo)kCGImageAlphaNoneSkipLast|kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if(!context)return crop;
+    CGContextSetBlendMode(context,kCGBlendModeCopy);
+    CGContextSetInterpolationQuality(context,kCGInterpolationNone);
+    CGContextDrawImage(context,CGRectMake(0,0,width,height),crop);
+    CGImageRef detached=CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    if(!detached)return crop;
+    CGImageRelease(crop);
+    return detached;
+}
 
 // Crop once from the actual building photograph. The same Lambert/tint and
 // hardware mip wrapping serve both upper photo piers and ground stone courses.
 SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
     CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,[NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] hasPrefix:@"no-cache"] ? (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCache:@NO} : NULL):NULL;
-    CGImageRef crop=image?CGImageCreateWithImageInRect(image,box):NULL;
+    CGImageRef crop=[NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] containsString:@"crop"] ? LCMasonryOwnedCrop(image,box) : image?CGImageCreateWithImageInRect(image,box):NULL;
     if(image)CGImageRelease(image); if(src)CFRelease(src);
     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
