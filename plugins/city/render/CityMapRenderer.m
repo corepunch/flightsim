@@ -165,6 +165,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @interface LCHousingCell : NSObject
 @property(nonatomic) NSInteger key;
 @property(nonatomic,strong) SCNNode *node;
+@property(nonatomic,strong) LCBuildingStreams *streams;
 @property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
 @property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
 @property(nonatomic,strong) LCHousingJob *job;
@@ -187,7 +188,8 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 }
 - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
-    LCSceneInstallBuilding(geometry,_node,palette);
+    if (_streams) [_streams install:geometry root:_node palette:palette];
+    else LCSceneInstallBuilding(geometry,_node,palette);
 }
 @end
 
@@ -312,6 +314,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
+    LCBuildingStreams *_buildingStreams;
     NSMutableArray<LCSignalBank *> *_banks;
     NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
     NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
@@ -364,6 +367,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     LCMaterialSlots *materials = LCCityPalette(city,landCover);
     _palette = materials;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
+    // Keep the CPU-pickable control until native hit, shadow and image
+    // equivalence have been qualified for Metal-backed positions.
+    if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
+        _buildingStreams=[[LCBuildingStreams alloc] initWithDevice:device];
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
@@ -383,6 +390,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _reflectionStrength=1;
     __weak LCCityScenery *owner=self;
     materials.didResolve=^(SCNMaterial *material) { [owner registerLighting:material]; };
+    // Tiled copies can outlive their weakly cached source material.
+    _buildingStreams.didResolve=materials.didResolve;
     if (_buildingPalette!=materials)
         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
     [self installSignals];
@@ -622,6 +631,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     if (!plans.count) return;
     LCHousingCell *cell = [LCHousingCell new];
     cell.key = key.integerValue;
+    cell.streams = _buildingStreams;
     cell.plans = plans;
     NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];

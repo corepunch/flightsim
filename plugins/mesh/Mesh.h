@@ -78,7 +78,14 @@ static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSU
     if (!indices.length || indices.length % (3 * sizeof(uint32_t)) || !vertexCount) return nil;
     NSUInteger count = indices.length / sizeof(uint32_t);
     const uint32_t *src = indices.bytes;
-    BOOL fits = vertexCount <= (NSUInteger)UINT16_MAX + 1;
+    // A large vertex pool can still have low-address material groups.
+    // Avoid a second scan on the common small-mesh path.
+    BOOL fits = YES;
+    if (vertexCount > (NSUInteger)UINT16_MAX + 1) {
+        for (NSUInteger i = 0; i < count; i++) {
+            if (src[i] > UINT16_MAX) { fits = NO; break; }
+        }
+    }
     NSMutableData *narrow = fits ? [[NSMutableData alloc] initWithLength:count * sizeof(uint16_t)] : nil;
     uint16_t *dst = narrow.mutableBytes;
     for (NSUInteger i = 0; i < count; i++) {

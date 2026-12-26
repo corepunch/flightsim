@@ -9,6 +9,7 @@
 #import "Common.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
+#import "../../../plugins/mesh/MeshPickableAttributes.h"
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
@@ -246,7 +247,9 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
     [root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
         if(n.geometry) [pending addObject:n.geometry];
     }];
-    uint64_t sourceBytes=0,indexBytes=0;
+    NSHashTable *shading=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    NSHashTable *packed=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    uint64_t sourceBytes=0,indexBytes=0,packedBytes=0,packedAllocation=0;
     while(pending.count) @autoreleasepool {
         SCNGeometry *geometry=pending.lastObject;
         [pending removeLastObject];
@@ -254,7 +257,22 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
         [geometries addObject:geometry];
         for(SCNLevelOfDetail *lod in geometry.levelsOfDetail)
             if(lod.geometry) [pending addObject:lod.geometry];
-        for(SCNGeometrySource *source in geometry.geometrySources) {
+        id<MTLBuffer> cell=LCBuildingVertexBuffer(geometry);
+        if (cell && ![packed containsObject:cell]) {
+            [packed addObject:cell];
+            packedBytes+=cell.length;
+            packedAllocation+=cell.allocatedSize;
+            sourceBytes+=cell.length;
+        }
+        if (!cell) for(SCNGeometrySource *source in geometry.geometrySources) {
+            id<MTLBuffer> attributes=MeshAttributeBuffer(geometry,source);
+            if (attributes) {
+                if (![shading containsObject:attributes]) {
+                    [shading addObject:attributes];
+                    sourceBytes+=attributes.length;
+                }
+                continue;
+            }
             NSData *data=source.data;
             if(!data || [sources containsObject:data]) continue;
             [sources addObject:data];
@@ -269,7 +287,8 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
     }
     HCheck(geometries.count && sourceBytes && indexBytes);
     return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
-             @"logicalIndexBytes":@(indexBytes)};
+             @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
+             @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
 }
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
@@ -311,8 +330,9 @@ int main(int argc,char **argv){@autoreleasepool {
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    // Match the device supplied by SceneKitRefresh in both comparison arms.
+    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(ResidentMode){
         PrepareResidentTarget(device);
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
@@ -344,6 +364,11 @@ int main(int argc,char **argv){@autoreleasepool {
             ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
             HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
             ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
+            // Rail, garages and actors are siblings of the city renderer.
+            // These nested scopes overlap and must never be added together.
+            ResidentStages[@"06-mounted-scene-geometry"]=CityGeometryBacking(scene.rootNode);
+            if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
+                HCheck([ResidentStages[@"04-mounted-city-geometry"][@"packedBuildingCells"] unsignedIntegerValue]>0);
         }
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
