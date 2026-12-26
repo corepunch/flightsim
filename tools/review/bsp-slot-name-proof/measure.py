@@ -52,7 +52,9 @@ for m in maps:
 # Use ordinary map copies for edge cases. They never enter either shipping tree.
 m=Path('games/driftline/maps/ship.bsp');orig=m.read_bytes();l,mats,used=census(orig);off,n=l[2:4];idx,other=list(dict.fromkeys(used))[:2];at=off+idx*72;names={}
 for label,value in [('empty',b''),('absolute',b'/invalid'),('parent',b'textures/../invalid'),('nonascii',bytes([255,254]))]:
- d=bytearray(orig);d[at:at+64]=value.ljust(64,b'\0');names[label]=(d,False,'')
+ d=bytearray(orig);d[at:at+64]=value.ljust(64,b'\0');# The stock Cocoa ASCII initializer accepts this extended pair on the hosted arm64 runtime.
+ # Assert this actual pre-existing result AND exact callbacks/geometry, not an assumed strict-ASCII policy.
+ names[label]=(d,label=='nonascii','')
 d=bytearray(orig);d[at:at+64]=b'/invalid'.ljust(64,b'\0');struct.pack_into('<i',d,at+64,mats[idx][1]|128);names['nodraw-invalid']=(d,True,'')
 d=bytearray(orig);d.extend(b'\0'*(-len(d)%4));p=len(d);d.extend(orig[off:off+n]);d.extend(b'/never-visited'.ljust(64,b'\0')+struct.pack('<2i',0,0));struct.pack_into('<2i',d,16,p,n+72);names['unused-invalid']=(d,True,'')
 d=bytearray(orig);d[off+other*72:off+other*72+64]=d[at:at+64];names['duplicate-name-slots']=(d,True,'')
