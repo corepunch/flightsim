@@ -3,6 +3,19 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <sys/stat.h>
 
+// MARK: - Character materials
+
+void SkeletalConfigureCharacterMaterial(SCNMaterial *material) {
+    // The atlas already contains painted highlights. Both ambient and
+    // directional light must modulate its color, even on imported USD skins.
+    material.lightingModelName = SCNLightingModelLambert;
+    material.locksAmbientWithDiffuse = YES;
+    material.specular.intensity = 0;
+    material.reflective.intensity = 0;
+    material.emission.intensity = 0;
+    material.selfIllumination.intensity = 0;
+}
+
 // MARK: - Rig instances
 
 // USDZ rigs without an animation can keep the template's bones after -clone.

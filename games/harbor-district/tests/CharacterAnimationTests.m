@@ -151,6 +151,12 @@ static void CheckIndexPicking(SCNGeometry *posed, NSData *source) {
     }
 }
 
+static void CheckCharacterLighting(SCNMaterial *m) {
+    HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.locksAmbientWithDiffuse);
+    HCheck(m.specular.intensity==0 && m.reflective.intensity==0 &&
+           m.emission.intensity==0 && m.selfIllumination.intensity==0);
+}
+
 static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     const uint8_t group[]={0,0,1,2,3,4,5,5,6,7,8,0};
     SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteA" targetHeight:1.8];
@@ -169,7 +175,8 @@ static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
             memcpy(&actual,(const uint8_t *)element.data.bytes+j*sizeof(actual),sizeof(actual));
             HCheck(actual==expected);
         }
-        HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.diffuse.wrapS==SCNWrapModeClamp &&
+        CheckCharacterLighting(m);
+        HCheck(m.diffuse.wrapS==SCNWrapModeClamp &&
                m.diffuse.wrapT==SCNWrapModeClamp && m.diffuse.minificationFilter==SCNFilterModeLinear &&
                m.diffuse.mipFilter==SCNFilterModeLinear && m.diffuse.magnificationFilter==SCNFilterModeLinear);
         HCheck(m.doubleSided==(i==2||i==4) && m.writesToDepthBuffer!=(i==3||i==4));
@@ -421,6 +428,15 @@ static void CheckStockRigResidency(void) {
     HSkinnedPerson *reference = [referenceRecipes characterWithAppearance:@"street" clothVariant:2 presented:YES];
     HSkinnedPerson *deferred = [demandRecipes characterWithAppearance:@"street" clothVariant:2 presented:NO];
     HCheck(reference && deferred && !deferred.node);
+    __block NSUInteger checked = 0;
+    [reference.node enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
+        if (!part.skinner) return;
+        for (SCNMaterial *material in part.geometry.materials) {
+            CheckCharacterLighting(material);
+            checked++;
+        }
+    }];
+    HCheck(checked > 0);
     NSDictionary *demandTakes = [deferred valueForKeyPath:@"recipe.motionTakes.takes"];
     HCheck(demandTakes.count == 1 && demandTakes[@"idle"]);
     HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};

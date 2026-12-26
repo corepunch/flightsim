@@ -149,7 +149,9 @@ static DClipRecipe *DRecipe(NSString *appearance) {
     [recipe.model enumerateChildNodesUsingBlock:^(SCNNode *part,BOOL *stop) {
         if (part.skinner && part.skinner.bones.count==[manifest[@"jointCount"] unsignedIntegerValue]) {
             bound=YES;
-            for (SCNMaterial *material in part.geometry.materials) {
+            SCNGeometry *mesh=part.skinner.baseGeometry ?: part.geometry;
+            for (SCNMaterial *material in mesh.materials) {
+                SkeletalConfigureCharacterMaterial(material);
                 material.diffuse.mipFilter=material.diffuse.minificationFilter=material.diffuse.magnificationFilter=SCNFilterModeLinear;
                 material.diffuse.maxAnisotropy=4;
             }

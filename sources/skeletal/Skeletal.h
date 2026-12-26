@@ -3,6 +3,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// MARK: - Character materials
+
+// Configure a character's atlas once on its recipe, before cloning the rig.
+void SkeletalConfigureCharacterMaterial(SCNMaterial *material);
+
 // MARK: - Rig instances
 
 // Clone a complete model hierarchy. All skins share geometry but bind to
