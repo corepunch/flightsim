@@ -21,10 +21,10 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
 
 @implementation LCNightWindowMasks {
     id<MTLDevice> _device;
-    NSMutableDictionary<NSData *,id<MTLTexture>> *_textures;
+    NSMapTable<NSData *,id<MTLTexture>> *_textures;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
-    if((self=[super init])){_device=device;_textures=[NSMutableDictionary new];}
+    if((self=[super init])){_device=device;_textures=[NSMapTable strongToWeakObjectsMapTable];}
     return self;
 }
 - (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid {
@@ -43,7 +43,7 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
     }
     // A geometrically empty window yields a blank texture, not "no window".
     if(!hasWindow)return nil;
-    id<MTLTexture> tex=_textures[key];
+    id<MTLTexture> tex=[_textures objectForKey:key];
     if(!tex){
         const WindowStamp *stamps=key.bytes;
         NSUInteger count=key.length/sizeof(*stamps);
@@ -76,8 +76,9 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
             }
         }
         [tex replaceRegion:MTLRegionMake2D(0,0,MaskSide,MaskSide) mipmapLevel:0 withBytes:dst bytesPerRow:MaskSide*stride];
-        // NSDictionary copies the small immutable recipe key, never the bitmap.
-        _textures[key]=tex;
+        // A live sampler owns the texture. Keep only the immutable recipe
+        // in the index so retiring its final draw can release the bitmap.
+        [_textures setObject:tex forKey:[key copy]];
     }
     return [SCNMaterialProperty materialPropertyWithContents:tex];
 }

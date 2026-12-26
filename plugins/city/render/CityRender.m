@@ -123,10 +123,11 @@ SCNGeometrySource *LCVertexAO(NSData *visibility) {
     if (index>=_count) [NSException raise:NSRangeException format:@"City material %lu out of range",(unsigned long)index];
     SCNMaterial *material=(__bridge id)[_live pointerAtIndex:index];
     if (!material) @autoreleasepool {
-        material=_resolve(self,index);
+        NSUInteger source=_canonicalSlot ? _canonicalSlot(index) : index;
+        material=source==index ? _resolve(self,index) : self[source];
         NSCAssert(material,@"Missing city material at %lu",(unsigned long)index);
         [_live replacePointerAtIndex:index withPointer:(__bridge void *)material];
-        if (_didResolve) _didResolve(material);
+        if (source==index && _didResolve) _didResolve(material);
     }
     return material;
 }

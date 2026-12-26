@@ -106,6 +106,14 @@ int main(int argc,const char *argv[]) { @autoreleasepool {
     if(argc!=2 && argc!=3) return 2;
     LCCityMap *city=(LCCityMap *)ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]).city;
     NSArray *palette=ReviewPalette(city);
+    @autoreleasepool {
+        NSArray *buildings=LCBuildingLightPalette(palette,city);
+        SCNMaterial *skyline;
+        @autoreleasepool { skyline=buildings[12]; }
+        NSUInteger fit=LCMeshFittedFacadeStart+LCFacadeChoices(12,0).firstObject.unsignedIntegerValue;
+        ReviewRequire(skyline==buildings[fit] && skyline==buildings[20],@"Lighting copies must survive source retirement across aliases");
+        ReviewRequire(buildings[7]==buildings[78] && buildings[7]!=buildings[8],@"Street trim aliases must preserve identity");
+    }
     SCNMaterial *receiver=LCCityMaterial(0xffffff,NO);
     SCNMaterial *separate=[receiver copy],*flat=LCCityMaterial(0xffffff,YES);
     NSArray *lit=LCBuildingLightPalette(@[receiver,receiver,separate,flat],city);
