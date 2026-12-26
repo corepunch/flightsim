@@ -86,7 +86,8 @@ static MTLRenderPassDescriptor *LandmarkRenderPass(id<MTLDevice> device) {
                                                                                           width:1280 height:768 mipmapped:NO];
         descriptor.storageMode=MTLStorageModePrivate;
         descriptor.usage=MTLTextureUsageRenderTarget;
-        MTLRenderPassAttachmentDescriptor *attachment=i==0 ? pass.colorAttachments[0] : pass.depthAttachment;
+        MTLRenderPassAttachmentDescriptor *attachment=pass.colorAttachments[0];
+        if (i==1) attachment=pass.depthAttachment;
         attachment.texture=[device newTextureWithDescriptor:descriptor];
         HCheck(attachment.texture);
         attachment.loadAction=MTLLoadActionClear;
