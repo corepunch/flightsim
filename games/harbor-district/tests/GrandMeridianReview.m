@@ -46,7 +46,7 @@ static NSData *Trace(HWorld *w) {
 
 
 static const CGSize ReviewSize={1280,768};
-static BOOL ResidentMode,ResetRendererMode;
+static BOOL ResidentMode,ResetRendererMode,StartupMode;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
@@ -59,6 +59,9 @@ static uint64_t Footprint(void) {
     return info.phys_footprint;
 }
 static NSDictionary *Residency(SCNScene *scene) {
+    // Sample charged memory before the diagnostic traversal touches material slots.
+    uint64_t physical=Footprint(), deviceBytes=ReviewDevice.currentAllocatedSize;
+    malloc_statistics_t stats={0};malloc_zone_statistics(NULL,&stats);
     __block uint64_t cgBytes=0,mtlBytes=0,nodes=0;
     NSUInteger cgCount=0,mtlCount=0,imageCount=0;
     // SceneKit returns autoreleased source and material arrays. Census
@@ -87,10 +90,9 @@ static NSDictionary *Residency(SCNScene *scene) {
         }];
         cgCount=cg.count;mtlCount=mtl.count;imageCount=images.count;
     }
-    malloc_statistics_t mallocStats={0};malloc_zone_statistics(NULL,&mallocStats);
     // These are independent owner metrics, NOT additive physical charges.
-    return @{@"physicalBytes":@(Footprint()),@"deviceAllocatedBytes":@(ReviewDevice.currentAllocatedSize),
-        @"mallocLiveBytes":@(mallocStats.size_in_use),@"mallocAllocatedBytes":@(mallocStats.size_allocated),
+    return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
+        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated),
         @"sceneNodes":@(nodes),@"attachedCGIdentities":@(cgCount),@"attachedCGNominalBytes":@(cgBytes),
         @"attachedExplicitMetalIdentities":@(mtlCount),@"attachedExplicitMetalBytes":@(mtlBytes),@"attachedPlatformImages":@(imageCount)};
 }
@@ -120,11 +122,14 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
-    for(int frame=0;frame<12;frame++)@autoreleasepool {
-        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
-        [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
-                   commandBuffer:commands passDescriptor:ReviewPass];
-        [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+    for(int frame=0;frame<12;frame++) {
+        @autoreleasepool {
+            id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+            [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                       commandBuffer:commands passDescriptor:ReviewPass];
+            [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+        }
+        if (StartupMode && !frame) RecordStage(@"01-first-completed-frame",renderer.scene);
     }
     RecordStage(name,renderer.scene);
 }
@@ -220,7 +225,12 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
 }
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
-    if(argc==4){ResidentMode=YES;ResetRendererMode=!strcmp(argv[3],"--resident-reset");HCheck(ResetRendererMode||!strcmp(argv[3],"--resident"));}
+    if(argc==4){
+        ResidentMode=YES;
+        StartupMode=!strcmp(argv[3],"--startup");
+        ResetRendererMode=!strcmp(argv[3],"--resident-reset");
+        HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
+    }
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
@@ -235,6 +245,21 @@ int main(int argc,char **argv){@autoreleasepool {
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+    if(StartupMode) {
+        // Original spawn, public roster, normal HUD and no input or camera override.
+        @autoreleasepool {
+            renderer.overlaySKScene=session.hud;
+            [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+        }
+        Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+        uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+        HCheck(physical>0 && [first[@"sceneNodes"] unsignedIntegerValue]>1);
+        printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
+            physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
+            [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        return 0;
+    }
     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
     BOOL cathedral=[expected isEqual:@"st-elian"];HCheck(cathedral||[expected isEqual:@"grand-meridian"]);
     HInteriorPortal *portal=nil;
