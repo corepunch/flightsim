@@ -101,6 +101,12 @@ static NSDictionary<NSString *,NSURL *> *DepotMaterialURLs(NSDictionary *plan, N
     if (![spec isKindOfClass:NSDictionary.class]) return nil;
     NSMutableSet *required=[NSMutableSet set];
     if (plan[@"propMeshes"]) [required addObject:@"industrial/prop-detail"];
+    NSDictionary *walls=JSONObject(plan,@"wallMeshes");
+    if (plan[@"wallMeshes"] && (!walls.count || walls.count>12)) return nil;
+    for (NSString *role in walls) {
+        [required addObject:role];
+        if ([role hasPrefix:@"lights/"]) [required addObject:[role stringByAppendingString:@"-emit"]];
+    }
     NSString *leaf=JSONString(JSONObject(plan,@"door"),@"material");
     if (leaf) {
         [required addObject:leaf];
@@ -274,6 +280,17 @@ static BOOL DepotBuildDeck(SCNNode *root, NSDictionary *plan, NSURL *url, BOOL c
         BOOL grille=[name isEqualToString:@"industrial/service-panels"];
         DepotEnableEffects(material,grille,lightmapRange,activeMaterials);
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
+    }
+    NSDictionary *walls=JSONObject(plan,@"wallMeshes");
+    for (NSString *role in walls) {
+        SCNGeometry *surface=DepotCurveGeometry(JSONString(walls,role));
+        SCNMaterial *finish=[palette[role] copy];
+        if (!surface || !finish) return NO;
+        finish.multiply.contents=SKColor.whiteColor;
+        finish.emission.intensity=1.6;
+        DepotEnableEffects(finish,NO,1,activeMaterials);
+        surface.firstMaterial=finish;
+        [root addChildNode:[SCNNode nodeWithGeometry:surface]];
     }
     if (plan[@"propMeshes"]) {
         NSArray *meshes=JSONArray(plan,@"propMeshes");

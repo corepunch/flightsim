@@ -25,13 +25,6 @@ static BSPVertex Q3Convert(Q3Vertex v,float scale,simd_float2 origin,BOOL lit) {
         simd_make_float4(v.color[0],v.color[1],v.color[2],v.color[3])/255.f;
     return (BSPVertex){Q3Scene(Q3Vector(v.position))/scale,normal,simd_make_float2(v.uv[0],v.uv[1]),light,0,color};
 }
-static BSPVertex Q3Blend(BSPVertex a,BSPVertex b,BSPVertex c,float t) {
-    float x=(1-t)*(1-t),y=2*t*(1-t),z=t*t;
-    return (BSPVertex){a.position*x+b.position*y+c.position*z,a.normal*x+b.normal*y+c.normal*z,
-        a.diffuse*x+b.diffuse*y+c.diffuse*z,a.light*x+b.light*y+c.light*z,0,
-        a.color*x+b.color*y+c.color*z};
-}
-
 SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
@@ -99,24 +92,16 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         BSPDrawBatch *batch=batches[key];
         if (!batch) { batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=page; batch.vertexColors=YES; [batch.clusters addIndexes:clusters]; batches[key]=batch; }
         if (f.type==2) {
-            enum { Steps=8 };
             for (int y=0;y<f.patch[1]-2;y+=2) for (int x=0;x<f.patch[0]-2;x+=2) {
                 BSPVertex control[3][3];
                 for (int v=0;v<3;v++) for (int u=0;u<3;u++)
                     control[v][u]=Q3Convert(vertices[f.firstVertex+(y+v)*f.patch[0]+x+u],scale,origin,f.lightmap>=0);
-                if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(Steps+1)*(Steps+1)) return nil;
-                uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex));
-                for (int v=0;v<=Steps;v++) for (int u=0;u<=Steps;u++) {
-                    BSPVertex rows[3];
-                    for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/Steps);
-                    BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/Steps);
-                    if (simd_length_squared(out.normal)>0) out.normal=simd_normalize(out.normal);
-                    [batch.vertices appendBytes:&out length:sizeof out];
-                }
-                for (int v=0;v<Steps;v++) for (int u=0;u<Steps;u++) {
-                    uint32_t a=first+v*(Steps+1)+u,b=a+1,c=a+Steps+1,d=c+1;
-                    uint32_t tri[]={a,c,b,b,c,d}; [batch.indices appendBytes:tri length:sizeof tri];
-                }
+                if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-BSPQ3VertexCount) return nil;
+                BSPVertex grid[BSPQ3VertexCount];
+                uint32_t indices[BSPQ3IndexCount];
+                BSPQ3Patch(control,(uint32_t)(batch.vertices.length/sizeof(BSPVertex)),grid,indices);
+                [batch.vertices appendBytes:grid length:sizeof grid];
+                [batch.indices appendBytes:indices length:sizeof indices];
             }
         } else {
             if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(uint32_t)f.vertexCount) return nil;

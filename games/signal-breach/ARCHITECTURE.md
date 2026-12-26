@@ -56,7 +56,49 @@ the [original material set](tools/campaign_materials.py) into
 Give the mission a `landmark` object with a model name, zero-based upper-left
 `x` and `z`, and `width` and `depth` in cells. Those tiles keep their collision
 and sight rules. A shared textured mount and one baked mesh replace the wall
-segments. Rebuild from the repository root.
+segments.
+
+[The hull builder](tools/campaign_shell.py) traces one continuous perimeter
+inside the outer row of wall tiles. Use `~` for internal shafts and keep
+corners connected by an edge. Walls run straight by default. `roundCorners`
+lists up to two convex grid vertices as [x,z] pairs, measured from the
+northwest grid corner. Each quarter turn needs two panels on both legs.
+The hull, semicircular lift arches and door frames share
+the equipment tessellator. Each `wallMeshes` entry maps a material name to
+a stream of 3 × 3 control grids. The forward rim drops toward the camera.
+Floor strips use world-space UVs so plate joints can cross tactical cells.
+
+An optional `interior` object places one feature at the open cell `x,z`.
+Use `turns` for clockwise quarter turns from the following orientations.
+A `wall` wraps around the west, northwest and north `#` cells. A `cover`
+uses the three `C` cells immediately northwest, north and northeast for
+a waist-high semicircle. An `arch` joins two `#` cells to the west and
+east and needs clear approaches north and south. Edit the map rows along
+with the feature. The builder checks their agreement and replaces the
+standard models. The grid still determines movement, sight and mitigation.
+
+[Campaign lighting](tools/campaign_lighting.py) places spotlights at the
+entrance, lift, shutters, landmarks and flanks. Moving actors use the spots.
+The floor lightmap and vertex-lit surfaces share a bake with directional
+skylight bands, equipment shadows and colored spill. Equipment also casts
+shadows into the spotlights' pools on the deck. Keep the lightmap
+range in sync with the baker when changing fixture power.
+
+[Equipment wear](tools/campaign_wear.py) matches convex edges before UV
+packing and bakes enamel, primer and chips into a shared 2048 × 2048 atlas.
+The original sheet occupies the upper left for clean parts. Vertex lighting
+omits the paint tint where the atlas already supplies it.
+
+Define curved parts in [curves](tools/prop_campaign.py) as odd quadratic
+grids. Each optional `propMeshes[].patchDef2` stream stores overlapping
+3 × 3 spans in row order as base64 using the same 44-byte vertices as flat
+equipment. [BreachDepotMesh](cgame/BreachDepotMesh.m) uses the engine's
+Quake III tessellator at load time. The tactical footprint stays fixed.
+Run `python3 -B games/signal-breach/tools/export_campaign_patches.py` after
+the build for Radiant study maps of the curved equipment and its textures
+in `build/SignalBreach/Curves`.
+
+Rebuild from the repository root.
 
 ```sh
 python3 -B games/signal-breach/tools/build_campaign.py
@@ -65,7 +107,7 @@ python3 -B games/signal-breach/tools/campaign_playtest.py --runs 150 --seed 2639
 ```
 
 [check_campaign.py](tools/check_campaign.py) checks plans, floor connectivity
-with open doors, lightmap UVs and equipment batches. With `--app PATH` it
+with open doors, lightmap UVs, equipment batches and patch controls. With `--app PATH` it
 also checks the bundle and compares all campaign files byte for byte.
 `make campaign-ios GAME=signal-breach` runs this check on the unsigned
 iPhone build without installing or signing it.
@@ -73,7 +115,14 @@ iPhone build without installing or signing it.
 [campaign_playtest.py](tools/campaign_playtest.py) runs [native battles](tools/BreachPlaytest.m)
 through extraction, alternating rush, balanced and cautious play. Each map
 uses the same seed series. Reports in `build/SignalBreach/CampaignChecks`
-include visits, firing positions, incoming fire and mitigated hits. A policy
+include visits, firing positions, incoming fire, mitigated hits and crossfire.
+The difficulty table shows free extraction rates overall and by policy.
+It highlights increases from the preceding mission in percentage points.
+Forced route trials are excluded from this table.
+Each campaign replay records the turn, target cell and firing cell after enemy
+movement. Crossfire counts a target cell once per enemy phase when at least
+two shots arrive from directions separated by 90 degrees or more. Misses
+count because this measures exposure. A policy
 with no extractions fails the run. Review deployment sight lines, timeouts
 and unused cover warnings. The bots know the map and sample only three
 policies. Cold cells can still offer useful alternatives to human players.

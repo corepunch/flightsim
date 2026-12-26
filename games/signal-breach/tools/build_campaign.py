@@ -1,10 +1,12 @@
 """Compile the authored Signal Breach campaign without external packs."""
 import argparse
 import json
-import math
 from pathlib import Path
 from PIL import Image
-from cold_return_props import bake_props, paint_atlas
+from cold_return_props import bake_props
+from campaign_wear import EquipmentAtlas
+from campaign_shell import bake_shell, interior_cells, perimeter
+from campaign_lighting import fixtures, light_field, RANGE
 from cold_return_radiosity import box_faces, srgb_linear
 from cold_return_tactics import CELL
 
@@ -13,8 +15,6 @@ SOURCE = HERE/"campaign_maps.json"
 OUT = HERE.parent/"environment/campaign"
 LOW, HIGH = "CTVF", "RPM"
 FLOOR = ".=:AbDa+E*"
-ACCENTS = ((.24,.68,1), (1,.52,.18), (.32,.83,1), (.66,.86,.27), (1,.36,.15),
-           (.16,1,.76), (.76,.38,1), (1,.22,.11), (.22,.42,1), (.8,.92,1))
 
 
 def grid_for(rows):
@@ -85,7 +85,7 @@ def geometry(mission):
     ox, oz = grid["origin"]
     w, h = grid["width"], grid["height"]
     plan = dict(schema=2, location=mission["title"], briefing=mission["hint"], tactics=grid,
-                art=[], spots=[], signs=[], solids=[], props=[])
+                art=[], spots=list(fixtures(mission,grid)), signs=[], solids=[], props=[])
     hull, trim, deck, pad = (f"{role}/{theme}" for role in ("hull","trim","deck","pad"))
     rib, lamp, warm = "industrial/rib", "lights/strip", "lights/warm"
     def box(role,x,y,z,width,height,depth):
@@ -93,7 +93,11 @@ def geometry(mission):
             (x-width/2,y,z-depth/2,x+width/2,y+height,z+depth/2))])
     def at(i,j):
         return rows[j][i] if 0<=i<w and 0<=j<h else " "
+    shell,_ = perimeter(rows)
     occupied = landmark_cells(mission)
+    interior = interior_cells(mission)
+    if interior & (shell | occupied):
+        raise ValueError("Interior overlaps hull or landmark")
     if occupied:
         feature = mission["landmark"]
         model = feature["model"]
@@ -107,14 +111,25 @@ def geometry(mission):
     counts = {}
     for j,row in enumerate(rows):
         for i,c in enumerate(row):
-            if (i,j) in occupied:
+            if (i,j) in occupied or (i,j) in shell:
                 continue
             x,z = ox+CELL*i,oz+CELL*j
             if c in " ~":
                 continue
+            if (i,j) in interior:
+                # The curved surface replaces a whole obstacle, including its
+                # prop slot. Continue the floor underneath its irregular base.
+                box(deck,x,-.21,z,CELL,.21,CELL)
+                if mission["interior"]["kind"]=="arch":
+                    along_x = mission["interior"]["turns"]%2==0
+                    dx,dz = (1.12,1.44) if along_x else (1.44,1.12)
+                    u = x+.19*(i-mission["interior"]["x"])
+                    v = z+.19*(j-mission["interior"]["z"])
+                    box(hull,u,0,v,dx,1.72,dz)
+                    box(rib,u,1.72,v,dx,.1,dz)
+                continue
             if c=="#":
-                # Keep the southern silhouette low so the last playable row is readable.
-                cap = .68 if at(i,j+1)==" " and j>h/2 else 1.94
+                cap = 1.94
                 box(hull,x,-.16,z,1.496,cap+.16,1.496)
                 box(rib,x,cap,z,1.5,.1,1.5)
                 horizontal = at(i-1,j)=="#" or at(i+1,j)=="#"
@@ -125,15 +140,21 @@ def geometry(mission):
                 continue
             surface = {"=":"industrial/grate", ":":pad, "+":pad, "D":"industrial/hazard",
                        "*":"industrial/hazard","E":"industrial/grate"}.get(c,deck)
-            box(surface,x,-.21,z,CELL,.21,CELL)
+            if surface==deck:
+                # The deck is a continuous strip of plates across a row. Its
+                # UV pitch is independent of targeting and lightmap tile size.
+                pitch=(2.65,2.1,3.05)[j%3]
+                plan["art"].append([deck,"deckTrim",x-CELL/2,-.21,z-CELL/2,
+                                    x+CELL/2,0,z+CELL/2,0,pitch,z-CELL/2,CELL])
+            else:
+                box(surface,x,-.21,z,CELL,.21,CELL)
             for dx,dz in ((1,0),(-1,0),(0,1),(0,-1)):
                 other = at(i+dx,j+dz)
-                if other not in " ~":
+                if other!="~":
                     continue
-                edge = "industrial/hazard" if other=="~" else trim
-                box(edge,x+dx*.674,-.26,z+dz*.674,.15 if dx else CELL,
+                box("industrial/hazard",x+dx*.674,-.26,z+dz*.674,.15 if dx else CELL,
                     .34,CELL if dx else .15)
-                if other=="~" and (i+j)%2:
+                if (i+j)%2:
                     box(warm,x+dx*.68,.08,z+dz*.68,.06 if dx else .52,.025,.52 if dx else .06)
             if c in "E*":
                 for side in (-1,1):
@@ -162,55 +183,22 @@ def geometry(mission):
         x,z = ox+CELL*(i+.5), oz+CELL*(j+.5)
         plan["door"]=dict(minX=x-CELL,maxX=x+CELL,z=z,closed=True,material="pressure/leaf")
         for side in (-1,1):
-            box(trim,x+side*1.63,0,z,.26,2.7,.805)
             box("lights/jamb",x+side*1.63,1.98,z+.409,.15,.46,.026)
-        box(rib,x,2.64,z,3.55,.29,.58)
-        box(lamp,x,2.75,z+.3,1.2,.09,.038)
     return plan
 
 
-def light_field(mission,grid):
-    """Cool and warm pools, contact darkening around cover and directional fill."""
-    accent=ACCENTS[mission["theme"]]
-    w,h=grid["width"],grid["height"]
-    ox,oz=grid["origin"]
-    blockers={}
-    for j,row in enumerate(mission["rows"]):
-        for i,c in enumerate(row):
-            if c in HIGH+LOW+"#":
-                blockers[i,j]=(ox+CELL*i,oz+CELL*j,.96 if c in LOW else 2.15)
-    def light(point,normal):
-        x,y,z=point
-        u,v=(x-ox)/CELL,(z-oz)/CELL
-        a=.5+.5*math.cos(u*.78+.35*v)
-        b=(.5+.5*math.cos(v*1.24-.25*u))**2
-        q=.55+.47*b+.22*a
-        if y<.15 and normal[1]>.8:
-            i,j=round(u),round(v)
-            for col in range(i-1,i+2):
-                for row in range(j-1,j+2):
-                    obstacle=blockers.get((col,row))
-                    if not obstacle:
-                        continue
-                    cx,cz,height=obstacle
-                    d=max(abs(x-cx),abs(z-cz))-.64
-                    q*=1-min(.68,max(0,.68-d*1.24))*(.8 if height<1 else 1.)
-        key=.8+.24*normal[1]+.17*normal[2]-.1*normal[0]
-        return tuple(key*q*(.72+accent[k]*(.32+.58*a)+(.6,.24,.14)[k]*(1-a)*b) for k in range(3))
-    return light
-
-
-def bake(mission,plan,path):
+def bake(mission,plan,path,equipment):
     # The render path expects one UV chart per box face. Sample tops finely enough
     # to retain small shadows and share constant samples on the other faces.
-    light=light_field(mission,plan["tactics"])
+    light=light_field(mission,plan)
+    bake_shell(mission,plan,light)
     atlas=Image.new("RGB",(512,512))
     samples=atlas.load()
     charts=[]
     constants={}
     size=12
     def rgb(p,n):
-        return tuple(min(255,round(value*255/2.5)) for value in light(p,n))
+        return tuple(min(255,round(value*255/RANGE)) for value in light(p,n))
     for index,row in enumerate(plan["art"]):
         faces=box_faces(row)
         charts.append([])
@@ -233,8 +221,8 @@ def bake(mission,plan,path):
                 uv=[(x+.5)/512,(y+.5)/512,(x+size-.5)/512,(y+size-.5)/512]
             charts[-1].append(uv)
     atlas.save(path)
-    plan["radiosity"]=dict(version=1,range=2.5,charts=charts)
-    bake_props(plan,light,srgb_linear)
+    plan["radiosity"]=dict(version=1,range=RANGE,charts=charts)
+    bake_props(plan,light,srgb_linear,equipment)
     del plan["solids"],plan["props"]
 
 
@@ -243,14 +231,15 @@ def build(directory):
     directory.mkdir(parents=True,exist_ok=True)
     colors=build_materials(directory)
     colors["industrial/prop-detail"]="equipment.png"
-    paint_atlas(directory/"equipment.png")
+    decks=[(mission,geometry(mission)) for mission in plans()]
+    names={prop["model"] for _,plan in decks for prop in plan["props"]}
+    equipment=EquipmentAtlas(names,directory/"equipment.png")
     def write(name,data):
         (directory/name).write_text(json.dumps(data,separators=(",",":"))+"\n")
     write("finishes.json",colors)
     titles=[]
-    for i,mission in enumerate(plans(),1):
-        plan=geometry(mission)
-        bake(mission,plan,directory/f"{i:02}-light.png")
+    for i,(mission,plan) in enumerate(decks,1):
+        bake(mission,plan,directory/f"{i:02}-light.png",equipment)
         write(f"{i:02}.json",plan)
         titles.append(plan["location"])
     write("missions.json",titles)

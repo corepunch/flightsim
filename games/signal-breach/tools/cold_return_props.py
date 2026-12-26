@@ -9,7 +9,7 @@ import struct
 from PIL import Image, ImageDraw
 
 from enemy_mesh import EnemyMesh, UP, cross, dot, loft, rigid, section, sub, transform, unit
-from prop_campaign import CAMPAIGN_MODELS
+from prop_campaign import CAMPAIGN_MODELS, curves
 from prop_freight import console, freight, winch
 from prop_pressure import ATLAS_SIZE, PAD, PANELS, pack_panels, toolBench, supplyRack, powerCabinet
 from prop_plant import dewar, turbine
@@ -63,7 +63,7 @@ class PropMesh(EnemyMesh):
                                          for z in (0,math.dist(start,end))])
 
 
-def paint_atlas(path):
+def paint_atlas(path=None):
     """Keep the original finish tiles and fitted colour panels in one material."""
     rng=random.Random(741)
     sheet=Image.new("L",(256,256))
@@ -122,7 +122,9 @@ def paint_atlas(path):
     atlas=Image.new("RGB",(ATLAS_SIZE,ATLAS_SIZE))
     atlas.paste(sheet.convert("RGB"),(0,0))
     pack_panels(atlas)
-    atlas.save(path)
+    if path is not None:
+        atlas.save(path)
+    return atlas
 
 
 def finish_uv(material,coords):
@@ -174,9 +176,9 @@ def footprint(level,prop):
     return a,z,b,Z
 
 
-def placed_faces(level,prop):
+def placement(level,prop):
     a,z,b,Z=footprint(level,prop)
-    bounds,faces=model(prop["model"])
+    bounds,_=model(prop["model"])
     (l,r),(bottom,top),(f,n)=bounds
     turns=prop["turns"]%4
     dx,dz=b-a-.08,Z-z-.08
@@ -193,12 +195,22 @@ def placed_faces(level,prop):
         for _ in range(turns): u,v=v,-u
         return (a+b)*.5+u,prop["base"]+(y-bottom)*sy,(z+Z)*.5+v
 
-    for material,points,uv in faces:
-        if all(p[1]<=bottom+.00001 for p in points): continue
+    return place
+
+
+def placed_faces(level,prop):
+    for _,material,vertices,normal,uv in mesh_faces(prop["model"],placement(level,prop)):
+        yield material,vertices,normal,uv
+
+
+def mesh_faces(name,place):
+    bounds,faces=model(name)
+    for index,(material,points,uv) in enumerate(faces):
+        if all(p[1]<=bounds[1][0]+.00001 for p in points): continue
         vertices=[place(p) for p in points]
         p,q,r0=vertices[:3]
         normal=unit(cross(sub(q,p),sub(r0,p)))
-        yield material,vertices,normal,uv
+        yield index,material,vertices,normal,uv
 
 
 def shadow_meshes(level):
@@ -246,16 +258,53 @@ def matte_color(paint,light):
     return tuple(c*mapped/peak for c in rgb)
 
 
-def bake_props(level,irradiance,srgb_linear):
+def patch_controls(prop,place,atlas,paints,irradiance):
+    """Emit the same 3x3 control spans as a Q3 type-2 surface, without tessellating."""
+    for index,(material,rows) in enumerate(curves(prop["model"])):
+        key=(prop["model"],~index)
+        grid=[[place(p) for p in row] for row in rows]
+        w,h=len(grid[0]),len(grid)
+        if min(w,h)<3 or not (w%2 and h%2) or any(len(row)!=w for row in grid):
+            raise ValueError("Invalid patchDef2 grid")
+        controls=[]
+        for j,row in enumerate(grid):
+            line=[]
+            for i,point in enumerate(row):
+                du=sub(row[min(w-1,i+1)],row[max(0,i-1)])
+                dv=sub(grid[min(h-1,j+1)][i],grid[max(0,j-1)][i])
+                normal=unit(cross(dv,du))
+                uv=atlas.uv(key,i/(w-1),j/(h-1))
+                rgb=lit_finish(paints[material],irradiance(point,normal),True)
+                line.append(VERTEX.pack(*point,*normal,*uv,*rgb))
+            controls.append(line)
+        for y in range(0,h-2,2):
+            for x in range(0,w-2,2):
+                for row in controls[y:y+3]:
+                    yield b"".join(row[x:x+3])
+
+
+def lit_finish(paint,light,baked):
+    rgb=matte_color(paint,light)
+    # Atlas enamel already carries the albedo. Keep the same highlight
+    # compression but let bare metal take the light without the paint tint.
+    return tuple(c/p for c,p in zip(rgb,paint)) if baked else rgb
+
+
+def bake_props(level,irradiance,srgb_linear,atlas=None):
     paints={name:tuple(srgb_linear(((rgb>>s)&255)/255) for s in (16,8,0)) for name,rgb in PAINT.items()}
     # Full-colour panels need irradiance without a second coat of vertex paint.
     paints.update(dict.fromkeys(PANELS,(1.,1.,1.)))
-    batches=defaultdict(lambda:(bytearray(),bytearray()))
+    batches=defaultdict(lambda:(bytearray(),bytearray(),bytearray()))
     for prop in level["props"]:
         a,_,z,b,_,Z=level["solids"][prop["solid"]]
         # Batch by bay so distant switchbacks can be culled together.
-        vertices,indices=batches[math.floor((a+b+30)/60),math.floor((z+Z)/32)]
-        for material,points,normal,uv in placed_faces(level,prop):
+        vertices,indices,patches=batches[math.floor((a+b+30)/60),math.floor((z+Z)/32)]
+        name=prop["model"]
+        place=placement(level,prop)
+        if atlas:
+            patches.extend(b"".join(patch_controls(prop,place,atlas,paints,irradiance)))
+        for index,material,points,normal,uv in mesh_faces(name,place):
+            uv,baked=atlas.face(name,index,uv) if atlas else (uv,False)
             paint=paints[material]
             shared={}
             faces=[(points,uv)] if material in LENSES else lighting_faces(points,uv)
@@ -266,11 +315,15 @@ def bake_props(level,irradiance,srgb_linear):
                         if material in LENSES:
                             rgb=[c*1.6 for c in paint]
                         else:
-                            rgb=matte_color(paint,irradiance(point,normal))
+                            rgb=lit_finish(paint,irradiance(point,normal),baked)
                         shared[point]=len(vertices)//VERTEX.size
                         vertices.extend(VERTEX.pack(*point,*normal,*st,*rgb))
                     fan.append(shared[point])
                 for i in range(2,len(fan)):
                     indices.extend(TRIANGLE.pack(fan[0],fan[i-1],fan[i]))
-    level["propMeshes"]=[{"vertices":b64encode(v).decode(),"indices":b64encode(i).decode()}
-                         for v,i in batches.values()]
+    level["propMeshes"]=[]
+    for v,i,patches in batches.values():
+        mesh={"vertices":b64encode(v).decode(),"indices":b64encode(i).decode()}
+        if patches:
+            mesh["patchDef2"]=b64encode(patches).decode()
+        level["propMeshes"].append(mesh)

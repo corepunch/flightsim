@@ -2,11 +2,17 @@
 import argparse
 import base64
 import json
+import math
 from pathlib import Path
 import plistlib
 from PIL import Image
 
 from build_campaign import OUT, geometry, plans
+from campaign_lighting import light_field, RANGE
+from campaign_shell import bake_shell
+from campaign_wear import SIZE
+from cold_return_props import VERTEX
+from prop_campaign import curves
 
 
 def require(condition, message):
@@ -33,6 +39,18 @@ def check_routes(grid, title):
         require((x, z) in floor and (x, z) not in spawns, f"{title}: goal at {x},{z}")
 
 
+def check_spans(data, count, title):
+    require(0 < len(data) <= 512*1024, f"{title}: patch data size")
+    controls = base64.b64decode(data, validate=True)
+    spans, tail = divmod(len(controls), 9*VERTEX.size)
+    require(spans and not tail and count+81*spans <= 65535, f"{title}: invalid Q3 spans")
+    for point in VERTEX.iter_unpack(controls):
+        require(all(abs(v) <= 1024 for v in point) and
+                math.isclose(math.hypot(*point[3:6]), 1., abs_tol=1e-5) and
+                all(0 < v < 1 for v in point[6:8]), f"{title}: invalid patch control")
+    return spans
+
+
 def check_deck(source, deck):
     plan = geometry(source)
     title = source["title"]
@@ -40,6 +58,13 @@ def check_deck(source, deck):
         require(plan.get(key) == deck.get(key), f"{title}: stale {key}, rebuild campaign")
     check_routes(deck["tactics"], title)
     roles = {row[0] for row in deck["art"]}
+    require(deck["radiosity"]["range"] == RANGE, f"{title}: stale lighting range")
+    bake_shell(source, plan, light_field(source, plan))
+    walls = deck.get("wallMeshes", {})
+    require(0 < len(walls) <= 12 and walls == plan["wallMeshes"], f"{title}: stale hull or portal")
+    for role, data in walls.items():
+        check_spans(data, 0, title)
+        roles.add(role)
     if "door" in deck:
         roles.add(deck["door"]["material"])
     roles.update({r + "-emit" for r in roles if r.startswith(("lights/", "pressure/"))})
@@ -49,14 +74,20 @@ def check_deck(source, deck):
         require(len(chart) == 6 and all(len(uv) == 4 and 0 <= uv[0] <= uv[2] <= 1
                                         and 0 <= uv[1] <= uv[3] <= 1 for uv in chart), f"{title}: lightmap UVs")
     require(0 < len(deck["propMeshes"]) <= 32, f"{title}: equipment batches")
+    expected = sum((len(rows)//2)*(len(rows[0])//2) for prop in plan["props"]
+                   for _, rows in curves(prop["model"]))
+    total = 0
     for mesh in deck["propMeshes"]:
         require(len(mesh["vertices"]) <= 4*1024**2 and len(mesh["indices"]) <= 1024**2,
                 f"{title}: batch size")
         vertices = base64.b64decode(mesh["vertices"], validate=True)
         indices = base64.b64decode(mesh["indices"], validate=True)
-        count, tail = divmod(len(vertices), 44)
+        count, tail = divmod(len(vertices), VERTEX.size)
         require(0 < count <= 65535 and not tail and indices and len(indices) % 6 == 0
                 and max(memoryview(indices).cast("H")) < count, f"{title}: invalid triangles")
+        if "patchDef2" in mesh:
+            total += check_spans(mesh["patchDef2"], count, title)
+    require(total == expected, f"{title}: expected {expected} Q3 spans, got {total}")
     roles.add("industrial/prop-detail")
     return roles
 
@@ -105,6 +136,8 @@ def check(app=None):
             with Image.open(OUT / name) as image:
                 if name.endswith("-light.png"):
                     require(image.size == (512, 512), f"Invalid lightmap: {name}")
+                if name == finishes["industrial/prop-detail"]:
+                    require(image.size == (SIZE, SIZE), f"Invalid equipment atlas: {name}")
                 image.verify()
     if app:
         check_bundle(app, files)

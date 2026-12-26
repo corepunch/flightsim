@@ -24,6 +24,7 @@ enum { DepotTexelsPerMeter = 64, DepotTilePixels = 256, DepotDrumSides = 24 };
 - (SCNNode *)nodeWithMaterial:(SCNMaterial *)material;
 @end
 
-// MARK: - Vertex-lit equipment
+// MARK: - Vertex-lit equipment and curved walls
 
 SCNGeometry *DepotPropGeometry(NSDictionary *batch);
+SCNGeometry *DepotCurveGeometry(NSString *encoded);

@@ -12,6 +12,42 @@
 @end
 
 typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; simd_float4 color; } BSPVertex;
+
+// MARK: - Quake III quadratic patch span
+
+// A patchDef2 grid stores overlapping 3x3 spans. BSP worlds and vertex-lit
+// equipment share winding, subdivision, normal and texture interpolation.
+enum {
+    BSPQ3Steps=8,
+    BSPQ3VertexCount=(BSPQ3Steps+1)*(BSPQ3Steps+1),
+    BSPQ3IndexCount=BSPQ3Steps*BSPQ3Steps*6
+};
+static inline BSPVertex BSPQ3Blend(BSPVertex a,BSPVertex b,BSPVertex c,float t) {
+    float x=(1-t)*(1-t),y=2*t*(1-t),z=t*t;
+    return (BSPVertex){a.position*x+b.position*y+c.position*z,a.normal*x+b.normal*y+c.normal*z,
+        a.diffuse*x+b.diffuse*y+c.diffuse*z,a.light*x+b.light*y+c.light*z,0,
+        a.color*x+b.color*y+c.color*z};
+}
+
+static inline void BSPQ3Patch(const BSPVertex control[3][3], uint32_t first,
+                              BSPVertex *grid, uint32_t *indices) {
+    for (int v=0;v<=BSPQ3Steps;v++) for (int u=0;u<=BSPQ3Steps;u++) {
+        BSPVertex rows[3];
+        for (int j=0;j<3;j++)
+            rows[j]=BSPQ3Blend(control[j][0],control[j][1],control[j][2],(float)u/BSPQ3Steps);
+        BSPVertex out=BSPQ3Blend(rows[0],rows[1],rows[2],(float)v/BSPQ3Steps);
+        if (simd_length_squared(out.normal)>0) out.normal=simd_normalize(out.normal);
+        *grid++=out;
+    }
+    for (int v=0;v<BSPQ3Steps;v++) for (int u=0;u<BSPQ3Steps;u++) {
+        uint32_t a=first+v*(BSPQ3Steps+1)+u,b=a+1,c=a+BSPQ3Steps+1,d=c+1;
+        *indices++=a; *indices++=c; *indices++=b;
+        *indices++=b; *indices++=c; *indices++=d;
+    }
+}
+
+// MARK: - Surface batches
+
 @interface BSPDrawBatch : NSObject
 @property(nonatomic) SCNMaterial *material;
 @property(nonatomic) NSString *name;

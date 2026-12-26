@@ -54,6 +54,7 @@ static NSDictionary *Run(const BreachTactics *initial,const Plan *mainPlan,const
     const float caution[]={.06f,.55f,1.3f}, fire[]={.43f,1.25f,1.85f};
     NSMutableArray *steps=[NSMutableArray array],*shots=[NSMutableArray array];
     NSMutableArray *advances=[NSMutableArray array];
+    NSMutableArray *fireLines=campaign ? [NSMutableArray array] : nil;
     NSMutableArray *incoming=[NSMutableArray array],*protectedHits=[NSMutableArray array];
     int first=0,damage=0,played=0,crossed=0,casualties=0,eliminated=0,idleTurns=0;
     int targets=campaign ? g.map->destinationCount : 1;
@@ -158,6 +159,11 @@ static NSDictionary *Run(const BreachTactics *initial,const Plan *mainPlan,const
         for (int a=0;a<actions;a++) if (events[a].target>=0) {
             NSNumber *cell=@(GridIndex(mainPlan->size,g.units[events[a].target].cell));
             [incoming addObject:cell];
+            // Defenders can move before shooting. Use the actual firing cell.
+            if (campaign) {
+                int source=GridIndex(mainPlan->size,g.units[events[a].unit].cell);
+                [fireLines addObject:@[@(played),cell,@(source)]];
+            }
             if (events[a].damage==1) [protectedHits addObject:cell];
         }
     }
@@ -171,7 +177,7 @@ static NSDictionary *Run(const BreachTactics *initial,const Plan *mainPlan,const
         for (int j=0;j<count;j++) for (int k=0;k<initial->unitCount;k++)
             if (initial->units[k].enemy && BreachTacticsGameHasSight(initial,
                 initial->units[squad[j]].cell,initial->units[k].cell)) contacts++;
-        return @{@"advances":advances,@"spawnContacts":@(contacts),@"success":@(g.status==BreachTacticsWon),@"lost":@(g.status==BreachTacticsLost),
+        return @{@"fireLines":fireLines,@"advances":advances,@"spawnContacts":@(contacts),@"success":@(g.status==BreachTacticsWon),@"lost":@(g.status==BreachTacticsLost),
                  @"turn":@(played),@"damage":@(damage),@"opened":@(g.doorOpen),
                  @"steps":steps,@"attacks":shots,@"incoming":incoming,@"protected":protectedHits,
                  @"checkpoints":checkpoints,@"casualties":@(casualties),@"eliminated":@(eliminated),

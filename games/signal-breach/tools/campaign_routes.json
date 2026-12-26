@@ -8,5 +8,5 @@
   "Maglev Exchange": [[12, ["Train west", 3, 4], ["Train east", 12, 13]], [6, ["Track west", 4, 5], ["Track east", 11, 12]]],
   "Vent Stack": [[9, ["West ramp", 3, 4], ["Shutter", 7, 9], ["East ramp", 12, 13]]],
   "Umbilical Dock": [[9, ["Port", 4, 5], ["Starboard", 11, 12]]],
-  "Signal Vault": [[8, ["West archive", 5, 6], ["Vault door", 9, 10], ["East archive", 13, 14]]]
+  "Signal Vault": [[12, ["West stacks", 5, 5], ["Reading arch", 9, 9], ["East stacks", 13, 13]], [8, ["West archive", 5, 6], ["Vault door", 9, 10], ["East archive", 13, 14]]]
 }

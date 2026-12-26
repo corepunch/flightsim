@@ -78,6 +78,21 @@ def routes(binary, request, records, sections, warnings):
     return result
 
 
+def crossfire_cells(lines, width):
+    """Count a target once per enemy phase if shots arrive at least 90 degrees apart."""
+    rays = {}
+    exposed = set()
+    for turn, target, source in lines:
+        dx = source % width - target % width
+        dz = source // width - target // width
+        key = turn, target
+        prior = rays.setdefault(key, [])
+        if key not in exposed and any(x*dx+z*dz <= 0 for x,z in prior):
+            exposed.add(key)
+            yield target
+        prior.append((dx,dz))
+
+
 def assess(binary, mission, number, runs, seed, limit, sections=()):
     grid = mission["tactics"]
     label = mission["location"]
@@ -89,8 +104,10 @@ def assess(binary, mission, number, runs, seed, limit, sections=()):
               for i, name in enumerate(STYLES)}
 
     tiles = grid["tiles"]
-    heat = {key: [0]*len(tiles) for key in ("visits", "attacks", "incoming", "protected")}
+    heat = {key: [0]*len(tiles) for key in ("visits", "attacks", "incoming", "protected", "crossfire")}
     for record in records:
+        for index in crossfire_cells(record["fireLines"], grid["width"]):
+            heat["crossfire"][index] += 1
         for index in set(record["steps"]):
             heat["visits"][index] += 1
         for key in ("attacks", "incoming", "protected"):
@@ -101,7 +118,7 @@ def assess(binary, mission, number, runs, seed, limit, sections=()):
     stats.update(spawn_contacts=records[0]["spawnContacts"],walkable=len(walkable), visited=sum(heat["visits"][i] > 0 for i in walkable),
                  underused=len(underused), cover_tiles=tiles.count("C"),
                  shots=sum(heat["attacks"]), incoming=sum(heat["incoming"]),
-                 protected=sum(heat["protected"]))
+                 protected=sum(heat["protected"]), crossfire=sum(heat["crossfire"]))
     failures = [f"{name} never extracted" for name, result in styles.items() if not result["success"]]
     warnings = []
     if stats["spawn_contacts"]:
@@ -174,6 +191,35 @@ def route_table(board):
             + "".join(body) + '</tbody></table></div>')
 
 
+def difficulty_curve(boards):
+    """Compare extraction rates in campaign order, excluding forced routes."""
+    if len(boards) < 2:
+        return ""
+    def rate(stats):
+        return stats["success"] / stats["runs"]
+
+    previous = None
+    rows = []
+    for b in boards:
+        win = rate(b["stats"])
+        change = "–"
+        if previous is not None:
+            change = f'{100*(win-previous):+.1f} pp'
+            if win > previous:
+                change = f'<strong class="rise">{change}</strong>'
+        previous = win
+        styles = "".join(f'<td>{rate(b["styles"][name]):.1%}</td>' for name in STYLES)
+        rows.append(f'<tr><td><a href="#mission-{b["number"]}">{b["number"]} {escape(b["label"])}</a></td>'
+                    f'<td><meter value="{win}" aria-label="Win rate"></meter> {win:.1%}</td>'
+                    f'<td>{change}</td>{styles}</tr>')
+    headings = "".join(f'<th>{name.title()}</th>' for name in STYLES)
+    return ('<h2>Campaign difficulty</h2><p>Free battles only. Lower win rates suggest harder missions. '
+            'Amber marks a rise from the preceding mission in percentage points. Small changes can reflect '
+            'sampling variation.</p><div class="scroll"><table class="comparison"><thead><tr>'
+            f'<th>Mission</th><th>Wins</th><th>Change</th>{headings}</tr></thead><tbody>'
+            + "".join(rows) + '</tbody></table></div>')
+
+
 def compare(boards, baseline):
     by_name = {b["label"]: b for b in baseline}
     rows = []
@@ -217,6 +263,7 @@ def publish(out, boards, baseline=None):
         maps = "".join(heatmap(board, key, title) for key, title in (
             ("visits", "Squad visits"), ("attacks", "Squad shots"),
             ("incoming", "Incoming shots"), ("protected", "Hits mitigated by cover"),
+            ("crossfire", "Crossfire exposures"),
         ))
         before = prior.get(board["label"])
         if before and before["grid"] != board["grid"]:
@@ -247,6 +294,8 @@ section {{ border-top: 1px solid #46515c; margin-top: 2rem }}
 table {{ border-collapse: collapse; width: min(100%, 54rem); margin: .5rem 0 1.25rem }}
 th, td {{ text-align: right; padding: .38rem .8rem; border-bottom: 1px solid #324552 }}
 table.comparison {{ width: 100%; white-space: nowrap }}
+.rise {{ color: #ffcb70 }}
+meter {{ width: 8rem; vertical-align: middle }}
 th:first-child, td:first-child {{ text-align: left }}
 tbody th {{ color: #a9ffe1; background: #192833 }}
 figure {{ margin: 0; padding: .75rem; background: #18212b; border-radius: .4rem }}
@@ -255,10 +304,12 @@ svg {{ display: block; width: 100%; max-height: 23rem; background: #10161d }}
 svg text {{ fill: #fff; font: bold .65px system-ui; text-anchor: middle; pointer-events: none }}
 </style>
 <h1>Signal Breach Campaign Playtest</h1>
+<p>Crossfire counts one target per enemy turn when shots arrive at least 90° apart.</p>
 <p>Heatmaps show squad visits per run and combat events per cell. Dashed cells were visited in at
 most 10% of runs. Numbered cells are ordered destinations. ○ squad · ● enemies · brown low cover ·
 gray walls · amber doors.</p>
 <p>Seed {boards[0]["seed"]} · {boards[0]["stats"]["runs"]} games per scenario · {boards[0]["limit"]} turns maximum</p>
+{difficulty_curve(boards)}
 {guide}
 {comparison}
 <nav aria-label="Missions">{nav}</nav>

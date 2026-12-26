@@ -181,6 +181,8 @@ frustum. A camera outside valid visibility leaves uses the full scene.
 Quake III supplies indexed surfaces, quadratic patch control grids,
 per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader
 tessellates the patch grids and interpolates the diffuse and lightmap UVs.
+The [quadratic span evaluator](plugins/bsp/render/BSPGeometry.h) also
+tessellates vertex-lit equipment in Signal Breach.
 The map compiler in `tools/bsp/` exports an editable Radiant map from convex
 solids and control grids, then runs q3map2 for BSP, visibility and lighting.
 Quake II face charts and the BSPX material and JPEG extensions remain

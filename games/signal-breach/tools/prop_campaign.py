@@ -13,7 +13,7 @@ def reactor(m):
     drum("Containment vessel", "petrol", .22, 1.94, 1.95, 1.69)
     drum("Lower rail", "steel", .31, .49, 2.01)
     drum("Hot jacket", "amber", .79, 1.13, 1.92)
-    drum("Upper seal", "iron", 1.76, 2.09, 1.91)
+    drum("Upper seal", "iron", 1.76, 2.09, 1.78)
     drum("Ceramic crown", "ivory", 2.09, 2.31, 1.81, 1.63)
     drum("Induction well", "glass", 2.31, 2.35, 1.34)
     drum("Confinement halo", "cyan", 2.35, 2.39, 1.12)
@@ -39,7 +39,7 @@ def maglev(m):
     m.box("Bellows", "iron", (2.43,1.05,0), (.36,1.48,2.42), .1)
     m.box("Cab", "ochre", (3.84,.83,0), (2.55,1.16,2.62), .39)
     m.box("Wraparound glass", "glass", (3.8,1.48,0), (2.48,.65,2.55), .4, .82)
-    m.box("Cab roof", "ivory", (3.8,1.86,0), (2.15,.18,2.2), .36)
+    m.box("Cab seal", "iron", (3.8,1.835,0), (2.15,.13,2.2), .36)
     for x in (-3.22,.44):
         panel_box(m,"Cooling pod","steel",(x,1.96,0),(3.43,.25,2.39),.09,top="fan")
         for side in (-1,1):
@@ -54,8 +54,9 @@ def cutter(m):
     """Broad rescue launch in docking clamps, with two aft thrusters."""
     m.box("Keel","iron",(0,.4,0),(3.81,.8,5.65),.37)
     m.box("Rescue hull","ivory",(0,1.09,-.22),(4.62,1.06,5.36),.61,.91)
-    m.box("Pilot glazing","glass",(0,1.85,-.83),(3.29,.85,3.35),.53,.68)
-    m.box("Cockpit spine","orange",(0,2.31,-.64),(.32,.14,2.1),.18)
+    m.tube("Hatch seal","petrol",(0,2.26,-.66),(0,2.35,-.66),.48,12)
+    m.tube("Escape hatch","orange",(0,2.35,-.66),(0,2.41,-.66),.41,12,.34)
+    m.box("Latch","iron",(0,2.43,-.66),(.14,.07,.45),.12)
     panel_box(m,"Aft hatch","steel",(0,1.63,1.59),(2.57,.29,1.4),.15,top="rackLid")
     for s in (-1,1):
         x=s*2.71
@@ -100,3 +101,34 @@ def fieldKit(m):
 
 
 CAMPAIGN_MODELS={f.__name__:f for f in (reactor,maglev,cutter,filterPair,archive,fieldKit)}
+
+def turned_patch(profile, z=0):
+    """Eight joined quadratic spans with tangent handles at the arc midpoints."""
+    rows=[]
+    for radius,y in profile:
+        ring=[]
+        for i in range(17):
+            a=tau*i/16
+            r=radius/cos(tau/16) if i%2 else radius
+            ring.append((r*sin(a),y,z+r*cos(a)))
+        ring[-1]=ring[0]
+        rows.append(ring)
+    return rows
+
+
+def curves(name):
+    """Q3 patchDef2 grids, row-major in local metres. The winding is dv × du."""
+    if name=="reactor":
+        yield "steel",turned_patch([(1.78,2.09),(2.18,2.09),(1.77,1.76)])
+        yield "ochre",turned_patch([(1.68,2.30),(1.94,2.30),(1.83,2.06)])
+    elif name=="maglev":
+        # A pressed cab roof. The ends roll down over the window seal.
+        yield "ivory", [[(3.8+u*(1.40 if not v else .69),
+                           1.902+(.8 if not u and not v else 0),v*(1.45 if not u else .69))
+                          for u in (-1,0,1)] for v in (-1,0,1)]
+        for side in (-1,1):
+            yield "ochre", [[(-1.38+side*u*3.35,y,side*z) for u in (-1,0,1)]
+                            for y,z in ((1.97,1.17),(1.97,1.39),(1.76,1.31))]
+    elif name=="cutter":
+        yield "glass",turned_patch([(.39,2.32),(1.48,2.32),(1.56,1.59)],-.66)
+        yield "ochre",turned_patch([(1.51,1.77),(1.69,1.77),(1.67,1.60)],-.66)

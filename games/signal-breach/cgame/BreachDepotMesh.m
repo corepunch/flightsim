@@ -1,4 +1,5 @@
 #import "BreachDepotMesh.h"
+#import "../../../plugins/bsp/render/BSPGeometry.h"
 #import "../../../plugins/mesh/Mesh.h"
 #import "Shared.h"
 
@@ -175,6 +176,60 @@ typedef struct {
     float position[3], normal[3], uv[2], color[3];
 } DepotPropVertex;
 
+static BOOL DepotPatchSpans(NSString *encoded, NSMutableData *vertices, NSMutableData *indices) {
+    const NSUInteger stride=sizeof(DepotPropVertex);
+    if (!encoded.length || encoded.length>512*1024) return NO;
+    NSData *controls=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
+    NSUInteger spans=controls.length/(9*stride);
+    if (!spans || controls.length%(9*stride) || vertices.length/stride+spans*BSPQ3VertexCount>UINT16_MAX) return NO;
+    const float *values=controls.bytes;
+    for (NSUInteger i=0;i<controls.length/sizeof(float);i++)
+        if (!isfinite(values[i]) || fabsf(values[i])>1024) return NO;
+    const DepotPropVertex *src=controls.bytes;
+    for (NSUInteger span=0;span<spans;span++) {
+        BSPVertex control[3][3]={0}, grid[BSPQ3VertexCount];
+        uint32_t tris[BSPQ3IndexCount];
+        for (int v=0;v<3;v++) for (int u=0;u<3;u++,src++) {
+            BSPVertex *p=&control[v][u];
+            memcpy(&p->position,src->position,sizeof src->position);
+            memcpy(&p->normal,src->normal,sizeof src->normal);
+            memcpy(&p->diffuse,src->uv,sizeof src->uv);
+            memcpy(&p->color,src->color,sizeof src->color);
+            p->color.w=1;
+        }
+        BSPQ3Patch(control,(uint32_t)(vertices.length/stride),grid,tris);
+        for (int j=0;j<BSPQ3VertexCount;j++) {
+            DepotPropVertex dst;
+            memcpy(dst.position,&grid[j].position,sizeof dst.position);
+            memcpy(dst.normal,&grid[j].normal,sizeof dst.normal);
+            memcpy(dst.uv,&grid[j].diffuse,sizeof dst.uv);
+            memcpy(dst.color,&grid[j].color,sizeof dst.color);
+            [vertices appendBytes:&dst length:stride];
+        }
+        uint16_t compact[BSPQ3IndexCount];
+        for (int j=0;j<BSPQ3IndexCount;j++) compact[j]=(uint16_t)tris[j];
+        [indices appendBytes:compact length:sizeof compact];
+    }
+    return YES;
+}
+
+static SCNGeometry *DepotLitGeometry(NSData *vertices, NSData *indices) {
+    const NSUInteger stride=sizeof(DepotPropVertex);
+    NSArray *sources=@[
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticVertex,3,offsetof(DepotPropVertex,position),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticNormal,3,offsetof(DepotPropVertex,normal),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,offsetof(DepotPropVertex,uv),stride),
+        MeshFloatSource(vertices,SCNGeometrySourceSemanticColor,3,offsetof(DepotPropVertex,color),stride)
+    ];
+    return [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement16(indices)]];
+}
+
+SCNGeometry *DepotCurveGeometry(NSString *encoded) {
+    NSMutableData *vertices=[NSMutableData data], *indices=[NSMutableData data];
+    if (!DepotPatchSpans(encoded,vertices,indices)) return nil;
+    return DepotLitGeometry(vertices,indices);
+}
+
 SCNGeometry *DepotPropGeometry(NSDictionary *batch) {
     NSString *v=JSONString(batch,@"vertices"), *i=JSONString(batch,@"indices");
     const NSUInteger stride=sizeof(DepotPropVertex);
@@ -190,11 +245,11 @@ SCNGeometry *DepotPropGeometry(NSDictionary *batch) {
     const float *data=vertices.bytes;
     for (NSUInteger j=0;j<vertices.length/sizeof(float);++j)
         if (!isfinite(data[j]) || fabsf(data[j])>1024) return nil;
-    NSArray *sources=@[
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticVertex,3,offsetof(DepotPropVertex,position),stride),
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticNormal,3,offsetof(DepotPropVertex,normal),stride),
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticTexcoord,2,offsetof(DepotPropVertex,uv),stride),
-        MeshFloatSource(vertices,SCNGeometrySourceSemanticColor,3,offsetof(DepotPropVertex,color),stride)
-    ];
-    return [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement16(indices)]];
+    if (batch[@"patchDef2"]) {
+        NSMutableData *expanded=[vertices mutableCopy], *triangles=[indices mutableCopy];
+        if (!DepotPatchSpans(JSONString(batch,@"patchDef2"),expanded,triangles)) return nil;
+        vertices=expanded;
+        indices=triangles;
+    }
+    return DepotLitGeometry(vertices,indices);
 }

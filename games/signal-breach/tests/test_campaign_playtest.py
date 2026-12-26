@@ -51,7 +51,7 @@ class CampaignPlaytest(unittest.TestCase):
             self.assertEqual(json.loads((out/"report.json").read_text()), [result])
             html = (out/"report.html").read_text()
             self.assertIn("Fixture &lt;east&gt;", html)
-            self.assertEqual(html.count("<svg "), 4)
+            self.assertEqual(html.count("<svg "), 5)
 
     def test_route_trials_use_crossings_and_leave_free_play_unchanged(self):
         grid = dict(width=5, height=5, levels=1, origin=[0,0],
@@ -73,6 +73,27 @@ class CampaignPlaytest(unittest.TestCase):
         self.assertIn("Forced wins", play.route_table(result))
         with self.assertRaisesRegex(ValueError, "Unclassified"):
             play.assess(*args, [[2, ["West",0,1]]])
+
+    def test_crossfire_needs_one_target_in_one_turn_and_distinct_angles(self):
+        # Centre of a 5x5 board. West, north and east form one exposure.
+        lines = [(1,12,11), (1,12,7), (1,12,13), (2,12,11), (2,12,13)]
+        self.assertEqual(list(play.crossfire_cells(lines, 5)), [12,12])
+        # Acute angles, different targets and separate turns cannot combine.
+        lines = [(1,12,11), (1,12,6), (1,8,9), (2,12,13)]
+        self.assertEqual(list(play.crossfire_cells(lines, 5)), [])
+
+    def test_curve_uses_free_rates_and_flags_only_rises(self):
+        def board(number, wins, runs):
+            stats = dict(success=wins, runs=runs)
+            return dict(number=number, label="A & B", stats=stats,
+                        styles={name: stats for name in play.STYLES})
+        first = board("01", 3, 4)
+        self.assertEqual(play.difficulty_curve([first]), "")
+        table = play.difficulty_curve([first, board("02", 4, 8), board("03", 3, 5)])
+        self.assertIn("A &amp; B", table)
+        self.assertIn("-25.0 pp", table)
+        self.assertIn('<strong class="rise">+10.0 pp</strong>', table)
+        self.assertEqual(table.count('class="rise"'), 1)
 
     def test_comparison_requires_matching_trials(self):
         board = play.assess(self.binary, mission(5, []), "01", 3, 42, 4)
