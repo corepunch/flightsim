@@ -127,6 +127,20 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 }
 @end
 
+static NSArray *ClipFileGeneration(NSURL *url, NSError **error) {
+    struct stat identity;
+    if (stat(url.fileSystemRepresentation,&identity)!=0) {
+        if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:@{NSURLErrorKey:url}];
+        return nil;
+    }
+    // Keep the source URL too: a scene can resolve relative references
+    // using its path even if a hard link shares the same file inode.
+    return @[url.URLByResolvingSymlinksInPath.URLByStandardizingPath.absoluteString,
+             @(identity.st_dev),@(identity.st_ino),@(identity.st_size),
+             @(identity.st_mtimespec.tv_sec),@(identity.st_mtimespec.tv_nsec),
+             @(identity.st_ctimespec.tv_sec),@(identity.st_ctimespec.tv_nsec)];
+}
+
 @implementation SkeletalClipLibrary {
     NSMapTable<NSArray *,SkeletalClip *> *_clips;
     NSURL *_stockTracksDirectory;
@@ -149,36 +163,34 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
         if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
         return nil;
     }
-    // Same import is reusable only for the same source generation and
-    // complete playback variant. Do not mix track keys or clock semantics.
-    struct stat identity;
-    if (stat(url.fileSystemRepresentation,&identity)!=0) {
-        if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:@{NSURLErrorKey:url}];
-        return nil;
+    NSArray *sourceGeneration = ClipFileGeneration(url, error);
+    if (!sourceGeneration) return nil;
+    NSURL *tracks = nil;
+    NSArray *tracksGeneration = nil;
+    if (_stockTracksDirectory) {
+        if (usesPlayerClock || ![url.pathExtension isEqual:@"usdz"] || ![armature isEqual:@"Armature"]) {
+            if (error) *error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{NSURLErrorKey:url}];
+            return nil;
+        }
+        NSString *name = [url.lastPathComponent.stringByDeletingPathExtension stringByAppendingPathExtension:@"skl"];
+        tracks = [_stockTracksDirectory URLByAppendingPathComponent:name];
+        tracksGeneration = ClipFileGeneration(tracks, error);
+        if (!tracksGeneration) return nil;
     }
-    // Keep the source URL too: a scene can resolve relative references
-    // using its path even if a hard link shares the same file inode.
-    NSArray *key=@[url.URLByResolvingSymlinksInPath.URLByStandardizingPath.absoluteString,
-                   @(identity.st_dev),@(identity.st_ino),@(identity.st_size),
-                   @(identity.st_mtimespec.tv_sec),@(identity.st_mtimespec.tv_nsec),
-                   @(identity.st_ctimespec.tv_sec),@(identity.st_ctimespec.tv_nsec),
-                   armature,@(looping),@(duration),trackKey?:NSNull.null,@(usesPlayerClock)];
+    NSArray *key = @[sourceGeneration, tracksGeneration ?: NSNull.null,
+                     armature, @(looping), @(duration), trackKey ?: NSNull.null, @(usesPlayerClock)];
     @synchronized(self) {
         SkeletalClip *clip=[_clips objectForKey:key];
         if (clip) return clip;
         NSError *failure=nil;
         @autoreleasepool {
-            if (_stockTracksDirectory) {
-                if (!usesPlayerClock && [url.pathExtension isEqual:@"usdz"] && [armature isEqual:@"Armature"]) {
-                    NSString *name = [url.lastPathComponent.stringByDeletingPathExtension stringByAppendingPathExtension:@"skl"];
-                    NSURL *tracks = [_stockTracksDirectory URLByAppendingPathComponent:name];
-                    SkeletalStockClipData *stock = [[SkeletalStockClipData alloc] initWithURL:tracks source:url];
-                    if (stock) {
-                        clip = [SkeletalClip new];
-                        clip.stockClip = stock;
-                        clip.looping = looping;
-                        clip.blendDuration = duration;
-                    }
+            if (tracks) {
+                SkeletalStockClipData *stock = [[SkeletalStockClipData alloc] initWithURL:tracks source:url];
+                if (stock) {
+                    clip = [SkeletalClip new];
+                    clip.stockClip = stock;
+                    clip.looping = looping;
+                    clip.blendDuration = duration;
                 }
             } else {
                 // The temporary imported scene is released after extracting the clip.
