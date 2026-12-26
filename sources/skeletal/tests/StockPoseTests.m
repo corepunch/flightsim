@@ -245,6 +245,33 @@ static void DrawRoutePose(SCNRenderer *renderer, id<MTLCommandQueue> queue, MTLR
     Require(commands.status==MTLCommandBufferStatusCompleted,@"Completed native route probe draw");
 }
 
+static void TraceRouteContributions(SCNNode *armature, SCNNode *pelvis, SCNRenderer *renderer, double time) {
+    NSArray<NSString *> *keys=armature.animationKeys;
+    NSMutableArray<SCNAnimationPlayer *> *players=[NSMutableArray arrayWithCapacity:keys.count];
+    NSMutableArray<NSNumber *> *weights=[NSMutableArray arrayWithCapacity:keys.count];
+    for (NSString *key in keys) {
+        SCNAnimationPlayer *player=[armature animationPlayerForKey:key];
+        [players addObject:player];
+        [weights addObject:@(player.blendFactor)];
+        printf("route source %s %.9f %.9f\n",key.UTF8String,player.animation.timeOffset,player.blendFactor);
+    }
+    for (NSUInteger count=0;count<=players.count;count++) {
+        for (NSUInteger i=0;i<players.count;i++) players[i].blendFactor=i<count?weights[i].doubleValue:0;
+        [SCNTransaction flush];
+        [renderer updateAtTime:time];
+        TraceRoutePelvis(pelvis,[NSString stringWithFormat:@"native prefix %lu",(unsigned long)count].UTF8String);
+    }
+    for (NSUInteger selected=0;selected<players.count;selected++) {
+        for (NSUInteger i=0;i<players.count;i++) players[i].blendFactor=i==selected?1:0;
+        [SCNTransaction flush];
+        [renderer updateAtTime:time];
+        TraceRoutePelvis(pelvis,[NSString stringWithFormat:@"native solo %@",keys[selected]].UTF8String);
+    }
+    for (NSUInteger i=0;i<players.count;i++) players[i].blendFactor=weights[i].doubleValue;
+    [SCNTransaction flush];
+    [renderer updateAtTime:time];
+}
+
 static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *candidateClips,
                                     StockPoseRig *a, StockPoseRig *b, SCNRenderer *renderer, double *time) {
     SkeletalPlayer *reference = [[SkeletalPlayer alloc] initWithNode:a.armature clips:referenceClips];
@@ -326,6 +353,7 @@ static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *
             if (queue) DrawRoutePose(renderer,queue,pass,*time);
             else [renderer updateAtTime:*time];
             TraceRoutePelvis(oldPelvis,"native second evaluation");
+            if (!queue && (i==1 || i==7)) TraceRouteContributions(a.armature,oldPelvis,renderer,*time);
         }
         SkeletalFrame endpoint = {2, sequence ? .508086867 : .506237649};
         for (SkeletalPlayer *player in players) [player applyFrame:endpoint deltaTime:step];
