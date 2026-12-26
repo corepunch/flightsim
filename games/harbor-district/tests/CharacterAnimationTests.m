@@ -422,7 +422,7 @@ static void CheckStockRigResidency(void) {
     HSkinnedPerson *deferred = [demandRecipes characterWithAppearance:@"street" clothVariant:2 presented:NO];
     HCheck(reference && deferred && !deferred.node);
     NSDictionary *demandTakes = [deferred valueForKeyPath:@"recipe.motionTakes.takes"];
-    HCheck(demandTakes.count == 1 && demandTakes[@"idle"]);
+    HCheck(demandTakes.count == 3 && demandTakes[@"idle"] && demandTakes[@"walk"] && demandTakes[@"run"]);
     HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
     HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
     HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
@@ -430,7 +430,8 @@ static void CheckStockRigResidency(void) {
     HCharacterAction samples[]={walk,run,walk,run,punch,bench,
         HCharacterActionForSeat(@"normal",YES),HCharacterActionForSeat(@"normal",NO),walk};
     // Load the complete test sequence before constructing the fixed-table
-    // control. The demand player sees every clip for the first time in order.
+    // control. The demand player selects each track in order and resolves
+    // its bench and seat actions only when they are first requested.
     for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++)
         HCheck([reference playAction:samples[i] identity:@"warmup" player:NO deltaTime:0]);
     NSDictionary *fixedTakes = [reference valueForKeyPath:@"recipe.motionTakes.takes"];
