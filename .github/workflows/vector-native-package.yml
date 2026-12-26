@@ -1,0 +1,52 @@
+name: Vector Interchange native evidence and mobile package
+on:
+  push:
+    branches: [qa/vector-native-package]
+permissions:
+  contents: read
+jobs:
+  exact-vector:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch and verify the exact mission source
+        run: |
+          git init
+          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD^)" = 6fe1b0e6ec8415bc6d1dc579f01f14bc78cd9e0a
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/vector-native-package.yml
+      - name: Complete Vector Interchange on macOS and preserve representative frames
+        run: |
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j "$jobs" macos GAME=signal-breach
+          engine=build/Native/SignalBreach
+          make -j "$jobs" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach "$engine/CampaignCheck"
+          app="$engine/VectorCheck.app/Contents"
+          mkdir -p "$app/MacOS" "$RUNNER_TEMP/vector-frames" "$RUNNER_TEMP/vector-compact"
+          cp "$engine/CampaignCheck" "$app/MacOS/VectorCheck"
+          ln -s "$PWD/build/SignalBreach.app/Contents/Resources" "$app/Resources"
+          cp build/SignalBreach.app/Contents/Info.plist "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable VectorCheck' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalvector' "$app/Info.plist"
+          "$app/MacOS/VectorCheck" "$RUNNER_TEMP/vector-frames" --breach-level vector-control
+          for frame in boarding decoder relay amplifier array alignment service-lock lantern-target vent-response stair-up stair-down in-play; do
+            cp "$RUNNER_TEMP/vector-frames/vector-control-$frame.png" "$RUNNER_TEMP/vector-compact/$frame.png"
+          done
+      - name: Archive the compact Vector-only evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: vector-actual-gameplay-frames
+          path: ${{ runner.temp }}/vector-compact/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build and verify the production iOS Simulator bundle
+        run: |
+          make ios-simulator GAME=signal-breach
+          app="build/iOS/iphonesimulator-$(uname -m)/SignalBreach.app"
+          codesign --verify --deep --strict "$app"
+          campaign_dir=games/signal-breach/environment
+          cmp "$campaign_dir/levels.json" "$app/$campaign_dir/levels.json"
+          diff -qr "$campaign_dir/vector-control" "$app/$campaign_dir/vector-control"
+          grep -q 'vector-control' "$app/$campaign_dir/levels.json"
+          printf 'PASS: signed Simulator bundle contains the exact Vector BSP, battlefield, vents, catalog and signage.\n'
