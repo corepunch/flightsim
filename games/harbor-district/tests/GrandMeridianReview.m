@@ -1,6 +1,7 @@
 // Native public landmark walk: one real stock city, on-foot input, image output
 // through the ordinary world renderer, and byte-exact paused outdoor state.
 #import "Checks.h"
+#import "../cgame/HCharacterVisual.h"
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
 #import <mach/mach.h>
@@ -9,6 +10,7 @@
 #import "Common.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
@@ -130,7 +132,8 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
-    if (StartupMode) SampleStartup(@"00-ready-before-draw");
+    BOOL cold=StartupMode && !ResidentStages[@"01-first-completed-frame"];
+    if (cold) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
@@ -138,7 +141,7 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (cold && !frame) SampleStartup(@"01-first-completed-frame");
     }
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
@@ -296,12 +299,166 @@ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSData *d=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
     HCheck([d writeToFile:path atomically:YES]);
 }
+
+static SCNNode *ActorRoot(id view) { return [view valueForKey:@"root"]; }
+static SCNNode *StockArmature(SCNNode *root) { return [root childNodeWithName:@"Armature" recursively:YES]; }
+
+static void CheckStockSidecarChange(void) {
+    NSDictionary *environment=NSProcessInfo.processInfo.environment;
+    NSString *root=environment[@"HARBOR_STOCK_TRACKS_DIR"];
+    HCheck(root.isAbsolutePath);
+    NSURL *directory=[NSURL fileURLWithPath:root isDirectory:YES];
+    NSURL *marker=[directory URLByAppendingPathComponent:@".stock-cache-test"];
+    HCheck([NSFileManager.defaultManager fileExistsAtPath:marker.path]);
+    id<HCharacterVisual> existing=[HSkinnedPerson make:@"player"];
+    SCNNode *oldArmature=StockArmature(existing.node);
+    HCheck(oldArmature && !oldArmature.animationKeys.count && [existing.animationReceipt[@"tracks"] count]);
+    NSURL *clip=[directory URLByAppendingPathComponent:@"punch.skl"];
+    HCheck([NSFileManager.defaultManager fileExistsAtPath:clip.path]);
+    NSString *stale=environment[@"HARBOR_REVIEW_STALE_SIDECAR"];
+    if (stale) {
+        NSData *bytes=[NSData dataWithContentsOfFile:stale];
+        HCheck([bytes writeToURL:clip options:NSDataWritingAtomic error:NULL]);
+    } else HCheck([NSFileManager.defaultManager removeItemAtURL:clip error:NULL]);
+    id<HCharacterVisual> later=[HSkinnedPerson make:@"hoodie"];
+    SCNNode *newArmature=StockArmature(later.node);
+    HCheck(newArmature.animationKeys.count && [later.animationReceipt[@"tracks"] count]==newArmature.animationKeys.count);
+    HCheck(!oldArmature.animationKeys.count && [existing.animationReceipt[@"tracks"] count]);
+    printf("STOCK CACHE %s PASS: retained player uses cooked tracks and later recipe uses authored clips\n",
+           stale?"stale replacement":"missing sidecar");
+}
+
+static void StockPlaybackWitness(HSession *session, NSString *stage, NSString *expected) {
+    @autoreleasepool {
+        HRenderer *view=[session valueForKey:@"renderer"];
+        SCNNode *armature=StockArmature(ActorRoot([view valueForKey:@"player"]));
+        NSDictionary *receipt=[view characterReceiptForIdentity:@"player"];
+        NSUInteger keys=armature.animationKeys.count, tracks=[receipt[@"tracks"] count];
+        HCheck(armature && tracks && [receipt[@"provider"] isEqual:@"stock"]);
+        BOOL typed=!keys;
+        HCheck(([expected isEqual:@"typed"] && typed) || ([expected isEqual:@"legacy"] && keys==tracks));
+        NSUInteger typedVisible=0, legacyVisible=0;
+        NSDictionary *people=[view valueForKey:@"people"];
+        for (id actor in people.allValues) {
+            SCNNode *root=ActorRoot(actor);
+            if (root.hidden) continue;
+            SCNNode *skeleton=StockArmature(root);
+            HCheck(skeleton);
+            if (skeleton.animationKeys.count) legacyVisible++;
+            else typedVisible++;
+        }
+        HCheck(typedVisible+legacyVisible>0);
+        HCheck(typed ? legacyVisible==0 : typedVisible==0);
+        ResidentStages[stage]=@{@"typed":@(typed),@"sceneKitPlayers":@(keys),@"activeTracks":@(tracks),
+                               @"typedVisible":@(typedVisible),@"legacyVisible":@(legacyVisible),
+                               @"semantic":receipt[@"semantic"]};
+    }
+}
+
+static NSDictionary *StockRoutePose(HRenderer *view, NSString *identity, SCNNode *armature) {
+    NSDictionary *receipt=[view characterReceiptForIdentity:identity];
+    HCheck([receipt[@"tracks"] count]);
+    NSMutableArray *local=[NSMutableArray array],*positions=[NSMutableArray array];
+    for (NSString *name in @[@"Pelvis",@"L_Foot",@"R_Foot",@"L_Hand",@"R_Hand"]) {
+        SCNNode *bone=[armature childNodeWithName:name recursively:YES].presentationNode;
+        HCheck(bone);
+        simd_float4x4 transform=bone.simdTransform;
+        simd_float3 point=bone.simdWorldPosition;
+        for (NSUInteger col=0;col<4;col++)
+            for (NSUInteger row=0;row<3;row++) [local addObject:@(transform.columns[col][row])];
+        [positions addObjectsFromArray:@[@(point.x),@(point.y),@(point.z)]];
+    }
+    return @{@"semantic":receipt[@"semantic"],@"phase":receipt[@"phase"],@"contacts":receipt[@"footContacts"],
+             @"transitioning":receipt[@"transitioning"],@"travel":receipt[@"travelMetres"],
+             @"tracks":receipt[@"tracks"],@"local":local,@"worldPoints":positions};
+}
+
+@interface StockRouteContinuity : NSObject
+- (NSDictionary *)sample:(HSession *)session checkRemounts:(BOOL)check;
+@end
+@implementation StockRouteContinuity {
+    NSMutableSet<NSString *> *_seen;
+    NSMapTable<NSString *,SCNNode *> *_lastArmature;
+}
+- (instancetype)init {
+    if ((self=[super init])) {
+        _seen=[NSMutableSet set];
+        _lastArmature=[NSMapTable strongToWeakObjectsMapTable];
+    }
+    return self;
+}
+- (NSDictionary *)sample:(HSession *)session checkRemounts:(BOOL)check {
+    HRenderer *view=[session valueForKey:@"renderer"];
+    SCNNode *root=ActorRoot([view valueForKey:@"player"]);
+    SCNNode *armature=StockArmature(root);
+    HCheck(armature && !root.hidden);
+    simd_float2 position=session.world.player.position;
+    NSMutableDictionary *returning=[NSMutableDictionary dictionary];
+    if (check) {
+        NSDictionary *people=[view valueForKey:@"people"];
+        for (NSString *identity in people) {
+            SCNNode *actorRoot=ActorRoot(people[identity]);
+            if (actorRoot.hidden) continue;
+            SCNNode *rig=StockArmature(actorRoot);
+            HCheck(rig);
+            if ([_seen containsObject:identity] && [_lastArmature objectForKey:identity]!=rig)
+                returning[identity]=StockRoutePose(view,identity,rig);
+            [_seen addObject:identity];
+            [_lastArmature setObject:rig forKey:identity];
+        }
+    }
+    return @{@"position":@[@(position.x),@(position.y)],@"player":StockRoutePose(view,@"player",armature),
+             @"remounts":returning};
+}
+@end
+
+static int RouteTickCompare(const void *p,const void *q) {
+    const double a=*(const double *)p,b=*(const double *)q;
+    return (a>b)-(a<b);
+}
+static NSDictionary *RouteTickStats(double *samples, NSUInteger count) {
+    qsort(samples,count,sizeof(*samples),RouteTickCompare);
+    double sum=0; NSUInteger slow=0;
+    for (NSUInteger i=0;i<count;i++) {sum+=samples[i];slow+=samples[i]>16.667;}
+    return @{@"mean":@(sum/count),@"p50":@(samples[(count-1)/2]),@"p95":@(samples[(95*count-1)/100]),
+             @"p99":@(samples[(99*count-1)/100]),@"max":@(samples[count-1]),@"over16ms":@(slow)};
+}
+
+static void WalkActorRoute(HSession *session,SCNRenderer *renderer,const simd_float2 *points,NSUInteger count,
+                           NSString *stage,StockRouteContinuity *continuity,NSMutableDictionary *observations) {
+    NSUInteger at=0,steps=0;
+    double ticks[3000],frames[3000];
+    HWorld *world=session.world;
+    NSMutableArray *samples=continuity?[NSMutableArray array]:nil;
+    while (at<count && steps<3000) @autoreleasepool {
+        simd_float2 delta=points[at]-world.player.position;
+        if (simd_length(delta)<.28f) { at++; continue; }
+        simd_float2 direction=simd_normalize(delta)*fminf(1,simd_length(delta)*.75f);
+        simd_float2 forward=HForward(world.cameraYaw),right={-forward.y,forward.x};
+        CFTimeInterval before=CACurrentMediaTime();
+        [session tick:1.f/60 input:(HarborInput){.move={simd_dot(direction,right),simd_dot(direction,forward)}} viewport:ReviewSize];
+        ticks[steps]=(CACurrentMediaTime()-before)*1000;
+        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+        [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                 commandBuffer:commands passDescriptor:ReviewPass];
+        [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+        frames[steps]=(CACurrentMediaTime()-before)*1000;
+        if (samples) [samples addObject:[continuity sample:session checkRemounts:steps%8==0]];
+        steps++;
+    }
+    HCheck(at==count && steps && !session.insideLocalInterior && session.hud==renderer.overlaySKScene);
+    ResidentStages[stage]=@{@"tickMs":RouteTickStats(ticks,steps),@"synchronousFrameMs":RouteTickStats(frames,steps),
+                            @"ticks":@(steps)};
+    if (samples) observations[stage]=samples;
+}
+
 static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    if (argc==4 && !strcmp(argv[3],"--stock-cache")) { CheckStockSidecarChange();return 0; }
     if(argc==4){
         ResidentMode=YES;
         StartupMode=!strcmp(argv[3],"--startup");
@@ -338,6 +495,46 @@ int main(int argc,char **argv){@autoreleasepool {
         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
         HCheck(physical>0);
+        NSDictionary *environment=NSProcessInfo.processInfo.environment;
+        NSString *stockExpected=environment[@"HARBOR_REVIEW_EXPECT_STOCK_PLAYBACK"];
+        if (stockExpected) {
+            HCheck(w.cars.count==330 && w.npcs.count==121 && session.hud);
+            StockPlaybackWitness(session,@"stock-playback-at-spawn",stockExpected);
+            if ([environment[@"HARBOR_REVIEW_ACTOR_ROUTE"] boolValue]) {
+                StockRouteContinuity *continuity=[environment[@"HARBOR_REVIEW_STOCK_CONTINUITY"] boolValue]?[StockRouteContinuity new]:nil;
+                NSMutableDictionary *observations=continuity?[NSMutableDictionary dictionary]:nil;
+                simd_float2 spawn=w.player.position;
+                simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
+                simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
+                WalkActorRoute(session,renderer,route,6,@"03-outbound-ticks",continuity,observations);
+                Shot(session,presentation,renderer,out,@"03-completed-populated-route");
+                WalkActorRoute(session,renderer,back,6,@"04-return-ticks",continuity,observations);
+                Shot(session,presentation,renderer,out,@"04-completed-return");
+                HCheck(simd_distance(w.player.position,spawn)<.28f && w.cars.count==330 && w.npcs.count==121);
+                StockPlaybackWitness(session,@"stock-playback-at-return",stockExpected);
+                if (observations) {
+                    HCheck([observations writeToURL:[out URLByAppendingPathComponent:@"continuity.plist"] error:NULL]);
+                }
+            }
+            RecordStreetPrefetch(presentation);
+            __weak HSession *oldSession=session;
+            __weak HRenderer *oldView=nil;
+            __weak HWorld *oldWorld=w;
+            @autoreleasepool {
+                oldView=[session valueForKey:@"renderer"];
+                renderer.scene=nil;renderer.pointOfView=nil;renderer.overlaySKScene=nil;
+                renderer=nil;session=nil;w=nil;presentation=nil;cam=nil;scene=nil;
+                [SCNTransaction flush];
+            }
+            SampleStartup(@"05-after-teardown");
+            @autoreleasepool { ReviewPass=nil;ReviewQueue=nil; }
+            SampleStartup(@"06-after-target-release");
+            @autoreleasepool {
+                ResidentStages[@"released"]=@{@"session":@(!oldSession),@"view":@(!oldView),@"world":@(!oldWorld)};
+            }
+            SaveResidentStages();
+            return 0;
+        }
         // The ownership census can materialize lazy SceneKit objects.
         // Run it after all scored samples and keep it out of those rows.
         @autoreleasepool {
