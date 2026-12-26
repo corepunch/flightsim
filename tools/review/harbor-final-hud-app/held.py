@@ -13,6 +13,14 @@ def wait(p,fn,sec=70):
   if fn():return
   time.sleep(.025)
  raise AssertionError('real held frame timed out')
+def sample_timeout(proc, dest):
+ if proc.poll() is not None:return
+ report=dest/'renderer-sample.txt'
+ try:
+  result=subprocess.run(['/usr/bin/sample',str(proc.pid),'5','10','-file',str(report)],capture_output=True,text=True,timeout=20)
+  (dest/'renderer-sample-command.txt').write_text(f'pid={proc.pid} returncode={result.returncode}\n{result.stdout}{result.stderr}')
+ except (OSError,subprocess.TimeoutExpired) as error:
+  (dest/'renderer-sample-command.txt').write_text(f'pid={proc.pid} {error}\n')
 def screen(p,w,folder,accept):
  name=folder/'now.tmp.png';result=[]
  def attempt():
@@ -66,6 +74,9 @@ for rep in range(2):
      else:assert stats==ledger[k],(tag,k,stats,ledger[k])
      assert stats['stageTicks']==90 and stats['activeCars'] and stats['activeNPCs']
     results[tag]=perProc
+   except (AssertionError,subprocess.TimeoutExpired):
+    sample_timeout(proc,dest)
+    raise
    finally:
     if proc.poll() is None:proc.kill();proc.wait()
 # Preserve the strict original independent-process receipts rather than accepting
