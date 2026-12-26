@@ -30,7 +30,7 @@ def compare(evidence, hour):
     base = receipts(evidence / f"baseline-{hour}.txt")
     revised = receipts(evidence / f"candidate-{hour}.txt")
     assert base.keys() == revised.keys()
-    lines = ["Candidate minus baseline. Memory columns overlap. Frustum geometry elements are not GPU draw calls."]
+    lines = ["Candidate minus baseline. Memory columns overlap. Metal primitive submissions count render encoder calls, including indirect draws."]
     for view, metrics in base.items():
         assert metrics.keys() == revised[view].keys()
         fields = [f"{key}={revised[view][key] - value:+d}" for key, value in metrics.items()]
