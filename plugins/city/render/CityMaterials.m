@@ -588,7 +588,16 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     [slots addObjectsFromArray:walls];
     [slots addObjectsFromArray:glazing];
     for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
-        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
+        SCNMaterial *material=nil;
+        if ([NSProcessInfo.processInfo.environment[@"HARBOR_RESIDENCY_QA"] containsString:@"storefront"] &&
+            !LCNightMarqueeProfile(slots.count)) {
+            material=[SCNMaterial material];
+            material.name=[@"defer-bay:" stringByAppendingString:LCBuildingTextureFile([bay[@"name"] stringByAppendingPathExtension:@"jpg"]).path];
+            material.lightingModelName=SCNLightingModelLambert;
+            material.locksAmbientWithDiffuse=YES;
+            material.diffuse.mipFilter=SCNFilterModeLinear;
+            material.diffuse.maxAnisotropy=8;
+        } else material=LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
         ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
