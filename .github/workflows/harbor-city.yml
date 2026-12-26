@@ -138,6 +138,11 @@ jobs:
             "$executable" counters | tee "$output/launch-$launch.txt"
           done
           "$executable" inventory | tee "$output/inventory.txt"
+          for mode in clips raw-clips models; do
+            for launch in 1 2 3; do
+              "$executable" "$mode" | tee "$output/$mode-$launch.txt"
+            done
+          done
           if command -v usdcat >/dev/null; then
             python3 -B games/harbor-district/tests/character-rig-inventory.py > "$output/source.json"
           fi

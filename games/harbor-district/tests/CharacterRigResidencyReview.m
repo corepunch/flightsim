@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "Skeletal.h"
 #import <Metal/Metal.h>
 #import <mach/mach.h>
 #import <malloc/malloc.h>
@@ -104,9 +105,84 @@ static void Drain(void) {
     }
 }
 
+// Keep each import mode in a fresh process. An importer may grow caches
+// even when all of the Objective-C objects from the caller have drained.
+static void Imports(NSString *mode) {
+    NSURL *directory=nil;
+    for (NSURL *root in HDataDirectories()) {
+        NSURL *people=[root URLByAppendingPathComponent:@"people"];
+        if ([NSFileManager.defaultManager fileExistsAtPath:[people URLByAppendingPathComponent:@"motions.json"].path]) {
+            directory=people;
+            break;
+        }
+    }
+    HCheck(directory);
+    NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+    NSArray<NSURL *> *files=[NSFileManager.defaultManager contentsOfDirectoryAtURL:directory
+                                       includingPropertiesForKeys:nil options:0 error:NULL];
+    files=[files sortedArrayUsingComparator:^NSComparisonResult(NSURL *a,NSURL *b) {
+        return [a.lastPathComponent compare:b.lastPathComponent];
+    }];
+    BOOL modelMode=[mode isEqual:@"models"];
+    BOOL rawMode=[mode isEqual:@"raw-clips"];
+    NSDictionary *options=rawMode?@{SCNSceneSourceAnimationImportPolicyKey:
+        SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase}:nil;
+    SkeletalClipLibrary *library=[SkeletalClipLibrary new];
+    NSMutableArray *owners=[NSMutableArray arrayWithCapacity:39];
+    __weak id firstOwner=nil;
+    NSURL *firstURL=nil;
+    Drain();
+    Sample("before-import",nil);
+    for (NSURL *url in files) @autoreleasepool {
+        if (![url.pathExtension isEqual:@"usdz"]) continue;
+        NSString *name=url.URLByDeletingPathExtension.lastPathComponent;
+        if ([cast containsObject:name]!=modelMode) continue;
+        Sample([[@"before-" stringByAppendingString:name] UTF8String],nil);
+        @autoreleasepool {
+            NSError *error=nil;
+            if (modelMode || rawMode) {
+                SCNScene *scene=[SCNScene sceneWithURL:url options:options error:&error];
+                HCheck(scene && !error);
+                if (modelMode) [owners addObject:scene.rootNode];
+                if (!firstURL) firstOwner=modelMode?scene.rootNode:scene;
+            } else {
+                SkeletalClip *clip=[library clipAtURL:url armature:@"Armature" looping:NO blendDuration:.14
+                    trackKey:name usesPlayerClock:NO error:&error];
+                HCheck(clip && clip.duration>0 && !error);
+                [owners addObject:clip];
+                if (!firstURL) firstOwner=clip;
+            }
+        }
+        Drain();
+        Sample([[@"after-" stringByAppendingString:name] UTF8String],nil);
+        if (!firstURL) firstURL=url;
+    }
+    HCheck(firstURL);
+    [owners removeAllObjects];
+    Drain();
+    Sample("after-release",nil);
+    printf("after-release firstOwnerAlive=%d\n",firstOwner!=nil);
+    @autoreleasepool {
+        NSString *name=firstURL.URLByDeletingPathExtension.lastPathComponent;
+        id next=modelMode||rawMode?[SCNScene sceneWithURL:firstURL options:options error:NULL]:
+            [library clipAtURL:firstURL armature:@"Armature" looping:NO blendDuration:.14
+              trackKey:name usesPlayerClock:NO error:NULL];
+        HCheck(next);
+        [owners addObject:next];
+    }
+    Drain();
+    Sample("after-reentry",nil);
+}
+
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
-        HCheck(argc==2 && (!strcmp(argv[1],"counters") || !strcmp(argv[1],"inventory")));
+        HCheck(argc==2);
+        NSString *mode=@(argv[1]);
+        if ([mode isEqual:@"clips"] || [mode isEqual:@"raw-clips"] || [mode isEqual:@"models"]) {
+            Imports(mode);
+            return 0;
+        }
+        HCheck([mode isEqual:@"counters"] || [mode isEqual:@"inventory"]);
         // Sample a clean process in counters mode. The public SceneKit
         // accessors can materialize lazy wrappers when enumerating inventory.
         BOOL census=!strcmp(argv[1],"inventory");
