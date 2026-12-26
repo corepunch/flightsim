@@ -365,12 +365,20 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
 
 SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
+    NSURL *url = LCBuildingTextureFile(path);
     SCNMaterial *material = [SCNMaterial material];
-    material.name = LCBuildingTextureFile(path).path;
+    material.name = url.path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    material.diffuse.contents = ArchitectureImage(path,tiled ? 256 : 0,NO);
-    if (tiled) LCSurfaceTile(material,(simd_float2){1,1});
+    if (tiled) {
+        material.diffuse.contents = ArchitectureImage(path,256,NO);
+        LCSurfaceTile(material,(simd_float2){1,1});
+    } else {
+        // Keep full-size photos file-backed until a streamed block uses them.
+        if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
+            [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
+        material.diffuse.contents = url;
+    }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
     return material;
