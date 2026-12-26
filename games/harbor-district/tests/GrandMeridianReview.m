@@ -348,6 +348,18 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        // Observe the completed frame only after recording both measurements.
+        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
+        NSUInteger stride=tex.width*4,bytes=stride*tex.height;
+        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        HCheck(data);
+        id<MTLCommandBuffer> cb=[ReviewQueue commandBuffer];
+        id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
+        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                   sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
+       destinationBytesPerRow:stride destinationBytesPerImage:bytes];
+        [blit endEncoding];[cb commit];[cb waitUntilCompleted];HCheck(cb.status==MTLCommandBufferStatusCompleted);
+        HCheck([[NSData dataWithBytes:data.contents length:bytes] writeToURL:[out URLByAppendingPathComponent:@"last.bgra"] atomically:YES]);
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
