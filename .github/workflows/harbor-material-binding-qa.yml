@@ -15,7 +15,7 @@ jobs:
       - name: Check out the exact trial and its control
         run: |
           git init
-          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git fetch --no-tags --depth=3 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
       - name: Cook one canonical Harbor world for both builds
         run: |
@@ -23,7 +23,7 @@ jobs:
           "$RUNNER_TEMP/harbor-bootstrap/bin/pip" install uv
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
           "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
-          PATH="$RUNNER_TEMP/harbor-python/bin:$PATH" make terrain-assets GAME=harbor-district
+          PATH="$RUNNER_TEMP/harbor-python/bin:$RUNNER_TEMP/harbor-bootstrap/bin:$PATH" make terrain-assets GAME=harbor-district
       - name: Build matched optimized reviews
         run: |
           game=games/harbor-district
@@ -32,7 +32,7 @@ jobs:
           make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 prepare-public-interior-review
           runner="$build/Reviews/GrandMeridianReview"
           cp "$runner/review" "$runner/candidate"
-          git show "HEAD^:$source" > "$source"
+          git show "HEAD~2:$source" > "$source"
           make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 prepare-public-interior-review
           cp "$runner/review" "$runner/control"
           git restore -- "$source"
