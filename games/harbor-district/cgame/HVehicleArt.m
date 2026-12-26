@@ -1255,6 +1255,11 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 // This is an illuminated vehicle surface: dark housing + amber raster text,
 // no billboard, no overlay UI and no per-frame texture generation.
 static SCNMaterial *TransitSignMaterial(NSString *text,BOOL side) {
+    if(getenv("NO_TRANSIT_SIGN_IMAGES")){
+        static SCNMaterial *plain;static dispatch_once_t plainOnce;
+        dispatch_once(&plainOnce,^{plain=[SCNMaterial material];plain.diffuse.contents=[LCColor colorWithRed:.025 green:.03 blue:.032 alpha:1];});
+        return plain;
+    }
     static NSCache<NSString *,SCNMaterial *> *cache;static dispatch_once_t once;
     dispatch_once(&once,^{cache=[NSCache new];cache.totalCostLimit=1024*1024;cache.countLimit=48;});
     text=text?:@"";

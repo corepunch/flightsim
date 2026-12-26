@@ -399,7 +399,8 @@ static int Load(int argc,char **argv){@autoreleasepool {
         @autoreleasepool {
             if(!getenv("NO_OVERLAY"))renderer.overlaySKScene=session.hud;
             HarborStartupStage("hud.attached");
-            [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+            if(!getenv("NO_ACTORS")&&!getenv("NO_HUD_CONSTRUCTION"))
+                [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         HarborStartupStage("frame.tick-before-readiness");
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");

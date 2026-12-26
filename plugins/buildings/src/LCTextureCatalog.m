@@ -213,6 +213,8 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source, BOOL materialOnly) {
 // A direct source can have a different Quartz average downsample even though
 // its full-resolution sRGB pixels are identical; do not use it for that API.
 static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
+    // Narrow startup attribution switch; never enabled by production launch.
+    if (getenv("NO_FACADE_IMAGES")) return NULL;
     NSURL *url = [NSURL fileURLWithPath:path];
     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
     if (!src) return NULL;

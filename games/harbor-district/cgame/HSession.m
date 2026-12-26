@@ -57,13 +57,16 @@
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
     HarborStartupStage("session.portals");
-    _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
-    if (!_overlay) return nil;
-    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
-    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
-    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
-    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
-    HarborStartupStage("hud.first-update");
+    BOOL skipHUD=getenv("NO_HUD_CONSTRUCTION")!=NULL;
+    if(!skipHUD){
+        _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+        if (!_overlay) return nil;
+        if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+        [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
+        if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
+        [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+        HarborStartupStage("hud.first-update");
+    } else HarborStartupStage("hud.skipped");
     return self;
 }
 

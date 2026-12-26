@@ -262,9 +262,12 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _camera = camera;
         _cameraBoomScale = 1;
         _moving = [SCNNode node];
-        _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
-        if(!_player) return nil;
-        HarborStartupStage("actors.player");
+        BOOL skipActors=getenv("NO_ACTORS")!=NULL;
+        if(!skipActors){
+            _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
+            if(!_player) return nil;
+            HarborStartupStage("actors.player");
+        } else HarborStartupStage("actors.skipped");
         _people = [NSMutableDictionary dictionary];
         _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
@@ -276,9 +279,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         HarborStartupStage("scenery.presentation");
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
-        [_moving addChildNode:_player.root];
+        if(_player)[_moving addChildNode:_player.root];
         // The first update mounts only visible actors, just like every subsequent frame.
-        [self updateWorld:world dt:0 viewport:CGSizeZero];
+        if(!skipActors)[self updateWorld:world dt:0 viewport:CGSizeZero];
         HarborStartupStage("scene.initial-update");
     }
     return self;

@@ -1,7 +1,7 @@
 name: Measure Harbor startup by stage
 on:
   push:
-    branches: [qa/harbor-image-reentry]
+    branches: [qa/probe-image-origin]
 permissions:
   contents: read
 jobs:
@@ -25,15 +25,19 @@ jobs:
           cook_pid=$!
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/scoped startup_release=1 prepare-public-interior-review
           wait "$cook_pid"
-      - name: Measure image counts with and without drawing
+      - name: Measure image counts with source toggles
         env:
           HARBOR_FIXED_HOUR: 12
           HARBOR_FIXED_WEATHER: clear
         run: |
-          for trial in no-draw no-overlay full; do
-            unset NO_RENDERER NO_OVERLAY
+          for trial in no-draw no-overlay no-hud no-actors no-facade-images no-sign-images full; do
+            unset NO_RENDERER NO_OVERLAY NO_HUD_CONSTRUCTION NO_ACTORS NO_FACADE_IMAGES NO_TRANSIT_SIGN_IMAGES
             if [[ "$trial" == no-draw ]]; then export NO_RENDERER=1; fi
             if [[ "$trial" == no-overlay ]]; then export NO_OVERLAY=1; fi
+            if [[ "$trial" == no-hud ]]; then export NO_RENDERER=1 NO_OVERLAY=1 NO_HUD_CONSTRUCTION=1; fi
+            if [[ "$trial" == no-actors ]]; then export NO_RENDERER=1 NO_OVERLAY=1 NO_ACTORS=1; fi
+            if [[ "$trial" == no-facade-images ]]; then export NO_RENDERER=1 NO_OVERLAY=1 NO_FACADE_IMAGES=1; fi
+            if [[ "$trial" == no-sign-images ]]; then export NO_RENDERER=1 NO_OVERLAY=1 NO_TRANSIT_SIGN_IMAGES=1; fi
             echo "Harbor startup trial $trial"
             out="$RUNNER_TEMP/harbor-startup-$trial"
             build/HarborChecks/scoped/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
