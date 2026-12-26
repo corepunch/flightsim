@@ -55,9 +55,9 @@ static BOOL ObserveBypassDT(id net,SEL command,HWalkAgenda *a,HPerson *p,float t
     BOOL result=OriginalBypassDT(net,command,a,p,time,dt);double cost=CPUTime()-begin;RecordBypass(net,a,p,time,pre,result,cost);return result;
 }
 static int ReviewTick;
-static BOOL (*OriginalRoomRetreat)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger);
+static BOOL (*OriginalRoomRetreat)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger,BOOL);
 static BOOL ObserveRoomRetreat(id net,SEL command,HWalkAgenda *agenda,HPerson *person,HPerson *leader,
-                               simd_float2 shoulder,NSInteger resume) {
+                               simd_float2 shoulder,NSInteger resume,BOOL direct) {
     HPatrol *path=person.patrol;
     NSInteger gate=resume;
     while(gate<(NSInteger)path.route.count&&!agenda.gates[@(gate)])++gate;
@@ -65,17 +65,17 @@ static BOOL ObserveRoomRetreat(id net,SEL command,HWalkAgenda *agenda,HPerson *p
     BOOL signedMouth=gate>0&&gate<(NSInteger)path.route.count&&
         simd_distance_squared(origin,HVec(path.route[gate-1]))<=2.35f*2.35f;
     simd_float2 start=signedMouth?HVec(path.route[gate-1]):origin;
-    BOOL success=OriginalRoomRetreat(net,command,agenda,person,leader,shoulder,resume);
+    BOOL success=OriginalRoomRetreat(net,command,agenda,person,leader,shoulder,resume,direct);
     if(success&&signedMouth)
-        printf("ROOMSHOULDER\t%d\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%ld\n",
+        printf("ROOMSHOULDER\t%d\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%ld\t%d\n",
                ReviewTick,person.identifier.UTF8String,leader.identifier.UTF8String,
-               origin.x,origin.y,shoulder.x,shoulder.y,start.x,start.y,(long)gate);
+               origin.x,origin.y,shoulder.x,shoulder.y,start.x,start.y,(long)gate,direct);
     return success;
 }
 static void InstallPassiveRoomTrace(void) {
-    Method method=class_getInstanceMethod(HWalkNetwork.class,NSSelectorFromString(@"beginLandingRetreat:person:leader:target:resume:"));
+    Method method=class_getInstanceMethod(HWalkNetwork.class,NSSelectorFromString(@"beginLandingRetreat:person:leader:target:resume:direct:"));
     HCheck(method);
-    OriginalRoomRetreat=(BOOL (*)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger))method_getImplementation(method);
+    OriginalRoomRetreat=(BOOL (*)(id,SEL,HWalkAgenda *,HPerson *,HPerson *,simd_float2,NSInteger,BOOL))method_getImplementation(method);
     method_setImplementation(method,(IMP)ObserveRoomRetreat);
 }
 static void InstallPassiveBypassTrace(void){

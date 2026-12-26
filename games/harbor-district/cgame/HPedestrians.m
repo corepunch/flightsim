@@ -1385,23 +1385,25 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     }
     if(!isfinite(best))return NO;*result=chosen;return YES;
 }
-- (BOOL)beginLandingRetreat:(HWalkAgenda *)a person:(HPerson *)p leader:(HPerson *)other target:(simd_float2)chosen resume:(NSInteger)next {
+- (BOOL)beginLandingRetreat:(HWalkAgenda *)a person:(HPerson *)p leader:(HPerson *)other target:(simd_float2)chosen resume:(NSInteger)next direct:(BOOL)direct {
     HPatrol *path=p.patrol;simd_float2 origin=p.position;
     // Use the ordinary retreat state, preserving the original unvisited
-    // suffix and every signed gate. When the leader really moves clear,
-    // the walker returns over this same physical connector before its trip.
+    // suffix and every signed gate. Use the original connector for the
+    // return unless the exact entrance can be reached over certified ground.
     if(next<1||next>=(NSInteger)path.route.count)return NO;
-    NSMutableArray *route=[NSMutableArray arrayWithObjects:HBox(chosen),HBox(origin),nil];
+    NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(chosen)];
+    if(!direct)[route addObject:HBox(origin)];
+    NSInteger suffix=route.count;
     [route addObjectsFromArray:[path.route subarrayWithRange:NSMakeRange(next,path.route.count-next)]];
     NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
-    for(NSNumber *k in a.gates)if(k.integerValue>=next)gates[@(k.integerValue-next+2)]=a.gates[k];
-    for(NSNumber *k in a.nodesAt)if(k.integerValue>=next)nodes[@(k.integerValue-next+2)]=a.nodesAt[k];
-    HPatrol *revised=[HPatrol new];revised.route=route.copy;revised.next=2;revised.speed=path.speed;
+    for(NSNumber *k in a.gates)if(k.integerValue>=next)gates[@(k.integerValue-next+suffix)]=a.gates[k];
+    for(NSNumber *k in a.nodesAt)if(k.integerValue>=next)nodes[@(k.integerValue-next+suffix)]=a.nodesAt[k];
+    HPatrol *revised=[HPatrol new];revised.route=route.copy;revised.next=suffix;revised.speed=path.speed;
     a.gates=gates.copy;a.nodesAt=nodes.copy;a.retreat=0;a.yieldTo=other;a.blockedAge=0;p.patrol=revised;
     return YES;
 }
 
-- (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values {
+- (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values signedGate:(id<HSignal>)gate {
     HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol,*r=other.patrol;
     if(!a||a.retreat>=0||!r||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
     // Protect the leader's real remaining local path, not its heading;
@@ -1415,7 +1417,12 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     }
     simd_float2 chosen;
     if(!count||![self chooseLandingShoulder:p leader:other room:values segments:segments count:count result:&chosen])return NO;
-    return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next];
+    HLandingRoom rooms[HLocalLandingRoomLimit];
+    int roomCount=gate?HLandingRead(values,rooms,HLocalLandingRoomLimit):0;
+    simd_float2 entrance=HVec(path.route[path.next]);
+    BOOL direct=roomCount&&HLandingConnector(chosen,entrance,rooms,roomCount)&&
+        [self verifiedDryLandingFrom:chosen to:entrance];
+    return [self beginLandingRetreat:a person:p leader:other target:chosen resume:path.next direct:direct];
 }
 - (BOOL)passBlockage:(HWalkAgenda *)a person:(HPerson *)p time:(float)time dt:(float)dt {
     HPatrol *path=p.patrol;
@@ -1457,7 +1464,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     // Only the existing deterministic lower priority takes a verified
     // shoulder, then rejoins its unchanged unvisited suffix. No new path
     // across the road and no skipped crossing/agenda.
-    return [self yieldForOrdinaryApproach:p leader:other cover:cover];
+    return [self yieldForOrdinaryApproach:p leader:other cover:cover signedGate:gate];
 }
 
 - (BOOL)findStockPassingPath:(HWalkAgenda *)a person:(HPerson *)p {
