@@ -4,6 +4,13 @@
 SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled);
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream);
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
+// Only immutable attribute and render-index data. Preparation does not touch SceneKit.
+@interface LCPreparedSceneMesh : NSObject
+@property(nonatomic, readonly) NSUInteger indexBytes;
+- (instancetype)initWithMesh:(LCMesh *)mesh;
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
+@end
+
 void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials);
 
 SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegionalBuilding *survey,
