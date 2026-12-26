@@ -323,7 +323,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSOperationQueue *_streetQueue,*_housingQueue;
     SCNNode *_fragments,*_node;
     NSMutableArray<SCNNode *> *_tunnelLights;
-    NSArray<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
+    NSHashTable<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
+    float _windowStrength,_reflectionStrength;
     NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
     float _foliageNight;
     simd_float3 _lastEye;
@@ -360,8 +361,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-    NSMutableArray *materials = LCCityPalette(city,landCover);
-    _palette = [materials copy];
+    LCMaterialSlots *materials = LCCityPalette(city,landCover);
+    _palette = materials;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
@@ -369,15 +370,20 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         @(LCMeshManholeA),@(LCMeshManholeB),@(LCMeshStormDrain),@(LCMeshYardRepair),@(LCMeshYardDust),
         @(LCMeshYardWhitePaint),@(LCMeshYardYellowPaint)] mutableCopy];
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
-    [_vehicleOcclusion bind:materials slots:ground];
-    _streetPalette = materials;
-    NSMutableSet *windows=[NSMutableSet set],*marquees=[NSMutableSet set],*glass=[NSMutableSet set];
-    for (NSArray<SCNMaterial *> *palette in @[_streetPalette,_buildingPalette]) for (SCNMaterial *material in palette) {
-        if ([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightWindows"]) [windows addObject:material];
-        if ([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightMarquee"]) [marquees addObject:material];
-        if ([material.shaderModifiers[SCNShaderModifierEntryPointFragment] containsString:@"skyReflection"]) [glass addObject:material];
-    }
-    _nightWindows=windows.allObjects;_nightMarquees=marquees.allObjects;_skyReflection=glass.allObjects;
+    NSMutableDictionary *receivers=[NSMutableDictionary dictionary];
+    for (NSNumber *index in ground)
+        receivers[index]=[_vehicleOcclusion receiverForSurface:materials[index.unsignedIntegerValue]];
+    _streetPalette=[[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots, NSUInteger index) {
+        return receivers[@(index)] ?: materials[index];
+    }];
+    _nightWindows=[NSHashTable weakObjectsHashTable];
+    _nightMarquees=[NSHashTable weakObjectsHashTable];
+    _skyReflection=[NSHashTable weakObjectsHashTable];
+    _reflectionStrength=1;
+    __weak LCCityScenery *owner=self;
+    materials.didResolve=^(SCNMaterial *material) { [owner registerLighting:material]; };
+    if (_buildingPalette!=materials)
+        ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
     [self installSignals];
     return self;
 }
@@ -385,6 +391,24 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (void)dealloc {
     [_streetQueue cancelAllOperations];
     [_housingQueue cancelAllOperations];
+}
+
+// A cell can arrive between two time-of-day updates. Initialize every new
+// receiver immediately, without retaining material graphs from retired cells.
+- (void)registerLighting:(SCNMaterial *)material {
+    NSString *surface=material.shaderModifiers[SCNShaderModifierEntryPointSurface];
+    if ([surface containsString:@"nightWindows"]) {
+        [_nightWindows addObject:material];
+        [material setValue:@(_windowStrength) forKey:@"nightWindows"];
+    }
+    if ([surface containsString:@"nightMarquee"]) {
+        [_nightMarquees addObject:material];
+        [material setValue:@(_foliageNight) forKey:@"nightMarquee"];
+    }
+    if ([material.shaderModifiers[SCNShaderModifierEntryPointFragment] containsString:@"skyReflection"]) {
+        [_skyReflection addObject:material];
+        [material setValue:@(_reflectionStrength) forKey:@"skyReflection"];
+    }
 }
 
 - (void)installSignals {
@@ -402,15 +426,19 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             bank.cycle = [self->_city signalCycle:index];
             bank.stage = stage.integerValue;
             bank.shown = -1;
-            NSMutableArray *palette = [self->_streetPalette mutableCopy];
+            NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
             NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
             NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
             NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
             for (NSUInteger i=0;i<slots.count;++i) {
                 SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
-                palette[[slots[i] unsignedIntegerValue]] = bulb;
+                overrides[slots[i]] = bulb;
                 lamps[aspects[i]] = bulb;
             }
+            NSArray *street=self->_streetPalette;
+            LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused,NSUInteger i) {
+                return overrides[@(i)] ?: street[i];
+            }];
             bank.lamps = lamps;
             [self->_banks addObject:bank];
             LCMesh *mesh = batch.mesh;
@@ -578,6 +606,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows {
     [_streetProps setLampIntensity:1.15f*street];
     _foliageNight=street;
+    _windowStrength=windows;
+    _reflectionStrength=reflection;
     for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
     for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];

@@ -59,14 +59,13 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
     NSValue *bounds = [NSValue valueWithSCNVector4:SCNVector4Make(low.x,low.y,span.x,span.y)];
     // Preserve identity sharing from the source palette. Never merge distinct
     // mutable materials merely because their shader text or albedo matches.
-    NSMapTable *litBySource=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality
-                                                   valueOptions:NSPointerFunctionsStrongMemory];
-    NSMutableArray *palette = [materials mutableCopy];
-    for (NSUInteger slot=0;slot<palette.count;++slot) {
+    NSMapTable *litBySource=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality|NSPointerFunctionsWeakMemory
+                                                   valueOptions:NSPointerFunctionsWeakMemory];
+    return [[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
         SCNMaterial *source=materials[slot];
-        if ([source.lightingModelName isEqual:SCNLightingModelConstant]) continue;
+        if ([source.lightingModelName isEqual:SCNLightingModelConstant]) return source;
         SCNMaterial *material=[litBySource objectForKey:source];
-        if (material) { palette[slot]=material; continue; }
+        if (material) return material;
         material = [source copy];
         NSMutableDictionary *modifiers = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
         modifiers[SCNShaderModifierEntryPointSurface] = LCShaderExtension(modifiers[SCNShaderModifierEntryPointSurface],
@@ -75,7 +74,6 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
         [material setValue:volume forKey:@"treeShade"];
         [material setValue:bounds forKey:@"treeShadeBounds"];
         [litBySource setObject:material forKey:source];
-        palette[slot] = material;
-    }
-    return palette;
+        return material;
+    }];
 }

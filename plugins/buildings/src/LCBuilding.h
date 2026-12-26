@@ -1050,6 +1050,7 @@ LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index,
 typedef struct { float face, cap, bandHeight; NSInteger finish; } LCGroundSection;
 typedef struct { LCGroundSection section; vector_float2 turns; } LCStreetCourse;
 LCGroundSection LCGroundSectionForGrid(NSInteger grid);
+SCNMaterial *LCGroundSectionMaterial(NSInteger slot);
 NSArray<SCNMaterial *> *LCGroundSectionMaterials(void);
 SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect pixels);
 LCGroundSection LCStreetCladding(LCRegionalBuilding *plan, LCBuildingWall *wall);

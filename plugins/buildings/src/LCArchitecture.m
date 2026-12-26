@@ -109,25 +109,25 @@ NSDictionary *LCDistrictArtProfile(uint8_t identifier) {
 
 static NSInteger LCGroundMaterialStart(void) {return LCMeshPhotoPierStart()+LCPhotoElevationCatalog().count;}
 
+SCNMaterial *LCGroundSectionMaterial(NSInteger slot) {
+    NSDictionary *swatch=LCDistrictArtLibrary()[@"swatches"][slot-LCGroundMaterialStart()];
+    NSDictionary *fit=LCFittedFacades()[[swatch[@"grid"] integerValue]];
+    NSString *name=fit[@"name"];NSArray *r=swatch[@"rect"];
+    CGRect box=CGRectMake([r[0] floatValue],[r[1] floatValue],
+        [r[2] floatValue]-[r[0] floatValue],[r[3] floatValue]-[r[1] floatValue]);
+    SCNMaterial *m=LCMasonrySwatch(LCBuildingTextureFile([name stringByAppendingPathExtension:@"jpg"]).path,name,box);
+    // Metric UVs on band/returns. Retain the photographed ground
+    // course grain at a nominal four-metre storey, not one tile/metre.
+    float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
+    m.diffuse.contentsTransform=SCNMatrix4MakeScale(pixelsPerMetre/box.size.width,pixelsPerMetre/box.size.height,1);
+    return m;
+}
+
 NSArray<SCNMaterial *> *LCGroundSectionMaterials(void) {
-    static NSArray *materials;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        NSMutableArray *rows=[NSMutableArray array];
-        for (NSDictionary *swatch in LCDistrictArtLibrary()[@"swatches"]) {
-            NSDictionary *fit=LCFittedFacades()[[swatch[@"grid"] integerValue]];
-            NSString *name=fit[@"name"];NSArray *r=swatch[@"rect"];
-            CGRect box=CGRectMake([r[0] floatValue],[r[1] floatValue],
-                [r[2] floatValue]-[r[0] floatValue],[r[3] floatValue]-[r[1] floatValue]);
-            SCNMaterial *m=LCMasonrySwatch(LCBuildingTextureFile([name stringByAppendingPathExtension:@"jpg"]).path,name,box);
-            // Metric UVs on band/returns. Retain the photographed ground
-            // course grain at a nominal four-metre storey, not one tile/metre.
-            float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
-            m.diffuse.contentsTransform=SCNMatrix4MakeScale(pixelsPerMetre/box.size.width,pixelsPerMetre/box.size.height,1);
-            [rows addObject:m];
-        }
-        materials=[rows copy];
-    });return materials;
+    NSMutableArray *rows=[NSMutableArray array];
+    for (NSInteger slot=LCGroundMaterialStart();slot<LCMeshLandmarkAshlar();slot++)
+        [rows addObject:LCGroundSectionMaterial(slot)];
+    return rows.copy;
 }
 
 LCGroundSection LCGroundSectionForGrid(NSInteger grid) {
