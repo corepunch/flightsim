@@ -12,3 +12,8 @@ s=Path('games/driftline/tests/DepartureEnvironmentWitness.m');v=s.read_text();as
 s.write_text(v.replace('int main(int argc, char **argv)','static int HQNativeGameRoute(int argc, char **argv)')+'\n#import "../../../plugins/bsp/render/ShaderNamePristine.inc"\n#import "../../../tools/review/bsp-slot-name-proof/LoadProbe.inc"\n')
 p='plugins/bsp/render/BSPWorld.m';a='_node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,grid);'
 sub(p,a,'extern SCNNode *HQStockQ3World(NSData *,float,BSPTextureMaterial,BSPVisibility **,BSPDirectFixture *,BSPMaterialBindings *,NSData *);\n        _node=(getenv("BSP_STOCK_Q3_NAME")?HQStockQ3World:BSPQuake3World)(file,scale,resolve,&visibility,_direct,_bindings,grid);')
+p='games/driftline/tests/DepartureEnvironmentWitness.m'
+a='#import "EnvironmentFrame.h"'
+sub(p,a,a+'\n#import "../../../tools/review/bsp-slot-name-proof/OrderControl.inc"')
+a='[out URLByAppendingPathComponent:[NSString stringWithFormat:@"environment-%02lu.png",(unsigned long)i]]);'
+sub(p,a,a+'\n        HCLoadOrderControl(shot,cast.allValues,ticks/60.+.00001,size,out,i);')

@@ -1,0 +1,45 @@
+name: Separated Q3 loader gameplay render-order control
+on:
+  push:
+    branches: [qa/native-q3-name-order-control]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Same binary stock and candidate, full native map loads, contract cases and real station frames
+        env:
+          FLIGHT_SURFACE_PROFILE: cc0
+        run: |
+          set -euxo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
+          git fetch origin 4a09a535b7d650485c26cc4906752ffedcaf2718 --depth=1
+          git diff --exit-code 61df36a50f52e919020885f63eb69cb90a1d291b -- plugins/bsp/render
+          python -m pip install numpy pillow
+          python -m py_compile tools/review/bsp-slot-name-proof/*.py
+          python tools/review/bsp-slot-name-proof/prepare.py
+          target=build/DriftlineDepartureEnvironmentWitness/DepartureEnvironmentWitness.app/Contents
+          baker=build/DriftlineWitnessModelCache/BakeModels
+          make -s -j3 -f games/driftline/tests/Witness.mk DRIFT_WITNESS=DepartureEnvironment "$target/MacOS/DepartureEnvironmentWitness" "$baker"
+          app="$RUNNER_TEMP/SlotNames/DepartureEnvironmentWitness.app"; bundle="$app/Contents"; res="$bundle/Resources"
+          mkdir -p "$bundle/MacOS" "$res"
+          cp "$target/Info.plist" "$bundle";cp "$target/MacOS/DepartureEnvironmentWitness" "$bundle/MacOS/"
+          python games/driftline/tests/stage_witness.py "$res" --baker "$baker" --cache build/DriftlineWitnessModelCache
+          python games/driftline/tests/stage_prop_witness.py "$res" "$baker" . --runtime-only
+          python tools/art/stage_industrial_surfaces.py --dest "$res/industrial-surfaces"
+          python tools/review/bsp-slot-name-proof/measure.py "$bundle/MacOS/DepartureEnvironmentWitness"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-map-name-causal-order-control
+          path: |
+            slot-review/*.json
+            slot-review/game-*/**
+            slot-review/frames/*.png
+          retention-days: 7

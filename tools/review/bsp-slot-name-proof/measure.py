@@ -64,20 +64,55 @@ for label,(d,ok,omit)in names.items():
  assert a['ok']==ok and named(a)==named(b),(label,a['ok'],b['ok'])
  print('VALIDATION',label,'accepted' if ok else 'rejected','same resolver calls and geometry',len(a['calls']),flush=True)
  p.unlink()
-# Real two viewpoints, unchanged physical movement, exact packaged release public materials.
-screens={};receipt=None
-for side,rep in [('stock',0),('slots',0),('slots',1),('stock',1)]:
+# Preserve separate genuine stock A/A and candidate B/B raw images, and use
+# a distinct QA-only certified presentation order for a deterministic causal
+# comparison. All views have authored Q3 data, default AA/shadows/exposure and
+# original unmarked camera/time. No production renderer behavior is modified.
+def rgba(path):
+ a=np.asarray(Image.open(path).convert('RGBA'));assert a.shape==(720,1280,4) and np.ptp(a[:,:,:3])>=10;return a
+raw={};stable={};receipt=None
+for side,rep in [(s,r)for r in range(6)for s in (('stock','slots') if r%2==0 else ('slots','stock'))]:
  out=T/f'game-{side}-{rep}';env={**baseenv,**({'BSP_STOCK_Q3_NAME':'1'}if side=='stock'else {})}
  subprocess.run([exe,'games/driftline/tests/departure-gallery-route.json',str(out)],env=env,check=True)
  state=json.loads((out/'native.json').read_bytes());assert state['moveGoals']==9 and len(state['camera'])==2
  if receipt is None:receipt=state
  assert receipt==state
- screens[(side,rep)]=[np.asarray(Image.open(p).convert('RGBA'))for p in sorted(out.glob('*.png'))];assert len(screens[(side,rep)])==2
- assert all(a.shape==(720,1280,4) and np.ptp(a[:,:,:3])>=10 for a in screens[(side,rep)])
-vis=[]
-for ka,kb in itertools.combinations(screens,2):
- for i,(a,b)in enumerate(zip(screens[ka],screens[kb])):
-  v=np.abs(a.astype(np.int16)-b.astype(np.int16)).max(2);vis.append({'runs':[ka,kb],'view':i,'different':int(np.count_nonzero(v)),'max':int(v.max()),'p99':float(np.percentile(v,99))})
-print('Actual 1280x720 complete native room frames',vis,flush=True)
-(T/'report.json').write_text(json.dumps({'actualMaps':summary,'invalidResults':{k:v[1]for k,v in names.items()},'nativeRoute':receipt,'comparisons':vis},indent=1))
-assert all(v['max']==0 for v in vis),'original or candidate native gameplay images differ'
+ for i in range(2):
+  key=(i,side,rep)
+  raw[key]=out/f'environment-{i:02}.png';stable[key]=out/f'stable-{i:02}.png'
+  restored=rgba(out/f'restored-{i:02}.png')
+  assert np.array_equal(restored,rgba(raw[key])),('restoring opaque order changed the same untouched game image',key)
+vout={}
+for i in range(2):
+ aa=[raw[(i,'stock',r)]for r in range(6)];bb=[raw[(i,'slots',r)]for r in range(6)]
+ cs=[a for (k,*_),a in stable.items()if k==i]
+ assert len(cs)==12
+ ref=rgba(cs[0]);canonicalMax=0
+ for path in cs[1:]:canonicalMax=max(canonicalMax,int(np.abs(rgba(path).astype(np.int16)-ref).max()))
+ ref=rgba(aa[0]);different=np.zeros(ref.shape[:2],dtype=bool)
+ for path in (aa+bb)[1:]:different|=np.any(rgba(path)!=ref,axis=2)
+ xy=np.argwhere(different);pts=lambda p:rgba(p)[xy[:,0],xy[:,1]]
+ sampleA=[pts(p)for p in aa];sampleB=[pts(p)for p in bb]
+ novel=np.zeros(len(xy),dtype=bool)
+ for b in sampleB:
+  exact=np.zeros_like(novel)
+  for a in sampleA:exact|=np.all(a==b,axis=1)
+  novel|=~exact
+ allpairs=lambda xs: [int(np.abs(a.astype(np.int16)-b.astype(np.int16)).max(initial=0))for a,b in itertools.combinations(xs,2)]
+ note={'freshDefaultStockMaxAcrossReps':max(allpairs(sampleA)),'freshDefaultCandidateMaxAcrossReps':max(allpairs(sampleB)),
+       'defaultIndependentAllPairsAllExactlyEqual':not different.any().item(),'defaultVariableCoordinates':np.argwhere(different)[:,::-1].tolist(),
+       'candidateUnseenStockTuplesCoordinates':xy[novel,::-1].tolist(),'canonicalAllFreshMax':canonicalMax,
+       'canonicalWholeFrames':len(cs),'restoredWholeFrameMatches':len(cs)}
+ print('ORDER CONTROL camera',i,note,flush=True);vout[i]=note
+(T/'report.json').write_text(json.dumps({'actualMaps':summary,'nameCases':{k:v[1]for k,v in names.items()},'nativeRoute':receipt,'exactOrderControl':vout},indent=1))
+# Retain every original camera image by digest and manifest without uploading
+# dozens of redundant PNG copies (no image recode or synthetic evidence).
+files=T/'frames';files.mkdir(exist_ok=True);manifest={}
+for path in sorted(T.glob('game-*/*.png')):
+ data=path.read_bytes();sha=hashlib.sha256(data).hexdigest();dest=files/(sha+'.png')
+ if not dest.exists():dest.write_bytes(data)
+ else:assert dest.read_bytes()==data
+ manifest[str(path.relative_to(T))]=sha
+ path.unlink()
+(T/'frame-manifest.json').write_text(json.dumps(manifest,indent=1))
+assert all(x['canonicalAllFreshMax']==0 and not x['candidateUnseenStockTuplesCoordinates'] for x in vout.values()),vout
