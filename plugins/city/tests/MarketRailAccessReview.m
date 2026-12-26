@@ -218,17 +218,32 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
         }
     }
     ReviewRequire(offsets==3,@"Rail shading ranges overlap");
-    NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
+    // SceneKit prepares the native triangle query data with its renderer.
+    // Test the same isolated top face in each section, away from its seam.
+    NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,
+                            SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
+    SCNRenderer *renderers[2];
     for (int i=0;i<2;++i) {
-        SCNVector3 from=SCNVector3Make(20.3f+80*i,8,20),to=SCNVector3Make(from.x,-2,20);
-        SCNHitTestResult *a=[legacy hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
-        SCNHitTestResult *b=[packed hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
-        ReviewRequire(a && b && a.faceIndex==b.faceIndex &&
-                      CGPointEqualToPoint([a textureCoordinatesWithMappingChannel:0],[b textureCoordinatesWithMappingChannel:0]),
-                      @"Native rail triangle hit or UV changed");
+        SCNRenderer *renderer=renderers[i]=[SCNRenderer rendererWithDevice:device options:nil];
+        renderer.scene=[SCNScene scene];
+        [renderer.scene.rootNode addChildNode:i ? packed : legacy];
+        ReviewRequire([renderer prepareObject:renderer.scene shouldAbortBlock:nil],@"Could not prepare rail test scene");
+    }
+    for (int i=0;i<2;++i) {
+        SCNVector3 from=SCNVector3Make(20.3f+80*i,4.2f,20),to=SCNVector3Make(from.x,3.8f,20);
+        SCNHitTestResult *hits[2];
+        for (int j=0;j<2;++j) {
+            hits[j]=[renderers[j].scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
+            ReviewRequire(hits[j]!=nil,j ? @"Missing packed rail hit" : @"Missing original rail hit");
+        }
+        ReviewRequire(hits[0].geometryIndex==hits[1].geometryIndex && hits[0].faceIndex==hits[1].faceIndex,
+                      @"Rail triangle changed");
+        ReviewRequire(simd_distance(SCNVector3ToFloat3(hits[0].worldCoordinates),
+                                    SCNVector3ToFloat3(hits[1].worldCoordinates))<.00001f,@"Rail hit point changed");
+        CGPoint a=[hits[0] textureCoordinatesWithMappingChannel:0],b=[hits[1] textureCoordinatesWithMappingChannel:0];
+        ReviewRequire(fabs(a.x-b.x)<.00001 && fabs(a.y-b.y)<.00001,@"Rail hit UVs changed");
     }
 }
-
 
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
