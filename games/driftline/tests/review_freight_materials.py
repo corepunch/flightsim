@@ -4,7 +4,7 @@ import argparse,itertools,json
 from review_native_map import pixels,pixel_difference,retained
 
 
-def compare(out):
+def compare(out, *, require_changed_bsp=False):
     out=Path(out); runs={v:[out/v/f'repeat-{i}'for i in range(3)]for v in ('before','after')}
     receipts=[json.loads((p/'native.json').read_text())for paths in runs.values()for p in paths]
     first=receipts[0]
@@ -20,7 +20,10 @@ def compare(out):
     # Only the actual compiled map/its q3curve certificate may differ. The
     # gameplay, props and materials are intentionally identical at this seam.
     assert source['before'][0][2:]==source['after'][0][2:],'Freight repair changed gameplay or material dependencies'
-    report={'coldRunsPerVersion':3,'bspChanged':source['before'][0][0]!=source['after'][0][0],
+    changed=source['before'][0][0].split()[0]!=source['after'][0][0].split()[0]
+    if require_changed_bsp and not changed:
+        raise ValueError('Freight source changed but all native walks used the original BSP')
+    report={'coldRunsPerVersion':3,'bspChanged':changed,
             'route':first,'frames':{}}
     for name in ('receiving-game.png','loader-game.png'):
         imgs={v:[pixels(p/name)for p in paths]for v,paths in runs.items()};stats={}
@@ -38,4 +41,8 @@ def compare(out):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('out',type=Path);compare(p.parse_args().out)
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('out',type=Path)
+    p.add_argument('--require-changed-bsp',action='store_true')
+    args=p.parse_args()
+    compare(args.out,require_changed_bsp=args.require_changed_bsp)
