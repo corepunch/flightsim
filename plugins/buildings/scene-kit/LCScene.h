@@ -12,6 +12,13 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 @end
 
+// Immutable render data shared by housing preparation and any mounted nodes.
+@interface LCPreparedSceneBuilding : NSObject
+@property(nonatomic, readonly) simd_float3 low, high;
+- (instancetype)initWithOutput:(LCBuildingOutput *)output;
+- (void)installOn:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette;
+@end
+
 void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials);
 
 SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegionalBuilding *survey,

@@ -152,12 +152,14 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic,strong) NSArray<NSNumber *> *levels;
 @property(nonatomic,strong) NSArray<LCGarage *> *garages;
 @property(nonatomic,strong) LCBuildingDamage *broken;
-@property(nonatomic,strong) LCBuildingOutput *geometry;
+@property(nonatomic,strong) LCPreparedSceneBuilding *geometry;
 @end
 @implementation LCHousingJob
 - (void)main {
     @autoreleasepool {
-        if (!self.cancelled) self.geometry = LCBuildingGenerate(_plans,_levels,_broken,_garages);
+        if (self.cancelled) return;
+        LCBuildingOutput *output = LCBuildingGenerate(_plans,_levels,_broken,_garages);
+        if (!self.cancelled) self.geometry = [[LCPreparedSceneBuilding alloc] initWithOutput:output];
     }
 }
 @end
@@ -168,12 +170,16 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
 @property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
 @property(nonatomic,strong) LCHousingJob *job;
+@property(nonatomic,strong) LCPreparedSceneBuilding *geometry;
 @property(nonatomic) float distance;
 @property(nonatomic) BOOL dirty;
+@property(nonatomic,readonly) BOOL mounted;
 - (void)measure:(simd_float3)eye;
-- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
+- (void)publish:(BOOL)show palette:(NSArray<SCNMaterial *> *)palette;
 @end
-@implementation LCHousingCell
+@implementation LCHousingCell {
+    BOOL _needsInstall;
+}
 - (void)measure:(simd_float3)eye {
     NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
     _distance = INFINITY;
@@ -185,11 +191,45 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
     }
     _requested = levels;
 }
-- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
+- (void)setGeometry:(LCPreparedSceneBuilding *)geometry {
+    _geometry = geometry;
+    _needsInstall = YES;
+}
+- (void)publish:(BOOL)show palette:(NSArray<SCNMaterial *> *)palette {
+    if (show == _mounted && (!show || !_needsInstall)) return;
     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
-    LCSceneInstallBuilding(geometry,_node,palette);
+    if (show) [_geometry installOn:_node palette:palette];
+    _mounted = show;
+    _needsInstall = NO;
 }
 @end
+
+typedef struct {
+    simd_float3 front;
+    simd_float3 shadowNormal;
+    float shadowLow, shadowHigh;
+    BOOL shadowsCanReachFront;
+} LCHousingView;
+
+static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousingView *view) {
+    if (!view) return YES;
+    LCPreparedSceneBuilding *building = cell.geometry;
+    if (!simd_all(building.low <= building.high)) return NO;
+    simd_float3 center = .5f * (building.low + building.high) - eye;
+    simd_float3 radius = .5f * (building.high - building.low);
+    // Keep an approach margin for a turn, with a larger release margin.
+    // A plane behind the eye does not depend on the target aspect ratio.
+    float margin = cell.mounted ? 34 : 18;
+    float depth = simd_dot(center, view->front) + simd_dot(radius, simd_abs(view->front));
+    if (depth >= -margin) return YES;
+    if (!view->shadowsCanReachFront) return NO;
+    // Project the caster onto the direction perpendicular to sunlight and
+    // camera-right. The shadow's entire path shares that interval. If it
+    // misses the projected receiver frustum, this cell cannot shade it.
+    float axis = simd_dot(center, view->shadowNormal);
+    float extent = simd_dot(radius, simd_abs(view->shadowNormal)) + margin;
+    return axis + extent >= view->shadowLow && axis - extent <= view->shadowHigh;
+}
 
 @interface LCSignalBank : NSObject
 @property(nonatomic) LCSignalCycle cycle;
@@ -631,7 +671,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     cell.node.name = @"CityMap:buildings";
     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
     if (damage) _damage[key] = [damage copy];
-    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+    LCBuildingOutput *output = LCBuildingGenerate(plans,cell.levels,damage,_garages);
+    cell.geometry = [[LCPreparedSceneBuilding alloc] initWithOutput:output];
     [parent addChildNode:cell.node];
     _housing[key] = cell;
     _hasLastEye = NO;
@@ -684,7 +725,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!job.finished) continue;
             cell.job = nil;
             if (job.geometry && [job.levels isEqual:cell.requested]) {
-                [cell install:job.geometry palette:_buildingPalette];
+                cell.geometry = job.geometry;
                 cell.levels = job.levels;
                 cell.dirty = NO;
                 if (++uploads==2) break;
@@ -839,12 +880,52 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_streetRequests removeAllObjects];
 }
 
-- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+- (void)updateForCamera:(SCNNode *)camera time:(double)time housingView:(const LCHousingView *)view {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
     [self updateTunnelLights:eye];
     [self updateGlass:(float)time];
     [self updateEye:eye];
     [self updateHousing:eye];
+    for (LCHousingCell *cell in _housing.objectEnumerator)
+        @autoreleasepool { [cell publish:LCHousingVisible(cell, eye, view) palette:_buildingPalette]; }
+}
+
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    [self updateForCamera:camera time:time housingView:NULL];
+}
+
+- (void)updateForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time sun:(SCNNode *)sun {
+    SCNCamera *lens = camera.camera;
+    if (!lens || lens.usesOrthographicProjection || lens.projectionDirection != SCNCameraProjectionDirectionVertical ||
+        !(lens.fieldOfView > 0 && lens.fieldOfView < 179)) {
+        [self updateForCamera:camera viewport:viewport time:time];
+        return;
+    }
+    LCHousingView view = {
+        .front = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera]),
+    };
+    if (sun.light.castsShadow) {
+        simd_float3 ray = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:sun]);
+        if (simd_dot(view.front, ray) > 0) {
+            simd_float3 right = simd_normalize([_node simdConvertVector:(simd_float3){1,0,0} fromNode:camera]);
+            simd_float3 up = simd_normalize([_node simdConvertVector:(simd_float3){0,1,0} fromNode:camera]);
+            view.shadowNormal = simd_normalize(simd_cross(right, ray));
+            // SceneKit's single directional cascade shades receivers up to
+            // maximumShadowDistance. Bound its vertical cross section across
+            // all horizontal widths, including a resize between physics ticks.
+            float range = sun.light.maximumShadowDistance;
+            if (!(range > 0 && isfinite(range))) {
+                [self updateForCamera:camera viewport:viewport time:time];
+                return;
+            }
+            float depth = simd_dot(view.shadowNormal, view.front);
+            float vertical = fabsf(simd_dot(view.shadowNormal, up)) * tanf(lens.fieldOfView * M_PI / 360);
+            view.shadowLow = range * fminf(0, depth - vertical);
+            view.shadowHigh = range * fmaxf(0, depth + vertical);
+            view.shadowsCanReachFront = YES;
+        }
+    }
+    [self updateForCamera:camera time:time housingView:&view];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {
