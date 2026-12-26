@@ -33,8 +33,11 @@ prepare-public-interior-review:
 	@cp $(game)/strings/en.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings/en.json
 
 .PHONY: first-frame-memory
-first-frame-memory: prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
+# Keep shipping optimization flags in their own object tree, including
+# the Buildings archive. Review objects otherwise use the diagnostic build.
+first-frame-memory:
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
 
 grand-meridian-review: prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
@@ -183,10 +186,10 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
-$(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))
+$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
 libraries := $(native_objects) $(build)/libLibertyBuildings.a
 frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 
