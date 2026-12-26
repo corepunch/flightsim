@@ -123,10 +123,12 @@ jobs:
             variants=(control candidate)
             [[ "$n" != 2 ]] || variants=(candidate control)
             for variant in "${variants[@]}"; do
+              launch="$root/$variant/$n"
+              mkdir -p "$launch"
               echo "$variant $n"
               cp "$root/$variant-review" "$review"
-              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$root/$variant/$n" --startup 2>&1 | tee "$root/$variant/$n.log"
-              plutil -p "$root/$variant/$n/resident-stages.plist"
+              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$launch" --startup 2>&1 | tee "$launch/review.log"
+              plutil -p "$launch/resident-stages.plist"
             done
           done
           python3 - "$root" <<'PYCODE'
@@ -140,7 +142,7 @@ jobs:
           hashes = set()
           for variant in variants:
               for n in (1, 2, 3):
-                  log = (root / variant / f"{n}.log").read_text()
+                  log = (root / variant / str(n) / "review.log").read_text()
                   digests = re.findall(r"^ADJACENCY RECORDS ([0-9a-f]{16})$", log, re.M)
                   assert len(digests) == 1, (variant, n, digests)
                   hashes.update(digests)
