@@ -19,7 +19,7 @@ for archive in sorted(data.glob("*.usdz")):
     scene = subprocess.check_output(["usdcat", str(archive)], text=True)
 
     def field(name):
-        return scene.split(" " + name + " = ", 1)[1].splitlines()[0]
+        return scene.split(" " + name + " = ", 1)[1].split("]", 1)[0] + "]"
 
     row = {"archiveBytes": archive.stat().st_size, "members": members,
            "joints": len(ast.literal_eval(field("joints")))}
