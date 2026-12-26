@@ -1,6 +1,8 @@
 #import "CityRender.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
+#import <ImageIO/ImageIO.h>
+#import <MetalKit/MetalKit.h>
 
 static NSString *const GlazingShader =
     @"#pragma arguments\n"
@@ -365,6 +367,47 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
     return CFBridgingRelease(image);
 }
 
+// Disposable QA arm: replace only the full-size file-URL bindings.
+static id<MTLTexture> DirectArchitectureTexture(NSURL *url) {
+    static MTKTextureLoader *loader;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (device) loader = [[MTKTextureLoader alloc] initWithDevice:device];
+    });
+    if (!loader) return nil;
+
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return nil;
+    NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    CFRelease(source);
+    NSUInteger width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+    NSUInteger height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+    NSUInteger orientation = [properties[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntegerValue];
+    if (!width || !height || orientation > 1 || [properties[(__bridge NSString *)kCGImagePropertyHasAlpha] boolValue])
+        return nil;
+
+    NSUInteger levels = 1;
+    for (NSUInteger edge = MAX(width, height); edge > 1; edge >>= 1) levels++;
+    NSDictionary *options = @{
+        MTKTextureLoaderOptionSRGB: @YES,
+        MTKTextureLoaderOptionOrigin: MTKTextureLoaderOriginTopLeft,
+        MTKTextureLoaderOptionGenerateMipmaps: @YES,
+        MTKTextureLoaderOptionTextureUsage: @(MTLTextureUsageShaderRead),
+        MTKTextureLoaderOptionTextureStorageMode: @(MTLStorageModePrivate),
+    };
+    NSError *error = nil;
+    id<MTLTexture> texture = [loader newTextureWithContentsOfURL:url options:options error:&error];
+    BOOL srgb = texture.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB ||
+                texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
+    if (!srgb || texture.width != width || texture.height != height || texture.mipmapLevelCount != levels) {
+        NSLog(@"Architecture Metal fallback %@: %@", url.lastPathComponent, error ?: @"format, dimensions or mips");
+        return nil;
+    }
+    texture.label = url.lastPathComponent;
+    return texture;
+}
+
 SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
     NSURL *url = LCBuildingTextureFile(path);
@@ -379,7 +422,9 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
         // Keep full-size photos file-backed until a streamed block uses them.
         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
-        material.diffuse.contents = url;
+        id<MTLTexture> texture = nil;
+        if (getenv("HARBOR_ARCHITECTURE_METAL_QA")) texture = DirectArchitectureTexture(url);
+        material.diffuse.contents = (id)texture ?: url;
     }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
