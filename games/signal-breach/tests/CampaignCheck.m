@@ -5,6 +5,32 @@
 #import "BreachElevationNativeWitness.h"
 #import "BreachPrismNativeWitness.h"
 #define REQUIRE(p,msg) do{if(!(p)){NSLog(@"Campaign native: %@",(msg));return 1;}}while(0)
+@protocol BreachVectorWitnessMode <BreachElevatedWitnessMode, BreachPrismWitnessMode>
+- (void)panBy:(CGPoint)delta;
+- (void)endPanWithMomentum:(BOOL)momentum;
+@end
+
+static BOOL FrameVectorEnemy(id<PerihelionWitnessMode> raw,SceneKitRefresh *refresh,int unit) {
+    id<BreachVectorWitnessMode> mode=(id)raw;
+    if (![mode presentedActorVisible:unit]) return NO;
+    const CGSize size=mode.overlay.size;
+    const CGRect safe=CGRectMake(size.width*.23,size.height*.21,size.width*.58,size.height*.58);
+    const CGPoint center=CGPointMake(CGRectGetMidX(safe),CGRectGetMidY(safe));
+    // Use the ordinary board pan. The enemy stays on its actual map cell
+    // with regular squad fog and the normal portrait camera orientation.
+    BOOL framed=NO;
+    for (int attempt=0;attempt<12;attempt++) {
+        CGPoint projected;
+        if (![refresh projectPoint:[mode aimPoint:unit] to:&projected]) break;
+        if (CGRectContainsPoint(safe,projected)) {framed=YES;break;}
+        [mode panBy:CGPointMake(clampf((center.x-projected.x)*.75,-size.width*.65,size.width*.65),
+                                clampf((center.y-projected.y)*.75,-size.height*.45,size.height*.45))];
+        Advance(raw,1);
+    }
+    [mode endPanWithMomentum:NO];
+    return framed && [mode presentedActorVisible:unit];
+}
+
 int main(int argc,const char **argv){
  @autoreleasepool {
     if(argc<4||argc>5||strcmp(argv[2],"--breach-level"))return 2;
@@ -43,7 +69,7 @@ int main(int argc,const char **argv){
     NSArray<NSString *> *labels=vector?@[@"decoder",@"relay",@"amplifier",@"array",@"alignment",@"service-lock"]:thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
-    bool caughtLantern=false;
+    bool caughtLantern=false,caughtVectorVent=false;
     int rallyStage=(archive||vector)?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
@@ -116,8 +142,10 @@ int main(int argc,const char **argv){
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",order.unit]),@"Marine portrait missing");
             BreachAttackLine line=BreachTacticsAttackLine(&old,order.unit,old.units[order.unit].cell,order.target);
             REQUIRE(line.damage>0,@"QA selected an illegal exposed target cell");
+            BOOL lanternFrame=vector&&!caughtLantern&&old.units[order.target].role==BreachLanternRole;
+            if(lanternFrame)REQUIRE(FrameVectorEnemy(mode,rf,order.target),@"Actual Lantern was outside the regular tactical camera");
             [mode previewCell:line.to];
-            if(vector&&!caughtLantern&&old.units[order.target].role==BreachLanternRole){
+            if(lanternFrame){
                 REQUIRE(Snapshot(r,lens,out,@"vector-control-lantern-target.png"),@"No actual visible Lantern target frame");
                 caughtLantern=true;
             }
@@ -211,6 +239,12 @@ int main(int argc,const char **argv){
             NSString *frame=ventFrames==0?[level stringByAppendingString:@"-vent-response.png"]:[NSString stringWithFormat:@"%@-vent-response-%02d.png",level,ventFrames];
             REQUIRE(Snapshot(r,lens,out,frame),@"No actual emergence response frame");ventFrames++;
             if(optionalWest&&(arrivals&westBit))REQUIRE(Snapshot(r,lens,out,@"thermal-west-vent.png"),@"No actual optional west response frame");
+            if(vector&&!caughtVectorVent)for(int e=0;e<now.unitCount;e++) {
+                if (!(arrivals&(1u<<e))||now.units[e].hp<=0||!FrameVectorEnemy(mode,rf,e)) continue;
+                REQUIRE(Snapshot(r,lens,out,@"vector-control-vent-emergence.png"),@"No visible enemy at its actual vent emergence");
+                caughtVectorVent=true;
+                break;
+            }
             sawSpawn=true;
         }
     }
@@ -230,7 +264,7 @@ int main(int argc,const char **argv){
     if(raised)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
     if(hasPrism)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
     if(optionalCold){REQUIRE(coldVisited,@"No genuine voluntary recessed cold aisle visit");printf("Native optional Archive cold aisle: actual lower floor visit and full mission win\n");}
-    if(vector)REQUIRE(caughtLantern,@"No ordinary attack on the actual Lantern");
+    if(vector)REQUIRE(caughtLantern&&caughtVectorVent,@"No visible Lantern attack target or newly emerged enemy");
     if(archive||vector)REQUIRE(!final.heldUnits,@"A finite mission wave remained unreleased");
     if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");

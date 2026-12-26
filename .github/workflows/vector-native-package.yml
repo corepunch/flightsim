@@ -12,10 +12,12 @@ jobs:
       - name: Fetch and verify the exact mission source
         run: |
           git init
-          git fetch --no-tags --depth=2 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git fetch --no-tags --depth=3 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD^)" = 6fe1b0e6ec8415bc6d1dc579f01f14bc78cd9e0a
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/vector-native-package.yml
+          mission_head=6fe1b0e6ec8415bc6d1dc579f01f14bc78cd9e0a
+          git merge-base --is-ancestor "$mission_head" HEAD
+          test "$(git diff --name-only "$mission_head" HEAD | paste -sd ' ' -)" = \
+            '.github/workflows/vector-native-package.yml games/signal-breach/tests/CampaignCheck.m'
       - name: Complete Vector Interchange on macOS and preserve representative frames
         run: |
           jobs=$(getconf _NPROCESSORS_ONLN)
@@ -30,7 +32,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable VectorCheck' "$app/Info.plist"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.corepunch.qa.signalvector' "$app/Info.plist"
           "$app/MacOS/VectorCheck" "$RUNNER_TEMP/vector-frames" --breach-level vector-control
-          for frame in boarding decoder relay amplifier array alignment service-lock lantern-target vent-response stair-up stair-down in-play; do
+          for frame in boarding decoder relay amplifier array alignment service-lock lantern-target vent-emergence stair-up stair-down in-play; do
             cp "$RUNNER_TEMP/vector-frames/vector-control-$frame.png" "$RUNNER_TEMP/vector-compact/$frame.png"
           done
       - name: Archive the compact Vector-only evidence
