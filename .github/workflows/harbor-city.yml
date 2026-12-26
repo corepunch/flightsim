@@ -95,3 +95,4 @@ jobs:
           for step in ["01-first-completed-frame","03-completed-populated-route","04-completed-return","05-after-teardown"]:
               print("MEM",sys.argv[2],step,*[r[step][k] for k in ("physicalBytes","mallocLiveBytes","deviceAllocatedBytes")])
           PYEND
+          done
