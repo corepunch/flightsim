@@ -763,7 +763,7 @@ LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
             return LCMeshFittedFacadeStart+LCFacadeChoices(skyline,0).firstObject.unsignedIntegerValue;
         }
         NSInteger page=LCStreetArtPageForSlot(slot);
-        if (page>=0 && LCMeshIsStreetArtOverpaint(slot)) return LCStreetArtPageSlot(page,NO);
+        if (page>=0 && LCMeshIsStreetArtOverpaint(slot)) return LCMeshStreetArtPageSlot(page,NO);
         return slot;
     };
     return palette;
