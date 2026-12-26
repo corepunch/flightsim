@@ -385,12 +385,16 @@ static NSDictionary *StockPlayback(id<HCharacterVisual> person) {
 }
 
 static void CheckStockRigResidency(void) {
-    id<HCharacterVisual> eager=[HSkinnedPerson make:@"player"];
-    id<HCharacterVisual> deferred=[HSkinnedPerson make:@"player" clothVariant:0 presented:NO];
+    id<HCharacterVisual> eager=[HSkinnedPerson make:@"street" clothVariant:2];
+    id<HCharacterVisual> deferred=[HSkinnedPerson make:@"street" clothVariant:2 presented:NO];
     HCheck(eager.node && deferred && !deferred.node);
-    NSArray *samples=@[@"walk",@"run",@"walk",@"run",@"punch",@"idle",
-                      HVehicleTake(@"seat-passenger",nil),HVehicleTake(@"seat-driver",nil),@"walk"];
-    for (NSUInteger i=0;i<samples.count;i++) {
+    HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
+    HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
+    HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
+    HCharacterAction bench={HCharacterActionBench,HCharacterClockNormalized,HCharacterAnchorGround,.52f,0,NSNotFound};
+    HCharacterAction samples[]={walk,run,walk,run,punch,bench,
+        HCharacterActionForSeat(@"normal",YES),HCharacterActionForSeat(@"normal",NO),walk};
+    for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++) {
         BOOL shown=i==2 || i==5 || i==8;
         if (shown) HCheck([deferred resumePresentation]);
         else if (deferred.node) {
@@ -399,8 +403,7 @@ static void CheckStockRigResidency(void) {
         }
         [eager setVisible:shown];
         [deferred setVisible:shown];
-        HCharacterAction action=HCharacterActionForTake(samples[i],.35f);
-        if (action.clock==HCharacterClockDistance) action.speed=i%2 ? 3.8f : 1.4f;
+        HCharacterAction action=samples[i];
         for (int step=0;step<4;step++) {
             HCheck([eager playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60] &&
                    [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);

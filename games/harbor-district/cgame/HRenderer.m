@@ -565,11 +565,10 @@ static int HSeatCompare(const void *a,const void *b) {
         // Warm rigs before the 64 m visibility boundary. A wider release
         // radius avoids repeated allocations when walking along that edge.
         // Fall back to the exact visibility result for abrupt camera moves.
-        BOOL approaching = actor.activity == HActivityOnFoot &&
-            simd_distance_squared(eye,(simd_float3){actor.position.x,
-                [world.city bed:actor.position],actor.position.y}) <
-            (personView.hasRig ? 70 * 70 : 66 * 66);
-        [personView prepareRig:visible || approaching];
+        float warmRange = personView.hasRig ? 70 : 66;
+        BOOL approaching = !visible && actor.activity == HActivityOnFoot &&
+            simd_distance_squared(eye.xz,actor.position) < warmRange * warmRange;
+        if (!visible) [personView prepareRig:approaching];
         [personView apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;
