@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../../sources/shared/Shared.h"
 
 static void Draw(SCNRenderer *renderer, id<MTLCommandQueue> queue, MTLRenderPassDescriptor *pass,
                  CGSize size, float time, NSMutableData *pixels) {
