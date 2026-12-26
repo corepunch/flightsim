@@ -26,15 +26,15 @@ static inline simd_quatf SkeletalModelFacing(simd_float2 forwardXZ) {
 @interface SkeletalScenePlayback : NSObject
 @property(nonatomic,readonly) NSInteger footContacts;
 @property(nonatomic,readonly,nullable) NSString *identity;
-- (nullable instancetype)initWithArmature:(SCNNode *)armature
+- (nullable instancetype)initWithArmature:(nullable SCNNode *)armature
                                  takes:(NSDictionary<NSString *,SkeletalSceneTake *> *)takes
                                  scale:(double)scale;
 // Bind a stable logical actor; the armature and its current SceneKit tracks
 // remain the same. A temporary construction identity is never a motion clock.
 - (BOOL)applyRequest:(SkeletalMotionRequest)request identity:(NSString *)identity deltaTime:(double)dt;
 - (void)setVisible:(BOOL)visible;
-// Freeze this logical motion without retaining its old armature or native
-// players. No phase or transition time is advanced until it is rebound.
+// A manual timeline can accept requests without an armature and reinstall
+// its exact samples and weights when the presentation is rebound.
 - (BOOL)suspendPresentation;
 - (BOOL)resumePresentationOnArmature:(SCNNode *)armature;
 - (NSDictionary *)animationReceipt;

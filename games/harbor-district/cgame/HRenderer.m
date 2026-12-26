@@ -21,13 +21,15 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @interface HPersonView : NSObject
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) int footContacts;
+@property(nonatomic, readonly) BOOL hasRig;
 - (NSDictionary *)animationReceipt;
 - (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
+- (void)prepareRig:(BOOL)prepare;
 @end
 
 @implementation HPersonView {
@@ -41,31 +43,45 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     NSString *_requestedSemantic;
 }
 - (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
-    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant characters:characters];
+    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
 }
 
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
-    return [self initWithIdentity:identity appearance:appearance clothVariant:0 characters:characters];
+    return [self initWithIdentity:identity appearance:appearance clothVariant:0 presented:YES characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant characters:(HCharacterVisualLibrary *)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters {
     if ((self = [super init])) {
         _root = [SCNNode node];
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
-        _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];
+        _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
         if(!_visual) return nil;
         _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
-        [_root addChildNode:_visual.node];
+        if (_visual.node) [_root addChildNode:_visual.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
     return self;
+}
+
+- (BOOL)hasRig { return _visual.node != nil; }
+
+- (void)prepareRig:(BOOL)prepare {
+    if (prepare && !_visual.node) {
+        @autoreleasepool {
+            if ([_visual resumePresentation]) [_root addChildNode:_visual.node];
+        }
+    } else if (!prepare && !_isPlayer && _visual.node &&
+               [_visual respondsToSelector:@selector(suspendPresentation)]) {
+        @autoreleasepool { [_visual suspendPresentation]; }
+    }
 }
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt {
     simd_float4x4 anchor=matrix_identity_float4x4;
     anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
-    _root.hidden=NO;
+    [self prepareRig:YES];
+    _root.hidden=!self.hasRig;
     _lastOnFoot=NO;
     _requestedSemantic=take;
     [_visual setVisible:YES];
@@ -86,7 +102,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float shift=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight)*sample.seatBlend;
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
-    _root.hidden = NO;
+    [self prepareRig:YES];
+    _root.hidden = !self.hasRig;
     _lastOnFoot=NO;
     _requestedSemantic=HCharacterActionSemantic(action);
     [_visual setVisible:YES];
@@ -102,11 +119,13 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     receipt[@"requestedSemantic"]=_requestedSemantic?:receipt[@"semantic"]?:@"";
     simd_float4x4 transform=_root.simdTransform;
     receipt[@"rootTransform"]=[NSData dataWithBytes:&transform length:sizeof(transform)];
-    receipt[@"scale"]=@(_visual.node.simdScale.x);
+    receipt[@"scale"]=@([_visual respondsToSelector:@selector(presentationScale)]
+                         ? [_visual presentationScale] : _visual.node.simdScale.x);
     return receipt;
 }
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
-    _root.hidden = point == NULL;
+    if (point) [self prepareRig:YES];
+    _root.hidden = point == NULL || !self.hasRig;
     if (point) {
         simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
         _root.simdPosition = grounded;
@@ -211,8 +230,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     HPersonView *_player;
     NSMutableDictionary<NSString *, HPersonView *> *_people;
     // Preserve the external pose clock while a still-active logical person
-    // is outside the camera's mounting range. Remove it when HWorld retires
-    // that person; no unbounded city-wide rig cache.
+    // is outside the camera's mounting range. Stock walkers in this set
+    // retain only playback and their root transform.
     NSMutableDictionary<NSString *, HPersonView *> *_offscreenPeople;
     NSMutableDictionary<NSString *, HPersonView *> *_occupants;
     NSMutableDictionary<NSString *, HVehicleView *> *_vehicles;
@@ -455,6 +474,7 @@ static int HSeatCompare(const void *a,const void *b) {
         if ([actorIDs containsObject:identifier]) continue;
         HPersonView *view=_people[identifier];
         [view.root removeFromParentNode];
+        [view prepareRig:NO];
         if(active[identifier]) _offscreenPeople[identifier]=view;
         [_people removeObjectForKey:identifier];
     }
@@ -513,6 +533,7 @@ static int HSeatCompare(const void *a,const void *b) {
             }
             // No fitted seat or the vehicle is culled. Preserve the logical
             // rider without drawing a false, overlapping seated character.
+            [personView prepareRig:NO];
             [personView apply:actor at:NULL dt:dt];
             continue;
         }
@@ -529,6 +550,13 @@ static int HSeatCompare(const void *a,const void *b) {
                 point=foot.xyz;
             } else visible=NO;
         }
+        // Warm rigs before the 64 m visibility boundary. A wider release
+        // radius avoids repeated allocations when walking along that edge.
+        // Fall back to the exact visibility result for abrupt camera moves.
+        float warmRange = personView.hasRig ? 70 : 66;
+        BOOL approaching = !visible && actor.activity == HActivityOnFoot &&
+            simd_distance_squared(eye.xz,actor.position) < warmRange * warmRange;
+        if (!visible) [personView prepareRig:approaching];
         [personView apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;
