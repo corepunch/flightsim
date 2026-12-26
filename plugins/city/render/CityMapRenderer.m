@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../mesh/MeshPickableAttributes.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
@@ -166,6 +167,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic) NSInteger key;
 @property(nonatomic,strong) SCNNode *node;
 @property(nonatomic,strong) LCBuildingStreams *streams;
+@property(nonatomic,strong) id<MTLDevice> device;
 @property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
 @property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
 @property(nonatomic,strong) LCHousingJob *job;
@@ -189,7 +191,10 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
     if (_streams) [_streams install:geometry root:_node palette:palette];
-    else LCSceneInstallBuilding(geometry,_node,palette);
+    else {
+        LCSceneInstallBuilding(geometry,_node,palette);
+        MeshPoolStaticIndices(_node.childNodes,_device);
+    }
 }
 @end
 
@@ -315,6 +320,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
     LCBuildingStreams *_buildingStreams;
+    id<MTLDevice> _meshDevice;
     NSMutableArray<LCSignalBank *> *_banks;
     NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
     NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
@@ -366,6 +372,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
     LCMaterialSlots *materials = LCCityPalette(city,landCover);
     _palette = materials;
+    _meshDevice = device;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     // Keep the CPU-pickable control until native hit, shadow and image
     // equivalence have been qualified for Metal-backed positions.
@@ -632,6 +639,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     LCHousingCell *cell = [LCHousingCell new];
     cell.key = key.integerValue;
     cell.streams = _buildingStreams;
+    cell.device = _meshDevice;
     cell.plans = plans;
     NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
@@ -781,6 +789,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                 terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
                 NSAssert(terrain,@"Missing ground geometry for cell %@",box);
                 terrain.name = @"CityMap:terrain";
+                if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
                 if (boundary) {
                     LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
                     if (horizon) {
@@ -834,7 +843,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
                 SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
-                if (controls) [node addChildNode:controls];
+                if (controls) {
+                    MeshPoolStaticIndices(@[controls],_meshDevice);
+                    [node addChildNode:controls];
+                }
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];

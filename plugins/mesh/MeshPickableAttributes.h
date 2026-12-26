@@ -22,3 +22,9 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 // *same* immutable shared Metal allocation, never a second expanded CPU copy.
 const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length);
 id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source);
+
+// Pool freshly built, immutable, local-space triangle indices with the
+// default primitive range. Only call before attaching unmodified geometries
+// without authored LODs, animation, custom bounds or material replacement.
+// Failure leaves all input nodes unchanged.
+BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device);
