@@ -17,7 +17,7 @@ The runtime digest agrees with `plugins/buildings/art/runtime-photo-lock.json`. 
 Run from the repository root with the archive path supplied locally. The output directory must be new.
 
 ```sh
-python3 plugins/city/tools/textures/derive-archive-photos.py \
+python3 -B plugins/city/tools/textures/derive-archive-photos.py \
   "$ARCHIVE" "$SCRATCH/facade-replay"
 cmp plugins/buildings/textures/facade_center.jpg \
   "$SCRATCH/facade-replay/plugins/buildings/textures/facade_center.jpg"
