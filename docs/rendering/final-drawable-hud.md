@@ -25,15 +25,19 @@ storage. This does not claim that SpriteKit has no glyph or crop caches.
 
 An unsupported device, unavailable compiled library or unsupported initial GPU
 pipeline chooses the original SCNView *before* initializing the local game.
-If a later drawable cannot be used, the same SCNRenderer resumes stock HUD
-composition. All checks happen before issuing HUD draws. If the HUD command
-encoder itself is unavailable after the world pass, only that world pass is
-repeated, with the original overlay and at the exact same timestamp. It does
-not tick the game a second time. Following frames stay on the stock path.
+If a later drawable cannot use the tile path, the same SpriteKit renderer
+draws the existing HUD into a lazily allocated BGRA8 attachment. An
+offline-compiled fullscreen pass applies the same premultiplied/sRGB blend
+over the world on the display drawable. The fallback handles both preflight
+and late encoder failures with one world draw and one simulation advance.
+The presenter stays on this path after it successfully encodes the fallback.
+An unsuccessful first fallback leaves direct rendering eligible on the next
+drawable.
 
-The Metal library is cooked once per macOS SDK for an opt-in game. No Metal
-source string, per-material program, extra full-window overlay, mobile change
-or device-counter memory estimate is required.
+The Metal library is cooked once per macOS SDK for an opt-in game. Direct mode
+does not allocate the fallback color attachment. On resize, the fallback
+replaces that attachment and releases its reference to the old size. Metal
+retains attachments still used by submitted command buffers until they finish.
 
 **Native release gates:** compare actual window pixels at fixed ticks day and
 night, verify keyboard/map/mouse/zoom/odd-size resize and waypoint persistence;
