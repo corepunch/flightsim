@@ -39,3 +39,30 @@ GPU-buffer internals; exact pixels and native picks are independent gates.
 Neither source interning alone nor unique source text proves retained GPU/CPU
 memory. No production promotion if the actual native gate is red or the
 measured device-memory tradeoff is unacceptable.
+
+First full run 51870170594 (exact `54e8eae8`) cooked and drew actual
+canonical authored geometry; all-cell normal LOD union: 230/380 slots,
+225/332 identities, 225/324 copied shaded identities (99 copies not bound in
+normal LOD union only). Actual physical finish counts 2672/1264/3312 triangles
+per flat and close; skyline deliberately none. Used recipe dictionaries 13→11,
+allocated 39→37. The first complete real city view was drawn but both original
+and uniform failed a physical underside ray-target witness at the same legal
+camera, before any accepted frame comparison. Public source inputs 50→48
+unique / 8,469,206→8,201,275 bytes and observed PSOs 115→113 at that view,
+not an accepted whole-scene memory or visual claim.
+
+The refined witness selects a ray against actual mounted painted triangles in
+that unchanged legal camera, preserving native closest-hit depth, the exact
+paint finish and actual copied canopy role. It logs real obstruction, missing
+hit and out-of-viewport diagnostics. Frame bytes and state receipts are recorded
+before the pick; a failed pick still keeps the step and promotion gate red, but
+does not discard remaining route evidence. All actual triangle bytes have an
+independent SHA256/byte equality check before the full route.
+
+Camera preflight is a separate baseline process, excluded from every memory
+measurement. It chooses the first genuinely ray-visible painted/canopy
+physical triangle from up to five deterministic legal different-cell sites per
+finish, stores exact chosen camera structs, and requires every fresh original
+and uniform run to use those same legal bytes. This keeps the strict actual
+nearest native paint hit while avoiding repeated expensive measured runs on an
+obstructed sign. A failure remains a visible hard gate with diagnostic counts.

@@ -28,13 +28,25 @@ def pixels(a,b):
     return changed,pixel_changes,total/len(a),maximum
 
 ok=True
+# Actual canonical mesh material-role and 128² high precision triangle census.
+slot_logs={n:(root/f'{n}-slots.log').read_text() for n in ('baseline','uniform')}
+for name,text in slot_logs.items():
+    print('REAL_MAP_CENSUS',name)
+    print('\n'.join(re.findall(r'^(?:CENSUS|MARQUEE|REAL_SAMPLE).*$',text,re.M)))
+assert re.findall(r'^(?:MARQUEE|REAL_SAMPLE).*$',slot_logs['baseline'],re.M)==re.findall(r'^(?:MARQUEE|REAL_SAMPLE).*$',slot_logs['uniform'],re.M),'Census triangle/finish/actual sample scope changed'
+# All physical slot/identity totals unchanged; only recipe text identities vary.
+normalize=lambda text: [re.sub(r'appRecipeDictionaries=\d+/\d+', 'appRecipeDictionaries=VALUE', row) for row in re.findall(r'^CENSUS .*$',text,re.M)]
+assert normalize(slot_logs['baseline'])==normalize(slot_logs['uniform']) and len(normalize(slot_logs['baseline']))==4,'Actual whole-map palette identity/slot census mismatch'
+left=(root/'baseline-slots.rgba').read_bytes();right=(root/'uniform-slots.rgba').read_bytes();assert len(left)==len(right)>0 and len(left)%(128*128*8)==0
+print('REAL_MAP_NATIVE_RGBA16F',len(left)//(128*128*8),'captures',len(left)//2,'components; exact bytes',left==right);ok&=left==right
+
 for hour,labels in hours.items():
     control=labels[0];reference=log(control);base_mem=collections.defaultdict(list);candidate_mem=collections.defaultdict(list)
     print('HOUR',hour,'actual full HRenderer',W,H)
-    assert len(rays(reference))==6 and len(states(reference))==3,(control,rays(reference),states(reference))
+    control_valid=len(rays(reference))==6 and len(states(reference))==3;print('CONTROL_COMPLETE',hour,control_valid,'site/pick rows',len(rays(reference)),'state rows',len(states(reference)));ok &= control_valid
     for label in labels:
         text=log(label);mem=memory(text);assert 'empty' in mem and 'site2-steady' in mem,label
-        same_picks=(rays(text)==rays(reference));same_state=state_identity(text)==state_identity(reference)
+        same_picks=(len(rays(text))==6 and rays(text)==rays(reference));same_state=len(states(text))==3 and state_identity(text)==state_identity(reference)
         print('STATE_MATCH',hour,label,'same_actual_sites_picks',same_picks,'same_scene_packet_digest',same_state,'recipe_counts',[s[5:7] for s in states(text)])
         ok &= same_picks and same_state
         for phase,v in mem.items():
@@ -54,19 +66,8 @@ for name in ('baseline','uniform'):
     text=log(name+'-trace');phase='site2-steady';obs=re.findall(r'^OBSERVE '+phase+r' .*$',text,re.M)
     assert len(obs)==1,(name,obs)
     print('PUBLIC_METAL',name,obs[0]);print('PUBLIC_METAL_RELEASED',name,*re.findall(r'^OBSERVE renderer-released .*$',text,re.M))
-    reference=log(name+'-day1');same_picks=rays(text)==rays(reference);same_state=state_identity(text)==state_identity(reference)
+    reference=log(name+'-day1');same_picks=len(rays(text))==6 and rays(text)==rays(reference);same_state=len(states(text))==3 and state_identity(text)==state_identity(reference)
     print('TRACE_STATE',name,'sameActualPicks',same_picks,'sameSceneDigest',same_state);ok &= same_picks and same_state
 
-# Actual canonical mesh material-role and 128² high precision triangle census.
-slot_logs={n:(root/f'{n}-slots.log').read_text() for n in ('baseline','uniform')}
-for name,text in slot_logs.items():
-    print('REAL_MAP_CENSUS',name)
-    print('\n'.join(re.findall(r'^(?:CENSUS|MARQUEE|REAL_SAMPLE).*$',text,re.M)))
-assert re.findall(r'^(?:MARQUEE|REAL_SAMPLE).*$',slot_logs['baseline'],re.M)==re.findall(r'^(?:MARQUEE|REAL_SAMPLE).*$',slot_logs['uniform'],re.M),'Census triangle/finish/actual sample scope changed'
-# All physical slot/identity totals unchanged; only recipe text identities vary.
-normalize=lambda text: [re.sub(r'appRecipeDictionaries=\d+/\d+', 'appRecipeDictionaries=VALUE', row) for row in re.findall(r'^CENSUS .*$',text,re.M)]
-assert normalize(slot_logs['baseline'])==normalize(slot_logs['uniform']) and len(normalize(slot_logs['baseline']))==4,'Actual whole-map palette identity/slot census mismatch'
-left=(root/'baseline-slots.rgba').read_bytes();right=(root/'uniform-slots.rgba').read_bytes();assert len(left)==len(right)>0 and len(left)%(128*128*8)==0
-print('REAL_MAP_NATIVE_RGBA16F',len(left)//(128*128*8),'captures',len(left)//2,'components; exact bytes',left==right);ok&=left==right
 print('Full city actual exact pixels + state + picks + actual sampled mesh parity:',ok)
 assert ok,'No production promotion: actual matched native full scene or real sample parity not established'

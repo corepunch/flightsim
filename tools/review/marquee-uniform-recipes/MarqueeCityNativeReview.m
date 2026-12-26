@@ -10,7 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum {Width=960,Height=540,Finishes=3};
+enum {Width=960,Height=540,Finishes=3,Options=5};
 typedef struct {BOOL found;NSInteger cell,building,wall;simd_float2 along,outward,wallOrigin;LCFacadeRect rect;float depth;simd_float3 eye,aim,targets[8];NSUInteger targetCount;NSInteger seed;} Site;
 static void Receipt(NSString *phase,id<MTLDevice> device,BOOL trace){
     if(trace){ObserveReceipt(phase.UTF8String);return;}
@@ -38,19 +38,20 @@ static void BottomTargets(LCRegionalBuilding *plan,LCPlateSign sign,Site *site){
         }
     }
 }
-static void FindSites(LCCityMap *city,Site sites[Finishes]){
+static void FindOptions(LCCityMap *city,Site choices[Finishes][Options],NSUInteger counts[Finishes]){
     NSUInteger found=0;
-    for(NSInteger cell=0;cell<LCSurveyGridCount(city.grid)&&found<Finishes;cell++)@autoreleasepool{
+    for(NSInteger cell=0;cell<LCSurveyGridCount(city.grid)&&found<Finishes*Options;cell++)@autoreleasepool{
         NSError *err=nil;NSArray<LCRegionalBuilding *> *plans=[city.architecture plansForKey:cell error:&err];ReviewRequire(plans!=nil,err.localizedDescription?:@"Cannot read actual building plans");
-        for(NSUInteger k=0;k<plans.count&&found<Finishes;k++){
+        for(NSUInteger k=0;k<plans.count&&found<Finishes*Options;k++){
             LCRegionalBuilding *plan=plans[k];
-            for(NSUInteger j=0;j<plan.walls.count&&found<Finishes;j++){
+            for(NSUInteger j=0;j<plan.walls.count&&found<Finishes*Options;j++){
                 LCBuildingWall *w=plan.walls[j];if(!w.streetFront||![w hasBase:plan])continue;
                 simd_float2 outward={w.along.y,-w.along.x};float projection=LCStreetProjection(plan,w);simd_float2 origin=w.start+outward*projection;
                 NSData *data=LCStreetTiles(plan,w);const LCStreetTile *tiles=data.bytes;
-                for(NSUInteger i=0;i<data.length/sizeof(*tiles)&&found<Finishes;i++){
+                for(NSUInteger i=0;i<data.length/sizeof(*tiles)&&found<Finishes*Options;i++){
                     LCPlateSign sign=tiles[i].marquee;NSInteger finish=sign.paint-LCMeshMarqueeStart;
-                    if(finish<0||finish>=Finishes||sites[finish].found||sign.depth<.075f||LCFacadeRectWidth(sign.rect)<1.2f||LCFacadeRectHeight(sign.rect)<.15f||simd_length_squared(sign.miter)>.00001f)continue;
+                    if(finish<0||finish>=Finishes||counts[finish]>=Options||sign.depth<.075f||LCFacadeRectWidth(sign.rect)<1.2f||LCFacadeRectHeight(sign.rect)<.15f||simd_length_squared(sign.miter)>.00001f)continue;
+                    BOOL sameCell=NO;for(NSUInteger q=0;q<counts[finish];q++)sameCell|=choices[finish][q].cell==cell;if(sameCell)continue;
                     LCFacadeRect rect=sign.rect;simd_float2 center=origin+w.along*((rect.l+rect.r)*.5f)+outward*sign.depth;float y=(rect.b+rect.t)*.5f;
                     for(int step=0;step<6;step++){
                         // Oblique human-height legal sidewalk view. Looking below
@@ -65,13 +66,13 @@ static void FindSites(LCCityMap *city,Site sites[Finishes]){
                         if(!clear)continue;
                         Site candidate={.found=YES,.cell=cell,.building=(NSInteger)k,.wall=(NSInteger)j,.along=w.along,.outward=outward,.wallOrigin=origin,.rect=rect,.depth=sign.depth,.eye={p.x,ey,p.y},.aim={center.x,y-.25f,center.y},.seed=plan.seed};
                         BottomTargets(plan,sign,&candidate);if(!candidate.targetCount)break;
-                        sites[finish]=candidate;found++;break;
+                        choices[finish][counts[finish]++]=candidate;found++;break;
                     }
                 }
             }
         }
     }
-    ReviewRequire(found==Finishes,@"All three actual authored finishes must have legal surveyed camera sites");
+    for(unsigned f=0;f<Finishes;f++){printf("CAMERA_OPTIONS finish=%u count=%lu\n",f,(unsigned long)counts[f]);ReviewRequire(counts[f]>0,@"All actual authored finishes must have legal surveyed candidates");}
 }
 static BOOL IsMarquee(SCNMaterial *m){return [m.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"float grain = dot(_surface.multiply.rgb"];}
 static NSInteger Finish(SCNMaterial *m){
@@ -85,22 +86,59 @@ static NSInteger Finish(SCNMaterial *m){
     }
     return -1;
 }
-static void FindPick(SCNRenderer *r,Site site,NSInteger finish){
-    for(NSUInteger k=0;k<site.targetCount;k++){
-        simd_float3 target=site.targets[k],direction=simd_normalize(target-site.eye);
-        simd_float3 end=target+direction*.10f;
+static BOOL ReadNativeVertex(SCNGeometrySource *source,uint32_t index,simd_float3 *out){
+    if(!source.floatComponents||source.bytesPerComponent!=4||source.componentsPerVector<3||index>=source.vectorCount||!source.data)return NO;
+    size_t off=source.dataOffset+index*source.dataStride;if(off+3*sizeof(float)>source.data.length)return NO;
+    float p[3];memcpy(p,(const uint8_t *)source.data.bytes+off,sizeof p);*out=(simd_float3){p[0],p[1],p[2]};return YES;
+}
+static BOOL ReadNativeIndex(SCNGeometryElement *e,NSUInteger i,uint32_t *out){
+    NSUInteger width=e.bytesPerIndex,off=i*width;if(!e.data||off+width>e.data.length||!(width==1||width==2||width==4))return NO;
+    uint32_t n=0;memcpy(&n,(const uint8_t *)e.data.bytes+off,width);*out=n;return YES;
+}
+static BOOL FindPick(SCNRenderer *r,Site site,NSInteger finish){
+    // Use real currently mounted native painted triangles, not just projected
+    // CPU source candidates. A single projected underside can be hidden by a
+    // front beam/terrain/another object; an actual nearest visible triangle
+    // in the unchanged legal camera is a valid witness on any painted face.
+    NSMutableArray<NSDictionary *> *candidates=[NSMutableArray array];
+    [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
+        if(node.hidden||!node.geometry)return;SCNGeometry *g=node.geometry;
+        NSArray<SCNMaterial *> *materials=g.materials;if(!materials.count)return;
+        SCNGeometrySource *vertices=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        if(!vertices.data)return;
+        for(NSUInteger e=0;e<g.geometryElementCount;e++){
+            SCNMaterial *m=materials[e%materials.count];if(Finish(m)!=finish||![m.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"treeShade"])continue;
+            SCNGeometryElement *element=[g geometryElementAtIndex:e];if(element.primitiveType!=SCNGeometryPrimitiveTypeTriangles)continue;
+            for(NSUInteger face=0;face<element.primitiveCount;face++){
+                simd_float3 p[3];BOOL available=YES;
+                for(unsigned j=0;j<3;j++){uint32_t index;if(!ReadNativeIndex(element,face*3+j,&index)||!ReadNativeVertex(vertices,index,&p[j])){available=NO;break;}p[j]=SCNVector3ToFloat3([node convertPosition:SCNVector3FromFloat3(p[j]) toNode:nil]);}
+                if(!available)continue;simd_float3 middle=(p[0]+p[1]+p[2])/3.f;float score=simd_distance_squared(middle,site.aim);
+                if(score>64.f)continue;simd_float3 normal=simd_cross(p[1]-p[0],p[2]-p[0]);if(simd_length_squared(normal)<1e-10f)continue;normal=simd_normalize(normal);
+                // No override of hit-test backface or depth behavior. The
+                // actual closest native ray below is the final authority.
+                if(fabsf(simd_dot(normal,simd_normalize(site.eye-middle)))<.03f)continue;
+                [candidates addObject:@{@"node":node,@"element":@(e),@"face":@(face),@"p":[NSValue valueWithSCNVector3:SCNVector3FromFloat3(middle)],@"score":@(score),@"x":@(middle.x),@"y":@(middle.y),@"z":@(middle.z)}];
+            }
+        }
+    }];
+    [candidates sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"score" ascending:YES],[NSSortDescriptor sortDescriptorWithKey:@"x" ascending:YES],[NSSortDescriptor sortDescriptorWithKey:@"y" ascending:YES],[NSSortDescriptor sortDescriptorWithKey:@"z" ascending:YES],[NSSortDescriptor sortDescriptorWithKey:@"element" ascending:YES],[NSSortDescriptor sortDescriptorWithKey:@"face" ascending:YES]]];
+    NSUInteger noHit=0,wrongMaterial=0,wrongLocation=0,outside=0,examined=0;
+    for(NSDictionary *candidate in candidates){
+        SCNNode *expected=candidate[@"node"];NSUInteger materialIndex=[candidate[@"element"] unsignedIntegerValue];simd_float3 target=SCNVector3ToFloat3([candidate[@"p"] SCNVector3Value]);
+        simd_float3 direction=simd_normalize(target-site.eye),end=target+direction*.10f;examined++;
         NSArray<SCNHitTestResult *> *hits=[r.scene.rootNode hitTestWithSegmentFromPoint:SCNVector3FromFloat3(site.eye) toPoint:SCNVector3FromFloat3(end) options:@{SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestIgnoreHiddenNodesKey:@YES}];
-        SCNHitTestResult *hit=hits.firstObject;if(!hit)continue;
-        NSArray<SCNMaterial *> *materials=hit.node.geometry.materials;if(!materials.count)continue;
-        SCNMaterial *m=materials[hit.geometryIndex%materials.count];
-        if(Finish(m)!=finish||![m.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"treeShade"])continue;
+        SCNHitTestResult *hit=hits.firstObject;if(!hit){noHit++;continue;}
+        NSArray<SCNMaterial *> *materials=hit.node.geometry.materials;SCNMaterial *m=materials.count?materials[hit.geometryIndex%materials.count]:nil;
         simd_float3 p=SCNVector3ToFloat3(hit.worldCoordinates),normal=SCNVector3ToFloat3(hit.worldNormal);
-        if(simd_distance(p,target)>.05f||normal.y>-.6f)continue;
-        SCNVector3 screen=[r projectPoint:hit.worldCoordinates];if(screen.z<=0||screen.z>=1||screen.x<2||screen.y<2||screen.x>=Width-2||screen.y>=Height-2)continue;
+        if(hit.node!=expected||hit.geometryIndex!=materialIndex||Finish(m)!=finish||![m.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"treeShade"]){
+            wrongMaterial++;if(wrongMaterial<=3)printf("PICK_DIAG finish=%ld expected=%s element=%lu hit=%s element=%ld actualFinish=%ld target=%.4f,%.4f,%.4f hit=%.4f,%.4f,%.4f\n",(long)finish,expected.name.UTF8String?:"",(unsigned long)materialIndex,hit.node.name.UTF8String?:"",(long)hit.geometryIndex,(long)Finish(m),target.x,target.y,target.z,p.x,p.y,p.z);continue;
+        }
+        if(simd_distance(p,target)>.05f){wrongLocation++;continue;}
+        SCNVector3 screen=[r projectPoint:hit.worldCoordinates];if(screen.z<=0||screen.z>=1||screen.x<2||screen.y<2||screen.x>=Width-2||screen.y>=Height-2){outside++;continue;}
         CGPoint uv=[hit textureCoordinatesWithMappingChannel:0];
-        printf("PICK finish=%ld cell=%ld geometry=%ld face=%ld world=%.7f,%.7f,%.7f normal=%.7f,%.7f,%.7f uv=%.7f,%.7f screen=%.5f,%.5f\n",(long)finish,(long)site.cell,(long)hit.geometryIndex,(long)hit.faceIndex,p.x,p.y,p.z,normal.x,normal.y,normal.z,uv.x,uv.y,screen.x,screen.y);return;
+        printf("PICK finish=%ld cell=%ld geometry=%ld face=%ld world=%.7f,%.7f,%.7f normal=%.7f,%.7f,%.7f uv=%.7f,%.7f screen=%.5f,%.5f\n",(long)finish,(long)site.cell,(long)hit.geometryIndex,(long)hit.faceIndex,p.x,p.y,p.z,normal.x,normal.y,normal.z,uv.x,uv.y,screen.x,screen.y);return YES;
     }
-    ReviewRequire(NO,@"No genuine visible native ray hit on the actual copied painted fascia (not a projected photo center)");
+    printf("PICK_FAIL finish=%ld actualMountedPaintTriangles=%lu examined=%lu noHit=%lu wrongMaterial=%lu wrongLocation=%lu outsideViewport=%lu\n",(long)finish,(unsigned long)candidates.count,(unsigned long)examined,(unsigned long)noHit,(unsigned long)wrongMaterial,(unsigned long)wrongLocation,(unsigned long)outside);return NO;
 }
 static uint64_t Hash(uint64_t h,const void *p,NSUInteger n){const uint8_t *b=p;for(NSUInteger i=0;i<n;++i)h=(h^b[i])*UINT64_C(1099511628211);return h;}
 static uint64_t Value(uint64_t h,uint64_t n){return Hash(h,&n,sizeof n);}
@@ -150,38 +188,52 @@ static void WriteFrame(id<MTLTexture> tex,NSString *output,NSString *label,NSInt
     ReviewRequire(distinct>Width*Height*.1,@"Actual whole-city framebuffer blank");
     NSString *path=[output stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-site%ld.bgra",label,(long)site]];ReviewRequire([raw writeToFile:path atomically:YES],@"Cannot write actual frame bytes");
 }}
+static void Mount(HWorld *world,HRenderer *view,WorldScene *owner,SCNNode *pose,Site site){
+    CGSize viewport=CGSizeMake(Width,Height);pose.simdPosition=site.eye;[pose simdLookAt:site.aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];simd_float4x4 transform=pose.simdTransform;
+    world.player.position=site.eye.xz;world.photoMode=YES;
+    for(unsigned tick=0;tick<20;tick++)[world tick:(HarborInput){0} dt:1.f/60 aspect:(float)Width/Height];
+    BOOL ready=NO;
+    for(unsigned wait=0;wait<1200;wait++)@autoreleasepool{
+        [view publishWorld:world dt:0 viewport:viewport cameraPose:&transform];LCCityScenery *scenery=(LCCityScenery *)owner.renderer;
+        if(scenery.buildingsReady){[(NSOperationQueue *)[scenery valueForKey:@"streetQueue"] waitUntilAllOperationsAreFinished];ready=YES;break;}usleep(3000);
+    }
+    ReviewRequire(ready,@"Actual city streaming failed to settle");for(unsigned settle=0;settle<3;settle++)[view publishWorld:world dt:0 viewport:viewport cameraPose:&transform];
+}
 int main(int argc,const char *argv[]){@autoreleasepool{
     ReviewRequire(argc==4||argc==5,@"MAP OUTPUT LABEL [trace]");BOOL trace=argc==5&&!strcmp(argv[4],"trace");
-    NSString *label=@(argv[3]),*output=@(argv[2]);[NSApplication sharedApplication];setvbuf(stdout,NULL,_IONBF,0);
+    NSString *label=@(argv[3]),*output=@(argv[2]);BOOL discover=[label isEqual:@"discover"];ReviewRequire(!discover||!trace,@"Discovery is not a measurement");[NSApplication sharedApplication];setvbuf(stdout,NULL,_IONBF,0);
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();ReviewRequire(device!=nil,@"Metal unavailable");if(trace)ObserveDeviceCreations(device);
     printf("RUN %s trace=%d device=%s fixedHour=%s fixedWeather=%s\n",label.UTF8String,trace,device.name.UTF8String,[NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_HOUR"] UTF8String],[NSProcessInfo.processInfo.environment[@"HARBOR_FIXED_WEATHER"] UTF8String]);
     id<MTLCommandQueue> queue=[device newCommandQueue];MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:Width height:Height mipmapped:NO];d.usage=MTLTextureUsageRenderTarget;d.storageMode=MTLStorageModeShared;
     id<MTLTexture> target=[device newTextureWithDescriptor:d];ReviewRequire(queue&&target,@"No actual render target");
     MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;Receipt(@"empty",device,trace);
-    SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];ReviewRequire(r!=nil,@"No native renderer");r.playing=YES;
+    SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];ReviewRequire(r!=nil,@"No native renderer");r.playing=YES;BOOL allPicks=YES;
     @autoreleasepool{
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);LCCityMap *city=(LCCityMap *)world.city;Site sites[Finishes]={0};
-        @autoreleasepool{FindSites(city,sites);}Receipt(@"world-loaded",device,trace);
-        WorldScene *owner=nil;HRenderer *view=ReviewRenderer(world,&owner);r.scene=view.scene;r.pointOfView=view.camera;
-        CGSize viewport=CGSizeMake(Width,Height);SCNNode *pose=[SCNNode node];world.photoMode=YES;
-        for(NSInteger site=0;site<Finishes;site++)@autoreleasepool{
-            Site s=sites[site];pose.simdPosition=s.eye;[pose simdLookAt:s.aim up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];simd_float4x4 transform=pose.simdTransform;
-            world.player.position=s.eye.xz;
-            for(unsigned tick=0;tick<20;tick++)[world tick:(HarborInput){0} dt:1.f/60 aspect:(float)Width/Height];
-            BOOL ready=NO;
-            for(unsigned wait=0;wait<1200;wait++)@autoreleasepool{
-                [view publishWorld:world dt:0 viewport:viewport cameraPose:&transform];
-                LCCityScenery *scenery=(LCCityScenery *)owner.renderer;
-                if(scenery.buildingsReady){
-                    // Exactly the existing StreamingWindowReview public app
-                    // fixture ownership checkpoint; no SceneKit private access.
-                    [(NSOperationQueue *)[scenery valueForKey:@"streetQueue"] waitUntilAllOperationsAreFinished];
-                    ready=YES;break;
+        NSString *manifest=[output stringByAppendingPathComponent:@"actual-visible-cameras.bin"];
+        if(!discover){NSData *d=[NSData dataWithContentsOfFile:manifest];ReviewRequire(d.length==sizeof sites,@"Missing genuine preflight camera manifest");memcpy(sites,d.bytes,sizeof sites);
+            for(unsigned f=0;f<Finishes;f++)ReviewRequire(sites[f].found&&[city contains:sites[f].eye.xz margin:0]&&![city blocks:sites[f].eye.xz radius:.4 altitude:sites[f].eye.y travelHeight:nil],@"Preflight selected camera is no longer legal");
+        }
+        Receipt(@"world-loaded",device,trace);WorldScene *owner=nil;HRenderer *view=ReviewRenderer(world,&owner);r.scene=view.scene;r.pointOfView=view.camera;SCNNode *pose=[SCNNode node];world.photoMode=YES;
+        if(discover){
+            // Single fresh baseline preflight, excluded from every memory and
+            // pixel comparison. Choose only a camera with a genuine nearest
+            // ray hit on actual mounted copied painted fascia (any of up to
+            // five deterministic, legal different-cell authored choices).
+            Site choices[Finishes][Options]={0};NSUInteger counts[Finishes]={0};@autoreleasepool{FindOptions(city,choices,counts);}
+            for(unsigned f=0;f<Finishes;f++){
+                for(NSUInteger k=0;k<counts[f];k++)@autoreleasepool{
+                    Site candidate=choices[f][k];Mount(world,view,owner,pose,candidate);for(unsigned n=0;n<3;n++)Draw(r,queue,pass,world.elapsed);
+                    printf("DISCOVERY_ATTEMPT finish=%u choice=%lu cell=%ld eye=%.4f,%.4f,%.4f\n",f,(unsigned long)k,(long)candidate.cell,candidate.eye.x,candidate.eye.y,candidate.eye.z);
+                    if(FindPick(r,candidate,f)){sites[f]=candidate;break;}
                 }
-                usleep(3000);
+                ReviewRequire(sites[f].found,@"No genuine visible native painted fascia camera in preflight options");
             }
-            ReviewRequire(ready,@"Actual city streaming failed to settle");
-            for(unsigned settle=0;settle<3;settle++)[view publishWorld:world dt:0 viewport:viewport cameraPose:&transform];
+            ReviewRequire([[NSData dataWithBytes:sites length:sizeof sites] writeToFile:manifest atomically:YES],@"Cannot write exact selected camera manifest");
+            printf("DISCOVERY PASS selected all three genuine native cameras, excluded from measurement\n");r.scene=nil;r.pointOfView=nil;return 0;
+        }
+        for(NSInteger site=0;site<Finishes;site++)@autoreleasepool{
+            Site s=sites[site];Mount(world,view,owner,pose,s);
             printf("SITE finish=%ld cell=%ld building=%ld wall=%ld seed=%ld eye=%.7f,%.7f,%.7f aim=%.7f,%.7f,%.7f elapsed=%.7f NPCs=%lu cars=%lu\n",(long)site,(long)s.cell,(long)s.building,(long)s.wall,(long)s.seed,s.eye.x,s.eye.y,s.eye.z,s.aim.x,s.aim.y,s.aim.z,world.elapsed,(unsigned long)world.npcs.count,(unsigned long)world.cars.count);
             Receipt([NSString stringWithFormat:@"site%ld-ready",(long)site],device,trace);
             double start=CACurrentMediaTime();Draw(r,queue,pass,world.elapsed);printf("FIRST site=%ld wallMs=%.5f\n",(long)site,(CACurrentMediaTime()-start)*1000);Receipt([NSString stringWithFormat:@"site%ld-first",(long)site],device,trace);
@@ -189,9 +241,10 @@ int main(int argc,const char *argv[]){@autoreleasepool{
             printf("STEADY site=%ld meanWallMs=%.5f\n",(long)site,steady*1000/8);Receipt([NSString stringWithFormat:@"site%ld-steady",(long)site],device,trace);
             // Pick and digest after resource measurement (native hit testing may
             // create its own search/cache). Same real frozen view/time across runs.
-            FindPick(r,s,site);SceneReceipt(view.scene,site);if(!trace)WriteFrame(target,output,label,site);
+            SceneReceipt(view.scene,site);if(!trace)WriteFrame(target,output,label,site);allPicks=FindPick(r,s,site)&&allPicks;
         }
         r.pointOfView=nil;r.scene=nil;
     }
-    [SCNTransaction flush];[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];Receipt(@"scene-released",device,trace);r=nil;[SCNTransaction flush];[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];Receipt(@"renderer-released",device,trace);return 0;
+    [SCNTransaction flush];[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];Receipt(@"scene-released",device,trace);r=nil;[SCNTransaction flush];[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];Receipt(@"renderer-released",device,trace);
+    ReviewRequire(allPicks,@"At least one actual visible native painted fascia ray-pick failed; no promotion");return 0;
 }}

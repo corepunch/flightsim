@@ -66,9 +66,20 @@ jobs:
             exe=SlotBaseline; [[ "$label" != uniform ]] || exe=SlotUniform
             HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear "$out/$exe" games/harbor-district/data/maps/smena "$out/$label-slots.rgba" 2>&1 | tee "$out/$label-slots.log" || status=1
           done
+          shasum -a 256 "$out"/{baseline,uniform}-slots.rgba | tee "$out/actual-triangles-sha256.log" || status=1
+          if cmp -s "$out/baseline-slots.rgba" "$out/uniform-slots.rgba"; then echo "Exact actual RGBA16F triangle frames equal" | tee -a "$out/actual-triangles-sha256.log"; else status=1; fi
           exit "$status"
-      - name: Fresh actual HRenderer noon repeated pair and midnight pair
+      - name: Discover genuinely visible real fascia cameras (separate baseline only)
+        id: cameras
         if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/marquee-city"
+          HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear "$out/CityBaseline" games/harbor-district/data/maps/smena "$out" discover 2>&1 | tee "$out/discovery.log" || exit 1
+          shasum -a 256 "$out/actual-visible-cameras.bin" | tee "$out/camera-manifest-sha256.log"
+      - name: Fresh actual HRenderer noon repeated pair and midnight pair
+        if: always() && steps.cameras.outcome == 'success'
         shell: bash
         run: |
           set -o pipefail
@@ -81,7 +92,7 @@ jobs:
           done
           exit "$status"
       - name: Separate full city public Metal source/pipeline observer pair
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.cameras.outcome == 'success'
         shell: bash
         run: |
           set -o pipefail
@@ -93,7 +104,7 @@ jobs:
           done
           exit "$status"
       - name: Strict actual whole-city render, state, ray-pick and resource comparison
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.cameras.outcome == 'success'
         shell: bash
         run: |
           set -o pipefail
