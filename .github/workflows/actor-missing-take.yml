@@ -1,0 +1,23 @@
+name: Harbor unavailable vehicle pose
+
+on:
+  push:
+    branches: [qa/actor-failure-246]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Checkout the candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Check stock animation and unavailable door and seat poses
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk character-animation
+          make -j 4 all GAME=harbor-district
