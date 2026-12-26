@@ -107,13 +107,21 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     });
     dispatch_group_t ready=dispatch_group_create();
     __block SkeletalSceneTake *take;
+    BOOL trace=[NSProcessInfo.processInfo.environment[@"HARBOR_BENCH_RESIDENCY_TRACE"] isEqual:@"1"];
+    NSString *name=motion.take;
     dispatch_group_async(ready,queue,^{
         @autoreleasepool {
+            CFAbsoluteTime start=trace ? CFAbsoluteTimeGetCurrent() : 0;
             take=[HSkinnedPerson loadBenchTake:motion];
+            if (trace) printf("BENCH-WARM %s load_ms=%.3f loaded=%d\n",name.UTF8String,
+                              1000*(CFAbsoluteTimeGetCurrent()-start),take!=nil);
         }
     });
     HBenchTakeWaiter waiter=[^{
+        CFAbsoluteTime start=trace ? CFAbsoluteTimeGetCurrent() : 0;
         dispatch_group_wait(ready,DISPATCH_TIME_FOREVER);
+        if (trace) printf("BENCH-CLAIM %s wait_ms=%.3f loaded=%d\n",name.UTF8String,
+                          1000*(CFAbsoluteTimeGetCurrent()-start),take!=nil);
         return take;
     } copy];
     [_benchTakes setObject:waiter forKey:motion.take];

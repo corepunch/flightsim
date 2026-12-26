@@ -45,7 +45,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || (contains(github.event.head_commit.message, '[harbor-bench]') || contains(github.event.head_commit.message, '[harbor-bench-residency]')) && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -174,6 +174,43 @@ jobs:
           path: ${{ runner.temp }}/meridian-art/compact
           retention-days: 1
           if-no-files-found: error
+      - name: Compare stock bench residency and the exact native visit
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bench-residency]')
+        run: |
+          set -o pipefail
+          baseline=b84110379b176727873f151dc9e3c4f8b46b5838
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$baseline"
+          jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
+          work="$RUNNER_TEMP/bench-residency"
+          mkdir -p "$work/candidate/captures" "$work/original/captures"
+          export HARBOR_TEST_MAP="$PWD/games/harbor-district/data/maps/smena"
+          export HARBOR_BENCH_RESIDENCY_TRACE=1
+          set_arm() {
+            for review in BenchSeatingReview CharacterRigResidencyReview; do
+              make -j "$jobs" -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/BenchResidency startup_release=1 review="$review" "build/HarborChecks/BenchResidency/Reviews/$review/review"
+            done
+            for sample in 1 2 3; do
+              build/HarborChecks/BenchResidency/Reviews/CharacterRigResidencyReview/review counters | tee "$work/$1/cast-$sample.log"
+            done
+            build/HarborChecks/BenchResidency/Reviews/BenchSeatingReview/review "$work/$1/captures" 180 --render | tee "$work/$1/visit.log"
+            grep -E '^(CAP |BENCH fixture=|PASS: actual)' "$work/$1/visit.log" > "$work/$1/pose.log"
+          }
+          set_arm candidate
+          mapfile_compat="$work/production-files"
+          git diff --name-only "$baseline" HEAD -- games/harbor-district/cgame sources/skeletal > "$mapfile_compat"
+          while IFS= read -r file; do git restore --source="$baseline" --worktree -- "$file"; done < "$mapfile_compat"
+          set_arm original
+          while IFS= read -r file; do git restore --source=HEAD --worktree -- "$file"; done < "$mapfile_compat"
+          cmp "$work/original/pose.log" "$work/candidate/pose.log"
+          grep '^BENCH-CLAIM .*loaded=1$' "$work/candidate/visit.log"
+      - name: Keep matched stock bench residency and native captures
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bench-residency]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-bench-residency
+          path: ${{ runner.temp }}/bench-residency
+          retention-days: 1
+          if-no-files-found: warn
       - name: Verify genuine public bench motion and fail-closed contact
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-bench]')
         run: |

@@ -1,0 +1,229 @@
+#import "Checks.h"
+#import "Skeletal.h"
+#import <Metal/Metal.h>
+#import <mach/mach.h>
+#import <malloc/malloc.h>
+
+static NSHashTable *Identities(void) {
+    return [[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
+}
+
+static void Sample(const char *stage,id<MTLDevice> device) {
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)==KERN_SUCCESS);
+    malloc_statistics_t stats={0};
+    malloc_zone_statistics(NULL,&stats);
+    printf("%s physical=%llu heapLive=%zu heapBlocks=%u device=%lu\n",
+           stage,(unsigned long long)info.phys_footprint,stats.size_in_use,stats.blocks_in_use,
+           (unsigned long)device.currentAllocatedSize);
+}
+
+static void Record(NSData *data,NSHashTable *unique,NSUInteger *references) {
+    if (!data) return;
+    [unique addObject:data];
+    ++*references;
+}
+
+static NSUInteger Bytes(NSHashTable<NSData *> *data) {
+    NSUInteger bytes=0;
+    for (NSData *buffer in data) bytes+=buffer.length;
+    return bytes;
+}
+
+static void Census(const char *stage,NSArray<HSkinnedPerson *> *actors) {
+    @autoreleasepool {
+        NSHashTable *nodes=Identities(),*bones=Identities(),*skins=Identities(),*geometry=Identities();
+        NSHashTable *materials=Identities(),*diffuse=Identities(),*masks=Identities();
+        NSHashTable *vertices=Identities(),*indices=Identities(),*influences=Identities(),*buffers=Identities();
+        NSHashTable *players=Identities(),*animations=Identities();
+        __block NSUInteger vertexRefs=0,indexRefs=0,influenceRefs=0,boneRefs=0,bindMatrices=0;
+        for (HSkinnedPerson *actor in actors) {
+            for (NSString *key in actor.skeleton.animationKeys) {
+                SCNAnimationPlayer *player=[actor.skeleton animationPlayerForKey:key];
+                [players addObject:player];
+                [animations addObject:player.animation];
+            }
+            [actor.node enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
+                [nodes addObject:node];
+                SCNSkinner *skin=node.skinner;
+                if (!skin) return;
+                [skins addObject:skin];
+                boneRefs+=skin.bones.count;
+                bindMatrices+=skin.boneInverseBindTransforms.count;
+                for (SCNNode *bone in skin.bones) [bones addObject:bone];
+                Record(skin.boneWeights.data,influences,&influenceRefs);
+                Record(skin.boneIndices.data,influences,&influenceRefs);
+                SCNGeometry *mesh=skin.baseGeometry?:node.geometry;
+                HCheck(mesh);
+                [geometry addObject:mesh];
+                for (NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,
+                                              SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticTangent,
+                                              SCNGeometrySourceSemanticColor]) {
+                    for (SCNGeometrySource *source in [mesh geometrySourcesForSemantic:semantic])
+                        Record(source.data,vertices,&vertexRefs);
+                }
+                for (SCNGeometryElement *element in mesh.geometryElements) Record(element.data,indices,&indexRefs);
+                for (SCNMaterial *material in mesh.materials) {
+                    [materials addObject:material];
+                    if (material.diffuse.contents) [diffuse addObject:material.diffuse.contents];
+                    if (material.shaderModifiers.count) {
+                        SCNMaterialProperty *mask=[material valueForKey:@"dyeMask"];
+                        if (mask.contents) [masks addObject:mask.contents];
+                    }
+                }
+            }];
+        }
+        for (NSHashTable *group in @[vertices,indices,influences])
+            for (NSData *buffer in group) [buffers addObject:buffer];
+        printf("%s inventory actors=%lu nodes=%lu bones=%lu boneRefs=%lu bindMatrixRefs=%lu skins=%lu "
+               "geometry=%lu materials=%lu diffuseContents=%lu maskContents=%lu "
+               "vertexBuffers=%lu/%lu/%lu indexBuffers=%lu/%lu/%lu influenceBuffers=%lu/%lu/%lu "
+               "uniquePublicBufferBytes=%lu activePlayers=%lu activeAnimations=%lu\n",stage,
+               (unsigned long)actors.count,(unsigned long)nodes.count,(unsigned long)bones.count,
+               (unsigned long)boneRefs,(unsigned long)bindMatrices,(unsigned long)skins.count,
+               (unsigned long)geometry.count,(unsigned long)materials.count,(unsigned long)diffuse.count,
+               (unsigned long)masks.count,(unsigned long)vertices.count,(unsigned long)vertexRefs,(unsigned long)Bytes(vertices),
+               (unsigned long)indices.count,(unsigned long)indexRefs,(unsigned long)Bytes(indices),
+               (unsigned long)influences.count,(unsigned long)influenceRefs,(unsigned long)Bytes(influences),
+               (unsigned long)Bytes(buffers),(unsigned long)players.count,(unsigned long)animations.count);
+    }
+}
+
+static void Add(NSMutableArray<HSkinnedPerson *> *actors,NSString *look,NSUInteger variant) {
+    @autoreleasepool {
+        HSkinnedPerson *actor=[HSkinnedPerson make:look clothVariant:variant];
+        HCheck(actor.node && actor.clothVariant==variant);
+        [actors addObject:actor];
+    }
+}
+
+static void Drain(void) {
+    @autoreleasepool {
+        [SCNTransaction flush];
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+    }
+}
+
+// Keep each import mode in a fresh process. An importer may grow caches
+// even when all of the Objective-C objects from the caller have drained.
+static void Imports(NSString *mode) {
+    NSURL *directory=nil;
+    for (NSURL *root in HDataDirectories()) {
+        NSURL *people=[root URLByAppendingPathComponent:@"people"];
+        if ([NSFileManager.defaultManager fileExistsAtPath:[people URLByAppendingPathComponent:@"motions.json"].path]) {
+            directory=people;
+            break;
+        }
+    }
+    HCheck(directory);
+    NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+    NSArray<NSURL *> *files=[NSFileManager.defaultManager contentsOfDirectoryAtURL:directory
+                                       includingPropertiesForKeys:nil options:0 error:NULL];
+    files=[files sortedArrayUsingComparator:^NSComparisonResult(NSURL *a,NSURL *b) {
+        return [a.lastPathComponent compare:b.lastPathComponent];
+    }];
+    BOOL modelMode=[mode isEqual:@"models"];
+    BOOL rawMode=[mode isEqual:@"raw-clips"];
+    NSDictionary *options=rawMode?@{SCNSceneSourceAnimationImportPolicyKey:
+        SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase}:nil;
+    SkeletalClipLibrary *library=[SkeletalClipLibrary new];
+    NSMutableArray *owners=[NSMutableArray arrayWithCapacity:39];
+    __weak id firstOwner=nil;
+    NSURL *firstURL=nil;
+    Drain();
+    Sample("before-import",nil);
+    for (NSURL *url in files) @autoreleasepool {
+        if (![url.pathExtension isEqual:@"usdz"]) continue;
+        NSString *name=url.URLByDeletingPathExtension.lastPathComponent;
+        if ([cast containsObject:name]!=modelMode) continue;
+        Sample([[@"before-" stringByAppendingString:name] UTF8String],nil);
+        @autoreleasepool {
+            NSError *error=nil;
+            if (modelMode || rawMode) {
+                SCNScene *scene=[SCNScene sceneWithURL:url options:options error:&error];
+                HCheck(scene && !error);
+                if (modelMode) [owners addObject:scene.rootNode];
+                if (!firstURL) firstOwner=modelMode?scene.rootNode:scene;
+            } else {
+                SkeletalClip *clip=[library clipAtURL:url armature:@"Armature" looping:NO blendDuration:.14
+                    trackKey:name usesPlayerClock:NO error:&error];
+                HCheck(clip && clip.duration>0 && !error);
+                [owners addObject:clip];
+                if (!firstURL) firstOwner=clip;
+            }
+        }
+        Drain();
+        Sample([[@"after-" stringByAppendingString:name] UTF8String],nil);
+        if (!firstURL) firstURL=url;
+    }
+    HCheck(firstURL);
+    [owners removeAllObjects];
+    Drain();
+    Sample("after-release",nil);
+    printf("after-release firstOwnerAlive=%d\n",firstOwner!=nil);
+    @autoreleasepool {
+        NSString *name=firstURL.URLByDeletingPathExtension.lastPathComponent;
+        id next=modelMode||rawMode?[SCNScene sceneWithURL:firstURL options:options error:NULL]:
+            [library clipAtURL:firstURL armature:@"Armature" looping:NO blendDuration:.14
+              trackKey:name usesPlayerClock:NO error:NULL];
+        HCheck(next);
+        [owners addObject:next];
+    }
+    Drain();
+    Sample("after-reentry",nil);
+}
+
+int main(int argc,const char *argv[]) {
+    @autoreleasepool {
+        HCheck(argc==2);
+        NSString *mode=@(argv[1]);
+        if ([mode isEqual:@"clips"] || [mode isEqual:@"raw-clips"] || [mode isEqual:@"models"]) {
+            Imports(mode);
+            return 0;
+        }
+        HCheck([mode isEqual:@"counters"] || [mode isEqual:@"inventory"]);
+        // Sample a clean process in counters mode. The public SceneKit
+        // accessors can materialize lazy wrappers when enumerating inventory.
+        BOOL census=!strcmp(argv[1],"inventory");
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        NSMutableArray<HSkinnedPerson *> *actors=[NSMutableArray arrayWithCapacity:122];
+        NSArray<NSString *> *cast=HCivilianCast();
+        Drain();
+        Sample("no-model",device);
+        Add(actors,@"woman",0);
+        __weak SCNNode *firstRoot=actors.firstObject.node;
+        Drain();
+        Sample("first-model",device);
+        if (census) Census("first-model",actors);
+        Add(actors,@"woman",0);
+        Drain();
+        Sample("second-same-model",device);
+        if (census) Census("second-same-model",actors);
+        Add(actors,@"woman",1);
+        Drain();
+        Sample("same-model-dye",device);
+        if (census) Census("same-model-dye",actors);
+        Add(actors,@"hoodie",0);
+        Drain();
+        Sample("distinct-model",device);
+        if (census) Census("distinct-model",actors);
+        Add(actors,@"player",0);
+        // A 122-actor fixture covering every installed appearance and dye.
+        // Real scheduled city population and Metal draws use first-frame-memory.
+        for (NSUInteger i=0;actors.count<122;++i)
+            Add(actors,cast[i%cast.count],(i/cast.count)%4);
+        Drain();
+        Sample("full-cast",device);
+        if (census) Census("full-cast",actors);
+        [actors removeAllObjects];
+        Drain();
+        Sample("teardown",device);
+        printf("teardown firstActorRootAlive=%d\n",firstRoot!=nil);
+        Add(actors,@"woman",0);
+        Drain();
+        Sample("return-first-model",device);
+        if (census) Census("return-first-model",actors);
+    }
+    return 0;
+}

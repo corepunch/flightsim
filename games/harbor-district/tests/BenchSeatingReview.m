@@ -72,6 +72,11 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
     [world.player enter:HActivityOnFoot vehicle:nil at:stance];world.cameraYaw=HBearing(goal-stance);
     NSMutableSet *targeters=[NSMutableSet new],*arrivals=[NSMutableSet new];NSString *identity=nil;HPerson *tracked=nil;NSUInteger completed=0;float last=0,start=-1,idle=-1,rise=-1,returned=-1,distMax=0;simd_float2 previous={0,0};BOOL hasPrevious=NO;
     HRenderer *view=nil;SCNRenderer *renderer=nil;BOOL captured[3]={};float maxGap=0;NSString *blockedID=nil;float blockAt=-1;
+    if(native && NSProcessInfo.processInfo.environment[@"HARBOR_BENCH_RESIDENCY_TRACE"]){
+        view=HTestRenderer(world);
+        renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+        renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
+    }
     SCNNode *same=nil;NSString *model=nil;NSUInteger nativeBenchTicks=0;float lowest=INFINITY;
     for(int f=0;f<seconds*30;++f) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
@@ -97,7 +102,7 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
             }
             if(block&&[person.identifier isEqual:blockedID]){HCheck(!person.benchProgress);if(world.elapsed>blockAt+5){HCheck(simd_distance(person.position,goal)<.04f&&person.speed<.05f);printf("BLOCK PASS natural visitor %s remained ordinary at the same leaf, real player blocked physical bench approach.\n",blockedID.UTF8String);return YES;}}
             if(!identity&&person.benchProgress){identity=person.identifier;tracked=person;start=world.elapsed;completed=person.agenda.completedTrips;HCheck([arrivals containsObject:identity]);
-              if(native){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;}}
+              if(native&&!view){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;}}
             if(![person.identifier isEqual:identity])continue;HCheck(person==tracked&&person.agenda.completedTrips==completed);
             if(hasPrevious)distMax=fmaxf(distMax,simd_distance(previous,person.position));previous=person.position;hasPrevious=YES;
             if(person.benchProgress){HCheck(person.benchFixture.unsignedIntegerValue==[row[1] unsignedIntegerValue]&&person.benchFloor);float t=person.benchProgress.floatValue;
