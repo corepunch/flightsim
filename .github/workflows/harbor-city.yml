@@ -2,7 +2,7 @@ name: Harbor city verification
 
 on:
   push:
-    branches-ignore: [qa/harbor-startup-breakdown]
+    branches-ignore: [qa/harbor-decode-pool-stages]
     paths:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'

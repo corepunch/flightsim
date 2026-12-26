@@ -1,7 +1,7 @@
-name: Measure Harbor startup by stage
+name: Compare Harbor decode pool lifetimes
 on:
   push:
-    branches: [qa/harbor-startup-breakdown]
+    branches: [qa/harbor-decode-pool-stages]
 permissions:
   contents: read
 jobs:
@@ -25,19 +25,30 @@ jobs:
           cook_pid=$!
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
           wait "$cook_pid"
-      - name: Measure three fresh processes
+      - name: Compare three paired stock launches in alternating order
         env:
           HARBOR_FIXED_HOUR: 12
           HARBOR_FIXED_WEATHER: clear
+          HARBOR_DECODE_POOL_COMPARE: 1
         run: |
+          witness=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
           for trial in 1 2 3; do
-            echo "Harbor startup trial $trial"
-            out="$RUNNER_TEMP/harbor-startup-$trial"
-            build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
-            python3 - "$out/resident-stages.plist" <<'PY'
+            if [[ "$trial" == 2 ]]; then order="candidate baseline"; else order="baseline candidate"; fi
+            for arm in $order; do
+              echo "Harbor decode trial $trial $arm"
+              out="$RUNNER_TEMP/harbor-decode-$trial-$arm"
+              if [[ "$arm" == candidate ]]; then
+                HARBOR_DECODE_POOL_CANDIDATE=1 "$witness" games/harbor-district/data/maps/smena "$out" --startup
+              else
+                "$witness" games/harbor-district/data/maps/smena "$out" --startup
+              fi
+              python3 - "$out/resident-stages.plist" <<'PY'
           import pathlib, plistlib, sys
           receipt = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
           assert receipt["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, receipt["scenario"]
           print(receipt["scenario"], receipt["02-twelfth-completed-frame-readiness"])
           PY
+            done
+            cmp "$RUNNER_TEMP/harbor-decode-$trial-baseline/state.trace" "$RUNNER_TEMP/harbor-decode-$trial-candidate/state.trace"
+            echo "Byte-identical traffic, people, camera and mission state for pair $trial"
           done

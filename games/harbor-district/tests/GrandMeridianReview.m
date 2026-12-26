@@ -416,6 +416,9 @@ int main(int argc,char **argv){@autoreleasepool {
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+        if (getenv("HARBOR_DECODE_POOL_COMPARE")) {
+            HCheck([Trace(w) writeToURL:[out URLByAppendingPathComponent:@"state.trace"] atomically:YES]);
+        }
         SaveResidentStages();
         return 0;
     }

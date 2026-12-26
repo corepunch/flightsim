@@ -1,6 +1,7 @@
 #import "CitySolid.h"
 #import "../../../games/harbor-district/tests/HarborStartupStages.h"
 #import <CommonCrypto/CommonDigest.h>
+#include <stdlib.h>
 
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
@@ -43,6 +44,11 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
 }
 @end
 
+// Retain the checked result inside the caller and bound only decode scratch.
+static BOOL CityDecodePhase(BOOL drain, BOOL (NS_NOESCAPE ^decode)(void)) {
+    if (!drain) return decode();
+    @autoreleasepool { return decode(); }
+}
 static NSData *CityRead(NSURL *directory, NSString *name, NSError **error) {
     return [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:name]
                                 options:NSDataReadingMappedIfSafe error:error];
@@ -356,8 +362,21 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     LCTerrainPlan *wallTerrain = _terrain;
     _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
-    _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
-    if (!_routes) return nil;
+#if HARBOR_STARTUP_STAGES
+    BOOL drainDecode = getenv("HARBOR_DECODE_POOL_CANDIDATE") != NULL;
+#else
+    BOOL drainDecode = NO;
+#endif
+    __block NSError *routeFailure=nil;
+    if (!CityDecodePhase(drainDecode, ^BOOL{
+        NSError *phaseFailure=nil;
+        self->_routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:&phaseFailure];
+        routeFailure=phaseFailure;
+        return self->_routes!=nil;
+    })) {
+        if (error) *error=routeFailure;
+        return nil;
+    }
     HarborStartupStage("city.routes.ready");
     NSData *traffic = CityRead(directory,@"traffic.bin",error);
     if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
@@ -380,8 +399,27 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     _solidStore = [LCSolidPointStore new];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
-    if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
+    BOOL solidsOK=CityDecodePhase(drainDecode, ^BOOL{
+        BOOL ok=[self loadSolids:solids];
+        HarborStartupStage("city.solids.before-pool-drain");
+        return ok;
+    });
+    if (!solidsOK) { LCCityCorrupt(error); return nil; }
+    HarborStartupStage("city.solids.after-pool-drain");
+    BOOL worldOK=CityDecodePhase(drainDecode, ^BOOL{
+        BOOL ok=[self loadWorld:world];
+        HarborStartupStage("city.world.before-pool-drain");
+        return ok;
+    });
+    if (!worldOK) { LCCityCorrupt(error); return nil; }
+    HarborStartupStage("city.world.after-pool-drain");
+    BOOL wayfindingOK=CityDecodePhase(drainDecode, ^BOOL{
+        BOOL ok=[self loadWayfinding:wayfinding] &&
+                [self loadLocalYieldCrossings:wayfinding] && [self bindTransitFixtures];
+        HarborStartupStage("city.wayfinding.before-pool-drain");
+        return ok;
+    });
+    if (!wayfindingOK) { LCCityCorrupt(error); return nil; }
     HarborStartupStage("city.solids-world-wayfinding.decode");
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
