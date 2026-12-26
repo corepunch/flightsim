@@ -234,10 +234,62 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     return recipe;
 }
 
+@interface HSkinnedPerson ()
+- (instancetype)initWithRecipe:(HPersonRecipe *)recipe;
+@end
+
+@implementation HStockCharacterRecipes {
+    NSMutableDictionary<NSString *, HPersonRecipe *> *_recipes;
+    NSMutableSet<NSString *> *_attempted;
+}
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _recipes = [NSMutableDictionary dictionary];
+        _attempted = [NSMutableSet set];
+    }
+    return self;
+}
+
+- (HPersonRecipe *)recipeForAppearance:(NSString *)appearance variant:(NSUInteger)variant {
+    @synchronized (self) {
+        if (![_attempted containsObject:appearance]) {
+            [_attempted addObject:appearance];
+            NSError *error = nil;
+            HPersonRecipe *recipe = HLoadCharacter(appearance, &error);
+            if (recipe) _recipes[appearance] = recipe;
+            else NSLog(@"Harbor character %@: %@", appearance, error);
+        }
+
+        HPersonRecipe *base = _recipes[appearance];
+        if (!base || !variant || variant > 3) return base;
+
+        NSString *key = [NSString stringWithFormat:@"%@#%lu", appearance, (unsigned long)variant];
+        if (![_attempted containsObject:key]) {
+            [_attempted addObject:key];
+            HPersonRecipe *dyed = HClothRecipe(base, appearance, variant);
+            if (dyed) _recipes[key] = dyed;
+        }
+        // A missing optional palette uses the original appearance.
+        return _recipes[key] ?: base;
+    }
+}
+
+- (HSkinnedPerson *)characterWithAppearance:(NSString *)appearance
+                              clothVariant:(NSUInteger)variant presented:(BOOL)presented {
+    HPersonRecipe *recipe = [self recipeForAppearance:appearance variant:variant];
+    if (!recipe) return nil;
+    HSkinnedPerson *person = [[HSkinnedPerson alloc] initWithRecipe:recipe];
+    if (presented && ![person resumePresentation]) return nil;
+    return person;
+}
+@end
+
 @implementation HSkinnedPerson {
     HPersonRecipe *_recipe;
     SCNNode *_skeleton;
     SkeletalScenePlayback *_motion;
+    HStockCharacterRecipes *_standaloneRecipes;
 }
 
 + (instancetype)make:(NSString *)appearance {
@@ -250,33 +302,18 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     return [self make:appearance clothVariant:variant presented:YES];
 }
 + (instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented {
-    if (variant>3) variant=0;
-    static NSMutableDictionary<NSString *, HPersonRecipe *> *recipes;
-    static NSMutableSet<NSString *> *tried;
-    if (!recipes) {
-        recipes = [NSMutableDictionary dictionary];
-        tried = [NSMutableSet set];
-    }
-    if (![tried containsObject:appearance]) {
-        [tried addObject:appearance];
-        NSError *error = nil;
-        HPersonRecipe *recipe = HLoadCharacter(appearance, &error);
-        if (recipe) recipes[appearance] = recipe;
-        else NSLog(@"Harbor character %@: %@", appearance, error);
-    }
-    HPersonRecipe *recipe = recipes[appearance];
-    if (recipe && variant) {
-        NSString *key=[NSString stringWithFormat:@"%@#%lu",appearance,(unsigned long)variant];
-        if (![tried containsObject:key]) {
-            [tried addObject:key];
-            HPersonRecipe *dyed=HClothRecipe(recipe,appearance,variant);
-            if (dyed) recipes[key]=dyed;
+    // Standalone previews share imports while their cast is alive.
+    static __weak HStockCharacterRecipes *shared;
+    HStockCharacterRecipes *recipes;
+    @synchronized (HSkinnedPerson.class) {
+        recipes = shared;
+        if (!recipes) {
+            recipes = [HStockCharacterRecipes new];
+            shared = recipes;
         }
-        recipe=recipes[key]?:recipe; // Missing optional palette is stock art, never a false class.
     }
-    if (!recipe) return nil;
-    HSkinnedPerson *person = [[self alloc] initWithRecipe:recipe];
-    if (presented && ![person resumePresentation]) return nil;
+    HSkinnedPerson *person = [recipes characterWithAppearance:appearance clothVariant:variant presented:presented];
+    if (person) person->_standaloneRecipes = recipes;
     return person;
 }
 
