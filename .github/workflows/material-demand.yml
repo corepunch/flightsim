@@ -12,7 +12,7 @@ jobs:
       - name: Fetch paired revisions
         run: |
           git init
-          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" a2a384d26d4a181ff8420f1661adf3a7557a1c30
           git checkout --detach "$GITHUB_SHA"
           python3 -m venv "$RUNNER_TEMP/boot"
           "$RUNNER_TEMP/boot/bin/python" -m pip install uv
@@ -26,12 +26,19 @@ jobs:
             case "$arm" in
               combined) rev="$GITHUB_SHA" ;;
               base) rev=fed6e070 ;;
-              palette) rev=3bebab64 ;;
+              palette) rev=a2a384d2 ;;
             esac
             git checkout "$rev" -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
+            sed -i '' '/material.name = url.path;/a\
+              if (getenv("CITY_TRACE")) printf("PHOTO %s %d\\n",path.UTF8String,tiled);
+            ' plugins/city/render/CityMaterials.m
             make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
             if [[ "$arm" == combined ]]; then wait "$cook"; fi
-            for i in 1 2 3; do
+            for i in 1 2 3 night trace; do
+              unset CITY_TRACE
+              if [[ "$i" == trace ]]; then export CITY_TRACE=1; fi
+              export HARBOR_FIXED_HOUR=12
+              if [[ "$i" == night ]]; then export HARBOR_FIXED_HOUR=23; fi
               echo "ARM $arm $i"
               build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/probe-$arm-$i" --startup
             done
@@ -46,6 +53,8 @@ jobs:
               assert r['scenario']=={'width':1280,'height':768,'cars':330,'npcs':121}
               for phase in ('00-outdoor-CPU-before-draw','00-ready-before-draw','01-first-completed-frame','02-twelfth-completed-frame'):
                   print('LIVE',path.parent.name,phase,*[r[phase][k] for k in ('physicalBytes','mallocLiveBytes','deviceAllocatedBytes')])
+              control='probe-base-night' if 'night' in path.parent.name else 'probe-base-1'
+              base=(root/control/'last.bgra').read_bytes()
               b=(path.parent/'last.bgra').read_bytes()
               assert len(b)==len(base)
               ds=[abs(a-b) for a,b in zip(base,b) if a!=b]
