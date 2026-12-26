@@ -20,6 +20,7 @@ jobs:
           set -euxo pipefail
           if [[ -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
           git fetch origin 4a09a535b7d650485c26cc4906752ffedcaf2718 --depth=1
+          git fetch origin 61df36a50f52e919020885f63eb69cb90a1d291b --depth=1
           git diff --exit-code 61df36a50f52e919020885f63eb69cb90a1d291b -- plugins/bsp/render
           python -m pip install numpy pillow
           python -m py_compile tools/review/bsp-slot-name-proof/*.py
