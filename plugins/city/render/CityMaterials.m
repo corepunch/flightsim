@@ -1,6 +1,8 @@
 #import "CityRender.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
+#import <MetalKit/MetalKit.h>
+#import <stdlib.h>
 
 static NSString *const GlazingShader =
     @"#pragma arguments\n"
@@ -317,6 +319,38 @@ static void ApplyPhotoNight(LCNightWindowMasks *masks,SCNMaterial *material,LCPh
     [material setValue:@(fit!=nil ? 1.f : 0.f) forKey:@"windowMaskRepeat"];
     [material setValue:@0.f forKey:@"nightWindows"];
     SetSurface(material,PhotoNightShader);
+}
+
+// QA: bypass SceneKit's CGImage backing only for opaque, color-managed
+// elevation photos. The already processed raster carries any backdrop fix.
+static id<MTLTexture> DirectElevationTexture(SCNMaterial *material, MTKTextureLoader *loader, NSString *label) {
+    id contents = material.diffuse.contents;
+    if (!contents || CFGetTypeID((__bridge CFTypeRef)contents) != CGImageGetTypeID()) return nil;
+    CGImageRef image = (__bridge CGImageRef)contents;
+    CGColorSpaceRef space = CGImageGetColorSpace(image);
+    CFStringRef name = space ? CGColorSpaceGetName(space) : NULL;
+    CGImageAlphaInfo alpha = CGImageGetAlphaInfo(image);
+    if (!name || !CFEqual(name, kCGColorSpaceSRGB) || CGImageGetBitsPerComponent(image) != 8 ||
+        (alpha != kCGImageAlphaNone && alpha != kCGImageAlphaNoneSkipFirst && alpha != kCGImageAlphaNoneSkipLast)) return nil;
+    NSDictionary *options = @{
+        MTKTextureLoaderOptionSRGB: @YES,
+        MTKTextureLoaderOptionOrigin: MTKTextureLoaderOriginTopLeft,
+        MTKTextureLoaderOptionGenerateMipmaps: @YES,
+        MTKTextureLoaderOptionTextureUsage: @(MTLTextureUsageShaderRead),
+        MTKTextureLoaderOptionTextureStorageMode: @(MTLStorageModePrivate),
+    };
+    NSUInteger mipLevels = 1;
+    for (size_t edge = MAX(CGImageGetWidth(image), CGImageGetHeight(image)); edge > 1; edge >>= 1) mipLevels++;
+    NSError *error = nil;
+    id<MTLTexture> texture = [loader newTextureWithCGImage:image options:options error:&error];
+    if (!texture || texture.width != CGImageGetWidth(image) || texture.height != CGImageGetHeight(image) ||
+        (texture.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB && texture.pixelFormat != MTLPixelFormatBGRA8Unorm_sRGB) ||
+        texture.mipmapLevelCount != mipLevels) {
+        NSLog(@"Harbor elevation Metal fallback %@: %@", label, error ?: @"unexpected format, size or mip count");
+        return nil;
+    }
+    texture.label = label;
+    return texture;
 }
 
 static SCNMaterial *NightMarqueeMaterial(SCNMaterial *source,NSDictionary *mark) {
@@ -638,6 +672,12 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
     [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
+    MTKTextureLoader *elevationLoader = nil;
+    if (getenv("HARBOR_ELEVATION_METAL_QA")) {
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (device) elevationLoader = [[MTKTextureLoader alloc] initWithDevice:device];
+    }
+    NSUInteger elevationUploads = 0, elevationBytes = 0;
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
         // The landmark calibration aliases an existing fitted photograph.
         // Its raw CGImage is owned by the same URL-keyed texture registry.
@@ -654,10 +694,22 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
-        } else material=[LCTexture materialForRecord:source.record];
+        } else {
+            material = [LCTexture materialForRecord:source.record];
+            if (elevationLoader) {
+                id<MTLTexture> texture = DirectElevationTexture(material, elevationLoader, source.record.name);
+                if (texture) {
+                    material.diffuse.contents = texture;
+                    elevationUploads++;
+                    elevationBytes += texture.allocatedSize;
+                }
+            }
+        }
         ApplyPhotoNight(masks,material,source.record,nil);
         [slots addObject:material];
     }
+    if (elevationLoader) NSLog(@"Harbor elevation Metal: %lu uploads, %lu allocated bytes",
+                               (unsigned long)elevationUploads, (unsigned long)elevationBytes);
     for (NSNumber *source in LCNightMarqueeSources()) {
         NSInteger slot=source.integerValue;
         NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
