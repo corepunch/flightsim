@@ -3,11 +3,16 @@
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
 
+@interface HStockMotionTakes : NSObject
+- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family;
+- (SkeletalSceneTake *)takeForSemantic:(NSString *)semantic;
+@end
+
 @interface HPersonRecipe : NSObject
 @property(nonatomic, strong) SCNNode *templateNode;
 @property(nonatomic, strong) SCNNode *clothMesh;
 @property(nonatomic, strong) SCNGeometry *clothGeometry;
-@property(nonatomic, copy) NSDictionary<NSString *, SkeletalSceneTake *> *takes;
+@property(nonatomic, strong) HStockMotionTakes *motionTakes;
 @property(nonatomic) float scale;
 @property(nonatomic) NSUInteger clothVariant;
 @end
@@ -48,17 +53,42 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
                usesPlayerClock:NO error:error];
 }
 
-static NSDictionary<NSString *,SkeletalSceneTake *> *HTakes(
-    NSDictionary<NSNumber *,SkeletalClip *> *clips,HMotionSet *motions) {
-    NSMutableDictionary *takes=[NSMutableDictionary dictionary];
-    NSArray *slots=HClipSlots();
-    for (NSNumber *key in clips) {
-        NSString *semantic=slots[key.unsignedIntegerValue];
-        SkeletalClip *clip=clips[key];
-        HMovement *movement=[motions movement:semantic];
+@implementation HStockMotionTakes {
+    NSURL *_directory;
+    NSString *_appearance;
+    HMotionSet *_family;
+    HBenchMotion *_bench;
+    NSMutableDictionary<NSString *, SkeletalSceneTake *> *_takes;
+    NSMutableSet<NSString *> *_failedTakes;
+}
+
+- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family {
+    if ((self = [super init])) {
+        _directory = directory;
+        _appearance = [appearance copy];
+        _family = family;
+        _bench = HBenchMotionForAppearance(appearance);
+        _takes = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (SkeletalSceneTake *)takeForSemantic:(NSString *)semantic {
+    NSUInteger slot = [HClipSlots() indexOfObject:semantic];
+    if (slot == NSNotFound || ([semantic isEqualToString:@"jump"] && ![_appearance isEqualToString:@"player"]) ||
+        ([semantic isEqualToString:@"bench"] && !_bench)) return nil;
+    @synchronized (self) {
+        SkeletalSceneTake *take = _takes[semantic];
+        if (take || [_failedTakes containsObject:semantic]) return take;
+        HMovement *movement = [_family movement:semantic];
+        BOOL idle = [semantic isEqualToString:@"idle"];
+        NSString *name = [semantic isEqualToString:@"bench"] ? _bench.take : movement.take ?: (idle ? _family.idle : semantic);
+        NSURL *url = [_directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"usdz"]];
+        NSError *error = nil;
+        SkeletalClip *clip = HUSDClip(semantic, url, &error);
         NSUInteger strides=movement?movement.strides:1;
         SkeletalMotionTiming timing={clip.duration,movement?movement.metresPerSecond*clip.duration/strides:0,
-            movement?movement.leftStance:0,strides,movement!=nil||[semantic isEqual:@"idle"]};
+            movement?movement.leftStance:0,strides,movement!=nil||idle};
         NSMutableArray *contacts=[NSMutableArray array];
         // Existing licensed wardrobe metadata specifies the left stance
         // and cadence; its audio contract has two contacts per cycle.
@@ -66,13 +96,19 @@ static NSDictionary<NSString *,SkeletalSceneTake *> *HTakes(
             double phase=timing.stancePhase+(double)i/(2*strides);
             [contacts addObject:@(phase-floor(phase))];
         }
-        SkeletalSceneTake *take=[[SkeletalSceneTake alloc]initWithSlot:key.unsignedIntegerValue
+        take=[[SkeletalSceneTake alloc]initWithSlot:slot
             clip:clip timing:timing contactPhases:[contacts sortedArrayUsingSelector:@selector(compare:)]];
-        if (!take) return nil;
-        takes[semantic]=take;
+        if (take) _takes[semantic] = take;
+        else {
+            if (!_failedTakes) _failedTakes = [NSMutableSet set];
+            [_failedTakes addObject:semantic];
+            NSLog(@"Harbor character %@ motion %@: %@", _appearance, semantic,
+                  error ?: HCharacterError(NSFileReadCorruptFileError));
+        }
+        return take;
     }
-    return takes.copy;
 }
+@end
 
 static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     static NSURL *directory;
@@ -98,21 +134,9 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = libraryError;
         return nil;
     }
-    BOOL player = [appearance isEqualToString:@"player"];
     HMotionSet *family=[motions motionForAppearance:appearance];
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
-    NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
-    for (NSString *slot in HClipSlots()) {
-        if (!player && [slot isEqualToString:@"jump"]) continue;
-        HBenchMotion *bench=[slot isEqualToString:@"bench"]?HBenchMotionForAppearance(appearance):nil;
-        if([slot isEqualToString:@"bench"]&&!bench)continue;
-        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
-        NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
-        SkeletalClip *clip = HUSDClip(slot, url, error);
-        if (!clip) return nil;
-        clips[@([HClipSlots() indexOfObject:slot])] = clip;
-    }
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
     if (!templateNode) return nil;
@@ -123,11 +147,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     }
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
-    recipe.takes = HTakes(clips,family);
-    if (!recipe.takes) {
-        *error = HCharacterError(NSFileReadCorruptFileError);
-        return nil;
-    }
+    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
     recipe.scale = height / 1.88f;
     return recipe;
 }
@@ -228,7 +248,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     [material setValue:levels[1] forKey:@"dyePantsBase"];
     mesh.materials=@[material];
     HPersonRecipe *recipe=[HPersonRecipe new];
-    recipe.templateNode=base.templateNode;recipe.takes=base.takes;
+    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;
     recipe.clothMesh=body;recipe.clothGeometry=mesh;
     recipe.scale=base.scale;recipe.clothVariant=variant;
     return recipe;
@@ -323,10 +343,13 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 - (instancetype)initWithRecipe:(HPersonRecipe *)recipe {
     if ((self = [super init])) {
         _recipe = recipe;
-        _motion=[[SkeletalScenePlayback alloc]initWithArmature:nil takes:recipe.takes scale:recipe.scale];
+        HStockMotionTakes *takes = recipe.motionTakes;
+        _motion = [[SkeletalScenePlayback alloc] initWithManualTakeResolver:^SkeletalSceneTake *(NSString *semantic) {
+            return [takes takeForSemantic:semantic];
+        } scale:recipe.scale];
         if (!_motion) return nil;
         _clothVariant=recipe.clothVariant;
-        [self apply:nil driverTake:nil progress:0 dt:0];
+        if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
     }
     return self;
 }
