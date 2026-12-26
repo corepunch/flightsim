@@ -225,10 +225,15 @@ static BOOL CheckFadeSweep(NSDictionary *referenceClips, NSDictionary *candidate
 }
 
 static void TraceRoutePelvis(SCNNode *node, const char *label) {
-    simd_float4x4 matrix=node.presentationNode.simdTransform;
+    SCNNode *presentation=node.presentationNode;
+    simd_float4x4 matrix=presentation.simdTransform;
+    simd_float4 rotation=presentation.simdOrientation.vector;
+    simd_float3 scale=presentation.simdScale;
     printf("route pelvis %s",label);
     for (unsigned col=0;col<3;col++)
         printf(" %.9f %.9f %.9f",matrix.columns[col].x,matrix.columns[col].y,matrix.columns[col].z);
+    printf(" q %.9f %.9f %.9f %.9f scale %.9f %.9f %.9f",rotation.x,rotation.y,rotation.z,rotation.w,
+           scale.x,scale.y,scale.z);
     puts("");
 }
 
