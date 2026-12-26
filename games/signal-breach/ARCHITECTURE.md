@@ -95,11 +95,12 @@ Hazard paint belongs to exposed bridge sections and the recovery lock, not
 repeated logos across a walking deck. The original-only level overlay is under `environment/perihelion-relay/surfaces`;
 its paired sidecar pins exactly every required image (including shared original
 base roles and emissions). Public packages reuse the existing common library;
-private WIP Signal builds stage only this level’s scoped original base subset,
-so no original-only role can replace a private-donor receipt or be confused
-with mismatched pixels. Driftline and Cold Return keep the exact pre-existing
-shared palette registry and material receipt; a shared compiler source-version
-change still causes the normal private bake dependency recheck.
+private working builds bind all nine decks to the verified Andromeda registry.
+The private catalog and sidecars require that profile and pin each used image.
+The runtime rejects a missing role, mismatched profile or unexpected emission.
+The public overlays and their images stay outside the private bundle.
+See [industrial profiles](../../tools/art/INDUSTRIAL_PROFILES.md) for private
+bake receipts and the release boundary.
 
 The compact sidecar retains [compile_grid()](tools/cold_return_tactics.py):
 1.5 m cells, separate movement/sight masks, exact squad and enemy placements,

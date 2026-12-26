@@ -45,6 +45,10 @@ the Sentry; taking the open transfer lane trades speed for exposure.
 
 ## Build and play
 
+Use the [verified Andromeda pack](../../tools/art/INDUSTRIAL_PROFILES.md)
+for private map reviews. The authored working surfaces are available only in
+that profile. Public CI checks the independently distributable package.
+
 From the repository root, run `make macos GAME=signal-breach` or
 `make ios-simulator GAME=signal-breach`. Cold Return, its lightmaps, the
 tactical board and the industrial materials are in the app on first launch.
@@ -182,9 +186,9 @@ moving gate. The three 0/.6/1.2m elevations and physical trim/treads share the
 existing supported-grid, collision and rendering stack.
 
 The single original 128² water diffuse is a scoped, hash-pinned procedural
-extension of the existing industrial library. Public builds reuse common
-textures; internal WIP builds stage only this clean-authored map's exact base
-subset, leaving the owner's existing private ts_andromeda packs/bakes intact.
+extension of the existing industrial library. Public packages reuse common textures.
+[Private working builds](../../tools/art/INDUSTRIAL_PROFILES.md) use the
+verified Andromeda pack for every deck, including the reservoir surfaces.
 
 ```sh
 python3 games/signal-breach/tools/build_sump_water.py

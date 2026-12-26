@@ -33,6 +33,55 @@ class ProfileTests(unittest.TestCase):
         for suffix in ('','-emit'):
             self.assertEqual(local['andromeda-lamp/observation-work'+suffix],local['andromeda-lamp/work'+suffix])
             self.assertEqual(local['andromeda-lamp/observation-exterior'+suffix],local['andromeda-lamp/work'+suffix])
+    def test_private_defaults_require_the_real_pack(self):
+        with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{
+                'FLIGHT_PRIVATE_ASSET_CACHE':t,'FLIGHT_PRIVATE_DEVELOPMENT':'1'},clear=True):
+            self.assertEqual(a.profile(),'andromeda-wip')
+            with self.assertRaises(FileNotFoundError):a.prepare()
+            archive=Path(t)/'other.zip';archive.write_bytes(b'wrong pack')
+            with patch.dict(os.environ,{'FLIGHT_ANDROMEDA_SOURCE':str(archive)}):
+                with self.assertRaisesRegex(ValueError,'checksum'):a.source()
+            self.assertFalse(a.private_root().exists())
+            with self.assertRaisesRegex(ValueError,'source tree'):a.assert_dev(a.CLEAN)
+            link=Path(t)/'link';link.symlink_to(a.CLEAN)
+            with self.assertRaisesRegex(ValueError,'symlink'):a.assert_dev(Path(t))
+
+    def test_private_campaign_uses_only_bound_pack_outputs(self):
+        import andromeda_campaign as campaign
+        source=a.ROOT/'games/signal-breach/environment'
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);dest=root/'environment'
+            # Stand in for a verified private pack, without loading its pixels.
+            base=a.private_registry(json.loads((a.CLEAN/'materials.json').read_text()))
+            (root/'materials.json').write_text(json.dumps(base))
+            outputs={file:hashlib.sha256(('fixture/'+file).encode()).hexdigest()
+                     for file in base.values() if isinstance(file,str)}
+            registry=campaign.bindings(root)
+            stale=dest/'memory-archive/surfaces/clean-base'
+            stale.mkdir(parents=True);(stale/'old.jpg').touch()
+            campaign.stage(source,dest,root,outputs,{},a.sha)
+            self.assertFalse(stale.exists())
+            catalog=json.loads((dest/'levels.json').read_text())
+            self.assertIn('outer-habitat',[row['id'] for row in catalog['levels']])
+            for row in catalog['levels']:
+                key=row['id']
+                self.assertEqual(row['surfacePalette'],campaign.PROFILE)
+                side=json.loads((dest/key/'battlefield.json').read_text())
+                original=json.loads((source/key/'battlefield.json').read_text())
+                self.assertEqual(side['tactics'],original['tactics'])
+                self.assertEqual(side['shaders'],original['shaders'])
+                self.assertEqual(side['bspSHA256'],a.sha(dest/key/(key+'.bsp')))
+                self.assertEqual(side['surfacePalette'],campaign.PROFILE)
+                roles=set(side['shaders'].values())
+                roles.update(r+'-emit' for r in list(roles) if r+'-emit' in registry)
+                self.assertEqual(side['surfacePins'],{r:outputs[registry[r]] for r in roles})
+                if original.get('surfacePalette'):
+                    overlay=json.loads((source/key/'surfaces/materials.json').read_text())
+                    for role,sampler in overlay['samplers'].items():
+                        self.assertEqual(registry['samplers'][role],sampler,role)
+            with self.assertRaisesRegex(ValueError,'missing Andromeda role'):
+                campaign.pins({'a':'industrial/missing'},registry,outputs)
+
     def test_station_extensions_do_not_modify_the_tactical_material_set(self):
         import sys
         sys.path.insert(0,str(a.ROOT/'games/signal-breach/tools'))
