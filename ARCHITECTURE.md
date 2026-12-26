@@ -9,7 +9,7 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HMode](games/harbor-district/cgame/HMode.m) implements `LocalGameMode` | [HSession](games/harbor-district/cgame/HSession.m) steps the Objective-C [world](games/harbor-district/cgame/HWorld.m) at 60 Hz. | [HCityPresentation](plugins/city/native/CityPresentation.m) supplies the environment. [HRenderer](games/harbor-district/cgame/HRenderer.m) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and insect turns. | [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and insect turns. | [Ten campaign missions](games/signal-breach/ARCHITECTURE.md#campaign) ship with tactical grids, equipment and lightmaps. |
 | [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | `RaceTrackWorld` supplies the circuit through `WorldScene`. UIKit handles menus and the HUD. |
 
 The [Makefile](Makefile) selects engine subsystems from the resolved packages.
@@ -530,7 +530,8 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
 - [Signal Breach](games/signal-breach/ARCHITECTURE.md#cold-return) uses
   [game-specific rules](games/signal-breach/tools/ios-install.mk) for
-  `make ios GAME=signal-breach`. An explicit `IOS_PLATFORM` selects the native
+  private development installs. Use `make campaign-ios GAME=signal-breach` for
+  a validated unsigned iPhone campaign bundle. An explicit `IOS_PLATFORM` selects the native
   executable build and skips installation.
 - Build Arcline with `make ios-simulator GAME=arcline` or `make tvos-simulator GAME=arcline`.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:

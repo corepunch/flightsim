@@ -9,7 +9,9 @@ import struct
 from PIL import Image, ImageDraw
 
 from enemy_mesh import EnemyMesh, UP, cross, dot, loft, rigid, section, sub, transform, unit
+from prop_campaign import CAMPAIGN_MODELS
 from prop_freight import console, freight, winch
+from prop_pressure import ATLAS_SIZE, PAD, PANELS, pack_panels, toolBench, supplyRack, powerCabinet
 from prop_plant import dewar, turbine
 from prop_salvage import cradle, tug
 from prop_terminal import terminal, workstation
@@ -17,7 +19,8 @@ from prop_valve import valve
 from prop_landmarks import accelerator, press, substation
 
 MODELS={f.__name__:f for f in (console, freight, winch, dewar, turbine, cradle, tug,
-                               terminal, workstation, valve, accelerator, press, substation)}
+                               terminal, workstation, valve, accelerator, press, substation,
+                               toolBench, supplyRack, powerCabinet)}
 PAINT={
     "rubber":0x303036, "iron":0x49505A, "steel":0x87959A, "silver":0xD6E4E2,
     "ivory":0xF5E8CC, "ochre":0xF2A832, "orange":0xEB6229, "red":0xBA3020,
@@ -61,7 +64,7 @@ class PropMesh(EnemyMesh):
 
 
 def paint_atlas(path):
-    """Four tileable-in-isolation detail finishes. Vertex paint supplies all hue."""
+    """Keep the original finish tiles and fitted colour panels in one material."""
     rng=random.Random(741)
     sheet=Image.new("L",(256,256))
     for k in range(4):
@@ -116,7 +119,10 @@ def paint_atlas(path):
                     pen.line((x,y,x+rng.randrange(2,11),y-2),rng.randrange(84,230))
             tile.putdata([max(0,min(255,p+rng.randrange(-9,10))) for p in tile.getdata()])
         sheet.paste(tile,(k%2*128,k//2*128))
-    sheet.convert("RGB").save(path)
+    atlas=Image.new("RGB",(ATLAS_SIZE,ATLAS_SIZE))
+    atlas.paste(sheet.convert("RGB"),(0,0))
+    pack_panels(atlas)
+    atlas.save(path)
 
 
 def finish_uv(material,coords):
@@ -129,13 +135,19 @@ def finish_uv(material,coords):
     height=122
     if material=="scope": height=76
     elif tile==3: top,height=224,28
-    return [((left+122*(x-min(u))/du)/256,(top+height*(y-min(v))/dv)/256) for x,y in coords]
+    width=122
+    if material in PANELS:
+        left,top,right,bottom=PANELS[material][1]
+        width,height=right-left-2*PAD,bottom-top-2*PAD
+        left+=PAD
+        top+=PAD
+    return [((left+width*(x-min(u))/du)/ATLAS_SIZE,(top+height*(y-min(v))/dv)/ATLAS_SIZE) for x,y in coords]
 
 
-@lru_cache(maxsize=len(MODELS))
+@lru_cache(maxsize=len(MODELS)+len(CAMPAIGN_MODELS))
 def model(name):
     mesh=PropMesh(name)
-    MODELS[name](mesh)
+    (MODELS[name] if name in MODELS else CAMPAIGN_MODELS[name])(mesh)
     faces={}
     for chart in mesh.charts:
         for points,_,uv in chart.faces:
@@ -236,6 +248,8 @@ def matte_color(paint,light):
 
 def bake_props(level,irradiance,srgb_linear):
     paints={name:tuple(srgb_linear(((rgb>>s)&255)/255) for s in (16,8,0)) for name,rgb in PAINT.items()}
+    # Full-colour panels need irradiance without a second coat of vertex paint.
+    paints.update(dict.fromkeys(PANELS,(1.,1.,1.)))
     batches=defaultdict(lambda:(bytearray(),bytearray()))
     for prop in level["props"]:
         a,_,z,b,_,Z=level["solids"][prop["solid"]]

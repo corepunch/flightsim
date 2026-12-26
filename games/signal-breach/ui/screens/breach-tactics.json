@@ -5,6 +5,7 @@
       {"type":"Readout","dataSource":"status"},
       {"type":"Button","action":"end","title":"tactics.end","icon":"skip","visible":"$playing","enabled":"$ready"},
       {"type":"Button","action":"execute","title":"$action","icon":"launch","role":"primary","visible":"$showOrder","enabled":"$ready"},
+      {"type":"Button","action":"next","title":"tactics.next","icon":"skip","role":"primary","visible":"$next","enabled":"$ready"},
       {"type":"Button","action":"retry","title":"tactics.retry","icon":"start","role":"primary","visible":"$finished","enabled":"$ready"}
     ]},
     {"type":"View","id":"board"}

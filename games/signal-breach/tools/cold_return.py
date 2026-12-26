@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 from cold_return_fold import folded
 from cold_return_machines import COMPRESSOR_CAP, build_machine
-from cold_return_floor import hall_features,intersection,tile_rect,zone_rim
+from cold_return_floor import hall_features,intersection,pressure_features,tile_rect,zone_rim
+from cold_return_pressure import build_pressure_wall
 
 PLAN = Path(__file__).with_name("cold-return.json")
 
@@ -70,6 +71,15 @@ def expand(plan):
     def band(z):
         return next(r for r in deck if r[1]<=z<=r[3])
 
+    def gate_opening(sector):
+        a,b,z=sector["gate"]
+        if "door" in sector:
+            a,b=sector["door"]["span"]
+        return a,b,z
+
+    pressure=next((s for s in plan["sectors"] if "door" in s),None)
+    pressure_bands={tuple(r) for r in deck[:3]} if pressure else set()
+
     # Assign skins before folding. Subdivide only the visible coplanar
     # floor faces; the gameplay reference slabs keep their original bounds.
     skins=[(bridge,"bridgeFloor",None)]
@@ -107,13 +117,19 @@ def expand(plan):
                 tile_rect((a,f,b,n),role,features if rim is None else rim,box,trim)
 
     for j,(L,F,R,N) in enumerate(floor_deck):
-        doors=[(a,z,b,i==1) for i,k in enumerate(plan["sectors"]) for a,b,z in [k["gate"]]
+        pressure_deck=(L,F,R,N) in pressure_bands
+        doors=[(a,z,b,i==1) for i,k in enumerate(plan["sectors"]) for a,b,z in [gate_opening(k)]
                if F<=z<=N]
         for z,other in ((N,floor_deck[j-1] if j else None),(F,floor_deck[j+1] if j+1<len(floor_deck) else None)):
             if other and (L,R)!=(other[0],other[2]) and z not in plan["switchbacks"]:
                 doors.append((max(L,other[0]),z,min(R,other[2]),False))
         ribs=[z for passage in plan["passages"] for z in passage["ribs"]]
         features=hall_features((L,F,R,N),doors,ribs,wells,[L,F,R,N]==bridge)
+        if pressure_deck:
+            a,b,z=gate_opening(pressure)
+            divider_left,_,divider_right,_=pressure["door"]["freightDivider"]
+            lanes=((pressure["door"]["bypassLeft"],divider_left),(divider_right,band(z)[2]))
+            features=pressure_features((L,F,R,N),(a,b,z),lanes)+features
         cuts=sorted({F,N,*(v for a in wells for v in (a[1],a[3]) if F<v<N)})
         for z,Z in zip(cuts,cuts[1:]):
             x=L
@@ -127,6 +143,11 @@ def expand(plan):
         collision([L,-.30,F,R,0,N],False)
     for L,F,R,N in deck:
         for a,b,h in ((L-.41,L,2.1),(R,R+.39,1.02)):
+            if (L,F,R,N) in pressure_bands:
+                collision([a,-.28,F,b,h,N],False)
+                build_pressure_wall((a,F,b,N),-.28,h-.10,1,box)
+                box("trim",(a,F,b,N),h-.10,h)
+                continue
             box("bulkhead",(a,F,b,N),-.28,h,True,corners=False)
             x=(a+b)/2
             pipe("trim",(x,h+.11,F),(x,h+.11,N),.11)
@@ -134,24 +155,29 @@ def expand(plan):
                 pipe("grate",(x,h+.11,z),(x,h+.11,z+.13),.139)
                 box("rib",(a-.03,z,b+.03,z+.22),.23,h+.18)
 
-    def return_wall(x,X,z,side):
+    def return_wall(x,X,z,side,painted=False):
         if X-x<.01: return
         z0,z1=sorted((z,z+.36*side))
         # Returns are placed entirely on the absent side of the floor seam.
-        box("rib",(x,z0,X,z1),-.29,1.37,True)
+        if painted:
+            build_pressure_wall((x,z0,X,z1),-.29,1.37,0,box)
+            collision([x,-.29,z0,X,1.37,z1])
+        else:
+            box("rib",(x,z0,X,z1),-.29,1.37,True)
         box("trim",(x,z0,X,z1),1.37,1.51)
-        if X-x>.45:
+        if not painted and X-x>.45:
             box("orange",((x+X)*.5-.18,z0,(x+X)*.5+.18,z1),1.23,1.53)
 
     for near,far in zip(deck,deck[1:]):
         L,F,R,_=near; l,_,r,_=far
         if F in plan["switchbacks"]: continue
         for x,X,side in ((L,l,-1),(r,R,-1),(l,L,1),(R,r,1)):
-            return_wall(x,X,F,side)
+            owner=near if side<0 else far
+            return_wall(x,X,F,side,painted=tuple(owner) in pressure_bands)
     L,F,R,_=deck[-1]
     return_wall(L,R,F,-1)
     L,_,R,N=deck[0]
-    return_wall(L,R,N,1)
+    return_wall(L,R,N,1,painted=tuple(deck[0]) in pressure_bands)
     for x,z,X,Z in wells:
         box("well",(x,z,X,Z),-.71,-.63)
         for a in (x,X-.12): box("trim",(a,z,a+.12,Z),-.61,-.006)
@@ -162,6 +188,7 @@ def expand(plan):
     # Insets on the camera-visible port wall. A real rim sits in front of the
     # filtered alpha-cutout sheet, with a different wall face behind its holes.
     for i,z in enumerate((5.5,-3.3,-14.5,-31,-39,-51.8,-67.5)):
+        if tuple(band(z)) in pressure_bands: continue
         L,_,_,_=band(z)
         for y in (.31,1.56):
             box("trim",(L,z-1.11,L+.19,z+1.11),y,y+.10)
@@ -238,9 +265,56 @@ def expand(plan):
         build_machine(machine,box,pipe,drum,machine_light,mats)
         labels.append({"name":machine["name"],"at":[machine["at"][0],machine["base"],machine["at"][1]]})
 
+    def pressure_frame(sector,a,b,z,L,R):
+        bypass=sector["door"]["bypassLeft"]
+        pocket=(b-a)*.5+.12
+        top=2.64
+        # The return collision seals against each jamb. The cheeks leave a
+        # recess deep enough for the leaf to retract into the static wall.
+        for x,X,end,inward in ((L,a,a,-1),(b,bypass,b,1)):
+            deep=end+inward*pocket
+            wall=sorted((x if inward<0 else X,deep))
+            box("bulkhead",(wall[0],z-.17,wall[1],z+.17),0,top)
+            for f,n in ((z-.36,z-.17),(z+.17,z+.36)):
+                build_pressure_wall((x,f,X,n),0,top,0,box)
+            collision([x,0,z-.36,X,top,z+.36])
+            box("trim",(x,z-.375,X,z+.375),top,top+.15)
+            jamb=sorted((end,end+inward*.19))
+            for f,n,face in ((z-.405,z-.355,-1),(z+.355,z+.405,1)):
+                box("orange",(jamb[0],f,jamb[1],n),.09,top)
+                lens=sorted((z+face*.404,z+face*.417))
+                box("gateLamp",(jamb[0]+.043,lens[0],jamb[1]-.043,lens[1]),1.86,2.29,fit=True)
+        # Run the inner return along the service passage to delay its rejoin.
+        box("pressureWall",(b,z-3.20,bypass,z-.36),0,2.1,True,fit=True)
+        box("trim",(b,z-3.20,bypass,z-.36),2.1,2.22)
+        box("rib",(a-.20,z-.23,b+.20,z+.23),top,3.10)
+        box("orange",(a-.20,z-.25,b+.20,z+.25),2.76,2.87)
+        mid=(a+b)*.5
+        for face in (-1,1):
+            f,n=sorted((z+face*.26,z+face*.52))
+            box("workLamp",(mid-.45,f,mid+.45,n),2.89,2.98,fit=True)
+        aimed(mid,2.89,z+.38,mid,z+1.4,False,1120,5.6)
+        divider=sector["door"]["freightDivider"]
+        _,_,freight,_=divider
+        build_pressure_wall(divider,0,top,1,box)
+        collision([divider[0],0,divider[1],divider[2],top,divider[3]])
+        box("trim",divider,top,top+.15)
+        # Keep the cargo opening clear from above. Light the threshold from
+        # the divider so units remain visible all the way through the flank.
+        for x in (freight-.19,R-.19):
+            box("orange",(x,z-.36,x+.19,z+.36),.12,top)
+            box("gateLamp",(x+.04,z+.36,x+.145,z+.38),1.35,2.12,fit=True)
+        box("workLamp",(freight,z-.28,freight+.035,z+.28),1.86,2.14,fit=True)
+        emitters.append({"material":mats["workLamp"],"at":[freight+.10,2,z],
+                         "normal":[1,-.8,0],"watts":22,"range":4.5,"cone":.25})
+
     for sector in plan["sectors"]:
-        a,b,z=sector["gate"]
+        a,b,z=gate_opening(sector)
         L,_,R,_=band(z)
+        if "door" in sector:
+            pressure_frame(sector,a,b,z,L,R)
+            signs.append([sector["sign"],(a+b)*.5,3.13,z+.277,*sector["signSize"]])
+            continue
         for x,X in ((L,a),(b,R)):
             box("bulkhead",(x,z-.36,X,z+.36),0,1.22,True)
             box("trim",(x,z-.365,X,z+.365),1.22,1.34)

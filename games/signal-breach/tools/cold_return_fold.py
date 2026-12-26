@@ -152,18 +152,32 @@ def folded(plan, level):
             landing_box("trim",k-.19,edge,k+.19,edge+.11,.55,2.43)
             landing_box("coolLamp" if i else "warmLamp",k-.45,mid+.18,k+.45,mid+.27,.02,.055)
 
-    gates=[]
+    gates,checkpoints=[],[]
     for sector in plan["sectors"]:
         a,b,z=sector["gate"]
         n=leg(z)
-        x,t=transform((a+b)*.5,z,n)
-        row=[x,t,0,1 if n==1 else -1,(b-a)*.5]
+        normal=1 if n==1 else -1
+        mid,half=(a+b)*.5,(b-a)*.5
+        if door:=sector.get("door"):
+            left,right=a,b
+            a,b=door["span"]
+            mid=(a+b)*.5
+            # Either crossing trips the same encounter plane. The center
+            # remains aligned with the primary opening.
+            half=max(mid-left,right-mid)
+            minimum,maximum=sorted((transform(a,z,n)[0],transform(b,z,n)[0]))
+            level["door"]={"id":door["id"],"material":plan["materials"]["pressureLeaf"],"minX":minimum,"maxX":maximum,
+                           "z":transform(mid,z,n)[1],"normalZ":normal,"closed":door["closed"]}
+        x,t=transform(mid,z,n)
+        row=[x,t,0,normal,half]
         for u,v in sector["spawns"]:
             if leg(v)!=n: raise ValueError("Encounter spawn and gate must share the same leg")
             row.extend(transform(u,v,n))
         gates.append(row)
+        checkpoints.append(transform(*sector["checkpoint"],n) if "checkpoint" in sector else None)
     x,z=plan["arrival"]
     ex,ez=plan["extraction"]
-    level["route"]={"arrival":[x,z,math.pi],"gates":gates,"extraction":[*transform(ex,ez,leg(ez))],
+    level["route"]={"arrival":[x,z,math.pi],"gates":gates,"checkpoints":checkpoints,
+                    "extraction":[*transform(ex,ez,leg(ez))],
                     "turns":turn_centers,"legCenters":centers}
     return level

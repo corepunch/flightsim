@@ -506,6 +506,72 @@ static void ImportedEdgeContracts(void) {
     assert(!BreachTacticsInit(&game,&map)); // No invented vertical connection.
 }
 
+static void PressureDoor(void) {
+    const BreachTacticsCell near={0,1,0}, far={0,2,0}, farOther={1,2,0};
+    const BreachTacticsDoorEdge edges[]={{near,far},{{1,1,0},farOther}};
+    const uint8_t moveMask[8]={[5]=1u<<GridWest}, sightMask[8]={[7]=1u<<GridWest};
+    BreachTacticsMap map={
+        .width=2,.height=4,.levels=1,.tiles="......E.",
+        .edgeMask=moveMask,.sightMask=sightMask,
+        .starts={{near,5,4,false},{farOther,5,0,true}},
+        .unitCount=2,.exit={0,3,0},.doorEdges=edges,.doorEdgeCount=2,
+    };
+    BreachTactics game;
+    BreachTacticsFog fog={0};
+    assert(BreachTacticsInit(&game,&map));
+    assert(!game.doorOpen);
+    assert(BreachTacticsHasSight(&map,near,far));
+    assert(!BreachTacticsGameHasSight(&game,near,far));
+    assert(!BreachTacticsGameHasSight(&game,far,near));
+    assert(!BreachTacticsGameHasSight(&game,near,farOther));
+    assert(BreachTacticsPath(&game,0,far,NULL)==-1);
+    assert(!BreachTacticsCanAttack(&game,0,1));
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsVisibility(&fog,&map,far)==BreachUnseen);
+
+    BreachTactics preview=game;
+    assert(!BreachTacticsOpenDoor(&preview,1));
+    preview.units[0].ap=0;
+    assert(!BreachTacticsOpenDoor(&preview,0));
+    preview.units[0].ap=4;
+    preview.units[0].cell=(BreachTacticsCell){0,0,0};
+    assert(!BreachTacticsOpenDoor(&preview,0));
+    preview.units[0].cell=far;
+    assert(BreachTacticsOpenDoor(&preview,0));
+    assert(BreachTacticsPath(&preview,0,near,NULL)==1);
+    assert(!BreachTacticsGameHasSight(&game,near,far));
+
+    assert(BreachTacticsOpenDoor(&game,0));
+    assert(!BreachTacticsOpenDoor(&game,0) && game.units[0].ap==3);
+    assert(BreachTacticsPath(&game,0,far,NULL)==1);
+    assert(BreachTacticsGameHasSight(&game,(BreachTacticsCell){1,1,0},farOther));
+    assert(BreachTacticsCanAttack(&game,0,1));
+    assert(BreachTacticsAttack(&game,0,1) && game.units[0].ap==1 && game.units[1].hp==3);
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsVisibility(&fog,&map,far)==BreachVisible);
+    assert(!BreachTacticsGameHasSight(&game,(BreachTacticsCell){0,3,0},(BreachTacticsCell){1,3,0}));
+    assert(BreachTacticsMovementEdges(&game)[5]==moveMask[5]);
+    assert(BreachTacticsSightEdges(&game)[5]==sightMask[5]);
+
+    BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
+    assert(BreachTacticsMove(&game,0,(BreachTacticsCell){0,0,0}));
+    assert(BreachTacticsResolveTurn(&game,actions)==1);
+    assert(actions[0].pathCount==1 && actions[0].path[0].z==1 && actions[0].target==0);
+    assert(game.doorOpen);
+
+    map.sightMask=NULL;
+    assert(BreachTacticsInit(&game,&map));
+    assert(!game.doorOpen && BreachTacticsPath(&game,0,far,NULL)==-1);
+    assert(!BreachTacticsGameHasSight(&game,near,far));
+    assert(BreachTacticsResolveTurn(&game,actions)==0);
+    assert(BreachTacticsOpenDoor(&game,0));
+    assert(!BreachTacticsGameHasSight(&game,far,farOther));
+    const BreachTacticsDoorEdge diagonal={near,farOther};
+    map.doorEdges=&diagonal;
+    map.doorEdgeCount=1;
+    assert(!BreachTacticsInit(&game,&map));
+}
+
 static void OrderedDestinations(void) {
     BreachTacticsMap map={
         .width=8,.height=2,.levels=1,.tiles="        "
@@ -864,6 +930,7 @@ int main(void) {
     EnemyPresentationEvents();
     EnemyElevatorPresentation();
     ImportedEdgeContracts();
+    PressureDoor();
     OrderedDestinations();
     Gestures();
     Footsteps();
@@ -874,6 +941,6 @@ int main(void) {
     LongShots();
     BulletFlight();
     ShotTiming();
-    puts("BreachTactics: path/diagonals/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, move and shot holds, shot timing and all end states passed");
+    puts("BreachTactics: path/diagonals/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, pressure door, ordered destinations, gestures, inertial pan, move and shot holds, shot timing and all end states passed");
     return 0;
 }

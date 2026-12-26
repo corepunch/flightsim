@@ -1,0 +1,117 @@
+"""Check the authored plans, native deck data and optionally an assembled game."""
+import argparse
+import base64
+import json
+from pathlib import Path
+import plistlib
+from PIL import Image
+
+from build_campaign import OUT, geometry, plans
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check_routes(grid, title):
+    # Closed shutters can be opened from an adjacent tile. Require all floor
+    # to be connected with them open, without relying on diagonal corner cuts.
+    width = grid["width"]
+    floor = {(i % width, i // width) for i, t in enumerate(grid["tiles"]) if t in ".E"}
+    spawns = [tuple(unit[:2]) for unit in grid["units"]]
+    require(len(set(spawns)) == len(spawns) and set(spawns) <= floor, f"{title}: spawns")
+    queue = [spawns[grid["corporal"]]]
+    unseen = floor.difference(queue)
+    for x, z in queue:
+        for cell in ((x+1, z), (x-1, z), (x, z+1), (x, z-1)):
+            if cell in unseen:
+                unseen.remove(cell)
+                queue.append(cell)
+    require(not unseen, f"{title}: isolated tiles {sorted(unseen)}")
+    for x, z, _ in grid["destinations"]:
+        require((x, z) in floor and (x, z) not in spawns, f"{title}: goal at {x},{z}")
+
+
+def check_deck(source, deck):
+    plan = geometry(source)
+    title = source["title"]
+    for key in ("schema", "location", "briefing", "tactics", "art", "door", "spots", "signs"):
+        require(plan.get(key) == deck.get(key), f"{title}: stale {key}, rebuild campaign")
+    check_routes(deck["tactics"], title)
+    roles = {row[0] for row in deck["art"]}
+    if "door" in deck:
+        roles.add(deck["door"]["material"])
+    roles.update({r + "-emit" for r in roles if r.startswith(("lights/", "pressure/"))})
+    charts = deck["radiosity"]["charts"]
+    require(0 < len(charts) == len(deck["art"]) <= 2304, f"{title}: lightmap face count")
+    for chart in charts:
+        require(len(chart) == 6 and all(len(uv) == 4 and 0 <= uv[0] <= uv[2] <= 1
+                                        and 0 <= uv[1] <= uv[3] <= 1 for uv in chart), f"{title}: lightmap UVs")
+    require(0 < len(deck["propMeshes"]) <= 32, f"{title}: equipment batches")
+    for mesh in deck["propMeshes"]:
+        require(len(mesh["vertices"]) <= 4*1024**2 and len(mesh["indices"]) <= 1024**2,
+                f"{title}: batch size")
+        vertices = base64.b64decode(mesh["vertices"], validate=True)
+        indices = base64.b64decode(mesh["indices"], validate=True)
+        count, tail = divmod(len(vertices), 44)
+        require(0 < count <= 65535 and not tail and indices and len(indices) % 6 == 0
+                and max(memoryview(indices).cast("H")) < count, f"{title}: invalid triangles")
+    roles.add("industrial/prop-detail")
+    return roles
+
+
+def check_bundle(app, files):
+    mac = (app / "Contents").is_dir()
+    base = app / "Contents" if mac else app
+    info = plistlib.loads((base / "Info.plist").read_bytes())
+    require(info.get("CFBundleIdentifier") == "com.corepunch.spacefight.signalbreach"
+            and info.get("FSDefaultGame") == "SignalBreach" and "ColdReturnDevelopment" not in info,
+            "Incorrect game or private build")
+    if not mac:
+        require(info["UIDeviceFamily"] == [1] and info["UISupportedInterfaceOrientations"] ==
+                ["UIInterfaceOrientationPortrait"], "Expected portrait iPhone build")
+    for path in app.rglob("*"):
+        require(path.name not in {"materials.json", "cold-return.json", "cold-return-lightmap.png",
+                                  "Andromeda-v1", "ts_andromeda"}
+                and not path.name.startswith(("walls_u_", "floors_u_", "lights_u_")),
+                f"Private resource in bundle: {path}")
+    resources = base / "Resources" if mac else base
+    packed = resources / "games/signal-breach/environment/campaign"
+    require({p.name for p in packed.iterdir()} == files, "Campaign bundle inventory mismatch")
+    for name in files:
+        require((OUT / name).read_bytes() == (packed / name).read_bytes(), f"Stale bundle file: {name}")
+
+
+def check(app=None):
+    missions = plans()
+    titles = [m["title"] for m in missions]
+    require(len(set(titles)) == len(titles) == 10 and
+            titles == json.loads((OUT / "missions.json").read_text()), "Campaign order")
+    files = {"missions.json", "finishes.json"}
+    roles = set()
+    for i, mission in enumerate(missions, 1):
+        name = f"{i:02}.json"
+        roles.update(check_deck(mission, json.loads((OUT / name).read_text())))
+        files.update((name, f"{i:02}-light.png"))
+    finishes = json.loads((OUT / "finishes.json").read_text())
+    require(roles == finishes.keys(), f"Material mismatch: {roles ^ finishes.keys()}")
+    for name in finishes.values():
+        require(Path(name).name == name and name.endswith(".png"), f"Invalid texture name: {name}")
+        files.add(name)
+    require({p.name for p in OUT.iterdir()} == files, "Unexpected or missing campaign files")
+    for name in files:
+        if name.endswith(".png"):
+            with Image.open(OUT / name) as image:
+                if name.endswith("-light.png"):
+                    require(image.size == (512, 512), f"Invalid lightmap: {name}")
+                image.verify()
+    if app:
+        check_bundle(app, files)
+    print(f"Verified {len(missions)} missions, {len(roles)} materials, {len(files)} files in {app or OUT}")
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--app", type=Path)
+    check(cli.parse_args().app)

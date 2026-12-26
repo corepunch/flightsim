@@ -14,6 +14,7 @@ from cold_return_floor import TRIMS
 from cold_return_props import paint_atlas
 from cold_return_radiosity import bake
 from cold_return_tactics import compile_grid
+from pressure_surfaces import stage_surfaces
 
 GAME = Path(__file__).resolve().parents[1]
 LOCAL = GAME.parents[1] / "build" / "SignalBreach" / "Private"
@@ -108,6 +109,7 @@ def stage(pack, output):
         mapping["industrial/service-panels"]="service-panels.png"
         mapping["industrial/prop-detail"]="prop-detail.png"
         paint_atlas(tmp/mapping["industrial/prop-detail"])
+        stage_surfaces(tmp,mapping)
         level=cold_return.load()
         level["tactics"]=compile_grid(level)
         bake(level,tmp,mapping)

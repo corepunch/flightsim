@@ -124,6 +124,19 @@ class ColdReturn(unittest.TestCase):
         self.assertTrue(reachable(p,extraction,.48))
         self.assertLess(extraction[1],world["route"]["gates"][-1][1]-.48)
 
+    def test_pressure_freight_flank_crosses_the_closed_lock(self):
+        sector=plan["sectors"][0]
+        left,right,z=sector["gate"]
+        _,_,freight,_=sector["door"]["freightDivider"]
+        arrival=world["route"]["arrival"][:2]
+        checkpoint=sector["checkpoint"]
+        # Block the leaf and the service lane to isolate the freight flank.
+        blocked_left=[left,0,z-.1,freight,2.4,z+.1]
+        blocked_all=[left,0,z-.1,right,2.4,z+.1]
+        self.assertTrue(reachable(arrival,checkpoint,.48,[blocked_left]))
+        self.assertFalse(reachable(arrival,checkpoint,.48,[blocked_all]))
+        self.assertTrue(reachable(arrival,sector["spawns"][-1],clearance,[blocked_left]))
+
     def test_no_sector_exit_can_be_bypassed_around_its_finite_gate(self):
         before=world["route"]["arrival"][:2]
         for x,z,nx,nz,h,*_ in world["route"]["gates"]:
@@ -242,7 +255,7 @@ class ColdReturn(unittest.TestCase):
                 surface_area[name]=surface_area.get(name,0)+(X-x)*(Z-z)
         prefix="andromeda-floor/"
         floors=["pressure","intake","warm-bypass","bridge","reactor","recovery"]
-        self.assertEqual({k for k in surface_area if k.startswith(prefix)},{prefix+k for k in (*floors,"loading-lane","work-pad","service-lane")})
+        self.assertEqual({k for k in surface_area if k.startswith(prefix)},{prefix+k for k in (*floors,"loading-lane","work-pad","pressure-work","service-lane")})
         self.assertTrue(all(surface_area[prefix+k]>20 for k in floors))
         trim_fraction=sum(v for k,v in surface_area.items() if k.startswith("andromeda-trim/"))/sum(surface_area.values())
         self.assertGreater(trim_fraction,.16)

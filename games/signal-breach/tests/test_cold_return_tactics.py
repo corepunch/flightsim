@@ -120,6 +120,63 @@ class ColdReturnTactics(unittest.TestCase):
             barriers.append(walls)
         self.assertNotIn(rejoin,self.reachable(start=split,forbidden=set.union(*barriers)))
 
+    def test_pressure_lock_closes_only_the_direct_path(self):
+        door=self.world["door"]
+        self.assertTrue(door["closed"])
+        self.assertEqual((door["minX"],door["maxX"],door["z"]),(-6.75,-3.75,-8))
+        checkpoint=tuple(self.map["destinations"][0][:2])
+        self.assertEqual(self.point(checkpoint),(-3,-12))
+        moves=self.map["edges"].copy()
+        shots=self.map["sightEdges"]
+        crossings=[]
+        for x,z,p,q in self.map["doorEdges"]:
+            self.assertEqual((p,q),(x,z+1))
+            self.assertEqual((self.point((x,z))[1],self.point((p,q))[1]),(-9,-7.5))
+            crossings.append(self.point((x,z))[0])
+            self.assertFalse((moves[z*self.width+x] | shots[z*self.width+x]) & 4)
+            self.assertFalse((moves[q*self.width+p] | shots[q*self.width+p]) & 1)
+            moves[z*self.width+x]|=4
+            moves[q*self.width+p]|=1
+        self.assertEqual(crossings,[-6,-4.5])
+        far_row=self.map["doorEdges"][0][1]
+        left,_,right,_=next(r for r in self.world["deck"] if r[0]<door["minX"]<r[2] and r[1]<door["z"]<r[3])
+        # Each crossing can reach Intake with the other crossings blocked.
+        regular_crossings=[(x,far_row) for x in range(self.width)
+                           if left<=self.point((x,far_row))[0]<=right and not moves[far_row*self.width+x] & 4]
+        self.assertEqual([self.point(c) for c in regular_crossings],[(0,-9),(7.5,-9),(9,-9)])
+        service,*freight=regular_crossings
+        self.assertIn(checkpoint,self.reachable(edges=moves,forbidden=set(freight)))
+        self.assertIn(checkpoint,self.reachable(edges=moves,forbidden={service}))
+        self.assertNotIn(checkpoint,self.reachable(edges=moves,forbidden=set(regular_crossings)))
+        self.assertIn(checkpoint,self.reachable(forbidden=set(regular_crossings)))
+
+    def test_pressure_lock_return_and_cover_cut_distinct_sightlines(self):
+        def cell(x,z):
+            return tuple(round((p-base)/tactics.CELL) for p,base in zip((x,z),self.map["origin"]))
+
+        def masks(x,z):
+            a,b=cell(x,z)
+            at=b*self.width+a
+            return self.map["edges"][at],self.map["sightEdges"][at]
+
+        self.assertEqual(self.tile(cell(-6,-4.5)),"C")  # Approach bench
+        self.assertEqual(self.tile(cell(-7.5,-10.5)),"C")  # Freight past the sill
+        self.assertEqual(self.tile(cell(1.5,-9)),"#")  # Service isolator
+        for corner in [(-6,-6),(-7.5,-12)]:
+            moves,shots=masks(*corner)
+            self.assertTrue(moves & 4)
+            self.assertFalse(shots & 4)
+        # The return runs continuously alongside the service passage.
+        for z in (-7.5,-9,-10.5):
+            self.assertTrue(masks(0,z)[1] & 8)
+            self.assertTrue(masks(7.5,z)[1] & 8)
+
+        for cover,tile in [((1.5,7.5),"#"),((-1.5,4.5),"C"),((1.5,1.5),"C"),((7.5,-6),"C")]:
+            self.assertEqual(self.tile(cell(*cover)),tile)
+        moves,shots=masks(7.5,-7.5)
+        self.assertTrue(moves & 4)
+        self.assertFalse(shots & 4)
+
     def test_gate_planes_are_required_and_destinations_cross_in_source_order(self):
         m=self.map
         self.assertTrue(m["requireExtraction"])

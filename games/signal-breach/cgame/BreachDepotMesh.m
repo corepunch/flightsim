@@ -91,6 +91,10 @@ static simd_float2 ChartCorner(simd_float4 chart, int i) {
         if (self.fitsTextureToBoxFaces) {
             const simd_float2 quadUV[]={{0,1},{1,1},{1,0},{0,0}};
             vertex.uv=quadUV[i];
+            if (self.mirrorRearFace) {
+                if (n.z<-.9f) vertex.uv.x=1-vertex.uv.x;
+                if (fabsf(n.z)<.1f) vertex.uv=(simd_float2){.016f,.5f};
+            }
         }
         if (_deckTrimTop) {
             simd_float4 layout=self.deckTrimChart;

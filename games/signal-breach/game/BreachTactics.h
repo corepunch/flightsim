@@ -10,7 +10,7 @@ enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
     BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
     BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 4, BreachTacticsAttackCost = 2,
-    BreachTacticsMaxHP = 5, BreachTacticsEnemyAP = 4,
+    BreachTacticsMaxHP = 5, BreachTacticsEnemyAP = 4, BreachTacticsDoorCost = 1,
 };
 
 extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters;
@@ -27,6 +27,8 @@ typedef struct {
     int hp, ap;
     bool enemy;
 } BreachTacticsUnit;
+
+typedef struct { BreachTacticsCell from, to; } BreachTacticsDoorEdge;
 
 // Level-major cells. originX/Z are the world coordinates of the center of (0,0).
 // Arrays contain width * height * levels entries. Tiles: " .#CEL~". A gap (~) permits sight only.
@@ -45,6 +47,9 @@ typedef struct {
     BreachTacticsCell destinations[BreachTacticsMaxDestinations];
     int destinationCount;
     bool requireExtraction;
+    // Optional single door spanning adjacent walkable cells on the same deck.
+    const BreachTacticsDoorEdge *doorEdges;
+    int doorEdgeCount;
 } BreachTacticsMap;
 
 typedef struct {
@@ -54,6 +59,8 @@ typedef struct {
     uint32_t shotSeed; // Copied with the game so previews and playback never reroll shots.
     BreachTacticsStatus status;
     BreachTacticsCell exit;
+    bool doorOpen;
+    uint8_t edgeMask[BreachTacticsMaxPath], sightMask[BreachTacticsMaxPath];
 } BreachTactics;
 
 // The caller retains the immutable map and its arrays for the lifetime of the game.
@@ -77,6 +84,11 @@ static inline int BreachTacticsAPAfterMove(const BreachTactics *game, int unitIn
     return cost>0 ? game->units[unitIndex].ap-cost : -1;
 }
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
+bool BreachTacticsCanOpenDoor(const BreachTactics *game, int unitIndex);
+bool BreachTacticsOpenDoor(BreachTactics *game, int unitIndex);
+const uint8_t *BreachTacticsMovementEdges(const BreachTactics *game);
+const uint8_t *BreachTacticsSightEdges(const BreachTactics *game);
+bool BreachTacticsGameHasSight(const BreachTactics *game, BreachTacticsCell from, BreachTacticsCell to);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 
 // MARK: - Squad visibility
@@ -92,6 +104,8 @@ void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *m
 
 // MARK: - Combat
 
+// Directional cover and sight only, independent of AP, occupancy and hit roll.
+int BreachTacticsShotDamage(const BreachTactics *game, BreachTacticsCell from, BreachTacticsCell to);
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
 // For a legal shot, preview its accuracy in percent and damage on a hit.
 int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to);

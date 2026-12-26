@@ -12,6 +12,8 @@ enum { DepotTexelsPerMeter = 64, DepotTilePixels = 256, DepotDrumSides = 24 };
 @property(nonatomic) simd_float4 deckTrimChart;
 // Authored lamp lenses and panels use one UV rectangle per box face.
 @property(nonatomic) BOOL fitsTextureToBoxFaces;
+// Keep a moving panel’s seal on the same physical edge on both sides.
+@property(nonatomic) BOOL mirrorRearFace;
 - (void)boxAt:(simd_float3)position size:(simd_float3)size;
 - (void)boxAt:(simd_float3)position size:(simd_float3)size rotation:(simd_quatf)rotation;
 // Runtime fixtures use explicit atlas regions and smooth normals around open pipe runs.

@@ -1,0 +1,11 @@
+# Pressure Lock equipment paint
+
+The [coded guide](PressureUV.png) and the [built-in ImageGen paint](PressurePaint.png)
+share the same square layout. Use the guide as the edit target. The painted
+master can have a different resolution. [The equipment builder](../tools/prop_pressure.py)
+scales the six source rectangles from the 1024-pixel guide and packs them
+alongside the generic finishes. Restaging writes the atlas and UVs together.
+
+## Paint-over prompt
+
+Paint over this exact square UV layout as a professional stylized hard-surface sci-fi equipment diffuse texture atlas for an isometric strategy game. The input is the positional template and color key. Lock every rectangle boundary and its scale, preserve the 50% x and y splits, and preserve the three horizontal bands in the lower-right quadrant (y 50–70.3%, 70.3–85.2%, 85.2–100%). Fill the entire canvas edge to edge, no external margins or gaps. Keep perfectly flat, orthographic, front-on. No perspective, no background, no cast shadows outside individual details, no text, numbers, watermarks or labels. Same panel counts and positions. Give chunky forms rich painted depth with clean bevel highlights, contact occlusion and dark grooves baked into the diffuse. Refined hand-painted video-game finish, restrained chips in petrol enamel, brushed and slightly worn steel, clean warm ivory, tangerine corner guards, luminous cyan slits. Large readable features, sparing small scratches, edge rivets and screws. Upper left is a fully stocked storage rack front with six teal canisters, three ivory sealed rescue cases with red-orange straps, six yellow cartridges, retaining lips. Upper right is the twin breaker cabinet front with two orange lever switches, inset vents, tiny amber lamps. Lower left is the top of a power cabinet, large ROUND recessed intake fan under a grille, amber hub, warm ivory metal housing, brass conduits and hazard stripe. Lower right from top to bottom is a tool bench TOP seen from directly above with bright steel wrench on green work mat, sockets and a red vise, then the two drawer fronts with handles, then the vented shelf lid with ochre bands. Do not move, reorder, rotate or duplicate any section. Preserve the slim borders of each painted face. All six surfaces should read at small size.

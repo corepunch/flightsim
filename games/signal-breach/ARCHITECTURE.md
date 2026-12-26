@@ -35,6 +35,60 @@ Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
 [enemy skeletons, atlases and damage reactions](tools/check-character-models.m) and
 [squad armor, motion clips and independent playback](tools/check-tactics-soldier.m).
 
+## Campaign
+
+[BreachTacticsMode](cgame/BreachTacticsMode.m) starts the last selected
+mission or accepts `--breach-mission N` (1–10). [BreachSquadHUD](cgame/BreachSquadHUD.m)
+presents the picker and progress. Switching loads and validates the new
+board before swapping the renderer, resetting fog and rebuilding actors.
+The first four maps adapt the four Cold Return sectors into independent
+encounters. All ten use the same squad, combat rules and extraction goal.
+
+Edit [campaign_maps.json](tools/campaign_maps.json). In each row, spaces
+indicate void, `~` a shaft, `#` solid walls, `.` floor, `=` grating and
+`+` or `:` marked flooring. Place the corporal at `A`, three escorts at `a`,
+enemies at `b`, a paired shutter at `DD`, an optional checkpoint at `*` and
+the lift at `E`. The [builder](tools/build_campaign.py) maps `C T V F` to
+low cover and `R P M` to tall obstacles. It bakes equipment, lightmaps and
+the [original material set](tools/campaign_materials.py) into
+[environment/campaign](environment/campaign). Rooms draw from equipment sets by theme. For a large
+[landmark](tools/prop_campaign.py), place a rectangular block of `#` cells.
+Give the mission a `landmark` object with a model name, zero-based upper-left
+`x` and `z`, and `width` and `depth` in cells. Those tiles keep their collision
+and sight rules. A shared textured mount and one baked mesh replace the wall
+segments. Rebuild from the repository root.
+
+```sh
+python3 -B games/signal-breach/tools/build_campaign.py
+python3 -B games/signal-breach/tools/check_campaign.py
+python3 -B games/signal-breach/tools/campaign_playtest.py --runs 150 --seed 263911 --limit 28 --probe-routes
+```
+
+[check_campaign.py](tools/check_campaign.py) checks plans, floor connectivity
+with open doors, lightmap UVs and equipment batches. With `--app PATH` it
+also checks the bundle and compares all campaign files byte for byte.
+`make campaign-ios GAME=signal-breach` runs this check on the unsigned
+iPhone build without installing or signing it.
+
+[campaign_playtest.py](tools/campaign_playtest.py) runs [native battles](tools/BreachPlaytest.m)
+through extraction, alternating rush, balanced and cautious play. Each map
+uses the same seed series. Reports in `build/SignalBreach/CampaignChecks`
+include visits, firing positions, incoming fire and mitigated hits. A policy
+with no extractions fails the run. Review deployment sight lines, timeouts
+and unused cover warnings. The bots know the map and sample only three
+policies. Cold cells can still offer useful alternatives to human players.
+
+With `--probe-routes`, [route definitions](tools/campaign_routes.json) group
+the crossings from row z+1 to z by name and inclusive x bounds. Free games
+count actual forward crossings, once per lane per squad. Lanes can overlap
+in a run. At each measured row every walkable edge must belong to one lane.
+Then a separate series per lane restricts only the squad at this row.
+The same enemy rules and random seeds apply. Forced runs stay out of the
+free heatmaps. Their win rates estimate the cost of committing the whole
+squad to a lane, which differs from sending a single flanker.
+To compare another layout, use `--baseline path/to/previous/report.json`
+with the same seed, runs and turn limit, and select a fresh `--out` folder.
+
 ## Cold Return
 
 [build.sh](../../build.sh) reads `iosOrientations` from [game.json](game.json).
@@ -53,13 +107,85 @@ the next version and signs it with a matching development profile. Use
 runs [compile_grid()](tools/cold_return_tactics.py) and [bake()](tools/cold_return_radiosity.py)
 and publishes the material manifest last. Private files stay outside the bundle.
 
-[BreachDepot](cgame/BreachDepot.m) loads Cold Return on every platform.
+[BreachDepot](cgame/BreachDepot.m) loads Cold Return for private study and review flags.
 The macOS build looks beside the app in `SignalBreach/Private/Andromeda-v1`.
 An explicit `--breach-study <directory>` overrides that location.
 The simulator uses Application Support and the private iPhone build uses
 Library for the Andromeda-v1 directory. `initWithColdReturnMap:storage:`
 loads the deck, its material bindings and the tactical grid together.
 Missing or invalid data leaves the board unavailable.
+
+### Pressure Lock
+
+The [first sector](tools/cold-return.json) defines the pressure door,
+the service passage, a freight flank and their shared checkpoint. The
+[builder](tools/cold_return.py) leaves pockets in the jambs for the
+sliding panels. [Wall bays](tools/cold_return_pressure.py) stay inside
+the hull collision and [floor strips](tools/cold_return_floor.py) mark
+the routes. A tall rack interrupts the direct shot from the entry ramp.
+The [repair bench, stocked rack and breaker cabinet](tools/prop_pressure.py)
+use the same vertex lighting and detail atlas as the rest of the equipment.
+Their [UV guide](art/PressureUV.png) sets the boundaries of six panels
+in the [painted source](art/PressurePaint.png). Keep the stocked shelves,
+drawers, vise, fan and switches in the paint. The builder assigns the
+front and top in local space before rotating each prop. `PANELS` pairs
+each guide rectangle with its packed bounds and `pack_panels` extends
+the edges by three texels for filtered sampling.
+
+The [surface guide generator](tools/pressure_surface_guide.py) defines
+the four regions of the [wall, door and deck paint](art/PressureSurfaces.md).
+[Private staging](tools/pressure_surfaces.py) layers those regions over
+the matching local Andromeda materials and isolates the luminous strips.
+Each wall bay fits one panel. The door uses one box per leaf, with the
+rear UVs reversed so the centre seals meet on both sides. Deck plates
+and equipment pads keep their four-metre repeat through floor cuts.
+
+[Folding](tools/cold_return_fold.py) transforms the span and checkpoint
+with their sector. The [grid compiler](tools/cold_return_tactics.py)
+exports open base masks and a list of crossed cell pairs in `doorEdges`.
+[BreachTactics](game/BreachTactics.m) seals those edges for movement and
+sight in a per-mission copy. The [tactical mode](cgame/BreachTacticsMode.m)
+offers the adjacent marine a one-AP action. [BreachDepot](cgame/BreachDepot.m)
+slides the leaves and changes the light behind each ribbed Andromeda lens.
+The door replaces the usual checkpoint beacons. The action commits
+when the leaves clear the opening, before fog and reachable cells refresh.
+Retry restores the closed state. Old staged maps without door data still
+load as open passages. Restage to see the new layout.
+
+### Pressure Lock playtests
+
+Run `python3 -B games/signal-breach/tools/pressure_playtest.py` on macOS.
+It compiles the live layout without lighting and writes an offline
+[heatmap report](tools/pressure_report.html), JSON results and a reusable
+`current.json` grid in `build/SignalBreach/Private/Playtest`. Use a separate
+`--out` directory for each experiment. Pass `--before path/to/current.json`
+to replay an older board with the same seeds and policies. Either input
+also accepts a staged deck. Use `--deck` to replace the live board.
+Pass matching square `--overview` and `--before-overview` captures from
+`--breach-pressure-overview` for the optional floor-projected overlay.
+
+The [player](tools/BreachPlaytest.m) shares the [board loader](cgame/BreachBoard.m),
+movement, door, shot and enemy-turn rules with the game. It knows the terrain,
+scores one legal step or action at a time and considers threats spotted by
+living allies. Rush, balanced and cautious squads cycle across seeds.
+`--runs 60 --seed 1729 --limit 16` runs 60 games per scenario and stops
+each at the first waypoint, loss of the corporal or 16 turns.
+
+Free runs record the first squad crossing. Separate probes restrict the
+squad to one passage without changing enemy options. The split probe sends
+two escorts through freight while the corporal and one escort take the door.
+It counts successful runs with a crossing on each side before capture.
+Visits count once per run per cell. Shot maps count all attempts,
+including misses. The protected
+layer counts hits where the rules reduced damage to one. The report flags
+unused routes and timeouts. Zero successes on the current board or any
+tested passage returns exit status 1. Treat this as a signal to investigate
+the map or policy. Bots cannot measure enjoyment or predict human choices.
+Run `python3 -B -m unittest discover -s games/signal-breach/tests -p test_pressure_playtest.py`
+to check replay determinism, route isolation and the turn limit.
+
+### Lighting and equipment
+
 [Cold Return](tools/cold_return.py) aims angled downlights across each bay and
 uses the Andromeda emission maps for guide lights, gates and the lift.
 The [baker](tools/cold_return_radiosity.py) stores linear light in the atlas
@@ -92,7 +218,8 @@ the room at every painted vertex. Broad faces are split at half-metre
 intervals or less. Short rays darken recesses and deck contacts. Bright
 paint rolls off before interpolation. Lenses keep their emission.
 The meshes store lit RGB,
-normals and one set of UVs for a shared 256 × 256 detail texture. Only the
+normals and one set of UVs for a shared 512 × 512 texture. The original
+four finish tiles occupy the upper-left 256 × 256 pixels. Only the
 deck geometry uses lightmap charts. Restage after editing a model or lamp.
 
 [BreachDepot](cgame/BreachDepot.m) lights units separately.
@@ -200,7 +327,18 @@ All rounds travel at 26 m/s. Misses continue to the first scenery contact
 or the end of the ray, at least 32 m from the muzzle and 12 m past the aim point. [BreachImpact](cgame/BreachImpact.m) sprays sparks along the contact
 normal and scatters chitin and spores when a beetle dies.
 
-For a fixed macOS review, pass `--render-play width height first count`,
+For the Pressure Lock review, run the macOS executable with
+`--render-play 960 1500 0 96 --breach-pressure-review`. The offline
+renderer places the squad at the first door and triggers the standard
+open action at 1.5 seconds. Frames 15 and 75 show the same view before
+and after the action. The normal mission keeps its original spawns.
+
+For the full first sector, use `--render-play 2400 2400 0 1` with
+`--breach-pressure-overview` and the same `--breach-study <staged-directory>`.
+This fixed view shows the original deployment, closed door, service passage
+and first checkpoint with fog, movement costs and HUD controls hidden.
+
+For a fixed volley review, pass `--render-play width height first count`,
 `--breach-study <staged-directory>` and `--breach-volley <seed>` to the
 executable. Start the corporal with a clear shot at a beetle in the review deck.
 The offline renderer repeats legal shots until no target or AP remains.

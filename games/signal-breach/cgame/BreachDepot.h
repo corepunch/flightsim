@@ -10,7 +10,11 @@
                      camera:(simd_float3)camera orientation:(simd_quatf)orientation;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
++ (NSArray<NSString *> *)missionNames;
+- (instancetype)initWithMission:(NSInteger)number map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
+@property(nonatomic, readonly, copy) NSString *briefing;
 - (void)updateSector:(int)sector;
+- (void)setDoorTravel:(float)fraction;
 @end
 
 // MARK: - Fog of war

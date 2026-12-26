@@ -66,6 +66,23 @@ def zone_rim(bounds):
             Strip("edgeTrim",(X-w,z+w,X,Z-w),1))
 
 
+def pressure_features(bounds, door, lanes):
+    """Frame the door and service crossing with separate flush wear plates."""
+    _, far, _, near = bounds
+    a, b, gate = door
+    if not far < gate < near:
+        return []
+    # Two bright rail beds mark the pockets, with a quiet steel sill
+    # between them. The side crossings use darker cargo grating.
+    strips = [Strip("sillTrim", (a, gate - .24, b, gate + .24), 0)]
+    strips.extend(Strip("cargoTrim", (c, gate - .28, d - .19, gate + .28), 0)
+                  for c, d in lanes)
+    for start, end in ((a, a + .17), (b - .17, b)):
+        strips.extend(Strip("rustTrim", (start, lo, end, hi), 1)
+                      for lo, hi in ((gate - 1.15, gate - .29), (gate + .29, gate + 1.15)))
+    return strips
+
+
 def hall_features(band,doors,ribs,wells,bridge=False):
     L,F,R,N=band
     width=R-L

@@ -2,7 +2,9 @@
 from base64 import b64decode
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import cold_return
@@ -62,7 +64,35 @@ class ColdReturnProps(unittest.TestCase):
             self.assertEqual(len(faces),1)
             normal,uv=faces[0]
             self.assertGreater(normal[1],.4)
-            self.assertTrue(all(.5<u<1 and .5<v<.82 for u,v in uv))
+            self.assertTrue(all(128<u*props.ATLAS_SIZE<256 and 128<v*props.ATLAS_SIZE<210 for u,v in uv))
+
+    def test_pressure_panels_face_the_operator_and_keep_their_texture_gutters(self):
+        used=set()
+        for name in ("toolBench","supplyRack","powerCabinet"):
+            _,faces=props.model(name)
+            for paint,points,uv in faces:
+                if paint not in props.PANELS: continue
+                self.assertNotIn(paint,used)
+                used.add(paint)
+                a,b,c=points[:3]
+                normal=unit(cross(sub(b,a),sub(c,a)))
+                top=paint in ("tools","fan","rackLid")
+                self.assertAlmostEqual(normal[1 if top else 2],1)
+                x,y,X,Y=props.PANELS[paint][1]
+                for u,v in uv:
+                    self.assertTrue(x+props.PAD<=u*props.ATLAS_SIZE<=X-props.PAD)
+                    self.assertTrue(y+props.PAD<=v*props.ATLAS_SIZE<=Y-props.PAD)
+                self.assertGreater(uv[1][0],uv[0][0])  # Left to right
+                self.assertLess(uv[2][1],uv[1][1])     # Front to back or bottom to top
+        self.assertEqual(used,set(props.PANELS))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"atlas.png"
+            props.paint_atlas(path)
+            with Image.open(path) as atlas:
+                for _,(x,y,X,Y) in props.PANELS.values():
+                    self.assertEqual(atlas.getpixel((x,y)),atlas.getpixel((x+props.PAD,y+props.PAD)))
+                    panel=atlas.crop((x,y,X,Y))
+                    self.assertNotEqual(panel.getchannel("R").tobytes(),panel.getchannel("B").tobytes())
 
     def test_equipment_fits_its_cover_after_folding(self):
         deck=cold_return.load()

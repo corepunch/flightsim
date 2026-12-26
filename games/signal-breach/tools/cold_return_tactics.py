@@ -135,6 +135,18 @@ def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=None):
         sight.append(occluded)
 
     free={c for c in points if chars[c[1]*width+c[0]] in WALKABLE}
+    door_edges=[]
+    if door:=level.get("door"):
+        for (x,z),(u,v) in points.items():
+            if not (door["minX"]<u<door["maxX"] and v<door["z"]<=v+CELL):
+                continue
+            peer=(x,z+1)
+            if (peer not in free or (x,z) not in free
+                    or (edges[z*width+x] | sight[z*width+x]) & (1<<2)):
+                raise ValueError(f"Tactics door {door['id']} overlaps a static obstruction")
+            door_edges.append([x,z,*peer])
+        if not door_edges:
+            raise ValueError(f"Tactics door {door['id']} must cross a grid edge")
 
     def snap(at, allowed, distance=CELL):
         a,b=at
@@ -154,13 +166,15 @@ def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=None):
     allies=formation(arrival,exit_,connected,points,edges,width,deck,solid,squad_size)
 
     destinations=[]
-    for x,z,nx,nz,half,*_ in route["gates"]:
+    checkpoints=route.get("checkpoints",[None]*len(route["gates"]))
+    for (x,z,nx,nz,half,*_),at in zip(route["gates"],checkpoints):
         # Follow the same signed crossing as the real-time sectors. A cell
         # on the approach side or beyond a finite gate's jamb isn't a stop.
         def past_gate(p):
             dx,dz=p[0]-x,p[1]-z
             return dx*nx+dz*nz>=UNIT_RADIUS and abs(dx*nz-dz*nx)<=half-UNIT_RADIUS
-        c=snap((x+nx*.8,z+nz*.8),{c for c in connected if past_gate(points[c])})
+        c=snap(at if at is not None else (x+nx*.8,z+nz*.8),
+               {c for c in connected if past_gate(points[c])})
         if c!=exit_ and c not in destinations:
             destinations.append(c)
     destinations.append(exit_)
@@ -180,7 +194,7 @@ def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=None):
         enemies.extend(chosen[:enemies_per_gate])
     units=[[*c,0,faction] for faction,team in enumerate((allies,enemies)) for c in team]
     return {"width":width,"height":height,"levels":1,"origin":list(low),
-            "tiles":"".join(chars),"edges":edges,"sightEdges":sight,
+            "tiles":"".join(chars),"edges":edges,"sightEdges":sight,"doorEdges":door_edges,
             "units":units,"corporal":units.index([*arrival,0,0]),
             "escortArmor":list(ESCORT[:squad_size-1]),
             "exit":[*exit_,0],"destinations":[[*c,0] for c in destinations],

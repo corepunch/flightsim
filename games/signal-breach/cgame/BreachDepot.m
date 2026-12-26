@@ -93,18 +93,24 @@ static NSDictionary *BreachDepotStudyPlan(void) {
     return result;
 }
 
-static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSDictionary *plan) {
-    NSURL *root=DepotStudyRoot();
-    NSData *manifest=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"materials.json"]];
+static NSDictionary<NSString *,NSURL *> *DepotMaterialURLs(NSDictionary *plan, NSURL *url) {
+    if (!url) return nil;
+    NSURL *root=url.URLByDeletingLastPathComponent;
+    NSData *manifest=[NSData dataWithContentsOfURL:url];
     id spec=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL]:nil;
     if (![spec isKindOfClass:NSDictionary.class]) return nil;
     NSMutableSet *required=[NSMutableSet set];
     if (plan[@"propMeshes"]) [required addObject:@"industrial/prop-detail"];
+    NSString *leaf=JSONString(JSONObject(plan,@"door"),@"material");
+    if (leaf) {
+        [required addObject:leaf];
+        [required addObject:[leaf stringByAppendingString:@"-emit"]];
+    }
     for (id row in JSONArray(plan,@"art")) {
         if (![row isKindOfClass:NSArray.class] || ![row count] || ![row[0] isKindOfClass:NSString.class]) return nil;
         NSString *role=row[0];
         [required addObject:role];
-        if ([role hasPrefix:@"lights/"] || [role hasPrefix:@"andromeda-lamp/"])
+        if ([role hasPrefix:@"lights/"] || [role hasPrefix:@"andromeda-lamp/"] || [role hasPrefix:@"pressure/"])
             [required addObject:[role stringByAppendingString:@"-emit"]];
     }
     NSMutableDictionary *urls=[NSMutableDictionary dictionary];
@@ -151,72 +157,6 @@ static SCNMaterial *DepotServiceSheet(NSURL *image) {
     return material;
 }
 
-// MARK: - Tactical grid
-
-static int GridNumber(id object,int fallback) {
-    if (![object isKindOfClass:NSNumber.class]) return fallback;
-    double v=[object doubleValue];
-    return isfinite(v) && v>=INT_MIN && v<=INT_MAX && trunc(v)==v ? (int)v : fallback;
-}
-static BOOL ParseDepotCell(id row,BreachTacticsCell *cell) {
-    if (![row isKindOfClass:NSArray.class] || [row count]<3) return NO;
-    *cell=(BreachTacticsCell){GridNumber(row[0],-1),GridNumber(row[1],-1),GridNumber(row[2],-1)};
-    return cell->x>=0 && cell->z>=0 && cell->level>=0;
-}
-static BOOL GridMask(id rows,int count,uint8_t *bytes) {
-    if (![rows isKindOfClass:NSArray.class] || [rows count]!=(NSUInteger)count) return NO;
-    for (int i=0;i<count;i++) {
-        int n=GridNumber(rows[i],-1);
-        if (n<0 || n>15) return NO;
-        bytes[i]=(uint8_t)n;
-    }
-    return YES;
-}
-static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *storage) {
-    *map=(BreachTacticsMap){0};
-    if (![object isKindOfClass:NSDictionary.class]) return NO;
-    NSDictionary *grid=object;
-    map->width=GridNumber(grid[@"width"],0);
-    map->height=GridNumber(grid[@"height"],0);
-    map->levels=GridNumber(grid[@"levels"],0);
-    if (map->width<1 || map->width>BreachTacticsMaxWidth || map->height<1 ||
-        map->height>BreachTacticsMaxHeight || map->levels!=1) return NO;
-    int count=map->width*map->height*map->levels;
-    id origin=grid[@"origin"], tiles=grid[@"tiles"], units=grid[@"units"];
-    if (![origin isKindOfClass:NSArray.class] || [origin count]!=2 ||
-        ![origin[0] isKindOfClass:NSNumber.class] || ![origin[1] isKindOfClass:NSNumber.class] ||
-        ![tiles isKindOfClass:NSString.class] || ![units isKindOfClass:NSArray.class]) return NO;
-    NSData *ascii=[tiles dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:NO];
-    if (ascii.length!=(NSUInteger)count || !GridMask(grid[@"edges"],count,storage->movement) ||
-        [units count]<1 || [units count]>BreachTacticsMaxUnits || !ParseDepotCell(grid[@"exit"],&map->exit)) return NO;
-    map->originX=[origin[0] floatValue]; map->originZ=[origin[1] floatValue];
-    if (!isfinite(map->originX) || !isfinite(map->originZ)) return NO;
-    memcpy(storage->tiles,ascii.bytes,ascii.length);
-    map->tiles=storage->tiles; map->edgeMask=storage->movement; map->requireExtraction=true;
-    if (grid[@"sightEdges"]) {
-        if (!GridMask(grid[@"sightEdges"],count,storage->sight)) return NO;
-        map->sightMask=storage->sight;
-    }
-    id destinations=grid[@"destinations"];
-    if (![destinations isKindOfClass:NSArray.class] || [destinations count]<1 ||
-        [destinations count]>BreachTacticsMaxDestinations) return NO;
-    map->destinationCount=(int)[destinations count];
-    for (int i=0;i<map->destinationCount;i++)
-        if (!ParseDepotCell(destinations[i],&map->destinations[i]) || [destinations[i] count]!=3) return NO;
-    map->unitCount=(int)[units count];
-    for (int i=0;i<map->unitCount;i++) {
-        id row=units[i];
-        BreachTacticsCell cell;
-        if (!ParseDepotCell(row,&cell) || [row count]!=4) return NO;
-        int enemy=GridNumber(row[3],-1);
-        if (enemy<0 || enemy>1) return NO;
-        map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
-                                          .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
-    }
-    map->corporal=GridNumber(grid[@"corporal"],-1);
-    return map->corporal>=0 && map->corporal<map->unitCount && !map->starts[map->corporal].enemy;
-}
-
 static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float *result) {
     if (![row isKindOfClass:NSArray.class] || row.count!=start+count) return NO;
     for (NSUInteger i=0;i<count;++i) {
@@ -237,15 +177,15 @@ static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, 
     [activeMaterials addObject:material];
 }
 
-static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette,
+static BOOL DepotBuildDeck(SCNNode *root, NSDictionary *plan, NSURL *url, BOOL campaign, NSDictionary<NSString *,SCNMaterial *> *palette,
                             NSMutableArray<SCNMaterial *> *activeMaterials) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
     NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
     const float lightmapRange=JSONFloat(plan[@"radiosity"],@"range",1);
     if (!isfinite(lightmapRange) || lightmapRange<=0) return NO;
-    if (art.count<1 || art.count>2304 || spots.count>48 || signs.count!=BreachSectorCount ||
+    if (art.count<1 || art.count>2304 || spots.count>48 || signs.count!=(campaign ? 0 : BreachSectorCount) ||
         charts.count!=art.count || ![plan[@"radiosity"][@"version"] isEqual:@1]) return NO;
-    NSURL *url=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
+    if (!url) return NO;
     CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
     if (!imageSource) return NO;
     CGImageRef image=CGImageSourceCreateImageAtIndex(imageSource,0,NULL);
@@ -348,7 +288,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             if (!geometry) return NO;
             geometry.firstMaterial=finish;
             SCNNode *equipment=[SCNNode nodeWithGeometry:geometry];
-            equipment.name=@"Cold Return / Equipment";
+            equipment.name=@"Deck equipment";
             [root addChildNode:equipment];
         }
     }
@@ -398,26 +338,70 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     return YES;
 }
 
+// MARK: - Pressure lock
+
+// A single box shares its painted centre seal on the front and back.
+// Both leaves use the same geometry, rotated about the meeting edge.
+static SCNNode *PressureLeaf(float width, SCNMaterial *finish) {
+    DepotBatch *leaf=[DepotBatch new];
+    leaf.fitsTextureToBoxFaces=YES;
+    leaf.mirrorRearFace=YES;
+    [leaf boxAt:(simd_float3){width*.5f,1.32,0} size:(simd_float3){width,2.63,.24}];
+    finish.emission.intensity=1.35;
+    return [leaf nodeWithMaterial:finish];
+}
+
 // MARK: - Scenery
 
 @implementation BreachDepot {
     SCNNode *_beacons[BreachSectorCount];
+    SCNNode *_leaves[2];
+    SCNMaterial *_doorIndicator;
+    float _leafWidth;
     NSArray<SCNMaterial *> *_studyEffectMaterials;
     BOOL _effectActive;
 }
++ (NSArray<NSString *> *)missionNames {
+    NSURL *url=FSURL(@"environment/campaign",@"missions",@"json");
+    NSData *data=url ? [NSData dataWithContentsOfURL:url] : nil;
+    id names=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    if (![names isKindOfClass:NSArray.class] || [names count]!=10) return nil;
+    for (id name in names) if (![name isKindOfClass:NSString.class] || ![name length]) return nil;
+    return names;
+}
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
+    return [self initWithMission:0 map:map storage:storage];
+}
+- (instancetype)initWithMission:(NSInteger)number map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
     if (!(self=[super init])) return nil;
-    NSDictionary *plan=BreachDepotStudyPlan();
+    NSDictionary *plan;
+    NSURL *manifest,*lightmap;
+    if (number) {
+        NSString *directory=@"environment/campaign";
+        NSString *name=[NSString stringWithFormat:@"%02ld",(long)number];
+        NSURL *url=FSURL(directory,name,@"json");
+        NSData *bytes=url ? [NSData dataWithContentsOfURL:url] : nil;
+        plan=bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
+        if (![plan isKindOfClass:NSDictionary.class] || ![plan[@"schema"] isEqual:@2]) return nil;
+        manifest=FSURL(directory,@"finishes",@"json");
+        lightmap=FSURL(directory,[name stringByAppendingString:@"-light"],@"png");
+    } else {
+        plan=BreachDepotStudyPlan();
+        if (!plan) return nil;
+        manifest=[DepotStudyRoot() URLByAppendingPathComponent:@"materials.json"];
+        lightmap=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
+    }
+    _briefing=[JSONString(plan,@"briefing") copy];
     NSDictionary *grid=plan[@"tactics"];
-    if (!LoadGrid(grid,map,storage)) return nil;
+    if (!BreachLoadGrid(grid,map,storage)) return nil;
     NSArray *armor=JSONArray(grid,@"escortArmor");
     for (id slot in armor)
         if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return nil;
     _escortArmor=[armor copy];
     _node=[SCNNode node];
-    NSDictionary *study=DepotStudyURLs(plan);
+    NSDictionary *study=DepotMaterialURLs(plan,manifest);
     if (!study) {
-        NSLog(@"SignalBreach: Cold Return materials are missing or incomplete.");
+        NSLog(@"SignalBreach: Deck materials are missing or incomplete.");
         return nil;
     }
     NSMutableDictionary *palette=[NSMutableDictionary dictionary];
@@ -428,16 +412,63 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     }
     SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);
     NSMutableArray<SCNMaterial *> *materialsWithEffects=[NSMutableArray array];
-    if (!DepotBuildStudy(_node,plan,palette,materialsWithEffects)) return nil;
+    if (!DepotBuildDeck(_node,plan,lightmap,number!=0,palette,materialsWithEffects)) return nil;
+    SCNNode *assembly=nil;
+    if (plan[@"door"] || map->doorEdgeCount) {
+        NSDictionary *door=JSONObject(plan,@"door");
+        float left=JSONFloat(door,@"minX",NAN), right=JSONFloat(door,@"maxX",NAN);
+        float z=JSONFloat(door,@"z",NAN);
+        if (!map->doorEdgeCount || !JSONBool(door,@"closed",NO) || !isfinite(left) || !isfinite(right) ||
+            !isfinite(z) || right-left<2 || fabsf(right-left-map->doorEdgeCount*BreachTacticsCellMeters)>.001f)
+            return nil;
+        for (int i=0;i<map->doorEdgeCount;i++) {
+            BreachTacticsDoorEdge e=map->doorEdges[i];
+            simd_float3 a=BreachBoardCenter(map,e.from,0), b=BreachBoardCenter(map,e.to,0);
+            if (a.x!=b.x || fabsf(a.x-(left+(i+.5f)*BreachTacticsCellMeters))>.001f ||
+                !(a.z<z && z<=b.z)) return nil;
+        }
+        _leafWidth=(right-left)*.5f;
+        assembly=[SCNNode node];
+        assembly.name=@"Pressure lock";
+        assembly.simdPosition=(simd_float3){left+_leafWidth,0,z};
+        NSString *leaf=JSONString(door,@"material") ?: @"industrial/ceramic";
+        if (!palette[leaf]) return nil;
+        _leaves[0]=PressureLeaf(_leafWidth,[palette[leaf] copy]);
+        _leaves[1]=[_leaves[0] clone];
+        _leaves[0].simdEulerAngles=(simd_float3){0,M_PI,0};
+        [assembly addChildNode:_leaves[0]];
+        [assembly addChildNode:_leaves[1]];
+        // A single metal bezel and ribbed lens on each face of both jambs.
+        DepotBatch *indicators=[DepotBatch new];
+        indicators.fitsTextureToBoxFaces=YES;
+        for (int side=-1;side<=1;side+=2)
+            for (int face=-1;face<=1;face+=2)
+                [indicators boxAt:(simd_float3){side*(_leafWidth+.115f),1.31,face*.42}
+                             size:(simd_float3){.213,1.04,.042}];
+        _doorIndicator=[palette[number ? @"lights/jamb" : @"andromeda-lamp/gate"] copy];
+        if (!_doorIndicator) return nil;
+        // The blue channel separates the lens from the neutral steel surround.
+        _doorIndicator.emission.contents=DepotColor(0xff881a);
+        _doorIndicator.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+            @"#pragma body\n"
+             "float lens = saturate(3.0 * (_surface.diffuse.b - _surface.diffuse.r));"
+             "_surface.emission.rgb *= lens;"
+             "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(_surface.diffuse.r),lens);"};
+        [assembly addChildNode:[indicators nodeWithMaterial:_doorIndicator]];
+        [_node addChildNode:assembly];
+    }
     _studyEffectMaterials=[materialsWithEffects copy];
-    _node.name=@"Cold Return / Service deck";
+    _node.name=JSONString(plan,@"location");
     NSArray *gates=JSONArray(plan[@"route"],@"gates");
-    if (gates.count!=BreachSectorCount) return nil;
-    for (int i=0;i<BreachSectorCount;++i) {
+    if (gates.count!=(number ? 0 : BreachSectorCount)) return nil;
+    for (NSUInteger i=0;i<gates.count;++i) {
         NSArray *gate=gates[i];
         float f[5];
         if (![gate isKindOfClass:NSArray.class] || gate.count<5 ||
             !StudyNumbers([gate subarrayWithRange:NSMakeRange(0,5)],0,5,f)) return nil;
+        // The sliding door already has integral status lamps.
+        BOOL atDoor=assembly && fabsf(f[1]-assembly.simdPosition.z)<.001f && fabsf(f[0]-assembly.simdPosition.x)<.001f;
+        if (atDoor) continue;
         DepotBatch *markers=[DepotBatch new];
         for (int side=-1;side<=1;side+=2) {
             float offset=side*(f[4]+.08f);
@@ -470,6 +501,15 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         [m setValue:position forKey:BreachEffectLightPositionKey];
         [m setValue:intensity forKey:BreachEffectLightColorKey];
     }
+}
+
+- (void)setDoorTravel:(float)fraction {
+    if (!_doorIndicator) return;
+    float slide=_leafWidth*fraction;
+    _leaves[0].simdPosition=(simd_float3){-slide,0,0};
+    _leaves[1].simdPosition=(simd_float3){slide,0,0};
+    if (fraction<=0 || fraction>=1)
+        _doorIndicator.emission.contents=DepotColor(fraction>=1 ? 0x41ffd1 : 0xff881a);
 }
 
 - (void)updateSector:(int)sector {

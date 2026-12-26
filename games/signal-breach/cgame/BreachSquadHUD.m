@@ -134,6 +134,37 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
     _pressed.alpha/=.65;
     _pressed=nil;
 }
+- (void)campaignMenu:(NSDictionary *)values size:(CGSize)size insets:(ScreenInsets)insets {
+    NSArray *names=values[@"missions"];
+    NSUInteger current=[values[@"mission"] unsignedIntegerValue];
+    NSUInteger completed=[values[@"completed"] unsignedIntegerValue];
+    CGFloat width=MIN(540,size.width-insets.left-insets.right-24);
+    CGFloat height=size.height-insets.top-insets.bottom;
+    CGFloat pitch=MIN(66,(height-96)/5);
+    CGFloat left=insets.left+(size.width-insets.left-insets.right-width)*.5;
+    CGFloat top=insets.bottom+(height+pitch*5)*.5;
+    SKSpriteNode *shade=[SKSpriteNode spriteNodeWithColor:Ink(0x050e18,.96) size:size];
+    [self addItem:shade frame:(CGRect){CGPointZero,size} action:@"missions"];
+    SKLabelNode *heading=UIButtonLabel(L10n(@"tactics.missions"),19,CGPointMake(left+width*.5,top+24));
+    heading.fontColor=Ink(0x87f9d9,1);
+    [self addChild:heading];
+    for (NSUInteger i=0;i<names.count;i++) {
+        const BOOL active=i+1==current, done=(completed&(1u<<i))!=0;
+        CGRect frame=CGRectMake(left+i%2*(width+8)*.5,top-(i/2+1)*pitch+3,(width-8)*.5,pitch-6);
+        SKShapeNode *tile=Plate(frame.size,10,Ink(active?0x204951:0x142734,1));
+        tile.strokeColor=Ink(active?0x84f7dc:0x304855,1); tile.lineWidth=active?2:1;
+        SKLabelNode *number=UIButtonLabel([NSString stringWithFormat:@"%02lu  %@",(unsigned long)i+1,
+            done ? L10n(@"tactics.cleared") : @""],10,CGPointMake(0,9));
+        number.fontColor=Ink(done?0x84f7dc:0xffcb69,1);
+        [tile addChild:number];
+        SKLabelNode *name=UIButtonLabel(names[i],14,CGPointMake(0,-8));
+        UIFitControlLabel(name,frame.size.width-14);
+        [tile addChild:name];
+        [self addItem:tile frame:frame action:[NSString stringWithFormat:@"mission-%lu",(unsigned long)i+1]];
+    }
+    SKLabelNode *resume=UIButtonLabel(L10n(@"tactics.resume"),15,CGPointZero);
+    [self addItem:resume frame:CGRectMake(left,top-pitch*5-46,width,44) action:@"missions"];
+}
 - (void)layout:(CGSize)size insets:(ScreenInsets)insets values:(NSDictionary *)values
           game:(const BreachTactics *)game health:(const int *)health selected:(int)selected
          armor:(NSString *__strong const *)armor {
@@ -144,16 +175,48 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
         _tree=[ScreenTree named:@"breach-tactics"];
         [self loadPortraits:armor count:game->unitCount];
     }
+    if ([values[@"choosing"] boolValue]) {
+        [self campaignMenu:values size:size insets:insets];
+        return;
+    }
     ScreenEdges safe={insets.top,insets.left,insets.bottom,insets.right};
     ScreenTreeLayout *layout=[[ScreenTreeLayout alloc] initWithTree:_tree values:values size:size safe:safe measure:nil];
     const CGFloat bottom=insets.bottom+12,left=insets.left+12,right=size.width-insets.right-12;
     const CGFloat width=right-left;
     const BOOL playing=[values[@"playing"] boolValue], ready=[values[@"ready"] boolValue];
+    NSUInteger current=[values[@"mission"] unsignedIntegerValue];
+    NSArray *names=values[@"missions"];
+    BOOL campaign=current && current<=names.count;
+    BOOL briefing=campaign && playing && game->turn==1 && size.height>600;
+    if (campaign) {
+        CGFloat w=MIN(310,width-4);
+        CGRect frame=CGRectMake(left+(width-w)*.5,size.height-insets.top-52,w,44);
+        SKShapeNode *pill=Plate(frame.size,12,Ink(0x07121b,.95));
+        pill.lineWidth=1; pill.strokeColor=Ink(0x547381,.82);
+        NSString *text=[NSString stringWithFormat:@"☰   %02lu / %02lu    %@",(unsigned long)current,
+                        (unsigned long)names.count,names[current-1]];
+        SKLabelNode *name=UIButtonLabel(text,15,CGPointZero);
+        name.fontColor=Ink(0x8bf6dd,1);
+        UIFitControlLabel(name,w-20);
+        [pill addChild:name];
+        [self addItem:pill frame:frame action:ready?@"missions":@""];
+        if (briefing) {
+            SKShapeNode *strip=Plate(CGSizeMake(w,42),10,Ink(0x07121b,.90));
+            strip.position=CGPointMake(CGRectGetMidX(frame),frame.origin.y-24);
+            SKLabelNode *hint=UIButtonLabel(values[@"briefing"],12,CGPointZero);
+            hint.numberOfLines=0;
+            hint.preferredMaxLayoutWidth=w-16;
+            hint.lineBreakMode=NSLineBreakByWordWrapping;
+            if (hint.frame.size.height>36) [hint setScale:36/hint.frame.size.height];
+            [strip addChild:hint];
+            [self addChild:strip];
+        }
+    }
     int team=0;
     if (playing) for (int i=0;i<game->unitCount;i++) if (!game->units[i].enemy) ++team;
     // Keep portrait taps off the action buttons, even on a short landscape view.
     const CGFloat low=bottom+([values[@"showOrder"] boolValue]?104:54);
-    const CGFloat high=size.height-insets.top-6;
+    const CGFloat high=size.height-insets.top-(briefing?106:campaign?60:6);
     const CGFloat scale=1.25;
     const CGFloat pitch=MIN(65*scale,(high-low)/MAX(1,team));
     const CGFloat portraitScale=MIN(scale,pitch/60);
@@ -176,8 +239,9 @@ static SKNode *SquadPortrait(SKTexture *texture,int number,BOOL alive,int ap,BOO
         ScreenTreeNode *item=_tree.nodes[i];
         if (item.kind!=ScreenNodeButton || [layout hiddenAt:i]) continue;
         BOOL fire=[item.action isEqualToString:@"execute"], end=[item.action isEqualToString:@"end"];
+        BOOL advance=[item.action isEqualToString:@"next"];
         CGFloat w=fire ? MIN(width,250) : buttonWidth;
-        CGRect frame=CGRectMake(right-w,bottom+(fire?54:0),w,46);
+        CGRect frame=CGRectMake(right-w,bottom+((fire||advance)?54:0),w,46);
         SKShapeNode *button=Plate(frame.size,13,end ? amber : mint);
         button.lineWidth=1;
         button.strokeColor=Ink(0xfff1c6,.7);
