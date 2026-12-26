@@ -9,10 +9,66 @@ NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
              MeshFloatSource(stream,SCNGeometrySourceSemanticTexcoord,2,6*sizeof(float),LCMeshStride)];
 }
 
-static NSArray<SCNGeometrySource *> *LCSceneSources(LCMesh *mesh) {
-    SCNGeometrySource *color=MeshFloatSource(mesh.colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
-    return [LCSceneMeshSources(mesh.vertices) arrayByAddingObject:color];
+static NSArray<SCNGeometrySource *> *LCSceneAttributes(NSData *vertices, NSData *colors) {
+    SCNGeometrySource *color=MeshFloatSource(colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
+    return [LCSceneMeshSources(vertices) arrayByAddingObject:color];
 }
+static NSArray<SCNGeometrySource *> *LCSceneSources(LCMesh *mesh) {
+    return LCSceneAttributes(mesh.vertices, mesh.colors);
+}
+
+static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeometryElement *> *elements,
+                            NSArray<SCNMaterial *> *materials) {
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
+    geometry.materials = materials;
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
+@interface LCPreparedIndexGroup : NSObject
+@property(nonatomic) NSInteger slot;
+@property(nonatomic) NSUInteger width;
+@property(nonatomic,strong) NSData *indices;
+@end
+@implementation LCPreparedIndexGroup
+@end
+
+@implementation LCPreparedSceneMesh {
+    NSData *_vertices, *_colors;
+    NSArray<LCPreparedIndexGroup *> *_groups;
+}
+- (instancetype)initWithMesh:(LCMesh *)mesh {
+    if (!(self = [super init])) return nil;
+    _vertices = mesh.vertices;
+    _colors = mesh.colors;
+    NSUInteger vertexCount = _vertices.length / LCMeshStride;
+    NSMutableArray *groups = [NSMutableArray arrayWithCapacity:mesh.groups.count];
+    for (LCMeshGroup *source in mesh.groups) {
+        NSUInteger width;
+        NSData *data = MeshCompactTriangleIndices(source.indices, vertexCount, &width);
+        if (!data) [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld", (long)source.slot];
+        LCPreparedIndexGroup *group = [LCPreparedIndexGroup new];
+        group.slot = source.slot;
+        group.width = width;
+        group.indices = data;
+        _indexBytes += data.length;
+        [groups addObject:group];
+    }
+    _groups = groups.copy;
+    return self;
+}
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+    if (!_groups.count) return nil;
+    NSMutableArray *elements = [NSMutableArray arrayWithCapacity:_groups.count];
+    NSMutableArray *materials = [NSMutableArray arrayWithCapacity:_groups.count];
+    for (LCPreparedIndexGroup *group in _groups) {
+        if (group.slot < 0 || (NSUInteger)group.slot >= palette.count)
+            [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld", (long)group.slot];
+        [elements addObject:MeshTriangles(group.indices, group.width)];
+        [materials addObject:palette[group.slot]];
+    }
+    return LCSceneNode(LCSceneAttributes(_vertices, _colors), elements, materials);
+}
+@end
 static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
     if(!groups.count)return nil;
     NSUInteger vertexCount=sources.firstObject.vectorCount;
@@ -24,9 +80,7 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
         [elements addObject:element];
         [materials addObject:palette[group.slot]];
     }
-    SCNGeometry *geometry=[SCNGeometry geometryWithSources:sources elements:elements];
-    geometry.materials=materials;
-    return [SCNNode nodeWithGeometry:geometry];
+    return LCSceneNode(sources, elements, materials);
 }
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
     if(!mesh)return nil;

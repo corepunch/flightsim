@@ -74,7 +74,7 @@ static inline BOOL MeshReadIndex(SCNGeometryElement *element, NSUInteger index, 
 // A producer accumulates ordinary uint32_t indices. Once the final vertex
 // count is known, narrow losslessly where all addresses fit. SceneKit owns
 // the returned element and never needs the temporary 32-bit stream.
-static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
+static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSUInteger vertexCount, NSUInteger *width) {
     if (!indices.length || indices.length % (3 * sizeof(uint32_t)) || !vertexCount) return nil;
     NSUInteger count = indices.length / sizeof(uint32_t);
     const uint32_t *src = indices.bytes;
@@ -85,7 +85,14 @@ static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *
         if (src[i] >= vertexCount) return nil;
         if (fits) dst[i] = (uint16_t)src[i];
     }
-    return fits ? MeshTriangleElement16(narrow) : MeshTriangleElement(indices);
+    *width = fits ? sizeof(uint16_t) : sizeof(uint32_t);
+    return fits ? narrow : indices;
+}
+
+static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
+    NSUInteger width;
+    NSData *data = MeshCompactTriangleIndices(indices, vertexCount, &width);
+    return data ? MeshTriangles(data, width) : nil;
 }
 
 // MARK: - Wheel profiles

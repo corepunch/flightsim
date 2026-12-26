@@ -126,7 +126,9 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic,strong) LCCityMap *city;
 @property(nonatomic) NSInteger key;
 @property(nonatomic) BOOL detail;
+@property(nonatomic) BOOL keepBoundaryMesh;
 @property(nonatomic,strong) LCMesh *mesh;
+@property(nonatomic,strong) LCPreparedSceneMesh *prepared;
 @property(nonatomic,strong) NSError *error;
 @end
 @implementation LCStreetJob
@@ -134,7 +136,12 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
     @autoreleasepool {
         if (self.cancelled) return;
         NSError *error;
-        self.mesh = [_city terrainMesh:_key detail:_detail error:&error];
+        LCMesh *mesh = [_city terrainMesh:_key detail:_detail error:&error];
+        if (self.cancelled) return;
+        // The coastal extension inspects the full CPU triangle stream only
+        // for outer base cells. Other cells publish their final index width.
+        if (_keepBoundaryMesh) self.mesh = mesh;
+        else if (mesh) self.prepared = [[LCPreparedSceneMesh alloc] initWithMesh:mesh];
         self.error = error;
     }
 }
@@ -435,23 +442,28 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     job.city = _city;
     job.key = key;
     job.detail = detail;
+    LCSurveyGrid grid = _city.grid;
+    NSInteger x = key % grid.columns, z = key / grid.columns;
+    job.keepBoundaryMesh = !detail && (x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows);
     _streetJobs[request] = job;
     [_streetQueue addOperation:job];
 }
 
-- (LCMesh *)takeStreet:(NSInteger)key detail:(BOOL)detail {
+- (SCNNode *)takeStreet:(NSInteger)key detail:(BOOL)detail boundaryMesh:(LCMesh * __strong *)boundaryMesh {
     NSNumber *request = @(2*key+detail);
     LCStreetJob *job = _streetJobs[request];
     [_streetJobs removeObjectForKey:request];
-    if (job.finished) {
+    if (job.finished && !job.cancelled) {
         NSAssert(!job.error,@"Invalid map cell %@: %@",@(key),job.error);
-        return job.mesh;
+        if (boundaryMesh) *boundaryMesh = job.mesh;
+        return job.prepared ? [job.prepared nodeWithPalette:_streetPalette] : LCSceneMeshNode(job.mesh,_streetPalette);
     }
     [job cancel];
     NSError *error;
     LCMesh *mesh = [_city terrainMesh:key detail:detail error:&error];
     NSAssert(!error,@"Invalid map cell %@: %@",@(key),error);
-    return mesh;
+    if (boundaryMesh) *boundaryMesh = mesh;
+    return LCSceneMeshNode(mesh,_streetPalette);
 }
 
 // Only the two photo leaf finishes receive the clock. Each scene shares
@@ -723,11 +735,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             }
             SCNNode *terrain = _loaded[box];
             if (!terrain) {
-                LCMesh *base = [self takeStreet:key detail:NO];
-                NSAssert(base,@"Missing ground geometry for cell %@",box);
-                terrain = LCSceneMeshNode(base,_streetPalette);
+                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
+                LCMesh *base = nil;
+                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
+                NSAssert(terrain,@"Missing ground geometry for cell %@",box);
                 terrain.name = @"CityMap:terrain";
-                if (x==0 || z==0 || x+1==grid.columns || z+1==grid.rows) {
+                if (boundary) {
                     LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
                     if (horizon) {
                         SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
@@ -779,8 +792,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             }
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
-                LCMesh *controls = [self takeStreet:key detail:YES];
-                if (controls) [node addChildNode:LCSceneMeshNode(controls,_streetPalette)];
+                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
+                if (controls) [node addChildNode:controls];
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];
