@@ -165,6 +165,11 @@ jobs:
           path: ${{ runner.temp }}/harbor-startup/launch-*.plist
           retention-days: 1
           if-no-files-found: error
+      - name: Inspect native VM categories during a separate Harbor launch
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
+        run: |
+          HARBOR_STARTUP_VM_OBSERVER="$PWD/games/harbor-district/tests/startup-vm-observer.py" \
+            make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

@@ -112,6 +112,21 @@ static void RecordStage(NSString *name,SCNScene *scene) {
 }
 static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
+    const char *observer=getenv("HARBOR_STARTUP_VM_OBSERVER");
+    if (observer && ([name isEqualToString:@"00-ready-before-draw"] ||
+                     [name isEqualToString:@"01-first-completed-frame"])) {
+        printf("VM checkpoint %s: %llu physical bytes\n", name.UTF8String,
+               [ResidentStages[name][@"physicalBytes"] unsignedLongLongValue]);
+        fflush(stdout);
+        @autoreleasepool {
+            NSTask *task=[[NSTask alloc]init];
+            task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/python3"];
+            task.arguments=@[@(observer),[@(getpid()) stringValue],name];
+            HCheck([task launchAndReturnError:NULL]);
+            [task waitUntilExit];
+            HCheck(task.terminationStatus==0);
+        }
+    }
 }
 static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
