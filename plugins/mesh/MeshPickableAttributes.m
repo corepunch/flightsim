@@ -86,7 +86,7 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
             [draw addObject:element];
             // Native segment tests require NSData. This immutable view keeps
             // the Metal allocation alive without retaining the builder bytes.
-            NSData *view=[NSData dataWithBytesNoCopy:buffer.contents length:indices.length
+            NSData *view=[[NSData alloc] initWithBytesNoCopy:buffer.contents length:indices.length
                                         deallocator:^(void *p,NSUInteger n){ (void)buffer.length; }];
             [pick addObject:[SCNGeometryElement geometryElementWithData:view primitiveType:e.primitiveType
                                                          primitiveCount:e.primitiveCount bytesPerIndex:e.bytesPerIndex]];
