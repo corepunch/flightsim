@@ -110,14 +110,10 @@ static NSArray *BalconyMaterials(void) {
     static NSArray *materials;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSMutableArray *slots = [NSMutableArray array];
-        for (NSString *file in @[@"concrete_floor_02.jpg",@"metal_plate_02.jpg"]) {
-            SCNMaterial *m = LCSceneTexture(file,YES);
-            LCUseVertexVisibility(m,NO);
-            if (!slots.count) m.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
-            [slots addObject:m];
-        }
-        materials = [slots copy];
+        SCNMaterial *concrete = LCSceneTexture(@"concrete_floor_02.jpg",YES);
+        LCUseVertexVisibility(concrete,NO);
+        concrete.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
+        materials = @[concrete];
     });
     return materials;
 }

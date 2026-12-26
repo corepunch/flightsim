@@ -57,11 +57,9 @@ and full release across repeated map traversal.
   The skyline omits marquee geometry.
   [LCRollingShutter](src/LCRollingShutter.m) handles moving garage gates.
 - [LCBalcony](src/LCBalcony.m) reads the slab width,
-  door threshold, lintel and projection from each balcony mark. Leave the
-  wall shadow and doors in the photo. The separate mesh uses the concrete
-  and metal photographs from [Architecture](textures). Nearby
-  railings include individual bars. The middle distance keeps corner posts
-  and handrails. The skyline keeps the projecting slabs.
+  door threshold, lintel and projection from each balcony mark. Each LOD
+  uses the same concrete box with five exposed faces (10 triangles).
+  The wall closes the back. Doors and contact shadows stay in the photo.
 - [FlightBuildings](flight/FlightBuildings.m) supplies contours and terrain
   texture scale to [LCBuildFootprint](src/LCFootprint.m) for flight terrain.
 
