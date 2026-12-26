@@ -6,6 +6,7 @@
 @interface HStockMotionTakes : NSObject
 - (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family;
 - (SkeletalSceneTake *)takeForSemantic:(NSString *)semantic;
+@property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *typedClips;
 @end
 
 @interface HPersonRecipe : NSObject
@@ -40,17 +41,52 @@ static NSArray<NSString *> *HClipSlots(void) {
     return slots;
 }
 
-static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
+static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
     static SkeletalClipLibrary *library;
+    static SkeletalClipLibrary *typedLibrary;
     static dispatch_once_t once;
-    dispatch_once(&once,^{library=[SkeletalClipLibrary new];});
+    dispatch_once(&once,^{
+        library=[SkeletalClipLibrary new];
+        NSString *directory=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
+        if (directory.isAbsolutePath) {
+            typedLibrary=[[SkeletalClipLibrary alloc]initWithStockTracksDirectory:
+                [NSURL fileURLWithPath:directory isDirectory:YES]];
+        }
+    });
+    return typed?typedLibrary:library;
+}
+
+static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
     BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
     // The recipe retains the registered clip; each actor samples its own
     // simulation timeline with independently owned animation tracks.
-    return [library clipAtURL:url armature:@"Armature" looping:looping
-                blendDuration:SkeletalMotionTransitionSeconds
-                     trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
-               usesPlayerClock:NO error:error];
+    return [HStockClipLibrary(NO) clipAtURL:url armature:@"Armature" looping:looping
+        blendDuration:SkeletalMotionTransitionSeconds
+        trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
+        usesPlayerClock:NO error:error];
+}
+
+static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibrary *library, NSURL *directory,
+    NSString *appearance, HMotionSet *family, NSError **error) {
+    if (!library) return nil;
+    BOOL player=[appearance isEqual:@"player"];
+    NSMutableDictionary *clips=[NSMutableDictionary dictionary];
+    NSArray<NSString *> *slots=HClipSlots();
+    for (NSUInteger index=0; index<slots.count; ++index) {
+        NSString *slot=slots[index];
+        if (!player && [slot isEqual:@"jump"]) continue;
+        HBenchMotion *bench=[slot isEqual:@"bench"]?HBenchMotionForAppearance(appearance):nil;
+        if ([slot isEqual:@"bench"] && !bench) continue;
+        NSString *take=bench.take?:[family movement:slot].take ?: ([slot isEqual:@"idle"] ? family.idle : slot);
+        NSURL *url=[directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
+        BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
+        SkeletalClip *clip=[library clipAtURL:url armature:@"Armature" looping:looping
+            blendDuration:SkeletalMotionTransitionSeconds trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
+            usesPlayerClock:NO error:error];
+        if (!clip) return nil;
+        clips[@(index)]=clip;
+    }
+    return clips.copy;
 }
 
 @implementation HStockMotionTakes {
@@ -85,7 +121,14 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
         NSString *name = [semantic isEqualToString:@"bench"] ? _bench.take : movement.take ?: (idle ? _family.idle : semantic);
         NSURL *url = [_directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"usdz"]];
         NSError *error = nil;
-        SkeletalClip *clip = HUSDClip(semantic, url, &error);
+        SkeletalClip *clip = _typedClips[@(slot)] ?: HUSDClip(semantic, url, &error);
+        if (!clip) {
+            if (!_failedTakes) _failedTakes = [NSMutableSet set];
+            [_failedTakes addObject:semantic];
+            NSLog(@"Harbor character %@ motion %@: %@", _appearance, semantic,
+                  error ?: HCharacterError(NSFileReadCorruptFileError));
+            return nil;
+        }
         NSUInteger strides=movement?movement.strides:1;
         SkeletalMotionTiming timing={clip.duration,movement?movement.metresPerSecond*clip.duration/strides:0,
             movement?movement.leftStance:0,strides,movement!=nil||idle};
@@ -137,6 +180,9 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     HMotionSet *family=[motions motionForAppearance:appearance];
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
+    SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
+    NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
+    BOOL typed=clips!=nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
     if (!templateNode) return nil;
@@ -145,9 +191,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
+    if (typed && !SkeletalStockClipsFitArmature(clips.allValues,rig)) typed=NO;
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
     recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
+    if (typed) recipe.motionTakes.typedClips=clips;
     recipe.scale = height / 1.88f;
     return recipe;
 }

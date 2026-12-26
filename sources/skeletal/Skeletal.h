@@ -35,11 +35,16 @@ typedef struct {
 // pack owns its library, and recipes own any clips they use. The index
 // itself does not keep retired clips or temporary imported scenes alive.
 @interface SkeletalClipLibrary : NSObject
+// Opt-in for diagnostics with pre-cooked, digest-matched manual USD tracks.
+- (nullable instancetype)initWithStockTracksDirectory:(NSURL *)directory;
 - (nullable SkeletalClip *)clipAtURL:(NSURL *)url armature:(NSString *)armature
                             looping:(BOOL)looping blendDuration:(NSTimeInterval)duration
                            trackKey:(nullable NSString *)trackKey usesPlayerClock:(BOOL)usesPlayerClock
                              error:(NSError * _Nullable * _Nullable)error;
 @end
+
+// Qualify an entire diagnostic take set against its model template before use.
+BOOL SkeletalStockClipsFitArmature(NSArray<SkeletalClip *> *clips, SCNNode *armature);
 
 @interface SkeletalPlayer : NSObject
 // Takes over animation on the instance's armature. Clips can be shared by all instances.
@@ -50,6 +55,7 @@ typedef struct {
 - (BOOL)registerManualClip:(SkeletalClip *)clip slot:(NSUInteger)slot;
 @property(nonatomic, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, getter=isBlending) BOOL blending;
+@property(nonatomic, readonly) BOOL usesStockTracks;
 - (void)reset;
 // Explicitly release/rebind the SceneKit armature while preserving every
 // manually sampled track, outgoing weight and fade clock. Player-clock clips
@@ -61,6 +67,10 @@ typedef struct {
 - (void)applyFrame:(SkeletalFrame)frame deltaTime:(NSTimeInterval)dt;
 // Synchronize a fading clip without making it the new target.
 - (void)sampleFrame:(SkeletalFrame)frame;
+// Present once after the target and its outgoing gait samples have been set.
+- (void)beginManualPoseUpdate;
+- (void)endManualPoseUpdate;
+- (NSArray<NSDictionary *> *)trackReceipt;
 @end
 
 NS_ASSUME_NONNULL_END

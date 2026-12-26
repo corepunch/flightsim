@@ -36,9 +36,22 @@ $(OUT)/StockTracksTests: sources/skeletal/tests/StockTracksTests.c sources/skele
 .PHONY: check-authored-clips
 check-authored-clips: $(OUT)/ClipLibraryTests
 	@"$<"
-$(OUT)/ClipLibraryTests: sources/skeletal/tests/ClipLibraryTests.m sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h $(TOOLCHAIN) $(RULES)
+$(OUT)/ClipLibraryTests: sources/skeletal/tests/ClipLibraryTests.m sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h \
+        sources/skeletal/SkeletalStockTracks.h $(TOOLCHAIN) $(RULES)
 	@mkdir -p "$(@D)"
 	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -framework QuartzCore -o "$@"
+
+STOCK_POSE_MODE ?= strict
+.PHONY: check-stock-poses
+check-stock-poses: $(OUT)/StockPoseTests
+	@test -n "$(HARBOR_STOCK_TRACKS_DIR)" || { echo "Set HARBOR_STOCK_TRACKS_DIR to the cooked SKL1 directory" >&2; exit 2; }
+	@"$<" games/harbor-district/data/people "$(HARBOR_STOCK_TRACKS_DIR)" "$(STOCK_POSE_MODE)"
+$(OUT)/StockPoseTests: sources/skeletal/tests/StockPoseTests.m sources/skeletal/Skeletal.m \
+        sources/skeletal/SkeletalSceneMotion.m sources/skeletal/SkeletalCharacterMotion.m \
+        $(wildcard sources/skeletal/*.h) $(TOOLCHAIN) $(RULES)
+	@mkdir -p "$(@D)"
+	@clang $(FLAGS) -O2 $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit \
+	    -framework QuartzCore -framework Metal -o "$@"
 
 check-core: $(OUT)/UnitChecks
 	@./tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"
