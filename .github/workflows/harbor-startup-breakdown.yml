@@ -1,7 +1,7 @@
 name: Measure Harbor startup by stage
 on:
   push:
-    branches: [qa/harbor-startup-breakdown]
+    branches: [qa/harbor-empty-after-load]
 permissions:
   contents: read
 jobs:
@@ -34,10 +34,4 @@ jobs:
             echo "Harbor startup trial $trial"
             out="$RUNNER_TEMP/harbor-startup-$trial"
             build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
-            python3 - "$out/resident-stages.plist" <<'PY'
-          import pathlib, plistlib, sys
-          receipt = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
-          assert receipt["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, receipt["scenario"]
-          print(receipt["scenario"], receipt["02-twelfth-completed-frame-readiness"])
-          PY
           done

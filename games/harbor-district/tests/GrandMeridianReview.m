@@ -353,12 +353,16 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
-int main(int argc,char **argv){@autoreleasepool {
+static __weak HSession *lastSession;
+static __weak HWorld *lastWorld;
+static __weak SCNScene *lastScene;
+static __weak SCNRenderer *lastRenderer;
+static int Load(int argc,char **argv){@autoreleasepool {
 #if HARBOR_STARTUP_STAGES
     StartupStagesEnabled=argc==4 && !strcmp(argv[3],"--startup");
     HarborStartupStage("process.main");
 #endif
-    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    HCheck(argc==3||argc==4);
     if(argc==4){
         ResidentMode=YES;
         StartupMode=!strcmp(argv[3],"--startup");
@@ -399,24 +403,13 @@ int main(int argc,char **argv){@autoreleasepool {
         }
         HarborStartupStage("frame.tick-before-readiness");
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
-        PrintStartupStages();
-        NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
-        uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
-        HCheck(physical>0);
-        // The ownership census can materialize lazy SceneKit objects.
-        // Run it after all scored samples and keep it out of those rows.
-        @autoreleasepool {
-            ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
-            HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
-            ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
-        }
-        printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
-            physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
-            [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
-        RecordStreetPrefetch(presentation);
-        ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
-                                      @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
-        SaveResidentStages();
+        HCheck(w.cars.count==330 && w.npcs.count==121);
+        lastSession=session;lastWorld=w;lastScene=scene;lastRenderer=renderer;
+        renderer.scene=nil;renderer.pointOfView=nil;renderer.overlaySKScene=nil;
+        renderer=nil;session=nil;w=nil;presentation=nil;cam=nil;scene=nil;
+        ReviewPass=nil;ReviewQueue=nil;ResidentStages=nil;ResidentReceiptURL=nil;
+        [SCNTransaction flush];
+        HarborStartupStage("empty.before-drain");
         return 0;
     }
     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
@@ -550,3 +543,25 @@ int main(int argc,char **argv){@autoreleasepool {
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
 }}
+
+int main(int argc,char **argv) {
+    setbuf(stdout,NULL);
+    @autoreleasepool {HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);}
+    for(int i=1;i<=3;i++) {
+        printf("RELOAD %d\n",i);
+        StartupSampleCount=0;
+        HCheck(Load(argc,argv)==0);
+        HarborStartupStage("empty.after-drain");
+        @autoreleasepool {
+            [SCNTransaction flush];
+            NSDate *end=[NSDate dateWithTimeIntervalSinceNow:.75];
+            while(end.timeIntervalSinceNow>0) @autoreleasepool {
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+            }
+        }
+        HarborStartupStage("empty.after-event-loop");
+        printf("ALIVE session=%d world=%d scene=%d renderer=%d\n",lastSession!=nil,lastWorld!=nil,lastScene!=nil,lastRenderer!=nil);
+        PrintStartupStages();
+    }
+    return 0;
+}
