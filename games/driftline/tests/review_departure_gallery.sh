@@ -1,39 +1,15 @@
 #!/bin/bash
-# Render both revisions with the same native runtime. Review images in docs
-# are outputs only; neither archived frames nor private art are render inputs.
+# Strict same-runtime native views. Art changes retain the original visual
+# proof; an unrelated BSP recook instead proves the scoped authoring and
+# corresponding native/physical views remain intact.
 set -euo pipefail
 test "$#" -eq 2 || { echo "usage: $0 base-commit output-directory" >&2; exit 64; }
 cd "$(git rev-parse --show-toplevel)"
 base=$(git rev-parse --verify "$1^{commit}")
 mkdir -p "$2"; out=$(cd "$2" && pwd)
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/drift-public-review.XXXXXXXX"); trap 'rm -rf "$tmp"' EXIT
-unset FLIGHT_PRIVATE_DEVELOPMENT FLIGHT_PRIVATE_ASSET_CACHE FLIGHT_ANDROMEDA_SOURCE DRIFTLINE_LOCAL_CHARACTER_PACK
-export FLIGHT_SURFACE_PROFILE=cc0 PYTHONDONTWRITEBYTECODE=1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/drift-departure-review.XXXXXXXX"); trap 'rm -rf "$tmp"' EXIT
 tool=games/driftline/tests
-target=build/DriftlineDepartureEnvironmentWitness/DepartureEnvironmentWitness.app/Contents
-baker=build/DriftlineWitnessModelCache/BakeModels
-make -j2 -f "$tool/Witness.mk" DRIFT_WITNESS=DepartureEnvironment "$target/MacOS/DepartureEnvironmentWitness" "$baker"
-app="$tmp/DepartureEnvironmentWitness.app"; bundle="$app/Contents"; res="$bundle/Resources"; game="$res/games/driftline"
-mkdir -p "$bundle/MacOS" "$res";cp "$target/Info.plist" "$bundle";cp "$target/MacOS/DepartureEnvironmentWitness" "$bundle/MacOS/"
-python3 "$tool/stage_witness.py" "$res" --baker "$baker" --cache build/DriftlineWitnessModelCache
-python3 "$tool/stage_prop_witness.py" "$res" "$baker" . --runtime-only
-python3 tools/art/stage_industrial_surfaces.py --dest "$res/industrial-surfaces"
-# Baseline and candidate use the same release raster set. Fail if that stops
-# being true, rather than dressing historical geometry with another palette.
-git show "$base:resources/industrial-surfaces/provenance.json" >"$tmp/before-provenance.json"
-cmp "$tmp/before-provenance.json" "$res/industrial-surfaces/provenance.json"
-for version in before after; do
-    mkdir -p "$out/$version"
-    for path in maps/drift.bsp maps/drift.json data/station-props.json; do
-        if test "$version" = before; then git show "$base:games/driftline/$path" >"$game/$path";
-        else cp "games/driftline/$path" "$game/$path"; fi
-    done
-    if test "$version" = before; then git show "$base:resources/industrial-surfaces/materials.json" >"$res/industrial-surfaces/materials.json"
-    else cp resources/industrial-surfaces/materials.json "$res/industrial-surfaces/materials.json"; fi
-    codesign -f -s - "$app"; codesign --verify "$app"
-    "$bundle/MacOS/DepartureEnvironmentWitness" "$tool/departure-gallery-route.json" "$out/$version"
-    (cd "$res" && shasum -a 256 games/driftline/maps/drift.bsp games/driftline/maps/drift.json games/driftline/data/station-props.json industrial-surfaces/materials.json) >"$out/$version/sources.sha256"
-done
+bash "$tool/review_station_pair.sh" DepartureEnvironment departure-gallery-route.json "$base" "$out" 1
 python3 - "$out" <<'PY'
 import json,sys,math,hashlib,struct
 from pathlib import Path
@@ -45,6 +21,16 @@ assert len(a['camera'])==len(b['camera'])==2 and all(math.dist(x,y)<1e-4 for x,y
 for i in range(2):
     files=[(out/n/f'environment-{i:02}.png').read_bytes() for n in ('before','after')]
     assert all(v[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',v[16:24])==(1280,720) for v in files)
-    assert files[0]!=files[1], 'unchanged capture'
 print('Two matched views per version; real movement, identical camera, no character/HUD rendering.')
 PY
+git show "$base:games/driftline/maps/drift.world.json" >"$tmp/before-world.json"
+flags=()
+# Be conservative: only actual unchanged dependencies and serialized local
+# source enter retention mode. Otherwise preserve the art-change proof.
+if git diff --quiet "$base" HEAD -- games/driftline/maps/drift.json games/driftline/data/station-props.json games/driftline/models games/driftline/textures resources/industrial-surfaces; then
+    flags+=(--dependencies-unchanged)
+fi
+if ! cmp -s <(head -n1 "$out/before/sources.sha256") <(head -n1 "$out/after/sources.sha256"); then
+    flags+=(--bsp-changed)
+fi
+python3 "$tool/review_native_map.py" "$out" departure "$tmp/before-world.json" games/driftline/maps/drift.world.json "${flags[@]}"
