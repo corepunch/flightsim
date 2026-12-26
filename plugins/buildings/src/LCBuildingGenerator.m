@@ -304,11 +304,13 @@ static void LCRosetteRing(LCElevation e,simd_float2 center,float outer,float inn
 }
 static void LCRosette(LCElevation e,float x,float y,float radius) {
     simd_float2 center={x,y};float rim=fminf(.19f,radius*.14f),inner=radius-rim;
-    LCRosetteRing(e,center,radius+rim,inner,-.045f,24);
-    LCRosetteRing(e,center,inner*.66f,inner*.66f-rim*.55f,.08f,20);
-    LCRosetteRing(e,center,inner*.21f,inner*.11f,.075f,16);
-    for(int i=0;i<12;i++) {
-        float angle=2*M_PI*i/12;simd_float2 u=LC2(cosf(angle),sinf(angle)),v=LC2(-u.y,u.x)*rim*.30f;
+    int scale=e.detail==LCBuildingDetailSkyline?1:2;
+    LCRosetteRing(e,center,radius+rim,inner,-.045f,12*scale);
+    LCRosetteRing(e,center,inner*.66f,inner*.66f-rim*.55f,.08f,10*scale);
+    LCRosetteRing(e,center,inner*.21f,inner*.11f,.075f,8*scale);
+    int spokes=6*scale;
+    for(int i=0;i<spokes;i++) {
+        float angle=2*M_PI*i/spokes;simd_float2 u=LC2(cosf(angle),sinf(angle)),v=LC2(-u.y,u.x)*rim*.30f;
         simd_float2 a=center+u*inner*.18f-v,b=a+2*v,c=center+u*inner+v,d=c-2*v;
         LCLandmarkFace(e,LCMeshPlasterTrim(),LC3(a.x,a.y,.09f),LC3(b.x,b.y,.09f),LC3(c.x,c.y,.09f),LC3(d.x,d.y,.09f));
     }
@@ -324,7 +326,11 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float 
     float l=center-half,r=center+half,frame=fminf(.14f,half*.15f);
     NSInteger stone=LCMeshLandmarkAshlar(),trim=LCMeshPlasterTrim();
     LCAshlar(e,left,l,bottom,top);LCAshlar(e,r,right,bottom,top);
-    int strips=rose?24:12;
+    // Keep an even strip count so both arches meet at the apex. A straight
+    // sill needs only one stone panel across the entire distant opening.
+    BOOL skyline=e.detail==LCBuildingDetailSkyline;
+    int strips=skyline ? (rose?12:4) : (rose?24:12);
+    if(skyline && !rose)LCAshlar(e,l,r,bottom,sill);
     for(int i=0;i<strips;i++) {
         float u0=-1.f+2.f*i/strips,u1=-1.f+2.f*(i+1)/strips;
         float x0=center+half*u0,x1=center+half*u1;
@@ -332,7 +338,7 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float 
         float a1=rose?sqrtf(fmaxf(.0004f,1-u1*u1)):LCGothicPoint(u1);
         float b0=rose?sill-rise*a0:sill,b1=rose?sill-rise*a1:sill;
         float t0=spring+rise*a0,t1=spring+rise*a1;
-        LCLandmarkStrip(e,stone,x0,x1,bottom,bottom,b0,b1,0);
+        if(!skyline || rose)LCLandmarkStrip(e,stone,x0,x1,bottom,bottom,b0,b1,0);
         LCLandmarkStrip(e,stone,x0,x1,t0,t1,top,top,0);
         LCLandmarkStrip(e,LCMeshLandmarkStainedGlass(),x0,x1,b0,b1,t0,t1,.20f);
         // Real reveal geometry surrounds the recessed fixed glazing.
@@ -343,7 +349,7 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float 
             dy=b1-b0;
             LCEmitFace(e,e.shell,stone,LC3(x0,b0,0),LC3(x0,b0,.20f),LC3(x1,b1,.20f),LC3(x1,b1,0),
                        simd_normalize(LC3(-dy,dx,0)),LC2(hypotf(dx,dy),.20f),LCZERO,LCWHITE);
-        } else {
+        } else if(!skyline) {
             LCLandmarkStrip(e,trim,x0,x1,t0-frame*.50f,t1-frame*.50f,t0+frame,t1+frame,-.065f);
         }
     }
@@ -351,6 +357,9 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float 
     LCEmitSide(e,e.shell,stone,l,sill,spring,0,.20f,LCUNIT);
     LCEmitSide(e,e.shell,stone,r,sill,spring,.20f,0,LCUNIT);
     LCSlab(e,e.shell,stone,l,r,sill,0,.20f,LCUNIT);
+    // The recess is closed on all sides. Omit the narrow applied mouldings
+    // in the skyline while retaining the glass, stone and buttresses.
+    if(skyline)return;
     // Actual molded jambs, sill ledge, a thick central mullion and a pair
     // of transoms. Vertical divisions remain in the physical glass plane.
     LCPost(e,l-frame,l+frame*.55f,sill,spring,-.075f,0,trim);
@@ -410,7 +419,7 @@ static void LCGothicDoorway(LCElevation e,float l,float r,float b,float t,float 
         LCAshlar(e,l,r,t,top);LCSlab(e,e.shell,stone,l,r,t,depth,0,LCUNIT);
         return;
     }
-    const int count=LCClose(e)?12:8;
+    const int count=LCClose(e)?12:(e.detail==LCBuildingDetailSkyline?6:8);
     for(int j=0;j<count;j++){
         float u=-1.f+2.f*j/count,v=-1.f+2.f*(j+1)/count;
         float y0=LCGothicPoint(u),y1=LCGothicPoint(v);

@@ -1434,6 +1434,7 @@ static float HLandmarkSurfaceArea(LCMesh *mesh, NSInteger slot) {
 static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
     BOOL upper=NO;
     float clockTrim[3]={0};
+    NSUInteger gothicTriangles[3]={0};
     for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
         @autoreleasepool {
             LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
@@ -1492,6 +1493,8 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
             HCheck(high>=plan.top-.02f);
             *crest=fmaxf(*crest,high);
             if(plan.style==LCBuildingStyleGothic) {
+                for(LCMeshGroup *group in geometry.shell.groups)
+                    gothicTriangles[HBuildingLevels[i]]+=group.indices.length/(3*sizeof(uint32_t));
                 for(LCBuildingWall *wall in plan.walls) if(wall.front.openings.count) {
                     NSData *wood=HBuildingVertices(geometry.shell,LCMeshWoodWalk);
                     HCheck(wood.length);
@@ -1550,6 +1553,10 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
         }
     }
     HCheck(LCRoofEquipmentPlan(plan).length==0);
+    if(plan.style==LCBuildingStyleGothic) {
+        HCheck(gothicTriangles[LCBuildingDetailSkyline]*4 <= gothicTriangles[LCBuildingDetailFlat]*3);
+        HCheck(gothicTriangles[LCBuildingDetailFlat] <= gothicTriangles[LCBuildingDetailClose]);
+    }
     if(plan.style==LCBuildingStyleCivicClock) {
         HCheck(clockTrim[LCBuildingDetailSkyline]>0);
         HCheck(clockTrim[LCBuildingDetailFlat]>clockTrim[LCBuildingDetailSkyline]);
