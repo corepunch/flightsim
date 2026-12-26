@@ -58,6 +58,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSDictionary *_economies;
     NSMutableDictionary<NSString *, NSNumber *> *_hulls;
     NSMutableDictionary<NSString *, NSString *> *_paints;
+    NSMutableDictionary<NSString *, NSNumber *> *_factionReputation;
     // FIFO acquisition price per commodity unit. NSNull means legacy cargo
     // with an unknown historical price, not free salvage. Holds still own counts.
     NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSMutableArray *> *> *_cargoUnitCosts;
@@ -188,6 +189,7 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         s.identifier = JSONString(row, @"id");
         s.name = JSONString(row, @"name") ?: s.identifier;
         s.economy = JSONString(row, @"economy") ?: @"industrial";
+        s.faction = JSONString(row, @"faction") ?: @"";
         s.asset = JSONString(row, @"asset") ?: @"RingStation";
         s.style = JSONString(row, @"style") ?: @"concord";
         s.seed = JSONInt(row, @"seed", 1);
@@ -204,6 +206,26 @@ static const int kRatingNeed[] = {0, 8, 20, 40, 72, 120, 200, 320, 512};
         fit.price = MAX(0, JSONInt(row, @"price", 0));
         fit.speed = MAX(1, JSONFloat(row, @"speed", 120));
         fit.turn = MAX(0.1f, JSONFloat(row, @"turn", 1));
+        NSDictionary *weapon= [row[@"weapon"] isKindOfClass:NSDictionary.class] ? row[@"weapon"] : nil;
+        fit.weaponName=JSONString(weapon,@"name") ?: @"";
+        fit.weapon=(DWeapon){
+            .speed=JSONFloat(weapon,@"speed",0),
+            .damage=JSONFloat(weapon,@"damage",0),
+            .interval=JSONFloat(weapon,@"interval",0),
+            .life=JSONFloat(weapon,@"life",0),
+            .spread=JSONFloat(weapon,@"spread",0),
+            .pellets=JSONInt(weapon,@"pellets",0),
+        };
+        if(!fit.weaponName.length||!isfinite(fit.weapon.speed)||fit.weapon.speed<=0||
+           !isfinite(fit.weapon.damage)||fit.weapon.damage<=0||
+           !isfinite(fit.weapon.interval)||fit.weapon.interval<=0||
+           !isfinite(fit.weapon.life)||fit.weapon.life<=0||
+           !isfinite(fit.weapon.spread)||fit.weapon.spread<0||
+           fit.weapon.pellets<1||fit.weapon.pellets>8){
+            if(error)*error=[NSError errorWithDomain:@"Driftline" code:2
+                userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Invalid weapon for ship %@",fit.identifier?:@"?"]}];
+            return NO;
+        }
         fit.hasBay = [row[@"bay"] isKindOfClass:NSArray.class] && [row[@"bay"] count] == 3;
         fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
         fit.hullMin = JSONVec3(row, @"hullMin", simd_make_float3(-2,-.7f,-4));
@@ -536,18 +558,65 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     return [self bestRouteFrom:station];
 }
 
+- (int)reputationForFaction:(NSString *)faction {
+    if (!faction.length) return 0;
+    return MAX(-100, MIN(100, [_factionReputation[faction] intValue]));
+}
+
+- (void)changeReputation:(int)delta forFaction:(NSString *)faction {
+    if (!faction.length) return;
+    int current = [self reputationForFaction:faction];
+    int64_t next = (int64_t)current + delta;
+    if (!_factionReputation) _factionReputation = [NSMutableDictionary dictionary];
+    _factionReputation[faction] = @(MAX(-100, MIN(100, next)));
+}
+
+- (int)contractBonusPercentAt:(NSString *)station {
+    NSString *faction = [self stationNamed:station].faction;
+    return faction.length ? [self reputationForFaction:faction] / 5 : 0;
+}
+
+- (int)contractReward:(int)reward at:(NSString *)station {
+    if (reward <= 0) return MAX(0, reward);
+    int percent = [self contractBonusPercentAt:station];
+    int64_t adjusted = ((int64_t)reward * (100 + percent) + 50) / 100;
+    return DLedgerInt(adjusted);
+}
+
+- (void)changeContractReputation:(NSDictionary *)contract success:(BOOL)success {
+    NSString *station = [contract[@"from"] isKindOfClass:NSString.class] ? contract[@"from"] : nil;
+    NSString *faction = [self stationNamed:station].faction;
+    if (!success) {
+        [self changeReputation:-2 forFaction:faction];
+        return;
+    }
+    int gain = [contract[@"elite"] boolValue] ? 5 : 3;
+    [self changeReputation:gain forFaction:faction];
+    if ([contract[@"type"] isEqualToString:@"smuggle"]) {
+        [self changeReputation:4 forFaction:@"syndicate"];
+        [self changeReputation:-3 forFaction:@"concord"];
+    }
+}
+
 - (BOOL)buyShip:(NSString *)ship error:(NSString **)error {
     DShipFit *fit = [self fitNamed:ship];
     if (!fit) return [self fail:error message:@"driftline.error.ship"];
     if ([self ownsShip:ship]) return [self selectShip:ship error:error];
     if (_ledger.credits < fit.price) return [self fail:error message:@"driftline.error.credits"];
-    int moving = [_ledger tonnageOnShip:_ledger.ship];
-    int already = [_ledger tonnageOnShip:ship];
-    if (moving + already > [self cargoCapacityForShip:ship])
-        return [self fail:error message:@"driftline.error.overflow"];
+    if (![self claimShip:ship error:error]) return NO;
     _ledger.credits -= fit.price;
+    return YES;
+}
+
+// A prize and a purchased hull both use selectShip's capacity check and
+// FIFO cargo transfer. A failed transfer must not grant ownership.
+- (BOOL)claimShip:(NSString *)ship error:(NSString **)error {
+    if (![self fitNamed:ship] || [self ownsShip:ship])
+        return [self fail:error message:@"driftline.error.ship"];
     [_ledger.owned addObject:ship];
-    return [self selectShip:ship error:error];
+    if ([self selectShip:ship error:error]) return YES;
+    [_ledger.owned removeObject:ship];
+    return NO;
 }
 
 - (BOOL)buyUpgrade:(NSString *)upgrade onShip:(NSString *)ship error:(NSString **)error {
@@ -713,6 +782,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
             reward = 110 + (int)(h % 30);
             seconds = 180;
         }
+        reward = [self contractReward:reward at:station];
         [jobs addObject:@{
             @"id": [NSString stringWithFormat:@"%@-%d-%d", station, _contractEpoch, i],
             @"type": type,
@@ -732,6 +802,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
         DStationDef *dest = dests.count ? dests[h % dests.count] : here;
         int tier = (int)[self ratingTier];
         int reward = 420 + (tier - 5) * 80 + (int)(h % 40);
+        reward = [self contractReward:reward at:station];
         [jobs addObject:@{
             @"id": [NSString stringWithFormat:@"%@-%d-elite", station, _contractEpoch],
             @"type": @"cargo",
@@ -759,6 +830,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
 
 - (BOOL)cancelContract {
     if (!_activeContract) return NO;
+    [self changeContractReputation:_activeContract success:NO];
     _activeContract = nil;
     _contractLeft = 0;
     _contractReady = NO;
@@ -779,7 +851,11 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     // A normal verified player kill supplies 8 points; keep the existing
     // total of 28 for a successful bounty, without granting NPC kill credit.
     [self addRating:20];
-    [self cancelContract];
+    [self changeContractReputation:_activeContract success:YES];
+    _activeContract = nil;
+    _contractLeft = 0;
+    _contractReady = NO;
+    _contractEpoch++;
     return YES;
 }
 
@@ -804,6 +880,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     if (![self contractCompletableAt:station waypointReady:waypointReady])
         return [self fail:error message:@"driftline.error.contract"];
     NSString *type = _activeContract[@"type"];
+    NSDictionary *contract = _activeContract;
     int reward = [_activeContract[@"reward"] intValue];
     if (reward < 0 || (int64_t)_ledger.credits+reward>INT_MAX) return [self fail:error message:@"driftline.error.lot"];
     int64_t net = reward;
@@ -824,6 +901,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     _profit = DLedgerInt((int64_t)_profit+(unknownCost ? MIN(0, net) : net));
     _contractsDone++;
     [self addRating:[_activeContract[@"elite"] boolValue] ? 24 : 12];
+    [self changeContractReputation:contract success:YES];
     _activeContract = nil;
     _contractLeft = 0;
     _contractReady = NO;
@@ -855,6 +933,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     [_paints removeAllObjects];
     _eventEpoch = 0;
     _eventLeft = 96.f;
+    [_factionReputation removeAllObjects];
     [self rebuildMarkets];
 }
 
@@ -1028,6 +1107,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     if (!_activeContract || dt <= 0) return;
     _contractLeft -= dt;
     if (_contractLeft > 0) return;
+    [self changeContractReputation:_activeContract success:NO];
     _activeContract = nil;
     _contractLeft = 0;
     _contractReady = NO;
@@ -1079,6 +1159,7 @@ static int DMaxSell(int stock, int price, int credits, int held) {
         @"paints": _paints ?: @{},
         @"eventEpoch": @(_eventEpoch),
         @"eventLeft": @(_eventLeft),
+        @"factionReputation": [_factionReputation copy] ?: @{},
     };
 }
 
@@ -1115,6 +1196,16 @@ static int DMaxSell(int stock, int price, int credits, int held) {
     _bountiesClaimed = MAX(0, JSONInt(state, @"bountiesClaimed", 0));
     if (state[@"ratingPoints"]) _ratingPoints = MAX(0, JSONInt(state, @"ratingPoints", 0));
     else _ratingPoints = _piratesDestroyed * 8 + _bountiesClaimed * 8 + _contractsDone * 12 + MAX(0, _profit) / 40;
+
+    _factionReputation = [NSMutableDictionary dictionary];
+    NSDictionary *savedReputation = JSONObject(state, @"factionReputation");
+    [savedReputation enumerateKeysAndObjectsUsingBlock:^(NSString *faction, id value, BOOL *stop) {
+        if (![faction isKindOfClass:NSString.class] || !faction.length || ![value isKindOfClass:NSNumber.class]) return;
+        double raw = [value doubleValue];
+        if (!isfinite(raw)) return;
+        int reputation = raw <= -100 ? -100 : raw >= 100 ? 100 : (int)raw;
+        _factionReputation[faction] = @(reputation);
+    }];
 
     if (!_paints) _paints = [NSMutableDictionary dictionary];
     [_paints removeAllObjects];

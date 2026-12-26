@@ -17,7 +17,7 @@ interior: ramp, cargo hold, corridor and helm. The helm launches into
 the ramp disembarks beside the parked ship. The hangar rear airlock leads
 through a corridor to the trading concourse, cargo bay and raised observation
 deck. Other stations use their own dock interiors after a slow approach.
-T cycles the five station nav targets in flight. Docking corridors with
+T cycles the five stations, asteroid belt and wreck in flight. Docking corridors with
 glowing beacons lead into each hangar or outpost gate.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
@@ -62,11 +62,37 @@ Wanted heat runs from 0 to 5 using [sandbox heat](../../plugins/sandbox/Sandbox.
 High heat draws patrol pursuit and closes lawful docks until the bounty is
 paid at a security desk, cooled off, or laid low. Each concourse has a
 contract terminal with rotating cargo, smuggle, courier, patrol and bounty jobs.
-Pirate raiders ambush outer lanes and high-value hauls. The player ship fires
-forward cannons; Concord patrols help when heat is below 3 and hunt the player
+Pirate raiders ambush outer lanes and high-value hauls. Each fit in
+[fleet.json](data/fleet.json) has a validated weapon. [DWeapons](cgame/DWeapons.m)
+computes the spread for each pellet. One trigger interval covers the full
+salvo. Concord patrols help when heat is below 3 and hunt the player
 at 3+. Destroyed raiders and jettisoned cargo leave scoopable canisters.
 Hull integrity scales with plating, repairs at the shipyard, and a zero-hull
 hit triggers an escape-pod tow to the last safe dock.
+
+Stations belong to Concord, the Miners’ Union or the Syndicate.
+`DTrade` saves `factionReputation` in the range −100 to +100 and applies
+one percent per five points when generating offers. The accepted reward
+is fixed. Jobs, crime, piracy and depleted seams change standing.
+Old saves start neutral. Heat and the pilot rating remain independent.
+
+V switches Space between the fit's gun and a targeted utility beam.
+`DWorld` checks aim, obstruction, speed and distance before advancing
+the hold timer. Mining consumes one unit only after the cargo ledger
+accepts it at zero acquisition cost. The sector defines commodity and
+tonnage cycles for the 22 rocks. `oreRemaining` saves changed seams by
+rock ID. Each completed seam awards two Union points once per career.
+The wreck gang has a 90-second respawn delay.
+
+On foot, a two-second hold on a dealer hull uses the boarding resolver.
+Theft and in-flight boarding both use the same per-model ownership limit,
+capacity check and FIFO transfer as purchases. At half hull a non-contract
+raider loses drive power. Transporting aboard retains its damage fraction,
+retires the encounter without loot or kill credit and adds a physical
+`prize/<fit>` instance. The old ship goes to the nearest compatible berth
+with room for a visiting ship. The prize retains the old launch checkpoint.
+If recovery cannot be arranged, both ships stay where they are.
+
 Rotating sector events shift one station's prices and stock. The trade
 terminal shows the live rumor; lounge brokers give tips from the same
 market state, and hangar mechanics comment on hull, cargo and heat.
@@ -163,6 +189,9 @@ placements and missing existing instances are rejected. Earlier saves without
 that field migrate the old catalogue-owned hulls and active last dock
 onto real free pads while preserving the original ledger. Malformed
 current placement packets do not silently become legacy relocations.
+Only owned IDs matching the sector's `raiderFits` list can add prize
+instances during restore. Their saved pads follow the same uniqueness,
+fit and active dock checks as dealer hulls.
 
 `tests/test_parking_slots.py` independently traces all permitted fit/slot
 combinations in the shipping compiled maps; native Portal and Outpost

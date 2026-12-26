@@ -97,7 +97,7 @@
         .pitch = controls.pitch != 0 ? controls.pitch : -controls.rightY,
         .yaw = controls.yaw != 0 ? controls.yaw : controls.rightX,
         .roll = controls.roll != 0 ? controls.roll : controls.leftX,
-        .fire = controls.fire,
+        .fire = controls.fire || (!keyboard && controls.rightTrigger>.5f),
         .boost = controls.boost,
         .confirm = keyboard ? (actions & InputActionConfirm) != 0 : (controls.buttonEdges & InputButtonEdgeA) != 0,
         .market = keyboard ? (actions & InputActionTarget) != 0 : (controls.buttonEdges & InputButtonEdgeY) != 0,
@@ -105,6 +105,8 @@
         .sell = keyboard ? (actions & InputActionSecondary) != 0 : (controls.buttonEdges & InputButtonEdgeX) != 0,
         .help = (actions & InputActionToggleHelp) != 0,
         .chart = keyboard && (actions & InputActionNextControl) != 0,
+        .cycleWeapon = (actions & InputActionCycleWeapon) != 0 ||
+            (!keyboard && (controls.buttonEdges & InputButtonEdgeB) != 0),
     };
     if (_world.activity == DOnFoot && keyboard) {
         // In expert flight controls the right arrow also contributes roll.

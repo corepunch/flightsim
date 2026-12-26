@@ -206,6 +206,78 @@ class DriftlineSandbox(unittest.TestCase):
                 x, y, z = row["bay"]
                 self.assertTrue(-36 < x < 36 and 0 <= y < 16 and -48 < z < 48)
 
+    def test_fleet_weapon_catalog_has_distinct_localized_profiles(self):
+        import math
+
+        ships = json.loads((GAME / "data/fleet.json").read_text())["ships"]
+        self.assertEqual(len(ships), 10)
+        strings = json.loads((GAME / "strings/en.json").read_text())["strings"]
+        weapons = []
+        profiles = []
+        for ship in ships:
+            weapon = ship["weapon"]
+            self.assertEqual(
+                set(weapon),
+                {"name", "speed", "damage", "interval", "life", "spread", "pellets"},
+                ship["id"],
+            )
+            name = weapon["name"]
+            self.assertTrue(name.startswith("{#driftline.weapon."), (ship["id"], name))
+            self.assertTrue(name.endswith("}"), (ship["id"], name))
+            token = name[2:-1]
+            self.assertIn(token, strings, (ship["id"], token))
+            weapons.append(name)
+            profile = tuple(weapon[field] for field in ("speed", "damage", "interval", "life", "spread", "pellets"))
+            profiles.append(profile)
+            for field in ("speed", "damage", "interval", "life", "spread"):
+                value = weapon[field]
+                self.assertIsInstance(value, (int, float), (ship["id"], field, value))
+                self.assertTrue(math.isfinite(value), (ship["id"], field, value))
+            for field in ("speed", "damage", "interval", "life"):
+                self.assertGreater(weapon[field], 0, (ship["id"], field))
+            self.assertGreaterEqual(weapon["spread"], 0, ship["id"])
+            self.assertIsInstance(weapon["pellets"], int, ship["id"])
+            self.assertGreater(weapon["pellets"], 0, ship["id"])
+        self.assertEqual(len(weapons), len(set(weapons)))
+        self.assertEqual(len(profiles), len(set(profiles)))
+        for index, field in enumerate(("speed", "damage", "interval", "life", "spread", "pellets")):
+            self.assertGreater(len({profile[index] for profile in profiles}), 1, field)
+
+    def test_sector_prizes_and_deposits_resolve_in_the_trade_catalog(self):
+        sector = json.loads((GAME / "data/sector.json").read_text())
+        ships = json.loads((GAME / "data/fleet.json").read_text())["ships"]
+        goods = json.loads((GAME / "data/trade/commodities.json").read_text())["commodities"]
+        field = sector["asteroids"]
+        self.assertEqual(len(field["deposits"]), len(field["tonnes"]))
+        self.assertTrue(all(isinstance(n, int) and n > 0 for n in field["tonnes"]))
+        self.assertGreaterEqual(len(set(field["deposits"])), 3)
+        self.assertLessEqual(set(field["deposits"]), {row["id"] for row in goods})
+        prizes = sector["raiderFits"]
+        self.assertTrue(prizes)
+        self.assertEqual(len(prizes), len(set(prizes)))
+        self.assertLessEqual(set(prizes), {row["id"] for row in ships})
+        # A prize inherits a safe launch pad, including restricted Drift pads.
+        stations = json.loads((GAME / "data/hangars.json").read_text())["stations"]
+        for port in stations.values():
+            for pad in port["slots"]:
+                if pad.get("fit"):
+                    self.assertLessEqual(set(prizes), set(pad["fit"]))
+
+    def test_station_factions_cover_three_groups(self):
+        stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+        factions = {row["id"]: row["faction"] for row in stations}
+        self.assertEqual(
+            factions,
+            {
+                "drift": "concord",
+                "sluice": "union",
+                "cinder": "union",
+                "helix": "concord",
+                "freeport": "syndicate",
+            },
+        )
+        self.assertEqual(set(factions.values()), {"concord", "union", "syndicate"})
+
     def test_outpost_outer_west_has_four_stock_ships_and_spare_visitors(self):
         hangars = json.loads((GAME / "data/hangars.json").read_text())
         stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]

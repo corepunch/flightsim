@@ -8,6 +8,11 @@
 
 typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 
+typedef struct {
+    float speed, damage, interval, life, spread;
+    int pellets;
+} DWeapon;
+
 @interface DCommodity : NSObject
 @property (nonatomic, copy) NSString *identifier, *name, *legalityName;
 @property (nonatomic) int basePrice, baseStock, mass;
@@ -16,16 +21,17 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 @end
 
 @interface DStationDef : NSObject
-@property (nonatomic, copy) NSString *identifier, *name, *economy, *asset, *style;
+@property (nonatomic, copy) NSString *identifier, *name, *economy, *asset, *style, *faction;
 @property (nonatomic) int seed;
 @property (nonatomic) BOOL hangar;
 @property (nonatomic) simd_float3 position;
 @end
 
 @interface DShipFit : NSObject
-@property (nonatomic, copy) NSString *identifier, *role;
+@property (nonatomic, copy) NSString *identifier, *role, *weaponName;
 @property (nonatomic) int cargo, price;
 @property (nonatomic) float speed, turn;
+@property (nonatomic) DWeapon weapon;
 @property (nonatomic) BOOL hasBay;
 @property (nonatomic) simd_float3 bay, hullMin, hullMax;
 @end
@@ -84,6 +90,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (int)maxSellUnits:(NSString *)commodity at:(NSString *)station;
 - (BOOL)selectShip:(NSString *)ship error:(NSString **)error;
 - (BOOL)buyShip:(NSString *)ship error:(NSString **)error;
+- (BOOL)claimShip:(NSString *)ship error:(NSString **)error;
 - (BOOL)buyUpgrade:(NSString *)upgrade onShip:(NSString *)ship error:(NSString **)error;
 - (BOOL)ownsShip:(NSString *)ship;
 - (BOOL)hasUpgrade:(NSString *)upgrade onShip:(NSString *)ship;
@@ -92,6 +99,9 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (int)averagePrice:(NSString *)commodity;
 - (int)cargoSlotsForTonnage:(int)tonnage capacity:(int)capacity slots:(int)slots;
 - (NSDictionary *)bestRouteFrom:(NSString *)station;
+- (int)reputationForFaction:(NSString *)faction;
+- (void)changeReputation:(int)delta forFaction:(NSString *)faction;
+- (int)contractBonusPercentAt:(NSString *)station;
 - (NSDictionary *)spreadHintAt:(NSString *)station;
 - (float)speedScaleForShip:(NSString *)ship;
 - (float)turnScaleForShip:(NSString *)ship;
