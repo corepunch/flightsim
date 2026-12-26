@@ -102,28 +102,91 @@ jobs:
                   adjacencyMs,n,linkCount,(unsigned long){staging},(unsigned long)adj.length,
                   (unsigned long)adjacencyHeap.size_in_use);
           """+end)
-          path.write_text(source)
+          digest = """
+              uint64_t adjacencyHash=14695981039346656037ULL;
+              const uint8_t *adjacencyBytes=adj.bytes;
+              for (NSUInteger i=0;i<adj.length;++i)
+                  adjacencyHash=(adjacencyHash^adjacencyBytes[i])*1099511628211ULL;
+              const uint8_t *offsetBytes=offsets.bytes;
+              for (NSUInteger i=0;i<offsets.length;++i)
+                  adjacencyHash=(adjacencyHash^offsetBytes[i])*1099511628211ULL;
+              fprintf(stderr,"ADJACENCY RECORDS %016llx\\n",(unsigned long long)adjacencyHash);
+          """
+          path.write_text(source.replace(end, digest+end))
           PYCODE
             make -j 4 -f "$game/tests/Checks.mk" root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
             cp "$review" "$root/$variant-review"
           done
           for n in 1 2 3; do
             route=0
-            [[ "$n" != 3 ]] || route=1
+            [[ "$n" == 1 ]] || route=1
             variants=(control candidate)
             [[ "$n" != 2 ]] || variants=(candidate control)
             for variant in "${variants[@]}"; do
               echo "$variant $n"
               cp "$root/$variant-review" "$review"
-              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$root/$variant/$n" --startup
+              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$root/$variant/$n" --startup 2>&1 | tee "$root/$variant/$n.log"
               plutil -p "$root/$variant/$n/resident-stages.plist"
             done
           done
-          identical=true
-          for file in 02-twelfth-completed-frame 03-completed-populated-route 04-completed-return; do
-            shasum -a 256 "$root/control/3/$file.bgra" "$root/candidate/3/$file.bgra"
-            cmp -s "$root/control/3/$file.bgra" "$root/candidate/3/$file.bgra" || identical=false
-            cmp "$root/control/3/$file.trace" "$root/candidate/3/$file.trace"
-          done
-          echo "All rendered readbacks byte-identical: $identical"
-          [[ "$identical" == true ]]
+          python3 - "$root" <<'PYCODE'
+          import hashlib
+          import pathlib
+          import re
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          variants = ("control", "candidate")
+          hashes = set()
+          for variant in variants:
+              for n in (1, 2, 3):
+                  log = (root / variant / f"{n}.log").read_text()
+                  digests = re.findall(r"^ADJACENCY RECORDS ([0-9a-f]{16})$", log, re.M)
+                  assert len(digests) == 1, (variant, n, digests)
+                  hashes.update(digests)
+          print("Exact native adjacency digests including IEEE float costs and offsets:", sorted(hashes))
+
+          images = ("02-twelfth-completed-frame", "03-completed-populated-route", "04-completed-return")
+          pairs = (("control", 2, "control", 3), ("candidate", 2, "candidate", 3),
+                   ("control", 2, "candidate", 2), ("control", 3, "candidate", 3))
+          all_cross_exact = True
+          all_trace_exact = True
+          for stage in images:
+              for lv, ln, rv, rn in pairs:
+                  left = root / lv / str(ln) / stage
+                  right = root / rv / str(rn) / stage
+                  a = left.with_suffix(".bgra").read_bytes()
+                  b = right.with_suffix(".bgra").read_bytes()
+                  assert len(a) == len(b) == 1280 * 768 * 4
+                  sums = [0] * 4
+                  maxima = [0] * 4
+                  over8 = [0] * 4
+                  pixels_over8 = 0
+                  for i in range(0, len(a), 4):
+                      pixel_over8 = False
+                      for c in range(4):
+                          delta = abs(a[i+c] - b[i+c])
+                          sums[c] += delta
+                          if delta > maxima[c]:
+                              maxima[c] = delta
+                          if delta > 8:
+                              over8[c] += 1
+                              pixel_over8 = True
+                      pixels_over8 += pixel_over8
+                  diff = {
+                      "exact": a == b,
+                      "sha256": [hashlib.sha256(data).hexdigest() for data in (a, b)],
+                      "meanBGRA": [round(x / (1280 * 768), 6) for x in sums],
+                      "maxBGRA": maxima,
+                      "channelsOver8BGRA": over8,
+                      "pixelsOver8": pixels_over8,
+                      "traceExact": left.with_suffix(".trace").read_bytes() == right.with_suffix(".trace").read_bytes(),
+                  }
+                  print(stage, f"{lv}/{ln} vs {rv}/{rn}", diff)
+                  all_trace_exact &= diff["traceExact"]
+                  if lv != rv:
+                      all_cross_exact &= diff["exact"]
+          assert len(hashes) == 1, "Native graph record digest changed"
+          assert all_trace_exact, "Simulation traces differed"
+          assert all_cross_exact, "Exact cross-build pixel comparison differed"
+          PYCODE
