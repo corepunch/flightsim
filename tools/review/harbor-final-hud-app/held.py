@@ -12,7 +12,9 @@ def wait(p,fn,sec=70):
   assert p.poll() is None,('premature native exit',p.returncode)
   if fn():return
   time.sleep(.025)
- raise AssertionError('real held frame timed out')
+ try:subprocess.run(['/usr/bin/sample',str(p.pid),'1','-file',str(out/f'timeout-{p.pid}.sample.txt')],timeout=8,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ except (OSError,subprocess.TimeoutExpired):pass
+ raise AssertionError('real held frame timed out; process sample saved if permitted')
 def screen(p,w,folder,accept):
  name=folder/'now.tmp.png';result=[]
  def attempt():

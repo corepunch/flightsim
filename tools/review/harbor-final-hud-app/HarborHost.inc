@@ -62,7 +62,7 @@ static NSUInteger HQObservedStage(NSString *folder,NSUInteger stage) {
 // on-window A/B frame rather than draw a test tag or continuously acquire the desktop.
 // Isolate the already visible source image AFTER taking its original unmodified screenshot.
 // No clock advance, camera change, custom renderer, different material or new frame target.
-// QA owns the retained composer solely for a reversible same-process experiment.
+// QA holds only the toggle state. The original composer is released exactly as in the actual fallback.
 static _Atomic unsigned HQCompositorCall;
 static _Atomic unsigned HQCompositorActual;
 unsigned HQDesiredComposition(void) { return atomic_load(&HQCompositorCall); }
