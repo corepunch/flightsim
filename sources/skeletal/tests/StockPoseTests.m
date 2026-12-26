@@ -224,6 +224,64 @@ static BOOL CheckFadeSweep(NSDictionary *referenceClips, NSDictionary *candidate
     return within;
 }
 
+static BOOL CheckCapturedRouteFades(NSDictionary *referenceClips, NSDictionary *candidateClips,
+                                    StockPoseRig *a, StockPoseRig *b, SCNRenderer *renderer, double *time) {
+    SkeletalPlayer *reference = [[SkeletalPlayer alloc] initWithNode:a.armature clips:referenceClips];
+    SkeletalPlayer *candidate = [[SkeletalPlayer alloc] initWithNode:b.armature clips:candidateClips];
+    Require(reference && candidate.usesStockTracks, @"Live imported and typed route fade players");
+    NSArray<SkeletalPlayer *> *players = @[reference, candidate];
+    const NSTimeInterval step = 1.f / 60;
+    // Sample offsets from the first interrupted fade and the steady walk-to-run
+    // fade of the rendered city route. Clip order is idle, walk, and run.
+    const double openingWalk[] = {.569034923, .586514803, .612733772, .647698118};
+    const double openingRun[][2] = {
+        {.665446581, .347546674}, {.686743751, .360209855}, {.711592502, .374984788},
+        {.739989709, .391869615}, {.771935177, .410864217}, {.807432231, .431970573},
+        {.846477513, .455186687}, {.889073858, .480514243},
+    };
+    const double laterRun[][2] = {
+        {.661536147, .345221550}, {.683891960, .358514196}, {.709799660, .373918774},
+        {.739255819, .391433247}, {.772261883, .411058474}, {.808819193, .432795253},
+        {.848925908, .456642490}, {.892185953, .482364679},
+    };
+    BOOL within = YES;
+    for (NSUInteger sequence = 0; sequence < 2; ++sequence) {
+        SkeletalFrame initial = sequence ? (SkeletalFrame){1, .642727569} : (SkeletalFrame){0, 1.220313640};
+        for (SkeletalPlayer *player in players) {
+            [player reset];
+            [player applyFrame:initial];
+        }
+        Evaluate(renderer, time);
+        if (sequence == 0) {
+            for (NSUInteger i = 0; i < sizeof(openingWalk) / sizeof(*openingWalk); ++i) {
+                for (SkeletalPlayer *player in players) [player applyFrame:(SkeletalFrame){1, openingWalk[i]} deltaTime:step];
+                Evaluate(renderer, time);
+            }
+        }
+        const double (*elapsed)[2] = sequence ? laterRun : openingRun;
+        for (NSUInteger i = 0; i < sizeof(openingRun) / sizeof(*openingRun); ++i) {
+            for (SkeletalPlayer *player in players) {
+                [player beginManualPoseUpdate];
+                [player applyFrame:(SkeletalFrame){2, elapsed[i][1]} deltaTime:step];
+                [player sampleFrame:(SkeletalFrame){1, elapsed[i][0]}];
+                [player endManualPoseUpdate];
+            }
+            Evaluate(renderer, time);
+            NSString *label = [NSString stringWithFormat:@"route fade %lu step %lu", (unsigned long)sequence + 1, (unsigned long)i + 1];
+            within &= ReportPose(label, ComparePose(a, b), a);
+            within &= CompareTracks(reference.trackReceipt, candidate.trackReceipt);
+        }
+        SkeletalFrame endpoint = {2, sequence ? .508086867 : .506237649};
+        for (SkeletalPlayer *player in players) [player applyFrame:endpoint deltaTime:step];
+        Evaluate(renderer, time);
+        within &= ReportPose(@"route fade endpoint", ComparePose(a, b), a);
+        within &= CompareTracks(reference.trackReceipt, candidate.trackReceipt);
+    }
+    [reference reset];
+    [candidate reset];
+    return within;
+}
+
 static NSDictionary<NSString *, SkeletalSceneTake *> *Takes(NSDictionary *clips, NSArray<NSString *> *names) {
     NSMutableDictionary *takes = [NSMutableDictionary dictionary];
     for (NSUInteger i = 0; i < names.count; ++i) {
@@ -320,6 +378,7 @@ int main(int argc, char **argv) {
         Evaluate(renderer, &time);
         BOOL within = CheckSingleClips(reference, candidate, names, a, b, renderer, &time);
         within &= CheckFadeSweep(reference, candidate, names, a, b, renderer, &time);
+        within &= CheckCapturedRouteFades(reference, candidate, a, b, renderer, &time);
         within &= CheckTimeline(reference, candidate, names, a, b, stock.rootNode, &shape, renderer, &time);
         puts(within ? "Stock pose parity: PASS" : "Stock pose parity: DIFF");
         return within || !strcmp(argv[3], "report") ? 0 : 1;
