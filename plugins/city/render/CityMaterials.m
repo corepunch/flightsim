@@ -1,3 +1,4 @@
+extern void citystep(const char *);
 #import "CityRender.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
@@ -480,6 +481,7 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
 }
 
 static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
+    citystep("palette-begin");
     LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
@@ -487,6 +489,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     SCNMaterial *steel = LCArchitecturePhoto(@"metal_plate_02",YES);
     NSDictionary<NSString *,SCNMaterial *> *street = LCStreetMaterials(city.roots,city.low,landCover,deck,cast);
     SCNMaterial *concrete = CityTint(cast,0xe2dfd1), *trim = CityTint(plaster,0xfff9e6);
+    citystep("palette-street");
     SCNMaterial *door = LCCityMaterial(0xffffff,NO);
     door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
     door.diffuse.mipFilter = SCNFilterModeLinear;
@@ -568,6 +571,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     SCNMaterial *canopy = LCArchitecturePhoto(@"canopy_metal",YES);
     [slots replaceObjectsInRange:NSMakeRange(LCMeshMarqueeStart, LCMarqueeFinishCount)
            withObjectsFromArray:[LCPalette marqueeFinishesWithSteel:steel ribbed:canopy]];
+    citystep("palette-basic");
     for (NSDictionary *fit in LCFittedFacades()) @autoreleasepool {
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
@@ -595,12 +599,14 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     }
     [slots addObjectsFromArray:walls];
     [slots addObjectsFromArray:glazing];
+    citystep("palette-facades");
     for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
         ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
     }
+    citystep("palette-bays");
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
     for (NSDictionary *panel in catalog[@"panels"]) @autoreleasepool {
         NSString *name = panel[@"name"];
@@ -625,6 +631,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         panels[name] = material;
         [slots addObject:material];
     }
+    citystep("palette-panels");
     SCNMaterial *weathered = [plaster copy];
     SCNMaterial *stucco = panels[@"photo_stucco"];
     [weathered setValue:stucco.diffuse forKey:@"weathering"];
@@ -660,6 +667,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         ApplyPhotoNight(masks,material,source.record,nil);
         [slots addObject:material];
     }
+    citystep("palette-piers");
     for (NSNumber *source in LCNightMarqueeSources()) {
         NSInteger slot=source.integerValue;
         NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
@@ -670,6 +678,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [slots addObject:source.masonryMaterial];
     }
     [slots addObjectsFromArray:LCGroundSectionMaterials()];
+    citystep("palette-masonry");
     NSCAssert(slots.count==LCMeshLandmarkAshlar(),@"Landmark material indices changed");
     [slots addObject:LCArchitecturePhoto(@"landmark-ashlar",YES)];
     [slots addObject:LCArchitecturePhoto(@"landmark-stained-glass",YES)];
@@ -686,6 +695,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
+    citystep("palette-end");
     return slots;
 }
 

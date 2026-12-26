@@ -90,6 +90,59 @@ static void houses(int from,int to) {
     }
 }
 #endif
+#import "../../plugins/city/render/CityRender.h"
+@interface TestRoots : NSObject
+@end
+@implementation TestRoots
+- (NSURL *)directory {return [NSURL fileURLWithPath:@"games/harbor-district/data" isDirectory:YES];}
+- (NSArray *)roots {return @[self.directory];}
+- (simd_float2)low {return (simd_float2){-1000,-1000};}
+@end
+NSArray *stock;
+void citystep(const char *label) {measure(label);}
+static void bundle(void) {
+    @autoreleasepool {
+        TestRoots *input=[TestRoots new];
+        stock=LCCityPalette((id)input,LCCityImage(input.roots,@"street-block/asphalt.jpg",0));
+        printf("PALETTE %lu slots\n",(unsigned long)stock.count);
+    }
+}
+static void actors(void) {
+    NSArray *names=@[@"player",@"cruz",@"drew",@"hank",@"hoodie",@"local",@"mara",@"rico",@"ruth",@"street",@"vera",@"woman"];
+    NSMutableArray *held=[NSMutableArray array];
+    for(int i=0;i<12;i++){
+        @autoreleasepool {
+            NSString *file=[NSString stringWithFormat:@"games/harbor-district/data/people/%@.usdz",names[i]];
+            SCNScene *asset=[SCNScene sceneWithURL:[NSURL fileURLWithPath:file] options:nil error:NULL];Check(asset);
+            SCNNode *holder=[SCNNode node];
+            [holder addChildNode:asset.rootNode];holder.position=SCNVector3Make((i-5.5)*3,0,0);
+            [scene.rootNode addChildNode:holder];[held addObject:holder];
+        }
+        if(i==0||i==11)draw(i==0?"avatar1":"avatar12");
+    }
+    @autoreleasepool {
+        for(int i=12;i<122;i++) {
+            SCNNode *holder=[held[i%12] clone];
+            holder.position=SCNVector3Make((i%12-5.5)*3,0,-(i/12)*3);
+            [scene.rootNode addChildNode:holder];
+        }
+    }
+    draw("avatar122");
+    NSMutableArray *motions=[NSMutableArray array];
+    NSString *dir=@"games/harbor-district/data/people";
+    for(NSString *file in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
+        if(![file.pathExtension isEqual:@"usdz"]||[names containsObject:file.stringByDeletingPathExtension])continue;
+        @autoreleasepool {
+            SCNScene *asset=[SCNScene sceneWithURL:[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:file]] options:nil error:NULL];Check(asset);
+            [motions addObject:asset];
+        }
+        if(motions.count==1)measure("first-raw-motion");
+    }
+    printf("MOTIONS %lu raw scenes\n",(unsigned long)motions.count);
+    measure("all-raw-motions");
+    [motions removeAllObjects];
+    measure("released-raw-motions");
+}
 int main(int argc,char **argv){
     Check(argc==4);
     setbuf(stdout,NULL);run=argv[1];width=atoi(argv[2]);height=width*3/5;int end=atoi(argv[3]);
@@ -111,7 +164,7 @@ int main(int argc,char **argv){
             Check(pass.colorAttachments[0].texture&&pass.depthAttachment.texture);
         }
         measure("targets");
-        if(end<0)draw("metal-clear");
+        if(end==-1)draw("metal-clear");
         @autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];Check(renderer);}
         measure("renderer");
         @autoreleasepool {
@@ -121,8 +174,8 @@ int main(int argc,char **argv){
             [scene.rootNode addChildNode:eye];renderer.scene=scene;renderer.pointOfView=eye;
         }
         measure("scene-camera");
-        if(end<0||end==0)draw("empty");
-        if(end<0||end==1){
+        if(end<=0)draw("empty");
+        if(end==-1||end==1){
             @autoreleasepool {ground(NO);} draw("triangle");
             @autoreleasepool {[scene.rootNode.childNodes.lastObject removeFromParentNode];}
         }
@@ -130,15 +183,21 @@ int main(int argc,char **argv){
             @autoreleasepool {ground(YES);}
             if(end<0||end==2)draw("road");
 #ifdef REAL_HOUSES
+            if(end==-2) {
+                bundle();draw("unused-palette");
+                @autoreleasepool {houses(0,1);} draw("actual1");
+                @autoreleasepool {houses(1,4);} draw("actual4");
+                @autoreleasepool {houses(4,16);} draw("actual16");
+            } else if(end==-3){ @autoreleasepool {actors();} }
             int prior=0;
             for(int i=1;i<=16;i*=4){
-                if(end>=0 && end!=2+i)continue;
+                if(end!=-1 && end!=2+i)continue;
                 @autoreleasepool {houses(prior,i);}prior=i;
                 draw(i==1?"house1":i==4?"house4":"house16");
             }
 #endif
         }
-        renderer.pointOfView=nil;renderer.scene=nil;scene=nil;renderer=nil;queue=nil;pass=nil;
+        stock=nil;renderer.pointOfView=nil;renderer.scene=nil;scene=nil;renderer=nil;queue=nil;pass=nil;
         [SCNTransaction flush];
     }
     measure("released");

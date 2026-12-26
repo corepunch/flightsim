@@ -120,6 +120,8 @@ SCNNode *RampHouse(NSUInteger index) {
         if (!geometry.shell.groups.count || !geometry.street.groups.count)
             [NSException raise:NSInternalInconsistencyException format:@"Incomplete cottage probe mesh"];
 
+        extern NSArray *stock;
+        if(stock){SCNNode *house=[SCNNode node];LCSceneInstallBuilding(geometry,house,stock);return house;}
         // Each cottage gets its own generated mesh and shares the same art.
         static NSArray<SCNMaterial *> *palette;
         static dispatch_once_t once;

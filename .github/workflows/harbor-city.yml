@@ -16,19 +16,17 @@ jobs:
             games/harbor-district/tests
             plugins/buildings
             plugins/mesh
+            plugins/city
+            sources/world
+            games/harbor-district/data
           persist-credentials: false
       - name: Run incremental and independent cold controls
         run: |
           set -euo pipefail
-          xcrun clang -O2 -fobjc-arc -DREAL_HOUSES -Iplugins/buildings/src -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -framework QuartzCore tools/benchmarks/HarborRamp.m games/harbor-district/tests/RampBuildings.m plugins/buildings/src/*.m plugins/buildings/scene-kit/*.m -o "$RUNNER_TEMP/ramp"
-          RAMP_VERIFY=1 "$RUNNER_TEMP/ramp" verify 1280 -1
-          RAMP_VERIFY=1 RAMP_PLAIN=1 "$RUNNER_TEMP/ramp" plain 1280 -1
-          for repeat in 1 2 3; do
-            for stage in -1 0 1 2 3 6 18; do
+          xcrun clang -O2 -fobjc-arc -DREAL_HOUSES -Iplugins/buildings/src -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -framework QuartzCore tools/benchmarks/HarborRamp.m games/harbor-district/tests/RampBuildings.m plugins/buildings/src/*.m plugins/buildings/scene-kit/*.m plugins/city/render/{CityRender,CityMaterials,StreetBlockRenderer,NightWindowMasks}.m -framework CoreText -o "$RUNNER_TEMP/ramp"
+          for stage in -2 -3; do
+            for repeat in 1 2 3; do
               "$RUNNER_TEMP/ramp" "r$repeat-s$stage" 1280 "$stage"
             done
-            for stage in -1 3 6 18; do
-              RAMP_PLAIN=1 "$RUNNER_TEMP/ramp" "r$repeat-plain$stage" 1280 "$stage"
-            done
-            "$RUNNER_TEMP/ramp" "r$repeat-small" 640 -1
+            RAMP_VERIFY=1 "$RUNNER_TEMP/ramp" "verify$stage" 1280 "$stage"
           done
