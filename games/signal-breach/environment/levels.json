@@ -28,6 +28,11 @@
       "id": "quarantine-infirmary",
       "title": "06 \u00b7 Quarantine Ward",
       "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "memory-archive",
+      "title": "07 \u00b7 The Archive",
+      "surfacePalette": "original-overlay-v1"
     }
   ]
 }

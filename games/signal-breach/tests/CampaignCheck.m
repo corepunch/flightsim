@@ -9,7 +9,8 @@ int main(int argc,const char **argv){
  @autoreleasepool {
     if(argc<4||argc>5||strcmp(argv[2],"--breach-level"))return 2;
     const bool optionalWest=argc==5&&!strcmp(argv[4],"--optional-west");
-    if(argc==5&&!optionalWest)return 2;
+    const bool optionalCold=argc==5&&!strcmp(argv[4],"--archive-cold");
+    if(argc==5&&!optionalWest&&!optionalCold)return 2;
     [NSApplication sharedApplication];EngineRegisterPackages(EngineRegistry.shared);FSSetGame(@"SignalBreach");
     NSString *level=@(argv[3]); NSURL *out=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();REQUIRE(device,@"Metal device unavailable; no native render claim");
@@ -23,7 +24,7 @@ int main(int argc,const char **argv){
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
-    REQUIRE(catalog.count==6&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    REQUIRE(catalog.count==7&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
@@ -31,15 +32,18 @@ int main(int argc,const char **argv){
     REQUIRE([((BreachDepot*)rf.worldScene.renderer).levelIdentifier isEqual:level],@"Chooser did not load selected deck");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
     BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],
-         infirmary=[level isEqual:@"quarantine-infirmary"],wideMission=thermal||sump,raised=wideMission||infirmary;
+         infirmary=[level isEqual:@"quarantine-infirmary"],archive=[level isEqual:@"memory-archive"],
+         wideMission=thermal||sump||archive,hasPrism=infirmary||archive,raised=wideMission||infirmary;
     REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
+    REQUIRE(!optionalCold||archive,@"This independent optional cold route belongs only to The Archive");
+    const GridCell coldGoal={43,9,0};bool coldVisited=false;
     const GridCell westGoal={8,28,0},westMouth={5,28,0};
     int westSlot=-1,westReleaseTurn=0,westGrace=0;
     bool westVisited=false,westReleased=false;
-    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:@[@"manifest",@"crane",@"tug"];
+    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
-    int rallyStage=infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
+    int rallyStage=archive?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
     if(optionalWest){
@@ -55,7 +59,7 @@ int main(int argc,const char **argv){
         }
     for(int u=0;u<initial.unitCount;u++)if(initial.units[u].enemy&&initial.units[u].role==BreachPrismRole){REQUIRE(prismTarget<0,@"Expected one actual Prism");prismTarget=u;}
     REQUIRE((wideMission&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!wideMission&&wideTarget<0),@"The wide mission must load its actual two-cell Titan");
-    REQUIRE((infirmary&&prismTarget>=0)||(!infirmary&&prismTarget<0),@"The quarantine mission must load the actual Prism");
+    REQUIRE((hasPrism&&prismTarget>=0)||(!hasPrism&&prismTarget<0),@"A charged-guard mission must load the actual Prism");
 
     for(int orders=0;orders<520;orders++) @autoreleasepool {
         BreachTactics old=[mode presentedTacticsState];REQUIRE(old.map&&old.unitCount>=5,@"No active tactical state");
@@ -79,13 +83,23 @@ int main(int argc,const char **argv){
                 REQUIRE(Snapshot(r,lens,out,@"thermal-west-compressor.png"),@"No actual west visit frame");
                 westVisited=true;break;
             }
+        // Separate truthful optional play: ordinary moves through the recessed
+        // cold aisle after taking the vault, then resume the real objective.
+        if(optionalCold&&!coldVisited&&stage==2)for(int u=0;u<old.unitCount;u++)
+            if(!old.units[u].enemy&&old.units[u].hp>0&&Same(old.units[u].cell,coldGoal)){
+                REQUIRE(BreachElevationAt(old.map,coldGoal)==4,@"Cold aisle is not actual lower terrain");
+                REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",u]),@"Cannot center actual cold aisle visit");
+                Advance(mode,38);REQUIRE(Snapshot(r,lens,out,@"memory-archive-recessed-cold-aisle.png"),@"No actual recessed cold aisle frame");
+                coldVisited=true;break;
+            }
+        const bool coldExploring=optionalCold&&stage==2&&!coldVisited;
         const bool exploring=optionalWest&&!(westVisited&&westReleased);
-        const bool dodge=infirmary&&!prismDodged&&ReviewVisiblePrismDodge(&old,&dodgeResponse);
-        if(dodge)REQUIRE(PrismMeaningfulChargeFrame(mode,rf,r,lens,out,dodgeResponse),@"Missing actual visible Prism marked tile in the normal camera");
-        int use=-1;if(!exploring&&!dodge)for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
+        const bool dodge=hasPrism&&!prismDodged&&ReviewVisiblePrismDodge(&old,&dodgeResponse);
+        if(dodge)REQUIRE(PrismMeaningfulChargeFrame(mode,rf,r,lens,out,level,dodgeResponse),@"Missing actual visible Prism marked tile in the normal camera");
+        int use=-1;if(!exploring&&!coldExploring&&!dodge)for(int u=0;u<old.unitCount;u++)if(BreachTacticsCanUse(&old,u)){use=u;break;}
         bool wideWalk=false;
         ReviewOrder order=dodge?(ReviewOrder){.kind=ReviewMove,.unit=dodgeResponse.victim,.cell=dodgeResponse.escape}:
-                           use>=0?(ReviewOrder){0}:exploring?ReviewChooseGoal(&old,westGoal):ReviewChoose(&old);
+                           use>=0?(ReviewOrder){0}:exploring?ReviewChooseGoal(&old,westGoal):coldExploring?ReviewChooseGoal(&old,coldGoal):ReviewChoose(&old);
         if(use>=0) {
             REQUIRE(TapAction(mode,[NSString stringWithFormat:@"unit-%d",use])&&TapAction(mode,@"execute"),@"Console HUD action refused");uses++;
         }else if(order.kind==ReviewMove) {
@@ -122,7 +136,7 @@ int main(int argc,const char **argv){
         REQUIRE(wideWalk ? CaptureVisibleWideWalk(mode,rf,r,lens,out,wideTarget,&wideWalkFrames) : order.kind==ReviewMove && use<0 ? ElevationObserveMoveNamed(mode,rf,r,lens,out,&old,order.unit,order.cell,&elevation,dodge?@"prism-dodge":nil) : Settle(mode), @"Order animation/support failed");
         BreachTactics now=[mode presentedTacticsState];
         if(dodge){
-            REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,rf,r,lens,out,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
+            REQUIRE(ReviewPrismLockVacated(&now,dodgeResponse)&&ObservePrismCancel(mode,rf,r,lens,out,level,dodgeResponse),@"Actual lawful Prism dodge did not cancel its charge without a replacement shot");
             prismDodged=true;now=[mode presentedTacticsState];
         }
         if(sump&&!sawWetGallery&&order.kind==ReviewMove && use<0){
@@ -175,7 +189,7 @@ int main(int argc,const char **argv){
         }
     }
     BreachTactics final=[mode presentedTacticsState];
-    REQUIRE(moves&&shots&&uses==((sump||infirmary)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
+    REQUIRE(moves&&shots&&uses==(archive?2:(sump||infirmary)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
     if(wideMission&&!optionalWest){
@@ -188,7 +202,9 @@ int main(int argc,const char **argv){
     }
 
     if(raised)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
-    if(infirmary)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
+    if(hasPrism)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
+    if(optionalCold){REQUIRE(coldVisited,@"No genuine voluntary recessed cold aisle visit");printf("Native optional Archive cold aisle: actual lower floor visit and full mission win\n");}
+    if(archive)REQUIRE(!final.heldUnits,@"A finite archive wave remained unreleased");
     if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;

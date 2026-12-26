@@ -227,3 +227,25 @@ python3 games/signal-breach/tests/test_campaign.py quarantine-infirmary --seeds 
 make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
 ```
 See [clinical art and actual replay review](docs/quarantine-ward-review.md).
+
+## The Archive authoring and checks
+
+Select **Missions → 07 · The Archive**, or run `--breach-level memory-archive`.
+Recover the index, secure the raised memory vault of its stationary charged
+guard, retrieve the cold backup, clear the actual 2×2 melee guard, muster at
+courier dispatch and reach the physical escape lock. The 52×46 single logical
+board has true 0/.6/1.2m floors and a separately traversable recessed cold
+inspection aisle; neither route uses a special renderer or fake stacked floor.
+Fitted modular server racks use original tiny diffuse textures with static
+vertex lighting instead of thousands of detail polygons. Shared palette and
+all earlier packages remain unchanged.
+
+```sh
+python3 games/signal-breach/tools/build_archive_surfaces.py
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 memory-archive
+python3 games/signal-breach/tests/test_archive.py
+python3 games/signal-breach/tests/test_campaign.py memory-archive --seeds 32
+python3 games/signal-breach/tests/test_campaign.py memory-archive --archive-cold --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+See [actual art revisions, two-bounce bake and separate legal optional route](docs/archive-review.md).
