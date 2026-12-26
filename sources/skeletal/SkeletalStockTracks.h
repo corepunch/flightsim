@@ -20,8 +20,14 @@ typedef struct {
     double fraction;
 } SkeletalStockTracksFrame;
 
-_Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
-               FLT_MAX_EXP == 128, "SKL1 requires binary32 floats");
+#ifdef __cplusplus
+#define FS_SKL_STATIC_ASSERT static_assert
+#else
+#define FS_SKL_STATIC_ASSERT _Static_assert
+#endif
+FS_SKL_STATIC_ASSERT(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
+                     FLT_MAX_EXP == 128, "SKL1 requires binary32 floats");
+#undef FS_SKL_STATIC_ASSERT
 
 #define FS_SKL_CONSTANT UINT32_C(0x80000000)
 #define FS_SKL_OFFSET UINT32_C(0x7fffffff)
@@ -69,8 +75,9 @@ static inline bool SkeletalStockTracksValidateTrack(const uint8_t *bytes, size_t
 static inline bool SkeletalStockTracksOpen(SkeletalStockTracks *out, const void *buffer,
                                             size_t length, const uint8_t expectedSourceDigest[32]) {
     if (!out) return false;
-    *out = (SkeletalStockTracks){0};
-    const uint8_t *bytes = buffer;
+    const SkeletalStockTracks empty = {NULL, 0, 0, 0};
+    *out = empty;
+    const uint8_t *bytes = (const uint8_t *)buffer;
     if (!bytes || length < 64 || length > FS_SKL_OFFSET || memcmp(bytes, "SKL1", 4) != 0 ||
         SkeletalStockTracksReadU32(bytes + 4) != length ||
         SkeletalStockTracksReadU32(bytes + 28) != 0 ||
@@ -135,7 +142,8 @@ static inline bool SkeletalStockTracksOpen(SkeletalStockTracks *out, const void 
     }
     if (sampleCursor != length) return false;
 
-    *out = (SkeletalStockTracks){bytes, joints, frames, fps};
+    const SkeletalStockTracks validated = {bytes, joints, frames, fps};
+    *out = validated;
     return true;
 }
 
@@ -166,7 +174,8 @@ static inline bool SkeletalStockTracksPrepareFrame(const SkeletalStockTracks *cl
     if (time >= duration) {
         if (!loop) {
             uint32_t last = clip->frameCount - 1;
-            *out = (SkeletalStockTracksFrame){last, last, 0};
+            const SkeletalStockTracksFrame end = {last, last, 0};
+            *out = end;
             return true;
         }
         time = fmod(time, duration);
@@ -176,11 +185,13 @@ static inline bool SkeletalStockTracksPrepareFrame(const SkeletalStockTracks *cl
     uint32_t nearest = (uint32_t)(frame + 0.5);
     // Comparing in seconds preserves exact source keys even if multiplication rounded.
     if (time == nearest / (double)clip->framesPerSecond || frame >= clip->frameCount - 1) {
-        *out = (SkeletalStockTracksFrame){nearest, nearest, 0};
+        const SkeletalStockTracksFrame key = {nearest, nearest, 0};
+        *out = key;
         return true;
     }
     uint32_t first = (uint32_t)frame;
-    *out = (SkeletalStockTracksFrame){first, first + 1, frame - first};
+    const SkeletalStockTracksFrame interval = {first, first + 1, frame - first};
+    *out = interval;
     return true;
 }
 
