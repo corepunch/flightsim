@@ -51,13 +51,14 @@
     if (_hud && (!hud || ![_composer encodeScene:_hud time:time buffer:cb pass:hud])) {
         // Keep the existing SKRenderer and HUD on fallback. Sharing a live
         // shape node with SceneKit's overlay renderer can stall SpriteKit.
-        if (!_offscreenHUD) NSLog(@"Direct HUD unavailable; using offscreen HUD composition.");
-        _offscreenHUD=YES;
         if (![_composer encodeFallbackScene:_hud time:time buffer:cb output:output]) {
-            // Retire any commands already encoded and retry on the next draw.
+            // Retire any commands already encoded. If the direct path was
+            // active, let the next drawable try it again.
             [cb commit];
             return;
         }
+        if (!_offscreenHUD) NSLog(@"Direct HUD unavailable; using offscreen HUD composition.");
+        _offscreenHUD=YES;
     }
     [cb presentDrawable:drawable];
     [cb commit];
