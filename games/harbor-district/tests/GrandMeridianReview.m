@@ -236,10 +236,51 @@ static NSDictionary *BackingTotals(NSArray<NSValue *> *ranges) {
              @"aliasBytes":@(referenced - distinct)};
 }
 
+// Count exact binary16 eligibility for each distinct attribute view. Preserve
+// NaN payload policy and signed zero by requiring a finite, bit-exact round trip.
+static void AuditAttribute(SCNGeometrySource *source, NSData *data, NSMutableSet<NSData *> *seen,
+                           NSMutableDictionary<NSString *, NSMutableDictionary *> *audit) {
+    if (!data.length || !source.floatComponents || source.bytesPerComponent != sizeof(float)) return;
+    NSUInteger count = source.vectorCount, components = source.componentsPerVector;
+    NSUInteger offset = source.dataOffset, stride = source.dataStride, rowBytes = components * sizeof(float);
+    if (!count || !components || stride < rowBytes || offset > data.length ||
+        rowBytes > data.length - offset || count - 1 > (data.length - offset - rowBytes) / stride) return;
+    uintptr_t view[] = {(uintptr_t)data.bytes, count, components, offset, stride};
+    NSString *semantic = source.semantic;
+    NSMutableDictionary *totals = audit[semantic];
+    if (!totals) audit[semantic] = totals = [NSMutableDictionary dictionary];
+    // Different semantics can legitimately consume an identical address range.
+    NSMutableData *key = [NSMutableData dataWithBytes:view length:sizeof(view)];
+    [key appendData:[semantic dataUsingEncoding:NSUTF8StringEncoding]];
+    if ([seen containsObject:key]) return;
+    [seen addObject:key];
+    const uint8_t *base = data.bytes;
+    BOOL exact = YES;
+    for (NSUInteger row = 0; row < count && exact; row++) {
+        for (NSUInteger component = 0; component < components; component++) {
+            float value;
+            memcpy(&value, base + offset + row * stride + component * sizeof(value), sizeof(value));
+            float roundTrip = (float)(_Float16)value;
+            if (!isfinite(value) || memcmp(&value, &roundTrip, sizeof(value))) {
+                exact = NO;
+                break;
+            }
+        }
+    }
+    totals[@"views"] = @([totals[@"views"] unsignedLongLongValue] + 1);
+    totals[@"floatPayloadBytes"] = @([totals[@"floatPayloadBytes"] unsignedLongLongValue] + count * rowBytes);
+    if (exact) {
+        totals[@"exactHalfViews"] = @([totals[@"exactHalfViews"] unsignedLongLongValue] + 1);
+        totals[@"exactHalfPayloadBytes"] = @([totals[@"exactHalfPayloadBytes"] unsignedLongLongValue] + count * rowBytes);
+    }
+}
+
 extern NSDictionary *LCMeshReviewSnapshotLifetime(void);
 
 static void RecordBackingIdentity(ReviewedWorldScene *world) {
     @autoreleasepool {
+        NSMutableSet<NSData *> *seenViews = [NSMutableSet set];
+        NSMutableDictionary<NSString *, NSMutableDictionary *> *audit = [NSMutableDictionary dictionary];
         NSMutableArray<NSData *> *observed = [NSMutableArray array];
         NSMutableArray<NSValue *> *mountedAttributes = [NSMutableArray array];
         NSMutableArray<NSValue *> *mountedIndices = [NSMutableArray array];
@@ -256,7 +297,11 @@ static void RecordBackingIdentity(ReviewedWorldScene *world) {
             [visited addObject:geometry];
             for (SCNLevelOfDetail *lod in geometry.levelsOfDetail)
                 if (lod.geometry) [pending addObject:lod.geometry];
-            for (SCNGeometrySource *source in geometry.geometrySources) AddBacking(mountedAttributes, observed, source.data);
+            for (SCNGeometrySource *source in geometry.geometrySources) {
+                NSData *data = source.data;
+                AddBacking(mountedAttributes, observed, data);
+                AuditAttribute(source, data, seenViews, audit);
+            }
             for (SCNGeometryElement *element in geometry.geometryElements) AddBacking(mountedIndices, observed, element.data);
         }
         NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
@@ -287,7 +332,7 @@ static void RecordBackingIdentity(ReviewedWorldScene *world) {
             @"mountedAttributes":BackingTotals(mountedAttributes), @"mountedIndices":BackingTotals(mountedIndices),
             @"preparedStreet":BackingTotals(prepared), @"all":BackingTotals(all),
             @"publishedStreams":published[@"publishedStreams"], @"publishedBytes":published[@"publishedBytes"],
-            @"survivingSnapshotStreams":BackingTotals(snapshots), @"sceneSnapshotOverlapBytes":@(overlap),
+            @"survivingSnapshotStreams":BackingTotals(snapshots), @"sceneSnapshotOverlapBytes":@(overlap), @"floatAttributeEligibility":audit,
         };
     }
 }
