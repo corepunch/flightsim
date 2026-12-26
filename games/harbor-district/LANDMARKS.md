@@ -47,6 +47,15 @@ lighting, window hits, material palette and mesh plugin remain the authorities.
   `LandmarkStreetReview` runs the real HWorld and HRenderer on paired identical
   street-height views; the exterior check also walks the actual forecourt to the timber door without interacting.
 
+## Ocean Terrace roof gallery
+
+The gallery carries a single 11 by 22 m set-back glazed lantern with a zinc
+gable. The ridge runs north–south at 61.25 m, 4.35 m above the original flat
+stair tower. The existing gallery's flat roof supports the full footprint.
+The existing building compiler and the shared Buildings generator emit the
+solid, light receiver and all three render LODs from the same surveyed plan.
+The cook adds no textures, ground frontage, addresses or routes.
+
 ## Grand Meridian public interior and porte-cochère
 
 The interior prototype is an original, genuinely enterable Q3 BSP public room
@@ -88,7 +97,7 @@ interior or overwrite the existing shop/business identities.
 | Twin Skyline Centre | Asymmetric paired glass towers |
 | Ocean Needle | Three-tier octagonal shaft and spire |
 | Mill Co-operative Hall | Two gabled roof monitors |
-| Ocean Terrace Offices | Raised gallery and stair tower |
+| Ocean Terrace Offices | Long zinc-gabled lantern on the roof gallery, beside the lower flat stair tower |
 | Azure Palace Seaside Hotel | Mansard roof and hip-roof turret |
 | West Port Foundry | Two-tier brick chimney, boiler clerestory |
 | Grain Elevators | Three original corrugated silo masses |

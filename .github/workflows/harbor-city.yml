@@ -115,7 +115,8 @@ jobs:
           capture() {
             local arm="$1"
             for hour in 12 22; do
-              HARBOR_FIXED_HOUR="$hour" HARBOR_FIXED_WEATHER=clear "$b/review" "$map" "$work/$arm-$hour" paired
+              HARBOR_FIXED_HOUR="$hour" HARBOR_FIXED_WEATHER=clear "$b/review" "$map" "$work/$arm-$hour" paired |
+                awk '/^ACTUAL native eye / || /^PASS /' | tee "$evidence/$arm-$hour-cameras.txt"
               HARBOR_FIXED_HOUR="$hour" HARBOR_FIXED_WEATHER=clear "$b/review" "$map" "$work/$arm-$hour" measure |
                 awk '/^RESIDENT / || /^PASS /' | tee "$evidence/$arm-$hour.txt"
             done
@@ -129,6 +130,7 @@ jobs:
             # Shared renderer and city compiler must be exact for this data-only comparison.
             git diff --exit-code "$pin" HEAD -- plugins/buildings/src plugins/city/tools sources "$game/cgame"
             cp "$source" "$work/candidate.json"
+            cp build/Smena-runtime.json "$work/candidate-runtime.json"
             mv "$map" "$work/candidate"
             cp -R "$work/candidate" "$map"
             trap 'cp "$work/candidate.json" "$source"; mv "$map" "$work/baseline"; mv "$work/candidate" "$map"' EXIT
@@ -138,10 +140,16 @@ jobs:
             cp "$work/candidate.json" "$source"
             mv "$map" "$work/baseline"
             mv "$work/candidate" "$map"
+            cp "$work/candidate-runtime.json" build/Smena-runtime.json
             trap - EXIT
             python3 -B plugins/city/tests/check-landmarks.py --map "$map" --baseline "$work/baseline" |
               tee "$evidence/exact-map-comparison.txt"
+            python3 -B plugins/city/tests/check-district-art.py "$map" "$work/baseline" --added-landmark-parts 1 |
+              tee -a "$evidence/exact-map-comparison.txt"
             capture candidate
+            for hour in 12 22; do
+              cmp "$evidence/baseline-$hour-cameras.txt" "$evidence/candidate-$hour-cameras.txt"
+            done
           fi
           python3 -B "$game/tests/landmark-contact-sheet.py" "$work" "$evidence"
       - name: Keep compact landmark camera pairs and receipts for one day

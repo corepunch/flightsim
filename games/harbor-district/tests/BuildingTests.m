@@ -1570,6 +1570,7 @@ void HCheckBuildings(void) {
     NSArray *bays=LCArchitectureCatalog()[@"bays"];
     NSUInteger addresses = 0, doorless = 0, topless = 0;
     enum { LandmarkKinds=LCBuildingStyleCivicClock-LCBuildingStyleArtDeco+1 };
+    NSUInteger terraceLanterns=0;
     NSUInteger landmarkCounts[LandmarkKinds]={0};float landmarkCrests[LandmarkKinds];
     for (NSUInteger i=0;i<LandmarkKinds;i++) landmarkCrests[i]=-INFINITY;
     for (NSInteger key = 0; key < LCSurveyGridCount(map.grid); key++) {
@@ -1583,6 +1584,23 @@ void HCheckBuildings(void) {
                 NSUInteger kind=plan.style-LCBuildingStyleArtDeco;
                 HCheck(kind<LandmarkKinds);landmarkCounts[kind]++;
                 upper |= HLandmarkMesh(plan,&landmarkCrests[kind]);
+                if (plan.style==LCBuildingStyleModernGlass && plan.roofDetails.vertices.length &&
+                    fabsf(plan.low.x-665.f)<.01f && fabsf(plan.low.z-158.f)<.01f) {
+                    terraceLanterns++;
+                    HCheck(plan.floors==1 && plan.roofDetails.finish==LCBuildingRoofZinc);
+                    HCheck(fabsf(plan.bottom-53.4512f)<.01f && fabsf(plan.high.y-61.2512f)<.01f);
+                    for (LCBuildingWall *wall in plan.walls) HCheck(!wall.front);
+                    const vector_float3 *roof=plan.roofDetails.vertices.bytes;
+                    NSUInteger count=plan.roofDetails.vertices.length/sizeof(*roof), ridge=0, eave=0;
+                    for (NSUInteger i=0;i<count;i++) {
+                        if (fabsf(roof[i].y-4.7f)<.01f) {
+                            HCheck(fabsf(roof[i].x-670.5f)<.01f);
+                            ridge++;
+                        }
+                        if (fabsf(roof[i].y)<.01f) eave++;
+                    }
+                    HCheck(ridge>=2 && eave>=4);
+                }
             }
             for (LCBuildingWall *wall in plan.walls) {
                 for (LCBuildingOpening *entry in wall.front.openings) {
@@ -1668,7 +1686,8 @@ void HCheckBuildings(void) {
     }
     printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
     HCheck(addresses>=400 && !doorless && !topless);
-    const NSUInteger expectedLandmarkCounts[]={7,6,6,5,5,5,9,2,2,7,3,1,1,1};
+    const NSUInteger expectedLandmarkCounts[]={7,6,6,5,5,5,10,2,2,7,3,1,1,1};
+    HCheck(terraceLanterns==1);
     HCheck(sizeof(expectedLandmarkCounts)/sizeof(*expectedLandmarkCounts)==LandmarkKinds);
     for(NSUInteger i=0;i<LandmarkKinds;i++) HCheck(landmarkCounts[i]==expectedLandmarkCounts[i]);
     HCheck(landmarkCrests[0]>119.f && landmarkCrests[0]<121.f &&
@@ -1679,7 +1698,7 @@ void HCheckBuildings(void) {
            landmarkCrests[LCBuildingStyleSeasideHotel-LCBuildingStyleArtDeco]>60.f &&
            landmarkCrests[LCBuildingStyleIndustrialSilo-LCBuildingStyleArtDeco]>33.f &&
            landmarkCrests[LCBuildingStyleMaritimeLantern-LCBuildingStyleArtDeco]>29.f);
-    printf("PASS: native 20 landmark designs, 60 authored volume plans with exact original three crests %.2f/%.2f/%.2f m.\n",landmarkCrests[0],landmarkCrests[1],landmarkCrests[2]);
+    printf("PASS: native 20 landmark designs, 61 authored volume plans with exact original three crests %.2f/%.2f/%.2f m.\n",landmarkCrests[0],landmarkCrests[1],landmarkCrests[2]);
     HCheck(legacyBoards==legacyShops && boards==expectedBoards && thin && thin<boards && corners);
     HCheck(pavilionFaces>=6 && pavilionBoards==pavilionFaces);
     printf("PASS: %lu whole shop photos, %lu measured marquees (%lu legacy), %lu slim boards, %lu joined corners; %lu single-sign cropped fronts.\n",

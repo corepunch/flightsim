@@ -129,7 +129,13 @@ def check(root,baseline=None):
     power=records['south-port-powerhouse']
     assert [part['id'] for part in power['parts']][-2:]==['brick-boiler-stack','brick-stack-cap']
     assert power['parts'][-1]['bottom']==power['parts'][-2]['top']
-    print('PASS: 20 original architectural landmarks, 57 exact supported raised collision volumes; original three crests preserved')
+    terrace=records['ocean-terrace']
+    gallery, stairs, lantern=terrace['parts']
+    assert [part['id'] for part in terrace['parts']]==['roof-gallery','eastern-stair-tower','ridge-lantern']
+    assert lantern['bottom']==gallery['top'] and abs(lantern['top']-stairs['top']-4.35)<.001
+    raised_count=sum(len(r['parts']) for r in records.values())
+    assert raised_count==58
+    print(f'PASS: 20 original architectural landmarks, {raised_count} exact supported raised collision volumes; original three crests preserved')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--map',type=Path,default=DEFAULT);ap.add_argument('--baseline',type=Path)
