@@ -96,7 +96,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/driftline-checks"
           py="$RUNNER_TEMP/driftline-checks/bin/python"
-          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0'
+          "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0' 'usd-core==26.11'
           "$py" -B tools/art/test_industrial_profiles.py
           "$py" -B games/driftline/tests/test_sandbox.py
           "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
