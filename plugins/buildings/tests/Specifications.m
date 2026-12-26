@@ -243,14 +243,16 @@ static void CheckTextureRasters(NSString *directory) {
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
         NSArray *r=source.record.floorStrips.firstObject[@"masonryPx"];
         NSArray *raster=source.record.floorStrips.firstObject[@"masonryRasterPx"] ?: r;
-        CGImageRef image=RequirePhotoRaster(source.masonryMaterial);
+        // The catalog caches swatches weakly. Hold the owner while using its borrowed image.
+        SCNMaterial *swatch=source.masonryMaterial;
+        CGImageRef image=RequirePhotoRaster(swatch);
         assert(CGImageGetWidth(image)==(size_t)([raster[2] integerValue]-[raster[0] integerValue]));
         assert(CGImageGetHeight(image)==(size_t)([raster[3] integerValue]-[raster[1] integerValue]));
         CGRect box=CGRectMake([raster[0] doubleValue],[raster[1] doubleValue],
             [raster[2] doubleValue]-[raster[0] doubleValue],[raster[3] doubleValue]-[raster[1] doubleValue]);
         CheckMasonryPixels(source.record.path,source.record.name,box);
-        assert(source.masonryMaterial.diffuse.wrapS==SCNWrapModeRepeat && source.masonryMaterial.diffuse.wrapT==SCNWrapModeRepeat);
-        assert(SCNMatrix4EqualToMatrix4(source.masonryMaterial.diffuse.contentsTransform,SCNMatrix4Identity));
+        assert(swatch.diffuse.wrapS==SCNWrapModeRepeat && swatch.diffuse.wrapT==SCNWrapModeRepeat);
+        assert(SCNMatrix4EqualToMatrix4(swatch.diffuse.contentsTransform,SCNMatrix4Identity));
     }
     // At least one real sRGB/opaque catalog crop must have the tight row
     // stride, so this pixel-equivalence check cannot pass via legacy fallback
