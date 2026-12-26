@@ -51,6 +51,7 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
         group.width = width;
         group.indices = data;
         _indexBytes += data.length;
+        _indexBytesSaved += source.indices.length - data.length;
         [groups addObject:group];
     }
     _groups = groups.copy;

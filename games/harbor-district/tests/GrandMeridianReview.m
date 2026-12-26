@@ -7,6 +7,7 @@
 #import <malloc/malloc.h>
 #import "TextureImages.h"
 #import "Common.h"
+#import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
@@ -194,6 +195,28 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
 }
 @end
+static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+    // Let the normal worker queue finish only after the first-frame and
+    // twelfth-frame measurements have been taken.
+    NSOperationQueue *queue = [(id)world.renderer valueForKey:@"streetQueue"];
+    NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
+    HCheck(queue && jobs.count);
+    [queue waitUntilAllOperationsAreFinished];
+    NSUInteger preparedCount = 0, indexBytes = 0, saved = 0;
+    for (NSOperation *job in jobs.allValues) {
+        HCheck(job.finished && !job.cancelled);
+        LCPreparedSceneMesh *mesh = [job valueForKey:@"prepared"];
+        if (!mesh) continue;
+        HCheck(![job valueForKey:@"mesh"]);
+        preparedCount++;
+        indexBytes += mesh.indexBytes;
+        saved += mesh.indexBytesSaved;
+    }
+    HCheck(preparedCount && saved);
+    printf("Completed street prefetch: %lu jobs, %lu with prepared meshes, %lu logical index bytes saved (%lu to %lu)\n",
+           (unsigned long)jobs.count, (unsigned long)preparedCount, (unsigned long)saved,
+           (unsigned long)(indexBytes + saved), (unsigned long)indexBytes);
+}
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
     if (!path.length) return;
@@ -258,6 +281,7 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        RecordStreetPrefetch(presentation);
         return 0;
     }
     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
