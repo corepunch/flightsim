@@ -2,6 +2,7 @@ name: Harbor city verification
 
 on:
   push:
+    branches-ignore: [qa/material-combined]
     paths:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'

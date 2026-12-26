@@ -1,0 +1,53 @@
+name: Compare cold material demand
+on:
+  push:
+    branches: [qa/material-combined]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Fetch paired revisions
+        run: |
+          git init
+          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          python3 -m venv "$RUNNER_TEMP/boot"
+          "$RUNNER_TEMP/boot/bin/python" -m pip install uv
+          echo "$RUNNER_TEMP/boot/bin" >> "$GITHUB_PATH"
+      - name: Build and compare full stock Harbor
+        run: |
+          make terrain-assets GAME=harbor-district &
+          cook=$!
+          export HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear
+          for arm in combined base palette; do
+            case "$arm" in
+              combined) rev="$GITHUB_SHA" ;;
+              base) rev=fed6e070 ;;
+              palette) rev=3bebab64 ;;
+            esac
+            git checkout "$rev" -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
+            make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
+            if [[ "$arm" == combined ]]; then wait "$cook"; fi
+            for i in 1 2 3; do
+              echo "ARM $arm $i"
+              build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/probe-$arm-$i" --startup
+            done
+          done
+          python3 - <<'PY'
+          import pathlib, os, plistlib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          base=(root/'probe-base-1/last.bgra').read_bytes()
+          assert len(base)==1280*768*4
+          for path in sorted(root.glob('probe-*/resident-stages.plist')):
+              r=plistlib.loads(path.read_bytes())
+              assert r['scenario']=={'width':1280,'height':768,'cars':330,'npcs':121}
+              for phase in ('00-outdoor-CPU-before-draw','00-ready-before-draw','01-first-completed-frame','02-twelfth-completed-frame'):
+                  print('LIVE',path.parent.name,phase,*[r[phase][k] for k in ('physicalBytes','mallocLiveBytes','deviceAllocatedBytes')])
+              b=(path.parent/'last.bgra').read_bytes()
+              assert len(b)==len(base)
+              ds=[abs(a-b) for a,b in zip(base,b) if a!=b]
+              print('PIXEL',path.parent.name,len(ds),max(ds,default=0),sum(v>8 for v in ds))
+          PY
