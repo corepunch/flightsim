@@ -40,13 +40,7 @@ static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
     return detached;
 }
 
-// Crop once from the actual building photograph. The same Lambert/tint and
-// hardware mip wrapping serve both upper photo piers and ground stone courses.
-SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
-    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
-    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
-    CGImageRef crop=LCMasonryOwnedCrop(image,box);
-    if(image)CGImageRelease(image); if(src)CFRelease(src);
+static SCNMaterial *LCMasonryMaterial(CGImageRef CF_CONSUMED crop,NSString *name) {
     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
     m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
@@ -58,6 +52,15 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     return m;
 }
 
+SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+    CGImageRef crop=LCMasonryOwnedCrop(image,box);
+    if(image)CGImageRelease(image);
+    if(src)CFRelease(src);
+    return LCMasonryMaterial(crop,name);
+}
+
 @interface LCPhotoSource ()
 @property(nonatomic, readwrite) LCPhotoRecord *record;
 @property(nonatomic, readwrite) BOOL landmarkOnly;
@@ -66,6 +69,16 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 @end
 @implementation LCPhotoSource {
     __weak SCNMaterial *_masonryMaterial;
+    __weak id _originalRaster;
+}
+- (SCNMaterial *)makeElevationMaterial {
+    BOOL original;
+    SCNMaterial *wall=[LCTexture materialForRecord:self.record usesOriginal:&original];
+    // The catalog outlives streamed cells. Never pin the full photo here.
+    @synchronized(self) {
+        _originalRaster=original ? wall.diffuse.contents : nil;
+    }
+    return wall;
 }
 - (NSInteger)masonrySlot {return LCMeshPhotoPierStart()+self.slot-LCMeshElevationStart();}
 - (SCNMaterial *)masonryMaterial {
@@ -81,7 +94,9 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
         NSArray *r=strip[@"masonryRasterPx"] ?: strip[@"masonryPx"];
         CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
                               [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
-        SCNMaterial *m=LCMasonrySwatch(self.record.path,self.record.name,box);
+        id image=_originalRaster;
+        SCNMaterial *m=image ? LCMasonryMaterial(LCMasonryOwnedCrop((__bridge CGImageRef)image,box),self.record.name)
+                             : LCMasonrySwatch(self.record.path,self.record.name,box);
         _masonryMaterial=m;return m;
     }
 }

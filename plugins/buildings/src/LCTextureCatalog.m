@@ -212,11 +212,13 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source, BOOL materialOnly) {
 // a new full-size thumbnail when the JPEG is already correctly sized/upright.
 // A direct source can have a different Quartz average downsample even though
 // its full-resolution sRGB pixels are identical; do not use it for that API.
-static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
+static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly, BOOL *original) {
+    if (original) *original = NO;
     NSURL *url = [NSURL fileURLWithPath:path];
     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
     if (!src) return NULL;
     CGImageRef cg = materialOnly ? LCOriginalMaterialPhoto(src) : NULL;
+    BOOL direct = cg != NULL;
     if (!cg) {
         NSDictionary *opts = @{
             (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
@@ -228,6 +230,8 @@ static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
     CFRelease(src);
     if (!cg) return NULL;
     CGImageRef filled = LCFillBlackBackdrop(cg,materialOnly);
+    // Repaired backgrounds produce a new raster, even at the original size.
+    if (original) *original = direct && filled == cg;
     CGImageRelease(cg);
     return filled;
 }
@@ -237,7 +241,11 @@ static LCColor *LCFallbackPhotoColor(void) {
 }
 
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
-    CGImageRef image = LCLoadPhoto(record.path, YES);
+    return [self materialForRecord:record usesOriginal:NULL];
+}
+
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL *)original {
+    CGImageRef image = LCLoadPhoto(record.path, YES, original);
     LCRequirePhotoRaster(record,image);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
@@ -253,7 +261,7 @@ static LCColor *LCFallbackPhotoColor(void) {
     _imageAspect = 1.f;
     _averageColor = LCFallbackPhotoColor();
     _material = LCFlatPhotoMaterial(_averageColor);
-    CGImageRef cg = LCLoadPhoto(self.path, NO);
+    CGImageRef cg = LCLoadPhoto(self.path, NO, NULL);
     LCRequirePhotoRaster(self,cg);
     if (!cg) return;
     size_t w = CGImageGetWidth(cg);

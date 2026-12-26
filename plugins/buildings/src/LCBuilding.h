@@ -269,6 +269,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// is bound directly; other sources keep the oriented/resized/backdrop raster.
 /// Does not compute the legacy texture average or create a retained LCTexture.
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record;
+/// True only if the material still contains the original ImageIO raster.
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL * _Nullable)original;
 /// Display aspect of one used slice. Shop atlases report the strip, not the whole file.
 @property (nonatomic, readonly) float aspect;
 @property (nonatomic, readonly, copy) LCColor *averageColor;
@@ -881,6 +883,8 @@ BOOL LCMeshIsElevation(NSInteger slot);
 @property(nonatomic, readonly) LCPhotoRecord *record;
 @property(nonatomic, readonly) BOOL landmarkOnly;
 @property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
+/// Return an independent wall material and let its live original feed a pier crop.
+- (SCNMaterial *)makeElevationMaterial;
 @property(nonatomic, readonly) SCNMaterial *masonryMaterial;
 @property(nonatomic, readonly) float aspect;
 @end
