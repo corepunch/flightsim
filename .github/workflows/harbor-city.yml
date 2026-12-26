@@ -134,13 +134,7 @@ jobs:
           review=CharacterRigResidencyReview
           executable="$root/Reviews/$review/review"
           make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$executable"
-          for launch in 1 2 3; do
-            "$executable" counters | tee "$output/launch-$launch.txt"
-          done
-          "$executable" inventory | tee "$output/inventory.txt"
-          if command -v usdcat >/dev/null; then
-            python3 -B games/harbor-district/tests/character-rig-inventory.py > "$output/source.json"
-          fi
+          "$executable" clone | tee "$output/clone.txt"
       - name: Keep isolated Harbor rig receipts for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

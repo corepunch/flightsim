@@ -104,6 +104,63 @@ static void Drain(void) {
     }
 }
 
+static SCNNode *Body(SCNNode *root) {
+    return [root childNodeWithName:@"Body" recursively:YES];
+}
+
+static void CloneEvidence(NSString *look, const char *path, SCNNode *original, SCNNode *clone) {
+    SCNSkinner *source=Body(original).skinner;
+    SCNSkinner *skin=Body(clone).skinner;
+    HCheck(source && skin);
+    NSUInteger inside=0,originalBones=0;
+    for (NSUInteger i=0;i<skin.bones.count;++i) {
+        SCNNode *bone=skin.bones[i];
+        if (i<source.bones.count && bone==source.bones[i]) ++originalBones;
+        for (SCNNode *n=bone;n;n=n.parentNode) {
+            if (n==clone) { ++inside; break; }
+        }
+    }
+    printf("clone %s %s bones=%lu original=%lu inside=%lu skinShared=%d skeletonShared=%d "
+           "skeletonInClone=%d geometryShared=%d canSetBaseGeometry=%d\n",
+           look.UTF8String,path,(unsigned long)skin.bones.count,(unsigned long)originalBones,
+           (unsigned long)inside,skin==source,skin.skeleton==source.skeleton,
+           skin.skeleton==[clone childNodeWithName:@"Armature" recursively:YES],
+           skin.baseGeometry==source.baseGeometry,[skin respondsToSelector:@selector(setBaseGeometry:)]);
+    NSArray *sources=@[source.boneWeights,source.boneIndices],*copies=@[skin.boneWeights,skin.boneIndices];
+    for (NSUInteger i=0;i<copies.count;++i) {
+        SCNGeometrySource *a=sources[i],*b=copies[i];
+        NSData *ad=a.data,*bd=b.data;
+        printf("source %s %s %s count=%ld components=%ld bytes=%ld float=%d stride=%ld offset=%ld length=%lu "
+               "sourceShared=%d dataShared=%d bytesShared=%d contentsEqual=%d\n",
+               look.UTF8String,path,b.semantic.UTF8String,(long)b.vectorCount,
+               (long)b.componentsPerVector,(long)b.bytesPerComponent,b.floatComponents,
+               (long)b.dataStride,(long)b.dataOffset,(unsigned long)bd.length,a==b,ad==bd,
+               ad.bytes==bd.bytes,[ad isEqual:bd]);
+    }
+}
+
+static void CloneProbe(void) {
+    NSArray *looks=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+    for (NSString *look in looks) @autoreleasepool {
+        NSURL *model=nil;
+        for (NSURL *root in HDataDirectories()) {
+            NSURL *url=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"people/%@.usdz",look]];
+            if ([NSFileManager.defaultManager fileExistsAtPath:url.path]) { model=url; break; }
+        }
+        HCheck(model);
+        NSError *error=nil;
+        SCNScene *scene=[SCNScene sceneWithURL:model options:nil error:&error];
+        HCheck(scene && !error);
+        SCNNode *root=scene.rootNode;
+        CloneEvidence(look,"imported-clone",root,[root clone]);
+        HSkinnedPerson *actor=[HSkinnedPerson make:look];
+        HCheck(actor.node);
+        CloneEvidence(look,"bound-live-clone",actor.node,[actor.node clone]);
+        [actor.skeleton removeAllAnimations];
+        CloneEvidence(look,"bound-quiet-clone",actor.node,[actor.node clone]);
+    }
+}
+
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HCheck(argc==2 && (!strcmp(argv[1],"counters") || !strcmp(argv[1],"inventory")));
