@@ -1,9 +1,9 @@
 {
   "bounces": 4,
-  "bsp": "f5f4608b19c30dbde4f86027332f7721ebd3b543e381f6122a12ad8e53635fe8",
-  "bytes": 5528084,
-  "compiler": "ea431cb72e8f6334ca8c6ee5a7fc954628008d535df0a928bd1aa4c5412cd2d1",
-  "description": "Public Drift four-bounce production cook, retained departure gallery and exchange service plant; hashes bind this BSP, source world, gameplay sidecar and unchanged deduplicated CC0 material set.",
+  "bsp": "ee37e33b6eefe9b35b715f776586f7496d583d34caeea95ba17af58ee08c22b1",
+  "bytes": 5527996,
+  "compiler": "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599",
+  "description": "Public Drift four-bounce production cook for the freight material joins. Retains the departure gallery and exchange service plant. Hashes bind the BSP, source world, gameplay sidecar and deduplicated CC0 material set.",
   "gameplay": "fe01a8ee137e25c90a668e2b0bfc0f35ff0d2915fe5c0b4a53632d246fa4816d",
   "materialSet": "62cc651bf66dcd6262d3793215e985e61f569217d48a751e7cd35914719f9caa",
   "observation": {
@@ -98,5 +98,5 @@
   "profile": "cc0",
   "q3map2Revision": "68ecbed",
   "schema": 1,
-  "source": "1744cf0e8566598cd2fe54dd03ac573be96be4e269f473ba48cdff1b0f67f6b0"
+  "source": "ec94bdf37930c94a6fff81e98ffba1a4b6c698f3b149c0c91fabdd92555cd077"
 }
