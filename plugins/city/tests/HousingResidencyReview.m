@@ -96,6 +96,14 @@ int main(int argc, char **argv) {
                 [view publishWorld:world dt:0 viewport:size cameraPose:&pose];
             }
             ReviewRequire(scenery.buildingsReady, @"Housing LODs did not settle");
+            if (i == 0) {
+                // A drawable can widen between fixed simulation ticks.
+                // Publish its new projection without stepping the city.
+                [view publishViewport:CGSizeMake(540, 540)];
+                NSUInteger square = Mounted(scenery);
+                [view publishViewport:size];
+                ReviewRequire(Mounted(scenery) >= square, @"Widening retired housing within the view");
+            }
             NSUInteger mounted = Mounted(scenery);
             Draw(renderer, queue, pass, size, world.elapsed, candidate);
             [scenery updateForCamera:view.camera viewport:size time:world.elapsed];

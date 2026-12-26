@@ -205,11 +205,21 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @end
 
 typedef struct {
-    simd_float3 front;
-    simd_float3 shadowNormal;
-    float shadowLow, shadowHigh;
-    BOOL shadowsCanReachFront;
+    simd_float3 planes[5];
+    NSUInteger count;
+    simd_float3 sunlight;
+    float shadowDistance;
 } LCHousingView;
+
+// Does the moving support interval enter this receiver half-space? Combining
+// the permissible ray distances from all planes is conservative for an AABB:
+// each plane can use a different corner, so there can be false positives.
+static BOOL LCShadowClip(float support, float slope, float *first, float *last) {
+    if (slope > 0) *first = fmaxf(*first, -support / slope);
+    else if (slope < 0) *last = fminf(*last, -support / slope);
+    else if (support < 0) return NO;
+    return *first <= *last;
+}
 
 static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousingView *view) {
     if (!view) return YES;
@@ -218,17 +228,23 @@ static BOOL LCHousingVisible(LCHousingCell *cell, simd_float3 eye, const LCHousi
     simd_float3 center = .5f * (building.low + building.high) - eye;
     simd_float3 radius = .5f * (building.high - building.low);
     // Keep an approach margin for a turn, with a larger release margin.
-    // A plane behind the eye does not depend on the target aspect ratio.
     float margin = cell.mounted ? 34 : 18;
-    float depth = simd_dot(center, view->front) + simd_dot(radius, simd_abs(view->front));
-    if (depth >= -margin) return YES;
-    if (!view->shadowsCanReachFront) return NO;
-    // Project the caster onto the direction perpendicular to sunlight and
-    // camera-right. The shadow's entire path shares that interval. If it
-    // misses the projected receiver frustum, this cell cannot shade it.
-    float axis = simd_dot(center, view->shadowNormal);
-    float extent = simd_dot(radius, simd_abs(view->shadowNormal)) + margin;
-    return axis + extent >= view->shadowLow && axis - extent <= view->shadowHigh;
+    float supports[5];
+    BOOL directlyVisible = YES;
+    for (NSUInteger i = 0; i < view->count; i++) {
+        simd_float3 plane = view->planes[i];
+        supports[i] = simd_dot(plane, center) + simd_dot(simd_abs(plane), radius) + margin;
+        directlyVisible &= supports[i] >= 0;
+    }
+    if (directlyVisible) return YES;
+    if (view->shadowDistance <= 0) return NO;
+    float first = 0, last = INFINITY;
+    for (NSUInteger i = 0; i < view->count; i++)
+        if (!LCShadowClip(supports[i], simd_dot(view->planes[i], view->sunlight), &first, &last))
+            return NO;
+    simd_float3 far = -view->planes[0];
+    float support = simd_dot(far, center) + simd_dot(simd_abs(far), radius) + margin + view->shadowDistance;
+    return LCShadowClip(support, simd_dot(far, view->sunlight), &first, &last);
 }
 
 @interface LCSignalBank : NSObject
@@ -850,52 +866,61 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_streetRequests removeAllObjects];
 }
 
-- (void)updateForCamera:(SCNNode *)camera time:(double)time housingView:(const LCHousingView *)view {
-    simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
-    [self updateTunnelLights:eye];
-    [self updateGlass:(float)time];
-    [self updateEye:eye];
-    [self updateHousing:eye];
+- (void)publishHousingAt:(simd_float3)eye view:(const LCHousingView *)view {
     for (LCHousingCell *cell in _housing.objectEnumerator)
         @autoreleasepool { [cell publish:LCHousingVisible(cell, eye, view) palette:_buildingPalette]; }
 }
 
+- (void)updateCityForEye:(simd_float3)eye time:(double)time {
+    [self updateTunnelLights:eye];
+    [self updateGlass:(float)time];
+    [self updateEye:eye];
+    [self updateHousing:eye];
+}
+
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
-    [self updateForCamera:camera time:time housingView:NULL];
+    simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+    [self updateCityForEye:eye time:time];
+    [self publishHousingAt:eye view:NULL];
 }
 
 - (void)updateForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time sun:(SCNNode *)sun {
+    simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+    [self updateCityForEye:eye time:time];
+    [self publishHousingForPerspectiveCamera:camera viewport:viewport sun:sun];
+}
+
+- (void)publishHousingForPerspectiveCamera:(SCNNode *)camera viewport:(CGSize)viewport sun:(SCNNode *)sun {
+    simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
     SCNCamera *lens = camera.camera;
     if (!lens || lens.usesOrthographicProjection || lens.projectionDirection != SCNCameraProjectionDirectionVertical ||
         !(lens.fieldOfView > 0 && lens.fieldOfView < 179)) {
-        [self updateForCamera:camera viewport:viewport time:time];
+        [self publishHousingAt:eye view:NULL];
         return;
     }
-    LCHousingView view = {
-        .front = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera]),
-    };
-    if (sun.light.castsShadow) {
-        simd_float3 ray = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:sun]);
-        if (simd_dot(view.front, ray) > 0) {
-            simd_float3 right = simd_normalize([_node simdConvertVector:(simd_float3){1,0,0} fromNode:camera]);
-            simd_float3 up = simd_normalize([_node simdConvertVector:(simd_float3){0,1,0} fromNode:camera]);
-            view.shadowNormal = simd_normalize(simd_cross(right, ray));
-            // SceneKit's single directional cascade shades receivers up to
-            // maximumShadowDistance. Bound its vertical cross section across
-            // all horizontal widths, including a resize between physics ticks.
-            float range = sun.light.maximumShadowDistance;
-            if (!(range > 0 && isfinite(range))) {
-                [self updateForCamera:camera viewport:viewport time:time];
-                return;
-            }
-            float depth = simd_dot(view.shadowNormal, view.front);
-            float vertical = fabsf(simd_dot(view.shadowNormal, up)) * tanf(lens.fieldOfView * M_PI / 360);
-            view.shadowLow = range * fminf(0, depth - vertical);
-            view.shadowHigh = range * fmaxf(0, depth + vertical);
-            view.shadowsCanReachFront = YES;
-        }
+    simd_float3 front = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera]);
+    simd_float3 up = simd_normalize([_node simdConvertVector:(simd_float3){0,1,0} fromNode:camera]);
+    float halfHeight = tanf(lens.fieldOfView * M_PI / 360);
+    LCHousingView view = {.planes = {front, simd_normalize(halfHeight * front + up),
+                                          simd_normalize(halfHeight * front - up)}, .count = 3};
+    float aspect = viewport.height > 0 ? viewport.width / viewport.height : 0;
+    if (aspect > 0 && isfinite(aspect)) {
+        simd_float3 right = simd_normalize([_node simdConvertVector:(simd_float3){1,0,0} fromNode:camera]);
+        float halfWidth = halfHeight * aspect;
+        view.planes[view.count++] = simd_normalize(halfWidth * front + right);
+        view.planes[view.count++] = simd_normalize(halfWidth * front - right);
     }
-    [self updateForCamera:camera time:time housingView:&view];
+    if (sun.light.castsShadow) {
+        // The directional cascade receives shadows from any caster whose
+        // projected bounds enter the view, even when the caster is offscreen.
+        view.shadowDistance = sun.light.maximumShadowDistance;
+        if (!(view.shadowDistance > 0 && isfinite(view.shadowDistance))) {
+            [self publishHousingAt:eye view:NULL];
+            return;
+        }
+        view.sunlight = simd_normalize([_node simdConvertVector:(simd_float3){0,0,-1} fromNode:sun]);
+    }
+    [self publishHousingAt:eye view:&view];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {

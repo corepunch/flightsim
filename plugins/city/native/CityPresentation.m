@@ -216,6 +216,10 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     // Tick this presentation's provider, not the attachment used at init.
     [_scenery updateForPerspectiveCamera:camera viewport:size time:time sun:_sun];
 }
+
+- (void)publishViewport:(CGSize)viewport camera:(SCNNode *)camera {
+    [_scenery publishHousingForPerspectiveCamera:camera viewport:viewport sun:_sun];
+}
 @end
 
 NSData *HCityChartData(id<HCity> map) {
