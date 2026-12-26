@@ -56,11 +56,12 @@ j0,r0=chosen(a);j1,r1=chosen(b)
 firstChanged=min((k for k in j0.keys()&j1.keys() if j0[k]!=j1[k]),default=None)
 print('ACTUAL CHOSEN STRIP MATCHES',sum(j0[k]==j1[k] for k in j0.keys()&j1.keys()),'of',len(j0.keys()&j1.keys()),'first changed at same pose',firstChanged,
       'old',j0.get(firstChanged),'new',j1.get(firstChanged))
-print('ACTUAL NEW ROOM RECOVERY',len(r1),'examples',r1[:30]);assert not r0
+# The pinned stock trace predates this observer. Only candidate rows provide
+# direct evidence of successful native shoulder recovery.
+print('CANDIDATE SIGNED ROOM RECOVERY',len(r1),'examples',r1[:30])
 north_recoveries=[row for row in r1 if row[0]=='ROOMSHOULDER'
                   and abs(float(row[8])-818.0)<1.5 and abs(float(row[9])+11.1)<1.1]
 print('NORTH WEST SIGNED APPROACH RECOVERY',north_recoveries[:12])
-
 # Independent route-level diagnostic is observation only. Every reported
 # signed gate and lane comes from a natural resident's actual path.
 for label,path in [('before',Path(sys.argv[1])),('after',Path(sys.argv[2]))]:
@@ -154,9 +155,25 @@ def classify(rows):
 for label,path in [('before',Path(sys.argv[1])),('after',Path(sys.argv[2]))]:
     cycles,records=classify(open(path))
     print('ACTUAL RECIPROCAL BODY CYCLE-SECONDS',label,sum(cycles.values()),[(key,n) for key,n in cycles.most_common(12)])
-for node in ('south','north'):
-    b,a=ra[node],rb[node]
-    print('COMPARE',node,'absolute long-wait seconds',b['longWaitPersonSeconds'],a['longWaitPersonSeconds'],'fraction of person-seconds',b['longWaitPersonSeconds']/b['personSeconds'],a['longWaitPersonSeconds']/a['personSeconds'])
-    assert len(a['fullyCrossed'])>=len(b['fullyCrossed']),(node,'fewer natural complete crossings vs shipping')
-    assert a['longWaitPersonSeconds']<=1.05*b['longWaitPersonSeconds'] or a['longWaitPersonSeconds']/a['personSeconds'] <= b['longWaitPersonSeconds']/b['personSeconds'],(node,'material absolute and proportional crowd waits both increased')
-assert rb['north']['longWaitPersonSeconds']<=3455.50 or rb['north']['longWaitPersonSeconds']/rb['north']['personSeconds']<=.6764878621769773,'old north regression remains'
+historical={
+    'south': (1.05*3177.75, .6720, 3),
+    'north': (3455.50, .6764878621769773, 1),
+}
+failures=[]
+for node,(historic_limit,historic_share,historic_crossings) in historical.items():
+    stock,candidate=ra[node],rb[node]
+    stock_wait,candidate_wait=stock['longWaitPersonSeconds'],candidate['longWaitPersonSeconds']
+    stock_share=stock_wait/stock['personSeconds']
+    candidate_share=candidate_wait/candidate['personSeconds']
+    crossings=len(candidate['fullyCrossed'])
+    print('COMPARE',node,'absolute long-wait seconds',stock_wait,candidate_wait,
+          'fraction of person-seconds',stock_share,candidate_share)
+    if crossings<max(len(stock['fullyCrossed']),historic_crossings):
+        failures.append(f'{node}: fewer natural complete crossings')
+    if candidate_wait>1.05*stock_wait and candidate_share>stock_share:
+        failures.append(f'{node}: current stock wait limits exceeded')
+    if candidate_wait>historic_limit and candidate_share>historic_share:
+        failures.append(f'{node}: historical wait limits exceeded')
+if not north_recoveries:
+    failures.append('north-west: no witnessed successful signed-mouth recovery')
+assert not failures, failures
