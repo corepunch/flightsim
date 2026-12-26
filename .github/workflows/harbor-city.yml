@@ -157,6 +157,17 @@ jobs:
                   cells.append(f"{statistics.median(values):.2f} ({min(values):.2f}–{max(values):.2f})")
               print(f"| {label} | " + " | ".join(cells) + " |")
           PY
+      - name: Audit exact mesh backing ranges in a separate native launch
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-backing-census]')
+        run: |
+          HARBOR_MESH_BACKING_CENSUS=1 make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
+          python3 - <<'PYEND'
+          import json, pathlib, plistlib
+          p = pathlib.Path("build/HarborChecks/Startup/resident-stages.plist")
+          report = plistlib.loads(p.read_bytes())
+          assert report["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}
+          print("MESH BACKING", json.dumps(report["06-backing-ranges-after-pool-drain"], sort_keys=True))
+          PYEND
       - name: Keep the three startup measurement receipts for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

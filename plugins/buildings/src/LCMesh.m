@@ -1,4 +1,5 @@
 #import "LCBuilding.h"
+#import <stdlib.h>
 
 NSError *LCMeshReadError(void) {
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
@@ -142,6 +143,38 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
 }
 @end
 
+// QA only. Weak entries let the ordinary native owners determine lifetime.
+static NSHashTable<NSData *> *LCReviewSnapshots;
+static uint64_t LCReviewPublishedStreams, LCReviewPublishedBytes;
+
+NSDictionary *LCMeshReviewSnapshotLifetime(void) {
+    @synchronized (LCReviewSnapshots) {
+        return @{@"streams":LCReviewSnapshots.allObjects ?: @[],
+                 @"publishedStreams":@(LCReviewPublishedStreams), @"publishedBytes":@(LCReviewPublishedBytes)};
+    }
+}
+
+static void LCReviewRecordSnapshot(LCMesh *mesh) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        if (getenv("HARBOR_MESH_BACKING_CENSUS"))
+            LCReviewSnapshots = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory |
+                                  NSPointerFunctionsObjectPointerPersonality];
+    });
+    if (!LCReviewSnapshots) return;
+    @synchronized (LCReviewSnapshots) {
+        [LCReviewSnapshots addObject:mesh.vertices];
+        [LCReviewSnapshots addObject:mesh.colors];
+        LCReviewPublishedStreams += 2;
+        LCReviewPublishedBytes += mesh.vertices.length + mesh.colors.length;
+        for (LCMeshGroup *group in mesh.groups) {
+            [LCReviewSnapshots addObject:group.indices];
+            LCReviewPublishedStreams++;
+            LCReviewPublishedBytes += group.indices.length;
+        }
+    }
+}
+
 @implementation LCMeshBatch {
     NSMutableData *_vertices, *_colors;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_indices;
@@ -211,6 +244,8 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
         NSData *indices = _indices[slot];
         if (indices.length) [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue indices:indices]];
     }
-    return [[LCMesh alloc] initWithVertices:_vertices colors:_colors groups:groups];
+    LCMesh *mesh = [[LCMesh alloc] initWithVertices:_vertices colors:_colors groups:groups];
+    LCReviewRecordSnapshot(mesh);
+    return mesh;
 }
 @end

@@ -204,6 +204,94 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
 }
 @end
+// Retain accessor results until aggregation so transient views cannot reuse an address.
+// The receipt stores aggregates only, and the census runs after the measured pools drain.
+static void AddBacking(NSMutableArray<NSValue *> *ranges, NSMutableArray<NSData *> *observed, NSData *data) {
+    if (!data.length) return;
+    [observed addObject:data];
+    uintptr_t address = (uintptr_t)data.bytes;
+    HCheck(address && data.length <= UINTPTR_MAX - address);
+    [ranges addObject:[NSValue valueWithRange:NSMakeRange(address, data.length)]];
+}
+
+static NSDictionary *BackingTotals(NSArray<NSValue *> *ranges) {
+    NSArray<NSValue *> *sorted = [ranges sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
+        if (a.rangeValue.location < b.rangeValue.location) return NSOrderedAscending;
+        if (a.rangeValue.location > b.rangeValue.location) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    uint64_t referenced = 0, distinct = 0;
+    uintptr_t end = 0;
+    NSMutableSet<NSValue *> *exactRanges = [NSMutableSet set];
+    for (NSValue *entry in sorted) {
+        NSRange range = entry.rangeValue;
+        uintptr_t limit = NSMaxRange(range);
+        if (limit > end) distinct += limit - MAX(range.location, end);
+        end = MAX(end, limit);
+        referenced += range.length;
+        [exactRanges addObject:entry];
+    }
+    return @{@"references":@(ranges.count), @"distinctRanges":@(exactRanges.count),
+             @"referencedBytes":@(referenced), @"distinctBytes":@(distinct),
+             @"aliasBytes":@(referenced - distinct)};
+}
+
+extern NSDictionary *LCMeshReviewSnapshotLifetime(void);
+
+static void RecordBackingIdentity(ReviewedWorldScene *world) {
+    @autoreleasepool {
+        NSMutableArray<NSData *> *observed = [NSMutableArray array];
+        NSMutableArray<NSValue *> *mountedAttributes = [NSMutableArray array];
+        NSMutableArray<NSValue *> *mountedIndices = [NSMutableArray array];
+        NSMutableArray<NSValue *> *prepared = [NSMutableArray array];
+        NSHashTable *visited = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+        NSMutableArray<SCNGeometry *> *pending = [NSMutableArray array];
+        [world.renderer.node enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+            if (node.geometry) [pending addObject:node.geometry];
+        }];
+        while (pending.count) @autoreleasepool {
+            SCNGeometry *geometry = pending.lastObject;
+            [pending removeLastObject];
+            if ([visited containsObject:geometry]) continue;
+            [visited addObject:geometry];
+            for (SCNLevelOfDetail *lod in geometry.levelsOfDetail)
+                if (lod.geometry) [pending addObject:lod.geometry];
+            for (SCNGeometrySource *source in geometry.geometrySources) AddBacking(mountedAttributes, observed, source.data);
+            for (SCNGeometryElement *element in geometry.geometryElements) AddBacking(mountedIndices, observed, element.data);
+        }
+        NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
+        for (NSOperation *job in jobs.allValues) @autoreleasepool {
+            LCPreparedSceneMesh *ready = [job valueForKey:@"prepared"];
+            if (ready) {
+                AddBacking(prepared, observed, [ready valueForKey:@"vertices"]);
+                AddBacking(prepared, observed, [ready valueForKey:@"colors"]);
+                for (id group in [ready valueForKey:@"groups"]) AddBacking(prepared, observed, [group valueForKey:@"indices"]);
+            }
+            LCMesh *boundary = [job valueForKey:@"mesh"];
+            AddBacking(prepared, observed, boundary.vertices);
+            AddBacking(prepared, observed, boundary.colors);
+            for (LCMeshGroup *group in boundary.groups) AddBacking(prepared, observed, group.indices);
+        }
+        NSMutableArray *all = [mountedAttributes mutableCopy];
+        [all addObjectsFromArray:mountedIndices];
+        [all addObjectsFromArray:prepared];
+        NSDictionary *published = LCMeshReviewSnapshotLifetime();
+        NSMutableArray<NSValue *> *snapshots = [NSMutableArray array];
+        for (NSData *stream in published[@"streams"]) AddBacking(snapshots, observed, stream);
+        NSMutableArray *combined = [all mutableCopy];
+        [combined addObjectsFromArray:snapshots];
+        NSUInteger overlap = [BackingTotals(all)[@"distinctBytes"] unsignedIntegerValue] +
+            [BackingTotals(snapshots)[@"distinctBytes"] unsignedIntegerValue] -
+            [BackingTotals(combined)[@"distinctBytes"] unsignedIntegerValue];
+        ResidentStages[@"06-backing-ranges-after-pool-drain"] = @{
+            @"mountedAttributes":BackingTotals(mountedAttributes), @"mountedIndices":BackingTotals(mountedIndices),
+            @"preparedStreet":BackingTotals(prepared), @"all":BackingTotals(all),
+            @"publishedStreams":published[@"publishedStreams"], @"publishedBytes":published[@"publishedBytes"],
+            @"survivingSnapshotStreams":BackingTotals(snapshots), @"sceneSnapshotOverlapBytes":@(overlap),
+        };
+    }
+}
+
 static void RecordStreetPrefetch(ReviewedWorldScene *world) {
     // Let the normal worker queue finish only after the first-frame and
     // twelfth-frame measurements have been taken.
@@ -349,6 +437,7 @@ int main(int argc,char **argv){@autoreleasepool {
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
         RecordStreetPrefetch(presentation);
+        if (getenv("HARBOR_MESH_BACKING_CENSUS")) RecordBackingIdentity(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
         SaveResidentStages();
