@@ -32,3 +32,74 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
     if(geometry)objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return geometry;
 }
+
+// SceneKit only exposes the buffer-based element constructor on newer
+// systems. Test the selector at runtime and retain the data path elsewhere.
+@interface SCNGeometryElement (MeshMetalElements)
++ (instancetype)geometryElementWithBuffer:(id<MTLBuffer>)buffer primitiveType:(SCNGeometryPrimitiveType)type
+                           primitiveCount:(NSInteger)count bytesPerIndex:(NSInteger)width;
+@end
+
+// The caller passes newly created static triangle groups with one material
+// per element. A single cell owns the heap, so unloading it retires all of
+// the allocations together. Never change buffers after publication.
+BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+    if (!device || ![SCNGeometryElement respondsToSelector:@selector(geometryElementWithBuffer:primitiveType:primitiveCount:bytesPerIndex:)]) return NO;
+    NSUInteger required=0,small=0;
+    for (SCNNode *part in parts) {
+        SCNGeometry *g=part.geometry;
+        if (!g || g.levelsOfDetail.count || !g.geometryElements.count ||
+            g.geometryElements.count!=g.materials.count) return NO;
+        for (SCNGeometryElement *e in g.geometryElements) {
+            NSUInteger bytes=e.data.length;
+            if (e.primitiveType!=SCNGeometryPrimitiveTypeTriangles || !bytes ||
+                (e.bytesPerIndex!=2 && e.bytesPerIndex!=4) || e.primitiveCount<=0 ||
+                bytes%(3*e.bytesPerIndex) || bytes/(3*e.bytesPerIndex)!=(NSUInteger)e.primitiveCount ||
+                !NSEqualRanges(e.primitiveRange,NSMakeRange(0,e.primitiveCount))) return NO;
+            MTLSizeAndAlign info=[device heapBufferSizeAndAlignWithLength:bytes options:MTLResourceStorageModeShared];
+            if (!info.align || !info.size || required>NSUIntegerMax-(info.align-1)) return NO;
+            required=((required+info.align-1)/info.align)*info.align;
+            if (required>NSUIntegerMax-info.size) return NO;
+            required+=info.size;
+            if (bytes<=4096) ++small;
+        }
+    }
+    if (small<4) return NO;
+    MTLHeapDescriptor *desc=[MTLHeapDescriptor new];
+    desc.storageMode=MTLStorageModeShared;
+    desc.size=required;
+    id<MTLHeap> heap=[device newHeapWithDescriptor:desc];
+    if (!heap) return NO;
+    heap.label=@"Static cell triangle indices";
+    NSMutableArray *replacement=[NSMutableArray arrayWithCapacity:parts.count];
+    for (SCNNode *part in parts) {
+        SCNGeometry *g=part.geometry;
+        NSMutableArray *draw=[NSMutableArray array],*pick=[NSMutableArray array];
+        for (SCNGeometryElement *e in g.geometryElements) {
+            NSData *indices=e.data;
+            id<MTLBuffer> buffer=[heap newBufferWithLength:indices.length options:MTLResourceStorageModeShared];
+            if (!buffer || !buffer.contents) return NO;
+            memcpy(buffer.contents,indices.bytes,indices.length);
+            SCNGeometryElement *element=[SCNGeometryElement geometryElementWithBuffer:buffer primitiveType:e.primitiveType
+                                                                    primitiveCount:e.primitiveCount bytesPerIndex:e.bytesPerIndex];
+            if (!element) return NO;
+            [draw addObject:element];
+            // Native segment tests require NSData. This immutable view keeps
+            // the Metal allocation alive without retaining the builder bytes.
+            NSData *view=[NSData dataWithBytesNoCopy:buffer.contents length:indices.length
+                                        deallocator:^(void *p,NSUInteger n){ (void)buffer.length; }];
+            [pick addObject:[SCNGeometryElement geometryElementWithData:view primitiveType:e.primitiveType
+                                                         primitiveCount:e.primitiveCount bytesPerIndex:e.bytesPerIndex]];
+        }
+        // SceneKit tests the root geometry, but renders the selected LOD.
+        // Both views use identical vertices, triangle order and materials.
+        SCNGeometry *cpu=[SCNGeometry geometryWithSources:g.geometrySources elements:pick];
+        SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
+        cpu.materials=g.materials;
+        gpu.materials=g.materials;
+        cpu.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:gpu worldSpaceDistance:.001]];
+        [replacement addObject:cpu];
+    }
+    for (NSUInteger i=0;i<parts.count;++i) parts[i].geometry=replacement[i];
+    return YES;
+}
