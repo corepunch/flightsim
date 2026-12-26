@@ -73,6 +73,7 @@ def continuity(root):
 
 def summary(root):
     failures = []
+    reference = None
     for name in ("missing", "stale", "legacy1", "typed1", "typed2", "legacy2", "legacy3", "typed3"):
         rows = load(root / name, "resident-stages.plist")
         first = rows["stock-playback-at-spawn"]
@@ -82,6 +83,13 @@ def summary(root):
         if name in ("missing", "stale"):
             assert first["legacyVisible"] and first["sceneKitPlayers"] == first["activeTracks"] > 0
             continue
+        returned = rows["stock-playback-at-return"]
+        shape = (tuple(rows[leg]["ticks"] for leg in LEGS), rows["outbound-roster"], returned["cars"], returned["npcs"])
+        print("ROSTER", name, "outbound", rows["outbound-roster"], "return", returned["cars"], returned["npcs"], flush=True)
+        if reference is None:
+            reference = shape
+        elif reference != shape:
+            failures.append(f"{name} route ticks or roster differ from legacy1: {shape} vs {reference}")
         for leg in LEGS:
             print("ROUTE", name, leg, rows[leg], flush=True)
         for stage in STAGES:
