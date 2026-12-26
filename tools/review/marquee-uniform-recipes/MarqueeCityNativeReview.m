@@ -64,7 +64,7 @@ static void FindSites(LCCityMap *city,Site sites[Finishes]){
                         for(float f=.08f;f<=.82f;f+=.08f)if([city blocks:simd_mix(p,center,(simd_float2){f,f}) radius:.13f altitude:ey+(y-ey)*f travelHeight:nil]){clear=NO;break;}
                         if(!clear)continue;
                         Site candidate={.found=YES,.cell=cell,.building=(NSInteger)k,.wall=(NSInteger)j,.along=w.along,.outward=outward,.wallOrigin=origin,.rect=rect,.depth=sign.depth,.eye={p.x,ey,p.y},.aim={center.x,y-.25f,center.y},.seed=plan.seed};
-                        BottomTargets(plan,sign,&candidate);if(!candidate.targetCount)continue;
+                        BottomTargets(plan,sign,&candidate);if(!candidate.targetCount)break;
                         sites[finish]=candidate;found++;break;
                     }
                 }

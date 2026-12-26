@@ -29,7 +29,7 @@ static void CountMesh(LCMesh *mesh,NSInteger cell,NSInteger detail,NSInteger par
     }
 }
 static NSHashTable *PointerSet(void){return [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality|NSPointerFunctionsStrongMemory];}
-static void Census(NSArray *base,NSArray *lit,uint64_t *counts,NSInteger detail){
+static void Census(NSArray<SCNMaterial *> *base,NSArray<SCNMaterial *> *lit,uint64_t *counts,NSInteger detail){
     NSHashTable *all=PointerSet(),*used=PointerSet(),*allBase=PointerSet(),*usedBase=PointerSet();
     NSMutableSet *allTexts=[NSMutableSet set],*usedTexts=[NSMutableSet set];NSUInteger usedSlots=0;uint64_t total=0;
     for(NSUInteger slot=0;slot<lit.count;slot++){
@@ -58,7 +58,7 @@ static void Capture(SCNRenderer *renderer,id<MTLCommandQueue> queue,FILE *out){
 int main(int argc,const char *argv[]){@autoreleasepool{
     ReviewRequire(argc==3,@"Expected ACTUAL_MAP_DIRECTORY OUTPUT_RGBA16F");
     LCCityMap *city=(LCCityMap *)ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]).city;
-    NSArray *base=ReviewPalette(city),*lit=LCBuildingLightPalette(base,city);ReviewRequire(base.count==LCMeshMaterialCount()&&lit.count==base.count&&lit[LCMeshMarqueeStart]!=base[LCMeshMarqueeStart]&&[lit[LCMeshMarqueeStart].shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"treeShade"],@"Actual palette/canopy mismatch");
+    NSArray<SCNMaterial *> *base=ReviewPalette(city),*lit=LCBuildingLightPalette(base,city);ReviewRequire(base.count==LCMeshMaterialCount()&&lit.count==base.count&&lit[LCMeshMarqueeStart]!=base[LCMeshMarqueeStart]&&[lit[LCMeshMarqueeStart].shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"treeShade"],@"Actual palette/canopy mismatch");
     // These are actual normal authored meshes across all canonical map cells
     // and LODs, not an assertion about dynamic damage/replacements/other maps.
     NSUInteger n=base.count;uint64_t *count=calloc(n*4,sizeof(uint64_t));ReviewRequire(count!=NULL,@"Census allocation failed");Sample best[3][3]={0};
