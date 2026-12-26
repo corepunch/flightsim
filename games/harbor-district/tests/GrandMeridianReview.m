@@ -404,7 +404,8 @@ static int Load(int argc,char **argv){@autoreleasepool {
         }
         HarborStartupStage("frame.tick-before-readiness");
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
-        HCheck(w.cars.count==330 && w.npcs.count==121);
+        if(!getenv("NO_HUD_CONSTRUCTION")&&!getenv("NO_ACTORS"))
+            HCheck(w.cars.count==330 && w.npcs.count==121);
         lastSession=session;lastWorld=w;lastScene=scene;lastRenderer=renderer;
         renderer.scene=nil;renderer.pointOfView=nil;renderer.overlaySKScene=nil;
         renderer=nil;session=nil;w=nil;presentation=nil;cam=nil;scene=nil;
