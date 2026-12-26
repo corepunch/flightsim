@@ -70,22 +70,17 @@ jobs:
           python3 -B games/harbor-district/tests/check-public-interior-assets.py
           make -f games/harbor-district/tests/Checks.mk urban navigation assets
 
-      - name: Compare release-mode actor residency
+      - name: Measure three complete Harbor lifecycles
         run: |
           set -euo pipefail
           game=games/harbor-district
-          review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
-          root="$RUNNER_TEMP/actors"
-          for variant in candidate baseline; do
-            make -j 4 -f "$game/tests/Checks.mk" root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
-            for n in 1 2 3; do
-              route=0
-              [[ "$n" != 3 ]] || route=1
-              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$root/$variant/$n" --startup
-              echo "$variant $n"
-              plutil -p "$root/$variant/$n/resident-stages.plist"
-            done
-            [[ "$variant" = candidate ]] || continue
-            git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 2b7aefe67f3f4703e72037b87ca667932d4a9033
-            git restore --source "FETCH_HEAD" -- sources/skeletal "$game/cgame"
+          build=build/HarborChecks/Optimized
+          review="$build/Reviews/GrandMeridianReview/review"
+          root="$RUNNER_TEMP/harbor-lifetime"
+          make -j 4 -f "$game/tests/Checks.mk" root="$build" startup_release=1 prepare-public-interior-review
+          HARBOR_FIXED_HOUR=12 "$review" "$game/data/maps/smena" "$root" --lifetime
+          plutil -p "$root/empty-stages.plist"
+          for cycle in 1 2 3; do
+            echo "Harbor lifecycle $cycle"
+            plutil -p "$root/cycle-$cycle/resident-stages.plist"
           done

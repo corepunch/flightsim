@@ -47,7 +47,7 @@ static NSData *Trace(HWorld *w) {
 
 
 static const CGSize ReviewSize={1280,768};
-static BOOL ResidentMode,ResetRendererMode,StartupMode;
+static BOOL ResidentMode,ResetRendererMode,StartupMode,LifetimeMode;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
@@ -122,19 +122,32 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewPass.depthAttachment.texture=[device newTextureWithDescriptor:depth];
     ReviewPass.depthAttachment.clearDepth=1;ReviewPass.depthAttachment.loadAction=MTLLoadActionClear;ReviewPass.depthAttachment.storeAction=MTLStoreActionDontCare;
     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
-    ResidentStages=[NSMutableDictionary dictionary];
 }
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
+    double totalMilliseconds=0, maximumMilliseconds=0;
     for(int frame=0;frame<12;frame++) {
+        double start=LifetimeMode ? CFAbsoluteTimeGetCurrent() : 0;
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
+        if (LifetimeMode) {
+            double elapsed=(CFAbsoluteTimeGetCurrent()-start)*1000;
+            totalMilliseconds+=elapsed;
+            maximumMilliseconds=fmax(maximumMilliseconds,elapsed);
+        }
         if (StartupMode && !frame && !ResidentStages[@"01-first-completed-frame"]) RecordStage(@"01-first-completed-frame",renderer.scene);
+    }
+    if (LifetimeMode) {
+        @autoreleasepool {
+            ResidentStages[[name stringByAppendingString:@"-render-timing"]]=@{
+                @"meanSubmitToCompletionMilliseconds":@(totalMilliseconds/12),
+                @"maxSubmitToCompletionMilliseconds":@(maximumMilliseconds)};
+        }
     }
     RecordStage(name,renderer.scene);
 }
@@ -289,6 +302,194 @@ static void WalkActorRoute(HSession *session,const simd_float2 *points,NSUIntege
     HCheck(at==count && steps);
     ResidentStages[stage]=@{@"tickMeanMilliseconds":@(total/steps),@"tickMaxMilliseconds":@(max),@"ticks":@(steps)};
 }
+static SCNRenderer *ReviewRenderer(id<MTLDevice> device, SCNScene *scene, SCNNode *camera) {
+    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];
+    HCheck(renderer);
+    renderer.scene=scene;
+    renderer.pointOfView=camera;
+    return renderer;
+}
+
+static void PlayOutdoorRoute(HSession *session, ReviewedWorldScene *presentation, SCNRenderer *renderer, NSURL *out) {
+    simd_float2 spawn=session.world.player.position;
+    simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
+    simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
+    WalkActorRoute(session,route,6,@"03-outbound-ticks");
+    Shot(session,presentation,renderer,out,@"03-completed-populated-route");
+    ActorCensus(session,@"actor-rigs-route");
+    WalkActorRoute(session,back,6,@"04-return-ticks");
+    Shot(session,presentation,renderer,out,@"04-completed-return");
+    ActorCensus(session,@"actor-rigs-return");
+}
+
+static void WatchOwner(NSMutableDictionary *owners, NSString *name, id object) {
+    if (!owners[name]) {
+        owners[name]=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality capacity:1];
+    }
+    if (object) [owners[name] addObject:object];
+}
+
+static void RecordLifetime(NSString *stage, NSDictionary *owners) {
+    @autoreleasepool {
+        NSMutableDictionary *sample=[Residency(nil) mutableCopy];
+        NSMutableDictionary *alive=[NSMutableDictionary dictionary];
+        [owners enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSHashTable *objects, BOOL *stop) {
+            alive[name]=@(objects.allObjects.count);
+        }];
+        sample[@"weakLiveCounts"]=alive;
+        ResidentStages[stage]=sample;
+    }
+    SaveResidentStages();
+}
+
+static void WatchOutdoor(NSMutableDictionary *owners, HSession *session, ReviewedWorldScene *presentation,
+                         SCNScene *scene, SCNNode *camera, SCNRenderer *renderer) {
+    @autoreleasepool {
+        id view=[session valueForKey:@"renderer"];
+        id provider=presentation.renderer;
+        WatchOwner(owners,@"HSession",session);
+        WatchOwner(owners,@"HWorld",session.world);
+        WatchOwner(owners,@"cityMap",session.world.city);
+        WatchOwner(owners,@"HRenderer",view);
+        WatchOwner(owners,@"HUD",session.hud);
+        WatchOwner(owners,@"WorldScene",presentation);
+        WatchOwner(owners,@"staticProvider",provider);
+        WatchOwner(owners,@"staticRoot",presentation.renderer.node);
+        WatchOwner(owners,@"exteriorRoot",[session valueForKey:@"exteriorRoot"]);
+        WatchOwner(owners,@"SCNScene",scene);
+        WatchOwner(owners,@"camera",camera);
+        WatchOwner(owners,@"SCNRenderer",renderer);
+        WatchOwner(owners,@"player",session.world.player);
+        for (id map in @[[view valueForKey:@"people"],[view valueForKey:@"offscreenPeople"],[view valueForKey:@"occupants"]]) {
+            for (id actor in [map allValues]) {
+                id visual=[actor valueForKey:@"visual"];
+                id recipe=[visual valueForKey:@"recipe"]; // stock HSkinnedPerson
+                WatchOwner(owners,@"personView",actor);
+                WatchOwner(owners,@"personRoot",[actor valueForKey:@"root"]);
+                WatchOwner(owners,@"stockRecipe",recipe);
+                WatchOwner(owners,@"stockRigTemplate",[recipe valueForKey:@"templateNode"]);
+                WatchOwner(owners,@"stockDyedGeometry",[recipe valueForKey:@"clothGeometry"]);
+            }
+        }
+        NSDictionary *jobs=[provider valueForKey:@"streetJobs"];
+        NSUInteger finishedJobs=0, preparedJobs=0, preparedBytes=0, boundaryMeshBytes=0;
+        for (NSOperation *job in jobs.allValues) {
+            WatchOwner(owners,@"streetJob",job);
+            if (!job.finished || job.cancelled) continue;
+            finishedJobs++;
+            LCPreparedSceneMesh *prepared=[job valueForKey:@"prepared"];
+            if (prepared) {
+                preparedJobs++;
+                preparedBytes+=prepared.indexBytes+[[prepared valueForKey:@"vertices"] length]+[[prepared valueForKey:@"colors"] length];
+                WatchOwner(owners,@"preparedStreetMesh",prepared);
+            }
+            LCMesh *boundary=[job valueForKey:@"mesh"];
+            boundaryMeshBytes+=boundary.vertices.length+boundary.colors.length;
+            for (LCMeshGroup *group in boundary.groups) boundaryMeshBytes+=group.indices.length;
+            WatchOwner(owners,@"boundaryStreetMesh",boundary);
+        }
+        ResidentStages[@"streetJobPayloadAtLastWitness"]=@{@"jobs":@(jobs.count),@"finishedJobs":@(finishedJobs),
+            @"preparedJobs":@(preparedJobs),@"preparedPayloadBytes":@(preparedBytes),
+            @"boundaryMeshPayloadBytes":@(boundaryMeshBytes)};
+        WatchOwner(owners,@"targetColor",ReviewPass.colorAttachments[0].texture);
+        WatchOwner(owners,@"targetDepth",ReviewPass.depthAttachment.texture);
+        WatchOwner(owners,@"commandQueue",ReviewQueue);
+        ResidentStages[@"targetAllocatedBytes"]=@([ReviewPass.colorAttachments[0].texture allocatedSize]+
+                                                [ReviewPass.depthAttachment.texture allocatedSize]);
+    }
+}
+
+static void LifetimeCycle(NSURL *map, NSURL *out, NSMutableDictionary *owners) {
+    NSOperationQueue *street=nil, *housing=nil;
+    @autoreleasepool {
+        PrepareResidentTarget(ReviewDevice);
+        RecordStage(@"00-target-only",nil);
+        SCNScene *scene=SCNScene.scene;
+        SCNNode *camera=SCNNode.node;
+        [scene.rootNode addChildNode:camera];
+        ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
+        HSession *session=nil;
+        @autoreleasepool {
+            session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:camera parent:scene.rootNode worldScene:presentation];
+        }
+        HCheck(session.world.cars.count==330 && session.world.npcs.count==121 && !session.insideLocalInterior);
+        RecordStage(@"00-outdoor-CPU-before-draw",nil);
+        SCNRenderer *renderer=nil;
+        @autoreleasepool {
+            renderer=ReviewRenderer(ReviewDevice,scene,camera);
+            renderer.overlaySKScene=session.hud;
+            [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+        }
+        Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        ActorCensus(session,@"actor-rigs-spawn");
+        WatchOutdoor(owners,session,presentation,scene,camera,renderer);
+        PlayOutdoorRoute(session,presentation,renderer,out);
+        WatchOutdoor(owners,session,presentation,scene,camera,renderer);
+        @autoreleasepool {
+            id provider=presentation.renderer;
+            street=[provider valueForKey:@"streetQueue"];
+            housing=[provider valueForKey:@"housingQueue"];
+            HCheck(street && housing);
+            ResidentStages[@"workerOperationsBeforeUnload"]=@{@"street":@(street.operationCount),@"housing":@(housing.operationCount)};
+        }
+        RecordLifetime(@"04-GPU-complete-world-alive",owners);
+        @autoreleasepool {
+            renderer.scene=nil;
+            renderer.pointOfView=nil;
+            renderer.overlaySKScene=nil;
+            renderer=nil;
+            session=nil;
+            presentation=nil;
+            camera=nil;
+            scene=nil;
+            [SCNTransaction flush];
+        }
+        RecordLifetime(@"05-nil-before-world-pool-drains",owners);
+    }
+    RecordLifetime(@"06-world-pool-drained",owners);
+    @autoreleasepool {
+        [street waitUntilAllOperationsAreFinished];
+        [housing waitUntilAllOperationsAreFinished];
+        street=nil;
+        housing=nil;
+        [SCNTransaction flush];
+    }
+    RecordLifetime(@"07-workers-joined-transaction-flushed",owners);
+    @autoreleasepool {
+        ReviewPass=nil;
+        ReviewQueue=nil;
+    }
+    RecordLifetime(@"08-target-released",owners);
+}
+
+static void RunLifetimeReview(NSURL *map, NSURL *out) {
+    ReviewDevice=MTLCreateSystemDefaultDevice();
+    HCheck(ReviewDevice);
+    ResidentReceiptURL=[out URLByAppendingPathComponent:@"empty-stages.plist"];
+    ResidentStages=[NSMutableDictionary dictionary];
+    NSMutableDictionary *empty=[NSMutableDictionary dictionary];
+    RecordLifetime(@"00-device-only",empty);
+    @autoreleasepool {
+        SCNRenderer *renderer=ReviewRenderer(ReviewDevice,nil,nil);
+        WatchOwner(empty,@"SCNRenderer",renderer);
+        RecordLifetime(@"01-empty-renderer",empty);
+    }
+    RecordLifetime(@"02-empty-renderer-pool-drained",empty);
+    NSMutableArray *earlier=[NSMutableArray array];
+    for (NSUInteger cycle=1;cycle<=3;cycle++) @autoreleasepool {
+        NSURL *folder=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"cycle-%lu",(unsigned long)cycle] isDirectory:YES];
+        HCheck([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
+        ResidentReceiptURL=[folder URLByAppendingPathComponent:@"resident-stages.plist"];
+        ResidentStages=[NSMutableDictionary dictionary];
+        NSMutableDictionary *owners=[NSMutableDictionary dictionary];
+        LifetimeCycle(map,folder,owners);
+        [earlier enumerateObjectsUsingBlock:^(NSDictionary *old, NSUInteger index, BOOL *stop) {
+            RecordLifetime([NSString stringWithFormat:@"09-witnesses-from-cycle-%lu",(unsigned long)index+1],old);
+        }];
+        [earlier addObject:owners];
+    }
+}
+
 static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
@@ -297,16 +498,18 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){
         ResidentMode=YES;
-        StartupMode=!strcmp(argv[3],"--startup");
+        LifetimeMode=!strcmp(argv[3],"--lifetime");
+        StartupMode=LifetimeMode||!strcmp(argv[3],"--startup");
         ResetRendererMode=!strcmp(argv[3],"--resident-reset");
         HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
     }
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    if (LifetimeMode) {RunLifetimeReview(map,out);return 0;}
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
-    if(ResidentMode){PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
+    if(ResidentMode){ResidentStages=[NSMutableDictionary dictionary];PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
@@ -314,7 +517,7 @@ int main(int argc,char **argv){@autoreleasepool {
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(ResidentMode)RecordStage(@"00-outdoor-CPU-before-draw",StartupMode ? nil : scene);
-    SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+    SCNRenderer *renderer=nil;@autoreleasepool {renderer=ReviewRenderer(device,scene,cam);}
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
         @autoreleasepool {
@@ -330,15 +533,7 @@ int main(int argc,char **argv){@autoreleasepool {
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
         ActorCensus(session,@"actor-rigs-spawn");
         if ([NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_ACTOR_ROUTE"] boolValue]) {
-            simd_float2 spawn=w.player.position;
-            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
-            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
-            WalkActorRoute(session,route,6,@"03-outbound-ticks");
-            Shot(session,presentation,renderer,out,@"03-completed-populated-route");
-            ActorCensus(session,@"actor-rigs-route");
-            WalkActorRoute(session,back,6,@"04-return-ticks");
-            Shot(session,presentation,renderer,out,@"04-completed-return");
-            ActorCensus(session,@"actor-rigs-return");
+            PlayOutdoorRoute(session,presentation,renderer,out);
         }
         RecordStreetPrefetch(presentation);
         @autoreleasepool {
