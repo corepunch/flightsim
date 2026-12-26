@@ -220,6 +220,39 @@ jobs:
                   cells.append(f"{statistics.median(values):.2f} ({min(values):.2f}–{max(values):.2f})")
               print(f"| {label} | " + " | ".join(cells) + " |")
           PY
+      - name: Attribute small Metal buffers in a separate full Harbor launch
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-tiny-buffers]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
+          out="$RUNNER_TEMP/harbor-tiny-buffers"
+          HARBOR_METAL_WEAK_LEDGER=1 HARBOR_FIXED_HOUR=12 build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
+          python3 - "$out" <<'PY'
+          import json, pathlib, plistlib, sys
+
+          folder = pathlib.Path(sys.argv[1])
+          for source in (pathlib.Path("build/HarborChecks/Startup"), folder):
+              with (source / "resident-stages.plist").open("rb") as receipt:
+                  stages = plistlib.load(receipt)
+              assert stages["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, stages["scenario"]
+          for stage in ("GPU-first", "GPU-twelfth", "GPU-after-review-pool"):
+              rows = json.loads((folder / f"{stage}.json").read_bytes())
+              total = sum(row["buffers"] for row in rows.values())
+              assert stage == "GPU-after-review-pool" or total > 100, rows
+              print(stage, {key: sum(row[key] for row in rows.values()) for key in
+                            ("buffers", "payloadBytes", "allocatedBytes", "survivedFirstFrame")})
+              for owner, row in sorted(rows.items(), key=lambda entry: -entry[1]["allocatedBytes"])[:20]:
+                  print(owner, row)
+          print("Mounted triangle groups by project owner", (folder / "geometry-aliases.json").read_text())
+          PY
+      - name: Keep small buffer owner summaries for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-tiny-buffers]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-tiny-buffer-summaries
+          path: ${{ runner.temp }}/harbor-tiny-buffers/*.json
+          retention-days: 1
+          if-no-files-found: error
       - name: Keep the three startup measurement receipts for one day
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
