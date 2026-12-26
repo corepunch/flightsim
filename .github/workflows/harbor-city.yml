@@ -124,6 +124,16 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
+          HARBOR_METAL_WEAK_LEDGER=1 HARBOR_FIXED_HOUR=12 build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/observed" --startup
+          python3 - "$RUNNER_TEMP/observed" <<'PYTHON'
+          import json, pathlib, sys
+          for p in sorted(pathlib.Path(sys.argv[1]).glob('GPU-*.json')):
+              d=json.loads(p.read_bytes())
+              assert d['observedCount']>20
+              for category in ('classes','dimensions','creationSites'):
+                  for label,(n,size) in sorted(d[category].items(),key=lambda x:-x[1][1])[:15]:
+                      print('GPU-OWNER',p.stem,category,n,round(size/1e6,3),label[:144])
+          PYTHON
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

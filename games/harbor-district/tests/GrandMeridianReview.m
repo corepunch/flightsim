@@ -46,6 +46,14 @@ static NSData *Trace(HWorld *w) {
 }
 
 
+#define ReviewRequire(test,desc) HCheck(test)
+static NSUInteger ReviewTriangles(SCNGeometry *g) {
+    NSUInteger n=0;
+    for(NSInteger i=0;i<g.geometryElementCount;i++){SCNGeometryElement *e=[g geometryElementAtIndex:i];if(e.primitiveType==SCNGeometryPrimitiveTypeTriangles)n+=e.primitiveCount;}
+    return n;
+}
+#include "HarborResourceLedger.inc"
+
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
 static id<MTLDevice> ReviewDevice;
@@ -134,7 +142,10 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) RecordStage(@"01-first-completed-frame",renderer.scene);
+        if (StartupMode && !frame) {
+            RecordStage(@"01-first-completed-frame",renderer.scene);
+            if(HObserved) HSnapshot(ResidentReceiptURL.URLByDeletingLastPathComponent.path,@"GPU-first",ReviewDevice,renderer.scene);
+        }
     }
     RecordStage(name,renderer.scene);
 }
@@ -263,6 +274,7 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    if(StartupMode)HStart(device);
     if(ResidentMode){PrepareResidentTarget(device);ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];RecordStage(@"00-target-before-world",scene);}
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
@@ -285,6 +297,7 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        if(HObserved)HSnapshot(out.path,@"GPU-last",device,scene);
         RecordStreetPrefetch(presentation);
         return 0;
     }
