@@ -218,7 +218,7 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
         HarborStartupStage("frame.scenery-ready");
         [SCNTransaction flush];
         HarborStartupStage("frame.transaction-flushed");
-        if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
+        if (ResidentMode) {if(renderer)ResidentDraw(session,renderer,name);return;}
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
@@ -392,12 +392,12 @@ static int Load(int argc,char **argv){@autoreleasepool {
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
-    SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+    SCNRenderer *renderer=nil;if(!getenv("NO_RENDERER")) @autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     HarborStartupStage("scnrenderer.attached");
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
         @autoreleasepool {
-            renderer.overlaySKScene=session.hud;
+            if(!getenv("NO_OVERLAY"))renderer.overlaySKScene=session.hud;
             HarborStartupStage("hud.attached");
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
@@ -547,7 +547,7 @@ static int Load(int argc,char **argv){@autoreleasepool {
 int main(int argc,char **argv) {
     setbuf(stdout,NULL);
     @autoreleasepool {HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);}
-    for(int i=1;i<=5;i++) {
+    for(int i=1;i<=3;i++) {
         printf("RELOAD %d\n",i);
         StartupSampleCount=0;
         HCheck(Load(argc,argv)==0);

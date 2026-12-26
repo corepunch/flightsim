@@ -1,7 +1,7 @@
 name: Measure Harbor startup by stage
 on:
   push:
-    branches: [qa/harbor-empty-after-load]
+    branches: [qa/harbor-image-reentry]
 permissions:
   contents: read
 jobs:
@@ -23,18 +23,18 @@ jobs:
         run: |
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
-          git restore --source=214392327a1a4ffcbf61f2533e863489ce45f84f -- games/harbor-district/cgame
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/control startup_release=1 prepare-public-interior-review
-          git restore --source=HEAD -- games/harbor-district/cgame
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/scoped startup_release=1 prepare-public-interior-review
           wait "$cook_pid"
-      - name: Measure five post-drain class censuses
+      - name: Measure image counts with and without drawing
         env:
           HARBOR_FIXED_HOUR: 12
           HARBOR_FIXED_WEATHER: clear
         run: |
-          for trial in control scoped; do
+          for trial in no-draw no-overlay full; do
+            unset NO_RENDERER NO_OVERLAY
+            if [[ "$trial" == no-draw ]]; then export NO_RENDERER=1; fi
+            if [[ "$trial" == no-overlay ]]; then export NO_OVERLAY=1; fi
             echo "Harbor startup trial $trial"
             out="$RUNNER_TEMP/harbor-startup-$trial"
-            build/HarborChecks/"$trial"/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
+            build/HarborChecks/scoped/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup
           done

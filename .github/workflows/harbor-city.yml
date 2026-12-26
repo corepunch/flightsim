@@ -2,7 +2,7 @@ name: Harbor city verification
 
 on:
   push:
-    branches-ignore: [qa/harbor-empty-after-load]
+    branches-ignore: [qa/harbor-image-reentry]
     paths:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'
