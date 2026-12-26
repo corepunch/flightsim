@@ -39,13 +39,7 @@ sub(p,a,'''    if(getenv("HUD_QA_ENCODER") && pass.colorAttachments[0].texture.w
 '''+a)
 p='sources/app/FinalHUD.m'
 a='- (MTLRenderPassDescriptor *)prepareDrawable:(id<MTLTexture>)color {'
-sub(p,a,'''- (void)harborQADetachScene {
-    if(getenv("HARBOR_HUD_PAIRED_PATH"))_renderer.scene=nil;
-}
-- (void)harborQAAttachScene:(SKScene *)scene {
-    if(getenv("HARBOR_HUD_PAIRED_PATH"))_renderer.scene=scene;
-}
-- (BOOL)harborQASceneIs:(SKScene *)scene {
+sub(p,a,'''- (BOOL)harborQASceneIs:(SKScene *)scene {
     return _renderer.scene==scene;
 }
 '''+a)
@@ -98,15 +92,17 @@ sub(p,a,'''    if(getenv("HARBOR_HOST_OUTPUT") && self.window && _worldRenderer.
 # The ordinary stock fallback always remains one-way in the release build.
 p='sources/app/DesktopFinalSurface.m'
 sub(p,'@implementation DesktopFinalSurface {', '''@interface FXFinalHUD (HarborQAPairedSceneOwnership)
-- (void)harborQADetachScene;
-- (void)harborQAAttachScene:(SKScene *)scene;
 - (BOOL)harborQASceneIs:(SKScene *)scene;
 @end
 @implementation DesktopFinalSurface {''')
 sub(p,'    FXFinalHUD *_composer;', '''    FXFinalHUD *_composer;
     FXFinalHUD *_qaHeldComposer;
+    id<MTLDevice> _qaDeviceOwner;
+    id<MTLLibrary> _qaLibrary;
     uintptr_t _qaScene,_qaCamera,_qaHUD,_qaView,_qaDevice,_qaQueue;
     unsigned _qaDrawSequence;''')
+a='    _composer=[[FXFinalHUD alloc] initWithDevice:device library:library];'
+sub(p,a,'    _qaDeviceOwner=device;_qaLibrary=library;\n'+a)
 a='    BOOL previouslyDirect=(_composer!=nil);'
 sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRenderer.scene;
     unsigned qaWanted=2u;
@@ -118,19 +114,20 @@ sub(p,a,r'''    BOOL qaPair=getenv("HARBOR_HUD_PAIRED_PATH") && _hud && _worldRe
         uintptr_t ui=(uintptr_t)(__bridge void*)_hud, layer=(uintptr_t)(__bridge void*)self.layer;
         uintptr_t dev=(uintptr_t)(__bridge void*)_worldRenderer.device,queue=(uintptr_t)(__bridge void*)_worldRenderer.commandQueue;
         if(!cam || !sc || !ui || !layer || !dev || !queue) abort();
-        if(!_qaHeldComposer){_qaHeldComposer=_composer;_qaScene=sc;_qaCamera=cam;_qaHUD=ui;_qaView=layer;_qaDevice=dev;_qaQueue=queue;if(!_qaHeldComposer)abort();}
+        if(!_qaScene){_qaHeldComposer=_composer;_qaScene=sc;_qaCamera=cam;_qaHUD=ui;_qaView=layer;_qaDevice=dev;_qaQueue=queue;if(!_qaHeldComposer)abort();}
         if(sc!=_qaScene||cam!=_qaCamera||ui!=_qaHUD||layer!=_qaView||dev!=_qaDevice||queue!=_qaQueue)abort();
         if(want&&_composer){
-            [_qaHeldComposer harborQADetachScene];
-            if([_qaHeldComposer harborQASceneIs:_hud])abort();
-            [self useStockHUD];fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);
+            [self useStockHUD];
+            _qaHeldComposer=nil;
+            fprintf(stderr,"SAME_WORLD_SWITCH stock %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);
         }
         if(!want&&!_composer){
-             [_qaHeldComposer harborQAAttachScene:_hud];
-             if(![_qaHeldComposer harborQASceneIs:_hud])abort();
+             _composer=[[FXFinalHUD alloc] initWithDevice:_qaDeviceOwner library:_qaLibrary];
+             if(!_composer)abort();
+             _qaHeldComposer=_composer;
              _worldRenderer.overlaySKScene=nil;_composer=_qaHeldComposer;
              fprintf(stderr,"SAME_WORLD_SWITCH direct %p %p %p\n",(void*)sc,(void*)cam,(void*)ui);}
-        if((want&&(_composer||_worldRenderer.overlaySKScene!=_hud||![_qaHeldComposer harborQASceneIs:nil]))||
+        if((want&&(_composer||_qaHeldComposer||_worldRenderer.overlaySKScene!=_hud))||
            (!want&&(_composer!=_qaHeldComposer||_worldRenderer.overlaySKScene)))abort();
     }
 '''+a)
@@ -138,7 +135,7 @@ a='    [cb presentDrawable:drawable];'
 sub(p,a,r'''    if(qaPair) {
         extern void HQCompositionApplied(unsigned);
         unsigned qaActual=(_composer==nil && _worldRenderer.overlaySKScene==_hud)?1u:0u;
-        if((qaActual&&![_qaHeldComposer harborQASceneIs:nil])||
+        if((qaActual&&_qaHeldComposer)||
            (!qaActual&&![_qaHeldComposer harborQASceneIs:_hud]))abort();
         HQCompositionApplied(qaActual);
         if(qaActual!=qaWanted) {
