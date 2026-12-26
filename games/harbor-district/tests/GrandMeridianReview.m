@@ -113,7 +113,9 @@ static void RecordStage(NSString *name,SCNScene *scene) {
 static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
     const char *observer=getenv("HARBOR_STARTUP_VM_OBSERVER");
-    if (observer && ([name isEqualToString:@"00-ready-before-draw"] ||
+    if (observer && ([name isEqualToString:@"00-target-before-world"] ||
+                     [name isEqualToString:@"00-outdoor-CPU-before-draw"] ||
+                     [name isEqualToString:@"00-ready-before-draw"] ||
                      [name isEqualToString:@"01-first-completed-frame"])) {
         printf("VM checkpoint %s: %llu physical bytes\n", name.UTF8String,
                [ResidentStages[name][@"physicalBytes"] unsignedLongLongValue]);

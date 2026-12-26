@@ -4,29 +4,30 @@ import subprocess
 import sys
 
 SAFE_CLASS = re.compile(r"[A-Za-z_][A-Za-z0-9_.$<>:-]{0,95}")
-HEAP_ROW = re.compile(r"\s*([\d,]+)\s+([\d,]+)\s+([\d,.]+)\s+([A-Za-z_][A-Za-z0-9_.$<>:-]{0,95})\s*")
-
+HEAP_ROW = re.compile(r"\s*([\d,]+)\s+([\d,]+)\s+([\d,.]+)\s+(\S+)")
 
 def heap_rows(output):
-    """Return only count/bytes/average/class from heap's aggregate table."""
+    # The non-object row has no type or image suffix. Runtime classes do.
+    # Publish numeric totals and a single class token only.
     rows = []
     for line in output.splitlines():
-        match = HEAP_ROW.fullmatch(line)
-        if match and SAFE_CLASS.fullmatch(match.group(4)):
-            count, total, average, name = match.groups()
-            rows.append(f"{count} {total} {average} {name}")
+        match = HEAP_ROW.match(line)
+        if not match:
+            continue
+        count, total, average, name = match.groups()
+        if not SAFE_CLASS.fullmatch(name) or "0x" in name:
+            name = "[unclassified]"
+        rows.append((int(count.replace(",","")), int(total.replace(",","")), name))
     return rows
 
-
 def self_check_heap_parser():
-    sample = """COUNT BYTES AVG CLASS_NAME
-       1,234 5,678,901 4,601 __NSArrayM
-       42 100,000 2,380 NSConcreteData
+    sample = """COUNT BYTES AVG CLASS_NAME TYPE BINARY
+       1,234 5,678,901 4,601 __NSArrayM ObjC Foundation
+       42 100,000 2,380 NSConcreteData  ObjC  Foundation
+       2 32 16.0 non-object
 0x1234 999 10 99 SecretPayload
 """
-    rows = heap_rows(sample)
-    assert rows == ["1,234 5,678,901 4,601 __NSArrayM", "42 100,000 2,380 NSConcreteData"]
-
+    assert heap_rows(sample) == [(1234,5678901,"__NSArrayM"),(42,100000,"NSConcreteData"),(2,32,"non-object")]
 
 def report(tool, arguments, headings, row):
     for privilege in ([], ["/usr/bin/sudo", "-n"]):
@@ -54,7 +55,7 @@ def report(tool, arguments, headings, row):
 
 pid, stage = sys.argv[1:]
 assert pid.isdecimal()
-assert stage in ("00-ready-before-draw", "01-first-completed-frame")
+assert stage in ("00-target-before-world", "00-outdoor-CPU-before-draw", "00-ready-before-draw", "01-first-completed-frame")
 # No paths, addresses, allocation backtraces, or memory data are published.
 size = r"(?:[\d,.]+(?:[ ]?[kKMGT](?:i?B)?|[ ]?B)?|[-–])"
 sizes = rf"{size}(?:[ ]+{size})*"
@@ -87,12 +88,18 @@ for arguments in (["-sortBySize", "-objc", "-noContent", pid], ["-s", "-objc", "
     if result.returncode:
         continue
     rows = heap_rows(result.stdout)
-    if rows:
-        print("heap aggregate class table (count bytes average class)", flush=True)
-        print("\n".join(rows[:40]), flush=True)
+    if len(rows) >= 10:
+        print("heap aggregate class table (count bytes class)", flush=True)
+        by_count = sorted(rows, reverse=True)[:45]
+        by_size = sorted(rows,key=lambda r:r[1],reverse=True)[:45]
+        print("HEAP SUMMARY",stage,"rows",len(rows),"blocks",sum(r[0] for r in rows),"bytes",sum(r[1] for r in rows))
+        for count,total,name in dict.fromkeys(by_count+by_size):
+            print("HEAP CLASS",stage,count,total,name,flush=True)
         heap_ok = True
         break
 if not heap_ok:
     print("heap aggregate class table unavailable or unsupported; no raw output emitted", flush=True)
+if not heap_ok and stage=="01-first-completed-frame":
+    sys.exit("No usable class attribution from native heap")
 if not charged:
     sys.exit("No native footprint category rows were available")
