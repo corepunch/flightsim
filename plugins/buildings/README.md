@@ -44,9 +44,11 @@ and full release across repeated map traversal.
   and sill extend the narrow trim along each opening into the recess.
   [LCRevealBounds](src/LCPlate.m) limits the strip to 1/256 of
   the photograph on each axis, stopping at adjacent openings and wall edges.
-  The skyline keeps the same photograph on one quad. Both use
-  [LCPlateSurface](src/LCPlate.m) for panel cuts,
-  recessed openings and marquee geometry.
+  The skyline keeps the same photograph on one quad. Flat upper walls also
+  keep intact window prints on that quad when their UVs match and lighting
+  varies along at most one axis. [LCPlate](src/LCPlate.m) retains cuts for
+  broken panes, repairs, through openings and independent crops. The measured
+  openings remain available for glass hits and facade trim.
   [LCStreetTiles](src/LCStorefrontPhoto.m) fits complete shop, entrance and shutter
   photographs across each tenant’s span. All detail levels use the same UVs.
   The studio survey and Harbor share the street projection and marquee placement.

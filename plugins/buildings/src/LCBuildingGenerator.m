@@ -248,11 +248,11 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
             if (!run.count) {
                 LCFacadePanel(e, run.left, run.right, [e.plan floorBase:floor], [e.plan floorBase:NSMaxRange(range)], 0);
             } else {
-                LCMeshBatch *batch = floor == 0 ? e.street : e.upper;
                 for (LCPhotoTile *tile in LCPhotoElevationTiles(e.plan, run, range)) {
                     NSInteger course=repair.finish?[e.plan floorIndexAt:LCFacadeRectCenter(tile.area).y]:0;
                     LCPlate *plate=LCPhotoElevationPlateForWall(tile,e.detail,repair,course);
-                    LCPlateSurface(e,plate,tile.area,batch);
+                    if (floor == 0) LCPlateSurface(e,plate,tile.area,e.street);
+                    else LCUpperPhotoSurface(e,plate,tile.area);
                     LCArtDecoRibs(e,tile,plate);
                 }
             }
