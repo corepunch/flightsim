@@ -1,3 +1,5 @@
+#import <Foundation/Foundation.h>
+extern void census(const char *,NSString *,NSUInteger,NSUInteger);
 #import "LCBuilding.h"
 #import <ImageIO/ImageIO.h>
 
@@ -237,7 +239,9 @@ static LCColor *LCFallbackPhotoColor(void) {
 }
 
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
+    census("start",record.path,0,0);
     CGImageRef image = LCLoadPhoto(record.path, YES);
+    if(image)census("photo",record.path,CGImageGetWidth(image),CGImageGetHeight(image));
     LCRequirePhotoRaster(record,image);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);

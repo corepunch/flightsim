@@ -1,3 +1,5 @@
+#import <Foundation/Foundation.h>
+extern void census(const char *,NSString *,NSUInteger,NSUInteger);
 extern void citystep(const char *);
 #import "CityRender.h"
 #import "../src/City.h"
@@ -380,12 +382,14 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
         // Keep full-size photos file-backed until a streamed block uses them.
         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
+        census("start",path,0,0);
         const char *arm=getenv("BIND");
         if(!strcmp(arm,"cg"))material.diffuse.contents = CFBridgingRelease(LCCityImageAtURL(url,0));
         else if(!strcmp(arm,"skip")){}
         else if(!strcmp(arm,"same"))material.diffuse.contents = LCBuildingTextureFile(@"doors.jpg");
         else if(!strcmp(arm,"data"))material.diffuse.contents = [NSData dataWithContentsOfURL:url];
         else material.diffuse.contents = url;
+        census("url",path,0,0);
     }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
@@ -438,6 +442,7 @@ SCNMaterial *LCRoomMaterial(void) {
 }
 
 static SCNMaterial *Lettering(void) {
+    census("start",@"letters",0,0);
     CTFontRef font = CTFontCreateWithName(CFSTR("HelveticaNeue-Bold"),34,NULL);
     NSString *symbols = @"←↑→↔↙ÉÈÊËÀÂÇÎÏÔÙÛ";
     CTFontRef arrows = CTFontCreateForString(font,(__bridge CFStringRef)symbols,CFRangeMake(0,5));
@@ -456,6 +461,7 @@ static SCNMaterial *Lettering(void) {
     }
     CFRelease(arrows);
     CFRelease(font);
+    census("font",@"letters",768,336);
     SCNMaterial *material = LCCityMaterial(0xffffff,YES);
     material.diffuse.contents = CFBridgingRelease(CGBitmapContextCreateImage(ink));
     CGContextRelease(ink);

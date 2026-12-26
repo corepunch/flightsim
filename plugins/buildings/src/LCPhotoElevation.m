@@ -1,9 +1,12 @@
+#import <Foundation/Foundation.h>
+extern void census(const char *,NSString *,NSUInteger,NSUInteger);
 #import "LCBuilding.h"
 #import <ImageIO/ImageIO.h>
 
 // Crop once from the actual building photograph. The same Lambert/tint and
 // hardware mip wrapping serve both upper photo piers and ground stone courses.
 SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+    census("start",path,0,0);
     CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
     CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
     CGImageRef crop=image?CGImageCreateWithImageInRect(image,box):NULL;
@@ -12,6 +15,7 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
     m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
     // The same source crop and sampler; avoid a point-sized display image.
+    census("crop",path,CGImageGetWidth(crop),CGImageGetHeight(crop));
     m.diffuse.contents=(__bridge id)crop;CGImageRelease(crop);
     m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
     m.diffuse.minificationFilter=m.diffuse.magnificationFilter=m.diffuse.mipFilter=SCNFilterModeLinear;

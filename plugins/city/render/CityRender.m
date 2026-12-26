@@ -1,3 +1,5 @@
+#import <Foundation/Foundation.h>
+extern void census(const char *,NSString *,NSUInteger,NSUInteger);
 #import "CityRender.h"
 #import <ImageIO/ImageIO.h>
 #import <sys/stat.h>
@@ -18,6 +20,7 @@ SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat) {
 static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
     CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
     if (!source) return NULL;
+    census("start",url.path,0,0);
     CGImageRef image;
     if (tilePixels) {
         NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
@@ -27,6 +30,7 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
         image = CGImageSourceCreateImageAtIndex(source,0,NULL);
     }
     CFRelease(source);
+    if(image)census("raster",url.path,CGImageGetWidth(image),CGImageGetHeight(image));
     return image;
 }
 

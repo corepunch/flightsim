@@ -1,3 +1,5 @@
+#import <Foundation/Foundation.h>
+extern void census(const char *,NSString *,NSUInteger,NSUInteger);
 #import "CityRender.h"
 #import "../src/City.h"
 
@@ -45,6 +47,8 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
     if(!hasWindow)return nil;
     id<MTLTexture> tex=_textures[key];
     if(!tex){
+        NSString *asset=grid?grid[@"name"]:record.name;
+        census("start",asset,0,0);
         const WindowStamp *stamps=key.bytes;
         NSUInteger count=key.length/sizeof(*stamps);
         // An occupied texel with a zero UV center would collide with the
@@ -78,6 +82,7 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
         [tex replaceRegion:MTLRegionMake2D(0,0,MaskSide,MaskSide) mipmapLevel:0 withBytes:dst bytesPerRow:MaskSide*stride];
         // NSDictionary copies the small immutable recipe key, never the bitmap.
         _textures[key]=tex;
+        census(compact?"rg":"rgba",asset,MaskSide,MaskSide);
     }
     return [SCNMaterialProperty materialPropertyWithContents:tex];
 }

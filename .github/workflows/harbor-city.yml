@@ -1,7 +1,7 @@
 name: Isolate first frame memory
 on:
   push:
-    branches: [qa/harbor-memory-ramp]
+    branches: [qa/material-census-246]
 permissions:
   contents: read
 jobs:
@@ -25,10 +25,7 @@ jobs:
           set -euo pipefail
           xcrun clang -O2 -fobjc-arc -DREAL_HOUSES -Iplugins/buildings/src -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -framework QuartzCore tools/benchmarks/HarborRamp.m games/harbor-district/tests/RampBuildings.m plugins/buildings/src/*.m plugins/buildings/scene-kit/*.m plugins/city/render/{CityRender,CityMaterials,StreetBlockRenderer,NightWindowMasks}.m -framework CoreText -o "$RUNNER_TEMP/ramp"
           for repeat in 1 2 3; do
-            for arm in url skip cg same data; do
+            for arm in url; do
               BIND=$arm "$RUNNER_TEMP/ramp" "r$repeat-$arm" 1280 -2
             done
-          done
-          for arm in url cg; do
-            BIND=$arm RAMP_VERIFY=1 "$RUNNER_TEMP/ramp" "verify-$arm" 1280 -2
           done

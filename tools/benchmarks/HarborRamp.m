@@ -23,6 +23,10 @@ static void measure(const char *label) {
            (unsigned long long)vm.phys_footprint,(size_t)stats.size_in_use,stats.blocks_in_use,
            (size_t)stats.size_allocated,(unsigned long long)device.currentAllocatedSize,(unsigned long long)vm.resident_size);
 }
+void census(const char *kind,NSString *file,NSUInteger width,NSUInteger height){
+    char label[512];snprintf(label,sizeof label,"%s:%s:%lu:%lu",kind,file.lastPathComponent.UTF8String,(unsigned long)width,(unsigned long)height);
+    measure(label);
+}
 static id<MTLTexture> target(MTLPixelFormat format) {
     MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
     d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModePrivate;
