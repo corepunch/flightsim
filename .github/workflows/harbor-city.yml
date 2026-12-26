@@ -23,6 +23,7 @@ jobs:
       - name: Run incremental and independent cold controls
         run: |
           set -euo pipefail
+          make -f plugins/city/City.mk check-city-texture-registry check-city-road-material-recipes
           xcrun clang -O2 -fobjc-arc -DREAL_HOUSES -Iplugins/buildings/src -framework Cocoa -framework SceneKit -framework Metal -framework ImageIO -framework QuartzCore tools/benchmarks/HarborRamp.m games/harbor-district/tests/RampBuildings.m plugins/buildings/src/*.m plugins/buildings/scene-kit/*.m plugins/city/render/{CityRender,CityMaterials,StreetBlockRenderer,NightWindowMasks}.m -framework CoreText -o "$RUNNER_TEMP/ramp"
           for repeat in 1 2 3; do
             for arm in url; do
