@@ -28,10 +28,12 @@ make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk
 ```
 
 The native witness runs real Objective-C `DTrade` / `DWorld` on the checked-in
-IBSP, ship fits and station data. It covers isolated ledger and customs boundary
+IBSP, ship fits and station data. It covers ledger, faction, prize and customs boundary
 fixtures, then a separate stock career through physical walking and flight
 input, actual market/job modal controls, route/portal landing and two new-world
-JSON reloads. The isolated customs fixture uses explicit starting poses only for
-its boundary tests; the career route never writes the player or craft pose
-directly. The temporary save is not an existing player save. Private crew or art
+JSON reloads. The customs and prize fixtures place ships at controlled
+starting poses. Prize also positions a rock and a live raider in an empty lane
+to isolate mining, interrupted holds, projectile spread, recovery and a
+safe-pad reload. The career route never writes player or craft poses directly.
+Each fixture uses a temporary save. Private crew or art
 packs are not required.

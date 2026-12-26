@@ -13,7 +13,9 @@
     {"id": "belt", "asset": "AsteroidB", "style": "rock", "name": "{#driftline.landmark.belt}", "pos": [-1650, -10, -1850]},
     {"id": "wreck", "asset": "Freighter", "style": "civil", "name": "{#driftline.landmark.wreck}", "pos": [-1580, 8, -1920]}
   ],
-  "asteroids": {"center": [-1650, -10, -1850], "radius": 280, "count": 22, "seed": 19},
+  "asteroids": {"center": [-1650, -10, -1850], "radius": 280, "count": 22, "seed": 19,
+    "deposits": ["minerals", "alloys", "minerals", "radioactives", "alloys"], "tonnes": [4, 3, 5, 2, 3]},
+  "raiderFits": ["shrike", "executioner", "strix"],
   "salvage": {
     "wreck": "wreck",
     "canisters": [

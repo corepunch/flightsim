@@ -2,6 +2,7 @@
   "stations": [
     {
       "id": "drift",
+      "faction": "concord",
       "name": "{#driftline.station.drift}",
       "economy": "industrial",
       "seed": 17,
@@ -12,6 +13,7 @@
     },
     {
       "id": "sluice",
+      "faction": "union",
       "name": "{#driftline.station.sluice}",
       "economy": "refinery",
       "seed": 41,
@@ -22,6 +24,7 @@
     },
     {
       "id": "cinder",
+      "faction": "union",
       "name": "{#driftline.station.cinder}",
       "economy": "mining",
       "seed": 73,
@@ -32,6 +35,7 @@
     },
     {
       "id": "helix",
+      "faction": "concord",
       "name": "{#driftline.station.helix}",
       "economy": "highTech",
       "seed": 108,
@@ -42,6 +46,7 @@
     },
     {
       "id": "freeport",
+      "faction": "syndicate",
       "name": "{#driftline.station.freeport}",
       "economy": "anarchy",
       "seed": 151,

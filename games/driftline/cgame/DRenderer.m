@@ -427,7 +427,8 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     BOOL _scannerAlertKnown,_scannerAlert;
     SCNNode *_hangarLights, *_ambientNode, *_sunNode, *_fillNode, *_shadowNode;
     BOOL _bspReady;
-    NSMutableArray<ShipView *> *_ships;
+    NSMutableDictionary<NSString *,ShipView *> *_ships;
+    SCNNode *_utilityBeam;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
     // Only current world identities own scene nodes. Previously visited
     // station identities keep their frozen motion, not an attached model.
@@ -465,7 +466,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     _worldScene = worldScene;
     _camera = camera;
     _parent = parent;
-    _ships = [NSMutableArray array];
+    _ships = [NSMutableDictionary dictionary];
     _people = [NSMutableDictionary dictionary];
     _retiredPeople=[NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
@@ -783,7 +784,21 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     [scene.rootNode addChildNode:_sky.node];
 }
 
+- (ShipView *)shipView:(NSString *)identifier {
+    const ShipDef *def = ShipDefNamed(identifier);
+    ShipView *view = def ? [ShipView shipWithDefinition:def smoke:NO] : nil;
+    return view.node ? view : nil;
+}
+
 - (SCNNode *)capital:(DBody *)body {
+    if (body.prizeFit.length) {
+        SCNNode *fighter=[self shipView:body.prizeFit].node;
+        if (fighter) {
+            fighter.name=body.identifier;
+            [fighter addChildNode:[self navLight:SKColor.redColor offset:(simd_float3){0,1.8f,0}]];
+            return fighter;
+        }
+    }
     id<FlightCapitalRenderer> view=[_space makeCapitalForAsset:body.asset style:body.style];
     SCNNode *node = view.node ?: [SCNNode node];
     if (!view.node) {
@@ -869,15 +884,17 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
 }
 
-- (ShipView *)shipView:(NSString *)identifier {
-    const ShipDef *def = ShipDefNamed(identifier);
-    ShipView *view = def ? [ShipView shipWithDefinition:def smoke:NO] : nil;
-    if (view.node) return view;
-    return nil;
-}
-
 - (void)buildCraft {
+    for (NSString *key in _ships.allKeys) {
+        BOOL present=NO;
+        for (DCraft *craft in _world.craft) if ([key isEqual:craft.instanceID]) { present=YES; break; }
+        if (present) continue;
+        [_ships[key].node removeFromParentNode];
+        [_ships removeObjectForKey:key];
+        [_paintApplied removeObjectForKey:key];
+    }
     for(DCraft *craft in _world.craft){
+        if (_ships[craft.instanceID]) continue;
         const ShipDef *def=ShipDefNamed(craft.identifier);
         NSURL *model=def?FSURL(@"models",@(def->mesh),@"scn"):nil;
         SCNScene *actual=model?[SCNScene sceneWithURL:model options:nil error:nil]:nil;
@@ -900,7 +917,8 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             copy.materials=mats;child.geometry=copy;
         }];
         view.node.name=[@"craft:" stringByAppendingString:craft.instanceID];
-        [_ships addObject:view];[_parent addChildNode:view.node];
+        _ships[craft.instanceID]=view;
+        [_parent addChildNode:view.node];
     }
 }
 
@@ -931,9 +949,32 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     for (DPerson *person in people) [self buildPerson:person];
 }
 
-- (SCNNode *)craftNode:(NSUInteger)index {
-    id item = _ships[index];
-    return [item isKindOfClass:ShipView.class] ? ((ShipView *)item).node : (SCNNode *)item;
+- (void)syncUtilityBeam {
+    DBody *target=_world.utilityTarget;
+    if (!target || _world.actionProgress<=0 || _world.activity!=DFlying) {
+        _utilityBeam.hidden=YES;
+        return;
+    }
+    if (!_utilityBeam) {
+        _utilityBeam=[SCNNode nodeWithGeometry:[SCNBox boxWithWidth:1 height:1 length:1 chamferRadius:0]];
+        _utilityBeam.name=@"utility-beam";
+        SCNMaterial *material=_utilityBeam.geometry.firstMaterial;
+        material.lightingModelName=SCNLightingModelConstant;
+        material.blendMode=SCNBlendModeAdd;
+        material.writesToDepthBuffer=NO;
+        [_parent addChildNode:_utilityBeam];
+    }
+    simd_float3 start=_world.cameraFocus+QuatForward(_world.shipOrientation)*4.f;
+    simd_float3 delta=target.position-start;
+    float width=target.pirate?.55f:.18f;
+    width*=1+.24f*sinf(_distressPulse*31.f);
+    _utilityBeam.hidden=NO;
+    _utilityBeam.simdPosition=start+delta*.5f;
+    _utilityBeam.simdOrientation=LookRotation(simd_normalize(delta),QuatUp(_world.shipOrientation));
+    _utilityBeam.simdScale=(simd_float3){width,width,simd_length(delta)};
+    _utilityBeam.geometry.firstMaterial.diffuse.contents=target.pirate
+        ? [SKColor colorWithRed:.25 green:.86 blue:1 alpha:.8]
+        : [SKColor colorWithRed:1 green:.65 blue:.15 alpha:.92];
 }
 
 - (void)probeModel:(SCNNode *)node at:(simd_float3)point orientation:(simd_quatf)frame {
@@ -972,7 +1013,6 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
 - (void)sync:(float)dt viewport:(CGSize)viewport {
     if(_fleetAssetError||_spaceAssetError)return;
     _distressPulse += dt;
-    NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
     BOOL hangarView = _world.hangarVisible;
     NSString *port = onFoot?nil:_world.flightPort;
@@ -1038,22 +1078,25 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     BOOL driftHangar = hangarView && [_loadedInterior isEqualToString:@"drift"];
     _hangarLights.hidden = !driftHangar;
     _cues.hidden = !driftHangar || _bspReady;
+    // At most one extra view per capturable fit. Reuse it across loads,
+    // even if checkpoint restoration enumerates prizes in a new order.
+    if (_ships.count!=_world.craft.count) [self buildCraft];
     for (DCraft *craft in _world.craft) {
-        SCNNode *node=[self craftNode:i];
+        if (!_ships[craft.instanceID]) [self buildCraft];
+        ShipView *view=_ships[craft.instanceID];
+        SCNNode *node=view.node;
         BOOL flyingThis=!onFoot&&[_world ownsCraft:craft]&&[craft.identifier isEqual:_world.trade.ledger.ship]&&!craft.parked;
         BOOL parkedLocal=onFoot&&!_world.aboard&&craft.parked&&[craft.station isEqual:_world.interior];
         BOOL parkedInFlight=!onFoot&&craft.parked&&((driftHangar&&[craft.station isEqual:@"drift"])||(sectorBerth&&[craft.station isEqual:port]));
         node.hidden=!(flyingThis||parkedLocal||parkedInFlight);
         node.simdPosition=parkedLocal?[_world localPositionForCraft:craft]:craft.position;
         node.simdOrientation=parkedLocal?[_world localOrientationForCraft:craft]:craft.orientation;
-        id item=_ships[i];
-        if(!node.hidden&&[item isKindOfClass:ShipView.class])
-            [(ShipView *)item updateThrottle:flyingThis?craft.move.throttle:0 boost:flyingThis&&craft.move.boosting hull:1 alive:YES dt:dt];
+        if(!node.hidden)
+            [view updateThrottle:flyingThis?craft.move.throttle:0 boost:flyingThis&&craft.move.boosting hull:1 alive:YES dt:dt];
         NSString *paint=[_world ownsCraft:craft]?[_world.trade liveryForShip:craft.identifier]:@"concord";
         if(![paint isEqual:_paintApplied[craft.instanceID]]){
             [self tintShip:node livery:paint];_paintApplied[craft.instanceID]=paint;
         }
-        i++;
     }
     if (onFoot || hangarView || sectorBerth) {_props.hidden=NO;_propContacts.hidden=NO;}
     BOOL alert = _world.trade.heat > 0 || [_world.trade contrabandTonnes] > 0;
@@ -1138,6 +1181,7 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             lamp.light.intensity = 900 + 1100 * pulse;
         }
     }
+    [self syncUtilityBeam];
     NSArray<DShot *> *shots = _world.shots;
     while (_shotNodes.count < shots.count) {
         SCNNode *bolt = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:0.35 height:0.35 length:4.2 chamferRadius:0.08]];
@@ -1155,6 +1199,9 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
             bolt.simdOrientation = LookRotation(simd_normalize(shot.velocity), simd_make_float3(0, 1, 0));
         SKColor *tint = shot.fromPlayer ? [SKColor colorWithRed:0.35 green:0.95 blue:1 alpha:1]
             : [SKColor colorWithRed:1 green:0.32 blue:0.22 alpha:1];
+        if (shot.fromPlayer && shot.damage>=25) tint=[SKColor colorWithRed:1 green:.81 blue:.32 alpha:1];
+        if (shot.fromPlayer && shot.damage<=10) tint=[SKColor colorWithRed:.47 green:1 blue:.61 alpha:1];
+        bolt.simdScale=(simd_float3){1,1,clampf(shot.damage/18.f,.55f,1.9f)};
         bolt.geometry.firstMaterial.diffuse.contents = tint;
         bolt.geometry.firstMaterial.emission.contents = tint;
     }
