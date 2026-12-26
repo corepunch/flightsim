@@ -713,7 +713,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
-        } else material=[LCTexture materialForRecord:source.record];
+        } else material=[source makeElevationMaterial];
         ApplyPhotoNight(masks,material,source.record,nil);
         return material;
     }

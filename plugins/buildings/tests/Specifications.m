@@ -171,6 +171,34 @@ static CGImageRef PhotoReferenceThumbnail(LCPhotoRecord *record) {
     CGImageRef authored=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
     CFRelease(source);assert(authored);return authored;
 }
+// Only an unmodified wall may supply the raw pixel coordinates of a pier.
+// Make the private fixture unavailable after the wall is loaded to catch
+// a second ImageIO open, then compare against the ordinary standalone crop.
+static void CheckLiveMasonrySource(NSString *directory) {
+    for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
+        if (source.landmarkOnly) continue;
+        LCPhotoRecord *record=source.record;
+        BOOL original=NO;
+        [LCTexture materialForRecord:record usesOriginal:&original];
+        if (!original) continue;
+        NSString *file=record.path.lastPathComponent;
+        NSString *copy=[directory stringByAppendingPathComponent:file];
+        NSFileManager *files=NSFileManager.defaultManager;
+        assert([files copyItemAtPath:record.path toPath:copy error:NULL]);
+        NSDictionary *entry=@{@"file":file,@"role":@"upper",@"floorStrips":record.floorStrips};
+        LCPhotoRecord *fixture=[[LCPhotoRecord alloc] initWithEntry:entry directory:directory];
+        LCPhotoSource *local=[LCPhotoSource new];
+        [local setValue:fixture forKey:@"record"];
+        SCNMaterial *wall=[local makeElevationMaterial];
+        assert([files removeItemAtPath:copy error:NULL]);
+        SCNMaterial *actual=local.masonryMaterial,*expected=source.masonryMaterial;
+        assert([PhotoPixels(RequirePhotoRaster(actual)) isEqualToData:PhotoPixels(RequirePhotoRaster(expected))]);
+        assert(wall.diffuse.contents && actual==local.masonryMaterial);
+        return;
+    }
+    assert(0 && "Expected a directly usable elevation raster");
+}
+
 static void CheckMaterialOnlyFallbackFixtures(void) {
     NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     assert([NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL]);
@@ -189,12 +217,16 @@ static void CheckMaterialOnlyFallbackFixtures(void) {
         if([record.name isEqual:@"oversized"])assert(CGImageGetWidth(authored)==1024);
         LCTexture *legacy=[[LCTexture alloc] initWithRecord:record];
         CheckMaterialOnlyRaster(record,legacy,authored);CGImageRelease(authored);
+        BOOL original=YES;
+        [LCTexture materialForRecord:record usesOriginal:&original];
+        if (![record.name isEqual:@"upright-jpeg"]) assert(!original);
     }
     LCPhotoRecord *missing=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"missing.jpg",@"role":@"upper"} directory:directory];
     LCTexture *legacy=[[LCTexture alloc] initWithRecord:missing];
     SCNMaterial *fallback=[LCTexture materialForRecord:missing];
     assert([fallback.diffuse.contents isEqual:legacy.material.diffuse.contents]);
     assert([fallback.lightingModelName isEqual:legacy.material.lightingModelName]);
+    CheckLiveMasonrySource(directory);
     assert([NSFileManager.defaultManager removeItemAtPath:directory error:NULL]);
 }
 
