@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 #import "Harbor.h"
 #import "HCharacterVisual.h"
 #import "../../../sources/render/presentation/Presentation.h"
@@ -250,13 +265,16 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _vehicles = [NSMutableDictionary dictionary];
         _vehicleArt = [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
+    HOwnerSample("player");
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
+    HOwnerSample("district");
         if (!_district) return nil;
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
         // The first update mounts only visible actors, just like every subsequent frame.
         [self updateWorld:world dt:0 viewport:CGSizeZero];
+    HOwnerSample("published");
     }
     return self;
 }
@@ -490,6 +508,7 @@ static int HSeatCompare(const void *a,const void *b) {
         }];
     }
     HCarPose *civilianExit=world.civilianExitPose;
+    HOwnerSample("mounted-cars");
     [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
     // The existing vehicle catalogue fits one actual front passenger seat.
     // Mission riders are real HPerson instances, rather than the lightweight
@@ -532,6 +551,7 @@ static int HSeatCompare(const void *a,const void *b) {
         [personView apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;
+    HOwnerSample("people");
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
         if (!_exchangeEnvelope) {

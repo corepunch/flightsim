@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 // Native public landmark walk: one real stock city, on-foot input, image output
 // through the ordinary world renderer, and byte-exact paused outdoor state.
 #import "Checks.h"
@@ -160,6 +175,7 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
             if(ResidentMode)ResidentStages[[name stringByAppendingString:@"-readiness"]]=@{@"ready":@YES,@"polls":@(polls)};
         }
         [SCNTransaction flush];
+    HOwnerSample("settled");
         if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
@@ -408,6 +424,7 @@ int main(int argc,char **argv){@autoreleasepool {
     uint64_t restoredRAM=Footprint();
     // Outdoor world resumes ordinary simulation on the subsequent tick.
     [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];HCheck(![Trace(w) isEqual:before]);
+    HOwnerSample("ticked");
     if(ResidentMode){
         __weak SCNRenderer *finishedRenderer=renderer;
         @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}

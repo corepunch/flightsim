@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 #import "CityRender.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
@@ -473,11 +488,13 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
 
 static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCover) {
     LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
+    HOwnerSample("new-device");
     SCNMaterial *cast = LCArchitecturePhoto(@"concrete_wall_006",YES);
     SCNMaterial *deck = LCArchitecturePhoto(@"concrete_floor_02",YES);
     SCNMaterial *plaster = LCArchitecturePhoto(@"plastered_wall_02",YES);
     SCNMaterial *steel = LCArchitecturePhoto(@"metal_plate_02",YES);
     NSDictionary<NSString *,SCNMaterial *> *street = LCStreetMaterials(city.roots,city.low,landCover,deck,cast);
+    HOwnerSample("street-mats");
     SCNMaterial *concrete = CityTint(cast,0xe2dfd1), *trim = CityTint(plaster,0xfff9e6);
     SCNMaterial *door = LCCityMaterial(0xffffff,NO);
     door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
@@ -513,6 +530,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         street[@"repair"],street[@"dust"],concrete,windows,CityTint(trim,0x467966),shutter,CityTint(trim,0xff7324),
         street[@"groundConcrete"],street[@"yellow"]]];
     SCNMaterial *warning = CityTint(plaster,0xf5bd53);
+    HOwnerSample("core-mats");
     SetSurface(warning,WarningShader);
     SCNMaterial *timber = [SCNMaterial material];
     timber.lightingModelName = SCNLightingModelLambert;
@@ -524,6 +542,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"],street[@"sand"],street[@"water"]]];
     // The packed city format reserves material indices through the shelter posters.
     while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
+    HOwnerSample("lettering");
     slots[LCMeshManholeA]=street[@"manhole-a"];
     NSMutableArray *artPages=[NSMutableArray arrayWithObject:CityStreetArtPage(0)];
     [slots addObject:artPages[0]];
@@ -555,6 +574,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
                                  concrete,Iron(steel,NO),concrete,concrete,plaster,concrete,concrete,plaster]];
     NSCAssert(slots.count==LCMeshFittedFacadeStart,@"City material indices changed");
     NSDictionary *catalog = LCArchitectureCatalog();
+    HOwnerSample("catalog");
     NSMutableArray *walls = [NSMutableArray array], *glazing = [NSMutableArray array];
     LCPaint *warm = [LCPaint colorWithRed:.94 green:.92 blue:.87 alpha:1];
     SCNMaterial *canopy = LCArchitecturePhoto(@"canopy_metal",YES);
@@ -587,6 +607,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
     }
     [slots addObjectsFromArray:walls];
     [slots addObjectsFromArray:glazing];
+    HOwnerSample("glazing");
     for (NSDictionary *bay in catalog[@"bays"]) @autoreleasepool {
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
@@ -594,6 +615,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [slots addObject:material];
     }
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
+    HOwnerSample("bays");
     for (NSDictionary *panel in catalog[@"panels"]) @autoreleasepool {
         NSString *name = panel[@"name"];
         SCNMaterial *material = LCArchitecturePhoto(name,NO);
@@ -618,6 +640,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [slots addObject:material];
     }
     SCNMaterial *weathered = [plaster copy];
+    HOwnerSample("panels");
     SCNMaterial *stucco = panels[@"photo_stucco"];
     [weathered setValue:stucco.diffuse forKey:@"weathering"];
     SetSurface(weathered,PlasterShader);
@@ -632,6 +655,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         @"_surface.diffuse.rgb=mix(_surface.diffuse.rgb,grain,.15)+.09*(patches-.42);\n";
     [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
+    HOwnerSample("domestic");
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
         // The landmark calibration aliases an existing fitted photograph.
         // Its raw CGImage is owned by the same URL-keyed texture registry.
@@ -652,6 +676,7 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         ApplyPhotoNight(masks,material,source.record,nil);
         [slots addObject:material];
     }
+    HOwnerSample("elevations");
     for (NSNumber *source in LCNightMarqueeSources()) {
         NSInteger slot=source.integerValue;
         NSCAssert(slots.count==LCNightMarqueeSlot(slot),@"Marquee material indices changed");
@@ -661,7 +686,9 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         NSCAssert(slots.count==source.masonrySlot,@"Masonry photo indices changed");
         [slots addObject:source.masonryMaterial];
     }
+    HOwnerSample("masonry");
     [slots addObjectsFromArray:LCGroundSectionMaterials()];
+    HOwnerSample("ground");
     NSCAssert(slots.count==LCMeshLandmarkAshlar(),@"Landmark material indices changed");
     [slots addObject:LCArchitecturePhoto(@"landmark-ashlar",YES)];
     [slots addObject:LCArchitecturePhoto(@"landmark-stained-glass",YES)];
@@ -677,7 +704,9 @@ static NSMutableArray<SCNMaterial *> *BuildCityPalette(LCCityMap *city,id landCo
         [slots addObject:artPages[page]]; // exactly the same material/raster owner
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
+    HOwnerSample("art");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
+    HOwnerSample("visibility");
     return slots;
 }
 

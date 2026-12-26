@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 #import "CityRender.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
@@ -353,6 +368,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetRequests = [NSMutableSet set];
     _kit = [NSMutableDictionary dictionary];
     _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
+    HOwnerSample("street-props");
     [_streetProps setLampIntensity:0];
     _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
@@ -361,8 +377,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
     NSMutableArray *materials = LCCityPalette(city,landCover);
+    HOwnerSample("city-palette");
     _palette = [materials copy];
     _buildingPalette = LCBuildingLightPalette(_palette,city);
+    HOwnerSample("building-palette");
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
@@ -379,6 +397,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
     _nightWindows=windows.allObjects;_nightMarquees=marquees.allObjects;_skyReflection=glass.allObjects;
     [self installSignals];
+    HOwnerSample("signals");
     return self;
 }
 
@@ -814,6 +833,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [self updateTunnelLights:eye];
     [self updateGlass:(float)time];
     [self updateEye:eye];
+    HOwnerSample("eye");
     [self updateHousing:eye];
 }
 

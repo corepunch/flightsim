@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 #import "Harbor.h"
 #import "HCharacterVisual.h"
 #import "HInterior.h"
@@ -60,6 +75,7 @@
     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    HOwnerSample("chart");
     return self;
 }
 
@@ -77,6 +93,7 @@
     // Validate an explicit local pack before even considering checkpoint
     // restore. The normal stock path remains the original release store.
     _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    HOwnerSample("characters");
     if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
     BOOL localPreview=_characters.localPackRequested;
     if (enabled&&localPreview&&!checkpointDirectory) {
@@ -85,6 +102,7 @@
         if (!checkpointDirectory) { NSLog(@"Harbor District: local preview checkpoint directory unavailable");return nil; }
     }
     _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:YES error:&error];
+    HOwnerSample("simulation");
     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
     BOOL packOK=!pack||[self loadQuestPack:pack];
     if(enabled&&packOK){
@@ -115,6 +133,7 @@
     // The session has restored its real checkpoint/quest and seeded the
     // complete authored fleet. No passengers or stops are created here.
     if(packOK)[_game startScheduledPassengers];
+    HOwnerSample("traffic");
     return self;
 }
 

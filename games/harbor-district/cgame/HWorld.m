@@ -1,3 +1,18 @@
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void HOwnerSample(const char *label) {
+    if (!getenv("HARBOR_OWNER_STAGES")) return;
+    task_vm_info_data_t info={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS) return;
+    malloc_statistics_t s={0};
+    malloc_zone_statistics(NULL,&s);
+    printf("HOwner %-20s physical %.2f peak %.2f live %.2f blocks %u internal %.2f external %.2f compressed %.2f\n",
+        label,info.phys_footprint/1e6,info.ledger_phys_footprint_peak/1e6,s.size_in_use/1e6,s.blocks_in_use,
+        info.internal/1e6,info.external/1e6,info.compressed/1e6);
+}
 #import "Harbor.h"
 #import "HCityResponse.h"
 #import "HResponseRoster.h"
@@ -228,6 +243,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
 - (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content deferTraffic:(BOOL)defer error:(NSError **)error {
     if (!(self = [super init])) return nil;
     HSurvey *survey = [[HSurvey alloc] initWithDirectory:directory error:error];
+    HOwnerSample("survey");
     if (!survey) return nil;
     if (!content) content = [survey missions:error];
     if (!content) return nil;
@@ -250,6 +266,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         fitted[model.identifier] = @[[tracks[0] fittedTo:model], [tracks[1] fittedTo:model]];
     }
     _tracks = fitted;
+    HOwnerSample("vehicle-models");
     NSMutableArray *parking = [NSMutableArray array];
     for (NSInteger i = 0; i < _city.parkingCount; i++) {
         NSString *name = [_city parkingModel:i];
