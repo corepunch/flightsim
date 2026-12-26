@@ -74,18 +74,24 @@ jobs:
         run: |
           set -euo pipefail
           game=games/harbor-district
-          review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
           root="$RUNNER_TEMP/actors"
           for variant in candidate baseline; do
-            make -j 4 -f "$game/tests/Checks.mk" root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
-            for n in 1 2 3; do
-              route=0
-              [[ "$n" != 3 ]] || route=1
-              HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE="$route" "$review" "$game/data/maps/smena" "$root/$variant/$n" --startup
-              echo "$variant $n"
-              plutil -p "$root/$variant/$n/resident-stages.plist"
-            done
+            make -j 4 -f "$game/tests/Checks.mk" root="build/HarborChecks/$variant" startup_release=1 prepare-public-interior-review
             [[ "$variant" = candidate ]] || continue
             git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" 2b7aefe67f3f4703e72037b87ca667932d4a9033
             git restore --source "FETCH_HEAD" -- sources/skeletal "$game/cgame"
           done
+          for run in baseline1 candidate1 candidate2 baseline2 baseline3 candidate3; do
+            variant="${run%?}"
+            review="build/HarborChecks/$variant/Reviews/GrandMeridianReview/review"
+            HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_ACTOR_ROUTE=1 "$review" "$game/data/maps/smena" "$root/$run" --startup
+            python3 - "$root/$run/resident-stages.plist" "$run" <<'PYEND'
+          import sys,plistlib
+          r=plistlib.load(open(sys.argv[1],"rb"))
+          assert r["actor-rigs-spawn"]["visiblePedestrianRigs"]==66
+          assert r["actor-rigs-spawn"]["hiddenPedestrianRigs"]==(4 if sys.argv[2].startswith("candidate") else 21)
+          for phase in ["03-outbound-ticks","04-return-ticks"]:
+              print("ROUTE",sys.argv[2],phase,r[phase])
+          for step in ["01-first-completed-frame","03-completed-populated-route","04-completed-return","05-after-teardown"]:
+              print("MEM",sys.argv[2],step,*[r[step][k] for k in ("physicalBytes","mallocLiveBytes","deviceAllocatedBytes")])
+          PYEND
