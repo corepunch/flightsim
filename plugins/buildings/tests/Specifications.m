@@ -2,7 +2,10 @@
 #import "../scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
 #include <assert.h>
+#include <stdlib.h>
 #import <ImageIO/ImageIO.h>
+
+static NSUInteger MasonryDetachedCount;
 
 // Some standalone preview geometry still uses its legacy uint32 builder;
 // the shared City/Buildings SceneKit adapter uses lossless uint16 whenever
@@ -71,6 +74,38 @@ static NSData *PhotoPixels(CGImageRef image) {
     CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,1,-1);
     CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);CGContextRelease(ctx);
     return bytes;
+}
+static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+    CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+    assert(source);
+    CGImageRef full=CGImageSourceCreateImageAtIndex(source,0,NULL);CFRelease(source);assert(full);
+    CGImageRef reference=CGImageCreateWithImageInRect(full,box);assert(reference);
+    const char *key="CITY_DETACHED_MASONRY";
+    const char *previous=getenv(key);
+    NSString *saved=previous ? [NSString stringWithUTF8String:previous] : nil;
+    unsetenv(key);
+    SCNMaterial *legacy=LCMasonrySwatch(path,name,box);
+    setenv(key,"1",1);
+    SCNMaterial *material=LCMasonrySwatch(path,name,box);
+    if(saved)setenv(key,saved.UTF8String,1);
+    else unsetenv(key);
+    CGImageRef actual=RequirePhotoRaster(material);
+    NSData *expected=PhotoPixels(reference);
+    for(SCNMaterial *candidate in @[legacy,material]) {
+        CGImageRef image=RequirePhotoRaster(candidate);
+        assert(CGImageGetWidth(image)==CGImageGetWidth(reference) && CGImageGetHeight(image)==CGImageGetHeight(reference));
+        assert([PhotoPixels(image) isEqualToData:expected]);
+    }
+    CGColorSpaceRef colorSpace=CGImageGetColorSpace(reference);
+    CFStringRef spaceName=colorSpace?CGColorSpaceCopyName(colorSpace):NULL;
+    CGImageAlphaInfo alpha=CGImageGetAlphaInfo(reference);
+    BOOL opaque=alpha==kCGImageAlphaNone || alpha==kCGImageAlphaNoneSkipFirst || alpha==kCGImageAlphaNoneSkipLast;
+    BOOL eligible=spaceName && CFEqual(spaceName,kCGColorSpaceSRGB) && CGImageGetBitsPerComponent(reference)==8 &&
+        (CGImageGetBitsPerPixel(reference)==24 || CGImageGetBitsPerPixel(reference)==32) && opaque &&
+        CGRectEqualToRect(box,CGRectIntegral(box));
+    if(spaceName)CFRelease(spaceName);
+    if(eligible){assert(CGImageGetBytesPerRow(actual)==CGImageGetWidth(actual)*4);MasonryDetachedCount++;}
+    CGImageRelease(reference);CGImageRelease(full);
 }
 static LCColor *PhotoAverageReference(CGImageRef image) {
     unsigned char px[16*16*4]={0};
@@ -196,6 +231,8 @@ static void CheckTextureRasters(NSString *directory) {
             assert(material);CGImageRef image=RequirePhotoRaster(material);
             size_t w=[r[2] integerValue]-[r[0] integerValue],h=[r[3] integerValue]-[r[1] integerValue];
             assert(CGImageGetWidth(image)==w && CGImageGetHeight(image)==h);
+            CheckMasonryPixels(LCBuildingTextureFile([fit[@"name"] stringByAppendingString:@".jpg"]).path,
+                fit[@"name"],CGRectMake([r[0] doubleValue],[r[1] doubleValue],w,h));
             float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
             assert(SCNMatrix4EqualToMatrix4(material.diffuse.contentsTransform,SCNMatrix4MakeScale(pixelsPerMetre/(CGFloat)w,pixelsPerMetre/(CGFloat)h,1)));
             assert(material.diffuse.wrapS==SCNWrapModeRepeat && material.diffuse.wrapT==SCNWrapModeRepeat);
@@ -205,12 +242,20 @@ static void CheckTextureRasters(NSString *directory) {
     assert(groundCount==ground.count);
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
         NSArray *r=source.record.floorStrips.firstObject[@"masonryPx"];
+        NSArray *raster=source.record.floorStrips.firstObject[@"masonryRasterPx"] ?: r;
         CGImageRef image=RequirePhotoRaster(source.masonryMaterial);
-        assert(CGImageGetWidth(image)==(size_t)([r[2] integerValue]-[r[0] integerValue]));
-        assert(CGImageGetHeight(image)==(size_t)([r[3] integerValue]-[r[1] integerValue]));
+        assert(CGImageGetWidth(image)==(size_t)([raster[2] integerValue]-[raster[0] integerValue]));
+        assert(CGImageGetHeight(image)==(size_t)([raster[3] integerValue]-[raster[1] integerValue]));
+        CGRect box=CGRectMake([raster[0] doubleValue],[raster[1] doubleValue],
+            [raster[2] doubleValue]-[raster[0] doubleValue],[raster[3] doubleValue]-[raster[1] doubleValue]);
+        CheckMasonryPixels(source.record.path,source.record.name,box);
         assert(source.masonryMaterial.diffuse.wrapS==SCNWrapModeRepeat && source.masonryMaterial.diffuse.wrapT==SCNWrapModeRepeat);
         assert(SCNMatrix4EqualToMatrix4(source.masonryMaterial.diffuse.contentsTransform,SCNMatrix4Identity));
     }
+    // At least one real sRGB/opaque catalog crop must have the tight row
+    // stride, so this pixel-equivalence check cannot pass via legacy fallback
+    // for every input.
+    assert(MasonryDetachedCount>0);
 }
 
 static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *streetPhotos,
