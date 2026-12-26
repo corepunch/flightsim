@@ -41,4 +41,8 @@ DECKS = (
       (), '', 0, 'A',
       (('B','use','Restore triage'),('D','use','Restore isolation'),('F','secure','Clear the observation ward'),('H','rally','Muster at surgery'),('E','use','Restore emergency power'),('A','extract','Reach decontamination')),
       'B/crawler/- C/skitter/- D/crawler/B I/skitter/D F/prism/- H/crawler/F E/skitter/H G/crawler/E',(25,40)),
+ Deck('memory-archive','07 · The Archive','Recover the index. Secure the raised memory vault, retrieve its cold backup, clear the transfer bay, muster a data crew and reach the courier lock.','archive',
+      (), '', 0, 'A',
+      (('B','use','Recover the index'),('D','secure','Secure the memory vault'),('F','use','Retrieve the cold backup'),('G','secure','Clear the transfer bay'),('J','rally','Crew the courier dispatch'),('H','extract','Reach the courier lock')),
+      'B/crawler/- C/skitter/B D/prism/- E/crawler/D F/skitter/D G/titan/F I/crawler/B J/skitter/G H/crawler/G',(30,45)),
 )

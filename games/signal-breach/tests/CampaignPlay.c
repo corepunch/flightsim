@@ -29,6 +29,10 @@ int main(int argc,char **argv){
         Context c={.w=WTWorldCreate(vols,COUNT(vols),ids,COUNT(ids))};assert(c.w);
         BreachTactics s;assert(BreachTacticsInit(&s,&map));s.shotSeed=987654321u+2654435761u*n;
         int uses=0,moves=0,shots=0,stale=0,prev=-1,phase=-1,quiet=0;
+#ifdef CAMPAIGN_ARCHIVE_COLD
+        bool coldVisited=false;const GridCell coldGoal={43,9,0};
+        assert(BreachElevationAt(&map,coldGoal)==4);
+#endif
         int prism=-1,charges=0,visibleCharges=0,dodges=0;bool pendingDodge=false;PrismReviewDodge response={0};
         for(int u=0;u<s.unitCount;u++)if(s.units[u].enemy&&s.units[u].role==BreachPrismRole){assert(prism<0);prism=u;}
 #ifdef CAMPAIGN_PHYSICAL_HULL
@@ -38,9 +42,20 @@ int main(int argc,char **argv){
             int at=moves+shots,shotsBefore=shots;
             while(s.status==BreachTacticsPlaying){
                 bool used=false,dodge=prism>=0&&!dodges&&ReviewVisiblePrismDodge(&s,&response);
-                if(!dodge)for(int u=0;u<s.unitCount;u++)if(BreachTacticsUse(&s,u)){uses++;used=true;break;}
+                bool coldExploring=false;
+#ifdef CAMPAIGN_ARCHIVE_COLD
+                if(s.destinationIndex==2&&!coldVisited){
+                    for(int u=0;u<s.unitCount;u++)if(!s.units[u].enemy&&s.units[u].hp>0&&(s.units[u].cell.x==coldGoal.x&&s.units[u].cell.z==coldGoal.z&&s.units[u].cell.level==coldGoal.level))coldVisited=true;
+                    coldExploring=!coldVisited;
+                }
+#endif
+                if(!dodge&&!coldExploring)for(int u=0;u<s.unitCount;u++)if(BreachTacticsUse(&s,u)){uses++;used=true;break;}
                 if(used)continue;
-                ReviewOrder o=dodge?(ReviewOrder){.kind=ReviewMove,.unit=response.victim,.cell=response.escape}:ReviewChoose(&s);
+                ReviewOrder o=dodge?(ReviewOrder){.kind=ReviewMove,.unit=response.victim,.cell=response.escape}:
+#ifdef CAMPAIGN_ARCHIVE_COLD
+                    coldExploring?ReviewChooseGoal(&s,coldGoal):
+#endif
+                    ReviewChoose(&s);
                 if(o.kind==ReviewEndTurn)break;
                 if(o.kind==ReviewShot){assert(BreachTacticsAttack(&s,o.unit,o.target));shots++;}
                 else {GridCell start,path[BreachTacticsMaxAP];int steps=BreachTacticsCommitMove(&s,o.unit,o.cell,&start,path);
@@ -49,8 +64,11 @@ int main(int argc,char **argv){
             }
             if(s.status==BreachTacticsPlaying){
                 assert(WTWorldAdvance(c.w,++c.tick,emit,&c));apply(&c,&s);
-#ifdef CAMPAIGN_PHYSICAL_HULL
+                // Both wide contact and locked-cell ranged roles may coexist.
+                // Resolve once using the same actual authoritative enemy turn.
+                bool before=prism>=0&&BreachTacticsChargeCell(&s,prism,NULL);
                 BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
+#ifdef CAMPAIGN_PHYSICAL_HULL
                 int count=BreachTacticsResolveTurnObserving(&s,actions,moved,&c);
                 for(int k=0;k<count;k++){
                     BreachTacticsEnemyAction a=actions[k];BreachTacticsUnit unit=s.units[a.unit];
@@ -62,10 +80,9 @@ int main(int argc,char **argv){
                     }
                 }
 #else
+                int count=BreachTacticsResolveTurnObserving(&s,prism>=0?actions:NULL,moved,&c);
+#endif
                 if(prism>=0){
-                    bool before=BreachTacticsChargeCell(&s,prism,NULL);
-                    BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
-                    int count=BreachTacticsResolveTurnObserving(&s,actions,moved,&c);
                     GridCell mark;bool after=BreachTacticsChargeCell(&s,prism,&mark);
                     if(after&&!before){
                         charges++;BreachTacticsFog fog={0};BreachTacticsUpdateFog(&fog,&s);
@@ -76,8 +93,7 @@ int main(int argc,char **argv){
                         assert(before&&!after&&s.units[prism].hp>0&&ReviewPrismNoRetarget(actions,count,prism));
                         pendingDodge=false;dodges++;
                     }
-                }else BreachTacticsResolveTurnObserving(&s,NULL,moved,&c);
-#endif
+                }
             }
             if(prev==s.destinationIndex && phase==s.heldUnits && at==moves+shots)stale++;else stale=0;
             quiet+=shotsBefore==shots && moves+shots>at;prev=s.destinationIndex;phase=s.heldUnits;
@@ -92,6 +108,9 @@ int main(int argc,char **argv){
             printf("prism seed=%d realCharges=%d visibleCharges=%d lawfulDodgeAndClearedWithoutRetarget=%d\n",n,charges,visibleCharges,dodges);
             assert(s.status==BreachTacticsWon&&visibleCharges>0&&dodges==1&&s.heldUnits==0);
         }
+        #ifdef CAMPAIGN_ARCHIVE_COLD
+        assert(coldVisited&&s.status==BreachTacticsWon);printf("archive cold seed=%d actualLowerAisle=1 completeWin=1\n",n);
+#endif
         WTWorldDestroy(c.w);
     }
     return wins&&!stalls?0:1;

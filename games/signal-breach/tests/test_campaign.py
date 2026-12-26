@@ -43,7 +43,7 @@ static const WTVolume vols[]={{{vols}}};
 static const uint32_t ids[]={v(sorted(targets))};
 static const uint16_t waves[]={v(waves.values())},plan[]={v([0]+[targets[t] for t in sorted(targets)])};
 """
-def play(path,seeds,trace=False,optional_west=False):
+def play(path,seeds,trace=False,optional_west=False,archive_cold=False):
     """Use one exact fixture compiler for ordinary plays, lighting pairs and the voluntary Thermal reserve."""
     with tempfile.TemporaryDirectory() as work:
         dest=Path(work);(dest/'CampaignFixture.h').write_text(fixture(path))
@@ -67,6 +67,9 @@ def play(path,seeds,trace=False,optional_west=False):
                 solids.append('{{%d,%d,%d},{%d,%d,%d}}'%tuple(round(v*1000) for v in (x,y,z,X,Y,Z)))
             (dest/'CampaignSolidFixture.h').write_text('static const WTBox solids[]={'+','.join(solids)+'};\n')
             flags=['-DCAMPAIGN_PHYSICAL_HULL']
+        if archive_cold:
+            assert path.name=='memory-archive' and not trace and not optional_west
+            flags.append('-DCAMPAIGN_ARCHIVE_COLD')
         source=BASE/'tests'/('OptionalWestPlay.c' if optional_west else 'CampaignPlay.c')
         if trace:
             source=dest/'trace.c'
@@ -81,11 +84,13 @@ def main():
     p.add_argument('ids',nargs='*')
     p.add_argument('--seeds',type=int,default=3)
     p.add_argument('--optional-west',action='store_true',help='Independent voluntary compressor-room route, release, grace and full win')
+    p.add_argument('--archive-cold',action='store_true',help='Independent voluntary real recessed cold aisle route and full win')
     p.add_argument('--compare',type=Path,help='Exact paired package of one selected mission; compare every resolved play record')
     args=p.parse_args()
     levels=json.loads((BASE/'environment/levels.json').read_text())['levels'][2:]
-    assert [row["id"] for row in levels]==["freight-transfer","thermal-plant","flooded-maintenance","quarantine-infirmary"]
+    assert [row["id"] for row in levels]==["freight-transfer","thermal-plant","flooded-maintenance","quarantine-infirmary","memory-archive"]
     if args.optional_west and (args.ids!=['thermal-plant'] or args.compare):p.error('Select only thermal-plant for the independent optional route')
+    if args.archive_cold and (args.ids!=['memory-archive'] or args.compare or args.optional_west):p.error('Select only memory-archive for the independent cold aisle route')
     if args.compare and (len(args.ids)!=1 or args.compare.name!=args.ids[0]):p.error('A paired package must have the selected mission identifier as its folder name')
     with tempfile.TemporaryDirectory() as work:
         binary=Path(work)/'rules'
@@ -101,5 +106,5 @@ def main():
             a,b=play(args.compare,args.seeds,True),play(folder,args.seeds,True)
             assert a==b,'Accepted state/action replays changed across paired packages'
             print(f'{len(a.splitlines())} identical complete replay records, SHA256 {hashlib.sha256(a).hexdigest()}')
-        else:play(folder,args.seeds,optional_west=args.optional_west)
+        else:play(folder,args.seeds,optional_west=args.optional_west,archive_cold=args.archive_cold)
 if __name__=='__main__':main()

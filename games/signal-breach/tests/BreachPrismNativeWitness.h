@@ -6,7 +6,7 @@
 - (simd_float3)aimPoint:(int)unit;
 @end
 static inline bool PrismMeaningfulChargeFrame(id<PerihelionWitnessMode> mode,SceneKitRefresh *rf,SCNRenderer *r,
-                                              CGSize lens,NSURL *out,PrismReviewDodge response) {
+                                              CGSize lens,NSURL *out,NSString *level,PrismReviewDodge response) {
     if(!TapAction(mode,[NSString stringWithFormat:@"unit-%d",response.victim]))return false;
     Advance(mode,38);BreachTactics actual=[mode presentedTacticsState];GridCell mark;
     if(!BreachTacticsChargeCell(&actual,response.attacker,&mark)||!Same(mark,response.locked)||
@@ -14,15 +14,15 @@ static inline bool PrismMeaningfulChargeFrame(id<PerihelionWitnessMode> mode,Sce
     CGPoint p;simd_float3 centre=BreachBoardCenter(actual.map,mark,.026f);CGSize visible=mode.overlay.size;
     if(![rf projectPoint:centre to:&p]||p.x<5||p.y<5||p.x>visible.width-5||p.y>visible.height-5)return false;
     // Capture the real scene even if the visual witness fails.
-    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge.png"))return false;
+    if(!Snapshot(r,lens,out,[level stringByAppendingString:@"-prism-charge.png"]))return false;
     int red=0;if(!ChargeWarningPixels(r,lens,ChargeHintNode(r,rf,actual.map,mark,lens),&red))return false;
     // An ordinary cyan route preview must not overwrite the warning.
     [mode previewCell:response.escape];Advance(mode,1);
-    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-charge-preview.png"))return false;
+    if(!Snapshot(r,lens,out,[level stringByAppendingString:@"-prism-charge-preview.png"]))return false;
     return ChargeWarningPixels(r,lens,ChargeHintNode(r,rf,actual.map,mark,lens),&red);
 }
 static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefresh *rf,SCNRenderer *r,CGSize lens,NSURL *out,
-                                      PrismReviewDodge response) {
+                                      NSString *level,PrismReviewDodge response) {
     id<BreachPrismWitnessMode> mode=(id)raw;BreachTactics before=[raw presentedTacticsState];
     if(!ReviewPrismLockVacated(&before,response))return false;
     // The actual loaded map's deterministic charge-cancel rule at this
@@ -31,7 +31,7 @@ static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefr
     BreachTactics copy=before;BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
     int count=BreachTacticsResolveTurn(&copy,actions);
     if(!ReviewPrismNoRetarget(actions,count,response.attacker)||BreachTacticsChargeCell(&copy,response.attacker,NULL))return false;
-    if(!Snapshot(r,lens,out,@"quarantine-infirmary-prism-vacated.png")||!TapAction(raw,@"end"))return false;
+    if(!Snapshot(r,lens,out,[level stringByAppendingString:@"-prism-vacated.png"])||!TapAction(raw,@"end"))return false;
     NSHashTable<SCNNode *> *observed=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
     int tick=0;
     for(;tick<3600&&[raw busy];tick++){
@@ -53,7 +53,7 @@ static inline bool ObservePrismCancel(id<PerihelionWitnessMode> raw,SceneKitRefr
        BreachTacticsChargeCell(&now,response.attacker,NULL)||ChargeWarningNode(r,rf,now.map,response.locked))return false;
     __block bool stale=false;
     [r.scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode*n,BOOL*stop){if(([n.name isEqual:@"Tactical charge warning"]||[n.name isEqual:@"Tactical charge hint"])&&!n.hidden){stale=true;*stop=YES;}}];
-    if(stale||!Snapshot(r,lens,out,@"quarantine-infirmary-prism-cleared.png"))return false;
+    if(stale||!Snapshot(r,lens,out,[level stringByAppendingString:@"-prism-cleared.png"]))return false;
     printf("Native Prism: actual visible marked tile (%d,%d), lawful escape (%d,%d), living stationary Prism, %d ordinary turn playback ticks, no retargeted attack or stale ring\n",
            response.locked.x,response.locked.z,response.escape.x,response.escape.z,tick);
     return true;

@@ -1,0 +1,233 @@
+{
+  "bake": {
+    "actualBytes": 2876184,
+    "actualRenderedTriangles": 27842,
+    "actualSHA256": "4d19ce36c042066b916c25a03ad9fd5787e4520493e5f9d653146ef6c053e87d",
+    "lightmapDensity": 0.65,
+    "lightmapPages": 5,
+    "radiosityBounces": 2,
+    "visClusters": 560
+  },
+  "compiler": "NetRadiant q3map2 2.5.17n-git-68ecbed",
+  "design": {
+    "designMinutes": [
+      30,
+      45
+    ],
+    "enemies": 9,
+    "id": "memory-archive",
+    "regionalWaves": 1,
+    "rooms": 10,
+    "routeCells": [
+      13,
+      23,
+      26,
+      17,
+      9,
+      15
+    ],
+    "soloRouteSteps": 103,
+    "ventWaves": 6,
+    "walkable": 1067
+  },
+  "independentPhysicalAudit": {
+    "legalUndirectedBodySweeps": 3032,
+    "propBodyIntersections": 0,
+    "renderedPropTrianglesChecked": 16822,
+    "signDecals": 9,
+    "standable": 1067,
+    "trueHeightTransitions": 60,
+    "wide2x2": {
+      "directedSweeps": 1498,
+      "legalAnchors": 335
+    },
+    "wide3x3": {
+      "directedSweeps": 469,
+      "legalAnchors": 132
+    }
+  },
+  "level": "memory-archive",
+  "optionalColdPlay": {
+    "actualLowerAisleVisitEach": true,
+    "allDormantReleased": true,
+    "completeWins": 32,
+    "consoleUsesEach": 2,
+    "genuineVisibleChargeAndDodgeWithoutRetargetEach": true,
+    "humanMinutesNotMeasured": true,
+    "moveTurnsWithoutPlayerShot": {
+      "max": 28,
+      "min": 21,
+      "total": 772
+    },
+    "moves": {
+      "max": 158,
+      "min": 126,
+      "total": 4441
+    },
+    "objectivesEach": 6,
+    "realCharges": {
+      "max": 5,
+      "min": 2,
+      "total": 75
+    },
+    "seedCount": 32,
+    "shots": {
+      "max": 44,
+      "min": 28,
+      "total": 1107
+    },
+    "turns": {
+      "max": 44,
+      "min": 36,
+      "total": 1197
+    },
+    "visibleCharges": {
+      "max": 5,
+      "min": 2,
+      "total": 75
+    },
+    "wideContacts": {
+      "max": 1,
+      "min": 0,
+      "total": 7
+    },
+    "wideProjectiles": {
+      "max": 0,
+      "min": 0,
+      "total": 0
+    },
+    "wideSteps": {
+      "max": 5,
+      "min": 2,
+      "total": 79
+    }
+  },
+  "package": {
+    "battlefieldSHA256": "65d2eaefe783222afb5f8ed98bfe6b7ddb06d5b871730dc8c747594cda6e3f56",
+    "eventsSHA256": "294e1c2af702c44002faf9a2c050eb9e3222c8b5f46c81f38129d1a2ae7e5900",
+    "originalScopedSurfaceBytes": 33763,
+    "originalScopedSurfacesSHA256": {
+      "archive-bronze.png": "92d7c1f82c6d899084ed586d3af21f9170ac65b8d7ff2b8f74a5aff7221ea021",
+      "archive-cold.png": "b70f9ad987116ebcd6de11ccb58cd16f7b558704ef1b24f7679e8574f9bfa5da",
+      "archive-lane.png": "18e86a9a037f0a2d4d3ded51344d45befa79b158ee33e69134b947b1ad86ca1f",
+      "archive-rack-face.png": "821714c03026401f063d9874ef7546a267732d7c2aeffafaacb3ae1e70abafc3",
+      "archive-rack-top.png": "37474f7cdefb9d7ece8cad3014b106fa1dece691bfd5977163c82d0882b6c0b4",
+      "archive-slate.png": "09ff3ff3a7b623741286f066128e60b469fd3aee71cc227c2e5db5de526df413",
+      "archive-vault.png": "56dad6e3736de29c9e9576e14c017b317c19c7c532fa705a7e4f036ee7b5f8c0"
+    },
+    "signSHA256": {
+      "archive-backup.png": "b3c4b7c031da0e21ba6965b8828ed24783dd3e53c022d712d0da2a07ae4fd57b",
+      "archive-cold.png": "a2b4eae98c64db68c7362740a315af5b33faa0a8cfcfe2ac42dbf35af35017a6",
+      "archive-dispatch.png": "dc473faef93f5751276570c43e8bd27c933ad2a0f7c62cc54d6064289ebcfb4e",
+      "archive-entry.png": "1018c78e3e3d035fc61ed64b73d994926e57a5d6d5d13d2d8da6d785123f79c8",
+      "archive-exit.png": "387359b912ae943f0d25ff727c9cdd22d168be3bc5c5824ca4b828fb9094e0f3",
+      "archive-index.png": "2dd08bdf9c582857b7fb14225ebe9ebc7b62a0b5b90b6c5cf6770c9693a6e1f9",
+      "archive-stacks.png": "cc5a9a0396e4111923256f69df2aebb7e1be5b0c51485f2694088551a521201b",
+      "archive-transfer.png": "732c9067e18a50e958092becef89fbbe2153dc25586b4d33cfc3824df0e85f49",
+      "archive-vault.png": "40fe6f6ad49b07cbb2f1b462b42d8ac368398adad9e2f0a084d72f57c5ca6d98"
+    },
+    "surfacePins": {
+      "andromeda-trim/joint": "4c56912a3319285e43b19e8a6d5f456cbd2c6f91126624f4de279fd55042c5c9",
+      "andromeda-trim/sill": "880c72feb1d3e06ed73ee9c6af6e3e50a036085afcf59f835c323e6ab45107a3",
+      "archive/bronze": "92d7c1f82c6d899084ed586d3af21f9170ac65b8d7ff2b8f74a5aff7221ea021",
+      "archive/cold": "b70f9ad987116ebcd6de11ccb58cd16f7b558704ef1b24f7679e8574f9bfa5da",
+      "archive/lane": "18e86a9a037f0a2d4d3ded51344d45befa79b158ee33e69134b947b1ad86ca1f",
+      "archive/rack-face": "821714c03026401f063d9874ef7546a267732d7c2aeffafaacb3ae1e70abafc3",
+      "archive/rack-top": "37474f7cdefb9d7ece8cad3014b106fa1dece691bfd5977163c82d0882b6c0b4",
+      "archive/slate": "09ff3ff3a7b623741286f066128e60b469fd3aee71cc227c2e5db5de526df413",
+      "archive/vault": "56dad6e3736de29c9e9576e14c017b317c19c7c532fa705a7e4f036ee7b5f8c0",
+      "industrial/ceramic": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+      "industrial/grate": "06daaf154fe428bc79889dc1d5bc83be125288a0e00d5d93e1441a592841e805",
+      "industrial/oxide": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+      "industrial/prop-detail": "650feabc64e1bdeddcc20b69a46a9dcc1da2db444b77b8d5d10378537b714c3f",
+      "industrial/skirting": "706fa48c25de8ba42e738bb20aa5b1d33014bba736c6bc7a663c3ef69f82aea2",
+      "industrial/zinc": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813"
+    }
+  },
+  "portablePlay": {
+    "allDormantReleased": true,
+    "completeWins": 32,
+    "consoleUsesEach": 2,
+    "genuineVisibleChargeAndDodgeWithoutRetargetEach": true,
+    "humanMinutesNotMeasured": true,
+    "moveTurnsWithoutPlayerShot": {
+      "max": 25,
+      "min": 20,
+      "total": 720
+    },
+    "moves": {
+      "max": 140,
+      "min": 121,
+      "total": 4137
+    },
+    "objectivesEach": 6,
+    "pairedDirectAndFullSHA256": "f6ef19665757bd21af71690415b5ea8bde376773fa425faeb49dbe01922e6826",
+    "realCharges": {
+      "max": 5,
+      "min": 2,
+      "total": 75
+    },
+    "seedCount": 32,
+    "shots": {
+      "max": 44,
+      "min": 24,
+      "total": 1038
+    },
+    "traceRecords": 6417,
+    "turns": {
+      "max": 41,
+      "min": 33,
+      "total": 1114
+    },
+    "visibleCharges": {
+      "max": 5,
+      "min": 2,
+      "total": 75
+    },
+    "wideContacts": {
+      "max": 2,
+      "min": 0,
+      "total": 11
+    },
+    "wideProjectiles": {
+      "max": 0,
+      "min": 0,
+      "total": 0
+    },
+    "wideSteps": {
+      "max": 4,
+      "min": 2,
+      "total": 92
+    }
+  },
+  "reviewFrameSHA256": {
+    "00-baseline": "a4ae040f939f62e7a56d6db03259b91de7bf21753f109b7f2e8ad740b67d4208",
+    "01-actual-archive-floor": "206ffa5f77b52eb4e3f7d902639ff2a91ef403a22a473d08bdd864186bb2d75f",
+    "02-server-rack-art": "f8349f535c19efa20631ae9e60cd76a52f63c4320af2e1913a5ba2d79555fca9",
+    "03-low-poly-fitted-racks": "ece78597d7c6dc5585b14053d94f7aabe140b2d0a1c76e5544529867034a37e1",
+    "04-memory-core-landmark": "a3e8a041921ff37db7bbb47b9f093470c41bdd66f13ffbd3398c4ac7f7f90912",
+    "05-recessed-cold-aisle": "8c9ccdf2cdbcff800f91241ea7fc3627a9542c982063ef9df5ffa990e1a445d4",
+    "06-stair-guards-and-clearance": "3b04bd10a5c1cdd2c21f5baecbeae3876503b2c2de80bc1ac499904b27dad0aa",
+    "06b-clear-alternate-aisle": "b2d6200130b59ed028445886241e9a2e35c0571677a23332d0b330ad531db04a",
+    "07-entry-index-security": "0f7b0716be77f5c1a636c43d8b13fa328c6e716a7a852d63355aa418b2f23bf3",
+    "08-transfer-cradle-and-cover": "7077dc6a05b32a9075213ad286908eb084fec853e484a2cf26669365d2db38ff",
+    "09-cold-backup-and-spindle": "af9652fb255d8bfaaa37293ce53a1bf2811228e782c5a4b7479f38eeb0d7cc53",
+    "10-dispatch-and-real-exit": "3e709dc9e33ba825d9f1cc74e2961e0774f1bc6e8f508494417d5e1cac48050b",
+    "11-final-direct": "3e709dc9e33ba825d9f1cc74e2961e0774f1bc6e8f508494417d5e1cac48050b",
+    "12-final-two-bounce": "863a20d696f32f2027cf5fb6b7e5cb27ff2d9c631275f5b10754f704e920320b"
+  },
+  "schema": 1,
+  "source": {
+    "aseSHA256": "61a57f0011ceab48a5b03cc8f3a0aded83c88a0aa519b998000ab6274952bc19",
+    "authoredBattlefieldCanonicalSHA256": "ad8a40e848e8ef78c03aefc350c2b095015556e2c674301b88936b75af73f3f7",
+    "eventCanonicalSHA256": "11333682e08f1ac998cfdeed1ec457c8a8a9e76b1484bd2cd94622e5a07eca15",
+    "scriptSHA256": {
+      "games/signal-breach/tools/build_archive_surfaces.py": "5b190851e7fdd6494cb7d9b24a912ddcde10a8dde4278f230e7ed7c4d4c7efa7",
+      "games/signal-breach/tools/campaign_architecture.py": "dd4cd51de3d6aabb723c28ef1f3280780a7e80af92af99f248283bce1169da95",
+      "games/signal-breach/tools/campaign_archive.py": "3615ab364667ddf260d125f2d9dad6f9308bfdbb89a5d2a3b395d0f88b686c3e",
+      "games/signal-breach/tools/campaign_decks.py": "21da11b9c2fc57a7a60817148ec2f110e2409dcb24bdf5c02a96f2025b199b13",
+      "games/signal-breach/tools/cook_campaign.py": "7bbb985ce314f0d89056a5701e8f5c5ca4706d4de50c2693025dbd7ce24a9c38"
+    },
+    "worldCanonicalSHA256": "e0a9e7cffbab5bf7a61bc986fba01fdfe051757b69e7e0f4a66f34310d11f67c"
+  }
+}

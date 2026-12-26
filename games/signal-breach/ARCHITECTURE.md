@@ -332,3 +332,13 @@ footprints, contact, rally/use and raised line-of-sight. The compiled geometry
 suite validates actual physical supports and swept clearance, including
 rendered meshes, and the native witness samples actual actor carrier
 positions, support rays and projected stair picking through ordinary orders.
+
+### Shared original campaign architecture
+
+`tools/campaign_architecture.py` provides flush material junction brushes and
+thin cutaway wall geometry for the clinical and archive themes. Both preserve
+one real BSP/typed grid/elevation authority. `tools/cook_campaign.py` can add
+fitted textured static model faces with the same vertex-light bake; small
+printed card slots belong in texture UVs, not an array of tiny collision-irrelevant
+boxes. Archive's `vent_mount` may specify a physically verified particular
+mouth, e.g. a hostile side duct clearly separate from a real exterior hatch.
