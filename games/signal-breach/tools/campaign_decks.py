@@ -45,4 +45,8 @@ DECKS = (
       (), '', 0, 'A',
       (('B','use','Recover the index'),('D','secure','Secure the memory vault'),('F','use','Retrieve the cold backup'),('G','secure','Clear the transfer bay'),('J','rally','Crew the courier dispatch'),('H','extract','Reach the courier lock')),
       'B/crawler/- C/skitter/B D/prism/- E/crawler/D F/skitter/D G/titan/F I/crawler/B J/skitter/G H/crawler/G',(30,45)),
+ Deck('vector-control','08 · Vector Interchange','The Archive records identify a false beacon at the transit interchange. Cut the amplifier, clear the Lantern guarding the array, and hold the junction with two marines. Board the service lift. Lanterns can improve nearby ranged attacks; move away from visible duct mouths.','vector',
+      (), '', 0, 'A',
+      (('B','use','Decode the false vector'),('D','use','Isolate the relay'),('E','use','Cut amplifier power'),('F','secure','Clear the Lantern at the array'),('G','rally','Hold the junction: two marines'),('H','extract','Board the service lift')),
+      'B/crawler/- C/skitter/B D/crawler/C E/skitter/D F/lantern/E I/crawler/B G/skitter/F H/crawler/G',(35,45)),
 )

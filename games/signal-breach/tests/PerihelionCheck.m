@@ -34,7 +34,7 @@ int main(int argc,const char **argv){
         Advance(mode,45);[refresh.worldScene bakeWithQueue:r.commandQueue];
         REQUIRE([((BreachDepot*)refresh.worldScene.renderer).levelIdentifier isEqual:@"perihelion-relay"],@"explicit actual new mission did not load");
         NSArray *catalog=[BreachDepot availableLevels];
-        NSArray *expected=@[@"cold-return",@"perihelion-relay",@"freight-transfer",@"thermal-plant",@"flooded-maintenance",@"quarantine-infirmary",@"memory-archive"];
+        NSArray *expected=@[@"cold-return",@"perihelion-relay",@"freight-transfer",@"thermal-plant",@"flooded-maintenance",@"quarantine-infirmary",@"memory-archive",@"vector-control"];
         REQUIRE([[catalog valueForKey:@"id"] isEqual:expected] && [[BreachDepot defaultLevelIdentifier] isEqual:@"cold-return"],@"Exact matched campaign pairs not catalogued");
         REQUIRE(Snapshot(r,portrait,dir,@"01-boarding-portrait.png"),@"initial native portrait capture failed");
         REQUIRE(ActionNode(mode.overlay,@"end"),@"initial real end-turn HUD missing");

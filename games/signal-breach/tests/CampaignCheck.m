@@ -24,7 +24,7 @@ int main(int argc,const char **argv){
     BreachDepot *depot=(BreachDepot*)rf.worldScene.renderer;
     REQUIRE([depot.levelIdentifier isEqual:level]&&depot.collision,@"Explicit selected mission did not load");
     NSArray<NSDictionary *> *catalog=[BreachDepot availableLevels];
-    REQUIRE(catalog.count==7&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
+    REQUIRE(catalog.count==8&&TapAction(mode,@"missions"),@"Catalog or mission entry missing");
     Advance(mode,2);
     for(NSUInteger page=1;page<(catalog.count+4)/5&&!ActionNode(mode.overlay,[@"mission:" stringByAppendingString:level]);page++){REQUIRE(TapAction(mode,@"mission-page"),@"Second mission page inaccessible");Advance(mode,2);}
     REQUIRE(TapAction(mode,[@"mission:" stringByAppendingString:level]),@"Real catalog tap inaccessible");
@@ -33,17 +33,18 @@ int main(int argc,const char **argv){
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
     BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],
          infirmary=[level isEqual:@"quarantine-infirmary"],archive=[level isEqual:@"memory-archive"],
-         wideMission=thermal||sump||archive,hasPrism=infirmary||archive,raised=wideMission||infirmary;
+         vector=[level isEqual:@"vector-control"],wideMission=thermal||sump||archive,hasPrism=infirmary||archive,raised=wideMission||infirmary||vector;
     REQUIRE(!optionalWest||thermal,@"This independent optional route belongs only to Thermal");
     REQUIRE(!optionalCold||archive,@"This independent optional cold route belongs only to The Archive");
     const GridCell coldGoal={43,9,0};bool coldVisited=false;
     const GridCell westGoal={8,28,0},westMouth={5,28,0};
     int westSlot=-1,westReleaseTurn=0,westGrace=0;
     bool westVisited=false,westReleased=false;
-    NSArray<NSString *> *labels=thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
+    NSArray<NSString *> *labels=vector?@[@"decoder",@"relay",@"amplifier",@"array",@"alignment",@"service-lock"]:thermal?@[@"cold-feed",@"furnace",@"return-manifold",@"spillway"]:sump?@[@"intake",@"filter-relay",@"east-gauge",@"dewatering",@"return-pump",@"dry-lock"]:infirmary?@[@"triage",@"isolation",@"observation",@"surgery",@"emergency-power",@"decon-exit"]:archive?@[@"index",@"memory-vault",@"cold-backup",@"transfer",@"dispatch",@"courier-lock"]:@[@"manifest",@"crane",@"tug"];
     int moves=0,shots=0,uses=0,wideSteps=0,wideWalkFrames=0,ventFrames=0;bool sawSpawn=false,caughtBattle=false,sawMuster=false,caughtTitan=false,sawWetGallery=false;unsigned milestones=0;
     BreachElevationEvidence elevation={0};
-    int rallyStage=archive?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
+    bool caughtLantern=false;
+    int rallyStage=(archive||vector)?4:infirmary?3:thermal?2:1,wideTarget=-1,prismTarget=-1;bool prismDodged=false;PrismReviewDodge dodgeResponse={0};
     BreachTactics initial=[mode presentedTacticsState];
     REQUIRE(initial.map&&initial.map->destinationCount==(int)labels.count,@"Objective deck differs from authored witness");
     if(optionalWest){
@@ -59,6 +60,12 @@ int main(int argc,const char **argv){
         }
     for(int u=0;u<initial.unitCount;u++)if(initial.units[u].enemy&&initial.units[u].role==BreachPrismRole){REQUIRE(prismTarget<0,@"Expected one actual Prism");prismTarget=u;}
     REQUIRE((wideMission&&wideTarget>=0&&BreachFootprintSide(initial.units[wideTarget])==2)||(!wideMission&&wideTarget<0),@"The wide mission must load its actual two-cell Titan");
+    if(vector){
+        NSUInteger lanterns=0;
+        for(int u=0;u<initial.unitCount;u++)
+            if(initial.units[u].enemy&&initial.units[u].role==BreachLanternRole)lanterns++;
+        REQUIRE(lanterns==1,@"Interchange must load its original Lantern specialist");
+    }
     REQUIRE((hasPrism&&prismTarget>=0)||(!hasPrism&&prismTarget<0),@"A charged-guard mission must load the actual Prism");
 
     for(int orders=0;orders<520;orders++) @autoreleasepool {
@@ -110,6 +117,10 @@ int main(int argc,const char **argv){
             BreachAttackLine line=BreachTacticsAttackLine(&old,order.unit,old.units[order.unit].cell,order.target);
             REQUIRE(line.damage>0,@"QA selected an illegal exposed target cell");
             [mode previewCell:line.to];
+            if(vector&&!caughtLantern&&old.units[order.target].role==BreachLanternRole){
+                REQUIRE(Snapshot(r,lens,out,@"vector-control-lantern-target.png"),@"No actual visible Lantern target frame");
+                caughtLantern=true;
+            }
             if(raised&&order.target==wideTarget&&!caughtTitan&&wideSteps>0) {
                 REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-titan-target.png"]),@"No actual native Titan target");
                 REQUIRE(TapAction(mode,@"execute")&&[mode busy],@"Titan target shot refused");shots++;
@@ -204,7 +215,7 @@ int main(int argc,const char **argv){
         }
     }
     BreachTactics final=[mode presentedTacticsState];
-    REQUIRE(moves&&shots&&uses==(archive?2:(sump||infirmary)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
+    REQUIRE(moves&&shots&&uses==(archive?2:(sump||infirmary||vector)?3:1)&&caughtBattle&&sawSpawn,@"Missing real movement, shot, console use or vent");
     REQUIRE(final.status==BreachTacticsWon,@"Did not complete actual native mission");
     REQUIRE(milestones==((1u<<labels.count)-1)&&sawMuster,@"Missing an actual objective approach or central rally frame");
     if(wideMission&&!optionalWest){
@@ -219,7 +230,8 @@ int main(int argc,const char **argv){
     if(raised)REQUIRE(ElevationComplete(elevation),@"Missing true stair support/picking proof");
     if(hasPrism)REQUIRE(prismDodged,@"Missing genuine charged Prism, legal escape/real playback cancellation");
     if(optionalCold){REQUIRE(coldVisited,@"No genuine voluntary recessed cold aisle visit");printf("Native optional Archive cold aisle: actual lower floor visit and full mission win\n");}
-    if(archive)REQUIRE(!final.heldUnits,@"A finite archive wave remained unreleased");
+    if(vector)REQUIRE(caughtLantern,@"No ordinary attack on the actual Lantern");
+    if(archive||vector)REQUIRE(!final.heldUnits,@"A finite mission wave remained unreleased");
     if(sump)REQUIRE(sawWetGallery,@"No actual accessible upper wet-well overlook on the ordinary route");
     REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-in-play.png"]),@"No settled gameplay image");
     printf("%s actual game moves=%d shots=%d console=%d vent=%d wideAnchorDisplacement=%d titanTarget=%d wideWalkFrames=%d\n",argv[3],moves,shots,uses,sawSpawn,wideSteps,caughtTitan,wideWalkFrames);return 0;

@@ -33,6 +33,10 @@
       "id": "memory-archive",
       "title": "07 \u00b7 The Archive",
       "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "vector-control",
+      "title": "08 \u00b7 Vector Interchange"
     }
   ]
 }

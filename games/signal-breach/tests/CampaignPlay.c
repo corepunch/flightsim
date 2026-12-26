@@ -25,6 +25,9 @@ int main(int argc,char **argv){
 #ifdef CAMPAIGN_PHYSICAL_HULL
     map.hullBlocked=blocked;
 #endif
+#ifdef CAMPAIGN_VECTOR
+    int specialistShots=0, leastCrew=map.unitCount;
+#endif
     for(int n=0;n<seeds;n++){
         Context c={.w=WTWorldCreate(vols,COUNT(vols),ids,COUNT(ids))};assert(c.w);
         BreachTactics s;assert(BreachTacticsInit(&s,&map));s.shotSeed=987654321u+2654435761u*n;
@@ -32,6 +35,11 @@ int main(int argc,char **argv){
 #ifdef CAMPAIGN_ARCHIVE_COLD
         bool coldVisited=false;const GridCell coldGoal={43,9,0};
         assert(BreachElevationAt(&map,coldGoal)==4);
+#endif
+#ifdef CAMPAIGN_VECTOR_SERVICE
+        bool serviceVisited=false;
+        const GridCell serviceGoal={29,35,0};
+        assert(BreachTacticsTileAt(&map,serviceGoal)==BreachTacticsFloor);
 #endif
         int prism=-1,charges=0,visibleCharges=0,dodges=0;bool pendingDodge=false;PrismReviewDodge response={0};
         for(int u=0;u<s.unitCount;u++)if(s.units[u].enemy&&s.units[u].role==BreachPrismRole){assert(prism<0);prism=u;}
@@ -49,11 +57,23 @@ int main(int argc,char **argv){
                     coldExploring=!coldVisited;
                 }
 #endif
+#ifdef CAMPAIGN_VECTOR_SERVICE
+                bool serviceExploring=false;
+                if(s.destinationIndex==4&&!serviceVisited){
+                    for(int u=0;u<s.unitCount;u++)
+                        if(!s.units[u].enemy&&s.units[u].hp>0&&s.units[u].cell.x==serviceGoal.x&&
+                           s.units[u].cell.z==serviceGoal.z&&s.units[u].cell.level==serviceGoal.level)serviceVisited=true;
+                    serviceExploring=!serviceVisited;
+                }
+#endif
                 if(!dodge&&!coldExploring)for(int u=0;u<s.unitCount;u++)if(BreachTacticsUse(&s,u)){uses++;used=true;break;}
                 if(used)continue;
                 ReviewOrder o=dodge?(ReviewOrder){.kind=ReviewMove,.unit=response.victim,.cell=response.escape}:
 #ifdef CAMPAIGN_ARCHIVE_COLD
                     coldExploring?ReviewChooseGoal(&s,coldGoal):
+#endif
+#ifdef CAMPAIGN_VECTOR_SERVICE
+                    serviceExploring?ReviewChooseGoal(&s,serviceGoal):
 #endif
                     ReviewChoose(&s);
                 if(o.kind==ReviewEndTurn)break;
@@ -80,7 +100,16 @@ int main(int argc,char **argv){
                     }
                 }
 #else
+#ifdef CAMPAIGN_VECTOR
+                int count=BreachTacticsResolveTurnObserving(&s,actions,moved,&c);
+                for(int k=0;k<count;k++){
+                    BreachTacticsEnemyAction a=actions[k];
+                    if(s.units[a.unit].role==BreachLanternRole&&a.target>=0&&a.attackKind==BreachProjectile)
+                        specialistShots++;
+                }
+#else
                 int count=BreachTacticsResolveTurnObserving(&s,prism>=0?actions:NULL,moved,&c);
+#endif
 #endif
                 if(prism>=0){
                     GridCell mark;bool after=BreachTacticsChargeCell(&s,prism,&mark);
@@ -111,7 +140,23 @@ int main(int argc,char **argv){
         #ifdef CAMPAIGN_ARCHIVE_COLD
         assert(coldVisited&&s.status==BreachTacticsWon);printf("archive cold seed=%d actualLowerAisle=1 completeWin=1\n",n);
 #endif
+#ifdef CAMPAIGN_VECTOR
+        assert(s.status==BreachTacticsWon && s.destinationIndex==6 && uses==3 && !s.heldUnits);
+        int survivors=0;
+        for(int u=0;u<s.unitCount;u++)if(!s.units[u].enemy&&s.units[u].hp>0)survivors++;
+        if(survivors<leastCrew)leastCrew=survivors;
+        printf("vector crew seed=%d livingMarines=%d\n",n,survivors);
+
+#endif
+#ifdef CAMPAIGN_VECTOR_SERVICE
+        assert(serviceVisited);
+        printf("vector service seed=%d actualSpineVisit=1 completeWin=1\n",n);
+#endif
         WTWorldDestroy(c.w);
     }
+#ifdef CAMPAIGN_VECTOR
+    assert(specialistShots>0);
+    printf("Lantern specialist: %d actual projectile attacks across %d seeds; minimum living crew %d\n",specialistShots,seeds,leastCrew);
+#endif
     return wins&&!stalls?0:1;
 }
