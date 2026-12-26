@@ -20,6 +20,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
 @end
 
+// Publish only an accepted pose at the caller's current physical anchor.
+void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
+                             NSString *identity, BOOL player, BOOL visible, float dt);
+
 @interface HSkinnedPerson (HCharacterVisual) <HCharacterVisual>
 + (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented;
 @end
