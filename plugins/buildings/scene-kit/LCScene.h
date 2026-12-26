@@ -20,3 +20,12 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
 SCNNode *LCSceneDistrict(float width, NSInteger floors, float height, NSString *style, NSString *use,
                          uint32_t seed, BOOL side, LCTextureCatalog *catalog, LCPalette *palette,
                          NSString * __autoreleasing *caption);
+
+// MARK: - Compact static buildings
+@protocol MTLDevice, MTLBuffer;
+@interface LCBuildingStreams : NSObject
+- (instancetype)initWithDevice:(id<MTLDevice>)device;
+- (void)install:(LCBuildingOutput *)output root:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette;
+@property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
+@end
+id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry);

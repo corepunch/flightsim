@@ -30,6 +30,8 @@ static void CheckIndexPacking(void) {
     for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(compact,i,&value) && value==indices[i]);
     assert(!MeshReadIndex(compact,3,&value));
     assert(!MeshReadIndex(compact,0,NULL));
+    SCNGeometryElement *low = MeshCompactTriangleElement(wide,70000);
+    assert(low.bytesPerIndex==2 && [low.data isEqual:compact.data]);
     // The boundary is inclusive (65,536 vertices), but a real 65,537th
     // vertex selects the full-width stream without truncation.
     const uint32_t large[]={0,65536,1};

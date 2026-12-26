@@ -1,4 +1,7 @@
 #import "LCScene.h"
+#import <Metal/Metal.h>
+#import <objc/runtime.h>
+#import "../../mesh/MeshBuildingVertex.h"
 #import "../../mesh/Mesh.h"
 
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
@@ -119,7 +122,8 @@ static NSArray *BalconyMaterials(void) {
     return materials;
 }
 
-void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+typedef SCNNode *(^LCMakePart)(LCMesh *,int,NSArray *,NSArray *);
+static void LCInstallParts(LCBuildingOutput *output, SCNNode *root, NSArray *materials, LCMakePart make) {
     LCMesh *meshes[] = {output.shell,output.upper,output.street,output.balconies};
     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
     for (int i=0; i<4; i++) if (meshes[i]) {
@@ -135,19 +139,186 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
                 else [opaque addObject:g];
             }
             if(art.count || overpaint.count) {
-                NSArray *sources=LCSceneSources(meshes[i]);
-                SCNNode *node=LCSceneGroups(opaque,sources,materials);
+                SCNNode *node=make(meshes[i],i,opaque,materials);
                 if(node){node.name=names[i];[root addChildNode:node];}
                 NSCAssert(art.count || !overpaint.count,@"Unowned graffiti overpaint");
-                SCNNode *decal=LCSceneGroups(art,sources,materials);
+                SCNNode *decal=make(meshes[i],i,art,materials);
                 if(decal){decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;[root addChildNode:decal];}
-                SCNNode *tag=LCSceneGroups(overpaint,sources,materials);
+                SCNNode *tag=make(meshes[i],i,overpaint,materials);
                 if(tag){tag.name=@"street-art-overpaint";tag.renderingOrder=3;tag.castsShadow=NO;[root addChildNode:tag];}
                 continue;
             }
         }
-        SCNNode *node = LCSceneMeshNode(meshes[i],i==3 ? BalconyMaterials() : materials);
+        SCNNode *node = make(meshes[i],i,meshes[i].groups,i==3 ? BalconyMaterials() : materials);
         node.name = names[i];
         [root addChildNode:node];
     }
 }
+
+void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+    __block NSArray *sources=nil;
+    __block int previous=-1;
+    LCInstallParts(output,root,materials,^(LCMesh *mesh,int i,NSArray *groups,NSArray *palette) {
+        if (previous!=i) { sources=LCSceneSources(mesh); previous=i; }
+        return LCSceneGroups(groups,sources,palette);
+    });
+}
+
+// MARK: - Compact static buildings
+
+static char LCBufferKey;
+id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry) {
+    return objc_getAssociatedObject(geometry,&LCBufferKey);
+}
+
+typedef struct {
+    NSUInteger count, offset, stride;
+    float origin[3];
+    simd_float3 low, high;
+} LCStreamRange;
+
+static BOOL LCMeasureStream(LCMesh *mesh, LCStreamRange *r) {
+    const float *v=mesh.vertices.bytes;
+    r->count=mesh.vertices.length/LCMeshStride;
+    if (!r->count || mesh.vertices.length%LCMeshStride || mesh.colors.length!=r->count*16) return NO;
+    simd_float3 low={INFINITY,INFINITY,INFINITY}, high=-low;
+    BOOL tiled=NO;
+    for (NSUInteger i=0;i<r->count;i++,v+=8) {
+        simd_float3 p={v[0],v[1],v[2]};
+        low=simd_min(low,p);
+        high=simd_max(high,p);
+        if (v[6]<0 || v[6]>1 || v[7]<0 || v[7]>1) tiled=YES;
+    }
+    for (int j=0;j<3;j++) r->origin[j]=roundf((low[j]+high[j])*.5f);
+    r->stride=tiled ? sizeof(MeshTiledBuildingVertex) : sizeof(MeshBuildingVertex);
+    return YES;
+}
+
+static BOOL LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
+    const float *v=mesh.vertices.bytes, *c=mesh.colors.bytes;
+    BOOL tiled=r->stride==sizeof(MeshTiledBuildingVertex);
+    r->low=(simd_float3){INFINITY,INFINITY,INFINITY}; r->high=-r->low;
+    for (NSUInteger i=0;i<r->count;i++,v+=8,c+=4) {
+        uint8_t *row=bytes+r->offset+i*r->stride;
+        MeshBuildingVertex *packed=(MeshBuildingVertex *)row;
+        int16_t *tile=tiled ? ((MeshTiledBuildingVertex *)row)->tile : NULL;
+        if (!MeshPackBuildingVertex(packed,tile,r->origin,v,c)) return NO;
+        for (int j=0;j<3;j++) {
+            float x=packed->xyz[j]/32767.f;
+            r->low[j]=fminf(r->low[j],x);
+            r->high[j]=fmaxf(r->high[j],x);
+        }
+    }
+    // A very narrow trim can collapse on the section grid. Keep the
+    // complete original cell if any authored triangle loses its winding.
+    const float *original=mesh.vertices.bytes;
+    for (LCMeshGroup *group in mesh.groups) {
+        const uint32_t *ids=group.indices.bytes;
+        if (group.indices.length%(3*sizeof(uint32_t))) return NO;
+        for (NSUInteger t=0;t<group.indices.length/sizeof(uint32_t);t+=3) {
+            simd_float3 p[3],q[3];
+            for (int j=0;j<3;j++) {
+                NSUInteger index=ids[t+j];
+                if (index>=r->count) return NO;
+                const float *a=original+index*8;
+                const MeshBuildingVertex *b=(const MeshBuildingVertex *)(bytes+r->offset+index*r->stride);
+                p[j]=(simd_float3){a[0],a[1],a[2]};
+                q[j]=(simd_float3){b->xyz[0],b->xyz[1],b->xyz[2]};
+            }
+            simd_float3 before=simd_cross(p[1]-p[0],p[2]-p[0]);
+            simd_float3 after=simd_cross(q[1]-q[0],q[2]-q[0]);
+            if (simd_length_squared(before)>0 ? simd_dot(before,after)<=0 : simd_length_squared(after)>0)
+                return NO;
+        }
+    }
+    return YES;
+}
+
+static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
+    SCNGeometrySource *(^source)(MTLVertexFormat,NSString *,NSUInteger)=
+    ^(MTLVertexFormat format,NSString *semantic,NSUInteger offset) {
+        return [SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:format semantic:semantic
+            vertexCount:r.count dataOffset:r.offset+offset dataStride:r.stride];
+    };
+    SCNGeometrySource *p=source(MTLVertexFormatShort3Normalized,SCNGeometrySourceSemanticVertex,offsetof(MeshBuildingVertex,xyz));
+    SCNGeometrySource *n=source(MTLVertexFormatChar3Normalized,SCNGeometrySourceSemanticNormal,offsetof(MeshBuildingVertex,normal));
+    SCNGeometrySource *uv=source(MTLVertexFormatUShort2Normalized,SCNGeometrySourceSemanticTexcoord,offsetof(MeshBuildingVertex,uv));
+    SCNGeometrySource *c=source(MTLVertexFormatFloat4,SCNGeometrySourceSemanticColor,offsetof(MeshBuildingVertex,color));
+    if (!p || !n || !uv || !c) return nil;
+    if (r.stride==sizeof(MeshBuildingVertex)) return @[p,n,uv,c];
+    SCNGeometrySource *tile=source(MTLVertexFormatShort2Normalized,SCNGeometrySourceSemanticTexcoord,offsetof(MeshTiledBuildingVertex,tile));
+    return tile ? @[p,n,uv,tile,c] : nil;
+}
+
+@implementation LCBuildingStreams {
+    id<MTLDevice> _device;
+    NSMapTable<SCNMaterial *,SCNMaterial *> *_tiled;
+}
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    if (!(self=[super init]) || !device) return nil;
+    _device=device;
+    _tiled=[NSMapTable weakToWeakObjectsMapTable];
+    return self;
+}
+- (SCNMaterial *)tiledMaterial:(SCNMaterial *)base {
+    SCNMaterial *material=[_tiled objectForKey:base];
+    if (material) return material;
+    material=[base copy];
+    NSMutableDictionary *shaders=[material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *stage=SCNShaderModifierEntryPointGeometry;
+    shaders[stage]=LCShaderExtension(shaders[stage],nil,nil,
+        @"_geometry.texcoords[0] += round(_geometry.texcoords[1] * 32767.0);");
+    material.shaderModifiers=shaders;
+    [_tiled setObject:material forKey:base];
+    if (_didResolve) _didResolve(material);
+    return material;
+}
+
+// One immutable buffer per cell publication, shared by every part and both
+// decal passes. Never overwrite bytes still referenced by an earlier frame.
+- (void)install:(LCBuildingOutput *)output root:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette {
+    LCMesh *meshes[]={output.shell,output.upper,output.street,output.balconies};
+    LCStreamRange ranges[4]={0};
+    NSUInteger bytes=0;
+    for (int i=0;i<4;i++) if (meshes[i]) {
+        LCStreamRange *r=&ranges[i];
+        r->offset=bytes;
+        if (!LCMeasureStream(meshes[i],r) || r->count>(NSUIntegerMax-bytes)/r->stride) {
+            LCSceneInstallBuilding(output,root,palette);
+            return;
+        }
+        bytes+=r->count*r->stride;
+    }
+    if (!bytes) return;
+    id<MTLBuffer> buffer=[_device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    buffer.label=@"Buildings: static cell";
+    NSArray *sources[4]={nil};
+    for (int i=0;i<4;i++) if (meshes[i]) {
+        if (!buffer || !LCWriteStream(meshes[i],&ranges[i],buffer.contents) ||
+            !(sources[i]=LCStreamSources(buffer,ranges[i]))) {
+            LCSceneInstallBuilding(output,root,palette);
+            return;
+        }
+    }
+    // LCInstallParts calls the block synchronously.
+    NSArray * __strong *streams=sources;
+    const LCStreamRange *parts=ranges;
+    LCInstallParts(output,root,palette,^(LCMesh *unused,int i,NSArray *groups,NSArray *materials) {
+        (void)unused;
+        SCNNode *node=LCSceneGroups(groups,streams[i],materials);
+        if (!node) return (SCNNode *)nil;
+        LCStreamRange r=parts[i];
+        if (r.stride==sizeof(MeshTiledBuildingVertex)) {
+            NSMutableArray *decoded=[NSMutableArray arrayWithCapacity:groups.count];
+            for (SCNMaterial *base in node.geometry.materials) [decoded addObject:[self tiledMaterial:base]];
+            node.geometry.materials=decoded;
+        }
+        objc_setAssociatedObject(node.geometry,&LCBufferKey,buffer,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        SCNVector3 lo=SCNVector3FromFloat3(r.low),hi=SCNVector3FromFloat3(r.high);
+        [node.geometry setBoundingBoxMin:&lo max:&hi];
+        node.simdPosition=(simd_float3){r.origin[0],r.origin[1],r.origin[2]};
+        node.simdScale=(simd_float3){1,1,1}*(32767.f/MeshBuildingUnits);
+        return node;
+    });
+}
+@end

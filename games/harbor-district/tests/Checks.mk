@@ -225,8 +225,14 @@ $(build)/survey-ownership: $(build)/$(city)/tests/SurveyOwnershipReview.o $(call
 -include $(build)/$(city)/tests/SurveyOwnershipReview.d
 
 # Shared neutral Mesh/SceneKit adapter, exact cooked source index semantics.
-.PHONY: compact-mesh
-compact-mesh: $(build)/compact-mesh
+.PHONY: compact-mesh building-vertex
+building-vertex: $(build)/building-vertex
+	@$<
+$(build)/building-vertex: plugins/mesh/tests/BuildingVertexTests.c plugins/mesh/MeshBuildingVertex.h
+	@mkdir -p $(@D)
+	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+
+compact-mesh: $(build)/compact-mesh building-vertex
 	@$< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" 137
 
 $(build)/compact-mesh: $(build)/$(city)/tests/CompactMeshReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a

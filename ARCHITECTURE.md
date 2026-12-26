@@ -73,7 +73,7 @@ Libraries contribute build inputs without a startup hook.
 | [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) supplies engine services to the [menu module](plugins/campaign/ui/FrontEnd.m), which owns navigation, story, progress and the shop. |
 | [space](plugins/space/package.json) | flight | [SpaceRegister](plugins/space/Space.m) supplies the flight space provider for sky, dust and space objects. |
 | [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
-| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
+| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. [LCSceneMesh](plugins/buildings/scene-kit/LCSceneMesh.m) publishes static housing cells. `CITY_PACKED_BUILDINGS=1` opts into Metal vertex streams for native qualification. The default retains CPU-backed positions for SceneKit picking. |
 | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [survey and presentation APIs](plugins/city/native/CityNative.h), including conflict detection for sampled traffic paths. |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) registers the [world loader](#world-renderers) for Quake II and III maps. |
 | [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
@@ -84,7 +84,7 @@ Libraries contribute build inputs without a startup hook.
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
-| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes with 16-bit or 32-bit triangle buffers. |
+| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
 
 The game manifest's `providers` map selects a linked implementation by role.
 A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
