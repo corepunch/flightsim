@@ -25,12 +25,12 @@ jobs:
           cook_pid=$!
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 prepare-public-interior-review
           wait "$cook_pid"
-      - name: Measure three fresh processes
+      - name: Measure five post-drain class censuses
         env:
           HARBOR_FIXED_HOUR: 12
           HARBOR_FIXED_WEATHER: clear
         run: |
-          for trial in 1 2 3; do
+          for trial in 1; do
             echo "Harbor startup trial $trial"
             out="$RUNNER_TEMP/harbor-startup-$trial"
             build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$out" --startup

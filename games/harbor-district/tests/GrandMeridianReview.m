@@ -547,7 +547,7 @@ static int Load(int argc,char **argv){@autoreleasepool {
 int main(int argc,char **argv) {
     setbuf(stdout,NULL);
     @autoreleasepool {HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);}
-    for(int i=1;i<=3;i++) {
+    for(int i=1;i<=5;i++) {
         printf("RELOAD %d\n",i);
         StartupSampleCount=0;
         HCheck(Load(argc,argv)==0);
@@ -562,6 +562,12 @@ int main(int argc,char **argv) {
         HarborStartupStage("empty.after-event-loop");
         printf("ALIVE session=%d world=%d scene=%d renderer=%d\n",lastSession!=nil,lastWorld!=nil,lastScene!=nil,lastRenderer!=nil);
         PrintStartupStages();
+        @autoreleasepool {
+            NSTask *task=[[NSTask alloc]init];
+            task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/python3"];
+            task.arguments=@[@"games/harbor-district/tests/reload-classes.py",[@(getpid()) stringValue],[@(i) stringValue]];
+            HCheck([task launchAndReturnError:NULL]);[task waitUntilExit];HCheck(task.terminationStatus==0);
+        }
     }
     return 0;
 }
