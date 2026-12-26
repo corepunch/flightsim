@@ -23,6 +23,8 @@ ENV=ROOT/'games/signal-breach/environment'
 MAT=ROOT/'resources/industrial-surfaces'
 sys.path.insert(0,str(ROOT/'tools/art'))
 from level_surface_palette import resolve,pins,PROFILE
+import industrial_profile as profile_tools
+from andromeda_campaign import bindings
 STEP=1.5
 DIR=((0,-1),(1,0),(0,1),(-1,0))
 # Shared BSP packaging with standalone, terrain-specific deck designs.
@@ -526,20 +528,26 @@ def stencils_for(scheme):
             'thermal':thermal.THERMAL_STENCILS}[scheme]
 
 def cook(d,q3map2,out,bounce=2):
+    private=profile_tools.profile()=='andromeda-wip'
+    if private:
+        profile_tools.assert_dev(out)
+        if out.resolve()!=profile_tools.world_dir('signal-breach').parent or bounce!=2:
+            raise ValueError('Andromeda requires a full bake in the private campaign cache')
+    material_root=profile_tools.prepare() if private else MAT
     world,side,model,events,stats=package(d)
     # The catalog's existing optional palette declaration is authoritative
     # for any campaign deck: no special Sump material-loader branch.
     descriptor=next((row for row in json.loads((ENV/'levels.json').read_text())['levels'] if row['id']==d.key),{})
     profile=descriptor.get('surfacePalette')
     if profile is not None and profile!=PROFILE:raise ValueError('unknown campaign surface palette')
-    overlay=ENV/d.key/'surfaces' if profile else None
+    overlay=ENV/d.key/'surfaces' if profile and not private else None
     scoped=resolve(side['shaders'].values(),MAT,overlay,MAT) if overlay else None
     if scoped is not None:
         side['surfacePalette']=PROFILE;side['surfacePins']=pins(scoped)
     with tempfile.TemporaryDirectory(prefix='breach-cook-') as tmp:
         tmp=Path(tmp);base=tmp/'world/baseq3'
         (base/'models').mkdir(parents=True);(base/'models/deck.ase').write_text(model)
-        tex=tmp/'tex';registry=json.loads((MAT/'materials.json').read_text())
+        tex=tmp/'tex';registry=bindings(material_root) if private else json.loads((MAT/'materials.json').read_text())
         for key,role in side['shaders'].items():
             for suf in ('','-emit'):
                 name=role+suf
@@ -548,12 +556,15 @@ def cook(d,q3map2,out,bounce=2):
                     src=scoped[name][0]
                 else:
                     file=registry.get(name)
-                    if not file:continue
-                    src=MAT/file
+                    if not file and suf:continue
+                    if not file:raise ValueError('missing deck material '+name)
+                    src=material_root/file
                 p=(tex/(key+suf)).with_suffix(src.suffix);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,p)
         data=compile_world(world,q3map2,tex,tmp/'world',lightmap_density=.65 if d.scheme in ('infirmary','archive','vector','habitat') else .48,bounce=bounce)
     folder=out/d.key;write_cooked_level(folder,d.key,data,side,lambda p:paint_signs(p,stencils_for(d.scheme)))
     (folder/'world-events.json').write_text(json.dumps(events,separators=(',',':'))+'\n')
+    if private:
+        profile_tools.seal_campaign(d.key,material_root)
     if overlay and overlay.resolve()!=(folder/'surfaces').resolve():
         shutil.copytree(overlay,folder/'surfaces',dirs_exist_ok=True)
     print(json.dumps({**stats,'bspBytes':len(data)}),flush=True)
@@ -561,6 +572,8 @@ def cook(d,q3map2,out,bounce=2):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--q3map2',type=Path);p.add_argument('--out',type=Path,default=ENV);p.add_argument('ids',nargs='*');p.add_argument('--review-direct',action='store_true',help='Direct-light-only BSP for rapid visual review; final production always uses two bounces.')
     args=p.parse_args()
+    if args.q3map2 and profile_tools.profile()=='andromeda-wip' and args.out==ENV:
+        args.out=profile_tools.world_dir('signal-breach').parent
     if set(args.ids)-{d.key for d in DECKS}:p.error('unknown mission')
     for d in DECKS:
         if not args.ids or d.key in args.ids:

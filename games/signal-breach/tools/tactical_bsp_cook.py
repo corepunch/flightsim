@@ -180,10 +180,17 @@ def build(level,emit_rgb,*,prefix='cold',scener=None):
         if key in level:side[key]=level[key]
     return world,side,ase(detail)
 
-def stage_cook_materials(level,lib,registry,textures,prefix,pins=None):
+def stage_cook_materials(level,lib,registry,textures,prefix,pins=None,*,private=False):
     """The same actual texture inputs feed Q3 and deterministic output recovery."""
     emit={};roles={r[0] for r in level['art']}|{'industrial/prop-detail'};bound=None
-    if level.get('surfacePalette'):
+    if private:
+        for role in sorted(roles):
+            sampler=registry['samplers'].get(role)
+            if sampler not in (['repeat','repeat'],['repeat','clamp'],['clamp','clamp']):
+                raise ValueError(f'Missing or invalid Andromeda sampler for {role}')
+            if role.startswith('trim/orbital-') and sampler!=['repeat','clamp']:
+                raise ValueError(f'Andromeda trim must repeat along its length and clamp across it: {role}')
+    elif level.get('surfacePalette'):
         sys.path.insert(0,str(ROOT/'tools/art'))
         from level_surface_palette import PROFILE,resolve,pins as palette_pins
         identifier=level.get('levelID','')
@@ -231,19 +238,45 @@ def write_cooked_level(out,basename,data,side,signs=None):
 
 
 def cook_level(level,*,basename,prefix,signs=None):
+    sys.path.insert(0,str(ROOT/'tools/art'))
+    import industrial_profile
+    from andromeda_campaign import PROFILE,bindings
+    private=industrial_profile.profile()==PROFILE
+    if private:
+        out=industrial_profile.world_dir('signal-breach').parent/basename
+        surfaces=None
+    else:
+        out=ROOT/'games/signal-breach/environment'/basename
+        surfaces=ROOT/'resources/industrial-surfaces'
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--surfaces',type=Path,default=ROOT/'resources/industrial-surfaces')
-    parser.add_argument('--out',type=Path,default=ROOT/'games/signal-breach/environment'/basename)
+    parser.add_argument('--q3map2',type=Path,required=True);parser.add_argument('--surfaces',type=Path,default=surfaces)
+    parser.add_argument('--out',type=Path,default=out)
     parser.add_argument('--work',type=Path)
     if level.get('staticAssemblies'):
         export=parser.add_mutually_exclusive_group()
         export.add_argument('--scener',type=Path,default=which('scener'),help='canonical Scener executable with OBJ exporter')
         export.add_argument('--scener-exports',type=Path,help='verified canonical OBJ/MTL exports plus SHA receipt from the original .blk source')
-    a=parser.parse_args();a.out.mkdir(parents=True,exist_ok=True)
-    lib=a.surfaces;reg=json.loads((lib/'materials.json').read_text())
+    a=parser.parse_args()
+    if private:
+        if out.resolve()!=out or a.out.resolve()!=out:
+            parser.error('Andromeda requires output in the private campaign cache')
+        industrial_profile.assert_dev(out)
+        if a.work is not None:
+            a.work=a.work.resolve()
+            if a.work.is_relative_to(ROOT):
+                parser.error('Andromeda work must stay outside the source checkout')
+            industrial_profile.assert_dev(a.work)
+        lib=industrial_profile.prepare()
+        if a.surfaces is not None and a.surfaces.resolve()!=lib:
+            parser.error('Andromeda uses the verified private material cache')
+        reg=bindings(lib)
+    else:
+        a.out.mkdir(parents=True,exist_ok=True)
+        lib=a.surfaces
+        reg=json.loads((lib/'materials.json').read_text())
     with tempfile.TemporaryDirectory() as tmp:
         tmp=Path(tmp);textures=tmp/'textures'
-        palette_pins={};emit=stage_cook_materials(level,lib,reg,textures,prefix,palette_pins)
+        palette_pins={};emit=stage_cook_materials(level,lib,reg,textures,prefix,palette_pins,private=private)
         work=a.work or tmp/'q3'
         static=None
         if level.get('staticAssemblies'):
@@ -251,6 +284,7 @@ def cook_level(level,*,basename,prefix,signs=None):
             static=replay_scener_exports(level,a.scener_exports) if a.scener_exports else export_scener(level,a.scener,work/'scener')
         world,side,model=build(level,emit,prefix=prefix,scener=static)
         if palette_pins:side['surfacePins']=palette_pins
+        if private and level.get('surfacePalette'):side['surfacePalette']=PROFILE
         if static:
             for receipt in static[2]:print('Scener static:',json.dumps(receipt),flush=True)
         # Every equipment finish uses the same authored detail map in the app.
@@ -265,4 +299,6 @@ def cook_level(level,*,basename,prefix,signs=None):
         options=dict(lightmap_density=recipe['lightmapDensity'],bounce=recipe['radiosityBounces']) if recipe else dict(lightmap_density=.65)
         data=compile_world(world,a.q3map2,textures,work,**options)
         write_cooked_level(a.out,basename,data,side,signs)
+        if private and basename!='cold-return':
+            industrial_profile.seal_campaign(basename,lib)
         print(f'{len(world["solids"])} structural brushes; {len(world["clip_boxes"])} authored collision brushes; {len(side["shaders"])} shaders; BSP bytes {len(data)}')

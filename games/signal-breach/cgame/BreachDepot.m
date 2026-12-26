@@ -75,7 +75,8 @@ static NSDictionary *DepotLevelCatalog(void) {
             [identifier rangeOfCharacterFromSet:invalid].location!=NSNotFound || [seen containsObject:identifier] ||
             ![title isKindOfClass:NSString.class] || !title.length || title.length>64) return nil;
         id surfacePalette=row[@"surfacePalette"];
-        if (surfacePalette && ![surfacePalette isEqual:@"original-overlay-v1"]) return nil;
+        if (surfacePalette && ![surfacePalette isEqual:@"original-overlay-v1"] &&
+            ![surfacePalette isEqual:@"andromeda-wip"]) return nil;
         [seen addObject:identifier];
     }
     if (![seen containsObject:catalog[@"default"] ?: @""]) return nil;
@@ -114,7 +115,8 @@ static BOOL DepotLevelReady(NSString *identifier) {
     if ((palette || plan[@"surfacePalette"]) && ![plan[@"surfacePalette"] isEqual:palette]) return NO;
     if (palette && (![plan[@"surfacePalette"] isEqual:palette] ||
                     ![plan[@"surfacePins"] isKindOfClass:NSDictionary.class] || ![plan[@"surfacePins"] count] ||
-                    !DepotJSON([directory stringByAppendingPathComponent:@"surfaces"],@"materials"))) return NO;
+                    ([palette isEqual:@"original-overlay-v1"] &&
+                     !DepotJSON([directory stringByAppendingPathComponent:@"surfaces"],@"materials")))) return NO;
     return FSURL(directory,identifier,@"bsp")!=nil;
 }
 static NSURL *DepotImage(NSDictionary *registry, NSString *role, NSString *directory) {
@@ -361,18 +363,17 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
     _node=[SCNNode node];
     NSString *baseDirectory=@"industrial-surfaces",*overlayDirectory=nil;
     NSDictionary *registry=DepotJSON(baseDirectory,@"materials"),*overlay=nil,*pins=nil;
-    if (descriptor[@"surfacePalette"]) {
-        // The level declares an original-only overlay. A private game bundle
-        // may stage its exact original base subset here; otherwise the same
-        // clean shared original is used. Pins disallow any mistaken WIP donor
-        // fallback even if a different shared profile is present.
+    BOOL privateArt=[descriptor[@"surfacePalette"] isEqual:@"andromeda-wip"];
+    if (privateArt != [registry[@"profile"] isEqual:@"andromeda-wip"]) return nil;
+    if (privateArt) {
+        // Every private role, including former level overlays, uses one pinned pack.
+        pins=plan[@"surfacePins"];
+        if (![pins isKindOfClass:NSDictionary.class] || !pins.count) return nil;
+    } else if (descriptor[@"surfacePalette"]) {
         overlayDirectory=[directory stringByAppendingPathComponent:@"surfaces"];
         overlay=DepotJSON(overlayDirectory,@"materials");pins=plan[@"surfacePins"];
         if (![overlay[@"schema"] isEqual:@1] || ![overlay[@"baseProfile"] isEqual:@"cc0"] ||
             ![pins isKindOfClass:NSDictionary.class] || !pins.count) return nil;
-        NSString *clean=[overlayDirectory stringByAppendingPathComponent:@"clean-base"];
-        NSDictionary *cleanRegistry=DepotJSON(clean,@"materials");
-        if (cleanRegistry) { registry=cleanRegistry;baseDirectory=clean; }
         for (NSString *key in overlay)
             if ([key containsString:@"/"] && registry[key]) return nil;
     }
