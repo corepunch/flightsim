@@ -118,6 +118,12 @@ jobs:
           fi
           # Runner outputs are ephemeral. Never upload unsigned apps, cooked
           # maps, raw assets or temporary captures into Actions storage.
+      - name: Measure first complete Harbor frame on Metal without snapshots
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
+        run: |
+          build/HarborChecks/checks --check-metal
+          make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
+          plutil -p build/HarborChecks/Startup/resident-stages.plist
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |

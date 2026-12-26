@@ -32,6 +32,10 @@ prepare-public-interior-review:
 	@cp $(game)/game.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/game.json
 	@cp $(game)/strings/en.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings/en.json
 
+.PHONY: first-frame-memory
+first-frame-memory: prepare-public-interior-review
+	@HARBOR_FIXED_HOUR=12 $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
+
 grand-meridian-review: prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
 
