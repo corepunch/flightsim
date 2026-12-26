@@ -64,6 +64,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #endif
 
 @implementation HCharacterVisualLibrary {
+    HStockCharacterRecipes *_stockRecipes;
 #if TARGET_OS_OSX
     SkeletalLocalPack *_pack;
 #endif
@@ -93,6 +94,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         }
     }
 #endif
+    if (!_localPackRequested) _stockRecipes = [HStockCharacterRecipes new];
     return self;
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
@@ -109,7 +111,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     // Each imported character retains its rig, materials and playback.
     // Release temporary SceneKit and motion objects before the next import.
     @autoreleasepool {
-        return [HSkinnedPerson make:appearance clothVariant:clothVariant presented:presented];
+        return [_stockRecipes characterWithAppearance:appearance clothVariant:clothVariant presented:presented];
     }
 }
 @end
