@@ -526,6 +526,15 @@ keeps the original UV transform. The skyline uses one quad per exposure.
 For **street bays and roof details**, [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m)
 resolves [building textures](../../plugins/buildings/textures), including the six reflection
 faces used by [WindowGlass](../../plugins/city/render/CityMaterials.m).
+On macOS, [the city photo cooker](../../plugins/city/tools/photo_blocks.py)
+builds one optional `data/city-photos.bin` for all districts, independently
+of terrain cooking. Each BC1 entry retains its original resolution and a
+linear-light mip chain. The cooker rejects alpha, profile and orientation
+changes, RMS RGB byte error above 10, or more than 1% of channels with error
+above 40 at full size. The palette maps the file read-only and shares a live
+texture by name. Unsupported devices, missing entries and malformed ranges
+keep the JPEG binding. The source photos still supply CPU crops and masks.
+
 Run `tests/check.sh assets` to verify the photographs, measured marks, sheet
 padding and seams. See [building sheets](FACADES.md#harbor-district-building-sheets).
 

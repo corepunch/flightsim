@@ -1,4 +1,5 @@
 """Check the prepared environment images and exercise build caching offline."""
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,30 @@ PLAN = GAME / "maps/Smena.json"
 
 
 class SurveyChecks(unittest.TestCase):
+    def test_photo_cache(self):
+        data = (GAME / "data/city-photos.bin").read_bytes()
+        magic, count = struct.unpack_from("<4sI", data)
+        self.assertEqual(magic, b"BCP1")
+        catalog = {photo.name for photo in survey.photos()}
+        self.assertGreater(count, 0)
+        self.assertLessEqual(count, len(catalog))
+        record = struct.Struct("<64sHHII")
+        end = 8 + count * record.size
+        for i in range(count):
+            name, w, h, offset, length = record.unpack_from(data, 8 + i * record.size)
+            catalog.remove(name.rstrip(b"\0").decode())
+            self.assertTrue(0 < w <= 512 and 0 < h <= 512 and w % 4 == h % 4 == 0)
+            self.assertGreaterEqual(offset, end)
+            size = 0
+            while True:
+                size += ((w + 3) // 4) * ((h + 3) // 4) * 8
+                if max(w, h) == 1:
+                    break
+                w, h = max(1, w // 2), max(1, h // 2)
+            self.assertEqual(length, size)
+            end = offset + length
+        self.assertEqual(end, len(data))
+
     def test_environment_images(self):
         self.assertEqual(survey.plans(GAME), [PLAN])
         district = GAME / "data/maps" / PLAN.stem.lower()

@@ -18,6 +18,7 @@ games/*/art/kit/*.blend
 /games/crosswind-1944/terrain/*/buildings.json
 
 # Harbor runtime maps from district plans and the generated sky texture.
+/games/harbor-district/data/city-photos.bin
 /games/harbor-district/data/coast/sky.jpg
 /games/harbor-district/data/coast/sky-overcast.jpg
 /games/harbor-district/data/maps/**/*

@@ -272,7 +272,7 @@ class ProductSelection(unittest.TestCase):
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
         poster = "data/maps/smena/shelter-posters.jpg"
         expected.add(poster)
-        expected |= {"game.json", "strings/en.json", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        expected |= {"game.json", "strings/en.json", "data/city-photos.bin", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
         authoring = {"data/maps/smena/radar.jpg", "data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
