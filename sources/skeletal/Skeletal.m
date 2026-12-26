@@ -217,10 +217,13 @@ SCNNode *SkeletalCloneRigWithMeshGeometry(SCNNode *root, SCNNode *mesh, SCNGeome
 
 enum { StockPoseClipLimit = 64 };
 
-typedef struct {
-    __unsafe_unretained SCNNode *node; // Owned by the attached armature.
-    simd_float4x4 rest;
-} StockPoseJoint;
+@interface StockPoseBinding : NSObject
+@property(nonatomic, strong) NSArray<SCNNode *> *joints;
+@property(nonatomic, strong) NSData *restTransforms;
+@end
+
+@implementation StockPoseBinding
+@end
 
 static SCNNode *OnlyJointChild(SCNNode *parent, NSString *name) {
     SCNNode *match = nil;
@@ -249,18 +252,23 @@ static BOOL CanWriteJoint(SCNNode *joint) {
     return YES;
 }
 
-static NSMutableData *BindStockJoints(SCNNode *armature, const SkeletalStockTracks *clip) {
-    NSMutableData *binding = [NSMutableData dataWithLength:clip->jointCount * sizeof(StockPoseJoint)];
-    StockPoseJoint *joints = binding.mutableBytes;
+static StockPoseBinding *BindStockJoints(SCNNode *armature, const SkeletalStockTracks *clip) {
+    NSMutableArray<SCNNode *> *joints = [NSMutableArray arrayWithCapacity:clip->jointCount];
+    NSMutableData *storage = [NSMutableData dataWithLength:clip->jointCount * sizeof(simd_float4x4)];
+    simd_float4x4 *rest = storage.mutableBytes;
     for (uint32_t joint = 0; joint < clip->jointCount; ++joint) {
         const char *path = SkeletalStockTracksJointPath(clip, joint);
         const char *slash = strrchr(path, '/');
         NSString *name = [NSString stringWithUTF8String:slash ? slash + 1 : path];
         uint32_t parent = SkeletalStockTracksJointParent(clip, joint);
-        SCNNode *node = OnlyJointChild(parent == UINT32_MAX ? armature : joints[parent].node, name);
+        SCNNode *node = OnlyJointChild(parent == UINT32_MAX ? armature : joints[parent], name);
         if (!CanWriteJoint(node)) return nil;
-        joints[joint] = (StockPoseJoint){node, node.simdTransform};
+        [joints addObject:node];
+        rest[joint] = node.simdTransform;
     }
+    StockPoseBinding *binding = [StockPoseBinding new];
+    binding.joints = joints;
+    binding.restTransforms = storage;
     return binding;
 }
 
@@ -329,9 +337,10 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     NSTimeInterval _fadeTime;
     NSMutableArray<NSNumber *> *_suspendedTrackOrder;
     NSMutableArray<NSNumber *> *_stockTrackOrder;
-    NSMutableData *_stockJointBinding;
+    StockPoseBinding *_stockJointBinding;
     const SkeletalStockTracks *_stockLayout; // Borrowed from an owned clip.
     BOOL _batchingPose;
+    BOOL _stockPoseDirty;
 }
 
 - (instancetype)initWithNode:(SCNNode *)node clips:(NSDictionary<NSNumber *, SkeletalClip *> *)clips {
@@ -369,6 +378,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 - (void)setPaused:(BOOL)paused {
     if (_paused == paused) return;
     _paused = paused;
+    if (_stockTrackOrder) return;
     for (NSNumber *slot in _tracks) _tracks[slot].player.paused = paused;
 }
 
@@ -376,22 +386,22 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 - (BOOL)usesStockTracks { return _stockTrackOrder != nil; }
 
 - (void)writeStockPose:(const StockPoseSample *)samples count:(NSUInteger)count {
-    const StockPoseJoint *joints = _stockJointBinding.bytes;
-    uint32_t jointCount = (uint32_t)(_stockJointBinding.length / sizeof(StockPoseJoint));
-    if (!jointCount) return;
+    const simd_float4x4 *rest = _stockJointBinding.restTransforms.bytes;
     BOOL transaction = !SCNTransaction.disableActions;
     if (transaction) {
         [SCNTransaction begin];
         SCNTransaction.disableActions = YES;
     }
-    for (uint32_t joint = 0; joint < jointCount; ++joint) {
-        joints[joint].node.simdTransform = count ? StockJointPose(samples, count, joint) : joints[joint].rest;
+    uint32_t index = 0;
+    for (SCNNode *joint in _stockJointBinding.joints) {
+        joint.simdTransform = count ? StockJointPose(samples, count, index) : rest[index];
+        ++index;
     }
     if (transaction) [SCNTransaction commit];
 }
 
 - (void)updateStockPose {
-    if (!_stockJointBinding || _batchingPose) return;
+    if (!_stockJointBinding || _batchingPose || !_stockPoseDirty) return;
     StockPoseSample samples[StockPoseClipLimit];
     NSUInteger count = 0;
     for (NSNumber *slot in _stockTrackOrder) {
@@ -405,6 +415,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
         }
     }
     [self writeStockPose:samples count:count];
+    _stockPoseDirty = NO;
 }
 
 - (void)beginManualPoseUpdate { _batchingPose = YES; }
@@ -414,7 +425,13 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
 }
 
 - (void)reset {
-    if (_stockJointBinding && !_batchingPose) [self writeStockPose:NULL count:0];
+    if (_stockJointBinding && _tracks.count) {
+        if (_batchingPose) _stockPoseDirty = YES;
+        else {
+            [self writeStockPose:NULL count:0];
+            _stockPoseDirty = NO;
+        }
+    }
     for (NSNumber *slot in _tracks) [_node removeAnimationForKey:_tracks[slot].key];
     [_tracks removeAllObjects];
     _target = nil;
@@ -484,6 +501,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
         if (!_stockJointBinding) return NO;
         _node = node;
         [_node removeAllAnimations];
+        _stockPoseDirty = _tracks.count > 0;
         [self updateStockPose];
         return YES;
     }
@@ -517,7 +535,10 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     track.key = clip.key ?: [@"skeletal." stringByAppendingString:slot.stringValue];
     track.weight = _tracks.count ? 0 : 1;
     track.suspendedOffset = clip.animation.timeOffset;
-    if (_stockTrackOrder) [_stockTrackOrder addObject:slot];
+    if (_stockTrackOrder) {
+        [_stockTrackOrder addObject:slot];
+        _stockPoseDirty = YES;
+    }
     else if (_node) track.player = [self installTrack:track clip:clip weight:track.weight];
     else [_suspendedTrackOrder addObject:slot];
     _tracks[slot] = track;
@@ -530,7 +551,11 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     if (clip.usesPlayerClock) return NO;
     NSTimeInterval elapsed = MAX(0, frame.elapsed);
     NSTimeInterval offset = clip.looping ? fmod(elapsed, clip.duration) : MIN(elapsed, clip.duration);
-    if (_node && !_stockTrackOrder) track.player.animation.timeOffset = offset;
+    if (_stockTrackOrder) {
+        if (offset == track.suspendedOffset) return NO;
+        _stockPoseDirty = YES;
+        track.suspendedOffset = offset;
+    } else if (_node) track.player.animation.timeOffset = offset;
     else track.suspendedOffset = offset;
     return YES;
 }
@@ -543,6 +568,7 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     if (!self.isBlending) return;
     NSTimeInterval duration = _clips[_target].blendDuration;
     if (time >= duration) {
+        if (_stockTrackOrder) _stockPoseDirty = YES;
         for (NSNumber *slot in _tracks.allKeys) {
             if ([slot isEqual:_target]) continue;
             [_node removeAnimationForKey:_tracks[slot].key];
@@ -559,7 +585,9 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     if (smooth) t = t * t * (3 - 2 * t);
     for (NSNumber *slot in _tracks) {
         SkeletalTrack *track = _tracks[slot];
-        track.weight = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+        CGFloat weight = track.startWeight * (1 - t) + ([slot isEqual:_target] ? t : 0);
+        if (_stockTrackOrder && weight != track.weight) _stockPoseDirty = YES;
+        track.weight = weight;
         track.player.blendFactor = track.weight;
     }
 }
