@@ -73,9 +73,6 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     for(id a in @[doors?:NSNull.null,waves?:NSNull.null,plans?:NSNull.null,vol?:NSNull.null])
         if(![a isKindOfClass:NSArray.class]||[a count]>1024)return nil;
     if(!plans.count||!vol.count)return nil;
-    // Older moving gate records are defined at Y=0. Raised worlds need a
-    // separately authored/certified mount height before admitting movers.
-    if(map->elevation&&doors.count)return nil;
     NSArray *gates=field[@"route"][@"gates"],*groups=field[@"tactics"][@"encounters"];
     if(![gates isKindOfClass:NSArray.class]||![groups isKindOfClass:NSArray.class])return nil;
     _map=map; _doorCount=doors.count; _doorBytes=[NSMutableData dataWithLength:doors.count*sizeof(DoorState)];
@@ -84,7 +81,8 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
     NSMutableDictionary *doorIDs=[NSMutableDictionary new],*waveMasks=[NSMutableDictionary new];
     for(NSUInteger i=0;i<doors.count;i++) {
         NSDictionary *d=doors[i]; if(![d isKindOfClass:NSDictionary.class]||!ValidName(d[@"name"])||doorIDs[d[@"name"]]||!ValidName(d[@"surface"]))return nil;
-        uint32_t gate,height,depth,duration; WTPoint travel;
+        uint32_t gate,height,depth,duration,base=0; WTPoint travel;
+        if((map->elevation||d[@"baseMM"])&&!ReadU32(d[@"baseMM"],100000,&base))return nil;
         if(!ReadU32(d[@"gate"],UINT32_MAX,&gate)||gate>=gates.count||!ReadU32(d[@"heightMM"],100000,&height)||!height||
            !ReadU32(d[@"depthMM"],100000,&depth)||!depth||!ReadU32(d[@"durationTicks"],UINT16_MAX,&duration)||!duration||!ReadMillimetres(d[@"travelMM"],&travel))return nil;
         NSArray *g=gates[gate]; if(![g isKindOfClass:NSArray.class]||g.count<5)return nil;
@@ -93,8 +91,24 @@ static void Dispatch(void *ctx,WTEvent event) { [(__bridge BreachWorldEvents *)c
            !ReadFinite(g[2],-1,1,&nx)||!ReadFinite(g[3],-1,1,&nz)||!ReadFinite(g[4],0.001,1000,&half)||
            !((fabs(nx)==1&&nz==0)||(nx==0&&fabs(nz)==1)))return nil;
         double hx=nz?half*1000:depth*.5,hz=nx?half*1000:depth*.5;
-        WTMover m={{{(int32_t)llround(x*1000-hx),0,(int32_t)llround(z*1000-hz)},
-                    {(int32_t)llround(x*1000+hx),(int32_t)height,(int32_t)llround(z*1000+hz)}},travel,(uint16_t)duration};
+        if(map->elevation){
+            // A mover in an elevated map needs a flat threshold. Probe both
+            // sides of its full lane against the same authoritative deck.
+            unsigned laneSides=0;
+            for(int j=0;j<map->height;j++)for(int i=0;i<map->width;i++){
+                double dx=map->originX+i*BreachTacticsCellMeters-x;
+                double dz=map->originZ+j*BreachTacticsCellMeters-z;
+                if(fabs(nx?dx:dz)>BreachTacticsCellMeters || fabs(nx?dz:dx)>=half)continue;
+                GridCell c={i,j,0};
+                BreachTacticsTile tile=BreachTacticsTileAt(map,c);
+                if(tile!=BreachTacticsFloor&&tile!=BreachTacticsExit)continue;
+                if(lroundf(1000*BreachGroundHeight(map,c))!=base)return nil;
+                laneSides|=(nx?dx:dz)<0?1u:2u;
+            }
+            if(laneSides!=3)return nil;
+        }
+        WTMover m={{{(int32_t)llround(x*1000-hx),(int32_t)base,(int32_t)llround(z*1000-hz)},
+                    {(int32_t)llround(x*1000+hx),(int32_t)(base+height),(int32_t)llround(z*1000+hz)}},travel,(uint16_t)duration};
         if(llabs((long long)travel.x)>1000000000||llabs((long long)travel.y)>1000000000||llabs((long long)travel.z)>1000000000||!WTMoverValid(&m))return nil;
         ds[i].definition=m; doorIDs[d[@"name"]]=@(i); [surfaces addObject:d[@"surface"]];
     }

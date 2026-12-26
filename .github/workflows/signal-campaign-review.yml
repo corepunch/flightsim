@@ -27,6 +27,8 @@ jobs:
           python3 games/signal-breach/tests/test_campaign.py memory-archive --seeds 32
           python3 games/signal-breach/tests/test_campaign.py vector-control --seeds 32
           python3 games/signal-breach/tests/test_campaign.py vector-control --vector-service --seeds 32
+          python3 games/signal-breach/tests/test_campaign.py outer-habitat --seeds 32
+          python3 games/signal-breach/tests/test_campaign.py outer-habitat --habitat-water --seeds 32
           python3 games/signal-breach/tests/test_campaign.py memory-archive --archive-cold --seeds 32
           python3 games/signal-breach/tests/test_elevation_rules.py
           python3 games/signal-breach/tests/test_campaign_geometry.py
@@ -56,7 +58,7 @@ jobs:
           cd build/Native/SignalBreach/campaign-review
           if command -v ffmpeg >/dev/null; then
             ffmpeg -y -loglevel error -framerate 15 -i freight-transfer-shot-%03d.png -c:v libx264 -pix_fmt yuv420p -an first-shot.mp4
-            for clip in thermal-plant-titan thermal-stair-up thermal-stair-down thermal-titan-walk quarantine-infirmary-shot quarantine-infirmary-prism-dodge quarantine-infirmary-stair-up quarantine-infirmary-stair-down memory-archive-prism-dodge memory-archive-titan-walk memory-archive-titan memory-archive-stair-up memory-archive-stair-down vector-control-shot vector-control-stair-up vector-control-stair-down; do
+            for clip in thermal-plant-titan thermal-stair-up thermal-stair-down thermal-titan-walk quarantine-infirmary-shot quarantine-infirmary-prism-dodge quarantine-infirmary-stair-up quarantine-infirmary-stair-down memory-archive-prism-dodge memory-archive-titan-walk memory-archive-titan memory-archive-stair-up memory-archive-stair-down vector-control-shot vector-control-stair-up vector-control-stair-down outer-habitat-shot outer-habitat-stair-up outer-habitat-stair-down; do
               if [ -f "${clip}-000.png" ]; then ffmpeg -y -loglevel error -framerate 15 -i "${clip}-%03d.png" -c:v libx264 -pix_fmt yuv420p -an "${clip}.mp4"; fi
             done
           fi
@@ -68,3 +70,21 @@ jobs:
           path: build/Native/SignalBreach/campaign-review/
           if-no-files-found: warn
           retention-days: 14
+
+  habitat-package:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Verify the signed production iOS Simulator bundle
+        run: |
+          make ios-simulator GAME=signal-breach
+          app="build/iOS/iphonesimulator-$(uname -m)/SignalBreach.app"
+          codesign --verify --deep --strict "$app"
+          campaign=games/signal-breach/environment
+          cmp "$campaign/levels.json" "$app/$campaign/levels.json"
+          diff -qr "$campaign/outer-habitat" "$app/$campaign/outer-habitat"

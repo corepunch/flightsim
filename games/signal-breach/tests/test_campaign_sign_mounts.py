@@ -10,6 +10,9 @@ def inspect(folder):
     # genuine drawn structural surface behind the entire visible lettering.
     solids=[b for name,b in bsp.solid if name not in ('depot/_sky','depot/_solidclip')]
     def solid(p):return any(all(a-.002<=v<=B+.002 for a,v,B in zip(box[:3],p,box[3:])) for box in solids)
+    if folder.name=='outer-habitat':
+        names={row[0].removeprefix('habitat-') for row in field['signs']}
+        assert names=={'arrival','isolation','promenade','cistern','coupler','reserve','air','shelter'}
     for name,x,y,z,width,height,heading in field['signs']:
         nx,nz=math.sin(heading),math.cos(heading);tx,tz=math.cos(heading),-math.sin(heading)
         for k in range(17):

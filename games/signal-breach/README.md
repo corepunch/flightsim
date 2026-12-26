@@ -274,3 +274,27 @@ make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign
 ```
 
 See [the compiled deck review](docs/vector-interchange-review.md).
+
+## Outer Habitat authoring and checks
+
+Select **Missions → 09 · Outer Habitat**, or run `--breach-level outer-habitat`.
+Isolate the residential bus and approach the ring coupler by the raised sun
+deck or the lower water-service bypass. Start reserve power on the second
+raised deck, clear atmosphere watch, muster two marines and cross the opened
+bulkhead into the storm shelter.
+
+Planters, cisterns and power equipment are baked into the BSP. The two
+branches have different cover, exposure and vent positions. Six bounded
+arrival slots use the shared world trigger runtime and existing Crawler,
+Skitter and Lantern roles.
+
+```sh
+python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 outer-habitat
+python3 games/signal-breach/tests/test_campaign_geometry.py
+python3 games/signal-breach/tests/test_campaign_sign_mounts.py
+python3 games/signal-breach/tests/test_campaign.py outer-habitat --seeds 32
+python3 games/signal-breach/tests/test_campaign.py outer-habitat --habitat-water --seeds 32
+make -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
+```
+
+See the [Outer Habitat review](docs/outer-habitat-review.md).

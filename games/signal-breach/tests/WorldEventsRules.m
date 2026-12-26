@@ -60,8 +60,31 @@ static int LargeDoor(int n) {
     CHECK([events restoreCheckpoint:opened game:&g]);
     return 0;
 }
+static int RaisedDoor(void){
+    uint8_t heights[]={8,8,8,8,8},edges[5]={0};
+    BreachTacticsMap m={.width=5,.height=1,.levels=1,.tiles="....E",.edgeMask=edges,.sightMask=edges,
+        .starts={{{0,0,0},5,4,false}},.unitCount=1,.corporal=0,.exit={4,0,0},.elevation=heights};
+    NSDictionary *field=@{@"route":@{@"gates":@[@[@3.75,@0,@1,@0,@0.75]]},@"tactics":@{@"encounters":@[]}};
+    NSMutableDictionary *door=[@{@"name":@"deck-door",@"surface":@"panel",@"gate":@0,
+        @"heightMM":@2380,@"depthMM":@220,@"durationTicks":@1,@"travelMM":@[@0,@(-2490),@0]} mutableCopy];
+    NSDictionary *doc=@{@"schema":@1,@"doors":@[door],@"waves":@[],
+        @"targets":@[@{@"id":@1,@"actions":@[@{@"open":@"deck-door"}]}],
+        @"volumes":@[@{@"id":@1,@"target":@1,@"teamBits":@1,@"once":@1,
+                       @"minMM":@[@700,@1200,@(-100)],@"maxMM":@[@800,@3200,@100]}]};
+    CHECK(![[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m]);
+    door[@"baseMM"]=@0;
+    CHECK(![[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m]);
+    door[@"baseMM"]=@1200;
+    BreachWorldEvents *events=[[BreachWorldEvents alloc]initWithDocument:doc battlefield:field map:&m];
+    BreachTactics g;CHECK(events&&BreachTacticsInit(&g,&m));
+    CHECK([events boundsForDoor:0].min.y==1200&&!BreachTacticsHasSight(&m,(GridCell){2,0,0},(GridCell){3,0,0}));
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){1,0,0},NULL,NULL)==1);
+    CHECK([events boundsForDoor:0].max.y==1090&&BreachTacticsHasSight(&m,(GridCell){2,0,0},(GridCell){3,0,0}));
+    CHECK(BreachSessionMove(events,&g,0,(GridCell){3,0,0},NULL,NULL)==2);
+    return 0;
+}
 int main(int argc,char **argv){@autoreleasepool{
-    CHECK(argc==3&&!BlockedArrival()&&!LargeDoor(2)&&!LargeDoor(3));
+    CHECK(argc==3&&!BlockedArrival()&&!LargeDoor(2)&&!LargeDoor(3)&&!RaisedDoor());
     BreachTacticsMap live=map;NSDictionary *field=Read(argv[1]),*doc=Read(argv[2]);CHECK(field&&doc);
     NSMutableDictionary *broken=[doc mutableCopy];broken[@"targets"]=@[@{@"id":@1,@"actions":@[@{@"open":@"bad-reference"}]}];
     CHECK(![[BreachWorldEvents alloc]initWithDocument:broken battlefield:field map:&live]&&live.edgeMask==map.edgeMask);

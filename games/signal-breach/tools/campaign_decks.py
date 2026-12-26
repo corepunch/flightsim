@@ -49,4 +49,9 @@ DECKS = (
       (), '', 0, 'A',
       (('B','use','Decode the false vector'),('D','use','Isolate the relay'),('E','use','Cut amplifier power'),('F','secure','Clear the Lantern at the array'),('G','rally','Hold the junction: two marines'),('H','extract','Board the service lift')),
       'B/crawler/- C/skitter/B D/crawler/C E/skitter/D F/lantern/E I/crawler/B G/skitter/F H/crawler/G',(35,45)),
+ Deck('outer-habitat','09 · Outer Habitat','Restore power to the residential ring. Isolate the bus, then cross the raised sun deck or take the lower water-service bypass to the coupler. Start reserve power, secure the atmosphere watch, muster two marines and reach the storm shelter. Amber duct frames mark finite enemy arrivals.','habitat',
+      (), '', 0, 'A',
+      (('B','use','Isolate the habitat bus'),('E','use','Reset the ring coupler'),('F','use','Start reserve power'),('G','secure','Clear atmosphere watch'),('J','rally','Muster two at atmosphere watch'),('H','extract','Reach the storm shelter')),
+      'B/crawler/- C/skitter/B D/crawler/B E/crawler/E F/skitter/F G/lantern/F H/crawler/G',(35,45)),
+
 )
