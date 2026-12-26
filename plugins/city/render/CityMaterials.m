@@ -479,7 +479,104 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
     return art;
 }
 
+#if TARGET_OS_OSX
+// The cooker stores the BC1 mip chain for each eligible opaque photograph.
+// This file mapping is shared across the palette. Unused payloads stay on disk.
+typedef struct {
+    char name[64];
+    uint16_t width,height;
+    uint32_t offset,length;
+} LCPhotoBlock;
+_Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+
+@interface LCPhotoBlocks : NSObject
+- (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots;
+- (void)bind:(SCNMaterial *)material;
+@end
+
+@implementation LCPhotoBlocks {
+    id<MTLDevice> _device;
+    NSData *_file;
+    NSDictionary<NSString *,NSNumber *> *_entries;
+    NSMapTable<NSString *,id<MTLTexture>> *_live;
+}
+- (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots {
+    if (!(self=[super init]) || !device.hasUnifiedMemory || !device.supportsBCTextureCompression) return nil;
+    _device=device;
+    for (NSURL *root in roots) {
+        NSURL *url=[root URLByAppendingPathComponent:@"city-photos.bin"];
+        _file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedAlways error:NULL];
+        if (_file) break;
+    }
+    if (_file.length<8 || memcmp(_file.bytes,"BCP1",4)) return nil;
+    uint32_t count;
+    memcpy(&count,(const uint8_t *)_file.bytes+4,4);
+    if (count>4096 || count>(_file.length-8)/sizeof(LCPhotoBlock)) return nil;
+    const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
+    NSMutableDictionary *entries=[NSMutableDictionary dictionaryWithCapacity:count];
+    for (uint32_t i=0;i<count;++i) {
+        const LCPhotoBlock *r=&records[i];
+        if (r->name[63] || !r->width || !r->height || r->width>512 || r->height>512 ||
+            r->width%4 || r->height%4 || r->offset<8+count*sizeof(*r) || r->offset>_file.length ||
+            r->length>_file.length-r->offset) return nil;
+        NSString *name=[NSString stringWithUTF8String:r->name];
+        if (!name.length || entries[name]) return nil;
+        entries[name]=@(i);
+    }
+    _entries=entries.copy;
+    _live=[NSMapTable strongToWeakObjectsMapTable];
+    return self;
+}
+
+- (id<MTLTexture>)texture:(LCPhotoBlock)entry {
+    NSUInteger w=entry.width,h=entry.height;
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBC1_RGBA_sRGB
+                                                                                width:w height:h mipmapped:YES];
+    desc.storageMode=MTLStorageModeShared;
+    desc.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> texture=[_device newTextureWithDescriptor:desc];
+    if (!texture) return nil;
+    const uint8_t *blocks=(const uint8_t *)_file.bytes+entry.offset;
+    NSUInteger left=entry.length;
+    for (NSUInteger i=0;i<texture.mipmapLevelCount;++i) {
+        NSUInteger row=((w+3)/4)*8,bytes=row*((h+3)/4);
+        if (left<bytes) return nil;
+        [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:i withBytes:blocks bytesPerRow:row];
+        left-=bytes;
+        blocks+=bytes;
+        w=MAX(1,w/2);
+        h=MAX(1,h/2);
+    }
+    return left ? nil : texture;
+}
+
+- (void)bind:(SCNMaterial *)material {
+    NSURL *url=material.diffuse.contents;
+    if (![url isKindOfClass:NSURL.class]) return;
+    NSString *name=url.lastPathComponent;
+    NSNumber *slot=_entries[name];
+    if (!slot) return;
+    @synchronized (_live) {
+        id<MTLTexture> texture=[_live objectForKey:name];
+        if (!texture) {
+            const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
+            texture=[self texture:records[slot.unsignedIntegerValue]];
+            if (!texture) return;
+            texture.label=name;
+            [_live setObject:texture forKey:name];
+        }
+        material.diffuse.contents=texture;
+    }
+}
+@end
+
+#endif
+
 @interface LCCityFinishes : NSObject
+#if TARGET_OS_OSX
+@property(nonatomic,strong) LCPhotoBlocks *photos;
+#endif
+- (void)bindPhoto:(SCNMaterial *)material;
 @property(nonatomic,strong) LCCityMap *city;
 @property(nonatomic,strong) LCStreetFinishes *street;
 @property(nonatomic,strong) LCNightWindowMasks *masks;
@@ -488,6 +585,11 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
 @implementation LCCityFinishes {
     SCNMaterial *_cast,*_deck,*_plaster,*_steel;
     SCNMaterialProperty *_panes;
+}
+- (void)bindPhoto:(SCNMaterial *)material {
+#if TARGET_OS_OSX
+    [_photos bind:material];
+#endif
 }
 - (SCNMaterial *)cast { return _cast ?: (_cast=LCArchitecturePhoto(@"concrete_wall_006",YES)); }
 - (SCNMaterial *)deck { return _deck ?: (_deck=LCArchitecturePhoto(@"concrete_floor_02",YES)); }
@@ -627,6 +729,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
     if (LCMeshIsFittedFacade(slot)) {
         NSDictionary *fit=LCFittedFacades()[slot-LCMeshFittedFacadeStart];
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
+        [library bindPhoto:wall];
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
         ApplyPhotoNight(masks,wall,nil,fit);
@@ -651,6 +754,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
     if (LCMeshIsStorefront(slot)) {
         NSDictionary *bay=LCArchitectureCatalog()[@"bays"][slot-LCMeshBayStart()];
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
+        [library bindPhoto:material];
         material.multiply.contents = warm;
         ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         return material;
@@ -659,6 +763,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
         NSDictionary *panel=LCArchitectureCatalog()[@"panels"][slot-LCMeshPanelStart()];
         NSString *name = panel[@"name"];
         SCNMaterial *material = LCArchitecturePhoto(name,NO);
+        [library bindPhoto:material];
         material.multiply.contents = warm;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;
@@ -734,7 +839,11 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
     LCCityFinishes *library=[LCCityFinishes new];
     library.city=city;
-    library.masks=[[LCNightWindowMasks alloc] initWithDevice:MTLCreateSystemDefaultDevice()];
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    library.masks=[[LCNightWindowMasks alloc] initWithDevice:device];
+#if TARGET_OS_OSX
+    library.photos=[[LCPhotoBlocks alloc] initWithDevice:device roots:city.roots];
+#endif
     library.street=[[LCStreetFinishes alloc] initWithRoots:city.roots low:city.low landCover:landCover];
     LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:LCMeshMaterialCount() resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) {
         NSInteger page=LCStreetArtPageForSlot(slot);
