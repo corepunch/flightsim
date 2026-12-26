@@ -185,6 +185,9 @@ int main(int argc,char **argv){
 #ifdef REAL_HOUSES
             if(end==-2) {
                 bundle();draw("unused-palette");
+                if(strcmp(getenv("BIND"),"url")&&strcmp(getenv("BIND"),"cg")){
+                    stock=nil;measure("palette-freed");return 0;
+                }
                 @autoreleasepool {houses(0,1);} draw("actual1");
                 @autoreleasepool {houses(1,4);} draw("actual4");
                 @autoreleasepool {houses(4,16);} draw("actual16");

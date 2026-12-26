@@ -380,7 +380,12 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
         // Keep full-size photos file-backed until a streamed block uses them.
         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
-        material.diffuse.contents = url;
+        const char *arm=getenv("BIND");
+        if(!strcmp(arm,"cg"))material.diffuse.contents = CFBridgingRelease(LCCityImageAtURL(url,0));
+        else if(!strcmp(arm,"skip")){}
+        else if(!strcmp(arm,"same"))material.diffuse.contents = LCBuildingTextureFile(@"doors.jpg");
+        else if(!strcmp(arm,"data"))material.diffuse.contents = [NSData dataWithContentsOfURL:url];
+        else material.diffuse.contents = url;
     }
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
