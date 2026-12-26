@@ -35,7 +35,10 @@ int main(void) { @autoreleasepool {
         ReviewRequire(MeshPoolStaticIndices(@[packed],device),@"Eligible groups were not pooled");
     }
     SCNGeometry *g=packed.geometry;
-    SCNGeometry *draw=g.levelsOfDetail.firstObject.geometry;
+    SCNLevelOfDetail *level=g.levelsOfDetail.firstObject;
+    ReviewRequire(g.levelsOfDetail.count==1 && level.worldSpaceDistance==0,
+                  @"Distance zero must select the pooled indices instead of uploading the CPU query elements");
+    SCNGeometry *draw=level.geometry;
     ReviewRequire(draw && draw.geometryElements.count==4 && g.geometryElements.count==4,@"Lost material groups");
     SCNNode *other=Panel(palette);
     SCNGeometry *before=other.geometry;
