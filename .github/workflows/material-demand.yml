@@ -1,7 +1,7 @@
 name: Compare cold material demand
 on:
   push:
-    branches: [qa/material-combined]
+    branches: [qa/material-proof]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       - name: Fetch paired revisions
         run: |
           git init
-          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" a2a384d26d4a181ff8420f1661adf3a7557a1c30
+          git fetch --no-tags --depth=16 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" 6d76a2cece0082bf5944f83e7f527d9be1d36eb0
           git checkout --detach "$GITHUB_SHA"
           python3 -m venv "$RUNNER_TEMP/boot"
           "$RUNNER_TEMP/boot/bin/python" -m pip install uv
@@ -25,21 +25,27 @@ jobs:
           root=build/HarborChecks/Optimized
           check=games/harbor-district/tests/Checks.mk
           map=games/harbor-district/data/maps/smena
-          for arm in combined base; do
-            if [[ "$arm" == base ]]; then
-              git checkout fed6e070 -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
+          for arm in combined palette base; do
+            if [[ "$arm" != combined ]]; then
+              rev=fed6e070
+              if [[ "$arm" == palette ]]; then rev=6d76a2ce; fi
+              git checkout "$rev" -- plugins sources games/harbor-district/cgame games/harbor-district/tests/Checks.mk
               git checkout dfe757b4 -- games/harbor-district/tests/GrandMeridianReview.m
             fi
             sed -i '' 's/frame<12/frame<(getenv("READ_FIRST")?1:12)/' games/harbor-district/tests/GrandMeridianReview.m
+            sed -i '' '/material.name = url.path;/a\
+              if (getenv("CITY_TRACE")) printf("PHOTO %s %d\\n",path.UTF8String,tiled);
+            ' plugins/city/render/CityMaterials.m
             make -j 4 -f "$check" root="$root" startup_release=1 prepare-public-interior-review
             if [[ "$arm" == combined ]]; then
               wait "$cook"
-              for review in WindowMaskIdentityReview HousingResidencyReview; do
+              for review in WindowMaskIdentityReview CanopyBakeReview; do
                 make -j 4 -f "$check" root="$root" review="$review" startup_release=1 "$root/Reviews/$review/review"
               done
             fi
-            for i in 1 2 3 night first; do
-              unset READ_FIRST
+            for i in 1 2 3 night first trace; do
+              unset READ_FIRST CITY_TRACE
+              if [[ "$i" == trace ]]; then export CITY_TRACE=1 READ_FIRST=1; fi
               if [[ "$i" == first ]]; then export READ_FIRST=1; fi
               export HARBOR_FIXED_HOUR=12
               if [[ "$i" == night ]]; then export HARBOR_FIXED_HOUR=23; fi
@@ -57,7 +63,10 @@ jobs:
               assert r['scenario']=={'width':1280,'height':768,'cars':330,'npcs':121}
               for phase in ('00-outdoor-CPU-before-draw','00-ready-before-draw','01-first-completed-frame','02-twelfth-completed-frame'):
                   print('LIVE',path.parent.name,phase,*[r[phase][k] for k in ('physicalBytes','mallocLiveBytes','deviceAllocatedBytes')])
-              control='probe-base-night' if 'night' in path.parent.name else 'probe-base-first' if 'first' in path.parent.name else 'probe-base-1'
+              if path.parent.name.endswith('-1'):
+                  print('CENSUS',path.parent.name,r['03-post-measurement-scene-census'])
+                  print('GEOMETRY',path.parent.name,r['04-mounted-city-geometry'])
+              control='probe-base-night' if 'night' in path.parent.name else 'probe-base-first' if 'first' in path.parent.name or 'trace' in path.parent.name else 'probe-base-1'
               base=(root/control/'last.bgra').read_bytes()
               b=(path.parent/'last.bgra').read_bytes()
               assert len(b)==len(base)
@@ -71,6 +80,4 @@ jobs:
           map=games/harbor-district/data/maps/smena
           export HARBOR_FIXED_WEATHER=clear
           "$root/Reviews/WindowMaskIdentityReview/review" "$map" 1
-          for hour in 10 12 15; do
-            HARBOR_FIXED_HOUR="$hour" "$root/Reviews/HousingResidencyReview/review" "$map"
-          done
+          "$root/Reviews/CanopyBakeReview/review" "$map" 1
