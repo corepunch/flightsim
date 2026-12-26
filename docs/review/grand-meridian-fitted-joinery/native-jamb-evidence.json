@@ -1,0 +1,1029 @@
+{
+  "routeIdentical": true,
+  "01-actual-public-door": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 0,
+      "above8": 0,
+      "above32": 0,
+      "peak": 0
+    }
+  },
+  "02-vestibule": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 162596,
+      "above8": 2,
+      "above32": 0,
+      "peak": 23
+    }
+  },
+  "03-reception-entry": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 51,
+          "above8": 50,
+          "above32": 50,
+          "peak": 125
+        },
+        {
+          "changedPixels": 2,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 53,
+          "above8": 50,
+          "above32": 50,
+          "peak": 125
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 7,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 4,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 3,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 109169,
+      "above8": 116,
+      "above32": 92,
+      "peak": 126
+    }
+  },
+  "04-reception-desk": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 64,
+          "above8": 64,
+          "above32": 64,
+          "peak": 120
+        },
+        {
+          "changedPixels": 2,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 66,
+          "above8": 64,
+          "above32": 64,
+          "peak": 120
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 84924,
+      "above8": 147,
+      "above32": 112,
+      "peak": 126
+    }
+  },
+  "04b-concierge-turn": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 93,
+          "above8": 70,
+          "above32": 63,
+          "peak": 118
+        },
+        {
+          "changedPixels": 3,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 94,
+          "above8": 70,
+          "above32": 63,
+          "peak": 118
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 3,
+          "above8": 0,
+          "above32": 0,
+          "peak": 2
+        },
+        {
+          "changedPixels": 2,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 5,
+          "above8": 0,
+          "above32": 0,
+          "peak": 2
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 80161,
+      "above8": 192,
+      "above32": 140,
+      "peak": 123
+    }
+  },
+  "05-grand-hall": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 240,
+          "above8": 211,
+          "above32": 211,
+          "peak": 128
+        },
+        {
+          "changedPixels": 17,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 247,
+          "above8": 211,
+          "above32": 211,
+          "peak": 128
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 6,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 36,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 34,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 162021,
+      "above8": 573,
+      "above32": 414,
+      "peak": 132
+    }
+  },
+  "06-gallery": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 776,
+          "above8": 720,
+          "above32": 720,
+          "peak": 137
+        },
+        {
+          "changedPixels": 26,
+          "above8": 0,
+          "above32": 0,
+          "peak": 4
+        },
+        {
+          "changedPixels": 786,
+          "above8": 720,
+          "above32": 720,
+          "peak": 137
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 1,
+          "above8": 0,
+          "above32": 0,
+          "peak": 1
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 222431,
+      "above8": 990,
+      "above32": 721,
+      "peak": 137
+    }
+  },
+  "07-lounge-entry": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 24258,
+      "above8": 1,
+      "above32": 0,
+      "peak": 15
+    }
+  },
+  "08-lounge": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 5096,
+      "above8": 0,
+      "above32": 0,
+      "peak": 2
+    }
+  },
+  "08b-hearth-turn": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 2720,
+      "above8": 0,
+      "above32": 0,
+      "peak": 3
+    }
+  },
+  "09-restored-street": {
+    "control": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "fitted": {
+      "repeat": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ],
+      "frame3To4": [
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        },
+        {
+          "changedPixels": 0,
+          "above8": 0,
+          "above32": 0,
+          "peak": 0
+        }
+      ]
+    },
+    "registeredOriginalToFitted": {
+      "changedPixels": 0,
+      "above8": 0,
+      "above32": 0,
+      "peak": 0
+    }
+  },
+  "posesIdentical": {
+    "01-actual-public-door": true,
+    "02-vestibule": true,
+    "03-reception-entry": true,
+    "04-reception-desk": true,
+    "04b-concierge-turn": true,
+    "05-grand-hall": true,
+    "06-gallery": true,
+    "07-lounge-entry": true,
+    "08-lounge": true,
+    "08b-hearth-turn": true,
+    "09-restored-street": true
+  },
+  "pass": true
+}
