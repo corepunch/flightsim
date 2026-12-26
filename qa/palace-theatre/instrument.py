@@ -50,6 +50,10 @@ static void CheckCrownMeshes(NSURL *map,BOOL current){
                         if(g.slot==LCMeshLetters)glyphs+=g.indices.length/12;
                     }
                 }
+                if(current && p.seed==1145716208){
+                    HCheck(glyphs==76 && [slots containsObject:@(LCMeshGreenPaintedTrim)]);
+                    HCheck(triangles<800);
+                }
                 if(current && p.seed==1466728528){
                     HCheck(glyphs==56 && [slots containsObject:@(LCMeshDeckLight)] && [slots containsObject:@(LCMeshGreenPaintedTrim)]);
                     HCheck(triangles<800);

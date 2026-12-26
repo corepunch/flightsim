@@ -1,7 +1,7 @@
 name: Palace Theatre House, same legal street and skyline day/night
 on:
   push:
-    branches: ['qa/harbor-palace-theatre-native']
+    branches: ['qa/harbor-palace-theatre-lower-name']
 permissions: {contents: read}
 jobs:
   native:

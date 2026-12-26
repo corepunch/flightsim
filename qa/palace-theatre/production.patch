@@ -1,5 +1,5 @@
 diff --git a/games/harbor-district/LANDMARKS.md b/games/harbor-district/LANDMARKS.md
-index 6a90552..86dafe4 100644
+index 6a90552..fd9e8f0 100644
 --- a/games/harbor-district/LANDMARKS.md
 +++ b/games/harbor-district/LANDMARKS.md
 @@ -81,7 +81,7 @@ interior or overwrite the existing shop/business identities.
@@ -11,12 +11,14 @@ index 6a90552..86dafe4 100644
  | Lantern Court | Three distinct slate/heritage roof profiles |
  | West Gardens | Octagonal belvedere lantern |
  | Fortune Exchange | Octagonal exchange rotunda and eastern pavilion |
-@@ -97,6 +97,12 @@ interior or overwrite the existing shop/business identities.
+@@ -97,6 +97,14 @@ interior or overwrite the existing shop/business identities.
  | Ferry Quay Hall | Gabled pier pavilion |
  | Boardwalk Belvedere | Compact mansard lookout |
  
 +The Palace’s marquee uses the two **existing** upper volumes. Its long faces
 +carry the theatre name; the narrow street-facing ends carry the monogram.
++A second fitted name band on the lower fly walls stays readable from a
++sidewalk even when the setback crown is hidden behind its masonry cornice.
 +The Electronics shop and its single 1.43 m doorway at grade are unchanged.
 +The lettering, close/far structural trim and thin lamp strips share existing
 +city material slots. No extra sign bitmap, shader, light or scene node.
@@ -91,10 +93,10 @@ index d0acc53..013c162 100644
  static inline BOOL LCBuildingLandmarkMargins(LCBuildingStyle style) {
      return style==LCBuildingStyleArtDeco || style==LCBuildingStyleGrandHotel ||
 diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
-index f5bd15b..bc1032f 100644
+index f5bd15b..82226b2 100644
 --- a/plugins/buildings/src/LCBuildingGenerator.m
 +++ b/plugins/buildings/src/LCBuildingGenerator.m
-@@ -448,6 +448,74 @@ static void LCLandmarkTrim(LCElevation e) {
+@@ -448,6 +448,98 @@ static void LCLandmarkTrim(LCElevation e) {
          LCLedge(e,e.shell,0,width,[e.plan floorBase:1]+.06f,.16f,.14f,0,trim,NULL);
  }
  
@@ -105,7 +107,8 @@ index f5bd15b..bc1032f 100644
 +    // The existing road glyph atlas has a 16×7 grid and a padded ink advance.
 +    float step=fminf(width/name.length,height*.59f),size=fminf(height,step*2.15f);
 +    for(NSUInteger i=0;i<name.length;i++){
-+        simd_float2 cell=LCSignGlyphCell([name characterAtIndex:i]);
++        unichar glyph=[name characterAtIndex:i];if(glyph==32)continue;
++        simd_float2 cell=LCSignGlyphCell(glyph);
 +        float x=e.wall.width*.5f+step*((name.length-1)*.5f-i),half=step*.74f;
 +        LCPanelMesh(e,e.shell,LCMeshLetters,x-half,x+half,y-size*.5f,y+size*.5f,z,
 +                    LC2(-1.f/16,1.f/7),LC2((cell.x+1)/16,cell.y/7),LCWHITE);
@@ -119,12 +122,35 @@ index f5bd15b..bc1032f 100644
 +        // A stage rigging house needs a tall, largely blind enclosure, not
 +        // repeated occupied office windows. Form deep raised brick piers and
 +        // an actual return under the fly-loft cornice.
-+        LCPlainPanel(e,e.shell,LCMeshBrick,0,w,b,t,0);
++        // The tall crown works across an avenue, but the stage-house cornice
++        // hides it at normal eye level from the west sidewalk. Fit the public
++        // name to the fly wall itself. The shallow enamel cabinet replaces
++        // brick within its bounds; stone piers stop at its metal frame.
++        BOOL broad=w>h*1.35f;
++        float inset=w*(broad?.12f:.14f),l=inset,r=w-inset,lo=b+h*.43f,hi=b+h*.72f;
++        float depth=-.18f;
++        LCLandmarkStrip(e,LCMeshBrick,0,l,b,b,t,t,0);
++        LCLandmarkStrip(e,LCMeshBrick,r,w,b,b,t,t,0);
++        LCLandmarkStrip(e,LCMeshBrick,l,r,b,b,lo,lo,0);
++        LCLandmarkStrip(e,LCMeshBrick,l,r,hi,hi,t,t,0);
++        LCFin(e,e.shell,ceramic,l,r,lo,hi,depth,0,.74f);
++        LCSlab(e,e.shell,edge,l,r,lo,0,depth,LCUNIT);
++        LCSlab(e,e.shell,edge,l,r,hi,depth,0,LCUNIT);
++        float rail=fminf(.15f,(hi-lo)*.08f);
++        LCLedge(e,e.shell,l-.08f,r+.08f,hi+rail,.27f,rail,0,edge,NULL);
++        LCLedge(e,e.shell,l-.08f,r+.08f,lo,.27f,rail,0,edge,NULL);
++        LCTheatreLettering(e,broad?@"PALACE THEATRE":@"PALACE",(lo+hi)*.5f,
++                           (r-l)*.91f,(hi-lo)*.83f,depth-.025f);
 +        int bays=MAX(2,(int)lroundf(w/4.5f));float pitch=w/bays;
 +        for(int i=0;i<=bays;i++) {
-+            float mid=LCClamp(i*pitch,.23f,w-.23f);
-+            LCFin(e,e.shell,stone,mid-.17f,mid+.17f,b+.10f,t-.48f,-.21f,0,.7f);
-+            LCSlab(e,e.shell,stone,mid-.17f,mid+.17f,t-.48f,-.21f,0,LCUNIT);
++            float mid=LCClamp(i*pitch,.23f,w-.23f),x0=mid-.17f,x1=mid+.17f;
++            if(x0>=l && x1<=r) {
++                LCFin(e,e.shell,stone,x0,x1,b+.10f,lo-rail,-.21f,0,.7f);
++                LCFin(e,e.shell,stone,x0,x1,hi+rail,t-.48f,-.21f,0,.7f);
++            } else {
++                LCFin(e,e.shell,stone,x0,x1,b+.10f,t-.48f,-.21f,0,.7f);
++            }
++            LCSlab(e,e.shell,stone,x0,x1,t-.48f,-.21f,0,LCUNIT);
 +        }
 +        LCLedge(e,e.shell,0,w,t-.06f,.24f,.32f,0,stone,NULL);
 +        return;
@@ -169,7 +195,7 @@ index f5bd15b..bc1032f 100644
  // Taller industrial containers, the maritime signal lantern and the civic
  // clock crown are genuine fixed opaque/glazed architectural components, not
  // randomly populated photo windows or invented premises. Their real surveyed
-@@ -455,6 +523,7 @@ static void LCLandmarkTrim(LCElevation e) {
+@@ -455,6 +547,7 @@ static void LCLandmarkTrim(LCElevation e) {
  static void LCSolidLandmarkElevation(LCElevation e) {
      float w=e.wall.width,b=e.wall.base,t=e.wall.top,h=t-b;
      NSInteger finish=LCBlindWallSlot(e.plan),trim=LCMeshGuardCap;
