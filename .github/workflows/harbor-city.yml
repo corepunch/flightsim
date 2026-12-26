@@ -122,10 +122,10 @@ jobs:
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-startup]')
         run: |
           build/HarborChecks/checks --check-metal
-          make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
+          HARBOR_RESIDENCY_QA=photos-url-actors make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
           cp build/HarborChecks/Startup/last.bgra "$RUNNER_TEMP/base.bgra"
-          for variant in photos-url no-cache-photos-url-actors no-cache-photos-url-crop-actors control photos-url-actors crop no-cache-photos-url-actors photos-url control; do
+          for variant in storefront-photos-url-actors photos-url-actors storefront-photos-url-actors photos-url-actors storefront-photos-url-actors; do
             echo "Matched city startup $variant"
             HARBOR_RESIDENCY_QA="$variant" HARBOR_FIXED_HOUR=12 build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review games/harbor-district/data/maps/smena "$RUNNER_TEMP/$variant" --startup
             plutil -p "$RUNNER_TEMP/$variant/resident-stages.plist"

@@ -65,7 +65,14 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
         if (group.slot < 0 || (NSUInteger)group.slot >= palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld", (long)group.slot];
         [elements addObject:MeshTriangles(group.indices, group.width)];
-        [materials addObject:palette[group.slot]];
+        SCNMaterial *material=palette[group.slot];
+        if([material.name hasPrefix:@"defer-bay:"]) {
+            NSString *file=[material.name substringFromIndex:10];
+            material.name=file;
+            material.diffuse.contents=[NSURL fileURLWithPath:file];
+            printf("BAY resolved slot %ld\n",(long)group.slot);
+        }
+        [materials addObject:material];
     }
     return LCSceneNode(LCSceneAttributes(_vertices, _colors), elements, materials);
 }
@@ -79,7 +86,14 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
         if(!element || group.slot<0 || (NSUInteger)group.slot>=palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld",(long)group.slot];
         [elements addObject:element];
-        [materials addObject:palette[group.slot]];
+        SCNMaterial *material=palette[group.slot];
+        if([material.name hasPrefix:@"defer-bay:"]) {
+            NSString *file=[material.name substringFromIndex:10];
+            material.name=file;
+            material.diffuse.contents=[NSURL fileURLWithPath:file];
+            printf("BAY resolved slot %ld\n",(long)group.slot);
+        }
+        [materials addObject:material];
     }
     return LCSceneNode(sources, elements, materials);
 }
