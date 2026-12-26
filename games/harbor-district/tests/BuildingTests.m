@@ -316,28 +316,29 @@ static void HCheckMeasuredOpening(LCRegionalBuilding *plan, LCWindowBay opening)
     HCheck(!LCBuildingWallWindow(wall, (simd_float2){box.l-0.01f,LCFacadeRectCenter(box).y}, plan, &matched));
 }
 
-static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings, LCBuildingDetail detail) {
+static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings) {
     const LCPlateBalcony *doors = balconies.bytes;
     const LCPlateOpening *cuts = openings.bytes;
     NSUInteger count = balconies.length/sizeof(*doors);
-    HCheck(mesh.groups.count == (count ? (detail == LCBuildingDetailSkyline ? 1 : 2) : 0));
+    HCheck(mesh.groups.count == (count ? 1 : 0));
     if (!count) return;
     NSMutableSet<NSData *> *corners = [NSMutableSet set];
     const HBuildingVertex *p = mesh.vertices.bytes;
-    for (LCMeshGroup *group in mesh.groups) {
-        HCheck(group.slot == 0 || group.slot == 1);
-        const uint32_t *ids = group.indices.bytes;
-        if (!group.slot) HCheck(group.indices.length == 30*count*sizeof(*ids));
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
-            HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
-            simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
-            HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
-            HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
-            if (!group.slot && a.ny == 1) {
-                for (NSUInteger j = 0; j < 3; j++) {
-                    HBuildingVertex v = p[ids[i+j]];
-                    [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
-                }
+    // Each mark owns one wall-backed box with a single concrete finish.
+    LCMeshGroup *group = mesh.groups.firstObject;
+    HCheck(group.slot == 0 && mesh.vertices.length == 20*count*sizeof(*p));
+    const uint32_t *ids = group.indices.bytes;
+    HCheck(group.indices.length == 30*count*sizeof(*ids));
+    for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
+        HCheck(ids[i] < 20*count && ids[i+1] < 20*count && ids[i+2] < 20*count);
+        HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
+        simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
+        HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
+        HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
+        if (a.ny == 1) {
+            for (NSUInteger j = 0; j < 3; j++) {
+                HBuildingVertex v = p[ids[i+j]];
+                [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
             }
         }
     }
@@ -434,7 +435,7 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
     for (NSUInteger i = 0; i < 3; i++) {
         LCBuildingDetail detail = HBuildingLevels[i];
         LCBuildingOutput *mesh = LCBuildingGenerateAtDetail(@[plan], detail);
-        HCheckBalconies(mesh.balconies, balconies, openings, detail);
+        HCheckBalconies(mesh.balconies, balconies, openings);
         NSUInteger count = HCheckPhotoMesh(mesh.shell, slots, photographed, nil, YES);
         if (i == 2) {
             HCheck(count == 6*photographed.count);
