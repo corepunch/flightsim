@@ -20,4 +20,19 @@ static void FreightMissionRules(void) {
     assert(BreachTacticsMove(&g,0,m.exit)&&g.status==BreachTacticsWon);
 }
 
-int main(void) { FreightMissionRules();return 0; }
+static void RallyRequiresConnectedFloor(void) {
+    // Movement seams separate two visible rooms. The open doorway below
+    // is reachable, but a marine beside the glass is more than two steps away.
+    uint8_t edges[24]={0},sight[24]={0};
+    for(int z=0;z<3;z++)edges[6*z+2]=1u<<GridEast;
+    BreachTacticsMap m={.width=6,.height=4,.levels=1,.tiles="......" "......" "......" ".....E",
+      .edgeMask=edges,.sightMask=sight,.starts={{{1,0,0},5,4,false},{{3,1,0},5,4,false}},
+      .unitCount=2,.exit={5,3,0},.corporal=0,.destinationCount=2,.requireExtraction=true,
+      .destinations={{2,1,0},{5,3,0}},.objectives={{BreachRally,0},{BreachVisit,0}}};
+    BreachTactics g;assert(BreachTacticsInit(&g,&m));
+    assert(BreachTacticsHasSight(&m,g.units[1].cell,m.destinations[0]));
+    assert(BreachTacticsMove(&g,0,m.destinations[0]) && g.destinationIndex==0);
+    assert(BreachTacticsMove(&g,1,(GridCell){2,3,0}) && g.destinationIndex==1);
+}
+
+int main(void) { FreightMissionRules();RallyRequiresConnectedFloor();return 0; }

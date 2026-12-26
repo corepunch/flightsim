@@ -224,6 +224,30 @@ BreachTacticsCell BreachTacticsDestination(const BreachTactics *game) {
         ? game->map->destinations[game->destinationIndex] : game->exit;
 }
 
+static bool RallyPassage(const void *context,GridCell from,GridCell to,GridDirection direction) {
+    (void)direction;
+    const BreachTacticsMap *map=context;
+    return Walkable(BreachTacticsTileAt(map,to)) && TerrainRise(map,from,to);
+}
+
+static bool WithinRallyReach(const BreachTacticsMap *map,GridCell from,GridCell station) {
+    if(from.level!=station.level || Range(from,station)>2 || !TerrainRise(map,from,station))return false;
+    if(Same(from,station))return true;
+    const GridSize size=TacticsGridSize(map);
+    if(TerrainDiagonal(map,from,station) &&
+       GridCanStep(size,map->edgeMask,from,station,RallyPassage,map))return true;
+    // Ignore actors while checking the room geometry. Another marine must
+    // occupy the station itself, so movement occupancy would reject a rally.
+    for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++){
+        GridCell middle=Offset(from,x,z);
+        if(!GridContains(size,middle) || Range(middle,station)!=1)continue;
+        if(TerrainDiagonal(map,from,middle) && TerrainDiagonal(map,middle,station) &&
+           GridCanStep(size,map->edgeMask,from,middle,RallyPassage,map) &&
+           GridCanStep(size,map->edgeMask,middle,station,RallyPassage,map))return true;
+    }
+    return false;
+}
+
 static void Evaluate(BreachTactics *game) {
     if (!Live(game,game->map->corporal)) { game->status=BreachTacticsLost; return; }
     const int checkpoints=game->map->destinationCount;
@@ -238,7 +262,8 @@ static void Evaluate(BreachTactics *game) {
         int j=game->destinationIndex;BreachObjective obj=game->map->objectives[j];
         GridCell cell=game->map->destinations[j];int near=0;bool occupied=false;
         for(int u=0;u<game->unitCount;u++)if(!game->units[u].enemy&&Live(game,u)){
-            GridCell p=game->units[u].cell;if(p.level==cell.level && Range(p,cell)<=2 && TerrainRise(game->map,p,cell))near++;
+            GridCell p=game->units[u].cell;
+            if(obj.kind==BreachRally && WithinRallyReach(game->map,p,cell))near++;
             if(Same(p,cell))occupied=true;
         }
         if(occupied&&((obj.kind==BreachRally&&near>=2) || (obj.kind==BreachSecure&&
