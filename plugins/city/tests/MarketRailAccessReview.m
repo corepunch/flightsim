@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../mesh/MeshPickableAttributes.h"
 
 // Native player input and actual rendered station steel, on the same cooked map.
 static const float AccessMezz=4.66f;
@@ -167,6 +168,68 @@ static void WalkStation(HWorld *world,LCCityMap *city,NSDictionary *station,NSDi
     }
 }
 
+// Keep the two fixtures in separate 40 m sections with distinct finishes.
+static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
+    LCRailSteelwork *source=[LCRailSteelwork new];
+    for (int i=0;i<2;++i)
+        [source box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
+               slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
+    SCNNode *legacy=[source nodeWithPalette:palette],*packed=[source nodeWithPalette:palette device:device];
+    ReviewRequire(legacy.childNodes.count==2 && packed.childNodes.count==2,@"Lost rail sections");
+    id<MTLBuffer> shared=nil;
+    NSUInteger offsets=0;
+    for (SCNNode *node in packed.childNodes) {
+        SCNGeometry *g=node.geometry,*old=nil;
+        for (SCNNode *ref in legacy.childNodes)
+            if (ref.geometry.firstMaterial==g.firstMaterial) old=ref.geometry;
+        SCNGeometryElement *e=g.geometryElements.firstObject;
+        ReviewRequire(old && e.bytesPerIndex==2 && [e.data isEqual:old.geometryElements.firstObject.data],
+                      @"Rail materials or compact indices changed");
+        SCNGeometrySource *n=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        SCNGeometrySource *a=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+        id<MTLBuffer> buffer=MeshAttributeBuffer(g,n);
+        if (!shared) shared=buffer;
+        ReviewRequire(buffer && shared==buffer && buffer==MeshAttributeBuffer(g,a) &&
+                      n.dataStride==4 && a.dataStride==4 && a.dataOffset==n.dataOffset+3 &&
+                      n.vectorCount==24 && a.vectorCount==24 && buffer.length==48*sizeof(MeshShadingVertex),
+                      @"Rail sections must share packed normal and visibility storage");
+        ReviewRequire(n.dataOffset==0 || n.dataOffset==24*sizeof(MeshShadingVertex),@"Invalid shading range");
+        offsets |= n.dataOffset ? 2 : 1;
+        SCNGeometrySource *p=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        SCNGeometrySource *uv=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
+        ReviewRequire(p.dataStride==20 && uv.dataStride==20 && uv.dataOffset==12,@"Expected compact CPU surface");
+        for (SCNGeometrySource *s in @[p,uv,n,a]) {
+            SCNGeometrySource *ref=[old geometrySourcesForSemantic:s.semantic].firstObject;
+            const uint8_t *bytes=MeshAttributeBytes(g,s,NULL);
+            for (NSUInteger i=0;i<24;++i) {
+                const uint8_t *data=bytes+s.dataOffset+i*s.dataStride;
+                const uint8_t *orig=(const uint8_t *)ref.data.bytes+ref.dataOffset+i*ref.dataStride;
+                if (s==p || s==uv) {
+                    ReviewRequire(!memcmp(data,orig,s==p?12:8),@"Rail positions or UVs changed");
+                    continue;
+                }
+                for (int j=0;j<(s==n?3:1);++j) {
+                    float f;
+                    memcpy(&f,orig+j*sizeof(float),sizeof(f));
+                    float actual=s==n ? ((const int8_t *)data)[j]/127.f : data[0]/255.f;
+                    ReviewRequire(fabsf(f-actual)<=(s==n ? .5f/127 : .5f/255)+.00001f,@"Wrong rail shading");
+                }
+            }
+        }
+    }
+    ReviewRequire(offsets==3,@"Rail shading ranges overlap");
+    NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
+    for (int i=0;i<2;++i) {
+        SCNVector3 from=SCNVector3Make(20.3f+80*i,8,20),to=SCNVector3Make(from.x,-2,20);
+        SCNHitTestResult *a=[legacy hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
+        SCNHitTestResult *b=[packed hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
+        ReviewRequire(a && b && a.faceIndex==b.faceIndex &&
+                      CGPointEqualToPoint([a textureCoordinatesWithMappingChannel:0],[b textureCoordinatesWithMappingChannel:0]),
+                      @"Native rail triangle hit or UV changed");
+    }
+}
+
+
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         ReviewRequire(argc==2&&MTLCreateSystemDefaultDevice(),@"Expected cooked map and native Metal");
@@ -189,7 +252,8 @@ int main(int argc,const char *argv[]) {
         LCRailCoach *coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&error];
         ReviewRequire(coach!=nil,error.localizedDescription);
         NSArray *palette=ReviewPalette(city),*steelPalette=LCRailPalette(city.roots,palette);
-        LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach];
+        CheckPackedSteel(steelPalette,MTLCreateSystemDefaultDevice());
+        LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach device:MTLCreateSystemDefaultDevice()];
         SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];
         ReviewRequire(steel!=nil,@"Cannot inspect actual generated portal, tracks and station geometry");
         for(NSDictionary *station in stations){

@@ -256,6 +256,11 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
 
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art {
+    return [self initWithSurvey:survey roots:roots palette:palette art:art device:nil];
+}
+
+- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
+                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _height = [survey[@"height"] floatValue];
     _root = [SCNNode node];
@@ -278,7 +283,7 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
     }
     _covers = [steel.covers copy];
     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
-    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette)]];
+    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
     return self;
 }
 

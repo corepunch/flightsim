@@ -128,7 +128,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     _garages = garages;
     worldScene.renderer = _scenery;
     if (city.elevatedRail) {
-        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach];
+        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
         [_scenery.vehicleOcclusion shadeRail:_rail.covers];
         [parent addChildNode:_rail.root];
     }

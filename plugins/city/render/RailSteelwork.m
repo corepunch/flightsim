@@ -1,4 +1,6 @@
 #import "CityRender.h"
+#import "../../mesh/Mesh.h"
+#import "../../mesh/MeshPickableAttributes.h"
 #import "../../buildings/src/LCBuilding.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
@@ -134,6 +136,59 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
     }
 }
 
+// Normals and baked visibility are the only non-pickable attributes of
+// steelwork. Share one immutable shading stream across all 40 m sections.
+// Keep each section's float positions and tiled UVs local for CPU picking.
+static NSUInteger RailShadingCount(const RailMember *members,NSUInteger count) {
+    NSUInteger total=0;
+    for (NSUInteger i=0;i<count;++i) {
+        RailMember m=members[i];
+        if (m.divisions.x<=0 || m.divisions.y<=0 || m.divisions.z<=0) return 0;
+        uint64_t x=(uint64_t)m.divisions.x+1,y=(uint64_t)m.divisions.y+1,z=(uint64_t)m.divisions.z+1;
+        // The two end faces are absent on uncapped girders.
+        uint64_t pairs=x*z+y*z+(m.capped?x*y:0);
+        if (pairs>UINT32_MAX/2 || total>NSUIntegerMax/sizeof(MeshShadingVertex)-pairs*2) return 0;
+        total+=pairs*2;
+    }
+    return total;
+}
+
+static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+                                id<MTLBuffer> shading,NSUInteger first) {
+    NSUInteger count=mesh.vertices.length/LCMeshStride;
+    if (!shading || !count || mesh.vertices.length%LCMeshStride || mesh.colors.length!=count*sizeof(simd_float4) ||
+        first>shading.length/sizeof(MeshShadingVertex) || count>shading.length/sizeof(MeshShadingVertex)-first) return nil;
+    MeshPickableVertex *cpu=malloc(count*sizeof(*cpu));
+    if (!cpu) return nil;
+    MeshShadingVertex *gpu=(MeshShadingVertex *)shading.contents+first;
+    const float *v=mesh.vertices.bytes,*color=mesh.colors.bytes;
+    for (NSUInteger i=0;i<count;++i,v+=8,color+=4) {
+        if (!(color[0]>=0 && color[0]<=1 && color[1]==color[0] && color[2]==color[0] && color[3]==1)) {
+            free(cpu);return nil;
+        }
+        memcpy(cpu[i].xyz,v,sizeof(cpu[i].xyz));
+        memcpy(cpu[i].uv,v+6,sizeof(cpu[i].uv));
+        for (NSUInteger j=0;j<3;++j) {
+            if (!(fabsf(v[j+3])<=1.000001f)) { free(cpu);return nil; }
+            gpu[i].normal[j]=(int8_t)lrintf(v[j+3]*127);
+        }
+        gpu[i].ambientVisibility=(uint8_t)lrintf(color[0]*255);
+    }
+    NSData *surface=[NSData dataWithBytesNoCopy:cpu length:count*sizeof(*cpu) freeWhenDone:YES];
+    NSMutableArray *elements=[NSMutableArray arrayWithCapacity:mesh.groups.count];
+    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:mesh.groups.count];
+    for (LCMeshGroup *group in mesh.groups) {
+        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
+        if (!element || group.slot<0 || (NSUInteger)group.slot>=palette.count) return nil;
+        [elements addObject:element];
+        [materials addObject:palette[group.slot]];
+    }
+    SCNGeometry *geometry=MeshPickableGeometryRange(surface,0,shading,first,count,elements);
+    if (!geometry) return nil;
+    geometry.materials=materials;
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
 @implementation LCRailSteelwork {
     NSMutableData *_members,*_covers;
 }
@@ -207,6 +262,10 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
 }
 
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+    return [self nodeWithPalette:palette device:nil];
+}
+
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
     NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSNumber *,NSMutableData *> *sections = [NSMutableDictionary dictionary];
     const RailMember *members = _members.bytes;
@@ -231,12 +290,20 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
     }
     SCNNode *root = [SCNNode node];
     root.name = @"Elevated steelwork";
-    for (NSData *section in sections.allValues) {
+    NSUInteger total=device ? RailShadingCount(members,_members.length/sizeof(*members)) : 0;
+    id<MTLBuffer> shading=total ? [device newBufferWithLength:total*sizeof(MeshShadingVertex)
+                                                     options:MTLResourceStorageModeShared] : nil;
+    shading.label=@"Rail steelwork: normals and sky visibility";
+    NSUInteger first=0;
+    for (NSData *section in sections.allValues) @autoreleasepool {
         LCMeshBatch *batch = [LCMeshBatch new];
         const RailMember *group = section.bytes;
         for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
         LCMesh *mesh = batch.mesh;
-        if (mesh) [root addChildNode:LCSceneMeshNode(mesh,palette)];
+        if (!mesh) continue;
+        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
+        if (node) first+=mesh.vertices.length/LCMeshStride;
+        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
     }
     return root;
 }

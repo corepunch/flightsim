@@ -738,7 +738,10 @@ spans the stair landings with a mezzanine below the tracks.
 [RailSteelwork.array](../../plugins/city/render/RailSteelwork.m) repeats canopy frames, lamps,
 railings and steps before the renderer computes local shadows and camera clearance.
 [RailFinish.palette](../../plugins/city/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
-to the steelwork independently of map material indices. [SurveyReview](../../plugins/city/tests/SurveyReview.m)
+to the steelwork independently of map material indices. On Metal, all steelwork
+sections share one immutable buffer of 8-bit normals and sky visibility. Each
+keeps local float positions, UVs and triangle groups for native hit testing.
+[SurveyReview](../../plugins/city/tests/SurveyReview.m)
 checks the mesh and captures platform and street views with `--stations`.
 
 **Elevated rail lighting.** [HarborRailVisibility](../../plugins/city/render/RailSteelwork.m) combines

@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../mesh/MeshPickableAttributes.h"
 
 typedef void (^ReviewShot)(NSString *,simd_float3,simd_float3,CGFloat);
 typedef void (^ReviewSave)(NSString *,CGSize);
@@ -83,7 +84,13 @@ static BOOL CheckImage(id object,size_t width,size_t height) {
     return CGImageGetWidth(image)==width && CGImageGetHeight(image)==height;
 }
 
-static float ReviewComponent(SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
+static float ReviewComponent(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
+    id<MTLBuffer> buffer = MeshAttributeBuffer(geometry,source);
+    if (buffer) {
+        const uint8_t *bytes = (const uint8_t *)buffer.contents + source.dataOffset + i*source.dataStride + component;
+        if ([source.semantic isEqual:SCNGeometrySourceSemanticColor]) return bytes[0]/255.f;
+        if ([source.semantic isEqual:SCNGeometrySourceSemanticNormal]) return ((const int8_t *)bytes)[0]/127.f;
+    }
     float value;
     memcpy(&value,(const uint8_t *)source.data.bytes+source.dataOffset+i*source.dataStride+component*sizeof(float),sizeof(value));
     return value;
@@ -106,12 +113,12 @@ static void CheckSteel(HRenderer *renderer,NSDictionary *rail) {
         SCNGeometrySource *vertices = [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
         ReviewRequire(colors && vertices,@"Missing steelwork vertices or AO");
         for (NSUInteger i=0;i<colors.vectorCount;++i) {
-            float shade = ReviewComponent(colors,i,0);
+            float shade = ReviewComponent(geometry,colors,i,0);
             darkest = fminf(darkest,shade);
             brightest = fmaxf(brightest,shade);
         }
         for (NSUInteger i=0;i<vertices.vectorCount;++i) {
-            if (ReviewComponent(vertices,i,1)>height+.50f) ++deckEdges;
+            if (ReviewComponent(geometry,vertices,i,1)>height+.50f) ++deckEdges;
         }
         triangles += ReviewTriangles(geometry);
     }
