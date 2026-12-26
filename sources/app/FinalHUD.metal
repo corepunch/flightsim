@@ -48,3 +48,14 @@ kernel void hudMerge(imageblock<HUDPixel, imageblock_layout_implicit> pixels,
     }
     pixels.write(result, tileXY);
 }
+
+vertex float4 hudFallbackVertex(uint vertexID [[vertex_id]]) {
+    return float4(vertexID == 1 ? 3.f : -1.f, vertexID == 2 ? 3.f : -1.f, 0.f, 1.f);
+}
+
+fragment float4 hudFallbackFragment(float4 position [[position]],
+                                    texture2d<float, access::read> overlay [[texture(0)]]) {
+    const float4 hud = overlay.read(uint2(position.xy));
+    if (all(hud == 0.f)) discard_fragment();
+    return linearFromSRGB(hud);
+}
