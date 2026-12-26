@@ -1,0 +1,50 @@
+name: Harbor crossing diagnostic
+
+on:
+  push:
+    branches:
+      - qa/harbor-205-crossing-baseline
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Observe stock north and south crossings for the original 460 seconds
+        run: |
+          set -eo pipefail
+          game=games/harbor-district
+          output="$RUNNER_TEMP/crossing"
+          mkdir -p "$output"
+          cp .github/diagnostics/harbor-crossing/Observe.m "$game/tests/CheckpointSessionReview.m"
+          make terrain-assets GAME=harbor-district > "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }
+          make -j3 -f "$game/tests/Checks.mk" review=CheckpointSessionReview build/HarborChecks/Reviews/CheckpointSessionReview/review >> "$output/build.log" 2>&1 || { tail -60 "$output/build.log"; exit 1; }
+          build/HarborChecks/Reviews/CheckpointSessionReview/review "$game/data/maps/smena" > "$output/main.tsv" 2>&1
+          python3 -B .github/diagnostics/harbor-crossing/compare.py "$output/main.tsv" "$output/main.tsv" > "$output/report.txt" 2>&1 || status=$?
+          head -6 "$output/report.txt"
+          tail -10 "$output/report.txt"
+          gzip "$output/main.tsv" "$output/build.log"
+          exit "${status:-0}"
+      - name: Keep matched physical and recovery traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-205-current-main-native
+          path: ${{ runner.temp }}/crossing/
+          retention-days: 7
