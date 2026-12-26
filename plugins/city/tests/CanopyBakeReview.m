@@ -108,6 +108,9 @@ int main(int argc,const char *argv[]) { @autoreleasepool {
     NSArray *palette=ReviewPalette(city);
     @autoreleasepool {
         NSArray *buildings=LCBuildingLightPalette(palette,city);
+        SCNMaterial *concrete=buildings[8];
+        for (NSNumber *slot in @[@48,@65,@79,@80,@88,@94,@96,@98,@99,@101,@102])
+            ReviewRequire(buildings[slot.unsignedIntegerValue]==concrete,@"Reserved street slot must resolve to the concrete receiver");
         SCNMaterial *skyline;
         @autoreleasepool { skyline=buildings[12]; }
         NSUInteger fit=LCMeshFittedFacadeStart+LCFacadeChoices(12,0).firstObject.unsignedIntegerValue;
