@@ -61,7 +61,8 @@ def storage(w):
             w.box(STEEL,(x-.085,0,z-.085),(x+.085,3.98,z+.085))
             w.box(HAZARD,(x-.115,0,z-.115),(x+.115,.21,z+.115))
     for level in (.18,1.49,2.77):
-        w.box(ZINC,(x0,level-.12,z0),(x1,level,z1))
+        # Stop at the lip. The trim owns its full underside.
+        w.box(ZINC,(x0,level-.12,z0),(x1,level,z1-.065))
         w.box(TRIM,(x0,level-.12,z1-.065),(x1,level+.025,z1+.065))
     # Cross-bracing is attached to the wall-side uprights, behind the cargo.
     for left,right in ((x0,-23.95),(-23.95,x1)):
@@ -91,7 +92,8 @@ def roller_bed(w):
     for x in (-19.95,-16.3,-12.7,-8.25):
         for z in (z0+.14,z1-.14):
             w.box(STEEL,(x-.13,0,z-.14),(x+.13,.72,z+.14))
-            w.box(ZINC,(x-.24,0,z-.21),(x+.24,.10,z+.21))
+            # The pad owns the lower 6 cm, including the shared front face.
+            w.box(ZINC,(x-.24,.06,z-.21),(x+.24,.10,z+.21))
         w.box(STEEL,(x-.11,.28,z0+.14),(x+.11,.41,z1-.14))
     for z in (z0,z1):
         w.box(STEEL,(x0,.57,z-.075),(x1,.95,z+.075))
