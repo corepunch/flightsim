@@ -115,7 +115,10 @@ def check(root,baseline=None):
         assert records[key]['crest']>minimum, (key,records[key]['crest'])
     assert records['grain-elevators']['crest']>33 and records['dock-signal-tower']['crest']>29
     assert all(r['crest']>r['baseRoof'] for r in records.values())
-    print('PASS: 20 original architectural landmarks, 55 exact supported raised collision volumes; original three crests preserved')
+    power=records['south-port-powerhouse']
+    assert [part['id'] for part in power['parts']][-2:]==['brick-boiler-stack','brick-stack-cap']
+    assert power['parts'][-1]['bottom']>=power['parts'][-2]['top']-.001
+    print('PASS: 20 original architectural landmarks, 57 exact supported raised collision volumes; original three crests preserved')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--map',type=Path,default=DEFAULT);ap.add_argument('--baseline',type=Path)

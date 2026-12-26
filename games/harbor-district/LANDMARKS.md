@@ -92,7 +92,7 @@ interior or overwrite the existing shop/business identities.
 | Azure Palace Seaside Hotel | Mansard roof and hip-roof turret |
 | West Port Foundry | Two-tier brick chimney, boiler clerestory |
 | Grain Elevators | Three original corrugated silo masses |
-| South Port Powerhouse | Gabled turbine hall and two transformer stacks |
+| South Port Powerhouse | Gabled turbine hall, two transformer stacks and a capped brick boiler chimney |
 | Dock Signal Tower | Glazed lantern over octagonal signal shaft |
 | Ferry Quay Hall | Gabled pier pavilion |
 | Boardwalk Belvedere | Compact mansard lookout |
