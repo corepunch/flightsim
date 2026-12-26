@@ -309,7 +309,9 @@ static void WalkActorRoute(HSession *session,SCNRenderer *renderer,const simd_fl
     NSUInteger at=0,steps=0;
     double ticks[3000],frames[3000];
     HWorld *world=session.world;
-    simd_int2 start=[world.city cell:world.player.position];
+    HCheck([world.city isKindOfClass:LCCityMap.class]);
+    LCCityMap *city=(LCCityMap *)world.city;
+    simd_int2 start=[city cell:world.player.position];
     while (at<count && steps<3000) @autoreleasepool {
         simd_float2 delta=points[at]-world.player.position;
         if (simd_length(delta)<.28f) { at++; continue; }
@@ -325,7 +327,7 @@ static void WalkActorRoute(HSession *session,SCNRenderer *renderer,const simd_fl
         [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         frames[steps++]=(CFAbsoluteTimeGetCurrent()-before)*1000;
     }
-    simd_int2 end=[world.city cell:world.player.position];
+    simd_int2 end=[city cell:world.player.position];
     printf("CROSS %s from %d,%d to %d,%d\n",stage.UTF8String,start.x,start.y,end.x,end.y);
     HCheck(at==count && steps && simd_any(start!=end));
     ResidentStages[stage]=@{@"tickMs":TickStats(ticks,steps),@"synchronousFrameMs":TickStats(frames,steps),@"ticks":@(steps)};
