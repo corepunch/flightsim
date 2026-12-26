@@ -3,6 +3,7 @@
 #import <TargetConditionals.h>
 
 #if TARGET_OS_OSX
+#import "Skeletal.h"
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -230,7 +231,7 @@ static uint8_t MaterialFlags(NSDictionary *element) {
 }
 static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     SCNMaterial *m = [SCNMaterial material];
-    m.lightingModelName = SCNLightingModelLambert;
+    SkeletalConfigureCharacterMaterial(m);
     m.doubleSided = (flags & LocalTwoSided) != 0;
     m.diffuse.wrapS = m.diffuse.wrapT = SCNWrapModeClamp;
     m.diffuse.minificationFilter = m.diffuse.mipFilter = m.diffuse.magnificationFilter = SCNFilterModeLinear;
