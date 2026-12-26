@@ -296,6 +296,40 @@ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     NSData *d=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
     HCheck([d writeToFile:path atomically:YES]);
 }
+static int TickCompare(const void *p,const void *q){
+    const double a=*(const double*)p,b=*(const double*)q;return (a>b)-(a<b);
+}
+static NSDictionary *TickStats(double *t, NSUInteger n) {
+    qsort(t,n,sizeof(*t),TickCompare);
+    double sum=0;NSUInteger slow=0;
+    for(NSUInteger i=0;i<n;i++){sum+=t[i];slow+=t[i]>16.667;}
+    return @{@"mean":@(sum/n),@"p50":@(t[(n-1)/2]),@"p95":@(t[(95*n-1)/100]),@"p99":@(t[(99*n-1)/100]),@"max":@(t[n-1]),@"over16ms":@(slow)};
+}
+static void WalkActorRoute(HSession *session,SCNRenderer *renderer,const simd_float2 *points,NSUInteger count,NSString *stage) {
+    NSUInteger at=0,steps=0;
+    double ticks[3000],frames[3000];
+    HWorld *world=session.world;
+    simd_int2 start=[world.city cell:world.player.position];
+    while (at<count && steps<3000) @autoreleasepool {
+        simd_float2 delta=points[at]-world.player.position;
+        if (simd_length(delta)<.28f) { at++; continue; }
+        simd_float2 direction=simd_normalize(delta)*fminf(1,simd_length(delta)*.75f);
+        simd_float2 forward=HForward(world.cameraYaw),right={-forward.y,forward.x};
+        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
+        [session tick:1.f/60 input:(HarborInput){.move={simd_dot(direction,right),simd_dot(direction,forward)}} viewport:ReviewSize];
+        double milliseconds=(CFAbsoluteTimeGetCurrent()-before)*1000;
+        ticks[steps]=milliseconds;
+        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+        [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                 commandBuffer:commands passDescriptor:ReviewPass];
+        [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+        frames[steps++]=(CFAbsoluteTimeGetCurrent()-before)*1000;
+    }
+    simd_int2 end=[world.city cell:world.player.position];
+    printf("CROSS %s from %d,%d to %d,%d\n",stage.UTF8String,start.x,start.y,end.x,end.y);
+    HCheck(at==count && steps && simd_any(start!=end));
+    ResidentStages[stage]=@{@"tickMs":TickStats(ticks,steps),@"synchronousFrameMs":TickStats(frames,steps),@"ticks":@(steps)};
+}
 static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger earlier) {
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
@@ -351,6 +385,14 @@ int main(int argc,char **argv){@autoreleasepool {
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+            simd_float2 spawn=w.player.position;
+            simd_float2 route[]={{-70.4,-112.4},{-32.5,-112.4},{-32.0,-111.15},{-22.0,-111.15},{-22.0,-113.5},{-16.4,-113.5}};
+            simd_float2 back[]={{-22.0,-113.5},{-22.0,-111.15},{-32.0,-111.15},{-32.5,-112.4},{-70.4,-112.4},spawn};
+            WalkActorRoute(session,renderer,route,6,@"03-outbound-ticks");
+            Shot(session,presentation,renderer,out,@"03-completed-populated-route");
+
+            WalkActorRoute(session,renderer,back,6,@"04-return-ticks");
+            Shot(session,presentation,renderer,out,@"04-completed-return");
         SaveResidentStages();
         return 0;
     }
