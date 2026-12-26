@@ -1,0 +1,12 @@
+{
+  "Pressure Lock": [[6, ["Shutter", 2, 3], ["Service", 6, 7], ["Freight", 9, 12]]],
+  "Intake Manifold": [[6, ["West filter", 3, 5], ["East filter", 9, 11]]],
+  "Heat Exchanger": [[7, ["Reactor bridge", 5, 5], ["Outer walk", 10, 11]]],
+  "Recovery Cradle": [[6, ["West platform", 3, 4], ["Between jaws", 7, 9], ["East platform", 12, 13]]],
+  "Flood Pumps": [[13, ["Lower west", 3, 4], ["Lower east", 10, 11]], [5, ["Upper west", 3, 4], ["Upper east", 10, 11]]],
+  "Relay Array": [[10, ["West catwalk", 1, 2], ["East catwalk", 13, 15]]],
+  "Maglev Exchange": [[12, ["Train west", 3, 4], ["Train east", 12, 13]], [6, ["Track west", 4, 5], ["Track east", 11, 12]]],
+  "Vent Stack": [[9, ["West ramp", 3, 4], ["Shutter", 7, 9], ["East ramp", 12, 13]]],
+  "Umbilical Dock": [[9, ["Port", 4, 5], ["Starboard", 11, 12]]],
+  "Signal Vault": [[8, ["West archive", 5, 6], ["Vault door", 9, 10], ["East archive", 13, 14]]]
+}

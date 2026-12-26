@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pressure Lock · Отчёт плейтеста</title>
+<style>
+:root{color-scheme:dark;--bg:#101617;--panel:#172122;--line:#354445;--ink:#f2f4e9;--muted:#a9bbba;--accent:#a8e8d2;--heat:#ffb75c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1340px;margin:auto;padding:clamp(20px,4vw,62px)}
+header{border-top:4px solid var(--accent);padding:24px 0 16px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2.4rem,6vw,5rem);line-height:1;letter-spacing:-.055em}
+h2{font-size:1.35rem}
+header p,.intro,.hint,caption{color:var(--muted)}
+header p{margin-top:12px}
+fieldset{border:0;padding:0;margin:20px 0 14px;min-width:0}
+legend{font-weight:700;margin-bottom:8px}
+.layers{display:flex;flex-wrap:wrap;gap:8px}
+.layers label{position:relative;cursor:pointer}
+.layers input{position:absolute;opacity:0}
+.layers span{display:block;padding:7px 12px;border:1px solid var(--line);border-radius:8px}
+.layers input:checked+span{background:var(--accent);color:#142625;border-color:var(--accent);font-weight:650}
+.layers input:focus-visible+span{outline:2px solid white;outline-offset:3px}
+.scale{display:flex;align-items:center;gap:10px;color:var(--muted);margin:10px 0 14px;font-variant-numeric:tabular-nums}
+.ramp{width:min(185px,35vw);height:8px;border-radius:4px;background:linear-gradient(90deg,#263638,var(--heat))}
+.boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+.board{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(12px,2vw,24px)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 14px}
+.finding{margin:12px 0;color:var(--heat)}
+.hint,.intro{max-width:85ch}
+.metrics div{border-top:1px solid var(--line);padding-top:6px}
+.metrics dt{font-size:.77rem;color:var(--muted)}
+.metrics dd{margin:0;font-size:clamp(1rem,2vw,1.5rem);font-weight:700;font-variant-numeric:tabular-nums}
+.map{display:block;width:100%;height:auto;max-height:590px;background:#121b1c;border-radius:8px;touch-action:manipulation}
+.tile{outline:none;cursor:crosshair}
+.tile:focus .base,.tile.active .base{stroke:#fff;stroke-width:2}
+.details{min-height:3.1em;padding:8px 0 0;color:var(--muted);font-variant-numeric:tabular-nums}
+.map-key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 20px;color:var(--muted);font-size:.82rem}
+.map-key b{color:var(--accent);font-family:monospace}
+.routes{margin-top:10px}
+.routes h3{margin:0 0 8px;font-size:.95rem}
+.route{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(24px,1fr) 4em;align-items:center;gap:8px;margin:4px 0;font-size:.82rem}
+.route output{text-align:right;font-variant-numeric:tabular-nums}
+.track{height:5px;border-radius:3px;background:var(--line)}
+.bar{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+section+section{margin-top:34px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+caption{text-align:left;padding:6px 0 12px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+thead th{color:var(--muted);font-weight:500;white-space:nowrap}
+.axis{fill:#a9bbba;font:10px system-ui,sans-serif}
+.symbol{font:700 10px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#172122;stroke-width:2.5px;pointer-events:none}
+@media(max-width:480px){.metrics{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Pressure Lock</h1>
+<p>Плейтест первого сектора · Signal Breach</p>
+<p id="method"></p>
+</header>
+<section aria-labelledby="maps-title">
+<h2 id="maps-title">Где отряд идёт и стреляет</h2>
+<p class="intro">Маршрут определяется по первому бойцу, который пересёк линию шлюза. При свободном выборе отряд может идти любым путём. Для остальных сценариев бойцам назначены конкретные проходы. Противники всегда свободны в выборе пути.</p>
+<fieldset><legend>Сценарий</legend><div class="layers" id="scenarios"></div></fieldset>
+<fieldset>
+<legend>Слой тепловой карты</legend>
+<div class="layers" id="layers"></div>
+</fieldset>
+<div id="view-controls" hidden>
+  <label><input id="photo" type="checkbox" checked> На игровом кадре</label>
+  <label><input id="overlay" type="checkbox" checked> Показать тепловую карту</label>
+</div>
+<p class="hint" id="layer-hint"></p>
+<div class="scale" id="scale"></div>
+<p class="hint" id="map-hint">Наведите курсор или выберите клетку. С клавиатуры используйте Tab и стрелки.</p>
+<div class="map-key">
+<span><b>#</b> Стена</span><span><b>▰</b> Низкое укрытие</span><span><b>≈</b> Разрыв пола</span><span><b>━</b> Дверь</span><span><b>◎</b> Контрольная точка</span><span><b>◆</b> Боец на старте</span><span><b>▲</b> Противник на старте</span>
+</div>
+<div class="boards" id="boards"></div>
+</section>
+<section>
+<h2>Как распределяются выстрелы</h2>
+<div class="scroll"><table>
+<caption>Для выбранного сценария. Вход — южнее развилки, грузовой отсек — справа от неё. Центр и шлюз разделяет северная стена зала. Входящие выстрелы включают промахи. Последняя колонка учитывает только попадания с уменьшенным уроном.</caption>
+<thead><tr><th>Версия</th><th>Зона</th><th>Заходили</th><th>Выстрелы отряда</th><th>Доля огня отряда</th><th>Входящие</th><th>За укрытием</th></tr></thead>
+<tbody id="zones"></tbody></table></div>
+</section>
+<section aria-labelledby="probes-title" id="probes">
+<h2 id="probes-title">Прогоны с заданным маршрутом</h2>
+<div class="scroll"><table>
+<caption>Засчитывается захват точки любым бойцом. Среднее число ходов рассчитано по успешным прогонам, потеря ОЗ — по всем прогонам.</caption>
+<thead><tr><th scope="col">Версия</th><th scope="col">Проход</th><th scope="col">Прогоны</th><th scope="col">Успех</th><th scope="col">Поражения</th><th scope="col">Лимит ходов</th><th scope="col">Ходы</th><th scope="col">Потеря ОЗ</th></tr></thead>
+<tbody id="probe-rows"></tbody>
+</table></div>
+</section>
+<section>
+<h2>Поведение отряда при свободном выборе</h2>
+<div class="scroll"><table>
+<caption>Боты знают план уровня. Они оценивают видимых противников, стоимость пути, риск получить урон и шанс попадания. Отличаются приоритеты стрельбы и безопасности. Боты слабо оценивают дальние обходы и не планируют совместную засаду.</caption>
+<thead><tr><th>Версия</th><th>Стиль</th><th>Прогоны</th><th>Успех</th><th>Ходы</th><th>Потеря ОЗ</th></tr></thead>
+<tbody id="styles"></tbody></table></div>
+</section>
+</main>
+<script>
+"use strict";
+const boards = __BOARDS__;
+const photo = document.querySelector("#photo");
+const overlay = document.querySelector("#overlay");
+photo.checked = boards.every(b=>b.frame);
+document.querySelector("#view-controls").hidden = !photo.checked;
+const config = boards[boards.length-1];
+const totalRuns = boards.reduce((n,b)=>n+b.stats.runs+Object.values(b.probes).reduce((a,p)=>a+p.runs,0),0);
+document.querySelector("#method").textContent = `Цель — достичь первой контрольной точки за ${config.limit} ходов и сохранить капрала. Всего партий — ${totalRuns}, по ${config.stats.runs} на сценарий. Для каждой версии использована одна серия случайных чисел с начальным значением ${config.seed}. Боты помогают сравнивать маршруты. Удовольствие от игры оценивают люди.`;
+const layers = {
+  visits: ["Посещения", "Доля прогонов, в которых хотя бы один боец отряда посетил клетку."],
+  attacks: ["Выстрелы отряда", "Суммарное число выстрелов, сделанных бойцами отряда из клетки."],
+  incoming: ["Выстрелы противника", "Суммарное число выстрелов противника, направленных в клетку."],
+  protected: ["Попадания по бойцам в укрытии", "Суммарное число попаданий противника по бойцам отряда, защищённым низким укрытием."]
+};
+const routes = {door:"Дверь", service:"Служебный проход", freight:"Грузовой проход", none:"Без пересечения"};
+const trials = {door:routes.door,service:routes.service,freight:routes.freight,split:"Дверь + фланг"};
+const tileNames = {".":"пол", "#":"стена", "C":"низкое укрытие", "~":"разрыв пола", " ":"пустота", "E":"контрольная точка"};
+const tileColors = {".":"#263638", "#":"#566566", "C":"#375450", "~":"#172228", " ":"#121b1c", "E":"#284c44"};
+const number = new Intl.NumberFormat("ru", {maximumFractionDigits:1});
+const format = value => value == null ? "—" : number.format(value);
+const percent = (count, runs) => runs ? 100 * count / runs : 0;
+const rate = (count, runs) => runs ? format(percent(count, runs)) + " %" : "—";
+const dom = (tag, parent, value) => {
+  const node = document.createElement(tag);
+  if (value != null) node.textContent = value;
+  parent.append(node);
+  return node;
+};
+const svg = (tag, parent, attrs, value) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, attr] of Object.entries(attrs)) node.setAttribute(name, attr);
+  if (value != null) node.textContent = value;
+  parent.append(node);
+  return node;
+};
+const bounds = {left:-12, right:12, top:-15, bottom:15};
+const step = 1.5;
+const size = 22;
+const margin = {left:42, top:24};
+const xy = (wx, wz) => [margin.left + ((wx - bounds.left) / step + .5) * size,
+  margin.top + ((wz - bounds.top) / step + .5) * size];
+const visible = (wx, wz) => wx >= bounds.left - .001 && wx <= bounds.right + .001 &&
+  wz >= bounds.top - .001 && wz <= bounds.bottom + .001;
+const mapWidth = ((bounds.right - bounds.left) / step + 1) * size + margin.left + 12;
+const mapHeight = ((bounds.bottom - bounds.top) / step + 1) * size + margin.top + 26;
+const elements = [];
+let layer = "visits";
+// Project floor centres through the square camera in BreachTacticsMode.
+function floorPoint(x,z) {
+  const k=Math.hypot(1,.32), depth=z+.6;
+  const f=mapWidth*.5/Math.tan(19*Math.PI/180)/(48-.32*depth/k);
+  return [mapWidth*.5+f*x, mapWidth*.5+f*depth/k, f*step];
+}
+function value(stats, index) {
+  const count = stats[layer][index] ?? 0;
+  return layer === "visits" ? percent(count, stats.runs) : count;
+}
+function displayValue(stats, index) {
+  return layer === "visits"
+    ? rate(stats.visits[index] ?? 0, stats.runs)
+    : format(value(stats, index));
+}
+function drawBoard(board, boardIndex, scenario) {
+  const {grid} = board;
+  const stats = scenario === "free" ? board.stats : board.probes[scenario];
+  const panel = dom("article", document.querySelector("#boards"));
+  panel.className = "board";
+  dom("h2", panel, board.label);
+  if (!stats) {
+    dom("p", panel, "В этой версии такой маршрут недоступен.");
+    return;
+  }
+  const metrics = dom("dl", panel);
+  metrics.className = "metrics";
+  for (const [label, result] of [
+    ["Прогоны", format(stats.runs)], ["Успех", rate(stats.success, stats.runs)],
+    ["Поражения", format(stats.loss)], ["Не успели", format(stats.timeout)],
+    ["Ходы при успехе", format(stats.turns)], ["Потеря ОЗ", format(stats.damage)]
+  ]) {
+    const pair = dom("div", metrics);
+    dom("dt", pair, label);
+    dom("dd", pair, result);
+  }
+  const frame = photo.checked && board.frame;
+  const map = svg("svg", panel, {class:"map", viewBox:`0 0 ${mapWidth} ${frame ? mapWidth : mapHeight}`,
+    role:"group", "aria-label":"Тепловая карта · " + board.label, "aria-describedby":"map-hint"});
+  if(frame) svg("image",map,{href:frame,x:0,y:0,width:mapWidth,height:mapWidth});
+  const [ox, oz] = grid.origin;
+  const cells = new Map();
+  const features = new Map();
+  const details = dom("p", panel);
+  details.className = "details";
+  details.id = "details-" + boardIndex;
+  details.setAttribute("aria-live", "polite");
+  const boardView = {stats, cells, details};
+  elements.push(boardView);
+  let selected;
+  function describe(cell) {
+    return `X ${format(cell.wx)} м, Z ${format(cell.wz)} м · ${tileNames[cell.tile] || "клетка"}` +
+      (cell.names.length ? " · " + cell.names.join(", ") : "") +
+      ` · ${layers[layer][0]}${layer === "visits" ? " " : " · "}${displayValue(stats, cell.index)}`;
+  }
+  boardView.describe = describe;
+  boardView.refresh = () => { if (selected) details.textContent = describe(selected); };
+  function choose(cell, focus) {
+    if (selected) {
+      selected.node.classList.remove("active");
+      selected.node.setAttribute("tabindex", "-1");
+    }
+    selected = cell;
+    cell.node.classList.add("active");
+    cell.node.setAttribute("tabindex", "0");
+    boardView.refresh();
+    if (focus) cell.node.focus();
+  }
+  for (const [i, [gx, gz]] of grid.destinations.entries()) {
+    features.set(gx + "," + gz, [{icon:"◎", label:"Контрольная точка " + (i+1), color:"#a8e8d2"}]);
+  }
+  for (const [gx, gz, , enemy] of grid.units) {
+    const key = gx + "," + gz;
+    if (!features.has(key)) features.set(key, []);
+    features.get(key).push({icon:enemy ? "▲" : "◆", label:enemy ? "Противник" : "Боец отряда", color:enemy ? "#f8a396" : "#b2e9ff"});
+  }
+  for (let gz = 0; gz < grid.height; gz++) {
+    for (let gx = 0; gx < grid.width; gx++) {
+      const wx = ox + gx * step, wz = oz + gz * step;
+      if (!visible(wx, wz)) continue;
+      const index = gz * grid.width + gx;
+      const tile = grid.tiles[index];
+      if (tile === " ") continue;
+      const [x, y, pitch] = frame ? floorPoint(wx,wz) : [...xy(wx, wz),size];
+      const key = gx + "," + gz;
+      const node = svg("g", map, {class:"tile", tabindex:"-1", role:"button"});
+      const rect = {x:x-pitch/2, y:y-pitch/2, width:pitch, height:pitch, rx:1.5};
+      svg("rect", node, {...rect, class:"base", fill:frame?"transparent":tileColors[tile] || tileColors["."], stroke:frame?"none":"#121b1c"});
+      const heat = svg("rect", node, {...rect, x:rect.x+1, y:rect.y+1, width:pitch-2,
+        height:pitch-2, rx:frame?4:1.5, fill:"#ffb75c", opacity:0, "pointer-events":"none"});
+      const marker = features.get(key) || [];
+      const names = marker.map(item => item.label);
+      const terrainIcon = {C:"▰", "#":"#", "~":"≈", E:"◎"}[tile];
+      if (!frame && terrainIcon && !marker.length) svg("text", node, {x,y,class:"symbol",fill:"#d1e4dc"}, terrainIcon);
+      if (!frame) marker.forEach(({icon,color}, i) => svg("text", node,
+        {x:x+(i-(marker.length-1)/2)*8,y,class:"symbol",fill:color}, icon));
+      const cell = {node, heat, index, gx, gz, wx, wz, tile, names};
+      cells.set(key, cell);
+      node.addEventListener("pointerenter", () => { details.textContent = describe(cell); });
+      node.addEventListener("pointerleave", boardView.refresh);
+      node.addEventListener("focus", () => choose(cell, false));
+      node.addEventListener("click", () => choose(cell, true));
+      node.addEventListener("keydown", event => {
+        const direction = {ArrowUp:[0,-1], ArrowDown:[0,1], ArrowLeft:[-1,0], ArrowRight:[1,0]}[event.key];
+        if (!direction) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            choose(cell, false);
+          }
+          return;
+        }
+        event.preventDefault();
+        const [dx,dz] = direction;
+        for (let nx = gx+dx, nz = gz+dz; nx >= 0 && nx < grid.width && nz >= 0 && nz < grid.height; nx += dx, nz += dz) {
+          const next = cells.get(nx + "," + nz);
+          if (next) { choose(next, true); break; }
+        }
+      });
+    }
+  }
+  if (!frame) {
+    for (const [x0,z0,x1,z1] of grid.doorEdges) {
+      const wx = ox + (x0+x1)*step/2, wz = oz + (z0+z1)*step/2;
+      if (!visible(wx,wz)) continue;
+      const [x,y] = xy(wx,wz);
+      const dx = z0 === z1 ? 0 : size*.38, dy = x0 === x1 ? 0 : size*.38;
+      svg("line", map, {x1:x-dx,x2:x+dx,y1:y-dy,y2:y+dy,stroke:"#a8e8d2","stroke-width":3,
+        "stroke-linecap":"round","pointer-events":"none"});
+    }
+    for (let wx = bounds.left; wx <= bounds.right; wx += 3) {
+      const [x] = xy(wx,0);
+      svg("text", map, {x,y:14,class:"axis","text-anchor":"middle"}, format(wx));
+    }
+    for (let wz = bounds.top; wz <= bounds.bottom; wz += 3) {
+      const [,y] = xy(0,wz);
+      svg("text", map, {x:26,y:y+3,class:"axis","text-anchor":"end"}, format(wz));
+    }
+    svg("text", map, {x:12,y:14,class:"axis"}, "Z, м");
+    svg("text", map, {x:mapWidth-14,y:mapHeight-7,class:"axis","text-anchor":"end"}, "X, м");
+  }
+  const initial = cells.get(grid.destinations[0].slice(0,2).join(",")) || cells.values().next().value;
+  if (initial) choose(initial, false);
+  const routeList = dom("div", panel);
+  routeList.className = "routes";
+  dom("h3", routeList, "Первое пересечение");
+  for (const [key,label] of Object.entries(routes)) {
+    const row = dom("div", routeList);
+    row.className = "route";
+    const count = stats.routes[key] ?? 0;
+    dom("span", row, label).title = `${format(count)} из ${format(stats.runs)}`;
+    const track = dom("span", row);
+    track.className = "track";
+    track.setAttribute("aria-hidden", "true");
+    const bar = dom("span", track);
+    bar.className = "bar";
+    bar.style.width = percent(count, stats.runs) + "%";
+    dom("output", row, rate(count, stats.runs));
+  }
+  for (const [key,label] of Object.entries(routes)) {
+    if (scenario==="free" && board.probes[key] && !stats.routes[key])
+      dom("p", panel, label+" ни разу не был первым выбором.").className="finding";
+  }
+  if (!stats.success) dom("p", panel, "Ни один отряд не дошёл до цели.").className="finding";
+  if (scenario==="split") dom("p", panel, `Капрал и напарник идут к двери, двое обходят справа. До захвата точки хотя бы один боец с каждой стороны успел пересечь линию шлюза в ${stats.both} из ${stats.success} успешных прогонов.`).className="finding";
+  const total = stats.attacks.reduce((a,b)=>a+b,0);
+  for (const [zone,name] of Object.entries({entry:"Вход",center:"Центр",freight:"Грузовой отсек",lock:"Шлюз и выход"})) {
+    const z=stats.zones[zone], row=dom("tr",document.querySelector("#zones"));
+    for (const v of [board.label,name,rate(z.visited,stats.runs),format(z.attacks),rate(z.attacks,total),format(z.incoming),format(z.protected)]) dom("td",row,v);
+  }
+}
+function refresh() {
+  const top = layer === "visits" ? 100 : Math.max(0,
+    ...elements.flatMap(({stats,cells}) => [...cells.values()].map(cell => value(stats,cell.index))));
+  const scale = document.querySelector("#scale");
+  scale.replaceChildren();
+  scale.setAttribute("aria-label", "Общая шкала тепловых карт");
+  dom("span", scale, "0");
+  dom("span", scale).className = "ramp";
+  dom("span", scale, format(top) + (layer === "visits" ? " %" : ""));
+  document.querySelector("#layer-hint").textContent = layers[layer][1] +
+    (photo.checked && overlay.checked ? " На игровом кадре яркость растёт по корню из значения, чтобы были видны редкие события." : "");
+  for (const {stats,cells,describe,refresh} of elements) {
+    for (const cell of cells.values()) {
+      const intensity=top ? value(stats,cell.index) / top : 0;
+      cell.heat.setAttribute("opacity", !overlay.checked ? 0 : photo.checked ? Math.sqrt(intensity)*.78 : intensity);
+      cell.node.setAttribute("aria-label", describe(cell));
+    }
+    refresh();
+  }
+}
+for (const [key,[label]] of Object.entries(layers)) {
+  const control = dom("label", document.querySelector("#layers"));
+  const input = dom("input", control);
+  input.type = "radio";
+  input.name = "layer";
+  input.checked = key === layer;
+  input.addEventListener("change", () => { layer = key; refresh(); });
+  dom("span", control, label);
+}
+let currentScenario="free";
+function scenarioView(key) {
+  currentScenario=key;
+  document.querySelector(".map-key").style.display=photo.checked?"none":"flex";
+  document.querySelector("#boards").replaceChildren();
+  document.querySelector("#zones").replaceChildren();
+  elements.length=0;
+  boards.forEach((board,i)=>drawBoard(board,i,key));
+  refresh();
+}
+for(const [key,name] of Object.entries({free:"Свободный выбор",...trials})) {
+  if(key!=="free" && !boards.some(b=>b.probes[key])) continue;
+  const label=dom("label",document.querySelector("#scenarios"));
+  const radio=dom("input",label);
+  radio.type="radio";
+  radio.name="scenario";
+  radio.checked=key==="free";
+  radio.addEventListener("change",()=>scenarioView(key));
+  dom("span",label,name);
+}
+scenarioView("free");
+photo.addEventListener("change",()=>scenarioView(currentScenario));
+overlay.addEventListener("change",refresh);
+const probeRows = document.querySelector("#probe-rows");
+for (const board of boards) {
+  for (const [key,name] of Object.entries({rush:"Прорыв",balanced:"Баланс",cautious:"Осторожность"})) {
+    const s=board.stats.styles[key];
+    if(!s) continue;
+    const row=dom("tr",document.querySelector("#styles"));
+    for (const v of [board.label,name,format(s.runs),rate(s.success,s.runs),format(s.turns),format(s.damage)]) dom("td",row,v);
+  }
+  for (const [key,label] of Object.entries(trials)) {
+    const stats = board.probes?.[key];
+    if (!stats) continue;
+    const row = dom("tr", probeRows);
+    dom("th", row, board.label).scope = "row";
+    for (const entry of [label,format(stats.runs),rate(stats.success, stats.runs),
+      format(stats.loss),format(stats.timeout),format(stats.turns),format(stats.damage)]) dom("td", row, entry);
+  }
+}
+document.querySelector("#probes").hidden = !probeRows.children.length;
+</script>
+</body>
+</html>
