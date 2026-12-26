@@ -228,3 +228,29 @@ wall moulding visible through the key press. The corrected backing sits ahead
 of the old bead; compiled rays prove all three rows now see only the lining.
 
 [The final native comparison](https://github.com/corepunch/flightsim/actions/runs/51823059221) follows six stops with no actor-position difference, checks eight identical cameras and restores the complete 42,933-byte city state on both exits. The [four registered before/after plates and raw-frame receipts](docs/review/grand-meridian-depth/) are documentation only, not packaged game textures.
+
+### One opaque finish per gallery-door reveal
+
+The four jambs beside the two rear openings stand **on** 20 cm marble plinths.
+The side panels end at the outer jambs and the lintels sit on top. Do not extend
+the stone shaft to the floor or the walnut panels to the edge of the opening:
+the solid outline stays the same, but the compiled BSP then has differently lit
+materials at exactly the same depth. In two stock native launches, one triangular
+part of the base could appear ivory in one launch and black in another.
+
+`meridian_depth_proof.py` clips the real compiled material triangles to the
+bottom and upper portion of every reveal and checks each area has one finish.
+The old map covered the same 0.0432 m² bottom test region with both ivory and
+marble. No shader depth bias, hidden replacement mesh or new raster is needed.
+The original 2.2 m openings and the walking hull remain unchanged.
+
+The reception counter uses the same fitted-join rule. The upper cabinet starts
+on its plinth; the recessed walnut and each marble toe own successive lower
+sections rather than placing an unbroken walnut front behind the four black
+ends. The previous map had a second 0.07155 m² walnut face in each tested bay.
+At the reception entry this left one pixel switching between marble and walnut
+across native launches, even after the gallery reveals were fixed. A compiled
+triangle-area guard proves each toe has a black face and no buried walnut front.
+The five revised solids are re-partitioned into ten with precisely the same union.
+The interior still has 624 certified curved spans and 31,488 curve triangles;
+there are now 375 authored brushes. No new texture or runtime draw override.

@@ -4,6 +4,52 @@ import struct
 from pathlib import Path
 
 
+def _reveal_area(points, bounds):
+    """Exact (up to float roundoff) triangle area inside a door reveal's Y/Z rectangle."""
+    p=[(v[1],v[2]) for v in points]
+    for axis,edge,sign in ((0,bounds[0],1),(0,bounds[1],-1),(1,bounds[2],1),(1,bounds[3],-1)):
+        if not p:return 0.
+        out=[];a=p[-1]
+        for b in p:
+            a_in=sign*(a[axis]-edge)>=0; b_in=sign*(b[axis]-edge)>=0
+            if a_in != b_in:
+                t=(edge-a[axis])/(b[axis]-a[axis])
+                out.append((a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])))
+            if b_in:out.append(b)
+            a=b
+        p=out
+    return .5*abs(sum(a[0]*b[1]-a[1]*b[0] for a,b in zip(p,p[1:]+p[:1])))
+
+
+def _check_gallery_reveals(triangles):
+    # Compile-time guard against identical-depth faces: the same solid union
+    # must have precisely one opaque finish on each side of the 2.2 m openings.
+    # Insets avoid measuring a different adjoining wall or the edge itself.
+    for x in (-6.5,-4.3,4.3,6.5):
+        sides=[(role,p) for role,*p in triangles if all(abs(v[0]-x)<.02 for v in p)]
+        for lo,hi,finish in ((.01,.19,'black-marble'),(.23,2.77,'ivory')):
+            bounds=(14.44,14.68,lo,hi);expect=(bounds[1]-bounds[0])*(hi-lo)
+            areas={}
+            for role,p in sides:areas[role]=areas.get(role,0.)+_reveal_area(p,bounds)
+            if abs(areas.get(finish,0.)-expect)>1e-5 or sum(v for key,v in areas.items() if key!=finish)>1e-5:
+                raise ValueError(f'Gallery jamb x={x} z={lo}:{hi} has overlapping/missing finishes: {areas}')
+    return 4
+
+
+def _check_counter_plinths(triangles):
+    # The cream counter's four marble toes are not veneers on a walnut box.
+    # An uncut walnut front behind the marble end creates a second occluder
+    # at near-identical depth on a real reception-camera ray.
+    for y in (7.35,8.32,9.29,10.26):
+        box=(y+.025,y+.70,.012,.118);expected=(box[1]-box[0])*(box[3]-box[2])
+        for x,finish,visible in ((3.52,'black-marble',True),(3.65,'dark-walnut',False)):
+            area=sum(_reveal_area(pts,box) for role,*pts in triangles
+                     if role==finish and all(abs(p[0]-x)<.008 for p in pts))
+            if abs(area-(expected if visible else 0.))>1.e-5:
+                raise ValueError(f'Counter bay at {y}: {finish} surface area {area}, exposed={visible}')
+    return 4
+
+
 def measure(data):
     if data[:8] != b'IBSP'+struct.pack('<i',46):
         raise ValueError('Grand Meridian requires a Quake III BSP')
@@ -66,7 +112,9 @@ def measure(data):
     for z in (1.42,1.94,2.51):close(cast((8.4,8.0,z),0),9.30,'book')
     under=cast((-1.6,22.30,.90),0);jamb=cast((-1.6,21.29,.90),0)
     close(under,-.77,'black-marble');close(jamb,-.98,'pale-stone')
-    return {'compiledArchIntradosMetres':spans,'compiledCofferZMetres':wells,
+    return {'certifiedSingleOwnerCounterPlinths':_check_counter_plinths(triangles),
+            'certifiedSingleFinishGalleryReveals':_check_gallery_reveals(triangles),
+            'compiledArchIntradosMetres':spans,'compiledCofferZMetres':wells,
             'compiledKeyPressDepthMetres':round(recess[0]-stile[0],3),
             'compiledHearthDepthMetres':round(under[0]-jamb[0],3)}
 
