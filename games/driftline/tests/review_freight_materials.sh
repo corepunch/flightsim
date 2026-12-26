@@ -8,4 +8,10 @@ tool=games/driftline/tests
 # Cold native processes actually execute both complete real game routes,
 # preserving the previous receiving and loader camera target points.
 bash "$tool/review_station_pair.sh" FreightEnvironment freight-material-route.json "$base" "$out" 3
-python3 "$tool/review_freight_materials.py" "$out"
+# Retain a stock-only witness for camera or harness work. A material repair
+# must compare distinct compiled maps in the actual six staged app bundles.
+if git diff --quiet "$base" -- games/driftline/art/station_freight.py; then
+    python3 "$tool/review_freight_materials.py" "$out"
+else
+    python3 "$tool/review_freight_materials.py" "$out" --require-changed-bsp
+fi
