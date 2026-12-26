@@ -1,0 +1,216 @@
+diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
+index 7b44f846..53bdf421 100644
+--- a/games/harbor-district/cgame/HPedestrians.m
++++ b/games/harbor-district/cgame/HPedestrians.m
+@@ -360,7 +360,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
+     NSUInteger _ordinaryNodeCount;
+     NSDictionary<NSNumber *,HBenchAnchor *> *_benches;
+-    NSDictionary<NSNumber *,NSData *> *_approachRooms; // physically certified dry approach to narrow ordinary painted curbs
++    NSDictionary<NSNumber *,NSData *> *_approachRooms; // physically certified dry approaches
++    NSDictionary<NSNumber *,id<HSignal>> *_signedApproachSignals;
+     BOOL _authoredDwell;
+     NSArray<NSNumber *> *_seeds;
+     NSMutableDictionary<NSNumber *,NSValue *> *_remote;
+@@ -543,18 +544,23 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+             if(cross.ground&&cross.walk>=0&&cross.walk<city.walkCount)[groundMarks addIndex:cross.walk];
+     uint32_t packetStamp=2166136261u;const uint8_t *roomRaw=graph.bytes;
+     if(landing)for(NSUInteger i=0;i<graph.length;i++)packetStamp=(packetStamp^roomRaw[i])*16777619u;
+-    if([landing isKindOfClass:NSDictionary.class]&&[landing[@"version"] isEqual:@1]&&
++    BOOL signedRooms=[landing isKindOfClass:NSDictionary.class]&&[landing[@"version"] isEqual:@2];
++    if([landing isKindOfClass:NSDictionary.class]&&(signedRooms||[landing[@"version"] isEqual:@1])&&
+        [landing[@"sourceStamp"] isEqual:@(packetStamp)]&&
+        [landing[@"rows"] isKindOfClass:NSArray.class]&&[landing[@"rows"] count]<=linkCount){
+-        NSMutableDictionary *byNode=[NSMutableDictionary dictionary];int prior=-1;BOOL valid=YES;
++        NSMutableDictionary *byNode=[NSMutableDictionary dictionary],*signedSignals=[NSMutableDictionary dictionary];
++        int prior=-1;BOOL valid=YES;
+         for(id row in landing[@"rows"]){
+             int node,endpoint,crossing;
+             if(![row isKindOfClass:NSArray.class]||[row count]!=4||!Index(row[0],(int)_ordinaryNodeCount,&node)||
+-               !Index(row[1],(int)_ordinaryNodeCount,&endpoint)||node==endpoint||
+-               !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||[city crossing:crossing]||![groundMarks containsIndex:crossing]||
++               !Index(row[1],(int)_ordinaryNodeCount,&endpoint)||
++               !Index(row[2],(int)city.walkCount,&crossing)||[_reservedWalks containsIndex:crossing]||
+                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
+                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
+-            BOOL existingCrossing=NO,ordinary=NO;
++            id<HSignal> signal=[city crossing:crossing];
++            BOOL signedCrossing=signal!=nil;
++            if(signedCrossing?!signedRooms:(![groundMarks containsIndex:crossing]||node==endpoint)){valid=NO;break;}
++            BOOL existingCrossing=NO,ordinary=signedCrossing&&node==endpoint;
+             for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
+             for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
+             if(!existingCrossing||!ordinary){valid=NO;break;}
+@@ -572,9 +578,11 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+                 accepted[count++]=room;wide|=room.radius>=1.339f;
+             }
+             if(!valid||!wide){valid=NO;break;}
+-            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];prior=node;
++            byNode[@(node)]=[NSData dataWithBytes:accepted length:count*sizeof(HLandingRoom)];
++            if(signal)signedSignals[@(node)]=signal;
++            prior=node;
+         }
+-        if(valid)_approachRooms=byNode.copy;
++        if(valid){_approachRooms=byNode.copy;_signedApproachSignals=signedSignals.copy;}
+     }
+     // At most one logical person per 3.8m street cell. Nodes on zebra
+     // endpoints are excluded; the actual crowd follows paths across them.
+@@ -1308,7 +1316,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
+ }
+ 
+ 
+-- (NSData *)approachCover:(NSIndexSet *)nodes origin:(simd_float2)origin {
++- (NSData *)approachCover:(NSIndexSet *)nodes origin:(simd_float2)origin signedGate:(id<HSignal>)gate {
+     if(!_approachRooms.count)return nil;
+     const simd_float2 *points=_nodes.bytes;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+     NSMutableIndexSet *anchors=[nodes mutableCopy];
+@@ -1320,6 +1328,8 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
+     HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
+     for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
+         if(simd_distance_squared(origin,points[n])>25)continue;
++        id<HSignal> roomGate=_signedApproachSignals[@(n)];
++        if(roomGate&&roomGate!=gate)continue;
+         count+=HLandingRead(_approachRooms[@(n)],rooms+count,HLocalLandingRoomLimit-count);
+     }
+     if(!HLandingContains(origin,rooms,count))return nil;
+@@ -1393,7 +1403,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+ 
+ - (BOOL)yieldForOrdinaryApproach:(HPerson *)p leader:(HPerson *)other cover:(NSData *)values {
+     HWalkAgenda *a=p.agenda;HPatrol *path=p.patrol,*r=other.patrol;
+-    if(!a||a.retreat>=0||!r||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
++    if(!a||a.retreat>=0||!r)return NO;
+     // Protect the leader's real remaining local path, not its heading;
+     // intersecting ordinary approach routes often have the same yaw.
+     HLandingProtectedSegment segments[10];int count=0;float travel=0;simd_float2 from=other.position;
+@@ -1417,7 +1427,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+     if(!_approachRooms.count)return NO;
+     simd_float2 ourStep,theirStep;
+     HPerson *other=ApproachMutualBlock(self,p,dt,&ourStep,&theirStep);
+-    if(!other||![self resident:other.agenda.seed orderedBefore:a.seed])return NO;
++    if(!other)return NO;
+     // The existing ordinary route's nearby nodes, not an arbitrary geometric
+     // search into the roadside. This can only nominate an attached dry disk.
+     NSUInteger nodeCount=_nodes.length/sizeof(simd_float2);
+@@ -1428,7 +1438,29 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+         if(j>=path.next&&a.gates[@(j)])break;
+         NSNumber *node=a.nodesAt[@(j)];if(node&&node.unsignedIntegerValue<nodeCount)[nodes addIndex:node.unsignedIntegerValue];
+     }
+-    NSData *cover=[self approachCover:nodes origin:p.position];
++    id<HSignal> gate=a.gates[@(path.next+1)];
++    NSInteger otherNext=other.patrol.next;
++    BOOL otherFirst=[self resident:other.agenda.seed orderedBefore:a.seed];
++    // Match the exact imminent entrance and classify the two incoming
++    // connectors using the actual first signed segment's axis.
++    if(gate&&gate==other.agenda.gates[@(otherNext+1)]){
++        simd_float2 entrance=HVec(path.route[path.next]),otherEntrance=HVec(other.patrol.route[otherNext]);
++        simd_float2 incoming=entrance-p.position,theirs=otherEntrance-other.position;
++        simd_float2 axis=HVec(path.route[path.next+1])-entrance;
++        float axis2=simd_length_squared(axis);
++        float ours2=simd_length_squared(incoming),theirs2=simd_length_squared(theirs);
++        float oursProjection=simd_dot(incoming,axis),theirProjection=simd_dot(theirs,axis);
++        BOOL along=2*oursProjection*oursProjection>ours2*axis2;
++        BOOL otherAlong=2*theirProjection*theirProjection>theirs2*axis2;
++        if(axis2<=0||along==otherAlong||fmaxf(ours2,theirs2)>.64f*.64f||
++           simd_distance_squared(entrance,otherEntrance)>.04f*.04f)gate=nil;
++        else {
++            float difference=sqrtf(ours2)-sqrtf(theirs2);
++            otherFirst=difference>.025f||(fabsf(difference)<=.025f&&otherFirst);
++        }
++    }else gate=nil;
++    if(!otherFirst)return NO;
++    NSData *cover=[self approachCover:nodes origin:p.position signedGate:gate];
+     HLandingRoom rooms[HLocalLandingRoomLimit];int count=HLandingRead(cover,rooms,HLocalLandingRoomLimit);
+     // Both actual normal proposed moves must lie wholly inside certified dry
+     // WALK, away from ROAD. An unsignaled marked-road traveller has no
+diff --git a/games/harbor-district/tests/PedestrianTests.m b/games/harbor-district/tests/PedestrianTests.m
+index 84a914d4..1252b69e 100644
+--- a/games/harbor-district/tests/PedestrianTests.m
++++ b/games/harbor-district/tests/PedestrianTests.m
+@@ -1393,16 +1393,27 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
+     NSDictionary *packet=city.pedestrianNetwork[@"groundApproachRooms"];if(!packet)return;
+     NSDictionary *decoded=[network valueForKey:@"approachRooms"];NSArray *rows=packet[@"rows"];
+     HCheck(rows.count&&decoded.count==rows.count);
++    NSUInteger ordinary=[rows indexOfObjectPassingTest:^BOOL(NSArray *row,NSUInteger index,BOOL *stop){
++        return ![city crossing:[row[2] integerValue]];
++    }];
++    NSUInteger signedEndpoint=[rows indexOfObjectPassingTest:^BOOL(NSArray *row,NSUInteger index,BOOL *stop){
++        return [row[0] isEqual:row[1]]&&[city crossing:[row[2] integerValue]]!=nil;
++    }];
++    HCheck(ordinary!=NSNotFound);
++    if([packet[@"version"] isEqual:@2]){
++        HCheck(signedEndpoint!=NSNotFound);
++        HCheck(decoded[rows[signedEndpoint][0]]);
++    }
+     // Stale source, fake ordinary endpoint and invalid room lists fail
+     // closed; old graph remains readable and all stock routes remain.
+     for(int mode=0;mode<4;mode++){
+         NSMutableDictionary *d=[city.pedestrianNetwork mutableCopy],*bad=[packet mutableCopy];
+         if(mode==0)bad[@"sourceStamp"]=@([packet[@"sourceStamp"] unsignedIntValue]+1u);
+         else{
+-            NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[0] mutableCopy];
++            NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[ordinary] mutableCopy];
+             if(mode==1)row[1]=row[0];else if(mode==2)row[3]=@[@[@0,@0,@100]];
+             else {NSInteger badWalk=-1;for(LCLocalZebraCrossing *cross in city.localYieldCrossings)if(!cross.ground){badWalk=cross.walk;break;} HCheck(badWalk>=0);row[2]=@(badWalk);}
+-            wrong[0]=row;bad[@"rows"]=wrong;
++            wrong[ordinary]=row;bad[@"rows"]=wrong;
+         }
+         d[@"groundApproachRooms"]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&![[(NSDictionary *)[fallback valueForKey:@"approachRooms"] allKeys] count]);
+     }
+@@ -1435,7 +1446,7 @@ static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
+             examined++;
+         }
+     }
+-    printf("PASS: %lu actual physically certified ordinary ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
++    printf("PASS: %lu actual physically certified ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
+ }
+ 
+ static void CheckSearchActual(void) {
+diff --git a/plugins/city/tools/city/traffic/approach_rooms.py b/plugins/city/tools/city/traffic/approach_rooms.py
+index fe22e088..8f2c17d0 100644
+--- a/plugins/city/tools/city/traffic/approach_rooms.py
++++ b/plugins/city/tools/city/traffic/approach_rooms.py
+@@ -1,4 +1,4 @@
+-"""Small physically certified local recovery rooms near narrow actual ordinary painted curbs.
++"""Small physically certified local recovery rooms near narrow painted curbs.
+ 
+ A landing is often an L-shaped elbow: its graph anchor is deliberately
+ near the inside corner, not the center of the usable sidewalk. Pack a
+@@ -152,7 +152,7 @@ def fit_final(root,fleet,source_solids,elevation):
+     endpoints=defaultdict(set);adjacent=defaultdict(set)
+     for a,b,w,flags in edges:
+         if max(a,b)>=public:continue
+-        if w in certified-reserved:
++        if w in (certified|signed)-reserved:
+             endpoints[a].add(w);endpoints[b].add(w)
+         elif w<0 and flags and math.dist(xy[a],xy[b])<=4:
+             adjacent[a].add(b);adjacent[b].add(a)
+@@ -171,15 +171,22 @@ def fit_final(root,fleet,source_solids,elevation):
+     solids=list(source_solids)+baked+packed_infrastructure(root/'world.bin',elevation)
+     fitted=dict(certify(dict(nodes=xy,edges=edges,reservedWalks=reserved),walk,road,solids,routes['signals'],anchors))
+     chosen={}
+-    for endpoint,ws in sorted(endpoints.items()):
+-        if endpoint in fitted:continue
+-        for anchor in sorted(adjacent[endpoint]):
+-            if anchor not in fitted:continue
+-            key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(ws))
+-            if anchor not in chosen or key<chosen[anchor][0]:chosen[anchor]=(key,fitted[anchor])
++    for eligible in (certified,signed):
++        for endpoint,ws in sorted(endpoints.items()):
++            walks=ws&eligible
++            if not walks:continue
++            if endpoint in fitted:
++                if eligible is signed and endpoint not in chosen:
++                    chosen[endpoint]=((0,endpoint,min(walks)),fitted[endpoint])
++                continue
++            for anchor in sorted(adjacent[endpoint]):
++                if anchor not in fitted:continue
++                key=(math.dist(xy[anchor],xy[endpoint]),endpoint,min(walks))
++                if anchor not in chosen or (eligible is certified and key<chosen[anchor][0]):
++                    chosen[anchor]=(key,fitted[anchor])
+     rows=[[i,key[1],key[2],rooms] for i,(key,rooms) in sorted(chosen.items())]
+     if rows:
+-        data['groundApproachRooms']=dict(version=1,sourceStamp=stamp(payload),rows=rows)
++        data['groundApproachRooms']=dict(version=2,sourceStamp=stamp(payload),rows=rows)
+         path.write_text(json.dumps(routes,ensure_ascii=False)+'\n')
+     print('Native physically certified ordinary ground dry approach rooms:',len(rows),'ordinary anchors;',sum(len(q[3]) for q in rows),'actual convex rooms',flush=True)
+     return rows
