@@ -45,7 +45,7 @@ jobs:
   cook-and-check:
     runs-on: macos-15
     # Twelve fully populated player round trips plus paired native captures.
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[harbor-rig-217]') && 32 || contains(github.event.head_commit.message, '[harbor-startup]') && 26 || contains(github.event.head_commit.message, '[harbor-st-elian]') && 32 || contains(github.event.head_commit.message, '[harbor-patch-grid]') && 32 || contains(github.event.head_commit.message, '[harbor-hotel-art-ab]') && 32 || contains(github.event.head_commit.message, '[harbor-scheduled-service]') && 95 || contains(github.event.head_commit.message, '[harbor-fitted-parking]') && 65 || contains(github.event.head_commit.message, '[harbor-lamp-power]') && 32 || contains(github.event.head_commit.message, '[harbor-villa]') && 42 || contains(github.event.head_commit.message, '[harbor-roofs]') && 42 || contains(github.event.head_commit.message, '[harbor-district-art]') && 42 || contains(github.event.head_commit.message, '[harbor-bench]') && 44 || (contains(github.event.head_commit.message, '[harbor-work-census]') && contains(github.event.head_commit.message, '[harbor-natural-freight]') && contains(github.event.head_commit.message, '[harbor-civic-service]')) && 70 || contains(github.event.head_commit.message, '[harbor-work-census]') && 44 || contains(github.event.head_commit.message, '[harbor-natural-freight]') && 35 || (contains(github.event.head_commit.message, '[harbor-market-rail-access]') || contains(github.event.head_commit.message, '[harbor-civic-service]')) && 32 || 18 }}
     steps:
       - name: Checkout exact source
         run: |
@@ -124,6 +124,30 @@ jobs:
           build/HarborChecks/checks --check-metal
           make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
           plutil -p build/HarborChecks/Startup/resident-stages.plist
+      - name: Count installed Harbor rig assets and isolated native actor owners
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
+        run: |
+          set -o pipefail
+          output="$RUNNER_TEMP/harbor-rig-217"
+          mkdir -p "$output"
+          root=build/HarborChecks/Optimized
+          review=CharacterRigResidencyReview
+          executable="$root/Reviews/$review/review"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$executable"
+          for launch in 1 2 3; do
+            "$executable" counters | tee "$output/launch-$launch.txt"
+          done
+          "$executable" inventory | tee "$output/inventory.txt"
+          if command -v usdcat >/dev/null; then
+            python3 -B games/harbor-district/tests/character-rig-inventory.py > "$output/source.json"
+          fi
+      - name: Keep isolated Harbor rig receipts for one day
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[harbor-rig-217]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbor-native-character-rigs
+          path: ${{ runner.temp }}/harbor-rig-217/
+          retention-days: 1
       - name: Verify actual public BSP entry, rooms and exit
         if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[harbor-grand-meridian]') || contains(github.event.head_commit.message, '[harbor-st-elian]'))
         run: |
