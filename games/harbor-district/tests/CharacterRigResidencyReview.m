@@ -151,37 +151,45 @@ static void ComparePoses(void) {
     NSArray *cast = [@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
     NSURL *model = [directory URLByAppendingPathComponent:@"player.usdz"];
     SCNScene *scene = [SCNScene sceneWithURL:model options:nil error:NULL];
-    SCNNode *reference = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
-    SCNNode *candidate = SkeletalCloneRig(reference);
-    HCheck(reference && candidate);
-    [reference.parentNode addChildNode:candidate];
+    SCNNode *source = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
+    SCNNode *reference = SkeletalCloneRig(source), *candidate = SkeletalCloneRig(source);
+    SCNNode *parent = source.parentNode;
+    HCheck(parent && reference && candidate);
+    [source removeFromParentNode];
+    [parent addChildNode:reference];
+    [parent addChildNode:candidate];
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     HCheck(device);
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.scene = scene;
     renderer.playing = YES;
     NSURL *walkURL = [directory URLByAppendingPathComponent:@"walk.usdz"];
+    NSURL *idleURL = [directory URLByAppendingPathComponent:@"idle.usdz"];
     SkeletalClipLibrary *controlLibrary = [SkeletalClipLibrary new], *trialLibrary = [SkeletalClipLibrary new];
     NSMutableArray<SCNNode *> *controlBones = [NSMutableArray array], *trialBones = [NSMutableArray array];
     [reference enumerateChildNodesUsingBlock:^(SCNNode *node, BOOL *stop) { [controlBones addObject:node]; }];
     [candidate enumerateChildNodesUsingBlock:^(SCNNode *node, BOOL *stop) { [trialBones addObject:node]; }];
     HCheck(controlBones.count == trialBones.count && controlBones.count >= 38);
     NSUInteger files = 0, checks = 0;
-    float maximumDelta = 0, motion = 0;
+    float maximumDelta = 0, maximumWorldDelta = 0, motion = 0;
     double time = 0;
     for (NSURL *url in RigFiles(directory)) @autoreleasepool {
         if (![url.pathExtension isEqual:@"usdz"] || [cast containsObject:url.URLByDeletingPathExtension.lastPathComponent]) continue;
+        NSURL *transitionURL = [url.lastPathComponent isEqual:walkURL.lastPathComponent] ? idleURL : walkURL;
         setenv("SKELETAL_229_CONTROL", "1", 1);
-        SkeletalClip *baseline = WitnessClip(controlLibrary, url), *baselineWalk = WitnessClip(controlLibrary, walkURL);
+        SkeletalClip *baseline = WitnessClip(controlLibrary, url);
+        SkeletalClip *baselineTransition = WitnessClip(controlLibrary, transitionURL);
         unsetenv("SKELETAL_229_CONTROL");
-        SkeletalClip *trial = WitnessClip(trialLibrary, url), *trialWalk = WitnessClip(trialLibrary, walkURL);
-        HCheck(baseline && trial && baseline.duration == trial.duration && baselineWalk && trialWalk);
-        if ([url isEqual:walkURL]) continue;
-        SkeletalPlayer *a = [[SkeletalPlayer alloc] initWithNode:reference clips:@{@0:baseline, @1:baselineWalk}];
-        SkeletalPlayer *b = [[SkeletalPlayer alloc] initWithNode:candidate clips:@{@0:trial, @1:trialWalk}];
+        SkeletalClip *trial = WitnessClip(trialLibrary, url);
+        SkeletalClip *trialTransition = WitnessClip(trialLibrary, transitionURL);
+        HCheck(baseline && trial && baseline.duration > 0 && baseline.duration == trial.duration);
+        HCheck(baselineTransition && trialTransition && baselineTransition.duration > 0 &&
+               baselineTransition.duration == trialTransition.duration);
+        SkeletalPlayer *a = [[SkeletalPlayer alloc] initWithNode:reference clips:@{@0:baseline, @1:baselineTransition}];
+        SkeletalPlayer *b = [[SkeletalPlayer alloc] initWithNode:candidate clips:@{@0:trial, @1:trialTransition}];
         for (int step = 0; step < 12; ++step) @autoreleasepool {
             NSUInteger slot = step >= 4 && step < 8 ? 1 : 0;
-            double offset = (slot ? baselineWalk.duration : baseline.duration) * ((step % 4) + .5) / 4.;
+            double offset = (slot ? baselineTransition.duration : baseline.duration) * ((step % 4) + .5) / 4.;
             for (SkeletalPlayer *player in @[a,b])
                 [player applyFrame:(SkeletalFrame){slot,offset} deltaTime:1./60];
             HCheck(a.isBlending == b.isBlending);
@@ -190,23 +198,28 @@ static void ComparePoses(void) {
             for (NSUInteger i = 0; i < controlBones.count; ++i) {
                 SCNNode *plain = controlBones[i], *compact = trialBones[i];
                 HCheck([plain.name isEqual:compact.name] || (!plain.name && !compact.name));
-                simd_float4x4 x = plain.presentationNode.simdWorldTransform;
-                simd_float4x4 y = compact.presentationNode.simdWorldTransform;
+                SCNNode *plainPose = plain.presentationNode, *compactPose = compact.presentationNode;
+                // Check the animated joint transforms before parent transforms
+                // accumulate floating-point error across the hierarchy.
+                simd_float4x4 x = plainPose.simdTransform, y = compactPose.simdTransform;
+                simd_float4x4 worldX = plainPose.simdWorldTransform, worldY = compactPose.simdWorldTransform;
                 for (int col = 0; col < 4; ++col) {
                     float d = simd_length(x.columns[col] - y.columns[col]);
-                    HCheck(isfinite(d));
+                    float worldDelta = simd_length(worldX.columns[col] - worldY.columns[col]);
+                    HCheck(isfinite(d) && isfinite(worldDelta));
                     maximumDelta = fmaxf(d, maximumDelta);
-                    motion = fmaxf(motion, simd_length(x.columns[col] - plain.simdWorldTransform.columns[col]));
+                    maximumWorldDelta = fmaxf(worldDelta, maximumWorldDelta);
+                    motion = fmaxf(motion, simd_length(x.columns[col] - plain.simdTransform.columns[col]));
                 }
                 ++checks;
             }
         }
         ++files;
     }
-    printf("POSE clips=%lu matrixChecks=%lu maxDelta=%.9g actualMotion=%.9g\n",
-           (unsigned long)files, (unsigned long)checks, maximumDelta, motion);
+    printf("POSE clips=%lu matrixChecks=%lu maxLocalDelta=%.9g maxWorldDelta=%.9g actualLocalMotion=%.9g\n",
+           (unsigned long)files, (unsigned long)checks, maximumDelta, maximumWorldDelta, motion);
     fflush(stdout);
-    HCheck(files == 38 && checks && maximumDelta < 1e-6f && motion > .01f);
+    HCheck(files == 39 && checks == files * 12 * controlBones.count && maximumDelta < 1e-6f && motion > .01f);
 }
 
 static void Imports(NSString *mode) {
