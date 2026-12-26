@@ -48,5 +48,13 @@ report(
     ("Physical footprint:", "Physical footprint (peak):", "REGION TYPE", "VIRTUAL", "TOTAL"),
     vmmap_row,
 )
+# Keep the diagnostic external to the renderer and accept only aggregate
+# Objective-C class/count/size rows. Raw heap output can include addresses and
+# object contents, so it is never printed or retained. This is a separate
+# instrumented launch from the scored startup measurements.
+heap_row = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_.$<> -]{0,80}[ ]{2,}[\d,]+[ ]{2,}[\d,.]+(?:[ ]+(?:B|bytes|KB|MB|GB))?"
+)
+report("heap", ["-s", "-objc", "-noContent", pid], ("Class Name",), heap_row)
 if not charged:
     sys.exit("No native footprint category rows were available")
