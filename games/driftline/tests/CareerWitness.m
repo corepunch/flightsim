@@ -328,7 +328,7 @@ static void PrizeProof(void){
     CHECK(w.shots[0].damage==13 && simd_dot(w.shots[0].velocity,w.shots[1].velocity)>0);
     CHECK(simd_distance(w.shots[0].velocity,w.shots[1].velocity)>5);
     for(int k=0;k<35;k++)Tick(w,(DInput){0});
-    CHECK(enemy.hull==22 && !w.shots.count);
+    CHECK(enemy.hull==22 && enemy.drivesDown && !w.shots.count);
     Tick(w,(DInput){.cycleWeapon=true});HoldFire(w,60);
     CHECK(w.actionProgress>.49f && w.utilityTarget==enemy);
     Tick(w,(DInput){0});HoldFire(w,119);CHECK(![t ownsShip:enemy.prizeFit]);
@@ -338,6 +338,8 @@ static void PrizeProof(void){
     CHECK(simd_distance(prize.position,enemy.position)<.01 && w.hull<w.maxHull*.5f);
     CHECK(dealer.parked && [w.recoveryStation isEqual:dealer.station] && w.craft.count==15);
     CHECK(!t.piratesDestroyed && !t.bountiesClaimed && t.ledger.credits==paid && Holds(t,@"minerals",@[@0]));
+    HoldFire(w,40);CHECK(!w.shots.count);
+    Tick(w,(DInput){0});HoldFire(w,1);CHECK(w.shots.firstObject.fromPlayer);
     restored=Reload();
     CHECK(restored.craft.count==15 && [[restored craftNamed:prize.identifier].instanceID isEqual:prize.instanceID]);
     CHECK([[restored ownedCraftStation:dealer.identifier] isEqual:dealer.station]);

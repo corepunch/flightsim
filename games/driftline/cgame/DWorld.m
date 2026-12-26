@@ -262,6 +262,7 @@ static NSURL *DExplicitSaveURL(NSURL *directory) {
     NSString *_lastDock;
     NSMutableArray<DShot *> *_shots;
     float _gunCool;
+    BOOL _waitForRelease;
     NSString *_actionID;
     NSString *_utilityHint;
     float _ambushCool;
@@ -2140,7 +2141,6 @@ static const float DTugCruise=13.f, DTugLift=5.f, DTugSlew=1.6f;
     DBody *body = [self addCombatBody:identifier asset:@"CorsairCutter" style:@"corsair"
                                  name:callsign position:position];
     body.pirate = YES;
-    body.disabledAttitude=simd_quaternion(0,(simd_float3){0,1,0});
     NSArray *fits=JSONArray(DSector(),@"raiderFits");
     if (fits.count) body.prizeFit=[_trade fitNamed:fits[(_pirateSerial-1)%fits.count]].identifier;
     body.hostile = YES;
@@ -2453,6 +2453,7 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
     [self moveSectorNPC:body desired:desired dt:dt ambient:NO];
 }
 - (void)patrolPirate:(DBody *)body dt:(float)dt {
+    if (body.drivesDown) { body.velocity=0; return; }
     if(body.path.count<2)return;
     NSInteger index=body.pathIndex;
     if(index<0||index>=(NSInteger)body.path.count)index=0;
@@ -2490,13 +2491,6 @@ static BOOL DSectorSolidNPCObstacle(DBody *other,BOOL ambient) {
         if(t.hit){upper=fminf(upper,first+(last-first)*(t.startSolid?0:t.fraction));touched=YES;}
     }
     if(touched)*end=a+upper*segment;return touched;
-}
-
-// A damaged raider loses its drive, but its gun and nearby escorts stay
-// live. A contract target must remain available for the named kill.
-static BOOL DDrivesDown(DBody *body) {
-    return body.pirate && body.hull>0 && body.hull<=body.maxHull*.5f &&
-        body.prizeFit.length && !body.bountyContractID.length;
 }
 
 - (DBody *)aimedUtilityTarget {
@@ -2573,6 +2567,7 @@ static BOOL DDrivesDown(DBody *body) {
     _cargoRevision++;
     _utilityTarget=nil;
     _utilityMode=NO;
+    _waitForRelease=YES;
     _boosting=NO;
     _gunCool=.4f;
     _enteredPort=nil;
@@ -2590,7 +2585,7 @@ static BOOL DDrivesDown(DBody *body) {
     if (!body) _utilityHint=@"driftline.prompt.utility";
     else if (body.bountyContractID.length) _utilityHint=@"driftline.prompt.bountylock";
     else if (body.pirate && [_trade ownsShip:body.prizeFit]) _utilityHint=@"driftline.prompt.duplicate";
-    else if (body.pirate && !DDrivesDown(body)) _utilityHint=@"driftline.prompt.disable";
+    else if (body.pirate && !body.drivesDown) _utilityHint=@"driftline.prompt.disable";
     else if (body.oreCapacity && !body.oreLeft) _utilityHint=@"driftline.prompt.depleted";
     else if (range>140) _utilityHint=@"driftline.prompt.range";
     else if (simd_length(player.move.velocity)>25 || _boosting) _utilityHint=@"driftline.prompt.brake";
@@ -2662,12 +2657,12 @@ static BOOL DDrivesDown(DBody *body) {
             float radial=clampf((dist-105.f)/70.f,-1,1);
             float lateral=dist>300.f?.12f:.60f;
             simd_float3 direction=simd_normalize(toward*radial+side*(lateral*sign));
-            if (DDrivesDown(body)) body.velocity=0;
+            if (body.drivesDown) body.velocity=0;
             else [self advancePursuer:body toward:body.position+direction*150.f dt:dt];
             body.fireCool -= dt;
             if (body.fireCool <= 0 && dist < 240) {
                 [self fireFrom:body.position direction:delta speed:160 damage:9 fromPlayer:NO owner:body.identifier];
-                body.fireCool = DDrivesDown(body)?2.4f:1.15f;
+                body.fireCool = body.drivesDown?2.4f:1.15f;
             }
         } else if ([body.role containsString:@"patrol"] && ![body.style isEqualToString:@"corsair"] && _trade.heat < 3) {
             DBody *pirate = [self nearestPirateTo:body.position];
@@ -2720,12 +2715,16 @@ static BOOL DDrivesDown(DBody *body) {
             for (DBody *body in _bodies) {
                 if (!body.pirate || body.hull <= 0) continue;
                 if (DSegmentHits(shot.position, next, body.position, 16)) {
-                    BOOL disabled=DDrivesDown(body);
                     body.hull -= shot.damage;
-                    if (!disabled && DDrivesDown(body)) {
+                    // Only the pilot's disabling shot opens a transport lock.
+                    // Patrol fire continues the normal moving pursuit.
+                    if (shot.fromPlayer && body.prizeFit.length && !body.bountyContractID.length &&
+                        !body.drivesDown && body.hull>0 && body.hull<=body.maxHull*.5f) {
+                        body.drivesDown=YES;
                         body.disabledAttitude=simd_length_squared(body.velocity)>1
                             ? LookRotation(simd_normalize(body.velocity),(simd_float3){0,1,0}) : player.orientation;
-                        if (shot.fromPlayer) [self note:@"driftline.toast.disabled"];
+                        body.velocity=0;
+                        [self note:@"driftline.toast.disabled"];
                     }
                     [self cue:@"impact"];
                     hit = YES;
@@ -2749,6 +2748,8 @@ static BOOL DDrivesDown(DBody *body) {
 }
 
 - (void)step:(float)dt input:(DInput)input {
+    if (!input.fire) _waitForRelease=NO;
+    if (_waitForRelease) input.fire=false;
     _utilityTarget=nil;
     _utilityHint=nil;
     if (!input.fire || input.help || _helpOpen || input.chart || self.parkingTransit ||
@@ -2800,7 +2801,10 @@ static BOOL DDrivesDown(DBody *body) {
         else if (input.market) [self showServicePanel:DServiceMarket];
     } else {
         if (input.market) [self cycleNav];
-        if (input.cycleWeapon) _utilityMode=!_utilityMode;
+        if (input.cycleWeapon) {
+            _utilityMode=!_utilityMode;
+            if (!_utilityMode && input.fire) { _waitForRelease=YES; input.fire=false; }
+        }
         BOOL firing=input.fire;
         if (_utilityMode) input.fire=false;
         [self stepFlight:dt input:input];
@@ -2932,6 +2936,7 @@ static BOOL DDrivesDown(DBody *body) {
         if (rock.oreCapacity) rock.oreLeft=ore[rock.identifier]?[ore[rock.identifier] intValue]:rock.oreCapacity;
     _utilityMode=NO;
     _utilityTarget=nil;
+    _waitForRelease=NO;
     _utilityHint=nil;
     [self cancelAction];
     return YES;
