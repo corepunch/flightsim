@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "../cgame/HCharacterVisual.h"
 #import <Metal/Metal.h>
 #import <sys/file.h>
 #import <sys/stat.h>
@@ -46,6 +47,24 @@ void HTestAcquireReviewSlot(void) {
     }
 }
 
+// A review can deliberately advance a headless world before requesting a pose.
+// Prime those exact ongoing takes synchronously before constructing any scene.
+static BOOL PrepareHeadlessBenchVisits(HWorld *world,HCharacterVisualLibrary *characters) {
+    if (world.prepareBenchTake || characters.localPackRequested) return YES;
+    NSMutableArray<HPerson *> *actors=[NSMutableArray array];
+    NSMutableArray<SkeletalSceneTake *> *takes=[NSMutableArray array];
+    for (HPerson *person in world.npcs) {
+        HBenchMotion *motion=person.agenda.reservedBenchMotion;
+        if (!motion || person.benchTake) continue;
+        SkeletalSceneTake *take=[HSkinnedPerson loadBenchTake:motion];
+        if (!take) return NO;
+        [actors addObject:person];
+        [takes addObject:take];
+    }
+    for (NSUInteger index=0;index<actors.count;++index) actors[index].benchTake=takes[index];
+    return YES;
+}
+
 static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterVisualLibrary *characters,WorldScene **outScene) {
     // Renderer construction can decode an entire material palette and stage
     // the initial streamed city cells. Keep the actual scene alive, not its
@@ -57,12 +76,11 @@ static HRenderer *HTestRendererForLibrary(HWorld *world,HCharacterVisualLibrary 
         SCNNode *camera = [SCNNode node];
         [scene.rootNode addChildNode:camera];
         worldScene = [[WorldScene alloc] initWithParent:scene.rootNode device:MTLCreateSystemDefaultDevice()];
-        renderer = characters ? [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
-                                             parent:scene.rootNode worldScene:worldScene characters:characters] :
-                               [[HRenderer alloc] initWithWorld:world scene:scene camera:camera
-                                             parent:scene.rootNode worldScene:worldScene];
-        HCheck(renderer);
-        if(characters)HCheck([renderer valueForKey:@"characters"]==characters);
+        if (!characters) characters=[[HCharacterVisualLibrary alloc]initWithError:NULL];
+        HCheck(characters && PrepareHeadlessBenchVisits(world,characters));
+        renderer=[[HRenderer alloc]initWithWorld:world scene:scene camera:camera
+                                          parent:scene.rootNode worldScene:worldScene characters:characters];
+        HCheck(renderer && [renderer valueForKey:@"characters"]==characters);
     }
     // Assign the autoreleasing output only after the inner pool has drained.
     if (outScene) *outScene = worldScene;

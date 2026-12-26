@@ -2,9 +2,35 @@
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import "../cgame/HAction.h"
+#import "../cgame/HCharacterVisual.h"
 @interface HWalkAgenda (BenchReview)
 @property(nonatomic,readonly) NSInteger goal;
 @end
+@interface HBenchGateLibrary : HCharacterVisualLibrary
+@property(nonatomic,strong) dispatch_queue_t gateQueue;
+@property(nonatomic) NSUInteger queuedJobs;
+@end
+@implementation HBenchGateLibrary
+- (dispatch_queue_t)benchPreparationQueue {
+    ++_queuedJobs;
+    return self.gateQueue;
+}
+
+@end
+
+static void CheckUnpreparedHeadlessAttachment(HWorld *world,HPerson *person) {
+    HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:NULL];
+    if (characters.localPackRequested) return;
+    HCheck(person.benchProgress && person.agenda.reservedBenchMotion && !person.benchTake);
+    SCNScene *scene=[SCNScene scene];
+    SCNNode *camera=[SCNNode node];
+    WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode device:MTLCreateSystemDefaultDevice()];
+    NSArray *previous=scene.rootNode.childNodes;
+    HCheck(![[HRenderer alloc]initWithWorld:world scene:scene camera:camera parent:scene.rootNode
+                                worldScene:presentation characters:characters]);
+    HCheck([previous isEqual:scene.rootNode.childNodes] && !person.benchTake);
+}
+
 static uint32_t Word(const uint8_t **p){uint32_t v;memcpy(&v,*p,4);*p+=4;return CFSwapInt32LittleToHost(v);}
 static float Float(const uint8_t **p){uint32_t b=Word(p);float f;memcpy(&f,&b,4);return f;}
 static simd_float4x4 CameraPose(simd_float3 eye,simd_float3 target){
@@ -65,18 +91,60 @@ static void Capture(HWorld *world,HPerson *person,NSArray *row,NSURL *output,NSS
     else printf("CAP %s fixture=%ld id=%s appearance=%s elapsed=%.3f progress=%.4f nativePelvis=%.4f floor=%.4f\n",label.UTF8String,(long)[row[1] integerValue],person.identifier.UTF8String,person.appearance.UTF8String,world.elapsed,person.benchProgress.floatValue,pelvis.presentationNode.simdWorldPosition.y,floor);
     fflush(stdout);
 }
-static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL render,BOOL block,NSString *hashRefusal){
+static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL render,BOOL block,NSString *hashRefusal,BOOL gated,NSString *gatedIdentity){
     HWorld *world=HTestWorld();world.checkpointingEnabled=NO;id<HCity> city=world.city;NSDictionary *ped=city.pedestrianNetwork;
     NSData *raw=[[[NSData alloc] initWithBase64EncodedString:ped[@"packed"] options:0] decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];const uint8_t *p=raw.bytes+4;uint32_t n=Word(&p);Word(&p);Word(&p);HCheck(n>0&&[row[0] unsignedIntValue]<n);simd_float2 *points=calloc(n,sizeof(*points));for(int i=0;i<n;++i){points[i].x=Float(&p);points[i].y=Float(&p);}
     NSInteger leaf=[row[0] integerValue];simd_float2 goal=points[leaf],stance=goal;float best=INFINITY;for(int i=0;i<n;++i){float d=simd_distance(points[i],goal);if(d<11||d>18||!([city groundSurfaceAt:points[i]])||[city blocks:points[i] radius:.38f altitude:[city surface:points[i] from:nil] travelHeight:nil])continue;if(fabsf(d-14)<best){best=fabsf(d-14);stance=points[i];}}free(points);if(!isfinite(best))return NO;
     [world.player enter:HActivityOnFoot vehicle:nil at:stance];world.cameraYaw=HBearing(goal-stance);
     NSMutableSet *targeters=[NSMutableSet new],*arrivals=[NSMutableSet new];NSString *identity=nil;HPerson *tracked=nil;NSUInteger completed=0;float last=0,start=-1,idle=-1,rise=-1,returned=-1,distMax=0;simd_float2 previous={0,0};BOOL hasPrevious=NO;
     HRenderer *view=nil;SCNRenderer *renderer=nil;BOOL captured[3]={};float maxGap=0;NSString *blockedID=nil;float blockAt=-1;
+    HBenchGateLibrary *gate=nil;
+    id<HBenchPreparation> withheld=nil;
+    NSUInteger standingTicks=0;
+    BOOL released=NO;
+    if (gated) {
+        view=HTestRenderer(world);
+        renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+        renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;
+        gate=[[HBenchGateLibrary alloc]initWithError:NULL];
+        HCheck(gate && !gate.localPackRequested);
+        gate.gateQueue=dispatch_queue_create("HarborDistrict.bench.review",DISPATCH_QUEUE_SERIAL);
+        dispatch_suspend(gate.gateQueue);
+        __weak id<HBenchPreparation> abandoned=nil;
+        @autoreleasepool {
+            id<HBenchPreparation> first=[gate prepareBenchTakeForAppearance:@"street"];
+            abandoned=first;
+            HCheck(first && gate.queuedJobs==1);
+        }
+        HCheck(!abandoned);
+        @autoreleasepool {
+            id<HBenchPreparation> replacement=[gate prepareBenchTakeForAppearance:@"street"];
+            HCheck(replacement && gate.queuedJobs==1 && ![replacement pollMotion:NULL take:NULL]);
+        }
+
+        world.prepareBenchTake=^id<HBenchPreparation>(NSString *appearance) {
+            id<HBenchPreparation> ticket=[gate prepareBenchTakeForAppearance:appearance];
+            HCheck(ticket && ticket==[gate prepareBenchTakeForAppearance:appearance]);
+            return ticket;
+        };
+    }
     SCNNode *same=nil;NSString *model=nil;NSUInteger nativeBenchTicks=0;float lowest=INFINITY;
     for(int f=0;f<seconds*30;++f) @autoreleasepool {
         [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+        if (gated && released && withheld && ![withheld pollMotion:NULL take:NULL])
+            [NSThread sleepForTimeInterval:.005];
         for(HPerson *person in world.npcs){if(person.activity!=HActivityOnFoot||!person.agenda||person.agenda.destination!=HWalkPark||person.agenda.goal!=leaf)continue;
+            if (gatedIdentity && ![person.identifier isEqual:gatedIdentity]) continue;
             [targeters addObject:person.identifier];
+            if (gated && !released && person.agenda.dwellUntil>world.elapsed+9 &&
+                simd_distance(person.position,goal)<.04f) {
+                withheld=[gate prepareBenchTakeForAppearance:person.appearance];
+                HCheck(withheld && ![withheld pollMotion:NULL take:NULL] && !person.benchProgress && !person.benchTake);
+                if (++standingTicks==6) {
+                    dispatch_resume(gate.gateQueue);
+                    released=YES;
+                }
+            }
             if(person.agenda.dwellUntil>world.elapsed+.05f&&simd_distance(person.position,goal)<.04f){[arrivals addObject:person.identifier];
                 // Separate controlled negative case: place *only the player*
                 // in the actual seat approach after a natural resident arrived.
@@ -97,7 +165,8 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
             }
             if(block&&[person.identifier isEqual:blockedID]){HCheck(!person.benchProgress);if(world.elapsed>blockAt+5){HCheck(simd_distance(person.position,goal)<.04f&&person.speed<.05f);printf("BLOCK PASS natural visitor %s remained ordinary at the same leaf, real player blocked physical bench approach.\n",blockedID.UTF8String);return YES;}}
             if(!identity&&person.benchProgress){identity=person.identifier;tracked=person;start=world.elapsed;completed=person.agenda.completedTrips;HCheck([arrivals containsObject:identity]);
-              if(native){view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;}}
+              if(gated)HCheck(released&&person.benchTake&&[withheld pollMotion:NULL take:NULL]);
+              if(native&&!view){CheckUnpreparedHeadlessAttachment(world,person);view=HTestRenderer(world);renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];renderer.scene=view.scene;renderer.pointOfView=view.camera;renderer.playing=YES;}}
             if(![person.identifier isEqual:identity])continue;HCheck(person==tracked&&person.agenda.completedTrips==completed);
             if(hasPrevious)distMax=fmaxf(distMax,simd_distance(previous,person.position));previous=person.position;hasPrevious=YES;
             if(person.benchProgress){HCheck(person.benchFixture.unsignedIntegerValue==[row[1] unsignedIntegerValue]&&person.benchFloor);float t=person.benchProgress.floatValue;
@@ -119,12 +188,17 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
         }
         if(returned>=0)break;
     }
+    if (gated && !released) dispatch_resume(gate.gateQueue);
+    if (gated && returned>=0) {
+        HCheck(standingTicks==6 && nativeBenchTicks>60);
+        printf("PASS: actual bench agenda ticked with the import queue gated for %lu standing ticks.\n",(unsigned long)standingTicks);
+    }
     printf("BENCH fixture=%ld leaf=%ld targeters=%lu arrivals=%lu identity=%s start=%.3f idle=%.3f rise=%.3f return=%.3f maxstep=%.4f overlap=%.4f\n",(long)[row[1] integerValue],(long)leaf,(unsigned long)targeters.count,(unsigned long)arrivals.count,identity.UTF8String?:"none",start,idle,rise,returned,distMax,maxGap);fflush(stdout);
     if(returned>=0){HCheck(distMax<.14f&&maxGap<.012f&&idle>start&&rise>idle&&returned>rise&&(!render||(captured[0]&&captured[1]&&captured[2])));return YES;}return NO;
 }
 int main(int argc,const char *argv[]){@autoreleasepool {
     HCheck(argc>=2);NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
-    HWorld *world=HTestWorld();NSDictionary *ped=world.city.pedestrianNetwork;NSArray *rows=ped[@"benchSeating"][@"anchors"];HCheck(rows.count);int seconds=argc>2?atoi(argv[2]):180;BOOL render=argc>3&&strcmp(argv[3],"--render")==0;BOOL native=render||(argc>3&&strcmp(argv[3],"--native")==0);BOOL block=argc>3&&strcmp(argv[3],"--block")==0;NSInteger selected=argc>4?atoi(argv[4]):-1;NSString *hashRefusal=argc>5&&strcmp(argv[3],"--hash-refusal")==0?@(argv[5]):nil;
-    NSUInteger passed=0;for(NSArray *row in rows)@autoreleasepool{if(selected>=0&&[row[1] integerValue]!=selected)continue;if(Observe(row,output,seconds,native,render,block,hashRefusal)){++passed;if(native)break;}}
+    HWorld *world=HTestWorld();NSDictionary *ped=world.city.pedestrianNetwork;NSArray *rows=ped[@"benchSeating"][@"anchors"];HCheck(rows.count);int seconds=argc>2?atoi(argv[2]):180;BOOL render=argc>3&&strcmp(argv[3],"--render")==0;BOOL gated=argc>3&&strcmp(argv[3],"--gated-native")==0;BOOL native=render||gated||(argc>3&&strcmp(argv[3],"--native")==0);BOOL block=argc>3&&strcmp(argv[3],"--block")==0;NSInteger selected=argc>4?atoi(argv[4]):-1;NSString *hashRefusal=argc>5&&strcmp(argv[3],"--hash-refusal")==0?@(argv[5]):nil;NSString *gatedIdentity=gated&&argc>5?@(argv[5]):nil;
+    NSUInteger passed=0;for(NSArray *row in rows)@autoreleasepool{if(selected>=0&&[row[1] integerValue]!=selected)continue;if(Observe(row,output,seconds,native,render,block,hashRefusal,gated,gatedIdentity)){++passed;if(native)break;}}
     printf("Bench witness %s=%lu\n",hashRefusal?"controlled hash refusal":block?"controlled approach refusal":"completed natural full cycles",(unsigned long)passed);return passed>0?0:3;
 }}

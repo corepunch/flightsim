@@ -245,8 +245,8 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 @property(nonatomic) BOOL dwelling, transient, visiting;
 @property(nonatomic) BOOL benchAttempted;
 @property(nonatomic,strong) HBenchVisit *benchVisit;
-@property(nonatomic,copy) HBenchTakeWaiter benchPreparation;
-@property(nonatomic,strong) HBenchMotion *benchPreparationMotion;
+@property(nonatomic,strong) id<HBenchPreparation> benchPreparation;
+@property(nonatomic,copy) NSString *benchPreparationAppearance;
 @property(nonatomic,strong,nullable) HWalkTransitOffer *transitOffer,*intendedTransitLeg; // intent is not a forecast or a seat
 @property(nonatomic) float visitStartedAt;
 @property(nonatomic) BOOL hasVisitStart;
@@ -288,7 +288,7 @@ typedef NS_ENUM(int, HCommutePhase) { HCommuteNone,HCommuteAccess,HCommutePlatfo
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 - (void)prepareBenchForAgenda:(HWalkAgenda *)agenda person:(HPerson *)person;
-- (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (nullable HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time pending:(BOOL *)pending;
 - (BOOL)advanceBench:(HBenchVisit *)visit person:(HPerson *)person dt:(float)dt time:(float)time until:(float)until traffic:(HWalkTrafficCheck)traffic;
 @end
 
@@ -1989,16 +1989,29 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
 - (void)prepareBenchForAgenda:(HWalkAgenda *)agenda person:(HPerson *)person {
     if (!self.prepareBenchTake) return;
     HBenchAnchor *anchor=agenda.destination==HWalkPark ? _benches[@(agenda.goal)] : nil;
-    HBenchMotion *motion=anchor && (!agenda.dwelling || !agenda.benchAttempted) &&
-        simd_distance_squared(person.position,anchor.leaf)<=64.f ? HBenchMotionForAppearance(person.appearance) : nil;
-    if (agenda.benchPreparationMotion==motion) return;
-    agenda.benchPreparation=motion ? self.prepareBenchTake(motion) : nil;
-    agenda.benchPreparationMotion=motion;
+    NSString *appearance=anchor && (!agenda.dwelling || !agenda.benchAttempted) &&
+        simd_distance_squared(person.position,anchor.leaf)<=64.f ? person.appearance : nil;
+    if (agenda.benchPreparationAppearance==appearance || [agenda.benchPreparationAppearance isEqual:appearance]) return;
+    agenda.benchPreparation=appearance ? self.prepareBenchTake(appearance) : nil;
+    agenda.benchPreparationAppearance=appearance;
 }
 
-- (HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time {
+- (HBenchVisit *)beginBench:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time pending:(BOOL *)pending {
     HBenchAnchor *a=_benches[@(agenda.goal)];if(!a||agenda.destination!=HWalkPark||agenda.dwellUntil-time<9||simd_distance(person.position,a.leaf)>.045f)return nil;
-    HBenchMotion *motion=HBenchMotionForAppearance(person.appearance);if(!motion)return nil;
+    HBenchMotion *motion=nil;
+    SkeletalSceneTake *take=nil;
+    if (self.prepareBenchTake) {
+        id<HBenchPreparation> preparation=agenda.benchPreparation;
+        if (!preparation) return nil;
+        if (![preparation pollMotion:&motion take:&take]) {
+            *pending=YES;
+            return nil;
+        }
+        if (!take) return nil;
+    } else {
+        motion=HBenchMotionForAppearance(person.appearance);
+    }
+    if (!motion) return nil;
     for(HPerson *other in _activePeople)if(other!=person&&other.agenda.benchVisit.anchor.fixture==a.fixture&&other.agenda.benchVisit)return nil;
     simd_float2 entry=[a point:[motion rootAtFrame:0]],exit=[a point:[motion rootAtFrame:motion.frames-1]];
     // Actual packed support and collision, not just a map plan height. The
@@ -2012,12 +2025,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
             if(!floor||[_city blocks:p radius:.24f altitude:floor.floatValue travelHeight:nil]||[self blocker:person at:p]||BenchPlayerBlocks(person,p,YES))return nil;}}
     for(int i=0;i<motion.frames;++i){simd_float2 p=[a point:[motion rootAtFrame:i]];
         if(![_city publicBench:a.fixture clearAt:p radius:.34f floor:a.center.y]||[self blocker:person at:p]||BenchPlayerBlocks(person,p,YES))return nil;}
-    if (self.prepareBenchTake) {
-        HBenchTakeWaiter prepare=agenda.benchPreparationMotion==motion ? agenda.benchPreparation : self.prepareBenchTake(motion);
-        // Fallback for a restored or newly attached actor already at the leaf.
-        // The reservation still precedes approach and recorded motion.
-        if (!prepare || !(person.benchTake=prepare())) return nil;
-    }
+    person.benchTake=take;
     HBenchVisit *visit=[HBenchVisit new];visit.anchor=a;visit.motion=motion;person.benchInterrupted=NO;return visit;
 }
 
@@ -2026,7 +2034,9 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     simd_float2 entry=[a point:[clip rootAtFrame:0]];
     // Normal grounded walking to and from the real measured old leisure leaf.
     if(visit.stage==HBenchApproach||visit.stage==HBenchReturn) {
-        if(visit.stage==HBenchApproach&&time+6>=until)visit.stage=HBenchReturn;
+        if(visit.stage==HBenchApproach&&time+6>=until){
+            person.benchTake=nil;visit.stage=HBenchReturn;
+        }
         simd_float2 target=visit.stage==HBenchReturn?a.leaf:entry,delta=target-person.position;float remain=simd_length(delta);
         if(remain<.002f){person.speed=0;
             if(visit.stage==HBenchReturn){person.benchInterrupted=NO;return YES;}
@@ -2039,7 +2049,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
         person.position=next;person.speed=step/dt;return NO;
     }
     if(visit.stage==HBenchAlign){person.speed=0;
-        if(time+6>=until||person.benchInterrupted){visit.stage=HBenchReturn;return NO;}
+        if(time+6>=until||person.benchInterrupted){person.benchTake=nil;visit.stage=HBenchReturn;return NO;}
         float facing=HShortAngle(M_PI-a.yaw);[person turnToward:facing dt:dt];
         if(fabsf(HShortAngle(facing-person.yaw))>.018f)return NO;
         if([self blocker:person at:entry]||BenchPlayerBlocks(person,entry,YES))return NO;
@@ -2367,11 +2377,16 @@ static int Sector(simd_float2 delta) {
     [self.network prepareBenchForAgenda:self person:p];
     if(self.dwelling || !p.patrol) {
         p.speed=0;
-        if(self.visiting&&self.destination==HWalkPark&&!self.benchAttempted){self.benchAttempted=YES;
-            self.benchVisit=[self.network beginBench:self person:p time:time];
-            self.benchPreparation=nil;
-            self.benchPreparationMotion=nil;
-            if(self.benchVisit)return;}
+        if(self.visiting&&self.destination==HWalkPark&&!self.benchAttempted){
+            BOOL pending=NO;
+            self.benchVisit=[self.network beginBench:self person:p time:time pending:&pending];
+            if (!pending) {
+                self.benchAttempted=YES;
+                self.benchPreparation=nil;
+                self.benchPreparationAppearance=nil;
+            }
+            if(self.benchVisit)return;
+        }
 
         if(time<self.dwellUntil) {
             if(self.visiting&&self.visitDuration>0) {

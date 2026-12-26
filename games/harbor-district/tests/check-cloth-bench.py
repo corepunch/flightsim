@@ -7,7 +7,7 @@ city=root/'games/harbor-district/data/maps/smena'
 original=root/'games/harbor-district/data'
 env=dict(os.environ,HARBOR_TEST_MAP=str(city))
 def observe(mode,*args,cwd=root):
-    run=subprocess.run([str(review),str(output),'180',mode,*args],cwd=cwd,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    run=subprocess.run([str(review),str(output),'180',mode,*args],cwd=cwd,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180 if mode=='--gated-native' else None)
     print(run.stdout,flush=True) # Preserve native diagnostic even on a fail-closed abort.
     run.check_returncode()
     return run.stdout
@@ -20,6 +20,10 @@ fixture,identity,_=rows[-1]
 actors=re.findall(r'^CAP (lowering|seated|rising) fixture='+fixture+r' id='+identity+r' appearance=(\w+) ',positive,re.M)
 assert len(actors)==3 and {p for p,a in actors}=={'lowering','seated','rising'} and len({a for p,a in actors})==1
 appearance=actors[0][1]
+gated=observe('--gated-native',fixture,identity)
+assert 'PASS: actual bench agenda ticked with the import queue gated for 6 standing ticks.' in gated
+assert f'PASS: actual stock bench visitor {identity} ' in gated
+
 blocked=observe('--block',fixture)
 assert f'BLOCK PASS natural visitor {identity} ' in blocked
 # Reuse this exact real resident. Change one byte of a valid ZIP header

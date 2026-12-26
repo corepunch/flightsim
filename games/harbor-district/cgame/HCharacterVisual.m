@@ -63,8 +63,36 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 @end
 #endif
 
+@interface HBenchPreparedTake : NSObject
+@property(nonatomic,strong) HBenchMotion *motion;
+@property(nonatomic,strong) SkeletalSceneTake *take;
+@end
+@implementation HBenchPreparedTake
+@end
+
+@interface HStockBenchPreparation : NSObject <HBenchPreparation>
+@property(atomic,strong) HBenchPreparedTake *result;
+@end
+@implementation HStockBenchPreparation
+- (BOOL)pollMotion:(HBenchMotion **)motion take:(SkeletalSceneTake **)take {
+    HBenchPreparedTake *result=self.result;
+    if (!result) return NO;
+    if (motion) *motion=result.motion;
+    if (take) *take=result.take;
+    return YES;
+}
+@end
+
+@interface HBenchPreparationJob : NSObject
+// Checked together under the job lock. The queued job never owns its lease.
+@property(nonatomic,weak) HStockBenchPreparation *preparation;
+@property(nonatomic) BOOL queued;
+@end
+@implementation HBenchPreparationJob
+@end
+
 @implementation HCharacterVisualLibrary {
-    NSMapTable<NSString *, HBenchTakeWaiter> *_benchTakes;
+    NSMutableDictionary<NSString *, HBenchPreparationJob *> *_benchJobs;
 #if TARGET_OS_OSX
     SkeletalLocalPack *_pack;
 #endif
@@ -96,28 +124,43 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #endif
     return self;
 }
-- (HBenchTakeWaiter)prepareBenchTake:(HBenchMotion *)motion {
-    if (!_benchTakes) _benchTakes=[NSMapTable strongToWeakObjectsMapTable];
-    HBenchTakeWaiter existing=[_benchTakes objectForKey:motion.take];
-    if (existing) return existing;
+- (dispatch_queue_t)benchPreparationQueue {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once,^{
         queue=dispatch_queue_create("HarborDistrict.bench",DISPATCH_QUEUE_SERIAL);
     });
-    dispatch_group_t ready=dispatch_group_create();
-    __block SkeletalSceneTake *take;
-    dispatch_group_async(ready,queue,^{
+    return queue;
+}
+- (id<HBenchPreparation>)prepareBenchTakeForAppearance:(NSString *)appearance {
+    if (!_benchJobs) _benchJobs=[NSMutableDictionary dictionary];
+    HBenchPreparationJob *job=_benchJobs[appearance];
+    if (!job) _benchJobs[appearance]=job=[HBenchPreparationJob new];
+    HStockBenchPreparation *preparation;
+    @synchronized(job) {
+        preparation=job.preparation;
+        if (preparation) return preparation;
+        preparation=[HStockBenchPreparation new];
+        job.preparation=preparation;
+        if (job.queued) return preparation;
+        job.queued=YES;
+    }
+    dispatch_async(self.benchPreparationQueue,^{
         @autoreleasepool {
-            take=[HSkinnedPerson loadBenchTake:motion];
+            HStockBenchPreparation *active;
+            @synchronized(job) {
+                active=job.preparation;
+                job.queued=NO;
+            }
+            if (!active) return;
+            HBenchPreparedTake *result=[HBenchPreparedTake new];
+            HBenchMotion *motion=HBenchMotionForAppearance(appearance);
+            if (motion) result.take=[HSkinnedPerson loadBenchTake:motion];
+            if (result.take) result.motion=motion;
+            active.result=result;
         }
     });
-    HBenchTakeWaiter waiter=[^{
-        dispatch_group_wait(ready,DISPATCH_TIME_FOREVER);
-        return take;
-    } copy];
-    [_benchTakes setObject:waiter forKey:motion.take];
-    return waiter;
+    return preparation;
 }
 
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance

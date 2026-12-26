@@ -133,8 +133,13 @@ typedef NS_ENUM(NSInteger, HActivity) { HActivityOnFoot, HActivityDriving, HActi
 typedef NS_ENUM(NSInteger, HGait) { HGaitIdle, HGaitWalk, HGaitRun };
 typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactionTalking };
 @class HWalkAgenda, HWalkNetwork, SkeletalSceneTake, HBenchMotion;
-typedef SkeletalSceneTake * _Nullable (^HBenchTakeWaiter)(void);
-typedef HBenchTakeWaiter _Nullable (^HBenchTakePreparer)(HBenchMotion *motion);
+@protocol HBenchPreparation <NSObject>
+// A pending load returns NO without waiting. A completed load may publish
+// nil values if the approved files cannot be validated or imported.
+- (BOOL)pollMotion:(HBenchMotion * _Nullable * _Nullable)motion
+             take:(SkeletalSceneTake * _Nullable * _Nullable)take;
+@end
+typedef id<HBenchPreparation> _Nullable (^HBenchTakePreparer)(NSString *appearance);
 @interface HPerson : NSObject
 @property(nonatomic,copy) NSString *identifier, *appearance;
 // Assigned once by the original logical resident network, never a gameplay input.

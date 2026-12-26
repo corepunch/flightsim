@@ -257,6 +257,12 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
     if (!characters) return nil;
+    if (!characters.localPackRequested) {
+        // A deliberately advanced headless visit must stage its exact take
+        // before attachment. A live renderer/re-entry already owns the take.
+        for (HPerson *person in world.npcs)
+            if (person.agenda.reservedBenchMotion && !person.benchTake) return nil;
+    }
     if ((self = [super init])) {
         _characters=characters;
         _scene = scene;
@@ -277,17 +283,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
         if (!characters.localPackRequested) {
-            world.prepareBenchTake=^HBenchTakeWaiter(HBenchMotion *motion) {
-                return [characters prepareBenchTake:motion];
+            world.prepareBenchTake=^id<HBenchPreparation>(NSString *appearance) {
+                return [characters prepareBenchTakeForAppearance:appearance];
             };
-            for (HPerson *person in world.npcs) {
-                if (person.benchTake) continue;
-                HBenchMotion *motion=person.agenda.reservedBenchMotion;
-                if (motion) {
-                    HBenchTakeWaiter prepare=[characters prepareBenchTake:motion];
-                    person.benchTake=prepare();
-                }
-            }
         }
         // The first update mounts only visible actors, just like every subsequent frame.
         [self updateWorld:world dt:0 viewport:CGSizeZero];

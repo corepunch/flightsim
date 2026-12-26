@@ -32,7 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 // back to the stock cast.
 @interface HCharacterVisualLibrary : NSObject
 @property(nonatomic,readonly) BOOL localPackRequested;
-- (HBenchTakeWaiter)prepareBenchTake:(HBenchMotion *)motion;
+- (id<HBenchPreparation>)prepareBenchTakeForAppearance:(NSString *)appearance;
+- (dispatch_queue_t)benchPreparationQueue;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 - (nullable instancetype)initWithError:(NSError **)error;

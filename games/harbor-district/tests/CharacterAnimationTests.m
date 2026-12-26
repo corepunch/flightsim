@@ -384,6 +384,32 @@ static NSDictionary *StockPlayback(id<HCharacterVisual> person) {
     return receipt;
 }
 
+static void CheckSuspendedBenchFade(void) {
+    HSkinnedPerson *actor=[HSkinnedPerson make:@"street"];
+    HCharacterAction bench={HCharacterActionBench,HCharacterClockNormalized,HCharacterAnchorGround,.52f,0,NSNotFound};
+    HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
+    __weak SkeletalSceneTake *retained=nil;
+    @autoreleasepool {
+        SkeletalSceneTake *take=[HSkinnedPerson loadBenchTake:HBenchMotionForAppearance(@"street")];
+        HCheck(actor.node && take);
+        retained=take;
+        [actor useBenchTake:take];
+        HCheck([actor playAction:bench identity:@"bench-fade" player:NO deltaTime:.2f]);
+    }
+    HCheck(retained && [actor suspendPresentation]);
+    @autoreleasepool {
+        HCheck([actor playAction:walk identity:@"bench-fade" player:NO deltaTime:1.f/60]);
+    }
+    HCheck(retained && [actor.animationReceipt[@"transitioning"] boolValue]);
+    @autoreleasepool {
+        HCheck([actor playAction:walk identity:@"bench-fade" player:NO deltaTime:.25f]);
+    }
+    HCheck(!retained && [actor resumePresentation]);
+    HCheck([actor.animationReceipt[@"semantic"] isEqual:@"walk"] &&
+           [actor.animationReceipt[@"tracks"] count]==1);
+    HCheck(![actor playAction:bench identity:@"bench-fade" player:NO deltaTime:0]);
+}
+
 static void CheckStockRigResidency(void) {
     id<HCharacterVisual> eager=[HSkinnedPerson make:@"street" clothVariant:2];
     id<HCharacterVisual> deferred=[HSkinnedPerson make:@"street" clothVariant:2 presented:NO];
@@ -436,6 +462,7 @@ static void CheckStockRigResidency(void) {
 void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
     CheckStockRigResidency();
+    CheckSuspendedBenchFade();
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];
