@@ -102,6 +102,10 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         return [[HExternalCharacter alloc]initWithCharacter:
             [_pack characterForAppearance:appearance variant:clothVariant identity:identity targetHeight:HAppearanceHeight(appearance)]];
 #endif
-    return [HSkinnedPerson make:appearance clothVariant:clothVariant];
+    // Each imported character retains its rig, materials and playback.
+    // Release temporary SceneKit and motion objects before the next import.
+    @autoreleasepool {
+        return [HSkinnedPerson make:appearance clothVariant:clothVariant];
+    }
 }
 @end
