@@ -54,8 +54,7 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
             NSUInteger bytes=e.data.length;
             if (e.primitiveType!=SCNGeometryPrimitiveTypeTriangles || !bytes ||
                 (e.bytesPerIndex!=2 && e.bytesPerIndex!=4) || e.primitiveCount<=0 ||
-                bytes%(3*e.bytesPerIndex) || bytes/(3*e.bytesPerIndex)!=(NSUInteger)e.primitiveCount ||
-                !NSEqualRanges(e.primitiveRange,NSMakeRange(0,e.primitiveCount))) return NO;
+                bytes%(3*e.bytesPerIndex) || bytes/(3*e.bytesPerIndex)!=(NSUInteger)e.primitiveCount) return NO;
             MTLSizeAndAlign info=[device heapBufferSizeAndAlignWithLength:bytes options:MTLResourceStorageModeShared];
             if (!info.align || !info.size || required>NSUIntegerMax-(info.align-1)) return NO;
             required=((required+info.align-1)/info.align)*info.align;
@@ -88,8 +87,12 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
             // the Metal allocation alive without retaining the builder bytes.
             NSData *view=[[NSData alloc] initWithBytesNoCopy:buffer.contents length:indices.length
                                         deallocator:^(void *p,NSUInteger n){ (void)buffer.length; }];
-            [pick addObject:[SCNGeometryElement geometryElementWithData:view primitiveType:e.primitiveType
-                                                         primitiveCount:e.primitiveCount bytesPerIndex:e.bytesPerIndex]];
+            SCNGeometryElement *query=[SCNGeometryElement geometryElementWithData:view primitiveType:e.primitiveType
+                                                                  primitiveCount:e.primitiveCount bytesPerIndex:e.bytesPerIndex];
+            // Compare against a fresh element. SceneKit can use a sentinel
+            // for the default range even when every triangle is active.
+            if (!query || !NSEqualRanges(e.primitiveRange,query.primitiveRange)) return NO;
+            [pick addObject:query];
         }
         // SceneKit tests the root geometry, but renders the selected LOD.
         // Both views use identical vertices, triangle order and materials.
