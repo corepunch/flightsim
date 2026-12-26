@@ -1374,20 +1374,25 @@ static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
     HCheck(data.length==(e+3)/4&&[side[@"sourceStamp"] isEqual:@(WalkPacketStamp(raw))]);
     const uint8_t *mask=data.bytes;__attribute__((objc_precise_lifetime)) NSData *edgesData=OracleEdges(net),*offData=[net valueForKey:@"offsets"];
     const HSearchOracleEdge *edges=edgesData.bytes;const uint32_t *off=offData.bytes;
+    NSMutableData *cursor=[offData mutableCopy];uint32_t *next=cursor.mutableBytes;
+    HCheck(offData.length==(n+1)*sizeof(*off)&&off[n]==2*e);
+    HCheck(edgesData.length==off[n]*sizeof(*edges));
     NSUInteger compact=0;
     for(uint32_t i=0;i<e;i++){
-        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p),signal=ChoiceRead(&p);uint8_t orig=*p++;
+        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p);int32_t crossing=(int32_t)ChoiceRead(&p);uint8_t orig=*p++;
         unsigned extra=(mask[i>>2]>>(2*(i&3)))&3u;
-        HCheck(!(orig&extra)&&(!extra||signal==UINT32_MAX));compact+=extra!=0;
+        HCheck(!(orig&extra)&&(!extra||crossing==-1));compact+=extra!=0;
         uint8_t forward=orig|(extra<<2);
         // Parse the original and additional masks independently: on the
         // reverse adjacency a left becomes a right at each physical width.
         uint8_t reverse=((orig&1u)<<1)|((orig&2u)>>1)|((extra&1u)<<3)|((extra&2u)<<1);
-        int matches=0;for(uint32_t k=off[a];k<off[a+1];k++)if(edges[k].to==b){HCheck(edges[k].lanes==forward);matches++;}
-        for(uint32_t k=off[b];k<off[b+1];k++)if(edges[k].to==a){HCheck(edges[k].lanes==reverse);matches++;}
-        HCheck(matches==2);
+        HCheck(next[a]<off[a+1]&&next[b]<off[b+1]);
+        HSearchOracleEdge ab=edges[next[a]++],ba=edges[next[b]++];
+        HCheck(ab.to==b&&ba.to==a&&ab.lanes==forward&&ba.lanes==reverse);
+        HCheck(ab.crossing==crossing&&ba.crossing==crossing&&ab.cost==ba.cost);
     }
-    HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every original and supplementary directed mask verified against the actual cooked record.\n",(unsigned long)compact,e);
+    for(uint32_t i=0;i<n;++i)HCheck(next[i]==off[i+1]);
+    HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every directed edge retains cooked adjacency order, crossing identity and lane mask.\n",(unsigned long)compact,e);
 }
 static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
     NSDictionary *packet=city.pedestrianNetwork[@"groundApproachRooms"];if(!packet)return;

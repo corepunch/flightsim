@@ -392,16 +392,26 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     }
     NSMutableData *offsets=[NSMutableData dataWithLength:(n+1)*sizeof(uint32_t)];
     uint32_t *off=offsets.mutableBytes;
-    NSMutableData *relations=[NSMutableData dataWithCapacity:linkCount*2*sizeof(HWalkEdge)];
-    typedef struct {uint32_t from;HWalkEdge edge;} HRelation;
-    relations.length=linkCount*2*sizeof(HRelation);
-    HRelation *pairs=relations.mutableBytes; NSUInteger used=0;
+    // Validate the wire endpoints and count each node's links before writing
+    // adjacency directly. The second pass preserves wire order within each
+    // node without staging one source/edge pair per directed link.
+    const uint8_t *linkStart=read;
+    for(uint32_t i=0;i<linkCount;i++) {
+        uint32_t a=Read32(&read),b=Read32(&read);
+        int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
+        if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
+        off[a+1]++;off[b+1]++;
+    }
+    for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
+    NSMutableData *adj=[NSMutableData dataWithLength:(NSUInteger)off[n]*sizeof(HWalkEdge)];
+    HWalkEdge *e=adj.mutableBytes;
+    NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
+    read=linkStart;
     id ownPads=data[@"busQueuePads"];NSUInteger privateCount=[ownPads isKindOfClass:NSArray.class]?[ownPads count]:0;
     __attribute__((objc_precise_lifetime)) NSData *compactData=DecodeCompactWalks(data[@"compactWalks"],graph,n,linkCount,n-MIN((NSUInteger)n,privateCount));
     const uint8_t *compact=compactData.bytes;
     for(uint32_t i=0;i<linkCount;i++) {
         uint32_t a=Read32(&read),b=Read32(&read);int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
-        if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
         if(compact)lanes|=((compact[i>>2]>>(2*(i&3)))&3u)<<2;
         float cost=simd_distance(xy[a],xy[b]);
         if(w>=0) {
@@ -413,15 +423,9 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HRoutePointAt(path,j),HRoutePointAt(path,j-1));
             if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
         } else if(cost>26 || cost<.015f) return nil;
-        off[a+1]++;off[b+1]++;
-        pairs[used++]=(HRelation){a,{.to=b,.lanes=lanes,.crossing=w,.cost=cost}};
-        pairs[used++]=(HRelation){b,{.to=a,.lanes=(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1)),.crossing=w,.cost=cost}};
+        e[c[a]++]=(HWalkEdge){.to=b,.lanes=lanes,.crossing=w,.cost=cost};
+        e[c[b]++]=(HWalkEdge){.to=a,.lanes=(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1)),.crossing=w,.cost=cost};
     }
-    for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
-    NSMutableData *adj=[NSMutableData dataWithLength:used*sizeof(HWalkEdge)];
-    HWalkEdge *e=adj.mutableBytes;
-    NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
-    for(NSUInteger i=0;i<used;i++) e[c[pairs[i].from]++]=pairs[i].edge;
     NSMutableData *component=[NSMutableData dataWithLength:n*sizeof(int)];
     int *roots=component.mutableBytes; for(uint32_t i=0;i<n;i++) roots[i]=-1;
     NSMutableData *stack=[NSMutableData dataWithCapacity:n*sizeof(int)];
