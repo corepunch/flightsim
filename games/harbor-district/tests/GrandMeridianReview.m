@@ -412,7 +412,7 @@ static void LifetimeCycle(NSURL *map, NSURL *out, NSMutableDictionary *owners) {
         @autoreleasepool {
             session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:camera parent:scene.rootNode worldScene:presentation];
         }
-        HCheck(session.world.cars.count==330 && session.world.npcs.count==121 && !session.insideLocalInterior);
+        HCheck(session.world && !session.insideLocalInterior);
         RecordStage(@"00-outdoor-CPU-before-draw",nil);
         SCNRenderer *renderer=nil;
         @autoreleasepool {
@@ -421,6 +421,14 @@ static void LifetimeCycle(NSURL *map, NSURL *out, NSMutableDictionary *owners) {
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+        // The first ordinary tick reconciles the streamed fleet around spawn.
+        // Match the existing cold-frame sample, which reports the active roster.
+        NSUInteger cars=session.world.cars.count, npcs=session.world.npcs.count;
+        if (cars!=330 || npcs!=121) {
+            NSLog(@"Expected stock cold-frame roster of 330 cars and 121 NPCs, got %lu cars and %lu NPCs",
+                  (unsigned long)cars,(unsigned long)npcs);
+        }
+        HCheck(cars==330 && npcs==121 && !session.insideLocalInterior);
         ActorCensus(session,@"actor-rigs-spawn");
         WatchOutdoor(owners,session,presentation,scene,camera,renderer);
         PlayOutdoorRoute(session,presentation,renderer,out);
