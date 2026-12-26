@@ -419,7 +419,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             bank.lamps = lamps;
             [self->_banks addObject:bank];
             LCMesh *mesh = batch.mesh;
-            if (mesh) [self->_node addChildNode:LCSceneMeshNode(mesh,palette)];
+            if (mesh) {
+                SCNNode *signals=LCSceneMeshNode(mesh,palette);
+                signals.name=@"CityMap:signal-heads";
+                [self->_node addChildNode:signals];
+            }
         }];
     }];
     [self updateSignals:0];
@@ -798,7 +802,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
                 SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
-                if (controls) [node addChildNode:controls];
+                if (controls) {
+                    controls.name=@"CityMap:road-detail";
+                    [node addChildNode:controls];
+                }
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];

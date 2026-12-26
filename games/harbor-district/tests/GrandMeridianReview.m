@@ -216,7 +216,8 @@ static void VisibilityBegin(void) {
     SCNTransaction.disableActions=YES;
 }
 static void DrawVisibilityStages(HSession *session, SCNRenderer *renderer) {
-    HCheck(!strcmp(VisibilityOrder,"scenery-first") || !strcmp(VisibilityOrder,"actors-first"));
+    BOOL detail=!strcmp(VisibilityOrder,"buildings-first") || !strcmp(VisibilityOrder,"sky-first");
+    HCheck(detail || !strcmp(VisibilityOrder,"scenery-first") || !strcmp(VisibilityOrder,"actors-first"));
     BOOL sceneryFirst=!strcmp(VisibilityOrder,"scenery-first");
     SCNNode *sceneRoot=renderer.scene.rootNode;
     SCNNode *exterior=[sceneRoot childNodeWithName:@"Harbor:exterior" recursively:NO];
@@ -247,14 +248,75 @@ static void DrawVisibilityStages(HSession *session, SCNRenderer *renderer) {
         if (!node.hidden && node!=moving && !node.light)
             [scenery addObject:node];
     HCheck(cars.count && people.count && scenery.count);
+    NSMutableArray<SCNNode *> *buildings=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *roadDetails=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *terrainHosts=[NSMutableArray array];
+    NSMutableArray<SCNGeometry *> *terrainGeometry=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *props=[NSMutableArray array];
+    NSMutableArray<SCNNode *> *skyOther=[NSMutableArray array];
+    if (detail) {
+        SCNNode *city=[sceneRoot childNodeWithName:@"City" recursively:NO];
+        HCheck(city && [scenery containsObject:city]);
+        for (SCNNode *root in scenery) if (root!=city) [skyOther addObject:root];
+        for (SCNNode *child in city.childNodes) {
+            if (child.hidden || child.light) continue;
+            if ([child.name isEqual:@"CityMap:signal-heads"]) {
+                [props addObject:child];
+                continue;
+            }
+            if (![child.name isEqual:@"CityMap:terrain"]) {
+                [skyOther addObject:child];
+                continue;
+            }
+            HCheck(child.geometry);
+            [terrainHosts addObject:child];
+            [terrainGeometry addObject:child.geometry];
+            for (SCNNode *branch in child.childNodes) {
+                if (branch.hidden) continue;
+                if ([branch.name isEqual:@"CityMap:buildings"] || [branch.name isEqual:@"CityMap:industrial-landmark"]) {
+                    [buildings addObject:branch];
+                } else if ([branch.name isEqual:@"CityMap:bridges"] || [branch.name isEqual:@"CityMap:suspension-bridge"]) {
+                    [roadDetails addObject:branch];
+                } else if ([branch.name isEqual:@"CityMap:fixtures"]) {
+                    for (SCNNode *fixture in branch.childNodes) if (!fixture.hidden) {
+                        if ([fixture.name isEqual:@"CityMap:road-detail"]) [roadDetails addObject:fixture];
+                        else [props addObject:fixture];
+                    }
+                } else {
+                    [skyOther addObject:branch];
+                }
+            }
+        }
+        HCheck(buildings.count && terrainHosts.count && roadDetails.count && props.count && skyOther.count);
+    }
     double elapsed=session.world.elapsed;
     HarborStartupStage("visibility.full-setup-before-hide");
     VisibilityBegin();
     VisibilitySet(cars,NO);VisibilitySet(people,NO);
-    VisibilitySet(scenery,NO);VisibilitySet(markers,NO);
+    VisibilitySet(markers,NO);
+    if (detail) {
+        VisibilitySet(buildings,NO);VisibilitySet(roadDetails,NO);VisibilitySet(props,NO);VisibilitySet(skyOther,NO);
+        // Keep terrain parents and their independent child nodes in place. Hold
+        // the exact base geometry strongly while its attachment is disabled.
+        for (SCNNode *host in terrainHosts) host.geometry=nil;
+    } else {
+        VisibilitySet(scenery,NO);
+    }
     renderer.overlaySKScene=nil;
     VisibilityDraw(session,renderer,"visibility.empty");
-    if (sceneryFirst) {
+    if (detail) {
+        NSArray<NSArray<SCNNode *> *> *groups=@[buildings,roadDetails,props,skyOther];
+        const char *labels[]={"visibility.buildings","visibility.roads-and-terrain",
+                              "visibility.street-props-and-signals","visibility.sky-and-other"};
+        BOOL reverse=!strcmp(VisibilityOrder,"sky-first");
+        for (int step=0;step<4;step++) {
+            int group=reverse ? 3-step : step;
+            VisibilityBegin();VisibilitySet(groups[group],YES);
+            if (group==1)
+                for (NSUInteger i=0;i<terrainHosts.count;i++) terrainHosts[i].geometry=terrainGeometry[i];
+            VisibilityDraw(session,renderer,labels[group]);
+        }
+    } else if (sceneryFirst) {
         VisibilityBegin();VisibilitySet(scenery,YES);
         VisibilityDraw(session,renderer,"visibility.scenery");
     }
@@ -262,9 +324,13 @@ static void DrawVisibilityStages(HSession *session, SCNRenderer *renderer) {
     VisibilityDraw(session,renderer,"visibility.vehicles");
     VisibilityBegin();VisibilitySet(people,YES);
     VisibilityDraw(session,renderer,"visibility.pedestrians-and-occupants");
-    if (!sceneryFirst) {
+    if (!detail && !sceneryFirst) {
         VisibilityBegin();VisibilitySet(scenery,YES);
         VisibilityDraw(session,renderer,"visibility.scenery");
+    }
+    if (detail) {
+        VisibilityBegin();VisibilitySet(markers,YES);
+        VisibilityDraw(session,renderer,"visibility.guidance-marker");
     }
     VisibilityBegin();VisibilitySet(markers,YES);renderer.overlaySKScene=session.hud;
     VisibilityDraw(session,renderer,"visibility.full");
@@ -272,6 +338,15 @@ static void DrawVisibilityStages(HSession *session, SCNRenderer *renderer) {
     for (NSArray<SCNNode *> *group in @[cars,people,scenery,markers])
         for (SCNNode *node in group) HCheck(!node.hidden);
     HCheck(session.world.cars.count==330 && session.world.npcs.count==121);
+    if (detail) {
+        for (NSArray<SCNNode *> *group in @[buildings,roadDetails,props,skyOther])
+            for (SCNNode *node in group) HCheck(!node.hidden);
+        for (NSUInteger i=0;i<terrainHosts.count;i++) HCheck(terrainHosts[i].geometry==terrainGeometry[i]);
+        printf("HARBOR_SCENERY %s buildings=%zu terrainHosts=%zu roadDetails=%zu props=%zu skyOther=%zu\n",
+               VisibilityOrder,(size_t)buildings.count,(size_t)terrainHosts.count,(size_t)roadDetails.count,
+               (size_t)props.count,(size_t)skyOther.count);
+    }
+
     printf("HARBOR_VISIBILITY %s scenery=%zu vehicleRoots=%zu personRoots=%zu markerRoots=%zu cars=%zu npcs=%zu\n",
            VisibilityOrder,(size_t)scenery.count,(size_t)cars.count,(size_t)people.count,(size_t)markers.count,
            (size_t)session.world.cars.count,(size_t)session.world.npcs.count);
