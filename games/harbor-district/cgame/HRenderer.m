@@ -261,6 +261,13 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     return self;
 }
 
+- (NSDictionary *)characterResidency {
+    NSUInteger hidden=0;
+    for(HPersonView *view in _people.allValues) hidden+=view.root.hidden;
+    return @{@"pedestrianVisibleRigs":@(_people.count-hidden),@"pedestrianHiddenRigs":@(hidden),
+              @"pedestrianOffscreenRigs":@(_offscreenPeople.count),@"occupantRigs":@(_occupants.count)};
+}
+
 - (NSDictionary *)characterReceiptForIdentity:(NSString *)identity {
     HPersonView *view=[identity isEqual:@"player"]?_player:
         _people[identity]?:_offscreenPeople[identity]?:_occupants[identity];

@@ -10,6 +10,10 @@
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
 
+@interface HRenderer (ResidencyReview)
+- (NSDictionary *)characterResidency;
+@end
+
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
     NSData *utf8=[string dataUsingEncoding:NSUTF8StringEncoding];
@@ -285,6 +289,8 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        ResidentStages[@"actor-rigs-spawn"]=[[session valueForKey:@"renderer"] characterResidency];
+        SaveResidentStages();
         RecordStreetPrefetch(presentation);
         return 0;
     }
