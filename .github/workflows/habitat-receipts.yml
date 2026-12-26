@@ -1,0 +1,30 @@
+name: Collect the Outer Habitat campaign frames
+on:
+  push:
+    branches: [qa/outer-habitat-native-receipts]
+permissions:
+  actions: read
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Select the original Outer Habitat evidence from the campaign run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51934468539 --repo "$GITHUB_REPOSITORY" --name signal-campaign-gallery-51934468539 --dir "$RUNNER_TEMP/frames"
+          mkdir scenes
+          find "$RUNNER_TEMP/frames" -type f -name 'outer-habitat-*.png' ! -name '*-[0-9][0-9][0-9].png' -exec cp -t scenes {} +
+          test -s scenes/outer-habitat-sun-deck.png
+          test -s scenes/outer-habitat-vent-emergence.png
+          cd scenes
+          sha256sum *.png > SHA256SUMS
+          du -h *.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outer-habitat-scenes
+          path: scenes
+          retention-days: 1
+          if-no-files-found: error
