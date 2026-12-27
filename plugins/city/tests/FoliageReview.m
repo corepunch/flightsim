@@ -62,12 +62,24 @@ static NSInteger Validate(SCNGeometry *g, BOOL palm) {
 int main(void) {
     @autoreleasepool {
         HWorld *world = ReviewWorld(nil);
-        HRenderer *view = ReviewRenderer(world,NULL);
+        WorldScene *scene=nil;
+        HRenderer *view = ReviewRenderer(world,&scene);
         [view updateWorld:world dt:0 viewport:CGSizeZero];
         LCCityMap *city = (LCCityMap *)world.city;
+        LCPlantCatalog *plants=[(LCCityScenery *)scene.renderer plants];
+        LCPlantCatalog *other=[[LCPlantCatalog alloc] initWithRoots:city.roots];
+        [other setNight:.75f];
         NSMutableSet *trees = [NSMutableSet set];
         for (int i=0; i<6; i++) {
-            SCNGeometry *g = LCStreetTree(city.roots,i);
+            SCNGeometry *g=[plants plant:i bush:NO];
+            SCNVector3 high;
+            ReviewRequire([g getBoundingBoxMin:NULL max:&high] && fabsf(high.y-LCStreetTreeTop(city.roots,i))<.00001f,
+                          @"Canopy height differs from the original mesh bounds");
+            SCNGeometry *second=[other plant:i bush:NO];
+            ReviewRequire(g!=second && g.materials.lastObject!=second.materials.lastObject &&
+                          [[second.materials.lastObject valueForKey:@"nightFoliage"] floatValue]==.75f,
+                          @"Independent scenes need independent foliage lighting");
+            ReviewRequire([plants distantTree:i]==g.levelsOfDetail.firstObject.geometry,@"Lost the shared distant tree");
             [trees addObject:g];
             NSInteger near = Validate(g,i>=3), far = Validate(g.levelsOfDetail.firstObject.geometry,i>=3);
             NSCAssert(near>far && near<=130 && far<=82,@"Tree triangle budget");
@@ -79,7 +91,7 @@ int main(void) {
             count++;
         }
         NSCAssert(count && trees.count==6,@"Missing foliage");
-        CheckShadow(LCStreetTree(city.roots,3).materials.lastObject);
+        CheckShadow([plants plant:3 bush:NO].materials.lastObject);
         puts("PASS: mapped plantings, six shared variants, both detail levels and cutout shadows.");
     }
 }

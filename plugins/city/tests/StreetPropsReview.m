@@ -1,6 +1,61 @@
 #import "Review.h"
 #import "../../mesh/MeshPickableAttributes.h"
 
+@interface DemandFinishMap : NSDictionary<NSNumber *,SCNMaterial *>
+@property(nonatomic,readonly) NSSet<NSNumber *> *requested;
+@property(nonatomic,readonly) NSUInteger resolutions;
+@end
+@implementation DemandFinishMap {
+    NSMutableSet<NSNumber *> *_resolved;
+    NSMutableDictionary<NSNumber *,SCNMaterial *> *_materials;
+    NSUInteger _lookups;
+}
+- (instancetype)init {
+    if((self=[super init])){_resolved=[NSMutableSet set];_materials=[NSMutableDictionary dictionary];}
+    return self;
+}
+- (NSUInteger)count { return 19; }
+- (NSEnumerator *)keyEnumerator { return [[NSSet setWithArray:@[@0,@1,@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13,@14,@15,@16,@17,@18]] objectEnumerator]; }
+- (SCNMaterial *)objectForKey:(NSNumber *)key {
+    if(key.integerValue<0||key.integerValue>=19)return nil;
+    _lookups++;
+    [_resolved addObject:key];
+    SCNMaterial *material=_materials[key];
+    if(!material){material=LCCityMaterial((uint32_t)(0x405060+key.integerValue*0x010101),NO);_materials[key]=material;}
+    return material;
+}
+- (NSSet<NSNumber *> *)requested { return _resolved.copy; }
+- (NSUInteger)resolutions { return _lookups; }
+@end
+
+static uint32_t ReviewWord(const uint8_t *bytes,NSUInteger length,NSUInteger *cursor) {
+    NSCAssert(*cursor<=length&&length-*cursor>=4,@"Truncated prop fixture");
+    uint32_t word;memcpy(&word,bytes+*cursor,4);*cursor+=4;return word;
+}
+
+static void CheckPropMaterialDemand(LCCityMap *city,id<MTLDevice> device) {
+    NSURL *url=nil;
+    for(NSURL *root in city.roots){NSURL *candidate=[root URLByAppendingPathComponent:@"street-props/bench.hprop"];
+        if([NSFileManager.defaultManager fileExistsAtPath:candidate.path]){url=candidate;break;}}
+    NSCAssert(url,@"Missing bench HPR regression fixture");
+    NSData *data=[NSData dataWithContentsOfURL:url];const uint8_t *bytes=data.bytes;NSUInteger cursor=4;
+    NSCAssert(data.length>=4&&!memcmp(bytes,"HPR5",4),@"Invalid bench HPR fixture");
+    NSMutableSet<NSNumber *> *used=[NSMutableSet set];NSUInteger groupCount=0;
+    while(cursor<data.length){
+        NSUInteger vertices=ReviewWord(bytes,data.length,&cursor),groups=ReviewWord(bytes,data.length,&cursor),indices=0;
+        groupCount+=groups;
+        for(NSUInteger i=0;i<groups;i++){NSNumber *slot=@(ReviewWord(bytes,data.length,&cursor));NSUInteger count=ReviewWord(bytes,data.length,&cursor);[used addObject:slot];indices+=count;}
+        NSCAssert(vertices<=(data.length-cursor)/32,@"Truncated bench vertices");cursor+=vertices*32;
+        NSCAssert(indices<=(data.length-cursor)/2,@"Truncated bench indices");cursor+=indices*2;
+        NSCAssert(vertices<=data.length-cursor,@"Truncated bench visibility");cursor+=vertices;
+        cursor=(cursor+3)&~(NSUInteger)3;
+    }
+    DemandFinishMap *finishes=[DemandFinishMap new];
+    NSArray<SCNGeometry *> *models=LCPropModelsOnDevice(city.roots,@"street-props/bench",finishes,device);
+    NSCAssert(models.count&&[finishes.requested isEqualToSet:used]&&finishes.resolutions==groupCount,
+              @"HPR must resolve exactly its referenced finish slots");
+}
+
 static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
     NSCAssert(mesh.materials.count == mesh.geometryElementCount,@"Missing materials");
     NSCAssert([NSSet setWithArray:[mesh.materials valueForKey:@"name"]].count == mesh.geometryElementCount,@"Repeated material");
@@ -286,6 +341,15 @@ int main(int argc,const char *argv[]) {
         }
         NSCAssert(count,@"No street props");
         LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:worldScene.device];
+        __weak SCNGeometry *retired;
+        @autoreleasepool {
+            SCNGeometry *bench=[props geometryNamed:@"bench"];
+            retired=bench;
+            ReviewRequire(bench && [props geometryNamed:@"bench"]==bench,@"Live HPR model was reloaded");
+        }
+        [SCNTransaction flush];
+        ReviewRequire(!retired,@"Catalog pinned geometry after the final owner retired");
+        CheckPropMaterialDemand(city,worldScene.device);
         NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
         for (NSString *name in @[@"bench",@"bin",@"hydrant",@"meter",@"news",@"stop",@"phone",@"lamp",@"lampEnclosed",
                                  @"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",@"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"]) {

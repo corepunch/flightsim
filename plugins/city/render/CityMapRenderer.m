@@ -327,14 +327,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSMutableDictionary<NSNumber *,LCBuildingDamage *> *_damage;
     NSMutableDictionary<NSNumber *,LCStreetJob *> *_streetJobs;
     NSMutableSet<NSNumber *> *_streetRequests;
-    NSMutableDictionary<NSString *,SCNGeometry *> *_kit;
     NSMutableArray<LCHousingCell *> *_pending;
     NSOperationQueue *_streetQueue,*_housingQueue;
     SCNNode *_fragments,*_node;
     NSMutableArray<SCNNode *> *_tunnelLights;
     NSHashTable<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
     float _windowStrength,_reflectionStrength;
-    NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
     float _foliageNight;
     simd_float3 _lastEye;
     simd_int2 _lastCell;
@@ -361,10 +359,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _damage = [NSMutableDictionary dictionary];
     _streetJobs = [NSMutableDictionary dictionary];
     _streetRequests = [NSMutableSet set];
-    _kit = [NSMutableDictionary dictionary];
+    _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
     _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
     [_streetProps setLampIntensity:0];
-    _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
     _banks = [NSMutableArray array];
     _streetQueue = [NSOperationQueue new];
@@ -514,38 +511,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     return LCSceneMeshNode(mesh,_streetPalette);
 }
 
-// Only the two photo leaf finishes receive the clock. Each scene shares
-// its own materials across nine species/variants and both LODs, never
-// mutating PlantKit's globally cached day art for other scenes.
-- (SCNGeometry *)foliageCopy:(SCNGeometry *)source {
-    SCNGeometry *copy=[source copy];
-    NSMutableArray *materials=[source.materials mutableCopy];
-    for (NSUInteger i=0;i<materials.count;i++) {
-        SCNMaterial *base=materials[i];
-        if (![base.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightFoliage"]) continue;
-        NSValue *key=[NSValue valueWithNonretainedObject:base];
-        SCNMaterial *material=_foliageFinishes[key];
-        if (!material) {
-            material=[base copy];[material setValue:@(_foliageNight) forKey:@"nightFoliage"];
-            _foliageFinishes[key]=material;
-        }
-        materials[i]=material;
-    }
-    copy.materials=materials;
-    return copy;
-}
-- (SCNGeometry *)scenePlant:(NSUInteger)variant bush:(BOOL)bush {
-    NSString *key=[NSString stringWithFormat:@"plant:%d:%lu",bush,(unsigned long)variant];
-    SCNGeometry *model=_kit[key];
-    if (model) return model;
-    SCNGeometry *source=bush ? LCStreetBush(_city.roots,variant) : LCStreetTree(_city.roots,variant);
-    model=[self foliageCopy:source];
-    NSMutableArray *levels=[NSMutableArray array];
-    for (SCNLevelOfDetail *lod in source.levelsOfDetail) if (lod.geometry)
-        [levels addObject:[SCNLevelOfDetail levelOfDetailWithGeometry:[self foliageCopy:lod.geometry] worldSpaceDistance:lod.worldSpaceDistance]];
-    model.levelsOfDetail=levels;_kit[key]=model;return model;
-}
-
 // Broad industrial landmarks belong to every visible terrain cell, not
 // just the close street-furniture ring. Their own distant meshes preserve
 // the silhouette when approaching the industrial district by road.
@@ -586,9 +551,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         }
         SCNGeometry *model;
         if (kind==LCFixtureBush) {
-            model=[self scenePlant:fixture.treeModel bush:YES];
+            model=[_plants plant:fixture.treeModel bush:YES];
         } else if (kind==LCFixtureTree || kind==LCFixturePalm) {
-            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
+            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
         } else {
             NSString *lamp=LCStreetLampModel(fixture);
             NSString *name = lamp ?: (
@@ -606,7 +571,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             // Their roots and collider remain part of the one planted fixture.
             NSUInteger choice=(NSUInteger)fabsf(fixture.position.x*17+fixture.position.z*31)%3;
             for (int i=0;i<2;++i) {
-                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
+                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
                 plant.simdPosition=(simd_float3){i ? .33f : -.33f,.49f,0};
                 plant.simdScale=(simd_float3){.45f,.45f,.44f};
                 [node addChildNode:plant];
@@ -628,7 +593,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _foliageNight=street;
     _windowStrength=windows;
     _reflectionStrength=reflection;
-    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
+    [_plants setNight:street];
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
     for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
@@ -809,7 +774,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                     // Explicit far-only broadleaf kit; all roots lie on
                     // the sampled visual extension beyond the actual map.
                     for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
-                        SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
+                        SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
                         if(!far)continue;
                         SCNNode *plant=[SCNNode nodeWithGeometry:far];
                         plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;

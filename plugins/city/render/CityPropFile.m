@@ -25,7 +25,7 @@ static uint32_t PropWord(NSData *data,NSUInteger *cursor,NSString *path) {
 @implementation LCPropPart
 @end
 
-NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device) {
+static NSData *PropAsset(NSArray<NSURL *> *roots,NSString *path) {
     NSData *data=nil;
     for(NSURL *root in roots){
         data=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:[path stringByAppendingPathExtension:@"hprop"]]
@@ -33,7 +33,30 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
         if(data)break;
     }
     RequireProp(data.length>=4&&!memcmp(data.bytes,"HPR5",4),path);
-    for(SCNMaterial *material in finishes.allValues)LCUseVertexVisibility(material,NO);
+    return data;
+}
+
+// Inspect only the first level, whose vertex stream determines the native
+// bounds. Never decode finishes or construct a scene object for a height.
+float LCPropTop(NSArray<NSURL *> *roots,NSString *path) {
+    NSData *data=PropAsset(roots,path);
+    NSUInteger cursor=4;
+    NSUInteger vertices=PropWord(data,&cursor,path),groups=PropWord(data,&cursor,path);
+    RequireProp(vertices && vertices<=65536 && groups && groups<=(data.length-cursor)/8,path);
+    cursor+=groups*8;
+    RequireProp(vertices<=(data.length-cursor)/32,path);
+    float top=-INFINITY;
+    for (NSUInteger i=0;i<vertices;i++) {
+        float y;
+        memcpy(&y,(const uint8_t *)data.bytes+cursor+32*i+sizeof(float),sizeof(y));
+        RequireProp(isfinite(y),path);
+        top=fmaxf(top,y);
+    }
+    return top;
+}
+
+NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device) {
+    NSData *data=PropAsset(roots,path);
     NSMutableArray<LCPropPart *> *parts=[NSMutableArray arrayWithCapacity:2];
     NSUInteger cursor=4;BOOL compact=(device!=nil);
     while(cursor<data.length){
@@ -45,8 +68,10 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
         NSUInteger total=0;
         for(NSUInteger i=0;i<groups;++i){
             NSNumber *slot=@(PropWord(data,&cursor,path));NSUInteger ix=PropWord(data,&cursor,path);
-            RequireProp(ix&&ix%3==0&&finishes[slot]&&ix<=(NSUIntegerMax-total),path);
-            [counts addObject:@(ix)];[materials addObject:finishes[slot]];total+=ix;
+            SCNMaterial *material=finishes[slot];
+            RequireProp(ix&&ix%3==0&&material&&ix<=(NSUIntegerMax-total),path);
+            LCUseVertexVisibility(material,NO);
+            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
         }
         RequireProp(cursor<=data.length && vertices<=(data.length-cursor)/32,path);
         NSUInteger index=cursor+32*vertices;RequireProp(total<=(data.length-index)/2,path);

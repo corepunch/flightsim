@@ -37,11 +37,7 @@ static SCNMaterialProperty *CanopyVolume(LCCityMap *city) {
         for (LCFixture *fixture in [city fixturesForKey:key]) {
             if (fixture.kind!=LCFixtureTree && fixture.kind!=LCFixturePalm) continue;
             NSUInteger model=(fixture.treeModel+(fixture.kind==LCFixturePalm ? 3 : 0))%6;
-            if (!tops[model]) {
-                SCNVector3 high;
-                if (![LCStreetTree(city.roots,model) getBoundingBoxMin:NULL max:&high]) continue;
-                tops[model]=high.y;
-            }
+            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
             float height=tops[model]*fixture.scale;
             simd_float3 center=fixture.position+(simd_float3){0,.72f*height,0};
             float radius=fminf(height*1.12f,12);

@@ -29,8 +29,15 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
 - (SCNGeometry *)geometryNamed:(NSString *)name;
 - (void)setLampIntensity:(float)value;
 @end
-SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
-SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
+// A canopy calculation needs only the primary HPR vertex bounds.
+float LCPropTop(NSArray<NSURL *> *roots,NSString *path);
+float LCStreetTreeTop(NSArray<NSURL *> *roots,NSUInteger variant);
+@interface LCPlantCatalog : NSObject
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots;
+- (SCNGeometry *)plant:(NSUInteger)variant bush:(BOOL)bush;
+- (SCNGeometry *)distantTree:(NSUInteger)variant;
+- (void)setNight:(float)night;
+@end
 SCNGeometrySource *LCVertexAO(NSData *visibility);
 
 @interface LCRailClearance : NSObject
@@ -109,6 +116,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 }
 
 @interface LCCityScenery : NSObject <WorldRenderer>
+@property(nonatomic,readonly) LCPlantCatalog *plants;
 @property(nonatomic,readonly) LCStreetPropCatalog *streetProps;
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;
 @property(nonatomic,readonly) BOOL buildingsReady;
