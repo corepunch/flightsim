@@ -385,22 +385,30 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
     }
     if (stockCount && (stockCount != clips.count || stockCount > StockPoseClipLimit)) return nil;
     if ((self = [super init])) {
-        _manualClips = [clips mutableCopy];
-        _clips = _manualClips;
         _tracks = [NSMutableDictionary dictionary];
-        if (stockCount) _stockTrackOrder = [NSMutableArray array];
-        else _suspendedTrackOrder = [NSMutableArray array];
+        if (stockCount) {
+            // Complete stock sets cannot grow. All instances can keep the
+            // recipe's immutable slot table while owning their playback state.
+            _clips = [clips copy];
+            _stockTrackOrder = [NSMutableArray array];
+        } else {
+            _manualClips = [clips mutableCopy];
+            _clips = _manualClips;
+            _suspendedTrackOrder = [NSMutableArray array];
+        }
     }
     return self;
 }
 
 - (BOOL)registerManualClip:(SkeletalClip *)clip slot:(NSUInteger)slot {
-    if (!_manualClips || !clip || clip.usesPlayerClock) return NO;
+    if (!clip || clip.usesPlayerClock) return NO;
+    if (_stockTrackOrder) return _clips[@(slot)] == clip;
+    if (!_manualClips) return NO;
     SkeletalClip *registered=_manualClips[@(slot)];
     if (registered) return registered==clip;
     // The complete stock joint layout is fixed before the first binding.
     // Only the SceneKit player can discover additional authored clips.
-    if (_stockTrackOrder || clip.stockClip) return NO;
+    if (clip.stockClip) return NO;
     _manualClips[@(slot)] = clip;
     return YES;
 }

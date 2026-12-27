@@ -49,26 +49,35 @@ static NSArray<NSString *> *HClipSlots(void) {
     return slots;
 }
 
-static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
+static SkeletalClipLibrary *HAuthoredClipLibrary(void) {
     static SkeletalClipLibrary *library;
-    static SkeletalClipLibrary *typedLibrary;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ library=[SkeletalClipLibrary new]; });
+    return library;
+}
+
+static SkeletalClipLibrary *HStockClipLibrary(NSURL *people) {
+    static SkeletalClipLibrary *library;
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        library=[SkeletalClipLibrary new];
-        NSString *directory=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
-        if (directory.isAbsolutePath) {
-            typedLibrary=[[SkeletalClipLibrary alloc]initWithStockTracksDirectory:
-                [NSURL fileURLWithPath:directory isDirectory:YES]];
-        }
+        // Resolve beside the selected motion manifest, never in another
+        // game's pack. An explicit empty override selects the USDZ control.
+        NSString *override=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
+        if (override && !override.isAbsolutePath) return;
+        NSURL *tracks=override ? [NSURL fileURLWithPath:override isDirectory:YES]
+                               : [people URLByAppendingPathComponent:@"stock-tracks" isDirectory:YES];
+        BOOL folder=NO;
+        if ([NSFileManager.defaultManager fileExistsAtPath:tracks.path isDirectory:&folder] && folder)
+            library=[[SkeletalClipLibrary alloc] initWithStockTracksDirectory:tracks];
     });
-    return typed?typedLibrary:library;
+    return library;
 }
 
 static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
     BOOL looping=[@[@"idle",@"walk",@"run"] containsObject:slot];
     // The recipe retains the registered clip; each actor samples its own
     // simulation timeline with independently owned animation tracks.
-    return [HStockClipLibrary(NO) clipAtURL:url armature:@"Armature" looping:looping
+    return [HAuthoredClipLibrary() clipAtURL:url armature:@"Armature" looping:looping
         blendDuration:SkeletalMotionTransitionSeconds
         trackKey:[@"Harbor:locomotion:" stringByAppendingString:slot]
         usesPlayerClock:NO error:error];
@@ -192,7 +201,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
     BOOL skipMotion=HReviewSkip(HReviewMotions);
-    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(YES);
+    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(directory);
     NSDictionary<NSNumber *,SkeletalClip *> *clips=skipMotion?nil:HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
     BOOL typed=clips!=nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
