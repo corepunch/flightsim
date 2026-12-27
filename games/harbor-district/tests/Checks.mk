@@ -130,7 +130,7 @@ civilian-vehicles: $(build)/checks | metal
 	@$< civilian-vehicles
 pedestrian-traffic-world: $(build)/checks | metal
 	@$< pedestrian-traffic-world
-pedestrian-traffic: $(build)/checks
+pedestrian-traffic: $(build)/checks walk-access
 	@$< pedestrian-traffic
 player: $(build)/checks | metal
 	@$< player
@@ -198,7 +198,14 @@ authored-playback: $(build)/checks | metal
 	@HARBOR_STOCK_TRACKS_DIR= $< authored-playback
 $(groups): $(build)/checks | metal
 	@$(build)/checks $@
-simulation: authored-playback
+simulation: authored-playback walk-access
+
+.PHONY: walk-access
+walk-access: $(build)/walk-access
+	@$<
+$(build)/walk-access: $(tests)/WalkAccessTest.c $(game)/cgame/HWalkEdge.h
+	@mkdir -p $(@D)
+	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
 
 $(build)/toolchain: FORCE
 	@mkdir -p $(@D)
