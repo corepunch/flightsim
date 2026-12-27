@@ -1,0 +1,112 @@
+// Built as a separate review. Reuse the stock setup, targets and counters.
+#define main GrandMeridianMain
+#import "../../games/harbor-district/tests/GrandMeridianReview.m"
+#undef main
+#include "variants.inc"
+#include "ledger.inc"
+
+static __weak id weakSession,weakScene,weakRenderer,weakWorld;
+static void Measure(NSString *name) {
+    SampleStartup(name);
+    NSDictionary *r=ResidentStages[name];
+    printf("MEM %s %llu %llu %llu %llu\n",name.UTF8String,[r[@"physicalBytes"] unsignedLongLongValue],
+           [r[@"mallocLiveBytes"] unsignedLongLongValue],[r[@"deviceAllocatedBytes"] unsignedLongLongValue],
+           [r[@"mallocAllocatedBytes"] unsignedLongLongValue]);fflush(stdout);
+}
+static void Milestone(const char *point) {
+    LedgerReport(point);
+    if (getenv("HARBOR_HEAP") && strcmp(point,"second")) {
+        printf("HEAP %s\n",point);fflush(stdout);HCheck(getchar()!=EOF);
+    }
+}
+static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL first) {
+    double gpu=0;
+    for(int frame=0;frame<12;frame++) {
+        @autoreleasepool {
+            id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+            [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                       commandBuffer:commands passDescriptor:ReviewPass];
+            [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+            gpu+=commands.GPUEndTime-commands.GPUStartTime;
+        }
+        if (first && !frame) {Measure(@"first");Milestone("first");}
+        if (first && frame==1) Milestone("second");
+    }
+    Measure(name);
+    if (first) Milestone("twelve");
+    printf("GPU_MS %s %.4f\n",name.UTF8String,gpu*1000/12);
+}
+static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float4x4 *pose) {
+    HRenderer *active=[session valueForKey:@"renderer"];
+    for(int poll=0;poll<360;poll++) {
+        if ((!pose || poll) && [(id)presentation.renderer buildingsReady]) break;
+        @autoreleasepool {[active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:pose];}
+        [NSThread sleepForTimeInterval:.01];
+    }
+    HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
+}
+static void Launch(NSURL *map,NSURL *out) {
+    HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+    id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+    LedgerStart(device);PrepareResidentTarget(device);
+    ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+    Measure(@"target");
+    HSession *session=nil; @autoreleasepool {
+        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+    }
+    HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
+    Measure(@"cpu");
+    SCNRenderer *renderer=nil;
+    @autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+    @autoreleasepool {
+        renderer.overlaySKScene=session.hud;
+        [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+    }
+    @autoreleasepool {
+        Settle(session,presentation,NULL);
+        Measure(@"original");
+        @autoreleasepool {Substitute(scene);}
+        Measure(@"ready");Milestone("ready");
+        Draw(session,renderer,@"twelve",YES);
+    }
+    printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
+    HCheck(w.cars.count==330 && w.npcs.count==121);
+    if(getenv("HARBOR_TURNS")) {
+        simd_float4x4 initial=cam.simdTransform;
+        const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
+        for(int step=0;step<8;step++) @autoreleasepool {
+            simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step%4],(simd_float3){0,1,0})));
+            Settle(session,presentation,&pose);
+            Draw(session,renderer,[NSString stringWithFormat:@"turn-%d",(step+1)*90],NO);
+            if (step==3 || step==7) LedgerReport(step==3?"turn1":"turn2");
+        }
+    }
+    SaveResidentStages();
+    weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
+    renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
+    [SCNTransaction flush];
+}
+int main(int argc,char **argv){@autoreleasepool {
+    HCheck(argc==3);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+    HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    int launches=getenv("HARBOR_RELOAD")?2:1;
+    for (int i=0;i<launches;i++) {
+        printf("LAUNCH %d\n",i+1);
+        @autoreleasepool {Launch(map,[out URLByAppendingPathComponent:[NSString stringWithFormat:@"run-%d",i+1] isDirectory:YES]);}
+        if (getenv("HARBOR_RELOAD") || getenv("HARBOR_HEAP")) {
+            @autoreleasepool {
+                [SCNTransaction flush];
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.75]];
+            }
+            @autoreleasepool {
+                Measure(@"unloaded");
+                printf("ALIVE session=%d scene=%d world=%d renderer=%d\n",!!weakSession,!!weakScene,!!weakWorld,!!weakRenderer);
+                Milestone("unloaded");
+            }
+        }
+    }
+    return 0;
+}}
