@@ -435,6 +435,20 @@ stay independent of mesh residency. The
 compares the full and streamed line and a curved fixture, including
 section reload, shading, triangle queries and camera coverage.
 
+The [Metal instance pass](../../plugins/city/render/RailInstances.metal)
+runs at section load. Each temporary 96-byte instance describes one beam,
+support or other member. The vertex function reconstructs the face grid
+and blends the two end frames of each mitred strip. Equal vertex counts
+share an instanced draw. Each member writes its own range in survey order,
+preserving triangle IDs even when the draws run in a different order.
+One command buffer completes before CPU contact lighting and publication.
+The resulting position and UV buffer remains pickable for that section.
+SceneKit draws the finished, indexed sections in its color and shadow
+passes. The separate ground shade map uses one instanced triangle draw
+for the line's cover volumes and the existing tent filter. If the compiled
+library or the required buffers are unavailable, the CPU builds the same
+geometry and coverage.
+
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
 and subtracts asphalt from all sidewalks and paths. [driveway_ramps](../../plugins/city/tools/city/streets/driveways.py)

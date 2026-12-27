@@ -56,6 +56,11 @@ local_packages=(${=packages})
 if (( ${local_packages[(Ie)mesh]} )); then
     tools/build-mesh-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/MeshSurface.metallib"
 fi
+if (( ${local_packages[(Ie)city]} )); then
+    tools/build-rail-instances-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/RailInstances.metallib"
+else
+    rm -f -- "$destination/shaders/RailInstances.metallib"
+fi
 
 # This library is shared once, not copied per game or into unrelated titles.
 if (( ${games[(Ie)SignalBreach]} || ${games[(Ie)Driftline]} )); then
