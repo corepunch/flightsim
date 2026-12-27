@@ -274,7 +274,13 @@ with Image.open(folder/'panes.jpg') as im, (Image.open(sheet_path) if sheet_path
 
 source = (plugin/'render/CityMaterials.m').read_text()
 for tile in ('fit[@"name"]', 'bay[@"name"]', 'name'):
-    assert f'LCArchitecturePhoto({tile},NO)' in source, tile
+    assert f'[library photoNamed:{tile}]' in source, tile
+# Resolve the compressed chain before assigning any fallback URL to SceneKit.
+recipe=source.split('- (SCNMaterial *)photoNamed:(NSString *)name {',1)[1].split('\n}',1)[0]
+assert recipe.index('[_photos textureNamed:') < recipe.index('ArchitecturePhoto(name,NO,blocks)')
+assert 'diffuse.contents' not in recipe
+factory=source.split('static SCNMaterial *ArchitecturePhoto(',1)[1].split('\n}',1)[0]
+assert re.search(r'if \(blocks\) \{\s*material.diffuse.contents\s*=\s*blocks;\s*\} else if \(tiled\)',factory)
 assert 'LCBuildingTextureFile(file)' in source
 for retired in ('shop-signs','hotel-fascias','cinema-fascias','corner-fascias','storefronts.jpg'):
     assert retired not in source, retired
