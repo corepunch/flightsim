@@ -6,7 +6,7 @@ tools/build-rail-instances-shader.sh macosx "$out/shaders/RailInstances.metallib
 cat > "$out/Smoke.m" <<'SRC'
 #import "RailInstances.h"
 #import "MeshPickableAttributes.h"
-#define ReviewRequire(x,y) do { if(!(x)) {NSLog(@"Failed %@",y);exit(1);} } while(0)
+static void ReviewRequire(BOOL ok,NSString *reason) { if(!ok) {NSLog(@"Failed %@",reason); exit(1);} }
 SRC
 sed -n '/^static void CheckRailMetal(/,/^}/p' plugins/city/tests/MarketRailAccessReview.m >> "$out/Smoke.m"
 cat >> "$out/Smoke.m" <<'SRC'
