@@ -344,7 +344,10 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
-        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"triangles"]);
+        NSDictionary *presentation=FSGameManifest(FSGame())[@"presentation"];
+        HCheck([presentation[@"desktopHUD"] isEqual:@"triangles"]);
+        float distance=HCityConfigureView(presentation);
+        printf("City view distance %.0f m\n",distance);
         NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
         HCheck(file.isAbsolutePath);
         id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];

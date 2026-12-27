@@ -72,6 +72,7 @@ static NSData *HarborReadQuestPack(void) {
     NSURL *map = path.length ? [NSURL fileURLWithPath:path.stringByExpandingTildeInPath isDirectory:YES] : nil;
     NSData *pack=nil;
 #if TARGET_OS_OSX
+    HCityConfigureView(FSGameManifest(FSGame())[@"presentation"]);
     pack=HarborReadQuestPack();
 #endif
     _session = [[HSession alloc] initWithMapDirectory:map questPack:pack checkpoints:YES checkpointDirectory:nil

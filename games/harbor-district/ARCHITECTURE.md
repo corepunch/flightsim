@@ -396,13 +396,15 @@ with lossless LZ4 when smaller. Mounting restores the exact bytes and index widt
 Boundary cells keep the original mesh for coastal extensions. The startup
 receipt records the stored size separately from the decoded size.
 
-The City renderer reads `CITY_VIEW_METRES` once at startup. The default
-525 m keeps the full window. Values from 96 to 525 scale the fog and
+On macOS Harbor requests 100 m in `presentation.cityViewMetres` in
+[game.json](game.json). The City renderer reads the launch override
+`CITY_VIEW_METRES` once at startup. Set it to 525 for the full window.
+Tools without a manifest and other platforms keep 525 m by default. Values from 96 to 525 scale the fog and
 building LOD distances. Stream coverage uses the nearest possible point
 in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
 and missions continue across the entire survey.
 
-Use `CITY_VIEW_METRES=100` for the low-memory profile. The camera keeps
+At the standard 100 m setting the camera keeps
 a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
 ordinary city material images use up to 256 pixels on the longest edge
 where the texture dimensions do not set physical scale. Shadow resolution
@@ -411,7 +413,8 @@ The stock packed façade photos, cropped sources, actor atlases and
 land-cover lookup keep their own recipes. These settings trade distant
 visibility and some surface detail for lower residency. After building
 the app, run `make -f games/harbor-district/tests/Checks.mk first-compact-display-memory`
-to measure the 100 m profile or `first-display-memory` for the full view.
+to force 100 m, `first-display-memory` to use the manifest, or prefix the
+latter command with `CITY_VIEW_METRES=525` to measure the full view.
 
 In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
 keeps the original member descriptions and a 32-bit index per member.

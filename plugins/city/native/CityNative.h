@@ -216,6 +216,9 @@ static inline HShadow HShadowValue(NSValue *value) {
     [value getValue:&shadow size:sizeof(shadow)];
     return shadow;
 }
+// Select the process-wide city budget before creating presentation assets.
+// Tools without a game manifest keep the full range unless explicitly overridden.
+float HCityConfigureView(NSDictionary * _Nullable presentation);
 @protocol HCityPresentation <NSObject>
 @property(nonatomic,readonly) float nightLighting,viewDistance;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
