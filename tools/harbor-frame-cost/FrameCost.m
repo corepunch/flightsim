@@ -205,12 +205,13 @@ static void Launch(NSURL *map,NSURL *out) {
         AuditEmpty(scene,session,presentation,"ticks240");
     }
     if(getenv("HUD_MAP") && Triangles)@autoreleasepool{
+        const float initial=w.elapsed;
         HPolygonHUD *hud=(HPolygonHUD *)session.hudController;
         HCheck(!hud.mapOpen);
         [hud pointerClick:CGPointMake(92/hud.size.width,102/hud.size.height)];
         HCheck(hud.mapOpen);
         [session tick:0 input:(HarborInput){0} viewport:ReviewSize];
-        HCheck(!CGRectIsEmpty(hud.pane));
+        HCheck(!CGRectIsEmpty(hud.pane) && renderer.scene.paused && w.elapsed==initial);
         Draw(session,renderer,@"map",NO);
         [hud moveMapCursor:CGPointMake(12,12)];[hud confirmMapWaypoint];HCheck(hud.waypoint);
         [hud zoomMap:.3];[hud pointerMagnify:.15 at:CGPointMake(.4,.4)];
@@ -220,6 +221,7 @@ static void Launch(NSURL *map,NSURL *out) {
         [hud clearMapWaypoint]; HCheck(!hud.waypoint);
         hud.mapOpen=NO;
         [session tick:0 input:(HarborInput){0} viewport:ReviewSize];
+        HCheck(!renderer.scene.paused && w.elapsed==initial);
         Draw(session,renderer,@"resume",NO);
         printf("TEST triangle HUD pointer, overview, waypoint, resize, zoom, drag, clear and resume\n");
     }else if(getenv("HUD_MAP")) ExerciseMap(session,renderer);

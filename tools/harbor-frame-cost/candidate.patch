@@ -671,17 +671,17 @@ index 0000000..1f9b4de
 +#endif
 diff --git a/games/harbor-district/cgame/HPolygonHUD.m b/games/harbor-district/cgame/HPolygonHUD.m
 new file mode 100644
-index 0000000..a679c9b
+index 0000000..1e5817c
 --- /dev/null
 +++ b/games/harbor-district/cgame/HPolygonHUD.m
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,172 @@
 +#import "Harbor.h"
 +#import "Common.h"
 +#import "../../../sources/input/Input.h"
 +
 +#if TARGET_OS_OSX
 +#import <AppKit/AppKit.h>
-+#import <ImageIO/ImageIO.h>
++
 +
 +static const uint32_t PH_IVORY=0xF9EFD5FF,PH_MINT=0x74F5C4FF,PH_GOLD=0xFFC262FF,PH_INK=0x09252AFF;
 +
@@ -694,7 +694,7 @@ index 0000000..a679c9b
 +    NSString *_credit,*_currentDistrict,*_message,*_prompt;
 +    NSImage *_evidence;
 +    HNavigationRoute *_route;
-+    BOOL _personalRoute,_routeRequested,_mapOpen,_panning;
++    BOOL _personalRoute,_mapOpen,_panning;
 +    CGFloat _flashTime;
 +}
 +
@@ -716,7 +716,7 @@ index 0000000..a679c9b
 +- (NSValue *)waypoint { return _map.waypoint; }
 +- (void)setNavigationDistricts:(NSArray<NSDictionary *> *)districts { [_map setDistricts:districts]; }
 +- (void)setRoadRoute:(HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(NSString *)district currentDistrict:(NSString *)currentDistrict {
-+    _route=route;_personalRoute=personal;_routeRequested=requested;_currentDistrict=[currentDistrict copy];
++    _route=route;_personalRoute=personal;_currentDistrict=[currentDistrict copy];
 +    [_map setRoadRoute:route personal:personal requested:requested district:district];
 +}
 +- (void)setCheckpointResetAvailable:(BOOL)available { [_map setCheckpointResetAvailable:available]; }
@@ -778,10 +778,15 @@ index 0000000..a679c9b
 +        for(NSUInteger i=1;i<n;i++){CGPoint a=project(CGPointMake(v[i-1].x-_frame.position.x,v[i-1].z-_frame.position.y)),b=project(CGPointMake(v[i].x-_frame.position.x,v[i].z-_frame.position.y));[canvas line:a to:b width:2 color:_personalRoute?0x91B8FFFF:PH_GOLD];}}
 +    CGFloat edge=radius-10;
 +    for(int i=0;i<_frame.targetCount&&i<3;i++){CGPoint p=project(PointSub(_frame.targets[i],_frame.position));CGPoint d=PointSub(p,center);CGFloat len=PointLength(d);if(len>edge)p=PointAdd(center,PointScale(d,edge/len));HPolygonSymbol(canvas,i?HMapAlternative:HMapObjective,p,0,.8);}
-+    if(_frame.hasParked){CGPoint p=project(PointSub(_frame.parked,_frame.position));CGPoint d=PointSub(p,center);CGFloat len=PointLength(d);if(len>edge)p=PointAdd(center,PointScale(d,edge/len));HPolygonSymbol(canvas,HMapParked,p,0,.8);}
++    if(_frame.hasParked) {
++        CGPoint p=project(PointSub(_frame.parked,_frame.position));
++        if(PointDistance(p,center)<=edge)HPolygonSymbol(canvas,HMapParked,p,0,.8);
++    }
 +    if(_map.waypoint){CGPoint p=project(PointSub(UnboxPoint(_map.waypoint),_frame.position));CGPoint d=PointSub(p,center);CGFloat len=PointLength(d);if(len>edge)p=PointAdd(center,PointScale(d,edge/len));HPolygonSymbol(canvas,HMapWaypoint,p,0,.8);}
 +    [canvas resetClip];HPolygonSymbol(canvas,HMapPlayer,center,_frame.cameraYaw-_frame.yaw,1.05);
-+    [canvas text:L10n(@"harbor.hud.north") at:CGPointMake(center.x+radius-18,center.y+radius-4) size:12 color:PH_IVORY];
++    CGPoint north=project(CGPointMake(0,-(radius-9)/scale));
++    [canvas disc:north radius:8 color:PH_INK];
++    [canvas text:L10n(@"harbor.hud.north") at:CGPointMake(north.x-4,north.y+6) size:12 color:PH_IVORY];
 +    [canvas line:CGPointMake(center.x-radius,center.y-radius) to:CGPointMake(center.x+radius,center.y-radius) width:2 color:PH_INK];
 +    NSString *distance=nil;
 +    if(_map.waypoint)distance=_route&&_personalRoute?[NSString stringWithFormat:L10n(@"harbor.map.radar_route_pin"),HMapDistance(_route.metres)]:[NSString stringWithFormat:L10n(@"harbor.map.radar_waypoint"),(int)lround(PointDistance(_frame.position,UnboxPoint(_map.waypoint)))];
@@ -791,19 +796,52 @@ index 0000000..a679c9b
 +}
 +- (void)drawOn:(FXHUDCanvas *)canvas {
 +    if(_mapOpen){[_map drawOn:canvas chart:_chart];return;}
-+    [canvas fill:CGRectMake(0,0,_size.width,42) color:0x09252A88];
-+    [canvas text:_currentDistrict.length?[NSString stringWithFormat:@"%@ · %@",_credit,_currentDistrict]:_credit at:CGPointMake(26,_size.height-24) size:13 color:PH_IVORY];
-+    int seconds=(int)_frame.elapsed;[canvas text:[NSString stringWithFormat:@"%02d:%02d",seconds/60,seconds%60] at:CGPointMake(_size.width-108,_size.height-27) size:25 color:PH_GOLD];
-+    if(_frame.civicAlert){NSArray *alerts=@[@"",@"harbor.civic.one",@"harbor.civic.two",@"harbor.civic.three"];[canvas text:L10n(alerts[MIN(3,_frame.civicAlert)]) at:CGPointMake(_size.width-240,_size.height-68) size:14 color:PH_GOLD];}
-+    [self drawRadar:canvas];[canvas text:L10n(@"harbor.map.button") at:CGPointMake(_size.width-142,_size.height-73) size:16 color:PH_IVORY];
++    [canvas fill:CGRectMake(0,0,_size.width,30) color:0x09252ABB];
++    NSString *credit=_currentDistrict.length?[NSString stringWithFormat:@"%@ · %@",_credit,_currentDistrict]:_credit;
++    CGFloat fontSize=MIN(13,13*(_size.width-52)/MAX(1,[canvas widthOf:credit size:13]));
++    [canvas text:credit at:CGPointMake(26,22) size:fontSize color:PH_IVORY];
++    int seconds=(int)_frame.elapsed;
++    NSString *clock=[NSString stringWithFormat:@"%02d:%02d",seconds/60,seconds%60];
++    CGFloat clockRight=_size.width-26-(_frame.photoMode?54:0);
++    [canvas fill:CGRectMake(clockRight-94,_size.height-58,98,38) color:0x09252ACC];
++    [canvas text:clock at:CGPointMake(clockRight-86,_size.height-27) size:25 color:PH_GOLD];
++    if(_frame.civicAlert){
++        NSArray *alerts=@[@"",@"harbor.civic.one",@"harbor.civic.two",@"harbor.civic.three"];
++        [canvas text:L10n(alerts[MIN(3,_frame.civicAlert)]) at:CGPointMake(_size.width-155,_size.height-107) size:14 color:PH_GOLD];
++    }
++    [self drawRadar:canvas];
++    [canvas fill:CGRectMake(_size.width-144,_size.height-96,118,32) color:0x09252ADE];
++    [canvas text:L10n(@"harbor.map.button") at:CGPointMake(_size.width-104,_size.height-72) size:16 color:PH_IVORY];
 +    if(_message.length)[canvas paragraph:_message in:CGRectMake(220,82,_size.width-440,52) size:20 color:PH_IVORY];
-+    if(_prompt.length){BOOL inset=(_evidence&&_frame.frontPage)||_frame.carClue;CGRect box=CGRectMake(26,270,MIN(390,_size.width*.42),inset?190:150);[canvas fill:box color:0x09252AE8];
-+        CGRect promptBox=CGRectMake(CGRectGetMinX(box)+14,CGRectGetMaxY(box)-92,CGRectGetWidth(box)-28,78);
-+        [canvas paragraph:_prompt in:promptBox size:19 color:PH_IVORY];
-+        if(_evidence&&_frame.frontPage)[canvas image:_evidence in:CGRectMake(CGRectGetMinX(box)+14,CGRectGetMinY(box)+14,144,81)];
-+        else if(_frame.carClue){CGFloat x=CGRectGetMinX(box)+20,y=CGRectGetMinY(box)+32;[canvas fill:CGRectMake(x,y,82,20) color:PH_GOLD];[canvas fill:CGRectMake(x+19,y+16,42,13) color:PH_GOLD];[canvas disc:CGPointMake(x+20,y+4) radius:7 color:PH_INK];[canvas disc:CGPointMake(x+64,y+4) radius:7 color:PH_INK];}}
-+    if(_frame.photoMode){CGPoint c=CGPointMake(_size.width*.5,_size.height*.5);[canvas line:CGPointMake(c.x-10,c.y) to:CGPointMake(c.x+10,c.y) width:2 color:_frame.shotReady?PH_MINT:PH_IVORY];[canvas line:CGPointMake(c.x,c.y-10) to:CGPointMake(c.x,c.y+10) width:2 color:_frame.shotReady?PH_MINT:PH_IVORY];
-+        [canvas fill:CGRectMake(_size.width-73,_size.height-46,34,23) color:_frame.shotReady?PH_MINT:PH_IVORY];[canvas disc:CGPointMake(_size.width-56,_size.height-34) radius:6 color:PH_INK];}
++    if(_prompt.length){
++        BOOL inset=(_evidence && _frame.frontPage)||_frame.carClue;
++        CGFloat width=MIN(390,_size.width*.42),height=inset?234:140;
++        CGRect box=CGRectMake(26,_size.height-26-height,width,height);
++        [canvas fill:box color:0x09252AE8];
++        CGRect promptBox=CGRectMake(box.origin.x+14,CGRectGetMaxY(box)-126,width-28,112);
++        [canvas paragraph:_prompt in:promptBox size:18 color:PH_IVORY];
++        if(_evidence && _frame.frontPage)[canvas image:_evidence in:CGRectMake(box.origin.x+14,box.origin.y+14,144,81)];
++        else if(_frame.carClue){
++            CGFloat x=box.origin.x+20,y=box.origin.y+32;
++            [canvas fill:CGRectMake(x,y,82,20) color:PH_GOLD];
++            [canvas fill:CGRectMake(x+19,y+16,42,13) color:PH_GOLD];
++            [canvas disc:CGPointMake(x+20,y+4) radius:7 color:PH_INK];
++            [canvas disc:CGPointMake(x+64,y+4) radius:7 color:PH_INK];
++        }
++    }
++    if(_frame.photoMode){
++        CGPoint center=RectCenter(_safe);
++        uint32_t color=_frame.shotReady?PH_MINT:PH_IVORY;
++        for(int x=-104;x<=104;x+=208)for(int y=-62;y<=62;y+=124){
++            CGPoint corner=PointAdd(center,CGPointMake(x,y));
++            [canvas line:PointAdd(center,CGPointMake(.78*x,y)) to:corner width:2 color:color];
++            [canvas line:corner to:PointAdd(center,CGPointMake(x,.65*y)) width:2 color:color];
++        }
++        [canvas line:PointAdd(center,CGPointMake(-5,0)) to:PointAdd(center,CGPointMake(5,0)) width:2 color:color];
++        [canvas line:PointAdd(center,CGPointMake(0,-5)) to:PointAdd(center,CGPointMake(0,5)) width:2 color:color];
++        [canvas fill:CGRectMake(_size.width-68,_size.height-50,34,23) color:color];
++        [canvas disc:CGPointMake(_size.width-51,_size.height-38) radius:6 color:PH_INK];
++    }
 +    if(_flashTime>_frame.elapsed)[canvas fill:CGRectMake(0,0,_size.width,_size.height) color:0xFFFFFFA8];
 +}
 +@end
@@ -811,10 +849,10 @@ index 0000000..a679c9b
 +#endif
 diff --git a/games/harbor-district/cgame/HPolygonMap.m b/games/harbor-district/cgame/HPolygonMap.m
 new file mode 100644
-index 0000000..d067e98
+index 0000000..419ca62
 --- /dev/null
 +++ b/games/harbor-district/cgame/HPolygonMap.m
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,175 @@
 +#import "Harbor.h"
 +#import "Common.h"
 +
@@ -828,7 +866,7 @@ index 0000000..d067e98
 +
 +@implementation HPolygonMap {
 +    CGPoint _low,_high,_center,_cursor,_panLast;
-+    CGRect _pane,_safe;
++    CGRect _pane,_safe,_panel,_resume,_clear,_restart,_plus,_minus;
 +    CGFloat _fit,_zoom;
 +    BOOL _panActive,_restartAvailable,_restartArmed,_restartRequested,_restartDone,_restartFailed;
 +    HarborHUDFrame _last;
@@ -869,14 +907,22 @@ index 0000000..d067e98
 +    if(!_restartDone){_restartArmed=_restartRequested=NO;}
 +}
 +- (void)layoutIn:(CGRect)safe {
-+    _safe=safe;CGFloat pad=24, gap=18;
-+    CGFloat left=CGRectGetMinX(safe)+pad,right=CGRectGetMaxX(safe)-pad,bottom=CGRectGetMinY(safe)+pad,top=CGRectGetMaxY(safe)-74;
-+    BOOL wide=right-left>=780;CGFloat panelW=wide?fmin(330,(right-left)*.34):right-left;
-+    CGRect panel=CGRectMake(right-panelW,bottom,panelW,top-bottom);
-+    CGRect area=wide?CGRectMake(left,bottom,panel.origin.x-left-gap,top-bottom):CGRectMake(left,bottom+145,right-left,top-bottom-145);
++    _safe=safe;
++    CGFloat right=CGRectGetMaxX(safe)-24,top=CGRectGetMaxY(safe)-84,bottom=safe.origin.y+24;
++    CGFloat width=MIN(316,.4*safe.size.width);
++    _panel=CGRectMake(right-width,bottom,width,top-bottom);
++    _resume=CGRectMake(right-140,top+22,140,38);
++    CGFloat button=(width-40)*.5;
++    _clear=CGRectMake(_panel.origin.x+16,bottom+16,button,38);
++    _restart=CGRectMake(right-16-button,bottom+16,button,38);
++    CGFloat left=safe.origin.x+24;
++    CGRect area=CGRectMake(left,bottom,_panel.origin.x-18-left,top-bottom);
 +    CGPoint span=PointSub(_high,_low);_fit=fmax(.0001,fmin(area.size.width/fmax(1,span.x),area.size.height/fmax(1,span.y)));
 +    CGSize size=CGSizeMake(span.x*_fit,span.y*_fit);CGPoint mid=RectCenter(area);
-+    _pane=CGRectMake(mid.x-size.width/2,mid.y-size.height/2,size.width,size.height);[self clampCenter];
++    _pane=CGRectMake(mid.x-size.width/2,mid.y-size.height/2,size.width,size.height);
++    _plus=CGRectMake(_pane.origin.x+10,CGRectGetMaxY(_pane)-48,32,32);
++    _minus=CGRectOffset(_plus,0,-36);
++    [self clampCenter];
 +}
 +- (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(NSString *)brief { _last=frame;_brief=[brief copy]?:L10n(@"harbor.map.explore");if(!CGRectEqualToRect(_safe,safe))[self layoutIn:safe]; }
 +- (void)moveCursor:(CGPoint)delta {
@@ -902,16 +948,28 @@ index 0000000..d067e98
 +- (void)cancelCheckpointRestart { if(!_restartDone){_restartArmed=_restartRequested=NO;} }
 +- (BOOL)consumeCheckpointRestart { BOOL r=_restartRequested;_restartRequested=NO;return r; }
 +- (void)checkpointResetFinished:(BOOL)success { _restartDone=success;_restartFailed=!success;_restartArmed=NO; }
-+- (BOOL)inside:(CGPoint)p rect:(CGRect)r { return CGRectContainsPoint(r,p); }
 +- (BOOL)click:(CGPoint)p {
-+    CGFloat right=CGRectGetMaxX(_safe)-24,bottom=CGRectGetMinY(_safe)+24;CGRect panel=CGRectMake(right-330,bottom,330,200);
-+    CGRect resume=CGRectMake(CGRectGetMaxX(_safe)-170,CGRectGetMaxY(_safe)-62,140,38);
-+    if(_restartAvailable&&[self inside:p rect:CGRectMake(CGRectGetMinX(panel)+170,bottom+16,136,38)]){[self confirmCheckpointRestart];return NO;}
-+    if(_restartArmed)[self cancelCheckpointRestart];if([self inside:p rect:resume])return YES;
-+    if([self inside:p rect:CGRectMake(CGRectGetMinX(panel)+18,bottom+16,136,38)]){[self clearWaypoint];return NO;}
-+    if([self inside:p rect:CGRectMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-48,32,32)]){[self zoom:.35 at:RectCenter(_pane)];return NO;}
-+    if([self inside:p rect:CGRectMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-84,32,32)]){[self zoom:-.35 at:RectCenter(_pane)];return NO;}
-+    if(CGRectContainsPoint(_pane,p)){_cursor=PolygonClamp([self worldAt:p],_low,_high);[self confirmWaypoint];}return NO;
++    if(_restartAvailable && CGRectContainsPoint(_restart,p)){ [self confirmCheckpointRestart];return NO; }
++    [self cancelCheckpointRestart];
++    if(CGRectContainsPoint(_resume,p))return YES;
++    if(CGRectContainsPoint(_clear,p))[self clearWaypoint];
++    else if(CGRectContainsPoint(_plus,p))[self zoom:.35 at:RectCenter(_pane)];
++    else if(CGRectContainsPoint(_minus,p))[self zoom:-.35 at:RectCenter(_pane)];
++    else if(CGRectContainsPoint(_pane,p)){
++        _cursor=PolygonClamp([self worldAt:p],_low,_high);
++        [self confirmWaypoint];
++    }
++    return NO;
++}
++
++static void MapControl(FXHUDCanvas *canvas,CGRect frame,NSString *label,CGFloat size,BOOL primary) {
++    [canvas fill:frame color:primary?PM_MINT:0x344D4FFF];
++    CGFloat width=[canvas widthOf:label size:size];
++    if(width>frame.size.width-10)size*=(frame.size.width-10)/width;
++    CGPoint p=RectCenter(frame);
++    p.x-=[canvas widthOf:label size:size]*.5;
++    p.y+=size*.5;
++    [canvas text:label at:p size:size color:primary?PM_INK:PM_PAPER];
 +}
 +
 +- (void)drawOn:(FXHUDCanvas *)canvas chart:(HPolygonChart *)chart {
@@ -931,27 +989,37 @@ index 0000000..d067e98
 +    if(_waypoint)HPolygonSymbol(canvas,HMapWaypoint,[self project:UnboxPoint(_waypoint)],0,1.35);
 +    CGPoint cur=[self project:_cursor];[canvas line:CGPointMake(cur.x-8,cur.y) to:CGPointMake(cur.x+8,cur.y) width:2 color:PM_PAPER];[canvas line:CGPointMake(cur.x,cur.y-8) to:CGPointMake(cur.x,cur.y+8) width:2 color:PM_PAPER];[canvas resetClip];
 +    [canvas line:_pane.origin to:CGPointMake(CGRectGetMaxX(_pane),CGRectGetMinY(_pane)) width:2 color:PM_PAPER];
-+    [canvas text:L10n(@"harbor.map.title") at:CGPointMake(CGRectGetMinX(_safe)+24,CGRectGetMaxY(_safe)-43) size:27 color:PM_PAPER];
-+    [canvas text:_credit?:@"" at:CGPointMake(CGRectGetMinX(_safe)+24,CGRectGetMaxY(_safe)-67) size:14 color:PM_MUTED];
-+    CGFloat px=CGRectGetMaxX(_safe)-340,py=CGRectGetMinY(_safe)+24;[canvas fill:CGRectMake(px,py,316,CGRectGetMaxY(_safe)-py-82) color:0x153539FF];
-+    [canvas text:L10n(@"harbor.map.brief") at:CGPointMake(px+16,CGRectGetMaxY(_safe)-90) size:17 color:PM_GOLD];
-+    [canvas paragraph:_brief?:L10n(@"harbor.map.explore") in:CGRectMake(px+16,CGRectGetMinY(_safe)+250,284,100) size:16 color:PM_PAPER];
-+    CGFloat y=CGRectGetMinY(_safe)+220;NSArray *legend=@[@"harbor.map.you",@"harbor.map.objective",@"harbor.map.alternative",@"harbor.map.last_car",@"harbor.map.waypoint"];
-+    for(int i=0;i<legend.count;i++){HPolygonSymbol(canvas,(HMapSymbol)i,CGPointMake(px+25,y+5),0,1);[canvas text:L10n(legend[i]) at:CGPointMake(px+42,y+13) size:14 color:PM_PAPER];y-=26;}
++    [canvas text:L10n(@"harbor.map.title") at:CGPointMake(_safe.origin.x+24,CGRectGetMaxY(_safe)-18) size:27 color:PM_PAPER];
++    CGFloat creditSize=MIN(13,13*(_safe.size.width-205)/MAX(1,[canvas widthOf:_credit size:13]));
++    [canvas text:_credit at:CGPointMake(_safe.origin.x+24,CGRectGetMaxY(_safe)-54) size:creditSize color:PM_MUTED];
++    CGFloat x=_panel.origin.x+16,y=_panel.origin.y,w=_panel.size.width-32,top=CGRectGetMaxY(_panel);
++    [canvas fill:_panel color:0x153539FF];
++    [canvas text:L10n(@"harbor.map.brief") at:CGPointMake(x,top-18) size:17 color:PM_GOLD];
++    [canvas paragraph:_brief in:CGRectMake(x,y+385,w,top-y-434) size:16 color:PM_PAPER];
++    NSArray *legend=@[@"harbor.map.you",@"harbor.map.objective",@"harbor.map.alternative",@"harbor.map.last_car",@"harbor.map.waypoint"];
++    for(NSUInteger i=0;i<legend.count;i++){
++        CGFloat row=y+261-i*26;
++        HPolygonSymbol(canvas,(HMapSymbol)i,CGPointMake(x+9,row),0,1);
++        [canvas text:L10n(legend[i]) at:CGPointMake(x+28,row+7) size:14 color:PM_PAPER];
++    }
 +    NSString *status;if(_route){status=[NSString stringWithFormat:L10n(@"harbor.map.route_estimate"),HMapDistance(_route.metres),(int)lroundf(_route.seconds)/60,(int)lroundf(_route.seconds)%60];
 +        if(fabsf(_route.goalLevelDelta)>2.25f)status=[NSString stringWithFormat:@"%@ · %@",_route.goalLevelDelta>0?L10n(@"harbor.map.upper_road"):L10n(@"harbor.map.lower_road"),status];
 +        if(_route.goalAccess>9)status=[NSString stringWithFormat:L10n(@"harbor.map.road_access"),HMapDistance(_route.goalAccess),status];}
 +    else if(_routeRequested)status=L10n(@"harbor.map.no_road_route");else status=_waypoint?[NSString stringWithFormat:L10n(@"harbor.map.distance"),(int)lround(PointDistance(_last.position,UnboxPoint(_waypoint)))]:L10n(@"harbor.map.no_waypoint");
-+    [canvas text:status at:CGPointMake(px+16,CGRectGetMinY(_safe)+77) size:15 color:_routePersonal?PM_BLUE:PM_GOLD];
++    [canvas paragraph:status in:CGRectMake(x,y+321,w,50) size:15 color:_routePersonal?PM_BLUE:PM_GOLD];
 +    NSString *destination=_district.length&&_route.road.length?[NSString stringWithFormat:@"%@ · %@",_district,_route.road]:(_district.length?_district:_route.road);
-+    if(destination.length)[canvas text:destination at:CGPointMake(px+16,CGRectGetMinY(_safe)+55) size:13 color:PM_MUTED];
-+    [canvas fill:CGRectMake(CGRectGetMaxX(_safe)-164,CGRectGetMaxY(_safe)-61,140,38) color:PM_MINT];[canvas text:L10n(@"harbor.map.resume") at:CGPointMake(CGRectGetMaxX(_safe)-151,CGRectGetMaxY(_safe)-49) size:15 color:PM_INK];
-+    [canvas fill:CGRectMake(px+16,py+16,136,38) color:0x344D4FFF];[canvas text:L10n(@"harbor.map.clear") at:CGPointMake(px+28,py+40) size:14 color:PM_PAPER];
-+    if(_restartAvailable){NSString *key=_restartFailed?@"harbor.map.restart_failed":_restartDone?@"harbor.map.restart_next":_restartArmed?@"harbor.map.restart_confirm":@"harbor.map.restart";[canvas fill:CGRectMake(px+170,py+16,136,38) color:0x344D4FFF];[canvas text:L10n(key) at:CGPointMake(px+180,py+40) size:13 color:PM_PAPER];}
++    [canvas paragraph:destination in:CGRectMake(x,y+284,w,35) size:13 color:PM_MUTED];
++    MapControl(canvas,_resume,L10n(@"harbor.map.resume"),15,YES);
++    MapControl(canvas,_clear,L10n(@"harbor.map.clear"),14,NO);
++    if(_restartAvailable){
++        NSString *key=_restartDone?@"harbor.map.restart_next":_restartArmed?@"harbor.map.restart_confirm":
++                      _restartFailed?@"harbor.map.restart_failed":@"harbor.map.restart";
++        MapControl(canvas,_restart,L10n(key),13,NO);
++    }
 +    NSString *help=L10n(_restartAvailable?@"harbor.map.controls_save":@"harbor.map.controls");
-+    [canvas paragraph:help in:CGRectMake(px+16,py+96,284,52) size:12 color:PM_MUTED];
-+    [canvas fill:CGRectMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-48,32,32) color:PM_INK];[canvas text:@"+" at:CGPointMake(CGRectGetMinX(_pane)+18,CGRectGetMaxY(_pane)-25) size:20 color:PM_PAPER];
-+    [canvas fill:CGRectMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-84,32,32) color:PM_INK];[canvas text:@"-" at:CGPointMake(CGRectGetMinX(_pane)+18,CGRectGetMaxY(_pane)-61) size:20 color:PM_PAPER];
++    [canvas paragraph:help in:CGRectMake(x,y+64,w,64) size:12 color:PM_MUTED];
++    MapControl(canvas,_plus,@"+",20,NO);
++    MapControl(canvas,_minus,@"-",20,NO);
 +    CGFloat metres=80/fmax(.0001,[self mapScale]),power=pow(10,floor(log10(metres))),rounded=metres/power;metres=power*(rounded>=5?5:rounded>=2?2:1);
 +    CGFloat bar=metres*[self mapScale],sx=CGRectGetMinX(_pane)+12,sy=CGRectGetMinY(_pane)+18;
 +    [canvas line:CGPointMake(sx,sy) to:CGPointMake(sx+bar,sy) width:2 color:PM_INK];[canvas text:[NSString stringWithFormat:L10n(@"harbor.map.scale"),(int)lround(metres)] at:CGPointMake(sx,sy+22) size:12 color:PM_INK];
@@ -961,7 +1029,7 @@ index 0000000..d067e98
 +
 +#endif
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index ad8b63a..c5dc27a 100644
+index ad8b63a..cb13e52 100644
 --- a/games/harbor-district/cgame/HRenderer.m
 +++ b/games/harbor-district/cgame/HRenderer.m
 @@ -1,0 +2 @@
@@ -991,19 +1059,27 @@ index ad8b63a..c5dc27a 100644
 +    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
 @@ -338,0 +344 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 +    if(HReviewSkip(HReviewCars)) return;
-@@ -500 +506 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -483,0 +490,3 @@ static int HSeatCompare(const void *a,const void *b) {
++    // Keep a margin for the footprint of coaches and for motion before
++    // entering the fog. Story and parked cars keep their simulation state.
++    float limit=_district.viewDistance+20;
+@@ -485 +494,2 @@ static int HSeatCompare(const void *a,const void *b) {
+-        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
++        float reach=car.flow?fminf(205,limit):limit;
++        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
+@@ -500 +510 @@ static int HSeatCompare(const void *a,const void *b) {
 -        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
 +        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
-@@ -559 +565 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -559 +569 @@ static int HSeatCompare(const void *a,const void *b) {
 -        if (!_exchangeEnvelope) {
 +        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
-@@ -577 +583 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -577 +587 @@ static int HSeatCompare(const void *a,const void *b) {
 -    if (previous && (door != previous || panel != _openPanel)) {
 +    if (previous && previous.art && (door != previous || panel != _openPanel)) {
-@@ -582 +588 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -582 +592 @@ static int HSeatCompare(const void *a,const void *b) {
 -    [door.art setOpening:opening forPanel:panel on:door.mounted];
 +    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
-@@ -613,0 +620 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -613,0 +624 @@ static int HSeatCompare(const void *a,const void *b) {
 +        if (!vehicle.art) continue;
 diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
 index 111f380..07f113e 100644
@@ -1355,7 +1431,7 @@ index 327c176..1b873c7 100644
 +// Sample the process without opening a Metal device or walking the scene.
 +HReviewMemory HReviewProcessMemory(void);
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..7c3d38d 100644
+index 932a0af..81ad6de 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
 @@ -41,0 +42,12 @@ first-frame-memory:
@@ -1383,20 +1459,28 @@ index 932a0af..7c3d38d 100644
 @@ -194 +206 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
 -frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 +frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
-@@ -269,0 +282,5 @@ review_dir := $(root)/Reviews/$(review)
+@@ -214,0 +227,7 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
++.PHONY: chart-triangles
++chart-triangles: $(build)/chart-triangles
++	@$<
++$(build)/chart-triangles: $(call objects,$(city)/tests/ChartTrianglesReview.m $(city)/native/CityChartTriangles.m)
++	@clang $(frameworks) $^ -o $@
++-include $(build)/$(city)/tests/ChartTrianglesReview.d
++
+@@ -269,0 +289,5 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 +$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
 +	@tools/build-mesh-shader.sh macosx "$@"
 +endif
-@@ -273 +290 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
+@@ -273 +297 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 -render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 +render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
-@@ -279,0 +297,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+@@ -279,0 +304,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
 +ifeq ($(review),GrandMeridianReview)
 +review_sources += sources/app/FinalHUD.m
 +endif
-@@ -293 +313 @@ review_objects := $(call objects,$(review_sources))
+@@ -293 +320 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
@@ -1816,24 +1900,26 @@ index 8d528da..d5db00c 100644
 +city_engine := $(city_src) $(city)/native/CityPresentation.m $(city)/native/CityChartTriangles.m
 diff --git a/plugins/city/native/CityChartTriangles.m b/plugins/city/native/CityChartTriangles.m
 new file mode 100644
-index 0000000..22ef014
+index 0000000..7565f2b
 --- /dev/null
 +++ b/plugins/city/native/CityChartTriangles.m
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,210 @@
 +#import "CityNative.h"
 +#import <CoreFoundation/CoreFoundation.h>
 +#import <math.h>
 +#import <stdlib.h>
 +#import <string.h>
 +
-+typedef struct {
++typedef struct HChartEdge {
 +    double x0, y0, x1, y1;
 +    double ymin, ymax;
 +    int winding;
++    struct HChartEdge *right,*nextRight;
++    double start;
 +} HChartEdge;
 +
 +typedef struct {
-+    HChartEdge edge;
++    HChartEdge *edge;
 +    double x;
 +} HChartCrossing;
 +
@@ -1887,14 +1973,15 @@ index 0000000..22ef014
 +        *edges=grown; *capacity=next;
 +    }
 +    HChartEdge *e=&(*edges)[(*count)++];
++    e->right=e->nextRight=NULL; e->start=0;
 +    e->x0=a.x; e->y0=a.y; e->x1=b.x; e->y1=b.y;
 +    e->ymin=fmin(a.y,b.y); e->ymax=fmax(a.y,b.y);
 +    e->winding=b.y>a.y ? 1 : -1;
 +    return YES;
 +}
 +
-+static inline double HChartEdgeX(HChartEdge e, double y) {
-+    return e.x0+(y-e.y0)*(e.x1-e.x0)/(e.y1-e.y0);
++static inline double HChartEdgeX(const HChartEdge *e,double y) {
++    return e->x0+(y-e->y0)*(e->x1-e->x0)/(e->y1-e->y0);
 +}
 +
 +static BOOL HChartAppendTriangle(NSMutableData *triangles, CGPoint a, CGPoint b, CGPoint c) {
@@ -1905,64 +1992,67 @@ index 0000000..22ef014
 +    return YES;
 +}
 +
-+// Sweep a layer's clipped ring edges in Y. Each band is bounded by chart
-+// vertices, so edge order is stable inside the band unless the source rings
-+// self-intersect. Winding transitions naturally exclude holes.
-+static BOOL HChartTessellate(HChartEdge *edges, NSUInteger edgeCount, NSMutableData *triangles) {
-+    if (edgeCount<3) return YES;
-+    if (edgeCount>SIZE_MAX/(2*sizeof(double)) || edgeCount>SIZE_MAX/sizeof(HChartCrossing)) return NO;
-+    double *levels=malloc(edgeCount*2*sizeof(double));
-+    HChartEdge *active=malloc(edgeCount*sizeof(HChartEdge));
-+    HChartCrossing *crossings=malloc(edgeCount*sizeof(HChartCrossing));
-+    if (!levels || !active || !crossings) { free(levels); free(active); free(crossings); return NO; }
-+    for (NSUInteger i=0;i<edgeCount;i++) { levels[2*i]=edges[i].ymin; levels[2*i+1]=edges[i].ymax; }
-+    qsort(levels,edgeCount*2,sizeof(double),HChartCompareDouble);
-+    qsort(edges,edgeCount,sizeof(HChartEdge),HChartCompareEdge);
-+    NSUInteger levelCount=0;
-+    for (NSUInteger i=0;i<edgeCount*2;i++)
-+        if (!levelCount || levels[i]!=levels[levelCount-1]) levels[levelCount++]=levels[i];
++// Keep a trapezoid open across all unrelated Y events. Without this, every
++// vertex on any street would split the fill of every other visible block.
++static BOOL HChartFinish(HChartEdge *left,double high,NSMutableData *triangles) {
++    HChartEdge *right=left->right;
++    if(!right)return YES;
++    double low=left->start;
++    CGPoint ll=CGPointMake(HChartEdgeX(left,low),low),lh=CGPointMake(HChartEdgeX(left,high),high);
++    CGPoint rl=CGPointMake(HChartEdgeX(right,low),low),rh=CGPointMake(HChartEdgeX(right,high),high);
++    return HChartAppendTriangle(triangles,ll,rl,rh) && HChartAppendTriangle(triangles,ll,rh,lh);
++}
 +
-+    NSUInteger nextEdge=0, activeCount=0;
++// The cook unions and orients each color layer, so its rings do not cross.
++// Each Y event starts or ends edges. A nonzero winding interval fills a
++// trapezoid, including the two separate spans on either side of a courtyard.
++static BOOL HChartTessellate(HChartEdge *edges,NSUInteger count,NSMutableData *triangles) {
++    if(count<2)return YES;
++    if(count>SIZE_MAX/(2*sizeof(double)) || count>SIZE_MAX/sizeof(HChartCrossing))return NO;
++    double *levels=malloc(count*2*sizeof(*levels));
++    HChartCrossing *active=malloc(count*sizeof(*active));
++    if(!levels || !active){ free(levels);free(active);return NO; }
++    for(NSUInteger i=0;i<count;i++){ levels[i*2]=edges[i].ymin; levels[i*2+1]=edges[i].ymax; }
++    qsort(levels,count*2,sizeof(*levels),HChartCompareDouble);
++    qsort(edges,count,sizeof(*edges),HChartCompareEdge);
++    NSUInteger n=0,next=0;
 +    BOOL ok=YES;
-+    for (NSUInteger band=0;band+1<levelCount && ok;band++) {
-+        double low=levels[band], high=levels[band+1];
-+        if (!(high>low)) continue;
++    for(NSUInteger band=0;band<count*2 && ok;){
++        double low=levels[band++];
++        while(band<count*2 && levels[band]==low)band++;
 +        NSUInteger kept=0;
-+        for (NSUInteger i=0;i<activeCount;i++) if (active[i].ymax>low) active[kept++]=active[i];
-+        activeCount=kept;
-+        while (nextEdge<edgeCount && edges[nextEdge].ymin<=low) {
-+            if (edges[nextEdge].ymax>low) active[activeCount++]=edges[nextEdge];
-+            nextEdge++;
++        for(NSUInteger i=0;i<n;++i){
++            HChartEdge *edge=active[i].edge;
++            if(edge->ymax>low)active[kept++].edge=edge;
++            else if(!HChartFinish(edge,low,triangles))ok=NO;
 +        }
-+        if (!activeCount) continue;
-+        double mid=low+(high-low)*.5;
-+        for (NSUInteger i=0;i<activeCount;i++) {
-+            crossings[i].edge=active[i]; crossings[i].x=HChartEdgeX(active[i],mid);
-+        }
-+        qsort(crossings,activeCount,sizeof(HChartCrossing),HChartCompareCrossing);
++        if(band==count*2 || !ok)break;
++        n=kept;
++        while(next<count && edges[next].ymin<=low)active[n++].edge=&edges[next++];
++        double mid=low+(levels[band]-low)*.5;
++        for(NSUInteger i=0;i<n;i++)active[i].x=HChartEdgeX(active[i].edge,mid);
++        qsort(active,n,sizeof(*active),HChartCompareCrossing);
 +        int winding=0;
-+        HChartEdge left={0};
-+        NSUInteger i=0;
-+        while (i<activeCount) {
-+            double x=crossings[i].x;
++        HChartEdge *left=NULL;
++        for(NSUInteger i=0;i<n;){
++            double x=active[i].x;
 +            int before=winding;
-+            HChartEdge groupEdge=crossings[i].edge;
-+            do { winding+=crossings[i].edge.winding; i++; }
-+            while (i<activeCount && fabs(crossings[i].x-x)<1e-10);
-+            if (before==0 && winding!=0) left=groupEdge;
-+            else if (before!=0 && winding==0) {
-+                HChartEdge right=groupEdge;
-+                CGPoint ll=CGPointMake(HChartEdgeX(left,low),low);
-+                CGPoint lh=CGPointMake(HChartEdgeX(left,high),high);
-+                CGPoint rl=CGPointMake(HChartEdgeX(right,low),low);
-+                CGPoint rh=CGPointMake(HChartEdgeX(right,high),high);
-+                ok=HChartAppendTriangle(triangles,ll,rl,rh) &&
-+                   HChartAppendTriangle(triangles,ll,rh,lh);
-+                if (!ok) break;
++            HChartEdge *e=active[i].edge;
++            do{ winding+=active[i++].edge->winding; }while(i<n && fabs(active[i].x-x)<1e-10);
++            if(!before && winding)left=e;
++            else if(before && !winding && left)left->nextRight=e;
++        }
++        for(NSUInteger i=0;i<n;i++){
++            HChartEdge *edge=active[i].edge;
++            if(edge->right!=edge->nextRight){
++                if(!HChartFinish(edge,low,triangles)){ok=NO;break;}
++                edge->start=low;
++                edge->right=edge->nextRight;
 +            }
++            edge->nextRight=NULL;
 +        }
 +    }
-+    free(levels); free(active); free(crossings);
++    free(levels);free(active);
 +    return ok;
 +}
 +
@@ -2025,14 +2115,17 @@ index 0000000..22ef014
 +    return end>1;
 +}
 diff --git a/plugins/city/native/CityNative.h b/plugins/city/native/CityNative.h
-index 7674c3d..0751624 100644
+index 7674c3d..cf4e200 100644
 --- a/plugins/city/native/CityNative.h
 +++ b/plugins/city/native/CityNative.h
+@@ -220 +220 @@ static inline HShadow HShadowValue(NSValue *value) {
+-@property(nonatomic,readonly) float nightLighting;
++@property(nonatomic,readonly) float nightLighting,viewDistance;
 @@ -225,0 +226,2 @@ NSData * _Nullable HCityChartData(id<HCity> map);
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..67cc7b2 100644
+index 72dac0e..46fb9dd 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
@@ -2111,8 +2204,14 @@ index 72dac0e..67cc7b2 100644
 @@ -156 +178 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
 +    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
-@@ -190,0 +213 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -174,0 +197,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
++    float ratio=_scenery.viewDistance/525.f;
++    _day.fogStart*=ratio;
++    _day.fogEnd*=ratio;
+@@ -190,0 +216 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
+@@ -194,0 +221 @@ static LCPaint *ClockColor(simd_float3 rgb) {
++- (float)viewDistance { return _scenery.viewDistance; }
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
 index 6a0f3f9..e26caa8 100644
 --- a/plugins/city/render/BlockPlantRenderer.m
@@ -2219,13 +2318,19 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..12b13a1 100644
+index 26b6b5b..47449f0 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
 @@ -4,0 +6 @@
 +#include <stdlib.h>
+@@ -174 +176 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+-@property(nonatomic) float distance;
++@property(nonatomic) float distance,detailScale;
+@@ -187 +189 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+-        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
++        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d*_detailScale))];
 @@ -201,87 +202,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 -@interface LCSignalBank : NSObject
 -@property(nonatomic) LCSignalCycle cycle;
@@ -2328,11 +2433,13 @@ index 26b6b5b..12b13a1 100644
 +    BOOL _emptyModels;
 +    BOOL _skipHouses, _skipRoads, _skipGround, _skipTrees, _skipProps;
 +    BOOL _directionalStream;
-@@ -352,4 +268,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -352,4 +268,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 -    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 -    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 -    _garages = garages;
++    float requested=[NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"] floatValue];
++    _viewDistance=isfinite(requested) && requested>=100 ? fminf(525,requested) : 525;
 +    _skipHouses=HReviewSkip(HReviewHouses); _skipRoads=HReviewSkip(HReviewRoads);
 +    _skipGround=HReviewSkip(HReviewGround); _skipTrees=HReviewSkip(HReviewTrees);
 +    _skipProps=HReviewSkip(HReviewProps);
@@ -2344,12 +2451,12 @@ index 26b6b5b..12b13a1 100644
 +        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 +        _garages = garages;
 +    }
-@@ -364,4 +286,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -364,4 +288,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _kit = [NSMutableDictionary dictionary];
 -    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 -    [_streetProps setLampIntensity:0];
 -    _foliageFinishes=[NSMutableDictionary dictionary];
-@@ -369 +288,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -369 +290,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _banks = [NSMutableArray array];
 +    _meshDevice = device;
 +    if (_emptyModels) {
@@ -2358,15 +2465,15 @@ index 26b6b5b..12b13a1 100644
 +    if (!_skipTrees) _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
 +    if (!_skipProps) _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 +    [_streetProps setLampIntensity:0];
-@@ -375 +299,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -375 +301,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _meshDevice = device;
-@@ -404 +328,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -404 +330,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self installSignals];
 +    // Keep custom programs opt-in until SceneKit's daytime shadow pass
 +    // matches the native materials in a complete outdoor frame.
 +    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
 +    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
-@@ -431,50 +358 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -431,50 +360 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)installSignals {
 -    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 -        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
@@ -2418,11 +2525,11 @@ index 26b6b5b..12b13a1 100644
 -    }
 -}
 +- (void)updateSignals:(float)time { [_signals update:time]; }
-@@ -482,0 +361 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -482,0 +363 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return;
-@@ -497,0 +377 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -497,0 +379 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return nil;
-@@ -517,32 +396,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -517,32 +398,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -// Only the two photo leaf finishes receive the clock. Each scene shares
 -// its own materials across nine species/variants and both LODs, never
 -// mutating PlantKit's globally cached day art for other scenes.
@@ -2455,41 +2562,46 @@ index 26b6b5b..12b13a1 100644
 -    model.levelsOfDetail=levels;_kit[key]=model;return model;
 -}
 -
-@@ -552,0 +401 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -552,0 +403 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipProps) return;
-@@ -572,0 +422,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -572,0 +424,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +        BOOL tree=kind==LCFixtureTree || kind==LCFixturePalm || kind==LCFixtureBush;
 +        if ((tree && _skipTrees) || (!tree && _skipProps)) continue;
-@@ -589 +440 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -589 +442 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model=[self scenePlant:fixture.treeModel bush:YES];
 +            model=[_plants plant:fixture.treeModel bush:YES];
-@@ -591 +442 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -591 +444 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
 +            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
-@@ -604 +455 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -604 +457 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
 +        if (!_skipTrees && kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
-@@ -609 +460 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -609 +462 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
 +                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
-@@ -631 +482 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -631 +484 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
 +    [_plants setNight:street];
-@@ -637,0 +489 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -637,0 +491 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipHouses) return;
-@@ -731 +583 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -646,0 +501 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++    cell.detailScale=fminf(3.f,525.f/_viewDistance);
+@@ -731 +586 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)updateEye:(simd_float3)eye {
 +- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
-@@ -733 +585,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -733 +588,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    if (_hasLastCell && simd_all(center==_lastCell)) return;
 +    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
 +        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
 +        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
 +    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
-@@ -735,0 +591,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -735,0 +594,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    _lastStreamForward=forward;
 +    _hasLastStreamForward=_directionalStream;
-@@ -743,0 +601,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -742 +602 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
++            LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
+@@ -743,0 +604,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +            // Trim only far rear base cells. Keep two full survey rings beyond
 +            // detail demand, plus a wide angular margin, for the 84 m sun
 +            // shadow range. Orthographic, wide-FOV and steep views disable it.
@@ -2497,10 +2609,10 @@ index 26b6b5b..12b13a1 100644
 +                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
 +                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
 +            }
-@@ -785 +649 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -785 +652 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
 +                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
-@@ -790,18 +654,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -790,18 +657,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
 -                LCMesh *base = nil;
 -                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
@@ -2533,7 +2645,7 @@ index 26b6b5b..12b13a1 100644
 +                        housing.key = key; housing.node = buildingRoot;
 +                        housing.plans = @[]; housing.levels = @[]; housing.requested = @[];
 +                        _housing[box] = housing;
-@@ -809,11 +669,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -809,11 +672,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    // Explicit far-only broadleaf kit; all roots lie on
 -                    // the sampled visual extension beyond the actual map.
 -                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
@@ -2586,7 +2698,7 @@ index 26b6b5b..12b13a1 100644
 +                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
 +                            [terrain addChildNode:sheds];
 +                        }
-@@ -821,5 +711,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -821,5 +714,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
 -                    if (industry) {
 -                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
@@ -2598,14 +2710,14 @@ index 26b6b5b..12b13a1 100644
 +                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
 +                        spans.name = @"CityMap:bridges";
 +                        [terrain addChildNode:spans];
-@@ -826,0 +718,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -826,0 +721,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +                    LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
 +                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
 +                    [self industrialLandmarks:key parent:terrain];
 +                    [self loadHousing:box parent:terrain eye:eye];
 +                    [_node addChildNode:terrain];
 +                    _loaded[box] = terrain;
-@@ -828,13 +724,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -828,13 +727,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                terrain.castsShadow = NO;
 -                LCMesh *bridges = [_city bridgeGeometry:key];
 -                if (bridges) {
@@ -2619,10 +2731,10 @@ index 26b6b5b..12b13a1 100644
 -                [self loadHousing:box parent:terrain eye:eye];
 -                [_node addChildNode:terrain];
 -                _loaded[box] = terrain;
-@@ -843 +727 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -843 +730 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
 +                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
-@@ -848,4 +732,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -848,4 +735,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
 -                if (controls) {
 -                    MeshPoolStaticIndices(@[controls],_meshDevice);
@@ -2634,9 +2746,9 @@ index 26b6b5b..12b13a1 100644
 +                        [node addChildNode:controls];
 +                    }
 +                    [self fixtures:key parent:node];
-@@ -853 +739,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -853 +742,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                [self fixtures:key parent:node];
-@@ -870,4 +756,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -870,4 +759,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self updateTunnelLights:eye];
 -    [self updateGlass:(float)time];
 -    [self updateEye:eye];
@@ -2721,7 +2833,7 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..89eb2bb 100644
+index 1c0322a..e130e58 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
 @@ -32,2 +32,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
@@ -2736,7 +2848,22 @@ index 1c0322a..89eb2bb 100644
 +- (SCNGeometry *)distantTree:(NSUInteger)variant;
 +- (void)setNight:(float)night;
 +@end
-@@ -110,0 +118,8 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -110,0 +118,23 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
++// A cell is 100 metres wide. The nearest point in an offset cell can
++// touch the edge of the current one. Keep everything inside the fog end
++// from *any* camera position in this cell, and one prefetch ring beyond.
++static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metres) {
++    if(metres>=525)return LCCityStreamDemandAt(offset);
++    simd_float2 d=simd_abs(__builtin_convertvector(offset,simd_float2));
++    float cells=metres/100.f;
++    float minDistance=simd_length_squared(simd_max((simd_float2){0},d-1));
++    float adjacent=simd_length_squared(simd_max((simd_float2){0},d-2));
++    if(minDistance>cells*cells)return adjacent<=cells*cells?LCStreamPrefetchBase:0;
++    float detail=metres<=200?1:2;
++    float axis=fmaxf(d.x,d.y);
++    return LCStreamBase|(axis<=detail?LCStreamDetail:axis<=detail+1?LCStreamPrefetchDetail:0);
++}
++
 +// MARK: - Signal presentation
 +
 +@interface LCSignalRenderer : NSObject
@@ -2745,7 +2872,8 @@ index 1c0322a..89eb2bb 100644
 +- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 +@end
 +
-@@ -111,0 +127,2 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -111,0 +142,3 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
++@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
@@ -3396,7 +3524,7 @@ index 89e3f8e..31d2652 100644
 +    return true;
 +}
 diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
-index b5ed6d5..7f80ed9 100644
+index b5ed6d5..e358181 100644
 --- a/plugins/city/src/CityMap.m
 +++ b/plugins/city/src/CityMap.m
 @@ -6,2 +6 @@
@@ -3405,24 +3533,30 @@ index b5ed6d5..7f80ed9 100644
 +@property(nonatomic) int8_t lamp, treeModel, seatFinish, containerVariant;
 @@ -8,0 +8 @@
 +@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
-@@ -26 +26,4 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+@@ -26,3 +26,8 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
 -@property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
+-@property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
+-@property(nonatomic) NSMutableData *decks, *rails, *underways;
 +// 32-bit indices into the survey's collision solids table. A footprint can
 +// cover several cells, so storing a pointer in each cell needlessly doubles
 +// the per-cell index bandwidth and retains one object reference per overlap.
 +@property(nonatomic, nullable) NSMutableData *solids;
-@@ -28 +31,3 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
--@property(nonatomic) NSMutableData *decks, *rails, *underways;
++@property(nonatomic, nullable) NSMutableData *fixtures; // uint32_t indices into _allFixtures
 +// Only populated cells own backing. Unoccupied layers return zero length
 +// without allocating on a collision query.
 +@property(nonatomic, nullable) NSMutableData *decks, *rails, *underways;
-@@ -35 +39,0 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+@@ -33,10 +37,0 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-- (instancetype)init {
+-    if ((self = [super init])) {
 -        _solids = [NSMutableArray array];
-@@ -37,3 +40,0 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-        _fixtures = [NSMutableArray array];
 -        _decks = [NSMutableData data];
 -        _rails = [NSMutableData data];
 -        _underways = [NSMutableData data];
-@@ -44,0 +46,7 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-    }
+-    return self;
+-}
+@@ -44,0 +40,7 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
 +typedef struct {
 +    simd_float2 low,high;
 +    float bottom,top;
@@ -3430,19 +3564,19 @@ index b5ed6d5..7f80ed9 100644
 +    LCRailWalkway *__unsafe_unretained walkway;
 +} LCCollisionSolid;
 +
-@@ -241,0 +250,6 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -241,0 +244,6 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +@interface LCCityMap ()
 +- (void)indexCollisionSolid:(LCCollisionSolid)record identifier:(uint32_t)identifier;
 +- (LCCollisionSolid)collisionSolid:(uint32_t)identifier;
 +- (NSArray<LCCitySolid *> *)compatibilitySolidViews;
 +@end
 +
-@@ -250 +264,3 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -250 +258,3 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    NSMutableArray<LCCitySolid *> *_allSolids;
 +    NSMutableData *_solidRecords,*_infrastructureRecords;
 +    NSArray<LCCitySolid *> *_buildingViews,*_railSupportViews;
 +    NSUInteger _railSupportStart,_railSupportCount;
-@@ -327,2 +343,6 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -327,2 +337,6 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        map->_allSolids = packaged->_allSolids;
 -        map->_railSupports = packaged->_railSupports;
 +        map->_solidRecords = packaged->_solidRecords;
@@ -3451,18 +3585,18 @@ index b5ed6d5..7f80ed9 100644
 +        map->_railSupportViews = packaged->_railSupportViews;
 +        map->_railSupportStart = packaged->_railSupportStart;
 +        map->_railSupportCount = packaged->_railSupportCount;
-@@ -373 +393,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -373 +387,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    _allSolids = [NSMutableArray array];
 +    _solidRecords = [NSMutableData data];
 +    _infrastructureRecords = [NSMutableData data];
-@@ -377 +398 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -377 +392 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    NSUInteger beforeRail = _allSolids.count;
 +    NSUInteger beforeRail = _solidRecords.length/sizeof(LCCollisionSolid);
-@@ -379 +400,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -379 +394,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
 +    _railSupportStart=beforeRail;
 +    _railSupportCount=_solidRecords.length/sizeof(LCCollisionSolid)-beforeRail;
-@@ -407,3 +429,15 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -407,3 +423,15 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    if (!solid) return;
 -    [_allSolids addObject:solid];
 -    [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
@@ -3481,11 +3615,11 @@ index b5ed6d5..7f80ed9 100644
 +- (LCCollisionSolid)collisionSolid:(uint32_t)identifier {
 +    const LCCollisionSolid *records=(identifier&UINT32_C(0x80000000))?_infrastructureRecords.bytes:_solidRecords.bytes;
 +    return records[identifier&UINT32_C(0x7fffffff)];
-@@ -414,0 +449 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -414,0 +443 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.rails) block.rails = [NSMutableData data];
-@@ -420,0 +456 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -420,0 +450 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.decks) block.decks = [NSMutableData data];
-@@ -459,3 +495,5 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -459,3 +489,5 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    if (solid) [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) {
 -        [block.solids addObject:solid];
 -    }];
@@ -3494,21 +3628,30 @@ index b5ed6d5..7f80ed9 100644
 +    LCCollisionSolid record={solid.low,solid.high,solid.bottom,solid.top,solid.slice,solid.walkway};
 +    [_infrastructureRecords appendBytes:&record length:sizeof(record)];
 +    [self indexCollisionSolid:record identifier:identifier];
-@@ -510,0 +549 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -510,0 +543 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.underways) block.underways = [NSMutableData data];
-@@ -632 +671 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -632 +665 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:pile.low to:pile.high add:^(LCCityBlock *block) { [block.solids addObject:pile]; }];
 +        [self indexInfrastructure:pile];
-@@ -666 +705 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -666 +699 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
 +        [self indexInfrastructure:solid];
-@@ -725 +764 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -725 +758 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
 +        [self indexInfrastructure:solid];
-@@ -772 +811 @@ static NSString *TransitSite(float x,float z) {
+@@ -772 +805 @@ static NSString *TransitSite(float x,float z) {
 -    fixture.kind = kind;
 +    fixture.kind = (LCFixtureKind)kind;
-@@ -1241 +1280,24 @@ static NSString *TransitSite(float x,float z) {
+@@ -814,0 +848,2 @@ static NSString *TransitSite(float x,float z) {
++    if(_allFixtures.count>=UINT32_MAX)return NO;
++    uint32_t fixtureIndex=(uint32_t)_allFixtures.count;
+@@ -821 +856,4 @@ static NSString *TransitSite(float x,float z) {
+-    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
++    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) {
++        if(!block.fixtures)block.fixtures=[NSMutableData data];
++        [block.fixtures appendBytes:&fixtureIndex length:sizeof(fixtureIndex)];
++    }];
+@@ -1241 +1279,24 @@ static NSString *TransitSite(float x,float z) {
 -- (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
 +- (NSArray<LCCitySolid *> *)compatibilitySolidViews {
 +    if(_surveyOwner)return [_surveyOwner compatibilitySolidViews];
@@ -3534,23 +3677,39 @@ index b5ed6d5..7f80ed9 100644
 +    if(_surveyOwner)return [_surveyOwner railSupports];
 +    [self compatibilitySolidViews];return _railSupportViews?:@[];
 +}
-@@ -1347 +1409,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1347 +1408,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1350 +1414 @@ static NSString *TransitSite(float x,float z) {
+@@ -1350 +1413 @@ static NSString *TransitSite(float x,float z) {
 -                if (![solid blocks:p radius:radius]) continue;
 +                if (!LCSolidRecordBlocks(_solidStore,solid.slice,solid.low,solid.high,p,radius)) continue;
-@@ -1377 +1441,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1355 +1418 @@ static NSString *TransitSite(float x,float z) {
+-            if (!block.rails.length && !block.fixtures.count) continue;
++            if (!block.rails.length && !block.fixtures.length) continue;
+@@ -1364,2 +1427,5 @@ static NSString *TransitSite(float x,float z) {
+-            for (LCFixture *fixture in block.fixtures)
+-                if (fixture!=allowed && FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
++            const uint32_t *fixtureIndices=block.fixtures.bytes;
++            for(NSUInteger fi=0;fi<block.fixtures.length/sizeof(uint32_t);++fi){
++                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
++                if(fixture!=allowed&&FixtureBlocks(fixture,p,radius,altitude,level))return YES;
++            }
+@@ -1377 +1443,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1379 +1445 @@ static NSString *TransitSite(float x,float z) {
+@@ -1379 +1447 @@ static NSString *TransitSite(float x,float z) {
 -                LCSolidPolygonView polygon=solid.polygon;
 +                LCSolidPolygonView polygon=[_solidStore view:solid.slice];
-@@ -1459,2 +1525,5 @@ static NSString *TransitSite(float x,float z) {
+@@ -1399 +1467,3 @@ static NSString *TransitSite(float x,float z) {
+-            for (LCFixture *fixture in block.fixtures) {
++            const uint32_t *fixtureIndices=block.fixtures.bytes;
++            for(NSUInteger fi=0;fi<block.fixtures.length/sizeof(uint32_t);++fi){
++                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
+@@ -1459,2 +1529,5 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
 -                if (![solid blocks:p radius:radius+0.02f]) continue;
 +            LCCityBlock *block=[self block:x z:z create:NO];
@@ -4079,6 +4238,66 @@ index 87b9aea..f32375d 100644
 +    if (!skipRoads) DrawTerrainCurbs(self,tile,walks,banks,batch);
 +    if (!skipGround) DrawCoastEdges(self,key,tile,batch);
 +    return [batch mesh];
+diff --git a/plugins/city/tests/ChartTrianglesReview.m b/plugins/city/tests/ChartTrianglesReview.m
+new file mode 100644
+index 0000000..014d7c9
+--- /dev/null
++++ b/plugins/city/tests/ChartTrianglesReview.m
+@@ -0,0 +1,54 @@
++#import "../native/CityNative.h"
++#import "../render/CityRender.h"
++#import <assert.h>
++
++static void Rectangle(NSMutableData *data,uint32_t x,uint32_t y,uint32_t w,uint32_t h,BOOL reverse) {
++    uint32_t a=x+(y<<16),b=a+w,c=b+(h<<16),d=a+(h<<16);
++    uint32_t points[]={4,a,reverse?d:b,c,reverse?b:d};
++    [data appendBytes:points length:sizeof(points)];
++}
++
++static NSUInteger Area(NSMutableData *chart,CGRect clip,double expected) {
++    ((uint32_t *)chart.mutableBytes)[2]=(uint32_t)chart.length-12;
++    __block double area=0;
++    __block NSUInteger vertices=0;
++    BOOL ok=HCityChartTriangles(chart,(simd_float2){65535,65535},clip,^(uint32_t rgb,const simd_float2 *v,NSUInteger count){
++        assert(rgb==0x123456 && count%3==0);
++        vertices+=count;
++        for(NSUInteger i=0;i<count;i+=3){
++            simd_float2 a=v[i+1]-v[i],b=v[i+2]-v[i];
++            area+=fabs(a.x*b.y-a.y*b.x)*.5;
++        }
++    });
++    assert(ok && fabs(area-expected)<.01);
++    return vertices;
++}
++
++int main(void) {
++    @autoreleasepool {
++        uint32_t header[]={0x31504348,0x123456,0};
++        NSMutableData *chart=[NSMutableData dataWithBytes:header length:sizeof(header)];
++        Rectangle(chart,32700,32700,100,100,NO);
++        assert(Area(chart,CGRectInfinite,10000)==6);
++        Rectangle(chart,32720,32720,60,60,YES);
++        assert(Area(chart,CGRectInfinite,6400)==24);
++        assert(Area(chart,CGRectMake(-40,-10,40,40),0)==0);
++        Area(chart,CGRectMake(-67.5,-32.5,50,100),3200);
++        // Unrelated changes on the right must not subdivide a tall rectangle.
++        for(int i=0;i<50;i++)Rectangle(chart,33000,32700+i*2,4,1,NO);
++        assert(Area(chart,CGRectInfinite,6600)==324);
++        chart.length-=4;
++        assert(!HCityChartTriangles(chart,(simd_float2){100,100},CGRectInfinite,
++            ^(uint32_t rgb,const simd_float2 *v,NSUInteger count){}));
++        for(int x=-9;x<=9;x++)for(int z=-9;z<=9;z++){
++            simd_int2 d={x,z};
++            assert(LCCityDemandForView(d,525)==LCCityStreamDemandAt(d));
++            for(int range=100;range<525;range+=10){
++                LCCityStreamDemand mask=LCCityDemandForView(d,range);
++                if(hypot(MAX(abs(x)-1,0),MAX(abs(z)-1,0))*100<range)assert(mask&LCStreamBase);
++                if(mask&LCStreamDetail)assert(mask&LCStreamBase);
++            }
++        }
++        puts("PASS chart winding, courtyard, clip, independent spans, truncation and fog coverage");
++    }
++}
 diff --git a/plugins/city/tests/CompactMeshReview.m b/plugins/city/tests/CompactMeshReview.m
 index 3a33f86..8571350 100644
 --- a/plugins/city/tests/CompactMeshReview.m
@@ -4441,12 +4660,10 @@ index 0cbb502..835d3fa 100644
 +        ReviewRequire(!retired,@"Catalog pinned geometry after the final owner retired");
 +        CheckPropMaterialDemand(city,worldScene.device);
 diff --git a/plugins/city/tests/SurveyOwnershipReview.m b/plugins/city/tests/SurveyOwnershipReview.m
-index c708db4..2f43fbf 100644
+index c708db4..81b2626 100644
 --- a/plugins/city/tests/SurveyOwnershipReview.m
 +++ b/plugins/city/tests/SurveyOwnershipReview.m
-@@ -9,0 +10 @@
-+typedef struct {simd_float2 low,high;float bottom,top;LCSolidSlice slice;id __unsafe_unretained walkway;} ReviewCollisionSolid;
-@@ -36 +37,11 @@ static uint64_t Digest(LCCityMap *city){
+@@ -36 +36,11 @@ static uint64_t Digest(LCCityMap *city){
 -    for(LCFixture *fixture in city.fixtures){h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);}
 +    for(LCFixture *fixture in city.fixtures){
 +        CHECK(fixture.kind<=LCFixtureBush && fixture.lamp>=0 && fixture.lamp<=9);
@@ -4459,21 +4676,29 @@ index c708db4..2f43fbf 100644
 +        h=Value(Value(h,fixture.seatFinish),fixture.backrest);h=Text(h,fixture.transitLabel);
 +        h=Float(Float(h,fixture.canopy.x),fixture.canopy.y);
 +    }
-@@ -38,0 +50,13 @@ static uint64_t Digest(LCCityMap *city){
+@@ -38,0 +49,21 @@ static uint64_t Digest(LCCityMap *city){
 +static void CollisionIndex(LCCityMap *city){
-+    NSUInteger overlaps=0;
++    NSUInteger overlaps=0,fixtureOverlaps=0;NSMutableIndexSet *solidIDs=[NSMutableIndexSet indexSet],*fixtureIDs=[NSMutableIndexSet indexSet];
 +    for(id block in [[city valueForKey:@"cells"] allValues]){
 +        NSData *ids=[block valueForKey:@"solids"];
 +        overlaps+=ids.length/sizeof(uint32_t);
++        const uint32_t *solidIndices=ids.bytes;
++        for(NSUInteger i=0;i<ids.length/sizeof(uint32_t);++i)[solidIDs addIndex:solidIndices[i]];
++        NSData *fixtures=[block valueForKey:@"fixtures"];
++        const uint32_t *indices=fixtures.bytes;
++        fixtureOverlaps+=fixtures.length/sizeof(uint32_t);
++        for(NSUInteger i=0;i<fixtures.length/sizeof(uint32_t);++i)[fixtureIDs addIndex:indices[i]];
 +    }
-+    NSData *records=[city valueForKey:@"solidRecords"],*infra=[city valueForKey:@"infrastructureRecords"];
-+    NSUInteger count=records.length/sizeof(ReviewCollisionSolid)+infra.length/sizeof(ReviewCollisionSolid);
 +    printf("collision index records=%lu cell-overlaps=%lu packed-index=%luB legacy-pointer-index=%luB saved=%luB; compatibility views=%lu solids\n",
-+           (unsigned long)count,(unsigned long)overlaps,(unsigned long)(overlaps*sizeof(uint32_t)),
++           (unsigned long)solidIDs.count,(unsigned long)overlaps,(unsigned long)(overlaps*sizeof(uint32_t)),
 +           (unsigned long)(overlaps*sizeof(void *)),(unsigned long)(overlaps*(sizeof(void *)-sizeof(uint32_t))),
 +           (unsigned long)city.buildings.count);
++    printf("fixture collision index records=%lu cell-overlaps=%lu packed-index=%luB legacy-pointer-index=%luB saved=%luB\n",
++           (unsigned long)fixtureIDs.count,(unsigned long)fixtureOverlaps,(unsigned long)(fixtureOverlaps*sizeof(uint32_t)),
++           (unsigned long)(fixtureOverlaps*sizeof(void *)),
++           (unsigned long)(fixtureOverlaps*(sizeof(void *)-sizeof(uint32_t))));
 +}
-@@ -72 +96 @@ static void Lifecycle(NSURL *map,NSArray<NSURL *> *roots,NSData *layout,BOOL leg
+@@ -72 +103 @@ static void Lifecycle(NSURL *map,NSArray<NSURL *> *roots,NSData *layout,BOOL leg
 -        digest=Digest(first);CHECK(Digest(second)==digest);HitActualGlass(first,second,layout);CHECK(Digest(first)==digest);Memory("two-live-clients");
 +        digest=Digest(first);CHECK(Digest(second)==digest);HitActualGlass(first,second,layout);CHECK(Digest(first)==digest);CollisionIndex(first);Memory("two-live-clients");
 diff --git a/plugins/city/tests/TextureRegistryTests.m b/plugins/city/tests/TextureRegistryTests.m
